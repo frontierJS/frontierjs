@@ -1,0 +1,203 @@
+<script>
+  // LackeyPanel — the in-app agent beside an app's pages: a docked Window
+  // holding the open conversation, its tool steps and approval cards, the box
+  // a message is typed into, and the list of the person's conversations.
+  //
+  //   import { getClient } from '@frontierjs/sierra/resource'
+  //   import LackeyPanel from '@frontierjs/lackey/resource/LackeyPanel.mesa'
+  //
+  //   <LackeyPanel lackey={getClient().service('lackey')} />
+  //
+  // `lackey` is the service PROXY, so the name an app renamed the service to
+  // is stated once, by the app; the whole client is refused by name. Progress
+  // arrives on that proxy's events (the plugin sends `lackey <type>` on the
+  // person's own channel), and `get` is read again at a turn's end, at an
+  // error and on a reconnect: an event a dropped socket missed would leave
+  // the thread looking busy for good.
+  //
+  // `context()` is called at each send and answers what the page is:
+  // `{ path, title, entity? }`, the shape the server's `sanitizeContext`
+  // keeps. A page that shows one record passes `entity: { type, id, name }`.
+  //
+  // `onnavigate(href, event)` hears a link clicked in a reply. Unstated, the
+  // browser follows it; an app with a client router calls `event.preventDefault()`
+  // and routes in place.
+
+  import Button     from '@frontierjs/ui/components/forms/Button.mesa'
+  import Callout    from '@frontierjs/ui/components/display/Callout.mesa'
+  import Composer   from '@frontierjs/ui/components/display/Composer.mesa'
+  import Markdown   from '@frontierjs/ui/components/display/Markdown.mesa'
+  import Message    from '@frontierjs/ui/components/display/Message.mesa'
+  import ToolCalls  from '@frontierjs/ui/components/display/ToolCalls.mesa'
+  import Transcript from '@frontierjs/ui/components/display/Transcript.mesa'
+  import Window     from '@frontierjs/ui/components/overlay/Window.mesa'
+  import ApprovalCard from './ApprovalCard.mesa'
+  import ThreadList   from './ThreadList.mesa'
+  import {
+    afterSend, assertLackey, dropThread, empty, fold, fromGet, isConflict, latest,
+    onReconnect, owesRead, pageContext, subscribe, threadsOf, viewRows,
+  } from './thread.js'
+
+  export let lackey     = null         // getClient().service('lackey') -- required
+  export let context    = pageContext  // () => ({ path, title, entity? })
+  export let onnavigate = undefined    // (href, event) => void
+  export let title      = 'Assistant'
+  export let open       = false
+  export var dock       = 'right'      // Window's dock, read once at mount
+
+  assertLackey(lackey)
+
+  var read = latest((id) => lackey.get(id))
+  var offs = []
+
+  let state    = empty()
+  let threads  = []
+  let showList = false
+  let sending  = false
+  let deciding = null
+  let failure  = null
+  let log
+
+  $: rows = viewRows(state)
+
+  async function reread() {
+    const id = state.thread?.id
+    if (id == null) return
+    try {
+      const answer = await read(id)
+      if (answer && state.thread?.id === id) state = fromGet(state, answer)
+    } catch (e) { failure = e }
+  }
+
+  async function list() {
+    try { threads = threadsOf(await lackey.find()) }
+    catch (e) { failure = e }
+  }
+
+  function heard(e) {
+    if (e.type === 'thread.removed') threads = dropThread(threads, e.threadId)
+    const next = fold(state, e)
+    if (next === state) return
+    state = next.removed ? empty() : next
+    if (owesRead(e)) reread()
+  }
+
+  async function send(text) {
+    sending = true
+    failure = null
+    try {
+      const answer = await lackey.invoke('send', null, { threadId: state.thread?.id ?? null, text, context: context?.() ?? null })
+      state = afterSend(state, answer)
+      log?.scrollToEnd()
+      reread()
+      return true
+    } catch (e) {
+      failure = e
+      return false
+    } finally {
+      sending = false
+    }
+  }
+
+  async function stop() {
+    if (!state.thread) return
+    try { await lackey.invoke('stop', null, { threadId: state.thread.id }) }
+    catch (e) { failure = e }
+  }
+
+  async function decide(verb, approval) {
+    deciding = approval.id
+    failure = null
+    try {
+      const view = await lackey.invoke(verb, null, { approvalId: approval.id })
+      state = fold(state, { type: 'approval.resolved', threadId: approval.threadId, approval: view })
+    } catch (e) {
+      failure = e
+      // Another tab decided it, or it expired: the card on screen is out of date.
+      if (isConflict(e)) reread()
+    } finally {
+      deciding = null
+    }
+  }
+
+  function toggleList() {
+    showList = !showList
+    if (showList) list()
+  }
+
+  function openThread(t) {
+    showList = false
+    failure = null
+    state = { ...empty(), thread: t }
+    reread()
+  }
+
+  function newThread() {
+    showList = false
+    failure = null
+    state = empty()
+  }
+
+  $.onMount(() => {
+    offs = [
+      subscribe(lackey, heard),
+      onReconnect(lackey, () => { reread(); if (showList) list() }),
+    ]
+  })
+  $.onDestroy(() => { for (const off of offs) off() })
+</script>
+
+<Window bind:open {title} {dock}>
+  {#snippet launcher()}{title}{/snippet}
+  {#snippet action()}
+    <Button size="sm" treatment="ghost" id="lackey-threads-toggle" onclick={toggleList}>{showList ? 'Back' : 'Conversations'}</Button>
+  {/snippet}
+
+  <div class="lackey-panel">
+    {#if showList}
+      <ThreadList {threads} current={state.thread?.id ?? null} onopen={openThread} onnew={newThread} />
+    {:else}
+      <div class="lackey-log">
+        <Transcript bind:this={log} style="height: 100%">
+          {#each rows as row (row.id)}
+            {#if row.role === 'user'}
+              <Message side="mine">{row.text}</Message>
+            {:else if row.role === 'assistant'}
+              <Message>
+                {#if row.calls.length}<ToolCalls calls={row.calls} />{/if}
+                {#if row.text}<Markdown text={row.text} breaks headingBase={4} {onnavigate} />{/if}
+              </Message>
+            {:else}
+              <p class="text-sm text-muted lackey-note">{row.text}</p>
+            {/if}
+          {/each}
+          {#each state.approvals as approval (approval.id)}
+            <ApprovalCard {approval} deciding={deciding === approval.id}
+                          onapprove={(a) => decide('approve', a)} ondecline={(a) => decide('decline', a)} />
+          {/each}
+        </Transcript>
+      </div>
+      {#if failure}
+        <Callout tone="danger">{failure.message}</Callout>
+      {:else if state.error}
+        <Callout tone="danger">{state.error.message}</Callout>
+      {/if}
+      <Composer busy={state.busy} {sending} onsend={send} onstop={stop} />
+    {/if}
+  </div>
+</Window>
+
+<style>
+  .lackey-panel {
+    display:        flex;
+    flex-direction: column;
+    gap:            calc(0.5 * var(--rem));
+    height:         100%;
+    min-height:     0;
+  }
+  .lackey-log {
+    flex:       1;
+    min-height: 0;
+  }
+  .lackey-note { text-align: center; }
+</style>

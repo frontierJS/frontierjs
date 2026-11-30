@@ -2,7 +2,7 @@
 
 The Messages API's dialect: `x-api-key`, a required version header, a billed
 POST that must not be replayed, SSE read through `conduit.stream()`.
-`src/index.ts` (target, calls, tool loop, the stream) · `src/door.ts`
+`src/index.ts` (target, calls, tool loop, the stream) · `src/resend.ts` (the one resend rule) · `src/door.ts`
 (`anthropicDoor`, the Messages API as `@frontierjs/toolbelt/ask`'s one-answer
 door) · `src/prices.ts` (the one price table: the door prices its replies, Workbench its
 spend) · `src/errors.ts` (the one reader of `error.raw` and `meta.status`) ·
@@ -15,12 +15,14 @@ spend) · `src/errors.ts` (the one reader of `error.raw` and `meta.status`) ·
   comes back after ONE attempt with `retryAfterMs` set; conduit never sleeps
   on it. Adding `replayable: true` makes the drive's rate-limit row wait seven
   seconds and bill twice.
-- **The door's one resend is the exception to "`createMessage` never retries"**
-  (`FJS-D2326`). `anthropicDoor` sends a second time on a 429 or a 529 and
-  nothing else: those are refused before the request ran, and a timeout, a
-  dropped connection or a 500 may have been billed. A `retryAfterMs` over 30 s
-  is not waited out, and the wait wakes on the caller's signal. Every other
-  reader of `createMessage` still gets the failure after one attempt.
+- **The one resend is the exception to "`createMessage` never retries"**
+  (`FJS-D2326`). `anthropicDoor` and `streamMessage` send a second time on a
+  429 or a 529 and nothing else: those are refused before the request ran, and
+  a timeout, a dropped connection or a 500 may have been billed. A stream is
+  resent only while no event has gone out. A `retryAfterMs` over 30 s is not
+  waited out, and the wait wakes on the caller's signal. The rule and the wait
+  live in `src/resend.ts`; a new caller imports it. Every other reader of
+  `createMessage` still gets the failure after one attempt.
 - **The door sends `question.schema` through `normalizeSchema`** (`FJS-D2356`):
   the API 400s an open object or a bound it cannot enforce, and the 400 would
   read as `refused`. The sink refuses the same schemas, so a door that skipped
@@ -38,6 +40,14 @@ spend) · `src/errors.ts` (the one reader of `error.raw` and `meta.status`) ·
   `stream_error`, not `indeterminate`, because the 2xx says the request ran.
   The check after the loop is for a server that closes cleanly mid-answer,
   which conduit cannot tell from an answer that finished.
+- **A `system` message in `messages` is typed (`SystemMessage`) and checked,
+  not cast.** It is how kos and Lackey send the page note after the person's
+  message. `systemNoteProblem` is the one rule (never first, text only) and both
+  `checkRequest` and the sink call it. Kos's code shows only the accepted shape,
+  so a further refusal (two notes in a row, a note last) is not guessed here.
+- **`FALLBACK_BETA` lives in `src/index.ts`**; the sink and a host import it.
+  `checkRequest` does not check `fallbacks` against `betas`: the sink's 400 does,
+  and `host.fallbacksWithoutTheBetaIsRefused` proves it over the wire.
 - **An unpriced model costs `null`, never 0.** A model `PRICES` does not name is
   unpriced, and a zero would read as free in a host's total. A new model owes a
   row in `src/prices.ts` and a new `PRICES_READ_ON`.
@@ -59,4 +69,4 @@ spend) · `src/errors.ts` (the one reader of `error.raw` and `meta.status`) ·
 
 ## Proving a change
 
-`bun run drive`. Green means 53 rows (25 for the connector, 7 `host.*`, 21 `door.*`); there is no fixture.
+`bun run drive`. Green means 62 rows (32 for the connector, 9 `host.*`, 21 `door.*`); there is no fixture.

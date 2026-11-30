@@ -655,3 +655,55 @@ describe('a method declared stream: true', () => {
     expect(p.tools.find(t => t.method === 'find')?.stream).toBeUndefined()
   })
 })
+
+// ─── a tool class ─────────────────────────────────────────────────────────────
+//
+// What an in-app agent may do without asking (`FJS-D2433`). Graded at level 9
+// so every tool is offered and only the class is under test: a class the
+// projection got wrong is an agent running a write nobody approved.
+
+describe('each tool carries its class', () => {
+  const classOf = (services: ServiceShape[], name: string) =>
+    projectTools(services, VIEWS, 9).tools.find(t => t.name === name)?.class
+
+  test('an undeclared verb takes its default: reads read, writes approve, remove never', () => {
+    const svc: ServiceShape[] = [{
+      name: 'orders', model: 'Order',
+      methods: ['find', 'get', 'aggregate', 'create', 'patch', 'update', 'restore', 'remove'],
+    }]
+    expect(Object.fromEntries(projectTools(svc, VIEWS, 9).tools.map(t => [t.method, t.class]))).toEqual({
+      find: 'read', get: 'read', aggregate: 'read',
+      create: 'approve', patch: 'approve', update: 'approve', restore: 'approve',
+      remove: 'never',
+    })
+  })
+
+  test('a transition and a custom method are never until declared', () => {
+    const svc: ServiceShape[] = [{ name: 'orders', model: 'Order', methods: ['pay', 'recount'] }]
+    expect(classOf(svc, 'orders_pay')).toBe('never')
+    expect(classOf(svc, 'orders_recount')).toBe('never')
+    const declared: ServiceShape[] = [{ ...svc[0]!, methodClasses: { pay: 'approve', recount: 'read' } }]
+    expect(classOf(declared, 'orders_pay')).toBe('approve')
+    expect(classOf(declared, 'orders_recount')).toBe('read')
+  })
+
+  test('a declared class wins in both directions', () => {
+    const svc: ServiceShape[] = [{
+      name: 'orders', model: 'Order', methods: ['find', 'remove', 'create'],
+      methodClasses: { remove: 'read', find: 'never', create: 'draft' },
+    }]
+    expect(classOf(svc, 'orders_remove')).toBe('read')
+    expect(classOf(svc, 'orders_find')).toBe('never')
+    expect(classOf(svc, 'orders_create')).toBe('draft')
+  })
+
+  test('a withheld tool carries its class too, and a CRUD verb over no model takes the default', () => {
+    const svc: ServiceShape[] = [
+      { name: 'ledger', model: 'Ledger', methods: ['find'] },
+      { name: 'revenue', model: null, methods: ['find', 'create'] },
+    ]
+    expect(projectTools(svc, VIEWS, 1).withheld.find(t => t.name === 'ledger_find')?.class).toBe('read')
+    expect(classOf(svc, 'revenue_find')).toBe('read')
+    expect(classOf(svc, 'revenue_create')).toBe('approve')
+  })
+})

@@ -241,6 +241,12 @@ export interface ServiceDescription {
    * (`customMethodGrade` in `core/litestone.ts`).
    */
   methodGates: Record<string, number>
+  /**
+   * The tool class each method declared in `methods: [{ method, ai }]`, keyed
+   * by method. A method absent here takes its verb's default, which is mcp's
+   * projection to apply: junction enforces nothing about it.
+   */
+  methodClasses: Record<string, ToolClass>
   /** The claims a caller must hold for each method that declares any (`FJS-D514`). */
   methodClaims: Record<string, string[]>
   /** The custom methods declared `read: true`, whose answer is never kept or announced (`FJS-D505`). */
@@ -364,6 +370,8 @@ export interface Service {
    * form, and a method absent here takes the model's read gate as its floor.
    */
   _methodGates?: Record<string, number>
+  /** The `ai:` each `methods:` entry DECLARED, keyed by name. */
+  _methodClasses?: Record<string, ToolClass>
   /** The claims each custom method DECLARED in `methods:`, keyed by name. */
   _methodClaims?: Record<string, string[]>
   /** The custom methods DECLARED `read: true` in `methods:`. Read through `isReadMethod`. */
@@ -1733,6 +1741,10 @@ export function defineMethod<const T extends SeedTypeName, R>(
  * Without it a custom method has NO declared input at all — `ctx.data` is
  * whatever arrived, which is the one thing `autoValidate` never covered.
  */
+/** The tool classes a method may declare as `ai:`, least to most guarded but `never`. */
+export const TOOL_CLASSES = ['read', 'draft', 'approve', 'never'] as const
+export type ToolClass = (typeof TOOL_CLASSES)[number]
+
 export interface MethodDeclaration {
   method: string
   input?: SeedTypeName
@@ -1763,6 +1775,14 @@ export interface MethodDeclaration {
    * whole difference (`FJS-826`).
    */
   gate?: number
+  /**
+   * What an in-app agent may do with this method without asking the person
+   * (`FJS-D2433`): `read` runs, `draft` runs and sends nothing, `approve` waits
+   * for the person's Approve, `never` is not offered. Read by mcp's projection,
+   * which supplies a default per verb where nothing is declared; it grants and
+   * refuses nothing here.
+   */
+  ai?: ToolClass
   /**
    * Claims the caller must HOLD, beside the level (`FJS-D514`).
    *
@@ -1878,6 +1898,34 @@ export function collectMethodGates(
         `which is not a level. It is a whole number 0–9, the same ladder @@gate uses.`
       )
     out[name] = gate
+  }
+  return out
+}
+
+/**
+ * The `ai:` declarations in a `methods:` list, keyed by method name.
+ *
+ * Refused rather than ignored: a misspelled class would fall back to the verb's
+ * default, and for `remove` declared `aprove` that default is the opposite of
+ * what was written.
+ */
+export function collectMethodClasses(
+  declared:    MethodSelection | undefined,
+  serviceName: string,
+): Record<string, ToolClass> {
+  // No prototype: mcp indexes this by method name, and 'constructor' on a plain
+  // object answers a function (`FJS-690`).
+  const out: Record<string, ToolClass> = Object.create(null)
+  if (!declared || declared === 'readOnly') return out
+
+  for (const entry of declared) {
+    if (typeof entry === 'string' || entry?.ai === undefined) continue
+    const name = methodEntryName(entry, serviceName)
+    if (!(TOOL_CLASSES as readonly unknown[]).includes(entry.ai))
+      throw new TypeError(
+        `[Junction] service '${serviceName}': ${name} declares ai ${JSON.stringify(entry.ai)}, ` +
+        `which is not a tool class. Tool classes: ${TOOL_CLASSES.join(', ')}.`)
+    out[name] = entry.ai
   }
   return out
 }
@@ -2942,6 +2990,7 @@ export function buildService(def: ServiceDefinition): Service {
   // tried and what the client actually has — instead of a bare sentence.
   const declaredGates  = collectMethodGates(def.methods, (def.name as string) ?? '(unnamed)')
   const declaredClaims = collectMethodClaims(def.methods, (def.name as string) ?? '(unnamed)')
+  const declaredClasses = collectMethodClasses(def.methods, (def.name as string) ?? '(unnamed)')
   const declaredReads  = collectReadMethods(def.methods, (def.name as string) ?? '(unnamed)')
   const declaredStreams = collectStreamMethods(def.methods, (def.name as string) ?? '(unnamed)')
   const declaredUnlogged = collectUnloggedMethods(def.methods, (def.name as string) ?? '(unnamed)')
@@ -3183,6 +3232,7 @@ export function buildService(def: ServiceDefinition): Service {
         inputs:        { ...(service._inputs ?? {}) },
         outputs:       { ...(service._outputs ?? {}) },
         methodGates:   { ...(service._methodGates ?? {}) },
+        methodClasses: { ...(service._methodClasses ?? {}) },
         methodClaims:  Object.fromEntries(Object.entries(service._methodClaims ?? {}).map(([k, v]) => [k, [...v]])),
         readMethods:   [...(service._readMethods ?? [])],
         streamMethods: [...(service._streamMethods ?? [])],
@@ -3317,6 +3367,7 @@ export function buildService(def: ServiceDefinition): Service {
   ;(service as Service)._inputs = methodInputs
   ;(service as Service)._outputs = collectMethodOutputs(def.methods, defName ?? '(unnamed)')
   ;(service as Service)._methodGates = declaredGates
+  ;(service as Service)._methodClasses = declaredClasses
   ;(service as Service)._methodClaims = declaredClaims
   ;(service as Service)._readMethods = declaredReads
   ;(service as Service)._streamMethods = declaredStreams

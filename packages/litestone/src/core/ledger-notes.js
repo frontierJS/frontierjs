@@ -103,8 +103,13 @@ export function makeLedgerNotes(/** @type {any} */ shape, /** @type {any} */ dep
     if (!_exclNotes) return
     const where = whereSql ? ` WHERE ${whereSql}` : ''
     if (_exclMembers.length) {
-      const sel = [...new Map(_exclMembers.flatMap((/** @type {any} */ m) => m.keyColumns.map((/** @type {any} */ c, /** @type {any} */ i) => [c, m.keyFields[i]]))).entries()]
-        .map(([c, f]) => `"${c}" AS "${f}"`).join(', ')
+      // A key read through a to-one @from is the parent's column as it stands,
+      // and its FK is selected too so a payload moving the row to another
+      // parent resolves the key it moves TO (`FJS-D2443`).
+      const sel = [...new Map(_exclMembers.flatMap((/** @type {any} */ m) => [
+        ...m.keyReads.map((/** @type {any} */ r, /** @type {any} */ i) => [m.keyFields[i], r]),
+        ...m.keyHops.flatMap((/** @type {any} */ h) => h ? h.fkFields.map((/** @type {any} */ f, /** @type {any} */ i) => [f, quoteIdent(h.fkColumns[i])]) : []),
+      ])).entries()].map(([f, r]) => `${r} AS ${quoteIdent(f)}`).join(', ')
       for (const row of writeDb.query(`SELECT DISTINCT ${sel} FROM "${tableName}"${where}`).all(...params)) {
         tx.exclusions.note(modelName, row)
         if (data) tx.exclusions.note(modelName, { ...row, ...data })

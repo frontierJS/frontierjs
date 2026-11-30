@@ -1,8 +1,9 @@
 <script>
   // tool-calls.mesa — the fixture for ToolCalls.
   //
-  // Four calls: done with input and output, failed, running with input only,
-  // and one with neither (nothing to open).
+  // Six calls: done with input and output, failed, running with input only,
+  // one with neither (nothing to open), one waiting on the person and one
+  // interrupted.
   import ToolCalls from '../../../components/display/ToolCalls.mesa'
 
   const calls = [
@@ -10,6 +11,8 @@
     { name: 'refund', status: 'failed', input: 'order 7', output: 'card declined' },
     { name: 'lookup', status: 'running', input: { id: 4 } },
     { name: 'ping' },
+    { name: 'create', status: 'waiting', input: { body: 'eggs' } },
+    { name: 'send', status: 'interrupted', output: 'stopped' },
   ]
 </script>
 

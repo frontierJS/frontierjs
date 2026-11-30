@@ -1,0 +1,250 @@
+/**
+ * panel.mjs — the Lackey panel in a real browser, at phone width, over a real
+ * app and socket.
+ *
+ * `bun run test` proves the fold (`resource/thread.js`) and the service, each
+ * from its own side. What it cannot reach: the compiled `.mesa` files drawing
+ * that fold inside ui's `Window`, `Transcript`, `ToolCalls` and `Composer`;
+ * frames arriving on the socket a browser opens through sierra's client; a
+ * click on Approve, Decline and Stop; the page's own context reaching the
+ * model's request; and a reconnect, which the panel hears through the service
+ * proxy's `onReconnected` and answers with a re-read up to 2 s later.
+ *
+ * `fixture-server.ts` is the app (the same stack as `test/service.test.ts`
+ * and `test/approvals.test.ts`) and bundles `page.js`, which mounts the panel
+ * as `README.md` says an app does. This script makes the work directory,
+ * spawns the server, drives Chrome, and removes both on every exit.
+ *
+ * Usage, from the lackey package root: `bun run test:browser`.
+ * Needs Chrome: `/usr/bin/google-chrome` or `$FRONTIER_CHROME`.
+ *
+ * Traps:
+ * - The sink answers one armed `toolUse` per request and otherwise echoes; once
+ *   a thread holds any `tool_result`, every plain answer is "The weather is …".
+ *   The Markdown-link row therefore runs on a fresh thread.
+ * - `{ lost: true }` holds the sink's next response forever. Stop must abort it;
+ *   the fixture's conduit timeout is 30 s so a broken stop shows as a still-busy
+ *   composer here, not as a timeout error.
+ * - While the socket is up, `get` rides it, so no HTTP log counts the re-read.
+ *   Row 8 writes a row with no event while the page is connected, checks it is
+ *   NOT drawn, then cuts the socket: only a re-read after the reconnect draws it.
+ */
+
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { openChrome } from '../../../mesa/src/drive.js'
+
+const PKG  = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const WORK = mkdtempSync(join(tmpdir(), 'fjs-lackey-panel-'))
+
+// ─── the server ──────────────────────────────────────────────────────────────
+
+const server = spawn('bun', ['test/browser/fixture-server.ts', WORK], { cwd: PKG, stdio: ['ignore', 'pipe', 'pipe'] })
+let serverErr = ''
+server.stderr.on('data', (d) => { serverErr += d })
+
+let stopped = false
+const stop = () => {
+  if (stopped) return
+  stopped = true
+  try { server.kill('SIGTERM') } catch {}
+  rmSync(WORK, { recursive: true, force: true })
+}
+process.on('exit', stop)
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop(); process.exit(130) })
+
+const ready = await new Promise((ok) => {
+  let out = ''
+  const timer = setTimeout(() => ok(null), 30000)
+  server.stdout.on('data', (d) => {
+    out += d
+    const line = out.split('\n').find(l => l.startsWith('READY '))
+    if (line) { clearTimeout(timer); ok(JSON.parse(line.slice(6))) }
+  })
+  server.on('exit', () => { clearTimeout(timer); ok(null) })
+})
+if (!ready) { console.error(`the fixture server did not start\n${serverErr}`); process.exit(1) }
+
+const ORIGIN = ready.url
+const sink = {
+  reset: () => fetch(`${ready.sink}/_sink/reset`, { method: 'POST' }),
+  arm:   (what) => fetch(`${ready.sink}/_sink/arm`, { method: 'POST', body: JSON.stringify(what) }),
+  sent:  async () => (await (await fetch(`${ready.sink}/_sink/seen`)).json()).requests
+    .filter(r => r.path === '/v1/messages').map(r => JSON.parse(r.body)),
+}
+const notes = () => fetch(`${ORIGIN}/__notes`).then(r => r.json())
+
+// ─── drive ───────────────────────────────────────────────────────────────────
+
+const browser = await openChrome({ windowSize: '390,844' }).catch((e) => { console.error(e.message); stop(); process.exit(1) })
+const broken = []
+browser.on('Network.loadingFailed', (p) => { if (!p.canceled) broken.push(`${p.errorText} ${p.type ?? ''}`) })
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `\n         ${detail}`}`)
+}
+
+const q = (s) => JSON.stringify(s)
+const ev = (body) => browser.evaluate(body)
+const wait = (expr, label, ms = 10000) => browser.waitFor(expr, { label, ms })
+const texts = (sel) => ev(`return [...document.querySelectorAll(${q(sel)})].map(e => e.textContent.trim())`)
+const busy = () => ev(`return [...document.querySelectorAll('.fjs-composer button')].some(b => b.textContent.trim() === 'Stop')`)
+const transcript = () => ev(`return document.querySelector('.lackey-log')?.textContent ?? ''`)
+
+/** Click the first button under `scope` whose text is `label`. */
+async function press(label, scope = 'body') {
+  const found = await ev(`
+    const b = [...document.querySelectorAll(${q(scope + ' button')})].find(b => b.textContent.trim() === ${q(label)})
+    if (!b) return false
+    document.querySelectorAll('[data-drive]').forEach(e => e.removeAttribute('data-drive'))
+    b.setAttribute('data-drive', 'target')
+    return true`)
+  if (!found) throw new Error(`no button "${label}" under ${scope}`)
+  await browser.clickAt('[data-drive=target]')
+}
+
+async function ask(text) {
+  await browser.fill('.fjs-composer textarea', text)
+  await press('Send', '.fjs-composer')
+}
+
+const info = (line) => console.log(`  info ${line}`)
+const settled = (label) => wait(`![...document.querySelectorAll('.fjs-composer button')].some(b => b.textContent.trim() === 'Stop')`, label)
+
+try {
+  await browser.cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await browser.navigate(`${ORIGIN}${ready.page}`, `globalThis.__page`)
+  await wait(`__page.socketOpen()`, 'the socket open')
+
+  // 1. phone width
+  check('the launcher shows while shut', (await texts('.fjs-window-launcher')).join() === 'Scout', JSON.stringify(await texts('.fjs-window-launcher')))
+  await browser.clickAt('.fjs-window-launcher')
+  await wait(`!!document.querySelector('.fjs-composer textarea')`, 'the panel open')
+  const width = await ev(`return { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }`)
+  check('the panel opens and the page does not scroll sideways at 390px', width.scroll <= width.client, JSON.stringify(width))
+  await browser.shot(join(WORK, 'open.png')).catch(() => {})
+
+  // 2. a question, a read-class tool step, the answer
+  await sink.reset()
+  await sink.arm({ toolUse: { name: 'notes_find', input: {} } })
+  await ask('What notes do I have?')
+  await wait(`document.querySelector('.lackey-log').textContent.includes('What notes do I have?')`, 'the person\'s message drawn')
+  check('the person\'s message shows at once', (await transcript()).includes('What notes do I have?'))
+  await wait(`document.querySelectorAll('.fjs-toolcall').length >= 1`, 'a tool step drawn')
+  await wait(`document.querySelector('.lackey-log').textContent.includes('The weather is')`, 'the answer drawn')
+  await settled('the composer out of busy')
+  const steps = await ev(`return [...document.querySelectorAll('.fjs-toolcall')].map(e => ({ status: e.dataset.status, text: e.textContent.trim() }))`)
+  check('a tool step shows, done', steps.length === 1 && steps[0].status === 'done', JSON.stringify(steps))
+  check('the answer shows and the composer leaves busy', !(await busy()) && (await transcript()).includes('The weather is'))
+  const frames = await ev(`return __page.frames`)
+  check('the answer arrived as socket events', frames['text.delta'] + frames['message.added'] > 0, JSON.stringify(frames))
+
+  // 3. the page context
+  const first = (await sink.sent())[0]
+  const notesText = JSON.stringify(first?.messages?.filter(m => m.role === 'system') ?? [])
+  check('the request carries the page\'s path in the system note', notesText.includes(ready.page), notesText.slice(0, 300))
+
+  // 4. an approve-class call, approved
+  await sink.reset()
+  await sink.arm({ toolUse: { name: 'notes_create', input: { ownerId: 'alice', body: 'Buy eggs' } } })
+  await ask('Add a note to buy eggs')
+  await wait(`!!document.querySelector('.lackey-approval[data-status=pending]')`, 'an approval card')
+  await settled('the turn parked')
+  const summary = (await texts('.lackey-approval[data-status=pending] strong'))[0] ?? ''
+  check('the card shows its summary line', summary.length > 0, JSON.stringify(summary))
+  const waitingStep = await ev(`const e = document.querySelector('.fjs-toolcall[data-status=waiting]'); return e ? { word: e.querySelector('.visually-hidden')?.textContent ?? '', pulse: !!e.querySelector('.fjs-dot-ping') } : null`)
+  check('the step reads as waiting, with no pulse', waitingStep?.word === 'Waiting' && !waitingStep.pulse, JSON.stringify(waitingStep ?? await texts('.fjs-toolcall')))
+  check('no row written before the decision', !(await notes()).some(n => n.body === 'Buy eggs'))
+  await press('Approve', '.lackey-approval[data-status=pending]')
+  await wait(`!!document.querySelector('.lackey-approval[data-status=approved]')`, 'the card approved')
+  const outcome = (await texts('.lackey-approval[data-status=approved]'))[0] ?? ''
+  check('the card shows the outcome', outcome.length > summary.length, JSON.stringify(outcome))
+  await wait(`(document.querySelector('.lackey-log').textContent.match(/The weather is/g) ?? []).length >= 2`, 'the follow-up answer')
+  await settled('the resumed turn finished')
+  check('the row exists after Approve', (await notes()).some(n => n.body === 'Buy eggs'), JSON.stringify(await notes()))
+  check('the model\'s follow-up answer shows', ((await transcript()).match(/The weather is/g) ?? []).length >= 2)
+
+  // 5. declined
+  await sink.reset()
+  await sink.arm({ toolUse: { name: 'notes_create', input: { ownerId: 'alice', body: 'Never write me' } } })
+  await ask('Add a note I will refuse')
+  await wait(`!!document.querySelector('.lackey-approval[data-status=pending]')`, 'a second approval card')
+  await settled('the second turn parked')
+  await press('Decline', '.lackey-approval[data-status=pending]')
+  await wait(`!!document.querySelector('.lackey-approval[data-status=declined]')`, 'the card declined')
+  check('the card reads declined', (await texts('.lackey-approval[data-status=declined]'))[0]?.includes('Declined'), JSON.stringify(await texts('.lackey-approval')))
+  await settled('the declined turn finished')
+  check('no row written after Decline', !(await notes()).some(n => n.body === 'Never write me'))
+
+  // 6. stop
+  await sink.reset()
+  await sink.arm({ lost: true })
+  await ask('Take your time')
+  await wait(`[...document.querySelectorAll('.fjs-composer button')].some(b => b.textContent.trim() === 'Stop')`, 'the composer busy')
+  await press('Stop', '.fjs-composer')
+  await settled('the composer out of busy after Stop')
+  check('Stop ends a turn in flight and the thread leaves busy', !(await busy()))
+
+  // 7 + 9. the thread list, a new thread, a link, back to the old one
+  await press('Conversations')
+  await wait(`document.querySelectorAll('.lackey-threads li').length >= 1`, 'the thread list')
+  const listed = await texts('.lackey-threads li')
+  check('the thread list shows the conversation', listed.length === 1, JSON.stringify(listed))
+  await press('New conversation', '.lackey-threads')
+  await wait(`!!document.querySelector('.lackey-log')`, 'the transcript back')
+  check('"New conversation" clears the transcript', !(await transcript()).includes('What notes do I have?'), (await transcript()).slice(0, 200))
+  await sink.reset()
+  await ask('Open [the first note](/notes/1)')
+  await wait(`!!document.querySelector('.lackey-log a[href="/notes/1"]')`, 'the link in the answer')
+  await settled('the link turn finished')
+  const fresh = (await ev(`return __page.finishedWith`)).at(-1)
+  info(`a new thread's answer drawn from events before the re-read: ${fresh?.drawn.includes('You said') ? 'yes' : 'no'} (${JSON.stringify(fresh?.drawn.replace(/\s+/g, " ").trim().slice(-80))})`)
+  await browser.clickAt('.lackey-log a[href="/notes/1"]')
+  await wait(`__page.navigated.length > 0`, 'onnavigate called')
+  const nav = await ev(`return { navigated: __page.navigated, path: location.pathname }`)
+  check('a Markdown link in an answer calls onnavigate with the href', nav.navigated.join() === '/notes/1' && nav.path === ready.page, JSON.stringify(nav))
+  await press('Conversations')
+  await wait(`document.querySelectorAll('.lackey-threads li').length >= 2`, 'two threads listed')
+  const oldThread = await ev(`
+    const li = [...document.querySelectorAll('.lackey-threads li')].find(li => li.dataset.thread === '1')
+    li?.querySelector('button')?.setAttribute('data-drive', 'old')
+    return !!li`)
+  if (!oldThread) throw new Error(`thread 1 is not in the list: ${JSON.stringify(await texts('.lackey-threads li'))}`)
+  await browser.clickAt('[data-drive=old]')
+  await wait(`document.querySelector('.lackey-log')?.textContent.includes('What notes do I have?')`, 'the old thread re-read')
+  check('opening the old thread re-reads its rows', (await transcript()).includes('Add a note to buy eggs'))
+
+  // 8. reconnect
+  const poked = await fetch(`${ORIGIN}/__poke?thread=1`).then(r => r.json())
+  await new Promise(r => setTimeout(r, 300))
+  const before = (await transcript()).includes('Written while the socket was down.')
+  const reconnects = (await ev(`return __page.connects.reconnected`))
+  await ev(`__page.drop(); return true`)
+  await wait(`__page.connects.reconnected > ${reconnects}`, 'the client reconnected', 15000)
+  await wait(`document.querySelector('.lackey-log').textContent.includes('Written while the socket was down.')`, 'the poked row drawn', 5000).catch(() => {})
+  check('a reconnect re-reads get (a row written with no event is drawn only after it)',
+    !before && (await transcript()).includes('Written while the socket was down.'), JSON.stringify({ poked: poked?.id, before }))
+
+  await browser.shot(join(WORK, 'end.png')).catch(() => {})
+
+  // 10. nothing wrong underneath
+  check('no console error or exception', browser.errors.length === 0, browser.errors.join('\n         '))
+  check('no failed request', browser.failed.length === 0 && broken.length === 0, [...browser.failed, ...broken].join('\n         '))
+} catch (e) {
+  failed++
+  console.log(`  FAIL ${e.message}`)
+  console.log(`         transcript: ${JSON.stringify((await transcript().catch(() => '')).slice(0, 600))}`)
+  console.log(`         errors: ${JSON.stringify(browser.errors)} failed: ${JSON.stringify([...browser.failed, ...broken])}`)
+  if (serverErr) console.log(`         server: ${serverErr.slice(-1200)}`)
+} finally {
+  await browser.close()
+  stop()
+}
+
+console.log(failed ? `\n${failed} failed` : '\nlackey panel: all passed')
+process.exit(failed ? 1 : 0)

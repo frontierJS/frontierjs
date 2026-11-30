@@ -65,6 +65,32 @@ describe('sessionArgv', () => {
     expect(sessionArgv({ allowBypass: true })).toContain('--allow-dangerously-skip-permissions')
     expect(sessionArgv({ allowBypass: true })).not.toContain('--dangerously-skip-permissions')
   })
+  test('without an agent the argv is the host session\'s, word for word', () => {
+    const base = ['-p', '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio', '--include-partial-messages', '--include-hook-events', '--setting-sources', 'user,project,local', '--replay-user-messages']
+    expect(sessionArgv()).toEqual(base)
+    expect(sessionArgv({ agent: null, mcpConfig: null })).toEqual(base)
+    expect(sessionArgv({ session: SESSION, model: 'haiku', effort: 'low', permissionMode: 'auto', allowBypass: true }))
+      .toEqual([...base, '--model', 'haiku', '--effort', 'low', '--permission-mode', 'auto', '--allow-dangerously-skip-permissions', '--resume', SESSION])
+  })
+  test('an agent: one MCP server from a file, no built-in tool or settings, default mode, its allow list and prompt', () => {
+    const agent = { server: 'app', url: 'http://localhost:9/api/mcp', headers: { authorization: 'Bearer sekrit' }, allow: ['invoices_list', 'mcp__app__drafts_save'], system: 'You are the app.' }
+    const argv = sessionArgv({ agent, mcpConfig: '/tmp/x/mcp.json', permissionMode: 'auto', allowBypass: true, model: 'haiku', session: SESSION })
+    const at = (f: string) => argv[argv.indexOf(f) + 1]
+    expect(at('--setting-sources')).toBe('')
+    expect(at('--mcp-config')).toBe('/tmp/x/mcp.json')
+    expect(argv).toContain('--strict-mcp-config')
+    expect(at('--tools')).toBe('')
+    expect(argv.slice(argv.indexOf('--allowedTools') + 1, argv.indexOf('--permission-mode'))).toEqual(['mcp__app__invoices_list', 'mcp__app__drafts_save'])
+    expect(argv.filter(a => a === '--permission-mode')).toHaveLength(1)
+    expect(at('--permission-mode')).toBe('default')
+    expect(at('--system-prompt')).toBe('You are the app.')
+    expect(argv).not.toContain('--allow-dangerously-skip-permissions')
+    expect(argv.join(' ')).not.toContain('sekrit')
+    expect(argv.slice(-4)).toEqual(['--model', 'haiku', '--resume', SESSION])
+    expect(() => sessionArgv({ agent })).toThrow('mcpConfig file')
+    for (const bad of ['mcp__other__x', 'Read(/etc/**)', 'a,b']) expect(() => sessionArgv({ agent: { ...agent, allow: [bad] }, mcpConfig: '/m' })).toThrow('is not a tool on app')
+    expect(sessionArgv({ agent: { server: 'app', url: 'u' }, mcpConfig: '/m' })).not.toContain('--allowedTools')
+  })
 })
 
 describe('askArgv', () => {

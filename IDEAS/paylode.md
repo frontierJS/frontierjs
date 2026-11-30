@@ -298,6 +298,9 @@ approving it records nothing until the post's link is entered.
 - [ ] 4.3 Approve, copy, and open the community. The post is logged by link
   (1.6).
 
+The drafts run through the in-app agent (`FJS-D2428`): `IDEAS/in-app-agent.md`
+4.4 is this phase, so its hold on the owner's word is lifted.
+
 ### Phase 5 — Decide whether others get it
 
 Goal: a ruling, from Group kit's own record, on opening it to other founders.
@@ -308,6 +311,15 @@ moved.
 - [ ] 5.1 Write up Group kit's bets and their verdicts.
 - [ ] 5.2 If yes: workspaces, sign-up and billing as a new plan. Usage or
   annual pricing, per the HN price-resistance evidence.
+
+### Phase 6 — The assistant
+
+Goal: a Koba-style assistant beside Paylode's pages (`FJS-D2427`, `FJS-D2428`).
+Done when `IDEAS/in-app-agent.md` Phase 4 is done. Blocked on that paper's
+Phases 1–3, the framework package.
+
+- [ ] 6.1 Build `IDEAS/in-app-agent.md` Phase 4 here: answer about the data,
+  coach the setup, draft posts (this plan's Phase 4), do things behind Approve.
 
 ---
 

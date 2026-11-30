@@ -37,8 +37,8 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
-import { BadRequest, CALL_OPTIONS_AT, LEVELS, NotFound, Unauthorized, errorBody, isMethodAllowed, normalizePrefix,principalGateLevel, scopeRefusal, toDataPrincipal, withholdProtected, setCallDb } from '@frontierjs/junction'
-import type { App, Plugin } from '@frontierjs/junction'
+import { BadRequest, CALL_OPTIONS_AT, LEVELS, NotFound, Unauthorized, errorBody, isMethodAllowed, normalizePrefix,principalGateLevel, scopeRefusal, toDataPrincipal, withholdProtected, setCallDb, TOOL_CLASSES } from '@frontierjs/junction'
+import type { App, Plugin, ToolClass } from '@frontierjs/junction'
 import { rateLimitHook } from '@frontierjs/junction/hooks'
 import { AWAIT_META, JOBS_META, awaitJobs, describeOutcome, type JobsReader } from './await.ts'
 import { BREADCRUMBS_META, answersOneRow, breadcrumbsFor, describeBreadcrumbs } from './breadcrumbs.ts'
@@ -48,9 +48,35 @@ import { projectTools, schemaViews, CRUD } from './projection.ts'
 declare module '@frontierjs/junction' {
   interface AppMcp {
     /** One MCP request answered as `user` — what the route does with the session's. */
-    answer(request: Request, user: unknown): Promise<Response>
+    answer(request: Request, user: unknown, opts?: AnswerOptions): Promise<Response>
   }
 }
+
+/** What an in-process caller says about itself. Never read off the wire. */
+export interface AnswerOptions {
+  /**
+   * Who relayed the call, written to the trail row as `meta.via` (`FJS-D2439`).
+   * Informational: the transport a hook sees stays `'mcp'`. Only this argument
+   * sets it, so no client can claim to be another caller.
+   */
+  via?: string
+  /**
+   * The tool classes this caller takes (`FJS-D2433`); a tool of any other class
+   * is withheld from this answer, absent from `tools/list` and answered as an
+   * unknown tool when called, with a `refused` trail row. Absent withholds
+   * nothing, which is what every outside client is answered. Like `via` it is
+   * only ever this argument, so no client can widen it, and the refusal reads
+   * it, never `via` (`FJS-D2439`).
+   */
+  accept?: readonly ToolClass[]
+}
+
+/** What `answer()` knows of the in-process caller, already checked; both null over HTTP. */
+interface Caller {
+  via:    string | null
+  accept: ReadonlySet<ToolClass> | null
+}
+const OUTSIDE: Caller = { via: null, accept: null }
 import type { Projection, SchemaViews, ServiceShape, Tool } from './projection.ts'
 
 export interface McpOptions {
@@ -146,17 +172,18 @@ export function mcp(opts: McpOptions = {}): Plugin {
           })
         }
         limiter?.(ctx as never)
-        return answer(app, (ctx.$raw as { $req: Request }).$req, ctx.rawBody, ctx.user ?? null, views, shapes, opts, trail, documents)
+        return answer(app, (ctx.$raw as { $req: Request }).$req, ctx.rawBody, ctx.user ?? null, views, shapes, opts, trail, documents, OUTSIDE)
       }
 
       // Devtools' `/api/mcp` (the console's `:ask`) answers one request as a
       // declared principal (`FJS-D1428`). It holds no route ctx, so the body
       // is read off a clone and the transport reads the original.
       if (typeof app.own === 'function') app.own('mcp', {
-        async answer(request: Request, user: unknown): Promise<Response> {
+        async answer(request: Request, user: unknown, how: AnswerOptions = {}): Promise<Response> {
           if (!views) return Response.json({ error: 'The MCP surface is not ready yet.' }, { status: 503 })
           const rawBody = await request.clone().text()
-          return answer(app, request, rawBody, user, views, shapes, opts, trail, documents)
+          const via     = typeof how.via === 'string' && how.via ? how.via.slice(0, 40) : null
+          return answer(app, request, rawBody, user, views, shapes, opts, trail, documents, { via, accept: acceptOf(how.accept) })
         },
       })
 
@@ -268,6 +295,7 @@ function describeAll(app: App): ServiceShape[] {
       methods:     d.methods.filter(m => isMethodAllowed(svc, m, 'mcp')),
       inputs:      d.inputs,
       methodGates: d.methodGates,
+      methodClasses: d.methodClasses,
       streamMethods: d.streamMethods,
     })
   }
@@ -335,6 +363,7 @@ async function answer(
   opts:   McpOptions,
   trail:  string | null,
   documents: Map<string, string> | null,
+  caller: Caller,
 ): Promise<Response> {
   const sdk   = await loadSdk()
   const level = await standingOf(app, user)
@@ -342,13 +371,27 @@ async function answer(
   // tool call's service calls run in — it is what Caravan stamped on every job
   // they dispatched, and what `--await` looks the jobs up by (`FJS-D406`).
   const correlationId = (app as { correlationId?: () => string | null }).correlationId?.() ?? null
-  const { awaiting, renders } = readRequest(sdk, rawBody)
+  const { awaiting, renders, called } = readRequest(sdk, rawBody)
+  const via = caller.via
 
   // A key's scopes withhold what the call would refuse, from junction's own
   // reading of them (`FJS-D916`); `narrow` is for a rule the app holds beyond it.
-  const scoped = dispatchable(projectTools(shapes, views, level)).tools
+  const projection = projectTools(shapes, views, level)
+  const ranked   = dispatchable(projection).tools
+  const scoped   = ranked
     .filter(t => scopeRefusal(app.services.get(t.service) ?? {}, t.method, user as { scopes?: string[] } | null) === null)
-  const tools  = opts.narrow ? await narrowTo(scoped, user, opts.narrow) : scoped
+  const narrowed = opts.narrow ? await narrowTo(scoped, user, opts.narrow) : scoped
+  const accept   = caller.accept
+  const tools    = accept ? narrowed.filter(t => accept.has(t.class)) : narrowed
+
+  // The SDK answers a tool it was not handed as unknown and nothing runs, so
+  // without this a forged or above-standing call left no trace. The answer on
+  // the wire stays the unknown-tool one, so the row is no oracle for which
+  // tools exist; a name that exists nowhere writes nothing.
+  if (called && !tools.some(t => t.name === called.name)) {
+    const found = withheldFrom(called.name, dispatchable({ ...projection, tools: projection.withheld }).tools, ranked, scoped, narrowed)
+    if (found) await recordCall(app, { trail, via }, found.tool, called.args, user, { outcome: 'refused', withheld: found.by })
+  }
 
   const name   = opts.name ?? app.config.name
   const server = new sdk.McpServer({ name, version: opts.version ?? '0.0.0' })
@@ -357,7 +400,7 @@ async function answer(
   // and by the tool stamp alike, so a pointer never names a view the same
   // caller is not offered.
   const viewed = documents && renders ? viewedModels(tools, documents) : new Set<string>()
-  const call   = { correlationId, awaitMs: opts.awaitMs ?? DEFAULT_AWAIT_MS, offered: tools, defs: views.full, trail, renders }
+  const call   = { correlationId, awaitMs: opts.awaitMs ?? DEFAULT_AWAIT_MS, offered: tools, defs: views.full, trail, via, renders }
   for (const tool of tools) {
     const view = answersOneRow(tool) && viewed.has(tool.model as string) ? viewUri(name, tool.model as string) : null
     register(sdk, server, app, tool, user, call, view)
@@ -568,6 +611,8 @@ interface CallScope {
   defs:          SchemaViews['full']
   /** The log model tool calls are recorded in, or null for none. */
   trail:         string | null
+  /** The in-process caller that relayed this request, from `answer()`'s third argument; null over HTTP. */
+  via:           string | null
   /** Whether the host behind this request renders an MCP App view, as `readRequest` read it. */
   renders:       boolean
 }
@@ -588,17 +633,58 @@ interface CallScope {
  * older era. A host that declares its capabilities and names no view, or no
  * mime type this server emits, is read as asked.
  */
-function readRequest(sdk: Sdk, rawBody: string | undefined): { awaiting: boolean; renders: boolean } {
+function readRequest(sdk: Sdk, rawBody: string | undefined): { awaiting: boolean; renders: boolean; called: CalledTool | null } {
   try {
-    const body = JSON.parse(rawBody ?? '') as { method?: string; params?: { _meta?: Record<string, unknown> } }
+    const body = JSON.parse(rawBody ?? '') as { method?: string; params?: { name?: unknown; arguments?: unknown; _meta?: Record<string, unknown> } }
     const meta = body.params?._meta
     const declared = meta?.[sdk.CLIENT_CAPABILITIES_META_KEY] as Parameters<Sdk['getUiCapability']>[0] | undefined
     const ui = declared === undefined ? undefined : sdk.getUiCapability(declared)
+    const name = body.params?.name
     return {
       awaiting: body.method === 'tools/call' && meta?.[AWAIT_META] === true,
       renders:  declared === undefined || (ui !== undefined && (ui.mimeTypes?.includes(sdk.RESOURCE_MIME_TYPE) ?? true)),
+      called:   body.method === 'tools/call' && typeof name === 'string'
+        ? { name, args: isRecord(body.params?.arguments) ? body.params.arguments : {} }
+        : null,
     }
-  } catch { return { awaiting: false, renders: true } }
+  } catch { return { awaiting: false, renders: true, called: null } }
+}
+
+/** The tool a `tools/call` names, as the body says it, before the SDK reads it. */
+interface CalledTool {
+  name: string
+  args: Record<string, unknown>
+}
+
+/** Which filter kept a tool from this caller, in the order `answer()` applies them. */
+type WithheldBy = 'level' | 'scope' | 'narrow' | 'accept'
+
+/** The tool named `name` that this caller was not offered, and what withheld it; null for a name no tool has. */
+function withheldFrom(
+  name:     string,
+  byLevel:  Tool[],
+  ranked:   Tool[],
+  scoped:   Tool[],
+  narrowed: Tool[],
+): { tool: Tool; by: WithheldBy } | null {
+  const named = (list: Tool[]) => list.find(t => t.name === name)
+  const above = named(byLevel)
+  if (above) return { tool: above, by: 'level' }
+  const tool = named(ranked)
+  if (!tool) return null
+  return { tool, by: !named(scoped) ? 'scope' : !named(narrowed) ? 'narrow' : 'accept' }
+}
+
+/**
+ * `accept` as `answer()` reads it. A word that is no class is refused rather
+ * than dropped: a typo would withhold every tool of the class it meant, and the
+ * agent would read the shorter list as everything the app does.
+ */
+function acceptOf(accept: unknown): ReadonlySet<ToolClass> | null {
+  if (accept === undefined) return null
+  if (!Array.isArray(accept) || accept.some(c => !(TOOL_CLASSES as readonly unknown[]).includes(c)))
+    throw new TypeError(`[mcp] answer(): accept is a list of tool classes (${TOOL_CLASSES.join(', ')}), got ${JSON.stringify(accept)}`)
+  return new Set(accept as ToolClass[])
 }
 
 /**
@@ -620,11 +706,15 @@ function register(sdk: Sdk, server: McpServer, app: App, tool: Tool, user: unkno
     // so an agent corrects and retries. Passing a pass-through validator is
     // the one-owner answer and is an open question, not an oversight.
     ...(tool.input.schema ? { inputSchema: sdk.fromJsonSchema(tool.input.schema as never) } : {}),
+    _meta: { [CLASS_META]: tool.class } as Record<string, unknown>,
   }
   const handler = async (args: unknown, ctx: HandlerCtx) => run(app, tool, args, user, call, ctx)
   if (view === null) server.registerTool(tool.name, config, handler as never)
-  else sdk.registerAppTool(server, tool.name, { ...config, _meta: { ui: { resourceUri: view } } }, handler as never)
+  else sdk.registerAppTool(server, tool.name, { ...config, _meta: { ...config._meta, ui: { resourceUri: view } } }, handler as never)
 }
+
+/** The `_meta` key a listed tool's class rides under (`FJS-D2433`). */
+const CLASS_META = 'frontierjs/class'
 
 function describeTool(tool: Tool): string {
   const subject = tool.model ?? tool.service
@@ -691,7 +781,7 @@ async function run(app: App, tool: Tool, args: unknown, user: unknown, call: Cal
       model: (tool.model ?? undefined) as string, service: tool.service,
     }, db))
     const result = appDb ? withhold(appDb) : await app.withDb(withhold)
-    await recordCall(app, call.trail, tool, a, user, { outcome: 'done', result })
+    await recordCall(app, call, tool, a, user, { outcome: 'done', result })
     const answer: CallResult = { content: [{ type: 'text', text: JSON.stringify(result ?? null) }] }
     // `result` is already the wire shape -- `app.service()` unwrapped it as the
     // socket's `service_result` is unwrapped, a list keeping its envelope and a
@@ -714,7 +804,7 @@ async function run(app: App, tool: Tool, args: unknown, user: unknown, call: Cal
   } catch (err) {
     const body = await refusalBody(app, tool, err)
     const code = body.code ?? 500
-    await recordCall(app, call.trail, tool, a, user, {
+    await recordCall(app, call, tool, a, user, {
       outcome: code === 401 || code === 403 ? 'refused' : code < 500 ? 'rejected' : 'failed',
       code, ...(code < 500 ? { message: body.message } : {}),
     })
@@ -793,11 +883,11 @@ function trailOf(db: unknown, accessorOf: (model: string) => string): string | n
  */
 async function recordCall(
   app:   App,
-  trail: string | null,
+  { trail, via }: Pick<CallScope, 'trail' | 'via'>,
   tool:  Tool,
   a:     Record<string, unknown>,
   user:  unknown,
-  how:   { outcome: Outcome; result?: unknown; code?: number; message?: string },
+  how:   { outcome: Outcome; result?: unknown; code?: number; message?: string; withheld?: WithheldBy },
 ): Promise<void> {
   if (!trail) return
   const data    = tool.method === 'create' ? a : (a.data && typeof a.data === 'object' ? a.data as Record<string, unknown> : {})
@@ -822,7 +912,9 @@ async function recordCall(
           ...(list ? { count: list.length } : {}),
           ...(how.code ? { code: how.code } : {}),
           ...(how.message ? { message: how.message } : {}),
+          ...(how.withheld ? { withheld: how.withheld } : {}),
           ...(key ? { key } : {}),
+          ...(via ? { via } : {}),
         },
       })
     })

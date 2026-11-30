@@ -27,6 +27,14 @@ export type ContentBlock = AssistantBlock | ToolResultBlock
 
 export interface Message { role: Role; content: string | ContentBlock[] }
 
+/**
+ * A note the host puts between turns (the page, the date): a `system` message
+ * inside `messages`, after a user-side message, so what changes per turn stays
+ * after the cached prefix. The API takes it as text only and never first; the
+ * top-level `system` is where a conversation's standing instructions go.
+ */
+export interface SystemMessage { role: 'system'; content: string }
+
 export interface Tool {
   name:           string
   description?:   string
@@ -42,7 +50,7 @@ export type ToolChoice = { type: 'auto' | 'any' | 'none'; disable_parallel_tool_
 export interface MessagesRequest {
   model:           string
   max_tokens:      number
-  messages:        Message[]
+  messages:        (Message | SystemMessage)[]
   system?:         string | TextBlock[]
   tools?:          (Tool | ServerTool)[]
   tool_choice?:    ToolChoice

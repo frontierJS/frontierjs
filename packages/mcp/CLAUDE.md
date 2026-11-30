@@ -12,8 +12,9 @@ spoken to an agent.
 ```
 index.ts                     the public surface — projectTools, resolveModel, the types
 src/projection.ts            which tools a standing sees, and what decided each
-src/plugin.ts                mcp — the endpoint mounted inside the running API, and `app.mcp.answer(request, user)`,
-                               the same request answered as a named principal (devtools' `/api/mcp`, `FJS-D1428`)
+src/plugin.ts                mcp — the endpoint mounted inside the running API, and `app.mcp.answer(request, user, { via, accept })`,
+                               the same request answered as a named principal (devtools' `/api/mcp`, `FJS-D1428`;
+                               Lackey's tools, `FJS-D2439`)
 src/await.ts                 hold an awaited call until the jobs its correlation id names are terminal (FJS-D406)
 src/breadcrumbs.ts           what a one-row answer offers next — the caller's own tools, narrowed by the row (FJS-D398)
 src/client/                  `@frontierjs/mcp/client` — the terminal client's half,
@@ -28,6 +29,7 @@ src/client/                  `@frontierjs/mcp/client` — the terminal client's 
   index.ts                     held here until the CLI package is named (IDEAS/app-cli.md)
 test/projection.test.ts      the rules, against test/fixtures/shop.lite
 test/plugin.test.ts          the endpoint inside a real Junction app on a real port
+test/via.test.ts             `answer()`'s `via` and `accept`: the trail row, the withheld classes, the refused row; nothing on the wire sets either
 test/principal-standing.test.ts  the standing a membership resolver answers
 test/await.test.ts           the wait over a reader and a clock of its own
 test/breadcrumbs.test.ts     breadcrumbs against the real fixture and the real projection
@@ -47,7 +49,11 @@ says how).
 the boundary reads: the service's method selection (`describe().methods`, already
 applied), the model's `@@gate`, a declared transition's `gate` from `x-transitions`,
 and a method's declared `gate:` (`describe().methodGates`) — which over no model
-grades a CRUD verb too, as junction enforces it (`FJS-D408`). `@system` is not an
+grades a CRUD verb too, as junction enforces it (`FJS-D408`). A method's declared
+`ai:` (`describe().methodClasses`, `FJS-D2433`) sets each tool's `class`, which is
+not an input to who sees it: `defaultClass` supplies `read` for find/get/aggregate,
+`approve` for the other writes, `never` for `remove`, a transition and a custom
+method. `@system` is not an
 input: it says whose decision a transition is, and the method lifting it keeps the gate
 (`FJS-D150`).
 
@@ -108,6 +114,18 @@ is not must never be added to make a list look complete.
   dispatch; reading it anywhere else is a bet on the SDK keeping the async chain.
   And an awaited call is answered as a stream (`enableJsonResponse: false`), or
   Bun's idle timeout cuts a hold longer than ten seconds with nothing said.
+- **`via` is `answer()`'s third argument and nothing else.** It lands in the
+  trail row as `meta.via` and is informational: the transport stays `'mcp'`,
+  so a hook cannot be told apart by it. Read off a header, `_meta` or the body,
+  any client could pass its calls off as Lackey's in the operator's reading of
+  the trail (`FJS-D2439`).
+- **`accept` withholds, it never grants, and only `answer()`'s third argument
+  sets it.** Absent, every tool of the caller's standing is offered whatever its
+  class, which is what an outside client gets (Q16 A); `tools/list` only
+  publishes the class as `_meta['frontierjs/class']`. A tool withheld by level,
+  scope, `narrow` or `accept` and then called is the SDK's unknown-tool answer
+  plus one `refused` row with `meta.withheld` naming which; a name no tool has
+  writes nothing, so the row is no oracle and the wire answer is the same.
 - **This is an affordance** (Invariant 6). Nothing here is a boundary, and no
   caller of it may treat it as one.
 - **There is no `app.db` under `tenancy { strategy database }`.** One

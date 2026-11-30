@@ -37,8 +37,8 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `IAuth.verifySession(token)` | `packages/junction/src/auth/types.ts` | 11 |
 | `mount(label, Component, {props, root})` | `packages/mesa/src/runtime.js` | 11 |
 | `app.principal()` | `packages/junction/src/core/app.ts` | 9 |
+| `announce()` | `packages/junction/src/transport/channels.ts` | 9 |
 | `$setAuth(user)` | `packages/litestone/src/core/client.js` | 8 |
-| `announce()` | `packages/junction/src/transport/channels.ts` | 8 |
 | `db.$checkWhere(accessor, where)` | `packages/litestone/src/core/client.js` | 7 |
 | `db.$checkOrderBy(accessor, orderBy)` | `packages/litestone/src/core/client.js` | 7 |
 | `app.conduit.mirror(claim)` | `packages/conduit/src/mirror.ts` | 7 |
@@ -151,7 +151,7 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `client.setCallHeader(name, value)` | `packages/junction/src/client/index.ts` | yes | — |
 | `x-frontier-build` | `packages/junction/src/core/build-id.ts` | mentioned | — |
 | `wsSend()` / `flushSendQueue()` | `packages/junction/src/transport/send-queue.ts` | yes | 2 |
-| `announce()` | `packages/junction/src/transport/channels.ts` | yes | 8 |
+| `announce()` | `packages/junction/src/transport/channels.ts` | yes | 9 |
 | `createJunctionClient()` / `client.resource(name)` | `packages/junction/src/client/index.ts` | yes | — |
 | `connectApp()` / `createResource(name, { app })` | `packages/sierra/src/resource/index.js` | yes | 1 |
 | `resource.save(data, { mode })` | `packages/sierra/src/resource/resource.js` | yes | 18 |

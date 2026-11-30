@@ -440,6 +440,7 @@ describe('@@exclude(…, where:) — FJS-1569', () => {
     const e = await refusal(sys.leaveRequest.update({ where: { id: leave.id }, data: { status: 'approved' } }))
     expect(e?.name).toBe('OverlapConflictError')
     expect(e.with.model).toBe('Shift')
+    expect([e.model, e.id]).toEqual(['LeaveRequest', leave.id])
     db.$close()
   })
 })
@@ -619,6 +620,168 @@ describe('a soft-deleted parent holds no time through @from — FJS-2902', () =>
     const gym = await sys.shift.create({ data: { startLocal: at(9), endLocal: at(12) } })
     await sys.assignment.create({ data: { personId: 1, shiftId: gym.id } })
     const clash = await sys.shift.create({ data: { startLocal: at(10), endLocal: at(11) } })
+    expect((await refusal(sys.assignment.create({ data: { personId: 1, shiftId: clash.id } })))?.name).toBe('OverlapConflictError')
+    await sys.shift.remove({ where: { id: gym.id } })
+    await sys.assignment.create({ data: { personId: 1, shiftId: clash.id } })
+    expect((await refusal(sys.shift.restore({ where: { id: gym.id } })))?.name).toBe('OverlapConflictError')
+    db.$close()
+  })
+})
+
+// A roster graded per person per day, where the day is the Shift's: the key is
+// read through the same to-one @from the range is, so a Shift moved to another
+// day takes its people with it and is graded there (FJS-D2443).
+const DAY_ROSTER = `
+  scope personDay(personId, dayId)
+
+  model Day {
+    id     Int     @id @default(autoincrement())
+    events Event[]
+    shifts Shift[]
+    @@allow(all, true)
+  }
+
+  model Event {
+    id     Int     @id @default(autoincrement())
+    dayId  Int
+    day    Day     @relation(fields: [dayId], references: [id])
+    shifts Shift[]
+    @@allow(all, true)
+  }
+
+  model Shift {
+    id          Int          @id @default(autoincrement())
+    eventId     Int
+    event       Event        @relation(fields: [eventId], references: [id])
+    dayId       Int
+    day         Day          @relation(fields: [dayId], references: [id])
+    startLocal  String       @time
+    endLocal    String       @time
+    assignments Assignment[]
+    @@allow(all, true)
+  }
+
+  model Assignment {
+    id         Int    @id @default(autoincrement())
+    personId   Int
+    shiftId    Int
+    shift      Shift  @relation(fields: [shiftId], references: [id])
+    dayId      Int    @from(shift, dayId)
+    startLocal String @time @from(shift, startLocal)
+    endLocal   String @time @from(shift, endLocal)
+    @@exclude(personDay, range: [startLocal, endLocal])
+    @@allow(all, true)
+  }
+`
+
+async function openDayRoster() {
+  const { createClient } = await import('../src/index.js')
+  const db = (await createClient({ db: ':memory:', schema: DAY_ROSTER })) as any
+  const sys = db.asSystem()
+  const mon = await sys.day.create({ data: {} })
+  const tue = await sys.day.create({ data: {} })
+  const ev  = await sys.event.create({ data: { dayId: mon.id } })
+  const shift = (dayId: number, startLocal: string, endLocal: string) =>
+    sys.shift.create({ data: { eventId: ev.id, dayId, startLocal, endLocal } })
+  return { db, sys, mon, tue, shift }
+}
+
+describe('a scope key read through a to-one @from — FJS-4731', () => {
+  test('a to-one @from over a stored parent column is a key', () => {
+    expect(errorsOf(DAY_ROSTER)).toEqual([])
+  })
+
+  test('an aggregate @from key, a chain of @froms and an unstored parent column are refused by name', () => {
+    const aggregate = errorsOf(DAY_ROSTER.replace('dayId      Int    @from(shift, dayId)', 'dayId      Int    @from(Shift, count: true)'))
+    expect(aggregate.some(e => e.includes("serializes on 'dayId', which is @from"))).toBe(true)
+    const chain = errorsOf(DAY_ROSTER
+      .replace('    dayId       Int\n    day         Day          @relation(fields: [dayId], references: [id])\n', '    dayId       Int @from(event, dayId)\n')
+      .replace('    shifts Shift[]\n    @@allow(all, true)\n  }\n\n  model Event', '    @@allow(all, true)\n  }\n\n  model Event'))
+    expect(chain.some(e => e.includes("serializes on 'dayId'") && e.includes('Shift.dayId') && e.includes('FJS-D911'))).toBe(true)
+    const unstoredParent = errorsOf(DAY_ROSTER.replace('    endLocal    String       @time\n    assignments', '    endLocal    String       @time\n    slot        Int          @transient\n    assignments')
+      .replace('dayId      Int    @from(shift, dayId)', 'dayId      Int    @from(shift, slot)'))
+    expect(unstoredParent.some(e => e.includes("serializes on 'dayId'") && e.includes('Shift.slot'))).toBe(true)
+  })
+
+  test('an overlap on the same day is refused; the same hours on another day and a 12:00 hand-off are not', async () => {
+    const { db, sys, mon, tue, shift } = await openDayRoster()
+    const gym  = await shift(mon.id, '09:00', '12:00')
+    const pool = await shift(mon.id, '12:00', '15:00')
+    const late = await shift(mon.id, '11:00', '13:00')
+    const next = await shift(tue.id, '09:00', '12:00')
+    await sys.assignment.create({ data: { personId: 1, shiftId: gym.id } })
+    await sys.assignment.create({ data: { personId: 1, shiftId: pool.id } })
+    await sys.assignment.create({ data: { personId: 1, shiftId: next.id } })
+    const e = await refusal(sys.assignment.create({ data: { personId: 1, shiftId: late.id } }))
+    expect(e?.name).toBe('OverlapConflictError')
+    await sys.assignment.create({ data: { personId: 2, shiftId: late.id } })
+    expect(await sys.assignment.count()).toBe(4)
+    db.$close()
+  })
+
+  test("a Shift's hours moved onto an overlap are refused", async () => {
+    const { db, sys, mon, shift } = await openDayRoster()
+    const gym  = await shift(mon.id, '09:00', '12:00')
+    const pool = await shift(mon.id, '12:00', '15:00')
+    await sys.assignment.create({ data: { personId: 1, shiftId: gym.id } })
+    await sys.assignment.create({ data: { personId: 1, shiftId: pool.id } })
+    expect((await refusal(sys.shift.update({ where: { id: gym.id }, data: { endLocal: '13:00' } })))?.name).toBe('OverlapConflictError')
+    db.$close()
+  })
+
+  test("a Shift moved to a day where its person already overlaps is graded under the new day", async () => {
+    const { db, sys, mon, tue, shift } = await openDayRoster()
+    const gym  = await shift(mon.id, '09:00', '12:00')
+    const busy = await shift(tue.id, '10:00', '11:00')
+    const free = await shift(tue.id, '13:00', '14:00')
+    await sys.assignment.create({ data: { personId: 1, shiftId: gym.id } })
+    await sys.assignment.create({ data: { personId: 1, shiftId: busy.id } })
+    const e = await refusal(sys.shift.update({ where: { id: gym.id }, data: { dayId: tue.id } }))
+    expect(e?.name).toBe('OverlapConflictError')
+    expect((await sys.shift.findUnique({ where: { id: gym.id } })).dayId).toBe(mon.id)
+    // The same move with no overlap on the new day lands.
+    await sys.shift.update({ where: { id: free.id }, data: { dayId: mon.id } })
+    expect((await sys.shift.findUnique({ where: { id: free.id } })).dayId).toBe(mon.id)
+    db.$close()
+  })
+
+  test('updateMany and select:false on the parent column are graded as the range-end path is', async () => {
+    const { db, sys, mon, tue, shift } = await openDayRoster()
+    const gym  = await shift(mon.id, '09:00', '12:00')
+    const busy = await shift(tue.id, '10:00', '11:00')
+    await sys.assignment.create({ data: { personId: 1, shiftId: gym.id } })
+    await sys.assignment.create({ data: { personId: 1, shiftId: busy.id } })
+    expect((await refusal(sys.shift.updateMany({ where: { id: gym.id }, data: { dayId: tue.id } })))?.name).toBe('OverlapConflictError')
+    expect((await refusal(sys.shift.update({ where: { id: gym.id }, data: { dayId: tue.id }, select: false })))?.name).toBe('OverlapConflictError')
+    expect((await sys.shift.findUnique({ where: { id: gym.id } })).dayId).toBe(mon.id)
+    db.$close()
+  })
+
+  test("an Assignment moved to another Shift is graded under that Shift's day", async () => {
+    const { db, sys, mon, tue, shift } = await openDayRoster()
+    const gym  = await shift(mon.id, '09:00', '12:00')
+    const busy = await shift(tue.id, '10:00', '11:00')
+    const late = await shift(tue.id, '13:00', '14:00')
+    await sys.assignment.create({ data: { personId: 1, shiftId: busy.id } })
+    const b = await sys.assignment.create({ data: { personId: 1, shiftId: late.id } })
+    await sys.assignment.update({ where: { id: b.id }, data: { shiftId: gym.id } })
+    expect((await refusal(sys.shift.update({ where: { id: gym.id }, data: { dayId: tue.id } })))?.name).toBe('OverlapConflictError')
+    db.$close()
+  })
+
+  // A key read off a soft-deleted parent would still be a day, so the
+  // cancelled Shift's people would keep refusing every other shift that day.
+  test('a soft-deleted Shift gives its Assignments no key; restoring it regrades', async () => {
+    const { createClient } = await import('../src/index.js')
+    const schema = DAY_ROSTER
+      .replace('    endLocal    String       @time\n    assignments Assignment[]\n', '    endLocal    String       @time\n    deletedAt   DateTime?\n    assignments Assignment[] @keep\n    @@softDelete\n')
+    const db = (await createClient({ db: ':memory:', schema })) as any
+    const sys = db.asSystem()
+    const mon = await sys.day.create({ data: {} })
+    const ev  = await sys.event.create({ data: { dayId: mon.id } })
+    const gym   = await sys.shift.create({ data: { eventId: ev.id, dayId: mon.id, startLocal: '09:00', endLocal: '12:00' } })
+    const clash = await sys.shift.create({ data: { eventId: ev.id, dayId: mon.id, startLocal: '10:00', endLocal: '11:00' } })
+    await sys.assignment.create({ data: { personId: 1, shiftId: gym.id } })
     expect((await refusal(sys.assignment.create({ data: { personId: 1, shiftId: clash.id } })))?.name).toBe('OverlapConflictError')
     await sys.shift.remove({ where: { id: gym.id } })
     await sys.assignment.create({ data: { personId: 1, shiftId: clash.id } })

@@ -265,12 +265,17 @@ function sweepStaleTemp(dir) {
 // Matches: import X from './foo.mesa'
 //          import { a } from "./bar.md"
 //          import * as X from './baz.mesa'
+//          import './skin.css'
 //
 // Indented too. The compiler hoists an instance script's imports to column 0
 // but prints a `<script module>` as written, trimmed as a whole, so the second
 // indented import in one was never followed and the render died on *Cannot find
 // module* for a component the build had compiled fine.
-const IMPORT_RE = /^([ \t]*import\s[\s\S]*?from\s+['"])([^'"]+)(['"])/gm
+//
+// The `from` form refuses to start where a quote follows `import`: started on a
+// side-effect line, its lazy run reaches the NEXT import's `from` and the
+// side-effect specifier is never rewritten (`FJS-4730`).
+const IMPORT_RE = /^([ \t]*import(?:\s+(?![\s'"])[\s\S]*?from\s+|\s*)['"])([^'"]+)(['"])/gm
 
 function isMesaSpecifier(spec) {
   return spec.endsWith('.mesa') || spec.endsWith('.md')

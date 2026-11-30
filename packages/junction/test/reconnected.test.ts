@@ -69,6 +69,35 @@ describe('the client can tell a first connection from a re-connection', () => {
   })
 })
 
+describe('a service proxy hears the reconnect', () => {
+
+  it('onReconnected fires per outage, and its answer stops it', () => {
+    const c: any = client()
+    const seen: any[] = []
+    const off = c.service('items').onReconnected((gap: unknown) => seen.push(gap))
+
+    c._noteConnected({})
+    expect(seen).toEqual([])
+    c._noteDisconnected()
+    c._noteConnected({})
+    expect(seen.length).toBe(1)
+    expect(typeof seen[0].downMs).toBe('number')
+
+    off()
+    c._noteDisconnected()
+    c._noteConnected({})
+    expect(seen.length).toBe(1)
+  })
+
+  it('a service frame named reconnected is not the socket coming back', () => {
+    const c: any = client()
+    let heard = 0
+    c.service('items').onReconnected(() => { heard++ })
+    c.receive({ type: 'event', event: 'items reconnected', data: {} })
+    expect(heard).toBe(0)
+  })
+})
+
 describe('a live list reloads across a reconnect', () => {
 
   it('recovers a row written while the socket was down', async () => {

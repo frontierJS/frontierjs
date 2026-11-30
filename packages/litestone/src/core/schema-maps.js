@@ -1255,10 +1255,13 @@ export function buildExclusionMap(schema, pluralize = false) {
 
       const table = modelToTableName(model, pluralize)
       const hops  = new Map()        // rel -> { parent, table, pairs, fields }
-      const reads = attr.range.map(n => {
+      // A key may be read through the relation too (`FJS-D2443`): a roster's day
+      // is the Shift's, and an Assignment holding a copy of it goes stale on the
+      // Shift's next move.
+      const through = (n) => {
         const from = field(n)?.attributes.find(a => a.kind === 'from' && a.op === 'column')
         const hop  = from ? inferToOneFrom(model, schema, from) : null
-        if (!hop || hop.error) return quoteIdent(col(n))     // validate() already named an error
+        if (!hop || hop.error) return null                   // validate() already named an error
         const pcols = columnMapFor(hop.targetModel)
         const pcol  = (f) => pcols[f] ?? f
         const ptable = modelToTableName(hop.targetModel, pluralize)
@@ -1280,8 +1283,13 @@ export function buildExclusionMap(schema, pluralize = false) {
         }
         h.fields.push(from.opValue)
         hops.set(from.rel, h)
-        return `(SELECT _to.${quoteIdent(pcol(from.opValue))} FROM ${quoteIdent(ptable)} _to WHERE ${on})`
-      })
+        return { sql: `(SELECT _to.${quoteIdent(pcol(from.opValue))} FROM ${quoteIdent(ptable)} _to WHERE ${on})`,
+                 fkFields: hop.fkFields, fkColumns: hop.fkFields.map(col),
+                 live: `EXISTS (SELECT 1 FROM ${quoteIdent(h.table)} _to WHERE ${[h.on, ...h.filters].join(' AND ')})` }
+      }
+      const reads    = attr.range.map(n => through(n)?.sql ?? quoteIdent(col(n)))
+      const keyHops  = scope.fields.map(n => through(n))
+      const keyReads = scope.fields.map((n, i) => keyHops[i]?.sql ?? quoteIdent(col(n)))
       for (const h of hops.values()) filters.push(`EXISTS (SELECT 1 FROM ${quoteIdent(h.table)} _to WHERE ${[h.on, ...h.filters].join(' AND ')})`)
 
       const s = (scopes[scope.name] ??= { name: scope.name, fields: scope.fields, members: [] })
@@ -1290,6 +1298,11 @@ export function buildExclusionMap(schema, pluralize = false) {
         table,
         keyFields:  scope.fields,
         keyColumns: scope.fields.map(col),
+        // What the grade matches a key on: the column, or the parent's column
+        // through the relation, read against the member table unaliased.
+        keyReads,
+        // Per key field, the FK a written row resolves it by, or null.
+        keyHops:    keyHops.map(k => k && { fkFields: k.fkFields, fkColumns: k.fkColumns, sql: k.sql, live: k.live }),
         idColumn:   idField ? col(idField) : null,
         range:      attr.range,
         reads,
@@ -1310,6 +1323,7 @@ export function buildExclusionMap(schema, pluralize = false) {
           table,
           keyFields:  scope.fields,
           keyColumns: scope.fields.map(col),
+          keyReads,
           fields:     h.fields,
           // [member FK column, parent column], index-aligned with refFields.
           pairs:      h.pairs,

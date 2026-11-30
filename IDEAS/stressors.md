@@ -82,6 +82,7 @@ than started.
 | 50 | **Mechanic generator** (codename gameplay) — prompts for inventing board games: a balanced draw of mechanics by the role each plays (a small core plus structural fills), a theme tied to one mechanic and a hard constraint, with lock and reroll, written up by a model, and a playtest log that grades the draw | a reference catalog no tenant owns, read by every user; weighted tags and a tension table on a many-to-many, queried at slider rate; a model call whose structured result is refused when one of four named parts is missing (the second app on FJS-4171); per-seat playtest rows aggregated into seat win rate and pair outcomes, shown beside the draw and never fed back into it (2.3 = A; FJS-4413, 4430, 4431 fixed); third-party data terms (BGG's no-AI clause) kept out of the seed by a test | `mechanic-generator.md` · #45 · #46 |
 | 51 | **Courier** (codename, provisional) — an email client: IMAP accounts synced into Litestone, threaded conversations, full-text search, a reader that renders hostile HTML safely, and compose and send through the account's own submission server | a message with no stable key, addressed by `(folder, UIDVALIDITY, UID)` and moved by the server under the client (the first mail to test `FJS-D2071`'s mirror keyed on the row's own `id`); a poller and a held connection in a plugin's `work()` that must survive a restart and a `UIDVALIDITY` change; write-back queued and replayed against message identity, never a stale UID; threads joined and merged by Message-ID rather than by a subject; sender-controlled HTML shown with no script, no network and no second pass over the sanitizer's output; attachments past a 256 KB request body; a JMAP door the gates read, so the run is graded black-box | `mail-client.md` · `packages/junction/src/mail/smtp.ts` · `conduit-gmail` · `conduit-microsoft` · `HtmlFrame.mesa` · `inbound-email.md` · `client-mailroom.md` · #23 · #40 · #43 |
 | 52 | **Keepfall** (codename, provisional) — a daily tower defense the public internet plays: one field and one list of waves a day, the same for everyone, played alone with no account until the keep falls, then a percentile among the day's players and a line to paste | one pure rules module the browser plays and the server re-runs to grade, in two JavaScript engines that must agree bit for bit; a score that is a write the server takes on nobody's word, whose validity costs CPU to decide; a principal with no account allowed one official write a day, declared on the model; a read allowed only to a reader who has written, or once the day is past; a prerendered `site/` island that still plays with its own `api/` stopped; a canvas in Mesa redrawn by a loop a headless drive gets no frames from | `crowd-tower-defense.md` · `bearer-access.md` · `example/api/src/domain/shop/cart-grant.ts` · #38 · #46 · #28 |
+| 53 | **Halofall** (named by the owner; trademark check owed) — an original flow-strategy game of orbiting worlds: every world you hold builds ships that wheel around it as a halo, you win by sending fleets and setting standing streams between worlds while the map turns, solo against bots first and two to four people from an invite link later | one integer rules module stepped in lockstep in three JavaScript engines, where Keepfall only re-runs it once; thousands of ships drawn every frame on a phone from a Mesa island; orders relayed over junction's live layer stamped a tick ahead and never simulated on the server; a desync detected by hash and named; a dropped peer rejoining by replaying the order log | `flow-strategy.md` · #52 · #46 · #38 |
 
 **#29–#40 are Phase 2** — a gap scan, none started, in § Phase 2 below the
 entries.
@@ -1908,6 +1909,46 @@ bots' median holds come out in order of skill over 30 days. 300 bot visitors
 finish inside ten seconds and the histogram equals the one computed offline. A
 forged score, an oversized input list, a second official run and a day not yet
 open are each refused by name.
+
+### 53. Halofall — one simulation in every engine, every tick
+
+*Added 2026-11-29 at the owner's request: a game in the Galcon and Auralux
+genre, taking them as inspiration and copying none of them. The owner named it
+Halofall and chose space, flick and stream both, and solo against bots first.
+The research is `flow-strategy.md`; the plan is
+`fjs-prototypes/halofall/PLAN.md`.*
+
+**The product.** Worlds ride their orbits around a star. Every world you hold
+builds ships that wheel around it in a glowing halo, and the halo's thickness
+is the garrison. A flick sends one fleet; a drawn line sets a standing stream
+that keeps carrying ships as both worlds swing. Fleets that meet in flight
+cancel ship for ship, and a world falls when its halo breaks. A match lasts a
+few minutes.
+
+**Why it is not #52.** Keepfall runs its rules twice, once in the browser and
+once on the server to grade. Halofall runs them on every peer at once, tick
+by tick, and the server only relays orders. What breaks first:
+
+- **Lockstep across three engines.** V8, SpiderMonkey and JavaScriptCore must
+  agree on every tick of a ten-minute match, with orbit positions from an
+  integer table, not `Math.sin`.
+- **Volume on a phone.** Thousands of ships stepped and drawn every frame
+  from a canvas a Mesa island owns.
+- **A live layer that carries orders and never state.** Orders stamped a tick
+  ahead, relayed by junction, simulated nowhere on the server.
+- **A desync named, not hidden.** Peers trade a state hash every 30 ticks, and
+  a mismatch ends the match with a reason and both logs.
+- **Rejoin by replay.** A dropped peer catches up from the order log.
+
+**Ideas taken from the others**: #52's agree harness and `Math` fence, and its
+bots tuning the rules before a pixel is drawn; #46's canvas in `{@attach}`;
+#38's anonymous principal for a room.
+
+**Gradable**: 100 seeded bot matches hash the same in Bun, Chromium and
+Firefox. 3,000 ships draw inside a frame. The bots rank in skill order, and no
+opening wins more than 40% of the time. Four headless peers finish a match over
+the API with equal hashes every 30 ticks, one drops and rejoins, and a forced
+desync is caught and named.
 
 ## Phase 2 — the gap scan
 

@@ -1,6 +1,6 @@
 # conduit-anthropic — state
 
-**Sink-only, drive green (53 rows).**
+**Sink-only, drive green (62 rows).**
 
 - Drive green against: the sink. Fixture: none exists (a vendor).
 - Real vendor: never called; no key in the environment. Error wording is the

@@ -1,0 +1,157 @@
+# @frontierjs/lackey
+
+The in-app agent for a FrontierJS app: a chat beside the app's pages whose model
+calls the app's services as the signed-in person. Each app names its own agent on
+screen. It is a Rig (`FJS-D630`): a model part, a Junction plugin, and later a panel.
+
+**Status: the loop, its read tools and its cost, inside the package.** The five
+tables, the install command, a plugin that checks for them, the turn loop, the
+tools and the cost are built. Each answer stores its `costMicros` (null for a
+model the connector does not price, never 0) and adds to the person's
+`LackeyUsage` row for the app's day in the `timeZone` option; `usageSummary`
+answers an answer's, a thread's, today's and the month's cost, with a count of
+unpriced answers beside each sum. A thread's model is offered the tools mcp's projection
+lists for the person, in the `read` and `draft` classes, and calls them through
+`app.mcp.answer` as that person, recorded in the audit trail as `via: 'lackey'`.
+A panel reaches it through the `lackey` service and hears its progress on the
+person's own channel. Not built: the panel. The
+plan is `IDEAS/in-app-agent.md`.
+
+**An app lets the assistant use a method by declaring its class.** `find`, `get`
+and `aggregate` are `read`. A method declared `ai: 'draft'` runs without asking:
+`methods: [{ method: 'compose', gate: 4, ai: 'draft' }]`. `create`, `patch`,
+`update` and `restore` are `approve`, and `remove`, a transition and any custom
+method that declares no class are `never`; none of those is offered yet. A call
+to a name outside the offer is answered as an unknown tool and leaves a refused
+row in the audit trail.
+
+## Install
+
+```sh
+bun add @frontierjs/lackey
+fli lackey:install
+```
+
+`fli lackey:install` appends `db/lackey.lite` (five models: `LackeyThread`,
+`LackeyMessage`, `LackeyApproval`, `LackeyUsage`, `LackeyTask`) to the app's
+`db/schema.lite` under a marker line and pushes the schema. `--db <name>` puts
+them in another database block, `--dry` shows what it would write, and
+`--no-push` skips the push. A second run, or a schema that already declares any
+of the five, appends nothing.
+
+The models are copied rather than imported because they are the app's: relate
+`userId` to your own `User`, add a tenant key. `fli check`'s
+`package-model-drift` compares the copy against the shipped file.
+
+## Wire it
+
+```ts
+import { mcp }    from '@frontierjs/mcp'
+import { lackey } from '@frontierjs/lackey'
+import { LEVELS } from '@frontierjs/junction'
+
+app.configure(mcp({ name: 'shop' }))   // first: lackey requires mcp
+app.configure(conduit())               // the loop streams through app.conduit
+app.configure(lackey({
+  db,
+  name:     'Scout',                                 // what the person sees; default 'Assistant'
+  about:    'the billing app of a small print shop', // one sentence the model reads first
+  model:    'claude-sonnet-5-5',                     // the default
+  timeZone: 'America/Chicago',                       // whose "today" the model is told; default 'UTC'
+  routes:   { invoice: '/invoices/{id}/' },          // how the model links a record
+  gate:     LEVELS.USER,                             // who may use it; default USER
+  services: { lackey: 'assistant' },                 // rename the service, or false for none
+}))
+```
+
+## The service
+
+| Call | Over HTTP | Answers |
+| --- | --- | --- |
+| threads | `GET /lackey` (`?archived=true` for the archived ones) | the person's threads, pinned first, each with `busy` |
+| thread | `GET /lackey/{id}` | `{ thread, messages, approvals, busy, usage }`: tool rows folded into the steps of the answer before (a parked call's step is `waiting`), the thread's approvals pending first, and `usageSummary` |
+| rename · pin · archive | `PATCH /lackey/{id}` with `title`, `isPinned`, `archivedAt` | the thread; an explicit `null` clears, so `{ archivedAt: null }` un-archives |
+| remove | `DELETE /lackey/{id}` | stops its turn and deletes it with its messages |
+| send | `POST /lackey`, `x-service-method: send`, `{ threadId?, text, context? }` | `{ thread, message }` at once; the turn runs detached |
+| stop | `POST /lackey`, `x-service-method: stop`, `{ threadId }` | `{ threadId, stopped }` |
+| approve | `POST /lackey`, `x-service-method: approve`, `{ approvalId }` | the approval at once; the call runs as the person, then the turn resumes detached |
+| decline | `POST /lackey`, `x-service-method: decline`, `{ approvalId }` | the approval at once; the call is answered as declined, then the turn resumes |
+
+**A call the app marks `ai: 'approve'` waits for the person.** The model is
+offered it; when it calls one, nothing runs: the turn ends `waiting` with a
+pending approval (`{ id, threadId, toolUseId, toolName, args, summary, costNote,
+status, outcome, createdAt, decidedAt }`). Approve runs it once, with the
+arguments the card showed, as the person who pressed it; a call that errors ends
+`failed`. Decline answers the model that the person said no. An approval left
+24 hours, or a new message sent instead of deciding, expires it unrun. Deciding
+another person's approval is a 404; deciding one twice, an expired one or one
+in a busy thread is a 409. The card's `summary` is an order: "Create a note",
+"Update note #12", "notes: publish #12".
+
+In development with no key, the local `claude` asks before such a call, and the
+same approval and events reach the panel while the turn stays open. Approve
+lets exactly that call, with those arguments, run once; decline tells the model
+no. A stop, or the dev server restarting, expires it.
+
+Every call acts for the signed-in person: another person's thread is a 404, an
+anonymous caller a 401, a busy thread a 409, a message over the limit a 400. No
+method is offered to the model or over the app's MCP route.
+
+**Progress goes to `lackey:user:<id>`** (`channelFor(id)`), as
+`lackey <type>` frames: `turn.started`, `text.delta`, `message.added`,
+`tool.started`, `tool.finished`, `approval.requested`, `approval.resolved`
+(each `{ approval }`), `turn.finished` (`status` includes `waiting`), `turn.error`,
+`thread.removed`. With `channels()` configured the plugin joins each signed-in
+connection to its own; the app adds no line. The events are progress only: a
+panel re-reads `GET /lackey/{id}` for the record. A turn a restart cut off
+shows its last rows, not busy, with any unanswered call marked `interrupted`.
+
+The app registers `anthropicTarget()` on its conduit. In production, a turn with
+no conduit, or no target on it, fails with a sentence naming the Anthropic key.
+
+**With no Anthropic target in development, a turn runs on your own Claude Code login.**
+That is no conduit at all, or a conduit holding only other vendors' targets.
+When `NODE_ENV` is not `production` and `@frontierjs/claude` is installed, the
+turn spawns `claude -p` (no API key, no spend) pointed at the app's tools over
+`<apiPrefix>/lackey-dev/mcp`, a route that answers only the running turn's
+one-time token, as you. The panel sees the same events and the thread the same
+rows; the price column stays empty. A conversation started this way continues
+only in development, and one started on the key only on the key: either way
+the panel says to start a new conversation. `claude` must be on `PATH`; without
+it the turn says so. A conduit with no Anthropic target does not fall back.
+
+## Mount the panel
+
+The panel ships as Mesa components and needs `@frontierjs/mesa` and
+`@frontierjs/ui`. Hand it the service proxy, not the client:
+
+```html
+<script>
+  import { getClient } from '@frontierjs/sierra/resource'
+  import LackeyPanel from '@frontierjs/lackey/resource/LackeyPanel.mesa'
+
+  const lackey = getClient().service('lackey')
+  // What the page is, sent with each message. A page showing one record adds it.
+  const context = () => ({ path: location.pathname, title: document.title })
+</script>
+
+<LackeyPanel {lackey} {context} title="Scout" />
+```
+
+It is a `Window` docked right with a launcher button while shut. `context`
+defaults to the path and the title; a record page returns
+`{ path, title, entity: { type: 'Lead', id: 12, name: 'Acme' } }`.
+`onnavigate(href, event)` hears a link clicked in a reply; unstated, the
+browser follows it, and an app with a client router calls
+`event.preventDefault()` and routes in place. `ApprovalCard.mesa` and
+`ThreadList.mesa` are exported too, for an app that lays out its own panel.
+
+The boot refuses an app whose schema lacks any of the five models, naming each
+missing one and `fli lackey:install`.
+
+## Access
+
+The package writes every row through `asSystem()`. A person reads only their
+own rows and writes none directly (`@@gate(0.8.8.8)` with an own-rows read
+policy on each model). `LackeyTask` and the `taskId` columns stay empty until
+background tasks arrive (`FJS-D2438`).

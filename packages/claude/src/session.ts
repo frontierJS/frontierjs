@@ -6,7 +6,10 @@
 // stored) through `card` and the `on*` callbacks.
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { sessionArgv } from './argv.ts'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { type SessionAgent, sessionArgv, writeMcpConfig } from './argv.ts'
 import { type Command, commandsOf, type Init, initOf, MODES, mergeCommands, type ModelChoice, modelsOf, type Usage, usageOf } from './catalog.ts'
 import { agentCall, agentEventOf, type AskEvent, readAskEvent } from './events.ts'
 import { askCard, askSummary, BadAnswer, type Card, decide, type Extra } from './permission.ts'
@@ -28,6 +31,22 @@ export type SessionEvent =
   | { type: 'hook', name: string, outcome: string | null, code: number | null, text: string }
   | { type: 'end', code: number | null, stopped: boolean }
 
+/**
+ * One complete `assistant` or `user` frame's message as the CLI wrote it: the
+ * content blocks unchanged (`tool_use` with its whole input, `tool_result` with
+ * its whole content), where the summary events keep one line. An assistant
+ * message arrives as one frame per content block, each with the message's `id`,
+ * `model` and `usage`. `agent` is the Agent call's id on a subagent's frame.
+ */
+export type SessionMessage = {
+  role:     'assistant' | 'user'
+  content:  unknown[]
+  id:       string | null
+  model?:   string
+  usage?:   Record<string, unknown>
+  agent?:   string
+}
+
 export type SessionOptions = {
   /** The folder the process runs in. */
   cwd:             string
@@ -45,7 +64,15 @@ export type SessionOptions = {
   host?:           string
   /** What the model reads for a deny, in place of the default naming the host and the tool; a person's note follows it. */
   deny?:           string
+  /**
+   * One app's MCP server and nothing else: no built-in tool, no settings file, mode
+   * `default` whatever `permissionMode` says, and no Always allow. Its headers go in
+   * a 0600 file removed when the process ends, never argv, where `ps` shows them.
+   */
+  agent?:          SessionAgent | null
   onEvent:         (e: SessionEvent) => void
+  /** Observer: each complete `assistant` and `user` message, never the echo of the host's own. A throw in it is dropped. */
+  onMessage?:      (m: SessionMessage) => void
   /** The CLI reported a permission mode other than the last one: what it says wins over what was asked. */
   onMode?:         (mode: string) => void
   /** A `system/init` that differs from the last one (init comes every turn). */
@@ -90,14 +117,27 @@ export class Session {
   private agents = new Set<string>()
 
   private o: SessionOptions
+  /** The agent's config directory, removed with the process. */
+  private dir: string | null = null
 
   constructor(o: SessionOptions) {
     this.o = o
     this.cwd = o.cwd
     this.host = o.host ?? 'host'
-    this.mode = o.permissionMode ?? null
+    this.mode = o.agent ? 'default' : o.permissionMode ?? null
     const command = o.command ?? 'claude'
-    const argv = sessionArgv({ session: o.session, permissionMode: o.permissionMode, model: o.model, effort: o.effort, allowBypass: o.allowBypass })
+    let mcpConfig: string | null = null
+    if (o.agent) {
+      this.dir = mkdtempSync(join(tmpdir(), 'frontierjs-session-'))
+      mcpConfig = writeMcpConfig(this.dir, o.agent)
+    }
+    let argv: string[]
+    try {
+      argv = sessionArgv({ session: o.session, permissionMode: o.permissionMode, model: o.model, effort: o.effort, allowBypass: o.allowBypass, agent: o.agent, mcpConfig })
+    } catch (e) {
+      this.removeConfig()
+      throw e
+    }
     const env: Record<string, string | undefined> = { ...(o.env ?? process.env) }
     // Inherited from a Claude Code session that started the host, these mislabel the child as that session.
     env.CLAUDE_CODE_ENTRYPOINT = 'sdk-ts'
@@ -124,6 +164,7 @@ export class Session {
       if (this.ended) return
       this.ended = true
       take(reader.flush())
+      this.removeConfig()
       o.onExit?.(code, signal)
       if (this.closing) return
       for (const request of this.proto.close('Claude Code exited')) o.onEvent({ type: 'answered', request, behavior: 'withdrawn' })
@@ -199,6 +240,8 @@ export class Session {
   answer(request: string, behavior: unknown, message?: unknown, extra: Extra = {}): Decision {
     const ask = this.proto.asks.get(request)
     if (!ask) throw new BadAnswer(`Claude is not waiting on request ${request.slice(0, 80)}`)
+    // An agent's rule would skip every later prompt for that tool, and each one is a call the host must approve.
+    if (this.o.agent && extra.always === true) throw new BadAnswer('an agent session takes no Always allow')
     const decision = decide(ask, behavior, message, extra, this.host, this.o.deny)
     if (!decision) throw new BadAnswer('behavior is allow or deny')
     this.proto.answer(request, decision)
@@ -208,6 +251,8 @@ export class Session {
 
   /** `set_permission_mode`: the mode the CLI reports. */
   async setMode(mode: string): Promise<string> {
+    // Any other mode lets a call the host must approve run without asking.
+    if (this.o.agent && mode !== 'default') throw new BadAnswer('an agent session stays in default mode')
     const r = (await this.proto.request('set_permission_mode', { mode })) as { mode?: unknown } | null
     return typeof r?.mode === 'string' ? r.mode : mode
   }
@@ -242,7 +287,21 @@ export class Session {
   }
 
   private cardOf(a: Ask): Card & Record<string, unknown> {
-    return { ...askCard(a), ...(this.o.card?.(a) ?? {}) }
+    return { ...askCard(a), ...(this.o.card?.(a) ?? {}), ...(this.o.agent ? { always: false } : {}) }
+  }
+
+  private removeConfig() {
+    if (!this.dir) return
+    try { rmSync(this.dir, { recursive: true, force: true }) } catch {}
+    this.dir = null
+  }
+
+  /** A host's record of the turn cannot end the stream it records. */
+  private observe(f: Frame) {
+    if (!this.o.onMessage) return
+    const m = messageOf(f)
+    if (!m) return
+    try { this.o.onMessage(m) } catch {}
   }
 
   /** Tells the host the `/` list when it differs from the last one this process gave. */
@@ -345,6 +404,7 @@ export class Session {
       o.onEvent({ type: 'hook', name: String(f.hook_name ?? f.hook_event ?? 'hook'), outcome: typeof f.outcome === 'string' ? f.outcome : null, code: typeof f.exit_code === 'number' ? f.exit_code : null, text: out.slice(0, 2000) })
       return
     }
+    this.observe(f)
     this.read(f)
     if (f.type !== 'result') return
     this.readUsage()
@@ -355,4 +415,18 @@ export class Session {
     o.onEvent({ type: 'end', code: null, stopped: this.stopped })
     this.stopped = false
   }
+}
+
+/** A complete message frame for the Observer. `stream_event` deltas are not one, and the host's own echo never gets this far. */
+export function messageOf(f: Frame): SessionMessage | null {
+  if (f.type !== 'assistant' && f.type !== 'user') return null
+  const msg = f.message as { id?: unknown, model?: unknown, usage?: unknown, content?: unknown } | undefined
+  if (!msg) return null
+  const content = typeof msg.content === 'string' ? [{ type: 'text', text: msg.content }] : Array.isArray(msg.content) ? msg.content : null
+  if (!content) return null
+  const out: SessionMessage = { role: f.type, content, id: typeof msg.id === 'string' ? msg.id : null }
+  if (f.type === 'assistant' && typeof msg.model === 'string') out.model = msg.model
+  if (f.type === 'assistant' && msg.usage && typeof msg.usage === 'object') out.usage = msg.usage as Record<string, unknown>
+  if (typeof f.parent_tool_use_id === 'string' && f.parent_tool_use_id) out.agent = f.parent_tool_use_id
+  return out
 }

@@ -22,7 +22,7 @@
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
 import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
-import { startAnthropicSink } from '../sink.ts'
+import { startAnthropicSink, MAX_BODY_BYTES } from '../sink.ts'
 import { checkReply, type Question, type Reply } from '@frontierjs/toolbelt/ask'
 import { anthropicTarget, anthropicDoor, normalizeSchema, bindSend, bindStream, createMessage, countTokens, runToolLoop, streamMessage, assemble, type AssistantBlock, type MessagesRequest, type StreamEvent } from '../src/index.ts'
 
@@ -69,7 +69,7 @@ try {
   t('forbidden.isThePolicy',  { kind: (await createMessage(bindSend(conduit, 'provider:anthropic:forbidden'), ask('x'))).error?.kind })
   const gone = await createMessage(send, ask('x', { model: 'retired-claude-2' }))
   t('retiredModel.isModelGone', { kind: gone.error?.kind, code: gone.error?.code, retryable: gone.error?.retryable })
-  const long = await createMessage(send, ask('x'.repeat(40_000)))
+  const long = await createMessage(send, ask('x'.repeat(MAX_BODY_BYTES + 1)))
   t('oversized.isTooLong', { kind: long.error?.kind, code: long.error?.code })
   await ctl.reset()
   const local = await createMessage(send, ask('x', { max_tokens: 0 }))
@@ -128,6 +128,42 @@ try {
   const noVersion = await collect(streamMessage(bindStream(conduit, 'provider:anthropic:noversion'), ask('x')))
   t('stream.withoutVersionHeaderIsRefused', { count: noVersion.length, type: noVersion[0]?.type, kind: noVersion[0]?.type === 'stream_error' ? noVersion[0].failure.kind : null, status: noVersion[0]?.type === 'stream_error' ? noVersion[0].failure.status : null })
 
+  // ── the one resend (FJS-D2326): a 429 or 529 before the first event, nothing else ──
+  const clean = (evs: StreamEvent[]) => ({ errors: evs.filter(e => e.type === 'stream_error').length, starts: evs.filter(e => e.type === 'message_start').length, last: evs[evs.length - 1]?.type, text: assemble(evs).text })
+  await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 1 } })
+  const rs1s = Date.now(), rs1 = await collect(streamMessage(link, ask('again')))
+  t('stream.rateLimitedIsSentOnceMoreAfterTheWait', { ...clean(rs1), requests: await count(), waited: Date.now() - rs1s >= 1000 })
+
+  await ctl.reset(); await ctl.arm({ overloaded: true })
+  const rs2s = Date.now(), rs2 = await collect(streamMessage(link, ask('again')))
+  t('stream.overloadedIsSentOnceMoreAfterTheDefaultWait', { ...clean(rs2), requests: await count(), waited: Date.now() - rs2s >= 1000 })
+
+  await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 1, times: 2 } })
+  const rs3 = await collect(streamMessage(link, ask('again')))
+  const rs3e = rs3[rs3.length - 1]
+  t('stream.rateLimitedTwiceIsReturnedAfterTwoRequests', { events: rs3.length, type: rs3e?.type, kind: rs3e?.type === 'stream_error' ? rs3e.failure.kind : null, status: rs3e?.type === 'stream_error' ? rs3e.failure.status : null, requests: await count() })
+
+  await ctl.reset(); await ctl.arm({ failNext: true })
+  const rs4 = await collect(streamMessage(link, ask('again')))
+  const rs4e = rs4[rs4.length - 1]
+  t('stream.serverErrorIsNotResent', { events: rs4.length, type: rs4e?.type, status: rs4e?.type === 'stream_error' ? rs4e.failure.status : null, requests: await count() })
+
+  await ctl.reset(); await ctl.arm({ dieMidStream: true })
+  const rs5 = await collect(streamMessage(link, ask('again')))
+  t('stream.droppedAfterEventsIsNotResent', { deltas: rs5.filter(e => e.type === 'content_block_delta').length, starts: rs5.filter(e => e.type === 'message_start').length, last: rs5[rs5.length - 1]?.type, requests: await count() })
+
+  await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 31 } })
+  const rs6s = Date.now(), rs6 = await collect(streamMessage(link, ask('again')))
+  const rs6e = rs6[rs6.length - 1]
+  t('stream.retryAfterOverTheCapIsNotWaited', { type: rs6e?.type, status: rs6e?.type === 'stream_error' ? rs6e.failure.status : null, requests: await count(), quick: Date.now() - rs6s < 1000 })
+
+  await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 5 } })
+  const abort = new AbortController(), rs7s = Date.now()
+  setTimeout(() => abort.abort(), 100)
+  const rs7 = await collect(streamMessage(link, ask('again'), { signal: abort.signal }))
+  const rs7e = rs7[rs7.length - 1]
+  t('stream.abortWhileWaitingSendsNoSecondRequest', { events: rs7.length, type: rs7e?.type, kind: rs7e?.type === 'stream_error' ? rs7e.failure.kind : null, requests: await count(), quick: Date.now() - rs7s < 1000 })
+
   // ── the tool loop ──────────────────────────────────────────────────────
   await ctl.reset()
   const calls: unknown[] = []
@@ -159,6 +195,25 @@ try {
     betasInBody: wired.some(r => 'betas' in JSON.parse(r.body)), fallbacks: wired.map(r => JSON.parse(r.body).fallbacks ?? null) })
   const unbeta = await createMessage(send, ask('beta', { fallbacks: 'default' }))
   t('host.fallbacksWithoutTheBetaIsRefused', { kind: unbeta.error?.kind, status: unbeta.error?.status, namesIt: (unbeta.error?.message ?? '').includes('fallbacks') })
+
+  // A note from the host rides after the person's message: accepted, and not what the echo repeats.
+  await ctl.reset()
+  const noted = await createMessage(send, ask('hello', { messages: [{ role: 'user', content: 'hello' }, { role: 'system', content: 'Today is 2026-11-29.' }] }))
+  const notedBody = JSON.parse((await seen()).requests.at(-1)!.body)
+  t('host.systemNoteAfterTheMessageIsNotTheEcho', { text: noted.message?.content[0]?.type === 'text' ? noted.message.content[0].text : noted.error?.message, roles: notedBody.messages.map((m: { role: string }) => m.role) })
+
+  // A leading note, or one that is not text, never leaves the process; the sink refuses the same two for a caller that skipped the check.
+  await ctl.reset()
+  const leads   = await createMessage(send, ask('hello', { messages: [{ role: 'system', content: 'Today is 2026-11-29.' }, { role: 'user', content: 'hello' }] }))
+  const notText = await createMessage(send, ask('hello', { messages: [{ role: 'user', content: 'hello' }, { role: 'system', content: [{ type: 'text', text: 'x' }] } as never] }))
+  const raw = async (messages: unknown) => {
+    const res = await fetch(`${sink.url}/v1/messages`, { method: 'POST', headers: { 'x-api-key': sink.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 8, messages }) })
+    return { status: res.status, message: ((await res.json()) as { error: { message: string } }).error.message }
+  }
+  const sinkLeads   = await raw([{ role: 'system', content: 'x' }, { role: 'user', content: 'hi' }])
+  const sinkNotText = await raw([{ role: 'user', content: 'hi' }, { role: 'system', content: [{ type: 'text', text: 'x' }] }])
+  t('host.systemNoteThatLeadsOrIsNotTextIsRefused', { leads: [leads.error?.kind, leads.error?.message.includes('messages.0')], notText: [notText.error?.kind, notText.error?.message.includes('messages.1')],
+    sent: (await seen()).requests.filter(r => r.path === '/v1/messages').length - 2, sink: [sinkLeads.status, sinkLeads.message.includes('messages.0'), sinkNotText.status, sinkNotText.message.includes('messages.1')] })
 
   await ctl.arm({ reply: 'refusal' })
   const declined = await createMessage(send, ask('borderline'))
@@ -330,12 +385,21 @@ process.exit(report(got, {
   'stream.deathYieldsStreamErrorAfterWhatArrived': { arrived: 1, started: true, last: 'stream_error', kind: 'stream_error', noStop: true },
   'stream.assemblesInputJsonDelta':        { stop: 'tool_use', tool: 'get_weather', input: { location: 'Paris' } },
   'stream.withoutVersionHeaderIsRefused':  { count: 1, type: 'stream_error', kind: 'refused', status: 400 },
+  'stream.rateLimitedIsSentOnceMoreAfterTheWait': { errors: 0, starts: 1, last: 'message_stop', text: 'You said: again', requests: 2, waited: true },
+  'stream.overloadedIsSentOnceMoreAfterTheDefaultWait': { errors: 0, starts: 1, last: 'message_stop', text: 'You said: again', requests: 2, waited: true },
+  'stream.rateLimitedTwiceIsReturnedAfterTwoRequests': { events: 1, type: 'stream_error', kind: 'rate_limited', status: 429, requests: 2 },
+  'stream.serverErrorIsNotResent':         { events: 1, type: 'stream_error', status: 500, requests: 1 },
+  'stream.droppedAfterEventsIsNotResent':  { deltas: 1, starts: 1, last: 'stream_error', requests: 1 },
+  'stream.retryAfterOverTheCapIsNotWaited': { type: 'stream_error', status: 429, requests: 1, quick: true },
+  'stream.abortWhileWaitingSendsNoSecondRequest': { events: 1, type: 'stream_error', kind: 'aborted', requests: 1, quick: true },
   'toolLoop.runsTwoTurnsAndSumsUsage':     { turns: 2, requests: 2, toolCalledWith: [{ location: 'Paris' }], text: 'The weather is sunny, 21C.', inputIsSum: true, outputIsSum: true, secondTurnLonger: true, messages: ['user', 'assistant', 'user', 'assistant'] },
   'toolLoop.cappedAtMaxTurns':             { kind: 'turn_limit', turns: 1, requests: 1, usageKept: true, resumable: 3 },
   'toolLoop.unknownToolIsAnErrorResult':   { turns: 2, ok: true, secondTurnCarriesError: true },
   'host.betasReachEveryCallAsAHeader':     { ok: [true, true, true], paths: ['/v1/messages', '/v1/messages', '/v1/messages/count_tokens'], header: ['server-side-fallback-2026-07-01', 'server-side-fallback-2026-07-01', 'server-side-fallback-2026-07-01'], betasInBody: false, fallbacks: ['default', 'default', null] },
   'host.fallbacksWithoutTheBetaIsRefused': { kind: 'refused', status: 400, namesIt: true },
   'host.fallbackAnswersADeclineOnAnotherModel': { without: 'refusal', with: 'end_turn', model: 'claude-opus-5-5' },
+  'host.systemNoteAfterTheMessageIsNotTheEcho': { text: 'You said: hello', roles: ['user', 'system'] },
+  'host.systemNoteThatLeadsOrIsNotTextIsRefused': { leads: ['refused', true], notText: ['refused', true], sent: 0, sink: [400, true, 400, true] },
   'host.thinkingStreamsWithItsSignature':  { types: ['thinking', 'text', 'tool_use'], thinking: 'The person asked about Paris; get_weather answers that.', signed: true, input: { location: 'Paris' } },
   'host.thinkingSentBackUnchanged':        { accepted: 'The weather is sunny.', edited: 'refused', status: 400, namesIt: true, loopTurns: 2, loopOk: true },
   'host.pauseTurnStreamsServerToolInput':  { stop: 'pause_turn', types: ['server_tool_use', 'web_search_tool_result'], query: 'plumbers in Boise', resultKept: true },

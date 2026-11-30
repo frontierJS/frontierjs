@@ -815,6 +815,18 @@ export class ServiceProxy<
     return this._client._wsCall(this.name, method, id ?? null, data ?? null, null, opts)
   }
 
+  /**
+   * Hear the socket come back after a drop. Observer.
+   *
+   * A component handed this proxy alone has no other way to learn it missed
+   * events. It is a method and not an event on this emitter: `on()` here
+   * carries the service's own frame types, which an app names, so a service
+   * event called `reconnected` would answer the same listener.
+   */
+  onReconnected(fn: (gap: { downMs: number }) => void): () => void {
+    return this._client.on('reconnected', fn)
+  }
+
   // ── Internal: receive push events from WS ────────────────────────────
 
   _receive(method: string, data: unknown): void {

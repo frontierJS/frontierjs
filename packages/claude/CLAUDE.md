@@ -25,6 +25,9 @@ caller (cli, Workbench, Basecamp, Haven's study, the loop scripts) and Lathe imp
 - **A product's words stay out of `Session`.** The host's name reaches a deny's note and the
   refusal of a request it does not serve through `host`, a deny's own wording through `deny`
   (Haven's), and a card's extra facts (Lathe's diff, Haven's input) through `card`.
+- **An `agent` session refuses Always allow and every mode but `default`.** Each prompt there is a call
+  the host must approve; a rule or `auto` would run the next one without asking. Its headers go in a
+  0600 file (`writeMcpConfig`, shared with the door), never argv.
 - **The login token is read, never refreshed** (`src/quota.ts`): a refresh rotates the refresh token
   and signs out every running `claude`. It never leaves `quota.ts` — not in a value, an error or a log;
   `loginSend` holds it inside conduit's resolver.

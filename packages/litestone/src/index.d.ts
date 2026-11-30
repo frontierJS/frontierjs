@@ -1451,11 +1451,13 @@ export declare class ForeignKeyError extends Error {
 
 /**
  * Two rows sharing a `scope`'s key overlap on their `@@exclude` range — graded
- * when the outermost write commits, over every model citing the scope. The
- * other row is named by model and id only; the caller may not be able to read it.
+ * when the outermost write commits, over every model citing the scope. `id` is
+ * the clashing row on `model`, the model the write touched; the other row is
+ * named by model and id only, since the caller may not be able to read it.
  */
 export declare class OverlapConflictError extends Error {
   model:     string
+  id:        unknown
   scope:     string
   key:       unknown
   with:      { model: string, id: unknown } | null

@@ -8,7 +8,10 @@
   //
   // The mark is a <Dot> in the status's tone, and its status word is visually
   // hidden, so the state is read as well as seen. A call still `running`
-  // pulses. Anything that is not 'running' or 'failed' is 'done'.
+  // pulses. A `waiting` call is parked on the person (an approval) and does
+  // not pulse, since nothing runs; an `interrupted` one was cut off and may or
+  // may not have run, so it reads neither failed nor done. Anything else is
+  // 'done'.
   //
   // `input` and `output` are shown as text; an object is shown as indented
   // JSON. A call with neither has nothing to open and draws as a plain row.
@@ -24,11 +27,13 @@
   import Dot  from './Dot.mesa'
   import Code from './Code.mesa'
 
-  export let calls = []   // [{ id?, name, status?, input?, output? }]
+  export let calls = []   // [{ id?, name, status?, input?, output? }]; status running|waiting|interrupted|failed|done
 
   const STATUS = {
     running: { tone: 'primary', word: 'Running' },
     done:    { tone: 'success', word: 'Done' },
+    waiting:     { tone: 'warning', word: 'Waiting' },
+    interrupted: { tone: '',        word: 'Interrupted' },
     failed:  { tone: 'danger',  word: 'Failed' },
   }
 

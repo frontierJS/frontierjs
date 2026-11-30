@@ -11,6 +11,10 @@
 // and conduit never sends a second bill (CONTRACT C5). A count is free, so
 // `countTokens` is `replayable: true` and conduit replays it itself.
 //
+// The one resend (FJS-D2326) is the vendor's refusal, never a retry of a
+// request that may have run: the door and `streamMessage` send once more on a
+// 429 or a 529, and nothing else (`resend.ts`). `createMessage` stays one attempt.
+//
 // ─── No fetch ────────────────────────────────────────────────────────────
 // `streamMessage` goes through `conduit.stream()`, which reads the SSE and
 // grades a refusal before the first event the way `send()` does (FJS-D934), so
@@ -20,7 +24,8 @@
 import { ConduitStreamError } from '@frontierjs/conduit'
 import type { ConduitChunk, ConduitError, ConduitRequest, ConduitResult, TargetDescriptor } from '@frontierjs/conduit'
 import { translate, type AnthropicFailure } from './errors.ts'
-import type { AssistantBlock, CountTokensResponse, Message, MessagesRequest, MessagesResponse, StreamEvent, ToolResultBlock, ToolUseBlock, Usage } from './types.ts'
+import { pause, resendable, RESEND_WAIT_CAP_MS, RESEND_WAIT_MS } from './resend.ts'
+import type { AssistantBlock, CountTokensResponse, MessagesRequest, MessagesResponse, StreamEvent, ToolResultBlock, ToolUseBlock, Usage } from './types.ts'
 
 export * from './types.ts'
 export * from './errors.ts'
@@ -78,11 +83,30 @@ export function anthropicTarget(opts: { ref?: string; address?: string; id?: str
 
 const refused = (message: string): AnthropicFailure => ({ kind: 'refused', message, retryable: false })
 
+/**
+ * What the API refuses about a `system` message inside `messages`, or null.
+ * Shared with the sink so the local refusal and the stand-in's 400 cannot
+ * drift: a note leads nothing (the top-level `system` does), and it is text.
+ */
+export function systemNoteProblem(messages: ReadonlyArray<{ role: string; content: unknown }>): string | null {
+  for (const [i, m] of messages.entries()) {
+    if (m.role !== 'system') continue
+    if (i === 0) return 'messages.0: a system message cannot lead the conversation; standing instructions go in the top-level `system`'
+    if (typeof m.content !== 'string') return `messages.${i}: a system message's content must be a string`
+  }
+  return null
+}
+
+/** The beta `fallbacks: 'default'` needs: sent with it in `betas`, or the API refuses `fallbacks` as an extra input. */
+export const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
+
 /** What the vendor would refuse after a round trip, refused here in our words. `null` means send it. */
 export function checkRequest(req: MessagesRequest): AnthropicFailure | null {
   if (!req.model) return refused('anthropic: a request names a model')
   if (!Number.isInteger(req.max_tokens) || req.max_tokens < 1) return refused(`anthropic: max_tokens is a positive integer, got ${req.max_tokens}`)
   if (!Array.isArray(req.messages) || req.messages.length === 0) return refused('anthropic: a request carries at least one message')
+  const note = systemNoteProblem(req.messages)
+  if (note) return refused(`anthropic: ${note}`)
   if ((req as { stream?: unknown }).stream) return refused('anthropic: `stream` is not a flag on createMessage — use streamMessage, which reads the events')
   return null
 }
@@ -153,7 +177,7 @@ export interface ToolLoopResult {
   usage:     UsageSum
   turns:     number
   /** The conversation as it stands, so a capped loop can be resumed with a larger budget. */
-  messages:  Message[]
+  messages:  MessagesRequest['messages']
 }
 
 /** `Usage` with the vendor's `null`s read as zero, so it can be added to. */
@@ -222,14 +246,40 @@ export async function runToolLoop(send: Send, req: MessagesRequest, tools: ToolT
  * event, or `stream_error`. A socket that closes before `message_stop` is
  * `stream_error` even when the close is clean: a server that dies between two
  * deltas looks to a reader like a stream that simply ended.
+ *
+ * A 429 or a 529 before the first event is sent once more (FJS-D2326), after
+ * the `retry-after` the vendor gave, so the caller sees one clean stream. A 500,
+ * a dropped socket, or anything after an event has gone out is not: it may have
+ * run and been billed, and a reader that already took text cannot take it twice.
  */
 export async function* streamMessage(stream: Stream, req: MessagesRequest, opts: { signal?: AbortSignal } = {}): AsyncGenerator<StreamEvent> {
   const bad = checkRequest(req)
   if (bad) { yield { type: 'stream_error', failure: bad }; return }
 
+  let streamed = false
+  for (let attempt = 0; ; attempt++) {
+    let refusal: AnthropicFailure | undefined
+    for await (const ev of readOnce(stream, req, opts.signal)) {
+      if (!streamed && attempt === 0 && ev.type === 'stream_error' && resendable(ev.failure)) { refusal = ev.failure; break }
+      streamed = true
+      yield ev
+    }
+    if (!refusal) return
+
+    const wait = refusal.retryAfterMs ?? RESEND_WAIT_MS
+    if (wait > RESEND_WAIT_CAP_MS) { yield { type: 'stream_error', failure: refusal }; return }
+    if (!await pause(wait, opts.signal)) {
+      yield { type: 'stream_error', failure: { kind: 'aborted', message: 'anthropic: the caller aborted while the stream waited to be sent again', retryable: false } }
+      return
+    }
+  }
+}
+
+/** One attempt: the events, ending in the vendor's terminal event or a `stream_error`. */
+async function* readOnce(stream: Stream, req: MessagesRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   try {
     const { body, headers } = wire(req)
-    const events = stream({ method: 'POST', path: '/v1/messages', body: { ...body, stream: true }, headers: { ...headers, accept: 'text/event-stream' }, signal: opts.signal })
+    const events = stream({ method: 'POST', path: '/v1/messages', body: { ...body, stream: true }, headers: { ...headers, accept: 'text/event-stream' }, signal })
     for await (const chunk of events) {
       const data = (chunk.data as { data?: unknown } | null)?.data as StreamEvent | null | undefined
       if (!data || typeof data !== 'object' || typeof (data as { type?: unknown }).type !== 'string') continue

@@ -35,6 +35,12 @@ CI runs the same engine.
 
 ## Naming & vocabulary
 
+### <a id="fjs-d2436"></a>2026-11-29 · `FJS-D2436` — Q3 — The package's noun — `lackey` (`@frontierjs/lackey`), the owner's name. Each app still names its own (Koba).
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **D** was picked over **A** (`companion` (`@frontierjs/companion`), kos's code word, which `FJS-D1036` already uses for tpm's panel. Each app names its own (Koba)), **B** (`assistant`), **C** (no package of its own: a subpath of `@frontierjs/claude` (`@frontierjs/claude/companion`), with junction, mcp and ui as optional peers. One home for everything Claude. It reverses `FJS-D2321`–`D2325`'s scope (the local program only, never the Messages API). Ten importers (cli, Basecamp, Workbench, Haven, six prototypes) would resolve a package that names the app stack).
+
+Against the recommendation (**A**): the owner named it: a Rig of its own, called lackey; companion stays kos's code word and Koba its product name.
+
 ### <a id="fjs-d2340"></a>2026-11-26 · `FJS-D2340` — Should `fli check` name a `.env` whose `AUDIT_PATH` is the old folder form `./db/audit/` — Boot's own refusal is enough, and the owner edits each `.env` by hand.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (A check rule names the line and the file form to write).
@@ -5485,6 +5491,12 @@ tests in `test/elegance-fixes.test.ts`.
 
 ## Query & write semantics (Litestone)
 
+### <a id="fjs-d2443"></a>2026-11-29 · `FJS-D2443` — May an `@@exclude` scope key be a to-one `@from`, graded and regraded as `FJS-D989` grades a range end — A scope key may be a to-one `@from(rel, column)` over a stored parent column. The ledger reads it as `FJS-D989` reads a range end (a correlated subquery through the relation's key), and a write naming the parent's column regrades its children's keys through D989's reverse edge, read AFTER the write, since a child joins the new key and only the new key can overlap. A key whose parent row is missing, soft-deleted or a template is refused, never matched on NULL. A chain of two to-one `@from`s stays refused (`FJS-D911`), so a key two hops up is still one stored copy on the middle model.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (keep the refusal. The app stores the key inside its composite foreign key (`@@unique([scheduleId, id, dayId])` on each parent, the relation naming `dayId`), so a wrong copy is a `ForeignKeyError` and a parent cannot move day while it has children. No framework change, a copy per level), **C** (B, and admit a chain of to-one `@from`s too, so the key reads Assignment → Shift → Event with no copy. Moves `FJS-D911`'s one-hop boundary for every `@from`, not only scope keys).
+
+The paper's recommendation, taken as written: it is D989's own mechanism applied to the other half of the same member row, and it removes the copy on the model that is written most (the roster's Assignment). C reopens a ruling for one caller.
+
 ### <a id="fjs-d2071"></a>2026-11-26 · `FJS-D2071` — Can a `@@mirror` model follow a row whose key the Provider changed — a file that was moved — Key the mirror on a column that does not move: `@@mirror(key: id)`. `path` is then a plain `@system` column the scan rewrites under `asSystem()`, `@@unique([libraryId, path])` stays, and `missingSince` is still derived. Cost: one sentence in `modeling.md` saying the key is the identity the row keeps, which is the Provider's id when the Provider issues one and the row's own id when it does not. The sync then matches by its own rules instead of upserting by the key, which `FJS-D1180` already says is the sync's code, and it cannot use conduit's key-matched upsert (`packages/conduit/src/mirror.ts`). That is acceptable because no connector claims a file catalog. `$mirrorKey` (`introspect.js`) and `litestone mirror exit` report `id` as the key, which the doc sentence has to cover. The move needs a litestone test, since today only a scratch probe proves it.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **D** was picked over **A** (`@@mirror` stays for Providers that issue a stable id. A file-backed catalog is ordinary `@@gate(4.8.8.8)` models with a hand-declared `missingSince`, and `modeling.md` says so where `@@mirror` is introduced. This is what the app did. Cost: the derived `@system` on every column, `missingSince` and the sync bookkeeping are written by hand, and only the gate says the model is not caller-owned), **B** (the key may be declared movable, so the sync alone may rewrite it. Cost: an option with one caller, and `asSystem()` lifts an `@immutable` it is documented not to lift. Litestone still cannot tell a move from a delete plus a create. That is the app's matcher (inode, MusicBrainz id, audio hash), so the engine gains a permission and none of the judgment), **C** (the sync writes a superseding row and the engine re-points relations to it. Cost: the engine rewrites every column that names the old row, and the row id is exactly what the app needs to keep).
@@ -9600,6 +9612,174 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2459"></a>2026-11-29 · `FJS-D2459` — Q23 — The words on an Approve card — A now, B when Paylode's 4.5 needs a cost note.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked as the recommendation qualifies it (*A now, B when Paylode's 4.5 needs a cost note*) over **B** (a method declares its card text beside `ai:`, in the service), **C** (an option, `lackey({ describe(name, args) })`).
+
+A now, as built in cardSummary: Lackey writes an imperative line from the verb and the model's name, args under it. B, card text declared beside ai:, is the way in when a method needs a cost note.
+
+### <a id="fjs-d2458"></a>2026-11-29 · `FJS-D2458` — Q27 — How a page says which record it shows — B. Built as B.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **B** was picked as the recommendation qualifies it (*B. Built as B*) over **A** (as written: a registry a page writes to and the panel reads).
+
+All of B, as built: the panel's context prop, one app-level function answering { path, title, entity? } at each send from the app's own router; a registry is a second store to keep in step.
+
+### <a id="fjs-d2457"></a>2026-11-29 · `FJS-D2457` — Q25 — How a component holding only a service proxy hears a reconnect — B. Built as B.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **B** was picked as the recommendation qualifies it (*B. Built as B*) over **A** (the panel reads the proxy's private `_client`. A rename in junction turns the re-read off with nothing thrown), **C** (the panel takes a second prop, the client).
+
+All of B, as built: ServiceProxy.onReconnected(fn) in junction's client, a method not an event because on() carries frame types an app names; a private _client read breaks silently on a rename.
+
+### <a id="fjs-d2456"></a>2026-11-29 · `FJS-D2456` — Q26 — A waiting step and an interrupted step in `ToolCalls` — `ToolCalls` gains `waiting` and `interrupted`.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **B** was picked over **A** (as built, in Lackey's adapter (`toCall` in `resource/thread.js`)).
+
+The paper's recommendation, taken as written: The two states are true of any agent's tool list, and the adapter's wording is a workaround. It is a change to `@frontierjs/ui`, so it was not made.
+
+### <a id="fjs-d2455"></a>2026-11-29 · `FJS-D2455` — Q24 — Where the approval card lives — In `packages/lackey/resource/`, built from ui's parts, and lifted to ui when a second approval flow exists.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **B** was picked over **A** (as written: a new ui component, with a name to choose).
+
+The paper's recommendation, taken as written: Nothing but Lackey's panel would use it yet, and notifications ships its bell the same way. Phase 3 is built this way.
+
+### <a id="fjs-d2454"></a>2026-11-29 · `FJS-D2454` — Q22 — What "no key set" means — `NODE_ENV` is not `production`, `@frontierjs/claude` is installed, and `app.conduit` is absent or holds no Anthropic target. An app registers the target only where it has the key.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (A, and a registered target whose key is missing also opens it), **C** (an option, `lackey({ dev: true })`, and nothing is detected).
+
+The paper's recommendation, taken as written: It needs no option. Its cost: a staging box that leaves `NODE_ENV` unset and has `claude` installed runs turns on that machine's login. C closes that.
+
+### <a id="fjs-d2453"></a>2026-11-29 · `FJS-D2453` — Q21 — How `claude` reaches the app's tools in development — Lackey mounts a route of its own, `<prefix>/lackey-dev/mcp`, outside production only. It answers one random token per turn, in process, as that turn's person, with the same `via` and `accept` a deployed turn passes. The token is in `Session`'s 0600 config file and dies with the turn.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (the app's `/mcp` with a key minted for the person per turn. The trail row then has no `via`, and every class is offered).
+
+The paper's recommendation, taken as written: Gates, classes and the trail read the same in both doors.
+
+### <a id="fjs-d2452"></a>2026-11-29 · `FJS-D2452` — Q20 — The default class of the verbs the paper does not name — `aggregate` is `read`. `update`, `restore` and `upsert` are `approve`. A transition is `never` until declared, and so is a custom method junction knows as a read (`read: true`).
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (a transition defaults to `approve`, since the schema already gates it), **C** (a `read: true` custom method defaults to `read`).
+
+The paper's recommendation, taken as written: It is kos's default-deny. `read: true` only promises the answer is not kept, and the method body could still send something.
+
+### <a id="fjs-d2451"></a>2026-11-29 · `FJS-D2451` — Q19 — A count of unpriced answers on the day row — No column. `usageSummary` counts them from the message rows.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (an `unpriced` column on `LackeyUsage`).
+
+The paper's recommendation, taken as written: The count is derivable, and a column is a second copy.
+
+### <a id="fjs-d2450"></a>2026-11-29 · `FJS-D2450` — Q18 — Approval statuses — Add `failed`: an approved call that then errors.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (add `failed` and `withdrawn` (a card dropped by Stop, or by the dev door's process ending)), **C** (as it is, with the error in `outcome`).
+
+The paper's recommendation, taken as written: Without `failed` a call that errored still reads Approved. `withdrawn` waits for 2.2, where Stop meets a pending card.
+
+### <a id="fjs-d2449"></a>2026-11-29 · `FJS-D2449` — Q17 — Who refuses and records a call the agent was not offered — Mcp. Lackey passes the classes it accepts, `app.mcp.answer(request, user, { via, accept: ['read', 'draft'] })`, and mcp withholds the others from the list, refuses a call to one, and writes the refused row. It is an in-process argument, as `via` is (`FJS-D2439`).
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (Lackey writes its own audit row).
+
+The paper's recommendation, taken as written: mcp's `recordCall` is the one writer of those rows (Invariant 4). `via` stays informational, because the refusal reads `accept`, never `via`.
+
+### <a id="fjs-d2448"></a>2026-11-29 · `FJS-D2448` — Q16 — Does a method's tool class bind every MCP client, or only Lackey — Only Lackey. The class is published on each tool, and an outside MCP client (Claude Desktop with a person's key) is offered what it is today.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (every MCP client. `remove` and every undeclared custom method leave the MCP surface of every app).
+
+The paper's recommendation, taken as written: Under B example and Basecamp lose most of their MCP tools until each method is declared, for a rule about an agent with no human approving each call. An outside host already asks its own person.
+
+### <a id="fjs-d2447"></a>2026-11-29 · `FJS-D2447` — Q15 — The options `lackey()` takes — As built.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (name the ones to drop or add).
+
+The paper's recommendation, taken as written: Each has one owner and none restates something the schema or the connector already says. kos passes all of them today.
+
+### <a id="fjs-d2446"></a>2026-11-29 · `FJS-D2446` — Q14 — An app with tenants — Out of scope for the first version. `boot()` refuses an app under `tenancy { strategy database }` by name, and `PROJECT_STATE.md` names the limit. Row tenancy read from the principal's claims is probed, not promised.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (`send` stores the tenant key on the thread, and the turn runs inside that tenant's scope), **C** (forward the headers of the `send` call to each tool call).
+
+The paper's recommendation, taken as written: Paylode and kos have no tenants. C reads transport input a second time. B is the way back in when an app with tenants wants Lackey.
+
+### <a id="fjs-d2445"></a>2026-11-29 · `FJS-D2445` — Q13 — Who joins a socket to `lackey:user:<id>` — The plugin, in `boot()`, from the socket's own session.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (the app's channels file, as notifications does).
+
+The paper's recommendation, taken as written: The channel is sent ungraded, so its name is the boundary. With B a forgotten join shows as a panel with no progress and no error.
+
+### <a id="fjs-d2444"></a>2026-11-29 · `FJS-D2444` — Q12 — Who may talk to the agent by default — USER (4), which is what kos uses.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **C** was picked over **A** (VISITOR: any signed-in person, including a sign-up that never verified its address), **B** (CREATOR (3): verified and activated. An app whose agent is for staff passes `gate: LEVELS.USER`).
+
+Against the recommendation (**B**): The owner's pick: the assistant is for people the app has graded USER, as in kos. Paylode's resolver grades every signed-in person USER, so the paper's lock-out worry does not hold there; an app that wants verified sign-ups too passes gate: LEVELS.CREATOR.
+
+### <a id="fjs-d2442"></a>2026-11-29 · `FJS-D2442` — In-app-agent 4.4 — Where does a drafted community post live in Paylode — Its own `Draft` model (community, bet, body, the evidence it cites, `postId` once logged). The agent makes one under the `draft` class without asking, and logging the real `Post` by its link stays behind Approve. `Post.url` stays required.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) step 4.4, through AskUserQuestion. **A** was picked over **B** (a `status: draft | posted` on `Post`, with `url` optional until posted).
+
+The recommendation, taken as written: a `Post` row means the post went up, and the community ledger's caps count `Post` rows. Under B every count and cap check must filter on status, and one missing filter counts a draft against a community's cap with nothing failing.
+
+### <a id="fjs-d2441"></a>2026-11-29 · `FJS-D2441` — Q11 — Does the dev door write message rows — Yes. `Session` gains an Observer (`FJS-D06` §1) of the raw `assistant` and `user` content, and Lackey writes the same `LackeyMessage` rows as the deployed loop. Lackey strips the `mcp__<server>__` prefix, because `claude` never learns a product's names. Rows in dev never rebuild a request.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (no. The thread row keeps the Claude session id, the panel shows live events, and a reload shows nothing until the next turn), **C** (no rows; on reload the panel reads Claude Code's transcript file through `readMessages`).
+
+The paper's recommendation, taken as written: The panel reads rows on reload (3.4) and Phase 1 is done when a thread reloads from rows. A keeps one shape for the panel, and the cost is one observer on `Session`. B is a panel that forgets in dev only. C is a second read path, and it reads `~/.claude` from the app server.
+
+### <a id="fjs-d2440"></a>2026-11-29 · `FJS-D2440` — Q10 — Is Lackey TypeScript or JavaScript — TypeScript, with `lackey` added to the list in the root `CLAUDE.md` and in `.claude/rules/code-style.md`. The second list also gains `claude` and `conduit-*`, which the first already names.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (plain JavaScript, as the list reads today).
+
+The paper's recommendation, taken as written: Under B the stream block, usage and tool types are restated as JSDoc or cast at each seam, so a mismatch with the connector shows up in a billed turn and not at typecheck. A keeps the kos port a move, not a rewrite. `FJS-D890` made connectors TS for the same reason: they follow the package they are modelled on.
+
+### <a id="fjs-d2439"></a>2026-11-29 · `FJS-D2439` — Q9 — How does the audit tell the agent from an outside MCP client — The caller names itself: `app.mcp.answer(request, user, { via })`. It is an in-process argument and is never read off the wire, so no client can claim it. It is informational, and the transport stays `'mcp'`.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (a new transport, `'agent'`), **C** (no tag. The thread rows are the record).
+
+The paper's recommendation, taken as written: B is a fifth `TRANSPORTS` value that every *is this call from inside* check would have to learn, which is the cost `FJS-D609` rejected. With C, the audit row alone cannot say who acted. Step 1.4 probes which audit field carries the tag, and a new column goes back to the owner.
+
+### <a id="fjs-d2438"></a>2026-11-29 · `FJS-D2438` — Q8 — Does the task table ship before Phase 5 — Yes. All five now, with `LackeyTask` unused until Phase 5.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **B** was picked over **A** (no. Four tables now. `LackeyTask` and `taskId` arrive with the Phase 5 engine, and `FJS-D2437`'s count changes to four).
+
+Against the recommendation (**A**): the owner would rather Phase 5 add no migration; the task table ships now, as FJS-D2437 counts it.
+
+### <a id="fjs-d2437"></a>2026-11-29 · `FJS-D2437` — Q5 — How does an app get the five tables — The Rig's model part: `db/lackey.lite` in the package, which `fli lackey:install` appends to the app's `db/schema.lite`, as `fli notifications:install` does with `db/notification.lite`.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (schema traits the app names, as `@@trait(AuditTrail)` does), **C** (the app copies five models from the README).
+
+The paper's recommendation, taken as written: Lackey is a Rig (`FJS-D630`): tables, a Plugin and a panel, with notifications as the precedent. B would need a probe that a trait carries relations and row policy, and C is the copy that drifts.
+
+### <a id="fjs-d2435"></a>2026-11-29 · `FJS-D2435` — Q7 — The agent in dev, without a deployed key — `claude -p` pointed at the app's `/api/mcp`, as Charter's `agent.ts` does.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **B** was picked over **A** (the agent needs a key in dev too, and tests use the sink).
+
+Against the recommendation (**A**): the owner wants dev to run on the local Claude login with no API key or spend; the cost is a second door the loop must speak, which 0.4 shapes.
+
+### <a id="fjs-d2434"></a>2026-11-29 · `FJS-D2434` — Q6 — Background tasks in the first version — No. Main turns and approvals only, and tasks arrive when kos moves (Phase 5).
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (yes, from the start).
+
+The paper's recommendation, taken as written: Paylode has no long work, and tasks are a third of `engine.ts`.
+
+### <a id="fjs-d2433"></a>2026-11-29 · `FJS-D2433` — Q4 — Where is a method's tool class declared — Beside `gate:` on the service method (`ai: 'draft'`), read by mcp's projection, with the defaults above so most methods declare nothing.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (a schema attribute on the model), **C** (an app-side table, as kos's `POLICY` is).
+
+The paper's recommendation, taken as written: The class is about a method, and a method's `gate:` is already declared there. C is the 858-line table this paper exists to stop copying. B cannot speak for a custom method.
+
+### <a id="fjs-d2430"></a>2026-11-29 · `FJS-D2430` — Where does the session door haven and workbench both copy live, given `FJS-D1786` rules out `@frontierjs/auth` — Junction: a `@frontierjs/junction/session` export, `createSessionAuth(db, { key, ttl, name })`, beside the `IAuth`, credentials and delegation junction already owns in `src/auth/`. Its contract is a fixed shape it documents: a `Session` model (`tokenHash`, `memberId`, `expiresAt`, `revokedAt`) and a `Member` model, the pair haven and workbench already share, with no model-name options. Each app keeps its `login.ts` and wraps the export in a line. Proved by a junction test of the export over a minimal schema; haven's and workbench's auth tests then cover the wrappers.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (a new small package holding only this. Cost: a package, a release and a ring entry for about 100 lines), **C** (leave both copies until a third private app takes the same door).
+
+The paper's recommendation, taken as written: junction already owns what an `IAuth` is and both copies import nothing else from the framework, so the door joins its owner without a new package.
+
+### <a id="fjs-d2428"></a>2026-11-29 · `FJS-D2428` — Q2 — What does the agent do in Paylode — All four: answer about the owner's data, coach the setup, draft posts, and do things behind an Approve card.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (read only: answer about the data and coach the setup).
+
+Against the recommendation (**B**): the owner wants drafting and approved actions in the first version, not only reading.
+
+### <a id="fjs-d2427"></a>2026-11-29 · `FJS-D2427` — Q1 — How does Paylode get a Koba-style assistant — Write this paper, then build the loop as a framework package on `conduit-anthropic` and `@frontierjs/mcp`. Paylode is the second caller, and kos moves onto it later.
+
+Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked over **B** (a thin read-only Paylode chat now, with this paper alongside), **C** (copy kos's companion into Paylode).
+
+The paper's recommendation, taken as written: C adds a fifth price table and a second loop beside kos's (Invariant 4). B grows into C tool by tool. `FJS-D2328` already put the loop in the framework.
+
 ### <a id="fjs-d2420"></a>2026-11-28 · `FJS-D2420` — How does the browser learn which methods a service offers, when `methods:` lives in api/src/services and not in the schema — An always-on `GET /_services` answering `{ name, methods }[]`, built by the one function the manifest's service list also calls (`offeredMethods()` over `svc.describe()` and `isMethodAllowed()`, so a verb answered 405 is never listed). Not filtered by caller: the gate stays the per-caller answer. Sierra reads it once per app over `client.fetch` as `resource.offers(op)`, permissive until it arrives like `x-gate`; `options()` skips a relation whose service is absent or offers no `find`; the generated edit page wraps Save in `offers('patch')` and Delete in `offers('remove')`. Cost: service names and their methods become readable to any caller, which the URLs already show.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (read the services at generation time: `fli make:scaffold` parses `methods:` and leaves the buttons out of the file. Cost: a page goes stale when `methods:` changes, and `options()` is not helped at runtime), **C** (a quiet picker: `options()` stops warning on a 404 or 405 and the page keeps both buttons. Cost: the 405 on Save stays, and *none* and *could not ask* look the same again (`FJS-570`)), **D** (a schema flag stating a model's offered verbs in the `.lite` file. Cost: a second statement of `methods:` that can disagree with the service, in the Data realm, about an API fact).
@@ -10808,6 +10988,8 @@ Asked in [`IDEAS/backups.md`](IDEAS/backups.md) § Open questions. **B** was pic
 The paper's recommendation, taken as written: It is `FJS-1020`'s precedent — a vendor key lives in a workspace — with zero existing callers moved, and per-App schedules (1.6) land under it without a second shape. Amends D1488 in its tenancy line only; the noun, the enum's removal and the `@transient` lift stand. Confidence 2.
 
 ### <a id="fjs-d1490"></a>2026-10-23 · `FJS-D1490` — Q5 — How basecamp obtains `conduit-s3` — Basecamp's own `providers/storage/s3.ts`, a LIFT of the connector's `signer.ts` and `index.ts` (target builder, put/get/head/delete/list, presign) importing `@frontierjs/toolbelt/sigv4`, the compute pattern. When D1185 flips the swap is an import line.
+
+**Status:** superseded-by [`FJS-D2429`](#fjs-d2429) — reopened as B, as this ruling said it would be once the connectors were committed: basecamp imports conduit-s3, -digitalocean, -hetzner and -cloudflare.
 
 Asked in [`IDEAS/backups.md`](IDEAS/backups.md) § Open questions. **C** was picked over **A** (Publish `@frontierjs/conduit-s3` to npm and depend on it. One `bun add`; the first connector shipped from the sibling, at 0.0.1 with one live vendor behind it, and a loose peer range silenced by the publish), **B** (Promote `conduit-s3` into `packages/`. It owns a protocol, not a vendor (`FJS-D889`), and SigV4 already lives in toolbelt — but it reverses D1185 for one package while the owner is not ready to commit the rest).
 
@@ -17976,6 +18158,12 @@ hash is the only thing keeping one component's rules off another's markup.
 
 ## Design system (`@frontierjs/css`)
 
+### <a id="fjs-d2432"></a>2026-11-29 · `FJS-D2432` — Does Invariant 13 cover a color held as data, such as haven's scene palettes — Art is content: a color is content when it is the thing drawn (a scene palette, pixels, a chart's series) and sits outside Invariant 13; it is styling when it sets how the app's own interface looks, even when held in a script variable. Nothing flags a content color, on purpose. Mixer.mesa's `<style>` theme is styling and gets an issue to move onto `@frontierjs/css` tokens.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (scenes name colors from tokens too: a haven scene palette defined as custom properties the scenes read. Cost: about 450 colors rewritten), **C** (no ruling; the checker does not fire on script data).
+
+The paper's recommendation, taken as written: a scene's palette is the picture, not a tone or a treatment, and the invariant's checker already draws the line at `<style>`.
+
 ### <a id="fjs-d2315"></a>2026-11-23 · `FJS-D2315` — How does a theme make a second hue appear on untoned components — Coin `--color-accent`, a published knob read at named use sites as `var(--color-accent, var(--color-primary))` (check/switch, step marker, tab indicator, `.kicker`). One line in a theme moves all of them; a theme that does not set it is unchanged.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Route those untoned components straight to `var(--color-secondary)`. No new noun, but every shipped theme changes (default's secondary is slate `#0f172a`), so all 17 need re-grading), **C** (Treat a second hue as markup's job (`.secondary`, Invariant 13), and fix only reachability: move `--check-accent`, `--step-accent` (and any sibling declared on its component) to use-site fallbacks, so a theme or the Swatchbook compiler sets each one. No noun, no visual change).
@@ -23680,6 +23868,14 @@ the file puts the judgement where judgement lives.
 — `packages/cli/core/checks.js`, `CLAUDE.md` Invariant 17.
 
 ## Dependencies & the ecosystem
+
+### <a id="fjs-d2429"></a>2026-11-29 · `FJS-D2429` — Does basecamp import conduit-s3, -digitalocean, -hetzner and -cloudflare in place of its own copies (`FJS-D1490` reopened as B) — Yes, all four in one change: the S3 extras move into conduit-s3 first, and one image build proves every swap.
+
+Supersedes `FJS-D1490`'s C. The proof is each dialect's existing sink-driven tests in basecamp run over the imported connector, conduit-s3's own drive covering the lifted extras (`contentMd5`, `fileMd5`, `deleteEveryVersion`, `getObjectLock`, `listObjectVersions`, `parseListing`), and the one image build.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (yes, S3 first: lift the S3 extras into conduit-s3 and swap its import, then the three compute and edge connectors one at a time), **C** (keep `FJS-D1490`'s C: basecamp keeps its copies. Cost: two copies of each dialect drift with nothing failing).
+
+Against the recommendation (**A**): the owner's pick: one change and one image build prove every swap, rather than four sittings each re-proving the build.
 
 ### <a id="fjs-d2424"></a>2026-11-28 · `FJS-D2424` — Q2. Who owns the things on the shelf — **Recommend.** Both the group and members. That is the open ground: only ToolPool.Garden does both today, and it has no queue or due dates.
 

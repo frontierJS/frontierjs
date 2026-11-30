@@ -18,7 +18,7 @@ prototype depends on it directly.
 | `readAskEvent(line)` | one parsed stream-json line → `AskEvent[]` (`session`, `status`, `delta`, `text`, `tool`, `read`/`edit`/`write`, `landed`/`refused`, `result`) |
 | `readImages(list)`, `askInput(prompt, images)` | pasted images checked, and the one stream-json message that carries them |
 | `resumeCommand(root, session)` | the `cd … && claude --resume <id>` line for a terminal |
-| `new Session(opts)` | one long-lived `sessionArgv` process in `cwd`: `send`, `stop`, `answer`, `setMode`/`setModel`/`setEffort`, `end`; every event to `onEvent` as a `SessionEvent`, a host's own card facts through `card` |
+| `new Session(opts)` | one long-lived `sessionArgv` process in `cwd`: `send`, `stop`, `answer`, `setMode`/`setModel`/`setEffort`, `end`; every event to `onEvent` as a `SessionEvent`, a host's own card facts through `card`; `onMessage`, an Observer, gets each complete `assistant` and `user` message with its blocks whole (`SessionMessage`); `agent` (`SessionAgent`) points it at one app's MCP server and nothing else, its headers in a 0600 file, mode `default` and no Always allow |
 | `Protocol`, `LineReader` | the control channel with no process: frames in, the host's requests matched by id, `can_use_tool` held until answered |
 | `decide`, `askCard`, `askSummary`, `denial` | a person's allow or deny as the `control_response` it becomes, and what a prompt's card shows |
 | `initOf`, `commandsOf`, `mergeCommands`, `modelsOf`, `usageOf`, `MODES` | what `system/init`, the `initialize` answer and `get_context_usage` say a composer can offer |

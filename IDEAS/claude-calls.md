@@ -28,6 +28,8 @@ developer's subscription and a deployed key without changing above the door.
   (one control protocol) is this plan's Phase 3.
 - `IDEAS/claude-code.md` — the Basecamp screen over `~/.claude`. Its readers are
   the ones Phase 5 moves; the screens stay where they are.
+- `IDEAS/in-app-agent.md` — job D, its own paper per `FJS-D2328`. Its 1.2 is the
+  resend 6.3 owes kos; build it once.
 
 ## The five jobs
 
@@ -409,9 +411,10 @@ read one price table.
     header for all three calls (`decision-rules`: A, the SDK's per-call shape); `assemble()`
     returns `invalidInput` as kos's `llm.ts` does. The sink signs thinking and refuses an
     edited block, an altered resume, `betas` in a body and `fallbacks` without its beta.
-  - 6.3 owes what the connector does not do and kos's `llm.ts` does: one resend on a
-    429/529/5xx/dropped connection before anything streamed (`streamMessage` never resends),
-    and its person-facing error sentences, which belong in kos.
+  - `streamMessage` resends once on a 429 or 529 before anything streamed (`FJS-D2326`,
+    built 2026-11-29 as in-app-agent 1.2). kos's `llm.ts` also resends on a 5xx and a
+    dropped connection, and loses that when it moves. 6.3 still owes its person-facing
+    error sentences, which belong in kos.
 - [ ] 6.3 kos onto the connector. It is live, so the owner picks when.
 - [ ] 6.4 ELA's Q&A chat onto the connector. It is live, so the owner picks when.
 - [ ] 6.5 Intake's clarify step off n8n's HTTP node onto `anthropicDoor`. It is Intake's

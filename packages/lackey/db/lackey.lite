@@ -1,0 +1,239 @@
+// ─── @frontierjs/lackey — the models an app owns ─────────────────────────────
+//
+// Five models: a thread, its messages, the approvals a message waits on, a
+// person's usage per day, and a background task. They are APPENDED to the
+// app's own db/schema.lite by `fli lackey:install` rather than imported, as
+// @frontierjs/notifications does with notification.lite: the app relates
+// userId to its own User, adds a tenant key under row tenancy, or puts a
+// thread on a screen, and none of that is this package's to decide.
+//
+// The database is the history. Every block sent to or received from the model
+// is a LackeyMessage row, and each request is rebuilt from the rows, so a
+// reload, a second tab or a restart sees the same thread. A column the loop
+// writes that an app's copy lacks is named by `fli check`'s
+// `package-model-drift`, not found at the first turn.
+//
+// This package is the only writer. It writes every row through asSystem(),
+// so create, update and delete are SYSTEM in each gate. A person reads their
+// own rows and writes none directly: renaming, pinning or removing a thread
+// goes through the package's service, which checks the caller and then writes
+// as the system. A person who could write a LackeyMessage row could put words
+// in the model's mouth on the next rebuild.
+//
+// Every gate is 0.8.8.8 and NOT 0.9.9.9. `9` is LOCKED, a wall asSystem()
+// does not pass either, so a 9 would stop this package writing anything.
+//
+// No row policy admits an administrator. A list of other people's
+// conversations with the agent is nobody's screen.
+//
+// This file is REAL .lite and parses standalone against a host declaring
+// `database main`.
+
+enum LackeyRole {
+  user        @label("You")
+  assistant   @label("Assistant")
+  // The tool_result blocks the loop fed back to the model. The panel shows
+  // them as the steps of the assistant turn before, never as a message.
+  tool        @label("Tool results")
+  // A line the package wrote into the thread (an approval decided, a turn
+  // failed). The model reads it on its next turn.
+  systemNote @label("Note")
+}
+
+enum LackeyApprovalStatus {
+  pending  @label("Pending")
+  approved @label("Approved")
+  declined @label("Declined")
+  // Approved, run, and the call answered an error: the person said yes and it
+  // did not happen, which "approved" would claim it did.
+  failed   @label("Failed")
+  // Past its time to live, or the person moved on before deciding. An expired
+  // approval never runs, whatever arrives for it later.
+  expired  @label("Expired")
+}
+
+// Filled from Phase 5 (FJS-D2438). Until then nothing writes a task.
+enum LackeyTaskStatus {
+  queued           @label("Queued")
+  running          @label("Running")
+  waitingApproval @label("Waiting for approval")
+  done             @label("Done")
+  failed           @label("Failed")
+  cancelled        @label("Cancelled")
+}
+
+// ─── LackeyThread — one conversation, which follows the person page to page ──
+
+model LackeyThread {
+  id              Int       @id
+  // String, not Int: @frontierjs/auth issues uuid ids. An app whose own
+  // User.id is an Int changes this to match, and baselines the drift rule to
+  // say so. No relation here: the app adds its own, as notification.lite
+  // explains.
+  userId          String
+  // From the first message, until the person renames it.
+  title           String    @trim @length(0, 200) @default("")
+  isPinned        Boolean   @default(false)
+  archivedAt      DateTime?
+  // The page the last message was sent from: { path, title, entity? }.
+  lastContext     Json?
+  lastMessageAt   DateTime?
+  // The Claude Code session the dev door resumes with `--resume` (FJS-D2441).
+  // Null on a thread the deployed loop runs. A thread that has one is a dev
+  // thread, and its rows are the panel's record only: they never rebuild a
+  // request, because the model's memory there is Claude Code's own transcript.
+  claudeSessionId String?
+  messages        LackeyMessage[]
+  approvals       LackeyApproval[]
+  tasks           LackeyTask[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@db(main)
+  @@label(title)
+  @@index([userId, lastMessageAt])
+  @@gate(0.8.8.8)
+  @@allow(read, userId == auth().id)
+}
+
+// ─── LackeyMessage — one block list sent to or received from the model ──────
+
+model LackeyMessage {
+  id         Int            @id
+  threadId   Int
+  thread     LackeyThread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  // A background task's own history, from Phase 5. Null on every main-turn
+  // row, and the rebuild of a main turn reads only those.
+  taskId     Int?
+  task       LackeyTask?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId     String
+  role       LackeyRole
+  // The readable text of the blocks, for the panel and a search.
+  content    String         @syntax(txt) @default("")
+  // The Anthropic content blocks exactly as sent or received (thinking,
+  // tool_use, tool_result). Reshaping them on the way in breaks the rebuild:
+  // a thinking block's signature or a tool_use id that no longer matches is a
+  // refused request.
+  blocks     Json?
+  // The page a user message was sent from: { path, title, entity? }.
+  context    Json?
+  // The model that answered, so the cost below can be read against the prices
+  // it ran at. Null on a user row.
+  model      String?
+  tokensIn   Int            @default(0)
+  tokensOut  Int            @default(0)
+  cacheRead  Int            @default(0)
+  cacheWrite Int            @default(0)
+  // Millionths of a dollar at the model's prices when it ran. Null where the
+  // price is unknown, never 0: costOf() answers null for an unpriced model,
+  // and a 0 here would show a paid answer as free.
+  costMicros Int?
+  createdAt  DateTime       @default(now())
+
+  @@db(main)
+  @@index([threadId, id])
+  @@index([taskId, id])
+  @@index([userId])
+  @@gate(0.8.8.8)
+  @@allow(read, userId == auth().id)
+}
+
+// ─── LackeyApproval — a write the model asked for, waiting on the person ────
+//
+// An approve-class call parks here and runs only on Approve (step 2.2).
+// messageId + toolUseId name the tool_result the decision fills in, so the
+// waiting loop resumes from the row rather than from memory a restart lost.
+
+model LackeyApproval {
+  id        Int                  @id
+  threadId  Int
+  thread    LackeyThread         @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  // From Phase 5: an approval a background task waits on.
+  taskId    Int?
+  task      LackeyTask?          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  // The tool row holding the call's placeholder tool_result, which the
+  // decision fills. No relation: the approval is the record of what was asked
+  // and outlives a rebuilt message.
+  messageId Int?
+  toolUseId String               @length(1, 200)
+  toolName  String               @length(1, 120)
+  args      Json?
+  // The Approve card's text.
+  summary   String               @syntax(txt)
+  costNote  String?
+  status    LackeyApprovalStatus @default(pending)
+  // What running it answered, in one line ("Done: ..." or "Failed: ..."). Null
+  // on a declined or expired approval, and on an approved one still running.
+  outcome   String?              @syntax(txt)
+  decidedAt DateTime?
+  createdAt DateTime             @default(now())
+
+  @@db(main)
+  @@index([threadId, status])
+  @@index([taskId])
+  @@index([userId, status])
+  @@gate(0.8.8.8)
+  @@allow(read, userId == auth().id)
+}
+
+// ─── LackeyUsage — one person's tokens and cost on one day ──────────────────
+//
+// Cost is shown, not capped: nothing refuses a turn on this row. The day is
+// the app's own calendar day, YYYY-MM-DD in the app's time zone, so "today"
+// is the day the person sees.
+
+model LackeyUsage {
+  id         Int      @id
+  userId     String
+  day        String   @length(10, 10)
+  tokensIn   Int      @default(0)
+  tokensOut  Int      @default(0)
+  cacheRead  Int      @default(0)
+  cacheWrite Int      @default(0)
+  // Millionths of a dollar over the day's priced messages.
+  costMicros Int      @default(0)
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@db(main)
+  // One row per person per day: two concurrent turns that each inserted
+  // would split the day and show half of it.
+  @@unique([userId, day])
+  @@gate(0.8.8.8)
+  @@allow(read, userId == auth().id)
+}
+
+// ─── LackeyTask — a background run the main turn started ────────────────────
+//
+// Ships empty, and stays empty until Phase 5 writes it (FJS-D2438, FJS-D2434).
+// It is here now so an app installs the set once rather than migrating a
+// sixth model in later.
+
+model LackeyTask {
+  id          Int              @id
+  threadId    Int
+  thread      LackeyThread     @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  userId      String
+  title       String           @trim @length(1, 200)
+  instruction String           @syntax(txt)
+  status      LackeyTaskStatus @default(queued)
+  result      String?          @syntax(txt)
+  error       String?          @syntax(txt)
+  steps       Int              @default(0)
+  tokensIn    Int              @default(0)
+  tokensOut   Int              @default(0)
+  costMicros  Int?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  messages    LackeyMessage[]
+  approvals   LackeyApproval[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @default(now()) @updatedAt
+
+  @@db(main)
+  @@label(title)
+  @@index([threadId])
+  @@index([userId, status])
+  @@gate(0.8.8.8)
+  @@allow(read, userId == auth().id)
+}

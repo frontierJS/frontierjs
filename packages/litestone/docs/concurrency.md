@@ -341,6 +341,15 @@ field). A delete is never graded.
   members. `scope personDay(personId, dayId)` is one key of two fields: Monday
   09:00–12:00 and Tuesday 09:00–12:00 share a person and no time, and under
   `scope person(personId)` alone they would be called an overlap.
+- **A range end or a key may be read through a to-one `@from`.** A roster's
+  Assignment holds the person and reads the rest off its Shift:
+  `dayId Int @from(shift, dayId)` and `startLocal String @time @from(shift,
+  startLocal)` under `scope personDay(personId, dayId)`. A write to the Shift's
+  hours or day regrades every person on it, under the key the write moved them
+  to (`FJS-D989`, `FJS-D2443`). An Assignment whose Shift is missing,
+  soft-deleted or a template holds no time. The parent's column must be stored:
+  an aggregate `@from`, an unstored column and a `@from` of a `@from` are
+  refused at parse (`FJS-D911`).
 - **A row outside `where:` occupies nothing**, and neither does a soft-deleted
   or template row. `@@exclude(person, range: [startsAt, endsAt], where: status
   != "cancelled")` frees a cancelled shift's hours; a write naming a field of

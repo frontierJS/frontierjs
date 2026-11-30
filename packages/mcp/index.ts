@@ -5,9 +5,9 @@
 // see, and what graded each answer.
 
 export { mcp }      from './src/plugin.ts'
-export type { McpOptions } from './src/plugin.ts'
+export type { AnswerOptions, McpOptions } from './src/plugin.ts'
 
-export { projectTools, resolveModel, schemaViews } from './src/projection.ts'
+export { projectTools, resolveModel, schemaViews, defaultClass } from './src/projection.ts'
 export type {
   Projection, Tool, Withheld, Verdict,
   ToolInput, InputSource, SchemaViews,

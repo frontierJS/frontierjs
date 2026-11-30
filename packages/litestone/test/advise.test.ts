@@ -397,6 +397,20 @@ describe('validator-on-a-column-no-caller-writes', () => {
   test('silent on an ordinary column carrying the same rule', () => {
     expect(findings(`model Order { id Int @id  total Int @gte(1) }`, ID)).toEqual([])
   })
+
+  // The parser refuses an @@exclude range end read through @from unless it
+  // carries its kind, so flagging the kind here made the one legal spelling an error.
+  test('silent on @time over a @from, the kind an @@exclude range needs', () => {
+    expect(findings(`
+      model Shift { id Int @id  startLocal String @time  endLocal String @time  assignments Assignment[] }
+      model Assignment {
+        id         Int    @id
+        shiftId    Int
+        shift      Shift  @relation(fields: [shiftId], references: [id])
+        startLocal String @time @from(shift, startLocal)
+        endLocal   String @time @from(shift, endLocal)
+      }`, ID)).toEqual([])
+  })
 })
 
 describe('value-rule-on-a-relation', () => {

@@ -41,6 +41,8 @@
 // Stop hook that blocks spends the run's turns). The workbench's REVIEWER is
 // the read-only default again.
 
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { ASK_BASH, ASK_BUDGET_USD, ASK_TOOLS, DRAW_BUDGET_USD, EDIT_TOOLS, WORK_BUDGET_USD, isEffort } from './limits.ts'
 import { MODES } from './catalog.ts'
 
@@ -81,6 +83,13 @@ export function mcpConfigOf(agent: Agent): { mcpServers: Record<string, Record<s
   const entry: Record<string, unknown> = { type: 'http', url: String(agent.url) }
   if (agent.headers && Object.keys(agent.headers).length) entry.headers = { ...agent.headers }
   return { mcpServers: { [agent.server]: entry } }
+}
+
+/** Writes `mcpConfigOf(agent)` as `mcp.json` in `dir`, readable by its owner only, and returns its path. */
+export function writeMcpConfig(dir: string, agent: Agent): string {
+  const path = join(dir, 'mcp.json')
+  writeFileSync(path, JSON.stringify(mcpConfigOf(agent)), { mode: 0o600 })
+  return path
 }
 export type Draw  = { system: string, budget?: number }
 // `permission`, `settingSources`, `mcp` and `addDirs` are the headless loops' (`scripts/headless.mjs`):
@@ -141,19 +150,36 @@ export function askArgv({ session = null, edit = null, reads = [], work = null, 
 // are what turns the project's hooks on, and without `stdio` as the prompt
 // tool AskUserQuestion and the plan tools silently vanish.
 
+/** A session pointed at one app's MCP server and nothing else: the dev door's in-app agent. */
+export type SessionAgent = Agent & {
+  /** The tools that run without asking: bare names on `server`, or `mcp__<server>__<name>`. Every other tool on it arrives as a permission prompt. */
+  allow?:  readonly string[]
+  /** `--system-prompt`: replaces Claude Code's own. */
+  system?: string | null
+}
+
 export type SessionArgvOptions = {
   session?:        string | null
   model?:          string | null
   effort?:         string | null
   permissionMode?: string | null
   allowBypass?:    boolean
+  agent?:          SessionAgent | null
+  /** The PATH of the agent's `--mcp-config` file; never inline JSON. */
+  mcpConfig?:      string | null
 }
 
 // `allowBypass` is for a host whose mode picker offers bypassPermissions: Claude
 // Code refuses a `set_permission_mode` to it unless the process was launched
 // with `--allow-dangerously-skip-permissions`, which makes the mode reachable
 // without starting in it.
-export function sessionArgv({ session = null, model = null, effort = null, permissionMode = null, allowBypass = false }: SessionArgvOptions = {}): string[] {
+//
+// AGENT drops every settings source, so no allow rule, hook or MCP server of
+// the account's reaches the app's agent, and pins `default`: under the
+// account's `auto` a call the host must approve would run without asking.
+export function sessionArgv({ session = null, model = null, effort = null, permissionMode = null, allowBypass = false, agent = null, mcpConfig = null }: SessionArgvOptions = {}): string[] {
+  // Without the file the server's headers are dropped and its calls go out unauthenticated.
+  if (agent && !mcpConfig) throw new Error('sessionArgv: an agent is passed as an mcpConfig file')
   const argv = [
     '-p',
     '--output-format',          'stream-json',
@@ -162,15 +188,34 @@ export function sessionArgv({ session = null, model = null, effort = null, permi
     '--permission-prompt-tool', 'stdio',
     '--include-partial-messages',
     '--include-hook-events',
-    '--setting-sources',        'user,project,local',
+    '--setting-sources',        agent ? '' : 'user,project,local',
     '--replay-user-messages',
   ]
+  if (agent && mcpConfig) {
+    argv.push('--strict-mcp-config', '--mcp-config', mcpConfig, '--tools', '')
+    const rules = agentRules(agent)
+    if (rules.length) argv.push('--allowedTools', ...rules)
+    argv.push('--permission-mode', 'default')
+    if (agent.system) argv.push('--system-prompt', String(agent.system))
+  }
   if (model) argv.push('--model', String(model))
   if (effort && isEffort(effort)) argv.push('--effort', effort)
-  if (permissionMode && (MODES as readonly string[]).includes(permissionMode)) argv.push('--permission-mode', permissionMode)
-  if (allowBypass) argv.push('--allow-dangerously-skip-permissions')
+  if (!agent && permissionMode && (MODES as readonly string[]).includes(permissionMode)) argv.push('--permission-mode', permissionMode)
+  if (!agent && allowBypass) argv.push('--allow-dangerously-skip-permissions')
   if (session && SESSION_ID.test(String(session))) argv.push('--resume', String(session))
   return argv
+}
+
+// A rule naming another server or a built-in would allow nothing here, so it is refused rather than passed on silently.
+function agentRules(agent: SessionAgent): string[] {
+  if (!agent.server) throw new Error('sessionArgv: an agent names its MCP server')
+  const prefix = `mcp__${agent.server}__`
+  return (agent.allow ?? []).map((rule) => {
+    const r = String(rule).trim()
+    if (r.startsWith(prefix) && /^[\w-]+$/.test(r.slice(prefix.length))) return r
+    if (/^[\w-]+$/.test(r) && !r.startsWith('mcp__')) return prefix + r
+    throw new Error(`sessionArgv: "${r.slice(0, 80)}" is not a tool on ${agent.server}`)
+  })
 }
 
 function askFlags({ session, edit, reads = [], work, agent, draw, answer, bash, budget, fork }: AskProfile & { fork: boolean }): string[] {

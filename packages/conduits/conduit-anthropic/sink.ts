@@ -14,7 +14,9 @@
 // `{ dieMidStream }` to close the socket after the first delta, `{ chop }` to
 // send the next stream as two reads cut mid-frame. `rateLimit`
 // takes `times` (default 1) and may omit `retryAfter`; `{ reply }` is 'refusal',
-// 'max_tokens', 'prose' or 'pause' for the next answer only. A request carrying
+// 'max_tokens', 'prose' or 'pause' for the next answer only; `{ toolUse: { name,
+// input } }` answers the next request with that call, whatever tools it offers,
+// so a host can be driven to call a tool it was never offered. A request carrying
 // `output_config.format` is answered with JSON built from its schema, and is
 // refused 400 where the real API refuses the schema (an open object, a bound).
 //
@@ -32,8 +34,9 @@
 // cache survives a reset because the drive's cache rows span two calls.
 //
 // It does NOT pretend to be a model: a model id starting `retired-` is the
-// 404, a body over 32 KiB is the 413, and a token is four characters.
+// 404, a body over 32 MiB is the 413, and a token is four characters.
 
+import { FALLBACK_BETA, systemNoteProblem } from './src/index.ts'
 import type { AssistantBlock, ContentBlock, MessagesRequest, MessagesResponse, StreamEvent, Usage } from './src/types.ts'
 
 export interface AnthropicSinkOptions {
@@ -44,8 +47,9 @@ export interface AnthropicSinkOptions {
   forbiddenKey?: string
 }
 
-export const MAX_BODY_BYTES = 32 * 1024
-export const FALLBACK_BETA  = 'server-side-fallback-2026-07-01'
+// The real API's Messages limit. A smaller one refuses an app's whole tool list,
+// which the real API takes, so a drive of a real app fails on the fake alone.
+export const MAX_BODY_BYTES = 32 * 1024 * 1024
 /** The model a declined request is re-run on when it asked for `fallbacks`. */
 export const FALLBACK_MODEL = 'claude-opus-5-5'
 
@@ -104,7 +108,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
   const KEY       = opts.key ?? 'sk-ant-dev'
   const FORBIDDEN = opts.forbiddenKey ?? 'sk-ant-forbidden'
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
-  const disarmed = () => ({ lost: false, rateLimit: null as null | { retryAfter?: number; times?: number }, overloaded: false, failNext: false, dieMidStream: false, chop: false, reply: null as null | 'refusal' | 'max_tokens' | 'prose' | 'pause' })
+  const disarmed = () => ({ lost: false, rateLimit: null as null | { retryAfter?: number; times?: number }, overloaded: false, failNext: false, dieMidStream: false, chop: false, reply: null as null | 'refusal' | 'max_tokens' | 'prose' | 'pause', toolUse: null as null | { name: string; input?: unknown } })
   const armed = disarmed()
   const cache = new Set<string>()
   /** signature → the thinking it signed. */
@@ -130,6 +134,10 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
   /** The canned answer. Decides between a `tool_use` turn and the echo. */
   function answer(req: MessagesRequest): { content: AssistantBlock[]; stop_reason: MessagesResponse['stop_reason']; stop_details?: MessagesResponse['stop_details']; model?: string } {
     const mode = armed.reply; armed.reply = null
+    const scripted = armed.toolUse; armed.toolUse = null
+    if (scripted) return { stop_reason: 'tool_use', content: [
+      { type: 'tool_use', id: id('toolu'), name: scripted.name, input: (scripted.input ?? {}) as Record<string, unknown> },
+    ] }
     const asked = textOf(req.messages.find(m => m.role === 'user')?.content ?? '')
     if (mode === 'refusal' && req.fallbacks === 'default') return { model: FALLBACK_MODEL, stop_reason: 'end_turn', content: [{ type: 'text', text: `You said: ${asked}` }] }
     if (mode === 'refusal')   return { stop_reason: 'refusal', content: [], stop_details: { type: 'refusal', category: 'cyber', explanation: 'declined by safeguards' } }
@@ -147,7 +155,8 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
     if (mode === 'prose')     return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Sorry, I would rather answer in prose.' }] }
     const wanted = req.output_config?.format?.schema
     if (wanted) return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(sample(wanted)) }] }
-    const last     = req.messages[req.messages.length - 1]
+    // A note from the host rides after the person's message and is not what they said.
+    const last     = req.messages.findLast(m => m.role !== 'system')!
     const results  = req.messages.flatMap(m => typeof m.content === 'string' ? [] : m.content.filter(b => b.type === 'tool_result'))
     const weather  = req.tools?.find(t => t.name === 'get_weather')
     if (weather && results.length === 0) {
@@ -247,6 +256,8 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
       if (!body.model) return refuse('invalid_request_error', 'model: Field required', 400)
       if (body.model.startsWith('retired-')) return refuse('not_found_error', `model: ${body.model}`, 404)
       if (!Array.isArray(body.messages) || !body.messages.length) return refuse('invalid_request_error', 'messages: at least one message is required', 400)
+      const note = systemNoteProblem(body.messages)
+      if (note) return refuse('invalid_request_error', note, 400)
       if ('betas' in body) return refuse('invalid_request_error', 'betas: Extra inputs are not permitted', 400)
       const betas = (req.headers.get('anthropic-beta') ?? '').split(',').map(b => b.trim())
       if ('fallbacks' in body && !betas.includes(FALLBACK_BETA)) return refuse('invalid_request_error', 'fallbacks: Extra inputs are not permitted', 400)

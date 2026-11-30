@@ -1,0 +1,40 @@
+<script>
+  // ThreadList — the person's conversations, pinned first and newest next as
+  // the service's `find` orders them, and a way to start a new one.
+  //
+  //   <ThreadList {threads} current={openId} onopen={(t) => ...} onnew={() => ...} />
+  //
+  // `threads` is what `find` answered; the panel reads it and keeps it. A row
+  // with no title is a thread whose first turn has not named it yet.
+
+  import Button from '@frontierjs/ui/components/forms/Button.mesa'
+
+  export let threads = []         // the service's thread views
+  export let current = null       // the open thread's id
+  export let onopen  = undefined  // (thread) => void
+  export let onnew   = undefined  // () => void
+</script>
+
+<div class="stack lackey-threads">
+  <p class="cluster">
+    <Button size="sm" id="lackey-new-thread" onclick={() => onnew?.()}>New conversation</Button>
+  </p>
+  {#if !threads.length}
+    <p class="text-sm text-muted">No conversations yet.</p>
+  {:else}
+    <ul class="stack" role="list">
+      {#each threads as t (t.id)}
+        <li data-thread={t.id}>
+          <Button size="sm" treatment={t.id === current ? 'outlined' : 'ghost'} onclick={() => onopen?.(t)}>
+            {t.title || 'New conversation'}
+          </Button>
+          {#if t.busy}<span class="text-sm text-muted">working</span>{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</div>
+
+<style>
+  .lackey-threads ul { list-style: none; padding: 0; margin: 0; }
+</style>

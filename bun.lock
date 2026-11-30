@@ -631,6 +631,31 @@
         "@frontierjs/litestone",
       ],
     },
+    "packages/lackey": {
+      "name": "@frontierjs/lackey",
+      "version": "0.0.1",
+      "devDependencies": {
+        "@frontierjs/junction": "workspace:*",
+        "@frontierjs/litestone": "workspace:*",
+        "@frontierjs/mcp": "workspace:*",
+        "@frontierjs/toolbelt": "workspace:*",
+        "bun-types": "^1.3.14",
+      },
+      "peerDependencies": {
+        "@frontierjs/claude": "workspace:^",
+        "@frontierjs/conduit-anthropic": "workspace:^",
+        "@frontierjs/junction": "workspace:^",
+        "@frontierjs/mcp": "workspace:^",
+        "@frontierjs/mesa": "workspace:^",
+        "@frontierjs/toolbelt": "workspace:^",
+        "@frontierjs/ui": "workspace:^",
+      },
+      "optionalPeers": [
+        "@frontierjs/claude",
+        "@frontierjs/mesa",
+        "@frontierjs/ui",
+      ],
+    },
     "packages/litestone": {
       "name": "@frontierjs/litestone",
       "version": "1.1.22",
@@ -1208,6 +1233,8 @@
     "@frontierjs/jetty": ["@frontierjs/jetty@workspace:packages/jetty"],
 
     "@frontierjs/junction": ["@frontierjs/junction@workspace:packages/junction"],
+
+    "@frontierjs/lackey": ["@frontierjs/lackey@workspace:packages/lackey"],
 
     "@frontierjs/litestone": ["@frontierjs/litestone@workspace:packages/litestone"],
 

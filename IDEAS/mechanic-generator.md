@@ -11,7 +11,8 @@ dated: 2026-11-16
 2026-11-17, uncommitted. Not yet proven: a deck sheet through a real printer.
 What waits: B′ (2.3) at ≥10 playtests across ≥3 prompts, and the items in
 § Later. It becomes `shipped` when the app is committed and a sheet has been
-printed.
+printed. Phase 4, the bench, was planned 2026-11-29 from a review of halofall;
+Q10–Q13 are open.
 
 The research below comes from three web passes on 2026-11-16. The claims
 everything else rests on were re-read directly: the paper behind AutoBG, BGG's
@@ -419,6 +420,39 @@ pages, ResearchGate, ACM), the claim comes from search summaries and says so.
   app. The refusals are names only, so a card stays one line of definition.
   - **Ruled 2026-11-17 (owner): B.** Refusals on the card.
 
+Q10–Q13 come from Phase 4, opened 2026-11-29. All four are open.
+
+- **Q10 — How a rule says what it reads.** **A**: a `reads` list beside each
+  rule's `when` function, held to it by a test. **B**: the list *is* the
+  condition. Each rule names the signals it needs on (`all`) and off (`none`),
+  and `when` is built from that. **Recommend B.** A list kept beside code is a
+  second copy of the condition, and it drifts the first time a rule changes.
+  `risks.js` already retires an id whenever its condition changes, so a second
+  copy is one more place to forget. All seven rules fit B today, because each
+  is some signals on and some off. A future rule that does not fit needs a new
+  signal, and that signal is what the bench will draw.
+- **Q11 — Where the view lives.** **A**: a "because" line under each flag on
+  /draw/, and nothing more. **B**: a /bench/ screen that holds a set of
+  mechanics built by hand, with /draw/ linking to it and using the same panel.
+  **Recommend B.** Reviewing a game that already exists, as halofall was
+  reviewed, means a set nobody would draw. /draw/ can lock and reroll, but it
+  cannot put in a mechanic by name.
+- **Q12 — Whether a bench set is kept.** **A**: in the URL only, as a link.
+  **B**: a `Design` model, named and owned, so a game that did not come from a
+  draw can carry prompts and playtests. **Recommend A.** `Playtest` hangs off
+  `Prompt`, which only the model writes, so B reopens that chain. Reopen B when
+  the owner wants to log playtests of an outside game; halofall's 2.8 would be
+  the first.
+- **Q13 — Analysis paralysis in a real-time game.** The halofall review found
+  that `analysisParalysis` fires on two attack mechanics even with Real-Time in
+  play, while `downtime` holds back on Real-Time. **A**: leave it alone, let
+  the bench show the gap on every real-time set, and let the log grade it.
+  **B**: retire the id and add a successor that holds back on Real-Time, under
+  the id rule in `risks.js`. **Recommend A until a real-time playtest is
+  logged.** The source is about turns stalling, and a real-time game may
+  stall in another way (too much to manage at once), which only a table can
+  show.
+
 ---
 
 ## A sketch of the plan
@@ -676,3 +710,97 @@ the crop marks are drawn in the page.
   printed refusals failed 101 deals, and skipping step 7 failed 179. Not
   proven: a sheet through a real printer, where an unprintable margin may clip
   the 5 mm crop ticks.
+
+### Phase 4 — The bench
+
+Goal: for any set of mechanics, show why each flag fires, what would quiet it,
+and which mechanics the set lacks. The view is a map from the mechanics,
+through the signals the rules read, to the rules. Done when: halofall's set,
+opened from a link on /bench/, shows the flags the 2026-11-29 review found (4
+at a three-to-six table, 3 at exactly two players), each with its "because"
+and what would quiet it. Every rule must flag exactly what it flagged before
+over 5,000 seeded draws, `bun run check` is clean, and a drive of /draw/ and
+/bench/ leaves the console clean.
+
+Where it came from: the owner asked how halofall
+(`fjs-prototypes/halofall/`, a real-time game of moving worlds) would fare in
+this app. A standalone page was built that runs `risks.js` and `draw.js` over
+halofall's mechanics, with a map traced by hand from each rule's conditions.
+It is the prototype for this phase. Its signal list is the starting point for
+4.1; its lead-over-time chart is a made-up model and stays out, because Q6
+deferred simulation. What it showed: the rules can say *that* a flag fired,
+but no screen can say *why*. A rule's condition is a function, so its reads
+cannot be inspected, and that is what Q10 settles.
+
+The signals, in the prototype's words: free-for-all table, players compete,
+co-op frame, moves aimed at rivals (one or more, and two or more), a lead
+feeds itself, pull-back for trailers, hidden score, player elimination, length
+dial at 1.5 or more, hidden information above 1, real-time play, simultaneous
+turns, and long turns or a crowd.
+
+- [ ] 4.1 Rules as data (Q10 = B, unless ruled otherwise). `shared/risks.js`
+  gains a `SIGNALS` table. A signal has an id, a label, the part of the draw
+  it reads (the table, the moves, everything in play, or the game less its
+  plumbing), and a test. A signal read off mechanics names the ones that light
+  it, picked by the same function as its test, so the map's left edges cannot
+  disagree with the rule. Each rule's `when` becomes `all` and `none` lists of
+  signal ids, and `explain(catalog, slots)` returns, for every rule, whether it
+  fired and each signal it read: wanted on or off, actually on or off, and lit
+  by which mechanics. `riskFlags` keeps its shape and its ids, because no rule
+  flags anything different. That is a claim, and the proof is the test:
+  - the seven current `when` functions are frozen into the test file;
+  - old and new are run over 5,000 seeded draws, plus each of the 24
+    constraints and halofall's set, and the flags must be identical;
+  - each removed `all` or `none` entry must fail the test.
+- [ ] 4.2 One refusal. `shared/draw.js` exports
+  `refusal(catalog, names, name)`, which returns null or the reason: a clash
+  (naming the row and its note), a shared job (naming the role), or already in
+  play. `draw()`'s `fits` calls it, so the bench refuses exactly what the draw
+  refuses. Proof:
+  - 500 seeded draws give the same slots before and after;
+  - a test for each kind of refusal;
+  - `deck.test.ts` still passes, since the cards print the same refusals from
+    the rows.
+- [ ] 4.3 What would change a flag. A pure `whatIf(catalog, slots)` in
+  `shared/` tries three kinds of change, each through `riskFlags` and
+  `refusal`, and reports which flags it would quiet and which it would trip:
+  - adding each catalog mechanic that fits;
+  - removing each mechanic in play;
+  - swapping the constraint for each other one.
+
+  It also returns the refused mechanics that would have changed a flag, each
+  with its refusal. Tested on halofall's set:
+  - adding Catch the Leader quiets the runaway leader and trips nothing;
+  - Finale Ending is refused for sharing the ending job with Elapsed Real Time
+    Ending;
+  - removing Player Elimination trips kingmaking.
+
+  Its time over the full catalog is measured, and needs to be well under a
+  frame (16 ms).
+- [ ] 4.4 "Because" on /draw/. `RiskFlags.mesa` adds one line under each flag
+  from `explain`: the signals that fired it and the mechanics that lit them.
+  It adds up to three "add X to quiet it" from `whatIf`, and an "Open on the
+  bench" link that carries the draw's slots. A step in `web/test/verify.js`
+  draws a seed known to flag and checks the line names the right mechanics.
+- [ ] 4.5 The bench (Q11 = B, Q12 = A, unless ruled otherwise). `/bench/` holds
+  a set built by hand. It can come from a draw's link, from catalog names (a
+  refused name says why, from 4.2) or from the URL alone
+  (`?c=<constraint id>&m=<mechanic ids>`). A reviewed game is therefore a
+  link, and nothing is stored. The screen shows:
+  - the constraint picker;
+  - the set, with its tier, snowball, catch-up and "aimed at rivals" tags;
+  - the map: mechanics, signals and rules in three columns, with a solid edge
+    where a signal pushes a rule on and a dashed one where it holds the rule
+    back, and a hover or focus on any box that traces it. Every edge is drawn
+    from 4.1's tables, none placed by hand;
+  - the profile against the set the bench opened with;
+  - the flags, each with its "because" and what would quiet it;
+  - missing pieces: `whatIf`'s adds, sorted by flags quieted, less flags
+    tripped, with the refused ones folded away.
+
+  A drive opens halofall's link, reads 4 flags, adds Catch the Leader, reads
+  3, switches to exactly two players, reads 2, and leaves the console clean.
+- [ ] 4.6 Halofall's review, rerun on the bench. Record its link here, and
+  check the flags against the 2026-11-29 review. Record what the bench showed
+  about the rule table itself (Q13 is the first such finding), so a rule
+  change goes through the id rule in `risks.js` and not into this phase.

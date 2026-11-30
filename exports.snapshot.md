@@ -16,7 +16,7 @@ release moves sixteen at once, and a file that changes every release is a file
 nobody reads on the release that matters.
 
 ```
-28 publishable package(s) · 0 problem(s)
+29 publishable package(s) · 0 problem(s)
 ```
 
 ## Unpublished entry points
@@ -346,6 +346,19 @@ lists the pair, and a rename that removes one drops it on the next write.
 | main | `main` | `index.ts` | yes |
 
 - peers — `@frontierjs/litestone`: `^1.1.22`
+
+## `@frontierjs/lackey`
+
+`packages/lackey` · ships `LICENSE` `README.md` `db/` `package.json` `resource/` `src/`
+
+| Kind | Name | Target | Published |
+| --- | --- | --- | --- |
+| exports | `.` | `src/index.ts` | yes |
+| exports | `./schema.lite` | `db/lackey.lite` | yes |
+| exports | `./resource/*.mesa` | `resource/*.mesa` | 3 files |
+| main | `main` | `src/index.ts` | yes |
+
+- peers — `@frontierjs/junction`: `^0.1.17` · `@frontierjs/mcp`: `^0.0.8` · `@frontierjs/conduit-anthropic`: `^0.0.1` · `@frontierjs/toolbelt`: `^0.1.15` · `@frontierjs/claude`: `^0.0.1` · `@frontierjs/mesa`: `^0.1.14` · `@frontierjs/ui`: `^0.1.13`
 
 ## `@frontierjs/litestone`
 

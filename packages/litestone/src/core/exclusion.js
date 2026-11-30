@@ -54,7 +54,7 @@ export function createExclusionLedger(/** @type {any} */ map, /** @type {any} */
       if (!row) return
       for (const name of map.byModel[model] ?? []) {
         const member = map.scopes[name].members.find((/** @type {any} */ m) => m.model === model)
-        const key = member.keyFields.map((/** @type {any} */ f, /** @type {number} */ i) => row[f] ?? row[member.keyColumns[i]])
+        const key = keyOf(member, row)
         if (key.some((/** @type {any} */ v) => v == null)) continue    // a row with no person excludes nothing
         // An operator payload (`{ increment: 1 }`) is not the stored key, and an
         // object bound into a statement voids every binding in it (FJS-199).
@@ -64,33 +64,60 @@ export function createExclusionLedger(/** @type {any} */ map, /** @type {any} */
       }
     },
 
-    // A parent row whose range a member reads through `@from` moved: every key
-    // its children hold is graded. `refs` are the parent rows' referenced
-    // values, read before the write by the caller's own WHERE.
+    // A parent row whose column a member @froms moved: every key its children
+    // hold is graded. `refs` are the parent rows' referenced values, read
+    // before the write by the caller's own WHERE. The children's keys are read
+    // at the grade, after the write: a key read through the parent (`FJS-D2443`)
+    // is the one the write moved them TO, and the key they left cannot overlap.
     noteThrough(/** @type {any} */ edge, /** @type {any} */ refs) {
-      const conn = connFor(edge.member)
-      if (!conn || !refs.length) return
-      const sel = edge.keyColumns.map((/** @type {any} */ c, /** @type {number} */ i) => `${quoteIdent(c)} AS ${quoteIdent(edge.keyFields[i])}`).join(', ')
-      const sql = `SELECT DISTINCT ${sel} FROM ${quoteIdent(edge.table)} WHERE ${edge.pairs.map((/** @type {any} */ [c]) => `${quoteIdent(c)} = ?`).join(' AND ')}`
-      const stmt = conn.query(sql)
+      if (!connFor(edge.member) || !refs.length) return
       for (const ref of refs) {
         const vals = edge.refFields.map((/** @type {any} */ f) => ref[f])
         if (vals.some((/** @type {any} */ v) => v == null || typeof v === 'object')) continue
-        for (const row of stmt.all(...vals)) this.note(edge.member, row)
+        dirty.push({ edge, vals })
       }
     },
 
     grade() {
       if (!dirty.length) return
       const touched = new Map()
-      for (const { scope, key, model } of dirty) {
+      const add = (/** @type {any} */ scope, /** @type {any} */ key, /** @type {any} */ model) => {
         const sig = `${scope}\u0000${key.map((/** @type {any} */ v) => `${typeof v}:${v}`).join('\u0000')}`
         if (!touched.has(sig)) touched.set(sig, { scope, key, models: new Set() })
         touched.get(sig).models.add(model)
       }
+      for (const d of dirty) {
+        if (!d.edge) { add(d.scope, d.key, d.model); continue }
+        for (const key of childKeys(d.edge, d.vals))
+          if (!key.some((/** @type {any} */ v) => v == null)) add(d.edge.scope, key, d.edge.member)
+      }
       for (const { scope, key, models } of touched.values())
         gradeKey(map.scopes[scope], key, connFor, models)
     },
+  }
+
+  // A key field read through a to-one @from is resolved by the FK the row
+  // names, so an Assignment created or moved onto a Shift takes that Shift's
+  // day. A parent that is missing, soft-deleted or a template answers no key,
+  // and the row is graded against nothing rather than matched on NULL.
+  function keyOf(/** @type {any} */ member, /** @type {any} */ row) {
+    return member.keyFields.map((/** @type {any} */ f, /** @type {number} */ i) => {
+      const hop = member.keyHops?.[i]
+      if (!hop || !hop.fkFields.every((/** @type {string} */ k) => Object.hasOwn(row, k))) return row[f] ?? row[member.keyColumns[i]]
+      const fks = hop.fkFields.map((/** @type {string} */ k) => row[k])
+      if (fks.some((/** @type {any} */ v) => v == null || typeof v === 'object')) return null
+      const conn = connFor(member.model)
+      if (!conn) return null
+      const sql = `SELECT ${hop.sql} AS "k" FROM (SELECT ${hop.fkColumns.map((/** @type {string} */ c) => `? AS ${quoteIdent(c)}`).join(', ')}) ` +
+                  `${quoteIdent(member.table)} WHERE ${hop.live}`
+      return conn.query(sql).get(...fks)?.k ?? null
+    })
+  }
+
+  function childKeys(/** @type {any} */ edge, /** @type {any[]} */ vals) {
+    const sel = edge.keyReads.map((/** @type {string} */ r, /** @type {number} */ i) => `${r} AS ${quoteIdent(edge.keyFields[i])}`).join(', ')
+    const sql = `SELECT DISTINCT ${sel} FROM ${quoteIdent(edge.table)} WHERE ${edge.pairs.map((/** @type {any} */ [c]) => `${quoteIdent(c)} = ?`).join(' AND ')}`
+    return connFor(edge.member).query(sql).all(...vals).map((/** @type {any} */ row) => edge.keyFields.map((/** @type {string} */ f) => row[f]))
   }
 }
 
@@ -103,7 +130,7 @@ function gradeKey(/** @type {any} */ scope, /** @type {any} */ key, /** @type {a
     if (!conn) continue
     const id  = m.idColumn ? `"${m.idColumn}"` : 'rowid'
     const sql = `SELECT ${id} AS "id", ${m.reads[0]} AS "a", ${m.reads[1]} AS "b" ` +
-                `FROM "${m.table}" WHERE ${[...m.keyColumns.map((/** @type {any} */ c) => `"${c}" = ?`), ...m.filters].join(' AND ')}`
+                `FROM "${m.table}" WHERE ${[...m.keyReads.map((/** @type {any} */ r) => `${r} = ?`), ...m.filters].join(' AND ')}`
     for (const r of conn.query(sql).all(...key)) {
       const start = toPoint(r.a, m.kinds[0], -Infinity)
       const end   = toPoint(r.b, m.kinds[1],  Infinity)
@@ -113,7 +140,7 @@ function gradeKey(/** @type {any} */ scope, /** @type {any} */ key, /** @type {a
         throw new OverlapConflictError(m.model,
           `${m.model} ${r.id} has ${m.range[0]} ${JSON.stringify(r.a)} and ${m.range[1]} ${JSON.stringify(r.b)}, ` +
           `which is not a range — its end must not be before its start`,
-          { scope: scope.name, key: shown, field: m.range[1] })
+          { id: r.id, scope: scope.name, key: shown, field: m.range[1] })
       if (start === end) continue                 // [a, a) is empty and overlaps nothing
       spans.push({ member: m, id: r.id, start, end })
     }
@@ -141,7 +168,7 @@ function overlap(/** @type {any} */ scope, /** @type {any} */ key, /** @type {an
     `${m.model} ${mine.id} overlaps ${o.model} ${other.id} on ${range(m)}` +
     (o.model === m.model ? '' : ` against ${range(o)}`) +
     ` — @@exclude(${scope.name}) allows no two rows with the same ${scope.fields.join(' and ')} ${JSON.stringify(key)} to overlap`,
-    { scope: scope.name, key, field: m.range[0], with: /** @type {any} */ ({ model: o.model, id: other.id }) })
+    { id: mine.id, scope: scope.name, key, field: m.range[0], with: /** @type {any} */ ({ model: o.model, id: other.id }) })
 }
 
 function toPoint(/** @type {any} */ v, /** @type {any} */ kind, /** @type {number} */ none) {

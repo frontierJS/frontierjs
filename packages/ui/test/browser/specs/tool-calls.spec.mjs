@@ -21,13 +21,16 @@ export async function run(t) {
       word: e.querySelector('.visually-hidden').textContent,
       wordPx: Math.round(e.querySelector('.visually-hidden').getBoundingClientRect().width),
       open: e.open === true,
+      pulse: !!e.querySelector('.fjs-dot-ping'),
     }))
   `)
-  t.is(rows.length, 4, 'every call is drawn -- the kit folds none away')
-  t.is(rows.map((r) => r.name).join(','), 'search,refund,lookup,ping', 'in the order given')
-  t.is(rows.map((r) => r.word).join(','), 'Done,Failed,Running,Done', 'each mark carries its status word')
+  t.is(rows.length, 6, 'every call is drawn -- the kit folds none away')
+  t.is(rows.map((r) => r.name).join(','), 'search,refund,lookup,ping,create,send', 'in the order given')
+  t.is(rows.map((r) => r.word).join(','), 'Done,Failed,Running,Done,Waiting,Interrupted', 'each mark carries its status word')
+  t.is(rows.map((r) => r.pulse).join(','), 'false,false,true,false,false,false',
+    'only a running call pulses -- a waiting one is parked on the person, and nothing runs')
   t.ok(rows.every((r) => r.wordPx <= 1), 'the status word is visually hidden')
-  t.is(rows.map((r) => r.tag).join(','), 'DETAILS,DETAILS,DETAILS,DIV',
+  t.is(rows.map((r) => r.tag).join(','), 'DETAILS,DETAILS,DETAILS,DIV,DETAILS,DETAILS',
     'a call with something to show is a <details>; one with nothing is a plain row')
   t.ok(rows.every((r) => !r.open), 'all start closed')
 

@@ -40,6 +40,23 @@ call takes — the same hooks, the same transaction, the same announcement — s
 there is no second boundary to keep in step with the first, and nothing an agent
 does is invisible to a browser tab watching the same rows.
 
+**`app.mcp.answer(request, user, { via })` answers one request in-process** as
+`user`, the route's own answer with the session's principal swapped for the one
+given. Every tool call, done or refused, is a row in the app's audit trail
+(`GET {path}/calls` reads it for staff): the actor, the tool, the outcome, field
+names and never values. An in-process caller names itself with `via`, written
+as `meta.via` (Lackey passes `'lackey'`); the transport a hook sees is `'mcp'`
+either way, and nothing a client sends can set it.
+
+Every listed tool carries its tool class in `_meta['frontierjs/class']`: a
+method's declared `ai:` (`read`, `draft`, `approve`, `never`), else its verb's
+default (find/get/aggregate `read`, the other writes `approve`, `remove`, a
+transition and a custom method `never`). An in-process caller that passes
+`answer(request, user, { via, accept: ['read', 'draft'] })` is offered only those
+classes; a call to a tool it was not offered, by class, level, scope or `narrow`,
+is answered as an unknown tool and leaves a `refused` row whose `meta.withheld`
+says which.
+
 ## Why the scoping is the interesting half
 
 Exposing tools is mechanical everywhere. Scoping them is not, and the reason is

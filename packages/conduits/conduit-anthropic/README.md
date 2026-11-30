@@ -8,6 +8,8 @@ on this machine and the vendor is the only implementation.
 idempotency key, so a replay is a second charge. A 429, a 529 and a lost
 response come back to the caller with `retryable` and `retryAfterMs`, and the
 caller decides when to spend again. A count is free and is replayed by conduit.
+The door and `streamMessage` send once more on a 429 or a 529 and nothing else
+(`FJS-D2326`); see Streaming.
 
 ## What it covers
 
@@ -22,7 +24,7 @@ caller decides when to spend again. A count is free and is replayed by conduit.
 | sink | `sink.ts`, `startAnthropicSink()` on `port: 0` |
 | door | `anthropicDoor({ send, model?, maxTokens?, effort? })` — one question, one `Reply`, priced from the table below it |
 | prices | `PRICES`, `priceOf(model)`, `costOf({ model, input, cacheWrite, cacheWrite1h?, cacheRead, output })`, `pricedUsage(model, usage)`, `PRICES_SOURCE_URL`, `PRICES_READ_ON` — list prices per million tokens; an unnamed model is `null` |
-| drive | `bun run drive` — 53 rows, sink only |
+| drive | `bun run drive` — 62 rows, sink only |
 
 `send` is `bindSend(conduit)`: the connector never holds an app.
 
@@ -81,6 +83,13 @@ to a completion, and a refusal before the first event goes through the same
 `error` event, or the connector's `stream_error`. A socket that closes before
 `message_stop` is `stream_error` even when the close is clean.
 
+A 429 or a 529 before the first event is sent once more, after the `retry-after`
+the vendor gave (about a second when absent; over 30 s it is returned as the
+`stream_error`), so the caller sees one clean stream. `signal` wakes the wait,
+which ends the stream as an `aborted` `stream_error` with no second request. A
+500, a dropped socket, or a failure after any event has been yielded is never
+resent: it may have run and been billed.
+
 ## Sending a turn back
 
 A host that keeps a conversation sends each assistant turn back next request,
@@ -95,20 +104,27 @@ the paused content back as the last message, with no user turn after it;
 
 A beta is per request: `{ betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }`
 lets the API re-run a declined request on another model, and the reply's
-`model` names the one that answered. `fallbacks` without the beta is refused.
+`model` names the one that answered. `fallbacks` without the beta is refused;
+`FALLBACK_BETA` is the beta's name, exported so a host does not spell it twice.
+
+A host's per-turn note (the page, the date) is a `SystemMessage`,
+`{ role: 'system', content: string }`, in `messages` after a user-side message.
+`checkRequest` refuses one that leads the conversation or whose content is not
+a string, and the sink's 400 says the same, from the one `systemNoteProblem`.
 
 ## Chaos the sink owns
 
-`/_sink/arm` with `{ lost }`, `{ rateLimit: { retryAfter } }`, `{ overloaded }`,
+`/_sink/arm` with `{ lost }`, `{ rateLimit: { retryAfter, times } }`, `{ overloaded }`,
 `{ failNext }`, `{ dieMidStream }`, `{ chop }` (the next stream in two reads cut
 mid-frame), `{ reply: 'pause' }` (a web search stopped at `pause_turn`). A model id starting `retired-` is the 404, a
-body over 32 KiB the 413, a key the sink knows and refuses is the 403. A missing
+body over 32 MiB (the real limit) the 413, a key the sink knows and refuses is the 403. A missing
 `anthropic-version` is refused by name — the drive's negative control. A
 `get_weather` tool with no `tool_result` yet is the `tool_use` turn; a
 `cache_control` block is created on first sight and read after. A request with
 `thinking` gets a signed thinking block before its tool call, and the sink
 refuses one sent back altered, a paused turn resumed altered, `betas` in the
-body, and `fallbacks` without its beta header.
+body, `fallbacks` without its beta header, and a `system` message that leads or
+is not text. Its echo repeats the last message that is not a `system` one.
 
 ## Traps
 

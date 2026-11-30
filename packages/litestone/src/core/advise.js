@@ -411,7 +411,9 @@ export const RULES = [
       // which is exactly why `priceFrom Int @from(ProductVariant, min: price)
       // @money(USD)` is correct; `@trim`/`@lower`/`@upper` canonicalize a value
       // on the way in, which is a different statement about a different path.
-      const NOT_A_REFUSAL = new Set(['money', 'scale', 'big', 'vector', 'trim', 'lower', 'upper'])
+      // `@time`/`@date`/`@datetime` are the kind an `@@exclude` range orders by,
+      // and a range end read through `@from` is refused as unordered without one.
+      const NOT_A_REFUSAL = new Set(['money', 'scale', 'big', 'vector', 'trim', 'lower', 'upper', 'time', 'date', 'datetime'])
       for (const model of schema.models ?? []) {
         for (const f of model.fields ?? []) {
           const kind = Object.keys(UNWRITABLE).find(k => has(f, k))

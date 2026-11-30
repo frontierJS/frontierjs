@@ -6457,8 +6457,19 @@ function validate(schema) {
             errors.push(`${at} — scope '${scope.name}' serializes on '${name}', and ${model.name} has no field '${name}'`)
           else if (key.type.array || !(SCALAR_TYPES.has(key.type.name) || enumNames.has(key.type.name)) || key.type.name === 'Json' || key.type.name === 'Bytes')
             errors.push(`${at} — scope '${scope.name}' serializes on '${name}', which is not one scalar value, and a lock is keyed by one`)
-          else if (unstored(key))
-            errors.push(`${at} — scope '${scope.name}' serializes on '${name}', which is @${unstored(key)}, so there is no plain column to match the other members' rows on`)
+          else if (unstoredEnd(key))
+            errors.push(`${at} — scope '${scope.name}' serializes on '${name}', which is @${unstoredEnd(key)}, so there is no plain column to match the other members' rows on`)
+          else if (has(key, 'from')) {
+            // A to-one @from key reads the parent's column through the relation's
+            // key (`FJS-D2443`); there must be one stored column under it.
+            const from = key.attributes.find(a => a.kind === 'from')
+            const hop  = inferToOneFrom(model, schema, from)
+            const pf   = hop.error ? null : hop.targetModel.fields.find(x => x.name === from.opValue)
+            if (pf && has(pf, 'from'))
+              errors.push(`${at} — scope '${scope.name}' serializes on '${name}', which reads ${hop.targetModel.name}.${pf.name}, itself an @from; a key reads one hop (FJS-D911), so store it on ${hop.targetModel.name}`)
+            else if (pf && unstored(pf))
+              errors.push(`${at} — scope '${scope.name}' serializes on '${name}', which reads ${hop.targetModel.name}.${pf.name}, which is @${unstored(pf)}, so there is no plain column to match the other members' rows on`)
+          }
         }
       }
       if (attr.where) rowPredicate(model, attr, at)

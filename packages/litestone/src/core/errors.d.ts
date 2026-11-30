@@ -274,13 +274,15 @@ export class ForeignKeyError extends Error {
     retryable: boolean;
 }
 export class OverlapConflictError extends Error {
-    constructor(model?: any, message?: any, { scope, key, field, with: other }?: {
+    constructor(model?: any, message?: any, { id, scope, key, field, with: other }?: {
+        id?: any;
         scope?: any;
         key?: any;
         field?: any;
         with?: any;
     });
     model: any;
+    id: any;
     scope: any;
     key: any;
     with: any;

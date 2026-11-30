@@ -38,7 +38,7 @@ export { contextFor, countContext }                        from './src/context.t
 export { claudeAuthStatus, readDoctor, readMcpList, runClaude } from './src/subcommands.ts'
 
 export type { Effort }                                                         from './src/limits.ts'
-export type { Agent, Answer, AskArgvOptions, AskProfile, Draw, SessionArgvOptions, Work } from './src/argv.ts'
+export type { Agent, Answer, AskArgvOptions, AskProfile, Draw, SessionAgent, SessionArgvOptions, Work } from './src/argv.ts'
 export type { Image }                                                          from './src/images.ts'
 export type { ApiEvent, AskEvent, ContentPart, StreamLine, ToolInput }         from './src/events.ts'
 export type { ClaudeDoorOptions, ClaudeReply, Run }                            from './src/door.ts'
@@ -46,7 +46,7 @@ export type { AskRun, RunAskOptions }                                          f
 export type { Ask, Decision, Frame, Incoming }                                 from './src/protocol.ts'
 export type { Card, Extra }                                                    from './src/permission.ts'
 export type { Command, Init, ModelChoice, Usage }                              from './src/catalog.ts'
-export type { SessionEvent, SessionOptions }                                   from './src/session.ts'
+export type { SessionEvent, SessionMessage, SessionOptions }                   from './src/session.ts'
 export type { Read }                                                            from './src/read.ts'
 export type { Folded, Text, ToolCall, Turn }                                   from './src/transcript.ts'
 export type { ReadMessagesOptions, TranscriptFile, TranscriptMessage }         from './src/messages.ts'

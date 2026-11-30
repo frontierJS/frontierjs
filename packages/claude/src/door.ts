@@ -16,12 +16,12 @@
 // string may be and may start with a dash. An MCP server's headers go in a 0600
 // file in a throwaway directory, never argv, where `ps` would show them.
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { unanswered } from '@frontierjs/toolbelt/ask'
 import type { AskOptions, Door, Failure, Question, Reason, Reply } from '@frontierjs/toolbelt/ask'
-import { mcpConfigOf, type Agent, type Answer } from './argv.ts'
+import { type Agent, type Answer, writeMcpConfig } from './argv.ts'
 import type { AskEvent } from './events.ts'
 import { runAsk } from './run.ts'
 
@@ -93,11 +93,7 @@ export function claudeDoor(options: ClaudeDoorOptions = {}): Door {
     try {
       if (opts.signal?.aborted) return fail('aborted', undefined, '')
       dir = await mkdtemp(join(tmpdir(), 'frontierjs-door-'))
-      let mcpConfig: string | null = null
-      if (options.agent) {
-        mcpConfig = join(dir, 'mcp.json')
-        await writeFile(mcpConfig, JSON.stringify(mcpConfigOf(options.agent)), { mode: 0o600 })
-      }
+      const mcpConfig = options.agent ? writeMcpConfig(dir, options.agent) : null
       const answer: Answer = {
         schema: question.schema ?? null, system: question.system ?? null, allow: options.allow,
         agent: options.agent ?? null, mcpConfig, addDirs: options.addDirs, budget: options.budget, persist: keep,

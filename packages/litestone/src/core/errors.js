@@ -530,12 +530,15 @@ export function isForeignKeyFailure(err) {
 // Uniqueness over a RANGE rather than a value (`FJS-D474`): two rows sharing a
 // scope's key whose ranges overlap. A 409 for the reason a taken value is one —
 // the other row is there, and the same write fails the same way until one of
-// them moves. `with` names the other row by model and id only (`exclusion.js`).
+// them moves. `id` is the clashing row on the model the write touched and `with`
+// the other, by model and id only (`exclusion.js`), so a caller that wrote many
+// rows can say which of them clashed.
 export class OverlapConflictError extends Error {
-  constructor(model, message, { scope = null, key = null, field = null, with: other = null } = {}) {
+  constructor(model, message, { id = null, scope = null, key = null, field = null, with: other = null } = {}) {
     super(`${model}: ${message}.`)
     this.name      = 'OverlapConflictError'
     this.model     = model
+    this.id        = id
     this.scope     = scope
     this.key       = key
     this.with      = other

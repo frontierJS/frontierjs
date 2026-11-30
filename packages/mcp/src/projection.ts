@@ -45,6 +45,7 @@ import { DIRECTIVE_SCHEMAS }       from '@frontierjs/toolbelt/directives'
 // pure function of two plain records, so importing it costs the fixture
 // nothing.
 import { customMethodGrade }       from '@frontierjs/junction/litestone'
+import type { ToolClass }          from '@frontierjs/junction'
 
 // ─── what it reads ────────────────────────────────────────────────────────────
 
@@ -98,6 +99,8 @@ export interface ServiceShape {
    * refuses.
    */
   methodGates?: Record<string, number>
+  /** The tool class each method declared as `ai:` — `describe().methodClasses` (`FJS-D2433`). */
+  methodClasses?: Record<string, ToolClass>
   /** The methods declared `stream: true` — `describe().streamMethods` (`FJS-D1031`). */
   streamMethods?: string[]
 }
@@ -137,6 +140,13 @@ export interface Tool {
   /** The `$def` that graded this, or `null` for a service over no model. */
   model:   string | null
   kind:    'crud' | 'transition' | 'custom'
+  /**
+   * What an in-app agent may do with it without asking (`FJS-D2433`): the
+   * method's declared `ai:`, else its verb's default (`defaultClass`). Published
+   * on every tool; it withholds nothing unless an in-process caller passes
+   * `accept` to `answer()`.
+   */
+  class:   ToolClass
   /** What decided, and the level it cleared. `null` where nothing was declared. */
   verdict: Verdict
   needs:   number | null
@@ -616,6 +626,20 @@ function inputFor(
 }
 
 /**
+ * A verb's tool class where its method declares none.
+ *
+ * A custom method or a transition is `never` until declared, even one junction
+ * knows answers without writing: what a custom method does is in its body, and
+ * kos's default-deny is what kept an undeclared verb out of an agent's reach.
+ */
+export function defaultClass(method: string, kind: Tool['kind']): ToolClass {
+  if (kind !== 'crud') return 'never'
+  if (method === 'find' || method === 'get' || method === 'aggregate') return 'read'
+  if (method === 'remove') return 'never'
+  return 'approve'
+}
+
+/**
  * The tools one standing sees, and the ones it does not, each with its reason.
  *
  * `services` is `describe()` per mounted service and `defs` is
@@ -642,8 +666,11 @@ export function projectTools(
       // `model` rather than `svc.model`, so the row says which definition
       // graded it. `null` is a service over no model at all, which is a whole
       // category — `revenue`, `shopfront` — and not an error.
+      const kindOf   = CRUD.has(method) ? 'crud' as const : declaredTransition(def, method) ? 'transition' as const : 'custom' as const
+      const declared = svc.methodClasses && Object.hasOwn(svc.methodClasses, method) ? svc.methodClasses[method] : undefined
       const ident = {
         name: toolName(svc.name, method), service: svc.name, method, model,
+        class: declared ?? defaultClass(method, kindOf),
         ...(svc.streamMethods?.includes(method) ? { stream: true as const } : {}),
       }
 

@@ -45,8 +45,8 @@ export { createService, ServiceRegistry, callService,
          SERVICE_OPTION_KEYS, SERVICE_RUNTIME_KEYS, isCustomMethod, customMethodNames,
          READ_ONLY_METHODS, resolveMethodSelection, serviceMethodNames,
          methodEntryName, defineMethod, collectMethodInputs, collectMethodOutputs, serviceAccessor,
-         isMethodAllowed, allowedMethodNames, scopeRefusal, requiredScope } from './src/core/service.ts'
-export type { Service, ServiceDefinition, ServiceDefinitionValue, CacheDeclaration, MethodSelection, MethodEntry, MethodDeclaration, SeedTypes, SeedTypeName, MethodContext, ServiceScope, TelemetryEvent, CallStartEvent, HookTelemetryEvent } from './src/core/service.ts'
+         isMethodAllowed, allowedMethodNames, scopeRefusal, requiredScope, TOOL_CLASSES } from './src/core/service.ts'
+export type { Service, ServiceDefinition, ServiceDefinitionValue, CacheDeclaration, MethodSelection, MethodEntry, MethodDeclaration, ToolClass, SeedTypes, SeedTypeName, MethodContext, ServiceScope, TelemetryEvent, CallStartEvent, HookTelemetryEvent } from './src/core/service.ts'
 
 // ─── Hooks ────────────────────────────────────────────────────────────────
 // The built-in hooks are `@frontierjs/junction/hooks`.

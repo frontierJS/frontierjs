@@ -7,11 +7,9 @@
 // (FJS-D2327).
 //
 // ─── The one resend ──────────────────────────────────────────────────────
-// `createMessage` never retries: a completion is a bill. A 429 and a 529 are
-// the vendor refusing at the door, before anything ran, so this door sends once
-// more on either (FJS-D2326) and returns the second failure as it came. A
-// dropped connection, a timeout and a 500 may have run and been billed, so
-// none of them is resent.
+// `createMessage` never retries: a completion is a bill. This door sends once
+// more on a 429 or a 529 (FJS-D2326, the rule in `resend.ts`) and returns the
+// second failure as it came.
 //
 // There is no `fetch` here: `send` is `bindSend(conduit)`. A reply is priced
 // from `src/prices.ts`; a model the table does not name costs null, not zero.
@@ -21,6 +19,7 @@ import type { AskOptions, Door, Failure, Question, Reason, Reply } from '@fronti
 import { createMessage, type Send } from './index.ts'
 import type { AnthropicFailure } from './errors.ts'
 import { costOf, pricedUsage } from './prices.ts'
+import { pause, resendable, RESEND_WAIT_CAP_MS, RESEND_WAIT_MS } from './resend.ts'
 import type { MessagesRequest, MessagesResponse } from './types.ts'
 
 export type AnthropicDoorOptions = {
@@ -37,11 +36,6 @@ export type AnthropicDoorOptions = {
 /** FJS-D2357. */
 export const DEFAULT_MODEL = 'claude-sonnet-5-5'
 export const DEFAULT_MAX_TOKENS = 16_000
-
-/** A 429 that carries no `retry-after` is waited out this long before the one resend. */
-const RESEND_WAIT_MS = 1_000
-/** Past this the caller is better placed to decide than a door holding the question open. */
-const RESEND_WAIT_CAP_MS = 30_000
 
 // What the API refuses in a structured-output schema. A bound it cannot enforce
 // is a 400 naming the keyword, and the 400 reads as the caller's malformed
@@ -100,20 +94,6 @@ function reasonOf(f: AnthropicFailure): Reason {
     case 'target_not_found':  return 'not_set_up'
     default:                  return 'model_error'
   }
-}
-
-/** Refused before it ran, so unbilled and safe to send again (FJS-D2326). */
-const resendable = (f: AnthropicFailure) => f.status === 429 || f.status === 529 || f.code === 'overloaded_error'
-
-/** Resolves true after `ms`, false if `signal` fires first. */
-function pause(ms: number, signal?: AbortSignal): Promise<boolean> {
-  return new Promise(resolve => {
-    if (signal?.aborted) return resolve(false)
-    const finish = (waited: boolean) => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); resolve(waited) }
-    const onAbort = () => finish(false)
-    const timer = setTimeout(() => finish(true), ms)
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
 }
 
 const count = (n: number | null | undefined) => typeof n === 'number' ? n : 0

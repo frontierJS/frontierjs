@@ -10,6 +10,11 @@ inside the API that is already running; `projectTools()` is what it serves.
   standing on every request, and dispatches through `app.service(name)` with
   `{ user }` at `CALL_OPTIONS_AT`. Stateless: nothing is kept between
   two requests, so nothing outlives a sign-out.
+- Each tool carries a tool class (`FJS-D2433`; declared `ai:`, else
+  `defaultClass`), published in `_meta['frontierjs/class']`. `answer()`'s
+  `accept` withholds the other classes for an in-process caller (Q16/Q17 built
+  as A, provisionally), and a call to any tool the caller was not offered writes
+  one `refused` trail row with `meta.withheld`.
 - `projectTools(services, views, level)` answers the tool list, the withheld
   list, the unresolved models and the name collisions — each row carrying its
   verdict AND its argument schema.

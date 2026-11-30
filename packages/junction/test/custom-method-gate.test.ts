@@ -37,7 +37,7 @@
 import { describe, test, expect } from 'bun:test'
 import { createClient, GatePlugin } from '../../litestone/src/index.js'
 import { buildService } from '../src/core/service.ts'
-import { collectMethodGates } from '../src/core/service.ts'
+import { collectMethodGates, collectMethodClasses, TOOL_CLASSES } from '../src/core/service.ts'
 import type { App } from '../src/core/app.ts'
 
 const SCHEMA = `
@@ -449,6 +449,37 @@ describe('a declared gate is a level, and is refused otherwise', () => {
         .toThrow(/not a level/)
     })
   }
+})
+
+// A tool class is a declaration mcp reads (`FJS-D2433`); junction grades nothing
+// by it, so what is asserted is the parse, the refusal and the report.
+describe('a declared tool class is one of four words, and is refused otherwise', () => {
+
+  test('reads the classes off a methods list, a CRUD verb included', () => {
+    expect({ ...collectMethodClasses(
+      ['find', { method: 'create', ai: 'draft' }, { method: 'send', gate: 4, ai: 'approve' }, { method: 'void', gate: 2 }], 'orders') })
+      .toEqual({ create: 'draft', send: 'approve' })
+  })
+
+  test('an unknown word is refused naming the service, the method and the four words', () => {
+    expect(() => collectMethodClasses([{ method: 'send', ai: 'aprove' as never }], 'orders'))
+      .toThrow(/service 'orders': send declares ai "aprove", which is not a tool class\. Tool classes: read, draft, approve, never\./)
+  })
+
+  test('describe() reports the declaration, and an empty map where nothing is declared', () => {
+    const declared = buildService({
+      name: 'order', model: null,
+      methods: ['find', { method: 'create', ai: 'draft' }, { method: 'send', gate: 4, ai: 'never' }],
+      send: async () => ({ ok: true }),
+    }).describe()
+    expect(declared.methodClasses).toEqual({ create: 'draft', send: 'never' })
+    expect(declared.methodGates).toEqual({ send: 4 })
+    expect(buildService({ name: 'order', model: null, methods: ['find'] }).describe().methodClasses).toEqual({})
+  })
+
+  test('the four words are exported once, in order', () => {
+    expect([...TOOL_CLASSES]).toEqual(['read', 'draft', 'approve', 'never'])
+  })
 })
 
 // ─── what the register says about it ──────────────────────────────────────────

@@ -2,15 +2,16 @@
  * test/session.test.ts — `Session`, one long-lived process, against a FAKE
  * `claude`: a script that answers `initialize`, echoes each consumed message
  * (`isReplay`), asks one `can_use_tool` when the message says ASK, and exits
- * mid-turn when it says DIE. The real program costs money and needs a login;
+ * mid-turn when it says DIE, and replays one MCP call with its partial deltas
+ * and a subagent's frame when it says MCP. The real program costs money and needs a login;
  * what its frames look like is `protocol.test.ts`'s replay of the recordings.
  */
 
 import { afterAll, describe, expect, test } from 'bun:test'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Session, type SessionEvent } from '../index.ts'
+import { Session, type SessionEvent, type SessionMessage } from '../index.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'frontierjs-claude-session-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -20,6 +21,11 @@ writeFileSync(bin, `#!/usr/bin/env node
 const fs = require('fs')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 fs.writeFileSync(${JSON.stringify(join(dir, 'argv.json'))}, JSON.stringify({ argv: process.argv.slice(2), entry: process.env.CLAUDE_CODE_ENTRYPOINT ?? null, claudecode: process.env.CLAUDECODE ?? null }))
+const at = process.argv.indexOf('--mcp-config')
+if (at > 0) {
+  const cfg = process.argv[at + 1]
+  fs.writeFileSync(${JSON.stringify(join(dir, 'config.json'))}, JSON.stringify({ path: cfg, mode: fs.statSync(cfg).mode & 0o777, body: JSON.parse(fs.readFileSync(cfg, 'utf8')) }))
+}
 const answers = new Map()
 require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line)
@@ -35,6 +41,17 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
   if (text.includes('DIE')) { process.stderr.write('fell over\\n'); process.exit(3) }
   if (text.includes('SIG')) process.kill(process.pid, 'SIGTERM')
   if (text.includes('THINK')) out({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'thinking', thinking: 'mull it' }, { type: 'tool_use', id: 't9', name: 'Bash', input: { command: 'pwd' } }] } })
+  if (text.includes('MCP')) {
+    const call = { type: 'tool_use', id: 'toolu-7', name: 'mcp__app__invoices_list', input: { status: 'open', limit: 50, fields: ['id', 'total'] } }
+    out({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg-1', content: [] } } })
+    out({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"status":' } } })
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg-1', model: 'claude-haiku', usage: { input_tokens: 12, output_tokens: 5 }, content: [call] } })
+    out({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+    out({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu-7', content: [{ type: 'text', text: '[{"id":1,"total":120},{"id":2,"total":80}]' }] }] }, tool_use_result: [{ id: 1 }] })
+    out({ type: 'assistant', parent_tool_use_id: 'toolu-agent', message: { id: 'msg-2', model: 'claude-haiku', content: [{ type: 'text', text: 'from a subagent' }] } })
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg-3', model: 'claude-haiku', usage: { input_tokens: 30, output_tokens: 4 }, content: [{ type: 'text', text: 'Two open invoices.' }] } })
+    return out({ type: 'result', subtype: 'success', is_error: false, num_turns: 2 })
+  }
   if (!text.includes('ASK')) return out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1 })
   out({ type: 'control_request', request_id: 'p1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: 't1', permission_suggestions: [{ type: 'addRules' }] } })
   answers.set('p1', (d) => {
@@ -144,5 +161,56 @@ describe('a session', () => {
     for (let i = 0; i < 100 && !quiet.exited(); i++) await Bun.sleep(10)
     expect(quiet.exited()).toBe(1)
     expect(quiet.events).toEqual([])
+  })
+
+  test('the Observer: each complete message once with its blocks whole, no partials, no echo of the host\'s own', async () => {
+    const heard: SessionMessage[] = []
+    const { s, until, events } = open({ onMessage: m => { heard.push(m) } })
+    s.send('MCP please')
+    await until('end')
+    expect(heard).toEqual([
+      { role: 'assistant', id: 'msg-1', model: 'claude-haiku', usage: { input_tokens: 12, output_tokens: 5 }, content: [{ type: 'tool_use', id: 'toolu-7', name: 'mcp__app__invoices_list', input: { status: 'open', limit: 50, fields: ['id', 'total'] } }] },
+      { role: 'user', id: null, content: [{ type: 'tool_result', tool_use_id: 'toolu-7', content: [{ type: 'text', text: '[{"id":1,"total":120},{"id":2,"total":80}]' }] }] },
+      { role: 'assistant', id: 'msg-2', model: 'claude-haiku', agent: 'toolu-agent', content: [{ type: 'text', text: 'from a subagent' }] },
+      { role: 'assistant', id: 'msg-3', model: 'claude-haiku', usage: { input_tokens: 30, output_tokens: 4 }, content: [{ type: 'text', text: 'Two open invoices.' }] },
+    ])
+    expect(events.find(e => e.type === 'tool')).toMatchObject({ id: 'toolu-7' })
+    s.end()
+  })
+
+  test('an Observer that throws loses the host its record, never the stream', async () => {
+    const { s, until, events } = open({ onMessage: () => { throw new Error('the record is down') } })
+    s.send('MCP please')
+    await until('end')
+    expect(events.map(e => e.type)).toContain('result')
+    expect(events.filter(e => e.type === 'text' && !('agent' in e))).toEqual([{ type: 'text', text: 'Two open invoices.' }])
+    expect(s.running).toBe(false)
+    s.end()
+  })
+
+  test('an agent: its config in a 0600 file while it runs and gone after, the header never on argv, default mode, no Always allow', async () => {
+    const agent = { server: 'app', url: 'http://localhost:9/api/mcp', headers: { authorization: 'Bearer sekrit' }, allow: ['invoices_list'], system: 'You are the app.' }
+    const { s, until, events, exited } = open({ agent, permissionMode: 'auto', allowBypass: true })
+    s.send('ASK')
+    const [perm] = await until('permission')
+    const seen = JSON.parse(readFileSync(join(dir, 'argv.json'), 'utf8')).argv as string[]
+    const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))
+    expect(seen.join(' ')).not.toContain('sekrit')
+    for (const f of ['--strict-mcp-config', '--mcp-config', '--tools', '--allowedTools', '--setting-sources', '--system-prompt']) expect(seen).toContain(f)
+    expect(seen[seen.indexOf('--permission-mode') + 1]).toBe('default')
+    expect(seen.filter(a => a === '--permission-mode')).toHaveLength(1)
+    expect(seen).not.toContain('--allow-dangerously-skip-permissions')
+    expect(config).toEqual({ path: seen[seen.indexOf('--mcp-config') + 1], mode: 0o600, body: { mcpServers: { app: { type: 'http', url: agent.url, headers: agent.headers } } } })
+    expect(existsSync(config.path)).toBe(true)
+    expect(perm).toMatchObject({ card: { always: false } })
+    expect(() => s.answer('p1', 'allow', undefined, { always: true })).toThrow('no Always allow')
+    await expect(s.setMode('acceptEdits')).rejects.toThrow('default mode')
+    s.answer('p1', 'allow')
+    await until('end')
+    s.end()
+    for (let i = 0; i < 300 && !exited(); i++) await Bun.sleep(10)
+    expect(exited()).toBe(1)
+    expect(existsSync(config.path)).toBe(false)
+    expect(events.filter(e => e.type === 'answered')).toEqual([{ type: 'answered', request: 'p1', behavior: 'allow' }])
   })
 })

@@ -19,6 +19,10 @@ OpenAPI, manifest, devtools, health, the transactional outbox, the backfill).
 File storage is **not** among them and is Litestone's (`FJS-D260`); junction's
 half of a `File` column is the multipart crossing and `http.static`.
 
+A `methods:` entry declares a tool class as `ai:` (`TOOL_CLASSES`, `FJS-D2433`),
+reported as `describe().methodClasses` for mcp's projection; junction grades
+nothing by it.
+
 Mail has a receiving half (`FJS-D1091`): `ReceivedMail` and the reply-tag kit
 (`replyAddress`, `splitAddress`, `readReplyTag`) in `src/mail/received.ts`. It
 listens on nothing — a mail vendor's connector exports the conduit `Dialect`

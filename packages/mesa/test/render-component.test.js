@@ -477,6 +477,21 @@ describe('renderComponent — tmpDir', () => {
     expect(html).toBe('<p>$28.00</p>')
   })
 
+  it('rewrites a side-effect import of a neighbor, before and after a binding import (FJS-4730)', async () => {
+    // An island importing its own stylesheet or polyfill has no `from`, so the
+    // rewrite skipped it and the static build died on *Cannot find module*. The
+    // binding import AFTER it must still be found on its own: a match starting
+    // at the side-effect line and running on to the next `from` hides it.
+    await writeFile(path.join(APP, 'money.js'), `export const money = (n) => '$' + n.toFixed(2)\n`)
+    await writeFile(path.join(APP, 'stamp.js'), `globalThis.__fjs4730 = 'stamped'\n`)
+    await writeFile(path.join(APP, 'skin.css'), `p { color: red }\n`)
+    await writeFile(path.join(APP, 'Stamped.mesa'),
+      `<script>\n  import './skin.css'\n  import { money } from './money.js'\n  import "./stamp.js"\n</script>\n<p>{money(3)} {globalThis.__fjs4730}</p>`)
+
+    const { html } = await renderFile(path.join(APP, 'Stamped.mesa'), { target: 'fragment', tmpDir: ROOT })
+    expect(html).toBe('<p>$3.00 stamped</p>')
+  })
+
   it('renders a bare specifier that only resolves from the caller tree', async () => {
     const { html } = await renderFile(path.join(APP, 'Page.mesa'), {
       target: 'fragment',

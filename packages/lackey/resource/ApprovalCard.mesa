@@ -1,0 +1,41 @@
+<script>
+  // ApprovalCard — one call the assistant asked to make, waiting for the
+  // person to sign it. Pending, it is the card's line (an order: "Create a
+  // note"), the cost note when the server wrote one, and Approve and Decline.
+  // Decided, it is what became of the call.
+  //
+  //   <ApprovalCard {approval} deciding={busyId === approval.id}
+  //                 onapprove={(a) => ...} ondecline={(a) => ...} />
+  //
+  // `approval` is the server's `approvalView`, from `get` or an event. The
+  // card holds no state of its own: a decision is the panel's call, and a
+  // card left showing Approve after another tab decided is a Conflict the
+  // panel answers by reading the thread again.
+
+  import Button  from '@frontierjs/ui/components/forms/Button.mesa'
+  import Callout from '@frontierjs/ui/components/display/Callout.mesa'
+  import Card    from '@frontierjs/ui/components/layout/Card.mesa'
+  import { DECIDED_TONE, decidedLine } from './thread.js'
+
+  export let approval  = null       // the server's approvalView -- required
+  export let deciding  = false      // a decision on this card is in flight
+  export let onapprove = undefined  // (approval) => void
+  export let ondecline = undefined  // (approval) => void
+</script>
+
+<div class="lackey-approval" data-approval={approval.id} data-status={approval.status}>
+  {#if approval.status === 'pending'}
+    <Card tone="warning" outlined padding="sm">
+      <p><strong>{approval.summary}</strong></p>
+      {#if approval.costNote}<p class="text-sm text-muted">{approval.costNote}</p>{/if}
+      {#snippet footer()}
+        <div class="cluster">
+          <Button size="sm" loading={deciding} disabled={deciding} onclick={() => onapprove?.(approval)}>Approve</Button>
+          <Button size="sm" treatment="outlined" disabled={deciding} onclick={() => ondecline?.(approval)}>Decline</Button>
+        </div>
+      {/snippet}
+    </Card>
+  {:else}
+    <Callout tone={DECIDED_TONE[approval.status] ?? ''} title={approval.summary}>{decidedLine(approval)}</Callout>
+  {/if}
+</div>
