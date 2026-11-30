@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/conduit-github",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "GitHub's REST dialect over @frontierjs/conduit — deploy keys, push hooks, file reads, a 403 told apart as a rate limit or a missing grant, and the push webhook's signature.",
   "type": "module",
   "license": "MIT",

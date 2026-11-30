@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/conduit-ahrefs",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Ahrefs API v3 over @frontierjs/conduit — the projects TPM adds and removes, the Site Audit health score, the cost of every call, and a 403 told apart as a spent allowance or a bad key.",
   "type": "module",
   "license": "MIT",

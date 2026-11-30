@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/sierra",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Vite-native meta-framework built on Mesa",
   "type": "module",
   "license": "MIT",

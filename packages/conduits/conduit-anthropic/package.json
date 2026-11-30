@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/conduit-anthropic",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Anthropic Messages API over conduit: messages, token counting, a tool loop, and SSE streaming past the seam",
   "type": "module",
   "license": "MIT",

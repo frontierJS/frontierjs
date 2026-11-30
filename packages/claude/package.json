@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/claude",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "engines": {
     "bun": ">=1.4.0"
   },
