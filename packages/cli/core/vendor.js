@@ -43,7 +43,7 @@ import { existsSync, readFileSync, writeFileSync, copyFileSync, statSync,
          readdirSync, mkdirSync, rmSync, realpathSync }           from 'node:fs'
 import { join, resolve, dirname, relative }                       from 'node:path'
 import { releasableMembers, memberByName, packageMembers, isHeldOut } from './workspace-members.js'
-import { readRuns, lastFullRun, retryPlan }                  from './ci-log.js'
+import { readRuns, retryPlan }                               from './ci-log.js'
 
 // Where the generated build context lands, relative to the app root. The
 // Dockerfile `fli make:deploy` writes names the same path, and the `file:` specs
@@ -274,6 +274,7 @@ function keepRetry(repo, sha, plan) {
 
 export function gradeAtCommit({ repo, sha, scratch, say = () => {} }) {
   const retry = pendingRetry(repo, sha)
+  const prior = gradedParent(repo, sha)
   let kept = null, stillRed = false
   const status = withCheckout({ repo, sha, scratch }, tree => {
     const ci = (argv = []) => spawnSync('node', ['scripts/ci.mjs', ...argv], { cwd: tree, stdio: 'inherit' }).status
@@ -284,12 +285,48 @@ export function gradeAtCommit({ repo, sha, scratch, say = () => {} }) {
       kept = keepRunRecord(tree, repo, { summary: 'ci-last-partial.txt' })
       return 1
     }
-    const status = ci()
+    if (prior) say(`${prior.sha.slice(0, 12)} passed the full CI (run ${prior.runId}) and this commit only bumps versions -- the fast tier grades it`)
+    const status = ci(prior ? ['--fast'] : [])
     kept = keepRunRecord(tree, repo)
-    keepRetry(repo, sha, status === 0 ? [] : retryPlan(lastFullRun(readRuns(tree))))
+    const scope = prior ? 'fast' : 'full'
+    keepRetry(repo, sha, status === 0 ? [] : retryPlan(readRuns(tree).find(r => r.scope === scope)))
     return status
   })
-  return { status, kept, stillRed, retry }
+  return { status, kept, stillRed, retry, prior }
+}
+
+// ─── gradedParent ─────────────────────────────────────────────────────────────
+// `ws:pub` grades the bump commit it writes on top of HEAD, so a full run on
+// HEAD itself never matches the release sha (FJS-D2460). When the parent has a
+// full green on a clean tree and the bump touched only what `01-version-all`
+// writes, the full-only phases already passed on the same source; the fast tier
+// still grades the bumped pins, snapshots and lock before the tag. Anything
+// else in the diff -- or a package.json line that is not its version -- and
+// the full run decides, since a suite reads across packages (FJS-D1964).
+//
+//   (repo, sha) → { sha: parent, runId } | null
+
+const BUMP_OWNED = [/(^|\/)package\.json$/, /^bun\.lockb?$/, /(^|\/)core\/app-config\.js$/, /\.snapshot\./]
+
+export function gradedParent(repo, sha) {
+  const git = (...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const parent = git('rev-parse', '--verify', '--quiet', `${sha}^`).stdout?.trim()
+  if (!parent) return null
+  // A user's color.ui=always prefixes every line with an escape, and the
+  // version-line test below then reads no changed line at all and passes.
+  const diff = (...args) => git('diff', '--no-color', '--no-ext-diff', parent, sha, ...args).stdout
+  const files = diff('--name-only').split('\n').filter(Boolean)
+  if (!files.length || !files.every(f => BUMP_OWNED.some(re => re.test(f)))) return null
+  const manifests = files.filter(f => /(^|\/)package\.json$/.test(f))
+  if (manifests.length) {
+    const changed = diff('-U0', '--', ...manifests).split('\n')
+      .filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l))
+    if (!changed.every(l => /^[+-]\s*"version":/.test(l))) return null
+  }
+  // The run log keeps a short sha, resolved here; an ambiguous one matches nothing.
+  const run = readRuns(repo).find(r => r.scope === 'full' && r.status === 'passed' && r.dirty === false && r.commit &&
+    git('rev-parse', '--verify', '--quiet', `${r.commit}^{commit}`).stdout?.trim() === parent)
+  return run ? { sha: parent, runId: run.id } : null
 }
 
 //   { repo, sha, entries: [{ name, dir }], destination, scratch }

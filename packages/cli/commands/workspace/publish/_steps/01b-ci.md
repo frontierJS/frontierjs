@@ -14,7 +14,7 @@ if (!released?.length) return
 
 // A release in flight was graded before its tag was written, so a tagged
 // resume has nothing to run.
-if (resume) { log.info('  CI: skipped -- these tags were written after a green run'); return }
+if (resume) { echo`  {dim CI: skipped -- these tags were written after a green run}`; return }
 
 // Preflight refuses --no-ci beside npm, so what is skipped here reaches the
 // release host alone (FJS-D1819).
@@ -37,7 +37,8 @@ const scratchFor = (cwd) => join(`${cwd.replace(/\/+$/, '')}-publish-ci`, String
 // (`FJS-D1726`).
 //
 // A retry reruns what the last attempt failed first, and stops if that is still
-// red (`gradeAtCommit`).
+// red; a bump over a commit with a clean full green runs the fast tier
+// (`gradeAtCommit`, FJS-D2460).
 for (const { cwd, sha } of graded) {
   const ci = join(cwd, 'scripts/ci.mjs')
   if (!existsSync(ci)) {
@@ -48,15 +49,16 @@ for (const { cwd, sha } of graded) {
   if (flag.dry) {
     for (const argv of retry?.plan ?? [])
       log.dry(`  Would rerun first what failed on ${retry.sha.slice(0, 12)}: node scripts/ci.mjs ${argv.join(' ')}`)
-    log.dry(`  Would run the full CI in a checkout of ${sha.slice(0, 12)} (${cwd}): bun install --frozen-lockfile, then node scripts/ci.mjs`)
+    log.dry(`  Would run the full CI in a checkout of the bump commit (${cwd}): bun install --frozen-lockfile, then node scripts/ci.mjs`)
+    log.dry('  -- or only its fast tier, when HEAD already has a clean full green in .cache/ci-runs and the bump touches nothing else (FJS-D2460)')
     log.dry('  Its deploy phase skips `--source npm` by name: the bumped pins are on no host until this release ships')
     continue
   }
-  log.info(`  CI: grading ${sha.slice(0, 12)} -- a checkout of it, not the working tree`)
+  echo`  CI: grading ${sha.slice(0, 12)} {dim -- a checkout of it, not the working tree}`
   const scratch = scratchFor(cwd)
   let result
   try {
-    result = gradeAtCommit({ repo: cwd, sha, scratch, say: line => log.info(`  CI: ${line}`) })
+    result = gradeAtCommit({ repo: cwd, sha, scratch, say: line => echo`  {dim CI: ${line}}` })
   } finally {
     rmSync(scratch, { recursive: true, force: true })
     try { rmdirSync(dirname(scratch)) } catch { /* another run's checkout is in it */ }
@@ -70,6 +72,7 @@ for (const { cwd, sha } of graded) {
     log.error('  Commit the fix and run `fli ws:pub` again: the release commit is kept and tagged once a run is green, and the next run reruns what failed before the full gate')
     throw new Error(`CI failed on ${sha.slice(0, 12)}`)
   }
-  log.success(`  CI green on ${sha.slice(0, 12)}`)
+  const over = result.prior ? ` -- fast tier, over the full green on ${result.prior.sha.slice(0, 12)}` : ''
+  echo`  {green ✓} CI green on ${sha.slice(0, 12)}{dim ${over}}`
 }
 ```

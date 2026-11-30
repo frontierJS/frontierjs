@@ -18907,6 +18907,12 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2460"></a>2026-11-30 · `FJS-D2460` — When a release commit's parent already passed the full CI, what does `ws:pub`'s gate run on the bump commit — The fast tier on the release sha when the parent has a clean full green (`scope: full`, passed, `dirty: false` in `.cache/ci-runs/`) and the diff touches only `package.json` version lines, `bun.lock`, `core/app-config.js` and `*.snapshot.*`; anything else runs the full tier. About 6 minutes, still before the tag.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Nothing: skip the gate when the parent has a clean full green and the bump diff is bump-owned. The bumped snapshots, pins and lock are first graded by pre-push or `04-verify-assets`, after npm has the version), **C** (Only an exact-sha green skips. Never fires, since the bump always writes a new commit).
+
+The paper's recommendation, taken as written: the full-only phases already passed on the same source, and the fast tier still grades the bumped bytes before the tag, which A gives up and `FJS-D1819` says cannot be taken back. `FJS-D1964`'s objection to carrying greens was across differing sources; here only the bump differs.
+
 ### <a id="fjs-d2412"></a>2026-11-26 · `FJS-D2412` — Q7 — How conduit-telnyx carries ela's and sstime's per-account key (P1, step 3.1) — `telnyxTarget({ perCaller: true })`, declared once; the app's resolver answers `getFor(ref, who)` off the account's Integration row. ela's lazily registered `telnyx:<account>` targets and `telnyx-key:` refs go.
 
 Asked in [`IDEAS/prototype-twins.md`](IDEAS/prototype-twins.md) § Open questions. **A** was picked over **B** (fold ela's scheme as-is: `accountTelnyxTarget`, `ensureTelnyxTarget` and a `telnyxKeys` ref router).

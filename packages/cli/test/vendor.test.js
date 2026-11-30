@@ -575,6 +575,64 @@ process.exit(red.length ? 1 : 0)
     rmSync(repo, { recursive: true, force: true }); rmSync(scratch, { recursive: true, force: true })
   })
 
+  test('a parent with a clean full green and a version-only bump is graded by the fast tier', async () => {
+    const { openRunLog } = await import(join(ROOT, 'core', 'ci-log.js'))
+    const repo    = mkdtempSync(join(tmpdir(), 'grade-parent-'))
+    const scratch = mkdtempSync(join(tmpdir(), 'grade-parent-scratch-'))
+    const calls   = join(scratch, 'calls.jsonl')
+    const git = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' })
+    const sha = () => git('rev-parse', 'HEAD').stdout.trim()
+    const ran = () => {
+      const lines = existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []
+      rmSync(calls, { force: true })
+      return lines
+    }
+    const green = (commit, { dirty = false, scope = 'full', ok = true } = {}) => {
+      const log = openRunLog(repo, { commit: commit.slice(0, 9), dirty, argv: [], scope, only: null, phases: [] })
+      log.emit('end', { ok, ms: 1 })
+    }
+    const bump = (version, extra = {}) => {
+      writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'x', version, ...extra }, null, 2) + '\n')
+      git('add', '.'); git('commit', '-qm', version)
+      return sha()
+    }
+    git('init', '-q'); git('config', 'user.email', 'a@b.c'); git('config', 'user.name', 'a')
+    mkdirSync(join(repo, 'scripts'))
+    writeFileSync(join(repo, 'scripts', 'ci.mjs'), stubCi(calls))
+    writeFileSync(join(repo, 'red.json'), '[]')
+    writeFileSync(join(repo, '.gitignore'), '.cache/\n')
+    bump('1.0.0')
+
+    // No green recorded: the full run.
+    const one = bump('1.0.1')
+    expect(gradeAtCommit({ repo, sha: one, scratch }).prior).toBeNull()
+    expect(ran()).toEqual([[]])
+
+    // A dirty, a fast-scope and a red run on the parent each decide nothing.
+    green(one, { dirty: true }); green(one, { scope: 'fast' }); green(one, { ok: false })
+    const two = bump('1.0.2')
+    expect(gradeAtCommit({ repo, sha: two, scratch }).prior).toBeNull()
+    expect(ran()).toEqual([[]])
+
+    green(two)
+    const three = bump('1.0.3')
+    expect(gradeAtCommit({ repo, sha: three, scratch })).toMatchObject({ status: 0, prior: { sha: two } })
+    expect(ran()).toEqual([['--fast']])
+
+    // A manifest line that is not its version, or a file the bump does not own, is a full run.
+    green(three)
+    const four = bump('1.0.4', { main: 'x.js' })
+    expect(gradeAtCommit({ repo, sha: four, scratch }).prior).toBeNull()
+    expect(ran()).toEqual([[]])
+
+    green(four)
+    writeFileSync(join(repo, 'src.js'), 'export {}\n')
+    const five = bump('1.0.5', { main: 'x.js' })
+    expect(gradeAtCommit({ repo, sha: five, scratch }).prior).toBeNull()
+    expect(ran()).toEqual([[]])
+    rmSync(repo, { recursive: true, force: true }); rmSync(scratch, { recursive: true, force: true })
+  })
+
   test('a plan from another line of history is not this sha\'s', () => {
     const repo = mkdtempSync(join(tmpdir(), 'grade-lines-'))
     const git = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' })

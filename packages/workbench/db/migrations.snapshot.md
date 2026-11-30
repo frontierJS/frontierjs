@@ -17,3 +17,4 @@ Every migration a database may have applied, with the checksum `migrate apply` r
 | `migrations/chat/20261118053336_chat_followup.sql` | `952747b8e13f679d` |
 | `migrations/chat/20261118090343_quiet_schedule_is_enabled.sql` | `41b903fcf6c212fc` |
 | `migrations/chat/20261124221813_reaction_file_channel.sql` | `221fdb4aa93c55fe` |
+| `migrations/chat/20261126024010_draft_hidden.sql` | `b1245c86c241dca7` |
