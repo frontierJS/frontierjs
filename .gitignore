@@ -83,6 +83,9 @@ temp/
 # A captured Caddy access log is a test fixture, not an audit trail: a clone
 # without it fails outpost's analytics test with ENOENT.
 !packages/outpost/test/fixtures/caddy/access.jsonl
+# Claude Code stream recordings, scrubbed when recorded: a clone without them
+# fails claude's fixture and protocol tests with ENOENT.
+!packages/claude/test/fixtures/*.jsonl
 
 # `fli db push` writes the schema's JSON Schema here. Derived from the .lite on
 # every push, so a committed copy is only ever a stale one.

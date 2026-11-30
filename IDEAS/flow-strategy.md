@@ -76,7 +76,7 @@ design that players already read as a feature).
 
 ---
 
-## Recommended, per open Question
+## Recommended, per Halofall question
 
 ### Q4 — How a match ends
 

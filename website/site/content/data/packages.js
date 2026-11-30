@@ -44,6 +44,8 @@ const PACKAGES = resolve(HERE, '../../../../packages')
 export const HELD_BACK = {
   '@frontierjs/claude':
     'Published to packages.frontierjs.com for prototypes (FJS-D2323), not to npm, so a described page would print an npm install that fails.',
+  '@frontierjs/lackey':
+    'Mid-build: the turn loop and its read tools exist, the panel does not, and no run has used a real key yet (IDEAS/in-app-agent.md 4.6).',
 }
 
 let cached = null

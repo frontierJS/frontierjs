@@ -128,7 +128,9 @@ const UNRESOLVED_TODAY = 0
 
 describe('every corpus file', () => {
   // rg skips node_modules and gitignored build output, as scripts/corpus.mjs does.
-  const files = execFileSync('rg', ['--files', '-g', '*.mesa'], { cwd: ROOT, encoding: 'utf8' })
+  // A test running beside this one writes and deletes `_tmp_*` fixtures under
+  // its package, so one listed here can be gone by the time it is read.
+  const files = execFileSync('rg', ['--files', '-g', '*.mesa', '-g', '!_tmp_*'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n').filter(Boolean).sort()
 
   it('has the same key set on the server and the client', async () => {
