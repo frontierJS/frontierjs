@@ -17,7 +17,7 @@ import type { AgentConfig } from './state.ts'
 /** One line of plain text: no newlines, no control characters, at most `max` long. */
 export function clean(v: unknown, max: number): string {
   if (v == null) return ''
-  // eslint-disable-next-line no-control-regex -- stripping them is what this does
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what this pattern removes
   return String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 }
 

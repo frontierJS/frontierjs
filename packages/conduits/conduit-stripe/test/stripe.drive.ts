@@ -312,7 +312,7 @@ try {
   const heldPi = String(heldDone.body.payment_intent)
   const heldIntent = await retrievePaymentIntent(send, { id: heldPi, account: club })
   const heldTaken = await capturePaymentIntent(send, { id: heldPi, amountMinor: 2500, account: club, key: 'loan_7:damage' })
-  const plainCs = await createCheckoutSession(send, { account: club, currency: 'usd', lineItems: [{ name: 'Fee', amountMinor: 500 }], successUrl: 'https://club.test/paid' })
+  await createCheckoutSession(send, { account: club, currency: 'usd', lineItems: [{ name: 'Fee', amountMinor: 500 }], successUrl: 'https://club.test/paid' })
   const plainWire = parseForm((await seenNow()).requests.filter(r => r.path === '/v1/checkout/sessions').at(-1)!.body) as Record<string, any>
   const heldAch = await createCheckoutSession(send, { account: club, currency: 'usd', lineItems: [{ name: 'x', amountMinor: 500 }], successUrl: 'https://club.test/paid', paymentMethodTypes: ['us_bank_account'], captureMethod: 'manual' })
   t('auth.checkout.heldSessionNamesItsIntent', { wire: heldCsWire.payment_intent_data, plainWire: 'payment_intent_data' in plainWire, atCreation: heldCs.session?.payment_intent,

@@ -1,10 +1,10 @@
 ---
-name: ship
+name: prep-publish
 description: Carry the framework tree to a green, committed release candidate — scope the dirty tree with the owner, `bun run prep`, the CI loop, `fli done`, one commit graded in a worktree. Stops before `fli ws:pub`, which the owner runs. Use when asked to ship, prep a release, or get CI green to publish.
 disable-model-invocation: true
 ---
 
-# Ship
+# Prep publish
 
 From a dirty shared tree to **one local commit that `fli ws:pub`'s CI gate will pass**. `ws:pub` grades the release sha in a checkout of it, never this tree (`packages/cli/commands/workspace/publish/_steps/01b-ci.md`), so a green working tree proves nothing while other sessions keep files dirty — that gap is `FJS-009`. The owner runs `ws:pub`, the bump and the push; this skill ends at the commit.
 
@@ -37,17 +37,17 @@ From a dirty shared tree to **one local commit that `fli ws:pub`'s CI gate will 
 The full tier against the commit, in a worktree beside the checkout as the pre-push hook builds one:
 
 ```sh
-git worktree add --detach ../frontierjs-ship HEAD
-cd ../frontierjs-ship && bun install --frozen-lockfile && bun run ci
+git worktree add --detach ../frontierjs-prep-publish HEAD
+cd ../frontierjs-prep-publish && bun install --frozen-lockfile && bun run ci
 ```
 
-Run it with `run_in_background` — about 50 minutes. Read that worktree's `.cache/ci-last.txt`. A red phase goes back through step 3's table in the main checkout, `prep` included; commit the fix on top (never amend, since another session may have committed), `git -C ../frontierjs-ship checkout --detach <new sha>`, and rerun just the failed phases with `--phase`, then the full tier once.
+Run it with `run_in_background` — about 50 minutes. Read that worktree's `.cache/ci-last.txt`. A red phase goes back through step 3's table in the main checkout, `prep` included; commit the fix on top (never amend, since another session may have committed), `git -C ../frontierjs-prep-publish checkout --detach <new sha>`, and rerun just the failed phases with `--phase`, then the full tier once.
 
 **When green, hand the run to the gate, then remove the worktree:**
 
 ```sh
-mkdir -p .cache/ci-runs && cp ../frontierjs-ship/.cache/ci-runs/*.jsonl .cache/ci-runs/
-git worktree remove ../frontierjs-ship
+mkdir -p .cache/ci-runs && cp ../frontierjs-prep-publish/.cache/ci-runs/*.jsonl .cache/ci-runs/
+git worktree remove ../frontierjs-prep-publish
 ```
 
 `ws:pub` reads that run (`FJS-D2460`): its bump commit sits on this one, so the gate runs the fast tier — about 6 minutes — instead of the full one. A commit landing on top before `ws:pub` breaks the match, and the gate runs the full tier again.
@@ -57,6 +57,6 @@ git worktree remove ../frontierjs-ship
 - The commit sha and its groups; `fli ws:changed` — the packages `ws:pub` will bump.
 - Every snapshot step 2 explained, and every one it left unstaged.
 - Each `FJS-###` filed, and anything the owner must rule on.
-- The groups left out, so the next `/ship` asks about them again.
+- The groups left out, so the next `/prep-publish` asks about them again.
 
 Then a "What you need to do" list: `fli ws:pub <bump>`, with the bump this run recommends and why, run before anything else is committed.
