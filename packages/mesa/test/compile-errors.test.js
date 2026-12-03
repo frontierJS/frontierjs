@@ -669,3 +669,154 @@ describe('$.inspect anywhere but a top-level statement', () => {
     expect(errors.join('\n')).not.toMatch(/inspect/)
   })
 })
+
+// ─── what a model trained on Svelte writes ───────────────────────────────────
+
+describe('Svelte spellings are refused by name, with the Mesa one', () => {
+  // Each compiled clean: a rune threw `$state is not defined` at mount, a
+  // `<svelte:window>` rendered a literal element, and `transition:fade` was an
+  // attribute that did nothing.
+  it('refuses each Svelte 5 rune and names the Mesa form', async () => {
+    const say = (s) => threw(`<script>\n${s}\n</script>\n<p>x</p>`)
+    expect(await say('let n = $state(0)')).toMatch(/'\$state' is a Svelte 5 rune.*let count = 0/)
+    expect(await say('let n = $state.raw([])')).toMatch(/'\$state' is a Svelte 5 rune/)
+    expect(await say('let a = 1\nlet d = $derived(a * 2)')).toMatch(/'\$derived'.*top-level 'const' is derived/)
+    expect(await say('let a = 1\nlet d = $derived.by(() => a)')).toMatch(/'\$derived' is a Svelte 5 rune/)
+    expect(await say('$effect(() => {})')).toMatch(/'\$effect'.*'\$:' block/)
+    expect(await say('let { label } = $props()')).toMatch(/'\$props\(\)'.*export let label/)
+    expect(await say('let { v = $bindable(0) } = $props()')).toMatch(/Svelte 5 rune/)
+  })
+
+  it("leaves Mesa's own $props bag alone — only the call is Svelte", async () => {
+    expect(await threw('<script>\nexport let label = ""\nconst all = $props\n</script>\n<p>{$props.label}</p>')).toBe('')
+  })
+
+  it('leaves a rune name the author declared alone', async () => {
+    expect(await threw('<script>\nconst $state = (x) => x\nlet n = $state(0)\n</script>\n<p>{n}</p>')).toBe('')
+  })
+
+  it('refuses <svelte:*> and names the <mesa:*> element where there is one', async () => {
+    expect(await threw('<svelte:window onkeydown={() => 1} />')).toMatch(/<svelte:window> is Svelte.*Write <mesa:window>/)
+    expect(await threw('<svelte:element this="a">x</svelte:element>')).toMatch(/Write <mesa:element>/)
+    expect(await threw('<svelte:self />')).toMatch(/render it by name/)
+    expect(await threw('<svelte:options runes />')).toMatch(/no component options/)
+  })
+
+  it('refuses transition:, in:, out:, animate: and use: and names {@attach}', async () => {
+    expect(await threw('<p transition:fade>x</p>')).toMatch(/'transition:fade' is a Svelte directive.*\{@attach \$\.fade\(…\)\}/)
+    expect(await threw('<p in:fly={{ y: 8 }}>x</p>')).toMatch(/\{@attach \$\.fly\(…\)\}/)
+    expect(await threw('<p out:scale>x</p>')).toMatch(/\$\.fade\(…\).*\$\.slide\(…\).*\$\.fly\(…\)/)
+    expect(await threw('<script>\nfunction tip(el) {}\n</script>\n<p use:tip>x</p>')).toMatch(/\{@attach tip\}/)
+  })
+
+  it('accepts a namespaced attribute that is not a directive', async () => {
+    expect(await threw('<svg><use xlink:href="#a" /></svg>')).toBe('')
+  })
+})
+
+describe('an in-place change the screen never shows warns (RULE 43)', () => {
+  const mutation = (ws) => ws.filter((w) => w.includes('MUTATION_NOT_RENDERED'))
+  const btn = (script, handler, shown) =>
+    `<script>\nlet items = []\nlet o = { n: 1 }\n${script}\n</script>\n<button onclick={${handler}}>go</button>\n<p>${shown}</p>`
+
+  it('warns on a push to a rendered array, from a function or an inline handler', async () => {
+    const fromFn = await cx(btn('function add() { items.push(1) }', 'add', '{items.length}'))
+    expect(mutation(fromFn.warnings).join('\n')).toMatch(/'items\.push\(…\)'.*items = items.*\$: items/)
+    const inline = await cx(btn('', '() => items.push(1)', '{items.length}'))
+    expect(mutation(inline.warnings)).toHaveLength(1)
+  })
+
+  it('warns on a write to a field the template reads', async () => {
+    const { warnings } = await cx(btn('function add() { o.n++ }', 'add', '{o.n}'))
+    expect(mutation(warnings).join('\n')).toMatch(/a write to a field of 'o'/)
+  })
+
+  it('stays quiet where the change does notify, or nothing shows it', async () => {
+    const quiet = async (script, handler = 'add', shown = '{items.length} {o.n}') =>
+      mutation((await cx(btn(script, handler, shown))).warnings)
+    expect(await quiet('function add() { items.push(1); items = items }')).toEqual([])
+    expect(await quiet('function touch() { items = items }\nfunction add() { items.push(1); touch() }')).toEqual([])
+    expect(await quiet('$: items\nfunction add() { items.push(1) }')).toEqual([])
+    expect(await quiet('function add(items) { items.push(1) }')).toEqual([])
+    expect(await quiet('items.push(1)\nfunction add() {}')).toEqual([])
+    expect(await quiet('function add() { o.hidden = true }')).toEqual([])
+    expect(await quiet('function add() { items.push(1) }', 'add', 'nothing')).toEqual([])
+  })
+
+  it('stays quiet on a bind:this ref and on a method that is not the array one', async () => {
+    const ref = '<script>\nlet el = null\nfunction go() { el.scrollTop = 0 }\n</script>\n<div bind:this={el}>{el?.scrollTop}</div><button onclick={go}>go</button>'
+    expect(mutation((await cx(ref)).warnings)).toEqual([])
+    const catalog = '<script>\nexport let fields = null\nfunction go() { fields.fill("x") }\n</script>\n<p>{fields}</p><button onclick={go}>go</button>'
+    expect(mutation((await cx(catalog)).warnings)).toEqual([])
+  })
+})
+
+describe("Vue, React and Svelte-store spellings are refused by name", () => {
+  // `v-if` and `className` rendered as attributes that did nothing, `:title="x"`
+  // failed as "Wrong expression: x", and `$user` threw at mount.
+  it("refuses a Vue binding and names Mesa's", async () => {
+    expect(await threw('<script>\nlet x = 1\n</script>\n<p :title="x">x</p>')).toMatch(/':title="x"' is Vue's binding\. Write title=\{x\}/)
+    expect(await threw('<script>\nlet x = 1\n</script>\n<p v-if="x">x</p>')).toMatch(/'v-if' is a Vue directive.*\{#if x\}…\{\/if\}/)
+    expect(await threw('<script>\nlet items = []\n</script>\n<li v-for="i in items">x</li>')).toMatch(/\{#each items as item/)
+    expect(await threw('<script>\nlet v = ""\n</script>\n<input v-model="v" />')).toMatch(/bind:value=\{v\}/)
+    expect(await threw('<script>\nfunction go() {}\n</script>\n<p v-on:click="go">x</p>')).toMatch(/onclick=\{go\}/)
+  })
+
+  it("leaves Mesa's own :attr={x} and valueless :class alone", async () => {
+    expect(await threw('<p :class>x</p>')).not.toMatch(/Vue/)
+    expect(await threw('<script>\nlet on = false\n</script>\n<input type="checkbox" :checked={on}>')).toBe('')
+  })
+
+  it("refuses React's spellings on an element, and leaves a component's props alone", async () => {
+    expect(await threw('<p className="x">x</p>')).toMatch(/'className' is React's spelling.*Write class=/)
+    expect(await threw('<label htmlFor="a">x</label>')).toMatch(/Write for=/)
+    expect(await threw('<script>\nfunction go() {}\n</script>\n<button onClick={go}>x</button>')).toMatch(/'onClick' is React's spelling.*onclick=/)
+    expect(await threw('<script>\nimport B from "./B.mesa"\n</script>\n<B className="x" onClick={() => 1} />')).toBe('')
+  })
+
+  it('refuses a $store read and says how Mesa reads the object', async () => {
+    expect(await threw('<script>\nimport { user } from "./store.js"\n</script>\n<p>{$user.name}</p>')).toMatch(/'\$user' is Svelte's store subscription in the template.*\$: user/)
+    expect(await threw('<script>\nimport { user } from "./store.js"\nconst n = $user.name\n</script>\n<p>{n}</p>')).toMatch(/'\$user' is Svelte's store subscription/)
+    expect(await threw('<script>\nlet count = 0\n</script>\n<p>{$count}</p>')).toMatch(/Read 'count' itself/)
+  })
+
+  it("leaves Mesa's data members and a declared $name alone", async () => {
+    expect(await threw('<script>\nexport let attributes = 1\n</script>\n<p {...$attributes}>{$props.x}</p>')).toBe('')
+    expect(await threw('<script>\nlet el = null\nconst $el = 1\n</script>\n<p>{$el}</p>')).toBe('')
+  })
+})
+
+describe('a controlled input writing its own field', () => {
+  const mutation = (ws) => ws.filter((w) => w.includes('MUTATION_NOT_RENDERED'))
+  const input = `<input value={draft.name} oninput={(e) => draft.name = e.target.value} />`
+
+  it('stays quiet when the input is the only reader of the field', async () => {
+    const { warnings } = await cx(`<script>\nlet draft = { name: '' }\n</script>\n${input}`)
+    expect(mutation(warnings)).toEqual([])
+  })
+
+  it('warns when something else reads the field and will go stale', async () => {
+    const { warnings } = await cx(`<script>\nlet draft = { name: '' }\n</script>\n${input}\n<h1>{draft.name}</h1>`)
+    expect(mutation(warnings).join('\n')).toMatch(/a write to a field of 'draft'/)
+  })
+})
+
+describe('what the mutation warning does not mistake for a stale screen', () => {
+  const mutation = (ws) => ws.filter((w) => w.includes('MUTATION_NOT_RENDERED'))
+
+  it('a local of the same name declared in an inner block', async () => {
+    const src = `<script>\nlet sent = null\nfunction go() { try { const sent = {}; sent.to = 1 } catch {} }\n</script>\n<p>{sent?.to}</p><button onclick={go}>go</button>`
+    expect(mutation((await cx(src)).warnings)).toEqual([])
+  })
+
+  it('a call to a local helper that reassigns, when another helper shares its name', async () => {
+    const src = `<script>
+let a = { n: 1 }
+let b = { n: 1 }
+function one() { const touch = () => { a = { ...a } }; const on = () => { a.n = 2; touch() }; on() }
+function two() { const touch = () => { b = { ...b } }; touch() }
+</script>
+<p>{a.n} {b.n}</p><button onclick={one}>1</button><button onclick={two}>2</button>`
+    expect(mutation((await cx(src)).warnings)).toEqual([])
+  })
+})

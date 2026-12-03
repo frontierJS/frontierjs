@@ -72,7 +72,7 @@ try {
     })
     write(join(root, 'content/public/shared.txt'), 'site')
     const config = await siteKit({ root })
-    const plugin = config.plugins.flat().find((p) => p?.name === 'site-kit:preset-public')
+    const plugin = config.plugins.flat().find((p) => p?.name === 'site-kit:dist-root')
     // Dev: the middleware answers a preset file and steps aside for the site's.
     const serve = (url) => new Promise((done) => {
       let handler
@@ -122,6 +122,35 @@ try {
     write(join(root, 'content/public/_redirects'), '/a/ /b/\n')
     await refuses("a site's content/public/_redirects stops the build, naming content/settings/", root,
       /content\/public\/_redirects — a site's redirects are content\/settings\/_redirects/)
+  }
+  // FJS-D2466: two sources writing one dist path stop the build, naming both files.
+  {
+    const root = site('public-robots', 'demo-preset', { 'package.json': PKG({ './preset': './preset.js' }), 'preset.js': 'export default () => ({})' })
+    write(join(root, 'content/public/robots.txt'), 'Disallow: /\n')
+    write(join(root, 'content/settings/robots.txt'), 'Allow: /\n')
+    await refuses('a robots.txt in both public/ and settings/ is a clash, naming both files', root,
+      /\/robots\.txt is written by both content\/public\/robots\.txt and content\/settings\/robots\.txt/)
+  }
+  {
+    const root = site('public-llms', 'demo-preset', { 'package.json': PKG({ './preset': './preset.js' }), 'preset.js': 'export default () => ({})' })
+    write(join(root, 'content/public/llms.txt'), '# Acme\n')
+    await refuses('a llms.txt in public/ alone is refused, naming content/settings/', root,
+      /content\/public\/llms\.txt — a site's llms\.txt is content\/settings\/llms\.txt/)
+  }
+  {
+    const root = site('public-media', 'demo-preset', { 'package.json': PKG({ './preset': './preset.js' }), 'preset.js': 'export default () => ({})' })
+    write(join(root, 'content/public/media/images/a.jpg'), 'x')
+    await refuses('content/public/media is refused, naming content/media/', root,
+      /content\/public\/media — a site's media is content\/media\//)
+  }
+  {
+    // A site's media file beats a preset's at the same path, and is no clash.
+    const root = site('media-over-preset', 'demo-preset', {
+      'package.json': PKG({ './preset': './preset.js' }), 'preset.js': 'export default () => ({})', 'public/media/images/logo.png': 'preset',
+    })
+    write(join(root, 'content/media/images/logo.png'), 'site')
+    const config = await siteKit({ root })
+    check("a site's media file over its preset's is no clash", !!config.plugins.flat().find((p) => p?.name === 'site-kit:dist-root'))
   }
 } finally {
   rmSync(TMP, { recursive: true, force: true })

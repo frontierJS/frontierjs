@@ -421,6 +421,15 @@ export function composedSurfaces(scripts, rows, entry = 'dev') {
 }
 
 /**
+ * An app with one surface runs its whole `dev` as that surface, whatever the
+ * script says, so `fli dev` still gives it the summary and the keys.
+ */
+export function soleSurface(scripts, rows, entry = 'dev') {
+  if (typeof scripts?.[entry] !== 'string' || rows.length !== 1) return null
+  return [{ ...rows[0], script: entry }]
+}
+
+/**
  * Which of them are already answering.
  *
  * Bound to 0.0.0.0 rather than 127.0.0.1: an app binds the wildcard address and

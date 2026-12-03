@@ -55,6 +55,7 @@ title: Workbench
   import { shrinkImage } from '../../lib/pasted-images.js'
   import { pastedFiles } from '@frontierjs/ui/paste'
   import { providePageCommands } from '../../lib/commands.js'
+  import { showNotice, askPermission } from '../../lib/desktop-notices.js'
 
   import Badge      from '@frontierjs/ui/components/display/Badge.mesa'
   import Button     from '@frontierjs/ui/components/forms/Button.mesa'
@@ -233,14 +234,12 @@ title: Workbench
     const p = pins.find(x => x.id === s.id)
     if (!p || document.hasFocus()) return
     const asking = needsOf(s)
-    try {
-      if (typeof Notification !== 'undefined' && Notification.permission === 'granted')
-        new Notification(`${p.name}: ${asking.length ? 'needs you' : s.state === 'done' ? 'done' : 'stopped with an error'}`, {
-          body: asking.length ? noticeText(asking[0]) + (asking.length > 1 ? ` (+${asking.length - 1} more)` : '')
-            : s.cost != null ? `$${s.cost.toFixed(2)} · ${s.turns} turns` : '',
-          tag:  `workbench-${s.id}`,
-        })
-    } catch {}
+    showNotice({
+      title: `${p.name}: ${asking.length ? 'needs you' : s.state === 'done' ? 'done' : 'stopped with an error'}`,
+      body:  asking.length ? noticeText(asking[0]) + (asking.length > 1 ? ` (+${asking.length - 1} more)` : '')
+        : s.cost != null ? `$${s.cost.toFixed(2)} · ${s.turns} turns` : '',
+      tag:   `workbench-${s.id}`,
+    })
   }
 
   // `#workbench-<id>` names a card — the Atlas screen links to the chat it
@@ -942,11 +941,7 @@ title: Workbench
   }
 
   // Asked on the first send, so the prompt comes from a click the person made.
-  function askNotifications() {
-    try {
-      if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission()
-    } catch {}
-  }
+  const askNotifications = () => { askPermission() }
 
   // ─── drawing ─────────────────────────────────────────────────────────
 

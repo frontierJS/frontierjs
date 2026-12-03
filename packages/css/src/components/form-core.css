@@ -101,6 +101,10 @@ textarea.field {
   min-height:   calc(attr(rows type(<number>), 4) * 1lh);
   max-height:   16lh;
   font-family:  var(--font-primary), sans-serif;
+  /* The fixed line box .field shares with .btn keeps one line level with a
+     button; across many lines it ignores the font, so a raised --text-md
+     (a reader's text-size control) drew each line over the one above. */
+  line-height:  var(--leading-snug);
 }
 
 select.field {

@@ -64,7 +64,7 @@ const MORE = {
   speech_balloon: '💬', thought_balloon: '💭', left_speech_bubble: '🗨️', zzz: '💤', dash: '💨',
   sweat_drops: '💦', droplet: '💧', anger: '💢', dizzy: '💫', collision: '💥',
   heavy_multiplication_x: '✖️', heavy_plus_sign: '➕', heavy_minus_sign: '➖', heavy_division_sign: '➗',
-  heavy_dollar_sign: '💲', grey_question: '❔', grey_exclamation: '❕', bangbang: '‼️',
+  heavy_dollar_sign: '💲', grey_question: '❔', grey_exclamation: '❕', bangbang: '‼️', interrobang: '⁉️',
   interrobang: '⁉️', no_entry: '⛔', no_entry_sign: '🚫', stop_sign: '🛑',
   triangular_flag_on_post: '🚩', checkered_flag: '🏁', white_flag: '🏳️', black_flag: '🏴',
   ballot_box_with_check: '☑️', negative_squared_cross_mark: '❎', recycle: '♻️', infinity: '♾️',

@@ -123,13 +123,13 @@
       <div class="cluster gap-xs post-head">
         <strong data-post-author>{author}</strong>
         <time class="text-muted text-sm" datetime={post.createdAt} title={post.createdAt ? new Date(post.createdAt).toLocaleString() : ''}>{time}</time>
-        {#if post.editedAt}<EditedMark {post} {mine} />{/if}
+        {#if post.editedAt && !body}<EditedMark {post} {mine} />{/if}
       </div>
     {/if}
     {#if editing}
       <PostEditor {post} ondone={doneEditing} />
     {:else if body}
-      <div class="post-text" data-post-text><Markdown text={body} headingBase={4} breaks />{#if continuation && post.editedAt} <EditedMark {post} {mine} />{/if}</div>
+      <div class="post-text" class:edited={!!post.editedAt} data-post-text><Markdown text={body} headingBase={4} breaks />{#if post.editedAt}<span class="post-edited"><EditedMark {post} {mine} /></span>{/if}</div>
     {/if}
     {#if error}<p class="text-sm text-danger post-note" role="alert" data-post-error>{error}</p>{/if}
     {#if reminded}<p class="text-sm text-muted post-note" role="status" data-post-reminded>{reminded}</p>{/if}
@@ -199,7 +199,10 @@
   /* The room's gutters already set the reading width; prose's own 64ch stopped a code block well short of the post. */
   .post-text { line-height: var(--leading-body); --measure: none; }
   .post-text :global(p) { margin: 0; }
-  .post-text :global(p:last-of-type) { display: inline; }
+  /* The mark after a block-level body would open a line of its own, so it takes a column at the far right, level with the last line. */
+  .post-text.edited { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-sm); align-items: end; }
+  .post-edited { font-size: var(--text-2xs); opacity: 0.7; white-space: nowrap; }
+  .post-edited :global(.text-xs) { font-size: inherit; }
   .post-note { margin: 0; }
   .post-replies { display: inline-flex; align-items: center; gap: var(--space-2xs); inline-size: fit-content; text-decoration: none; }
   .post-replies:hover strong { text-decoration: underline; }

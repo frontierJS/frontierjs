@@ -20,8 +20,7 @@ import { siteDialect } from './dialect.js'
 import { editorBuild, editorTag, siteEditor } from './editor.js'
 import { siteImages } from './images.js'
 import { loadPreset } from './preset.js'
-import { presetPublic } from './public.js'
-import { siteRedirects } from './redirects.js'
+import { distRoot } from './dist-root.js'
 import { siteSearch } from './search.js'
 import { siteShell } from './shell.js'
 
@@ -160,8 +159,7 @@ export async function siteKit({ root, port, host = false, preview = false, edito
     plugins: [
       ...(base.plugins ?? []),
       ...(preset.plugins ?? []),
-      ...(presetPublicDir && existsSync(presetPublicDir) ? [presetPublic({ dir: presetPublicDir, site: publicDir })] : []),
-      siteRedirects({ content, publicDir }),
+      distRoot({ content, preset: presetPublicDir }),
       siteContent({ root, content, keys }),
       ...(preview && editor ? [siteEditor()] : []),
       siteShell({

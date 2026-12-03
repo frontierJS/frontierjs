@@ -10,6 +10,7 @@ title: Threads
   import { posts } from '../../../resources/Post.mesa'
   import { getLists, channelLabel, me, personName, threadHref, setFollowing } from '../../../lib/chat.js'
   import { ago } from '../../../lib/datetime.js'
+  import { emojify } from '../../../lib/emoji.js'
   import Icon from '../../../components/Icon.mesa'
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
@@ -26,7 +27,7 @@ title: Threads
   $: people = lists.people.rows
   $: byRoot = new Map(roots.rows.filter(p => !p.deletedAt).map(p => [p.externalId, p]))
   const where  = (c) => channelLabel(lists.channels.rows.find(x => x.externalId === c), people, me())
-  const flat   = (s, n = 160) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
+  const flat   = (s, n = 160) => emojify(String(s ?? '')).replace(/\s+/g, ' ').trim().slice(0, n)
   const isNew  = (t) => t.unreadReplies > 0 || t.unreadMentions > 0
 
   // Unread only is the reader's, kept per browser.
@@ -103,5 +104,6 @@ title: Threads
   .thread-item { position: relative; }
   .thread-unfollow { position: absolute; inset-block-start: var(--space-xs); inset-inline-end: var(--space-xs); }
   .thread-root { margin: 0; }
-  .thread-count { color: var(--color-primary); }
+  .thread-count { color: var(--ink-mute); font-weight: normal; }
+  .thread-row.unread .thread-count { color: var(--color-primary); font-weight: var(--label-font-weight); }
 </style>

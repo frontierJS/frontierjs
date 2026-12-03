@@ -145,11 +145,12 @@ try {
       'Words.',
     ].join('\n')
     const keys = Object.fromEntries(formOf(src).keys.map((k) => [k.key, k.photo]))
-    check('a front-matter path to a raster photo is a photo, with its file under content/public/',
-      keys.hero_image?.file === 'content/public/media/images/owner.jpg' && keys.hero_image.src === '/media/images/owner.jpg' && keys.hero_image.alt === '')
+    check('a front-matter path to a raster photo is a photo, with its file under content/media/',
+      keys.hero_image?.file === 'content/media/images/owner.jpg' && keys.hero_image.src === '/media/images/owner.jpg' && keys.hero_image.alt === '')
     check('an SVG, a locked key, another site\'s photo and words are not photos',
       !keys.logo && !keys.background && !keys.away && !keys.title)
-    check('?text= is the photo\'s words (FJS-D1406)', photoOf('/media/a%20b.png?text=The+porch').alt === 'The porch' && photoOf('/media/a%20b.png').file === 'content/public/media/a b.png')
+    check('?text= is the photo\'s words (FJS-D1406)', photoOf('/media/a%20b.png?text=The+porch').alt === 'The porch' && photoOf('/media/a%20b.png').file === 'content/media/a b.png'
+      && photoOf('/hero.webp').file === 'content/public/hero.webp')
 
     const swapped = applyPhoto(src, { key: 'hero_image', alt: '  Our  front porch ', src: '/media/images/porch.jpg' })
     const line = swapped.text?.split('\n')[2]
@@ -231,11 +232,12 @@ try {
   // ─── what an owner may change (FJS-D1226) ─────────────────────────────────
   {
     for (const path of ['content/routes/index.md', 'content/collections/reviews/1-annie.md', 'content/settings/site.md',
-      'content/menus/main.md', 'content/media/spa/room.JPG', 'content/public/hero.webp']) {
+      'content/menus/main.md', 'content/media/spa/room.JPG', 'content/public/hero.webp',
+      'content/settings/robots.txt', 'content/settings/llms.txt', 'content/public/google-verify.txt']) {
       check(`${path} is the owner's`, pathRefusal(path) === null, pathRefusal(path))
     }
     for (const path of ['content/settings/site.js', 'content/layouts/Page.mesa', 'content/settings/site.css',
-      'content/settings/_redirects', 'content/public/logo.svg', 'content/fonts/a.woff2', 'package.json', 'content']) {
+      'content/settings/_redirects', 'content/settings/_headers', 'content/public/booking-redirect.js', 'content/routes/notes.txt', 'content/public/logo.svg', 'content/fonts/a.woff2', 'package.json', 'content']) {
       check(`${path} is the developer's`, /developer's/.test(pathRefusal(path) ?? ''), pathRefusal(path))
     }
     for (const path of ['', '/content/routes/index.md', 'content/../package.json', 'content//a.md', './content/a.md']) {

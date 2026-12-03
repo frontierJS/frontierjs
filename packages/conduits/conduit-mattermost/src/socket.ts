@@ -166,6 +166,12 @@ export const mattermostSocketDialect: FrameDialect<SocketEvent> = {
         const meta = (raw?.metadata && typeof raw.metadata === 'object' ? raw.metadata : {}) as { files?: FileInfo[] }
         const files = (meta.files ?? []).map(x => fileInfoModel.parse(x, { channelExternalId: raw?.channel_id })).filter((x): x is FileInfoRow => !!x)
         if (!post) return null
+        // Mattermost sends the post as it read it before deleting, delete_at 0, and then deletes
+        // its files; landed as sent, a deleted post stays live with an image that 404s.
+        if (f.event === 'post_deleted') {
+          const at = post.deletedAt ?? new Date()
+          return { id: m.id, type: f.event, payload: { post: { ...post, deletedAt: at }, files: files.map(x => ({ ...x, deletedAt: x.deletedAt ?? at })) } }
+        }
         if (f.event !== 'posted') return { id: m.id, type: f.event, payload: { post, files } }
         return { id: m.id, type: 'posted', payload: { post, files, mentions: idList(data.mentions), channelType: str(data.channel_type), senderName: str(data.sender_name) } }
       }

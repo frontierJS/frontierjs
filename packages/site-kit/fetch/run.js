@@ -1,7 +1,8 @@
 // fetch/run.js — `runFetch(opts)`: an existing site's pages into a site-kit
 // site, for `site-kit fetch <dir> <target>`. Each page's HTML becomes a
 // Markdown route under content/routes/, its <meta> becomes front-matter, and
-// an image a config's transform names is downloaded under content/public/.
+// an image a config's transform names is downloaded under content/media/ when its
+// source is /media/…, and under content/public/ otherwise.
 //
 // The target is a page URL, a sitemap URL or a local sitemap file. A sitemap
 // index is walked (three levels), and a sitemap extension's <image:loc> or
@@ -10,6 +11,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { sourceOf } from '../src/site-files.js'
 
 const KNOWN_KEYS = new Set([
   'sitemap', 'select', 'prefix', 'strip',
@@ -181,7 +183,7 @@ const extractImages = (scope, pageUrl) =>
     }
   })
 
-async function swapImages(md, images, transform, publicDir, log, dry, fetchOpts) {
+async function swapImages(md, images, transform, root, log, dry, fetchOpts) {
   const ops = []
   for (const image of images) {
     if (!image.src) continue
@@ -197,7 +199,7 @@ async function swapImages(md, images, transform, publicDir, log, dry, fetchOpts)
 
   const downloads = ops.filter(({ result }) => result.url && !/^https?:\/\//.test(result.source))
   await mapConcurrent(downloads, 4, async ({ result }) => {
-    const dest = resolve(publicDir, result.source.replace(/^\//, ''))
+    const dest = resolve(root, sourceOf(`/${result.source.replace(/^\//, '')}`))
     if (dry) return log.dry(`would download ${result.url} → ${dest}`)
     try {
       const buf = Buffer.from(await (await fetchWithRetry(result.url, fetchOpts)).arrayBuffer())
@@ -282,7 +284,6 @@ export async function runFetch({
     prefix: prefix ?? config.prefix,
     strip: strip ?? config.strip,
   }
-  const publicDir = resolve(root, 'content/public')
   const fetchOpts = { timeout, retry, userAgent }
 
   let urls
@@ -324,7 +325,7 @@ export async function runFetch({
       if (!metaOnly) {
         body = turndown.turndown(el.innerHTML)
         if (images && config.image?.transform) {
-          body = await swapImages(body, extractImages(el, url), config.image.transform, publicDir, log, dry, fetchOpts)
+          body = await swapImages(body, extractImages(el, url), config.image.transform, root, log, dry, fetchOpts)
         }
         body = `\n${applyCleanup(body, config.cleanup)}`
       }

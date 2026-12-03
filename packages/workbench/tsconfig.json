@@ -4,6 +4,7 @@
     "api/src/**/*.ts",
     "db/**/*.js",
     "db/test/**/*.ts",
-    "api/test/**/*.ts"
+    "api/test/**/*.ts",
+    "shared/**/*.ts"
   ]
 }

@@ -3,12 +3,12 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { DIST, norm, PUBLIC, TRAILING_SLASH } from '../context.js'
+import { DIST, norm, sourceOf, TRAILING_SLASH } from '../context.js'
 import { finding, plural } from '../finding.js'
 
 const GROUP = 'Crawling'
-// NOTE: Vite copies the site's robots.txt into the build, and Sierra writes one only when there is none
-const ROBOTS = `${PUBLIC}/robots.txt`
+// NOTE: site-kit copies the site's robots.txt into the build, and Sierra writes one only when there is none
+const ROBOTS = 'content/settings/robots.txt'
 
 const hostOf = (u) => {
   try {
@@ -79,11 +79,11 @@ function redirects(ctx) {
   const rules = [...fromPages, ...fromFile]
   const froms = new Map(rules.map((r) => [norm(r.from), r]))
   // A redirect may point at a file rather than a page (an old WordPress logo URL
-  // → /media/images/logo.svg): public/ is served from the root.
+  // → /media/images/logo.svg): content/public/ and content/media/ are served.
   const isFile = (f) => existsSync(f) && statSync(f).isFile()
   const pageExists = (p) =>
     ctx.byRoute.has(norm(p)) ||
-    isFile(join(ctx.root, PUBLIC, p)) ||
+    isFile(join(ctx.root, sourceOf(p))) ||
     (ctx.html?.source === 'dist' && ['', 'index.html', '.html'].some((s) => existsSync(join(ctx.html.dist, p + s))))
 
   for (const { from, to, status, at } of rules) {

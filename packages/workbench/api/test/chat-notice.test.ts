@@ -1,8 +1,9 @@
 // The quiet-hours window and the notice rule a live chat post is judged by
-// (`domain/chat/notice.ts`). Pure: no app, no socket, no ntfy.
+// (`domain/chat/notice.ts`, `shared/notices.ts`). Pure: no app, no socket, no ntfy.
 
 import { describe, expect, test } from 'bun:test'
-import { excerpt, inQuietHours, noticeExcerpt, noticeKind, noticesRead } from '../src/domain/chat/notice.ts'
+import { noticeKind, noticesRead } from '../src/domain/chat/notice.ts'
+import { excerpt, inQuietHours, noticeExcerpt } from '#shared/notices.ts'
 
 const UTC = 'UTC'
 const at = (iso: string) => new Date(iso)

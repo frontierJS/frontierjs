@@ -34,6 +34,8 @@ The file-by-file map. `CLAUDE.md` keeps the owners and the traps. Paths under
 
 | `web/src/routes/terminal/` | `/terminal/`: one shell in the home folder, outside any pin; ui's `Terminal.mesa` with an empty `session` (`web/src/lib/terminal.js`), over `WS /ws/terminal` (`api/src/plugins/workbench-terminal.ts`), its tmux session the bare `workbench` |
 | `api/config/junction.config.js` | port and CORS origins |
+| `shared/` | pure code both sides import as `#shared/*`: `notices.ts` is quiet hours and how much of a post a notice shows, read by the API's bell and phone ping and the page's desktop notification |
+| `web/src/lib/desktop-notices.js` · `web/src/components/DesktopNotices.mesa` | the OS notification: the level on `/settings/` (all, DMs and mentions, nothing), kept per window; the component rings for a new bell row, and at *all* for a fresh post in an unmuted room. In the desktop shell it is `desktop/shell/src/notice.rs`'s `notice_show`, over D-Bus, since WebKitGTK refuses the page's own |
 | `web/config/` | `sierra.config.js`, `vite.config.js` (5508, `strictPort`), `api-paths.js` (derived from `app.snapshot.md`) |
 | `web/src/App.mesa` | the sign-in guard |
 | `web/src/routes/_module.mesa` | the shell: topbar, nav, sign out |

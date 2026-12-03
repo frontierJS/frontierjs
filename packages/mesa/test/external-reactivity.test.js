@@ -119,7 +119,7 @@ describe('stays quiet where it should', () => {
 
   test('directives', async () => {
     expect(await warnings(
-      `<script>import { fade } from '${MOD}'</script><p transition:fade={fade}>x</p>`
+      `<script>import { fade } from '${MOD}'</script><p {@attach fade}>x</p>`
     )).toEqual([])
   })
 

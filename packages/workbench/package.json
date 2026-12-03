@@ -5,7 +5,8 @@
   "description": "Workbench — the developer's own machine: Claude Code chats per pinned checkout, the registers read and ruled on, the loops as a town. An FJS application, not a library, and never published.",
   "type": "module",
   "imports": {
-    "#db/*": "./db/*"
+    "#db/*": "./db/*",
+    "#shared/*": "./shared/*"
   },
   "license": "MIT",
   "author": "FrontierJS",

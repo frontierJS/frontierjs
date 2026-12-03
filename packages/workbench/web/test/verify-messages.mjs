@@ -1208,7 +1208,7 @@ try {
   await menuPick('[data-chat-sidebar]', '[data-me]', 'Quiet hours')
   await until(`!!document.querySelector('[data-quiet-dialog]')?.closest('dialog')?.open`, v => v, 'Quiet hours… never opened its dialog')
   const browserZone = await evaluate(`Intl.DateTimeFormat().resolvedOptions().timeZone`)
-  check('the dialog starts on every day, the browser\'s zone, and says it will hold chat notifications', await evaluate(`[...document.querySelectorAll('[data-quiet-day]')].every(b => b.getAttribute('aria-pressed') === 'true')`) && (await evaluate(`document.querySelector('[data-quiet-zone]').value`)) === browserZone && /hold Workbench's chat notifications/.test(await textOf('[data-quiet-dialog]') ?? ''), await textOf('[data-quiet-dialog]'))
+  check('the dialog starts on every day, the browser\'s zone, and says what it holds back', await evaluate(`[...document.querySelectorAll('[data-quiet-day]')].every(b => b.getAttribute('aria-pressed') === 'true')`) && (await evaluate(`document.querySelector('[data-quiet-zone]').value`)) === browserZone && /no phone push or desktop notification is sent/.test(await textOf('[data-quiet-dialog]') ?? ''), await textOf('[data-quiet-dialog]'))
   await until(`document.querySelector('[data-quiet-save]').disabled === false`, v => v, 'the dialog never finished loading its row', 15_000)
   await fillSel('[data-quiet-zone]', 'Nowhere/Land')
   await click('[data-quiet-save]')
@@ -1379,6 +1379,50 @@ try {
   await typeAndEnter(box, '/leave')
   await until(`!document.querySelector('[data-chat-sidebar] [data-channel="${ids.secret}"]')`, v => v, '/leave never left the channel', 20_000)
   check('/leave leaves the channel and posts nothing', (await sinkCall(`/channels/${ids.secret}/members`, tokens.alice)).json?.every(m => m.user_id !== ids.alice) !== false, 'alice is still a member')
+
+  console.log('\n  Desktop notifications')
+  {
+  // The OS's notification is out of a headless drive's reach, so the page's own Notification is a
+  // recorder, and the window is told it is not in front. A full navigation puts both back.
+  await goto('/settings/')
+  await until(`!!document.querySelector('[data-notice-permission]')`, v => v, 'Settings never drew the Notifications card', 15_000)
+  await evaluate(`(() => {
+    window.__notes = []
+    window.Notification = class { static permission = 'granted'; static requestPermission = async () => 'granted'; constructor(title, o = {}) { window.__notes.push({ title, body: o.body ?? '', tag: o.tag ?? '' }) } close() {} }
+    document.hasFocus = () => false
+  })()`)
+  const notes = () => evaluate('window.__notes')
+  const level = () => evaluate(`['all', 'mentions', 'off'].find(v => document.querySelector('input[type=radio][value="' + v + '"]')?.checked) ?? null`)
+  const pick = (v) => evaluate(`document.querySelector('input[type=radio][value="${v}"]').click()`)
+  check('the level starts at direct messages and mentions', await level() === 'mentions', await level())
+  check('the phone topic is shown, without the token', /workbench-[a-z0-9]{12}/.test(await textOf('[data-phone-topic]') ?? ''), await textOf('[data-phone-topic]'))
+  await sinkPost(tokens.bob, ids.open, `ring plain ${tag}`)
+  await sinkPost(tokens.bob, ids.open, `ring @alice ${tag}`)
+  const rang = await until(`window.__notes.find(n => n.body.includes('ring @alice ${tag}')) ?? null`, v => !!v, 'a mention never raised a desktop notification', 20_000)
+  check('a mention raises one, titled like the bell row', /in #/.test(rang?.title ?? '') && /^chat:/.test(rang?.tag ?? ''), rang)
+  check('and a plain post does not, at this level', !(await notes()).some(n => n.body.includes('ring plain')), await notes())
+  await pick('all')
+  check('the level is kept in this browser', await evaluate(`localStorage.getItem('workbench.desktopNotices')`) === 'all')
+  await sinkPost(tokens.bob, ids.open, `ring every ${tag}`)
+  const every = await until(`window.__notes.find(n => n.body.includes('ring every ${tag}')) ?? null`, v => !!v, 'All new messages never rang for a plain post', 20_000)
+  check('All new messages rings for a plain post in an unmuted room', /in #/.test(every?.title ?? ''), every)
+  await sinkPost(tokens.bob, ids.open, `ring both @alice ${tag}`)
+  await until(`window.__notes.some(n => n.body.includes('ring both @alice ${tag}'))`, v => v, 'a mention never rang at All', 20_000)
+  await sleep(2500)
+  const both = (await notes()).filter(n => n.body.includes('ring both @alice'))
+  check('a mention at All carries one tag for its post and its row, so the OS shows it once', new Set(both.map(n => n.tag)).size === 1, both)
+  await pick('off')
+  const before = (await notes()).length
+  await sinkPost(tokens.bob, ids.open, `ring off @alice ${tag}`)
+  await sleep(4000)
+  check('Nothing raises none', (await notes()).length === before, (await notes()).slice(before))
+  await pick('mentions')
+  // The rings above are unread mentions, and the badge below starts from a reader with none:
+  // alice reads general on the server, which pushes the read to the mirror.
+  await sleep(2000)
+  await sinkCall('/channels/members/me/view', tokens.alice, { method: 'POST', body: { channel_id: ids.open } })
+  await goto('/home/')
+  }
 
   console.log('\n  Nav unread badge')
   const navBadge = (scope = '.topbar-nav') => evaluate(`(() => { const e = document.querySelector('${scope} [data-nav-badge]'); return e ? { kind: e.dataset.navBadge, text: e.textContent.replace(/\\s+/g, ' ').trim() } : null })()`)

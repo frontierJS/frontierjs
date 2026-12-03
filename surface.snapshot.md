@@ -26,9 +26,9 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 4947 source file(s) read
+36 package(s) · 4953 source file(s) read
 393 entry point(s), 38 imported by nothing outside their package, 15 emitted
-1997 value export(s), 720 reached by nothing outside, 204 emitted
+2000 value export(s), 720 reached by nothing outside, 204 emitted
 590 type export(s), 415 reached by nothing outside
 ```
 
@@ -45,7 +45,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `outpost` | 26 | 2 | 70 | 21 | 4 | 0 | 0 |
 | `claude` | 1 | 0 | 71 | 20 | 2 | 99 | 54 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
-| `site-kit` | 10 | 5 | 36 | 9 | 1 | 0 | 0 |
+| `site-kit` | 10 | 5 | 39 | 9 | 1 | 0 | 0 |
 | `conduit` | 5 | 1 | 30 | 11 | 0 | 61 | 32 |
 | `mcp` | 5 | 1 | 25 | 8 | 0 | 37 | 22 |
 | `email-kit` | 5 | 0 | 10 | 4 | 1 | 0 | 0 |
@@ -379,7 +379,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · 10 entry point(s) · 36 value, 0 type export(s)
+`packages/site-kit` · 10 entry point(s) · 39 value, 0 type export(s)
 
 **Entries imported by nothing outside (5):** `./tel` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa`
 

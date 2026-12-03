@@ -197,6 +197,14 @@
       <input id="chat-search" class="field" type="search" placeholder="Search messages" autocomplete="off" bind:value={words} data-chat-search-box />
     </div>
   </form>
+  <ul class="navlist">
+    <li>
+      <a class="navlink chat-room" class:unread={threadsUnread > 0} href="/messages/threads/" aria-current={onThreads ? 'page' : null} title="Threads" data-threads-link>
+        <Icon name="thread" /> <span class="chat-room-name">Threads</span>
+        {#if threadsUnread > 0}<span class="badge primary chat-pill" data-pill="threads" title={`${threadsUnread} unread`}>{threadsUnread}</span>{/if}
+      </a>
+    </li>
+  </ul>
   {#each favorites as h (h.key)}{@render section(h)}{/each}
   <ul class="navlist">
     <li>
@@ -212,12 +220,6 @@
     <li>
       <a class="navlink chat-room" href="/messages/catch-up/" aria-current={onCatchUp ? 'page' : null} title="Catch-up" data-catchup-link>
         <Icon name="check" /> <span class="chat-room-name">Catch-up</span>
-      </a>
-    </li>
-    <li>
-      <a class="navlink chat-room" class:unread={threadsUnread > 0} href="/messages/threads/" aria-current={onThreads ? 'page' : null} title="Threads" data-threads-link>
-        <Icon name="thread" /> <span class="chat-room-name">Threads</span>
-        {#if threadsUnread > 0}<span class="badge primary chat-pill" data-pill="threads" title={`${threadsUnread} unread`}>{threadsUnread}</span>{/if}
       </a>
     </li>
     <li>

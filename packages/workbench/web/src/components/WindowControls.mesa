@@ -1,0 +1,24 @@
+<script>
+  // components/WindowControls.mesa -- minimize, maximize and close at the end of
+  // the topbar, standing in for the title bar the desktop shell does not draw
+  // (lib/window.js). Close hides the window to the tray. Draws nothing in a browser.
+  import { inShell, minimize, maximize, hide } from '../lib/window.js'
+</script>
+
+{#if inShell}
+  <span class="cluster wb-window" role="group" aria-label="Window">
+    <button class="btn ghost square text-sm" type="button" title="Minimize" aria-label="Minimize" onclick={minimize}>
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>
+    </button>
+    <button class="btn ghost square text-sm" type="button" title="Maximize" aria-label="Maximize" onclick={maximize}>
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v14H5z"/></svg>
+    </button>
+    <button class="btn ghost square text-sm" type="button" title="Close to the tray" aria-label="Close to the tray" onclick={hide}>
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+  </span>
+{/if}
+
+<style>
+  .wb-window { gap: 0; margin-inline-start: var(--space-xs); }
+</style>

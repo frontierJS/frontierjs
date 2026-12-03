@@ -19,8 +19,8 @@ export const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** The site's settings, when it has them: front-matter keys, each bound bare in every page. */
 export const SETTINGS = 'content/settings/site.md'
-// NOTE: site-kit's publicDir — a site is its content/ folder, so its public files are in it
-export const PUBLIC = 'content/public'
+// A site is its content/ folder, so the files it serves are in it (FJS-D2466)
+export { PUBLIC, MEDIA, sourceOf } from '../src/site-files.js'
 
 // NOTE: site-kit hands Sierra `outDir: 'dist'` and `trailingSlash: 'always'`
 export const DIST = 'dist'

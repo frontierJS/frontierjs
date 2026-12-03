@@ -23,6 +23,7 @@
 //   GET  /laptop         commands    the user's own fli commands -> [{ name, description, alias, filePath }]
 //   GET  /laptop         ping        the ntfy topic Claude Code's Stop hook pings, from ~/.claude/ntfy-topic -> { path, topic, url }
 //   POST /laptop         setPing     { topic } write it; empty removes the file and turns the ping off -> { path, topic, url }
+//   GET  /laptop         phone       the ntfy topic Workbench pushes chat notices to (`push.ts`) -> { server, topic, subscribe }; never the token
 //   GET  /laptop         services    every account fli signs in to: how, present or not (names only), setup pointer, vendor page, and the commands that use it
 //   POST /laptop         probeService    { id } run that CLI service's login check -> { ok, who, ms }; shells out, and only on a press
 //   GET  /laptop         setup       what this laptop can and cannot do, by goal: { goals: [{ id, label, why, required, state, rows }] }; each failing row's fix is a copy, a url or a go, never a verb that shells
@@ -40,6 +41,7 @@ import { disk, clear, removeLane }      from '../../domain/laptop/laptop.ts'
 import { keys, fixMode }                from '../../domain/laptop/keys.ts'
 import { globalEnv, setGlobalEnv, unsetGlobalEnv, commands, profiles, profileList, addProfile, setProfileEnv, unsetProfileEnv } from '../../domain/laptop/settings.ts'
 import { ping, setPing }                from '../../domain/laptop/ping.ts'
+import { resolvePush }                 from '../../push.ts'
 import { running }                      from '../../domain/laptop/running.ts'
 import { servicesList, probeService }  from '../../domain/laptop/services.ts'
 import { setup }                      from '../../domain/laptop/setup.ts'
@@ -47,7 +49,7 @@ import { vitals }                     from '../../domain/laptop/vitals.ts'
 import { builds, clearBuild }         from '../../domain/laptop/builds.ts'
 import { docker, clearDockerImages, clearDockerCache } from '../../domain/laptop/docker.ts'
 
-const READS  = ['disk', 'keys', 'globalEnv', 'profiles', 'profileList', 'commands', 'ping', 'running', 'services', 'setup', 'vitals', 'builds', 'docker']
+const READS  = ['disk', 'keys', 'globalEnv', 'profiles', 'profileList', 'commands', 'ping', 'phone', 'running', 'services', 'setup', 'vitals', 'builds', 'docker']
 // probeService shells out to a CLI, so it is a write: a keyed retry must run it again.
 const WRITES = ['clear', 'removeLane', 'fixMode', 'setGlobalEnv', 'unsetGlobalEnv', 'createProfile', 'setProfileKey', 'unsetProfileKey', 'setPing', 'probeService', 'clearBuild', 'clearDockerImages', 'clearDockerCache']
 
@@ -149,6 +151,11 @@ export default createService({
     const out = setPing(topic)
     if ('refused' in out) throw new BadRequest(out.refused)
     return out
+  },
+
+  async phone() {
+    const { url, topic } = resolvePush()
+    return { server: url, topic, subscribe: `${url.replace(/\/+$/, '')}/${topic}` }
   },
 
   async running() {

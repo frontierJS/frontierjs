@@ -76,7 +76,7 @@
 
 import { createService, BadRequest, Conflict, Forbidden, NotFound, Unauthorized, refuseDelegated, $ } from '@frontierjs/junction'
 import { LEVELS } from '@frontierjs/litestone'
-import { ACTS, applyEdit, applyPhoto, arrangeCollection, collectionOf, formOf, pathRefusal, photoName } from '@frontierjs/site-kit/editable'
+import { ACTS, applyEdit, applyPhoto, arrangeCollection, collectionOf, formOf, mediaFolder, pathRefusal, photoName } from '@frontierjs/site-kit/editable'
 import { byOrder } from '@frontierjs/site-kit/collection'
 import { parseFrontmatter } from '@frontierjs/toolbelt/frontmatter'
 import { splitFrontmatter } from '@frontierjs/toolbelt/frontmatter'
@@ -198,9 +198,12 @@ function textEdit(data: { body?: unknown, values?: unknown, text?: unknown }): {
   return { line: t.line as number, old: t.old, next: t.next }
 }
 
+// What the editor lists and opens: markdown and text. A photo changes through the page that shows it.
+const OPENS = /\.(md|txt)$/
+
 function editablePath(): string {
   const path = arg('path')
-  const refused = pathRefusal(path) ?? (path.endsWith('.md') ? null : `${path} is a photo, which changes through the page that shows it`)
+  const refused = pathRefusal(path) ?? (OPENS.test(path) ? null : `${path} is a photo, which changes through the page that shows it`)
   if (refused) throw new BadRequest(refused)
   return path
 }
@@ -417,7 +420,7 @@ export default createService({
     const site  = await grantedSite()
     const draft = arg('draft')
     const files = await checkout(() => draftFiles(site, draft))
-    return { files: files.filter(p => p.endsWith('.md') && pathRefusal(p) === null) }
+    return { files: files.filter(p => OPENS.test(p) && pathRefusal(p) === null) }
   },
 
   async read() {
@@ -543,12 +546,12 @@ export default createService({
       const shot = await reencodePhoto(new Uint8Array(await upload.arrayBuffer())).catch((err) => {
         throw err instanceof PhotoRefused ? new BadRequest(err.message) : err
       })
-      const folder = was.file.slice(0, was.file.lastIndexOf('/'))
+      const folder = mediaFolder(shot.ext)
       const taken = new Set(await checkout(() => draftFiles(site, draft)))
       const name = photoName(upload.name, shot.ext, (n) => taken.has(`${folder}/${n}`))
       const refused = pathRefusal(`${folder}/${name}`)
       if (refused) throw new BadRequest(refused)
-      src = was.src.slice(0, was.src.lastIndexOf('/') + 1) + name
+      src = `/${folder.slice('content/'.length)}/${name}`
       writes.push({ path: `${folder}/${name}`, blob: null, text: shot.bytes })
     }
     const edit = applyPhoto(file.text, { key, alt: data.alt, src })

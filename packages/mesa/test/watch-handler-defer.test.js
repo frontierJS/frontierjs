@@ -273,7 +273,7 @@ describe('an assignment whose right-hand side is an await (FJS-2129)', () => {
   // no throw, so `load(id)` was left bare and the handler threw
   // "id is not defined" the first time it ran.
   const src = (handler) =>
-    `<script>\n  let { id } = $props()\n  let day = $state(null)\n  async function load(x) { return x }\n${handler}\n</script>\n` +
+    `<script>\n  export let id\n  let day = null\n  async function load(x) { return x }\n${handler}\n</script>\n` +
     `<button onclick={async () => { day = await load(id) }}>{day}</button>`
 
   for (const [label, line] of [

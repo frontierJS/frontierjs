@@ -2486,6 +2486,91 @@ export function parseHTML(source) {
   return root
 }
 
+// A model writing Mesa reaches for Svelte, and these compiled clean: a
+// `<svelte:window>` rendered as a literal element and `transition:fade` as an
+// inert attribute, with nothing said. Each is refused by name with the Mesa
+// spelling, so the next attempt is the right one.
+function svelteElementRefusal(arg) {
+  const instead = {
+    self: `import this component from its own file and render it by name — inside Tree.mesa, import Tree from './Tree.mesa' and write <Tree />.`,
+    component: `import each component and choose between them with {#if}.`,
+    fragment: `put the content straight inside the component tag, or in an element with slot="name".`,
+    options: `Mesa has no component options; remove it.`,
+  }[arg]
+  const mesa = MESA_ELEMENTS.includes(arg) ? `Write <mesa:${arg}>.` : null
+  return `<svelte:${arg ?? ''}> is Svelte, not Mesa. ` +
+    (mesa ?? (instead ? instead[0].toUpperCase() + instead.slice(1) : `Mesa's elements are ${MESA_ELEMENTS.map((m) => `<mesa:${m}>`).join(', ')}.`))
+}
+
+const MESA_TRANSITIONS = ['fade', 'slide', 'fly']
+const mesaTransition = (x) => MESA_TRANSITIONS.includes(x)
+  ? `{@attach $.${x}(…)}`
+  : `{@attach $.fade(…)}, {@attach $.slide(…)} or {@attach $.fly(…)}`
+const SVELTE_DIRECTIVES = {
+  transition: mesaTransition,
+  in:         mesaTransition,
+  out:        mesaTransition,
+  animate:    () => `{@attach fn}, and fn(el) animates the element`,
+  use:        (x) => `{@attach ${x}}, and ${x}(el) receives the element`,
+}
+
+const VUE_DIRECTIVES = {
+  'if':      (v) => `{#if ${v || 'expr'}}…{/if} around the element`,
+  'else-if': (v) => `{:else if ${v || 'expr'}} inside the {#if} block`,
+  'else':    () => `{:else} inside the {#if} block`,
+  'for':     () => `{#each items as item (item.id)}…{/each} around the element`,
+  'show':    (v) => `hidden={!(${v || 'expr'})}`,
+  'model':   (v) => `bind:value={${v || 'name'}}`,
+  'html':    (v) => `{@html ${v || 'expr'}} inside the element`,
+  'text':    (v) => `{${v || 'expr'}} inside the element`,
+  'bind':    (v, arg) => `${arg || 'name'}={${v || 'expr'}}`,
+  'on':      (v, arg) => `on${arg || 'click'}={${v || 'handler'}}`,
+  'slot':    (v, arg) => `slot="${arg || 'name'}" on the content`,
+}
+
+// React's spelling of a DOM attribute; on an element it renders as an
+// attribute the browser ignores.
+const REACT_ATTRIBUTES = { className: 'class', htmlFor: 'for' }
+
+/**
+ * An attribute another framework spells, refused by name with Mesa's spelling.
+ * Each compiled clean and did nothing — `transition:fade` and `v-if` rendered
+ * as inert attributes — or failed with a message naming neither framework.
+ * `tag` is the element's name; a component's props are its own business, so
+ * React's spellings are refused on an HTML element only.
+ */
+function foreignAttributeRefusal(tag, a) {
+  const name = a?.name ?? ''
+  const value = typeof a?.value === 'string' ? a.value.replace(/^\{|\}$/g, '').trim() : ''
+  const svelte = /^(transition|in|out|animate|use):([\w$.-]+)/.exec(name)
+  if (svelte) {
+    return `'${name}' is a Svelte directive, and Mesa would render it as an attribute ` +
+      `that does nothing. Inside the tag, write ${SVELTE_DIRECTIVES[svelte[1]](svelte[2])}.`
+  }
+  // `:attr={x}` is Mesa's short `bind:attr`, and a valueless `:class` wires the
+  // parent's class on; only Vue's quoted form is foreign.
+  if (name[0] === ':' && a.type === 'text') {
+    const prop = name.slice(1)
+    return `'${name}="${value}"' is Vue's binding. Write ${prop}={${value || 'expr'}}.`
+  }
+  const vue = /^v-([a-z-]+)(?::([\w-]+))?/.exec(name)
+  if (vue && Object.hasOwn(VUE_DIRECTIVES, vue[1])) {
+    return `'${name}' is a Vue directive, and Mesa would render it as an attribute that ` +
+      `does nothing. Write ${VUE_DIRECTIVES[vue[1]](value, vue[2])}.`
+  }
+  if (/^[a-z]/.test(tag ?? '') && tag !== 'mesa') {
+    if (Object.hasOwn(REACT_ATTRIBUTES, name)) {
+      return `'${name}' is React's spelling, and on <${tag}> it is an attribute the browser ` +
+        `ignores. Write ${REACT_ATTRIBUTES[name]}=.`
+    }
+    if (/^on[A-Z]/.test(name)) {
+      return `'${name}' is React's spelling, and on <${tag}> no listener is attached. ` +
+        `Write ${name.toLowerCase()}={…} — the DOM's own lowercase event name.`
+    }
+  }
+  return null
+}
+
 function readTag(reader) {
   const start = reader.index
   assertAt(reader.read() === '<', 'Expected a tag starting with <', start)
@@ -2496,7 +2581,12 @@ function readTag(reader) {
   let name = reader.read(/^[\da-zA-Z^\-_$]+(?:\.[\da-zA-Z^\-_$]+)*/)
   let elArg = null
   if (reader.readIf(':')) elArg = reader.read(/^[^\s>/]+/)
+  if (name === 'svelte') throw parseError(svelteElementRefusal(elArg), start)
   const attributes = parseAttributes(reader, { closedByTag: true })
+  for (const a of attributes) {
+    const refusal = foreignAttributeRefusal(name, a)
+    if (refusal) throw parseError(refusal, a.start ?? start)
+  }
   let closedTag = false
   if (reader.readIf('/>')) closedTag = true
   else assertAt(reader.readIf('>'),
@@ -3250,10 +3340,31 @@ function refuseUnheldLoads(ctx, reads) {
 
 const REFUSED_BARE = DOOR_MEMBERS.filter((m) => !SUGAR_MEMBERS.includes(m))
 
+// A rune compiled clean and threw `$state is not defined` at mount, far from
+// the line that caused it. A model writing Mesa reaches for these first.
+const SVELTE_RUNES = {
+  state:    `A top-level 'let' is state: write 'let count = 0'.`,
+  derived:  `A top-level 'const' is derived and recomputes when what it reads changes: write 'const doubled = count * 2'.`,
+  effect:   `Write a '$:' block — '$: { … }' re-runs when what it reads changes — or '$.onMount(fn)' to run once after mount.`,
+  props:    `Declare each prop with 'export let': 'export let label' or 'export let size = 1'. Mesa's '$props' is the bag of every prop passed, read as '$props.x', never called.`,
+  bindable: `A prop is 'export let name = default', and a parent binds it with 'bind:name={value}'.`,
+}
+
 function refuseBareBuiltins(rawScript, source, ctx) {
   const say = (bare, where) =>
     `'$${bare}' is no longer injected — write '$.${bare}' instead${where}. ` +
     `The component's builtins are reached through '$'.`
+
+  // Svelte's store subscription: `$user` beside a `user` the script declares.
+  // It compiled as a read of a name nothing defines and threw at mount.
+  const declared = new Set()
+  const imported = new Set()
+  const storeSay = (name, where) => `'$${name}' is Svelte's store subscription${where}, and Mesa has none. ` +
+    (imported.has(name)
+      ? `Read the object itself — '${name}.field' — and add '$: ${name}' to the script, or a change to it will not re-render: an import is inert until a '$:' names it.`
+      : `Read '${name}' itself: a top-level 'let' or 'const' is already reactive.`)
+  const isStore = (bare) => /^[A-Za-z_]/.test(bare) && declared.has(bare) &&
+    !declared.has('$' + bare) && !SUGAR_MEMBERS.includes(bare)
 
   // ── the script ───────────────────────────────────────────────────────────
   if (rawScript) {
@@ -3262,7 +3373,6 @@ function refuseBareBuiltins(rawScript, source, ctx) {
       ast = acorn.parse(rawScript, { sourceType: 'module', ecmaVersion: 'latest' })
     } catch { ast = null }
     if (ast) {
-      const declared = new Set()
       const collect = (id) => {
         if (!id) return
         if (id.type === 'Identifier') declared.add(id.name)
@@ -3276,7 +3386,7 @@ function refuseBareBuiltins(rawScript, source, ctx) {
         if (node.type === 'VariableDeclarator') collect(node.id)
         if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') collect(node.id)
         if (node.params) node.params.forEach(collect)
-        if (node.type === 'ImportDeclaration') node.specifiers.forEach((sp) => collect(sp.local))
+        if (node.type === 'ImportDeclaration') node.specifiers.forEach((sp) => { collect(sp.local); imported.add(sp.local.name) })
         for (const k of Object.keys(node)) {
           const c = node[k]
           if (Array.isArray(c)) c.forEach(sweep)
@@ -3294,9 +3404,13 @@ function refuseBareBuiltins(rawScript, source, ctx) {
           const c = node[k]
           const visit = (n) => {
             if (found || !n || typeof n !== 'object' || !n.type) return
-            if (n.type === 'Identifier' && n.name[0] === '$') {
+            if (n.type === 'Identifier' && n.name[0] === '$' && !declared.has(n.name)) {
               const bare = n.name.slice(1)
-              if (REFUSED_BARE.includes(bare) && !declared.has(n.name)) found = bare
+              // `$props` is Mesa's data bag (RULE 18c); only Svelte calls it.
+              const called = node.type === 'CallExpression' && k === 'callee'
+              if (REFUSED_BARE.includes(bare)) found = bare
+              else if (Object.hasOwn(SVELTE_RUNES, bare) && (bare !== 'props' || called)) found = { rune: bare }
+              else if (isStore(bare)) found = { store: bare }
             }
             look(n)
           }
@@ -3305,6 +3419,8 @@ function refuseBareBuiltins(rawScript, source, ctx) {
         }
       }
       look(ast)
+      if (found?.rune) return `'$${found.rune}${found.rune === 'props' ? '()' : ''}' is a Svelte 5 rune, not Mesa. ${SVELTE_RUNES[found.rune]}`
+      if (found?.store) return storeSay(found.store, '')
       if (found) return say(found, '')
     }
   }
@@ -3314,6 +3430,8 @@ function refuseBareBuiltins(rawScript, source, ctx) {
   const rx = new RegExp(String.raw`(?<![\w$])\$(${REFUSED_BARE.join('|')})\b`)
   const hit = template.match(rx)
   if (hit) return say(hit[1], ' in the template')
+  for (const m of template.matchAll(/(?<![\w$.])\$([A-Za-z_]\w*)/g))
+    if (isStore(m[1])) return storeSay(m[1], ' in the template')
 
   return null
 }
@@ -9331,6 +9449,230 @@ function _checkDerivedAssigned(ctx) {
   }
 }
 
+// ─── in-place mutation of a rendered `let` ──────────────────────────────────
+
+const ARRAY_MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'])
+
+/**
+ * `items.push(x)` in a handler renders nothing (RULE 43), and it is the first
+ * thing a model trained on Svelte 5 or Vue writes — the click works, the
+ * screen does not move, and no message says why.
+ *
+ * Warned only where the screen visibly goes stale, because a warning that is
+ * usually wrong gets turned off: a field write when the template or a
+ * derivation reads that field; an array method when the `let` began as an
+ * array literal and is read at all (`fields.fill(…)` on a catalog object is a
+ * method of its own). Not warned when a `$:` watches the root, when it is a
+ * `bind:this` ref, or when the function — or a top-level function it calls —
+ * assigns the binding itself (`items = items` is the idiom). A change at the
+ * top level of the script is initialization, before mount.
+ */
+function _checkInPlaceMutation(ctx) {
+  if (!ctx.DOM) return
+  const { vars = {}, watchPaths = [], watchHandlers = [], watchGroups = [] } = ctx.analysis
+  const state = new Set(Object.values(vars)
+    .filter((v) => v.kind === 'let' && !v.isAsync && !v.isContextConsume).map((v) => v.name))
+  if (!state.size) return
+  const arrays = new Set(Object.values(vars)
+    .filter((v) => v.initNode?.type === 'ArrayExpression' || /^\[/.test(String(v.initRaw ?? '').trim()))
+    .map((v) => v.name))
+
+  const rootOf = (p) => p.replace(/\?\./g, '.').split('.')[0]
+  const watched = new Set([
+    ...watchPaths.map((p) => rootOf(p.path)),
+    ...watchHandlers.flatMap((wh) => wh.deps.map(rootOf)),
+    ...watchGroups.flatMap((g) => g.entries.flatMap((e) => e.deps.map(rootOf))),
+  ])
+
+  const templateExprs = _collectTemplateExpressions(ctx.DOM.body)
+  const readSites = [...templateExprs]
+  for (const v of Object.values(vars))
+    if ((v.kind === 'const' || v.isWritableDerived) && v.initRaw) readSites.push(v.initRaw)
+  // Every static path read, with how many places read it: an element's own
+  // `oninput` writing the field its own `value` reads is a controlled input,
+  // and is stale only if something ELSE reads that field.
+  const countReads = (exprs) => {
+    const counts = new Map()
+    for (const expr of exprs)
+      for (const [, read] of _valueReads(expr))
+        for (const p of read.paths) {
+          const path = p.replace(/\?\./g, '.')
+          counts.set(path, (counts.get(path) ?? 0) + 1)
+        }
+    return counts
+  }
+  const reads = countReads(readSites)
+  const rendered = new Set()
+  for (const expr of readSites) for (const name of _valueReads(expr).keys()) rendered.add(name)
+  // A bare `{#if o}` or `<Child data={o} />` read is not counted for a field
+  // write: telling the two apart is not possible here, and the truthiness test
+  // is the common one.
+  const showsField = (name, path, own) => [...reads].some(([r, n]) =>
+    (r === name || r.startsWith(name + '.')) && n > (own?.get(r) ?? 0) &&
+    (r === path || r.startsWith(path + '.') || (r !== name && path.startsWith(r + '.'))))
+
+  // A `bind:this` target holds a node or a child's interface, and a field
+  // written on one (`el.scrollTop = 0`) is the DOM's business, not state.
+  const refs = new Set()
+  const collectRefs = (body) => {
+    for (const node of Array.isArray(body) ? body : body ? [body] : []) {
+      if (!node || typeof node !== 'object') continue
+      for (const a of Array.isArray(node.attributes) ? node.attributes : [])
+        if (a?.name === 'bind:this') refs.add(String(a.value ?? '').replace(/^\{|\}$/g, '').trim())
+      for (const part of Array.isArray(node.parts) ? node.parts : []) collectRefs(part?.body)
+      collectRefs(node.body); collectRefs(node.mainBlock); collectRefs(node.elsePart); collectRefs(node.elseBlock)
+    }
+  }
+  collectRefs(ctx.DOM.body)
+
+  const candidates = new Set([...state].filter((n) => rendered.has(n) && !watched.has(n) && !refs.has(n)))
+  if (!candidates.size) return
+
+  // `tabs[i].unread` is a write to the path `tabs`: a computed key ends the
+  // static part, read from the root outward.
+  const pathOf = (n) => {
+    const props = []
+    while (n?.type === 'MemberExpression') {
+      props.unshift(n.computed || n.property?.type !== 'Identifier' ? null : n.property.name)
+      n = n.object
+    }
+    if (n?.type !== 'Identifier') return null
+    const end = props.indexOf(null)
+    return { name: n.name, path: [n.name, ...(end === -1 ? props : props.slice(0, end))].join('.') }
+  }
+  const fieldWrite = (target, own) => {
+    const w = pathOf(target)
+    return w && showsField(w.name, w.path, own) ? { name: w.name, form: 'assign' } : null
+  }
+  const mutationOf = (n, own) => {
+    if (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression') return fieldWrite(n.left, own)
+    if (n.type === 'UpdateExpression' && n.argument.type === 'MemberExpression') return fieldWrite(n.argument, own)
+    if (n.type === 'UnaryExpression' && n.operator === 'delete' && n.argument.type === 'MemberExpression')
+      return fieldWrite(n.argument, own)
+    if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed &&
+        ARRAY_MUTATORS.has(n.callee.property.name)) {
+      const w = pathOf(n.callee.object)
+      return w && w.path === w.name && arrays.has(w.name) ? { name: w.name, form: n.callee.property.name } : null
+    }
+    return null
+  }
+  const isFn = (n) => /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type)
+  const declares = (fn, name) => {
+    const names = new Set()
+    const collect = (p) => {
+      if (!p) return
+      if (p.type === 'Identifier') names.add(p.name)
+      else if (p.type === 'AssignmentPattern') collect(p.left)
+      else if (p.type === 'RestElement') collect(p.argument)
+      else if (p.type === 'ObjectPattern') p.properties.forEach((q) => collect(q.value ?? q.argument))
+      else if (p.type === 'ArrayPattern') p.elements.forEach(collect)
+    }
+    fn.params.forEach(collect)
+    // A declaration in any block of the function shadows — `const sent = {}`
+    // inside a `try` — and a nested function's are its own.
+    const sweep = (n) => {
+      if (!n || typeof n !== 'object' || (n !== fn.body && isFn(n))) return
+      if (n.type === 'VariableDeclarator') collect(n.id)
+      for (const k of Object.keys(n)) {
+        const c = n[k]
+        if (Array.isArray(c)) c.forEach(sweep)
+        else if (c?.type) sweep(c)
+      }
+    }
+    sweep(fn.body)
+    return names.has(name)
+  }
+  // A helper that ends in `items = items` (a `keep()`, a `touch()`) notifies
+  // for every function that calls it. Named functions are matched by name at
+  // any depth, and two local helpers may share a name, so a call counts when
+  // ANY function of that name reassigns — erring toward not warning.
+  const topFns = new Map()
+  const addFn = (name, fn) => topFns.set(name, [...(topFns.get(name) ?? []), fn])
+  const collectFns = (n) => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'FunctionDeclaration' && n.id) addFn(n.id.name, n)
+    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && isFn(n.init))
+      addFn(n.id.name, n.init)
+    for (const k of Object.keys(n)) {
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach(collectFns)
+      else if (c?.type) collectFns(c)
+    }
+  }
+  collectFns(ctx.script?.ast)
+  const reassigns = (fn, name, seen = new Set()) => {
+    seen.add(fn)
+    let hit = false
+    const look = (n) => {
+      if (hit || !n || typeof n !== 'object') return
+      if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier' && n.left.name === name) { hit = true; return }
+      if (n.type === 'CallExpression' && n.callee.type === 'Identifier') {
+        for (const callee of topFns.get(n.callee.name) ?? [])
+          if (!seen.has(callee) && reassigns(callee, name, seen)) { hit = true; return }
+      }
+      for (const k of Object.keys(n)) {
+        const c = n[k]
+        if (Array.isArray(c)) c.forEach(look)
+        else if (c?.type) look(c)
+      }
+    }
+    look(fn.body)
+    return hit
+  }
+
+  const found = new Map()
+  const walk = (n, fns, posOf, own) => {
+    if (!n || typeof n !== 'object') return
+    if (isFn(n)) fns = [...fns, n]
+    const m = fns.length ? mutationOf(n, own) : null
+    if (m && candidates.has(m.name) && !found.has(m.name) &&
+        !fns.some((f) => declares(f, m.name)) && !reassigns(fns[fns.length - 1], m.name))
+      found.set(m.name, { form: m.form, at: posOf?.(n.start) })
+    for (const k of Object.keys(n)) {
+      if (k === 'start' || k === 'end' || k === 'type') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach((x) => walk(x, fns, posOf, own))
+      else if (c?.type) walk(c, fns, posOf, own)
+    }
+  }
+  walk(ctx.script?.ast, [], ctx.script?.posOf)
+
+  // An inline handler is the other place a click changes state, and the
+  // template-expression collector skips handlers.
+  const handlers = (body) => {
+    for (const node of Array.isArray(body) ? body : body ? [body] : []) {
+      if (!node || typeof node !== 'object') continue
+      const attrs = Array.isArray(node.attributes) ? node.attributes : []
+      const isHandler = (a) => a?.type === 'exp' && /^on[a-z]/.test(a.name ?? '')
+      const own = countReads(attrs
+        .filter((a) => a?.type === 'exp' && !isHandler(a) && !/:/.test(a.name ?? '') && typeof a.value === 'string')
+        .map((a) => a.value.replace(/^\{|\}$/g, '')))
+      for (const a of attrs)
+        if (isHandler(a) && /=>|function/.test(a.value ?? '')) {
+          let ast
+          try { ast = acorn.parseExpressionAt(a.value.replace(/^\{|\}$/g, ''), 0, { ecmaVersion: 'latest' }) }
+          catch { continue }
+          walk(ast, [], () => (a.start != null ? ctx.posOf?.(a.start) : null), own)
+        }
+      for (const part of Array.isArray(node.parts) ? node.parts : []) handlers(part?.body)
+      handlers(node.body); handlers(node.mainBlock); handlers(node.elsePart); handlers(node.elseBlock)
+    }
+  }
+  handlers(ctx.DOM.body)
+
+  for (const [name, { form, at }] of found) {
+    const written = form === 'assign' ? `a write to a field of '${name}'` : `'${name}.${form}(…)'`
+    const replace = form === 'assign' ? `${name} = { ...${name}, … }` : `${name} = [...${name}, …]`
+    const hint =
+      `MUTATION_NOT_RENDERED: ${written} changes '${name}' in place, and a top-level 'let' re-renders ` +
+      `only when it is replaced, so the screen will not update. Replace it ('${replace}'), follow ` +
+      `the change with '${name} = ${name}', or watch it deeply with '$: ${name}' (RULE 43).` +
+      (at ? ` — ${at}` : '')
+    ctx.analysis.warnings.push(hint)
+    ;(ctx.analysis.reactivityHints ??= []).push(hint)
+  }
+}
+
 function _checkExternalReactivity(ctx, imports) {
   if (!ctx.DOM) return
   // externalSignals drives the signal tier; the path-watch tier works without it.
@@ -10930,6 +11272,7 @@ export function emitScript(ctx) {
   _checkDerivedAssigned(ctx)
   _checkDerivedWrites(ctx)
   _checkEffectSelfWrites(ctx)
+  _checkInPlaceMutation(ctx)
 
   const watch = planWatchProxies(ctx)
   emitImportedWatchProxies(ctx, watch)

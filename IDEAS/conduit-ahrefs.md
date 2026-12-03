@@ -226,20 +226,20 @@ Done when: the drive covers each call, a lost add is settled by its C6 read, and
 ### Phase 3 — Admission and release
 
 Goal: TPM can install the connector (required by Q1 A).
-Done when: `@frontierjs/conduit-ahrefs@0.1.0` is on packages.frontierjs.com.
+Done when: `@frontierjs/conduit-ahrefs` is on packages.frontierjs.com.
 
-- [ ] 3.1 Ask whether `conduit-ahrefs` joins `ADMITTED` (`FJS-D2365`'s path). Record the ruling.
-- [ ] 3.2 Release it at 0.1.0 with `fli ws:pub`. Ask the owner first: a release is outward-facing.
+- [x] 3.1 Ask whether `conduit-ahrefs` joins `ADMITTED` (`FJS-D2365`'s path). Record the ruling. Admitted (`FJS-D2386`).
+- [x] 3.2 Release it with `fli ws:pub`. Ask the owner first: a release is outward-facing. Released as 0.0.2 on 2026-11-30 in the owner's patch run (`b68146241`), with `conduit@0.1.12`.
 
 ### Phase 4 — TPM onto the connector
 
 Goal: TPM has no Ahrefs dialect of its own, only an adapter (Q1 A).
 Done when: TPM's `bun run check` passes, and the *Add to Ahrefs* and *Remove from Ahrefs* actions are driven in a browser against the package's sink.
 
-- [ ] 4.1 Add `@frontierjs/conduit` and `@frontierjs/conduit-ahrefs` to TPM, with tarball URLs and overrides like its other packages. Declare the Ahrefs target, and have its credential read `AHREFS_API_KEY`.
-- [ ] 4.2 Turn `ahrefs.ts` into an adapter. It keeps TPM's sentences, `ahrefsReady`, and the return values `actions.ts` and `integrations.service.ts` read. A `quota` refusal gets its own sentence: the key's monthly units are spent, so raise its limit in Ahrefs. TPM's *refused the key* sentence moves to the 401.
-- [ ] 4.3 Show the Site Audit health score on the *Final review* step: what `siteAudit` returns, with a link to the audit.
-- [ ] 4.4 Drive both actions and the health score through TPM's UI against the package's sink, using `drive-browser`.
+- [x] 4.1 Add `@frontierjs/conduit` and `@frontierjs/conduit-ahrefs` to TPM, with tarball URLs and overrides like its other packages. Declare the Ahrefs target, and have its credential read `AHREFS_API_KEY`.
+- [x] 4.2 Turn `ahrefs.ts` into an adapter. It keeps TPM's sentences, `ahrefsReady`, and the return values `actions.ts` and `integrations.service.ts` read. A `quota` refusal gets its own sentence: the key's monthly units are spent, so raise its limit in Ahrefs. TPM's *refused the key* sentence moves to the 401.
+- [x] 4.3 Show the Site Audit health score on the *Final review* step: what `siteAudit` returns, with a link to the audit. Built on the project's Tools tab, in the Ahrefs panel, instead. The owner kept it there only, kept the 90/50 tone bands, and kept the quota sentence (2026-11-30).
+- [x] 4.4 Drive both actions and the health score through TPM's UI against the package's sink, using `drive-browser`. Driven 2026-11-30 over TPM's preview stack (slot 3): Add made one project, a second Add made none, Remove deleted it, and kobami.com showed health score 93. 16 checks passed with no page errors.
 - [ ] 4.5 Owner: push to TPM's main, which deploys to tpm.awe.dev. Then run *Add to Ahrefs* once on a real client, or on a scratch domain the owner deletes afterward.
 
 ---

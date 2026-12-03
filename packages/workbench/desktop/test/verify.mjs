@@ -207,6 +207,10 @@ if (!stoppedEarly) {
   check('the signed-in page reports what is unread to the tray',
     trayLabels.indexOf('none') >= 0 && trayLabels.indexOf('none') < trayLabels.indexOf('3'), trayLabels)
   check('and a count reaches the tray label through tray_unread', rows.tray?.set === true, rows.tray)
+  check('the topbar draws the window\'s controls and the shell answers them',
+    rows.frame?.controls === 3 && rows.frame?.maximize?.every(r => r === true), rows.frame)
+  check('the shell shows a desktop notification', Number.isInteger(rows.notice?.id), rows.notice)
+  check('a hidden window leaves the shell running', rows.hidden?.hidden === true, rows.hidden)
   check('no page errors', Array.isArray(rows.errors) && rows.errors.length === 0, rows.errors)
 }
 

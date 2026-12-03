@@ -50,14 +50,24 @@ and build plugins: `export default { preset: '@kobami/ksite' }` in
 `content/settings/site.js`. The package exports `./preset`, a function of the
 site returning `{ sierra, plugins, shell, rules }`. A preset that does not load stops
 the build by name. A `public/` directory at the preset's package root ships
-beneath the site's `content/public/`, so its fonts and images keep their URLs
+beneath the site's own folders, so its fonts and images keep their URLs
 (`/theme/fonts/…`); a file the site's `public/` also has is the site's.
+
+A site sends three folders to the root of `dist/`, all fixed by site-kit, with
+no `site.js` key (`FJS-D2466`). `content/public/` is served at `/`: a favicon, a
+verification file, a site-only script. `content/media/` is served at `/media/`:
+`images/`, `files/`, and `icon/` when a legacy site has one. From
+`content/settings/`, `robots.txt`, `llms.txt`, `_redirects` and `_headers` go to
+`/`. Two sources writing one path stop the build, naming both files; a site's
+file replacing its preset's is the one exception. `content/public/media/`, and a
+`robots.txt`, `llms.txt`, `_redirects` or `_headers` in `content/public/`, are
+refused with a pointer to the folder that owns them.
 
 A site's own redirects are `content/settings/_redirects`, one `FROM TO [STATUS]`
 per line, the format Cloudflare and Netlify read. The build merges them with
 every route's `redirect:` into `dist/_redirects`, and one path sent two places
-stops it. A `_redirects` in `content/public/`, or a `_redirects` or `_headers`
-in a preset's `public/`, stops the build by name (`FJS-D961`).
+stops it. A `_redirects` or `_headers` in a preset's `public/` stops the build
+by name (`FJS-D961`).
 
 `site-kit check site` says what is broken or unfinished before a site ships,
 and where: `file:line` for content, the page path for built output. It reads
@@ -94,7 +104,7 @@ export const config = {
     transform: (image) => {      // { src, resolvedSrc, alt, width, height }
       const source = '/media/' + image.resolvedSrc.split('/').pop().split('?')[0]
       return { component: `<Image src="${source}" alt="${image.alt}" />`, source, url: image.resolvedSrc }
-    },                           // downloaded to content/public/<source>
+    },                           // downloaded to content/media/ for a /media/ source, else content/public/
   },
   cleanup: [{ find: /\n{3,}/g, replace: '\n\n' }],   // on the Markdown body
 }

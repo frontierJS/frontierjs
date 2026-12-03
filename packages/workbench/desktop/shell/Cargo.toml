@@ -15,9 +15,10 @@ tauri-plugin-single-instance = "2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# The title bar in the app's theme (src/main.rs with_titlebar): a GTK header
-# bar replaces the window manager's, and the page sends its colors. gdkx11 is
-# the server time a raise from the tray carries (src/tray.rs raise).
+# A raise from the tray (src/tray.rs raise): the GTK window, and gdkx11 for
+# the X server's time the raise carries.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk    = "0.18"
 gdkx11 = "0.18"
+# notice.rs: a desktop notification over D-Bus, since the page's own is refused.
+notify-rust = "4"

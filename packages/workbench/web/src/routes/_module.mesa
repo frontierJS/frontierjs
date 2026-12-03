@@ -20,10 +20,13 @@ siteName: Workbench
   import NavBadge from '../components/chat/NavBadge.mesa'
   import UnreadBadge from '../components/chat/UnreadBadge.mesa'
   import TrayUnread from '../components/TrayUnread.mesa'
+  import DesktopNotices from '../components/DesktopNotices.mesa'
+  import WindowControls from '../components/WindowControls.mesa'
   import { session, signOut } from '../lib/session.js'
   import { chat } from '../lib/chat.js'
   import { groups, badgeOf } from '../lib/nav.js'
   import { pageCommands } from '../lib/commands.js'
+  import { inShell, dragFromBar, maximizeFromBar, minimize, maximize, hide } from '../lib/window.js'
 
   $: (page.pathname, page.title)
   $: (session.user)
@@ -85,6 +88,12 @@ siteName: Workbench
       { id: 'focus-mode', group: 'Workbench', label: focusMode ? 'Focus mode: turn off' : 'Focus mode: turn on',
         sub: 'hide the top nav', keywords: 'focus mode hide show top nav bar header toggle',
         badge: focusMode ? 'On' : undefined, action: toggleFocusMode },
+      // With the topbar hidden by focus mode these are the window's only controls.
+      ...(inShell ? [
+        { id: 'window:hide',     group: 'Window', label: 'Close to the tray', keywords: 'window close hide tray', action: hide },
+        { id: 'window:minimize', group: 'Window', label: 'Minimize',          keywords: 'window minimize',       action: minimize },
+        { id: 'window:maximize', group: 'Window', label: 'Maximize / restore', keywords: 'window maximize restore fullscreen', action: maximize },
+      ] : []),
       { id: 'sign-out', group: 'Session', label: 'Sign out', action: leave },
     ]
   }
@@ -108,7 +117,7 @@ siteName: Workbench
 <!-- Messages scroll inside themselves (the channel list, the post list), so the
      shell is one viewport tall there; every other page scrolls the document. -->
 <div class="shell" class:viewport={page.pathname.startsWith('/messages')}>
-  <header class="topbar">
+  <header class="topbar" onmousedown={dragFromBar} ondblclick={maximizeFromBar}>
     <span class="cluster wb-head">
       {#if session.user}
         <button class="btn ghost square sidebar-toggle" type="button"
@@ -143,20 +152,24 @@ siteName: Workbench
         </nav>
       {/if}
     </span>
-    {#if session.user}
-      <span class="cluster wb-tools">
-        <Button treatment="ghost" size="sm" id="palette-open" onclick={() => commandPalette.show()}>
-          <span class="spare">Search</span> <kbd class="kbd hide-sm">⌘K</kbd>
-        </Button>
-        {#if session.user.profileExternalId}<UnreadBadge />{/if}
-        <TrayUnread />
-        <NotificationBell {notifications} tone="">
-          {#snippet icon()}<Icon name="notify" />{/snippet}
-        </NotificationBell>
-        <a href="/settings/" class="text-sm text-muted" title="Settings"
-           aria-current={page.pathname.startsWith('/settings/') ? 'page' : undefined}>{session.user.nick}</a>
-      </span>
-    {/if}
+    <span class="cluster wb-end">
+      {#if session.user}
+        <span class="cluster wb-tools">
+          <Button treatment="ghost" size="sm" id="palette-open" onclick={() => commandPalette.show()}>
+            <span class="spare">Search</span> <kbd class="kbd hide-sm">⌘K</kbd>
+          </Button>
+          {#if session.user.profileExternalId}<UnreadBadge />{/if}
+          <TrayUnread />
+          <DesktopNotices />
+          <NotificationBell {notifications} tone="">
+            {#snippet icon()}<Icon name="notify" />{/snippet}
+          </NotificationBell>
+          <a href="/settings/" class="text-sm text-muted" title="Settings"
+             aria-current={page.pathname.startsWith('/settings/') ? 'page' : undefined}>{session.user.nick}</a>
+        </span>
+      {/if}
+      <WindowControls />
+    </span>
   </header>
 
   <main class="screen" id="main" tabindex="-1">
@@ -189,7 +202,7 @@ siteName: Workbench
 {#if commandPalette.open}
   <CommandPalette
     items={commands()}
-    groupOrder={['Checkouts', 'Workbench', 'Navigate', 'Theme', 'Session']}
+    groupOrder={['Checkouts', 'Workbench', 'Navigate', 'Theme', 'Window', 'Session']}
     placeholder="Search checkouts, screens, themes…"
     onclose={() => commandPalette.hide()}
   />

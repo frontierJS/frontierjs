@@ -59,6 +59,9 @@ beforeAll(async () => {
   mkdirSync(join(work, 'site', 'content', 'settings'), { recursive: true })
   writeFileSync(join(work, 'site', 'content', 'routes', 'index.md'), PAGE)
   writeFileSync(join(work, 'site', 'content', 'settings', 'site.js'), 'export default {}\n')
+  writeFileSync(join(work, 'site', 'content', 'settings', 'robots.txt'), 'User-agent: *\nAllow: /\n')
+  mkdirSync(join(work, 'site', 'content', 'public'), { recursive: true })
+  writeFileSync(join(work, 'site', 'content', 'public', 'booking-redirect.js'), 'location.href = "/"\n')
   git(tmp, 'init', '--quiet', '--initial-branch=main', work)
   git(work, 'add', '.')
   git(work, '-c', 'user.name=Dev', '-c', 'user.email=dev@x.co', 'commit', '--quiet', '-m', 'Site')
@@ -127,7 +130,8 @@ describe('drafts', () => {
     expect(git(remote, 'rev-parse', 'draft/spring-hours')).toBe(git(remote, 'rev-parse', 'main'))
 
     const files = await drafts(editor).call('files', undefined, { appId: site.id, draft: 'spring-hours' })
-    expect(files.files).toEqual(['content/routes/index.md'])
+    // .md and .txt are the owner's in settings/ and public/; the .js beside them is not (FJS-D2466)
+    expect(files.files).toEqual(['content/routes/index.md', 'content/settings/robots.txt'])
 
     const form = await drafts(editor).call('read', undefined, { appId: site.id, draft: 'spring-hours', path: 'content/routes/index.md' })
     expect(form.keys.map((k: any) => [k.key, k.field])).toEqual([['layout', false], ['tone', false], ['title', true]])
@@ -269,8 +273,8 @@ describe('drafts', () => {
     const work = join(tmp, 'photos')
     git(tmp, 'clone', '--quiet', remote, work)
     git(work, 'checkout', '--quiet', '-b', 'draft/photos')
-    mkdirSync(join(work, 'site/content/public/media/images'), { recursive: true })
-    writeFileSync(join(work, 'site/content/public/media/images/owner.jpg'), 'old bytes')
+    mkdirSync(join(work, 'site/content/media/images'), { recursive: true })
+    writeFileSync(join(work, 'site/content/media/images/owner.jpg'), 'old bytes')
     writeFileSync(join(work, 'site/content/routes/about.md'),
       '---\ntitle: About\nhero_image: /media/images/owner.jpg?width=800&height=600\n---\nHi.\n')
     git(work, 'add', '.')
@@ -290,19 +294,19 @@ describe('drafts', () => {
     expect(Buffer.from(shot).includes('GPS-PORCH')).toBe(true)
 
     const form = await read()
-    expect(form.keys.find((k: any) => k.key === 'hero_image').photo).toEqual({ src: '/media/images/owner.jpg', alt: '', file: 'content/public/media/images/owner.jpg' })
+    expect(form.keys.find((k: any) => k.key === 'hero_image').photo).toEqual({ src: '/media/images/owner.jpg', alt: '', file: 'content/media/images/owner.jpg' })
     expect((await refusal(photo({ blob: form.blob, key: 'hero_image', alt: ' ', photo: new File([shot], 'Porch.JPG', { type: 'image/jpeg' }) }))).message).toMatch(/what it shows/)
     expect((await refusal(photo({ blob: form.blob, key: 'hero_image', alt: 'Porch', photo: new File(['<html>'], 'x.jpg') }))).message).toMatch(/not a photo/)
     expect((await refusal(photo({ blob: form.blob, key: 'title', alt: 'Porch' }))).message).toMatch(/not one of the site's photos/)
 
     const before = git(remote, 'rev-parse', 'draft/photos')
     const done = await photo({ blob: form.blob, key: 'hero_image', alt: 'The front porch', photo: new File([shot], 'Porch.JPG', { type: 'image/jpeg' }) })
-    expect(done).toMatchObject({ changed: true, photo: 'content/public/media/images/porch.jpg' })
+    expect(done).toMatchObject({ changed: true, photo: 'content/media/images/porch.jpg' })
     expect(git(remote, 'rev-list', '--count', `${before}..draft/photos`)).toBe('1')
     expect(git(remote, 'log', '-1', '--format=%an|%s', 'draft/photos')).toBe('Owner|Photo for hero_image in content/routes/about.md')
     expect(show('content/routes/about.md')).toBe('---\ntitle: About\nhero_image: /media/images/porch.jpg?width=800&text=The+front+porch\n---\nHi.')
-    expect(show('content/public/media/images/owner.jpg')).toBe('old bytes')
-    const kept = execFileSync('git', ['-C', remote, 'show', 'draft/photos:site/content/public/media/images/porch.jpg'])
+    expect(show('content/media/images/owner.jpg')).toBe('old bytes')
+    const kept = execFileSync('git', ['-C', remote, 'show', 'draft/photos:site/content/media/images/porch.jpg'])
     expect(Buffer.from(kept).includes('GPS-PORCH')).toBe(false)
     expect(await new (Bun as any).Image(new Uint8Array(kept)).metadata()).toEqual({ width: 2560, height: 1707, format: 'jpeg' })
 
@@ -313,7 +317,7 @@ describe('drafts', () => {
     expect(git(remote, 'log', '-1', '--format=%s', 'draft/photos')).toBe('Words for the photo hero_image in content/routes/about.md')
     const third = await read()
     const second = await photo({ blob: third.blob, key: 'hero_image', alt: 'Porch', photo: new File([shot], 'porch.jpg', { type: 'image/jpeg' }) })
-    expect(second.photo).toBe('content/public/media/images/porch-2.jpg')
+    expect(second.photo).toBe('content/media/images/porch-2.jpg')
 
     const last = git(remote, 'rev-parse', 'draft/photos')
     expect((await refusal(photo({ blob: form.blob, key: 'hero_image', alt: 'Stale' }))).code).toBe(409)
@@ -976,7 +980,7 @@ describe('a preview signs in', () => {
 
     const key = answer.key
     const files = await call('files', { appId: site.id, draft: 'spring-hours' }, { origin: PREVIEW, authorization: `Bearer ${key}` })
-    expect([files.status, (files.body.data ?? files.body).files]).toEqual([200, ['content/routes/index.md']])
+    expect([files.status, (files.body.data ?? files.body).files]).toEqual([200, ['content/routes/index.md', 'content/settings/robots.txt']])
     const asKey = { origin: PREVIEW, authorization: `Bearer ${key}` }
     const form = (await call('read', { appId: site.id, draft: 'spring-hours', path: 'content/routes/index.md' }, asKey)).body
     const saved = await call('save', { appId: site.id, draft: 'spring-hours', path: 'content/routes/index.md',

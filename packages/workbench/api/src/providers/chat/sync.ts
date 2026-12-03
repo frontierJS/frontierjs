@@ -561,6 +561,8 @@ export async function applyFrame(app: App, memberId: string, profile: string, ev
     case 'post_edited': case 'post_deleted':
       await land(app, 'Post', [ev.payload.post])
       await endThreads(app, [ev.payload.post])
+      // The server drops every save of a deleted post and sends no preference frame for it.
+      if (ev.payload.post.deletedAt) await drop(app, 'SavedPost', { postExternalId: ev.payload.post.externalId })
       return land(app, 'FileInfo', ev.payload.files ?? [])
     // A read is one person's, and only this socket's person's is theirs to land.
     case 'channel_viewed':

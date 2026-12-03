@@ -1,0 +1,65 @@
+<script>
+  // components/DesktopNotices.mesa -- an operating-system notification for what
+  // arrives while this window is not in front, at the level the reader chose on
+  // /settings/ (lib/desktop-notices.js). Draws nothing; mounted while someone is
+  // signed in.
+  //
+  // At "Direct messages and mentions" it rings for each new bell row, so the API's
+  // notice rule (domain/chat/notice.ts) is the only one: a row the API held for
+  // quiet hours stays quiet here too. At "All new messages" it also rings for a
+  // post in a room the reader has not muted, judged by the same quiet hours and
+  // excerpt rule (#shared/notices.ts). Both tag a chat post `chat:<id>`, so a DM
+  // that arrives as a post and then as a row shows once.
+  //
+  // A post frame also lands for a sync's backfill, so only a post written in the
+  // last two minutes rings; the API's notice reads the live socket frame for the
+  // same reason.
+  import { notifications, titleOf, bodyOf, actionOf } from '../resources/Notification.mesa'
+  import { posts } from '../resources/Post.mesa'
+  import { channels } from '../resources/Channel.mesa'
+  import { channelMembers } from '../resources/ChannelMember.mesa'
+  import { quietSchedules } from '../resources/QuietSchedule.mesa'
+  import { profiles } from '../resources/Profile.mesa'
+  import { me, personName } from '../lib/chat.js'
+  import { desktopNotices, showNotice } from '../lib/desktop-notices.js'
+  import { inQuietHours, noticeExcerpt } from '#shared/notices.ts'
+
+  const FRESH_MS = 120_000
+
+  // Only a member linked to the chat has rooms to read; without one these would sit asking.
+  const linked = !!me()
+  const rooms  = linked ? channels.tethered({ state: 'local', all: true }) : null
+  const mine   = linked ? channelMembers.tethered({ state: 'local', all: true, where: { profileExternalId: me() } }) : null
+  const people = linked ? profiles.tethered({ state: 'local', all: true }) : null
+
+  function fromBell(row) {
+    if (desktopNotices.level === 'off' || row?.readAt || row?.data?.held) return
+    const post = row.data?.postExternalId
+    showNotice({ title: titleOf(row), body: bodyOf(row), tag: post ? `chat:${post}` : `notice:${row.id}`, link: actionOf(row)?.url ?? null })
+  }
+
+  async function fromPost(post) {
+    if (desktopNotices.level !== 'all' || !linked || !post || post.deletedAt) return
+    if (post.profileExternalId === me() || post.rootExternalId) return
+    if (!post.createdAt || Date.now() - new Date(post.createdAt).getTime() > FRESH_MS) return
+    const room = rooms.rows.find(c => c.externalId === post.channelExternalId)
+    const seat = mine.rows.find(m => m.channelExternalId === post.channelExternalId)
+    // A DM is the bell's to ring, and a room the reader is not in is not theirs to hear.
+    if (!room || !seat || seat.muted || room.type === 'direct' || room.type === 'group') return
+    try {
+      const quiet = (await quietSchedules.service.find({})).data?.[0]
+      if (quiet && inQuietHours({ ...quiet, days: Array.isArray(quiet.days) ? quiet.days : JSON.parse(quiet.days ?? '[]') }, new Date())) return
+    } catch {}
+    const author = personName(post.profileExternalId, people.rows)
+    showNotice({
+      title: `${author} in #${room.name}`,
+      body:  noticeExcerpt(String(room.type), post.message ?? ''),
+      tag:   `chat:${post.externalId}`,
+      link:  `/messages/${post.channelExternalId}/`,
+    })
+  }
+
+  const offs = [notifications.service.on('created', fromBell), posts.service.on('created', fromPost)]
+
+  $.onDestroy(() => { offs.forEach(off => off?.()); rooms?.destroy(); mine?.destroy(); people?.destroy() })
+</script>

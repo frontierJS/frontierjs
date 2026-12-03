@@ -349,8 +349,8 @@ name when it declares none.
 
 ### `laptop` · model `laptop`
 
-- **methods** — `disk`, `keys`, `globalEnv`, `profiles`, `profileList`, `commands`, `ping`, `running`, `services`, `setup`, `vitals`, `builds`, `docker`, `clear`, `removeLane`, `fixMode`, `setGlobalEnv`, `unsetGlobalEnv`, `createProfile`, `setProfileKey`, `unsetProfileKey`, `setPing`, `probeService`, `clearBuild`, `clearDockerImages`, `clearDockerCache`
-- **custom methods** — `disk`, `keys`, `globalEnv`, `profiles`, `profileList`, `commands`, `ping`, `running`, `services`, `setup`, `vitals`, `builds`, `docker`, `clear`, `removeLane`, `fixMode`, `setGlobalEnv`, `unsetGlobalEnv`, `createProfile`, `setProfileKey`, `unsetProfileKey`, `setPing`, `probeService`, `clearBuild`, `clearDockerImages`, `clearDockerCache`
+- **methods** — `disk`, `keys`, `globalEnv`, `profiles`, `profileList`, `commands`, `ping`, `phone`, `running`, `services`, `setup`, `vitals`, `builds`, `docker`, `clear`, `removeLane`, `fixMode`, `setGlobalEnv`, `unsetGlobalEnv`, `createProfile`, `setProfileKey`, `unsetProfileKey`, `setPing`, `probeService`, `clearBuild`, `clearDockerImages`, `clearDockerCache`
+- **custom methods** — `disk`, `keys`, `globalEnv`, `profiles`, `profileList`, `commands`, `ping`, `phone`, `running`, `services`, `setup`, `vitals`, `builds`, `docker`, `clear`, `removeLane`, `fixMode`, `setGlobalEnv`, `unsetGlobalEnv`, `createProfile`, `setProfileKey`, `unsetProfileKey`, `setPing`, `probeService`, `clearBuild`, `clearDockerImages`, `clearDockerCache`
 - **who may call** —
   - `disk` — standing 5 or above — declared `gate: 5`
   - `keys` — standing 5 or above — declared `gate: 5`
@@ -359,6 +359,7 @@ name when it declares none.
   - `profileList` — standing 5 or above — declared `gate: 5`
   - `commands` — standing 5 or above — declared `gate: 5`
   - `ping` — standing 5 or above — declared `gate: 5`
+  - `phone` — standing 5 or above — declared `gate: 5`
   - `running` — standing 5 or above — declared `gate: 5`
   - `services` — standing 5 or above — declared `gate: 5`
   - `setup` — standing 5 or above — declared `gate: 5`

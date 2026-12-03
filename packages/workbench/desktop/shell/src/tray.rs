@@ -294,8 +294,7 @@ fn toggle(app: &AppHandle, label: &MenuItem<tauri::Wry>) {
     let Some(window) = app.get_webview_window("main") else { return };
     let shown = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
     if shown {
-        let _ = window.hide();
-        let _ = label.set_text("Show Workbench");
+        hide(app);
     } else {
         show(app);
         let _ = label.set_text("Hide Workbench");
@@ -305,6 +304,17 @@ fn toggle(app: &AppHandle, label: &MenuItem<tauri::Wry>) {
 // The Show/Hide item, so a window raised from outside the menu (a second
 // launch, main.rs) leaves it saying what a click would do.
 struct ToggleLabel(MenuItem<tauri::Wry>);
+
+/// Hide the window to the tray and set the Show/Hide item to match: the
+/// tray's Hide, the page's close button and a close request (main.rs).
+pub fn hide(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    if let Some(label) = app.try_state::<ToggleLabel>() {
+        let _ = label.0.set_text("Show Workbench");
+    }
+}
 
 /// Show the window and set the Show/Hide item to match.
 pub fn present(app: &AppHandle) {

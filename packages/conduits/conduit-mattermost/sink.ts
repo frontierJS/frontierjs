@@ -882,8 +882,10 @@ export function startMattermostSink(opts: MattermostSinkOptions = {}) {
         const p = posts[x[1]]
         if (!p || p.delete_at) return record(refuse(404, 'app.post.get.app_error', 'Unable to get the post.'))
         if (p.user_id !== caller) return record(refuse(403, 'api.context.permissions.app_error', 'You do not have the appropriate permissions.'))
+        // Mattermost's frame carries the post as read before the delete, delete_at still 0 (CleanUpAfterPostDeletion).
+        const before = { ...p }
         p.delete_at = now(); p.update_at = p.delete_at
-        posted('post_deleted', p)
+        posted('post_deleted', before)
         return record(json({ status: 'OK' }))
       }
       if (path === '/api/v4/reactions' && req.method === 'POST') {

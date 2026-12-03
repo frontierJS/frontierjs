@@ -9,6 +9,9 @@
 import { frontmatterPositions, frontmatterValue, parseFrontmatter, parseFrontmatterBlock, splitFrontmatter } from '@frontierjs/toolbelt/frontmatter'
 import { AXES } from './block-look.js'
 import { byOrder } from './collection.js'
+import { sourceOf } from './site-files.js'
+
+export { mediaFolder } from './site-files.js'
 
 // `name` keys a block's own stylesheet rules, and the look keys are Block's six;
 // a change to any of them is a layout change a developer ends up repairing.
@@ -30,7 +33,10 @@ export function pathRefusal(path) {
   if (segments[0] !== 'content' || segments.length < 2) return `${path} is outside content/, so it is the developer's`
   const file = segments[segments.length - 1]
   if (file.endsWith('.md') || IMAGE.test(file)) return null
-  return `${path} is not markdown or a photo, so it is the developer's`
+  // robots.txt and llms.txt are the owner's words; the .js beside them in the
+  // same folders is a developer's script and stays hidden.
+  if (file.endsWith('.txt') && (segments[1] === 'settings' || segments[1] === 'public')) return null
+  return `${path} is not markdown, text or a photo, so it is the developer's`
 }
 
 /**
@@ -422,13 +428,10 @@ function withOrder(source, n) {
 
 // ─── photos (FJS-D1406, FJS-D1407) ───────────────────────────────────────
 
-// A site's address `/x` is the file `content/public/x`, which Vite serves and copies.
-const PUBLIC = 'content/public'
-
 /**
  * A front-matter value naming one of the site's own raster photos, as
  * `{ src, alt, file }`: its address without the query, the words its `?text=`
- * says it shows (FJS-D1406), and the file under `content/public/` holding it.
+ * says it shows (FJS-D1406), and the file under `content/media/` or `content/public/` holding it.
  * Null for anything else, an SVG or another site's photo included.
  */
 export function photoOf(value) {
@@ -437,7 +440,7 @@ export function photoOf(value) {
   const src = q === -1 ? value : value.slice(0, q)
   if (!IMAGE.test(src)) return null
   let file
-  try { file = PUBLIC + decodeURI(src) } catch { return null }
+  try { file = sourceOf(decodeURI(src)) } catch { return null }
   if (pathRefusal(file)) return null
   return { src, alt: new URLSearchParams(q === -1 ? '' : value.slice(q + 1)).get('text') ?? '', file }
 }

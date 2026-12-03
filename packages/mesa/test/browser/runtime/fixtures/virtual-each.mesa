@@ -1,0 +1,24 @@
+<script>
+  // virtual-each.mesa — a {#virtual each} in a real scroller.
+  //
+  // The rows are wider than the scroller so it scrolls sideways too, which is
+  // the editor's shape: a long line scrolled into view moves scrollLeft and
+  // must not cost the list a render (FJS-4210) or a layout (FJS-4736).
+  // `window.__vl` is how the spec changes the array without going through an
+  // input event, whose frame would lay the page out and hide a forced read.
+  let rows = Array.from({ length: 1000 }, (_, i) => ({ id: i, text: String(i) }))
+
+  window.__vl = {
+    edit(i, text) { rows = rows.map((r) => r.id === i ? { id: i, text } : r) },
+  }
+</script>
+
+<div id="vl">
+  {#virtual each rows as row (row.id) height=20}
+    <div class="vrow" style="height: 20px; width: 3000px; white-space: nowrap">{row.text}</div>
+  {/virtual}
+</div>
+
+<style>
+  #vl { height: 200px; overflow: auto; }
+</style>

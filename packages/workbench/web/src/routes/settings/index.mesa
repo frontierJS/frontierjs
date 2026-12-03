@@ -28,6 +28,9 @@ title: Settings
   import Input       from '@frontierjs/ui/components/forms/Input.mesa'
   import Select      from '@frontierjs/ui/components/forms/Select.mesa'
   import ThemePicker from '@frontierjs/ui/components/display/ThemePicker.mesa'
+  import RadioGroup  from '@frontierjs/ui/components/forms/RadioGroup.mesa'
+  import QuietDialog from '../../components/chat/QuietDialog.mesa'
+  import { desktopNotices, LEVELS, setLevel, askPermission, showNotice } from '../../lib/desktop-notices.js'
 
   $: (theme.value, theme.preference)
   $: (session.user)
@@ -201,6 +204,24 @@ title: Settings
   loadPing()
   loadCommands()
 
+  // The ntfy topic Workbench pushes a DM or mention to, for the machine's owner.
+  let phone      = null
+  let phoneError = null
+  laptop.service.invoke('phone').then((p) => { phone = p }, (err) => { phoneError = err.message })
+
+  // Standalone reads: an imported object's field in the template is a static value without them.
+  $: desktopNotices.level
+  $: desktopNotices.permission
+
+  let quietOpen = false
+  const PERMISSION = {
+    granted:     'This window may show notifications.',
+    default:     'This window has not been allowed to show notifications yet.',
+    denied:      'Notifications are blocked for this window. Allow them in the browser\'s site settings, then reload.',
+    unsupported: 'This window cannot show notifications.',
+  }
+  const testNotice = () => showNotice({ title: 'Workbench', body: 'Notifications reach this desktop.', tag: 'test' }, { force: true })
+
   async function leave() {
     await signOut()
     goto('/login/')
@@ -325,6 +346,28 @@ title: Settings
     <Button type="submit" tone="primary" loading={settingP} disabled={(pickedProfile, !pickedProfile)}>Set</Button>
   </form>
 </Card>
+
+<Card id="settings-notices">
+  <h2 class="h5">Notifications</h2>
+  <RadioGroup id="settings-notice-level" label="Desktop notifications" items={LEVELS}
+              value={desktopNotices.level} onchange={setLevel} />
+  <p class="text-sm text-muted" data-notice-permission={desktopNotices.permission}>
+    {PERMISSION[desktopNotices.permission] ?? PERMISSION.unsupported} A notification shows only while Workbench is not the window in front.
+  </p>
+  <div class="cluster">
+    {#if desktopNotices.permission === 'default'}
+      <Button size="sm" tone="primary" id="settings-notice-allow" onclick={askPermission}>Allow notifications</Button>
+    {/if}
+    <Button size="sm" treatment="outlined" id="settings-notice-test" disabled={desktopNotices.permission !== 'granted'} onclick={testNotice}>Send a test</Button>
+    <Button size="sm" treatment="outlined" id="settings-quiet" onclick={() => quietOpen = true}>Quiet hours…</Button>
+  </div>
+  <p class="text-sm text-muted" data-phone-topic>
+    {#if phoneError}{phoneError}
+    {:else if phone}On your phone: subscribe to <code>{phone.topic}</code> on <code>{phone.server}</code> in the <a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy</a> app for each DM and mention. Only this machine's first member is pinged. Quiet hours hold both kinds.
+    {/if}
+  </p>
+</Card>
+<QuietDialog bind:open={quietOpen} />
 
 <Card id="settings-ping">
   <h2 class="h5">Phone ping</h2>

@@ -3685,15 +3685,18 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
     if (h && h > 0) { rowHeight = h; measured = true }
   }
 
+  // scrollTop and clientHeight force a layout when the DOM is dirty, and
+  // render() runs inside the flush that just wrote it: a read there lays the
+  // page out once for the list and again for the app's next measurement. So
+  // the position is read once, then kept by the scroll listener and a
+  // ResizeObserver, which see it when the browser already has it.
+  let metrics = null
+  const readTop = () => scroller === window ? window.scrollY : scroller.scrollTop
+  const readView = () => scroller === window ? window.innerHeight : scroller.clientHeight
   function getScrollerMetrics() {
+    if (metrics) return metrics
     if (!scroller) scroller = getScroller()
-    if (scroller === window) {
-      return { scrollTop: window.scrollY, viewHeight: window.innerHeight }
-    }
-    return {
-      scrollTop: scroller.scrollTop,
-      viewHeight: scroller.clientHeight,
-    }
+    return (metrics = { scrollTop: readTop(), viewHeight: readView() })
   }
 
   let drawnTop = null
@@ -3768,12 +3771,17 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   let cancelScrollFrame = null
   let cancelConnectFrame = null
   let detachScroll = null
+  // A programmatic scrollTop write lands in the cache only here, so an array
+  // change in the same tick draws the old window and this frame redraws it
+  // before paint.
   function onScroll() {
+    const top = readTop()
+    if (metrics) metrics.scrollTop = top
     if (cancelScrollFrame) return
     // A horizontal scroll moves no row, and a frame requested from a scroll
     // event keeps the browser's frame clock running, so the next keystroke
     // paints a frame late (FJS-4210).
-    if (drawnTop !== null && getScrollerMetrics().scrollTop === drawnTop) return
+    if (drawnTop !== null && top === drawnTop) return
     cancelScrollFrame = clock.frame(() => {
       cancelScrollFrame = null
       render(getArray())
@@ -3782,10 +3790,24 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
 
   function attachScroll() {
     if (detachScroll) return  // already attached
-    scroller = getScroller()
+    const found = getScroller()
+    // A first render on a detached element found no scroller but the window.
+    if (found !== scroller) metrics = null
+    scroller = found
     const target = scroller === window ? window : scroller
+    const onResize = () => { if (metrics) metrics.viewHeight = readView() }
     target.addEventListener('scroll', onScroll, { passive: true })
-    detachScroll = () => target.removeEventListener('scroll', onScroll)
+    let resizeObs = null
+    if (scroller === window) window.addEventListener('resize', onResize)
+    else if (typeof ResizeObserver === 'function') {
+      resizeObs = new ResizeObserver(onResize)
+      resizeObs.observe(scroller)
+    }
+    detachScroll = () => {
+      target.removeEventListener('scroll', onScroll)
+      if (scroller === window) window.removeEventListener('resize', onResize)
+      resizeObs?.disconnect()
+    }
   }
 
   // Reactive effect — re-renders when array changes

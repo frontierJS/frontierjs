@@ -449,7 +449,7 @@ title: Home
         {#each recentSessions() as s (s.sessionId)}
           {@const pin = pinAt(s.cwd)}
           <li>
-            <svelte:element this={pin ? 'a' : 'div'} href={pin ? chatHref(pin.id) : undefined} class="home-row">
+            <mesa:element this={pin ? 'a' : 'div'} href={pin ? chatHref(pin.id) : undefined} class="home-row">
               <span class="home-row-main">
                 <span class="home-clip">{sessionTitle(s)}</span>
                 <span class="text-sm text-muted">{tail(s.cwd)}{#if s.subagents} · {s.subagents} agents{/if}</span>
@@ -458,7 +458,7 @@ title: Home
                 <span class="home-num">{money(s.cost)}</span>
                 <span class="text-muted">{ago(s.lastAt)}</span>
               </span>
-            </svelte:element>
+            </mesa:element>
           </li>
         {/each}
       </ul>

@@ -145,7 +145,7 @@
   function show(i) {
     at = i
     tabs[at].unread = false
-    keep()
+    changed()
   }
 
   function listen(t) {

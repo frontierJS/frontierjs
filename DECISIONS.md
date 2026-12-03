@@ -1945,6 +1945,12 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2461"></a>2026-12-03 · `FJS-D2461` — Q4 — Approval before a client's change goes live — A, with B's trigger named.
+
+Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. **A** was picked as the recommendation qualifies it (*A, with B's trigger named*) over **B** (a review step: *Submit for review* puts the draft in a state Kobami approves from KOS (Yext, Framer, CloudCannon pull requests, Jobber)).
+
+the owner picked the recommendation whole: approval is the edit/publish grant split (FJS-D1230) held per client, plus a draft-waiting notification to the publish holder; a review state on the draft is added only if that proves too little.
+
 ### <a id="fjs-d2320"></a>2026-11-26 · `FJS-D2320` — Is there a sanctioned cross-tenant elevation for an operator who is a member of one account and must create a row in another — Rule it with `FJS-D1431` B and extend that ruling. On a custom method that declares `tenant: false`, the call's `$.db` is built without the tenant claim, so `$.db.asSystem()` is the unscoped tier by construction and `$.app.db` is not needed. `$.db` without `asSystem()` stays claim-less, so it matches no tenant's rows rather than every tenant's. Once the new tenant's root row exists, the body narrows to that tenant before writing its children, the shape of Laravel's `$tenant->run` and django-tenants' `tenant_context`. The spelling is settled at build after the probe. The method also requires a platform principal, a second claim whose name is derived as the admission claim's is (`<claim>Platform` beside `tenantAdmission`'s `<claim>Admitted`, `FJS-D1100`, `packages/litestone/src/core/tenancy.js`), so no tenant role can hold it. `tenantClaimGuard` (`packages/junction/src/core/litestone.ts`) checks it before its early return for a claim-bearing principal, and `withTenantDb` reads the `tenant: false` flag through the same resolver. `createApp` refuses a `tenant: false` method when the app resolves no platform claim. The gate floor still grades the operator, `manifest()` lists the method, and `service-as-system` stops warning only on `$.db.asSystem()` inside a method so declared, while `$.app.db` still warns everywhere. Red tests: a gate-8 admin of another account answers 403, the boot refusal, a `checks/data.js` fixture each way, and the trail names the operator.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (Keep `$.app.db.asSystem()` behind `gate: 7`, baselined, and fix the contradiction in `multi-tenancy.md`. Nothing declares which methods are the platform tier), **B** (A model-less platform service (`FJS-D49`, `FJS-D1431` A). The method moves to a greppable hub service, but it loses the gate floor, so the operator is graded by hand, and it still reaches the root client through `$.app`), **D** (`asSystem({ tenant: x })` or a `$withTenant(x)`. That is django-tenants' explicit context. It adds a litestone word, and it cannot create a tenant's first row unless the caller pre-mints the id).
@@ -18907,6 +18913,14 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2466"></a>2026-12-03 · `FJS-D2466` — Which folders of a site-kit site reach the root of `dist/`, and who sees them — Three, all fixed by site-kit: `content/public/` at `/`, `content/media/` at `/media/`, and from `content/settings/` the root files `robots.txt`, `llms.txt`, `_redirects` and `_headers`. Two sources writing one output path stop the build; a site's file still replaces its preset's. No `copy` setting in `site.js` until a site needs a fourth.
+
+Asked in conversation, from [`FJS-4746`](ISSUES.md#fjs-4746), porting alpinemaids.com. Every legacy ksite client kept its media in a top-level `content/media/` (`images/`, `files/`, `icon/`), which the old build symlinked into Vite's `public/`, and copied `robots.txt`, `llms.txt` and `_redirects` from `content/settings/` after the build. site-kit made `content/public/` the one served folder, so ports put media in `content/public/media/`. Both URL spaces stay as they were: `/media/...` for media (`FJS-D1406`'s paths are unchanged) and `/` for root files.
+
+Ruled through the question tool, in five parts. **Layout:** `content/media/` moves out of `public/`, and every existing site moves now. `content/public/media/` is refused with a pointer, so the old layout cannot come back. **Root folder:** `content/public/` stays, and the client can see it and drop anything there that must answer at `/`, such as a verification file or a PDF. A developer's site-only script, like alpinemaids' `booking-redirect.js`, goes there too. `content/assets/` was weighed and refused: in Vite `assets/` means bundled and hash-renamed, which would mislead whoever reads it. **Editor:** the owner's editor shows `.md` and `.txt` and hides `.js`, in `settings/` and `public/` alike. **Uploads:** a new upload lands by extension, an image in `content/media/images/` and anything else in `content/media/files/`. **Clash:** a dist path with two writers stops the build and names both files, as `content/public/_redirects` is refused (`FJS-D961`). A site's file replacing its preset's `public/` file is not a clash, because that override is the reason the preset's folder exists.
+
+A configurable `copy` map in `site.js` (an Eleventy-style map from a folder to a URL, with `{ media: '/media' }` as its default) was the first proposal, and it was dropped. Once `public/` covers what had to be at the root, the map's only remaining use is a third mount that no site has asked for. Replacing its default would also have dropped `/media` without a word when a site added one entry, and merging needed a `false` spelling to remove one. Reopen it when a site needs a fourth folder. One owner emits all three sources, `packages/site-kit/config/dist-root.js`, which took over the preset-public plugin and `siteRedirects`, so Invariant 4 holds; `packages/site-kit/src/site-files.js` maps an address to its file for the editor, the check and fetch. Tier: Register.
+
 ### <a id="fjs-d2460"></a>2026-11-30 · `FJS-D2460` — When a release commit's parent already passed the full CI, what does `ws:pub`'s gate run on the bump commit — The fast tier on the release sha when the parent has a clean full green (`scope: full`, passed, `dirty: false` in `.cache/ci-runs/`) and the diff touches only `package.json` version lines, `bun.lock`, `core/app-config.js` and `*.snapshot.*`; anything else runs the full tier. About 6 minutes, still before the tag.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Nothing: skip the gate when the parent has a clean full green and the bump diff is bump-owned. The bumped snapshots, pins and lock are first graded by pre-push or `04-verify-assets`, after npm has the version), **C** (Only an exact-sha green skips. Never fires, since the bump always writes a new commit).
@@ -21241,6 +21255,8 @@ The paper's recommendation, taken as written: every installation-level screen is
 Asked in [`IDEAS/site-hosting.md`](IDEAS/site-hosting.md) § Open questions. **A** was picked over **B** (a new FJS app for site editing alone), **C** (inside each site: an admin route and a host function that writes to git).
 
 The paper's recommendation, taken as written: the credentials, the DNS and the deploy record are already there, and C puts auth and writes on the edge, which this file exists to keep dumb.
+
+**Amended 2026-12-03, by the owner: a Kobami client's site does not go through Basecamp.** maid.tech, the client portal (`IDEAS/client-portal.md`), holds each client's own Cloudflare account credential (`FJS-D2462`, `FJS-D2463`) beside the editing and deploy code, which takes Basecamp's site module as a reference (`FJS-D2464`). The reason above, that the credentials and DNS were already in Basecamp, no longer holds once each client's account is their own. What Basecamp keeps of owner editing for sites that are not a client's is an open question in that file.
 
 ### <a id="fjs-d920"></a>2026-10-12 · `FJS-D920` — Who owns the host files and the adapters — Sierra owns `_redirects`, `_headers`, the function bundle and each adapter; site-kit is a pass-through that presets the static-site defaults, layered site-kit, then preset, then site, as `packages/site-kit/config/vite.js` does.
 
@@ -23874,6 +23890,30 @@ the file puts the judgement where judgement lives.
 — `packages/cli/core/checks.js`, `CLAUDE.md` Invariant 17.
 
 ## Dependencies & the ecosystem
+
+### <a id="fjs-d2465"></a>2026-12-03 · `FJS-D2465` — Q10 — How maid.tech takes Basecamp's owner editing — **copy it**: maid.tech writes its own from Basecamp's as a reference, and Basecamp keeps its copy.
+
+Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. **C** was picked over **A** (**move it.** maid.tech takes the drafts API, the grant, the handoff, Ask and the git core, and Basecamp deletes them. Basecamp keeps releasing its own static Apps (`releaseSite`), which never needed an editor. Kobami's own sites become portal sites like any client's, and frontierjs.com is edited in git by developers), **B** (**extract the git core** (draft branch, save, merge, revert through a temporary index) into a framework package that maid.tech and Basecamp both mount, with each app keeping its own API and grant).
+
+Against the recommendation (**A**): the owner chose to copy: maid.tech writes its own server half from Basecamp's as a reference (owner: 'might just reference the code'), and Basecamp keeps its copy; the drift risk was named in the question.
+
+### <a id="fjs-d2464"></a>2026-12-03 · `FJS-D2464` — Q9 — Where a client's Cloudflare credential lives, and the deploy code beside it — **the deploy code moves to maid.tech**, beside the token, and Basecamp keeps only the git checkout and the build machine.
+
+Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. **C** was picked over **A** (**Basecamp holds it, per App.** An App names its own Cloudflare provider key, and the workspace's is the default, so `FJS-D1252` changes from "the workspace's account" to "the App's". maid.tech's *Connect Cloudflare* hands the token to Basecamp once, over peering, and afterwards reads only "connected" and the account's name. The deploy code does not move), **B** (**maid.tech holds it**, as an `Integration` `@secret`, the client's connection beside their Jobber or MaidCentral one. Basecamp asks maid.tech for it at the start of each preview or publish, over peering, and holds it only for that job).
+
+Against the recommendation (**A**): the owner: client sites will not go through Basecamp at all; maid.tech holds each client's Cloudflare token beside the deploy code, taking Basecamp's site code as a reference. This reverses FJS-D921 for client sites.
+
+### <a id="fjs-d2463"></a>2026-12-03 · `FJS-D2463` — Q6 — A client's own domain — A, if Q5 is D.
+
+Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. **A** was picked as the recommendation qualifies it (*A, if Q5 is D*) over **B** (Cloudflare for SaaS custom hostnames: the client keeps their DNS and adds a CNAME and a TXT record that the portal shows them. Basecamp creates the hostname in a Kobami zone, and maid.tech reads `status` and `ssl.status` live).
+
+the owner picked A as recommended under Q5 D: the zone lives in the client's own Cloudflare account; Cloudflare for SaaS stays the fallback for a client who will not move DNS.
+
+### <a id="fjs-d2462"></a>2026-12-03 · `FJS-D2462` — Q5 — Hosting past Cloudflare's 500 Workers a paid account — **each client has a Cloudflare account of their own**, and Kobami wires their site into it (owner, 2026-12-03). A client's account holds one site and its previews, so the cap never binds, and `FJS-D1221`'s Version URLs keep working on the client's own `workers.dev` subdomain.
+
+Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. **D** was picked over **A** (keep a Worker per site and spread sites across Cloudflare accounts. `FJS-D1252` already uploads with the workspace's account, so a second account is a second workspace credential, not a design), **B** (Workers for Platforms: one script per site in a dispatch namespace), **C** (one shared Worker routing by hostname (Vercel's shared project, used by Mintlify and Super)).
+
+Against the recommendation (**A**): the owner: each client's site is wired into that client's own Cloudflare account, so an account holds one site and its previews, the 500-Worker cap never binds, and FJS-D1221's Version URLs keep working; it raises Q9, where that account's credential and the deploy code live.
 
 ### <a id="fjs-d2429"></a>2026-11-29 · `FJS-D2429` — Does basecamp import conduit-s3, -digitalocean, -hetzner and -cloudflare in place of its own copies (`FJS-D1490` reopened as B) — Yes, all four in one change: the S3 extras move into conduit-s3 first, and one image build proves every swap.
 

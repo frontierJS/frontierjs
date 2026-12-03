@@ -1,8 +1,8 @@
 <script>
   // components/chat/QuietDialog.mesa -- the reader's quiet hours: the days, the window and the
   // zone it is read in, kept in `quietSchedules` (one row, local to this laptop). A window
-  // whose end is before its start runs past midnight. Nothing reads it yet; notifications
-  // are a later phase.
+  // whose end is before its start runs past midnight. The API reads it before a phone push
+  // (domain/chat/notice.ts) and the page before a desktop notification (DesktopNotices.mesa).
   import { quietSchedules } from '../../resources/QuietSchedule.mesa'
   import Modal  from '@frontierjs/ui/components/overlay/Modal.mesa'
   import Button from '@frontierjs/ui/components/forms/Button.mesa'
@@ -52,7 +52,7 @@
 
 <Modal bind:open title="Quiet hours" size="sm">
   <form class="stack gap-md" novalidate onsubmit|preventDefault={save} data-quiet-dialog>
-    <p class="text-sm text-muted">Quiet hours will hold Workbench's chat notifications. They are kept on this laptop, and nothing reads them yet.</p>
+    <p class="text-sm text-muted">During quiet hours no phone push or desktop notification is sent. The bell still keeps a row for each one.</p>
     <label class="cluster gap-xs text-sm"><input type="checkbox" class="check" bind:checked={enabled} data-quiet-enabled /> Quiet hours are on</label>
     <div class="cluster gap-2xs" role="group" aria-label="Days">
       {#each DAYS as d, i (d)}

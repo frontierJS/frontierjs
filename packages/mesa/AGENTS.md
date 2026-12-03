@@ -243,20 +243,21 @@ in the browser (the loader is Sierra's).
 
 | You will write | Mesa wants | What happens instead |
 |---|---|---|
-| `let n = $state(0)` · `$derived(…)` · `$effect(…)` | `let n = 0` · `const d = …` · `$: …` | compiles; `$state is not defined` at mount |
-| `let { label } = $props()` | `export let label` | compiles; throws at mount |
+| `let n = $state(0)` · `$derived(…)` · `$effect(…)` | `let n = 0` · `const d = …` · `$: …` | refused by name |
+| `let { label } = $props()` · `$bindable()` | `export let label` | refused by name |
 | `onMount` from `svelte` · bare `$onMount` | `$.onMount(fn)` | bare form refused by name |
 | `on:click` · `@click` · `createEventDispatcher` | `onclick={fn}`, on an element or a component | refused by name |
-| `{@render children()}` with no `export let children` | `<slot />` | throws at mount |
+| `{@render children()}` with no `export let children` | `<slot />` | refused by name |
 | `<slot item={x}>` · `let:item` | snippet prop + `{@render children?.(x)}` | refused |
 | `bind:class` · `bind:disabled` on an element | `{class}` · `disabled={expr}` | refused |
 | `{#await p then v}` | `{#await p}…{:then v}…{/await}` | refused by name |
 | `{ok && <b/>}` · `{xs.map(x => <li/>)}` | `{#if}` · `{#each}` | refused by name |
-| `$store.name` auto-subscribe | `$: store.name` then `{store.name}` | `$store is not defined` |
-| `<svelte:window>` | `<mesa:window>` | renders a literal `<svelte>` element |
-| `<svelte:self>` · `<mesa:self>` for a tree | `import Tree from './Tree.mesa'` inside `Tree.mesa`, then `<Tree />` | a literal `<svelte>` element · `mesa:self` renders nothing, and the warning names the import |
-| `transition:fade` · `use:action` | `{@attach $.fade()}` · `{@attach action}` | an inert attribute |
-| `className=` · Vue `:label="x"` | `class=` · `label={x}` | a `classname` attribute · the prop never arrives |
+| `$store.name` auto-subscribe | `$: store.name` then `{store.name}` | refused by name |
+| `<svelte:window>` · any `<svelte:*>` | `<mesa:window>` | refused by name |
+| `<svelte:self>` · `<mesa:self>` for a tree | `import Tree from './Tree.mesa'` inside `Tree.mesa`, then `<Tree />` | refused by name · `mesa:self` renders nothing, and the warning names the import |
+| `transition:fade` · `in:` · `out:` · `animate:` · `use:action` | `{@attach $.fade()}` · `{@attach action}` | refused by name |
+| `className=` · `htmlFor=` · `onClick=` on an element | `class=` · `for=` · `onclick=` | refused by name (a component's props are its own) |
+| Vue `:label="x"` · `v-if` · `v-for` · `v-model` · `v-on:` | `label={x}` · `{#if}` · `{#each}` · `bind:value` · `onclick=` | refused by name |
 | `{$context.form}` in markup | `const form = $context.form` in the script | refused |
 | `{title}` from `.mesa` frontmatter | a prop or a `let` | `ReferenceError` at render |
 | `<script lang="ts">` · two `<script>` blocks | JS; one instance + one `module` | refused |
@@ -272,7 +273,10 @@ Everything above is loud somewhere. These are not.
 
 - **`arr.push(x)` and `obj.n = 2` render nothing.** Replace (`arr = [...arr, x]`),
   declare `$: obj.n`, or follow the mutation with `obj = obj`. A
-  `bind:value={obj.n}` needs none: its setter writes that line itself.
+  `bind:value={obj.n}` needs none: its setter writes that line itself. The
+  compiler warns `MUTATION_NOT_RENDERED` where it can see the screen go stale —
+  a field the template reads, a push to a `let` that began as `[]` — and says
+  nothing for a mutation reached through another object or a helper module.
 - **An imported object without a `$:` never updates the screen**, and neither
   does a `.js` module writing its raw object — it must write through
   `watchProxy`.

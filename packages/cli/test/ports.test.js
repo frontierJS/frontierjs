@@ -18,7 +18,7 @@ import { appPorts, devPorts, scriptsRunBy, projectIdFor, toolingAppFor, PROJECTS
          GLOBAL, GLOBAL_RANGE, isGlobalPort, isReservedToolingPort, guiPort, studioPort,
          apiContainerName, claimSession, getSessionStatus, releaseSession,
          readLock, slotFor, readsPortVar, decode, worktreeOf, portFor, composedSurfaces,
-         portStatus, parseDockerPorts, slotConflicts, BRANCH_STEP, MAX_BRANCH } from '../core/ports.js'
+         portStatus, parseDockerPorts, slotConflicts, BRANCH_STEP, MAX_BRANCH, soleSurface } from '../core/ports.js'
 
 // A surface is a directory at the app root (Invariant 3), so a fake tree is
 // exactly a set of directory names — no filesystem needed.
@@ -761,14 +761,27 @@ describe('composedSurfaces', () => {
     expect(composedSurfaces({ dev: 'bun run --parallel web dev:site' }, rows).map(r => r.surface)).toEqual(['web', 'site'])
   })
 
-  // Anything else runs as written: a chain is ordered, a foreign command is
-  // work fli cannot see, and one surface needs no labels.
-  test('a chain, a foreign command, or one surface runs as written', () => {
+  // Anything else is not split: a chain is ordered, a foreign command is work
+  // fli cannot see, and one surface is soleSurface's.
+  test('a chain, a foreign command, or one surface is not split', () => {
     expect(composedSurfaces({ dev: 'bun run api && bun run web' }, rows)).toBeNull()
     expect(composedSurfaces({ dev: 'bun run api & vite & wait' }, rows)).toBeNull()
     expect(composedSurfaces({ dev: 'bun run web' }, rows)).toBeNull()
     expect(composedSurfaces({ dev: 'bun run api & bun run api' }, rows)).toBeNull()
     expect(composedSurfaces({}, rows)).toBeNull()
+  })
+})
+
+describe('soleSurface', () => {
+  const site = { surface: 'site', script: 'dev:site', port: 8600 }
+
+  test('an app with one surface runs its whole dev as that surface', () => {
+    expect(soleSurface({ dev: 'site-kit dev site' }, [site])).toEqual([{ ...site, script: 'dev' }])
+  })
+
+  test('two surfaces, or no dev, is not one', () => {
+    expect(soleSurface({ dev: 'bun run web' }, [site, { surface: 'web', script: 'web' }])).toBeNull()
+    expect(soleSurface({}, [site])).toBeNull()
   })
 })
 

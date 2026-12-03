@@ -93,16 +93,24 @@ what they mean in any app.
   it is lint-excluded so a re-sync stays a diff. The kit has no launch mode
   and no tool-page notion: a preset's rule grades its own leftovers
   (`atLaunch` is the one field the printer reads for it).
-- `config/public.js` — `presetPublic({ dir, site })`: `public/` at the
-  preset's root, served in dev and emitted in the build beneath the site's
-  `content/public/`, which wins a path both have. Found, never a preset key.
-  The dev middleware runs ahead of Vite's own public one, so it checks the
-  site's file itself; the build skips a path Vite copies from the site. A
-  preset's `public/_redirects` or `_headers` is refused: Sierra writes both.
-- `config/redirects.js` — `siteRedirects()`: emits `content/settings/_redirects`
-  (where every ksite client keeps its campaign links) as `_redirects`, which
-  Sierra's post-build merges with the routes' `redirect:` rules (`FJS-D961`).
-  Refuses `content/public/_redirects`, which Vite would copy to the same path.
+- `config/dist-root.js` — `distRoot({ content, preset })`, the ONE writer of
+  what a site sends to the root of `dist/` besides pages (`FJS-D2466`):
+  `content/media/` at `/media/`, `content/settings/`'s `robots.txt`,
+  `llms.txt`, `_redirects` and `_headers` at `/`, and the preset's `public/`
+  beneath them. Vite itself still serves and copies `content/public/`. Dev
+  serves media, `robots.txt`, `llms.txt` and the preset's files from a
+  middleware ahead of Vite's public one, so it checks the site's file itself.
+  Two site sources claiming one path stop the build naming both files (the
+  `claims` map is the only clash check); a site's file beats a preset's.
+  Refused by name: `content/public/media/`, a root file in `content/public/`
+  (all four), and a preset's `public/_redirects` or `_headers`, because Sierra
+  merges the first with the routes' `redirect:` rules (`FJS-D920`) and writes
+  the second. Sierra's post-build is still the writer of `dist/_redirects`.
+- `src/site-files.js` — `sourceOf('/media/x')` is `content/media/x` and any
+  other `/x` is `content/public/x`; `mediaFolder(ext)` is where an upload
+  lands (an image in `content/media/images/`, anything else in
+  `content/media/files/`). The photo form (`src/editable.js`), the check
+  (`check/context.js`) and `fetch` all read it; do not restate the mapping.
 - `config/dialect.js` — `siteDialect()`, the Markdown dialect every site
   compiles under, ahead of a preset's own passes, and a post-build check.
   `config/dividers.js` (remark) turns `====` into a Band and `===` into an

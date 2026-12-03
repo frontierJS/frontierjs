@@ -72,8 +72,12 @@ screen through the `traygoto` event `routes/_module.mesa` listens for, starts
 the API and turns Start at login on. Start API runs the checkout, bun and
 origin `build.mjs` compiled in, so a shell from a bare `cargo build` offers none.
 The label beside the tray icon is the unread count the page reports
-(`components/TrayUnread.mesa` calling `tray_unread`, the one command a
-release shell registers).
+(`components/TrayUnread.mesa` calling `tray_unread`).
+
+The window has no system title bar: the page's topbar drags it, a double-click
+maximizes, and `components/WindowControls.mesa` calls `shell/src/frame.rs`'s
+commands. Closing it -- the close button, Alt+F4 -- hides it to the tray, and
+the tray's Quit is the only exit, so an API the tray started lives until then.
 
 One shell runs at a time (`tauri-plugin-single-instance`): a second launch hands
 its argv to the running window and exits, and `workbench-desktop --go /capture/`

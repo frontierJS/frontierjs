@@ -81,6 +81,10 @@ try {
   write(join(SITE, 'node_modules/demo-preset/public/theme/mark.svg'), '<svg>preset</svg>')
   write(join(SITE, 'node_modules/demo-preset/public/shared.txt'), 'preset')
   write(join(SITE, 'content/public/shared.txt'), 'site')
+  // FJS-D2466: media at /media/ and the settings' root files, beside public/.
+  write(join(SITE, 'content/media/images/logo.png'), 'png bytes')
+  write(join(SITE, 'content/settings/robots.txt'), 'User-agent: *\nAllow: /\n')
+  write(join(SITE, 'content/settings/llms.txt'), '# Acme\n')
   write(join(SITE, 'content/settings/site.js'),
     `export default { preset: 'demo-preset', document: { head: '<meta name="site-own" content="1">' }, autoImport: { components: [${JSON.stringify(join(ROOT, 'src/site'))}] } }\n`)
   // A client's campaign links, as maid.tech's are written: no status, both slash forms.
@@ -127,6 +131,9 @@ try {
     const read = (path) => { try { return readFileSync(join(SITE, 'dist', path), 'utf8') } catch { return null } }
     check("a preset's public/ file ships at its own path", read('theme/mark.svg') === '<svg>preset</svg>', read('theme/mark.svg'))
     check("a path in both public/ directories ships the site's file", read('shared.txt') === 'site', read('shared.txt'))
+    check('content/media/ is copied to dist/media/', read('media/images/logo.png') === 'png bytes', read('media/images/logo.png'))
+    check("content/settings/robots.txt and llms.txt land at the root of dist/",
+      read('robots.txt') === 'User-agent: *\nAllow: /\n' && read('llms.txt') === '# Acme\n', `${read('robots.txt')} | ${read('llms.txt')}`)
     // The settings file and a route's `redirect:` meet in one dist/_redirects,
     // and serveSite answers both, the way the host does.
     const rules = read('_redirects') ?? ''

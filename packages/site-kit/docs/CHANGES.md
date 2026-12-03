@@ -1,5 +1,15 @@
 # Changes — @frontierjs/site-kit
 
+## 2026-12-03 — media, and the settings' root files, reach `dist/` (`FJS-D2466`, `FJS-4746`)
+
+- **`content/media/`** is served at `/media/` in dev and copied to `dist/media/` in the build, the top-level folder every legacy ksite client kept. It replaces `content/public/media/`, which is refused with a pointer. URLs stay `/media/…`.
+- **`robots.txt`, `llms.txt`, `_redirects` and `_headers` in `content/settings/`** go to the root of `dist/`. The same four names in `content/public/` are refused, naming `content/settings/`.
+- **Two sources writing one path stop the build**, naming both files. A site's file replacing its preset's `public/` file is not a clash.
+- **One module, `config/dist-root.js`**, replaces `config/public.js` and `config/redirects.js`. No `site.js` key: a fourth folder reopens `FJS-D2466`.
+- **The owner's editor** lists `.txt` beside `.md` in `content/settings/` and `content/public/`; `.js` stays hidden. A new upload lands in `content/media/images/` (an image) or `content/media/files/`.
+- **`fetch`** downloads a `/media/…` image under `content/media/`, any other under `content/public/`.
+- **Move a site:** `mv content/public/media content/media`, and move `robots.txt`, `llms.txt` and `_headers` from `content/public/` to `content/settings/`.
+
 ## 2026-11-13 — Launch Editor signs in through a popup (`FJS-D2128`)
 
 - **The preview's Edit button is now Launch Editor**, a single floating button rather than a card holding a button.

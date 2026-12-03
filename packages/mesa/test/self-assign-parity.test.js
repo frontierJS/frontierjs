@@ -111,3 +111,30 @@ describe('what the rewrite leaves alone', () => {
     expect(out).not.toContain('themeNew = themeNew')
   })
 })
+
+describe('what the MUTATION_NOT_RENDERED warning promises', () => {
+  // The warning names three ways out; each must re-render, and the push alone
+  // must not, or the warning is wrong about the runtime.
+  const list = (script, body) => `<script>
+  let items = []
+${script}
+</script>
+<button onclick={() => { ${body} }}>go</button>
+<p>{items.length}</p>`
+
+  it('a push alone renders nothing', async () => {
+    expect(await clickThrough(list('', 'items.push(1)'))).toEqual(['0', '0'])
+  })
+
+  it('a push followed by items = items renders', async () => {
+    expect(await clickThrough(list('', 'items.push(1); items = items'))).toEqual(['0', '1'])
+  })
+
+  it('a push under a $: items watch renders', async () => {
+    expect(await clickThrough(list('  $: items', 'items.push(1)'))).toEqual(['0', '1'])
+  })
+
+  it('a replacement renders', async () => {
+    expect(await clickThrough(list('', 'items = [...items, 1]'))).toEqual(['0', '1'])
+  })
+})

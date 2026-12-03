@@ -2,7 +2,7 @@
  * fetch.mjs — `site-kit fetch` against a site this test serves: a sitemap
  * index is walked to its pages, an <image:loc> is not fetched as a page, each
  * page lands under content/routes with its <meta> as front-matter, a
- * transformed image is downloaded under content/public and swapped into the
+ * transformed image is downloaded under content/media and swapped into the
  * Markdown, and a config with a bad key stops the command.
  *
  * Run: bun test/fetch.mjs
@@ -74,8 +74,8 @@ try {
   check('<meta> and the config become front-matter', homeText.startsWith('---\ntitle: "Home"\ndescription: "Home page"\nlayout: "Page"\n---\n'), homeText)
   check('select scopes the body and cleanup runs', homeText.includes('# Welcome') && !homeText.includes('menu') && !homeText.includes('[edit]'), homeText)
   check('a transformed image is swapped into the Markdown', aboutText.includes('<Image src="/media/team.png" alt="Our team" />'), aboutText)
-  const media = join(SITE, 'content/public/media/team.png')
-  check('and downloaded under content/public', existsSync(media) && readFileSync(media).equals(PNG))
+  const media = join(SITE, 'content/media/team.png')
+  check('and downloaded under content/media, for a /media/ source', existsSync(media) && readFileSync(media).equals(PNG))
 
   const routesDir = join(SITE, 'content/routes')
   check('--prefix puts a root URL at <prefix>/index.md', routeFileFor(`${origin}/`, { origin, routesDir, prefix: 'blog' }) === join(routesDir, 'blog/index.md'))

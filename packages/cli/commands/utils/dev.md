@@ -43,9 +43,10 @@ ports, after four preflights.
 **A `dev` that only runs surface scripts side by side is run by fli, one child
 per surface, each line behind its surface's name** (`api │`, `web │`) —
 `core/dev-run.js`. Two servers sharing a terminal unlabeled made a vite error
-read as the API's. Any other `dev` (a `&&` chain, a command that is not a
-surface script, a single surface) runs as written. `composedSurfaces` in
-`core/ports.js` decides.
+read as the API's. An app with ONE surface (a site-kit site, a web-only app)
+runs its whole `dev` as that surface, so it gets the same summary and keys.
+Any other `dev` (a `&&` chain, a command that is not a surface script) runs as
+written. `composedSurfaces` and `soleSurface` in `core/ports.js` decide.
 
 **Each surface says it is up in one line, and the boot banners are
 `--verbose`.** fli starts the servers with `FLI_DEV=1`; Junction and Sierra
@@ -494,7 +495,7 @@ async function keyLoop({ tty }, run, footer, keys) {
 const root = $.paths.root
 
 const { detectRunner } = await core('db-preflight')
-const { busyPorts, composedSurfaces } = await core('ports')
+const { busyPorts, composedSurfaces, soleSurface } = await core('ports')
 const { runSurfaces } = await core('dev-run')
 const { missingPackages } = await core('install-preflight')
 const { encryptionKeyState, KEY } = await core('env-preflight')
@@ -550,7 +551,7 @@ const env = {
   ...withShellOrigins(root),
 }
 
-let composed = composedSurfaces(manifest.scripts, session.rows)
+let composed = composedSurfaces(manifest.scripts, session.rows) ?? soleSurface(manifest.scripts, session.rows)
 if (remote) {
   // A `dev` fli does not compose cannot be run without its API.
   composed = composed?.filter(r => r.surface !== 'api')

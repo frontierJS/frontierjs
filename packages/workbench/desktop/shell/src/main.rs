@@ -19,10 +19,12 @@
 //
 // A release build reads neither variable, so a shipped app cannot be scripted
 // or repointed from its environment. Its commands are tray_unread, which only
-// sets the tray's label, and set_titlebar, which only paints the title bar.
+// sets the tray's label, frame.rs's four, which only move, size and hide the
+// window, and notice_show, which shows a notification (notice.rs).
 //
-// On Linux the title bar is the app's own (with_titlebar) and takes the page's
-// theme colors through set_titlebar, sent by web/src/lib/titlebar.js.
+// The window has no system title bar: the page's topbar is the bar (frame.rs).
+// Closing it hides it to the tray, so the tray, its unread label and an API
+// the tray started outlive the window; the tray's Quit is the way out.
 //
 // A webview with no new-window handler drops every target=_blank link without
 // a sound, so each one goes to the system browser instead.
@@ -34,11 +36,13 @@
 // left out, so a dev window or a drive runs beside the installed app instead
 // of raising it and exiting.
 
+mod frame;
 mod go;
+mod notice;
 mod tray;
 
 use tauri::webview::NewWindowResponse;
-use tauri::{RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 #[cfg(debug_assertions)]
 #[tauri::command]
@@ -96,74 +100,6 @@ fn open_in_browser(url: &tauri::Url) {
     }
 }
 
-// The window's title bar in the theme's colors. On GNOME the bar is the window
-// manager's, drawn outside the app, and no stylesheet reaches it; a GTK header
-// bar is the app's own, so the window gets one (client-side decorations) and
-// set_titlebar paints it. GTK still drags, snaps, resizes, maximizes on a
-// double-click and opens the window menu on a right-click. The window is built
-// hidden and shown here, so GTK never maps it with the manager's bar first.
-#[cfg(target_os = "linux")]
-fn with_titlebar(w: &tauri::WebviewWindow) {
-    use gtk::prelude::*;
-    let Ok(gtk_window) = w.gtk_window() else { return };
-    if gtk_window.titlebar().is_none() {
-        let bar = gtk::HeaderBar::new();
-        bar.set_show_close_button(true);
-        bar.style_context().add_class("workbench-titlebar");
-        bar.set_title(gtk_window.title().as_deref());
-        bar.show();
-        gtk_window.set_titlebar(Some(&bar));
-    }
-    TITLEBAR_CSS.with(|css| {
-        if let Some(screen) = GtkWindowExt::screen(&gtk_window) {
-            gtk::StyleContext::add_provider_for_screen(&screen, css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-        }
-    });
-    gtk_window.show_all();
-}
-
-#[cfg(target_os = "linux")]
-thread_local! {
-    static TITLEBAR_CSS: gtk::CssProvider = gtk::CssProvider::new();
-}
-
-// Only `#rrggbb` reaches the stylesheet: the page's colors are data, never CSS.
-fn hex_color(s: &str) -> Result<&str, String> {
-    let ok = s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit());
-    if ok { Ok(s) } else { Err(format!("not a #rrggbb color: {s}")) }
-}
-
-// The page's theme, sent on load and on every switch (web/src/lib/titlebar.js).
-#[tauri::command]
-fn set_titlebar(window: tauri::WebviewWindow, background: String, foreground: String, rule: String) -> Result<(), String> {
-    let (bg, fg, rule) = (hex_color(&background)?.to_owned(), hex_color(&foreground)?.to_owned(), hex_color(&rule)?.to_owned());
-    #[cfg(target_os = "linux")]
-    {
-        let css = format!(
-            "headerbar.workbench-titlebar {{ background: {bg}; background-image: none; color: {fg}; \
-               border-bottom: 1px solid {rule}; box-shadow: none; min-height: 32px; padding: 0 6px; }}\n\
-             headerbar.workbench-titlebar:backdrop {{ background: {bg}; color: alpha({fg}, 0.55); }}\n\
-             headerbar.workbench-titlebar .title {{ color: inherit; font-weight: 600; }}\n\
-             headerbar.workbench-titlebar button.titlebutton {{ color: inherit; background: none; border: none; \
-               box-shadow: none; min-height: 24px; min-width: 24px; padding: 0; margin: 0 2px; }}\n\
-             headerbar.workbench-titlebar button.titlebutton:hover {{ background: alpha({fg}, 0.12); }}\n\
-             headerbar.workbench-titlebar button.titlebutton.close:hover {{ background: #e81123; color: #ffffff; }}\n"
-        );
-        window
-            .run_on_main_thread(move || {
-                TITLEBAR_CSS.with(|p| {
-                    if let Err(e) = gtk::prelude::CssProviderExt::load_from_data(p, css.as_bytes()) {
-                        eprintln!("workbench: the title bar's colors did not load — {e}");
-                    }
-                })
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = (window, bg, fg, rule);
-    Ok(())
-}
-
 fn main() {
     let probe = probe_script();
     let dev = dev_url();
@@ -188,20 +124,20 @@ fn main() {
     // invoke_handler replaces, never adds, so each build names its full list.
     #[cfg(debug_assertions)]
     let builder = if probe.is_some() {
-        builder.invoke_handler(tauri::generate_handler![probe_report, probe_done, tray::tray_unread, set_titlebar])
+        builder.invoke_handler(tauri::generate_handler![probe_report, probe_done, tray::tray_unread, frame::window_drag, frame::window_minimize, frame::window_maximize, frame::window_hide, notice::notice_show])
     } else {
-        builder.invoke_handler(tauri::generate_handler![tray::tray_unread, set_titlebar])
+        builder.invoke_handler(tauri::generate_handler![tray::tray_unread, frame::window_drag, frame::window_minimize, frame::window_maximize, frame::window_hide, notice::notice_show])
     };
     #[cfg(not(debug_assertions))]
-    let builder = builder.invoke_handler(tauri::generate_handler![tray::tray_unread, set_titlebar]);
+    let builder = builder.invoke_handler(tauri::generate_handler![tray::tray_unread, frame::window_drag, frame::window_minimize, frame::window_maximize, frame::window_hide, notice::notice_show]);
 
     builder
+        .manage(notice::Shown::default())
         .setup(move |app| {
             let mut window = WebviewWindowBuilder::new(app, "main", page)
                 .title("Workbench")
                 .inner_size(1280.0, 900.0)
-                // Shown by with_titlebar on Linux, once the header bar is set.
-                .visible(!cfg!(target_os = "linux"))
+                .decorations(false)
                 .on_new_window(|url, _| {
                     open_in_browser(&url);
                     NewWindowResponse::Deny
@@ -209,11 +145,15 @@ fn main() {
             if let Some(script) = &probe {
                 window = window.initialization_script(script);
             }
-            let _built = window.build()?;
-            #[cfg(target_os = "linux")]
-            with_titlebar(&_built);
+            window.build()?;
             tray::build(app.handle())?;
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                tray::hide(window.app_handle());
+            }
         })
         .build(tauri::generate_context!())
         .expect("the desktop shell failed to start")

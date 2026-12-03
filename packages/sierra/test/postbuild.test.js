@@ -437,7 +437,7 @@ describe('move404', () => {
 
 describe('writeRobots', () => {
   test('keeps the robots.txt Vite copied from the public directory', async () => {
-    // Wherever publicDir points: a site-kit site's is content/public, and
+    // Wherever the file came from: a site-kit site's is copied from content/settings, and
     // reading <root>/public instead replaced its file with the default.
     const outDir = await setup('robots-out', {
       'robots.txt': 'User-agent: *\nDisallow: /private/',

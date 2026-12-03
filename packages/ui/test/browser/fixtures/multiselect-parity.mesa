@@ -55,6 +55,18 @@
   <MultiSelect name="counts" bind:value={counts} type="number" multiple allowNew />
 </div>
 
+<!--
+  A search the caller answers. Its rows arrive after the list was drawn, into
+  the map the list is derived from.
+-->
+<div id="searched">
+  <MultiSelect
+    name="found"
+    multiple
+    asyncOptions={{ trigger: async (q) => [{ value: 'zeta', textContent: `Zeta (${q})` }], delay: 0, min: 1 }}
+  />
+</div>
+
 <output id="events-log">{events.join(' ')}</output>
 <output id="counts">{JSON.stringify(counts)}</output>
 <output id="many-count">{many.length}</output>

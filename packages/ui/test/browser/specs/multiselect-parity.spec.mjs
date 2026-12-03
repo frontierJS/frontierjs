@@ -110,4 +110,17 @@ export async function run(t) {
     'number mode refuses a new item that is not a decimal number')
   t.is(await t.evaluate(`return ${pills('#numbers')}.map(p => p.textContent.trim()).join(',')`), '3',
     'and draws no chip for one')
+
+  /* ── a search's answer is listed ──────────────────────────────────────── */
+
+  // The answer was written into the option map in place, and the list is
+  // derived from that map, so the server was asked and nothing was drawn.
+  await t.evaluate(`
+    document.querySelector('#searched input').focus();
+    await waitSettled('body');
+  `)
+  await t.type('ze')
+  await t.eventually(
+    `[...document.querySelectorAll('#searched .fjs-multiselect-option')].map(o => o.textContent.trim()).join(',')`,
+    'Zeta (ze)', 'the rows a search answered are listed')
 }

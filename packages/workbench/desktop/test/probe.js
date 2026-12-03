@@ -96,6 +96,21 @@
     // Late, so the page's own report on sign-in has gone first.
     say('tray', { set: await invoke('tray_unread', { count: 3, dot: false }).then(() => true, e => String(e)) })
 
+    // The page draws the frame the shell does not. Maximize runs twice so the
+    // window ends as it began; hide runs last, and a report after it is the
+    // shell still alive with its window gone.
+    const ok = (cmd) => invoke(cmd).then(() => true, e => String(e))
+    say('frame', {
+      controls: document.querySelectorAll('.topbar .wb-window button').length,
+      maximize: [await ok('window_maximize'), await ok('window_maximize')],
+    })
+    // The page's own Notification is refused here, so the shell sends one over D-Bus (notice.rs):
+    // this shows one on the desktop the drive runs on, and the answer is the server's id for it.
+    say('notice', { id: await invoke('notice_show', { title: 'Workbench desktop drive', body: 'A drive checked desktop notifications.', tag: 'drive', link: null }).catch(e => String(e)) })
+    const hidden = await ok('window_hide')
+    await sleep(300)
+    say('hidden', { hidden })
+
     // Awaited: the shell exits on `done`, and a report still in flight is lost.
     await say('errors', errors)
     sessionStorage.clear()

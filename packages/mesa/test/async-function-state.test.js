@@ -422,7 +422,7 @@ describe('an awaited const whose failure nothing shows', () => {
 
   it('compiles a script .error read as handled', async () => {
     const ctx = await compile(`<script>let id = 1; const user = await fetchUser(id)
-  $effect(() => { if ($async.user.error) console.log('failed') })</script><h1 aria-busy={$async.user.pending}>{user?.name}</h1>`)
+  $: { if ($async.user.error) console.log('failed') }</script><h1 aria-busy={$async.user.pending}>{user?.name}</h1>`)
     expect(ctx.analysis.errors).toEqual([])
     expect(ctx.result).toContain('$$runtime.makeAsyncState();')
   })

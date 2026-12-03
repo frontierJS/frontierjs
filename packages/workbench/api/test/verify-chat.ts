@@ -249,9 +249,14 @@ try {
   await call(ada, 'follow', { rootExternalId: doomed.id, following: true })
   const doomedKey = `${ids.alice}:${doomed.id}`
   await until(() => sys.thread.findUnique({ where: { externalId: doomedKey } }))
+  await call(ada, 'save', { postExternalId: doomed.id, saved: true })
+  check(await sys.savedPost.count({ where: { postExternalId: doomed.id } }) === 1, 'the doomed root is saved before it goes')
   const { id: _id, missingSince: _gone, ...doomedRow } = await sys.post.findUnique({ where: { externalId: doomed.id } }) as any
   await applyFrame(env.app, String(ada.id), ids.alice, { id: `deleted-${doomed.id}`, type: 'post_deleted', payload: { post: { ...doomedRow, deletedAt: new Date() }, files: [] } } as any)
   check((await sys.thread.findUnique({ where: { externalId: doomedKey } }))?.missingSince != null, 'a root\'s post_deleted stamps its Thread rows missing')
+  check(await sys.savedPost.count({ where: { postExternalId: doomed.id } }) === 0, 'and drops its saves, which the server deletes without a preference frame')
+  // The frame above was handed in, so the sink still holds the save; chat.saved below counts it otherwise.
+  await call(ada, 'save', { postExternalId: doomed.id, saved: false })
 
   // The answer's own landing, with the member's socket closed: nothing else can
   // have told the mirror, so what it holds is what the call put there.

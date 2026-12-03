@@ -12,7 +12,7 @@
 //   })
 //
 // What a preset does not return is found: `public/` at its package root ships
-// beneath the site's own (config/public.js).
+// beneath the site's own (config/dist-root.js).
 //
 // `settings` is content/settings/site.md's front-matter (config/content.js),
 // the site's data rather than its Sierra config. A site that names a preset it cannot load would

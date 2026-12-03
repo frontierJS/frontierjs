@@ -286,7 +286,7 @@
 
     // Before the commit: a token renders from this map, so a value committed
     // without its option has nothing to draw.
-    optionsMap[opt.value] = opt
+    optionsMap = { ...optionsMap, [opt.value]: opt }
 
     if (!commitValue(next, () => {
       if (created) oncreate?.(opt)
@@ -443,8 +443,8 @@
 
   $.after(_async?.delay ?? 200, async () => {
     const results = await _async.trigger(inputValue.trim())
-    const normalized = (results ?? []).map(normalize)
-    for (const o of normalized) optionsMap[o.value] = o
+    // Replaced, not written into: the list is derived from this map.
+    optionsMap = { ...optionsMap, ...mapOf(results) }
   }, { key: inputValue, when: !!_async && (inputValue?.trim() ?? '').length >= (_async.min ?? 1) })
 
   // ── Click outside ────────────────────────────────────────────────────────────
