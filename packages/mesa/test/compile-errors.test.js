@@ -820,3 +820,25 @@ function two() { const touch = () => { b = { ...b } }; touch() }
     expect(mutation((await cx(src)).warnings)).toEqual([])
   })
 })
+
+// A row component binding `line.quantity` redrew its own amount while the
+// parent's subtotal over `lines` stayed stale (FJS-4752).
+describe("a bind: into a field of a prop writes the parent's object in place", () => {
+  const mutation = (ws) => ws.filter((w) => w.includes('MUTATION_NOT_RENDERED'))
+
+  it('warns, naming the prop and both ways out', async () => {
+    const src = `<script>\nexport let line\n</script>\n<input bind:value={line.quantity}><input bind:value={line.price}>`
+    const found = mutation((await cx(src)).warnings)
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatch(/bind:value=\{line\.quantity\} writes a field of the prop 'line'/)
+    expect(found[0]).toMatch(/Watch it deeply where it is owned/)
+    expect(found[0]).toMatch(/callback/)
+  })
+
+  it('stays quiet for a whole prop, a local object and bind:this', async () => {
+    const whole = `<script>\nexport let value = ''\n</script>\n<input bind:value={value}>`
+    const local = `<script>\nlet draft = { n: '' }\n</script>\n<input bind:value={draft.n}>`
+    const ref = `<script>\nexport let host\nlet el\n</script>\n<div bind:this={el}></div>`
+    for (const src of [whole, local, ref]) expect(mutation((await cx(src)).warnings)).toEqual([])
+  })
+})

@@ -121,7 +121,7 @@ or no component watching that object hears it.
 
 ```mesa
 <script>
-  let count = 0, items = [], query = '', agreed = false, picked = [], on = true
+  let count = 0, items = [], query = '', agreed = false, picked = [], on = true, size = 'm'
 </script>
 
 {#if count > 0}<p>{count}</p>{:else if count < 0}<p>neg</p>{:else}<p>zero</p>{/if}
@@ -140,6 +140,8 @@ or no component watching that object hears it.
 <input bind:value={query} oninput|debounce(300)={search}>
 <input type="checkbox" bind:checked={agreed}>
 <input type="checkbox" bind:group={picked} value="a">
+<input type="radio" bind:group={size} value="m">    <!-- one of: size holds the value -->
+<select bind:value={size}><option value="m">M</option></select>
 <div class:active={on} style:color={tone} {@attach focusOnMount}>…</div>
 <form onsubmit|preventDefault={save}>…</form>
 <p style="color: {c}" class="note {kind}">interpolated attributes work</p>
@@ -207,7 +209,10 @@ or no component watching that object hears it.
 - **`<slot />` carries content in; a snippet prop carries a value out.** A slot
   accepts no attribute but `name`. The two are one channel: `<slot name="x">`
   is the prop `x`, `<slot />` the prop `children`, so `slot="x"` content meets
-  `{@render x?.()}` and `{#snippet x()}` meets `<slot name="x">`.
+  `{@render x?.()}` and `{#snippet x()}` meets `<slot name="x">`. A parent that
+  needs the child's value writes the snippet inside the tag:
+  `<Tabs {tabs}>{#snippet children(id)}<Panel {id} />{/snippet}</Tabs>` meets
+  `{@render children?.(active)}` in `Tabs`.
 - **Context flows down the tree**: provide with `$context.theme = expr` and read
   with `const theme = $context.theme` at the top of the script. A key nobody
   provides reads `undefined`, silently.
@@ -217,7 +222,11 @@ or no component watching that object hears it.
 ## `$`, the component's door
 
 `$.onMount` `$.onDestroy` `$.onCleanup` `$.tick` `$.emit` `$.mounted` `$.inspect`
-`$.transition` `$.entrance` `$.fade` `$.slide` `$.fly` — always through `$.`.
+`$.transition` `$.entrance` `$.fade` `$.slide` `$.fly` `$.every` `$.after`
+`$.sleep` — always through `$.`. **A timer is declared, not started**:
+`$.every(1000, tick)` and `$.after(ms, fn, { key, when })` at the top level of
+`<script>` — `when` gates it, a change of `key` re-arms it, unmount cancels it —
+and `await $.sleep(ms)` anywhere in `<script>`.
 **Five data members are written bare**: `$props`, `$attributes`, `$slots`,
 `$context`, `$async`. `$` may not be destructured, aliased, passed or shadowed,
 and no `$$`-prefixed name or `__anchor`/`__props`/`__prev` may be declared. `const ready =
@@ -258,6 +267,7 @@ in the browser (the loader is Sierra's).
 | `transition:fade` · `in:` · `out:` · `animate:` · `use:action` | `{@attach $.fade()}` · `{@attach action}` | refused by name |
 | `className=` · `htmlFor=` · `onClick=` on an element | `class=` · `for=` · `onclick=` | refused by name (a component's props are its own) |
 | Vue `:label="x"` · `v-if` · `v-for` · `v-model` · `v-on:` | `label={x}` · `{#if}` · `{#each}` · `bind:value` · `onclick=` | refused by name |
+| `setInterval(tick, 1000)` · `setTimeout(fn, ms)` | `$.every(1000, tick)` · `$.after(ms, fn)` · `await $.sleep(ms)` | warns by name |
 | `{$context.form}` in markup | `const form = $context.form` in the script | refused |
 | `{title}` from `.mesa` frontmatter | a prop or a `let` | `ReferenceError` at render |
 | `<script lang="ts">` · two `<script>` blocks | JS; one instance + one `module` | refused |
@@ -273,10 +283,14 @@ Everything above is loud somewhere. These are not.
 
 - **`arr.push(x)` and `obj.n = 2` render nothing.** Replace (`arr = [...arr, x]`),
   declare `$: obj.n`, or follow the mutation with `obj = obj`. A
-  `bind:value={obj.n}` needs none: its setter writes that line itself. The
-  compiler warns `MUTATION_NOT_RENDERED` where it can see the screen go stale —
-  a field the template reads, a push to a `let` that began as `[]` — and says
-  nothing for a mutation reached through another object or a helper module.
+  `bind:value={obj.n}` on the component's own `let` needs none: its setter
+  writes that line itself. On a PROP's field it writes the parent's object in
+  place, so this component redraws and the parent's totals over it stay stale;
+  watch it where it is owned (`$: lines` in the parent) or hand the change up
+  through a callback prop. The compiler warns `MUTATION_NOT_RENDERED` where it
+  can see the screen go stale — a field the template reads, a push to a `let`
+  that began as `[]`, a `bind:` into a prop's field — and says nothing for a
+  mutation reached through another object or a helper module.
 - **An imported object without a `$:` never updates the screen**, and neither
   does a `.js` module writing its raw object — it must write through
   `watchProxy`.
@@ -310,7 +324,8 @@ Everything above is loud somewhere. These are not.
    `export const` or `export var`.
 3. Every array or object change is a replacement or covered by a `$:` watch,
    and every imported object the markup reads has a `$:` naming that path.
-4. Events to the parent are `on…` callback props; `on:` appears only on elements.
+4. Events to the parent are `on…` callback props, and an element's handler is
+   `onclick={fn}` — the DOM's own name.
 5. `{#each}` over a list whose rows hold DOM state has a `(key)`.
 6. Browser APIs are inside `$.onMount`, `{@attach}` or an event handler.
 7. Styles use `@frontierjs/css` classes and tokens; child markup is reached with

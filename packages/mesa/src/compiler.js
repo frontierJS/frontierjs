@@ -9673,6 +9673,44 @@ function _checkInPlaceMutation(ctx) {
   }
 }
 
+/**
+ * `bind:value={line.quantity}` on a prop writes into the object the PARENT
+ * owns. This component redraws, because the binding's setter reassigns
+ * `line`; the parent's `lines` was never replaced, so a total it derives from
+ * that array stays stale with no error (FJS-4752). The parent cannot be seen
+ * from here, so every such bind warns — none in the corpus was written on purpose.
+ */
+function _checkPropFieldBind(ctx) {
+  if (!ctx.DOM) return
+  const props = new Set(Object.values(ctx.analysis.vars ?? {}).filter((v) => v.isProp).map((v) => v.name))
+  if (!props.size) return
+  const warned = new Set()
+  const visit = (body) => {
+    for (const node of Array.isArray(body) ? body : body ? [body] : []) {
+      if (!node || typeof node !== 'object') continue
+      for (const a of Array.isArray(node.attributes) ? node.attributes : []) {
+        if (!/^bind:/.test(a?.name ?? '') || a.name === 'bind:this' || typeof a.value !== 'string') continue
+        const expr = a.value.replace(/^\{|\}$/g, '').trim()
+        const root = expr.match(/^([A-Za-z_$][\w$]*)\s*(?:\?\.|\.|\[)/)?.[1]
+        if (!root || !props.has(root) || warned.has(root)) continue
+        warned.add(root)
+        const at = a.start != null ? ctx.posOf?.(a.start) : null
+        const hint =
+          `MUTATION_NOT_RENDERED: ${a.name}={${expr}} writes a field of the prop '${root}' in place. This ` +
+          `component redraws, but the one that passed '${root}' is not told, so anything it derives from ` +
+          `that object (a total, a filtered list) stays stale. Watch it deeply where it is owned ('$: ' ` +
+          `plus the parent's name for it), or bind a local copy and hand the change up with a callback ` +
+          `prop (RULE 43).` + (at ? ` — ${at}` : '')
+        ctx.analysis.warnings.push(hint)
+        ;(ctx.analysis.reactivityHints ??= []).push(hint)
+      }
+      for (const part of Array.isArray(node.parts) ? node.parts : []) visit(part?.body)
+      visit(node.body); visit(node.mainBlock); visit(node.elsePart); visit(node.elseBlock)
+    }
+  }
+  visit(ctx.DOM.body)
+}
+
 function _checkExternalReactivity(ctx, imports) {
   if (!ctx.DOM) return
   // externalSignals drives the signal tier; the path-watch tier works without it.
@@ -11273,6 +11311,7 @@ export function emitScript(ctx) {
   _checkDerivedWrites(ctx)
   _checkEffectSelfWrites(ctx)
   _checkInPlaceMutation(ctx)
+  _checkPropFieldBind(ctx)
 
   const watch = planWatchProxies(ctx)
   emitImportedWatchProxies(ctx, watch)
