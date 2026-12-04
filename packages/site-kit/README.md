@@ -22,6 +22,12 @@ here. `content/settings/site.js` is the site's Sierra config, and
 `content/settings/site.md` is its settings. Blocks are exported as
 `@frontierjs/site-kit/blocks/<Name>.mesa`.
 
+The review link, and `site-kit dev`, also carry `/site-status/`: every page of
+the site with its build progress, filterable by status and searchable, each
+linked to itself and to the same path on `siteUrl`. A route's front-matter
+feeds it through two keys, `buildoutStatus` (Completed, Started, New, Blocked,
+Redirected, 404 or N/A) and `buildoutNotes`. A plain build has no such page.
+
 A content block names its wrapper with `layout: Block`, and site-kit ships
 `Block`. A top-level block renders as a Band (`<section class="band">` holding
 a `.container`), a nested one as an `<article>`, and one with a `url` as an
@@ -56,7 +62,7 @@ beneath the site's own folders, so its fonts and images keep their URLs
 A site sends three folders to the root of `dist/`, all fixed by site-kit, with
 no `site.js` key (`FJS-D2466`). `content/public/` is served at `/`: a favicon, a
 verification file, a site-only script. `content/media/` is served at `/media/`:
-`images/`, `files/`, and `icon/` when a legacy site has one. From
+`images/`, `fonts/`, `files/`, and `icon/` when a legacy site has one. From
 `content/settings/`, `robots.txt`, `llms.txt`, `_redirects` and `_headers` go to
 `/`. Two sources writing one path stop the build, naming both files; a site's
 file replacing its preset's is the one exception. `content/public/media/`, and a

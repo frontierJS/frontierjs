@@ -154,7 +154,7 @@ describe('lineHTML', () => {
 
 describe('grammarFor', () => {
   t('every extension maps to its grammar', () => {
-    const want = { 'a.yml': 'yaml', 'a.yaml': 'yaml', 'a.json': 'json', 'a.jsonc': 'json', 'a.css': 'css', 'a.html': 'html', 'a.htm': 'html', 'a.md': 'markdown', 'a.markdown': 'markdown', 'a.lite': 'lite', 'a.mesa': 'mesa', 'a.ts': 'ts', 'a.txt': 'plain' }
+    const want = { 'a.yml': 'yaml', 'a.yaml': 'yaml', 'a.json': 'json', 'a.jsonc': 'json', 'a.css': 'css', 'a.html': 'html', 'a.htm': 'html', 'a.md': 'markdown', 'a.markdown': 'markdown', 'a.lite': 'lite', 'a.mesa': 'mesa', 'a.svelte': 'mesa', 'a.ts': 'ts', 'a.txt': 'plain' }
     for (const [path, name] of Object.entries(want)) assert.equal(grammarFor(path).name, name)
   })
 

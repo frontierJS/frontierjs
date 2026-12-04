@@ -687,6 +687,32 @@ Done when: somebody other than this project's owner runs one side in production.
     Headscale needs a step `fromBlueprint` cannot express, such as bootstrapping
     a key after first boot.
 
+- **FJS-D2471 — Q19 — Does a peer call that crosses the overlay still run TLS inside the tunnel?**
+  WireGuard's handshake is Curve25519 alone, and Tailscale (so Headscale) sets
+  no preshared key, so traffic on the overlay can be recorded now and decrypted
+  once a quantum computer can break X25519. Bun's own TLS 1.3 already negotiates
+  `X25519MLKEM768` (probed 2026-12-03), and so does Caddy from 2.10. Cloudflare
+  moved its fully post-quantum date to the end of 2027 on 2026-12-03 and says an
+  origin is the customer's to secure. Owed before 3.7 enrolls machines.
+  - **A** — HTTPS always: a peer call runs TLS inside the tunnel as it does
+    between public hosts, and the overlay is only reachability. The certificate
+    is pinned as Basecamp pins Outpost's (`FJS-D557`), since no public CA
+    certifies a `100.64.x` address, and a peer target with an `http:` scheme or
+    no pin is refused as no peer. A classical signature on the pin is no
+    weakness here: only the key exchange can be harvested, and TLS 1.3 is where
+    `X25519MLKEM768` is negotiated.
+  - **B** — plain HTTP inside the tunnel, and the gap written down as accepted:
+    WireGuard's encryption stands in until Tailscale ships a post-quantum
+    handshake.
+  - **C** — the overlay carries only owner access (a phone reaching a laptop),
+    and a peer call never routes over it.
+  - **Recommend A** — "trust never comes from the network" above already says
+    the tunnel grants nothing, the request signature already rides HTTPS in
+    Phases 0–2, and A makes the post-quantum key exchange Bun's and Caddy's
+    rather than WireGuard's. B accepts a known record-now gap; C voids Phase 3's
+    own done-when. Unproved: Bun negotiates `X25519MLKEM768` as a client
+    (probed); as a server it is not yet probed.
+
 ---
 
 ## Prior art

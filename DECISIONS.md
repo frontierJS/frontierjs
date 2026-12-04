@@ -1945,6 +1945,12 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2467"></a>2026-12-03 · `FJS-D2467` — Is this a `strategy database` feature only — `strategy database` only: `--sandbox-of` refuses under `strategy row` by name, and `multi-tenancy.md` states it as a reason to choose `database`.
+
+Asked in [`IDEAS/sandboxes.md`](IDEAS/sandboxes.md) § Open questions. **A** was picked over **B** (Both strategies: under `strategy row` the sandbox becomes a second tenancy axis, a second `@@deny` on every model).
+
+The paper's recommendation, taken as written: under `database` a sandbox is a file and a registry row, and under `row` it doubles the predicate on every read of every model. A refusal by name tells the developer which strategy to pick rather than costing every query.
+
 ### <a id="fjs-d2461"></a>2026-12-03 · `FJS-D2461` — Q4 — Approval before a client's change goes live — A, with B's trigger named.
 
 Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. **A** was picked as the recommendation qualifies it (*A, with B's trigger named*) over **B** (a review step: *Submit for review* puts the draft in a state Kobami approves from KOS (Yext, Framer, CloudCannon pull requests, Jobber)).
@@ -5496,6 +5502,12 @@ fail-open security default — verified live before the fix.
 tests in `test/elegance-fixes.test.ts`.
 
 ## Query & write semantics (Litestone)
+
+### <a id="fjs-d2469"></a>2026-12-03 · `FJS-D2469` — Cost — One sandbox per tenant, reset in place by `fli tenant reset`.
+
+Asked in [`IDEAS/sandboxes.md`](IDEAS/sandboxes.md) § Open questions. **C** was picked over **A** (Expiry: `expiresAt` on the registry row and a Caravan job that deletes expired sandboxes, the retention primitive owned by 2.11), **B** (A cap: a stated number of sandboxes per parent, refused at create).
+
+The paper's recommendation, taken as written: it bounds the cost at one extra file per tenant with no job and no retention to declare, and reset is the operation the paper says people want. It is Stripe's shape: one test mode per account. A comes back if somebody needs more than one.
 
 ### <a id="fjs-d2443"></a>2026-11-29 · `FJS-D2443` — May an `@@exclude` scope key be a to-one `@from`, graded and regraded as `FJS-D989` grades a range end — A scope key may be a to-one `@from(rel, column)` over a stored parent column. The ledger reads it as `FJS-D989` reads a range end (a correlated subquery through the relation's key), and a write naming the parent's column regrades its children's keys through D989's reverse edge, read AFTER the write, since a child joins the new key and only the new key can overlap. A key whose parent row is missing, soft-deleted or a template is refused, never matched on NULL. A chain of two to-one `@from`s stays refused (`FJS-D911`), so a key two hops up is still one stored copy on the middle model.
 
@@ -15189,6 +15201,12 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2468"></a>2026-12-03 · `FJS-D2468` — What does the dashboard show — Sierra owns it, the way it owns the theme: a class on `<html>` derived from the session's tenant, and `@frontierjs/css` styles the page's frame for it, so no app can forget it.
+
+Asked in [`IDEAS/sandboxes.md`](IDEAS/sandboxes.md) § Open questions. **A** was picked over **B** (The app's own concern: the client exposes the mode on the session and each app draws its own banner), **C** (A `@frontierjs/ui` banner component that an app places).
+
+The paper's recommendation, taken as written: the failure is a mode a person is in without noticing, so the signal cannot depend on an app remembering to draw it, which rules out B and C. The theme switch is the existing owner of a page-wide class on `<html>`.
+
 ### <a id="fjs-d2417"></a>2026-11-27 · `FJS-D2417` — Q12 — Where a sidebar's search trigger goes (P3, step 4.4) — A `head(where)` snippet mirroring `foot(where)`, drawn after the brand and fold line and before the groups, in the sidebar, rail and drawer; not in the topbar layout, where `topbar` is that slot.
 
 Asked in [`IDEAS/prototype-twins.md`](IDEAS/prototype-twins.md) § Open questions. **A** was picked over **B** (Shell draws a Search button whenever `palette` is set), **C** (the app puts it inside `brand`).
@@ -18913,11 +18931,15 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2470"></a>2026-12-03 · `FJS-D2470` — Where a site's build progress shows, and what feeds it — site-kit owns a site status page at `/site-status/`, emitted only by `site-kit dev` and `build --preview`. Each route's front-matter feeds it through `buildoutStatus` and `buildoutNotes`, ksite's names. It shows no check results and counts as the old ksite page did.
+
+Asked in conversation, porting ksite's `SiteStatus.svelte` for alpinemaids.com, which `IDEAS/site-kit-parity.md` and `IDEAS/conversion-ksite.md` had listed as left out. Ruled by the owner. **Owner:** site-kit, as one seam like the editor: `packages/site-kit/config/status.js` writes and serves it, and `packages/site-kit/src/status/` is the page. `src/status/keys.js` is the one owner of the key names and the status list, exported as `@frontierjs/site-kit/status`, which ksite's `buildout-frontmatter` rule imports. **When:** gated on `preview`, never on `preview && editor`, because a client's review link may be built without `SITE_EDITOR` (`FJS-D1225`). A preview is `noindex` already (`FJS-D838`); the page says so too and stays out of the sitemap and `search.json`. A plain build writes no file. **Keys:** `buildoutStatus` and `buildoutNotes` are kept. A plain `status` would collide with Sierra's `status: draft`, which unpublishes the page. Values are Completed, Started, New, Blocked, Redirected, 404 and N/A, matched case-blind. **Editing:** a client may change both keys through the owner editor, so neither joins `LOCKED_KEYS` (`FJS-D1226`). **No check results:** the parity list had already dropped the old page's Checks panel, and `site-kit check` stays the one place findings are read (`FJS-D962`). **Counting:** unchanged from the old page. Done is Completed + Redirected + 404, the total is every listed page, and a missing or unknown status counts as N/A and stays in the total. `_`-prefixed files are not listed. **Clash:** a site route that resolves to `/site-status/` stops dev and the review build naming the file, the shape of `FJS-D2466`. The page loads its own stylesheet and script from beside it, so neither a site's stylesheet nor a `style-src 'self'` policy changes it (`FJS-4269`). Tier: Register.
+
 ### <a id="fjs-d2466"></a>2026-12-03 · `FJS-D2466` — Which folders of a site-kit site reach the root of `dist/`, and who sees them — Three, all fixed by site-kit: `content/public/` at `/`, `content/media/` at `/media/`, and from `content/settings/` the root files `robots.txt`, `llms.txt`, `_redirects` and `_headers`. Two sources writing one output path stop the build; a site's file still replaces its preset's. No `copy` setting in `site.js` until a site needs a fourth.
 
-Asked in conversation, from [`FJS-4746`](ISSUES.md#fjs-4746), porting alpinemaids.com. Every legacy ksite client kept its media in a top-level `content/media/` (`images/`, `files/`, `icon/`), which the old build symlinked into Vite's `public/`, and copied `robots.txt`, `llms.txt` and `_redirects` from `content/settings/` after the build. site-kit made `content/public/` the one served folder, so ports put media in `content/public/media/`. Both URL spaces stay as they were: `/media/...` for media (`FJS-D1406`'s paths are unchanged) and `/` for root files.
+Asked in conversation, from [`FJS-4746`](ISSUES.md#fjs-4746), porting alpinemaids.com. Every legacy ksite client kept its media in a top-level `content/media/` (`images/`, `fonts/`, `files/`, `icon/`), which the old build symlinked into Vite's `public/`, and copied `robots.txt`, `llms.txt` and `_redirects` from `content/settings/` after the build. site-kit made `content/public/` the one served folder, so ports put media in `content/public/media/`. Both URL spaces stay as they were: `/media/...` for media (`FJS-D1406`'s paths are unchanged) and `/` for root files.
 
-Ruled through the question tool, in five parts. **Layout:** `content/media/` moves out of `public/`, and every existing site moves now. `content/public/media/` is refused with a pointer, so the old layout cannot come back. **Root folder:** `content/public/` stays, and the client can see it and drop anything there that must answer at `/`, such as a verification file or a PDF. A developer's site-only script, like alpinemaids' `booking-redirect.js`, goes there too. `content/assets/` was weighed and refused: in Vite `assets/` means bundled and hash-renamed, which would mislead whoever reads it. **Editor:** the owner's editor shows `.md` and `.txt` and hides `.js`, in `settings/` and `public/` alike. **Uploads:** a new upload lands by extension, an image in `content/media/images/` and anything else in `content/media/files/`. **Clash:** a dist path with two writers stops the build and names both files, as `content/public/_redirects` is refused (`FJS-D961`). A site's file replacing its preset's `public/` file is not a clash, because that override is the reason the preset's folder exists.
+Ruled through the question tool, in five parts. **Layout:** `content/media/` moves out of `public/`, and every existing site moves now. `content/public/media/` is refused with a pointer, so the old layout cannot come back. **Root folder:** `content/public/` stays, and the client can see it and drop anything there that must answer at `/`, such as a verification file or a PDF. A developer's site-only script, like alpinemaids' `booking-redirect.js`, goes there too. `content/assets/` was weighed and refused: in Vite `assets/` means bundled and hash-renamed, which would mislead whoever reads it. **Editor:** the owner's editor shows `.md` and `.txt` and hides `.js`, in `settings/` and `public/` alike. **Uploads:** a new upload lands by extension, an image in `content/media/images/`, a font (`woff`, `woff2`, `ttf`, `otf`, `eot`) in `content/media/fonts/`, and anything else in `content/media/files/`. **Clash:** a dist path with two writers stops the build and names both files, as `content/public/_redirects` is refused (`FJS-D961`). A site's file replacing its preset's `public/` file is not a clash, because that override is the reason the preset's folder exists.
 
 A configurable `copy` map in `site.js` (an Eleventy-style map from a folder to a URL, with `{ media: '/media' }` as its default) was the first proposal, and it was dropped. Once `public/` covers what had to be at the root, the map's only remaining use is a third mount that no site has asked for. Replacing its default would also have dropped `/media` without a word when a site added one entry, and merging needed a `false` spelling to remove one. Reopen it when a site needs a fourth folder. One owner emits all three sources, `packages/site-kit/config/dist-root.js`, which took over the preset-public plugin and `siteRedirects`, so Invariant 4 holds; `packages/site-kit/src/site-files.js` maps an address to its file for the editor, the check and fetch. Tier: Register.
 
@@ -23902,6 +23924,8 @@ Against the recommendation (**A**): the owner chose to copy: maid.tech writes it
 Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. **C** was picked over **A** (**Basecamp holds it, per App.** An App names its own Cloudflare provider key, and the workspace's is the default, so `FJS-D1252` changes from "the workspace's account" to "the App's". maid.tech's *Connect Cloudflare* hands the token to Basecamp once, over peering, and afterwards reads only "connected" and the account's name. The deploy code does not move), **B** (**maid.tech holds it**, as an `Integration` `@secret`, the client's connection beside their Jobber or MaidCentral one. Basecamp asks maid.tech for it at the start of each preview or publish, over peering, and holds it only for that job).
 
 Against the recommendation (**A**): the owner: client sites will not go through Basecamp at all; maid.tech holds each client's Cloudflare token beside the deploy code, taking Basecamp's site code as a reference. This reverses FJS-D921 for client sites.
+
+**Amended 2026-12-03, by the owner: the portal is a new app, codename Mojo (`fjs-prototypes/mojo`), not the maid.tech port.** Wherever this ruling and `FJS-D2461`–`FJS-D2465` say maid.tech as the client portal, read Mojo. The maid.tech port is left as it is and may still go ahead as a straight port.
 
 ### <a id="fjs-d2463"></a>2026-12-03 · `FJS-D2463` — Q6 — A client's own domain — A, if Q5 is D.
 

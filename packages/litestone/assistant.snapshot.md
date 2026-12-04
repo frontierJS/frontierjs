@@ -1504,7 +1504,7 @@ endsOn String @date @zoned(timeZone)
 
 **Decide who may**
 
-#### `@allow` ('read'|'write'|'all', <expression>)
+#### `@allow` (read|write|all, <expression>)
 
 tier: **common** · legal in: on a model's field, on a trait's field · see also: `guarded`, `system`, `allow`
 
@@ -1784,7 +1784,7 @@ A row policy: compiled into the WHERE. Allows OR together within one operation, 
 @@allow(read, ownerId == auth().id)
 ```
 
-#### `@@deny` ('read'|…, <expression>[, message])
+#### `@@deny` (read|…, <expression>[, message])
 
 tier: **common** · legal in: in a model, in a trait · see also: `allow`, `tenant`
 

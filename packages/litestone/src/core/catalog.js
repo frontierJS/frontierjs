@@ -683,7 +683,7 @@ const FIELD = [
     'allow',
     'field',
     'access',
-    "('read'|'write'|'all', <expression>)",
+    "(read|write|all, <expression>)",
     'Field-level access: the column is stripped from results, or dropped from write data, when the expression is false. Several @allow on one field OR together. asSystem() bypasses them.',
     "salary Int @allow(read, auth().isAdmin)",
     { seeAlso: ['guarded', 'field:system', 'model:allow'] }
@@ -1378,7 +1378,7 @@ const MODEL = [
     'deny',
     'model',
     'access',
-    "('read'|…, <expression>[, message])",
+    "(read|…, <expression>[, message])",
     'The other half, and it is not sugar for a negated allow: a deny cannot be widened by another rule. Row tenancy desugars into @@deny for exactly that reason.',
     "@@deny(read, archived == true)",
     { extraFields: 'archived Boolean @default(false)', seeAlso: ['model:allow', 'tenant'] }

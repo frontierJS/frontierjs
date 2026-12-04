@@ -22,11 +22,13 @@ export function sourceOf(address) {
     : PUBLIC + address
 }
 
-const IMAGE = /^(jpe?g|png|webp|gif|avif)$/i
+const IMAGE = /^(jpe?g|png|webp|gif|avif|svg)$/i
+const FONT  = /^(woff2?|ttf|otf|eot)$/i
 
 /**
- * The folder a new upload lands in: an image in `content/media/images/`,
- * anything else in `content/media/files/`.
+ * The folder a new upload lands in: an image in `content/media/images/`, a
+ * font in `content/media/fonts/`, anything else in `content/media/files/`.
  * @param {string} ext — without the dot
  */
-export const mediaFolder = (ext) => `${MEDIA}/${IMAGE.test(ext) ? 'images' : 'files'}`
+export const mediaFolder = (ext) =>
+  `${MEDIA}/${IMAGE.test(ext) ? 'images' : FONT.test(ext) ? 'fonts' : 'files'}`

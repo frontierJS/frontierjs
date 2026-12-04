@@ -148,7 +148,8 @@ Pages serves — or a converted ksite keeps its own deploy script.
 
 **Smaller, and app code rather than framework:** menus as content, the `ka-*`
 click-tracking convention, the attention tracker, the Google Fonts localizer,
-the drag-and-drop `PageBuilder`, and the `/site-status/` buildout mode. The
+the drag-and-drop `PageBuilder`, and the `/site-status/` buildout mode (closed:
+site-kit's own page, `FJS-D2470`). The
 Playwright visual-regression suite is outside either framework and stays where
 it is.
 

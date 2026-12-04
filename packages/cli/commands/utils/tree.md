@@ -8,6 +8,7 @@ examples:
   - fli tree -L 2
   - fli tree --dirs --fit
   - fli tree --flat
+  - fli tree -I docs -I web/src/assets
   - fli tree --no-icons --no-links
 args:
   -
@@ -20,6 +21,11 @@ flags:
     char: L
     type: number
     description: Levels below the folder to open; a closed folder shows how many files it holds (default all)
+  ignore:
+    char: I
+    type: string
+    multiple: true
+    description: Leave out a folder or file — a path from the drawn folder (web/src/assets), or a bare name at any depth (docs); repeat for more
   dirs:
     type: boolean
     description: Folders only (no -d, which is every command's --dry)
@@ -56,7 +62,7 @@ import { resolve } from 'node:path'
 
 ```js
 const { page } = await import(resolve(global.fliRoot, 'core/tty.js'))
-const { listPaths, buildTree, compactTree, renderTree, treeDepth, rootRow, isDir, buildLanes, layoutLanes, drawLanes } =
+const { listPaths, dropIgnored, buildTree, compactTree, renderTree, treeDepth, rootRow, isDir, buildLanes, layoutLanes, drawLanes } =
   await import(resolve(global.fliRoot, 'core/file-tree.js'))
 const { colorEnabled } = await import(resolve(global.fliRoot, 'core/color.js'))
 const { plural }       = await import(resolve(global.fliRoot, 'core/text.js'))
@@ -71,7 +77,7 @@ if (!isDir(root)) {
   return
 }
 
-const tree = buildTree(listPaths(root))
+const tree = buildTree(dropIgnored(listPaths(root), flag.ignore))
 if (flag.compact) compactTree(tree)
 
 // Piped, it is `tree`'s plain text, so `fli tree | grep` reads names.
@@ -120,6 +126,10 @@ What a clone of the folder holds — tracked files plus untracked ones git does
 not ignore — so `node_modules`, build output and a database's `-wal` are left
 out with no skip list. Outside a git repository it reads the disk, minus `.git`
 and `node_modules`.
+
+`-I` leaves more out, once per value: a path from the drawn folder
+(`-I web/src/assets`) drops that folder, and a bare name (`-I docs`) drops every
+folder or file of that name at any depth. Left-out files are not counted.
 
 ## Icons and colors
 

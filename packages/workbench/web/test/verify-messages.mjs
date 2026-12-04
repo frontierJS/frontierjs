@@ -268,8 +268,7 @@ try {
   ok('Enter sends and clears the box')
   await until(`[...document.querySelectorAll('[data-post-list] [data-post-text]')].map(e => e.textContent).join('|')`, t => t.includes(mine), 'the sent post never drew')
   ok('the sent post draws from the push')
-  const there = await sinkCall(`/channels/${ids.open}/posts`, tokens.alice)
-  const held = Object.values(there.json?.posts ?? {}).find(p => p.message === mine)
+  const held = await poll(async () => (await sinkPostBy(mine))?.user_id === ids.alice && sinkPostBy(mine))
   check('the sink holds it, authored by alice', held?.user_id === ids.alice, held)
 
   const theirs = `bob says ${Date.now()}`
@@ -473,7 +472,7 @@ try {
   await click('[data-reaction-quick] [data-emoji="+1"]')
   await until(`document.querySelector('[data-post="${P}"] [data-reaction="+1"]')?.getAttribute('aria-pressed')`, v => v === 'true', 'my +1 chip never drew as mine', 15_000)
   check('the chip shows the glyph and a count of 1', /👍\s*1/.test(await textOf(`[data-post="${P}"] [data-reaction="+1"]`) ?? ''), await textOf(`[data-post="${P}"] [data-reaction="+1"]`))
-  check('the sink holds alice\'s +1', (await reactionsOn(P)).join() === 'alice:+1', await reactionsOn(P))
+  check('the sink holds alice\'s +1', await poll(async () => (await reactionsOn(P)).join() === 'alice:+1'), await reactionsOn(P))
   await sinkCall('/reactions', tokens.bob, { method: 'POST', body: { user_id: ids.bob, post_id: P, emoji_name: '+1' } })
   await until(`document.querySelector('[data-post="${P}"] [data-reaction="+1"] [data-reaction-count]')?.textContent.trim()`, v => v === '2', 'bob\'s +1 never raised the count', 15_000)
   ok('another person\'s reaction arrives and raises the count')
@@ -482,7 +481,14 @@ try {
   check('a name outside the map draws as :name: text', /:zz_not_in_the_map:/.test(await textOf(`[data-post="${P}"] [data-reaction="zz_not_in_the_map"]`) ?? ''))
   await click(`[data-post="${P}"] [data-reaction="+1"]`)
   await until(`document.querySelector('[data-post="${P}"] [data-reaction="+1"]')?.getAttribute('aria-pressed')`, v => v === 'false', 'clicking my chip never took my reaction back', 15_000)
-  check('un-reacting leaves bob\'s and the sink agrees', (await reactionsOn(P)).join() === 'bob:+1,bob:zz_not_in_the_map', await reactionsOn(P))
+  check('un-reacting leaves bob\'s and the sink agrees', await poll(async () => (await reactionsOn(P)).join() === 'bob:+1,bob:zz_not_in_the_map'), await reactionsOn(P))
+  check('the hover bar carries eyes and +1 as one-click buttons', (await evaluate(`[...document.querySelectorAll('[data-post="${P}"] [data-post-quick]')].map(b => b.dataset.postQuick).join()`)) === 'eyes,+1')
+  await click(`[data-post="${P}"] [data-post-quick="eyes"]`)
+  await until(`document.querySelector('[data-post="${P}"] [data-reaction="eyes"]')?.getAttribute('aria-pressed')`, v => v === 'true', 'the bar\'s eyes never drew a chip as mine', 15_000)
+  check('the sink holds alice\'s eyes', await poll(async () => (await reactionsOn(P)).includes('alice:eyes')), await reactionsOn(P))
+  await click(`[data-post="${P}"] [data-post-quick="eyes"]`)
+  await until(`!document.querySelector('[data-post="${P}"] [data-reaction="eyes"]')`, v => v, 'a second click on the bar\'s eyes never took it back', 15_000)
+  check('a click before the first landed reaches the sink after it', await poll(async () => !(await reactionsOn(P)).includes('alice:eyes')), await reactionsOn(P))
 
   // ── 2.6 Mute, and mark unread ──
   console.log('\n  Mute and mark unread')
@@ -777,6 +783,7 @@ try {
   await until(`!!document.querySelector('[data-saved-row="${heyPost.id}"]')`, v => v, 'a save on another client never reached the list', 20_000)
   ok('a save from another client reaches the open list')
   await menuPick(`[data-saved-row="${heyPost.id}"]`, '[data-post-more]', 'Unsave')
+  await until(`!document.querySelector('[data-saved-row="${heyPost.id}"]')`, v => v, 'the second Unsave never took the post off the list', 15_000)
   await menuPick(`[data-saved-row="${sentNamed?.id}"]`, '[data-post-more]', 'Unsave')
   await until(`!document.querySelector('[data-saved-row]')`, v => v, 'the list never emptied', 15_000)
 

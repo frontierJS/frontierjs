@@ -39,6 +39,21 @@ export function listPaths(root) {
   return out
 }
 
+/**
+ * `paths` minus what `ignore` names. A value with a `/` is a path from the
+ * drawn folder and drops everything under it; a bare name drops every folder
+ * or file of that name at any depth, the way `tree -I` reads one.
+ */
+export function dropIgnored(paths, ignore = []) {
+  const clean = [ignore].flat().map(v => String(v).trim().replace(/^\.\//, '').replace(/\/+$/, '')).filter(Boolean)
+  if (!clean.length) return paths
+  const prefixes = clean.filter(v => v.includes('/'))
+  const names    = new Set(clean.filter(v => !v.includes('/')))
+  return paths.filter(p =>
+    !prefixes.some(pre => p === pre || p.startsWith(`${pre}/`)) &&
+    !p.split('/').some(part => names.has(part)))
+}
+
 // ─── the model ──────────────────────────────────────────────────────────────
 
 const node = (name, path) => ({ name, path, dirs: new Map(), files: [] })

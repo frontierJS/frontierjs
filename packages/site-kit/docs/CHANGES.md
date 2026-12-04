@@ -6,7 +6,7 @@
 - **`robots.txt`, `llms.txt`, `_redirects` and `_headers` in `content/settings/`** go to the root of `dist/`. The same four names in `content/public/` are refused, naming `content/settings/`.
 - **Two sources writing one path stop the build**, naming both files. A site's file replacing its preset's `public/` file is not a clash.
 - **One module, `config/dist-root.js`**, replaces `config/public.js` and `config/redirects.js`. No `site.js` key: a fourth folder reopens `FJS-D2466`.
-- **The owner's editor** lists `.txt` beside `.md` in `content/settings/` and `content/public/`; `.js` stays hidden. A new upload lands in `content/media/images/` (an image) or `content/media/files/`.
+- **The owner's editor** lists `.txt` beside `.md` in `content/settings/` and `content/public/`; `.js` stays hidden. A new upload lands in `content/media/images/` (an image), `content/media/fonts/` (a font) or `content/media/files/`.
 - **`fetch`** downloads a `/media/…` image under `content/media/`, any other under `content/public/`.
 - **Move a site:** `mv content/public/media content/media`, and move `robots.txt`, `llms.txt` and `_headers` from `content/public/` to `content/settings/`.
 

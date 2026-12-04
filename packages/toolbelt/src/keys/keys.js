@@ -76,8 +76,10 @@ function read(s, fn) {
   if (WEB_SHAPE.test(s)) {
     refuse(fn, s, "that is the web's spelling, which would read as letters; write it in vim's brackets, '<Mod-k>' or '<S-CR>' (FJS-D1383)")
   }
+  // `lt` and `gt` name a character written as itself, so as a bare word they are
+  // the letters: vim's own `gt` and `gT` (next and previous tab) are sequences.
   const named = Array.from(s).length > 1 && namedKey(s)
-  if (named) {
+  if (named && !(named.length === 1 && named !== ' ')) {
     refuse(fn, s, `that would read as ${Array.from(s).length} keys; a named key is written in brackets, '${formatChord({ key: named })}'`)
   }
 

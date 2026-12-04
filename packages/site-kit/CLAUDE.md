@@ -108,8 +108,8 @@ what they mean in any app.
   the second. Sierra's post-build is still the writer of `dist/_redirects`.
 - `src/site-files.js` — `sourceOf('/media/x')` is `content/media/x` and any
   other `/x` is `content/public/x`; `mediaFolder(ext)` is where an upload
-  lands (an image in `content/media/images/`, anything else in
-  `content/media/files/`). The photo form (`src/editable.js`), the check
+  lands (an image in `content/media/images/`, a font in `content/media/fonts/`,
+  anything else in `content/media/files/`). The photo form (`src/editable.js`), the check
   (`check/context.js`) and `fetch` all read it; do not restate the mapping.
 - `config/dialect.js` — `siteDialect()`, the Markdown dialect every site
   compiles under, ahead of a preset's own passes, and a post-build check.
@@ -145,6 +145,17 @@ what they mean in any app.
   with an id outside `.ignore-toc`; text is capped at `TEXT_LIMIT`. `404.html`
   and a `noindex` page are left out. `url` carries no `base`; the browser adds
   it. Ahead of `siteImages()`, which stays last.
+- `src/status/` + `config/status.js` — the site status page at `/site-status/`
+  (`FJS-D2470`), in `site-kit dev` and `build --preview` only, gated on
+  `preview` and never on the editor. `src/status/keys.js` is the one owner of
+  the two front-matter keys (`buildoutStatus`, `buildoutNotes`), the status
+  list and the counting, exported as `@frontierjs/site-kit/status`; ksite's
+  `buildout-frontmatter` rule imports it. `page.js` lists `content/routes/`
+  through the check's `routeOf`, so the page and the check agree on a URL.
+  The page loads `status.css` and `status.js` from beside it, never inline and
+  never the site's stylesheet, so a site's `style-src 'self'` cannot blank it.
+  The Sierra step runs after the sitemap and `siteSearch()`, so neither lists
+  it; a site route at the address stops dev and a review build naming the file.
 - `src/site/` — what a visitor's page loads, as islands a preset places, exported
   as `@frontierjs/site-kit/site/<Name>.mesa`. `search.js` fetches the index once
   on first open and answers whole-word `results(query)` (a fuzzy run through a

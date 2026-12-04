@@ -185,7 +185,7 @@ if (cmd === 'fetch') {
   }
 } else {
   // The site's vite, which is a peer: Vite finds a preset's preprocessors
-  // (ksite's sass) beside its own copy. A bare import from a linked site-kit
+  // (a preset's sass) beside its own copy. A bare import from a linked site-kit
   // finds the workspace's copy instead, and every .scss fails to compile.
   let vitePath
   try {

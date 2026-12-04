@@ -68,6 +68,8 @@ legacy's 99** `src/blocks` + `src/layouts` + `src/components` names
   destructuring to a capitalized name (ledger), which may not cover these.
 - **Out by the stressor's scope call, still legacy features:** PageBuilder,
   Previewer, PreviewComponents, SiteStatus, SitePages, SiteChecks, SiteHead.
+  SiteStatus is closed: site-kit's own `/site-status/` in dev and a review
+  build, without the checks (`FJS-D2470`).
   SiteHead's job is FJS-1539's; the buildout half is `conversion-ksite.md`
   § *The app says which of itself is unfinished*.
 - **Themes:** `basic.scss` and `dark-night.scss` (ksite, blocks, blog and the

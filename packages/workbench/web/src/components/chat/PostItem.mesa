@@ -6,7 +6,7 @@
   // replies show as a link that opens its thread beside the room; in the pane
   // itself (`inThread`) there is no count and no Reply.
   //
-  // The hover bar is react, reply and More. More holds what the server decides:
+  // The hover bar is 👀 and 👍 in one click, the full picker, reply and More. More holds what the server decides:
   // Edit and Delete (the author's; a refusal comes back as its own words, never
   // a time window decided here), Pin, Mark unread (also Alt-click) and Follow.
   import PersonAvatar from './PersonAvatar.mesa'
@@ -16,7 +16,7 @@
   import DropdownSeparator from '@frontierjs/ui/components/overlay/DropdownSeparator.mesa'
   import DropdownSubmenu from '@frontierjs/ui/components/overlay/DropdownSubmenu.mesa'
   import Icon from '../Icon.mesa'
-  import { emojify } from '../../lib/emoji.js'
+  import { emojify, glyphOf } from '../../lib/emoji.js'
   import { goto } from '@frontierjs/sierra/router'
   import { posts } from '../../resources/Post.mesa'
   import { ago } from '../../lib/datetime.js'
@@ -42,6 +42,7 @@
   export let onnudge = undefined   // () => void, after a reminder is set, for a screen that lists them
   export let pending = false       // still on its way to the server: faded, with nothing to act on yet
 
+  const BAR_REACTIONS = ['eyes', '+1']
   const lists = getLists()
   $: author = personName(post.profileExternalId, people)
   $: body   = emojify(linkMentions(post.message, people))
@@ -145,6 +146,9 @@
   </div>
   {#if !editing && !pending}
     <div class="post-bar card" role="toolbar" aria-label="Post actions">
+      {#each BAR_REACTIONS as name (name)}
+        <button type="button" class="btn ghost square xs post-bar-emoji" aria-label={`React ${name}`} title={`React ${name}`} data-post-quick={name} onclick={() => reactions?.toggle(name)}>{glyphOf(name)}</button>
+      {/each}
       <ReactionPicker onpick={(name) => reactions?.toggle(name)}>
         {#snippet trigger()}<button type="button" class="btn ghost square xs" aria-label="Add a reaction" title="React" data-post-react><Icon name="smile" /></button>{/snippet}
       </ReactionPicker>
@@ -212,5 +216,6 @@
   .post-bar > :global(*) { margin: 0; }
   .post-bar > :global(span) { display: flex !important; }
   .post-bar :global(.btn) { border-radius: var(--pill-radius); }
+  .post-bar-emoji { font-size: var(--text-md); line-height: 1; }
   .post:hover .post-bar, .post:focus-within .post-bar { opacity: 1; pointer-events: auto; }
 </style>

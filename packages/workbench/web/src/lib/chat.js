@@ -353,6 +353,22 @@ export function reactionChips(rows, self, people) {
 }
 
 /**
+ * The rows with the reader's unfinished toggles laid over them, so a click shows before its
+ * row lands by push. `wants` is name → `{ on, done }`; a done want is ignored, or a later
+ * change from another tab would be drawn back the way this one left it.
+ */
+export function withWants(rows, wants, self) {
+  let out = rows
+  for (const [name, w] of Object.entries(wants)) {
+    if (w.done) continue
+    const mine = (r) => r.emojiName === name && r.profileExternalId === self
+    if (!w.on) out = out.filter(r => !mine(r))
+    else if (!out.some(mine)) out = [...out, { emojiName: name, profileExternalId: self }]
+  }
+  return out
+}
+
+/**
  * React, or take it back when the reader already did; the row lands back by its push. The
  * create names its profile because the schema's policy compares it to the caller's before
  * the server is asked.

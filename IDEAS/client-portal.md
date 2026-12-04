@@ -8,6 +8,8 @@ dated: 2026-12-03
 
 **Status: PROPOSED.** Dated 2026-12-03. Nothing here is built. Ruled: Q1 (reopened to B), Q2 (moot), Q4, Q5, Q6, Q9 and Q10 (`FJS-D921` amended, `FJS-D2461`–`FJS-D2465`). Open: Q3, Q7, Q8 and Q11. Do not cite this file as describing behavior — see `VERIFYING.md`.
 
+**Redirected later the same day, by the owner: the portal is a new repo, codename *Mojo*, broadened to any kind of client.** The maid.tech port stays as it is for now, and may still go ahead as a straight port. Read "maid.tech" below as Mojo wherever it means the portal.
+
 The owner's direction (2026-12-03): **maid.tech becomes the portal for every Kobami client**, not only cleaning businesses. A client signs in once and sees their leads, their reports and their website, edits the site, previews a draft and publishes it, and never meets git or Cloudflare.
 
 The same day's rulings set the shape:

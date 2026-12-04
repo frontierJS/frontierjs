@@ -8,7 +8,7 @@
   // asks for its own: that list has no one room to ask.
   import { reactions } from '../../resources/Reaction.mesa'
   import { glyphOf } from '../../lib/emoji.js'
-  import { me, reactionChips, toggleReaction } from '../../lib/chat.js'
+  import { me, reactionChips, toggleReaction, withWants } from '../../lib/chat.js'
   import Icon from '../Icon.mesa'
   import ReactionPicker from './ReactionPicker.mesa'
 
@@ -20,21 +20,44 @@
   var own = rows === undefined ? reactions.tethered({ state: 'local', all: true, where: { postExternalId: post.externalId } }) : null
   $.onDestroy(() => own?.destroy())
 
+  // What the reader last asked for per emoji, drawn until the rows agree. One call per
+  // emoji runs at a time, each waiting for its row to land by push: a second click before
+  // then would remove a row that has no id yet, so the loop sends it after.
+  let wants = {}
+  const running = new Set()
   $: have  = own ? own.rows : rows
-  $: chips = reactionChips(have, me(), people)
+  $: chips = reactionChips(withWants(have, wants, me()), me(), people)
 
-  let busy = false
+  const isMine = (name) => have.some(r => r.emojiName === name && r.profileExternalId === me())
+
+  async function landed(name, on) {
+    const end = Date.now() + 8000
+    while (isMine(name) !== on) {
+      if (Date.now() > end) throw new Error('The reaction was sent, but has not come back yet. Reload to see it.')
+      await $.sleep(50)
+    }
+  }
+
   export async function toggle(name) {
-    if (busy) return
-    busy = true
-    try { await toggleReaction(post, name, have, me()) } catch (e) { onerror?.(e) } finally { busy = false }
+    const w = wants[name]
+    wants = { ...wants, [name]: { on: !(w && !w.done ? w.on : isMine(name)), done: false } }
+    if (running.has(name)) return
+    running.add(name)
+    try {
+      while (isMine(name) !== wants[name].on) {
+        const on = wants[name].on
+        await toggleReaction(post, name, have, me())
+        await landed(name, on)
+      }
+    } catch (e) { onerror?.(e) }
+    finally { running.delete(name); wants = { ...wants, [name]: { ...wants[name], done: true } } }
   }
 </script>
 
 {#if chips.length}
   <div class="cluster gap-2xs reactions" role="group" aria-label="Reactions" data-reactions>
     {#each chips as c (c.name)}
-      <button type="button" class="pill reaction" class:mine={c.mine} aria-pressed={c.mine} disabled={busy}
+      <button type="button" class="pill reaction" class:mine={c.mine} aria-pressed={c.mine}
               title={`${c.who} reacted ${c.name}`} aria-label={`${c.name} ${c.count}, ${c.who}`} data-reaction={c.name} onclick={() => toggle(c.name)}>
         <span class="reaction-emoji">{glyphOf(c.name)}</span> <span data-reaction-count>{c.count}</span>
       </button>
@@ -47,8 +70,8 @@
 
 <style>
   .reactions { margin-block-start: var(--space-2xs); }
-  .reaction { cursor: pointer; gap: var(--space-2xs); }
-  .reaction.mine { border-color: var(--color-primary); background: var(--surface-sunken); }
+  .reaction { cursor: pointer; gap: var(--space-2xs); border-color: transparent; }
+  .reaction.mine { background: var(--surface-sunken); color: var(--color-primary); }
   .reaction-emoji { line-height: 1; }
   /* The + waits for the pointer: a row of chips reads cleaner without it. */
   .reaction-add { opacity: 0; transition: opacity var(--duration-fast, 0.12s); }

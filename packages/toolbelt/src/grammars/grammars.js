@@ -44,7 +44,7 @@ const BY_EXTENSION = {
   html, htm: html,
   md: markdown, markdown,
   lite,
-  mesa,
+  mesa, svelte: mesa, // Svelte's template syntax is the one Mesa took
   yaml, yml: yaml,
 }
 

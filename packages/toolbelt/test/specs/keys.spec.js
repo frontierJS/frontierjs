@@ -99,6 +99,15 @@ test('keys: a space or a bare key name is refused, since either reads as letters
   assert.throws(() => parseKeys('f5'), /'<F5>'/)
 })
 
+test("keys: `gt` and `lt` are letters, since the character they name is written as itself", function () {
+  assert.deepEqual(parseKeys('gt'), [{ key: 'g' }, { key: 't' }])
+  assert.deepEqual(parseKeys('gT'), [{ key: 'g' }, { key: 'T' }])
+  assert.deepEqual(parseKeys('lt'), [{ key: 'l' }, { key: 't' }])
+  assert.throws(() => parseKeys('<gt>'), /is written '>'/)
+  assert.throws(() => parseKeys('Space'), /'<Space>'/)
+  keymap({ gt: 'next-tab', gT: 'prev-tab' })
+})
+
 test('keys: parse_errors — each refusal names what it read', function () {
   assert.throws(() => parseKeys(''), /a key string is required/)
   assert.throws(() => parseKeys(null), /a key string is required/)

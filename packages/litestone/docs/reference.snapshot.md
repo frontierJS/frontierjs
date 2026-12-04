@@ -1528,7 +1528,7 @@ model Example {
 
 ### Decide who may
 
-#### `@allow` `('read'|'write'|'all', <expression>)` <a id="allow-field"></a>
+#### `@allow` `(read|write|all, <expression>)` <a id="allow-field"></a>
 
 Field-level access: the column is stripped from results, or dropped from write data, when the expression is false. Several @allow on one field OR together. asSystem() bypasses them.
 
@@ -1997,7 +1997,7 @@ model Example {
 - **Deeper** — [access-control.md](access-control.md)
 - **See also** — [`@@deny`](#deny-model) · [`@@gate`](#gate-model) · [`@@scope`](#scope-model)
 
-#### `@@deny` `('read'|…, <expression>[, message])` <a id="deny-model"></a>
+#### `@@deny` `(read|…, <expression>[, message])` <a id="deny-model"></a>
 
 The other half, and it is not sugar for a negated allow: a deny cannot be widened by another rule. Row tenancy desugars into @@deny for exactly that reason.
 

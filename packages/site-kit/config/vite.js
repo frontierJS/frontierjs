@@ -22,6 +22,7 @@ import { siteImages } from './images.js'
 import { loadPreset } from './preset.js'
 import { distRoot } from './dist-root.js'
 import { siteSearch } from './search.js'
+import { siteStatus } from './status.js'
 import { siteShell } from './shell.js'
 
 const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -118,6 +119,8 @@ export async function siteKit({ root, port, host = false, preview = false, edito
   const publicDir = resolve(content, 'public')
   const presetPublicDir = preset.root && resolve(preset.root, 'public')
   const mesa = sierra.mesa ?? {}
+  const siteUrl = String(sierra.siteUrl ?? '')
+  const status = siteStatus({ root, preview, page: { base: sierra.base, siteUrl, name: siteUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '') } })
 
   const base = createSierraViteConfig({
     target:    'static',
@@ -146,8 +149,9 @@ export async function siteKit({ root, port, host = false, preview = false, edito
     },
     // The index reads the pages a preset's steps leave behind. Images go last,
     // so their srcsets are added to those pages rather than to pages a later
-    // step then replaces.
-    plugins: [dialect.check, ...(sierra.plugins ?? []), siteSearch(), siteImages()],
+    // step then replaces. The status page is written after the index has read
+    // the pages, so search never lists it.
+    plugins: [dialect.check, ...(sierra.plugins ?? []), siteSearch(), status.sierra, siteImages()],
   })
 
   return {
@@ -161,6 +165,7 @@ export async function siteKit({ root, port, host = false, preview = false, edito
       ...(preset.plugins ?? []),
       distRoot({ content, preset: presetPublicDir }),
       siteContent({ root, content, keys }),
+      status.vite,
       ...(preview && editor ? [siteEditor()] : []),
       siteShell({
         html:  preset.shell?.html ?? resolve(KIT, 'index.html'),

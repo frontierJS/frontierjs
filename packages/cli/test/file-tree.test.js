@@ -11,7 +11,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir }                           from 'node:os'
 import { join, resolve }                    from 'node:path'
 import {
-  buildTree, compactTree, renderTree, treeDepth, fileIcon, folderColor, listPaths,
+  buildTree, compactTree, renderTree, treeDepth, fileIcon, folderColor, listPaths, dropIgnored,
   visibleWidth, buildLanes, layoutLanes, drawLanes,
 } from '../core/file-tree.js'
 
@@ -217,6 +217,15 @@ describe('listPaths', () => {
   })
 })
 
+describe('dropIgnored', () => {
+  test('a path drops that folder only; a bare name drops it at any depth', () => {
+    const paths = ['docs/a.md', 'web/docs/b.md', 'web/src/assets/x.png', 'web/src/assetsy.js', 'web/src/app.js']
+    expect(dropIgnored(paths, ['./web/src/assets/'])).toEqual(['docs/a.md', 'web/docs/b.md', 'web/src/assetsy.js', 'web/src/app.js'])
+    expect(dropIgnored(paths, 'docs')).toEqual(['web/src/assets/x.png', 'web/src/assetsy.js', 'web/src/app.js'])
+    expect(dropIgnored(paths, [])).toBe(paths)
+  })
+})
+
 describe('fli tree', () => {
   test('piped, it prints plain rows and the count', () => {
     const root = mkdtempSync(join(tmpdir(), 'fli-tree-'))
@@ -228,6 +237,18 @@ describe('fli tree', () => {
     expect(run.status).toBe(0)
     expect(run.stdout).toContain('├── db/schema.lite\n└── README.md\n')
     expect(run.stdout).toContain('1 folder, 2 files')
+  })
+
+  test('-I leaves a folder out of the rows and the count', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fli-tree-'))
+    mkdirSync(join(root, 'db'))
+    writeFileSync(join(root, 'db/schema.lite'), '')
+    writeFileSync(join(root, 'README.md'), '')
+    const run = spawnSync(process.execPath, [FLI, 'tree', root, '-I', 'db'], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } })
+    rmSync(root, { recursive: true, force: true })
+    expect(run.status).toBe(0)
+    expect(run.stdout).not.toContain('schema.lite')
+    expect(run.stdout).toContain('0 folders, 1 file')
   })
 })
 

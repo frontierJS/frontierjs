@@ -89,7 +89,7 @@ divertible at the same seam.
 
 ## Open questions
 
-- **Is this a `strategy database` feature only?** Under `strategy row` a sandbox is
+- ~~**Is this a `strategy database` feature only?**~~ **Answered 2026-12-03 (`FJS-D2467`): A — `strategy database` only: `--sandbox-of` refuses under `strategy row` by name, and `multi-tenancy.md` states it as a reason to choose `database`.** Under `strategy row` a sandbox is
   a second tenancy axis on every model, which desugars to a second `@@deny` and
   doubles the predicate on every read. Probably the honest answer is yes — and it is
   then a real reason to prefer `strategy database`, which is worth saying in
@@ -112,7 +112,7 @@ divertible at the same seam.
     reads them, which widens who can read them, and the access snapshot is where a
     reviewer checks who reads what. With `empty` the default, the column only says
     something when somebody typed `copy`.
-- **What does the dashboard show?** A mode a person can be in without noticing is
+- ~~**What does the dashboard show?**~~ **Answered 2026-12-03 (`FJS-D2468`): A — Sierra owns it, the way it owns the theme: a class on `<html>` derived from the session's tenant, and `@frontierjs/css` styles the page's frame for it, so no app can forget it.** A mode a person can be in without noticing is
   the failure mode every provider with a test mode has shipped at least once. That
   is a UI-realm answer and it belongs with `status`/`theme` rather than here.
   - **A** — Sierra owns it, the way it owns the theme: a class on `<html>` derived
@@ -124,7 +124,7 @@ divertible at the same seam.
   - **Recommend A** — the failure is a mode a person is in without noticing, so the
     signal cannot depend on an app remembering to draw it, which rules out B and C.
     The theme switch is the existing owner of a page-wide class on `<html>`.
-- **Cost.** One SQLite file per sandbox per tenant is cheap; a thousand abandoned
+- ~~**Cost.**~~ **Answered 2026-12-03 (`FJS-D2469`): C — One sandbox per tenant, reset in place by `fli tenant reset`.** One SQLite file per sandbox per tenant is cheap; a thousand abandoned
   ones are not. Ties to expiry above.
   - **A** — Expiry: `expiresAt` on the registry row and a Caravan job that deletes
     expired sandboxes, the retention primitive owned by 2.11.
@@ -137,6 +137,7 @@ divertible at the same seam.
 
 ## See also
 
+- `fjs-prototypes/mojo/PLAN.md` § Sandboxes — the first consumer: a sandbox per client account, a preview build's forms on the `_test_` key
 - `packages/litestone/docs/multi-tenancy.md` — the two strategies, and the
   resolution every reader asks
 - `IDEAS/testing-realm.md` — the template-clone mechanism, in its original context

@@ -68,7 +68,7 @@ snapshot that reshuffles on an edited sentence is one nobody reads.
 | `@secret` | Hide or lock a value | [(rotate: …)] | on a model's field · on a trait's field |  |  |
 | `@check` | Hide or lock a value | ("sql expression"[, "message"]) |  |  |  |
 | `@validate` | Refuse a bad value |  | on a model's field · on a trait's field |  |  |
-| `@allow` | Decide who may | ('read'\|'write'\|'all', <expression>) | on a model's field · on a trait's field |  |  |
+| `@allow` | Decide who may | (read\|write\|all, <expression>) | on a model's field · on a trait's field |  |  |
 | `@updatedAt` | Record who and when |  | on a model's field · on a trait's field |  |  |
 | `@updatedBy` | Record who and when | [(<authField>)] |  |  |  |
 | `@createdBy` | Record who and when | [(<authField>)] |  |  |  |
@@ -147,7 +147,7 @@ snapshot that reshuffles on an edited sentence is one nobody reads.
 | `@@gate` | Decide who may | ("<read>.<create>.<update>.<delete>" \| "<n>") |  |  |  |
 | `@@export` | Decide who may | (ndjson \| csv [, since: <column>]) |  |  |  |
 | `@@allow` | Decide who may | (read\|create\|update\|postUpdate\|delete\|write\|all, <expression>[, message]) |  |  |  |
-| `@@deny` | Decide who may | ('read'\|…, <expression>[, message]) |  |  |  |
+| `@@deny` | Decide who may | (read\|…, <expression>[, message]) |  |  |  |
 | `@@require` | Decide who may | (create\|postUpdate\|update\|delete, <expression>[, message]) |  |  |  |
 | `@@scope` | Decide who may | (<name>, <expression>) |  |  |  |
 | `@@tenant` | Decide who may | (<column> \| none \| via: parent \| admit: expression) |  | mode: none |  |
