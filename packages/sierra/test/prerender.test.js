@@ -19,6 +19,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'fs'
 import {
   fillPath, outputFileFor, composeWrapper, layoutChainFor,
   pathsForRoute, wrapDocument, prerenderRoutes,
+  applyTitleTemplate, pageHeadDefaults,
 } from '../src/build/prerender.js'
 import { tmpDir } from './tmp.js'
 
@@ -335,6 +336,56 @@ describe('wrapDocument', () => {
   })
 })
 
+describe('page head defaults', () => {
+  test('the title template wraps a title and leaves an untitled page untitled', () => {
+    expect(applyTitleTemplate('About', '%s | Acme')).toBe('About | Acme')
+    // A title holding `$&` is text, not a replacement pattern.
+    expect(applyTitleTemplate('Save $& more', '%s | Acme')).toBe('Save $& more | Acme')
+    expect(applyTitleTemplate(undefined, '%s | Acme')).toBeUndefined()
+    expect(applyTitleTemplate('About', '')).toBe('About')
+  })
+
+  test('derives canonical, og:* and twitter:card from the page', () => {
+    const d = pageHeadDefaults({
+      title: 'About | Acme', description: 'Who we are', image: '/img/team.jpg',
+      urlPath: '/about-us/', siteUrl: 'https://acme.test/',
+    })
+    expect(d.links).toEqual([{ rel: 'canonical', href: 'https://acme.test/about-us/' }])
+    expect(d.meta).toEqual([
+      { property: 'og:title', content: 'About | Acme' },
+      { property: 'og:description', content: 'Who we are' },
+      { property: 'og:url', content: 'https://acme.test/about-us/' },
+      { property: 'og:type', content: 'website' },
+      { property: 'og:image', content: 'https://acme.test/img/team.jpg' },
+      { name: 'twitter:card', content: 'summary_large_image' },
+    ])
+  })
+
+  test('without siteUrl there is no canonical and no og:url', () => {
+    const d = pageHeadDefaults({ title: 'About', urlPath: '/about/' })
+    expect(d.links).toEqual([])
+    expect(d.meta.map((m) => m.property ?? m.name)).toEqual(['og:title', 'og:type', 'twitter:card'])
+    expect(d.meta.at(-1).content).toBe('summary')
+  })
+
+  test('a tag the app or the page already wrote is not written again', () => {
+    const d = pageHeadDefaults({
+      title: 'About', urlPath: '/about/', siteUrl: 'https://acme.test',
+      meta: [{ property: 'og:title', content: 'Mine' }, { name: 'twitter:card', content: 'summary' }],
+      links: [{ rel: 'canonical', href: 'https://elsewhere.test/about/' }],
+    })
+    expect(d.links).toEqual([])
+    expect(d.meta.map((m) => m.property ?? m.name)).toEqual(['og:url', 'og:type'])
+  })
+
+  test('an absolute or protocol-relative image is left as written', () => {
+    const at = (image) => pageHeadDefaults({ image, siteUrl: 'https://acme.test' })
+      .meta.find((m) => m.property === 'og:image').content
+    expect(at('https://cdn.test/a.jpg')).toBe('https://cdn.test/a.jpg')
+    expect(at('//cdn.test/a.jpg')).toBe('//cdn.test/a.jpg')
+  })
+})
+
 describe('pathsForRoute', () => {
   const ROOT = resolve(__dirname, 'fixtures/static-site')
 
@@ -535,6 +586,37 @@ describe('prerenderRoutes', () => {
     // /about/ declares `title: About us` and has no companion at all.
     expect(readFileSync(resolve(out, 'about/index.html'), 'utf8'))
       .toContain('<title>About us</title>')
+  }, REAL_RENDER_TIMEOUT)
+
+  test('site defaults fill a page\'s head, and the page\'s own tags win', async () => {
+    const out = tmpDir('sierra-head-defaults-')
+    const { renderComponent } = await import('@frontierjs/mesa/render-component')
+    const { scan } = await import('../src/scanner/index.js')
+    const tree = await scan('src/routes', { cwd: ROOT })
+    await prerenderRoutes({
+      tree, root: ROOT, outDir: out, renderComponent,
+      titleTemplate: '%s | Acme', siteDescription: 'Acme makes things.', siteUrl: 'https://acme.test',
+    })
+    const headOf = (file) => {
+      const html = readFileSync(resolve(out, file), 'utf8')
+      return html.slice(html.indexOf('<head>'), html.indexOf('</head>'))
+    }
+
+    const about = headOf('about/index.html')
+    expect(about).toContain('<title>About us | Acme</title>')
+    expect(about).toContain('<meta name="description" content="Acme makes things.">')
+    expect(about).toContain('<link rel="canonical" href="https://acme.test/about/">')
+    expect(about).toContain('<meta property="og:title" content="About us | Acme">')
+    expect(about).toContain('<meta property="og:url" content="https://acme.test/about/">')
+    expect(about).toContain('<meta name="twitter:card" content="summary">')
+
+    // head() names its own description, og:title and canonical.
+    const post = headOf('blog/second-post/index.html')
+    expect(post).toContain('<meta name="description" content="Everything about second-post.">')
+    expect(post.match(/rel="canonical"/g)).toHaveLength(1)
+    expect(post).toContain('<link rel="canonical" href="https://x.test/blog/second-post/">')
+    expect(post.match(/property="og:title"/g)).toHaveLength(1)
+    expect(post).toContain('<meta property="og:description" content="Everything about second-post.">')
   }, REAL_RENDER_TIMEOUT)
 
   test('writes one file per enumerated path', async () => {

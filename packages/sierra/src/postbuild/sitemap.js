@@ -51,6 +51,11 @@ function encodePath(path) {
   return String(path).split('/').map(encodeURIComponent).join('/')
 }
 
+/** A page's absolute URL: one spelling for the sitemap's `<loc>` and the page's canonical, which a crawler compares. */
+export function pageUrl(siteUrl, path) {
+  return String(siteUrl ?? '').replace(/\/$/, '') + encodePath(path)
+}
+
 /**
  * @param {string[]} indexed   — indexed route paths from the route table
  * @param {string}   outDir
@@ -65,8 +70,6 @@ export async function generateSitemap(indexed, outDir, siteUrl = '', routeMeta =
   const epoch = Number(process.env.SOURCE_DATE_EPOCH)
   const today = (Number.isFinite(epoch) && process.env.SOURCE_DATE_EPOCH ? new Date(epoch * 1000) : new Date())
     .toISOString().split('T')[0]
-  const base = siteUrl.replace(/\/$/, '')
-
   const urls = indexed.map(path => {
     const meta = routeMeta[path] ?? {}
     const priority   = meta.sitemap?.priority   ?? defaultPriority(path)
@@ -74,7 +77,7 @@ export async function generateSitemap(indexed, outDir, siteUrl = '', routeMeta =
 
     return [
       `  <url>`,
-      `    <loc>${xmlEscape(base + encodePath(path))}</loc>`,
+      `    <loc>${xmlEscape(pageUrl(siteUrl, path))}</loc>`,
       `    <lastmod>${today}</lastmod>`,
       `    <changefreq>${changefreq}</changefreq>`,
       `    <priority>${priority}</priority>`,

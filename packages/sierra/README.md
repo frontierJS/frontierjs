@@ -1026,7 +1026,7 @@ Everything in `sierra.config.js`:
 | `outDir` | `'dist/client'` | build output |
 | `base` | `'/'` | public base path |
 | `trailingSlash` | `'always'` | `'always'` \| `'never'` \| `'preserve'` |
-| `document` | — | `static` only — the document a prerendered page is wrapped in: `{ bodyClass, bodyAttrs, htmlClass, lang, head, bodyEnd, meta, links, jsonLd }`. The build's own CSS assets are linked automatically. Every target's `index.html` gets `lang="en"` on `<html>` and the skip link to `#main` first in `<body>` where it wrote neither (`FJS-D836`) |
+| `document` | — | `static` only — the document a prerendered page is wrapped in: `{ bodyClass, bodyAttrs, htmlClass, lang, head, bodyEnd, meta, links, jsonLd, titleTemplate }`. The build's own CSS assets are linked automatically. Every target's `index.html` gets `lang="en"` on `<html>` and the skip link to `#main` first in `<body>` where it wrote neither (`FJS-D836`) |
 | `routeTable.output` | `'config/routes.js'` | where the generated route table is written. A build writes `routes.build.js` beside it, so it never overwrites the table a running dev server serves |
 | `schema` | auto-detect | path to the `.lite` file, or `false` |
 | `junction` | — | `{ url, apiPrefix, authPrefix, tokenKey, cookieAuth, auth, services, debug, … }` — data only, since it reaches the browser as JSON |
@@ -1035,7 +1035,8 @@ Everything in `sierra.config.js`:
 | `devtools` | — | `{ port, position, n1Threshold }` |
 | `autoImport.components` | `[]` | directories, scanned recursively, whose PascalCase components need no import. Ordered: a later directory wins a name an earlier one holds, and the build logs each override; the same name twice in one directory, or against a `modules` binding, is a build error |
 | `autoImport.modules` | `{}` | package → bindings that need no import |
-| `siteUrl` | `''` | absolute origin for the sitemap |
+| `siteUrl` | `''` | absolute origin for the sitemap, and on `static` each page's canonical and `og:url` |
+| `description` | — | the site's description: `llms.txt`'s summary, and on `static` the `<meta name="description">` of a page that names none |
 | `llms` | `false` | `true` emits `llms.txt` unless `public/llms.txt` exists · `'auto'` always regenerates it |
 | `functions` | — | directory of host functions, relative to the root. A file answers its own path (`functions/api/event.js` is `/api/event`, `index.js` its directory) and is `export default (request, env) => Response`; `env` carries strings only, and a module importing `cloudflare:` or a `[param]` file name is refused. The build writes `.sierra/functions.js`; `sierra site --serve` and a `--compile` binary mount it before the static answers (the binary reads `env` from its own process), and `vite dev` on a `static` target answers the directory per request, so an edit needs no restart |
 | `offline` | `false` | `true` writes `sw.js` with a precache list of what this build emitted, so a visited app opens with no network |
@@ -1247,6 +1248,16 @@ what every built page does. An attribute stated in both — a body class in
   `jsonLd` is one object or an array. These values come from a row, so they are escaped; an
   attribute name that is not a name fails the build. Static only — the router's `head()`
   reads title and description.
+- **Every page gets the tags a shared link and a crawler read.** `document.titleTemplate`
+  (`'%s | Acme'`) wraps a page's title, from `head()` or frontmatter; an untitled page stays
+  untitled. The description is `head()`'s, then frontmatter's, then the config's
+  `description`. With `siteUrl` set, a page gets `<link rel="canonical">` at the URL the
+  sitemap lists it under. Every page gets `og:title` (the wrapped title), `og:description`,
+  `og:url` (with `siteUrl`), `og:type` `website`, `og:image` from frontmatter `image` (a
+  root-relative path made absolute against `siteUrl`), and `twitter:card` —
+  `summary_large_image` with an image, `summary` without. A canonical or a tag of the same
+  `property` or `name` that `head()` or `document.meta`/`links` already wrote wins, so none
+  is written twice.
 
 ### Islands — making a static page interactive
 

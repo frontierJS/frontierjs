@@ -43,6 +43,7 @@ import { explainModuleInitFailure } from './warnings.js'
 import { importAppModule }           from './app-import.js'
 import { ROUTE_EXTENSIONS, layoutRole } from '../scanner/classify.js'
 import { prerenders, declaresStatic }   from '../scanner/render-mode.js'
+import { pageUrl }                     from '../postbuild/sitemap.js'
 import {
   installSchemas, createReadRecorder, checkRoute, formatReport,
 } from './static-safety.js'
@@ -366,6 +367,41 @@ function robotsMeta(node, headMeta) {
   return [{ name: 'robots', content: String(robots) }]
 }
 
+/** `document.titleTemplate` around a page's title; a page with none stays untitled. */
+export function applyTitleTemplate(title, template) {
+  if (!title || !template) return title
+  return String(template).replaceAll('%s', () => title)
+}
+
+/**
+ * The tags a shared link and a crawler read, derived from what the page already
+ * says. Without them every page shared to a chat or a feed showed a bare URL,
+ * and a page reachable at two URLs split its ranking (`ksite` cutover § A1).
+ * Each is a default: a tag the app or the page wrote itself is never written a
+ * second time, since two canonicals or two `og:title`s leave the reader to pick.
+ */
+export function pageHeadDefaults({ title, description, image, urlPath, siteUrl, meta = [], links = [] } = {}) {
+  const has = (key) => meta.some((m) =>
+    String(m?.property ?? '').toLowerCase() === key || String(m?.name ?? '').toLowerCase() === key)
+  const url = siteUrl ? pageUrl(siteUrl, urlPath) : null
+  // `og:image` is read by a crawler on another origin, so a root-relative path
+  // names nothing there.
+  const img = image && siteUrl && /^\/(?!\/)/.test(image) ? siteUrl.replace(/\/$/, '') + image : image
+  const tags = [
+    title && ['property', 'og:title', title],
+    description && ['property', 'og:description', description],
+    url && ['property', 'og:url', url],
+    ['property', 'og:type', 'website'],
+    img && ['property', 'og:image', img],
+    ['name', 'twitter:card', img ? 'summary_large_image' : 'summary'],
+  ].filter(Boolean).filter(([, key]) => !has(key))
+  const hasCanonical = links.some((l) => String(l?.rel ?? '').toLowerCase().split(/\s+/).includes('canonical'))
+  return {
+    meta: tags.map(([attr, key, content]) => ({ [attr]: key, content: String(content) })),
+    links: url && !hasCanonical ? [{ rel: 'canonical', href: url }] : [],
+  }
+}
+
 /**
  * The build-output path a page's own CSS is written to, named by its content.
  * The name has the `-XXXXXXXX.css` shape under `assets/` that `isHashedAsset`
@@ -560,6 +596,9 @@ export async function prerenderRoutes(opts) {
     // owner rather than hand-escaped into `docHead`.
     docHead = '', docBodyEnd = '', bodyAttrs = {},
     docMeta = [], docLinks = [], docJsonLd = [],
+    // The site-wide defaults a page's own head falls back to: `document.titleTemplate`,
+    // and the config's `description` and `siteUrl`, which the sitemap already reads.
+    titleTemplate = '', siteDescription = '', siteUrl = '',
     // ── Static-safety inputs (FJS-081) ────────────────────────────────
     // `schemaDefs`/`schemaModels` come from schema-plugin, which has already
     // run in this build. `db` is a Litestone client the build can tap to see
@@ -768,9 +807,15 @@ export async function prerenderRoutes(opts) {
         }
       }
 
+      const fm = (key) => node.meta?.[key] ?? node.meta?.frontmatter?.[key]
+      const title = applyTitleTemplate(head?.title ?? fm('title'), titleTemplate)
+      const description = head?.description ?? fm('description') ?? (siteDescription || undefined)
+      const meta = [].concat(docMeta ?? [], robotsMeta(node, head?.meta), head?.meta ?? [])
+      const links = [].concat(docLinks ?? [], head?.links ?? [])
+      const defaults = pageHeadDefaults({ title, description, image: fm('image'), urlPath, siteUrl, meta, links })
       const docOpts = {
-        title:  head?.title ?? node.meta?.title ?? node.meta?.frontmatter?.title,
-        description: head?.description ?? node.meta?.description ?? node.meta?.frontmatter?.description,
+        title,
+        description,
         css:    rendered.css,
         styles: rendered.styles,
         stylesheets,
@@ -779,8 +824,8 @@ export async function prerenderRoutes(opts) {
         bodyAttrs,
         head:    docHead,
         bodyEnd: docBodyEnd,
-        meta:    [].concat(docMeta ?? [], robotsMeta(node, head?.meta), head?.meta ?? []),
-        links:   [].concat(docLinks ?? [], head?.links ?? []),
+        meta:    meta.concat(defaults.meta),
+        links:   links.concat(defaults.links),
         jsonLd:  [].concat(docJsonLd ?? [], head?.jsonLd ?? []),
         lang:   node.meta?.lang ?? lang,
       }

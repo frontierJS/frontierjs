@@ -628,6 +628,9 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
           docMeta:    config.document?.meta,
           docLinks:   config.document?.links,
           docJsonLd:  config.document?.jsonLd,
+          titleTemplate:   config.document?.titleTemplate,
+          siteDescription: config.description,
+          siteUrl:         config.siteUrl,
           htmlClass: resolveHtmlClass(config),
           lang:      config.document?.lang,
           // Compile temp modules inside the app so a layout's bare imports

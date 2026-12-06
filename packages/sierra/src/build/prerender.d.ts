@@ -65,6 +65,28 @@ export function documentParts({ lang, htmlClass, meta, links, jsonLd, bodyClass,
     bodyAttr: string;
     bodyEnd: string;
 };
+/** `document.titleTemplate` around a page's title; a page with none stays untitled. */
+export function applyTitleTemplate(title?: any, template?: any): any;
+/**
+ * The tags a shared link and a crawler read, derived from what the page already
+ * says. Without them every page shared to a chat or a feed showed a bare URL,
+ * and a page reachable at two URLs split its ranking (`ksite` cutover § A1).
+ * Each is a default: a tag the app or the page wrote itself is never written a
+ * second time, since two canonicals or two `og:title`s leave the reader to pick.
+ */
+export function pageHeadDefaults({ title, description, image, urlPath, siteUrl, meta, links }?: {
+    meta?: any[];
+    links?: any[];
+}): {
+    meta: {
+        [x: number]: any;
+        content: string;
+    }[];
+    links: {
+        rel: string;
+        href: string;
+    }[];
+};
 /**
  * The build-output path a page's own CSS is written to, named by its content.
  * The name has the `-XXXXXXXX.css` shape under `assets/` that `isHashedAsset`
