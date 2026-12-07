@@ -91,6 +91,11 @@
   const EFFORTS = (typeof ASK !== 'undefined' && ASK.efforts) || []
   const EFFORT  = (typeof ASK !== 'undefined' && ASK.effort) || null
   const KIND_EFFORTS = (typeof ASK !== 'undefined' && ASK.kinds) || {}
+  // False when the server says this caller is not shown what a run changed
+  // (`ASK_DIFF_LEVEL`): no source line, no Open source, and the server sends a
+  // sentence in place of the diff. What is hidden here is already left out of
+  // the stream; this only keeps the panel from drawing what it was never sent.
+  let diffs_ = true
   const kindEffort = () => KIND_EFFORTS[kind] || EFFORT
   const pressedEffort = () => { try { const v = localStorage.getItem(EFFORT_KEY); return EFFORTS.includes(v) ? v : null } catch { return null } }
   const setEffort = v => { try { v === kindEffort() ? localStorage.removeItem(EFFORT_KEY) : localStorage.setItem(EFFORT_KEY, v) } catch {} }
@@ -588,6 +593,11 @@
     try { r = await post('/__fjs/ask/status', {}).then(res => res.json()) } catch { return }
     if (r.error) return line(r.error, 'error')
     submit.style.display = r.submit ? '' : 'none'
+    if (r.diff === false && diffs_) {
+      diffs_ = false
+      submit.title = 'Send what you changed to be reviewed'
+      render()
+    }
   }
 
   async function submitAll() {
@@ -607,7 +617,9 @@
       for (const f of r.files || []) line(`  ${f}`, 'error')
       return
     }
-    line(`${r.created ? 'Opened' : 'Updated'} the pull request: ${r.pr}`, 'meta')
+    // No remote: the change is committed where it stands, for a reviewer to fetch.
+    if (r.committed) return line('Sent for review.', 'meta')
+    line(diffs_ ? `${r.created ? 'Opened' : 'Updated'} the pull request: ${r.pr}` : 'Sent for review.', 'meta')
   }
 
   const inspector = () => window.__fjsInspect && window.__fjsInspect.pickMode ? window.__fjsInspect : null
@@ -784,8 +796,8 @@
       const row = make('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 8px 7px 11px;border:1px solid #1e293b;border-radius:8px;background:' + WELL + '')
       row.dataset.pick = p.loc
       const what = make('div', 'flex:1 1 180px;min-width:0')
-      what.appendChild(make('div', 'font:12.5px/1.4 ui-monospace,monospace;color:#38bdf8;word-break:break-all', p.loc))
-      if (p.via) what.appendChild(make('div', 'color:#94a3b8;font-size:12px', `places ${p.via.split('/').pop()}, whose own markup this is`))
+      if (diffs_) what.appendChild(make('div', 'font:12.5px/1.4 ui-monospace,monospace;color:#38bdf8;word-break:break-all', p.loc))
+      if (p.via && diffs_) what.appendChild(make('div', 'color:#94a3b8;font-size:12px', `places ${p.via.split('/').pop()}, whose own markup this is`))
       const text = words(p.el)
       what.appendChild(make('div', 'color:#94a3b8;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis',
         `<${p.el.localName}>${text ? ' ' + text.slice(0, 60) : ''}`))
@@ -796,7 +808,7 @@
         edit.onclick = () => editText(p)
         acts.appendChild(edit)
       }
-      if (p.open) {
+      if (p.open && diffs_) {
         const source = iconButton('open', 'Open source', 'Open source: open this line in your editor', true)
         source.onclick = p.open
         acts.appendChild(source)
@@ -882,8 +894,9 @@
       line(`not a plain text edit (${r.fallback}) — asking Claude`, 'meta')
       return request(`Change the text "${old}" to exactly: ${next}`, [p], { kind: 'text', scope: null })
     }
-    diff(r.files)
-    ended(r.run, 'done · edited directly, no Claude run')
+    if (r.files) diff(r.files)
+    else if (r.summary) line(r.summary)
+    ended(r.run, diffs_ ? 'done · edited directly, no Claude run' : 'done')
   }
 
   // ─── pasted images ───────────────────────────────────────────────────
@@ -1035,6 +1048,7 @@
           else if (e.type === 'tool') { draft = null; line('· ' + e.text, 'tool') }
           else if (e.type === 'error') line(e.text, 'error')
           else if (e.type === 'diff') diff(e.files)
+          else if (e.type === 'summary') line(e.text)
           else if (e.type === 'plan') line(`The plan is at ${e.path}. In the Workbench, Open plan with that path, then Go.`, 'meta')
           else if (e.type === 'result') {
             const bits = [e.ok ? 'done' : `stopped (${e.stop})`]
@@ -1095,6 +1109,7 @@
     entry.undone = true
     save()
     if (r.error) return line(r.error, 'error')
+    if (r.summary) return line(r.summary, r.skipped.length ? 'error' : 'meta')
     for (const f of r.undone) line(`undone: ${f}`, 'meta')
     for (const s of r.skipped) line(`not undone: ${s.file} — ${s.why}`, 'error')
   }
