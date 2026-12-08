@@ -28,6 +28,10 @@ export const EDIT_RULES = [
 // cost of a run is the guides it reads, not its thinking: a Style ask at low
 // made the same edit as at high in half the time, so effort is the lever and
 // not the model, and the panel's effort chip overrides it.
+// For a caller who is not shown the diff (`ASK_DIFF_LEVEL`, vite-ask.js): the
+// reply is the one thing they are told of the run.
+export const PLAIN_REPLY = 'Reply with one plain sentence, in words a person who does not code can read, saying what you changed on the page. Name no file, path, class or code in it.'
+
 export const EDIT_KINDS = {
   text:     { says: 'the words only. Leave markup, classes and script alone.', guides: [], effort: 'low' },
   style:    { says: 'how it looks: classes, and @frontierjs/css tones and treatments rather than colors. Leave the markup structure and the script alone.', guides: ['css', 'ui'], effort: 'low' },
@@ -119,10 +123,13 @@ export function editEffort(kind, asked = null) {
  * `rules: false` keeps the guides and drops the rules, for a prompt handed to
  * an agent the panel does not run.
  */
-export function editPrompt({ instruction, picks = [], page = null, followUp = false, rules = !followUp, kind = null, scope = null, data = [], images = 0, guides = [] }) {
+export function editPrompt({ instruction, picks = [], page = null, followUp = false, rules = !followUp, kind = null, scope = null, data = [], images = 0, guides = [], plain = false }) {
   const known = Object.hasOwn(EDIT_KINDS, kind ?? '')
   const parts = []
-  if (rules) parts.push(EDIT_RULES)
+  // The plain reply replaces the rule that asks for file:line, and rides a
+  // follow-up too, which carries no rules.
+  if (rules) parts.push(plain ? EDIT_RULES.replace(/\n\nReply in two or three short lines[^\n]*$/, '') : EDIT_RULES)
+  if (plain) parts.push(PLAIN_REPLY)
   if (!followUp && guides.length) parts.push(guideList(guides))
   const first = known ? guides.filter(g => EDIT_KINDS[kind].guides.includes(g.pkg)) : []
   if (first.length) parts.push(`Before this change, read: ${first.map(g => g.file).join(', ')}`)

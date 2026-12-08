@@ -14,11 +14,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { ASK_EFFORT, askArgv, readImages, readAskEvent, resumeCommand } from '@frontierjs/claude'
-import { EDIT_KINDS, EDIT_RULES, EDIT_SCOPES, PANEL_EFFORTS } from '../core/edit-prompt.js'
+import { EDIT_KINDS, EDIT_RULES, EDIT_SCOPES, PANEL_EFFORTS, editPrompt } from '../core/edit-prompt.js'
 
 const SESSION = '5acea7bb-3850-44cf-81dc-97688510acda'
 import { markerPath } from '../core/preview.js'
-import { admitCaller, askPlugin, createLedger, dirtyPaths, lineDiff, readAdmit, sameOrigin, submission, undoEdits } from '../core/vite-ask.js'
+import { admitCaller, askPlugin, createLedger, dirtyPaths, lineDiff, plainSummary, readAdmit, sameOrigin, seesDiff, submission, undoEdits } from '../core/vite-ask.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'fli-vite-ask-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -331,6 +331,7 @@ describe('sameOrigin', () => {
 // `perTenant` has a `level` and no standing, which is not the person's answer.
 const API_ANSWERS = {
   admin:      { userId: 'u1', standing: 5 },
+  sysadmin:   { userId: 'u5', standing: 7 },
   member:     { userId: 'u2', standing: 4 },
   unlevelled: { userId: 'u3' },
   perTenant:  { userId: 'u4', level: 5 },
@@ -356,9 +357,21 @@ describe('readAdmit', () => {
   })
 
   test('the level is a name from the gate, in any case; anything else is no level', () => {
-    expect(readAdmit({ ASK_ADMIT_URL: ME, ASK_ADMIT_LEVEL: 'administrator' })).toEqual({ url: ME, name: 'ADMINISTRATOR', level: 5 })
+    expect(readAdmit({ ASK_ADMIT_URL: ME, ASK_ADMIT_LEVEL: 'administrator' })).toMatchObject({ url: ME, name: 'ADMINISTRATOR', level: 5 })
     expect(readAdmit({ ASK_ADMIT_URL: ME, ASK_ADMIT_LEVEL: '5' }).level).toBe(null)
     expect(readAdmit({ ASK_ADMIT_URL: ME }).level).toBe(null)
+  })
+
+  test('the diff level defaults to SYSADMIN, is told by ASK_DIFF_LEVEL, and a name that is no level shows it to nobody', () => {
+    const on = env => readAdmit({ ASK_ADMIT_URL: ME, ASK_ADMIT_LEVEL: 'ADMINISTRATOR', ...env })
+    expect(on({})).toMatchObject({ diffName: 'SYSADMIN', diffLevel: 7 })
+    expect(on({ ASK_DIFF_LEVEL: 'owner' })).toMatchObject({ diffName: 'OWNER', diffLevel: 6 })
+    expect(on({ ASK_DIFF_LEVEL: 'boss' }).diffLevel).toBe(null)
+    expect(seesDiff(null, null)).toBe(true)
+    expect(seesDiff(on({}), 5)).toBe(false)
+    expect(seesDiff(on({}), 7)).toBe(true)
+    expect(seesDiff(on({ ASK_DIFF_LEVEL: 'USER' }), 5)).toBe(true)
+    expect(seesDiff(on({ ASK_DIFF_LEVEL: 'boss' }), 9)).toBe(false)
   })
 
 })
@@ -368,11 +381,11 @@ describe('admitCaller', () => {
   const admit = readAdmit({ ASK_ADMIT_URL: ME, ASK_ADMIT_LEVEL: 'ADMINISTRATOR' })
 
   test('no rule admits everyone the same-origin check did', async () => {
-    expect(await admitCaller(bearer(null), null)).toBe(null)
+    expect(await admitCaller(bearer(null), null)).toEqual({ standing: null })
   })
 
   test('a caller at the level is admitted', async () => {
-    expect(await admitCaller(bearer('admin'), admit)).toBe(null)
+    expect(await admitCaller(bearer('admin'), admit)).toEqual({ standing: 5 })
   })
 
   test('no token, a token the API does not know, and one below the level are refused', async () => {
@@ -483,14 +496,14 @@ describe('the routes — admission and Submit, over HTTP against a real repo', (
 
   test('off a Workbench branch Submit is not offered, and refused if asked', async () => {
     const post = await serve({ admit: null })
-    expect(await post('/__fjs/ask/status')).toEqual({ status: 200, branch: 'main', submit: false })
+    expect(await post('/__fjs/ask/status')).toEqual({ status: 200, branch: 'main', submit: false, diff: true })
     expect(await post('/__fjs/ask/submit')).toMatchObject({ status: 409, error: expect.stringContaining('not a Workbench branch') })
   })
 
   test('on wb/*, Submit commits the panel\'s change, pushes, and opens the PR — and refuses another writer\'s file', async () => {
     git(work, 'checkout', '-q', '-b', 'wb/trial')
     const post = await serve({ admit: null })
-    expect(await post('/__fjs/ask/status')).toEqual({ status: 200, branch: 'wb/trial', submit: true })
+    expect(await post('/__fjs/ask/status')).toEqual({ status: 200, branch: 'wb/trial', submit: true, diff: true })
     expect(await post('/__fjs/ask/submit')).toMatchObject({ status: 400, error: expect.stringContaining('nothing to submit') })
 
     const edit = await post('/__fjs/ask/text', { loc: 'Page.mesa:1:1', tag: 'h1', old: 'Welcome back', new: 'Hello again' })
@@ -740,6 +753,195 @@ say({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.5 }
       rmSync(join(work, 'db'), { recursive: true, force: true })
       rmSync(plan, { force: true })
     }
+  })
+
+})
+
+// ─── a hosted dev server: the diff withheld, and Submit with no remote ──────
+
+describe('plainSummary', () => {
+
+  test('one plain sentence: code, paths and a second paragraph are cut, and an empty reply says what is certain', () => {
+    expect(plainSummary('I made the heading say Hello.')).toBe('I made the heading say Hello.')
+    expect(plainSummary('Changed `<h1>` in web/src/Page.mesa:1:1 to say Hello .\n\nMore detail here.')).toBe('Changed in to say Hello.')
+    expect(plainSummary('```js\nx\n```', 1)).toBe('The page was changed.')
+    expect(plainSummary('', 0)).toBe('')
+  })
+
+  test('the plain reply asks for one sentence and replaces file:line, on a follow-up too', () => {
+    const plain = editPrompt({ instruction: 'x', plain: true })
+    expect(plain).toContain('one plain sentence')
+    expect(plain).not.toContain('file:line')
+    expect(editPrompt({ instruction: 'x', followUp: true, plain: true })).toContain('one plain sentence')
+    expect(editPrompt({ instruction: 'x' })).toContain('file:line')
+    expect(editPrompt({ instruction: 'x', followUp: true })).not.toContain('one plain sentence')
+  })
+
+})
+
+describe('the routes — the diff is for ASK_DIFF_LEVEL, and Submit with no remote commits in place', () => {
+
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  const work = join(dir, 'devmode')
+  const app = join(work, 'web')
+  const bin = join(dir, 'claude-edits')
+  const gh = join(dir, 'gh-never')
+  const calls = join(dir, 'never.log')
+  let servers = []
+
+  // A stand-in claude that edits Page.mesa, then says where, as a developer's reply does.
+  writeFileSync(bin, `#!/usr/bin/env node
+const fs = require('fs')
+const argv = process.argv.slice(2)
+const dir = argv.find(a => a.startsWith('Edit(/') && a.endsWith('/**)')).slice(6, -4)
+const file = dir + '/Page.mesa'
+const say = e => process.stdout.write(JSON.stringify(e) + '\\n')
+say({ type: 'system', subtype: 'init', session_id: '${SESSION}' })
+say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r', name: 'Read', input: { file_path: file } }] } })
+const src = fs.readFileSync(file, 'utf8')
+say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: file, old_string: 'Welcome back', new_string: 'Hello again' } }] } })
+fs.writeFileSync(file, src.replace('Welcome back', 'Hello again'))
+say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'e', content: 'ok' }] } })
+say({ type: 'assistant', message: { content: [{ type: 'text', text: 'I changed the heading to say Hello again in web/Page.mesa:1.' }] } })
+say({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.1 })
+`)
+  chmodSync(bin, 0o755)
+  // A gh and a git remote that must never be reached.
+  writeFileSync(gh, `#!/bin/sh\necho "$@" >> ${calls}\nexit 1\n`)
+  chmodSync(gh, 0o755)
+
+  beforeAll(() => {
+    mkdirSync(app, { recursive: true })
+    git(dir, 'init', '-q', '-b', 'main', work)
+    git(work, 'config', 'user.email', 'test@example.test')
+    git(work, 'config', 'user.name', 'Test')
+    writeFileSync(join(app, 'Page.mesa'), '<h1>Welcome back</h1>\n<p>Other</p>\n')
+    git(work, 'add', '.')
+    git(work, 'commit', '-q', '-m', 'base')
+    git(work, 'checkout', '-q', '-b', 'wb/devmode')
+  })
+  afterAll(() => { for (const s of servers) s.close() })
+
+  // The raw stream and the parsed events of one ask, and the address to post to.
+  async function serve(opts) {
+    const p = askPlugin({ bin, gh, ...opts })
+    p.configResolved({ root: app })
+    let handler
+    p.configureServer({ middlewares: { use(fn) { handler = fn } } })
+    const server = createServer((req, res) => handler(req, res, () => { res.statusCode = 404; res.end() }))
+    await new Promise(ok => server.listen(0, ok))
+    servers.push(server)
+    const at = `http://localhost:${server.address().port}`
+    const call = (path, body = {}, token, method = 'POST') => fetch(at + path, {
+      method,
+      headers: { origin: at, 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
+    })
+    const post = (path, body, token) => call(path, body, token).then(async r => ({ status: r.status, ...(await r.json()) }))
+    const run = async (token) => {
+      const text = await (await call('/__fjs/ask', { instruction: 'say hello' }, token)).text()
+      return { text, events: text.split('\n').filter(Boolean).map(l => JSON.parse(l)) }
+    }
+    return { post, run, call }
+  }
+
+  const rule = env => readAdmit({ ASK_ADMIT_URL: ME, ASK_ADMIT_LEVEL: 'ADMINISTRATOR', ...env })
+  const reset = () => { git(work, 'reset', '-q', '--hard', 'HEAD'); git(work, 'clean', '-fdq') }
+
+  test('below ASK_DIFF_LEVEL: no diff, no path, no tool line in the stream — a sentence instead — and Undo still works', async () => {
+    const { post, run } = await serve({ admit: rule({}) })
+    const { text, events } = await run('admin')
+    expect(events.map(e => e.type).filter(t => t !== 'status' && t !== 'session')).toEqual(['run', 'summary', 'result'])
+    expect(events.some(e => e.type === 'diff' || e.type === 'tool' || e.type === 'text' || e.type === 'delta')).toBe(false)
+    expect(events.find(e => e.type === 'summary')).toEqual({ type: 'summary', text: 'I changed the heading to say Hello again in.' })
+    expect(text).not.toContain('Page.mesa')
+    expect(text).not.toContain('Welcome back')
+    expect(events.find(e => e.type === 'result').edits).toBe(1)
+    expect(readFileSync(join(app, 'Page.mesa'), 'utf8')).toContain('Hello again')
+
+    expect(await post('/__fjs/ask/status', {}, 'admin')).toMatchObject({ status: 200, diff: false })
+    const undone = await post('/__fjs/ask/undo', { run: events[0].id }, 'admin')
+    expect(undone).toEqual({ status: 200, undone: [], skipped: [], summary: 'Undone.' })
+    expect(readFileSync(join(app, 'Page.mesa'), 'utf8')).toContain('Welcome back')
+    reset()
+  })
+
+  test('below it, a text edit answers with a sentence and no files, and a plan and a handoff are not offered', async () => {
+    const { post } = await serve({ admit: rule({}) })
+    const edit = await post('/__fjs/ask/text', { loc: 'Page.mesa:1:1', tag: 'h1', old: 'Welcome back', new: 'Hi' }, 'admin')
+    expect(edit).toEqual({ status: 200, run: expect.any(String), summary: 'The text was changed.' })
+    expect(await post('/__fjs/ask/plan', { goal: 'x' }, 'admin')).toMatchObject({ status: 403 })
+    expect(await post('/__fjs/ask/handoff', { instruction: 'x' }, 'admin')).toMatchObject({ status: 403 })
+    expect(await post('/__fjs/ask/undo', { run: edit.run }, 'admin')).toMatchObject({ status: 200, summary: 'Undone.' })
+    reset()
+  })
+
+  test('at or above it the stream carries the diff and the reply as it does on localhost', async () => {
+    const { post, run } = await serve({ admit: rule({}) })
+    const { events } = await run('sysadmin')
+    expect(events.find(e => e.type === 'diff').files[0]).toMatchObject({ file: 'Page.mesa' })
+    expect(events.find(e => e.type === 'text').text).toContain('web/Page.mesa:1')
+    expect(events.some(e => e.type === 'summary')).toBe(false)
+    expect(await post('/__fjs/ask/status', {}, 'sysadmin')).toMatchObject({ diff: true })
+    const edit = await post('/__fjs/ask/text', { loc: 'Page.mesa:2:1', tag: 'p', old: 'Other', new: 'More' }, 'sysadmin')
+    expect(edit.files[0]).toMatchObject({ file: 'Page.mesa' })
+    reset()
+    // ASK_DIFF_LEVEL moves the line.
+    const lower = await serve({ admit: rule({ ASK_DIFF_LEVEL: 'ADMINISTRATOR' }) })
+    expect((await lower.run('admin')).events.some(e => e.type === 'diff')).toBe(true)
+    reset()
+  })
+
+  test('with no admission nothing changes: the developer sees the diff and the tool lines', async () => {
+    const { post, run } = await serve({ admit: null })
+    const { events } = await run()
+    expect(events.map(e => e.type)).toContain('diff')
+    expect(events.map(e => e.type)).toContain('tool')
+    expect(events.some(e => e.type === 'summary')).toBe(false)
+    expect(await post('/__fjs/ask/status')).toMatchObject({ diff: true })
+    reset()
+  })
+
+  test('with a rule, Vite\'s open-in-editor is closed; without one it is left to Vite', async () => {
+    const ruled = await serve({ admit: rule({}) })
+    expect((await ruled.call('/__open-in-editor?file=x', {}, null, 'GET')).status).toBe(403)
+    const open = await serve({ admit: null })
+    expect((await open.call('/__open-in-editor?file=x', {}, null, 'GET')).status).toBe(404)
+  })
+
+  test('on wb/* with no remote, Submit commits in place and neither pushes nor calls gh; a caller below the level is told no files', async () => {
+    expect(git(work, 'remote')).toBe('')
+    const { post, run } = await serve({ admit: rule({}) })
+    expect(await post('/__fjs/ask/status', {}, 'admin')).toEqual({ status: 200, branch: 'wb/devmode', submit: true, diff: false })
+    await run('admin')
+    writeFileSync(join(work, 'README.md'), 'someone else\n')
+    const refused = await post('/__fjs/ask/submit', {}, 'admin')
+    expect(refused).toMatchObject({ status: 409, error: expect.stringContaining('this panel did not change') })
+    expect(refused.files).toBeUndefined()
+    rmSync(join(work, 'README.md'))
+
+    const base = git(work, 'rev-parse', 'HEAD')
+    const done = await post('/__fjs/ask/submit', {}, 'admin')
+    expect(done).toEqual({ status: 200, committed: git(work, 'rev-parse', 'HEAD'), branch: 'wb/devmode' })
+    expect(git(work, 'rev-parse', 'HEAD~1')).toBe(base)
+    expect(git(work, 'log', '-1', '--format=%s')).toBe('say hello')
+    expect(git(work, 'status', '--porcelain')).toBe('')
+    expect(existsSync(calls)).toBe(false)
+    expect(await post('/__fjs/ask/submit', {}, 'admin')).toMatchObject({ status: 400 })
+
+    // A developer is told the files too.
+    const dev = await serve({ admit: null })
+    await dev.post('/__fjs/ask/text', { loc: 'Page.mesa:2:1', tag: 'p', old: 'Other', new: 'More' })
+    expect(await dev.post('/__fjs/ask/submit')).toMatchObject({ status: 200, committed: expect.any(String), branch: 'wb/devmode', files: ['web/Page.mesa'] })
+    expect(existsSync(calls)).toBe(false)
+  })
+
+  test('a plain checkout on a wb/ branch is a Workbench branch to Submit; one off wb/ is not', async () => {
+    const { post } = await serve({ admit: null })
+    expect(await post('/__fjs/ask/status')).toMatchObject({ branch: 'wb/devmode', submit: true })
+    git(work, 'checkout', '-q', 'main')
+    expect(await post('/__fjs/ask/status')).toMatchObject({ branch: 'main', submit: false })
+    git(work, 'checkout', '-q', 'wb/devmode')
   })
 
 })

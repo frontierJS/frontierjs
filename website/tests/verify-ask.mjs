@@ -530,6 +530,8 @@ try {
     await server.close()
     process.env.ASK_ADMIT_URL   = `http://localhost:${api.port}/account/me`
     process.env.ASK_ADMIT_LEVEL = 'ADMINISTRATOR'
+    // The diff is SYSADMIN's by default; this drive's principal is an administrator and reads it.
+    process.env.ASK_DIFF_LEVEL  = 'ADMINISTRATOR'
     config = await siteKit({ root: ROOT, port: PORT })
     config.logLevel = 'warn'
     server = await createServer(config)
@@ -581,6 +583,7 @@ try {
     }
     delete process.env.ASK_ADMIT_URL
     delete process.env.ASK_ADMIT_LEVEL
+    delete process.env.ASK_DIFF_LEVEL
     api.stop(true)
   }
 

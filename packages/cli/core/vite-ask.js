@@ -16,11 +16,23 @@
 // same-origin says nothing about WHO, so `ASK_ADMIT_URL` turns on a second
 // rule: the page's Bearer token, graded by the app's own API (`admitCaller`).
 //
+// A caller below `ASK_DIFF_LEVEL` (SYSADMIN unless set; only under `ASK_ADMIT_URL`)
+// is not shown what a run changed (`FJS-D2480`). The stream and every reply leave
+// out the diff, the tool lines, the running commentary and the file names — the
+// server does, since a panel that hides them is an affordance only — and carry
+// instead the run's last reply, asked of Claude as one plain sentence, as a
+// `summary`. Undo still works and answers with an outcome, not paths. Such a
+// caller gets no plan, no handoff, and no Vite `/__open-in-editor` (the server
+// refuses it for everyone while a rule is in force).
+//
 // Submit commits what the panel's runs changed, pushes, and opens a pull
 // request — on a Workbench branch only, and never over a file the panel did not
 // write, because a commit of the whole tree would carry another writer's work
 // into a review nobody asked them for. In a preview worktree it is also refused
 // while the branch holds anything outside the Vite root (`core/preview.js`).
+// A checkout with no git remote — a dev container a reviewer fetches the branch
+// from over ssh — has nowhere to push: Submit commits there and replies
+// `{ committed, branch, files }`, no pull request.
 //
 // A text edit is a run with no model: the picked element's old text, found
 // exactly once where the element was written, swapped for the new. Anything
@@ -78,22 +90,42 @@ export function sameOrigin(req) {
   return /^application\/json\b/i.test(req.headers['content-type'] ?? '')
 }
 
+const DIFF_DEFAULT = 'SYSADMIN'
+
 /**
  * Who may ask, read from the environment the dev server started with. Unset is
  * a localhost dev server, and same-origin is the whole rule. `ASK_ADMIT_URL` is
  * the address that answers who a token is — auth's `account/me` on the app's
  * API — and `ASK_ADMIT_LEVEL` names the level from the gate's LEVELS that the
- * answer's `standing` must reach.
+ * answer's `standing` must reach. `ASK_DIFF_LEVEL` names the level that is also
+ * shown the diff (`seesDiff`).
  */
 export function readAdmit(env = process.env) {
   const url = String(env.ASK_ADMIT_URL ?? '').trim()
   if (!url) return null
   const name = String(env.ASK_ADMIT_LEVEL ?? '').trim().toUpperCase()
-  return { url, name, level: Object.hasOwn(LEVELS, name) ? LEVELS[name] : null }
+  const diffName = String(env.ASK_DIFF_LEVEL ?? '').trim().toUpperCase() || DIFF_DEFAULT
+  return {
+    url, name, level: Object.hasOwn(LEVELS, name) ? LEVELS[name] : null,
+    diffName, diffLevel: Object.hasOwn(LEVELS, diffName) ? LEVELS[diffName] : null,
+  }
 }
 
 /**
- * Null when the caller may ask, else `{ status, error }`. The level is the
+ * Whether this caller is shown what a run changed: the per-file diff, the file
+ * names and paths around it. With no admission it is a developer on localhost
+ * and the answer is yes. Under it, `ASK_DIFF_LEVEL` (SYSADMIN unless set) is
+ * the least `standing` that sees it, and a name that is no level shows it to
+ * nobody. The server decides, since a panel that hides what the stream carried
+ * is an affordance only (`FJS-D2480`).
+ */
+export const seesDiff = (admit, standing) =>
+  !admit || (admit.diffLevel != null && Number.isFinite(standing) && standing >= admit.diffLevel)
+
+/**
+ * `{ standing }` when the caller may ask — null with no rule — else
+ * `{ status, error }`. The standing is returned so the route can grade what the
+ * caller sees without asking the API twice. The level is the
  * API's own grading of the PERSON — `account/me`'s `standing`, there when the
  * app passes `services: { standingLevel }` or `{ level }` to its auth plugin —
  * so the dev server holds no second role→level mapping, and an answer without
@@ -101,7 +133,7 @@ export function readAdmit(env = process.env) {
  * browser's buttons read, and an app graded per tenant publishes none.
  */
 export async function admitCaller(req, admit) {
-  if (!admit) return null
+  if (!admit) return { standing: null }
   if (admit.level == null) {
     return { status: 500, error: `ASK_ADMIT_LEVEL is ${admit.name ? `'${admit.name}', not a level` : 'unset'} — one of ${Object.keys(LEVELS).join(', ')}` }
   }
@@ -120,11 +152,23 @@ export async function admitCaller(req, admit) {
     return { status: 502, error: 'the API answered with no standing — its auth plugin needs services: { standingLevel } or { level }' }
   }
   if (me.standing < admit.level) return { status: 403, error: `asking here takes ${admit.name}` }
-  return null
+  return { standing: me.standing }
 }
 
 const outside = (root, file) => { const rel = relative(root, file); return rel.startsWith('..') || isAbsolute(rel) }
 const look = file => { try { return readFileSync(file, 'utf8') } catch { return null } }
+
+// What a caller who is not shown the diff is told of a run: Claude's last
+// reply, asked for as one plain sentence (`editPrompt({ plain })`). The prompt
+// is a request and this is the check: anything that reads as code or a source
+// path is cut, and a reply left with nothing says what is certain.
+const PATHY = /[\w@./-]*[\w-]\.(?:mesa|md|js|ts|css|json|svelte|html)\b(?::\d+)*/gi
+export function plainSummary(text, edits = 0) {
+  const clean = String(text ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`]*`/g, ' ').replace(PATHY, ' ')
+    .split(/\n\s*\n/)[0].replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim()
+  const one = clean.length > 280 ? clean.slice(0, 279).trimEnd() + '…' : clean
+  return one.length > 3 ? one : edits ? 'The page was changed.' : ''
+}
 
 /**
  * Reverse a run's edits in `root` hunk by hunk. Each is `{ file, old, new, all }`
@@ -431,7 +475,7 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
   // count starts again, and a bare number would undo some other run.
   const boot = randomUUID().slice(0, 8)
 
-  async function ask(req, res) {
+  async function ask(req, res, sees = true) {
     if (current) return reply(res, 409, { error: 'Claude is already working on a change — stop it first' })
     let body
     try { body = await readJson(req, ASK_BODY) } catch (e) { return reply(res, 400, { error: e.message }) }
@@ -448,7 +492,7 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
 
     const run = `${boot}.${++seq}`
     const ledger = createLedger(root)
-    let session = null, held = false
+    let session = null, held = false, last = ''
     res.statusCode = 200
     res.setHeader('content-type', 'application/x-ndjson')
     res.setHeader('cache-control', 'no-store')
@@ -462,18 +506,26 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
       session: body.session || null,
       effort:  editEffort(chips.kind, body.effort),
       images,
-      prompt:  editPrompt({ instruction, picks, data, ...chips, page: body.page, followUp: !!body.session, images: images.length, guides }),
+      prompt:  editPrompt({ instruction, picks, data, ...chips, page: body.page, followUp: !!body.session, images: images.length, guides, plain: !sees }),
       onEvent: e => {
         if (e.type === 'read' || e.type === 'edit' || e.type === 'write') return ledger.see(e)
         if (e.type === 'session') session = e.id
         if (e.type === 'tool') e.text = shortPaths(e.text)
         if (e.type === 'landed' || e.type === 'refused') return ledger.result(e)
+        // Below the diff level the stream carries no tool line, no thinking and
+        // no running commentary — each names files — only the last reply, whole,
+        // as the one sentence the run ends on.
+        if (!sees) {
+          if (e.type === 'text') { last = e.text; return }
+          if (e.type === 'delta' || e.type === 'tool' || e.type === 'thinking') return
+        }
         // Held at the result, which is when the panel offers Undo: the
         // process takes most of a second more to exit, and an Undo pressed
         // in that gap found no run.
         if (e.type === 'result') {
           e.edits = ledger.count
-          if (e.edits) send({ type: 'diff', files: ledger.diff() })
+          if (e.edits && sees) send({ type: 'diff', files: ledger.diff() })
+          if (!sees) { const text = plainSummary(last, e.edits); if (text) send({ type: 'summary', text }) }
           if (!held) { held = true; hold(run, ledger, { instruction, session }) }
         }
         send(e)
@@ -588,7 +640,7 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
 
   // The edit a person typed, made without a model when it can be made without
   // guessing. `{ fallback }` hands it back to the panel to ask Claude instead.
-  async function text(req, res) {
+  async function text(req, res, sees = true) {
     if (current) return reply(res, 409, { error: 'Claude is already working on a change — stop it first' })
     let body
     try { body = await readJson(req) } catch (e) { return reply(res, 400, { error: e.message }) }
@@ -618,7 +670,7 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
     writeFileSync(file, after)
     ledger.result({ type: 'landed', id: 'text' })
     hold(run, ledger, { instruction: `Text: “${old.replace(/\s+/g, ' ').trim()}” → “${next}”`, session: null })
-    return reply(res, 200, { run, files: ledger.diff() })
+    return reply(res, 200, sees ? { run, files: ledger.diff() } : { run, summary: 'The text was changed.' })
   }
 
   // The conversation, moved to a terminal: the command that resumes it, or,
@@ -648,53 +700,66 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
     return name.startsWith('wb/') ? { name } : { name, why: `${name} is not a Workbench branch (wb/…)` }
   }
 
-  // Commit what the panel changed, push, and open the pull request — or answer
-  // the one already open for the branch, which the push has just updated.
-  async function submit(req, res) {
+  // Commit what the panel changed and send it for review. With a remote that is
+  // a push and a pull request — or the answer of the one already open for the
+  // branch, which the push has just updated. A checkout with no remote is one a
+  // reviewer fetches the branch from, so the commit is the whole of Submit and
+  // the reply is `{ committed, branch, files }`. A caller below the diff level is
+  // told no file names, in a refusal or a success.
+  async function submit(req, res, sees = true) {
+    const say = (status, body) => { if (!sees) delete body.files; return reply(res, status, body) }
     const b = await branch()
-    if (b.why) return reply(res, 409, { error: `nothing to submit to — ${b.why}` })
+    if (b.why) return say(409, { error: `nothing to submit to — ${b.why}` })
     const scope = previewScope(root, root)
-    if (scope.preview && scope.why) return reply(res, 409, { error: `cannot grade this preview — ${scope.why}` })
+    if (scope.preview && scope.why) return say(409, { error: `cannot grade this preview — ${scope.why}` })
     if (scope.preview && scope.outside.length) {
-      return reply(res, 409, { error: `a preview changes ${relative(scope.top, root) || '.'}/ and nothing else — this branch changes more against ${scope.into}`, files: scope.outside.slice(0, 20) })
+      return say(409, { error: `a preview changes ${relative(scope.top, root) || '.'}/ and nothing else — this branch changes more against ${scope.into}`, files: scope.outside.slice(0, 20) })
     }
     const top = (await sh('git', ['rev-parse', '--show-toplevel'], root)).out.trim()
     const st = await sh('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], top)
-    if (!st.ok) return reply(res, 500, { error: tail(st.err) })
+    if (!st.ok) return say(500, { error: tail(st.err) })
     const dirty = dirtyPaths(st.out)
     const others = dirty.filter(p => !touched.has(resolve(top, p)))
     if (others.length) {
-      return reply(res, 409, { error: 'files this panel did not change are changed too — commit them or put them back first', files: others.slice(0, 20) })
+      return say(409, { error: 'files this panel did not change are changed too — commit them or put them back first', files: others.slice(0, 20) })
     }
-    if (!dirty.length && !waiting.length) return reply(res, 400, { error: 'nothing to submit — no change from this panel is waiting' })
+    if (!dirty.length && !waiting.length) return say(400, { error: 'nothing to submit — no change from this panel is waiting' })
 
     const preview = req.headers.origin
     if (dirty.length) {
       const list = [...asks.values()]
       const { title, body } = submission({ preview, asks: list })
       const add = await sh('git', ['add', '--', ...dirty], top)
-      if (!add.ok) return reply(res, 500, { error: tail(add.err) })
+      if (!add.ok) return say(500, { error: tail(add.err) })
       const commit = await sh('git', ['commit', '-m', title, '-m', body], top)
-      if (!commit.ok) return reply(res, 500, { error: tail(commit.err) })
+      if (!commit.ok) return say(500, { error: tail(commit.err) })
       touched.clear()
       asks.clear()
       waiting.push(...list)
     }
+    // Nowhere to push to: the commit is on the branch, and that is as far as
+    // this checkout can send it.
+    const remotes = await sh('git', ['remote'], top)
+    if (remotes.ok && !remotes.out.trim()) {
+      waiting = []
+      const sha = (await sh('git', ['rev-parse', 'HEAD'], top)).out.trim()
+      return say(200, { committed: sha, branch: b.name, files: dirty })
+    }
     const push = await sh('git', ['push', '-u', 'origin', 'HEAD'], top)
-    if (!push.ok) return reply(res, 502, { error: `committed, and the push failed — Submit again to retry:\n${tail(push.err)}` })
+    if (!push.ok) return say(502, { error: `committed, and the push failed — Submit again to retry:\n${tail(push.err)}` })
 
     const open = await sh(gh, ['pr', 'view', b.name, '--json', 'url', '--jq', '.url'], top)
     if (open.ok && open.out.trim()) {
       waiting = []
-      return reply(res, 200, { pr: open.out.trim(), created: false, files: dirty })
+      return say(200, { pr: open.out.trim(), created: false, files: dirty })
     }
     const { title, body } = submission({ preview, asks: waiting })
     // The branch it was graded against, so the review is of the diff that passed.
     const into = scope.preview ? ['--base', scope.into.replace(/^origin\//, '')] : []
     const made = await sh(gh, ['pr', 'create', '--head', b.name, ...into, '--title', title, '--body', body], top)
-    if (!made.ok) return reply(res, 502, { error: `pushed, and gh pr create failed — Submit again to retry:\n${tail(made.err)}` })
+    if (!made.ok) return say(502, { error: `pushed, and gh pr create failed — Submit again to retry:\n${tail(made.err)}` })
     waiting = []
-    return reply(res, 200, { pr: made.out.trim().split('\n').pop(), created: true, files: dirty })
+    return say(200, { pr: made.out.trim().split('\n').pop(), created: true, files: dirty })
   }
 
   function stop() {
@@ -713,25 +778,33 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const path = (req.url ?? '').split('?')[0]
+        // Vite's own opener, which mesa's alt-click calls with a bare GET that
+        // carries no token. With a rule in force nobody on this server is a
+        // developer at its screen, so it opens nothing.
+        if (admit && path === '/__open-in-editor') return reply(res, 403, { error: 'not available here' })
         if (!path.startsWith('/__fjs/ask')) return next()
         if (req.method !== 'POST') return reply(res, 405, { error: 'POST only' })
         if (!sameOrigin(req)) return reply(res, 403, { error: 'only a page this dev server served may ask' })
-        const refused = await admitCaller(req, admit)
-        if (refused) return reply(res, refused.status, { error: refused.error })
-        if (path === '/__fjs/ask') return ask(req, res)
-        if (path === '/__fjs/ask/text') return text(req, res)
+        const who = await admitCaller(req, admit)
+        if (who.error) return reply(res, who.status, { error: who.error })
+        const sees = seesDiff(admit, who.standing)
+        // A plan names the file it wrote and a handoff a command and absolute
+        // sources: both are for the person who reads the code.
+        if (!sees && (path === '/__fjs/ask/plan' || path === '/__fjs/ask/handoff')) return reply(res, 403, { error: 'not available here' })
+        if (path === '/__fjs/ask') return ask(req, res, sees)
+        if (path === '/__fjs/ask/text') return text(req, res, sees)
         if (path === '/__fjs/ask/plan') return plan(req, res)
         if (path === '/__fjs/ask/handoff') return handoff(req, res)
         if (path === '/__fjs/ask/stop') return reply(res, 200, { stopped: stop() })
         if (path === '/__fjs/ask/status') {
           const b = await branch()
-          return reply(res, 200, { branch: b.name, submit: !b.why })
+          return reply(res, 200, { branch: b.name, submit: !b.why, diff: sees })
         }
         if (path === '/__fjs/ask/submit') {
           if (current) return reply(res, 409, { error: 'Claude is still working on a change — let it finish or stop it first' })
           if (submitting) return reply(res, 409, { error: 'a submit is already running' })
           submitting = true
-          try { return await submit(req, res) } finally { submitting = false }
+          try { return await submit(req, res, sees) } finally { submitting = false }
         }
         if (path === '/__fjs/ask/undo') {
           let body
@@ -740,7 +813,10 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
           if (!ledger) return reply(res, 404, { error: 'no such run — the dev server restarted, or it was too long ago' })
           runs.delete(String(body.run))
           release(String(body.run), ledger)
-          return reply(res, 200, ledger.undo())
+          const r = ledger.undo()
+          // The files and the reasons are the diff's: a caller who is not shown it gets the outcome.
+          if (!sees) return reply(res, 200, { undone: [], skipped: [], summary: r.skipped.length ? 'Part of this change could not be undone, because the page was changed again since.' : 'Undone.' })
+          return reply(res, 200, r)
         }
         return next()
       })
