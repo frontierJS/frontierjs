@@ -15,6 +15,7 @@ import { join } from 'path'
 import { parse } from '../src/core/parser.js'
 import { splitStatements, parseChecks } from '../src/core/migrate.js'
 import { createClient } from '../src/index.js'
+import { openWalDatabase } from '../src/core/engine.js'
 import { create, apply, migrationStatus, verify, autoMigrate, appliedMigrations,
          listMigrationFiles, nextMigrationName, unresolvedBlocks } from '../src/core/migrations.js'
 
@@ -1305,4 +1306,57 @@ model Note { id Int @id  body String }`
     expect(autoMigrate({ $db: db }, parse(WITHOUT), { acceptDataLoss: true }).main.state).toBe('migrated')
     expect(tables(db)).not.toContain('note')
   })
+})
+
+// ─── Two processes applying one history (FJS-4762) ───────────────────────────
+// The loser read the journal before the winner committed, waited on BEGIN
+// IMMEDIATE, then ran a file the winner had already applied: workbench's four
+// snapshot generators booting one fresh chat.db died on UNIQUE
+// _litestone_migrations.name in every CI run on a clean checkout.
+describe('apply run by two processes at once (FJS-4762)', () => {
+  it('skips a file a peer applied while this process waited for the lock', async () => {
+    const root = tempDir('litestone-race-')
+    const dir  = join(root, 'migrations')
+    const file = join(root, 'race.db')
+    mkdirSync(dir, { recursive: true })
+    // Slow enough that the peer still holds the write lock when this process reads.
+    writeFileSync(join(dir, '20260101000000_slow.sql'),
+      `CREATE TABLE "t" ("n" INTEGER);\nINSERT INTO "t" WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000000) SELECT x FROM c;\n`)
+    writeFileSync(join(dir, '20260101000001_more.sql'), `CREATE TABLE "u" ("id" INTEGER);\n`)
+
+    const engine = new URL('../src/core/engine.js', import.meta.url).pathname
+    const migs   = new URL('../src/core/migrations.js', import.meta.url).pathname
+    const peer   = join(root, 'peer.mjs')
+    writeFileSync(peer, `
+      import { openWalDatabase } from ${JSON.stringify(engine)}
+      import { apply } from ${JSON.stringify(migs)}
+      const db = openWalDatabase(${JSON.stringify(file)}, { create: true })
+      const r = await apply(db, ${JSON.stringify(dir)})
+      db.close()
+      process.exit(r.error ? 1 : 0)
+    `)
+    // The journal and WAL must exist before the peer locks, or this process's
+    // first read would itself wait on the lock and see the committed state.
+    const seed = openWalDatabase(file, { create: true }); appliedMigrations(seed); seed.close()
+
+    const child = Bun.spawn(['bun', peer], { stderr: 'pipe' })
+    const probe = new Database(file)
+    const peerHoldsLock = () => {
+      try { probe.run('BEGIN IMMEDIATE'); probe.run('ROLLBACK'); return false } catch { return true }
+    }
+    const until = Date.now() + 10_000
+    while (!peerHoldsLock()) {
+      if (Date.now() > until) throw new Error('the peer never took the write lock')
+      await Bun.sleep(5)
+    }
+    probe.close()
+
+    const db = openWalDatabase(file, { busyTimeout: 30_000 })
+    const r  = await apply(db, dir)
+    expect(await child.exited).toBe(0)
+    expect(r.error).toBeUndefined()
+    expect(db.query('SELECT count(*) AS n FROM "t"').get()).toEqual({ n: 2_000_000 })
+    expect(appliedMigrations(db).map(m => m.name)).toEqual(['20260101000000_slow.sql', '20260101000001_more.sql'])
+    db.close()
+  }, 60_000)
 })

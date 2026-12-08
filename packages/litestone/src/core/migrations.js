@@ -901,6 +901,10 @@ export async function apply(db, dir = './migrations') {
   }
 
   const results = []
+  // `pending` was read before the write lock, so a peer process applying the
+  // same history may have recorded a file since; without this the loser re-ran
+  // it and died on `already exists` or the journal's UNIQUE (`FJS-4762`).
+  const unrecorded = file => () => !db.query(`SELECT 1 FROM ${quoteIdent(MIGRATIONS_TABLE)} WHERE name = ?`).get(file)
 
   for (const file of pending) {
     const filePath = join(absDir, file)
@@ -908,7 +912,7 @@ export async function apply(db, dir = './migrations') {
 
     try {
       const { sql, stmts } = loadMigrationSql(filePath)
-      runInTransaction(db, executableStatements(stmts), () => recordMigration(db, file, sql))
+      if (!runInTransaction(db, executableStatements(stmts), () => recordMigration(db, file, sql), unrecorded(file))) continue
 
       const elapsed = (performance.now() - t0).toFixed(0)
       results.push({ file, ok: true, elapsed })
