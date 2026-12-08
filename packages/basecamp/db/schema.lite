@@ -4216,6 +4216,7 @@ model Reminder {
   // is a stamp, and the row is what says a reminder was cancelled.
   @@gate(2.2.2.8)
   @@allow(all, userId == auth().id)
+  @@index([workspaceId])
   @@index([userId, at])
   @@index([firedAt, cancelledAt, at])
 }

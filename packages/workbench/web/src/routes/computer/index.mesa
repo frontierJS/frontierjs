@@ -122,6 +122,7 @@ title: Computer
   $: segments    = report ? report.classes.filter(c => c.bytes > 0).map(c => ({ ...c, pct: Math.max(0.5, total ? c.bytes * 100 / total : 0) })) : []
   $: items       = reclaimItems(reports)
   $: reclaimable = sum(items.filter(i => !i.disabled && i.bytes))
+  $: itemCount   = items.length === 1 ? '1 item' : `${items.length} items`
   $: shown       = showAll ? items : items.slice(0, SHOWN)
   $: pending     = Object.keys(SCANS).filter(n => scanning[n]).map(n => SCAN_NAMES[n])
   $: failed      = Object.keys(SCANS).filter(n => errors[n]).map(n => ({ name: SCAN_NAMES[n], message: errors[n] }))
@@ -488,7 +489,7 @@ title: Computer
           {/if}
 
           <footer class="pane-foot">
-            <span class="text-sm text-muted">{items.length} {items.length === 1 ? 'item' : 'items'} · {bytes(reclaimable)} can be cleared now{items.some(i => i.sizeLabel) ? ', not counting volumes' : ''}</span>
+            <span class="text-sm text-muted">{itemCount} · {bytes(reclaimable)} can be cleared now{items.some(i => i.sizeLabel) ? ', not counting volumes' : ''}</span>
             {#if items.length > SHOWN}
               <Button size="sm" treatment="outlined" id="reclaim-more" onclick={() => showAll = !showAll}>{showAll ? `Show the largest ${SHOWN}` : `Show all ${items.length}`}</Button>
             {/if}

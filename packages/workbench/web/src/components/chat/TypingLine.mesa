@@ -19,5 +19,5 @@
 
 <style>
   /* Exactly one line tall, empty or not: a reserve shorter than the text's line box grew the row each time someone started typing. */
-  .typing { margin: 0; padding-inline: var(--chat-gutter, var(--space-md)); block-size: calc(1em * var(--leading-snug)); flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .typing { margin: 0; padding-inline: var(--chat-gutter, var(--space-md)); block-size: 1lh; flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

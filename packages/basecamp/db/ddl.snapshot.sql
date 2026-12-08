@@ -770,6 +770,7 @@ CREATE TABLE IF NOT EXISTS "reminder" (
   FOREIGN KEY ("workspaceId") REFERENCES "workspace" ("id") ON DELETE CASCADE,
   FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE
 ) STRICT;
+CREATE INDEX IF NOT EXISTS "idx_reminder_workspaceId" ON "reminder" ("workspaceId");
 CREATE INDEX IF NOT EXISTS "idx_reminder_userId_at" ON "reminder" ("userId", "at");
 CREATE INDEX IF NOT EXISTS "idx_reminder_firedAt_cancelledAt_at" ON "reminder" ("firedAt", "cancelledAt", "at");
 

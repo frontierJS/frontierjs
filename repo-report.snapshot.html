@@ -3081,6 +3081,8 @@ textarea.field {
   min-height:   calc(attr(rows type(<number>), 4) * 1lh);
   max-height:   16lh;
   font-family:  var(--font-primary), sans-serif;
+  
+  line-height:  var(--leading-snug);
 }
 
 select.field {
@@ -7489,7 +7491,7 @@ try {
     </tr>,<tr data-row>
       <td class="m"></td>
       <td class="m">Multi-Database</td>
-      <td class="m sub">A single Litestone schema can route models to multiple SQLite databases, append-only JSONL log files, and auto-schema audit…</td>
+      <td class="m sub">A single Litestone schema can route models to multiple SQLite databases, one of which can hold the audit trail.</td>
       <td class="m sub">packages/litestone/docs/multi-database.md</td>
     </tr>,<tr data-row>
       <td class="m"></td>
@@ -7574,7 +7576,7 @@ try {
     </tr>,<tr data-row>
       <td class="m"></td>
       <td class="m">Audit Trail</td>
-      <td class="m sub">Litestone provides a field-level and model-level audit trail via the trail database driver.</td>
+      <td class="m sub">Litestone provides a field-level and model-level audit trail.</td>
       <td class="m sub">packages/litestone/docs/trail.md</td>
     </tr>,<tr data-row>
       <td class="m"></td>
@@ -7639,7 +7641,7 @@ try {
     </tr>,<tr data-row>
       <td class="m"></td>
       <td class="m">Multi-database</td>
-      <td class="m sub">Route models to separate SQLite files, JSONL logs, or auto-schema audit trails:</td>
+      <td class="m sub">Route models to separate SQLite files, one of them holding the audit trail:</td>
       <td class="m sub">README.md</td>
     </tr>,<tr data-row>
       <td class="m"></td>

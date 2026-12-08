@@ -55,6 +55,7 @@
     "test-port-literal:api/test/rollback.test.ts": "8080 is the App.port snapshotted into a Release and compared back; nothing binds it.",
     "test-port-literal:api/test/verify-dns.mjs": "7129 is the App.port of an nginx container the drive records and never starts.",
     "test-port-literal:web/test/verify-hub-restore.mjs": "8333 is the port INSIDE the SeaweedFS container, mapped from the drive's own S3_PORT; nothing on the host binds it.",
-    "test-port-literal:web/test/verify-screens.mjs": "8443 and 8080 are the `port` column of a Domain and an App the drive types into a form -- data a container publishes, never a port the drive binds or reaches."
+    "test-port-literal:web/test/verify-screens.mjs": "8443 and 8080 are the `port` column of a Domain and an App the drive types into a form -- data a container publishes, never a port the drive binds or reaches.",
+    "transition-methods:api/test/services.test.ts": "services.test.ts asserts transition(id, 'reboot') THROWS: the bare reboot move was removed and a reboot is a patch run (FJS-4760, FJS-D2498), so the name is there to prove no model declares it. The key is the whole file because this rule names no subject; a real misnamed move added to this file would be excused too."
   }
 }

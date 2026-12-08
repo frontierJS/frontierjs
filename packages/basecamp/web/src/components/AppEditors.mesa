@@ -37,6 +37,7 @@
   let email    = ''
   let role     = 'edit'
 
+  $: session.user
   $: myRole   = members.find(m => m.userId === session.user?.id)?.role
   $: isAdmin  = myRole === 'admin' || myRole === 'owner'
   $: granted  = new Set(rows.map(r => r.userId))

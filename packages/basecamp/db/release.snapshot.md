@@ -2066,6 +2066,7 @@ table `reminder` · db `main` · gate `2.2.2.8`
 ```
 @@index(firedAt, cancelledAt, at)
 @@index(userId, at)
+@@index(workspaceId)
 @@allow(create, userId == auth().id)
 @@deny(create, auth().workspaceId == null && auth().workspaceIdAdmitted == null || auth().workspaceId != null && workspaceId != null && workspaceId != auth().workspaceId || auth().workspaceId == null && workspaceId != auth().workspaceIdAdmitted)
 @@allow(delete, userId == auth().id)

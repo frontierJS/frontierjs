@@ -123,7 +123,7 @@ Graded: **13 of 219**.
 | Hazard | Graded by |
 | --- | --- |
 | An audit row says WHERE the write came from, and junction is what tells it. | **none** |
-| A `driver trail` trail is written by every process, and the index database's write transaction is what serializes them | **none** |
+| A parked `driver trail` trail is written by every process, and the index database's write transaction is what serializes them | **none** |
 | An audit row names the MODEL, not the table | **none** |
 | An effective-dated write BACKWARDS overwrites the prior belief, and only the log holds it. | **none** |
 | `@@trail(audit)` records a WRITE; `db.$audit()` records an EVENT — and the second one throws. | **none** |

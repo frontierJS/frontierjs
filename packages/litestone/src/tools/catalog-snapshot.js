@@ -32,7 +32,7 @@ const TRAIL_WORDS = ['encrypted', 'guarded', 'secret', 'hashed', 'redacted', 'pe
 function trailMarkRows() {
   const fields = TRAIL_WORDS.map(w => `  ${w} String? @${w}`).join('\n')
   const { schema } = parse(`model Probe {\n  id Int @id\n  plain String?\n${fields}\n}`)
-  const marks = trailMarksOf(buildFieldPolicyMap(schema).Probe ?? {})
+  const marks = trailMarksOf(/** @type {Record<string, any>} */ (buildFieldPolicyMap(schema)).Probe ?? {})
   return ['plain', ...TRAIL_WORDS].map(w => {
     const mark = marks.get(w)
     const kept = mark === undefined ? '*the value*'

@@ -30,3 +30,4 @@ Every migration a database may have applied, with the checksum `migrate apply` r
 | `migrations/main/20261123163111_app_crash_alerts.sql` | `1b3c768b5087d0ee` |
 | `migrations/main/20261207173113_reminders.sql` | `00c430f73955b7ba` |
 | `migrations/main/20261207193613_patch_run_events.sql` | `26fa73ff82e5342d` |
+| `migrations/main/20261208002415_reminder_workspace_index.sql` | `055302a1277d217e` |

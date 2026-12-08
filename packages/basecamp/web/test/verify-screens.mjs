@@ -2784,7 +2784,6 @@ try {
   const setSelect = (id, value) => evaluate(`(() => { const s = document.getElementById(${JSON.stringify(id)})
     if (!s) throw new Error('no #${id}'); s.value = ${JSON.stringify(value)}
     s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return s.value })()`)
-  const editorRows = () => evaluate(`[...document.querySelectorAll('#app-editors-list li')].map(li => li.textContent.replace(/\s+/g, ' ').trim())`)
   await goto(`/apps/${harbor?.id}/`)
   await until(`document.getElementById('app-editors') !== null`, v => v, 'a git static app drew no Editors card')
   await until(`document.getElementById('app-editors-empty') !== null`, v => v, 'a site with no grants did not say so')
@@ -2826,7 +2825,7 @@ try {
   await until(`[...document.querySelectorAll('#app-editors-list li')].some(li => li.textContent.includes(${JSON.stringify(EMAIL)}))`, v => v, 'adding by email drew no row')
   check('an address finds its account whatever its case, with the chosen role', await roleValue(EMAIL) === 'publish')
   const grants = (await apiGet(`/appEditors?appId=${harbor.id}`)).body
-  const granted = (grants?.data ?? grants ?? [])
+  const granted = grants.data
   check('the API lists each grant with its narrow person',
     granted.length === 3 && granted.every(g => g.user && Object.keys(g.user).sort().join() === 'avatarUrl,email,id,name,nickname'),
     JSON.stringify(grants)?.slice(0, 400))
