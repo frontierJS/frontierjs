@@ -18,7 +18,7 @@ import { EDIT_KINDS, EDIT_RULES, EDIT_SCOPES, PANEL_EFFORTS, editPrompt } from '
 
 const SESSION = '5acea7bb-3850-44cf-81dc-97688510acda'
 import { markerPath } from '../core/preview.js'
-import { admitCaller, askPlugin, createLedger, dirtyPaths, lineDiff, plainSummary, readAdmit, sameOrigin, seesDiff, submission, undoEdits } from '../core/vite-ask.js'
+import { admitCaller, askPlugin, createLedger, dirtyPaths, lineDiff, panelConfig, plainSummary, readAdmit, sameOrigin, seesDiff, submission, undoEdits } from '../core/vite-ask.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'fli-vite-ask-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -349,6 +349,15 @@ afterAll(() => api.stop(true))
 const ME = `http://localhost:${api.port}/account/me`
 const bearer = token => ({ headers: token ? { authorization: `Bearer ${token}` } : {} })
 
+describe('panelConfig — the round Ask button', () => {
+  test('a developer\'s own server keeps it to touch screens', () => {
+    expect(panelConfig('junction_token').door).toBe(false)
+  })
+  test('under an admission rule every screen gets it', () => {
+    expect(panelConfig('junction_token', { url: 'http://api/me', level: 5, name: 'ADMINISTRATOR' }).door).toBe(true)
+  })
+})
+
 describe('readAdmit', () => {
 
   test('unset is a localhost dev server: no second rule', () => {
@@ -434,7 +443,7 @@ describe('the served client', () => {
   test('runs as served, with the token key the plugin was handed', () => {
     const src = askPlugin({ tokenKey: 'basecamp_token' }).load('\0@frontierjs/cli/ask-client')
     const kinds = Object.fromEntries(Object.entries(EDIT_KINDS).map(([k, v]) => [k, v.effort]))
-    expect(src.split('\n')[0]).toBe(`const ASK = ${JSON.stringify({ tokenKey: 'basecamp_token', efforts: PANEL_EFFORTS, effort: ASK_EFFORT, kinds })}`)
+    expect(src.split('\n')[0]).toBe(`const ASK = ${JSON.stringify({ tokenKey: 'basecamp_token', efforts: PANEL_EFFORTS, effort: ASK_EFFORT, kinds, door: false })}`)
     // No window here, so the module returns at its first line — after the
     // prepended one has run against whatever follows it.
     expect(() => new Function(src)()).not.toThrow()

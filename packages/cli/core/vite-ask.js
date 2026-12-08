@@ -395,10 +395,15 @@ function readChips(body) {
   return { kind, scope }
 }
 
-/** What the panel is told before it draws: the efforts it offers, and the one each kind runs at unless one is pressed. */
-export function panelConfig(tokenKey) {
+/**
+ * What the panel is told before it draws: the efforts it offers, the one each
+ * kind runs at unless one is pressed, and whether it draws its round Ask button
+ * on every screen. Under an admission rule the people at this server are not
+ * the developer who knows shift+alt-click, so the button is how they find it.
+ */
+export function panelConfig(tokenKey, admit = null) {
   const kinds = Object.fromEntries(Object.entries(EDIT_KINDS).map(([k, v]) => [k, v.effort]))
-  return { tokenKey, efforts: PANEL_EFFORTS, effort: ASK_EFFORT, kinds }
+  return { tokenKey, efforts: PANEL_EFFORTS, effort: ASK_EFFORT, kinds, door: !!admit }
 }
 
 function readJson(req, limit = MAX_BODY) {
@@ -825,7 +830,7 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
     resolveId(id) { return id === CLIENT_ID ? RESOLVED_ID : null },
     load(id) {
       if (id !== RESOLVED_ID) return null
-      return `const ASK = ${JSON.stringify(panelConfig(tokenKey))}\n` + readFileSync(CLIENT_FILE, 'utf8')
+      return `const ASK = ${JSON.stringify(panelConfig(tokenKey, admit))}\n` + readFileSync(CLIENT_FILE, 'utf8')
     },
 
     transformIndexHtml() {

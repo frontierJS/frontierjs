@@ -542,14 +542,27 @@ try {
     git('add', '-A')
     git('commit', '-q', '-m', 'what the runs above left')
     git('checkout', '-q', '-b', 'wb/drive')
-    const signIn = async (token) => {
+    // Under the rule the round Ask button is on every screen, this desktop one
+    // included, once the server admits the sign-in; nobody else sees it.
+    const doorShown = `!![...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open the Ask Claude panel' && b.style.display !== 'none')`
+    const signIn = async (token, door) => {
       await evaluate(`${token ? `localStorage.setItem('junction_token', '${token}')` : `localStorage.removeItem('junction_token')`}; return true`)
       await navigate(ORIGIN + '/')
       await until('window.__fjsAsk && document.querySelector("#title")', 10_000, 'the page loaded under the rule')
+      // An open panel hides the button; the last sign-in's pick left it open.
+      await evaluate(`[...document.querySelectorAll('button')].find(b => b.title.startsWith('Close'))?.click(); return true`)
+      if (door) check('an admitted sign-in gets the Ask button on a desktop', await until(doorShown, 5000, 'the Ask button showed'))
+      else { await new Promise(ok => setTimeout(ok, 1500)); check(`${token ?? 'no sign-in'} gets no Ask button`, !await evaluate(`return ${doorShown}`)) }
+      if (door) {
+        // An app's own corner widget (a support chat's launcher) keeps its place: the button stands above it.
+        await evaluate(`const w = document.createElement('div'); w.id = 'app-corner'; w.style.cssText = 'position:fixed;right:16px;bottom:16px;width:60px;height:60px;background:#888'; document.body.append(w); return true`)
+        check('the Ask button stands above the app\'s own corner widget', await until(`(() => { const d = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open the Ask Claude panel'); return d && d.style.display !== 'none' && d.getBoundingClientRect().bottom <= document.getElementById('app-corner').getBoundingClientRect().top })()`, 5000, 'the button moved above the widget'))
+        await evaluate(`document.getElementById('app-corner').remove(); return true`)
+      }
       await pickAt('#title')
     }
 
-    await signIn(null)
+    await signIn(null, false)
     if (await until(`${panelText}.includes('sign in to the app first')`, 5000, 'with no token, the panel says to sign in')) {
       const spawned = spawns()
       await evaluate(`document.querySelector('textarea[placeholder^="What should change"]').focus(); return true`)
@@ -560,11 +573,11 @@ try {
       check('and Submit is not offered', !await evaluate(`return !!${button('Submit for review')}`))
     }
 
-    await signIn('member')
+    await signIn('member', false)
     check('a principal below the level is refused by name',
       await until(`${panelText}.includes('asking here takes ADMINISTRATOR')`, 5000, 'a principal below the level is refused by name'))
 
-    await signIn('admin')
+    await signIn('admin', true)
     if (await until(button('Submit for review'), 5000, 'at the level, on wb/*, Submit is offered')) {
       const head = git('rev-parse', 'HEAD').stdout.trim()
       if (await editText('#title', 'Submitted heading')) {

@@ -108,7 +108,13 @@
   let panel, tab, list, chips, effortBox, tray, input, send, stop, submit, fresh, log, rail, folds, latch, planner, stretch, sider, grip
   let picks = [], sent = false, busy = false, planning = false
   const TOUCH = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches
-  let door
+  // The round Ask button: a touch screen's only way in, and on a server with an
+  // admission rule everyone's, since the people there never learned
+  // shift+alt-click. Under the rule it shows only once the server says this
+  // page's sign-in may ask: a signed-out page or a field worker never sees it.
+  const RULED = typeof ASK !== 'undefined' && !!ASK.door
+  const DOOR = TOUCH || RULED
+  let door, admitted = !RULED, askedFor
   // The reply entry still streaming, and what the run said it is doing.
   let draft = null, doing = 'working'
   // Closed hides the panel and its tab; shrunk hides the panel behind the tab.
@@ -705,8 +711,34 @@
     drawDoor()
   }
 
+  // The corner is shared with the app's own fixed widgets (a support chat's
+  // launcher): the button stands above whatever the app keeps there.
+  function doorBottom() {
+    const x = innerWidth - 43, y = innerHeight - 43
+    let top = innerHeight
+    for (const el of document.elementsFromPoint?.(x, y) ?? []) {
+      if (el === door || host().contains(el) && host() !== document.body || panel?.contains(el) || tab?.contains(el)) continue
+      for (let a = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+        if (getComputedStyle(a).position === 'fixed') { top = Math.min(top, a.getBoundingClientRect().top); break }
+      }
+    }
+    return top < innerHeight ? innerHeight - top + 12 : 16
+  }
+
+  // Asked again whenever the token changes, so a sign-in or sign-out without a
+  // reload shows or hides the button within a beat.
+  async function checkAdmit() {
+    if (!RULED) return
+    const t = token()
+    if (t === askedFor) return
+    askedFor = t
+    if (!t) admitted = false
+    else { try { admitted = (await post('/__fjs/ask/status', {})).ok } catch { admitted = false } }
+    if (askedFor === t) drawDoor()
+  }
+
   function drawDoor() {
-    if (!TOUCH || !document.body) return
+    if (!DOOR || !document.body) return
     if (!door) {
       door = make('button', 'position:fixed;right:calc(16px + env(safe-area-inset-right, 0px));bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:2147483646;align-items:center;justify-content:center;width:54px;height:54px;padding:0;border:1px solid rgba(148,163,184,.35);border-radius:999px;background:#0369a1;color:#fff;font:600 14px/1 ui-sans-serif,system-ui;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.35)', 'Ask')
       door.type = 'button'
@@ -715,7 +747,8 @@
       window.__fjsInspect?.ignore?.(door)
     }
     if (door.parentNode !== host()) host().append(door)
-    door.style.display = panel && !closed ? 'none' : 'flex'
+    door.style.display = !admitted || (panel && !closed) ? 'none' : 'flex'
+    if (!TOUCH && admitted) door.style.bottom = `calc(${doorBottom()}px + env(safe-area-inset-bottom, 0px))`
   }
 
   function fit(small) {
@@ -1141,6 +1174,7 @@
   try { entries = JSON.parse(saved.get() || '[]') } catch { entries = [] }
   if (shown.get() && entries.length) { build(); render(); show() }
   else drawDoor()
+  if (RULED) { checkAdmit(); setInterval(() => { checkAdmit(); if (door && admitted) drawDoor() }, 2000) }
 
   // The inspector may load after this module; it is a sibling script tag.
   let tries = 0
