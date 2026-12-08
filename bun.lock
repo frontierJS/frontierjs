@@ -41,7 +41,7 @@
     },
     "packages/auth": {
       "name": "@frontierjs/auth",
-      "version": "1.0.16",
+      "version": "1.0.17",
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
@@ -120,7 +120,7 @@
     },
     "packages/cli": {
       "name": "@frontierjs/cli",
-      "version": "0.1.18",
+      "version": "0.1.19",
       "bin": {
         "fli": "./bin/fli.js",
       },
@@ -517,7 +517,7 @@
     },
     "packages/css": {
       "name": "@frontierjs/css",
-      "version": "0.16.14",
+      "version": "0.16.15",
       "devDependencies": {
         "@frontierjs/toolbelt": "workspace:*",
       },
@@ -658,7 +658,7 @@
     },
     "packages/litestone": {
       "name": "@frontierjs/litestone",
-      "version": "1.1.23",
+      "version": "1.1.24",
       "bin": {
         "litestone": "./src/tools/cli.js",
       },
@@ -703,7 +703,7 @@
     },
     "packages/mesa": {
       "name": "@frontierjs/mesa",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
         "acorn": "^8.0.0",
@@ -814,7 +814,7 @@
     },
     "packages/outpost": {
       "name": "@frontierjs/outpost",
-      "version": "0.1.18",
+      "version": "0.1.19",
       "bin": {
         "outpost": "./src/index.js",
       },
@@ -840,7 +840,7 @@
     },
     "packages/sierra": {
       "name": "@frontierjs/sierra",
-      "version": "0.1.16",
+      "version": "0.1.17",
       "bin": {
         "sierra": "./src/tools/cli.js",
       },
@@ -932,11 +932,11 @@
     },
     "packages/toolbelt": {
       "name": "@frontierjs/toolbelt",
-      "version": "0.1.16",
+      "version": "0.1.17",
     },
     "packages/ui": {
       "name": "@frontierjs/ui",
-      "version": "0.1.14",
+      "version": "0.1.15",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
       },

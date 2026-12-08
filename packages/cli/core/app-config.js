@@ -128,24 +128,24 @@ indent_style = tab
 
 export const FJS_PACKAGES = {
   '@frontierjs/junction':       '0.1.18',
-  '@frontierjs/sierra':         '0.1.16',
-  '@frontierjs/mesa':           '0.1.15',
-  '@frontierjs/litestone':      '1.1.23',
-  '@frontierjs/css':            '0.16.14',
-  '@frontierjs/ui':             '0.1.14',
-  '@frontierjs/auth':           '1.0.16',
+  '@frontierjs/sierra':         '0.1.17',
+  '@frontierjs/mesa':           '0.1.16',
+  '@frontierjs/litestone':      '1.1.24',
+  '@frontierjs/css':            '0.16.15',
+  '@frontierjs/ui':             '0.1.15',
+  '@frontierjs/auth':           '1.0.17',
   '@frontierjs/conduit':        '0.1.12',
   '@frontierjs/caravan':        '0.1.12',
   '@frontierjs/notifications':  '0.1.11',
   '@frontierjs/jetty':          '0.0.13',
-  '@frontierjs/toolbelt':       '0.1.16',
+  '@frontierjs/toolbelt':       '0.1.17',
 }
 
 // The Vite every UI surface builds with; jetty's peer range is the narrower one.
 export const VITE_VERSION = '^8.0.0'
 
 export const APP_DEV_DEPS = {
-  '@frontierjs/cli':    '0.1.18',
+  '@frontierjs/cli':    '0.1.19',
   '@frontierjs/config': '0.1.7',
   '@frontierjs/testing': '0.1.12',
   '@biomejs/biome':     '^2.5.0',
@@ -160,7 +160,7 @@ export const APP_DEV_DEPS = {
 export const FJS_TRANSITIVE = {
   '@frontierjs/claude':            '0.0.2',
   '@frontierjs/conduit-anthropic': '0.0.2',
-  '@frontierjs/outpost':           '0.1.18',
+  '@frontierjs/outpost':           '0.1.19',
 }
 
 // ─── tsconfig.json ────────────────────────────────────────────────────────────
