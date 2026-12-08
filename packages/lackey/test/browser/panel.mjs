@@ -232,6 +232,14 @@ try {
 
   await browser.shot(join(WORK, 'end.png')).catch(() => {})
 
+  // 11. launcher={false}: no corner button, and the page's own button opens it through `open`
+  await browser.navigate(`${ORIGIN}${ready.page}?launcher=0`, `globalThis.__page`)
+  await wait(`!!document.getElementById('app-launcher')`, 'the page\'s own launcher')
+  check('launcher={false} draws no corner button', (await ev(`return document.querySelectorAll('.fjs-window-launcher').length`)) === 0)
+  await browser.clickAt('#app-launcher')
+  await wait(`!!document.querySelector('.fjs-composer textarea')`, 'the panel opened through open')
+  check('binding open opens the panel with no launcher of its own', (await ev(`return document.querySelectorAll('.fjs-window-launcher').length`)) === 0)
+
   // 10. nothing wrong underneath
   check('no console error or exception', browser.errors.length === 0, browser.errors.join('\n         '))
   check('no failed request', browser.failed.length === 0 && broken.length === 0, [...browser.failed, ...broken].join('\n         '))

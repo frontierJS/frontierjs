@@ -69,14 +69,24 @@ export interface AnswerOptions {
    * it, never `via` (`FJS-D2439`).
    */
   accept?: readonly ToolClass[]
+  /**
+   * This caller's own guard, run after the app's `narrow` and before `accept`
+   * (`FJS-4765`): `true` keeps `tool` and anything else withholds it from this
+   * answer alone, so a tool it removes is absent from `tools/list` and a call
+   * to it is an unknown tool with a `refused` row, `meta.withheld: 'caller'`.
+   * Lackey's `narrow` arrives here, so the app's `/mcp` route is not narrowed
+   * with it. It only removes, and a throw fails the answer, as `narrow` does.
+   */
+  narrow?: (tool: Tool, principal: unknown) => boolean | Promise<boolean>
 }
 
-/** What `answer()` knows of the in-process caller, already checked; both null over HTTP. */
+/** What `answer()` knows of the in-process caller, already checked; all null over HTTP. */
 interface Caller {
   via:    string | null
   accept: ReadonlySet<ToolClass> | null
+  narrow: NonNullable<AnswerOptions['narrow']> | null
 }
-const OUTSIDE: Caller = { via: null, accept: null }
+const OUTSIDE: Caller = { via: null, accept: null, narrow: null }
 import type { Projection, SchemaViews, ServiceShape, Tool } from './projection.ts'
 
 export interface McpOptions {
@@ -183,7 +193,7 @@ export function mcp(opts: McpOptions = {}): Plugin {
           if (!views) return Response.json({ error: 'The MCP surface is not ready yet.' }, { status: 503 })
           const rawBody = await request.clone().text()
           const via     = typeof how.via === 'string' && how.via ? how.via.slice(0, 40) : null
-          return answer(app, request, rawBody, user, views, shapes, opts, trail, documents, { via, accept: acceptOf(how.accept) })
+          return answer(app, request, rawBody, user, views, shapes, opts, trail, documents, { via, accept: acceptOf(how.accept), narrow: narrowOf(how.narrow) })
         },
       })
 
@@ -381,15 +391,16 @@ async function answer(
   const scoped   = ranked
     .filter(t => scopeRefusal(app.services.get(t.service) ?? {}, t.method, user as { scopes?: string[] } | null) === null)
   const narrowed = opts.narrow ? await narrowTo(scoped, user, opts.narrow) : scoped
+  const kept     = caller.narrow ? await narrowTo(narrowed, user, caller.narrow) : narrowed
   const accept   = caller.accept
-  const tools    = accept ? narrowed.filter(t => accept.has(t.class)) : narrowed
+  const tools    = accept ? kept.filter(t => accept.has(t.class)) : kept
 
   // The SDK answers a tool it was not handed as unknown and nothing runs, so
   // without this a forged or above-standing call left no trace. The answer on
   // the wire stays the unknown-tool one, so the row is no oracle for which
   // tools exist; a name that exists nowhere writes nothing.
   if (called && !tools.some(t => t.name === called.name)) {
-    const found = withheldFrom(called.name, dispatchable({ ...projection, tools: projection.withheld }).tools, ranked, scoped, narrowed)
+    const found = withheldFrom(called.name, dispatchable({ ...projection, tools: projection.withheld }).tools, ranked, scoped, narrowed, kept)
     if (found) await recordCall(app, { trail, via }, found.tool, called.args, user, { outcome: 'refused', withheld: found.by })
   }
 
@@ -657,7 +668,7 @@ interface CalledTool {
 }
 
 /** Which filter kept a tool from this caller, in the order `answer()` applies them. */
-type WithheldBy = 'level' | 'scope' | 'narrow' | 'accept'
+type WithheldBy = 'level' | 'scope' | 'narrow' | 'caller' | 'accept'
 
 /** The tool named `name` that this caller was not offered, and what withheld it; null for a name no tool has. */
 function withheldFrom(
@@ -666,13 +677,21 @@ function withheldFrom(
   ranked:   Tool[],
   scoped:   Tool[],
   narrowed: Tool[],
+  kept:     Tool[],
 ): { tool: Tool; by: WithheldBy } | null {
   const named = (list: Tool[]) => list.find(t => t.name === name)
   const above = named(byLevel)
   if (above) return { tool: above, by: 'level' }
   const tool = named(ranked)
   if (!tool) return null
-  return { tool, by: !named(scoped) ? 'scope' : !named(narrowed) ? 'narrow' : 'accept' }
+  return { tool, by: !named(scoped) ? 'scope' : !named(narrowed) ? 'narrow' : !named(kept) ? 'caller' : 'accept' }
+}
+
+/** `narrow` as `answer()` reads it: a function, or refused, so a stray value never reads as no guard. */
+function narrowOf(narrow: unknown): NonNullable<AnswerOptions['narrow']> | null {
+  if (narrow === undefined) return null
+  if (typeof narrow !== 'function') throw new TypeError(`[mcp] answer(): narrow is a function (tool, principal) => boolean, got ${typeof narrow}`)
+  return narrow as NonNullable<AnswerOptions['narrow']>
 }
 
 /**

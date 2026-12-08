@@ -22,6 +22,11 @@
   // `onnavigate(href, event)` hears a link clicked in a reply. Unstated, the
   // browser follows it; an app with a client router calls `event.preventDefault()`
   // and routes in place.
+  //
+  // `launcher={false}` draws no corner button (`FJS-4765`): an app whose own
+  // launcher opens this panel, or something else, binds `open` and sets it.
+  //
+  //   <LackeyPanel lackey={...} launcher={false} bind:open={assistantOpen} />
 
   import Button     from '@frontierjs/ui/components/forms/Button.mesa'
   import Callout    from '@frontierjs/ui/components/display/Callout.mesa'
@@ -43,6 +48,7 @@
   export let onnavigate = undefined    // (href, event) => void
   export let title      = 'Assistant'
   export let open       = false
+  export let launcher   = true         // false: no corner button; the app opens it through `open`
   export var dock       = 'right'      // Window's dock, read once at mount
 
   assertLackey(lackey)
@@ -147,8 +153,9 @@
   $.onDestroy(() => { for (const off of offs) off() })
 </script>
 
-<Window bind:open {title} {dock}>
-  {#snippet launcher()}{title}{/snippet}
+{#snippet launcherBody()}{title}{/snippet}
+
+<Window bind:open {title} {dock} launcher={launcher ? launcherBody : null}>
   {#snippet action()}
     <Button size="sm" treatment="ghost" id="lackey-threads-toggle" onclick={toggleList}>{showList ? 'Back' : 'Conversations'}</Button>
   {/snippet}

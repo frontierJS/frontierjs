@@ -24,6 +24,7 @@ import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { lackey, stateOf } from '../src/index.ts'
 import { startTurn } from '../src/loop.ts'
+import { mcpTools } from '../src/tools.ts'
 
 const FRAGMENT = readFileSync(join(import.meta.dir, '../db/lackey.lite'), 'utf8')
 const APP_MODELS = `
@@ -260,5 +261,36 @@ describe('tools through app.mcp.answer, as the person', () => {
     const block = last.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).find((b: any) => b.type === 'tool_result')
     expect(block.content).toContain(JSON.stringify(INJECTED))
     expect(block.content.split('\n')).not.toContain(INJECTED)
+  })
+
+  test('11. lackey({ narrow }) is passed on the list and every call: a removed tool is unlisted, and a forged call to it is refused by mcp with a row', async () => {
+    const seen: unknown[] = []
+    const narrow = (t: { service: string }, p: unknown) => { seen.push(p); return t.service !== 'drafts' }
+    const tools = mcpTools(app, () => stateOf(app).limits, { narrow })
+    const listed = (await tools.list(ALICE)).map(t => t.name).sort()
+    expect(listed).toEqual(['notes_create', 'notes_find', 'notes_get'])
+    expect(seen[0]).toEqual(ALICE)
+
+    // A forged call, unapproved and approved alike: mcp withholds it as the caller's, and nothing runs.
+    for (const approved of [false, true]) {
+      const before = (await trail()).length
+      const out = await tools.call(ALICE, { type: 'tool_use', id: `toolu_n${approved}`, name: 'drafts_compose', input: {} } as any, new AbortController().signal, { approved })
+      expect(out).toEqual({ content: 'No tool named drafts_compose is available to you here.', isError: true })
+      expect((await trail()).slice(before)).toEqual([expect.objectContaining({ actorId: 'alice', meta: expect.objectContaining({ tool: 'drafts_compose', outcome: 'refused', withheld: 'caller', via: 'lackey' }) })])
+    }
+    expect(ran).toEqual([])
+
+    // The pair: the plugin's own seam (no narrow) and the app's /mcp route still offer it.
+    expect((await stateOf(app).tools.list(ALICE)).map(t => t.name)).toContain('drafts_compose')
+    const res = await fetch(`http://localhost:${app.http.port}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer test-token-alice' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    })
+    expect((await res.json() as any).result.tools.map((t: { name: string }) => t.name)).toContain('drafts_compose')
+  })
+
+  test('12. a narrow that is no function refuses the plugin', () => {
+    expect(() => lackey({ db, narrow: ['notes_find'] as never })).toThrow(/narrow is a function/)
   })
 })

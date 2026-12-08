@@ -6,6 +6,7 @@
 import { getClient, initJunction } from '@frontierjs/sierra/resource'
 import { mount } from '@frontierjs/mesa/runtime'
 import LackeyPanel from '@frontierjs/lackey/resource/LackeyPanel.mesa'
+import OwnLauncher from './own-launcher.mesa'
 
 // The stub auth's bearer, where sierra's client reads its token from.
 localStorage.setItem('junction_token', 'test-token-alice')
@@ -26,7 +27,9 @@ lackey.on('turn.finished', (e) => { finishedWith.push({ threadId: e?.threadId, d
 
 const root  = document.getElementById('app')
 const label = root.appendChild(document.createComment('lackey'))
-mount(label, LackeyPanel, {
+// `?launcher=0` mounts the panel with no corner button, opened by the page's own (`FJS-4765`).
+const ownLauncher = new URLSearchParams(location.search).get('launcher') === '0'
+mount(label, ownLauncher ? OwnLauncher : LackeyPanel, {
   root,
   props: {
     lackey,

@@ -61,8 +61,19 @@ app.configure(lackey({
   routes:   { invoice: '/invoices/{id}/' },          // how the model links a record
   gate:     LEVELS.USER,                             // who may use it; default USER
   services: { lackey: 'assistant' },                 // rename the service, or false for none
+  narrow:   tool => ['jobs', 'customers'].includes(tool.service), // what Lackey offers; default all
 }))
 ```
+
+**`narrow` is what Lackey offers, and only Lackey.** `narrow(tool, principal)`
+answers `true` to keep a tool (`tool.name`, `tool.service`, `tool.method`,
+`tool.model`, `tool.class`), anything else to withhold it, and may be async. An
+app with dozens of services offers the model the few the assistant is for,
+while its `/mcp` route still offers an outside client everything the person
+may reach; `mcp({ narrow })` withholds from every caller. It is passed to mcp on
+every answer Lackey asks for, in both doors, so a call to a tool it removed is
+refused there and leaves a `refused` row with `meta.withheld: 'caller'`. It
+only removes: a tool the person's standing does not reach is never offered.
 
 ## The service
 
@@ -138,7 +149,16 @@ The panel ships as Mesa components and needs `@frontierjs/mesa` and
 <LackeyPanel {lackey} {context} title="Scout" />
 ```
 
-It is a `Window` docked right with a launcher button while shut. `context`
+It is a `Window` docked right with a launcher button while shut.
+`launcher={false}` draws no button, for an app whose own button opens the
+panel: bind `open` and set it.
+
+```html
+<button onclick={() => { assistantOpen = true }}>Help</button>
+<LackeyPanel {lackey} launcher={false} bind:open={assistantOpen} />
+```
+
+`context`
 defaults to the path and the title; a record page returns
 `{ path, title, entity: { type: 'Lead', id: 12, name: 'Acme' } }`.
 `onnavigate(href, event)` hears a link clicked in a reply; unstated, the

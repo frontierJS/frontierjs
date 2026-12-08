@@ -26,10 +26,10 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 4973 source file(s) read
+36 package(s) · 4974 source file(s) read
 394 entry point(s), 39 imported by nothing outside their package, 15 emitted
 2006 value export(s), 721 reached by nothing outside, 207 emitted
-590 type export(s), 415 reached by nothing outside
+590 type export(s), 414 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
@@ -47,7 +47,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `site-kit` | 11 | 6 | 45 | 10 | 4 | 0 | 0 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
 | `conduit` | 5 | 1 | 30 | 11 | 0 | 61 | 32 |
-| `mcp` | 5 | 1 | 25 | 8 | 0 | 37 | 22 |
+| `mcp` | 5 | 1 | 25 | 8 | 0 | 37 | 21 |
 | `email-kit` | 5 | 0 | 10 | 4 | 1 | 0 | 0 |
 | `lackey` | 3 | 1 | 7 | 3 | 0 | 8 | 7 |
 | `notifications` | 4 | 0 | 16 | 4 | 0 | 30 | 22 |
@@ -297,7 +297,7 @@ Every entry is imported and every name reached.
 
 **Unreached values (8):** `ArgvError` `CallRefused` `defaultClass` `fileCache` `resolveModel` `routeOffered` `schemaViews` `viewUri`
 
-**Unreached types (22):** `AnswerOptions` `AwaitedJob` `BuildOptions` `CachedTools` `CallAnswer` `CliConfig` `DeclaredTransition` `FlagType` `InputSource` `McpOptions` `ModelDef` `ModelGate` `ParseOptions` `ProfileFile` `ProfileStore` `Projection` `RouteContext` `RunOptions` `SchemaViews` `ServiceShape` `ToolCache` `ToolListing`
+**Unreached types (21):** `AwaitedJob` `BuildOptions` `CachedTools` `CallAnswer` `CliConfig` `DeclaredTransition` `FlagType` `InputSource` `McpOptions` `ModelDef` `ModelGate` `ParseOptions` `ProfileFile` `ProfileStore` `Projection` `RouteContext` `RunOptions` `SchemaViews` `ServiceShape` `ToolCache` `ToolListing`
 
 ## `@frontierjs/mesa`
 

@@ -4,7 +4,7 @@
 import type { App, Plugin } from '@frontierjs/junction'
 import { LEVELS } from '@frontierjs/junction'
 import { DEFAULT_MODEL } from '@frontierjs/conduit-anthropic'
-import { LIMITS, setState, stateOf, type AgentConfig } from './state.ts'
+import { LIMITS, setState, stateOf, type AgentConfig, type LackeyNarrow } from './state.ts'
 import { mcpTools } from './tools.ts'
 import { onEvent } from './loop.ts'
 import { isProduction, mountDevRoute } from './dev.ts'
@@ -35,6 +35,18 @@ export interface LackeyOptions {
    * talk to it lowers this to `LEVELS.CREATOR`.
    */
   gate?:     number
+  /**
+   * Which of the person's tools Lackey offers (`FJS-4765`): `true` keeps
+   * `tool`, anything else withholds it, for Lackey alone. mcp's own `narrow`
+   * withholds from every caller, the app's `/mcp` route included; this one is
+   * passed on each answer Lackey asks for, both doors, so mcp refuses a call to
+   * a tool it removed with a `refused` row (`meta.withheld: 'caller'`). It only
+   * removes: a tool the person's standing does not reach is never offered.
+   *
+   * @example
+   * lackey({ db, narrow: tool => ['jobs', 'customers'].includes(tool.service) })
+   */
+  narrow?:   LackeyNarrow
 }
 
 /**
@@ -73,6 +85,9 @@ const tenancyOf = (db: unknown): { strategy?: string } | null => {
  * app.configure(lackey({ db }))
  */
 export function lackey(opts: LackeyOptions): Plugin {
+  if (opts.narrow !== undefined && typeof opts.narrow !== 'function')
+    throw new TypeError(`[lackey] narrow is a function (tool, principal) => boolean, got ${typeof opts.narrow}`)
+  const narrow = opts.narrow ?? null
   return {
     name: 'lackey',
     // Junction refuses a missing or later-configured mcp before any boot(), so
@@ -84,7 +99,8 @@ export function lackey(opts: LackeyOptions): Plugin {
         db:        opts.db,
         agent:     agentOf(opts),
         limits:    { ...LIMITS },
-        tools:     mcpTools(app, () => stateOf(app).limits),
+        tools:     mcpTools(app, () => stateOf(app).limits, { narrow }),
+        narrow,
         turns:     new Map(),
         inflight:  new Set(),
         listeners: new Set(),

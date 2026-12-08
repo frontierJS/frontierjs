@@ -4,6 +4,14 @@
 
 import type { App, ToolClass } from '@frontierjs/junction'
 import type { Tool, ToolUseBlock } from '@frontierjs/conduit-anthropic'
+import type { AnswerOptions } from '@frontierjs/mcp'
+
+/**
+ * The app's guard on what Lackey offers (`FJS-4765`), handed to mcp on every
+ * answer Lackey asks for, so a tool it removes is neither listed nor callable
+ * here while the app's own `/mcp` route still offers it.
+ */
+export type LackeyNarrow = NonNullable<AnswerOptions['narrow']>
 
 /**
  * `Symbol.for`, not `Symbol`: two copies of this package in one dependency tree
@@ -95,6 +103,8 @@ export interface LackeyState {
   agent:     AgentConfig
   limits:    Limits
   tools:     LackeyTools
+  /** `lackey({ narrow })`, or null: the dev route hands it to mcp as the tools seam does. */
+  narrow:    LackeyNarrow | null
   /** threadId -> the abort of the turn running there. One turn per thread. */
   turns:     Map<number, AbortController>
   /** Every detached turn, so shutdown can wait for its rows to land. */

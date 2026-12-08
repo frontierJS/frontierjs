@@ -1,0 +1,15 @@
+<script>
+  // The panel with no corner button of its own (`FJS-4765`): the page's own
+  // button opens it through the bound `open`, as an app with one bubble for
+  // its support chat and its assistant does.
+  import LackeyPanel from '@frontierjs/lackey/resource/LackeyPanel.mesa'
+
+  export let lackey = null
+  export let title  = 'Scout'
+  export let onnavigate = undefined
+
+  let open = false
+</script>
+
+<button type="button" id="app-launcher" onclick={() => { open = true }}>Help</button>
+<LackeyPanel {lackey} {title} {onnavigate} launcher={false} bind:open />

@@ -26,7 +26,7 @@ plugin joins each signed-in connection to. Tool classes (2.1) are mcp's: Lackey 
 | `db/lackey.lite` | the five models an app installs; exported as `./schema.lite` |
 | `src/plugin.ts` | `lackey()` and `MODELS`, the list the boot check and the install command both name |
 | `src/state.ts` | the plugin's state, `LIMITS`, `Principal`, and `LackeyTools`, the tools seam |
-| `src/tools.ts` | `mcpTools`, `LACKEY_ACCEPT`, `LACKEY_OFFER`: the person's offered tools and a call as them, through `app.mcp.answer` with `via: 'lackey'` |
+| `src/tools.ts` | `mcpTools`, `LACKEY_ACCEPT`, `LACKEY_OFFER`: the person's offered tools and a call as them, through `app.mcp.answer` with `via: 'lackey'` and the app's `narrow` |
 | `src/approvals.ts` | `decide`, `PENDING_RESULT`, `approvalView`, the expiries: a parked call waiting for the person |
 | `src/loop.ts` | the turn: request, store, run tools, repeat; the events; which door a turn takes |
 | `src/dev.ts` | the dev door: `devDoor`, `devLoop` (a `Session` per turn, rows from `onMessage`), `mountDevRoute` (`DEV_PATH`), `devRefusal`, `isProduction` |
@@ -36,7 +36,7 @@ plugin joins each signed-in connection to. Tool classes (2.1) are mcp's: Lackey 
 | `src/service.ts` | `createLackeyService`: find/get/patch/remove plus `send`, `stop`, `approve`, `decline`, as `ctx.user`, never over mcp |
 | `src/render.ts` | `renderRows`, `describeCall`: a thread's rows as the panel shows them |
 | `src/errors.ts` | `LackeyError`: a connector failure as a sentence for the person |
-| `resource/` | the panel, exported as `./resource/*.mesa`, plain JS: `LackeyPanel.mesa` (docked `Window`, transcript, `Composer`), `ApprovalCard.mesa`, `ThreadList.mesa`, and `thread.js`, the fold of `get` and the events that the components only draw |
+| `resource/` | the panel, exported as `./resource/*.mesa`, plain JS: `LackeyPanel.mesa` (docked `Window`, transcript, `Composer`; `launcher={false}` draws no corner button), `ApprovalCard.mesa`, `ThreadList.mesa`, and `thread.js`, the fold of `get` and the events that the components only draw |
 | `docs/` | `kos-split.md` (what the loop ports from kos), `rig-shape.md` (the build list), `dev-door.md` (step 1.7) |
 
 ## What bites here
@@ -81,6 +81,13 @@ plugin joins each signed-in connection to. Tool classes (2.1) are mcp's: Lackey 
   (`OfferedTool.class`), `runTools` parks on `approve` alone, and `toolList`
   strips it before the model sees it. The dev door's `allow` is the
   `LACKEY_ACCEPT` names, so `claude` asks before an approve-class call.
+- **`lackey({ narrow })` is mcp's per-call `narrow`, never a filter here**
+  (`FJS-4765`). `mcpTools` passes it on the list and on every call, approved or
+  not, and the dev route passes `st.narrow` beside its classes, so a forged
+  name is refused by mcp with `withheld: 'caller'`; a list filtered in Lackey
+  alone would leave the call open and no row. It is not mcp's app-wide
+  `narrow`, which would narrow the app's `/mcp` route too.
+  `test/tools.test.ts` 11 and `test/dev-door.test.ts` 16b.
 - **A parked call's `tool_result` is `PENDING_RESULT` until a decision fills it,
   and no request is built while one stands.** The turn ends `waiting` at the
   park, a decision resumes only when none is left in that tool row, a new

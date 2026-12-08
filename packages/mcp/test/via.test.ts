@@ -203,3 +203,52 @@ describe('answer(request, user, { accept }) — the tool classes a caller takes'
     await expect(inProcess(list(), { accept: ['reads' as never] })).rejects.toThrow(/accept is a list of tool classes \(read, draft, approve, never\)/)
   })
 })
+
+// ─── narrow: one caller's own guard (`FJS-4765`) ──────────────────────────────
+//
+// The app's `narrow` is app-wide; this one is `answer()`'s argument, so the
+// route an outside client reaches is not narrowed with it. Each removal is
+// paired with the same tool still offered over HTTP.
+
+describe('answer(request, user, { narrow }) — a guard for this caller alone', () => {
+  const onlyOrders = (t: { service: string }) => t.service === 'orders'
+
+  test('a tool it removes is absent from tools/list; the outside route still lists it', async () => {
+    const seenBy: unknown[] = []
+    const tools = (await bodyOf(await inProcess(list(), { narrow: (t, p) => { seenBy.push(p); return onlyOrders(t) } }))).result!.tools!
+    expect(tools.map(t => t.name).sort()).toEqual(['orders_find', 'orders_get'])
+    expect(seenBy[0]).toEqual({ id: 'shopper' })
+    const outside = (await bodyOf(await overHttp(list()))).result!.tools!
+    expect(outside.map(t => t.name)).toContain('notes_find')
+  })
+
+  test('a call to a removed tool is unknown, does not run, and leaves a refused row withheld by the caller', async () => {
+    const before = await trailSize()
+    ran.length = 0
+    const refused = await bodyOf(await inProcess(call('notes_stamp'), { via: 'lackey', narrow: onlyOrders }))
+    const unknown = await bodyOf(await inProcess(call('notes_stomp'), { via: 'lackey', narrow: onlyOrders }))
+    expect(ran).toEqual([])
+    expect(JSON.stringify(refused).replaceAll('notes_stamp', 'X')).toBe(JSON.stringify(unknown).replaceAll('notes_stomp', 'X'))
+    const rows = await trailAfter(before)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ actorId: 'shopper', meta: { tool: 'notes_stamp', outcome: 'refused', withheld: 'caller', via: 'lackey' } })
+
+    // The pair: over HTTP, and in process without the guard, the same call runs.
+    await overHttp(call('notes_stamp'))
+    await inProcess(call('notes_stamp'), { via: 'lackey' })
+    expect(ran).toEqual(['stamp', 'stamp'])
+  })
+
+  test('it runs before accept, so a tool both remove is withheld by the caller', async () => {
+    const before = await trailSize()
+    await inProcess(call('notes_stamp'), { narrow: onlyOrders, accept: ['read'] })
+    const [row] = await trailAfter(before)
+    expect(row!.meta).toMatchObject({ tool: 'notes_stamp', outcome: 'refused', withheld: 'caller' })
+  })
+
+  test('an async guard is awaited, and a value that is no function is refused', async () => {
+    const tools = (await bodyOf(await inProcess(list(), { narrow: async t => onlyOrders(t) }))).result!.tools!
+    expect(tools.map(t => t.name).sort()).toEqual(['orders_find', 'orders_get'])
+    await expect(inProcess(list(), { narrow: ['orders_find'] as never })).rejects.toThrow(/narrow is a function/)
+  })
+})

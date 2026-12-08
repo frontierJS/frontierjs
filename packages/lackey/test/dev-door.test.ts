@@ -114,12 +114,12 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
 chmodSync(fake, 0o755)
 
 const sink = startAnthropicSink()
-let db: any, dev: any, keyed: any, prod: any
+let db: any, dev: any, keyed: any, prod: any, narrowed: any
 const ran: string[] = []
 const devTypes = new Set<string>()
 const keyedTypes = new Set<string>()
 
-function build(conduit: unknown) {
+function build(conduit: unknown, narrow?: (tool: { service: string }) => boolean) {
   const app: any = createApp({ db, auth: createStubAuth({ users: [ALICE, BOB] }), config: { port: 0 }, logLevel: 'silent' })
   app.services.register(createService({ name: 'notes', model: 'Note', methods: ['find', 'get'] }))
   app.services.register(createService({
@@ -128,7 +128,7 @@ function build(conduit: unknown) {
     stamp: async () => { ran.push('stamp'); return { ok: true } },
   }))
   app.configure(mcp({ name: 'notes' }))
-  app.configure(lackey({ db, name: 'Scout' }))
+  app.configure(lackey({ db, name: 'Scout', ...(narrow ? { narrow } : {}) }))
   if (conduit) app.own('conduit', conduit)
   return app
 }
@@ -140,11 +140,13 @@ beforeAll(async () => {
   await conduit.register({ ...anthropicTarget({ address: sink.url }), resilience: { timeout_ms: 2_000 } })
 
   dev   = build(null)
+  // Lackey offers no notes here (`FJS-4765`); the app's /mcp route still does.
+  narrowed = build(null, t => t.service !== 'notes')
   keyed = build(conduit)
   const was = process.env.NODE_ENV
   process.env.NODE_ENV = 'production'
   try { prod = build(null) } finally { process.env.NODE_ENV = was }
-  for (const app of [dev, keyed, prod]) {
+  for (const app of [dev, keyed, prod, narrowed]) {
     await app.start()
     Object.assign(stateOf(app).dev, { command: fake, cwd: dir })
   }
@@ -155,7 +157,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  for (const app of [dev, keyed, prod]) await app?.stop?.()
+  for (const app of [dev, keyed, prod, narrowed]) await app?.stop?.()
   sink.stop()
 })
 
@@ -420,6 +422,23 @@ describe('approvals through the dev door', () => {
     expect(stamps() - ranBefore).toBe(1)
     expect((await refused()) - refusedBefore).toBe(3)
     expect((await approvalRow(approval.id)).outcome).toStartWith('Done:')
+  })
+
+  test('16b. lackey({ narrow }) holds at the route: claude is not offered the tool, and its call on the live bearer is refused with the row', async () => {
+    const before = (await trail()).length
+    const turn = await startTurn(narrowed, { user: ALICE, text: 'CALL notes_find {}' })
+    expect((await turn.done).status).toBe('done')
+    const argv = argvs().at(-1)!
+    expect(argv[argv.indexOf('--allowedTools') + 1]).not.toContain('notes_find')
+    expect((await rowsIn(turn.threadId))[2].blocks[0].is_error).toBe(true)
+    expect((await trail()).slice(before)).toEqual([expect.objectContaining({ actorId: 'alice', meta: expect.objectContaining({ tool: 'notes_find', outcome: 'refused', withheld: 'caller', via: 'lackey' }) })])
+    // The pair: the app's own /mcp route is not narrowed with it.
+    const res = await fetch(`http://127.0.0.1:${narrowed.http.port}${normalizePrefix(narrowed.config.apiPrefix)}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer test-token-alice' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    })
+    expect((await res.json() as any).result.tools.map((t: { name: string }) => t.name)).toContain('notes_find')
   })
 
   test('17. a stop while the card is held expires it, kills the bearer, and leaves consistent rows', async () => {

@@ -53,9 +53,12 @@ method's declared `ai:` (`read`, `draft`, `approve`, `never`), else its verb's
 default (find/get/aggregate `read`, the other writes `approve`, `remove`, a
 transition and a custom method `never`). An in-process caller that passes
 `answer(request, user, { via, accept: ['read', 'draft'] })` is offered only those
-classes; a call to a tool it was not offered, by class, level, scope or `narrow`,
-is answered as an unknown tool and leaves a `refused` row whose `meta.withheld`
-says which.
+classes. Its own `narrow: (tool, principal) => boolean` withholds for that
+answer alone, after the app's `mcp({ narrow })`, so the route an outside client
+reaches is not narrowed with it (Lackey's `narrow` arrives here). A call to a
+tool it was not offered, by level, scope, `narrow`, the caller's narrow or
+class, is answered as an unknown tool and leaves a `refused` row whose
+`meta.withheld` says which: `level`, `scope`, `narrow`, `caller` or `accept`.
 
 ## Why the scoping is the interesting half
 

@@ -10,7 +10,7 @@
 import type { App, ToolClass } from '@frontierjs/junction'
 import type { Tool, ToolUseBlock } from '@frontierjs/conduit-anthropic'
 import { LackeyError } from './errors.ts'
-import type { LackeyTools, Limits, OfferedTool, Principal, ToolOutcome } from './state.ts'
+import type { LackeyNarrow, LackeyTools, Limits, OfferedTool, Principal, ToolOutcome } from './state.ts'
 
 /** The audit trail's name for a call Lackey relayed (`FJS-D2439`). */
 export const VIA = 'lackey'
@@ -36,7 +36,7 @@ const CLASS_META = 'frontierjs/class'
 type McpTool    = { name: string; description?: string; inputSchema?: Record<string, unknown>; _meta?: Record<string, unknown> }
 type McpResult  = { content?: Array<{ type: string; text?: string }>; structuredContent?: Record<string, unknown>; isError?: boolean }
 type RpcAnswer  = { result?: unknown; error?: { code?: number; message?: string } }
-type Answerer   = { answer(request: Request, user: unknown, opts?: { via?: string; accept?: readonly ToolClass[] }): Promise<Response> }
+type Answerer   = { answer(request: Request, user: unknown, opts?: { via?: string; accept?: readonly ToolClass[]; narrow?: LackeyNarrow }): Promise<Response> }
 
 export function mcpOf(app: App): Answerer {
   // An `app.<slot>` no plugin installed throws on read; `in` is the presence test.
@@ -61,14 +61,14 @@ class McpError extends Error {
 const isUnknownTool = (e: unknown) =>
   e instanceof McpError && (e.code === -32601 || (e.code === -32602 && /not found/i.test(e.message)))
 
-async function rpc(app: App, user: Principal, method: string, params: unknown, signal: AbortSignal | undefined, accept: readonly ToolClass[]): Promise<unknown> {
+async function rpc(app: App, user: Principal, method: string, params: unknown, signal: AbortSignal | undefined, accept: readonly ToolClass[], narrow: LackeyNarrow | null): Promise<unknown> {
   const request = new Request('http://lackey.internal/mcp', {
     method:  'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body:    JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }),
     signal,
   })
-  const res  = await mcpOf(app).answer(request, user, { via: VIA, accept })
+  const res  = await mcpOf(app).answer(request, user, { via: VIA, accept, ...(narrow ? { narrow } : {}) })
   const body = await res.json().catch(() => null) as RpcAnswer | null
   if (!res.ok || !body) throw new LackeyError('The app\'s tools are not available right now. Try again in a moment.', 'unavailable')
   // The SDK installs `tools/list` with the first tool it registers, so a person
@@ -122,17 +122,22 @@ const notAvailable = (name: string) => `No tool named ${name} is available to yo
 
 /**
  * The tools seam over `@frontierjs/mcp`, as the plugin installs it. The two
- * class lists are fixed per instance, so the cache below cannot hold a list
- * wider than the classes this instance offers.
+ * class lists and the app's `narrow` are fixed per instance, so the cache below
+ * cannot hold a list wider than this instance offers. `narrow` goes to mcp on
+ * the list AND the call: filtered here alone, a forged name would still run.
  */
-export function mcpTools(app: App, limits: () => Limits, accept: readonly ToolClass[] = LACKEY_ACCEPT, offer: readonly ToolClass[] = LACKEY_OFFER): LackeyTools {
+export function mcpTools(
+  app: App,
+  limits: () => Limits,
+  { accept = LACKEY_ACCEPT, offer = LACKEY_OFFER, narrow = null }: { accept?: readonly ToolClass[]; offer?: readonly ToolClass[]; narrow?: LackeyNarrow | null } = {},
+): LackeyTools {
   const cache = new Map<string, { at: number; tools: OfferedTool[] }>()
 
   async function list(user: Principal): Promise<OfferedTool[]> {
     const key = cacheKey(user)
     const hit = cache.get(key)
     if (hit && Date.now() - hit.at < limits().toolCacheMs) return hit.tools
-    const listed = ((await rpc(app, user, 'tools/list', {}, undefined, offer)) as { tools?: McpTool[] } | undefined)?.tools ?? []
+    const listed = ((await rpc(app, user, 'tools/list', {}, undefined, offer, narrow)) as { tools?: McpTool[] } | undefined)?.tools ?? []
     const tools  = listed.map(toMessagesTool)
     cache.delete(key)
     cache.set(key, { at: Date.now(), tools })
@@ -146,7 +151,7 @@ export function mcpTools(app: App, limits: () => Limits, accept: readonly ToolCl
     // writes the trail row, which a name filtered here would never leave.
     let result: McpResult
     try {
-      result = await rpc(app, user, 'tools/call', { name: use.name, arguments: use.input ?? {} }, signal, opts.approved ? offer : accept) as McpResult
+      result = await rpc(app, user, 'tools/call', { name: use.name, arguments: use.input ?? {} }, signal, opts.approved ? offer : accept, narrow) as McpResult
     } catch (e) {
       if (isUnknownTool(e)) return { content: notAvailable(use.name), isError: true }
       throw e

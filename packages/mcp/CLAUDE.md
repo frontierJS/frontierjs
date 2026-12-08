@@ -29,7 +29,7 @@ src/client/                  `@frontierjs/mcp/client` — the terminal client's 
   index.ts                     held here until the CLI package is named (IDEAS/app-cli.md)
 test/projection.test.ts      the rules, against test/fixtures/shop.lite
 test/plugin.test.ts          the endpoint inside a real Junction app on a real port
-test/via.test.ts             `answer()`'s `via` and `accept`: the trail row, the withheld classes, the refused row; nothing on the wire sets either
+test/via.test.ts             `answer()`'s `via`, `accept` and `narrow`: the trail row, the withheld classes and tools, the refused row; nothing on the wire sets any
 test/principal-standing.test.ts  the standing a membership resolver answers
 test/await.test.ts           the wait over a reader and a clock of its own
 test/breadcrumbs.test.ts     breadcrumbs against the real fixture and the real projection
@@ -123,9 +123,15 @@ is not must never be added to make a list look complete.
   sets it.** Absent, every tool of the caller's standing is offered whatever its
   class, which is what an outside client gets (Q16 A); `tools/list` only
   publishes the class as `_meta['frontierjs/class']`. A tool withheld by level,
-  scope, `narrow` or `accept` and then called is the SDK's unknown-tool answer
-  plus one `refused` row with `meta.withheld` naming which; a name no tool has
-  writes nothing, so the row is no oracle and the wire answer is the same.
+  scope, `narrow`, the caller's own `narrow` or `accept` and then called is the
+  SDK's unknown-tool answer plus one `refused` row with `meta.withheld` naming
+  which (`caller` for the per-call one); a name no tool has writes nothing, so
+  the row is no oracle and the wire answer is the same.
+- **`answer()`'s `narrow` is the caller's, `mcp({ narrow })` is everyone's**
+  (`FJS-4765`). The per-call one runs after the app's and before `accept`, and
+  only removes; the route never sets it, so an outside client is not narrowed
+  by what Lackey offers. `withheldFrom` grades the filters in `answer()`'s
+  order, so a new filter is a new list there and a new `WithheldBy` word.
 - **This is an affordance** (Invariant 6). Nothing here is a boundary, and no
   caller of it may treat it as one.
 - **There is no `app.db` under `tenancy { strategy database }`.** One

@@ -110,7 +110,8 @@ function classesFor(st: LackeyState, key: string, body: string | undefined): rea
 /**
  * The route `claude` calls the app's tools on. It answers only a live dev
  * turn's token, as that turn's whole principal, with the same `answer` call
- * and `accept` the deployed loop makes, so gates, classes and `via` hold in dev.
+ * and `accept` the deployed loop makes, so gates, classes, `via` and the app's
+ * `narrow` hold in dev: a forged call to a narrowed tool is refused by mcp.
  */
 export function mountDevRoute(app: App): void {
   const handler = async (ctx: { headers: Record<string, unknown>; rawBody?: string; $raw: unknown }) => {
@@ -123,7 +124,7 @@ export function mountDevRoute(app: App): void {
     headers.delete('authorization')
     headers.delete('cookie')
     const body = req.method === 'POST' ? ctx.rawBody ?? '' : undefined
-    return mcpOf(app).answer(new Request(req.url, { method: req.method, headers, body }), bearer.user, { via: VIA, accept: classesFor(st, bearer.key, body) })
+    return mcpOf(app).answer(new Request(req.url, { method: req.method, headers, body }), bearer.user, { via: VIA, accept: classesFor(st, bearer.key, body), ...(st.narrow ? { narrow: st.narrow } : {}) })
   }
   app.post(DEV_PATH, handler as never)
   app.get(DEV_PATH, handler as never)
