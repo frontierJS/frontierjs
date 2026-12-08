@@ -1,20 +1,20 @@
 // src/services/basecamps/basecamps.service.ts
-// The Basecamps this laptop made, from `basecamps.json`, and two verbs on one:
+// The Basecamps this computer made, from `basecamps.json`, and two verbs on one:
 // Basecamp's own backup over its API, and a restart of its API container over
 // ssh (`domain/basecamps/basecamps.ts`). No model: the index is fli's file.
 //
 // Gated at ADMINISTRATOR like the workbench — every entry carries an admin
 // key, and `restart` runs a root command on a box. No key leaves here.
 //
-//   GET  /basecamps          list     every entry: url, host, whether it answers, its newest backup, the held outcome, the backups pulled to this laptop
+//   GET  /basecamps          list     every entry: url, host, whether it answers, its newest backup, the held outcome, the backups pulled to this computer
 //   POST /basecamps/:name    backup   take Basecamp's own backup and wait for its row
 //   POST /basecamps/:name    restart  restart its API container over ssh, then probe it
 //   GET  /basecamps/:name    outcome  the held outcome of the last verb on it, or null
-//   POST /basecamps/:name    download fetch the newest archive Basecamp holds into this laptop's copies; takes no backup
+//   POST /basecamps/:name    download fetch the newest archive Basecamp holds into this computer's copies; takes no backup
 //   (invoke)                 archiveLink /basecamps/:name the one-use link Basecamp mints for its newest archive, with its sha256
-//   (invoke)                 keyCopy  /basecamps/:name whether this laptop holds the box's ENCRYPTION_KEY, read over ssh; fingerprints only
-//   (invoke)                 saveKey  /basecamps/:name file the box's key on this laptop; attest it when the newest pulled archive was taken under it
-//   POST /basecamps          deleteLocal  { name, file } remove one backup pulled to this laptop -> { freed }
+//   (invoke)                 keyCopy  /basecamps/:name whether this computer holds the box's ENCRYPTION_KEY, read over ssh; fingerprints only
+//   (invoke)                 saveKey  /basecamps/:name file the box's key on this computer; attest it when the newest pulled archive was taken under it
+//   POST /basecamps          deleteLocal  { name, file } remove one backup pulled to this computer -> { freed }
 //   (invoke)                 provision run `fli basecamp:create --yes` as a child, its output to a log (BUYS A BOX unless `dry`)
 //   (invoke)                 creation the held create run with the end of its log and its resume argv, or null
 //   (invoke)                 resume   run `fli basecamp:install` on the box a failed create bought, in the held slot (FJS-4206)

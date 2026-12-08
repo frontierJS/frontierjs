@@ -113,9 +113,9 @@ export async function planBackups(entry, { apps = [], session, where = replWhere
 // ─── Writing ──────────────────────────────────────────────────────────────
 
 /** The laptop's B2 session, or a throw naming the env keys. */
-export async function laptopSession({ env = process.env, fetcher } = {}) {
-  const key = b2.laptopKey(env)
-  if (!key) throw new Error('No B2 key on this laptop — set B2_KEY_ID and B2_APPLICATION_KEY in ~/.config/fli/.env (FJS-D2077)')
+export async function computerSession({ env = process.env, fetcher } = {}) {
+  const key = b2.computerKey(env)
+  if (!key) throw new Error('No B2 key on this computer — set B2_KEY_ID and B2_APPLICATION_KEY in ~/.config/fli/.env (FJS-D2077)')
   return b2.authorize(key, { fetcher })
 }
 
@@ -167,7 +167,7 @@ const pointApp = (id, body) => `call('apps.patch', ${JSON.stringify(id)}, ${JSON
  * `say` hears one line per thing done. Answers the plan it ran.
  */
 export async function setUpBackups(entry, { apps = [], session, say = () => {}, where = replWhere(entry) } = {}) {
-  session ??= await laptopSession()
+  session ??= await computerSession()
   const plan = await planBackups(entry, { apps, session, where })
   const missing = plan.workspaces.filter(w => !w.holder)
   if (missing.length) throw new Error(`No owner or admin to act as in ${missing.map(w => w.name).join(', ')}${missing.some(w => w.id === plan.hub.workspaceId) ? ' (the hub\'s workspace needs a system admin)' : ''}`)
@@ -227,7 +227,7 @@ const unpointAndRemove = ({ id, hub, apps }) => `(async () => {
  * The buckets and what is in them stay.
  */
 export async function undoBackups(entry, { session, say = () => {}, where = replWhere(entry) } = {}) {
-  session ??= await laptopSession()
+  session ??= await computerSession()
   const state = await readState(where)
   const names = new Set([destinationName(archiveBucket(entry.name)), destinationName(replicaBucket(entry.name))])
   const ours  = state.destinations.filter(d => names.has(d.name))

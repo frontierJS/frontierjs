@@ -53,8 +53,8 @@ takes Docker's columns; the four roots are its classes.
 
 ## Open questions
 
-- ~~**Q1 — Where the screens live.**~~ **Answered 2026-11-07 (`FJS-D1991`): A — one nav entry, **Laptop** (`/laptop/`), with tabs Disk, Keys and Running; global env and user commands go in Settings; local backups go on the Basecamps screen beside the Basecamp they came from.**
-  - **A** — one nav entry, **Laptop** (`/laptop/`), with tabs Disk, Keys and
+- ~~**Q1 — Where the screens live.**~~ **Answered 2026-11-07 (`FJS-D1991`): A — one nav entry, **Laptop** (`/computer/`), with tabs Disk, Keys and Running; global env and user commands go in Settings; local backups go on the Basecamps screen beside the Basecamp they came from.**
+  - **A** — one nav entry, **Laptop** (`/computer/`), with tabs Disk, Keys and
     Running; global env and user commands go in Settings; local backups go on the
     Basecamps screen beside the Basecamp they came from.
   - **B** — everything under Settings, as sections.
@@ -194,7 +194,7 @@ reports an unseeded file as unknown; a test fails when a `configDir()` or
 
 Goal: one screen shows every root, every entry, its size and whether it can be
 reclaimed.
-Done when: signed in at `/laptop/` (or where Q1 rules), Disk lists the four
+Done when: signed in at `/computer/` (or where Q1 rules), Disk lists the four
 roots with per-entry sizes matching `du -s` to the shown precision, and an
 unknown file seeded in a root shows as unknown. Proved with `drive-browser`.
 
@@ -294,7 +294,7 @@ passes or fails.
 
 Goal: every external service fli signs in to is documented on the screens with
 how it signs in, whether it is signed in, and what fli does with it.
-Done when: a Services tab on `/laptop/` lists each service from the catalog
+Done when: a Services tab on `/computer/` lists each service from the catalog
 with its sign-in method, the key or file present or absent, a Check that runs
 its probe and shows signed-in-as, and the commands that use it, derived from
 the registry; Settings' global env shows which service each key belongs to;
@@ -312,7 +312,7 @@ the registry; Settings' global env shows which service each key belongs to;
   runs the probes).
 - [x] 8.3 `packages/cli/docs/configuration.md` § Credentials generated from or checked
   against the catalog; its stale token-less § Environment variables retired.
-- [x] 8.4 The Services tab on `/laptop/` and the "used by" column on Settings'
+- [x] 8.4 The Services tab on `/computer/` and the "used by" column on Settings'
   global env, through `services` and `probeService` reads on the `laptop`
   service. The command list comes from a real `buildRegistry()` built once per
   API process with `projectRoot` at the cli package, so a command added while

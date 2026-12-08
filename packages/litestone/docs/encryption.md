@@ -177,7 +177,8 @@ it requires a `String` column, since a digest is text.
 **`@secret @hashed` is the credential a server verifies**, a device token for one:
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model Device {
   id    Int    @id
@@ -257,14 +258,15 @@ migrating means re-collecting the values from wherever they still exist. See
 
 ## @secret
 
-Composite attribute — expands at parse time to `@encrypted + @guarded + @trail(audit, reads: false)`, `audit` being the first `driver trail` database the schema declares. Every write is logged to it; a read is not, because reads are high-volume — declare `@trail(audit, reads: true)` on the field beside `@secret` to log those too. With no trail database declared the audit half is dropped with a parse warning. A client built with `untrusted: true` refuses `@secret` by name, because schema text held as data can declare no trail database (`FJS-D1101`).
+Composite attribute — expands at parse time to `@encrypted + @guarded + @trail(audit, reads: false)`, `audit` being the first trail database the schema declares (a database that names a `model`). Every write is logged to it; a read is not, because reads are high-volume — declare `@trail(audit, reads: true)` on the field beside `@secret` to log those too. With no trail database declared the audit half is dropped with a parse warning. A client built with `untrusted: true` refuses `@secret` by name, because schema text held as data can declare no trail database (`FJS-D1101`).
 
 ```lite
 database audit {
-  path "./audit/"
-  driver trail
+  path "./audit.db"
   retention 90d
+  model AuditTrail
 }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   apiKey String? @secret                        // encrypted + guarded + audited
@@ -278,6 +280,36 @@ that has to be looked up by its own value — an API key presented on a request 
 still rotatable. `$rotateKey` re-encrypts each field in the mode it was declared
 with; rewriting a deterministic column under a random IV would leave it readable and
 every equality filter over it answering nothing.
+
+## @opaque
+
+Bytes a client sealed before they arrived. The server stores them and cannot read them, which is the opposite of `@encrypted`, where the server holds the key. The column reads back as written, for whoever the gate admits, and litestone does nothing to it.
+
+```lite
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; after Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
+
+model Note {
+  id   Int    @id
+  body String @opaque
+  @@trail(audit)
+  @@gate(0)
+}
+```
+
+```js
+const sys = db.asSystem()
+await sys.note.create({ data: { id: 1, body: 'sealed-by-the-client' } })
+await new Promise(r => setTimeout(r, 0))
+
+const read = await sys.note.findUnique({ where: { id: 1 } })
+const [entry] = await sys.auditTrail.findMany({ where: { model: 'Note' } })
+if (read.body !== 'sealed-by-the-client') throw new Error('an opaque value reads back as written')
+if (!/^\[opaque:/.test(entry.after.body)) throw new Error(`the trail keeps a digest, got ${entry.after.body}`)
+```
+
+- **The audit trail writes `[opaque:<digest>]`**, so an edit still says which sealed column moved without keeping its bytes.
+- **No search or order is possible over it.** `@@index`, `@@unique`, `@@fts`, `@@label` and a sort refuse the column by name, and a `where` over it takes `null` and equality only.
 
 ## Key rotation
 

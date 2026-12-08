@@ -109,7 +109,7 @@ Detail: `references/columns-and-clocks.md`
 Detail: `references/the-audit-trail-and-the-log.md`
 
 - **An audit row says WHERE the write came from, and junction is what tells it.**
-- **A `driver trail` trail is written by every process, and the index database's write transaction is what serializes them** (`FJS-D180`)
+- **A parked `driver trail` trail is written by every process, and the index database's write transaction is what serializes them** (`FJS-D180`, `FJS-D936`)
 - **An audit row names the MODEL, not the table** (`FJS-2380`)
 - **An effective-dated write BACKWARDS overwrites the prior belief, and only the log holds it.**
 - **`@@trail(audit)` records a WRITE; `db.$audit()` records an EVENT — and the second one throws.**

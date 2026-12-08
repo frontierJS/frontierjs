@@ -18,6 +18,11 @@ import RelationCell from '../components/RelationCell.mesa'
 registerDisplayComponent('relation', RelationCell)
 
 /** A commit as the console shows it: seven characters, and the `-dirty` mark a
- *  laptop release carries (`FJS-3561`) kept past the cut, or the one row that
+ *  release from a computer carries (`FJS-3561`) kept past the cut, or the one row that
  *  says its tree was never committed reads like every other. */
 export const shortSha = (sha) => sha == null ? sha : String(sha).replace(/^([0-9a-f]{7})[0-9a-f]*/, '$1')
+
+/** The door a release came through, as a screen names it. The stored value for
+ *  fli basecamp:deploy is still `laptop` until FJS-4759 renames it; a person
+ *  deploying from a tower reads `computer`. */
+export const doorOf = (trigger) => trigger === 'laptop' ? 'computer' : trigger

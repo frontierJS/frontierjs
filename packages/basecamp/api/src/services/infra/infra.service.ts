@@ -251,7 +251,7 @@ export default createService({
 
     const steps = [
       { id: 'machine', title: 'Connect a machine',
-        detail: online ? `${online.name} is online.` : 'Import a machine and run its install command, or run bun run dev:outpost on this laptop.',
+        detail: online ? `${online.name} is online.` : 'Import a machine and run its install command, or run bun run dev:outpost on this computer.',
         href: online ? `/servers/${online.id}/` : '/servers/import/', done: !!online },
       // A release with no ingress zone succeeds and answers on no name: the
       // DNS push is skipped as not-yet, so nothing else on the path says so.

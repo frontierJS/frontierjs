@@ -1,4 +1,4 @@
-// api/src/domain/laptop/settings.ts
+// api/src/domain/computer/settings.ts
 // The things Settings shows about fli: the global environment
 // (`~/.config/fli/.env`) with every value masked, each profile
 // (`~/.config/fli/profiles/<name>.env`) the same way, and the user's own commands.
@@ -14,7 +14,7 @@ import { userCommands }                                from '@frontierjs/cli/cor
 import { keyOwners }                                   from './services.ts'
 import { homedir }                                       from 'node:os'
 import { dirname, join }                                 from 'node:path'
-import type { Where }                                  from './laptop.ts'
+import type { Where }                                  from './computer.ts'
 
 export type EnvKey  = { key: string, masked: string, usedBy: string[] }
 export type ProfileView = {

@@ -482,10 +482,10 @@ Done when: a box with `reboot-required` is drained, upgraded, rebooted, back onl
 undrained, and the run row lists the packages.
 
 - [x] 5.1 Widen `CleanupRun` into `MaintenanceRun` with a `kind` (`FJS-D825`); a patch run's payload is `upgrades`, `[{ package, from, to }]`.
-- [ ] 5.2 The Outpost's signed `POST /system/upgrade`, its argv the Outpost's own.
-- [ ] 5.3 `server-patch.job.ts`: drain, upgrade, reboot if required, wait for the
+- [x] 5.2 The Outpost's signed `POST /system/upgrade`, its argv the Outpost's own, and `POST /system/reboot`, scheduled a few seconds after it answers. Both refuse on Basecamp's own machine and from a non-root Outpost.
+- [x] 5.3 `server-patch.job.ts`: drain, upgrade, reboot if required, wait for the
   heartbeat, re-read posture, undrain, record each package from and to.
-- [ ] 5.4 The screen: what is pending, the apps a drain takes down, and
+- [x] 5.4 The screen: what is pending, the apps a drain takes down, and
   `patch.reboot-pending` rising to `high` with age.
 
 ### Phase 6 — Second opinions, on demand
@@ -854,6 +854,36 @@ fallback goes on the same command, not a new one.
   - **Recommend A** — ring 2's objection is to draining the plane, not to
     restarting chrony on it; the argv stays the Outpost's (§ The nine, 7), so
     no caller text reaches a shell, and the next posture read proves the click.
+
+- ~~**FJS-D2498 — May a pending reboot be scheduled for a quiet hour?**~~ **Answered 2026-12-07 (`FJS-D2498`): A — No schedule. The Phase 5 patch run is the one door: drain, upgrade, reboot, heartbeat, undrain and record, started by a click that runs now. A person clicks at the quiet hour. A reboot left pending stays loud through `patch.reboot-pending` until someone does.** (Phase 5)
+  `patch.reboot-pending` fails after `REBOOT_GRACE_DAYS` with *Reboot the
+  machine at a quiet hour*, and nothing in Basecamp does that. Raised
+  2026-12-07 when a machine reached 11 days. The server's Reboot button
+  reboots nothing (`FJS-4760`), but that is Phase 5's to fix and is no reason to
+  pick B or C. `Job` has no run-at: a `oneShot` runs now and a `scheduled` one
+  takes a cron, and `MaintenanceRun` has no start time.
+  - **A** — No schedule. The Phase 5 patch run is the one door: drain, upgrade,
+    reboot, heartbeat, undrain and record, started by a click that runs now.
+    A person clicks at the quiet hour. A reboot left pending stays loud through
+    `patch.reboot-pending` until someone does.
+  - **B** — The patch run takes an optional start time: a `startAt` on
+    `MaintenanceRun`, a run left `pending` until then, attributed to whoever
+    scheduled it, and cancellable. It needs the job clock to fire a one-shot at a
+    time, and an overdue state on the Server screen for a run that never fired.
+    Fleet machines only: rebooting `basecamp-host` stops the scheduler that is
+    meant to finish the run (`FJS-D2094`), so the host stays by hand.
+  - **C** — A standing maintenance window on `Server`. A reboot pending past
+    grace starts the Phase 5 run inside the window by itself, as kured, Zincati's
+    FleetLock and SSM maintenance windows do. It is the Phase 5 run, never
+    `Automatic-Reboot-Time`, which cannot drain (Q13's C). It also needs a
+    refusal for a drain that cannot finish inside the window. It is a layer on
+    B, not an alternative to it.
+  - **Recommend A** — Q13 asked the same thing about an update hour and
+    recommends A with B as the reopen path. Forge and Coolify (§ Prior art)
+    offer no reboot schedule, and A adds no column, status or second trigger
+    beside the click. A quiet hour is a person's judgment that nothing Basecamp
+    reads can derive. B is the reopen path if clicking at 3am turns out to be
+    the real cost.
 
 ## See also
 

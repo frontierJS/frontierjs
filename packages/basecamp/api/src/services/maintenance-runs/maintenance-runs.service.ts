@@ -273,7 +273,7 @@ export default createService({
     if (serverId && !fleet.has(serverId)) throw new NotFound(`Server '${serverId}' not found`)
 
     const { rows, total } = await db().maintenanceRun.findManyAndCount({
-      where:   { ...parseWhere($.query), kind: 'cleanup', serverId: { in: serverId ? [serverId] : [...fleet.keys()] } },
+      where:   { ...parseWhere($.query), kind: ($.query.kind as string | undefined) ?? 'cleanup', serverId: { in: serverId ? [serverId] : [...fleet.keys()] } },
       orderBy: callerOrder({ createdAt: 'desc' }),
       limit, offset,
     })
@@ -288,7 +288,7 @@ export default createService({
 
   async get() {
     const fleet = await fleetOf()
-    const row   = await db().maintenanceRun.findFirst({ where: { id: $.id as string, kind: 'cleanup' } })
+    const row   = await db().maintenanceRun.findFirst({ where: { id: $.id as string } })
     if (!row || !fleet.has(row.serverId as string)) throw new NotFound(`Cleanup run '${$.id}' not found`)
     return { ...row, serverName: fleet.get(row.serverId as string)?.name ?? null }
   },

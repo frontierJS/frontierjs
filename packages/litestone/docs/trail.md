@@ -1,25 +1,46 @@
 # Audit Trail
 
-Litestone provides a field-level and model-level audit trail via the `trail` database driver. Every write produces a structured log entry with before/after images, actor attribution, and optional custom metadata.
+Litestone provides a field-level and model-level audit trail. Every write produces a structured log entry with before/after images, actor attribution, and optional custom metadata. The trail is an ordinary SQLite database holding one ordinary model, so it takes a gate, an index and a migration like any other table.
 
 ## Setup
 
-Declare a trail database in your schema:
+Declare a database for the trail, name the model that holds its entries, and declare that model:
 
 ```lite
 database audit {
-  path      "./audit/"
-  driver    trail
-  retention 90d          // prune entries older than 90 days on startup
+  path      "./audit.db"
+  retention 90d          // delete entries older than 90 days
+  model     AuditTrail   // the model each entry is written to
+}
+
+model AuditTrail {
+  id        Int      @id @default(autoincrement())
+  operation String
+  model     String
+  field     String?
+  recordId  String?
+  before    Json?
+  after     Json?
+  actorId   String?
+  meta      Json?
+  createdAt DateTime @default(now())
+  @@db(audit)
+  @@gate(8)
 }
 ```
+
+- **`model` on the database names the entry table.** The model must carry `@@db(audit)` and the three columns `operation`, `model` and `createdAt`. Any other column of the [entry shape](#log-entry-shape) is kept only if the model declares it.
+- **An app imports the reference trait** `@frontierjs/litestone/references/AuditTrail.lite` and writes `@@trait(AuditTrail)` on the model, which carries every column the trail can keep. The examples on this page spell out the columns they read, because an inline schema cannot import.
+- **Name the model `AuditTrail`** and the accessor is `db.asSystem().auditTrail`, which every example below reads.
+- **`@@gate(8)` makes the trail system-only**, because an entry holds the before and after image of every audited write. [Reading the trail as a reader](#reading-the-trail-as-a-reader-not-as-system) states who else may read it.
 
 ## Model-level logging — @@trail
 
 Log every write (create, update, delete) on a model:
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id    Int @id
@@ -36,7 +57,8 @@ Every `create`, `update`, and `delete` on `User` produces an entry in the audit 
 Log reads and writes of a specific sensitive field:
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id     Int     @id
@@ -73,12 +95,13 @@ const [entry] = await sys.auditTrail.findMany({ where: { operation: 'update', fi
 if (entry?.model !== 'User' || entry.recordId !== '1') throw new Error(`unexpected entry ${JSON.stringify(entry)}`)
 ```
 
-Every operation files **one entry per row**: a bulk write of three rows is three entries, and a `findMany` read of three rows is three. `recordId` is indexed with `model`, so the history of one record is a plain `where: { model, recordId }`. The entry's `before`, `after` and `meta` are `Json` columns and read back decoded on a jsonl trail and a SQL trail alike. `onLog` is handed the entry before that, with the four as JSON text.
+Every operation files **one entry per row**: a bulk write of three rows is three entries, and a `findMany` read of three rows is three. `recordId` is indexed with `model`, so the history of one record is a plain `where: { model, recordId }`. The entry's `before`, `after` and `meta` are `Json` columns and read back decoded. `onLog` is handed the entry before that, with the four as JSON text.
 
 `before`/`after` images are only included for single-row writes — `update()`, `delete()` and `remove()`. A bulk write files one entry per row it touched, naming **which** row and **what** was done to it, never the contents:
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model Widget {
   id    Int    @id
@@ -112,7 +135,8 @@ A row policy is folded into the statement, so a caller it refuses gets a miss: `
 The audit trail records **that** a protected field was written — by whom, to which rows, when — never what it holds. Any field carrying `@encrypted`, `@guarded`, `@hashed`, or `@secret` (which implies the first two) has its value replaced with `'[redacted]'` in every log entry, in both the field-level entry and the model-level `before`/`after` snapshot:
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model Vault {
   id      Int     @id
@@ -154,7 +178,8 @@ The value returned to the caller is never affected — redaction happens on the 
 A column about a person is `@personal`, optionally with a category. A reader the gate admits still sees it; the trail does not keep it, because the trail outlives the row and an erased person's email would otherwise stay in every before- and after-image. It logs as `'[personal]'`, so an entry still says which kind of value was dropped:
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model Candidate {
   id          Int     @id
@@ -222,14 +247,7 @@ entry is then appended one event-loop tick later, never blocking the caller.
 
 ## Querying logs
 
-Log entries are queryable through the standard ORM API, at SYSTEM only: the
-synthesized model is `@@gate(8)`, as the auth models are, because a row holds
-the before- and after-image of a write in any tenant. A service that shows a
-caller their own history reads through `asSystem()` and narrows the `where`
-itself. A trail model the schema declares (`driver trail model AuditRow`)
-carries whatever `@@gate` it declares; an `@@allow` or `@@deny` there is refused
-at parse, because the jsonl reader compiles no row policy — a trail that must be
-filtered per row goes in a SQLite database with a `model` key.
+Log entries are queryable through the standard ORM API. The trail model above is `@@gate(8)`, as the auth models are, so only `asSystem()` reads it: a row holds the before- and after-image of a write in any tenant. A service that shows a caller their own history reads through `asSystem()` and narrows the `where` itself, or the model states a lower gate and an `@@allow` that hides the rest (see below).
 
 ```js
 const trail = db.asSystem().auditTrail
@@ -250,26 +268,11 @@ const actorWrites = await trail.findMany({
 if (writes.length !== 1 || actorWrites.length !== 1) throw new Error('expected the one create')
 ```
 
-*All changes to a specific record* is a plain `where: { model, recordId }` and needs no SQL. A `$raw` predicate is refused by name on a jsonl or trail driver: the reader filters JSON lines in JS and `$raw` is SQL:
-
-```js throws
-const trail = db.asSystem().auditTrail
-await db.asSystem().candidate.create({ data: { id: 1, email: 'c@example.com', stage: 'new' } })
-await new Promise(r => setTimeout(r, 0))
-
-const history = await trail.findMany({
-  where: {
-    model:   'Candidate',
-    recordId: { $raw: sql`recordId = '999'` }
-  }
-})
-```
-
-The auto-generated model name for a trail database is `<DbName>Trail` — `audit` → `AuditTrail`, read as `db.auditTrail`.
+*All changes to a specific record* is a plain `where: { model, recordId }` and needs no SQL: `recordId` is indexed with `model`. The trail is an ordinary table, so a `$raw` predicate works on it as on any model, under the gate its model declares.
 
 ### Reading the trail as a reader, not as SYSTEM
 
-The default `@@gate(8)` admits nobody but `asSystem()`, so a service over it answers nothing to anyone. A reader is stated on the host's own `AuditTrail` model, a SQLite trail only (a jsonl trail compiles no row policy). A level-4 gate admits a signed-in caller, and the row policy then hides every row that is not theirs, so the answer for everyone else is `200` with zero rows, never a `403`:
+The default `@@gate(8)` admits nobody but `asSystem()`, so a service over it answers nothing to anyone. A reader is stated on the host's own `AuditTrail` model. A level-4 gate admits a signed-in caller, and the row policy then hides every row that is not theirs, so the answer for everyone else is `200` with zero rows, never a `403`:
 
 ```text
 import "@frontierjs/litestone/references/AuditTrail.lite"
@@ -297,7 +300,8 @@ Then a service over it (`createService({ channel })` in `api/src/services/auditT
 `@secret` is a composite that bundles all three security attributes:
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id     Int     @id
@@ -382,13 +386,14 @@ The `retention` value on a trail database prunes old entries on startup:
 
 ```lite
 database audit {
-  path      "./audit/"
-  driver    trail
+  path      "./audit.db"
   retention 90d    // prune entries older than 90 days
+  model     AuditTrail
 }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 ```
 
-Also applies to JSONL databases. Accepts: `30d`, `24h`, `2w`, `1y`.
+Accepts: `30d`, `24h`, `2w`, `1y`.
 
 **On startup means only on startup**, and a long-lived process is the normal case: the
 pass runs inside `createClient` and nothing reschedules it, so a server that boots on
@@ -431,7 +436,8 @@ fixed: a calendar-aligned window needs a zone the schema has no way to say yet
 A value staff must read that is not a person, such as a probe URL carrying a key in its query string, is `@redacted` (`FJS-D1288`). It logs as `'[redacted]'` in field entries and in before- and after-images, as a protected column does, and a reader the gate admits still sees it. `@personal` + `@redacted` logs `'[redacted]'`.
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model Monitor {
   id  Int    @id

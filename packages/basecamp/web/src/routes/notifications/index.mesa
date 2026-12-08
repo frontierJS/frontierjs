@@ -10,12 +10,58 @@ title: Notifications
   // not change this screen and nothing here reloads on it.
   import NotificationList from '@frontierjs/notifications/resource/NotificationList.mesa'
   import { notifications } from '../../resources/Notification.mesa'
+  import { reminders } from '../../resources/Reminder.mesa'
+  import { session } from '../../lib/session.js'
+  import { chosen } from '../../lib/datetime.js'
+  import Button from '@frontierjs/ui/components/forms/Button.mesa'
+
+  // Reminders are the exception to the rule above: a Reminder belongs to a
+  // workspace as well as a person, so this list follows the one in the header.
+  // Only an open one is listed — a sent reminder is already a notification and
+  // a cancelled one has nothing left to say.
+  const list = reminders.tethered({ state: 'local', all: true, directives: { limit: 100 } })
+  let remindError = null
+  $: openRows = list.rows.filter(r => !r.firedAt && !r.cancelledAt)
+  $: session.workspaceId, () => list.reload()
+
+  async function cancelReminder(r) {
+    remindError = null
+    try {
+      await reminders.service.invoke('cancel', r.id)
+    } catch (e) {
+      remindError = e.message
+    }
+    list.reload()
+  }
+
+  const SUBJECT_PATH = { Server: 'servers', App: 'apps', Deployment: 'deployments', Monitor: 'monitors' }
+  const subjectHref = (r) => SUBJECT_PATH[r.subjectType] && r.subjectId ? `/${SUBJECT_PATH[r.subjectType]}/${r.subjectId}/` : null
 </script>
 
 <div class="section-header">
   <h1>Notifications</h1>
   <a href="/settings/" class="text-sm">Choose what you are told about</a>
 </div>
+
+{#if remindError}
+  <article class="alert danger"><div class="alert-content">{remindError}</div></article>
+{/if}
+
+{#if openRows.length}
+  <article class="card stack" id="open-reminders">
+    <h2 class="h4">Reminders you set</h2>
+    <ul class="stack">
+      {#each openRows as r (r.id)}
+        <li class="cluster" data-reminder={r.id}>
+          <span class="text-sm text-muted">{chosen(r.at)}</span>
+          <span>{r.note}</span>
+          {#if subjectHref(r)}<a href={subjectHref(r)} class="text-sm">Open</a>{/if}
+          <Button treatment="link" size="sm" data-reminder-cancel onclick={() => cancelReminder(r)}>Cancel</Button>
+        </li>
+      {/each}
+    </ul>
+  </article>
+{/if}
 
 <NotificationList {notifications}>
   {#snippet empty(only)}

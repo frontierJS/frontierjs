@@ -49,6 +49,12 @@ that belong to the static half — `OUTPOST_STATIC_DIR`, `OUTPOST_STATIC_PORT`
 which a `/deploy` naming `hosts` pushes its route to. A machine with no Caddy
 deploys an app with no hostname as before.
 
+`OUTPOST_PATCH=1` is what lets Basecamp's patch run upgrade and reboot the
+machine (`POST /system/upgrade`, `POST /system/reboot`). The fleet install
+writes it; without it, as for an Outpost not running as root or the one on
+Basecamp's own machine, both routes answer 409 and run nothing. A machine
+enrolled before the setting existed gets it by re-enrolling.
+
 On the box a Basecamp runs on, `fli deploy` also writes `OUTPOST_HOST_DB_PATH`
 and `OUTPOST_HOST_ENV_PATH`: the database directory and the file holding
 `ENCRYPTION_KEY`. `posture()` then stats both into `host_files`, which

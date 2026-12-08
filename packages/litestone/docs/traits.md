@@ -30,7 +30,8 @@ The `Post` model ends up with `createdAt`, `updatedAt`, `deletedAt` fields, the 
 Most apps end up with the same field clusters on every model: timestamps, soft-delete, audit, tenant-scoping, ownership. Without traits, you copy-paste them. Adding a fourth field to your audit cluster means editing 30 model declarations. With traits, you change one place.
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User { id Int @id  @@auth }
 
@@ -165,7 +166,8 @@ The way out is to move the field out of one of the traits.
 A trait can itself include other traits:
 
 ```lite
-database audit { path "./audit/"  driver trail }
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User { id Int @id  @@auth }
 

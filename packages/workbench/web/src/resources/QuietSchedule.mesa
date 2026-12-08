@@ -1,5 +1,5 @@
 <script module>
-  // src/resources/QuietSchedule.mesa -- the person's one quiet-hours row (local to this laptop).
+  // src/resources/QuietSchedule.mesa -- the person's one quiet-hours row (local to this computer).
   // Written through the `quietSchedules` service itself; no chat server is involved.
   import { createResource } from '@frontierjs/sierra/resource'
 

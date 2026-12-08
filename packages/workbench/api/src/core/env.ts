@@ -70,7 +70,7 @@ export const spec = {
   CHAT_TOKEN: {},
 
   // BC3_ is Basecamp the 37signals product; `BASECAMP` above is the FrontierJS
-  // Basecamp. The grant is no variable: the owner signs in from /laptop/ and it
+  // Basecamp. The grant is no variable: the owner signs in from /computer/ and it
   // is kept in basecamp.json. The two origins move the API and the sign-in to a
   // sink and are never set for the real ones.
   BC3_API_ORIGIN:   {},

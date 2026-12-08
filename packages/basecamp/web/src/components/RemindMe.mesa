@@ -1,0 +1,101 @@
+<script>
+  // RemindMe.mesa — the "Remind me…" button on a record (`IDEAS/reminders.md`).
+  //
+  // A reminder is one person's note to themselves, sent once at a time they
+  // chose. Every time here is worked out in the VIEWER's zone and sent as the
+  // UTC instant it names: the API stores an instant and a wall clock like
+  // "3:00" is only meaningful where the viewer is.
+  //
+  // `Tonight 3:00` is the next 03:00 that is still ahead, so at 01:00 it is
+  // two hours away and at 10:00 it is tomorrow's — the API refuses a time that
+  // is not in the future, and a preset that was already past would be that
+  // refusal on a button the person never typed into.
+  import { reminders } from '../resources/Reminder.mesa'
+  import { chosen } from '../lib/datetime.js'
+  import Button        from '@frontierjs/ui/components/forms/Button.mesa'
+  import Input         from '@frontierjs/ui/components/forms/Input.mesa'
+  import DateTimeInput from '@frontierjs/ui/components/forms/DateTimeInput.mesa'
+
+  export let subjectType = undefined   // a NotificationContext: Server, App, Deployment …
+  export let subjectId   = undefined
+  export let note        = ''          // prefilled; the person may rewrite it
+  export let label       = 'Remind me…'
+
+  let open  = false
+  let text  = note
+  let when  = ''        // ISO, UTC
+  let busy  = false
+  let error = null
+  let set   = null      // the reminder just created
+
+  const localAt = (daysAhead, hour) => {
+    const d = new Date()
+    d.setDate(d.getDate() + daysAhead)
+    d.setHours(hour, 0, 0, 0)
+    return d
+  }
+
+  function tonight() {
+    const t = localAt(0, 3)
+    return (t.getTime() > Date.now() ? t : localAt(1, 3)).toISOString()
+  }
+  const tomorrow = () => localAt(1, 9).toISOString()
+
+  function start() {
+    text = note; when = ''; error = null; open = true
+  }
+
+  async function save() {
+    error = null
+    if (!when) { error = 'Choose a time first.'; return }
+    busy = true
+    try {
+      set = await reminders.service.create({
+        note: text, at: when,
+        ...(subjectType && subjectId ? { subjectType, subjectId } : {}),
+      })
+      open = false
+    } catch (e) {
+      error = e.message
+    } finally {
+      busy = false
+    }
+  }
+
+  async function cancel() {
+    error = null; busy = true
+    try {
+      await reminders.service.invoke('cancel', set.id)
+      set = null
+    } catch (e) {
+      error = e.message
+    } finally {
+      busy = false
+    }
+  }
+</script>
+
+<span class="stack remind-me" data-remind-me={subjectType}>
+  {#if set}
+    <span class="cluster text-sm" data-remind-set>
+      Reminder set for <strong>{chosen(set.at)}</strong> ·
+      <Button treatment="link" size="sm" disabled={busy} onclick={cancel}>Cancel</Button>
+    </span>
+  {:else if !open}
+    <Button treatment="outlined" size="sm" data-remind-open onclick={start}>{label}</Button>
+  {:else}
+    <form class="card stack" data-remind-form onsubmit={e => { e.preventDefault(); save() }}>
+      <div class="cluster">
+        <Button treatment="outlined" size="sm" data-remind-preset="tonight" onclick={() => when = tonight()}>Tonight 3:00</Button>
+        <Button treatment="outlined" size="sm" data-remind-preset="tomorrow" onclick={() => when = tomorrow()}>Tomorrow 9:00</Button>
+      </div>
+      <DateTimeInput label="Or at" name="remind-at" value={when} onvalue={iso => when = iso} />
+      <Input label="Note" name="remind-note" maxlength="500" bind:value={text} />
+      {#if error}<p class="text-sm" data-remind-error>{error}</p>{/if}
+      <div class="cluster">
+        <Button type="submit" size="sm" disabled={busy || !text.trim()}>{busy ? 'Setting…' : 'Set reminder'}</Button>
+        <Button treatment="ghost" size="sm" onclick={() => open = false}>Never mind</Button>
+      </div>
+    </form>
+  {/if}
+</span>

@@ -28,7 +28,7 @@
 // Never imported by production code.
 
 import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, POSITIONS,
-         POSITION_RULES, positionsOf, hasOrdinaryPositions, typed, grouped, probeFor, docFor,synonymsFor, seeAlsoRow } from '../core/catalog.js'
+         POSITION_RULES, positionsOf, hasOrdinaryPositions, typed, grouped, probeFor, docFor, synonymsFor, seeAlsoRow, valueLabel } from '../core/catalog.js'
 import { VISIBILITY, PER_CALLER, RULES } from '../core/advise.js'
 
 /**
@@ -64,7 +64,7 @@ function mdText(/** @type {any} */ text) {
 function acceptsLines(/** @type {any} */ row) {
   if (!row.values) return []
   return row.values.map((/** @type {any} */ v) =>
-    `- **\`${v.arg}\`** — ${v.of.map((/** @type {any} */ e) => `\`${typeof e === 'string' ? e : e.value}\``).join(' · ')}`)
+    `- **\`${v.arg}\`** — ${v.of.map((/** @type {any} */ e) => `\`${valueLabel(e)}\``).join(' · ')}`)
 }
 
 /**

@@ -1,4 +1,4 @@
-// api/test/local-git.test.ts — the git checkouts under a folder on the operator's laptop.
+// api/test/local-git.test.ts — the git checkouts under a folder on the operator's computer.
 //
 // The parsers are fed strings; the scan runs the REAL git against repositories
 // made in a temp directory, because branch, upstream and the dirty count are

@@ -158,7 +158,7 @@ export async function connect (app: App): Promise<{ signIn: SignInShown } | { er
 }
 
 export type Landing = { status: number, message: string }
-const NOT_WAITING = 'Workbench is not waiting for a Basecamp sign-in here, so nothing was changed. Press Connect Basecamp on the Laptop screen to start again.'
+const NOT_WAITING = 'Workbench is not waiting for a Basecamp sign-in here, so nothing was changed. Press Connect Basecamp on the Computer screen to start again.'
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 const ENDED: Record<string, string> = {
   denied: 'Basecamp sign-in was denied, so nothing was saved.',

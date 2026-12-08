@@ -1159,9 +1159,9 @@ declares seven: `Invoice.read`, `.create`, `.update`, `.delete`, `.issue`, `.voi
 and `.note`.
 
 - **`@@capabilities`** is a switch, not a list. Bare covers create, update, delete
-  and every named move. **`(all)` adds read**, which is opt-in because its refusal is
-  the silent one — a capability refusal on a write throws and names itself, while a
-  missing read capability composes with the policy layer into an empty list and a 200.
+  and every named move. **`(all)` adds read**, which is opt-in. A missing capability
+  refuses a read by name, as it does a write, and unlike a row policy, which
+  answers an empty list and a 200.
 - **`@capability` on a column** says writing that column is its own capability. Opt-in
   per column and never derived wholesale: every writable column on a real application
   is hundreds, which is not a list anybody picks from. It needs the model's own switch

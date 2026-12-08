@@ -116,6 +116,19 @@ const vals = (arg, of, probe) => ({ arg, of, probe })
  */
 const withProbe = (value, probe) => ({ value, probe })
 
+/**
+ * A value the parser still accepts and no new schema should pick (`FJS-D2497`).
+ * It stays in the list so the catalog agrees with the schema still declaring it,
+ * and every printer labels it through `valueLabel`.
+ */
+const parked = (value, ruling) => ({ value, parked: ruling })
+
+/** How a printer shows one entry of a `values` list. */
+export function valueLabel(entry) {
+  if (typeof entry === 'string') return entry
+  return entry.parked ? `${entry.value} (parked, ${entry.parked})` : entry.value
+}
+
 const t = (word, level, group, arity, blurb, example, extra = {}) =>
   ({ word, level, group, arity, blurb, example, ...extra })
 
@@ -140,14 +153,14 @@ const TOP = [
     'schema',
     'declare',
     '<name> { path · driver · replication · retention · maxSize · model · announce }',
-    'A named database. `driver` is sqlite (default), jsonl or trail; `path` takes env("VAR", "./default") or a literal. A second database keeps its declared path even when createClient({ db }) moves main. `announce` is how far a write announcement reaches: inProcess (default) or crossProcess, and writing either one states how many processes the app runs, which silences Junction\'s boot report.',
-    'database logs {\n  path   env("LOGS_PATH", "./logs.db")\n  driver jsonl\n}',
+    'A named database. `driver` is sqlite (default). jsonl and trail are parked (FJS-D936): the parser accepts them with a warning, and a new schema uses sqlite. The one schema still on trail waits for a fleet-wide SQLite trail under strategy database (FJS-2912). `model <Name>` makes the database the audit trail: the named model, carrying @@db(<this database>) and the columns operation, model and createdAt, receives every @trail / @@trail entry. `path` takes env("VAR", "./default") or a literal. A second database keeps its declared path even when createClient({ db }) moves main. `announce` is how far a write announcement reaches: inProcess (default) or crossProcess, and writing either one states how many processes the app runs, which silences Junction\'s boot report.',
+    'database audit {\n  path      env("AUDIT_PATH", "./audit.db")\n  retention 90d\n  model     AuditTrail\n}\n\nmodel AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }',
     {
       seeAlso: ['db', 'model:trail'],
       values: [
         vals(
           'driver',
-          ['sqlite', 'jsonl', 'trail'],
+          ['sqlite', parked('jsonl', 'FJS-D936'), parked('trail', 'FJS-D936')],
           'database probe {\n  path   "./probe.db"\n  driver %s\n}'
         ),
         vals(
@@ -816,7 +829,7 @@ const FIELD = [
     'Log reads and writes of this one field into a trail database. Both by default.',
     'balance Int @trail(audit)',
     {
-      context: 'database audit {\n  path   "./audit.db"\n  driver trail\n}',
+      context: 'database audit {\n  path   "./audit.db"\n  model  AuditTrail\n}\nmodel AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }',
       seeAlso: ['trail', 'database']
     }
   ),
@@ -1424,8 +1437,8 @@ const MODEL = [
     'transitions',
     'model',
     'access',
-    '(<field>, [lastMover: <column>,] [<name>:] <from>|[<from>,…] -> <to> [@gate(N)] [@allow(<predicate>)] [@system] [@seals] [@stamps(col, …, by: col)], …) | (<field>, declaredBy: Model, scope: <column>)',
-    "A state machine on a CLOSED column — an enum, or a Boolean, which is the two-state machine every schema has (isPrimary, isPublished, isSuspended) and whose two directions are routinely different authorities. Enforced at the Data boundary. `declaredBy:` is the machine a tenant edits: the field is a state's key, the moves are rows of the declaring model — `fromId?` (null is an entry, where a row may start), `toId`, an optional `gate Int?`, and the `scope:` column's twin — each move is checked inside the UPDATE's own WHERE, a create names one of its scope's entries or takes the only one, and a move is named for its target. A boolean move states its own name, because `-> true` says which value is written and not what a person did. @gate(N) on a move is a floor on top of the model update level, and @gate(8) marks a move the ENGINE makes: getLevel is clamped to 7, so no caller passes and asSystem() bypasses. Reaches the client as x-transitions keyed by field — on the model, never on the enum $def, because only a model can carry a per-transition gate. @seals on a move is the moment the row becomes a DOCUMENT: after it the row's @sealed children may not be created, changed or removed. A seal is an event rather than a state, so the sealed set is computed — everything reachable from the move's target — and nothing restates it.",
+    '(<field>, [lastMover: <column>,] [<name>:] <from>|[<from>,…] -> <to> [@gate(N)] [@allow(<predicate>)] [@system] [@seals] [@stamps(col, …, by: col)] [while: <expr> | unless: <expr>], …) | (<field>, declaredBy: Model, scope: <column>)',
+    "A state machine on a CLOSED column — an enum, or a Boolean, which is the two-state machine every schema has (isPrimary, isPublished, isSuspended) and whose two directions are routinely different authorities. Enforced at the Data boundary. `declaredBy:` is the machine a tenant edits: the field is a state's key, the moves are rows of the declaring model — `fromId?` (null is an entry, where a row may start), `toId`, an optional `gate Int?`, and the `scope:` column's twin — each move is checked inside the UPDATE's own WHERE, a create names one of its scope's entries or takes the only one, and a move is named for its target. A boolean move states its own name, because `-> true` says which value is written and not what a person did. @gate(N) on a move is a floor on top of the model update level, and @gate(8) marks a move the ENGINE makes: getLevel is clamped to 7, so no caller passes and asSystem() bypasses. Reaches the client as x-transitions keyed by field — on the model, never on the enum $def, because only a model can carry a per-transition gate. @seals on a move is the moment the row becomes a DOCUMENT: after it the row's @sealed children may not be created, changed or removed. A seal is an event rather than a state, so the sealed set is computed — everything reachable from the move's target — and nothing restates it. `while: <expr>` refuses the move while the predicate fails, and `unless: <expr>` while it holds; it is the move's last clause and is graded only when a write makes that move (FJS-D1286).",
     '@@transitions(status,\n    pay:    draft        -> paid,\n    ship:   paid         -> shipped,\n    cancel: [draft, paid] -> cancelled @gate(5))',
     {
       context: 'enum OrderStatus { draft paid shipped cancelled }',
@@ -1460,11 +1473,11 @@ const MODEL = [
     'trail',
     'model',
     'operate',
-    '(<database>[, reads: false][, writes: false])',
+    '(<database>[, reads: true][, writes: false])',
     'Record writes to this model in a trail database. Protected fields (@encrypted/@guarded/@secret/@hashed) and @redacted ones log as [redacted], @personal ones as [personal] and @opaque ones as [opaque:<digest>], in field entries and in before/after images alike. This records a WRITE — db.$audit() is the verb for an EVENT nothing wrote.',
     '@@trail(audit)',
     {
-      context: 'database audit {\n  path   "./audit.db"\n  driver trail\n}',
+      context: 'database audit {\n  path   "./audit.db"\n  model  AuditTrail\n}\nmodel AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }',
       seeAlso: ['trail', 'database', 'anonymous']
     }
   ),
@@ -2103,8 +2116,9 @@ export function tierFor(row) {
  * feature the package should host rather than own.
  *
  *   shape     — column kinds, relations, constraints, indexes, derived values,
- *               every rule a value must meet, and what a read returns for any
- *               caller (views, @@scope, @omit).
+ *               every rule a value must meet, what a read returns for any
+ *               caller (views, @@scope, @omit), and where a table lives
+ *               (@@db, @@external).
  *   access    — the gate, row policies, protected fields, tenancy, the principal:
  *               every answer that changes with who is asking.
  *   life      — transitions, soft delete, effective time, commitments, the trail,
@@ -2132,7 +2146,7 @@ export const AXES = {
     'model:id', 'model:unique', 'model:exclude', 'model:rate', 'model:check', 'model:arc', 'model:relator',
     'field:validate', 'model:validate',
     'model:map', 'model:label', 'model:noStrict', 'model:fts', 'model:extensible',
-    'model:hasTemplates', 'model:db', 'model:trait', 'field:override', 'field:omit', 'model:scope'
+    'model:hasTemplates', 'model:db', 'model:external', 'model:trait', 'field:override', 'field:omit', 'model:scope'
   ],
   access: [
     'schema:tenancy', 'schema:claim', 'field:guarded', 'field:system',
@@ -2148,7 +2162,7 @@ export const AXES = {
     'model:updatedBy'
   ],
   evolution: [
-    'model:external', 'field:deprecated'
+    'field:deprecated'
   ],
   battery: [
     'field:hardDelete', 'field:keepVersions'

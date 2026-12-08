@@ -1,4 +1,4 @@
-// src/domain/local/local-ssh.ts -- the developer's own ~/.ssh/config, read on this laptop.
+// src/domain/local/local-ssh.ts -- the developer's own ~/.ssh/config, read on this computer.
 //
 // The Servers screen's second source (`FJS-D2006`): the machines no provider
 // account lists. Read the way Basecamp's `domain/local/local-ssh.ts` reads it,

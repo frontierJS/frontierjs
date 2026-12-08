@@ -11,7 +11,7 @@ title: New Basecamp
   // yes, and `approved: true` goes with it; the owner's first real purchase
   // from here is the proof, and Plan only (--dry) is the rehearsal.
   import { basecamps } from '../../../resources/Basecamp.mesa'
-  import { laptop }    from '../../../resources/Laptop.mesa'
+  import { computer }    from '../../../resources/Computer.mesa'
 
   import Button              from '@frontierjs/ui/components/forms/Button.mesa'
   import Checkbox            from '@frontierjs/ui/components/forms/Checkbox.mesa'
@@ -39,7 +39,7 @@ title: New Basecamp
 
   async function loadProfiles() {
     try {
-      profileNames = (await laptop.service.invoke('profileList')).names
+      profileNames = (await computer.service.invoke('profileList')).names
     } catch (err) {
       toasts.error(err.message)
     }

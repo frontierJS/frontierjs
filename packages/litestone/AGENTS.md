@@ -306,9 +306,6 @@ Everything above is loud. These are not.
 - **A `where` typo throws `ValidationError`**, naming the key with a *Did you
   mean* — an unknown field, an unknown operator, an `in` given a string, and a
   real key SQLite cannot filter (`@computed`, `@encrypted`). Over HTTP it is a 400.
-  A `jsonl` or `trail` model answers the scalar operators only (`not`, `gt`, `gte`,
-  `lt`, `lte`, `in`, `notIn`, `contains`, `startsWith`, `endsWith`) and refuses the
-  rest by name, `$raw` included: it is SQL, and a record there is a JSON line.
 
 - **The audit trail defers one event-loop tick.** A read in the same tick sees
   0 rows. Yield once; do not wait.

@@ -39,7 +39,7 @@ The model must declare an optional `deletedAt`, and a schema without one is refu
 - Releasing a value is a choice: update the deleted row, or `delete()` it for good
 - An `@@index` on the model is partial to live rows, and a `@unique` is not
 - `@@deny(delete, ...)` can require a state before removal, because `remove()` honors row policies but not the state machine
-- A `driver trail` log files `remove` as a `delete` entry with the row as `before`
+- The audit trail files `remove` as a `delete` entry with the row as `before`
 - `asSystem()` does not lift the soft-delete filter
 
 **In depth:** [Soft delete](../../soft-delete.md), [§ Cascading soft delete](../../soft-delete.md#cascading-soft-delete), [§ @keep on a relation field](../../soft-delete.md#keep-on-a-relation-field--the-children-outlive-the-parent), [§ @unique and a deleted row](../../soft-delete.md#unique-and-a-deleted-row)

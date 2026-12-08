@@ -1,5 +1,5 @@
-// api/src/domain/laptop/setup.ts
-// What this laptop can and cannot do, grouped by goal, for a new user.
+// api/src/domain/computer/setup.ts
+// What this computer can and cannot do, grouped by goal, for a new user.
 //
 // `fli doctor`'s rows (`core/doctor.js` `diagnose()`, read off the registry
 // `services.ts` already built) plus the four things only Workbench knows: whether
@@ -26,7 +26,7 @@ import { claudeAuthStatus }                       from '@frontierjs/claude'
 import { claudeProgram }                          from '../local/local-claude.ts'
 import { ping }                                   from './ping.ts'
 import { requiringModulesOnRegistry }             from './services.ts'
-import type { Where }                             from './laptop.ts'
+import type { Where }                             from './computer.ts'
 
 export type Fix =
   | { copy: string }
@@ -106,7 +106,7 @@ export async function setup({ home, has, versionOf, gitOf, auth, keys, env: live
     }))
   }
   for (const f of report.secrets) {
-    put('fli', row({ id: `mode:${f.label}`, label: f.label, ok: f.ok, why: 'a file holding keys that others can read', fix: f.ok ? null : { go: '/laptop/#keys', label: 'Fix the mode on the Keys tab' } }))
+    put('fli', row({ id: `mode:${f.label}`, label: f.label, ok: f.ok, why: 'a file holding keys that others can read', fix: f.ok ? null : { go: '/computer/#keys', label: 'Fix the mode on the Keys tab' } }))
   }
 
   // A cli service whose binary is already a binary row is the same fact; its login is the Services tab's Check.
@@ -121,7 +121,7 @@ export async function setup({ home, has, versionOf, gitOf, auth, keys, env: live
       why: `used by ${c.namespaces.join(', ') || 'fli'}`,
       fix: s.present ? null
         : c.vendor?.url ? { url: c.vendor.url, note: c.vendor.note ?? s.name }
-        : { go: '/laptop/#services', label: 'See how on the Services tab' },
+        : { go: '/computer/#services', label: 'See how on the Services tab' },
     }))
   }
 

@@ -2207,6 +2207,36 @@ const INSPECT   = ['docker', 'inspect', '--format', '{{json .Name}} {{json .Host
 // user whose primary gid is docker's is in it too and appears nowhere there.
 const PRIMARY   = gid => ['awk', '-F:', `$4 == ${gid} { print $1 }`, '/etc/passwd']
 
+// The patch run's argv (`IDEAS/server-posture.md` § Patching). Every word is
+// this file's: a body that could name a package or a flag would be a shell
+// reached from the wire, so the two routes read no body at all.
+const APT_LOCK = ['-o', 'DPkg::Lock::Timeout=300']
+const PATCH = {
+  update:  ['apt-get', ...APT_LOCK, 'update', '-qq'],
+  // `--with-new-pkgs`: a new kernel is a new package name, and plain
+  // `apt-get upgrade` keeps it back, so the reboot it needs would never come.
+  plan:    ['apt-get', '-s', '-o', 'Debug::NoLocking=1', '--with-new-pkgs', 'upgrade'],
+  // confold keeps a config file a person changed; a prompt would hang the unit
+  // until RuntimeMaxSec killed dpkg halfway.
+  upgrade: ['apt-get', ...APT_LOCK, '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold', '-y', '-q', '--with-new-pkgs', 'upgrade'],
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: dpkg-query's own format language, not a JavaScript placeholder
+  versions: ['dpkg-query', '-W', '-f', '${Package}\t${Version}\n'],
+}
+const PATCH_UPDATE_S  = 600
+const PATCH_UPGRADE_S = 1800
+// The reboot answers before it happens, or Basecamp reads its own request
+// dying with the box as a failed one.
+const REBOOT_DELAY_S  = 5
+
+/** `Inst pkg [old] (new origin [arch])`; a package new to the box has no `[old]`. */
+function readPlan(r) {
+  if (!ok(r)) return null
+  return lines(r.stdout).map(l => /^Inst (\S+)(?: \[([^\]]+)\])? \((\S+)/.exec(l)).filter(Boolean)
+    .map(([, pkg, from, to]) => ({ package: pkg, from: from ?? null, to }))
+}
+
+const tail = text => String(text ?? '').trim().slice(-500)
+
 // A reading is slow-moving and asked every few hours; a wedged `apt-get` must
 // not hold the report for the runner's ten-minute default.
 const POSTURE_TIMEOUT_MS = 60_000
@@ -2485,7 +2515,31 @@ function imagesPastKeep(listing, keep, inUse) {
 }
 
 /** `hostFiles` is the box a Basecamp runs on only (`config.js` § hostFiles). */
-export function createInspector({ run = spawnRun, hostFiles = null, appsDir = layout().apps, releases = createReleaseCache(), exclusive = (_appId, fn) => fn() } = {}) {
+export function createInspector({ run = spawnRun, hostFiles = null, appsDir = layout().apps, releases = createReleaseCache(), exclusive = (_appId, fn) => fn(), uid = () => process.getuid?.(), patching = false } = {}) {
+  // Basecamp's own machine is patched by hand (`FJS-D2094`): rebooting it stops
+  // the job that was meant to finish the run. A non-root Outpost is a
+  // developer's laptop enrolled for a drive, never a fleet install, and an
+  // upgrade there would patch the developer's own machine.
+  const refusePatch = () => {
+    if (hostFiles) throw Object.assign(new Error('this Outpost runs on Basecamp\'s own machine, which is patched by hand (FJS-D2094)'), { refusal: true })
+    if (uid() !== 0) throw Object.assign(new Error('this Outpost does not run as root, so it is not a fleet install and patches nothing'), { refusal: true })
+    // An Outpost enrolled before patching existed has no such line in its env
+    // file, and its owner never agreed to Basecamp upgrading and rebooting it.
+    if (!patching) throw Object.assign(new Error('this Outpost does not allow patching: OUTPOST_PATCH=1 is not set in its environment'), { refusal: true })
+  }
+  // The unit is ProtectSystem=strict, so apt run in it could write nothing;
+  // the manager starts it outside, as `/exec` does (`FJS-D602`).
+  const outside = (argv, seconds, env = []) => run([
+    'systemd-run', '--no-ask-password', '--pipe', '--wait', '--collect', '--quiet',
+    '--description=outpost patch', `--property=RuntimeMaxSec=${seconds}`, ...env.map(e => `--setenv=${e}`),
+    '--', ...argv,
+  ], { timeoutMs: (seconds + 10) * 1_000 })
+  // Bun.spawn throws on a missing binary rather than exiting 127.
+  const quiet = async (argv) => {
+    try { return await run(argv, { timeoutMs: POSTURE_TIMEOUT_MS }) }
+    catch { return { exitCode: null, stdout: '', stderr: '' } }
+  }
+
   const json = async (argv) => {
     const { exitCode, stdout } = await run(argv)
     if (exitCode !== 0) return []
@@ -2812,6 +2866,55 @@ export function createInspector({ run = spawnRun, hostFiles = null, appsDir = la
         if (exitCode === 0) removed.push(name)
       }
       return { removed }
+    },
+
+    /**
+     * The patch run's upgrade. Answers what MOVED, read back from dpkg after
+     * the upgrade rather than taken from the plan, because a run that failed
+     * halfway still changed the packages it got to, and those are what the
+     * next incident asks about. A failed upgrade answers `error` beside them
+     * instead of throwing them away.
+     */
+    async upgrade() {
+      refusePatch()
+      const updated = await outside(PATCH.update, PATCH_UPDATE_S)
+      if (!ok(updated)) throw new Error(`apt-get update failed (exit ${updated.exitCode}): ${tail(updated.stderr)}`)
+      const planned = readPlan(await quiet(PATCH.plan))
+      if (!planned) throw new Error('apt-get -s upgrade failed, so nothing was upgraded')
+
+      const result = planned.length
+        ? await outside(PATCH.upgrade, PATCH_UPGRADE_S, ['DEBIAN_FRONTEND=noninteractive'])
+        : { exitCode: 0, stderr: '' }
+      const now = new Map()
+      if (planned.length) {
+        const read = await quiet([...PATCH.versions, ...planned.map(p => p.package)])
+        for (const line of lines(read.stdout)) {
+          const [pkg, version] = line.split('\t')
+          if (pkg && version) now.set(pkg, version)
+        }
+      }
+      const upgrades = planned
+        .map(p => ({ package: p.package, from: p.from, to: now.get(p.package) ?? null }))
+        .filter(u => u.to && u.to !== u.from)
+      const reboot = readReboot(await quiet(POSTURE.rebootRequired), await quiet(POSTURE.rebootPkgs))
+      return {
+        upgrades,
+        planned:         planned.length,
+        reboot_required: reboot?.required ?? null,
+        reboot_since:    reboot?.since ?? null,
+        reboot_pkgs:     reboot?.pkgs ?? [],
+        ...(ok(result) ? {} : { error: `apt-get upgrade failed (exit ${result.exitCode}): ${tail(result.stderr)}` }),
+      }
+    },
+
+    /** Scheduled, then answered: the manager reboots the box a few seconds
+     *  after this reply has left. */
+    async reboot() {
+      refusePatch()
+      const r = await run(['systemd-run', '--no-ask-password', '--quiet', '--collect', `--on-active=${REBOOT_DELAY_S}`,
+        '--description=outpost patch reboot', 'systemctl', 'reboot'])
+      if (!ok(r)) throw new Error(`the reboot was not scheduled (exit ${r.exitCode}): ${tail(r.stderr)}`)
+      return { rebooting: true, in_seconds: REBOOT_DELAY_S }
     },
 
     /** The box's defenses, read and not graded — see § posture above. */

@@ -286,7 +286,7 @@ title: Decide
   const lastTurn = (ex, t) => ex.turns[ex.turns.length - 1] === t
   const seconds  = (ex) => Math.max(0, Math.round((Date.now() - Date.parse(ex.startedAt)) / 1000))
 
-  // ─── keys, for a laptop ─────────────────────────────────────────────
+  // ─── keys, for a computer ─────────────────────────────────────────────
 
   function key(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return

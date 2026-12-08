@@ -1,4 +1,4 @@
-// ScheduledPost -- local to this laptop: the chat server refuses scheduled
+// ScheduledPost -- local to this computer: the chat server refuses scheduled
 // posts unlicensed. The caller's own rows; the chat-scheduled job sends each
 // one as its member when sendAt passes (`domain/chat/scheduled.ts`).
 //

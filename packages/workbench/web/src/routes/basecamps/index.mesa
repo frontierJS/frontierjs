@@ -2,7 +2,7 @@
 title: Basecamps
 ---
 <script>
-  // Every Basecamp in this laptop's basecamps.json, whether it answers, what
+  // Every Basecamp in this computer's basecamps.json, whether it answers, what
   // its /hub/ screen lists as needing attention (the hub box's failing checks
   // and its other machines), and the newest backup it holds — with Back up now (Basecamp's own backup,
   // over its API) and Restart (its API container, over ssh) on each.
@@ -16,7 +16,7 @@ title: Basecamps
   // lists what the API's plan says it would make or keep (names only; the B2
   // key stays in the API). The run sends `approved: true` on the Run press.
   //
-  // Under each entry sit the backups already pulled to this laptop, with Delete
+  // Under each entry sit the backups already pulled to this computer, with Delete
   // on each. The page sends the entry's name and the copy's folder name and
   // never a path; the API resolves what to remove. Download adds the newest
   // archive Basecamp holds to them; Save .tar.gz asks the API for Basecamp's
@@ -82,7 +82,7 @@ title: Basecamps
     pressed = { ...pressed, [r.name]: 'saveKey' }
     try {
       const out = await basecamps.service.invoke('saveKey', r.name)
-      const kept = `Key ${out.kept} ${out.already ? 'was already filed' : 'filed'} on this laptop`
+      const kept = `Key ${out.kept} ${out.already ? 'was already filed' : 'filed'} on this computer`
       if (out.attested) toasts.success(`${kept} and attested to ${r.name}`)
       else toasts.warning(`${kept}, not attested: ${out.why}`)
       readKey(r)
@@ -108,8 +108,8 @@ title: Basecamps
 
   const KEY_SAID = {
     matches: 'matches the box',
-    missing: 'none on this laptop',
-    differs: 'this laptop holds another key',
+    missing: 'none on this computer',
+    differs: 'this computer holds another key',
     none:    'the box keeps none',
   }
 
@@ -325,7 +325,7 @@ title: Basecamps
                 </ul>
               </details>
             {:else}
-              <span class="text-muted">Local copies — none on this laptop</span>
+              <span class="text-muted">Local copies — none on this computer</span>
             {/if}
           </div>
           {#if keys[r.name]}
@@ -335,7 +335,7 @@ title: Basecamps
                 <Button size="sm" treatment="outlined"
                   disabled={!!pressed[r.name]}
                   loading={pressed[r.name] === 'saveKey'}
-                  title="Copy the box's ENCRYPTION_KEY to this laptop over ssh, then attest it to Basecamp"
+                  title="Copy the box's ENCRYPTION_KEY to this computer over ssh, then attest it to Basecamp"
                   onclick={() => saveKey(r)}>Save key</Button>
               {/if}
             </div>

@@ -291,7 +291,11 @@ const EXTERNAL = new Set([
   'Map', 'Set', 'String', 'Number', 'Boolean', 'Object', 'Array', 'Promise',
   'Symbol', 'Proxy', 'Error', 'Date', 'RegExp', 'WeakMap', 'Blob', 'Buffer',
   'Request', 'Response', 'Headers', 'Worker', 'Element', 'Document',
-  'TypeError', 'SyntaxError', 'RangeError',
+  'TypeError', 'SyntaxError', 'RangeError', 'Math', 'Reflect', 'Infinity',
+  'TextEncoder', 'TextDecoder', 'ArrayBuffer',
+  // TypeScript's utility types. `Record<K, V>` alone was the most-spread
+  // "unnamed concept" in the workspace.
+  'Record', 'Partial', 'Omit', 'Pick', 'Parameters', 'ReturnType',
   // databases, stores and search engines
   'MySQL', 'PostgreSQL', 'MariaDB', 'MongoDB', 'CouchDB', 'DynamoDB', 'DuckDB', 'Snowflake',
   'PlanetScale', 'Supabase', 'Neon', 'Turso', 'Dolt', 'Noms', 'Bitcask', 'Elasticsearch',

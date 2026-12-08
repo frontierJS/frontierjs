@@ -10,8 +10,8 @@ and read the diff: it names exactly which access moved. A line that changed
 without a schema change you meant to make is a shipped security bug.
 
 ```
-79 models · 1 view · 80 gated · 0 unrestricted
-63 with row policies · 32 with protected fields · 36 declared moves · 16 @system · 0 @seals
+80 models · 1 view · 81 gated · 0 unrestricted
+64 with row policies · 33 with protected fields · 35 declared moves · 16 @system · 0 @seals
 ```
 
 ## Gates
@@ -85,6 +85,7 @@ Minimum level per operation. `SYSTEM` is reachable only through `asSystem()`;
 | `Recipe` | 4 USER | 5 ADMINISTRATOR | 5 ADMINISTRATOR | 5 ADMINISTRATOR |
 | `RecipeRun` | 2 READER | 4 USER | 8 SYSTEM | 8 SYSTEM |
 | `RegistryImage` | 2 READER | 8 SYSTEM | 8 SYSTEM | 5 ADMINISTRATOR |
+| `Reminder` | 2 READER | 2 READER | 2 READER | 8 SYSTEM |
 | `Run` | 4 USER | 8 SYSTEM | 8 SYSTEM | 8 SYSTEM |
 | `RunStep` | 4 USER | 8 SYSTEM | 9 LOCKED | 8 SYSTEM |
 | `Secret` | 5 ADMINISTRATOR | 5 ADMINISTRATOR | 5 ADMINISTRATOR | 5 ADMINISTRATOR |
@@ -587,6 +588,19 @@ An operation with no `@@allow` is unrestricted at this layer.
 - deny **postUpdate** — `auth().workspaceId == null && auth().workspaceIdAdmitted == null || auth().workspaceId != null && workspaceId != auth().workspaceId || auth().workspaceId == null && workspaceId != auth().workspaceIdAdmitted` — "Outside your workspaceId"
 - deny **delete** — `auth().workspaceId == null && auth().workspaceIdAdmitted == null || auth().workspaceId != null && workspaceId != auth().workspaceId || auth().workspaceId == null && workspaceId != auth().workspaceIdAdmitted` — "Outside your workspaceId"
 
+### `Reminder`
+
+- allow **read** — `userId == auth().id`
+- deny **read** — `auth().workspaceId == null && auth().workspaceIdAdmitted == null || auth().workspaceId != null && workspaceId != auth().workspaceId || auth().workspaceId == null && workspaceId != auth().workspaceIdAdmitted` — "Outside your workspaceId"
+- allow **create** — `userId == auth().id`
+- deny **create** — `auth().workspaceId == null && auth().workspaceIdAdmitted == null || auth().workspaceId != null && workspaceId != null && workspaceId != auth().workspaceId || auth().workspaceId == null && workspaceId != auth().workspaceIdAdmitted` — "Outside your workspaceId"
+- allow **update** — `userId == auth().id`
+- deny **update** — `auth().workspaceId == null && auth().workspaceIdAdmitted == null || auth().workspaceId != null && workspaceId != auth().workspaceId || auth().workspaceId == null && workspaceId != auth().workspaceIdAdmitted` — "Outside your workspaceId"
+- allow **postUpdate** — `userId == auth().id`
+- deny **postUpdate** — `auth().workspaceId == null && auth().workspaceIdAdmitted == null || auth().workspaceId != null && workspaceId != auth().workspaceId || auth().workspaceId == null && workspaceId != auth().workspaceIdAdmitted` — "Outside your workspaceId"
+- allow **delete** — `userId == auth().id`
+- deny **delete** — `auth().workspaceId == null && auth().workspaceIdAdmitted == null || auth().workspaceId != null && workspaceId != auth().workspaceId || auth().workspaceId == null && workspaceId != auth().workspaceIdAdmitted` — "Outside your workspaceId"
+
 ### `Run`
 
 - allow **read** — `actorId == auth().id || auth().level >= 5`
@@ -800,6 +814,7 @@ rather than refusing the row.
 | `OauthFlow` | `grant` | `@guarded` |
 | `Recipe` | `lastRunAt` | `@system` |
 | `Recipe` | `runCount` | `@system` |
+| `Reminder` | `firedAt` | `@system` |
 | `Run` | `context` | `@encrypted` |
 | `Secret` | `data` | `@encrypted` |
 | `Secret` | `verifiedAt` | `@system` |
@@ -886,7 +901,6 @@ caller at once. Everything reachable from the target seals with it.
 | `Run` | `status` | `complete` | running → completed | caller | — | — |
 | `Run` | `status` | `fail` | pending, running, waiting → failed | caller | — | — |
 | `Run` | `status` | `cancel` | pending, running, waiting → cancelled | caller | — | — |
-| `Server` | `status` | `reboot` | online, unreachable → pending | caller | — | — |
 | `Server` | `status` | `drain` | online → draining | caller | 5 ADMINISTRATOR | — |
 | `Server` | `status` | `undrain` | draining → online | caller | 5 ADMINISTRATOR | — |
 | `Server` | `status` | `provision` | pending → provisioning | caller | 5 ADMINISTRATOR | — |
@@ -911,7 +925,7 @@ derived rather than authored: a capability cannot be misspelled into existence.
 | Model | Read | Capabilities |
 | --- | --- | --- |
 | `Environment` | — | `Environment.create` · `Environment.delete` · `Environment.update` |
-| `Server` | — | `Server.create` · `Server.delete` · `Server.destroy` · `Server.drain` · `Server.provision` · `Server.reboot` · `Server.undrain` · `Server.update` |
+| `Server` | — | `Server.create` · `Server.delete` · `Server.destroy` · `Server.drain` · `Server.provision` · `Server.undrain` · `Server.update` |
 | `Variable` | — | `Variable.create` · `Variable.delete` · `Variable.update` |
 
 A move the ENGINE makes is absent — `@system`, or a gate of 8 or 9. No caller asks

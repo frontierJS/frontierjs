@@ -15,10 +15,12 @@ title: Server
   import CopyButton from '@frontierjs/ui/components/display/CopyButton.mesa'
   import Drawer     from '@frontierjs/ui/components/overlay/Drawer.mesa'
   import NoRecord   from '../../../components/NoRecord.mesa'
+  import RemindMe   from '../../../components/RemindMe.mesa'
   import ServerHealthBody from '../../../components/tiles/ServerHealthBody.mesa'
   import MemoryBreakdown  from '../../../components/MemoryBreakdown.mesa'
   import { offerUndo } from '../../../resources/Trash.mesa'
   import { serverPostures }  from '../../../resources/ServerPosture.mesa'
+  import { maintenanceRuns } from '../../../resources/MaintenanceRun.mesa'
 
   $: page.params
 
@@ -95,9 +97,36 @@ title: Server
   })
   $: placed = placedList.error ? null : placedList.rows
 
+  // Patch runs on this machine, newest first (`kind` is the service's own
+  // filter; the Cleanup screen reads the other kind). Not fatal.
+  const patchRuns = maintenanceRuns.tethered({
+    state: 'local', where: { serverId: page.params.id, kind: 'patch' }, directives: { limit: 1, orderBy: '-createdAt' },
+  })
+  $: patchRun = patchRuns.error ? null : patchRuns.rows[0] ?? null
+  $: updates = posture?.readings?.updates ?? null
+  $: reboot = posture?.readings?.reboot ?? null
+  $: rebootControl = posture?.controls?.find(c => c.id === 'patch.reboot-pending') ?? null
+  const RUN_TONE = { success: 'success', failed: 'danger', running: 'warning', pending: 'muted' }
+
+  // Basecamp's own machine is patched by hand (FJS-D2094): the service refuses
+  // it, so the button is not drawn there. An unanswered `host` leaves the
+  // button drawn and the service's refusal stands.
+  let hostId = null
+  async function loadHost() {
+    try { hostId = (await servers.service.invoke('host'))?.id ?? null } catch { hostId = null }
+  }
+  loadHost()
+  $: isHost = !!server && hostId === server.id
+
   // The machine's own report of its security controls. Not fatal, like the
   // placements: the machine is the screen.
   let posture = null
+
+  // What the reminder says for a failing control: the fix, the machine and the
+  // control id, so the note still reads on its own in an email a day later.
+  const postureNote = (c) => c.id === 'patch.reboot-pending'
+    ? `Reboot ${server.name} (${c.id})`
+    : `${c.fix || c.message} — ${server.name} (${c.id})`
   async function loadPosture() {
     try {
       posture = await serverPostures.service.invoke('latest', page.params.id)
@@ -244,6 +273,25 @@ title: Server
       busy = null
     }
   }
+
+  // Patch and reboot is one run, not a bare reboot (FJS-4760): the service
+  // queues the job, which drains, upgrades, reboots if required and undrains.
+  async function patchAndReboot() {
+    error = null; busy = 'patch'
+    try {
+      await servers.service.invoke('patchRun', server.id)
+      await loadEvents()
+      toasts.success(`Patch run queued for ${server.name}`)
+    } catch (e) {
+      error = e.message
+    } finally {
+      busy = null
+    }
+  }
+  $: patchWarning = `Drains ${server?.name}, upgrades its packages and reboots it if the upgrade needs one, then puts it back in rotation. ` +
+    ((placed ?? []).length
+      ? `While it runs, ${(placed ?? []).map(a => a.name).join(', ')} ${(placed ?? []).length === 1 ? 'is' : 'are'} taken down on this machine. A machine that does not check in again stays drained.`
+      : 'Nothing is placed here, so no app goes down. A machine that does not check in again stays drained.')
 
   async function remove() {
     error = null; busy = 'remove'
@@ -562,6 +610,7 @@ title: Server
     <h1>{server.name}</h1>
     <div class="cluster">
       <span class="pill {TONE[server.status] ?? ''}" id="server-status">{server.status}</span>
+      <RemindMe subjectType="Server" subjectId={server.id} note={`Check ${server.name}`} />
       <Button treatment="outlined" id="server-edit" onclick={() => editing = true}>Edit</Button>
       <Button treatment="ghost" href="/servers/">All servers</Button>
     </div>
@@ -665,8 +714,11 @@ title: Server
         {busy === 'undrain' ? 'Cancelling…' : 'Cancel drain'}
       </Button>
     {/if}
-    {#if moves.has('reboot')}
-      <Button treatment="outlined" disabled={busy === 'reboot'} onclick={() => act('reboot')}>Reboot</Button>
+    {#if moves.has('drain') && !isHost}
+      <Button treatment="outlined" id="server-patch" disabled={busy === 'patch'} onclick={patchAndReboot}
+              data-confirm={patchWarning} data-confirm-title="Patch and reboot?" data-confirm-label="Patch and reboot">
+        {busy === 'patch' ? 'Queueing…' : 'Patch and reboot…'}
+      </Button>
     {/if}
     {#if server.outpostPublicKey !== null && !reenrolling}
       <Button treatment="outlined" id="server-reenroll" onclick={() => reenrolling = true}>Re-enroll this machine</Button>
@@ -921,11 +973,67 @@ title: Server
             <tr data-control={c.id}>
               <td><span class="badge {POSTURE_TONE[String(c.ok)]}">{c.ok === true ? 'pass' : c.ok === false ? 'fail' : 'unknown'}</span></td>
               <td><code>{c.id}</code></td>
-              <td class="text-sm">{c.message}{#if c.fix}<br><strong>Fix:</strong> {c.fix}{/if}</td>
+              <td class="text-sm">{c.message}{#if c.fix}<br><strong>Fix:</strong> {c.fix}{/if}
+                {#if c.ok === false}<br><RemindMe subjectType="Server" subjectId={server.id} note={postureNote(c)} />{/if}</td>
             </tr>
           {/each}
         </tbody>
       </table>
+    {/if}
+  </article>
+
+  <article class="card stack" id="server-patching">
+    <h2 class="h4">Patching</h2>
+    {#if !posture?.reported || !posture.readings}
+      <p class="text-sm text-muted">Nothing is known about this machine's packages until its first posture report.</p>
+    {:else}
+      <p class="text-sm" id="patching-pending">
+        {#if updates}
+          {updates.pending} update(s) pending, {updates.security} of them security.
+        {:else}
+          Pending updates could not be read.
+        {/if}
+      </p>
+      <p class="text-sm" id="patching-reboot">
+        {#if !reboot}
+          Whether a reboot is required could not be read.
+        {:else if !reboot.required}
+          No reboot required.
+        {:else}
+          Reboot required{reboot.since ? ` since ${at(reboot.since)}` : ''}.
+          {#if rebootControl}
+            <span class="badge {rebootControl.ok === false ? (rebootControl.severity === 'high' ? 'danger' : 'warning') : 'muted'}">
+              {rebootControl.ok === false ? `${rebootControl.severity ?? 'medium'} severity` : rebootControl.ok === true ? 'within the grace period' : 'unknown'}
+            </span>
+          {/if}
+        {/if}
+      </p>
+    {/if}
+    {#if patchRun}
+      <div id="patching-run" class="stack">
+        <p class="text-sm">
+          Latest patch run <span class="badge {RUN_TONE[patchRun.status] ?? 'muted'}">{patchRun.status}</span>
+          {at(patchRun.createdAt)}{#if patchRun.durationMs} · {Math.round(patchRun.durationMs / 1000)} s{/if}
+        </p>
+        {#if patchRun.error}<p class="text-sm"><strong>Stopped:</strong> {patchRun.error}</p>{/if}
+        {#if patchRun.detail?.steps?.length}
+          <p class="text-sm text-muted">{patchRun.detail.steps.map(s => s.step).join(' → ')}</p>
+        {/if}
+        {#if patchRun.upgrades?.length}
+          <table class="table">
+            <thead><tr><th>Package</th><th>From</th><th>To</th></tr></thead>
+            <tbody>
+              {#each patchRun.upgrades as u}
+                <tr><td><code>{u.package}</code></td><td>{u.from ?? 'new'}</td><td>{u.to}</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        {:else if patchRun.status === 'success'}
+          <p class="text-sm text-muted">No package moved.</p>
+        {/if}
+      </div>
+    {:else}
+      <p class="text-sm text-muted">No patch run yet.</p>
     {/if}
   </article>
 

@@ -1,7 +1,7 @@
-// api/src/domain/laptop/keys.ts
-// Every secret file fli and its apps keep on this laptop, with whether it is
+// api/src/domain/computer/keys.ts
+// Every secret file fli and its apps keep on this computer, with whether it is
 // there, its mode and who owns it, and the one verb that mends a wrong mode;
-// beside it who this laptop is on the Frontier network, names only.
+// beside it who this computer is on the Frontier network, names only.
 //
 // Nothing here opens a secret. A mode and an owner come from `stat`, and the
 // identity reads the three Frontier files that hold no key (`config.json`'s
@@ -20,7 +20,7 @@ import { join }                                            from 'node:path'
 import { configDir, stateDir }                             from '@frontierjs/cli/core/paths.js'
 import { exposed, homeReport }                             from '@frontierjs/cli/core/home.js'
 import { workbenchDir }                                    from '../../core/env.ts'
-import type { Where }                                      from './laptop.ts'
+import type { Where }                                      from './computer.ts'
 
 export type Key = {
   label: string, path: string, kind: 'file' | 'dir', present: boolean,
@@ -85,7 +85,7 @@ function rows({ home }: Where = {}): Key[] {
 
 const readJson = (path: string): any => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
 
-/** Who this laptop is on the Frontier network and who it has met. No key, token or signature. */
+/** Who this computer is on the Frontier network and who it has met. No key, token or signature. */
 function identity({ home }: Where = {}): Identity {
   const config = readJson(join(configDir(pinned(home)), 'config.json'))?.frontier ?? {}
   const dir    = join(stateDir(pinned(home)), 'frontier')

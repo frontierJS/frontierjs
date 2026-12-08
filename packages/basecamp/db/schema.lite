@@ -254,10 +254,20 @@ type WorkspaceMemberRole {
   role   WorkspaceRole
 }
 
+/// What `appEditors.create` accepts: a person by `userId` or by the `email` of
+/// an account that already exists. The model's own `userId` is required, so
+/// an email-only body could not pass the row's validation.
+type AppEditorAdd {
+  appId  String
+  userId String?
+  email  String? @email @lower
+  role   EditorRole?
+}
+
 /// One package a patch `MaintenanceRun` moved.
 type PackageUpgrade {
   package String
-  from    String
+  from    String?
   to      String
 }
 
@@ -565,7 +575,7 @@ enum ServerRole     { general build database gateway worker }
 /// code change and a deploy.
 enum ServerEventKind {
   // A person, through the servers service.
-  created removed rebootRequested drainStarted drainCancelled
+  created removed drainStarted drainCancelled
   // Buying a machine, and unmaking one.
   provisionRequested provisionCreated provisionReady provisionTimeout
   destroyRequested destroyFinished
@@ -584,12 +594,15 @@ enum ServerEventKind {
   // A row linked to a machine it did not buy (`servers.adopt`).
   adopted
   // The machine itself. `rebooted` is its boot id changing between two
-  // heartbeats; `rebootRequested` above is a person's ask.
+  // heartbeats; a reboot a person asks for is a patch run (`FJS-D2498`).
   cameOnline unreachable rebooted
   // A container or a supervised unit moving, read off `Server.runtime` (`domain/host/runtime.ts`).
   containerCrashLooping containerRecovered unitFailed unitRestored
   // Work run on it, through the outpost.
   recipeRan recipeFailed cleanupQueued cleanupRan cleanupFailed
+  // The patch run's steps (`jobs/server-patch.job.ts`); its drain, undrain and
+  // reboot file the kinds above them.
+  patchQueued patchUpgraded patchRebooting patchFailed patchFinished
   // Disks.
   volumeRemoved volumesPruned
   // A route and container for an App id Basecamp has no row for, stopped by a person (`servers.retireApp`).
@@ -792,6 +805,7 @@ enum NotificationKind {
   MonitorCertExpiring
   AppBackupFailed
   AppCrashed
+  Reminder
 }
 
 // ============================================================
@@ -1680,7 +1694,6 @@ model Server {
   // accept every state, which reads as tolerance and is the opposite: a
   // provider sync could land a live machine in `destroyed` on one bad answer.
   @@transitions(status,
-    reboot:           [online, unreachable]                                        -> pending,
     drain:            online                                                       -> draining @gate(5),
     undrain:          draining                                                     -> online   @gate(5),
     provision:        pending                                                      -> provisioning @gate(5),
@@ -4166,6 +4179,45 @@ model Notification {
 
   // @@tenant(none) — see the paragraph above: the recipient is the scope.
   @@tenant(none)
+}
+
+// A note a person leaves themselves, sent once at a time they chose
+// (`FJS-D2499`–`FJS-D2501`). The time lives on this row and nowhere else: a
+// sweep every minute sends what is due (`reminder-sweep.job.ts`), so moving or
+// cancelling one is a write here and never a job to find and cancel.
+//
+// `subjectType`/`subjectId` is `Notification`'s loose pair for the same reason:
+// what it is about may be any of several tables, and a deleted subject leaves
+// the reminder as a dead link rather than cascading it away.
+//
+// `userId` defaults to the caller as `ApiKey.userId` does, and the service
+// overwrites it as well: the create policy is graded before a default is
+// stamped, so it is the service's stamp that the policy reads.
+model Reminder {
+  id          String    @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String    @immutable @default(auth().id)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectType NotificationContext?
+  subjectId   String?
+  note        String    @trim @length(1, 500)
+  // UTC. A preset like *Tonight 3:00* is worked out in the viewer's zone.
+  at          DateTime
+  // Stamped only AFTER the send, so a crash between the two sends twice and
+  // never zero times.
+  firedAt     DateTime? @system
+  cancelledAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  // READER(2) for everything a person does, because a viewer reminding
+  // themselves touches nothing of the workspace's; the policy confines every
+  // row to the person who set it, admins included. Delete is SYSTEM: cancelling
+  // is a stamp, and the row is what says a reminder was cancelled.
+  @@gate(2.2.2.8)
+  @@allow(all, userId == auth().id)
+  @@index([userId, at])
+  @@index([firedAt, cancelledAt, at])
 }
 
 // What one person wants to be told about, and how.

@@ -761,18 +761,24 @@ describe('over this repo', () => {
     expect(row?.label?.under).toBe('')
   })
 
-  // The container half of the UI tree is css's tiers. A root row that leaves
-  // Under blank takes css's; one that states an Under keeps it, and a row in
-  // another Home is another sense and takes nothing.
-  test('a UI row with no Under of its own is placed by css\'s tier', () => {
+  // The container half of the UI tree is css's tiers. A UI word with no root
+  // row is css's row, blessed and placed by css's tier.
+  test('a UI word only css defines is placed by css\'s tier', () => {
     const card = model.concepts.find(r => r.term === 'Card')
+    expect(card?.status).toBe('blessed')
     expect(card?.label?.under).toBe('Block tier')
-    expect(card?.label?.underFrom).toBe('css')
+    expect(card?.label?.owner).toBe('css')
   })
 })
 
 describe('placed', () => {
   const css = { home: 'UI', under: 'Inline tier', owner: 'css' }
+
+  test('a UI row with no Under of its own takes the tier', () => {
+    const row = placed({ home: 'UI', under: '' }, css)
+    expect(row.under).toBe('Inline tier')
+    expect(row.underFrom).toBe('css')
+  })
 
   test('an authored Under outranks the tier', () => {
     expect(placed({ home: 'UI', under: 'Select task' }, css).under).toBe('Select task')

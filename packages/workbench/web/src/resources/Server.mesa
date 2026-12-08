@@ -1,6 +1,6 @@
 <script module>
   // src/resources/Server.mesa — the Resource layer for the Servers
-  // screen (api services/servers): the provider accounts this laptop holds
+  // screen (api services/servers): the provider accounts this computer holds
   // tokens for, and the machines each one lists, fetched live.
   //
   // The service is model-less because the machines are the provider's; the

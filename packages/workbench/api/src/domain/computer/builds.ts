@@ -1,4 +1,4 @@
-// api/src/domain/laptop/builds.ts
+// api/src/domain/computer/builds.ts
 // Rust build folders under a code root: every `target/` that sits beside a
 // Cargo.toml, with its size, when it was last built, and whether a cargo or
 // rustc process is working in its project. Disk's Build output group lists

@@ -27,12 +27,12 @@ export const groups = [
     { href: '/recommended-services/', label: 'Recommended services', icon: 'atlas',         sub: 'one service per job — what we run on and recommend' },
   ] },
   { label: 'Machines', show: member, entries: [
-    { href: '/basecamps/',          label: 'Basecamps',       icon: 'workbench',     sub: 'every Basecamp this laptop made — whether it answers, Back up now, Restart' },
+    { href: '/basecamps/',          label: 'Basecamps',       icon: 'workbench',     sub: 'every Basecamp this computer made — whether it answers, Back up now, Restart' },
     { href: '/charter/',            label: 'Charter',         icon: 'workbench',     sub: 'run Charter\'s cases on its Basecamp and watch each stage — Reinstall its box' },
-    { href: '/servers/',            label: 'Servers',         icon: 'workbench',     sub: 'the machines and IPs this laptop\'s accounts reach' },
+    { href: '/servers/',            label: 'Servers',         icon: 'workbench',     sub: 'the machines and IPs this computer\'s accounts reach' },
     { href: '/capture/',            label: 'Capture',         icon: 'workbench',     sub: 'the screenshot tool\'s settings — folder, file name, format, delay, share server' },
     { href: '/captures/',           label: 'Captures',        icon: 'workbench',     sub: 'the screenshots, recordings and calls the tool saved — open, share, copy, delete' },
     { href: '/prototypes/',         label: 'Prototypes',      icon: 'workbench',     sub: 'every fjs-prototypes repo — grouped by owner, favorites first, each record edited in place' },
-    { href: '/laptop/',             label: 'Laptop',         icon: 'workbench',     sub: 'fli\'s files on this machine — disk, keys, what is running' },
+    { href: '/computer/',             label: 'Computer',         icon: 'workbench',     sub: 'fli\'s files on this machine — disk, keys, what is running' },
   ] },
 ]

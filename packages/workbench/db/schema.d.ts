@@ -45,7 +45,7 @@ export type FollowUpStatus = 'pending' | 'raised' | 'cleared' | 'cancelled'
 // ─── Member ──────────────────────────────────────────────────────
 
 /**
- * Whoever signed in at the door. One row on a laptop; a table so the principal
+ * Whoever signed in at the door. One row on a computer; a table so the principal
  * is read the way every other app's is, and so a second person is a row.
  */
 export interface Member {

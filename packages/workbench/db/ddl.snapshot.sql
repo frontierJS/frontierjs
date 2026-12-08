@@ -13,7 +13,7 @@
 -- ─── database main · sqlite ──────────────────────────────────────────────
 PRAGMA foreign_keys = ON;
 
--- Whoever signed in at the door. One row on a laptop; a table so the principal
+-- Whoever signed in at the door. One row on a computer; a table so the principal
 -- is read the way every other app's is, and so a second person is a row.
 CREATE TABLE IF NOT EXISTS "member" (
   "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,

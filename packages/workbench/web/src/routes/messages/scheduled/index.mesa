@@ -4,7 +4,7 @@ title: Scheduled
 <script>
   // /messages/scheduled/ -- the reader's posts waiting to go, then the ones that did not.
   // The rows are the `scheduledPosts` tether, so a send by the API's job moves a row from
-  // Scheduled to Sent as it happens. Scheduled posts live on this laptop (the chat server
+  // Scheduled to Sent as it happens. Scheduled posts live on this computer (the chat server
   // has no such feature here) and are sent by the API's job only while Workbench runs.
   //
   // A waiting row can have its words edited, its time moved, or be cancelled. The API closes
@@ -50,7 +50,7 @@ title: Scheduled
 
 <header class="later-head">
   <h1 class="h4 cluster gap-xs"><Icon name="clock" /> Scheduled</h1>
-  <p class="text-sm text-muted" data-scheduled-note>Scheduled posts live on this laptop and send only while Workbench is running. A post that comes due while it is closed is sent the next time it opens.</p>
+  <p class="text-sm text-muted" data-scheduled-note>Scheduled posts live on this computer and send only while Workbench is running. A post that comes due while it is closed is sent the next time it opens.</p>
 </header>
 
 <div class="later" data-scheduled>

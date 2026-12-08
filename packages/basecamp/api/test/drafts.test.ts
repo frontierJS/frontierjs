@@ -853,6 +853,35 @@ describe('appEditors.create', () => {
     expect(await sys.appEditor.findFirst({ where: { appId: site.id, userId: dev.id } })).toBeNull()
     expect((await refusal(editors(admin).create({ appId: site.id, userId: 'no-such-user' }))).code).toBe(404)
   })
+
+  test('an admin adds a person by email, in any case; an address with no account is 404 and a developer cannot probe', async () => {
+    const editors = (who: any) => env.as(who).service('appEditors')
+    const sys = env.system as any
+    const id = stranger.user?.id ?? stranger.id
+    const { email } = await sys.user.findFirst({ where: { id } })
+    const made = await editors(admin).create({ appId: site.id, email: email.toUpperCase(), role: 'publish' })
+    expect(made.userId).toBe(id)
+    expect(made.role).toBe('publish')
+    await sys.appEditor.delete({ where: { id: made.id } })
+    const none = await refusal(editors(admin).create({ appId: site.id, email: `nobody-${uniq()}@x.co` }))
+    expect(none.code).toBe(404)
+    expect(none.message).toMatch(/No account has the address/)
+    const dev = await sys.user.findFirst({ where: { email: { startsWith: 'dev-' } } })
+    const developer = sessionContext({ id: dev.id, workspaceId: site.workspaceId })
+    expect((await refusal(editors(developer).create({ appId: site.id, email: `nobody-${uniq()}@x.co` }))).code).toBe(403)
+    expect((await refusal(editors(admin).create({ appId: site.id }))).code).toBe(400)
+  })
+
+  test('find by app returns each grant with its person, and only the narrow set', async () => {
+    const rows = await env.as(admin).service('appEditors').find({ appId: site.id })
+    const data = Array.isArray(rows) ? rows : rows.data
+    expect(data.length).toBeGreaterThan(0)
+    for (const row of data) {
+      expect(Object.keys(row.user).sort()).toEqual(['avatarUrl', 'email', 'id', 'name', 'nickname'])
+      expect(row.user.id).toBe(row.userId)
+    }
+    expect(data.some((r: any) => r.user.name === 'Owner')).toBe(true)
+  })
 })
 
 describe('the git credential', () => {

@@ -32,15 +32,28 @@ export default createService({
   model:   'AppEditor',
   channel: workspaceChannel,
   reservedQuery: WORKSPACE_QUERY,
-  methods: ['find', 'get', 'create', 'patch', 'remove'],
+  // `create` takes `email` as well as `userId`, which the row has no column for.
+  methods: ['find', 'get', { method: 'create', input: 'AppEditorAdd' }, 'patch', 'remove'],
 
   // The read policy also admits the caller's own rows in other workspaces, so
   // the list is narrowed to this workspace's apps by name.
+  // A grant is shown with its person, by name, address and face and nothing
+  // more (FJS-D619). The caller's client reads only its own User row, so the
+  // people are read as system, limited to the grants this page already holds.
   async find() {
     const { limit, offset } = getPagination()
     const appId = $.query.appId as string | undefined
     const apps  = appId ? [appId] : (await db().app.findMany({ select: { id: true } })).map((a: { id: string }) => a.id)
-    return findScoped('appEditor', { where: { ...parseWhere($.query), appId: apps }, limit, offset })
+    const page  = await findScoped('appEditor', { where: { ...parseWhere($.query), appId: apps }, limit, offset })
+    if (!appId) return page
+    const rows: any[] = Array.isArray(page) ? page : page.data
+    const ids = [...new Set(rows.map(r => r.userId))]
+    const people = ids.length
+      ? await db().asSystem().user.findMany({ where: { id: ids }, select: { id: true, name: true, nickname: true, email: true, avatarUrl: true } })
+      : []
+    const byId = new Map(people.map((u: { id: string }) => [u.id, u]))
+    const data = rows.map(r => ({ ...r, user: byId.get(r.userId) ?? null }))
+    return Array.isArray(page) ? data : { ...page, data }
   },
 
   get: () => getScoped('appEditor', 'App editor'),
@@ -50,12 +63,27 @@ export default createService({
   // (FJS-4441). The gate and the create rule are graded for the caller first;
   // the system client lifts only that read.
   async create() {
-    const { appId, userId, role } = ($.data ?? {}) as Record<string, unknown>
-    if (typeof userId !== 'string' || !userId) throw new BadRequest('An editor is a person — name one with userId')
-    const data = role === undefined ? { appId, userId } : { appId, userId, role }
-    const verdict = await db().$checkWrite('appEditor', 'create', data)
-    if (!verdict.ok) throw new Forbidden(verdict.message ?? 'You may not add an editor to this app')
+    const { appId, email, role } = ($.data ?? {}) as Record<string, unknown>
+    let { userId } = ($.data ?? {}) as Record<string, unknown>
     const sys = db().asSystem()
+    const grade = async (who: unknown) => {
+      const data = role === undefined ? { appId, userId: who } : { appId, userId: who, role }
+      const verdict = await db().$checkWrite('appEditor', 'create', data)
+      if (!verdict.ok) throw new Forbidden(verdict.message ?? 'You may not add an editor to this app')
+      return data
+    }
+    // No account at an address is no invitation: the owner creates the account
+    // first, and the grant follows it. The gate is graded with the caller's own
+    // id first, so a caller who may not add an editor cannot use the answer to
+    // learn which addresses have accounts.
+    if (typeof email === 'string' && email && !userId) {
+      await grade(($.user as { id?: string } | undefined)?.id)
+      const found = await sys.user.findFirst({ where: { email: email.trim().toLowerCase() }, select: { id: true } })
+      if (!found) throw new NotFound(`No account has the address '${email}' — they need an account before they can edit a site`)
+      userId = found.id
+    }
+    if (typeof userId !== 'string' || !userId) throw new BadRequest('An editor is a person — name one with userId or email')
+    const data = await grade(userId)
     if (!await sys.user.findFirst({ where: { id: userId }, select: { id: true } })) throw new NotFound(`User '${userId}' not found`)
     return sys.appEditor.create({ data })
   },

@@ -13,7 +13,7 @@
 // Custom methods dispatch on the X-Service-Method HEADER, not a sub-path
 // (DECISIONS.md). `POST /servers/:id/drain` is a 404; the call is
 // `POST /servers/:id` with `X-Service-Method: drain`.
-//   events · reboot · drain · undrain · sync · setBackups · adopt · retireApp
+//   events · patchRun · drain · undrain · sync · setBackups · adopt · retireApp
 //   heartbeat — the outpost's, HMAC at the transport, exempted from sessionScope
 //
 // The wire contract is the SCHEMA's field names, because autoValidate strips
@@ -52,7 +52,8 @@ import type { AccountSend, ComputeConnector, MachineBackups } from '../../provid
 import { sendVia, mayReachOutpost } from '../../providers/compute/accounts.ts'
 import { DEPLOY_TIMEOUT_MS }     from '../../providers/executor.ts'
 import { mintEnrollToken, cloudInit, outpostUnpublished, OUTPOST_PORT } from '../../providers/compute/enrollment.ts'
-import { issueEnrollmentFor, refusePlaceholderKey, useHost, findHost } from '../../domain/host/host-machine.ts'
+import { issueEnrollmentFor, refusePlaceholderKey, useHost, findHost, hostServer } from '../../domain/host/host-machine.ts'
+import serverPatchJob from '../../jobs/server-patch.job.ts'
 import { LONG_RUNNING_KINDS, runtimeEdges, stampRestarts } from '../../domain/host/runtime.ts'
 import type { RuntimeEdge, RuntimeReading } from '../../domain/host/runtime.ts'
 import { env, localMachineRefusal } from '../../core/env.ts'
@@ -403,7 +404,7 @@ async function readIngress(target: string, serverName: string): Promise<LiveIngr
 }
 
 /**
- * Make a named move, then record it — the shape reboot/drain/undrain share.
+ * Make a named move, then record it — the shape drain/undrain share.
  *
  * The from-list and the level both live in `@@transitions(status, …)` on
  * `model Server`, so this function decides neither. What it used to do was
@@ -465,7 +466,9 @@ export default createService({
     // row names: an App gone with a reinstalled hub left its files behind.
     { method: 'archives', read: true, gate: LEVELS.ADMINISTRATOR },
     { method: 'discardArchive', input: 'ServerDiscardArchive', gate: LEVELS.ADMINISTRATOR },
-    'reboot', 'drain', 'undrain',
+    'drain', 'undrain',
+    // The one door to a reboot (`FJS-D2498`): drain's level, because it drains.
+    { method: 'patchRun', gate: LEVELS.ADMINISTRATOR },
     // `sync`, `catalog` and `reconcile` act on a machine or SPEND the
     // workspace's vendor token before any write, and a rate limit is per
     // token, so a viewer refreshing a picker is somebody else's failed
@@ -785,16 +788,37 @@ export default createService({
     }
   },
 
-  // ── reboot / drain / undrain ──────────────────────────────────────
+  // ── patchRun — POST /servers/:id  X-Service-Method: patchRun ────────
+  // Queue the patch run (`jobs/server-patch.job.ts`). There is no bare reboot:
+  // one moved the row to `pending`, the next heartbeat moved it back, and
+  // nothing rebooted (`FJS-4760`). A reboot is this run's step, after a drain.
+  async patchRun() {
+    const id     = $.id as string
+    const server = await getScoped('server', 'Server')
+    // Not by slug: any administrator may name a box `basecamp-host` (`FJS-3488`).
+    if ((await hostServer($.db.asSystem()))?.id === id)
+      throw new BadRequest(`'${server.name}' is the machine Basecamp runs on, and it is patched by hand: rebooting it stops the job that would finish the run (FJS-D2094). Upgrade and reboot it over SSH at a quiet hour.`)
+    if (server.status !== 'online')
+      throw new BadRequest(`'${server.name}' is ${server.status}. A patch run starts from online, because its first step is a drain.`)
+    const open = await db().maintenanceRun.findFirst({ where: { serverId: id, kind: 'patch', status: { in: ['pending', 'running'] } } })
+    if (open) throw new Conflict(`A patch run is already ${open.status} on '${server.name}'`)
+    if (!await outpostFor($.app, id))
+      throw new BadRequest(`No outpost is registered for '${server.name}'. An outpost registers itself on its first heartbeat.`)
+
+    const run = await db().maintenanceRun.create({
+      data: { serverId: id, kind: 'patch', requestedBy: actor(), status: 'pending' },
+    })
+    await $.app.jobs.dispatch(serverPatchJob, { runId: run.id, workspaceId: ws() }, { queue: 'fleet', priority: 5 })
+    await recordEvent(id, 'patchQueued', 'Patch run queued: drain, upgrade, reboot if required, undrain',
+      { run_id: run.id, requested_by: actor() })
+    return run
+  },
+
+  // ── drain / undrain ───────────────────────────────────────────────
   // Each names a move the schema declares. What is legal from where, and who
   // may make it, is `@@transitions` on `model Server` — there is no from-list
   // and no role hook here, because two statements of one rule is how the
   // browser's copy of these lists went stale.
-  reboot: () => transition({
-    name: 'reboot',
-    kind: 'rebootRequested', message: 'Reboot requested',
-  }),
-
   drain: () => transition({
     name: 'drain',
     kind: 'drainStarted', message: 'Server drain initiated',
@@ -1789,10 +1813,9 @@ export default createService({
       // an exemption, and it used to 401 every check-in.
       all:       [sessionScope({ except: ['heartbeat'] })],
       create:    [deriveSlug],
-      // reboot / drain / undrain carry NO role hook. Each is one named move
+      // drain / undrain carry NO role hook. Each is one named move
       // and the authority for it is `@gate(N)` on that move in the schema —
-      // drain and undrain at ADMINISTRATOR(5), reboot at the model's own
-      // update level. A hook here would be the same sentence twice, and the
+      // drain and undrain at ADMINISTRATOR(5). A hook here would be the same sentence twice, and the
       // one in the seed is the one `db/access.snapshot.md` can see.
       logEvent:  [internalOnly()],
       // Every step moves a machine or spends money, and the job is the only

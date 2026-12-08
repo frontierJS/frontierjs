@@ -2447,6 +2447,39 @@ try {
     await until(`!!document.querySelector('#server-apps a')`, v => v, 'the server screen never rendered from the list')
     const banner = await evaluate(`[...document.querySelectorAll('.alert-content')].map(e => e.textContent).join(' | ')`)
     check('the server screen opened from the list shows no error', !/before initialization/.test(banner), banner)
+
+    // ─── Remind me… — set from the record, listed with notifications, cancelled ──
+    console.log('\n  a reminder, set from a server and cancelled from /notifications/')
+    await click('.section-header [data-remind-open]')
+    await until(`!!document.querySelector('[data-remind-form]')`, v => v, 'Remind me… opened no form')
+    const prefilled = await evaluate(`document.querySelector('input[name="remind-note"]')?.value ?? ''`)
+    check('the note is prefilled from the record', prefilled === `Check ${host.name}`, prefilled)
+    await click('[data-remind-preset="tomorrow"]')
+    const remindAt = await until(`document.querySelector('input[name="remind-at"]')?.value ?? ''`, v => !!v,
+      'the Tomorrow 9:00 preset filled no time')
+    check('Tomorrow 9:00 reads 09:00 in the viewer\'s own zone', /T09:00$/.test(remindAt), remindAt)
+    await click('[data-remind-form] button[type="submit"]')
+    const said = await until(`document.querySelector('[data-remind-set]')?.textContent.trim() ?? ''`, v => !!v,
+      'setting the reminder neither confirmed nor said why: ' + await text('[data-remind-error]'))
+    check('the button reads Reminder set for … · Cancel', /^Reminder set for .+ ·\s*Cancel$/s.test(said), said)
+    const mine = (await apiGet('/reminders?$limit=100')).body?.data ?? []
+    const mineRow = mine.find(r => r.subjectId === host.id && !r.cancelledAt)
+    check('the API holds it, about this server, in the future',
+      !!mineRow && mineRow.subjectType === 'Server' && Date.parse(mineRow.at) > Date.now(), JSON.stringify(mineRow))
+    check('and the time sent is the UTC instant of 09:00 local',
+      !!mineRow && new Date(mineRow.at).getHours() === 9, mineRow?.at)
+
+    await goto('/notifications/')
+    const rowText = await until(`document.querySelector('#open-reminders [data-reminder]')?.textContent.trim() ?? ''`, v => !!v,
+      'the notifications screen listed no open reminder')
+    check('/notifications/ lists the open reminder with its note', rowText.includes(`Check ${host.name}`), rowText)
+    await click('#open-reminders [data-reminder-cancel]')
+    // The seed leaves the owner a reminder of their own, so the list is not empty afterwards.
+    await until(`[...document.querySelectorAll('#open-reminders [data-reminder]')].every(r => !r.textContent.includes(${JSON.stringify('Check ' + host.name)}))`,
+      v => v, 'Cancel left the reminder listed')
+    ok('Cancel takes it off the list')
+    const after = (await apiGet(`/reminders/${mineRow?.id}`)).body
+    check('and the row is stamped cancelled rather than deleted', !!after?.cancelledAt, JSON.stringify(after))
   }
 
   // ─── An enrolled machine can be enrolled again ─────────────────────────
@@ -2454,6 +2487,26 @@ try {
   // version (FJS-D1820), and the screen offered the command only to a machine
   // with no key. Enrolled through the real route, on a box no later section
   // deploys to: an enrolled row is one Basecamp sends commands to.
+  // Patch and reboot is drawn for an online machine and not for Basecamp's own
+  // (FJS-D2094). Looked at, never clicked: a click queues a real run.
+  console.log('\n  patch and reboot')
+  const patchable = ((await apiGet('/servers?$limit=100')).body?.data ?? []).find(s => s.status === 'online' && s.id !== host?.id)
+  check('the seed has an online machine that is not the host', !!patchable)
+  if (patchable) {
+    await goto(`/servers/${patchable.id}/`)
+    await until(`!!document.getElementById('server-actions')`, v => v, 'the server page never drew its actions')
+    await until(`!!document.getElementById('server-patch')`, v => v, 'an online machine offered no Patch and reboot')
+    check('the button is named for what it does',
+      (await evaluate(`document.getElementById('server-patch').textContent`)).includes('Patch and reboot'))
+    check('the patching card is drawn', await evaluate(`!!document.getElementById('server-patching')`))
+    check('there is no bare Reboot', await evaluate(`![...document.querySelectorAll('#server-actions button')].some(b => b.textContent.trim() === 'Reboot')`))
+  }
+  if (host) {
+    await goto(`/servers/${host.id}/`)
+    await until(`!!document.getElementById('server-actions')`, v => v, 'the host page never drew its actions')
+    await until(`!document.getElementById('server-patch')`, v => v, 'Basecamp\'s own machine offered Patch and reboot')
+  }
+
   console.log('\n  re-enrolling a machine')
   const spare = ((await apiGet('/servers?$limit=100')).body?.data ?? [])
     .find(s => !s.outpostPublicKey && !['online', 'destroyed'].includes(s.status) && s.id !== host?.id)
@@ -2718,6 +2771,99 @@ try {
     'turning push off never cleared the keys')
   check('turning it off clears the row', (await apiGet(`/apps/${gitApp.id}`)).body?.isDeployedOnPush === false)
 
+  // ─── Editors, and the way into /sites/ (FJS-D1230) ─────────────────────
+  // A static site built from git, made here: an earlier section deletes the
+  // seed's own first app, which is where the seed's Harbor Spa lived. The owner
+  // holds no grant on it, so the Edit site link is absent until one is added
+  // from the card.
+  console.log('\n  app detail — editors')
+  const madeSite = await apiPost('/apps', { environmentId: envId, name: 'Harbor Spa', slug: `harbor-spa-${process.pid}`,
+    kind: 'static', source: { kind: 'git', repo: 'git@forgejo.local:acme/harbor-spa.git', branch: 'main', path: 'site' } })
+  const harbor = madeSite.body
+  check('a static git site is made', madeSite.status < 300 && !!harbor?.id, JSON.stringify(madeSite).slice(0, 200))
+  const setSelect = (id, value) => evaluate(`(() => { const s = document.getElementById(${JSON.stringify(id)})
+    if (!s) throw new Error('no #${id}'); s.value = ${JSON.stringify(value)}
+    s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return s.value })()`)
+  const editorRows = () => evaluate(`[...document.querySelectorAll('#app-editors-list li')].map(li => li.textContent.replace(/\s+/g, ' ').trim())`)
+  await goto(`/apps/${harbor?.id}/`)
+  await until(`document.getElementById('app-editors') !== null`, v => v, 'a git static app drew no Editors card')
+  await until(`document.getElementById('app-editors-empty') !== null`, v => v, 'a site with no grants did not say so')
+  check('no Edit site link while the owner holds no grant',
+    await evaluate(`document.getElementById('app-edit-site') === null`))
+  const roleValue = (email) => evaluate(`[...document.querySelectorAll('#app-editors-list li')].find(li => li.textContent.includes(${JSON.stringify(email)}))?.querySelector('select')?.value`)
+  const adminControls = await evaluate(`['editor-role','editor-email','editor-member'].every(id => !document.getElementById(id)?.disabled)`)
+  check('the controls are live for an owner', adminControls)
+
+  // By member: the picker lists the workspace's members who hold no grant.
+  const pickable = await evaluate(`[...document.querySelectorAll('#editor-member option')].filter(o => o.value).map(o => ({ value: o.value, label: o.textContent.trim() }))`)
+  const member = pickable.find(o => !o.label.includes(EMAIL)) ?? pickable[0]
+  const memberEmail = member?.label.split('·').pop().trim()
+  check('the picker offers the workspace\'s members', pickable.length > 0 && !!memberEmail, JSON.stringify(pickable))
+  await setSelect('editor-member', member?.value)
+  await evaluate(`document.getElementById('editor-add-member').click()`)
+  await until(`[...document.querySelectorAll('#app-editors-list li')].some(li => li.textContent.includes(${JSON.stringify(memberEmail)}))`, v => v, 'adding a member drew no row')
+  check('a member is added with the default role', await roleValue(memberEmail) === 'edit')
+  check('the added member leaves the picker',
+    !(await evaluate(`[...document.querySelectorAll('#editor-member option')].some(o => o.value === ${JSON.stringify(member?.value)})`)))
+
+  // A client who belongs to no workspace, by the address of their account.
+  await fill({ 'editor-email': 'LEE@example.com' })
+  await evaluate(`document.getElementById('editor-add-email').click()`)
+  await until(`[...document.querySelectorAll('#app-editors-list li')].some(li => li.textContent.includes('Lee Carter'))`, v => v, `adding a client by email drew no row: ${await text('#app-editors-error')} / ${await evaluate(`document.getElementById('editor-email')?.tagName + ':' + document.getElementById('editor-email')?.value + ':' + document.getElementById('editor-add-email')?.disabled`)}`)
+  check('a client is found by address in any case, and shown by name and address',
+    (await evaluate(`[...document.querySelectorAll('#app-editors-list li')].find(li => li.textContent.includes('Lee Carter')).textContent.replace(/\\s+/g, ' ')`)).includes('lee@example.com'))
+
+  // By email: an address with no account is the server's sentence, not an invite.
+  await fill({ 'editor-email': 'nobody-here@example.com' })
+  await evaluate(`document.getElementById('editor-add-email').click()`)
+  const refused = await until(`document.getElementById('app-editors-error')?.textContent ?? ''`, t => t.length > 0, 'an unknown address showed no error')
+  check('an address no account has is refused in the server\'s words', /No account has the address 'nobody-here@example\.com'/.test(refused), refused)
+
+  // The owner adds themself by address, in capitals, as a publisher.
+  await setSelect('editor-role', 'publish')
+  await fill({ 'editor-email': EMAIL.toUpperCase() })
+  await evaluate(`document.getElementById('editor-add-email').click()`)
+  await until(`[...document.querySelectorAll('#app-editors-list li')].some(li => li.textContent.includes(${JSON.stringify(EMAIL)}))`, v => v, 'adding by email drew no row')
+  check('an address finds its account whatever its case, with the chosen role', await roleValue(EMAIL) === 'publish')
+  const grants = (await apiGet(`/appEditors?appId=${harbor.id}`)).body
+  const granted = (grants?.data ?? grants ?? [])
+  check('the API lists each grant with its narrow person',
+    granted.length === 3 && granted.every(g => g.user && Object.keys(g.user).sort().join() === 'avatarUrl,email,id,name,nickname'),
+    JSON.stringify(grants)?.slice(0, 400))
+
+  // The link follows the grant, on the app screen and on the project's row.
+  await until(`document.getElementById('app-edit-site') !== null`, v => v, 'a grant holder was offered no Edit site link')
+  check('Edit site points at the site editor', await evaluate(`document.getElementById('app-edit-site').getAttribute('href')`) === `/sites/${harbor.id}/`)
+  const harborFull = (await apiGet(`/apps/${harbor.id}`)).body
+  await goto(`/projects/${harborFull.environment.projectId}/?env=${harborFull.environment.slug}`)
+  await until(`document.getElementById('project-apps') !== null`, v => v, 'the project screen drew no apps table')
+  await until(`document.querySelector('#project-apps [data-edit-site="${harbor.id}"]') !== null`, v => v, 'the project row offered no Edit site link')
+  check('the project row links the site editor', await evaluate(`document.querySelector('#project-apps [data-edit-site="${harbor.id}"]').getAttribute('href')`) === `/sites/${harbor.id}/`)
+  check('and only for the app held',
+    await evaluate(`document.querySelectorAll('#project-apps [data-edit-site]').length`) === 1)
+
+  // Change a role and remove a grant.
+  await goto(`/apps/${harbor.id}/`)
+  await until(`document.querySelectorAll('#app-editors-list li').length >= 3`, v => v, 'the grants did not come back')
+  const leeRow = await evaluate(`[...document.querySelectorAll('#app-editors-list li')].find(li => li.textContent.includes('lee@example.com'))?.querySelector('select')?.id`)
+  await setSelect(leeRow, 'publish')
+  await until(`(() => { const li = [...document.querySelectorAll('#app-editors-list li')].find(li => li.textContent.includes('lee@example.com')); return li?.querySelector('select')?.value === 'publish' })()`, v => v, 'a role change did not stick')
+  const leeGrant = granted.find(g => g.user?.email === 'lee@example.com')
+  check('the role change reached the row', (await apiGet(`/appEditors/${leeGrant.id}`)).body?.role === 'publish')
+  await evaluate(`[...document.querySelectorAll('#app-editors-list li')].find(li => li.textContent.includes('lee@example.com')).querySelector('[id^=editor-remove-]').click()`)
+  await until(`[...document.querySelectorAll('[role=dialog]')].some(d => d.textContent.includes('Remove this editor?'))`, v => v, 'Remove asked nothing first')
+  await evaluate(`[...document.querySelectorAll('[role=dialog]')].find(d => d.textContent.includes('Remove this editor?')).querySelector('.cluster button:last-child').click()`)
+  await until(`![...document.querySelectorAll('#app-editors-list li')].some(li => li.textContent.includes('lee@example.com'))`, v => v, 'removing a grant left its row')
+  check('the removed grant is gone from the API', (await apiGet(`/appEditors/${leeGrant.id}`)).status === 404)
+
+  // A git app that is not a static site has no card.
+  const notSite = ((await apiGet('/apps')).body?.data ?? []).find(a => a.source?.kind === 'git' && a.kind !== 'static')
+  if (notSite) {
+    await goto(`/apps/${notSite.id}/`)
+    await until(`document.getElementById('app-status') !== null`, v => v, 'the non-static git app never rendered')
+    check('an app that is not a static site has no Editors card', await evaluate(`document.getElementById('app-editors') === null`))
+  } else console.log('  (no git app that is not static in the seed: the negative card case is not driven)')
+
   // ─── Creation ends in Connect your repository (FJS-D1558) ──────────────
   // The credentials are in the create's answer and nowhere else, so the form
   // gives way to one panel that shows the deploy key and the webhook once.
@@ -2831,24 +2977,24 @@ try {
   check('Connect on an App whose push is on leaves its hook and says so', /already on, so its webhook was left as it is/.test(prodSays), prodSays)
 
   // ─── The door each release came through ────────────────────────────────
-  // Nothing else on a row tells a laptop build from a push, so the overview's
+  // Nothing else on a row tells a build from a computer from a push, so the overview's
   // notice and the Releases tab both read the trigger; the seed draws it.
   console.log('\n  app detail — the door on each release')
-  let laptopApp = null
+  let computerApp = null
   for (const a of (await apiGet('/apps?$limit=200')).body?.data ?? []) {
     const full = (await apiGet(`/apps/${a.id}`)).body
-    if (full?.recent_deployments?.find(d => d.status === 'success')?.trigger === 'laptop') { laptopApp = full; break }
+    if (full?.recent_deployments?.find(d => d.status === 'success')?.trigger === 'laptop') { computerApp = full; break }
   }
-  check('the seed has an app whose live release is a laptop build', !!laptopApp)
-  await goto(`/apps/${laptopApp?.id}/`)
-  await until(`!!document.getElementById('app-live-build')`, v => v, 'the overview never said a laptop build is live')
+  check('the seed has an app whose live release is a build from a computer', !!computerApp)
+  await goto(`/apps/${computerApp?.id}/`)
+  await until(`!!document.getElementById('app-live-build')`, v => v, 'the overview never said a build from a computer is live')
   const liveNote = await text('#app-live-build')
-  check('the overview says a laptop build is live, and what replaces it',
-    /laptop build is live/.test(liveNote) && (laptopApp?.source?.kind !== 'git' || /next push/.test(liveNote)), liveNote)
+  check('the overview says a build from a computer is live, and what replaces it',
+    /build from a computer is live/.test(liveNote) && (computerApp?.source?.kind !== 'git' || /next push/.test(liveNote)), liveNote)
   await evaluate(`[...document.querySelectorAll('#app-tabs [role=tab]')].find(b => b.textContent.trim() === 'releases').click()`)
   const doors = await until(`[...document.querySelectorAll('#app-releases tbody tr')].map(tr => tr.children[4]?.textContent.trim() ?? '')`,
     v => v.length > 0, 'the Releases tab never listed rows')
-  const expectedDoors = (laptopApp?.recent_deployments ?? []).map(d => d.trigger)
+  const expectedDoors = (computerApp?.recent_deployments ?? []).map(d => d.trigger === 'laptop' ? 'computer' : d.trigger)
   check('the Releases tab names each row\'s door',
     doors.length === expectedDoors.length && doors.every((t, i) => t.startsWith(expectedDoors[i])), JSON.stringify(doors))
 

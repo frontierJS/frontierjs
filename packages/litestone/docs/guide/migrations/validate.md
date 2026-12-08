@@ -43,6 +43,5 @@ litestone validate    # lists Place 1: addr.zip is required, exits 1
 - A model where every row fails is a rule to fix; a model where some fail is data to fix
 - It runs no write, and reads through `asSystem()` so gated models are checked too
 - An empty database is reported as not checked, never as a pass
-- `jsonl` and `trail` models are skipped by name
 
 **In depth:** [validate](../../validate.md), [§ Two findings](../../validate.md#two-findings-because-they-want-different-answers), [§ Usage](../../validate.md#usage)

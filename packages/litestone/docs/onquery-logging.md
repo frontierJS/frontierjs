@@ -2,15 +2,16 @@
 
 `onQuery` sees every ORM verb Litestone runs, and each include's own query. Use it for slow-query detection, telemetry, per-actor audit trails, and debugging.
 
-It does not see the statements around a verb: the `@sequence` counter upsert, the audit trail's writes and `BEGIN`/`COMMIT` never fire it, so a count of its events is a count of verbs. To count what SQLite executed, wrap the engine (`bench/engine-count.mjs`).
+It does not see the statements around a verb: the `@sequence` counter upsert and `BEGIN`/`COMMIT` never fire it. A trail write is an ordinary `create` on the trail's model, so it fires it with `system: true`, one per audited write. To count what SQLite executed, wrap the engine (`bench/engine-count.mjs`).
 
 The examples on this page use this schema:
 
 ```lite
 database audit {
   path   "./audit.db"
-  driver trail
+  model  AuditTrail
 }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id     Int    @id

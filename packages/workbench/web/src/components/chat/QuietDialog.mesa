@@ -1,6 +1,6 @@
 <script>
   // components/chat/QuietDialog.mesa -- the reader's quiet hours: the days, the window and the
-  // zone it is read in, kept in `quietSchedules` (one row, local to this laptop). A window
+  // zone it is read in, kept in `quietSchedules` (one row, local to this computer). A window
   // whose end is before its start runs past midnight. The API reads it before a phone push
   // (domain/chat/notice.ts) and the page before a desktop notification (DesktopNotices.mesa).
   import { quietSchedules } from '../../resources/QuietSchedule.mesa'

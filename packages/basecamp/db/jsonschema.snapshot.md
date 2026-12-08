@@ -14,7 +14,7 @@ model. Doc comments (`description`) are omitted: they are prose, they are long,
 and no reader branches on them.
 
 ```
-186 definitions · 79 models · 1 view · 45 types · 61 enums · 0 other
+188 definitions · 80 models · 1 view · 46 types · 61 enums · 0 other
 ```
 
 ## Definitions
@@ -103,6 +103,7 @@ disappears from here is a reference that resolves to nothing in a browser.
 | `DependencyUse` | model |
 | `HubConfig` | model |
 | `Notification` | model |
+| `Reminder` | model |
 | `NotificationPreference` | model |
 | `fleetByProvider` | view |
 | `VerificationPurpose` | enum |
@@ -173,6 +174,7 @@ disappears from here is a reference that resolves to nothing in a browser.
 | `FlagChange` | type |
 | `WorkspaceMemberAdd` | type |
 | `WorkspaceMemberRole` | type |
+| `AppEditorAdd` | type |
 | `PackageUpgrade` | type |
 | `TileAdd` | type |
 | `TileUpdate` | type |
@@ -234,7 +236,7 @@ validates, and a select that silently drops an option.
 - `SecretKind` — `sshKey`, `providerKey`, `registryAuth`, `tlsCert`, `notification`, `backup`, `generic`
 - `ServerStatus` — `pending`, `provisioning`, `installing`, `online`, `unreachable`, `draining`, `stopped`, `destroying`, `destroyed`
 - `ServerRole` — `general`, `build`, `database`, `gateway`, `worker`
-- `ServerEventKind` — `created`, `removed`, `rebootRequested`, `drainStarted`, `drainCancelled`, `provisionRequested`, `provisionCreated`, `provisionReady`, `provisionTimeout`, `destroyRequested`, `destroyFinished`, `enrollmentIssued`, `syncRequested`, `statusSynced`, `statusSyncIgnored`, `syncFailed`, `syncNoAccount`, `syncUnsupported`, `syncUnrecognized`, `backupsReadFailed`, `backupsSet`, `backupsRestored`, `backupsRestoreFailed`, `adopted`, `cameOnline`, `unreachable`, `rebooted`, `containerCrashLooping`, `containerRecovered`, `unitFailed`, `unitRestored`, `recipeRan`, `recipeFailed`, `cleanupQueued`, `cleanupRan`, `cleanupFailed`, `volumeRemoved`, `volumesPruned`, `appRetired`, `archiveDiscarded`, `postureFailed`, `postureRestored`
+- `ServerEventKind` — `created`, `removed`, `drainStarted`, `drainCancelled`, `provisionRequested`, `provisionCreated`, `provisionReady`, `provisionTimeout`, `destroyRequested`, `destroyFinished`, `enrollmentIssued`, `syncRequested`, `statusSynced`, `statusSyncIgnored`, `syncFailed`, `syncNoAccount`, `syncUnsupported`, `syncUnrecognized`, `backupsReadFailed`, `backupsSet`, `backupsRestored`, `backupsRestoreFailed`, `adopted`, `cameOnline`, `unreachable`, `rebooted`, `containerCrashLooping`, `containerRecovered`, `unitFailed`, `unitRestored`, `recipeRan`, `recipeFailed`, `cleanupQueued`, `cleanupRan`, `cleanupFailed`, `patchQueued`, `patchUpgraded`, `patchRebooting`, `patchFailed`, `patchFinished`, `volumeRemoved`, `volumesPruned`, `appRetired`, `archiveDiscarded`, `postureFailed`, `postureRestored`
 - `ProviderKind` — `custom`, `hetzner`, `digitalocean`, `cloudflare`, `github`, `anthropic`
 - `ComputeProvider` — `custom`, `hetzner`, `digitalocean`
 - `MachineBackupPlan` — `daily`, `weekly`
@@ -274,10 +276,10 @@ validates, and a select that silently drops an option.
 - `DrillKind` — `manual`, `scheduled`
 - `DependencyKind` — `dependency`, `dev`, `peer`, `optional`
 - `NotificationContext` — `Deployment`, `Alert`, `JobRun`, `Server`, `Workspace`, `Monitor`, `App`
-- `NotificationKind` — `DeploySuccess`, `DeployFailed`, `AlertFiring`, `AlertResolved`, `ServerUnreachable`, `MonitorDown`, `MonitorUp`, `PostureFailed`, `HubPostureFailed`, `DependencyVulnerable`, `MemberJoined`, `JobFailed`, `WeeklyDigest`, `ReplicaFound`, `MonitorCertExpiring`, `AppBackupFailed`, `AppCrashed`
+- `NotificationKind` — `DeploySuccess`, `DeployFailed`, `AlertFiring`, `AlertResolved`, `ServerUnreachable`, `MonitorDown`, `MonitorUp`, `PostureFailed`, `HubPostureFailed`, `DependencyVulnerable`, `MemberJoined`, `JobFailed`, `WeeklyDigest`, `ReplicaFound`, `MonitorCertExpiring`, `AppBackupFailed`, `AppCrashed`, `Reminder`
 - `VolumeKind` — `volume`, `bind`
 - `EditorRole` — `edit`, `publish`
-- `Capability` — `Environment.create`, `Environment.delete`, `Environment.update`, `Server.create`, `Server.delete`, `Server.destroy`, `Server.drain`, `Server.provision`, `Server.reboot`, `Server.undrain`, `Server.update`, `Variable.create`, `Variable.delete`, `Variable.update`
+- `Capability` — `Environment.create`, `Environment.delete`, `Environment.update`, `Server.create`, `Server.delete`, `Server.destroy`, `Server.drain`, `Server.provision`, `Server.undrain`, `Server.update`, `Variable.create`, `Variable.delete`, `Variable.update`
 
 ## Models
 
@@ -764,8 +766,8 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 - relation `volumes` — hasMany `Volume`
 - relation `appServers` — hasMany `AppServer`
 - relation `serverNetworks` — hasMany `ServerNetwork`
-- transitions on `status` — `reboot`: online|unreachable → pending · `drain`: online → draining @5 · `undrain`: draining → online @5 · `provision`: pending → provisioning @5 · `destroy`: pending|provisioning|installing|online|unreachable|draining|stopped → destroying @5 · `checkIn`: pending|installing|unreachable → online @system · `loseContact`: online → unreachable @system · `reportProvisioned`: provisioning → installing @system @5 · `reportRunning`: pending|provisioning|installing|unreachable|stopped → online @system @5 · `reportStopped`: pending|provisioning|installing|online|unreachable|draining → stopped @system @5 · `reportRebuilding`: pending|installing|online|unreachable|draining|stopped → provisioning @system @5 · `reportDestroyed`: destroying → destroyed @system @5
-- capabilities — `Server.create` · `Server.update` · `Server.delete` · `Server.reboot` · `Server.drain` · `Server.undrain` · `Server.provision` · `Server.destroy` · read is not graded
+- transitions on `status` — `drain`: online → draining @5 · `undrain`: draining → online @5 · `provision`: pending → provisioning @5 · `destroy`: pending|provisioning|installing|online|unreachable|draining|stopped → destroying @5 · `checkIn`: pending|installing|unreachable → online @system · `loseContact`: online → unreachable @system · `reportProvisioned`: provisioning → installing @system @5 · `reportRunning`: pending|provisioning|installing|unreachable|stopped → online @system @5 · `reportStopped`: pending|provisioning|installing|online|unreachable|draining → stopped @system @5 · `reportRebuilding`: pending|installing|online|unreachable|draining|stopped → provisioning @system @5 · `reportDestroyed`: destroying → destroyed @system @5
+- capabilities — `Server.create` · `Server.update` · `Server.delete` · `Server.drain` · `Server.undrain` · `Server.provision` · `Server.destroy` · read is not graded
 
 | Field | Type | Required | Label | Rules | Messages |
 | --- | --- | --- | --- | --- | --- |
@@ -1969,6 +1971,26 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 
 **On create**: required — `userId`, `type`, `data` · not accepted — `id`
 
+### `Reminder`
+
+- gate `read:2 create:2 update:2 delete:8` · closed (`additionalProperties: false`)
+- relation `workspace` — belongsTo `Workspace` via `workspaceId` · on delete Cascade
+- relation `user` — belongsTo `User` via `userId` · on delete Cascade
+
+| Field | Type | Required | Label | Rules | Messages |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `string` | — | — | — | — |
+| `workspaceId` | `string` | — | — | `x-litestone-kind` | — |
+| `userId` | `string` | — | — | `x-litestone-kind` | — |
+| `subjectType` | `NotificationContext`? | — | — | — | — |
+| `subjectId` | `string`? | — | — | — | — |
+| `note` | `string` | yes | — | `minLength: 1` `maxLength: 500` `x-transforms` | — |
+| `at` | `string` | yes | — | `format: "date-time"` | — |
+| `firedAt` | `string`? | — | — | `format: "date-time"` `x-litestone-kind` | — |
+| `cancelledAt` | `string`? | — | — | `format: "date-time"` | — |
+
+**On create**: required — `note`, `at` · not accepted — `id`
+
 ### `NotificationPreference`
 
 - gate `read:1 create:1 update:1 delete:1` · closed (`additionalProperties: false`)
@@ -2080,6 +2102,19 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 
 **On create**: required — `userId`, `role`
 
+### `AppEditorAdd`
+
+- closed (`additionalProperties: false`)
+
+| Field | Type | Required | Label | Rules | Messages |
+| --- | --- | --- | --- | --- | --- |
+| `appId` | `string` | yes | — | — | — |
+| `userId` | `string`? | — | — | — | — |
+| `email` | `string`? | — | — | `format: "email"` `x-transforms` | — |
+| `role` | `EditorRole`? | — | — | — | — |
+
+**On create**: required — `appId`
+
 ### `PackageUpgrade`
 
 - closed (`additionalProperties: false`)
@@ -2087,10 +2122,10 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | Field | Type | Required | Label | Rules | Messages |
 | --- | --- | --- | --- | --- | --- |
 | `package` | `string` | yes | — | — | — |
-| `from` | `string` | yes | — | — | — |
+| `from` | `string`? | — | — | — | — |
 | `to` | `string` | yes | — | — | — |
 
-**On create**: required — `package`, `from`, `to`
+**On create**: required — `package`, `to`
 
 ### `TileAdd`
 

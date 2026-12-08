@@ -437,6 +437,22 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
         pruneVolumes(names?: any[]): Promise<{
             removed: any[];
         }>;
+        upgrade(): Promise<{
+            error?: string;
+            upgrades: {
+                package: string;
+                from: string;
+                to: any;
+            }[];
+            planned: number;
+            reboot_required: boolean;
+            reboot_since: string;
+            reboot_pkgs: string[];
+        }>;
+        reboot(): Promise<{
+            rebooting: boolean;
+            in_seconds: number;
+        }>;
         posture(): Promise<{
             at: string;
             readings: {

@@ -175,6 +175,8 @@ const EOL: Record<string, string> = {
 }
 
 const REBOOT_GRACE_DAYS = 7
+// A pending reboot this old is a kernel fix nobody has run for a fortnight.
+export const REBOOT_HIGH_DAYS = 2 * REBOOT_GRACE_DAYS
 const CERT_WARN_DAYS    = 30
 // `systemd-analyze security` scores 0 (locked down) to 10; above 7 it says EXPOSED.
 const SANDBOX_MAX       = 7
@@ -184,7 +186,8 @@ const series = (kernel: string) => /^(\d+\.\d+)/.exec(kernel)?.[1] ?? kernel
 
 const days = (ms: number) => Math.floor(ms / 86_400_000)
 
-type Grade = { ok: ControlState; message: string; fix?: string }
+// `severity` is a grade that climbs with age; the control's own is the floor.
+type Grade = { ok: ControlState; message: string; fix?: string; severity?: Severity }
 const unknown = (why: string, fix?: string): Grade => ({ ok: 'unknown', message: why, ...(fix ? { fix } : {}) })
 
 /**
@@ -286,7 +289,7 @@ const CONTROLS: { id: string; group: string; severity: Severity; hardenedAtInsta
       : { ok: false, message: 'Automatic security updates are off' }
   } },
 
-  { id: 'patch.reboot-pending', group: 'patching', severity: 'medium', fix: 'Reboot the machine at a quiet hour', grade: (r, _d, now) => {
+  { id: 'patch.reboot-pending', group: 'patching', severity: 'medium', fix: 'Run Patch and reboot from the server page at a quiet hour', grade: (r, _d, now) => {
     if (!r.reboot) return unknown('reboot-required could not be read')
     if (!r.reboot.required) return { ok: true, message: 'No reboot required' }
 
@@ -306,9 +309,10 @@ const CONTROLS: { id: string; group: string; severity: Severity; hardenedAtInsta
     const since = r.reboot.since ? Date.parse(r.reboot.since) : NaN
     if (!Number.isFinite(since)) return unknown('A reboot is required and when it became required could not be read')
     const age = days(now - since)
-    return age < REBOOT_GRACE_DAYS
-      ? { ok: true,  message: `Reboot required for ${age} day(s)` }
-      : { ok: false, message: `Reboot required for ${age} days` }
+    if (age < REBOOT_GRACE_DAYS) return { ok: true, message: `Reboot required for ${age} day(s)` }
+    return age < REBOOT_HIGH_DAYS
+      ? { ok: false, message: `Reboot required for ${age} days` }
+      : { ok: false, message: `Reboot required for ${age} days`, severity: 'high' }
   } },
 
   { id: 'os.eol', group: 'os', severity: 'medium', fix: 'Run do-release-upgrade on the machine, or provision a new one and move its apps there', grade: (r, _d, now) => {

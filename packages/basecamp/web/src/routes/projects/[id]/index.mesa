@@ -7,6 +7,7 @@ title: Project
   import { messageFor } from '../../../lib/errors.js'
   import { environments } from '../../../resources/Environment.mesa'
   import { apps } from '../../../resources/App.mesa'
+  import { editableSiteIds } from '../../../resources/Draft.mesa'
   import Alert    from '@frontierjs/ui/components/feedback/Alert.mesa'
   import Button   from '@frontierjs/ui/components/forms/Button.mesa'
   import Select   from '@frontierjs/ui/components/forms/Select.mesa'
@@ -66,6 +67,10 @@ title: Project
   // Environment, so "the api app" across environments is the rows sharing a
   // slug; a slug that differs between environments shows as two apps.
   const appList = apps.tethered({ state: 'local', composed: true, where: { projectId: page.params.id } })
+
+  // The apps whose site the caller holds a grant on, each row's "Edit site".
+  let editableIds = new Set()
+  editableSiteIds().then(ids => editableIds = ids)
 
   // Production first: it is the environment a person opening a project most
   // often means. The selection is `?env=<slug>`, so a link carries it.
@@ -241,7 +246,12 @@ title: Project
             {#snippet row(group)}
               <tr>
                 {#if group.byEnv[env.id]}
-                  <td><a href={`/apps/${group.byEnv[env.id].id}/`}>{group.byEnv[env.id].name}</a></td>
+                  <td>
+                    <a href={`/apps/${group.byEnv[env.id].id}/`}>{group.byEnv[env.id].name}</a>
+                    {#if editableIds.has(group.byEnv[env.id].id)}
+                      <a class="text-sm" href={`/sites/${group.byEnv[env.id].id}/`} data-edit-site={group.byEnv[env.id].id}>Edit site</a>
+                    {/if}
+                  </td>
                   <td><code>{group.byEnv[env.id].kind}</code></td>
                   <td>
                     <span class="pill" class:success={group.byEnv[env.id].status === 'running'}

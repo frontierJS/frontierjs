@@ -49,8 +49,9 @@ discriminated on `AccessDeniedError`, not on the wording of the message — beca
 validation failure has no such retry.
 
 Each click seeds the generator from a counter, so rows differ and known field names
-draw real words (`omar.lindqvist734001@example.org`) rather than filler. Hidden on
-`jsonl`/`trail` models, and refused by name at the endpoint too; `--readonly` blocks
+draw real words (`omar.lindqvist734001@example.org`) rather than filler. Hidden on a
+model with no SQLite table (only the parked `jsonl`/`trail` drivers make one, `FJS-D936`),
+and refused by name at the endpoint too; `--readonly` blocks
 it like every other mutating control.
 
 #### Pinning a parent
@@ -373,8 +374,8 @@ file size for a lookup that stops being a table scan.
 
 Per-database health, from `GET /api/stats`: file size, page size and page count,
 freelist pages, whether WAL mode and foreign keys are on, table and index counts,
-rows per table (live and soft-deleted apart). A `jsonl` or `trail` database reports
-its file size alone.
+rows per table (live and soft-deleted apart). A parked `jsonl` or `trail` database
+(`FJS-D936`) reports its file size alone.
 
 **Maintenance** sits on the same panel, one button each: backup (`VACUUM INTO`),
 vacuum, a bounded `ANALYZE`, WAL checkpoint and truncate, `PRAGMA quick_check`,

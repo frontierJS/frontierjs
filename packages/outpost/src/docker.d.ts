@@ -665,7 +665,7 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
     }>;
 };
 /** `hostFiles` is the box a Basecamp runs on only (`config.js` § hostFiles). */
-export function createInspector({ run, hostFiles, appsDir, releases, exclusive }?: {
+export function createInspector({ run, hostFiles, appsDir, releases, exclusive, uid, patching }?: {
     run?: typeof spawnRun;
     hostFiles?: any;
     appsDir?: string;
@@ -704,6 +704,8 @@ export function createInspector({ run, hostFiles, appsDir, releases, exclusive }
         drop(appId: any, drop: any): any[];
     };
     exclusive?: (_appId: any, fn: any) => any;
+    uid?: () => number;
+    patching?: boolean;
 }): {
     volumes(): Promise<{
         name: any;
@@ -795,6 +797,31 @@ export function createInspector({ run, hostFiles, appsDir, releases, exclusive }
     }>;
     pruneVolumes(names?: any[]): Promise<{
         removed: any[];
+    }>;
+    /**
+     * The patch run's upgrade. Answers what MOVED, read back from dpkg after
+     * the upgrade rather than taken from the plan, because a run that failed
+     * halfway still changed the packages it got to, and those are what the
+     * next incident asks about. A failed upgrade answers `error` beside them
+     * instead of throwing them away.
+     */
+    upgrade(): Promise<{
+        error?: string;
+        upgrades: {
+            package: string;
+            from: string;
+            to: any;
+        }[];
+        planned: number;
+        reboot_required: boolean;
+        reboot_since: string;
+        reboot_pkgs: string[];
+    }>;
+    /** Scheduled, then answered: the manager reboots the box a few seconds
+     *  after this reply has left. */
+    reboot(): Promise<{
+        rebooting: boolean;
+        in_seconds: number;
     }>;
     /** The box's defenses, read and not graded — see § posture above. */
     posture(): Promise<{

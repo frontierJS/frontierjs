@@ -3,7 +3,7 @@
  * --dry` as a child. The child's HOME is an empty temp directory, so it holds
  * no cloud token and no ssh key and cannot buy anything even if `--dry` were
  * broken; what it prints there is the refusal the page would show. Logs go to a
- * temp directory and `basecamps.json` is a temp one, never the laptop's.
+ * temp directory and `basecamps.json` is a temp one, never the computer's.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'

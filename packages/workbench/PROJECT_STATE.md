@@ -8,7 +8,7 @@ has moved out of Basecamp, and the desktop shell is how the owner opens it
 
 - Screens under `web/src/routes/`: home, workbench (Claude Code chats per
   pinned checkout), terminal, atlas (the registers, Decide), messages (the
-  Mattermost mirror), notifications, capture, git-activity, laptop, servers,
+  Mattermost mirror), notifications, capture, git-activity, computer, servers,
   basecamps, charter, recommended-services, settings.
 - Providers `bc3` (37signals Basecamp, `FJS-D2265`) and `chat` (the Mattermost
   sync into the Messages mirror models).

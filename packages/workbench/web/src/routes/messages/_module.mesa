@@ -59,8 +59,8 @@
 {:else}
   <div class="chat-unlinked" data-messages-unlinked>
     <EmptyState title="Messages is not linked">
-      Paste your Mattermost personal access token under Services on the Laptop screen to read and write the team's channels from here.
-      {#snippet action()}<Button href="/laptop/#services">Open Laptop</Button>{/snippet}
+      Paste your Mattermost personal access token under Services on the Computer screen to read and write the team's channels from here.
+      {#snippet action()}<Button href="/computer/#services">Open Computer</Button>{/snippet}
     </EmptyState>
   </div>
 {/if}

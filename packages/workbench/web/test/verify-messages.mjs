@@ -13,7 +13,7 @@
 //
 // What only this can ask: that the pages COMPILE (a .mesa error can be silent in
 // a loader, so the proof is the page rendering with zero console errors), that a
-// token pasted on /laptop/ links the member, that a post another person makes on
+// token pasted on /computer/ links the member, that a post another person makes on
 // the server arrives over /ws without a reload, and that a channel that is not
 // open grows an unread pill the sync computed.
 
@@ -213,7 +213,7 @@ const poll = async (fn, ms = 15_000) => { const end = Date.now() + ms; while (Da
 const pillOf = id => textOf(`[data-chat-sidebar] [data-channel="${id}"] .chat-pill`)
 
 try {
-  console.log('\n  Sign in, and link a member on /laptop/')
+  console.log('\n  Sign in, and link a member on /computer/')
   await goto('/login/')
   await until(`!!document.getElementById('key')`, v => v, 'the sign-in form never rendered')
   await fillSel('#key', KEY)
@@ -224,10 +224,10 @@ try {
   await goto('/messages/')
   await until(`!!document.querySelector('[data-messages-unlinked]')`, v => v, 'an unlinked member never saw the prompt')
   const prompt = await textOf('[data-messages-unlinked]')
-  check('an unlinked member sees a prompt that points to Laptop', /Laptop/.test(prompt ?? ''), prompt)
+  check('an unlinked member sees a prompt that points to Computer', /Computer/.test(prompt ?? ''), prompt)
 
-  await goto('/laptop/')
-  await until(`!!document.querySelector('[role=tab]')`, v => v, 'the Laptop tabs never rendered')
+  await goto('/computer/')
+  await until(`!!document.querySelector('[role=tab]')`, v => v, 'the Computer tabs never rendered')
   await clickText('[role=tab]', 'Services')
   await until(`!!document.querySelector('[data-link]')`, v => v, 'the Messages card never rendered')
   await until(`!!document.querySelector('input[aria-label="Team chat personal access token"]')`, v => v, 'the card never offered the token box', 15_000)
@@ -461,6 +461,27 @@ try {
   await until(`!document.querySelector('[data-post="${P}"] [data-post-pinned]')`, v => v, 'Unpin never took the flag off', 15_000)
   await until(`document.querySelector('[data-room-pin-count]')?.textContent.trim()`, t => t === '0', 'the pin count never went to 0', 15_000)
   check('the sink no longer lists it as pinned', !(await sinkCall(`/channels/${ids.open}/pinned`, tokens.alice)).json?.posts?.[P])
+
+  // ── Channel header: any member edits it (FJS-D2481); alice is not a channel admin ──
+  console.log('\n  Channel header')
+  const headerOn = async () => (await sinkCall(`/teams/${ids.team}/channels`, tokens.alice)).json?.find?.(c => c.id === ids.open)?.header ?? null
+  const MEET = 'https://example.com/meet'
+  await menuPick('[data-room-header]', '[data-room-menu]', 'Edit header')
+  await until(`!!document.querySelector('[data-header-dialog] textarea')`, v => v, 'Edit header never opened its dialog')
+  await fillSel('[data-header-dialog] textarea', `[Meet](${MEET}) | 512-555-0100`)
+  await click('[data-header-dialog] button[type=submit]')
+  check('the sink holds the header a member wrote', await poll(async () => (await headerOn()) === `[Meet](${MEET}) | 512-555-0100`), await headerOn())
+  await until(`!!document.querySelector('[data-room-topic] a[href="${MEET}"]')`, v => v, 'the header never drew its link', 15_000)
+  check('the header draws as Markdown beside the name', /Meet \| 512-555-0100/.test(await textOf('[data-room-topic]') ?? ''), await textOf('[data-room-topic]'))
+  await sinkCall(`/channels/${ids.open}/patch`, tokens.bob, { method: 'PUT', body: { header: 'Stand up at 9' } })
+  await until(`document.querySelector('[data-room-topic]')?.textContent.trim()`, t => t === 'Stand up at 9', 'a header set on another client never arrived', 15_000)
+  ok('a header set on another client arrives without a reload')
+  await menuPick('[data-room-header]', '[data-room-menu]', 'Edit header')
+  await until(`document.querySelector('[data-header-dialog] textarea')?.value`, v => v === 'Stand up at 9', 'the dialog never opened on the current header')
+  await fillSel('[data-header-dialog] textarea', '')
+  await click('[data-header-dialog] button[type=submit]')
+  await until(`!document.querySelector('[data-room-topic]')`, v => v, 'clearing the header never took it off', 15_000)
+  check('an emptied header clears it on the sink', await poll(async () => (await headerOn()) === ''), await headerOn())
 
   // ── Reactions ──
   console.log('\n  Reactions')
@@ -1044,7 +1065,7 @@ try {
   }
 
   // ── Phase 3, slice F: the extras that live only in Workbench ──
-  // Scheduled posts, groups and quiet hours are rows on this laptop. "The scheduled post is
+  // Scheduled posts, groups and quiet hours are rows on this computer. "The scheduled post is
   // sent" is asserted on the row and the page, not by waiting for the API's minute job:
   // api/test/verify-chat.ts runs `sendDue` itself, and here a row is moved to sent or failed
   // in the scratch chat.db to see how the page draws each.
@@ -1159,7 +1180,7 @@ try {
   await until(`location.pathname`, p => p === '/messages/scheduled/', 'the sidebar entry never opened Scheduled')
   await until(`document.querySelectorAll('[data-scheduled-row]').length`, n => n >= 2, 'the page never listed both rows', 20_000)
   check('Scheduled lists the rows under a Scheduled heading, soonest first, each with its room, time and text', await evaluate(`(() => { const rows = [...document.querySelectorAll('[data-scheduled-group="scheduled"] [data-scheduled-row]')]; return rows.length === 2 && rows[0].dataset.scheduledRow === '${first?.id}' && rows.every(r => /^#/.test(r.querySelector('[data-scheduled-where]').textContent.trim()) && r.querySelector('[data-scheduled-when]').textContent.trim().length > 4) && /${later}/.test(rows[0].querySelector('[data-scheduled-body]').textContent) })()`))
-  check('the page says scheduled posts live on this laptop and send only while Workbench runs', /on this laptop and send only while Workbench is running/.test(await textOf('[data-scheduled-note]') ?? ''), await textOf('[data-scheduled-note]'))
+  check('the page says scheduled posts live on this computer and send only while Workbench runs', /on this computer and send only while Workbench is running/.test(await textOf('[data-scheduled-note]') ?? ''), await textOf('[data-scheduled-note]'))
   check('there is no Send now (the API refuses a past time)', !(await exists('[data-scheduled-row] [data-send-now]')) && !/Send now/.test(await textOf('[data-scheduled]')))
   const rowOf = (id) => `[data-scheduled-row="${id}"]`
   await click(`${rowOf(first.id)} [data-scheduled-edit-open]`)
@@ -1458,10 +1479,10 @@ try {
 
   console.log('\n  A post as a Basecamp to-do')
   {
-  // The grant is the owner's, made once on the Laptop screen: the sink's authorize approves at once,
+  // The grant is the owner's, made once on the Computer screen: the sink's authorize approves at once,
   // and its redirect is the browser's trip back to the API's /todos-connected.
-  await goto('/laptop/')
-  await until(`!!document.querySelector('[role=tab]')`, v => v, 'the Laptop tabs never rendered')
+  await goto('/computer/')
+  await until(`!!document.querySelector('[role=tab]')`, v => v, 'the Computer tabs never rendered')
   await clickText('[role=tab]', 'Services')
   await until(`document.querySelector('[data-todos]')?.dataset.todos ?? null`, v => v === 'off', 'the Basecamp card never rendered unconnected', 15_000)
   await clickText('[data-todos] button', 'Connect Basecamp')

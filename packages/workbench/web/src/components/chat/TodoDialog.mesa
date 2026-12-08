@@ -25,7 +25,7 @@
 
   // A 503 is Basecamp never connected; a refused call that names auth_failed is a grant Basecamp ended.
   const unconnected = (e) => (e.code ?? e.status) === 503 || /not connected|auth_failed/.test(e.message)
-  const said = (e) => unconnected(e) ? 'Basecamp is not connected. Connect Basecamp on the Laptop screen (Services).' : e.message
+  const said = (e) => unconnected(e) ? 'Basecamp is not connected. Connect Basecamp on the Computer screen (Services).' : e.message
   const fail = (e) => { error = said(e); loading = false }
   const last = lastTodoPlace()
   const pick = (rows, id) => String((rows.find(r => r.id === id) ?? rows[0])?.id ?? '')

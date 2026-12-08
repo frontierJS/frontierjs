@@ -64,7 +64,7 @@ table `channel` · db `chat` · gate `3.3.3.3`
 @@allow(create, true)
 @@allow(delete, members.some(profileExternalId == auth().profileExternalId && isAdmin))
 @@allow(read, type == 'open' || members.some(profileExternalId == auth().profileExternalId))
-@@allow(update, members.some(profileExternalId == auth().profileExternalId && isAdmin))
+@@allow(update, members.some(profileExternalId == auth().profileExternalId))
 ```
 
 ### `ChannelMember`

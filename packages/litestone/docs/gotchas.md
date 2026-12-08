@@ -334,7 +334,7 @@ SELECT id FROM vault WHERE blob IS NOT NULL;   -- then read each back through th
 
 ## Audit trail reads lag writes within a session
 
-The trail **defers one event-loop tick**: `fireLog()` schedules with `setImmediate`, so a read in the same tick as the write returns 0 rows and the `.jsonl` file may not exist yet. Yield once — `await new Promise(r => setImmediate(r))` — and every entry is there. There is no timed buffer to wait out.
+The trail **defers one event-loop tick**: `fireLog()` schedules with `setImmediate`, so a read in the same tick as the write returns 0 rows. Yield once — `await new Promise(r => setImmediate(r))` — and every entry is there. There is no timed buffer to wait out.
 
 **Nothing is lost.** This is visibility lag, not data loss, and it is why reading the trail on the line after a write reports an empty log.
 

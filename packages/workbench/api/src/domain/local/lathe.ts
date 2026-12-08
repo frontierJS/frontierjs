@@ -9,7 +9,7 @@ import { homedir }    from 'node:os'
 import { join }       from 'node:path'
 
 // The API may run without ~/.local/bin on its PATH, where Lathe's installer
-// writes its launcher, so a bare `lathe` lookup alone would refuse a laptop
+// writes its launcher, so a bare `lathe` lookup alone would refuse a computer
 // that has it.
 export function latheBin(): string | null {
   const local = join(homedir(), '.local', 'bin', 'lathe')

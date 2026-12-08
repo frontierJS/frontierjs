@@ -114,17 +114,14 @@ before you meet it.
 | Table | open | Data | Model | | |
 | File | open | Data | Field | | |
 | Step | open | Automation | Run | | |
-| Card | open | UI | | | |
 | Bearer | blessed | Auth | Principal | a principal with no session, admitted by a token that names a grant row — it carries claims and no id | `bearerClaim()`, `FJS-D633`. The grant row is its Actor |
 | Web | open | Framework | Surface | | |
 | Litestone Studio | blessed | Data | | The browser UI `litestone studio` serves — the Data realm read and edited by hand | |
 | Studio | alias | Data | Litestone Studio | `Litestone Studio`. The bare word is shorthand once a page has named it in full | |
-| Popover | open | UI | | | |
 | Tab | open | UI | | | |
 | Homestead | open | | | | |
 | Field | open | Data | Model | | |
 | Host | blessed | Operations | Server | the Server Basecamp itself runs on (`basecamp-host`, `domain/host/`); a sub-word of Server, as Machine is for the vendor's spec (`MachineSpec`) | [`FJS-D1612`](DECISIONS.md#fjs-d1612) |
-| Pill | open | UI | | | |
 | ServiceContext | alias | API | Context | Context — a Call's | `FJS-D391`. The type's name; in prose it is the Call's Context |
 | Cancel | open | | | | |
 | App | open | Framework | | | |
@@ -134,22 +131,15 @@ before you meet it.
 | Int | open | Data | Field | | |
 | GatePlugin | open | Data | Gate | | litestone's export, not Junction's |
 | DateTime | open | Data | Field | | |
-| Pane | open | UI | | | |
-| Badge | open | UI | | | |
-| Drawer | open | UI | | | |
 | Window | open | Data | Model | | |
-| Alert | open | UI | | | |
 | Structure | open | Developer | | | |
 | Switch | open | UI | Select task | | |
 | Combobox | open | UI | Select task | | |
 | Customer | open | | | | |
-| Prose | open | UI | | | |
 | DropdownMenu | open | UI | Overlay tier | | |
 | Hub | open | Operations | | | |
 | Product | open | | | | |
-| Tooltip | open | UI | | | |
 | Order | open | | | | |
-| Button | open | UI | | | |
 | Code | open | | | | |
 | Access | open | Data | Gate | | |
 | Page | blessed | UI | Component | a Component under `src/routes/` that sierra renders at a URL; its URL binding is a *page route* | [`FJS-D693`](DECISIONS.md#fjs-d693). Not css's Page tier, which keeps its qualifier |
@@ -165,19 +155,15 @@ before you meet it.
 | Suite | blessed | Testing | | a package's `test/`, run by that package's own script — `*.test.*` collected, `*.spec.*` driven | [`FJS-D638`](DECISIONS.md#fjs-d638). A suite proves one package; a Drive proves a change end to end |
 | Float | open | Data | Field | | |
 | Modal | open | UI | Overlay tier | | |
-| Sidebar | open | UI | | | |
-| Text | open | UI | | | |
 | Tier | open | Shared | Hook | | |
 | DatePicker | open | UI | Quantify task | | |
 | Input | open | UI | Text task | | |
-| Progress | open | UI | | | |
 | Layout | blessed | UI | Component | a `_module.mesa` that wraps every page beneath it; layouts nest | [`FJS-D693`](DECISIONS.md#fjs-d693). Not css's Layout tier (Stack, Cluster), which keeps its qualifier |
 | Select | open | UI | Select task | | |
 | Server | blessed | Operations | | one machine, at a cloud or made by hand — Basecamp's `Server` row, every `--server` flag, `fli server:*`'s noun. Host and Machine are its sub-words, never a second name for the box | [`FJS-D1612`](DECISIONS.md#fjs-d1612) |
 | Platform | blessed | Operations | | a vendor that runs an App with no machine Basecamp owns — a Cloudflare Worker, later a Vercel project or a Netlify site; Basecamp's `AppPlatform` row, beside `AppServer`, both listed as where an App runs | [`FJS-D1629`](DECISIONS.md#fjs-d1629), [`FJS-D1630`](DECISIONS.md#fjs-d1630) |
-| Laptop | blessed | Operations | | the machine Workbench runs on, and where a person's `~/.config/fli` and `~/.fli` live — never a server. Machine and Box mean a server in Basecamp, so a screen about this computer says Laptop | |
+| Computer | blessed | Operations | | the machine Workbench runs on, and where a person's `~/.config/fli` and `~/.fli` live — a laptop, a tower or a mini, never a server. Machine, Box and Host mean a server in Basecamp, Desktop is a surface and Device takes in phones, so a screen about this machine says Computer. Basecamp still stores `laptop` as a release's door until `FJS-4759` | [`FJS-D2492`](DECISIONS.md#fjs-d2492) |
 | CommandPalette | open | UI | Overlay tier | | |
-| Pagination | open | UI | | | |
 | RadioGroup | open | UI | Select task | | |
 | Save | open | UI | Resource | | |
 | Cloud | open | Operations | | | |

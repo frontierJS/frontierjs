@@ -90,7 +90,7 @@ export function startEntry(root: string, loops: Loops, entries: Entry[], i: numb
 // last tick. The window is persisted (`tick.json` beside the run logs), so a
 // restart of the API neither replays a night of fires nor drops the one that
 // fell while it was down; a window longer than a day is cut to the last five
-// minutes, because a laptop that slept a week asked for none of them.
+// minutes, because a computer that slept a week asked for none of them.
 
 const TICK_FILE = (outDir: string) => join(outDir, 'tick.json')
 const MAX_WINDOW_MS = 24 * 60 * 60_000

@@ -102,8 +102,6 @@ Each names its pin. The failure behind each is `docs/internals.md`.
   is refused without `acceptDataLoss`, because a rename is a drop plus an add
   unless `migrate create` was told it was one (`--rename`, `--operations`;
   `src/core/operations.js`, `FJS-D603`).
-- **A `jsonl` model has no update, delete, migration or FTS** — append-only, and
-  `findManyCursor` pages it.
 
 ### Computed fields
 

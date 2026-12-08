@@ -32,6 +32,7 @@ import { basecampGateLevel }   from '../src/core/gate.ts'
 import { NOTIFICATION_KINDS }  from '../src/domain/notification/kinds.ts'
 import { transportsFor, notifyPeople, workspaceMembers } from '../src/domain/notification/notify.ts'
 import { deliverToChannel, stampDelivery } from '../src/domain/notification/delivery.ts'
+import { sweepReminders }      from '../src/jobs/reminder-sweep.job.ts'
 import type { App }            from '@frontierjs/junction'
 
 const SCHEMA     = join(import.meta.dir, '..', '..', 'db', 'schema.lite')
@@ -360,5 +361,68 @@ describe('an email channel delivers through the app mailer (FJS-3857)', () => {
 
   test('a stamp that cannot be written does not throw out of the loop (FJS-3856)', async () => {
     await expect(stampDelivery(() => { throw new Error('version conflict') }, 'x')).resolves.toBeUndefined()
+  })
+})
+
+describe('a reminder is sent once, at its time (FJS-D2500)', () => {
+  const NOW = Date.parse('2026-12-08T03:00:00.000Z')
+  const iso = (ms: number) => new Date(ms).toISOString()
+
+  async function remind(db: any, ws: any, user: any, at: number, extra: Record<string, unknown> = {}) {
+    return db.reminder.create({ data: { workspaceId: ws.id, userId: user.id, note: `n-${at}`, at: iso(at), ...extra } })
+  }
+
+  test('a due row is sent in-app and by email, then stamped; a later or cancelled one is not', async () => {
+    const { app, db, sent } = await makeApp({ mail: true })
+    const { ws, user } = await member(db, 'remind')
+    const due       = await remind(db, ws, user, NOW - 1_000, { subjectType: 'Server', subjectId: 's1' })
+    const later     = await remind(db, ws, user, NOW + 60_000)
+    const cancelled = await remind(db, ws, user, NOW - 1_000, { cancelledAt: iso(NOW - 5_000) })
+
+    const r = await sweepReminders(app, { at: NOW })
+    expect(r.sent).toEqual([due.id])
+
+    const inbox = await db.notification.findMany({ where: { userId: user.id, type: 'Reminder' } })
+    expect(inbox.length).toBe(1)
+    expect(inbox[0].subjectType).toBe('Server')
+    expect(sent.map(m => m.subject)).toContain(due.note)
+
+    expect((await db.reminder.findFirst({ where: { id: due.id } })).firedAt).toBeTruthy()
+    expect((await db.reminder.findFirst({ where: { id: later.id } })).firedAt).toBe(null)
+    expect((await db.reminder.findFirst({ where: { id: cancelled.id } })).firedAt).toBe(null)
+
+    // Stamped, so the next minute does not send it again.
+    expect((await sweepReminders(app, { at: NOW + 60_000 })).sent).toEqual([later.id])
+  })
+
+  test('one row that fails does not hold back the rest, and stays unsent', async () => {
+    const { app, db } = await makeApp()
+    const { ws, user } = await member(db, 'remind-fail')
+    const bad  = await remind(db, ws, user, NOW - 2_000)
+    const good = await remind(db, ws, user, NOW - 1_000)
+    const real = (app as any).notifications.get.bind((app as any).notifications)
+    let calls = 0
+    ;(app as any).notifications.get = (kind: string) => {
+      const f = real(kind)
+      return (...args: unknown[]) => { if (calls++ === 0) throw new Error('mail relay down'); return f(...args) }
+    }
+
+    const r = await sweepReminders(app, { at: NOW })
+    expect(r.unsent).toEqual([bad.id])
+    expect(r.sent).toEqual([good.id])
+    expect((await db.reminder.findFirst({ where: { id: bad.id } })).firedAt).toBe(null)
+  })
+
+  test('a person who turned reminders off is stamped, not retried every minute', async () => {
+    const { app, db } = await makeApp({ mail: true })
+    const { ws, user } = await member(db, 'remind-off')
+    await db.notificationPreference.create({
+      data: { userId: user.id, kind: 'Reminder', inApp: false, email: false },
+    })
+    const r = await remind(db, ws, user, NOW - 1_000)
+
+    expect((await sweepReminders(app, { at: NOW })).sent).toEqual([r.id])
+    expect(await db.notification.findMany({ where: { userId: user.id, type: 'Reminder' } })).toEqual([])
+    expect((await db.reminder.findFirst({ where: { id: r.id } })).firedAt).toBeTruthy()
   })
 })

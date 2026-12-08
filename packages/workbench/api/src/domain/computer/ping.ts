@@ -1,4 +1,4 @@
-// api/src/domain/laptop/ping.ts
+// api/src/domain/computer/ping.ts
 // The ntfy topic Claude Code's Stop hook (`~/.claude/hooks/ntfy.sh`) posts to,
 // kept in `~/.claude/ntfy-topic`. The hook reads that file on every turn and
 // sends nothing when it is empty, so setting is the whole toggle.
@@ -9,7 +9,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir }                                        from 'node:os'
 import { dirname, join }                                  from 'node:path'
-import type { Where }                                     from './laptop.ts'
+import type { Where }                                     from './computer.ts'
 
 export type Ping = { path: string, topic: string | null, url: string | null }
 

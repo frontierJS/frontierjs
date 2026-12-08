@@ -5,7 +5,7 @@
 
 /**
  * The kept width, clamped on read: a width saved on a wide monitor would
- * swallow a laptop's other column.
+ * swallow a computer's other column.
  * @param {string} key  the localStorage key
  * @param {{ initial: number, min: number, max: number }} bounds
  */

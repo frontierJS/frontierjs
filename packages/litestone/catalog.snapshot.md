@@ -17,7 +17,7 @@ snapshot that reshuffles on an edited sentence is one nobody reads.
 | word | arity | accepts |
 | --- | --- | --- |
 | `import` | "path" [into <database>] |  |
-| `database` | <name> { path · driver · replication · retention · maxSize · model · announce } | driver: sqlite · jsonl · trail<br>announce: inProcess · crossProcess |
+| `database` | <name> { path · driver · replication · retention · maxSize · model · announce } | driver: sqlite · jsonl (parked, FJS-D936) · trail (parked, FJS-D936)<br>announce: inProcess · crossProcess |
 | `tenancy` | { strategy database \| row, … } | strategy: database · row |
 | `claim` | <name> [bearer \| from <Model>(<subject>)[.<column>]] |  |
 | `model` | <PascalCaseSingular> { … } |  |
@@ -151,10 +151,10 @@ snapshot that reshuffles on an edited sentence is one nobody reads.
 | `@@require` | Decide who may | (create\|postUpdate\|update\|delete, <expression>[, message]) |  |  |  |
 | `@@scope` | Decide who may | (<name>, <expression>) |  |  |  |
 | `@@tenant` | Decide who may | (<column> \| none \| via: parent \| admit: expression) |  | mode: none |  |
-| `@@transitions` | Decide who may | (<field>, [lastMover: <column>,] [<name>:] <from>\|[<from>,…] -> <to> [@gate(N)] [@allow(<predicate>)] [@system] [@seals] [@stamps(col, …, by: col)], …) \| (<field>, declaredBy: Model, scope: <column>) |  |  |  |
+| `@@transitions` | Decide who may | (<field>, [lastMover: <column>,] [<name>:] <from>\|[<from>,…] -> <to> [@gate(N)] [@allow(<predicate>)] [@system] [@seals] [@stamps(col, …, by: col)] [while: <expr> \| unless: <expr>], …) \| (<field>, declaredBy: Model, scope: <column>) |  |  |  |
 | `@@auth` | Wire it to the app |  |  |  |  |
 | `@@person` | Wire it to the app | [(child)] |  | kind: child |  |
-| `@@trail` | Wire it to the app | (<database>[, reads: false][, writes: false]) |  |  |  |
+| `@@trail` | Wire it to the app | (<database>[, reads: true][, writes: false]) |  |  |  |
 | `@@mirror` | Wire it to the app | (key: <field>) |  |  |  |
 | `@@anonymous` | Wire it to the app |  |  |  |  |
 | `@@db` | Wire it to the app | (<database>) | in a model |  |  |
@@ -200,6 +200,21 @@ Three answers, one word. Asked as an interview in Litestone Studio.
 | no | no | no | *nothing at all* |
 | no | yes | yes | *not expressible* |
 | — | — | depends who asks | `@allow(read, …) on the field` |
+
+## What the trail keeps
+
+The third protection question: what a field's value becomes in the audit trail (Invariant 7).
+
+| word | the trail writes |
+| --- | --- |
+| *an ordinary column* | *the value* |
+| `@encrypted` | `[redacted]` |
+| `@guarded` | `[redacted]` |
+| `@secret` | `[redacted]` |
+| `@hashed` | `[redacted]` |
+| `@redacted` | `[redacted]` |
+| `@personal` | `[personal]` |
+| `@opaque` | `[opaque:<digest>]` |
 
 ## Rules
 

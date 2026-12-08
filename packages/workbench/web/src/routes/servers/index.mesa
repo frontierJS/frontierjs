@@ -2,7 +2,7 @@
 title: Servers
 ---
 <script>
-  // The machines and IPs this laptop's provider accounts reach, listed live
+  // The machines and IPs this computer's provider accounts reach, listed live
   // through each provider's conduit (`FJS-D2006`–`FJS-D2008`), and the hosts
   // ~/.ssh/config names beside them.
   //
@@ -129,7 +129,7 @@ title: Servers
         <section class="stack gap-sm" data-account={a.id}>
           <div class="section-header">
             <h2>{a.label} <span class="text-sm text-muted">{PROVIDER_LABEL[a.provider]}</span></h2>
-            <ConfirmationPopover inline title={`Remove ${a.label}?`} message="Its token is deleted from this laptop; the machines are untouched."
+            <ConfirmationPopover inline title={`Remove ${a.label}?`} message="Its token is deleted from this computer; the machines are untouched."
               confirmLabel="Remove" tone="danger" onconfirm={() => remove(a)}>
               {#snippet trigger()}
                 <Button size="sm" treatment="ghost" tone="danger" loading={!!removing[a.id]}>Remove</Button>
@@ -189,7 +189,7 @@ title: Servers
     <Select id="add-provider" label="Provider" placeholder="" options={PROVIDERS} bind:value={provider} />
     <Input id="add-label" label="Label" placeholder="personal" bind:value={label} />
     <Input id="add-token" label="API token" type="password" autocomplete="off" bind:value={token}
-      hint="Checked with the provider before it is kept; stored encrypted on this laptop and never shown again. A read-only token is enough." />
+      hint="Checked with the provider before it is kept; stored encrypted on this computer and never shown again. A read-only token is enough." />
     <div class="cluster">
       <Button id="add-submit" type="submit" disabled={(label, token, adding, !label.trim() || !token.trim() || adding)} loading={adding}>Add account</Button>
     </div>

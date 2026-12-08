@@ -60,6 +60,11 @@
 // the page it is editing. The tab survives a reload like the panel
 // does, and a pick expands it.
 //
+// A touch screen has no shift+alt, so there a round button in the same corner
+// opens the panel whenever neither it nor its tab is showing, and Pick mode
+// shrinks the panel to its tab, since the panel covers the page the next tap
+// picks on, and ends at that pick.
+//
 // Every request carries the app's own token when the page holds one: on a dev
 // server other people reach, the server asks the app's API who that is. Submit
 // is drawn only when the server says the checkout is a Workbench branch.
@@ -97,6 +102,8 @@
 
   let panel, tab, list, chips, effortBox, tray, input, send, stop, submit, fresh, log, rail, folds, latch, planner, stretch, sider, grip
   let picks = [], sent = false, busy = false, planning = false
+  const TOUCH = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches
+  let door
   // The reply entry still streaming, and what the run said it is doing.
   let draft = null, doing = 'working'
   // Closed hides the panel and its tab; shrunk hides the panel behind the tab.
@@ -487,7 +494,7 @@
     const term = iconButton('term', 'Continue in terminal', 'Continue in terminal: copy a command that resumes this conversation, or, before there is one, this ask for any agent')
     term.onclick = handoff
     latch = iconButton('pick', 'Pick mode', 'Pick mode: click elements to pick them, without holding shift+alt (Esc leaves)')
-    latch.onclick = () => { const i = inspector(); if (i) i.pickMode(!i.pickMode()) }
+    latch.onclick = () => { const i = inspector(); if (i && i.pickMode(!i.pickMode()) && TOUCH) fit(true) }
     drawLatch()
     planner = iconButton('plan', 'Make a plan', 'Make a plan: for a new feature, with nothing on the page to pick — Claude writes PLAN.md at the app root and builds nothing')
     planner.onclick = () => { planning = !planning; render(); input.focus() }
@@ -683,6 +690,20 @@
     // Docked right, the page gives up the panel's width rather than sitting
     // under it; a page sized in vw still runs beneath.
     document.documentElement.style.marginRight = open && dock === 'side' ? `calc(${sideWidth()} + 24px)` : ''
+    drawDoor()
+  }
+
+  function drawDoor() {
+    if (!TOUCH || !document.body) return
+    if (!door) {
+      door = make('button', 'position:fixed;right:calc(16px + env(safe-area-inset-right, 0px));bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:2147483646;align-items:center;justify-content:center;width:54px;height:54px;padding:0;border:1px solid rgba(148,163,184,.35);border-radius:999px;background:#0369a1;color:#fff;font:600 14px/1 ui-sans-serif,system-ui;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.35)', 'Ask')
+      door.type = 'button'
+      door.setAttribute('aria-label', 'Open the Ask Claude panel')
+      door.onclick = () => { if (!panel) build(); show(); fit(false) }
+      window.__fjsInspect?.ignore?.(door)
+    }
+    if (door.parentNode !== host()) host().append(door)
+    door.style.display = panel && !closed ? 'none' : 'flex'
   }
 
   function fit(small) {
@@ -817,6 +838,8 @@
       if (picks.length >= MAX_PICKS) line(`${MAX_PICKS} elements is the most one ask takes`, 'error')
       else picks.push({ el: p.el, loc: p.loc, via: p.via || null, html: outline(p.el), inner: innerLocs(p.el), repeats: drawnFrom(p.loc), open: p.open })
     }
+    // Left on, its badge covers the panel's bottom row on a phone.
+    if (TOUCH) inspector()?.pickMode(false)
     render()
     show()
     fit(false)
@@ -1102,6 +1125,7 @@
   // A reload with the panel open draws it again over the log it had.
   try { entries = JSON.parse(saved.get() || '[]') } catch { entries = [] }
   if (shown.get() && entries.length) { build(); render(); show() }
+  else drawDoor()
 
   // The inspector may load after this module; it is a sibling script tag.
   let tries = 0
@@ -1110,6 +1134,8 @@
       window.__fjsInspect.onPick(open)
       // A reload with the panel open built it before the inspector loaded.
       if (panel) for (const el of [panel, tab]) window.__fjsInspect.ignore?.(el)
+      if (door) window.__fjsInspect.ignore?.(door)
+      drawDoor()
       if (window.__fjsInspect.onPickMode) window.__fjsInspect.onPickMode(drawLatch)
       drawLatch()
       console.log('%c[fli] ask ready — hold shift+alt and click an element to ask Claude to change it', 'color:#38bdf8')

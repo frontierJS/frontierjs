@@ -1,0 +1,13 @@
+<script module>
+  // src/resources/Reminder.mesa — a note a person leaves themselves, sent once.
+  //
+  // No markup: it is set from the record it is about (`RemindMe`) and listed
+  // on /notifications/, never filled in as a form of its own.
+  //
+  // `validate: false` because the row's `userId` and `workspaceId` are stamped
+  // by the service, and a browser check against the schema would refuse a body
+  // that lacks them. The server validates what it accepts.
+  import { createResource } from '@frontierjs/sierra/resource'
+
+  export const reminders = createResource('reminders', { validate: false })
+</script>

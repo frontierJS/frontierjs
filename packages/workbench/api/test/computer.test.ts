@@ -1,6 +1,6 @@
 /**
- * laptop.test.ts -- the Disk screen's reads and its Clear verb, over a temp
- * home so the laptop's own folders are never sized or touched. `home` pins the
+ * computer.test.ts -- the Disk screen's reads and its Clear verb, over a temp
+ * home so the computer's own folders are never sized or touched. `home` pins the
  * four roots as `paths.js` takes it; Workbench's folder follows `WORKBENCH_DIR`.
  * Lane removal is not here: the lanes script is bound to this checkout's real
  * `~/.fli/lanes`, so only its refusals are tested (see `scripts/lanes.mjs`).
@@ -11,22 +11,26 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { disk, clear, removeLane } from '../src/domain/laptop/laptop.ts'
-import { keys, fixMode } from '../src/domain/laptop/keys.ts'
-import { ping, setPing } from '../src/domain/laptop/ping.ts'
-import { globalEnv, setGlobalEnv, unsetGlobalEnv, commands, profiles, profileList, addProfile, setProfileEnv, unsetProfileEnv } from '../src/domain/laptop/settings.ts'
-import { running } from '../src/domain/laptop/running.ts'
-import { servicesList, probeService } from '../src/domain/laptop/services.ts'
-import { setup, stateOf } from '../src/domain/laptop/setup.ts'
-import { vitals } from '../src/domain/laptop/vitals.ts'
-import { builds, clearBuild } from '../src/domain/laptop/builds.ts'
-import { docker, clearDockerImages, clearDockerCache, size } from '../src/domain/laptop/docker.ts'
+import { disk, clear, removeLane } from '../src/domain/computer/computer.ts'
+import { keys, fixMode } from '../src/domain/computer/keys.ts'
+import { ping, setPing } from '../src/domain/computer/ping.ts'
+import { globalEnv, setGlobalEnv, unsetGlobalEnv, commands, profiles, profileList, addProfile, setProfileEnv, unsetProfileEnv } from '../src/domain/computer/settings.ts'
+import { running } from '../src/domain/computer/running.ts'
+import { servicesList, probeService } from '../src/domain/computer/services.ts'
+import { setup, stateOf } from '../src/domain/computer/setup.ts'
+import { vitals } from '../src/domain/computer/vitals.ts'
+import { builds, clearBuild } from '../src/domain/computer/builds.ts'
+import { docker, clearDockerImages, clearDockerCache, clearDockerVolumes, size } from '../src/domain/computer/docker.ts'
+import { nodeModules, clearNodeModules } from '../src/domain/computer/modules.ts'
+import { scratch, clearScratch } from '../src/domain/computer/scratch.ts'
+import { caches, clearCache } from '../src/domain/computer/caches.ts'
+import { biggest } from '../src/domain/computer/biggest.ts'
 import { DEV_ENCRYPTION_KEY, DEV_WORKBENCH_KEY } from '../src/core/env.ts'
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 
-const home   = mkdtempSync(join(tmpdir(), 'wb-laptop-'))
+const home   = mkdtempSync(join(tmpdir(), 'wb-computer-'))
 const SECRET = 'sk_live_NEVER_IN_A_RESPONSE'
 const saved  = process.env.WORKBENCH_DIR
 
@@ -294,7 +298,7 @@ describe('running', () => {
 describe('services', () => {
   const svcHome = mkdtempSync(join(tmpdir(), 'wb-services-'))
   const TOKEN   = 'ghp_NEVER_IN_A_RESPONSE_0123456789abcdef'
-  // A PATH of one directory of stub binaries, so a probe reads the stub and never this laptop's login.
+  // A PATH of one directory of stub binaries, so a probe reads the stub and never this computer's login.
   const bin = join(svcHome, 'bin')
   const stub = (name: string, body: string) => {
     put(join(bin, name), `#!/bin/sh\n${body}\n`)
@@ -610,24 +614,32 @@ describe('builds', () => {
 })
 
 describe('docker', () => {
-  type Img = { ID: string, Repository: string, Tag: string, UniqueSize: string, Containers: string }
-  const img = (ID: string, Repository: string, Tag: string, UniqueSize: string, Containers = '0'): Img => ({ ID, Repository, Tag, UniqueSize, Containers })
+  type Img = { ID: string, Repository: string, Tag: string, Size: string, Containers: string }
+  const img = (ID: string, Repository: string, Tag: string, Size: string, Containers = '0'): Img => ({ ID, Repository, Tag, Size, Containers })
 
-  // A docker that holds `images` and a build cache, and forgets what `image rm` and `builder prune` name.
-  function fake(images: Img[], cacheMB = 500) {
+  type Vol = { Name: string, Labels: string }
+  const anon = (c: string): Vol => ({ Name: c.repeat(64), Labels: 'com.docker.volume.anonymous=' })
+  const stockVolumes = (): Vol[] => [anon('a'), anon('b'), anon('c'), { Name: 'api_vesselmysql', Labels: '' }, { Name: 'mailhog', Labels: '' }]
+  // `c` and `mailhog` are mounted by a container; Docker's dangling filter leaves them out.
+  const mounted = new Set(['c'.repeat(64), 'mailhog'])
+
+  // A docker that answers only the list calls: `system` is a failure here, so a reader that
+  // reaches for `docker system df` fails these tests, as it would time out on the owner's machine.
+  function fake(images: Img[], cacheMB = 500, volumes: Vol[] = stockVolumes()) {
     const calls: string[][] = []
+    const json = (rows: object[]) => rows.map(r => JSON.stringify(r)).join('\n')
     const run = async (args: string[]) => {
       calls.push(args)
-      const total = () => images.reduce((t, i) => t + size(i.UniqueSize), 0) / 1e6
-      if (args[0] === 'system' && args.includes('-v')) {
-        return { ok: true, err: '', out: JSON.stringify({ Images: images.map(i => ({ ...i, CreatedAt: '2026-11-24 14:34:41 -0700 MST' })) }) }
+      if (args[0] === 'image' && args[1] === 'ls') {
+        return { ok: true, err: '', out: json(images.map(i => ({ ...i, CreatedAt: '2026-11-24 14:34:41 -0700 MST', UniqueSize: 'N/A' }))) }
       }
-      if (args[0] === 'system') {
-        return { ok: true, err: '', out: [
-          { Type: 'Images', TotalCount: String(images.length), Size: `${total()}MB`, Reclaimable: `${total()}MB (100%)` },
-          { Type: 'Local Volumes', TotalCount: '2', Size: '1.5GB', Reclaimable: '1.5GB (100%)' },
-          { Type: 'Build Cache', TotalCount: '7', Size: `${cacheMB}MB`, Reclaimable: `${cacheMB}MB` },
-        ].map(r => JSON.stringify(r)).join('\n') }
+      if (args[0] === 'volume' && args[1] === 'ls') {
+        const dangling = args.includes('dangling=true')
+        return { ok: true, err: '', out: json(volumes.filter(v => !dangling || !mounted.has(v.Name)).map(v => ({ ...v, Links: 'N/A', Size: 'N/A' }))) }
+      }
+      if (args[0] === 'builder' && args[1] === 'du') {
+        const rows = cacheMB ? Array.from({ length: 7 }, (_, i) => `id${i}   true   ${Math.round(cacheMB / 7)}MB   2 days ago`) : []
+        return { ok: true, err: '', out: ['ID   RECLAIMABLE   SIZE   LAST ACCESSED', ...rows, `Reclaimable:\t${cacheMB}MB`, `Total:\t\t${cacheMB}MB`].join('\n') }
       }
       if (args[0] === 'image' && args[1] === 'rm') {
         for (const ref of args.slice(2)) {
@@ -635,6 +647,12 @@ describe('docker', () => {
           if (at >= 0) images.splice(at, 1)
         }
         return { ok: true, out: '', err: '' }
+      }
+      if (args[0] === 'volume' && args[1] === 'prune') {
+        // Without -a, Docker keeps every volume that has a name.
+        const all = args.includes('-a') || args.includes('--all')
+        for (let i = volumes.length - 1; i >= 0; i--) if (!mounted.has(volumes[i].Name) && (all || volumes[i].Labels)) volumes.splice(i, 1)
+        return { ok: true, out: 'Total reclaimed space: 300MB', err: '' }
       }
       if (args[0] === 'builder') { cacheMB = 0; return { ok: true, out: 'Total reclaimed space: 500MB', err: '' } }
       return { ok: false, out: '', err: `unexpected: ${args.join(' ')}` }
@@ -654,6 +672,7 @@ describe('docker', () => {
     expect(size('995MB')).toBe(995_000_000)
     expect(size('76.86kB')).toBe(76_860)
     expect(size('25.78GB (82%)')).toBe(25_780_000_000)
+    expect(size('1.5GiB')).toBe(1_610_612_736)
     expect(size('0B')).toBe(0)
     expect(size(undefined)).toBe(0)
   })
@@ -665,7 +684,10 @@ describe('docker', () => {
     expect(out.images.groups[1]).toMatchObject({ app: true, images: 2, inUse: 1, bytes: 80_000_000 })
     expect(out.images.groups[1].newest).toBe('2026-11-24T21:34:41.000Z')
     expect(out.cache).toEqual({ bytes: 500_000_000, reclaimable: 500_000_000, records: 7 })
-    expect(out.volumes).toEqual({ bytes: 1_500_000_000, count: 2 })
+    expect(out.volumes).toEqual({
+      count: 5, unnamed: { count: 2 },
+      named: [{ name: 'api_vesselmysql', inUse: false }, { name: 'mailhog', inUse: true }],
+    })
   })
 
   test('a docker that does not answer is not available, with its last line as the reason', async () => {
@@ -677,7 +699,7 @@ describe('docker', () => {
   test('clearDockerImages removes one repository\'s unused images by tag and leaves the one a container uses', async () => {
     const d = fake(stock())
     expect(await clearDockerImages('fjs-app', { run: d.run })).toEqual({ freed: 80_000_000 })
-    expect(d.calls.find(c => c[0] === 'image')).toEqual(['image', 'rm', 'fjs-app:old'])
+    expect(d.calls.find(c => c[1] === 'rm')).toEqual(['image', 'rm', 'fjs-app:old'])
   })
 
   test('clearDockerImages refuses a repository Docker does not list and one with nothing unused', async () => {
@@ -686,19 +708,234 @@ describe('docker', () => {
     expect(await clearDockerImages('', { run: d.run })).toHaveProperty('refused')
     await clearDockerImages('fjs-app', { run: d.run })
     expect(await clearDockerImages('fjs-app', { run: d.run })).toEqual({ refused: "every image in 'fjs-app' is in use by a container" })
-    expect(d.calls.filter(c => c[0] === 'image')).toHaveLength(1)
+    expect(d.calls.filter(c => c[1] === 'rm')).toHaveLength(1)
   })
 
   test('clearDockerImages with no repository removes every unused image, an untagged one by id', async () => {
     const d = fake(stock())
     expect(await clearDockerImages(null, { run: d.run })).toEqual({ freed: 2_990_000_000 })
-    expect(d.calls.find(c => c[0] === 'image')).toEqual(['image', 'rm', 'fjs-app:old', 'cypress/included:7.2.0', 'sha256:c1'])
+    expect(d.calls.find(c => c[1] === 'rm')).toEqual(['image', 'rm', 'fjs-app:old', 'cypress/included:7.2.0', 'sha256:c1'])
     expect((await docker({ run: d.run })).images.groups.map(g => g.repo)).toEqual(['fjs-app'])
   })
 
   test('clearDockerCache answers what the cache gave back', async () => {
     const d = fake(stock())
     expect(await clearDockerCache({ run: d.run })).toEqual({ freed: 500_000_000 })
-    expect(d.calls.find(c => c[0] === 'builder')).toEqual(['builder', 'prune', '--all', '--force'])
+    expect(d.calls.find(c => c[1] === 'prune')).toEqual(['builder', 'prune', '--all', '--force'])
+  })
+
+  test('clearDockerVolumes prunes the unused unnamed volumes without -a and leaves a named one and a volume in use', async () => {
+    const vols = stockVolumes()
+    const d = fake(stock(), 500, vols)
+    expect(await clearDockerVolumes({ run: d.run })).toEqual({ freed: 300_000_000 })
+    expect(d.calls.find(c => c[1] === 'prune')).toEqual(['volume', 'prune', '-f'])
+    expect(vols.map(v => v.Name.slice(0, 4))).toEqual(['cccc', 'api_', 'mail'])
+    expect(await clearDockerVolumes({ run: d.run })).toEqual({ refused: 'no unused unnamed volumes' })
+    expect(d.calls.filter(c => c[1] === 'prune')).toHaveLength(1)
+  })
+
+  test('nothing reads docker system df, which sizes every volume and took 51 s on the owner\'s machine', async () => {
+    const d = fake(stock())
+    await docker({ run: d.run })
+    await clearDockerImages(null, { run: d.run })
+    await clearDockerCache({ run: d.run })
+    await clearDockerVolumes({ run: d.run })
+    expect(d.calls.filter(c => c[0] === 'system')).toEqual([])
+  })
+})
+
+describe('node_modules', () => {
+  const code = join(home, 'nm-code')
+  const none = () => []
+  const job  = (comm: string, cwd: string) => () => [{ pid: 777, comm, cwd, open: [] }]
+
+  beforeAll(() => {
+    put(join(code, 'app', 'package.json'), '{}')
+    put(join(code, 'app', 'node_modules', 'dep', 'index.js'), 'x'.repeat(20_000))
+    put(join(code, 'app', 'node_modules', 'dep', 'node_modules', 'inner', 'i.js'), 'nested')
+    put(join(code, 'ws', 'package.json'), '{}')
+    put(join(code, 'ws', 'packages', 'a', 'package.json'), '{}')
+    put(join(code, 'ws', 'packages', 'a', 'node_modules', 'x', 'x.js'), 'y'.repeat(5000))
+    put(join(code, 'orphan', 'node_modules', 'z', 'z.js'), 'no package.json beside it')
+    put(join(code, 'rs', 'package.json'), '{}')
+    put(join(code, 'rs', 'target', 'node_modules', 'q', 'q.js'), 'under a rust target')
+    put(join(code, '.hidden', 'package.json'), '{}')
+    put(join(code, '.hidden', 'node_modules', 'h', 'h.js'), 'dot folder')
+    mkdirSync(join(home, 'nm-elsewhere', 'node_modules'), { recursive: true })
+    put(join(home, 'nm-elsewhere', 'package.json'), '{}')
+    mkdirSync(join(code, 'link'), { recursive: true })
+    put(join(code, 'link', 'package.json'), '{}')
+    symlinkSync(join(home, 'nm-elsewhere', 'node_modules'), join(code, 'link', 'node_modules'))
+  })
+
+  test('lists a node_modules beside a package.json, never a nested, orphaned, hidden or symlinked one', async () => {
+    const out = await nodeModules({ root: code, listProcs: none })
+    expect(out.exists).toBe(true)
+    expect(out.modules.map(m => m.id).sort()).toEqual(['app/node_modules', 'ws/packages/a/node_modules'])
+    expect(out.modules[0]).toMatchObject({ id: 'app/node_modules', project: 'app', held: null })
+    expect(out.modules[0].bytes).toBeGreaterThanOrEqual(20_000)
+    expect(out.modules[0].mtime).toMatch(/^\d{4}-\d\d-\d\dT/)
+  })
+
+  test('a JavaScript runtime working in the project holds it; an editor does not', async () => {
+    expect((await nodeModules({ root: code, listProcs: job('bun', join(code, 'app', 'src')) })).modules.find(m => m.id === 'app/node_modules')!.held).toBe(777)
+    expect((await nodeModules({ root: code, listProcs: job('vim', join(code, 'app')) })).modules.find(m => m.id === 'app/node_modules')!.held).toBeNull()
+  })
+
+  test('clearNodeModules refuses everything the walk would not list', async () => {
+    const d = { root: code, listProcs: none }
+    for (const id of ['../x', '', 'app', 'app/node_modules/dep', 'app/node_modules/dep/node_modules', 'orphan/node_modules', 'rs/target/node_modules', '.hidden/node_modules', 'link/node_modules', 'zz/node_modules', join(code, 'app', 'node_modules')]) {
+      expect(await clearNodeModules(id, d)).toHaveProperty('refused')
+    }
+    expect(await clearNodeModules(7 as unknown as string, d)).toHaveProperty('refused')
+    expect(existsSync(join(home, 'nm-elsewhere', 'node_modules'))).toBe(true)
+    expect(existsSync(join(code, 'orphan', 'node_modules'))).toBe(true)
+    expect(existsSync(join(code, 'app', 'node_modules'))).toBe(true)
+  })
+
+  test('clearNodeModules refuses a project a runtime works in, and a machine whose processes cannot be read', async () => {
+    const held = await clearNodeModules('app/node_modules', { root: code, listProcs: job('node', join(code, 'app')) })
+    expect((held as { refused: string }).refused).toContain('777')
+    expect(await clearNodeModules('app/node_modules', { root: code, listProcs: () => null })).toHaveProperty('refused')
+    expect(existsSync(join(code, 'app', 'node_modules'))).toBe(true)
+  })
+
+  test('clearNodeModules removes the real one, answers its bytes and leaves the project', async () => {
+    const out = await clearNodeModules('ws/packages/a/node_modules', { root: code, listProcs: none })
+    expect((out as { freed: number }).freed).toBeGreaterThanOrEqual(5000)
+    expect(existsSync(join(code, 'ws', 'packages', 'a', 'node_modules'))).toBe(false)
+    expect(existsSync(join(code, 'ws', 'packages', 'a', 'package.json'))).toBe(true)
+  })
+})
+
+describe('Claude scratch', () => {
+  const root = join(home, 'claude-scratch')
+  const sess = (id: string) => join(root, id)
+  const procs = (...rows: Array<{ comm?: string, cwd?: string | null, open?: string[] | null }>) => () =>
+    rows.map((r, i) => ({ pid: 900 + i, comm: r.comm ?? 'claude', cwd: r.cwd ?? null, open: r.open === undefined ? [] : r.open }))
+
+  beforeAll(() => {
+    put(join(sess('-home-j-code-app/s1'), 'tasks', 'out.txt'), 'a'.repeat(30_000))
+    put(join(sess('-home-j-code-app/s2'), 'scratchpad', 'n.txt'), 'b'.repeat(10_000))
+    put(join(sess('-home-j-code-app/s3'), 'f.txt'), 'c')
+    put(join(sess('bash-edit-diff/d1'), 'f.txt'), 'tooling, not a session')
+    put(join(root, 'loose.txt'), 'a file')
+    mkdirSync(join(home, 'scratch-elsewhere', 's9'), { recursive: true })
+    symlinkSync(join(home, 'scratch-elsewhere', 's9'), sess('-home-j-code-app/linked'))
+  })
+
+  test('lists the folders under a project folder, largest first, and nothing else', async () => {
+    const out = await scratch({ root, listProcs: procs() })
+    expect(out.sessions.map(s => s.id)).toEqual(['-home-j-code-app/s1', '-home-j-code-app/s2', '-home-j-code-app/s3'])
+    expect(out).toMatchObject({ exists: true, canTell: true })
+    expect(out.sessions[0]).toMatchObject({ project: '-home-j-code-app', held: null })
+  })
+
+  test('a process with an open file or a working directory inside a folder holds it', async () => {
+    const out = await scratch({ root, listProcs: procs({ open: [join(sess('-home-j-code-app/s1'), 'tasks')] }, { comm: 'bash', cwd: join(sess('-home-j-code-app/s2'), 'scratchpad') }) })
+    expect(out.sessions.map(s => s.held)).toEqual([900, 901, null])
+  })
+
+  test('no /proc, or a claude whose descriptors cannot be read, means none is idle', async () => {
+    expect((await scratch({ root, listProcs: () => null })).canTell).toBe(false)
+    expect((await scratch({ root, listProcs: procs({ open: null }) })).canTell).toBe(false)
+    for (const lp of [() => null, procs({ open: null })]) {
+      expect(await clearScratch('-home-j-code-app/s3', { root, listProcs: lp })).toHaveProperty('refused')
+    }
+    expect(existsSync(sess('-home-j-code-app/s3'))).toBe(true)
+  })
+
+  test('clearScratch refuses a held folder and anything that is not a listed session folder', async () => {
+    const d = { root, listProcs: procs({ open: [join(sess('-home-j-code-app/s1'), 'tasks')] }) }
+    expect((await clearScratch('-home-j-code-app/s1', d) as { refused: string }).refused).toContain('900')
+    for (const id of ['../x', '', '-home-j-code-app', 'bash-edit-diff/d1', '-home-j-code-app/linked', '-home-j-code-app/s1/tasks', '-home-j-code-app/nope', sess('-home-j-code-app/s2')]) {
+      expect(await clearScratch(id, d)).toHaveProperty('refused')
+    }
+    expect(existsSync(join(home, 'scratch-elsewhere', 's9'))).toBe(true)
+    expect(existsSync(sess('-home-j-code-app/s1'))).toBe(true)
+    expect(existsSync(sess('-home-j-code-app/s2'))).toBe(true)
+    expect(existsSync(sess('bash-edit-diff/d1'))).toBe(true)
+  })
+
+  test('clearScratch removes an idle folder and answers its bytes', async () => {
+    const out = await clearScratch('-home-j-code-app/s2', { root, listProcs: procs({ cwd: '/somewhere/else' }) })
+    expect((out as { freed: number }).freed).toBeGreaterThanOrEqual(10_000)
+    expect(existsSync(sess('-home-j-code-app/s2'))).toBe(false)
+  })
+})
+
+describe('tool caches', () => {
+  const h = join(home, 'cache-home')
+  const run = (comm: string) => () => [{ pid: 55, comm, cwd: null, open: [] }]
+
+  beforeAll(() => {
+    put(join(h, '.cache', 'ms-playwright', 'chromium', 'chrome'), 'p'.repeat(40_000))
+    put(join(h, '.npm', '_cacache', 'index', 'x'), 'n'.repeat(20_000))
+    put(join(h, '.cache', 'google-chrome', 'Default', 'Cache', 'c'), 'c'.repeat(3000))
+    put(join(h, '.cache', 'fli', 'registry.json'), 'fli owns this one')
+    put(join(h, '.cache', 'unlisted', 'u'), 'not on the list')
+  })
+
+  test('lists the fixed entries that exist, largest first, and never fli\'s or an unlisted folder', async () => {
+    const out = await caches({ home: h, listProcs: () => [] })
+    expect(out.caches.map(c => c.id)).toEqual(['playwright', 'npm', 'chrome'])
+    expect(out.caches[0]).toMatchObject({ path: '~/.cache/ms-playwright', held: null })
+  })
+
+  test('clearCache takes an id from the list and nothing else', async () => {
+    for (const id of ['../.cache/fli', '.cache/fli', 'fli', '.cache/unlisted', '/etc', '', 'unlisted']) {
+      expect(await clearCache(id, { home: h, listProcs: () => [] })).toHaveProperty('refused')
+    }
+    expect(existsSync(join(h, '.cache', 'fli', 'registry.json'))).toBe(true)
+    expect(existsSync(join(h, '.cache', 'unlisted', 'u'))).toBe(true)
+  })
+
+  test('a cache its own program is using is refused', async () => {
+    const out = await clearCache('chrome', { home: h, listProcs: run('chrome') })
+    expect((out as { refused: string }).refused).toContain('chrome is running')
+    expect(existsSync(join(h, '.cache', 'google-chrome'))).toBe(true)
+  })
+
+  test('a cache that is a symlink out of home is refused, not followed', async () => {
+    const real = join(home, 'cache-outside')
+    mkdirSync(real, { recursive: true })
+    put(join(real, 'keep.txt'), 'outside home')
+    mkdirSync(join(h, '.cargo'), { recursive: true })
+    symlinkSync(real, join(h, '.cargo', 'registry'))
+    expect((await caches({ home: h, listProcs: () => [] })).caches.map(c => c.id)).not.toContain('cargo-registry')
+    expect(await clearCache('cargo-registry', { home: h, listProcs: () => [] })).toHaveProperty('refused')
+    expect(existsSync(join(real, 'keep.txt'))).toBe(true)
+  })
+
+  test('clearCache removes the real one and answers its bytes', async () => {
+    const out = await clearCache('playwright', { home: h, listProcs: () => [] })
+    expect((out as { freed: number }).freed).toBeGreaterThanOrEqual(40_000)
+    expect(existsSync(join(h, '.cache', 'ms-playwright'))).toBe(false)
+    expect(existsSync(join(h, '.cache'))).toBe(true)
+  })
+})
+
+describe('biggest folders', () => {
+  const h = join(home, 'big-home')
+
+  beforeAll(() => {
+    put(join(h, '.cache', 'a'), 'x'.repeat(100_000))
+    put(join(h, 'code', 'b'), 'x'.repeat(30_000))
+    put(join(h, 'tiny', 'c'), 'x')
+    put(join(h, 'disk.img'), 'x'.repeat(60_000))
+  })
+
+  test('the largest entries directly in home, dot-folders and files included, capped at the limit', async () => {
+    const out = await biggest({ home: h, limit: 3 })
+    expect(out.top.map(t => t.name)).toEqual(['.cache', 'disk.img', 'code'])
+    expect(out.top.map(t => t.kind)).toEqual(['folder', 'file', 'folder'])
+    expect(out.top[0].path).toBe(join(h, '.cache'))
+    expect(out.top[0].bytes).toBeGreaterThanOrEqual(100_000)
+  })
+
+  test('removes nothing and has no verb that could', async () => {
+    await biggest({ home: h })
+    expect(existsSync(join(h, '.cache', 'a'))).toBe(true)
+    expect(existsSync(join(h, 'disk.img'))).toBe(true)
   })
 })

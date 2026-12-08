@@ -7,8 +7,9 @@ The examples on this page use this schema:
 ```lite
 database audit {
   path   "./audit.db"
-  driver trail
+  model  AuditTrail
 }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model Account {
   id   Int    @id

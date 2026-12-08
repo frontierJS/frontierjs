@@ -2,7 +2,7 @@
 
 The developer's own machine as an app: a Claude Code chat per pinned checkout,
 the registers read and ruled on, the loops as a town. An FJS application, not a
-library, and **private** -- it is never published, because a laptop tool with a
+library, and **private** -- it is never published, because a computer tool with a
 database and a shell is not a thing `bun publish` should see.
 
 What it has and what is open is `PROJECT_STATE.md`; the desktop shell is

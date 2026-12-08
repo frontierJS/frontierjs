@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-57 services · 56 routes · 24 plugins · prefix (none)
+58 services · 56 routes · 24 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -45,6 +45,7 @@ text, so a body that elevates through a helper is not listed.
 | `notificationChannels.test` | standing 5 or above — declared `gate: 5` |
 | `servers.metrics` | **any signed-in caller** — floor, read gate 2; standing not graded |
 | `servers.discardArchive` | standing 5 or above — declared `gate: 5` |
+| `servers.patchRun` | standing 5 or above — declared `gate: 5` |
 | `servers.provision` | **any signed-in caller** — floor, read gate 2; standing not graded |
 | `servers.heartbeat` | anyone, a stranger included — declared `gate: 0` |
 | `variables.reveal` | standing 5 or above — declared `gate: 5` |
@@ -148,6 +149,7 @@ name, and is as unread as the body.
 | `recipes.startRun` | **any signed-in caller** — floor, read gate 4; standing not graded | `sessionScope` → `internalOnly` |
 | `recipes.finishRun` | **any signed-in caller** — floor, read gate 4; standing not graded | `sessionScope` → `internalOnly` |
 | `registryImages.repositories` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
+| `reminders.cancel` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `secrets.restore` | **any signed-in caller** — floor, read gate 5; standing not graded | `sessionScope` |
 | `serverPostures.latest` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `serverPostures.fleet` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
@@ -157,7 +159,6 @@ name, and is as unread as the body.
 | `servers.logEvent` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` → `internalOnly` |
 | `servers.metrics` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `servers.ingress` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
-| `servers.reboot` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `servers.drain` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `servers.undrain` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `servers.providers` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
@@ -365,13 +366,14 @@ name when it declares none.
 ### `appEditors` · model `AppEditor`
 
 - **methods** — `find`, `get`, `create`, `patch`, `remove`
+- **input** — `create` takes `AppEditorAdd`
 - **broadcasts on** — `(computed)`
 
 | Phase | Method | Chain |
 | --- | --- | --- |
 | around | `all` | `gateAuth` |
 | before | `all` | `sessionScope` |
-| before | `create` | `siteFromGit` → `autoValidate` |
+| before | `create` | `siteFromGit` → `validateInput` |
 | before | `find` | `autoFilter` → `autoSort` |
 | before | `get` | `autoFilter` |
 | before | `aggregate` | `autoFilter` |
@@ -1255,6 +1257,25 @@ name when it declares none.
 | before | `patch` | `autoValidate` |
 | before | `update` | `autoValidate` |
 
+### `reminders` · model `Reminder`
+
+- **methods** — `find`, `get`, `create`, `cancel`
+- **custom methods** — `cancel`
+- **who may call** —
+  - `cancel` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
+- **broadcasts on** — `(computed)`
+
+| Phase | Method | Chain |
+| --- | --- | --- |
+| around | `all` | `gateAuth` |
+| before | `all` | `sessionScope` |
+| before | `create` | `stampOwner` → `autoValidate` |
+| before | `find` | `autoFilter` → `autoSort` |
+| before | `get` | `autoFilter` |
+| before | `aggregate` | `autoFilter` |
+| before | `patch` | `autoValidate` |
+| before | `update` | `autoValidate` |
+
 ### `runs` · model `Run`
 
 - **methods** — `find`, `get`, `steps`, `definition`, `cancel`, `metrics`
@@ -1320,8 +1341,8 @@ name when it declares none.
 
 ### `servers` · model `Server`
 
-- **methods** — `find`, `get`, `create`, `update`, `patch`, `remove`, `restore`, `events`, `feed`, `logEvent`, `metrics`, `ingress`, `retireApp`, `archives`, `discardArchive`, `reboot`, `drain`, `undrain`, `sync`, `setBackups`, `adopt`, `catalog`, `providers`, `provision`, `provisionStep`, `destroy`, `destroyStep`, `reconcile`, `issueEnrollment`, `useHost`, `host`, `localSshHosts`, `localSshProbe`, `heartbeat`
-- **custom methods** — `events`, `feed`, `logEvent`, `metrics`, `ingress`, `retireApp`, `archives`, `discardArchive`, `reboot`, `drain`, `undrain`, `sync`, `setBackups`, `adopt`, `catalog`, `providers`, `provision`, `provisionStep`, `destroy`, `destroyStep`, `reconcile`, `issueEnrollment`, `useHost`, `host`, `localSshHosts`, `localSshProbe`, `heartbeat`
+- **methods** — `find`, `get`, `create`, `update`, `patch`, `remove`, `restore`, `events`, `feed`, `logEvent`, `metrics`, `ingress`, `retireApp`, `archives`, `discardArchive`, `drain`, `undrain`, `patchRun`, `sync`, `setBackups`, `adopt`, `catalog`, `providers`, `provision`, `provisionStep`, `destroy`, `destroyStep`, `reconcile`, `issueEnrollment`, `useHost`, `host`, `localSshHosts`, `localSshProbe`, `heartbeat`
+- **custom methods** — `events`, `feed`, `logEvent`, `metrics`, `ingress`, `retireApp`, `archives`, `discardArchive`, `drain`, `undrain`, `patchRun`, `sync`, `setBackups`, `adopt`, `catalog`, `providers`, `provision`, `provisionStep`, `destroy`, `destroyStep`, `reconcile`, `issueEnrollment`, `useHost`, `host`, `localSshHosts`, `localSshProbe`, `heartbeat`
 - **input** — `adopt` takes `ServerAdopt`
 - **input** — `discardArchive` takes `ServerDiscardArchive`
 - **input** — `provision` takes `ServerProvision`
@@ -1338,9 +1359,9 @@ name when it declares none.
   - `retireApp` — standing 5 or above — declared `gate: 5`
   - `archives` — standing 5 or above — declared `gate: 5`
   - `discardArchive` — standing 5 or above — declared `gate: 5`; body writes as the app
-  - `reboot` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
   - `drain` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
   - `undrain` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
+  - `patchRun` — standing 5 or above — declared `gate: 5`; body writes as the app
   - `sync` — standing 4 or above — declared `gate: 4`
   - `setBackups` — standing 5 or above — declared `gate: 5`
   - `adopt` — standing 5 or above — declared `gate: 5`

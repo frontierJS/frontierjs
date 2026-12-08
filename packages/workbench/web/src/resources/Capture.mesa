@@ -2,7 +2,7 @@
   // src/resources/Capture.mesa — the Resource layer for Capture's settings file
   // (api services/capture).
   //
-  // No model, like Laptop: the file is the Capture tool's, read and written by
+  // No model, like Computer: the file is the Capture tool's, read and written by
   // the API that runs on this machine.
   import { createResource } from '@frontierjs/sierra/resource'
 

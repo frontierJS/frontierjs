@@ -111,10 +111,8 @@ that is not AWS — MinIO, SeaweedFS, Garage. Do not put the endpoint in the url
 each database's name is appended to it, and a query string there ends up in
 the middle of the path.
 
-**Litestream replicates SQLite.** A `jsonl` or `trail` database is a directory
-of append-only files with no WAL, so it cannot be replicated here at all —
-`litestone replicate` names any it finds and carries on. Cover those with
-`litestone backup` on a schedule, or sync the directory to object storage.
+**Litestream replicates SQLite**, and the audit database is one: `database audit`
+streams like any other.
 
 ## Restoring
 
@@ -128,6 +126,8 @@ litestone restore --at 2026-09-27T10:00:00Z --from-backup ./backups/2026-09-27_0
 litestone restore --force                        # over files that exist — stop the app first
 ```
 
+`--db <name>` restores one database and leaves the rest deliberately.
+
 **All or nothing.** Every file is fetched beside its destination as
 `.<name>.restoring`, and none is moved into place until all of them came back.
 It refuses, writing nothing:
@@ -135,9 +135,6 @@ It refuses, writing nothing:
 - **Files already at a destination**, without `--force`. With it, the old `-wal`,
   `-shm` and litestream's `.<db>-litestream` state go too — a stale WAL beside a
   restored file would be replayed onto it.
-- **A `jsonl` or `trail` database without `--from-backup <dir>`.** Litestream never
-  streamed it, so its way back is the directory a `litestone backup` wrote.
-  `--db <name>` restores one database and leaves the rest deliberately.
 - **Any one replica it cannot reach** — a tenant whose files are gone, a url with
   nothing in it.
 
@@ -168,7 +165,7 @@ litestone restore --from-backup db/backups/2026-10-06_1422 --force   # fli db:re
 With `--from-backup` and no replica word on the line — `--url` or `--at` —
 every database comes from the backup directory, and litestream is not needed. `replicate.url` in the config does not count, so a local checkpoint
 never reaches for the production replica. The directory's layout is the map:
-`<name>.db`, `<name>/` for jsonl and trail, `tenant-files/` and
+`<name>.db`, `tenant-files/` and
 `tenant-registry/`, and `db-<path>.db` for a SQLite file under `db/` no schema
 names, which `db-layout.json` places at its path under `db/`. It is all or nothing, and
 replaces files only with `--force`, the way a replica restore does, `-wal` and

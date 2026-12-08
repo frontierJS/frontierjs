@@ -51,20 +51,22 @@ it re-resolved when it runs. Survives a restart.
 | `release-image:export` | `fleet` | on dispatch | — | 1 | default | 3720000ms |
 | `release-sweep` | `default` | `* * * * *` | — | 3 | default | 240000ms |
 | `release:follow-up` | `deployments` | on dispatch | — | 208 | 30000 | 60000ms |
+| `reminder-sweep` | `default` | `* * * * *` | — | 3 | default | 240000ms |
 | `replicate:sync` | `fleet` | on dispatch | — | 5 | 10000, 60000 | 240000ms |
 | `restore:reconcile` | `fleet` | on dispatch | — | 3 | 30000, 120000 | **none** |
 | `retention` | `default` | `0 4 * * *` | — | 3 | default | **none** |
 | `server-reachability` | `default` | `* * * * *` | — | 3 | default | 240000ms |
 | `server:destroy` | `fleet` | on dispatch | — | 3 | 10000, 60000 | **none** |
+| `server:patch` | `fleet` | on dispatch | — | 1 | default | **none** |
 | `server:provision` | `fleet` | on dispatch | — | 1 | default | **none** |
 | `site:ask` | `site` | on dispatch | — | 1 | default | 720000ms |
 | `site:preview` | `site` | on dispatch | — | 1 | default | 5490000ms |
 | `site:publish` | `deployments` | on dispatch | — | 1 | default | 2130000ms |
 | `weekly-digest` | `default` | `0 9 * * 1` | — | 3 | default | **none** |
 
-37 handler(s), 13 of them on a clock.
+39 handler(s), 14 of them on a clock.
 
-**13 with no timeout.** Absent means no bound, honestly — but a
+**14 with no timeout.** Absent means no bound, honestly — but a
 handler that never settles holds its slot for the life of the process, and on a
 single-concurrency queue everything behind it waits (`FJS-295`). Worth knowing
 which ones those are, which is why the column is here rather than omitted when

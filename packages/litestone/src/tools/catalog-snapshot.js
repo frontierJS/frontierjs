@@ -18,8 +18,29 @@
 // Never imported by production code.
 
 import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, GROUPS, POSITIONS,
-         POSITION_RULES, positionsOf, hasOrdinaryPositions, typed } from '../core/catalog.js'
+         POSITION_RULES, positionsOf, hasOrdinaryPositions, typed, valueLabel } from '../core/catalog.js'
 import { VISIBILITY, PER_CALLER, RULES } from '../core/advise.js'
+import { parse }               from '../core/parser.js'
+import { buildFieldPolicyMap } from '../core/schema-maps.js'
+import { trailMarksOf }        from '../core/trail-entries.js'
+
+// The visibility table answers who reads and who writes; what the trail keeps
+// is a third question it cannot hold. Asked of the trail's own redaction over a
+// parsed probe, so a word that changes its mark changes this table.
+const TRAIL_WORDS = ['encrypted', 'guarded', 'secret', 'hashed', 'redacted', 'personal', 'opaque']
+
+function trailMarkRows() {
+  const fields = TRAIL_WORDS.map(w => `  ${w} String? @${w}`).join('\n')
+  const { schema } = parse(`model Probe {\n  id Int @id\n  plain String?\n${fields}\n}`)
+  const marks = trailMarksOf(buildFieldPolicyMap(schema).Probe ?? {})
+  return ['plain', ...TRAIL_WORDS].map(w => {
+    const mark = marks.get(w)
+    const kept = mark === undefined ? '*the value*'
+      : typeof mark === 'function' ? `\`${String(mark('x')).replace(/:[^\]]+\]$/, ':<digest>]')}\``
+      : `\`${mark}\``
+    return { word: w === 'plain' ? '*an ordinary column*' : `\`@${w}\``, kept }
+  })
+}
 
 const esc = (/** @type {any} */ s) => String(s).replace(/\|/g, '\\|')
 
@@ -27,7 +48,7 @@ const esc = (/** @type {any} */ s) => String(s).replace(/\|/g, '\\|')
 function valuesCell(/** @type {any} */ row) {
   if (!row.values) return ''
   return row.values.map((/** @type {any} */ v) =>
-    `${v.arg}: ${v.of.map((/** @type {any} */ e) => typeof e === 'string' ? e : e.value).join(' · ')}`).join('<br>')
+    `${v.arg}: ${v.of.map(valueLabel).join(' · ')}`).join('<br>')
 }
 
 /**
@@ -99,6 +120,12 @@ export function renderCatalogSnapshot() {
     push(`| ${r.stored ? 'yes' : 'no'} | ${r.callerWrites ? 'yes' : 'no'} | ` +
          `${r.callerReads ? 'yes' : 'no'} | ${r.word ? `\`@${r.word}\`` : `*${esc(r.answer)}*`} |`)
   push(`| — | — | depends who asks | \`${esc(PER_CALLER.answer)}\` |`, '')
+
+  push('## What the trail keeps', '')
+  push('The third protection question: what a field\'s value becomes in the audit trail (Invariant 7).', '')
+  push('| word | the trail writes |', '| --- | --- |')
+  for (const r of trailMarkRows()) push(`| ${r.word} | ${r.kept} |`)
+  push('')
 
   push('## Rules', '')
   push('Shapes the parser accepts and something later refuses.', '')

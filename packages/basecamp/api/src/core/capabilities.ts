@@ -49,7 +49,7 @@ const ROLE_GRANTS: Record<string, readonly string[]> = {
   // The machines and the environments they run in — USER(4), so the two moves
   // at `@gate(5)` are absent rather than dead.
   developer: [
-    'Server.create', 'Server.update', 'Server.reboot',
+    'Server.create', 'Server.update',
     'Environment.create', 'Environment.update',
     'Variable.create', 'Variable.update', 'Variable.delete',
   ],
@@ -57,7 +57,7 @@ const ROLE_GRANTS: Record<string, readonly string[]> = {
   // and the two gated moves.
   admin:     [
     'Server.create', 'Server.update', 'Server.delete',
-    'Server.reboot', 'Server.drain', 'Server.undrain',
+    'Server.drain', 'Server.undrain',
     // Making and unmaking a machine at a cloud. Both are `@gate(5)`, so like
     // drain and undrain they are absent from `developer` rather than dead
     // there — and both spend money, which is the same authority the gate says.
@@ -70,7 +70,7 @@ const ROLE_GRANTS: Record<string, readonly string[]> = {
   // ladder's business and not the grid's.
   owner:     [
     'Server.create', 'Server.update', 'Server.delete',
-    'Server.reboot', 'Server.drain', 'Server.undrain',
+    'Server.drain', 'Server.undrain',
     'Server.provision', 'Server.destroy',
     'Environment.create', 'Environment.update', 'Environment.delete',
     'Variable.create', 'Variable.update', 'Variable.delete',

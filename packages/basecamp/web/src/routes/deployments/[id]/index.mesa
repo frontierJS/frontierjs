@@ -11,6 +11,7 @@ title: Deployment
   import { toasts }       from '@frontierjs/ui/stores/toastStore'
   import Button   from '@frontierjs/ui/components/forms/Button.mesa'
   import NoRecord from '../../../components/NoRecord.mesa'
+  import RemindMe from '../../../components/RemindMe.mesa'
 
   $: page.params
   $: status.connected
@@ -178,6 +179,7 @@ title: Deployment
       </p>
     </div>
     <div class="cluster">
+      <RemindMe subjectType="Deployment" subjectId={deployment.id} note={`Check the release of ${deployment.app?.name ?? 'this app'}`} />
       {#if cancelIt}
         <Button treatment="outlined" tone="danger" disabled={!cancelIt.allowed}
                 data-confirm="The release stops at the step it is on."

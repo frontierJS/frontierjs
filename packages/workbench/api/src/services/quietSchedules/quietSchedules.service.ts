@@ -1,4 +1,4 @@
-// QuietSchedule -- local to this laptop: the caller's own row, one per member.
+// QuietSchedule -- local to this computer: the caller's own row, one per member.
 // Read with find; the first write is create, every later one a patch.
 //
 //   create { isEnabled?, days?, fromMinute, toMinute, timezone } -> the row

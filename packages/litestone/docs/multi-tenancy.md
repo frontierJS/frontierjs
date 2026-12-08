@@ -19,8 +19,8 @@ Two strategies, and the choice is about isolation, not about size:
 **A marketplace is `strategy row`.** A buyer, a cart across three shops and the
 payment for it belong to no tenant, and an order is the shop's and the buyer's
 at once — `@@tenant(admit:)` below says that on the row (`FJS-D1296`). Under
-`strategy database` a fleet-wide sqlite file is for what no tenant owns, such as
-the fleet's audit trail — ruled as `scope global` (`FJS-D1295`), not yet built
+`strategy database` a fleet-wide sqlite file is for what no tenant owns, and
+there is none yet: every sqlite database lives in the tenant's own file
 (`FJS-3032`).
 
 ---
@@ -184,15 +184,14 @@ buffer for sequential scans and MySQL midpoint insertion for the same reason.
 ### Where a tenant's audit trail lives
 
 A tenant's file holds every **sqlite** database the schema declares, so a
-SQLite trail (`database audit { path "./audit.db"  model AuditRow }`) is a table
-inside each tenant's own file and moves with its place.
+SQLite trail (`database audit { path "./audit.db"  model AuditTrail }`) is a table
+inside each tenant's own file and moves with its place, one trail per tenant.
 
-A `driver trail` database is one directory per place (`FJS-D1727`): a tenant in
-no place writes the declared path, and every tenant created in `place eu` writes
-`data/eu/audit.db`, the declared name inside the place's directory. `backup` and
-`restore` copy each as `<database>-<place>` (`audit-eu`) beside
-`tenant-files-eu`. A `jsonl` database stays one for the fleet, and the registry
-says so at startup.
+**A fleet-wide trail under `strategy database` is open.** Nothing spells a
+SQLite database shared by every tenant: the redirect into the tenant's file
+applies to every sqlite database, so a trail declared this way splits per
+tenant. That is `FJS-2912`, waiting on `FJS-D2318`, which decides whether
+`strategy database` gets a fleet-wide sqlite database at all.
 
 ---
 
@@ -337,8 +336,7 @@ Four ways to answer it, and a fifth for a model that has the column:
 workspaceId Int                 // declare the column and it is scoped like the rest
 ```
 
-A model in a `jsonl` or `trail` database is never scoped — there is no policy
-engine there, so a rule would read as enforcement and not be it.
+A trail model is an ordinary model, so it is scoped like one: where the trail spans tenants on purpose, the model says `@@tenant(none)`, and without it the parser warns that the model is not scoped to a tenant.
 
 ### Scoped through a parent
 

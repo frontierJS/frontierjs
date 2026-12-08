@@ -1,6 +1,7 @@
 <script>
   // components/chat/RoomHeader.mesa -- the bar above a channel: its name, its
-  // purpose, who is in it, a pins menu, the star and Mute. A muted channel is unread only
+  // header (Markdown on one line; the purpose when it has none), who is in it, a pins
+  // menu, the star and Mute. A muted channel is unread only
   // when it names the reader, which the server decides and the sidebar draws. A direct
   // channel's header carries the other person's presence dot and custom status.
   import Icon from '../Icon.mesa'
@@ -8,7 +9,10 @@
   import DropdownMenu from '@frontierjs/ui/components/overlay/DropdownMenu.mesa'
   import DropdownItem from '@frontierjs/ui/components/overlay/DropdownItem.mesa'
   import { posts } from '../../resources/Post.mesa'
-  import { channelLabel, customOf, peerOf, personName, setFavorite, setMuted, statusOf } from '../../lib/chat.js'
+  import Markdown from '@frontierjs/ui/components/display/Markdown.mesa'
+  import { channelLabel, customOf, peerOf, personName, setFavorite, setHeader, setMuted, statusOf } from '../../lib/chat.js'
+  import { emojify } from '../../lib/emoji.js'
+  import HeaderDialog from './HeaderDialog.mesa'
   import Presence from './Presence.mesa'
   import { profileImageUrl } from '../../lib/files.js'
 
@@ -54,6 +58,9 @@
     error = null
     try { await setFavorite(channel.externalId, !favorite) } catch (e) { error = e.message }
   }
+  let editingHeader = false
+  const saveHeader = (header) => setHeader(channel, header)
+
   async function mute() {
     error = null
     try { await setMuted(channel.externalId, !muted) } catch (e) { error = e.message }
@@ -69,7 +76,11 @@
         {#if peer?.status}<Presence status={statusOf(peer)} />{/if}
         {#if mood}<span class="text-sm text-muted room-mood" data-room-mood>{mood.emoji} {mood.text}</span>{/if}
       </h1>
-      {#if channel.purpose}<p class="text-sm text-muted room-purpose">{channel.purpose}</p>{/if}
+      {#if channel.header}
+        <div class="text-sm text-muted room-topic" title={channel.purpose || undefined} data-room-topic><Markdown text={emojify(channel.header)} /></div>
+      {:else if channel.purpose}
+        <p class="text-sm text-muted room-topic">{channel.purpose}</p>
+      {/if}
     </div>
     <div class="cluster gap-xs room-tools">
       {#if error}<span class="text-sm text-danger" role="alert" data-room-error>{error}</span>{/if}
@@ -81,11 +92,13 @@
           <DropdownItem disabled>Nothing pinned here</DropdownItem>
         {/each}
       </DropdownMenu>
-      {#if inRoom && !isDm && onleave}
+      {#if inRoom}
         <DropdownMenu placement="bottom-end">
           {#snippet trigger()}<button type="button" class="btn ghost square sm" aria-label="Channel actions" title="Channel actions" data-room-menu><Icon name="more" /></button>{/snippet}
-          <DropdownItem tone="danger" data-confirm="Leave this channel? A private channel needs someone to add you back." data-confirm-label="Leave" onclick={onleave}>Leave channel</DropdownItem>
+          <DropdownItem onclick={() => editingHeader = true}><span data-room-edit-header>Edit header</span></DropdownItem>
+          {#if !isDm && onleave}<DropdownItem tone="danger" data-confirm="Leave this channel? A private channel needs someone to add you back." data-confirm-label="Leave" onclick={onleave}>Leave channel</DropdownItem>{/if}
         </DropdownMenu>
+        <HeaderDialog bind:open={editingHeader} value={channel.header ?? ''} onsave={saveHeader} />
       {/if}
       {#if inRoom}
         <button type="button" class="btn ghost square sm" class:warning={favorite} aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} title={favorite ? 'Favorite: click to remove' : 'Add to favorites'} data-room-star onclick={star}><Icon name="star" /></button>
@@ -107,5 +120,6 @@
   .room-head h1 { margin: 0; align-items: center; font-weight: var(--label-font-weight); }
   .room-head h1 .text-muted { font-weight: normal; }
   .room-mood { font-weight: normal; }
-  .room-purpose { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room-topic { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room-topic :global(p) { display: inline; margin: 0; }
 </style>

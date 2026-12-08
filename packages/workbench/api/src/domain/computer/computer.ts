@@ -1,5 +1,5 @@
-// api/src/domain/laptop/laptop.ts
-// What fli keeps on this laptop and how much of it can be given back: the four
+// api/src/domain/computer/computer.ts
+// What fli keeps on this computer and how much of it can be given back: the four
 // roots of `fli`'s home (`core/home.js`) plus Workbench's own folder, sized the
 // way `docker system df` sizes its classes, and the two verbs that reclaim.
 //

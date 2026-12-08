@@ -1097,6 +1097,17 @@ async function seedInstallation(sys, owner, users) {
   await sys.notificationPreference.create({
     data: { userId: owner.id, kind: 'DeploySuccess', email: true, inApp: true },
   })
+
+  // ── One reminder still to come ──────────────────────────────────────
+  // A week out, so a dev server's sweep does not send it on the first minute.
+  const rebootHost = await sys.server.findFirst({ where: { workspaceId: acme.id, slug: HOST_SLUG } })
+  await sys.reminder.create({
+    data: {
+      workspaceId: acme.id, userId: owner.id, note: 'Reboot the Basecamp host at a quiet hour',
+      at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      ...(rebootHost ? { subjectType: 'Server', subjectId: rebootHost.id } : {}),
+    },
+  })
 }
 
 /** Two repositories of tags, one of which is addressed by two names. */
@@ -1255,7 +1266,7 @@ if (import.meta.main) {
                        'alertRuleChannel', 'appChannel', 'dashboard', 'dashboardTile',
                        'recipe', 'recipeRun', 'diskUsage', 'serverPosture', 'maintenanceRun',
                        'blueprint', 'blueprintParam', 'registryImage',
-                       'dependency', 'dependencyUse', 'backupDestination', 'appBackup', 'hubConfig', 'notificationPreference',
+                       'dependency', 'dependencyUse', 'backupDestination', 'appBackup', 'hubConfig', 'notificationPreference', 'reminder',
                        'auditEvent']) {
     counts[model] = await sys[model].count()
   }

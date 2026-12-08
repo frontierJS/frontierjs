@@ -1,5 +1,5 @@
-// api/src/domain/laptop/running.ts
-// What fli is running on this laptop across every project: the dev sessions
+// api/src/domain/computer/running.ts
+// What fli is running on this computer across every project: the dev sessions
 // `fli dev` records in `<stateDir>/sessions.lock` and the tree holds a drive or
 // a loop takes in `<stateDir>/holds`. Read only -- nothing here stops a server
 // or frees a hold; the loop that took one releases it.
@@ -22,7 +22,7 @@ import { createHash }                                                    from 'n
 import { basename, dirname, join }                                       from 'node:path'
 import { stateDir }                                                      from '@frontierjs/cli/core/paths.js'
 import { describeProcess, getSessionStatus, isPortInUse, listeningPorts, processCwd } from '@frontierjs/cli/core/ports.js'
-import type { Where }                                                    from './laptop.ts'
+import type { Where }                                                    from './computer.ts'
 
 export type Port    = { category: string, port: number, answering: boolean }
 export type Session = {

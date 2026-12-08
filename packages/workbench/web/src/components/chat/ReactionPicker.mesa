@@ -1,5 +1,5 @@
 <script>
-  // components/chat/ReactionPicker.mesa -- the emoji a post can be given: six quick
+  // components/chat/ReactionPicker.mesa -- the emoji a post can be given: seven quick
   // ones, then every name lib/emoji.js knows as a grid. No free-form entry: the
   // server names a reaction by a short name, and a glyph typed in has none. A
   // DropdownMenu, so choosing one closes it, and Esc and click-away do too. The

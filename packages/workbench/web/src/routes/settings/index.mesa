@@ -3,7 +3,7 @@ title: Settings
 ---
 <script>
   // The member's own settings. Appearance, then this machine's global
-  // environment and the user's own fli commands (api services/laptop, which goes
+  // environment and the user's own fli commands (api services/computer, which goes
   // through fli's `global-env.js` and `registry.js`). The Member row is
   // read-only to its owner (`@@allow(read, ...)` and nothing else), so the nick
   // is shown, not edited, and a theme is a fact about this browser, not the
@@ -16,7 +16,7 @@ title: Settings
   import { theme, setTheme, themes } from '@frontierjs/sierra/theme'
   import { goto }    from '@frontierjs/sierra/router'
   import { session, signOut } from '../../lib/session.js'
-  import { laptop }  from '../../resources/Laptop.mesa'
+  import { computer }  from '../../resources/Computer.mesa'
   import { toasts }  from '@frontierjs/ui/stores/toastStore'
   import { textSize, setTextSize, resetTextSize, TEXT_SIZE } from '../../lib/text-size.js'
   var { min, max, step, fallback } = TEXT_SIZE
@@ -47,7 +47,7 @@ title: Settings
 
   async function loadEnv() {
     try {
-      const out = await laptop.service.invoke('globalEnv')
+      const out = await computer.service.invoke('globalEnv')
       envKeys  = out.keys
       envPath  = out.path
       envError = null
@@ -59,7 +59,7 @@ title: Settings
   async function setEnv() {
     setting = true
     try {
-      await laptop.service.invoke('setGlobalEnv', null, { key: newKey.trim(), value: newValue })
+      await computer.service.invoke('setGlobalEnv', null, { key: newKey.trim(), value: newValue })
       toasts.success(`${newKey.trim()} is set`)
       newKey   = ''
       newValue = ''
@@ -74,7 +74,7 @@ title: Settings
   async function unsetEnv(key) {
     unsetting = { ...unsetting, [key]: true }
     try {
-      await laptop.service.invoke('unsetGlobalEnv', null, { key })
+      await computer.service.invoke('unsetGlobalEnv', null, { key })
       toasts.success(`${key} is unset`)
       await loadEnv()
     } catch (err) {
@@ -100,7 +100,7 @@ title: Settings
 
   async function loadProfiles() {
     try {
-      const out = await laptop.service.invoke('profiles')
+      const out = await computer.service.invoke('profiles')
       profiles      = out.profiles
       profilesDir   = out.dir
       profilesError = null
@@ -112,7 +112,7 @@ title: Settings
   async function makeProfile() {
     makingProfile = true
     try {
-      await laptop.service.invoke('createProfile', null, { name: newProfile.trim() })
+      await computer.service.invoke('createProfile', null, { name: newProfile.trim() })
       const made = newProfile.trim()
       toasts.success(`Profile ${made} made`)
       newProfile = ''
@@ -129,7 +129,7 @@ title: Settings
   async function setProfileKey() {
     settingP = true
     try {
-      await laptop.service.invoke('setProfileKey', null, { name: pickedProfile, key: pKey.trim(), value: pValue })
+      await computer.service.invoke('setProfileKey', null, { name: pickedProfile, key: pKey.trim(), value: pValue })
       toasts.success(`${pKey.trim()} is set in ${pickedProfile}`)
       pKey   = ''
       pValue = ''
@@ -145,7 +145,7 @@ title: Settings
     const id = `${name}/${key}`
     unsettingP = { ...unsettingP, [id]: true }
     try {
-      await laptop.service.invoke('unsetProfileKey', null, { name, key })
+      await computer.service.invoke('unsetProfileKey', null, { name, key })
       toasts.success(`${key} is unset in ${name}`)
       await loadProfiles()
     } catch (err) {
@@ -165,7 +165,7 @@ title: Settings
 
   async function loadPing() {
     try {
-      pingInfo  = await laptop.service.invoke('ping')
+      pingInfo  = await computer.service.invoke('ping')
       pingTopic = pingInfo.topic ?? ''
       pingError = null
     } catch (err) {
@@ -176,7 +176,7 @@ title: Settings
   async function savePing() {
     pinging = true
     try {
-      pingInfo  = await laptop.service.invoke('setPing', null, { topic: pingTopic.trim() })
+      pingInfo  = await computer.service.invoke('setPing', null, { topic: pingTopic.trim() })
       pingTopic = pingInfo.topic ?? ''
       toasts.success(pingInfo.topic ? `Pinging ${pingInfo.topic}` : 'Ping is off')
     } catch (err) {
@@ -192,7 +192,7 @@ title: Settings
 
   async function loadCommands() {
     try {
-      cmds     = await laptop.service.invoke('commands')
+      cmds     = await computer.service.invoke('commands')
       cmdError = null
     } catch (err) {
       cmdError = err.message
@@ -207,7 +207,7 @@ title: Settings
   // The ntfy topic Workbench pushes a DM or mention to, for the machine's owner.
   let phone      = null
   let phoneError = null
-  laptop.service.invoke('phone').then((p) => { phone = p }, (err) => { phoneError = err.message })
+  computer.service.invoke('phone').then((p) => { phone = p }, (err) => { phoneError = err.message })
 
   // Standalone reads: an imported object's field in the template is a static value without them.
   $: desktopNotices.level

@@ -1,0 +1,35 @@
+<script>
+  // components/chat/HeaderDialog.mesa -- a channel's header: the Markdown line beside its
+  // name, usually links (`[Meet](https://…) | [Docs](https://…)`). Empty clears it.
+  import { HEADER_MAX } from '../../lib/chat.js'
+  import Modal    from '@frontierjs/ui/components/overlay/Modal.mesa'
+  import Textarea from '@frontierjs/ui/components/forms/Textarea.mesa'
+  import Button   from '@frontierjs/ui/components/forms/Button.mesa'
+
+  export let open = false
+  export let value = ''
+  export let onsave = undefined   // async (header) => void
+
+  let header = value
+  let saving = false
+  let error = null
+  $: open, () => { if (open) { header = value; error = null } }
+
+  async function save() {
+    if (saving) return
+    saving = true; error = null
+    try { await onsave?.(header.trim()); open = false } catch (e) { error = e.message } finally { saving = false }
+  }
+</script>
+
+<Modal bind:open title="Edit header" size="md">
+  <form class="stack gap-md" novalidate onsubmit|preventDefault={save} data-header-dialog>
+    <Textarea label="Header" name="header" bind:value={header} rows={3} maxlength={HEADER_MAX}
+              hint="Shown beside the channel name. Markdown: [Meet](https://…) | [Docs](https://…)" />
+    {#if error}<p class="text-sm text-danger" role="alert" data-header-error>{error}</p>{/if}
+    <div class="cluster gap-sm">
+      <Button type="submit" loading={saving}>Save</Button>
+      <Button treatment="ghost" onclick={() => open = false}>Cancel</Button>
+    </div>
+  </form>
+</Modal>

@@ -1,6 +1,6 @@
 # Multiple databases
 
-`database` blocks route models to separate SQLite files, append-only JSONL logs or an audit trail. One `createClient` call opens them all, and a model's `@@db` picks its home.
+`database` blocks route models to separate SQLite files, one of which can hold the audit trail. One `createClient` call opens them all, and a model's `@@db` picks its home.
 
 ```lite
 database main      { path "./app.db" }
@@ -34,8 +34,7 @@ Queries route by model with no extra code, and a `$transaction` rolls back every
 
 ## What else it can do
 
-- `driver jsonl` is an append-only log with no update, delete or migration
-- `driver trail` receives `@@trail` write entries as a queryable audit model
+- A database that names a `model` is the audit trail: it receives `@@trail` write entries into that model, an ordinary table with its own gate, indexes and migrations
 - `retention 30d` sweeps old rows, and `@@retention(90d, from: capturedAt)` sets a window per model
 - `path env("VAR", "./default")` reads the location from the environment
 - `$attach` and `$detach` add a file for raw SQL across databases
@@ -43,4 +42,4 @@ Queries route by model with no extra code, and a `$transaction` rolls back every
 - Migrations live in one subdirectory per database, and one command applies them all
 - Each file commits on its own, so a commit that fails part way names what committed
 
-**In depth:** [Multi-database § Database blocks](../../multi-database.md#database-blocks), [§ Assigning models](../../multi-database.md#assigning-models), [§ Drivers](../../multi-database.md#drivers), [§ Transactions across databases](../../multi-database.md#transactions-across-databases), [§ Retention](../../multi-database.md#retention), [Migrations § Multi-database schemas](../../migrations.md#multi-database-schemas)
+**In depth:** [Multi-database § Database blocks](../../multi-database.md#database-blocks), [§ Assigning models](../../multi-database.md#assigning-models), [§ The audit trail](../../multi-database.md#the-audit-trail), [§ Transactions across databases](../../multi-database.md#transactions-across-databases), [§ Retention](../../multi-database.md#retention), [Migrations § Multi-database schemas](../../migrations.md#multi-database-schemas)

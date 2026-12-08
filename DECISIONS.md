@@ -35,6 +35,40 @@ CI runs the same engine.
 
 ## Naming & vocabulary
 
+### <a id="fjs-d2497"></a>2026-12-06 · `FJS-D2497` — Q15 — The parked drivers in the catalog's `database` row — Keep both values and label each one parked (`FJS-D936`) wherever the catalog prints them, so `explain` and the editor steer a new schema to sqlite. `example/db/schema.lite` still declares `driver trail` until `FJS-2912` gives a fleet-wide SQLite trail a spelling; C keeps the catalog agreeing with it.
+
+Asked in [`IDEAS/vocabulary-ledger.md`](IDEAS/vocabulary-ledger.md) § Open questions. **C** was picked over **A** (drop them from the values list, so the catalog offers only what an app may declare), **B** (keep the list a mirror of what the parser accepts).
+
+The paper's recommendation, taken as written: A makes the catalog disagree with the one live schema until FJS-2912 lands, and B leaves nothing telling a new schema not to start a use.
+
+### <a id="fjs-d2496"></a>2026-12-06 · `FJS-D2496` — Q4 — A blank root row for a word a package vocabulary defines — Delete a root row in Home UI that states nothing (no Under, no Means) when `packages/css/vocabulary.json` defines the word in the same sense; css's row is the definition. A row that states a placement (Switch under Select task) or belongs to another Home (Table, Field, Row) stays.
+
+Asked in [`IDEAS/vocabulary-ledger.md`](IDEAS/vocabulary-ledger.md) § Open questions. **A** was picked over **B** (keep the rows and bless each one by hand).
+
+The paper's recommendation, taken as written: the root file's own rule is *defined in one place, measured in another*; a blank `open` row outranks css's blessed one and reports a decided word as undecided.
+
+### <a id="fjs-d2495"></a>2026-12-06 · `FJS-D2495` — Q3 — Audience, four senses live — Leave the row `open` until a use forces a ruling.
+
+Asked in [`IDEAS/vocabulary-ledger.md`](IDEAS/vocabulary-ledger.md) § Open questions. **A** was picked over **B** (rule a sense now).
+
+The paper's recommendation, taken as written: the atlas's rule for the rows it left open on purpose; Stressor, Session and Account were each ruled when a use arrived (`FJS-D680`).
+
+### <a id="fjs-d2494"></a>2026-12-06 · `FJS-D2494` — Q2 — Which axis holds `@@external` — Shape, beside `@@db`: it says where a table lives, which is the Storage question.
+
+Asked in [`IDEAS/vocabulary-ledger.md`](IDEAS/vocabulary-ledger.md) § Open questions. **A** was picked over **B** (evolution, as `FJS-D733` placed it).
+
+The paper's recommendation, taken as written: `@@external` states where a table comes from, not how a shape changes. D733 kept it on evolution partly so the axis held a word; `@deprecated` holds that place now.
+
+### <a id="fjs-d2493"></a>2026-12-06 · `FJS-D2493` — Q1 — Which question does `@rank` answer: Identity or Value — Identity, beside `@sequence`: both take `scope:` and hand out a position within it.
+
+Asked in [`IDEAS/vocabulary-ledger.md`](IDEAS/vocabulary-ledger.md) § Open questions. **A** was picked over **B** (Value: a rank is a value the person sets by dragging).
+
+The paper's recommendation, taken as written: the two words do one job at two granularities, and the catalog already groups both under `identity`, so A moves nothing today.
+
+### <a id="fjs-d2492"></a>2026-12-06 · `FJS-D2492` — The machine Workbench runs on is a **Computer**, not a Laptop: Workbench's screen is `/computer/` titled Computer, its service, domain folder and resource are `computer`, and `fli`'s B2 helpers and Basecamp's release card follow (`computerSession`, `computerKey`, `ComputerRelease`).
+
+A person running Workbench on a tower or a mini read a screen named for hardware they do not own. **A** was picked over **B** (Workstation: exact, but jargon that suggests a tower) and **C** (keep Laptop). Machine, Box, Host and Server stay a server in Basecamp, Desktop is a surface and Device takes in phones, so `FJS-D1991`'s reasons for avoiding them still hold. Computer is what backup and sync tools call this machine (Google Drive's Computers, Backblaze, Dropbox's "this computer"). As recommended. Basecamp's stored `DeployTrigger` value stays `laptop` and screens show it as `computer` (`doorOf` in `packages/basecamp/web/src/lib/displays.js`); `FJS-4759` renames it in one migration and never keeps two values side by side. Amends `FJS-D1991`'s name, not its layout.
+
 ### <a id="fjs-d2436"></a>2026-11-29 · `FJS-D2436` — Q3 — The package's noun — `lackey` (`@frontierjs/lackey`), the owner's name. Each app still names its own (Koba).
 
 Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **D** was picked over **A** (`companion` (`@frontierjs/companion`), kos's code word, which `FJS-D1036` already uses for tpm's panel. Each app names its own (Koba)), **B** (`assistant`), **C** (no package of its own: a subpath of `@frontierjs/claude` (`@frontierjs/claude/companion`), with junction, mcp and ui as optional peers. One home for everything Claude. It reverses `FJS-D2321`–`D2325`'s scope (the local program only, never the Messages API). Ten importers (cli, Basecamp, Workbench, Haven, six prototypes) would resolve a package that names the app stack).
@@ -116,6 +150,8 @@ The paper's recommendation, taken as written: B needs no schema change and fits 
 Asked in [`IDEAS/workbench-fli-files.md`](IDEAS/workbench-fli-files.md) § Open questions. **A** was picked over **B** (everything under Settings, as sections), **C** (a nav entry per screen (Disk, Keys, Running)).
 
 The paper's recommendation, taken as written: "laptop" is already the vernacular (`/basecamps/` says "every Basecamp this laptop made"; Workbench's `CLAUDE.md` calls it "a laptop tool"), while "machine" and "box" mean a server in Basecamp (`IDEAS/machine-visibility.md`). Settings stays for things a person sets; Disk and Running are things a person watches.
+
+*Amended 2026-12-06 by `FJS-D2492`:* the nav entry is **Computer** (`/computer/`); the layout stands.
 
 ### <a id="fjs-d1986"></a>2026-11-06 · `FJS-D1986` — Q6 — What is it called — "Read-only copy", plain words.
 
@@ -1944,6 +1980,12 @@ read→create→update→delete, read defaults to STRANGER.
 *Lives in:* `packages/litestone/docs/access-control.md`, parser `parseGateArg()`.
 
 ## Access control
+
+### <a id="fjs-d2481"></a>2026-12-04 · `FJS-D2481` — Who may update a mirrored chat Channel in Workbench — any member of it, not only a channel admin; delete stays the admin's.
+
+Asked in chat (owner), to edit a channel's header from `/messages/`. **A** (any member) was picked over **B** (keep `isAdmin`: only a channel admin sees Edit header).
+
+Mattermost's default scheme lets a channel's members change its name, purpose and header, and the write is forwarded on the caller's own token (`FJS-D1125`), so a server with a stricter scheme still refuses it there. An admin-only gate refused locally what the server would have taken, and nothing records it as chosen.
 
 ### <a id="fjs-d2467"></a>2026-12-03 · `FJS-D2467` — Is this a `strategy database` feature only — `strategy database` only: `--sandbox-of` refuses under `strategy row` by name, and `multi-tenancy.md` states it as a reason to choose `database`.
 
@@ -15201,6 +15243,21 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2490"></a>2026-12-05 · `FJS-D2490` — A `.md` page gets style-only containers and inline marks: `:::name[title]{attrs}` becomes a `div` and `:name[text]{attrs}` a `span`, each carrying its name as a class. CSS alone defines them, and they know nothing about Mesa.
+
+Ruled in conversation after a `decision-rules` run; there is no question paper. It answers what a Mesa component is too heavy for: a reusable look an app or a client can add with a stylesheet, without writing or importing a component. A Mesa component (`<Name>` wrapping blank-line-separated Markdown) stays the way to reach code.
+
+- **The contract is a name, an optional label, attributes, and Markdown inside.** `:::note[Heads up]{.danger}` becomes `<div class="note danger">` with the label as its first child. Attributes pass straight through as HTML attributes (`.cls`, `#id`, `key=val`). A tone is a plain class, the way `@frontierjs/css` already sets one (`packages/css/src/foundation/tones.css`), so there is no `data-tone` and no tone table. As recommended.
+- **The element never varies:** a container is a `div` and an inline mark a `span`. There is no per-name table, and `href` does not turn one into an `<a>`. A link stays a Markdown link.
+- **No leaf form.** `::name` on its own line has no body, so with CSS alone it can only be an empty box. Every useful leaf (an embed, a map, a table of contents) needs markup, which makes it a component. Owner's call.
+- **A bare `:name` stays prose.** A mark needs `[text]` or `{attrs}` right after the name, so `:smile:`, `10:30` and "see :this" are untouched without a list of known names. As recommended.
+- **An unknown name is not refused.** A typo renders as an unstyled box; the names live only in CSS, and Mesa keeps no registry. Owner's call; reopen if typos prove costly.
+- **No new noun.** "Block" and "directive" are both taken (Mesa's `{#if}` block directives, the `$`-directives, ksite's blocks), so prose says "container" and "inline mark", the micromark spec's own words.
+- **`{attrs}` keeps its braces: the overlap with Mesa's `{…}` was probed (2026-12-05) and is clean.** The probe ran the real `compileMd` and `renderComponent` with `remark-directive` 3 and a throwaway mapping plugin passed as `remarkPlugins`. Twelve cases rendered as written and compiled to JS acorn parses: a container with `{.danger}` and a Mesa `{count}` in its body, inline marks, `:smile:` / `10:30` / `see :this` / a URL left alone, `#id` with several classes and a `data-` attribute, nested containers, `{title}` in a label, `{count}` in inline text, `{count}` inside an attribute value, `{#if}` inside a container, a component inside, and a container inside `{#each}`. It works because remark consumes `{attrs}` before Mesa's template step, `protect()` takes only a line that is nothing but `{#…}`/`{/…}`/`{:…}`/`{@…}`, `protectAttrBraces` only touches `<Tag …>`, and a brace that is not a bare path is text (`FJS-D213`). So with the plugin missing, `:::note{.danger}` renders as literal text and does not fail.
+- **The one collision is a Mesa path written right after a mark.** `:badge[new]{count}` takes `{count}` as an attribute and renders `<span count="" class="badge">new</span>`, so the number is silently lost. **The built-in refuses a bare key with no value** (`{count}`, `{hidden}`), naming the fix: a space, `:badge[new] {count}`. A bare key is what a lost `{path}` looks like, and a valueless HTML attribute is not something a CSS-only mark needs. An event-handler attribute (`{onclick="…"}`) is already refused by Mesa's compile, the same as raw `<div onclick>` in a `.md` today, so it needs no new rule.
+
+*Lives in (owed, not built):* a built-in remark plugin in `buildProcessor` (`packages/mesa/src/compiler-md.js`), after `remarkGfm` and before user plugins, with `remark-directive` as one more optional peer in `MD_PEERS`. A compiler test parses its output (Invariant 15): nested containers, an inline mark, `:smile:`, `10:30`, `:::note{.danger}`, and Mesa `{count}` live inside a container. The CSS belongs to the app or site-kit; Mesa ships none (Invariant 13). Page `.md` stays on remark (`FJS-D2346`), so `FJS-D2431` is untouched.
+
 ### <a id="fjs-d2468"></a>2026-12-03 · `FJS-D2468` — What does the dashboard show — Sierra owns it, the way it owns the theme: a class on `<html>` derived from the session's tenant, and `@frontierjs/css` styles the page's frame for it, so no app can forget it.
 
 Asked in [`IDEAS/sandboxes.md`](IDEAS/sandboxes.md) § Open questions. **A** was picked over **B** (The app's own concern: the client exposes the mode on the session and each app draws its own banner), **C** (A `@frontierjs/ui` banner component that an app places).
@@ -18931,6 +18988,48 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2501"></a>2026-12-07 · `FJS-D2501` — Q3 — Does a reminder ring phones — Email and in-app by default; no push until a person has their own topic. Each person can still change it under their notification preferences.
+
+Asked in [`IDEAS/reminders.md`](IDEAS/reminders.md) § Open questions. **A** was picked over **B** (Push to the workspace's topic as well).
+
+The paper's recommendation, taken as written: push today rings every phone in the workspace, and a reminder is one person's.
+
+### <a id="fjs-d2500"></a>2026-12-07 · `FJS-D2500` — Q2 — Where does a reminder's time live, and what sends it — On the `Reminder` row only, sent by a sweep every minute (`reminder-sweep.job.ts`). Moving or cancelling one is a patch to the row.
+
+Asked in [`IDEAS/reminders.md`](IDEAS/reminders.md) § Open questions. **A** was picked over **B** (On the row and on a delayed caravan job keyed by the reminder's id. Sent to the second, but the time has two homes and every change is a cancel and a dispatch again).
+
+The paper's recommendation, taken as written: one home for the time, and a minute is closer than anyone sets a reminder.
+
+### <a id="fjs-d2499"></a>2026-12-07 · `FJS-D2499` — Q1 — What may a reminder be about — Any record: `subjectType NotificationContext?` + `subjectId`, the pair `Notification` already uses, so the button can sit on a server, an app, a monitor or a deployment, and the reminder links back to it.
+
+Asked in [`IDEAS/reminders.md`](IDEAS/reminders.md) § Open questions. **C** was picked over **A** (Only a failing posture control whose fix is done by hand. The button sits on that control's row), **B** (Any posture control row, by-hand fix or not).
+
+Against the recommendation (**A**): the owner's pick 2026-12-07: one Remind me on any record a person is looking at, not only a posture row; the loose subject pair Notification already uses costs no new convention.
+
+### <a id="fjs-d2498"></a>2026-12-07 · `FJS-D2498` — May a pending reboot be scheduled for a quiet hour — No schedule. The Phase 5 patch run is the one door: drain, upgrade, reboot, heartbeat, undrain and record, started by a click that runs now. A person clicks at the quiet hour. A reboot left pending stays loud through `patch.reboot-pending` until someone does.
+
+Asked in [`IDEAS/server-posture.md`](IDEAS/server-posture.md) § Open questions. **A** was picked over **B** (The patch run takes an optional start time: a `startAt` on `MaintenanceRun`, a run left `pending` until then, attributed to whoever scheduled it, and cancellable. It needs the job clock to fire a one-shot at a time, and an overdue state on the Server screen for a run that never fired. Fleet machines only: rebooting `basecamp-host` stops the scheduler that is meant to finish the run (`FJS-D2094`), so the host stays by hand), **C** (A standing maintenance window on `Server`. A reboot pending past grace starts the Phase 5 run inside the window by itself, as kured, Zincati's FleetLock and SSM maintenance windows do. It is the Phase 5 run, never `Automatic-Reboot-Time`, which cannot drain (Q13's C). It also needs a refusal for a drain that cannot finish inside the window. It is a layer on B, not an alternative to it).
+
+The paper's recommendation, taken as written: Q13 asked the same thing about an update hour and recommends A with B as the reopen path. Forge and Coolify (§ Prior art) offer no reboot schedule, and A adds no column, status or second trigger beside the click. A quiet hour is a person's judgment that nothing Basecamp reads can derive. B is the reopen path if clicking at 3am turns out to be the real cost.
+
+### <a id="fjs-d2489"></a>2026-12-05 · `FJS-D2489` — How Workbench's Disk audit reads Docker without timing out — With the fast list calls (`docker image ls`, `docker volume ls`), never `docker system df`. The unused-unnamed-volume row carries a count, not a size, and pins to the top of the whole reclaimable list.
+
+Asked after the first Audit run: `docker system df` took 51 s on the owner's machine, because it sizes each of 229 volumes, and the web client gives up at 30 s. The list calls answer in 0.15 s. As recommended (**A**) over **B** (run `docker system df` in the background and poll, which gives exact sizes after about a minute) and **C** (raise Workbench's client timeout to about 2 minutes, which makes every hung call in the app take that long to fail). The cost is that volumes have no GB figure.
+
+The row was first ranked "first among the Docker rows". On the owner's machine it was the only Docker row, so it landed at 841 of 841, behind Show all. The owner then pinned it to the top of the whole list, as recommended, over "after the top 5" and "leave it last".
+
+### <a id="fjs-d2488"></a>2026-12-05 · `FJS-D2488` — Which groups Workbench's Disk audit adds beyond fli's files, Build output and Docker — All four: each project's `node_modules` under `CODE_DIR` (Clear; `bun install` restores it), the `/tmp/claude-<uid>` session folders (Clear only for a folder no running `claude` holds), self-rebuilding tool caches such as `~/.cache/ms-playwright` and bun's and npm's (Clear), and a read-only top 20 of the home folder by size, which has no remove.
+
+Asked in chat after the drive reached 99% while the Disk tab reported 1.9 GB in use: 18 GB of `node_modules`, 8 GB of Claude scratch and Chrome and Playwright caches were invisible to it. The owner picked all four options offered. `FJS-D2300`'s "`node_modules` is not listed yet" is answered here. The biggest-folders list is the answer to "where did it go" for anything no group names, so it removes nothing.
+
+### <a id="fjs-d2487"></a>2026-12-05 · `FJS-D2487` — Does Workbench's Disk › Docker remove volumes — Unused volumes with no name only, as `docker volume prune` without `-a` removes them. A named volume is listed and never removed.
+
+Asked in chat after pruning images and build cache by hand left 27.8 GB in about 230 unused volumes, most of them unnamed leftovers of about 170 MB each from test runs. As recommended (**A**) over **B** (a per-volume Remove after a confirm, named ones too) and **C** (keep counting volumes and never removing any, as `domain/laptop/docker.ts` did). Named volumes such as `api_vesselmysql` hold a project's database, so the one-press path never reaches them.
+
+### <a id="fjs-d2486"></a>2026-12-05 · `FJS-D2486` — How Workbench's Disk tab audits the whole drive — It opens with the free space of the drive holding the home folder, read as `vitals.ts` reads it. One Audit press runs every scan (fli's files, Build output, Docker and the `FJS-D2488` groups) and lists what can be reclaimed, largest first, each with its own Clear. No `fli disk` command.
+
+Asked in chat after the drive reached 99% while the tab's headline read "1.9 GB in use": the Build output and Docker groups each needed their own Scan press below the fold, so the tab never said the disk was full. As recommended (**A**) over **B** (a `fli disk` command that prints the audit) and **C** (both, over one reader in `packages/cli/core`).
+
 ### <a id="fjs-d2470"></a>2026-12-03 · `FJS-D2470` — Where a site's build progress shows, and what feeds it — site-kit owns a site status page at `/site-status/`, emitted only by `site-kit dev` and `build --preview`. Each route's front-matter feeds it through `buildoutStatus` and `buildoutNotes`, ksite's names. It shows no check results and counts as the old ksite page did.
 
 Asked in conversation, porting ksite's `SiteStatus.svelte` for alpinemaids.com, which `IDEAS/site-kit-parity.md` and `IDEAS/conversion-ksite.md` had listed as left out. Ruled by the owner. **Owner:** site-kit, as one seam like the editor: `packages/site-kit/config/status.js` writes and serves it, and `packages/site-kit/src/status/` is the page. `src/status/keys.js` is the one owner of the key names and the status list, exported as `@frontierjs/site-kit/status`, which ksite's `buildout-frontmatter` rule imports. **When:** gated on `preview`, never on `preview && editor`, because a client's review link may be built without `SITE_EDITOR` (`FJS-D1225`). A preview is `noindex` already (`FJS-D838`); the page says so too and stays out of the sitemap and `search.json`. A plain build writes no file. **Keys:** `buildoutStatus` and `buildoutNotes` are kept. A plain `status` would collide with Sierra's `status: draft`, which unpublishes the page. Values are Completed, Started, New, Blocked, Redirected, 404 and N/A, matched case-blind. **Editing:** a client may change both keys through the owner editor, so neither joins `LOCKED_KEYS` (`FJS-D1226`). **No check results:** the parity list had already dropped the old page's Checks panel, and `site-kit check` stays the one place findings are read (`FJS-D962`). **Counting:** unchanged from the old page. Done is Completed + Redirected + 404, the total is every listed page, and a missing or unknown status counts as N/A and stays in the total. `_`-prefixed files are not listed. **Clash:** a site route that resolves to `/site-status/` stops dev and the review build naming the file, the shape of `FJS-D2466`. The page loads its own stylesheet and script from beside it, so neither a site's stylesheet nor a `style-src 'self'` policy changes it (`FJS-4269`). Tier: Register.
@@ -20537,7 +20636,7 @@ Left open: `siteBuild` (`/site/preview`, `/site/publish`) still clones with the 
 
 *Lives in:* `packages/outpost/src/docker.js` (`ensureDeployKey`, `build`'s `GIT_SSH_COMMAND` and `-f`), `packages/outpost/src/report.js` (the heartbeat's `deploy_keys`), `packages/basecamp/api/src/services/servers/servers.service.ts` (`heartbeat` writes the column), `packages/basecamp/api/src/domain/release/app-source.ts` (`dockerfile`), `packages/basecamp/api/src/domain/release/dockerfile-template.ts` (the two seeds), `packages/basecamp/api/src/services/projects/projects.service.ts` (`fromRepo`). *Enforced by:* `packages/outpost/test/outpost.test.js` (the heartbeat body carries no `PRIVATE`; the build names the key file and the Dockerfile), `packages/basecamp/api/test/servers.test.ts` (the column is written by the heartbeat and by nothing else).
 
-### <a id="fjs-d1531"></a>2026-10-26 · `FJS-D1531` — Where Basecamp tells a developer how to release an App from a laptop, and that it needs an API key — One card, `LaptopRelease.mesa`: on the App's Overview while it has never been released, and always on its Releases tab. It links to API keys with `?new=1&name=&scopes=` prefilled with the scopes `fli basecamp:deploy` calls, and prints the command with this origin, the App's id, `--dist` for an inline App and `--server` when a placed machine records no address.
+### <a id="fjs-d1531"></a>2026-10-26 · `FJS-D1531` — Where Basecamp tells a developer how to release an App from a laptop, and that it needs an API key — One card, `ComputerRelease.mesa`: on the App's Overview while it has never been released, and always on its Releases tab. It links to API keys with `?new=1&name=&scopes=` prefilled with the scopes `fli basecamp:deploy` calls, and prints the command with this origin, the App's id, `--dist` for an inline App and `--server` when a placed machine records no address.
 
 Asked through the question tool after the first real `basecamp:create` (ops1): the command reads `BASECAMP_API_KEY` and nothing on the App page said a key was involved. **A** was picked as recommended, over **B** (the Releases tab only: someone who just made the App may never open it) and **C** (a *From your laptop…* entry in the Deploy menu: hidden until the menu is opened). Precedent: the Dependencies page's empty state prints its own `fli ws:deps --push` command.
 
@@ -23912,6 +24011,94 @@ the file puts the judgement where judgement lives.
 — `packages/cli/core/checks.js`, `CLAUDE.md` Invariant 17.
 
 ## Dependencies & the ecosystem
+
+### <a id="fjs-d2491"></a>2026-12-06 · `FJS-D2491` — Q5 — How does a WindiCSS site move — Extend `ksite port` to read their source.
+
+Asked in [`IDEAS/ksite-cutover.md`](IDEAS/ksite-cutover.md) § Open questions. **A** was picked over **B** (`site-kit fetch` the live site into content, the way alpinemaids did, then restyle onto the preset), **C** (retire the dormant ones rather than port them).
+
+Against the recommendation (**B**): the 2026-12-05 probe on thecleaningladies.ca: A kept every route, the form and the tags and only lost styling; B lost header, nav, footer and the lead widget. A src/themes stage carries the styling once for every pre-0.5 site.
+
+### <a id="fjs-d2485"></a>2026-12-05 · `FJS-D2485` — Q8 — Who owns a static page's head defaults — Sierra: `document.titleTemplate`, the description falls back to the app's `description`, a canonical comes from `siteUrl` and the route, and `og:*` mirrors the title, description and front-matter `image`. The preset only maps `seo_titleAll`/`seo_description` onto them.
+
+Asked in [`IDEAS/ksite-cutover.md`](IDEAS/ksite-cutover.md) § Open questions. **A** was picked over **B** (the preset: site-kit gains a per-page `head(page, settings)` seam a preset fills, and Sierra only calls it), **C** (the converter writes the description and the suffixed title into every page's front matter. Canonical and `og:*` stay missing, and a business rename edits every page).
+
+The paper's recommendation, taken as written: Sierra already owns the title, description, robots and the sitemap from `siteUrl`. A canonical is a fact of `siteUrl` plus the route, and every static Sierra site needs one. Next.js puts the same pair (`title.template`, `metadataBase`) in the framework.
+
+### <a id="fjs-d2484"></a>2026-12-04 · `FJS-D2484` — Q7 — What builds and releases each site's Worker — Basecamp releases it, the way fjs.maverickmade.tech is a Worker released through Basecamp. Basecamp holds the token and the Cloudflare credentials once, and all 99 sites show up in one panel.
+
+Asked in [`IDEAS/ksite-cutover.md`](IDEAS/ksite-cutover.md) § Open questions. **A** was picked over **B** (Cloudflare Workers Builds, connected to each repo, with the token set per Worker by a scripted loop), **C** (`site-kit deploy` from a laptop with wrangler, the way legacy's `deploy-site.js` runs today).
+
+The paper's recommendation, taken as written: 99 sites want one place that says which version each one runs and what failed. B spreads that across 99 sets of build settings, and C keeps no record at all. Basecamp already releases a static site as a Worker.
+
+### <a id="fjs-d2483"></a>2026-12-04 · `FJS-D2483` — Q2 — Where do clients install `@kobami/ksite` from — A private registry: npm private scope or GitHub Packages. Every Pages project carries a read token, set by one scripted loop, and the template is exposed only if that token leaks.
+
+Asked in [`IDEAS/ksite-cutover.md`](IDEAS/ksite-cutover.md) § Open questions. **B** was picked over **A** (public npm: drop `"private": true`. Anyone can then read the 75-block template; each client's content stays in its own private repo), **C** (URL tarballs (`FJS-D1568`'s `packages.frontierjs.com` path) or tarballs vendored in each repo. Every bump rewrites 99 `package.json` files, and a vendored repack needs a new name (`FJS-4267`). That is the copy this plan exists to remove).
+
+Against the recommendation (**A**): The owner's call (2026-12-04): @kobami/ksite stays private and installs from GitHub Packages; each client's Worker build carries a read token. site-kit still goes to public npm.
+
+### <a id="fjs-d2482"></a>2026-12-04 · `FJS-D2482` — Q1 — Where does a converted site deploy — A Worker per site.
+
+Asked in [`IDEAS/ksite-cutover.md`](IDEAS/ksite-cutover.md) § Open questions. **C** was picked over **A** (the same Cloudflare Pages project, with the build command switched to site-kit and the root switched to `fjs/`. No DNS change, and rollback is switching the root back), **B** (a Basecamp static App, the way kobami.com's test camp works. This waits on `FJS-D2132`, the custom-domain ruling; it is the way back in for a later host-move plan).
+
+Against the recommendation (**A**): The owner's call (2026-12-04): each converted client site deploys as its own Cloudflare Worker rather than staying on its Pages project. The engine and the host move together, so the cutover runbook carries the custom-domain switch and its rollback.
+
+### <a id="fjs-d2480"></a>2026-12-04 · `FJS-D2480` — Q8 — What the client sees after a run — A, withheld by the server.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **A** was picked as the recommendation qualifies it (*A, withheld by the server*) over **B** (the diff, as the panel shows it today).
+
+A whole, withheld by the server: the ask route leaves the diff out of the stream for anyone not a member of Kobami's own Workspace; the panel hiding it is an affordance only (Invariant 6).
+
+### <a id="fjs-d2479"></a>2026-12-04 · `FJS-D2479` — Q9 — Whether a client is a member of their Workspace — The client can be an admin of their own Workspace. The Workspace type's refusals (1.2) still bind them, and "a Kobami member" (Q8) means a member of Kobami's own Workspace, not an admin level.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **C** was picked over **A** (no: the Workspace has Kobami members only. The client's identity is their app's own account, which the ask panel already admits by (`preview-branch.md` § The design point 6)), **B** (a read-only member, to see deploys and bills).
+
+Against the recommendation (**A**): the owner: a client can be an admin of their own Workspace; this amends FJS-D2475's no-Basecamp-login, while the Ask panel stays how they change their app.
+
+### <a id="fjs-d2478"></a>2026-12-04 · `FJS-D2478` — Q7 — Whose key goes in a client Workspace's `providerKey` Secret — A per-Workspace toggle allows or refuses Kobami's key, and the client can always enter their own, which wins when present. Kobami's key is resolved from Kobami's own Workspace at run time and never stored in the client's: a Workspace admin (Q9) can deploy an App that reads its Secrets.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **C** was picked over **A** (Kobami's key, with a per-client budget the client cannot raise), **B** (the client's own Console account's key).
+
+Against the recommendation (**A**): the owner wants Kobami's key to be a per-Workspace switch and the client always free to use their own; Kobami's key never sits in a client Workspace a client admin can read.
+
+**Amended 2026-12-04, by the owner: the switch is a dedicated key, not a shared one.** Where a client's plan with Kobami includes it, a Kobami superadmin creates a key in Kobami's Anthropic account for that client alone, with a spend limit, and stores it as the client Workspace's `providerKey` Secret; where the plan does not, no key is stored. The client can add their own key, which replaces Kobami's. The "resolved from Kobami's own Workspace" half is struck: a key dedicated to one client and capped can sit in a Workspace its admin can read, because reading it spends only that client's capped allowance. `FJS-D2109` then holds unchanged: the key is the Workspace's Secret, read through `anthropicKey`.
+
+### <a id="fjs-d2477"></a>2026-12-04 · `FJS-D2477` — Q6 — Where a client's dev mode runs — On the sandbox server, a container per client holding the worktree, the dev server and `claude`, opened from Basecamp.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **B** was picked over **A** (on the Workbench machine behind a tunnel, as slice 3's Open builds it today (`localMachineRefusal`). It is up only while Kobami starts it).
+
+Against the recommendation (**A**): the owner skips the laptop stage: a container per client on the sandbox server from the start, so a client edits when they choose.
+
+### <a id="fjs-d2476"></a>2026-12-04 · `FJS-D2476` — Q5 — A client asks for a change that needs the schema or the API — A now, B after `sandboxes.md` is built.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **A** was picked as the recommendation qualifies it (*A now, B after `sandboxes.md` is built*) over **B** (dev mode runs against a sandbox copy of the client's data (`sandboxes.md`), so a schema change is allowed and Kobami reviews the migration in the PR).
+
+A as recommended, plus: the edit may store the new field as a placeholder key in the model's meta Json (the house convention), written through Sierra's $merge, so the client sees it work at once while the request to promote it to a real column goes to Kobami.
+
+**Amended 2026-12-04, by the owner: `meta` drops `@guarded` on a model the client edits.** The house spelling is `meta Json? @guarded` (ela, maidtech, sstime), and `@guarded` is system-only both ways, so a placeholder written from the UI is refused at the Data boundary and the ruling above could not work. Asked with a second unguarded Json column as the recommendation; the owner chose one column. Whatever the system keeps in that model's `meta` is then readable and writable by whoever may edit the row, and a placeholder value there is unclassified, so the audit trail logs it plainly (Invariant 7 redacts declared fields only) until Kobami's PR promotes it to a declared column.
+
+### <a id="fjs-d2475"></a>2026-12-04 · `FJS-D2475` — Q4 — The client's interface for changing their app — The ask panel in dev mode only: no code, no IDE, no Basecamp login.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **A** was picked over **B** (the ask panel, plus an `editor-kit` code viewer in Basecamp), **C** (a hosted IDE (a devcontainer on Codespaces or a VM)).
+
+The paper's recommendation, taken as written: It is `preview-branch.md` § The design point 3 as written. `editor-kit` is for text (markdown, a mail body, a page field), which a client meets inside the app Kobami builds, not as a viewer over source.
+
+### <a id="fjs-d2474"></a>2026-12-04 · `FJS-D2474` — Q3 — What deploys a client app's static parts to the client's Cloudflare account — Basecamp, from the Workspace's account (`FJS-D1252`). `FJS-D2464` stands for the sites Kobami builds in Mojo.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **A** was picked over **B** (Mojo, for every client: Basecamp hands it the built output), **C** (no Cloudflare in v1; every client app goes to the dedicated server).
+
+As recommended: The line is the product, not the artifact (owner): Basecamp is the power-user dev mode where any app is made, Mojo a product for service businesses and their websites; an app in a Basecamp Workspace deploys every surface it has, site/ included, from that Workspace's account, and FJS-D2464 stands for Mojo.
+
+### <a id="fjs-d2473"></a>2026-12-04 · `FJS-D2473` — Q2 — Which Basecamp controls a client's dedicated production server — Kobami's, enrolled under the client's Workspace. A client who leaves has their box re-enrolled to a Basecamp of their own.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **A** was picked over **B** (the client's own Basecamp; Kobami's is sandbox only).
+
+The paper's recommendation, taken as written: An Outpost enrolls against one Basecamp. B makes promotion to production cross between two Basecamps, which no code does.
+
+### <a id="fjs-d2472"></a>2026-12-04 · `FJS-D2472` — Q1 — Where a client's sandbox and dev space lives — One shared Kobami Basecamp, a Workspace per client.
+
+Asked in [`IDEAS/client-workspaces.md`](IDEAS/client-workspaces.md) § Open questions. **A** was picked over **B** (a Basecamp per client, in the client's own cloud account).
+
+The paper's recommendation, taken as written: One more tenant is a row, not a server (`demo-box.md` shape A). B is a fleet of Basecamps nothing indexes, and a box per client before any client needs one.
 
 ### <a id="fjs-d2465"></a>2026-12-03 · `FJS-D2465` — Q10 — How maid.tech takes Basecamp's owner editing — **copy it**: maid.tech writes its own from Basecamp's as a reference, and Basecamp keeps its copy.
 

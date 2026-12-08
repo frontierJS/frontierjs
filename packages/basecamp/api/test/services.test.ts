@@ -43,6 +43,7 @@ import { snapshotVariables, releaseEnv } from '../src/domain/release/variables.t
 import { formatDotenv, parseDotenv } from '../src/domain/release/dotenv.ts'
 import { appBackupSchedule, appDrillSchedule, appCopySchedule, syncAppCopySchedule, fireBackup, restoreSchedules } from '../src/domain/job/job-schedule.ts'
 import { refreshCopy } from '../src/jobs/app-copy-refresh.job.ts'
+import { runPatch } from '../src/jobs/server-patch.job.ts'
 import { routedHosts } from '../src/domain/release/runtime.ts'
 import { exportReleaseImage, imageKey } from '../src/domain/release/image-export.ts'
 import { mintDownload } from '../src/jobs/app-backup-run.job.ts'
@@ -822,6 +823,105 @@ describe('windowed and computed finds apply the caller\'s directives (FJS-2904)'
   })
 })
 
+// ─── The patch run is the one door to a reboot ───────────────────────────────
+// A bare `reboot` moved the row online → pending, the next heartbeat moved it
+// back, and nothing rebooted (FJS-4760). The run is FJS-D2498's one door.
+describe('a reboot is a patch run (FJS-4760)', () => {
+  test('there is no bare reboot method or move', async () => {
+    const server = await serverAt('online',
+      { workspaceId: ws.id, name: 'patch-01', slug: `patch-${Math.random().toString(36).slice(2, 8)}` })
+    await expect(env.as(owner).service('servers').call('reboot', server.id)).rejects.toThrow()
+    await expect((env.system as any).server.transition(server.id, 'reboot')).rejects.toThrow()
+  })
+
+  test('a machine that is not online is refused before anything is queued', async () => {
+    const sys = env.system as any
+    const server = await serverAt('draining',
+      { workspaceId: ws.id, name: 'patch-02', slug: `patch-${Math.random().toString(36).slice(2, 8)}` })
+    await expect(env.as(owner).service('servers').call('patchRun', server.id)).rejects.toThrow(/starts from online/)
+    expect(await sys.maintenanceRun.findMany({ where: { serverId: server.id } })).toHaveLength(0)
+  })
+
+  test('a machine with no outpost is refused by name, and nothing is queued', async () => {
+    const sys = env.system as any
+    const server = await serverAt('online',
+      { workspaceId: ws.id, name: 'patch-03', slug: `patch-${Math.random().toString(36).slice(2, 8)}` })
+    await expect(env.as(owner).service('servers').call('patchRun', server.id)).rejects.toThrow(/No outpost is registered for 'patch-03'/)
+    expect(await sys.maintenanceRun.findMany({ where: { serverId: server.id } })).toHaveLength(0)
+    expect((await sys.server.findUnique({ where: { id: server.id } })).status).toBe('online')
+  })
+})
+
+// The run itself, with the Outpost faked: nothing here can upgrade or reboot a
+// machine. `sleep` is the heartbeat wait, and where the test files the reboot.
+describe('the patch run (FJS-4760)', () => {
+  const kinds = async (serverId: string) =>
+    (await (env.system as any).serverEvent.findMany({ where: { serverId }, orderBy: { createdAt: 'asc' } })).map((e: any) => e.kind)
+
+  async function drive(name: string, answers: Record<string, any>, { comesBack }: { comesBack: boolean }) {
+    const sys = env.system as any
+    const server = await serverAt('online', { workspaceId: ws.id, name, slug: `${name}-${Math.random().toString(36).slice(2, 8)}` })
+    const run = await sys.maintenanceRun.create({ data: { serverId: server.id, kind: 'patch', requestedBy: owner.id, status: 'pending' } })
+    const sent: string[] = []
+    const conduit = {
+      resolve: async () => ({ pinned_cert: true }),
+      send: async (call: any) => { sent.push(call.path); return answers[call.path] },
+    }
+    const via = new Proxy(env.app, { get: (t: any, k) =>
+      k === 'conduit' ? conduit : typeof t[k] === 'function' ? t[k].bind(t) : t[k] })
+    const sleep = async () => {
+      if (comesBack) await sys.serverEvent.create({ data: { serverId: server.id, kind: 'rebooted', message: 'The machine rebooted' } })
+    }
+    await env.app.runAs(owner.id, { tenant: ws.id }, () => runPatch(via as any, run.id, { backWithinMs: 30, pollMs: 10, sleep }))
+    return { server, sent, run: await sys.maintenanceRun.findUnique({ where: { id: run.id } }),
+             status: (await sys.server.findUnique({ where: { id: server.id } })).status, events: await kinds(server.id) }
+  }
+
+  const UPGRADES = [{ package: 'libc6', from: '2.35-0ubuntu3.7', to: '2.35-0ubuntu3.8' },
+                    { package: 'linux-image-5.15.0-199-generic', from: null, to: '5.15.0-199.209' }]
+  const UPGRADED = { data: { upgrades: UPGRADES, planned: 2, reboot_required: true, reboot_pkgs: ['linux-image-5.15.0-199-generic'] } }
+
+  test('drain, upgrade, reboot, heartbeat, undrain: the events in order and the packages on the run', async () => {
+    const r = await drive('patch-happy', { '/system/upgrade': UPGRADED, '/system/reboot': { data: { rebooting: true } } }, { comesBack: true })
+    expect(r.sent).toEqual(['/system/upgrade', '/system/reboot'])
+    // patchQueued is the service's, written when the run is asked for; the job writes the rest.
+    expect(r.events.filter((k: string) => k !== 'patchQueued')).toEqual(
+      ['drainStarted', 'patchUpgraded', 'patchRebooting', 'rebooted', 'drainCancelled', 'patchFinished'])
+    expect(r.status).toBe('online')
+    expect(r.run.status).toBe('success')
+    expect(r.run.upgrades).toEqual(UPGRADES)
+  })
+
+  test('a box that never comes back stays drained, with patchFailed', async () => {
+    const r = await drive('patch-gone', { '/system/upgrade': UPGRADED, '/system/reboot': { data: { rebooting: true } } }, { comesBack: false })
+    expect(r.events).toContain('patchRebooting')
+    expect(r.events).not.toContain('drainCancelled')
+    expect(r.events.at(-1)).toBe('patchFailed')
+    expect(r.status).toBe('draining')
+    expect(r.run.status).toBe('failed')
+    expect(r.run.error).toContain('heartbeat')
+    expect(r.run.upgrades).toEqual(UPGRADES)
+  })
+
+  test('an Outpost without OUTPOST_PATCH=1 is told to re-enroll, nothing is rebooted, and the apps come back', async () => {
+    const refused = { meta: { status: 409 }, error: { kind: 'server', message: 'Server error: 409',
+      raw: JSON.stringify({ error: 'this Outpost does not allow patching: OUTPOST_PATCH=1 is not set in its environment' }) } }
+    const r = await drive('patch-old', { '/system/upgrade': refused }, { comesBack: false })
+    expect(r.sent).toEqual(['/system/upgrade'])
+    expect(r.run.status).toBe('failed')
+    expect(r.run.error).toContain('Re-enroll this machine')
+    // A refusal ran nothing, so the drain is undone rather than left as an outage.
+    expect(r.status).toBe('online')
+  })
+
+  test('an upgrade that failed on the box leaves it drained for a person to look at', async () => {
+    const broke = { meta: { status: 500 }, error: { kind: 'server', message: 'Server error: 500' } }
+    const r = await drive('patch-broke', { '/system/upgrade': broke }, { comesBack: false })
+    expect(r.run.status).toBe('failed')
+    expect(r.status).toBe('draining')
+  })
+})
+
 // ─── The application trail ───────────────────────────────────────────────────
 // `AuditEvent.diff` is `Json?` and nothing wrote it, so the trail could say a
 // server was drained and not what state it was in (FJS-154). The row-level
@@ -1234,10 +1334,10 @@ describe('a workspace role is not a thing you may hand yourself', () => {
     // before this hook is reached. The rule is live now and the app that trips
     // it is one schema change away, which is exactly when a test nobody wrote
     // would have been wanted.
-    expect(grantsWithin(['Server.drain'], ['Server.reboot'])).toEqual(['Server.drain'])
-    expect(grantsWithin(['Server.reboot'], ['Server.drain'])).toEqual(['Server.reboot'])
+    expect(grantsWithin(['Server.drain'], ['Server.update'])).toEqual(['Server.drain'])
+    expect(grantsWithin(['Server.update'], ['Server.drain'])).toEqual(['Server.update'])
     // The negative control: holding it is holding it.
-    expect(grantsWithin(['Server.reboot'], ['Server.reboot', 'Server.drain'])).toEqual([])
+    expect(grantsWithin(['Server.update'], ['Server.update', 'Server.drain'])).toEqual([])
 
     // And the hook applies it over BOTH spellings a payload can use, so the two
     // cannot drift into disagreeing about one grant.
@@ -1250,7 +1350,7 @@ describe('a workspace role is not a thing you may hand yourself', () => {
       .toThrow(/do not hold it yourself/)
     expect(() => guard(asDeveloper({ role: 'admin' }))).toThrow()
     // Their own grid, either way, is not an escalation.
-    expect(() => guard(asDeveloper({ capabilities: ['Server.reboot'] }))).not.toThrow()
+    expect(() => guard(asDeveloper({ capabilities: ['Server.update'] }))).not.toThrow()
     expect(() => guard(asDeveloper({ role: 'developer' }))).not.toThrow()
   })
 
@@ -1353,12 +1453,12 @@ describe('a workspace role is not a thing you may hand yourself', () => {
     const sys = env.system as any
     const mine = await sys.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: admin.id } })
     await sys.workspaceMember.update({ where: { id: mine.id },
-      data: { capabilities: grantsFor('admin').filter(c => c !== 'Server.reboot') } })
+      data: { capabilities: grantsFor('admin').filter(c => c !== 'Server.update') } })
     const newcomer = await stranger()
 
     await expect(env.as(adminS).service('workspaces')
       .call('addMember', ws.id, { userId: newcomer.id, role: 'developer' }))
-      .rejects.toThrow(/Server\.reboot/)
+      .rejects.toThrow(/Server\.update/)
     expect(await sys.workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: newcomer.id } })).toBeNull()
   })
 
@@ -2408,13 +2508,6 @@ describe('Server.status is a declared machine', () => {
   })
 
   test('the level for a move is the schema and not a hook', async () => {
-    const server = await makeServer('online')
-
-    // `reboot` declares no gate, so it takes the model's own update level —
-    // USER(4), which a developer holds.
-    const rebooted = await env.as(developer).service('servers').call('reboot', server.id)
-    expect(rebooted.status).toBe('pending')
-
     // `drain` declares @gate(5). The hook that used to say so is gone, and the
     // refusal now comes from the Data boundary — through the app's own error
     // mapper, so it names a ROLE and not a level. A level is litestone's
@@ -7106,5 +7199,58 @@ describe('apps.retryLive: Caddy reloaded on the machines serving an App (FJS-D17
   test('an App on no machine is refused, as is a caller outside its workspace', async () => {
     await expect(retry(owner, unplaced)).rejects.toThrow(/runs on no online machine/)
     await expect(retry(outsider, placed)).rejects.toThrow()
+  })
+})
+
+describe('reminders — a note to yourself, seen only by you (FJS-D2499)', () => {
+  const soon = () => new Date(Date.now() + 10 * 60_000).toISOString()
+
+  test('create stamps who and where from the caller, not the payload', async () => {
+    const r = await env.as(viewer).service('reminders').create({
+      note: 'Reboot web-1', at: soon(), subjectType: 'Server', subjectId: machine.id,
+      userId: owner.user?.id ?? 'someone-else', workspaceId: 'elsewhere',
+    }) as any
+    const row = await (env.system as any).reminder.findFirst({ where: { id: r.id } })
+    expect(row.userId).toBe(viewer.id)
+    expect(row.workspaceId).toBe(ws.id)
+    expect(row.firedAt).toBe(null)
+  })
+
+  test('an at that is not in the future is refused by name', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString()
+    await expect(env.as(owner).service('reminders').create({ note: 'late', at: past }))
+      .rejects.toThrow(/at .* is not in the future/)
+    await expect(env.as(owner).service('reminders').create({ note: 'never', at: 'tomorrow-ish' }))
+      .rejects.toThrow(/at must be a (valid )?date and time/)
+  })
+
+  test('only its owner reads one — an admin of the workspace included', async () => {
+    const mine = await env.as(developer).service('reminders').create({ note: 'mine', at: soon() }) as any
+    const listed = await env.as(developer).service('reminders').find() as any
+    const rows = Array.isArray(listed) ? listed : listed.data
+    expect(rows.map((r: any) => r.id)).toContain(mine.id)
+
+    const theirs = await env.as(owner).service('reminders').find() as any
+    expect((Array.isArray(theirs) ? theirs : theirs.data).map((r: any) => r.id)).not.toContain(mine.id)
+    await expect(env.as(owner).service('reminders').get(mine.id)).rejects.toThrow(/not found/)
+    await expect(env.as(owner).service('reminders').call('cancel', mine.id)).rejects.toThrow(/not found/)
+  })
+
+  test('cancel stamps cancelledAt once, and refuses one already sent', async () => {
+    const r = await env.as(owner).service('reminders').create({ note: 'cancel me', at: soon() }) as any
+    const c = await env.as(owner).service('reminders').call('cancel', r.id) as any
+    expect(c.cancelledAt).toBeTruthy()
+    await expect(env.as(owner).service('reminders').call('cancel', r.id)).rejects.toThrow(/already cancelled/)
+
+    const s = await env.as(owner).service('reminders').create({ note: 'sent', at: soon() }) as any
+    await (env.system as any).reminder.update({ where: { id: s.id }, data: { firedAt: new Date().toISOString() } })
+    await expect(env.as(owner).service('reminders').call('cancel', s.id)).rejects.toThrow(/already sent/)
+  })
+
+  test('there is no patch or remove: a sent or cancelled row is the record', async () => {
+    const r = await env.as(owner).service('reminders').create({ note: 'kept', at: soon() }) as any
+    await expect(env.as(owner).service('reminders').patch(r.id, { firedAt: null })).rejects.toThrow()
+    await expect(env.as(owner).service('reminders').remove(r.id)).rejects.toThrow()
+    expect(await (env.system as any).reminder.findFirst({ where: { id: r.id } })).toBeTruthy()
   })
 })

@@ -1,28 +1,29 @@
 ---
-title: Laptop
+title: Computer
 ---
 <script>
-  // What fli keeps on this laptop. Disk draws the four roots of fli's home and
-  // Workbench's own folder the way macOS Storage draws a drive — one bar of what
-  // takes the space, then each folder as a group of rows with Clear on a cache
-  // entry and Remove on an idle lane, then Build output and Docker, each read on
-  // a press. Keys lists every secret file with its mode
-  // and mends a wrong one (chmod 600), under a card of who this laptop is on the
+  // What fli keeps on this computer. Disk opens with the free space of the drive
+  // holding the home folder; one Audit press runs every scan (fli's files, Build
+  // output, Docker, node_modules, Claude scratch, tool caches, the biggest
+  // folders in home) and lists what can be reclaimed, largest first, each row
+  // with its own Clear. Nothing walks the disk until Audit is pressed. Keys lists every secret file with its mode
+  // and mends a wrong one (chmod 600), under a card of who this computer is on the
   // Frontier network. Running lists the dev servers `fli dev` has started in any
   // project and the tree holds a drive or a loop is taking, read only. Services
   // lists each account fli signs in to, how, whether it is, and the commands that
   // use it; only a press on Check runs a login probe (nothing shells out on load).
-  // Setup is the first tab: what this laptop can and cannot do, one card per goal,
+  // Setup is the first tab: what this computer can and cannot do, one card per goal,
   // each failing row with why and a fix that is only a command to copy, a vendor's
   // page, or the Workbench screen that already fixes it. It never runs anything.
   //
   // The page sends a catalog name or a lane number and never a path; the API
-  // resolves what to delete (api services/laptop). Confirmation is in the row.
-  import { laptop } from '../../resources/Laptop.mesa'
+  // resolves what to delete (api services/computer). Confirmation is in the row.
+  import { computer } from '../../resources/Computer.mesa'
   import { chat }   from '../../resources/Chat.mesa'
   import { bytes }  from '../../lib/bytes.js'
   import { refreshSession } from '../../lib/session.js'
   import { ago, at } from '../../lib/datetime.js'
+  import { reclaimItems, laneState } from '../../lib/audit.js'
 
   import Dot                 from '@frontierjs/ui/components/display/Dot.mesa'
   import Pill                from '@frontierjs/ui/components/display/Pill.mesa'
@@ -47,128 +48,84 @@ title: Laptop
 
   let tab     = 'setup'
   let cls     = ''    // the folder tab open on Disk: a class's root
-  let report  = null
-  let loading = true
-  let error   = null
   let pressed = {}    // row key → true while its request is in flight
 
   const sum = (rows) => rows.reduce((t, r) => t + r.bytes, 0)
 
+  // The headline is the drive holding the home folder, read the way Home reads
+  // it (`vitals`): a few file reads, so it loads with the tab. Every scan below
+  // walks the disk and runs only when Audit is pressed.
+  const STATE_TONE = { ok: 'success', low: 'warning', critical: 'danger' }
+  let drive      = null
+  let driveError = null
+
+  async function loadDrive() {
+    try {
+      const v = await computer.service.invoke('vitals', null)
+      drive      = v.disks.find(d => d.home) ?? v.disks[0] ?? null
+      driveError = null
+    } catch (err) {
+      driveError = err.message
+    }
+  }
+
+  // One Audit press runs every scan at once; each answer lands as it finishes.
+  const SCANS = { fli: 'disk', builds: 'builds', docker: 'docker', modules: 'nodeModules', scratch: 'scratch', caches: 'caches', folders: 'biggest' }
+  const SCAN_NAMES = { fli: 'fli\'s files', builds: 'Build output', docker: 'Docker', modules: 'node_modules', scratch: 'Claude scratch', caches: 'tool caches', folders: 'biggest folders' }
+  const SHOWN = 25
+
+  let reports  = {}    // scan name → the service's answer
+  let errors   = {}    // scan name → its message when it failed
+  let scanning = {}    // scan name → true while its request is in flight
+  let auditing = false
+  let audited  = null
+  let showAll  = false
+
+  async function scan(name) {
+    scanning = { ...scanning, [name]: true }
+    try {
+      const out = await computer.service.invoke(SCANS[name])
+      reports = { ...reports, [name]: out }
+      errors  = { ...errors, [name]: null }
+      if (name === 'fli' && !out.classes.some(c => c.root === cls)) cls = out.classes[0]?.root ?? ''
+    } catch (err) {
+      errors = { ...errors, [name]: err.message }
+    } finally {
+      scanning = { ...scanning, [name]: false }
+    }
+  }
+
+  async function audit() {
+    auditing = true
+    await Promise.all([...Object.keys(SCANS).map(scan), loadDrive()])
+    audited  = new Date().toISOString()
+    auditing = false
+  }
+
+  // A Clear gives bytes back from one group, so it re-reads that group and the drive and leaves the rest alone.
+  async function clearItem(item) {
+    pressed = { ...pressed, [item.key]: true }
+    try {
+      const out = await computer.service.invoke(item.verb, null, item.body)
+      toasts.success(`${item.done}: freed ${bytes(out.freed)}`)
+      await Promise.all([scan(item.scan), loadDrive()])
+    } catch (err) {
+      toasts.error(err.message)
+    } finally {
+      pressed = { ...pressed, [item.key]: false }
+    }
+  }
+
+  $: report      = reports.fli ?? null
   $: total       = report ? sum(report.classes) : 0
-  $: reclaimable = report ? report.classes.reduce((t, c) => t + c.reclaimable, 0) : 0
   // A segment under 0.5% is drawn at a hairline so every class stays visible in the legend's bar.
   $: segments    = report ? report.classes.filter(c => c.bytes > 0).map(c => ({ ...c, pct: Math.max(0.5, total ? c.bytes * 100 / total : 0) })) : []
+  $: items       = reclaimItems(reports)
+  $: reclaimable = sum(items.filter(i => !i.disabled && i.bytes))
+  $: shown       = showAll ? items : items.slice(0, SHOWN)
+  $: pending     = Object.keys(SCANS).filter(n => scanning[n]).map(n => SCAN_NAMES[n])
+  $: failed      = Object.keys(SCANS).filter(n => errors[n]).map(n => ({ name: SCAN_NAMES[n], message: errors[n] }))
 
-  async function load() {
-    loading = true
-    try {
-      report = await laptop.service.invoke('disk')
-      error  = null
-      if (!report.classes.some(c => c.root === cls)) cls = report.classes[0]?.root ?? ''
-    } catch (err) {
-      error = err.message
-    } finally {
-      loading = false
-    }
-  }
-
-  async function act(key, verb, body, label) {
-    pressed = { ...pressed, [key]: true }
-    try {
-      const out = await laptop.service.invoke(verb, null, body)
-      toasts.success(`${label}: freed ${bytes(out.freed)}`)
-      await load()
-    } catch (err) {
-      toasts.error(err.message)
-    } finally {
-      pressed = { ...pressed, [key]: false }
-    }
-  }
-
-  const clear      = (e) => act(`e:${e.root}:${e.name}`, 'clear', { root: e.root, name: e.name }, `Cleared ${e.name}`)
-  const removeLane = (l) => act(`l:${l.n}`, 'removeLane', { lane: l.n }, `Removed lane ${l.n}`)
-
-  const laneState = (l) => l.held ? `held by pid ${l.held}, a loop is running`
-    : l.dirty ? 'holds work since its last sync — Remove will refuse'
-    : 'idle and clean'
-
-  // Build output is asked for on a press, never with the Disk tab: the walk
-  // reads every folder under the code root and takes seconds.
-  let buildsReport  = null
-  let buildsError   = null
-  let buildsLoading = false
-
-  async function scanBuilds() {
-    buildsLoading = true
-    try {
-      buildsReport = await laptop.service.invoke('builds')
-      buildsError  = null
-    } catch (err) {
-      buildsError = err.message
-    } finally {
-      buildsLoading = false
-    }
-  }
-
-  // Clear gives bytes back from the code root, so it rescans the builds and leaves the rest of Disk alone.
-  async function clearBuild(b) {
-    const key = `b:${b.id}`
-    pressed = { ...pressed, [key]: true }
-    try {
-      const out = await laptop.service.invoke('clearBuild', null, { id: b.id })
-      toasts.success(`Cleared ${b.project}: freed ${bytes(out.freed)}`)
-      await scanBuilds()
-    } catch (err) {
-      toasts.error(err.message)
-    } finally {
-      pressed = { ...pressed, [key]: false }
-    }
-  }
-
-  const buildSub = (b) => b.held ? `cargo is running (pid ${b.held})`
-    : `Rust build · ${b.mtime ? `last built ${ago(b.mtime)}` : 'last built unknown'}`
-
-  // Docker is asked for on a press too: every figure is a `docker` call, and nothing shells out on load.
-  let dockerReport  = null
-  let dockerError   = null
-  let dockerLoading = false
-
-  async function scanDocker() {
-    dockerLoading = true
-    try {
-      dockerReport = await laptop.service.invoke('docker')
-      dockerError  = null
-    } catch (err) {
-      dockerError = err.message
-    } finally {
-      dockerLoading = false
-    }
-  }
-
-  async function clearDocker(key, verb, body, label) {
-    pressed = { ...pressed, [key]: true }
-    try {
-      const out = await laptop.service.invoke(verb, null, body)
-      toasts.success(`${label}: freed ${bytes(out.freed)}`)
-      await scanDocker()
-    } catch (err) {
-      toasts.error(err.message)
-    } finally {
-      pressed = { ...pressed, [key]: false }
-    }
-  }
-
-  const clearImages    = (g) => clearDocker(`d:${g.repo}`, 'clearDockerImages', { repo: g.repo }, `Cleared ${g.repo}`)
-  const clearAllImages = ()  => clearDocker('d:*', 'clearDockerImages', { all: true }, 'Cleared unused images')
-  const clearCache     = ()  => clearDocker('d:cache', 'clearDockerCache', {}, 'Cleared the build cache')
-
-  const unused   = (g) => g.images - g.inUse
-  const imageSub = (g) => [
-    g.app ? 'App image' : g.repo === '<none>' ? 'Untagged' : 'Image',
-    `${g.images} ${g.images === 1 ? 'build' : 'builds'}`,
-    g.inUse ? `${g.inUse} in use by a container` : null,
-    g.newest ? `newest ${ago(g.newest)}` : null,
-  ].filter(Boolean).join(' · ')
 
   // Keys loads when its tab first opens; the walk is cheap but a tab nobody opens costs nothing.
   let keysReport  = null
@@ -178,7 +135,7 @@ title: Laptop
   async function loadKeys() {
     keysLoading = true
     try {
-      keysReport = await laptop.service.invoke('keys')
+      keysReport = await computer.service.invoke('keys')
       keysError  = null
     } catch (err) {
       keysError = err.message
@@ -191,7 +148,7 @@ title: Laptop
   async function fixMode(k) {
     pressed = { ...pressed, [`k:${k.label}`]: true }
     try {
-      const out = await laptop.service.invoke('fixMode', null, { label: k.label })
+      const out = await computer.service.invoke('fixMode', null, { label: k.label })
       toasts.success(`${out.label} is now ${out.mode}`)
       await loadKeys()
     } catch (err) {
@@ -215,7 +172,7 @@ title: Laptop
   async function loadRunning() {
     runLoading = true
     try {
-      runReport = await laptop.service.invoke('running')
+      runReport = await computer.service.invoke('running')
       runError  = null
     } catch (err) {
       runError = err.message
@@ -237,7 +194,7 @@ title: Laptop
   async function loadSetup() {
     setupLoading = true
     try {
-      setupReport = await laptop.service.invoke('setup')
+      setupReport = await computer.service.invoke('setup')
       setupError  = null
     } catch (err) {
       setupError = err.message
@@ -263,7 +220,7 @@ title: Laptop
 
   // A `go` into another tab of this page switches the tab; any other goes there.
   function go(e, href) {
-    if (!href.startsWith('/laptop/#')) return
+    if (!href.startsWith('/computer/#')) return
     e.preventDefault()
     tab = href.split('#')[1]
   }
@@ -278,7 +235,7 @@ title: Laptop
   async function loadServices() {
     svcLoading = true
     try {
-      svcReport = await laptop.service.invoke('services')
+      svcReport = await computer.service.invoke('services')
       svcError  = null
     } catch (err) {
       svcError = err.message
@@ -290,7 +247,7 @@ title: Laptop
   async function check(s) {
     checks = { ...checks, [s.id]: { pending: true } }
     try {
-      const out = await laptop.service.invoke('probeService', null, { id: s.id })
+      const out = await computer.service.invoke('probeService', null, { id: s.id })
       checks = { ...checks, [s.id]: out }
     } catch (err) {
       checks = { ...checks, [s.id]: { error: err.message } }
@@ -347,7 +304,7 @@ title: Laptop
     denied:           'Basecamp sign-in was denied.',
     expired:          'The sign-in expired before Basecamp sent it back. Connect again.',
     refused:          'Basecamp did not approve the sign-in.',
-    failed:           'The sign-in failed on this laptop; the API log says why.',
+    failed:           'The sign-in failed on this computer; the API log says why.',
     several_accounts: 'That Basecamp login has more than one Basecamp 3 or 4 account; Workbench takes exactly one.',
     no_account:       'That Basecamp login has no Basecamp 3 or 4 account.',
   }
@@ -369,11 +326,11 @@ title: Laptop
 
   const when = (iso) => iso ? iso.slice(0, 16).replace('T', ' ') : ''
 
-  load()
+  loadDrive()
 </script>
 
 <header class="page-head">
-  <h1 class="h3">Laptop</h1>
+  <h1 class="h3">Computer</h1>
   <p class="text-muted">What fli keeps on this machine — its files, its secrets, what is running, and the accounts it signs in to.</p>
 </header>
 
@@ -394,7 +351,7 @@ title: Laptop
       {/if}
 
       <div class="panel-foot">
-        <p class="text-sm text-muted">What this laptop can do, by what you want to do with it. A goal with nothing set up is not a failure; skip it until you need it. Nothing here runs a command for you.</p>
+        <p class="text-sm text-muted">What this computer can do, by what you want to do with it. A goal with nothing set up is not a failure; skip it until you need it. Nothing here runs a command for you.</p>
         <Button id="setup-recheck" size="sm" treatment="outlined" loading={setupLoading} disabled={setupLoading} onclick={loadSetup}>Recheck all</Button>
       </div>
 
@@ -454,255 +411,227 @@ title: Laptop
   <!-- ─── Disk ─────────────────────────────────────────────────────── -->
   <TabPanel id="disk">
     <div class="panel">
-      {#if error}
-        <article class="alert danger"><div class="alert-content">{error}</div></article>
-      {/if}
-
-      {#if loading && !report}
-        <p class="text-sm text-muted">Measuring…</p>
-      {:else if report}
-        <section class="card summary" id="laptop-summary">
+      <section class="card summary" id="computer-drive">
+        {#if driveError}
+          <article class="alert danger"><div class="alert-content">{driveError}</div></article>
+        {:else if !drive}
+          <p class="text-sm text-muted">Measuring…</p>
+        {:else}
           <div class="summary-figures">
             <div>
-              <div class="figure-label">Reclaimable</div>
-              <div class="figure-value">{bytes(reclaimable)}</div>
+              <div class="figure-label">Free</div>
+              <div class="figure-value" id="drive-free">{bytes(drive.avail)}</div>
             </div>
             <div>
-              <div class="figure-label">In use</div>
-              <div class="figure-value soft">{bytes(total)}</div>
+              <div class="figure-label">Used</div>
+              <div class="figure-value soft" id="drive-used">{drive.pct}% of {bytes(drive.total)}</div>
             </div>
+            {#if audited}
+              <div>
+                <div class="figure-label">Reclaimable</div>
+                <div class="figure-value" id="audit-reclaimable">{bytes(reclaimable)}</div>
+              </div>
+            {/if}
           </div>
-          <div class="usage" role="img" aria-label={`${bytes(total)} across ${segments.length} folders`}>
-            {#each segments as c (c.root)}
-              <span class={`seg ${classOf(c.root).tone}`} style:flex-basis={`${c.pct}%`} title={`${classOf(c.root).name} · ${bytes(c.bytes)}`}></span>
-            {/each}
+          <div class="usage" role="img" aria-label={`${drive.pct}% of ${drive.mount} used`}>
+            <span class={`seg ${STATE_TONE[drive.state]}`} style:flex-basis={`${drive.pct}%`}></span>
           </div>
-          <ul class="legend">
-            {#each report.classes as c (c.root)}
-              <li class="legend-item">
-                <span class={`swatch ${classOf(c.root).tone}`}></span>
-                <span>{classOf(c.root).name}</span>
-                <span class="text-muted num">{bytes(c.bytes)}</span>
-              </li>
-            {/each}
-          </ul>
+        {/if}
+        <div class="panel-foot">
+          <span class="text-sm text-muted" id="audit-status">
+            {#if auditing}Scanning {pending.join(', ') || 'the drive'}…
+            {:else if audited}Audited {ago(audited)}
+            {:else}Audit measures every group below; the walk takes about half a minute.{/if}
+          </span>
+          <Button size="sm" id="disk-audit" loading={auditing} onclick={audit}>{audited ? 'Audit again' : 'Audit'}</Button>
+        </div>
+      </section>
+
+      {#each failed as f (f.name)}
+        <article class="alert danger"><div class="alert-content">{f.name}: {f.message}</div></article>
+      {/each}
+
+      {#if audited}
+        <!-- ─── Reclaimable ─────────────────────────────────────────────── -->
+        <section class="lp-pane" id="computer-reclaim" aria-labelledby="computer-reclaim-title">
+          <header class="pane-head builds-head">
+            <div class="pane-title">
+              <h2 class="h6" id="computer-reclaim-title">Reclaimable</h2>
+              <span class="text-sm text-muted">Largest first. Each Clear removes what the group's tool puts back.</span>
+            </div>
+          </header>
+
+          {#if items.length}
+            <ul class="rows-list">
+              {#each shown as i (i.key)}
+                <li class="lp-row" data-item={i.key}>
+                  <div class="row-main">
+                    <div class="row-name">
+                      <Pill size="xs">{i.group}</Pill>
+                      {i.name}
+                    </div>
+                    <div class="row-sub">{i.sub}</div>
+                  </div>
+                  <div class="row-size num">{i.sizeLabel ?? bytes(i.bytes)}</div>
+                  <div class="row-act">
+                    <ConfirmationPopover inline title={`Remove ${i.sizeLabel ?? bytes(i.bytes)}?`} confirmLabel="Yes" cancelLabel="No" onconfirm={() => clearItem(i)}>
+                      {#snippet trigger()}
+                        <Button size="sm" treatment="outlined" tone="danger" disabled={!!i.disabled} loading={!!pressed[i.key]}>Clear</Button>
+                      {/snippet}
+                    </ConfirmationPopover>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="row-sub pane-empty" id="reclaim-empty">Nothing to reclaim.</p>
+          {/if}
+
+          <footer class="pane-foot">
+            <span class="text-sm text-muted">{items.length} {items.length === 1 ? 'item' : 'items'} · {bytes(reclaimable)} can be cleared now{items.some(i => i.sizeLabel) ? ', not counting volumes' : ''}</span>
+            {#if items.length > SHOWN}
+              <Button size="sm" treatment="outlined" id="reclaim-more" onclick={() => showAll = !showAll}>{showAll ? `Show the largest ${SHOWN}` : `Show all ${items.length}`}</Button>
+            {/if}
+          </footer>
         </section>
 
-        <div class="panes" id="laptop-disk">
-          <Tabs activeId={cls} onchange={(id) => cls = id}>
-            <TabList>
-              {#each report.classes as c (c.root)}
-                <Tab id={c.root}>
-                  <span class="tab-label">
-                    <span class={`swatch ${classOf(c.root).tone}`}></span>
-                    {classOf(c.root).name}
-                    <span class="tab-size num">{bytes(c.bytes)}</span>
-                  </span>
-                </Tab>
+        <!-- ─── Where the rest is ────────────────────────────────────────── -->
+        {#if reports.folders}
+          <section class="lp-pane" id="computer-biggest" aria-labelledby="computer-biggest-title">
+            <header class="pane-head builds-head">
+              <div class="pane-title">
+                <h2 class="h6" id="computer-biggest-title">Biggest in home</h2>
+                <span class="text-sm text-muted">Read only: nothing here removes a folder</span>
+              </div>
+              <code class="path text-xs">{reports.folders.home}</code>
+            </header>
+            <ul class="rows-list">
+              {#each reports.folders.top as f (f.path)}
+                <li class="lp-row lp-read" data-biggest={f.name}>
+                  <div class="row-main">
+                    <div class="row-name">{f.name}</div>
+                  </div>
+                  <div class="row-size num">{bytes(f.bytes)}</div>
+                </li>
               {/each}
-            </TabList>
+            </ul>
+          </section>
+        {/if}
 
-            {#each report.classes as c (c.root)}
-              <TabPanel id={c.root}>
-                <section class="lp-pane" data-class={c.root} aria-labelledby={`laptop-pane-${c.root}`}>
-                  <header class="pane-head">
-                    <div class="pane-title">
+        {#if reports.docker && reports.docker.available && reports.docker.volumes.named.length}
+          <section class="lp-pane" id="computer-volumes" aria-labelledby="computer-volumes-title">
+            <header class="pane-head builds-head">
+              <div class="pane-title">
+                <h2 class="h6" id="computer-volumes-title">Docker volumes with a name</h2>
+                <span class="text-sm text-muted">They hold a project's data, so nothing here removes one</span>
+              </div>
+            </header>
+            <ul class="rows-list">
+              {#each reports.docker.volumes.named as v (v.name)}
+                <li class="lp-row lp-read" data-volume={v.name}>
+                  <div class="row-main">
+                    <div class="row-name">{v.name}</div>
+                    <div class="row-sub">{v.inUse ? 'in use by a container' : 'no container uses it'}</div>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
+
+        <!-- ─── fli's own files ──────────────────────────────────────────── -->
+        {#if report}
+          <section class="card summary" id="computer-summary">
+            <div class="summary-figures">
+              <div>
+                <div class="figure-label">fli's files</div>
+                <div class="figure-value soft">{bytes(total)}</div>
+              </div>
+            </div>
+            <div class="usage" role="img" aria-label={`${bytes(total)} across ${segments.length} folders`}>
+              {#each segments as c (c.root)}
+                <span class={`seg ${classOf(c.root).tone}`} style:flex-basis={`${c.pct}%`} title={`${classOf(c.root).name} · ${bytes(c.bytes)}`}></span>
+              {/each}
+            </div>
+            <ul class="legend">
+              {#each report.classes as c (c.root)}
+                <li class="legend-item">
+                  <span class={`swatch ${classOf(c.root).tone}`}></span>
+                  <span>{classOf(c.root).name}</span>
+                  <span class="text-muted num">{bytes(c.bytes)}</span>
+                </li>
+              {/each}
+            </ul>
+          </section>
+
+          <div class="panes" id="computer-disk">
+            <Tabs activeId={cls} onchange={(id) => cls = id}>
+              <TabList>
+                {#each report.classes as c (c.root)}
+                  <Tab id={c.root}>
+                    <span class="tab-label">
                       <span class={`swatch ${classOf(c.root).tone}`}></span>
-                      <h2 class="h6" id={`laptop-pane-${c.root}`}>{classOf(c.root).name}</h2>
-                      <span class="text-sm text-muted">{classOf(c.root).what}</span>
-                    </div>
-                    <code class="path text-xs">{c.path}{c.exists ? '' : ' — not there yet'}</code>
-                  </header>
+                      {classOf(c.root).name}
+                      <span class="tab-size num">{bytes(c.bytes)}</span>
+                    </span>
+                  </Tab>
+                {/each}
+              </TabList>
 
-                  {#if c.entries.length}
-                    <ul class="rows-list">
-                      {#each c.entries as e (e.name)}
-                        <li class="lp-row" data-entry={e.name}>
-                          <div class="row-main">
-                            <div class="row-name">{e.name}</div>
-                            {#if e.known && e.what}<div class="row-sub">{e.what}</div>
-                            {:else if e.root !== 'workbench'}<div class="row-sub">unknown</div>{/if}
-                          </div>
-                          <div class="row-size num">{bytes(e.bytes)}</div>
-                          <div class="row-act">
-                            {#if e.reclaim === 'clear' && e.present}
-                              <ConfirmationPopover inline title={`Remove ${bytes(e.bytes)}?`} confirmLabel="Yes" cancelLabel="No" onconfirm={() => clear(e)}>
-                                {#snippet trigger()}
-                                  <Button size="sm" treatment="outlined" tone="danger" loading={!!pressed[`e:${e.root}:${e.name}`]}>Clear</Button>
-                                {/snippet}
-                              </ConfirmationPopover>
-                            {/if}
-                          </div>
-                        </li>
-                        {#if e.reclaim === 'remove-lane'}
-                          {#each report.lanes as l (l.n)}
-                            <li class="lp-row lp-lane" data-lane={l.n}>
-                              <div class="row-main">
-                                <div class="row-name">
-                                  <Dot tone={l.held ? 'info' : l.dirty ? 'warning' : ''} hollow={!l.held && !l.dirty} pulse={!!l.held} label={laneState(l)} />
-                                  lane {l.n}
+              {#each report.classes as c (c.root)}
+                <TabPanel id={c.root}>
+                  <section class="lp-pane" data-class={c.root} aria-labelledby={`computer-pane-${c.root}`}>
+                    <header class="pane-head">
+                      <div class="pane-title">
+                        <span class={`swatch ${classOf(c.root).tone}`}></span>
+                        <h2 class="h6" id={`computer-pane-${c.root}`}>{classOf(c.root).name}</h2>
+                        <span class="text-sm text-muted">{classOf(c.root).what}</span>
+                      </div>
+                      <code class="path text-xs">{c.path}{c.exists ? '' : ' — not there yet'}</code>
+                    </header>
+
+                    {#if c.entries.length}
+                      <ul class="rows-list">
+                        {#each c.entries as e (e.name)}
+                          <li class="lp-row lp-read" data-entry={e.name}>
+                            <div class="row-main">
+                              <div class="row-name">{e.name}</div>
+                              {#if e.known && e.what}<div class="row-sub">{e.what}</div>
+                              {:else if e.root !== 'workbench'}<div class="row-sub">unknown</div>{/if}
+                            </div>
+                            <div class="row-size num">{bytes(e.bytes)}</div>
+                          </li>
+                          {#if e.reclaim === 'remove-lane'}
+                            {#each report.lanes as l (l.n)}
+                              <li class="lp-row lp-read lp-lane" data-lane={l.n}>
+                                <div class="row-main">
+                                  <div class="row-name">
+                                    <Dot tone={l.held ? 'info' : l.dirty ? 'warning' : ''} hollow={!l.held && !l.dirty} pulse={!!l.held} label={laneState(l)} />
+                                    lane {l.n}
+                                  </div>
+                                  <div class="row-sub">{laneState(l)}</div>
                                 </div>
-                                <div class="row-sub">{laneState(l)}</div>
-                              </div>
-                              <div class="row-size num">{bytes(l.bytes)}</div>
-                              <div class="row-act">
-                                <ConfirmationPopover inline title={`Remove ${bytes(l.bytes)}?`} confirmLabel="Yes" cancelLabel="No" onconfirm={() => removeLane(l)}>
-                                  {#snippet trigger()}
-                                    <Button size="sm" treatment="outlined" tone="danger" disabled={!!l.held} loading={!!pressed[`l:${l.n}`]}>Remove</Button>
-                                  {/snippet}
-                                </ConfirmationPopover>
-                              </div>
-                            </li>
-                          {/each}
-                        {/if}
-                      {/each}
-                    </ul>
-                  {:else}
-                    <p class="row-sub pane-empty">Nothing in it yet.</p>
-                  {/if}
+                                <div class="row-size num">{bytes(l.bytes)}</div>
+                              </li>
+                            {/each}
+                          {/if}
+                        {/each}
+                      </ul>
+                    {:else}
+                      <p class="row-sub pane-empty">Nothing in it yet.</p>
+                    {/if}
 
-                  <footer class="pane-foot">
-                    <span class="text-sm text-muted">{c.reclaimable ? `${bytes(c.reclaimable)} reclaimable` : 'nothing to reclaim'}</span>
-                    <span class="num">{bytes(c.bytes)}</span>
-                  </footer>
-                </section>
-              </TabPanel>
-            {/each}
-          </Tabs>
-        </div>
-
-        <div class="panel-foot">
-          <span class="text-sm text-muted" id="laptop-walk">Scanned in {(report.walkMs / 1000).toFixed(1)} s</span>
-          <Button size="sm" treatment="outlined" id="disk-rescan" loading={loading} onclick={load}>Rescan</Button>
-        </div>
+                    <footer class="pane-foot">
+                      <span class="text-sm text-muted">{c.reclaimable ? `${bytes(c.reclaimable)} reclaimable, listed above` : 'nothing to reclaim'}</span>
+                      <span class="num">{bytes(c.bytes)}</span>
+                    </footer>
+                  </section>
+                </TabPanel>
+              {/each}
+            </Tabs>
+          </div>
+        {/if}
       {/if}
-
-      <!-- ─── Build output ─────────────────────────────────────────────── -->
-      <section class="lp-pane" id="laptop-builds" aria-labelledby="laptop-builds-title">
-        <header class="pane-head builds-head">
-          <div class="pane-title">
-            <h2 class="h6" id="laptop-builds-title">Build output</h2>
-            <span class="text-sm text-muted">Rust target folders cargo rebuilds</span>
-          </div>
-          {#if buildsReport}<code class="path text-xs">{buildsReport.root}</code>{/if}
-        </header>
-
-        {#if buildsError}
-          <p class="row-sub pane-empty">{buildsError}</p>
-        {:else if !buildsReport}
-          <p class="row-sub pane-empty">Not scanned: the walk reads every folder under the code root and takes a few seconds.</p>
-        {:else if !buildsReport.exists}
-          <p class="row-sub pane-empty" id="builds-missing">{buildsReport.root} is not there. Set CODE_DIR to the folder your projects are in.</p>
-        {:else if buildsReport.builds.length}
-          <ul class="rows-list">
-            {#each buildsReport.builds as b (b.id)}
-              <li class="lp-row" data-build={b.id}>
-                <div class="row-main">
-                  <div class="row-name">{b.project}</div>
-                  <div class="row-sub" title={b.mtime ? at(b.mtime) : ''}>{buildSub(b)}</div>
-                </div>
-                <div class="row-size num">{bytes(b.bytes)}</div>
-                <div class="row-act">
-                  <ConfirmationPopover inline title={`Remove ${bytes(b.bytes)}?`} confirmLabel="Yes" cancelLabel="No" onconfirm={() => clearBuild(b)}>
-                    {#snippet trigger()}
-                      <Button size="sm" treatment="outlined" tone="danger" disabled={!!b.held} loading={!!pressed[`b:${b.id}`]}>Clear</Button>
-                    {/snippet}
-                  </ConfirmationPopover>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <p class="row-sub pane-empty">No Rust build folders under {buildsReport.root}.</p>
-        {/if}
-
-        <footer class="pane-foot">
-          <span class="text-sm text-muted" id="laptop-builds-walk">
-            {#if buildsReport && buildsReport.exists}{bytes(buildsReport.bytes)} in {buildsReport.builds.length} · Scanned in {(buildsReport.walkMs / 1000).toFixed(1)} s{/if}
-          </span>
-          <Button size="sm" treatment="outlined" id="builds-scan" loading={buildsLoading} onclick={scanBuilds}>{buildsReport ? 'Rescan' : 'Scan'}</Button>
-        </footer>
-      </section>
-
-      <!-- ─── Docker ───────────────────────────────────────────────────── -->
-      <section class="lp-pane" id="laptop-docker" aria-labelledby="laptop-docker-title">
-        <header class="pane-head builds-head">
-          <div class="pane-title">
-            <h2 class="h6" id="laptop-docker-title">Docker</h2>
-            <span class="text-sm text-muted">Images and build cache a local deploy leaves behind</span>
-          </div>
-        </header>
-
-        {#if dockerError}
-          <p class="row-sub pane-empty">{dockerError}</p>
-        {:else if !dockerReport}
-          <p class="row-sub pane-empty">Not scanned: the figures come from running docker.</p>
-        {:else if !dockerReport.available}
-          <p class="row-sub pane-empty" id="docker-missing">Docker did not answer: {dockerReport.reason}</p>
-        {:else}
-          <ul class="rows-list">
-            <li class="lp-row" data-docker="cache">
-              <div class="row-main">
-                <div class="row-name">Build cache</div>
-                <div class="row-sub">{dockerReport.cache.records} records · the next build of each image starts cold</div>
-              </div>
-              <div class="row-size num">{bytes(dockerReport.cache.bytes)}</div>
-              <div class="row-act">
-                <ConfirmationPopover inline title={`Remove ${bytes(dockerReport.cache.reclaimable)}?`} confirmLabel="Yes" cancelLabel="No" onconfirm={clearCache}>
-                  {#snippet trigger()}
-                    <Button size="sm" treatment="outlined" tone="danger" disabled={!dockerReport.cache.reclaimable} loading={!!pressed['d:cache']}>Clear</Button>
-                  {/snippet}
-                </ConfirmationPopover>
-              </div>
-            </li>
-            <li class="lp-row" data-docker="images">
-              <div class="row-main">
-                <div class="row-name">Unused images</div>
-                <div class="row-sub">{dockerReport.images.count} images in {dockerReport.images.groups.length} repositories · Clear all removes each one no container uses</div>
-              </div>
-              <div class="row-size num">{bytes(dockerReport.images.reclaimable)}</div>
-              <div class="row-act">
-                <ConfirmationPopover inline title={`Remove ${bytes(dockerReport.images.reclaimable)}?`} confirmLabel="Yes" cancelLabel="No" onconfirm={clearAllImages}>
-                  {#snippet trigger()}
-                    <Button size="sm" treatment="outlined" tone="danger" disabled={!dockerReport.images.reclaimable} loading={!!pressed['d:*']}>Clear all</Button>
-                  {/snippet}
-                </ConfirmationPopover>
-              </div>
-            </li>
-            {#each dockerReport.images.groups as g (g.repo)}
-              <li class="lp-row" data-image={g.repo}>
-                <div class="row-main">
-                  <div class="row-name">{g.repo}</div>
-                  <div class="row-sub">{imageSub(g)}</div>
-                </div>
-                <div class="row-size num">{bytes(g.bytes)}</div>
-                <div class="row-act">
-                  <ConfirmationPopover inline title={`Remove ${unused(g)} unused?`} confirmLabel="Yes" cancelLabel="No" onconfirm={() => clearImages(g)}>
-                    {#snippet trigger()}
-                      <Button size="sm" treatment="outlined" tone="danger" disabled={!unused(g)} loading={!!pressed[`d:${g.repo}`]}>Clear</Button>
-                    {/snippet}
-                  </ConfirmationPopover>
-                </div>
-              </li>
-            {/each}
-            <li class="lp-row" data-docker="volumes">
-              <div class="row-main">
-                <div class="row-name">Volumes</div>
-                <div class="row-sub">{dockerReport.volumes.count} volumes · they hold databases, so nothing here removes one</div>
-              </div>
-              <div class="row-size num">{bytes(dockerReport.volumes.bytes)}</div>
-              <div class="row-act"></div>
-            </li>
-          </ul>
-        {/if}
-
-        <footer class="pane-foot">
-          <span class="text-sm text-muted" id="laptop-docker-walk">
-            {#if dockerReport && dockerReport.available}A repository's size is what only its unused images hold; shared layers are in the Unused images total · Read in {(dockerReport.ms / 1000).toFixed(1)} s{/if}
-          </span>
-          <Button size="sm" treatment="outlined" id="docker-scan" loading={dockerLoading} onclick={scanDocker}>{dockerReport ? 'Rescan' : 'Scan'}</Button>
-        </footer>
-      </section>
     </div>
   </TabPanel>
 
@@ -716,7 +645,7 @@ title: Laptop
       {#if keysLoading && !keysReport}
         <p class="text-sm text-muted">Checking…</p>
       {:else if keysReport}
-        <section class="card identity" id="laptop-identity">
+        <section class="card identity" id="computer-identity">
           <header class="pane-title">
             <h2 class="h6">On the Frontier network</h2>
           </header>
@@ -744,14 +673,14 @@ title: Laptop
               </dd>
             </dl>
           {:else}
-            <p class="text-sm text-muted">This laptop is not a member yet.</p>
+            <p class="text-sm text-muted">This computer is not a member yet.</p>
           {/if}
         </section>
 
-        <section class="lp-pane" aria-labelledby="laptop-pane-keys">
+        <section class="lp-pane" aria-labelledby="computer-pane-keys">
           <header class="pane-head">
             <div class="pane-title">
-              <h2 class="h6" id="laptop-pane-keys">Secret files</h2>
+              <h2 class="h6" id="computer-pane-keys">Secret files</h2>
               <span class="text-sm text-muted">{present} of {keysReport.keys.length} present</span>
             </div>
             {#if exposed}
@@ -761,7 +690,7 @@ title: Laptop
             {/if}
           </header>
 
-          <ul class="rows-list" id="laptop-keys">
+          <ul class="rows-list" id="computer-keys">
             {#each keysReport.keys as k (k.label)}
               <li class={`lp-row key ${k.present ? '' : 'absent'}`} data-key={k.label}>
                 <div class="row-lead">
@@ -806,10 +735,10 @@ title: Laptop
       {#if runLoading && !runReport}
         <p class="text-sm text-muted">Looking…</p>
       {:else if runReport}
-        <section class="lp-pane" aria-labelledby="laptop-pane-servers">
+        <section class="lp-pane" aria-labelledby="computer-pane-servers">
           <header class="pane-head">
             <div class="pane-title">
-              <h2 class="h6" id="laptop-pane-servers">Dev servers</h2>
+              <h2 class="h6" id="computer-pane-servers">Dev servers</h2>
               <span class="text-sm text-muted">
                 {up.length ? `${up.length} running` : 'none running'}{idle ? ` · ${idle} remembered, not running` : ''}
               </span>
@@ -818,7 +747,7 @@ title: Laptop
           </header>
 
           {#if up.length}
-            <ul class="rows-list" id="laptop-sessions">
+            <ul class="rows-list" id="computer-sessions">
               {#each up as s (s.root + (s.pid ?? ''))}
                 <li class="lp-row server" data-session={s.name}>
                   <div class="row-lead"><Dot tone="success" pulse label="running" /></div>
@@ -848,16 +777,16 @@ title: Laptop
           {/if}
         </section>
 
-        <section class="lp-pane" aria-labelledby="laptop-pane-holds">
+        <section class="lp-pane" aria-labelledby="computer-pane-holds">
           <header class="pane-head">
             <div class="pane-title">
-              <h2 class="h6" id="laptop-pane-holds">Tree holds</h2>
+              <h2 class="h6" id="computer-pane-holds">Tree holds</h2>
               <span class="text-sm text-muted">{runReport.holds.length ? `${runReport.holds.length} held` : 'a drive or a loop takes one while it works'}</span>
             </div>
           </header>
 
           {#if runReport.holds.length}
-            <ul class="rows-list" id="laptop-holds">
+            <ul class="rows-list" id="computer-holds">
               {#each runReport.holds as h (h.file)}
                 <li class="lp-row" data-hold={h.file}>
                   <div class="row-lead"><Dot tone={h.alive ? 'success' : 'danger'} label={h.alive ? 'alive' : 'holder gone'} /></div>
@@ -886,10 +815,10 @@ title: Laptop
   <!-- ─── Services ─────────────────────────────────────────────────── -->
   <TabPanel id="services">
     <div class="panel">
-      <section class="lp-pane" aria-labelledby="laptop-pane-messages" data-link={link?.profileExternalId ? 'linked' : 'unlinked'}>
+      <section class="lp-pane" aria-labelledby="computer-pane-messages" data-link={link?.profileExternalId ? 'linked' : 'unlinked'}>
         <header class="pane-head">
           <div class="pane-title">
-            <h2 class="h6" id="laptop-pane-messages">Messages</h2>
+            <h2 class="h6" id="computer-pane-messages">Messages</h2>
             {#if link?.profileExternalId}
               <span class="text-sm text-muted">linked as @{link.username}{link.syncedAt ? ` · synced ${ago(link.syncedAt)}` : ' · syncing…'}</span>
             {/if}
@@ -908,15 +837,15 @@ title: Laptop
             <input class="input" type="password" autocomplete="off" placeholder="Personal access token" aria-label="Team chat personal access token" bind:value={linkToken} />
             <Button size="sm" type="submit" disabled={linkBusy || !linkToken.trim()}>Connect</Button>
           </form>
-          <p class="text-sm text-muted">The token is checked against the server, then kept encrypted on this laptop and never shown again.</p>
+          <p class="text-sm text-muted">The token is checked against the server, then kept encrypted on this computer and never shown again.</p>
         {/if}
         </div>
       </section>
 
-      <section class="lp-pane" aria-labelledby="laptop-pane-basecamp" data-todos={!link ? 'loading' : link.todos ? 'connected' : link.todoSignIn?.signIn ? 'waiting' : 'off'}>
+      <section class="lp-pane" aria-labelledby="computer-pane-basecamp" data-todos={!link ? 'loading' : link.todos ? 'connected' : link.todoSignIn?.signIn ? 'waiting' : 'off'}>
         <header class="pane-head">
           <div class="pane-title">
-            <h2 class="h6" id="laptop-pane-basecamp">Basecamp</h2>
+            <h2 class="h6" id="computer-pane-basecamp">Basecamp</h2>
             {#if link?.todos}<span class="text-sm text-muted" data-todo-state>connected</span>{/if}
           </div>
         </header>
@@ -935,7 +864,7 @@ title: Laptop
             <article class="alert danger"><div class="alert-content" data-todo-ended>{todoEnded(link.todoSignIn.ended)}</div></article>
           {/if}
           <Button size="sm" disabled={todoBusy} onclick={connectTodos}>Connect Basecamp</Button>
-          <p class="text-sm text-muted">Turns a chat post into a Basecamp to-do. You approve Workbench in Basecamp once; Workbench keeps the grant on this laptop and never shows it.</p>
+          <p class="text-sm text-muted">Turns a chat post into a Basecamp to-do. You approve Workbench in Basecamp once; Workbench keeps the grant on this computer and never shows it.</p>
         {/if}
         </div>
       </section>
@@ -947,17 +876,17 @@ title: Laptop
       {#if svcLoading && !svcReport}
         <p class="text-sm text-muted">Reading…</p>
       {:else if svcReport}
-        <p class="text-sm text-muted">Presence is read from this laptop; a value is never sent to this page. Check runs the login's own command, only when pressed.</p>
+        <p class="text-sm text-muted">Presence is read from this computer; a value is never sent to this page. Check runs the login's own command, only when pressed.</p>
 
-        <section class="lp-pane" aria-labelledby="laptop-pane-services">
+        <section class="lp-pane" aria-labelledby="computer-pane-services">
           <header class="pane-head">
             <div class="pane-title">
-              <h2 class="h6" id="laptop-pane-services">Accounts</h2>
+              <h2 class="h6" id="computer-pane-services">Accounts</h2>
               <span class="text-sm text-muted">{svcReport.filter(s => s.present).length} of {svcReport.length} set up</span>
             </div>
           </header>
 
-          <ul class="rows-list" id="laptop-services">
+          <ul class="rows-list" id="computer-services">
             {#each svcReport as s (s.id)}
               <li class="lp-row lp-service" id={`service-${s.id}`} data-service={s.id}>
                 <div class="row-main">
@@ -1080,6 +1009,8 @@ title: Laptop
   .seg.warning,   .swatch.warning   { background: var(--color-warning); }
   .seg.secondary, .swatch.secondary { background: var(--color-secondary); }
   .seg.muted,     .swatch.muted     { background: var(--color-muted); }
+  .seg.success,   .swatch.success   { background: var(--color-success); }
+  .seg.danger,    .swatch.danger    { background: var(--color-danger); }
 
   /* ─── Groups and rows ─────────────────────────────────────────────── */
   .tab-label { display: inline-flex; align-items: center; gap: var(--space-xs); }
@@ -1136,6 +1067,7 @@ title: Laptop
   .row-lead     { display: flex; align-items: center; justify-content: center; inline-size: var(--space-2xl); }
 
   /* A lane sits under the entry that owns it: indented, with the entry's rule above it. */
+  .lp-row.lp-read            { grid-template-columns: minmax(0, 1fr) auto; }
   .lp-row.lp-lane            { padding-inline-start: calc(var(--space-xl) + var(--space-2xl)); background: color-mix(in srgb, var(--surface-sunken) 50%, var(--surface)); }
   .lp-row.lp-lane:hover      { background: color-mix(in srgb, var(--ink) 4%, var(--surface-sunken)); }
 
@@ -1145,7 +1077,7 @@ title: Laptop
   .lp-row.server { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
   .lp-row.server .row-lead { padding-block-start: var(--space-xs); }
   .lp-row.server .row-col  { padding-block-start: var(--space-3xs); }
-  #laptop-holds .lp-row    { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  #computer-holds .lp-row    { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 
   .pane-empty { padding: var(--space-lg) var(--space-xl); margin: 0; }
   .quiet       { padding: var(--space-3xl) var(--space-xl); }
@@ -1188,8 +1120,8 @@ title: Laptop
   @media (max-width: 40rem) {
     .lp-row.key     { grid-template-columns: auto minmax(0, 1fr) auto; }
     .lp-row.key .row-col { display: none; }
-    #laptop-holds .lp-row { grid-template-columns: auto minmax(0, 1fr) auto; }
-    #laptop-holds .lp-row .row-col:last-child { display: none; }
+    #computer-holds .lp-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+    #computer-holds .lp-row .row-col:last-child { display: none; }
     .row-size    { min-inline-size: 0; }
     .lp-row.lp-service { grid-template-columns: minmax(0, 1fr) auto; }
     .lp-service .row-act { grid-column: 1 / -1; justify-content: flex-start; min-inline-size: 0; }

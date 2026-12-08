@@ -93,6 +93,9 @@ export function readConfig(env?: NodeJS.ProcessEnv): {
      *  the database directory, the env file, and the secrets directory's
      *  `ENCRYPTION_KEY`, which `hub.db-mode` and `hub.env-mode` grade. Null on
      *  every other machine. */
+    /** `OUTPOST_PATCH=1`, which the fleet install writes into the env file: the
+     *  one setting that lets Basecamp upgrade and reboot this machine. */
+    patching: boolean;
     hostFiles: {
         db: string;
         env: string;

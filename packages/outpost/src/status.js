@@ -78,7 +78,7 @@ export async function readStatus({ env = process.env } = {}) {
   }
 
   const appsDir    = config?.appsDir ?? box.apps
-  const inspector  = createInspector({ hostFiles: config?.hostFiles ?? null, appsDir })
+  const inspector  = createInspector({ hostFiles: config?.hostFiles ?? null, patching: config?.patching ?? false, appsDir })
   const replicator = createReplicator({
     configPath: config?.litestreamConfig ?? box.litestreamConfig, appsDir,
     socketPath: config?.litestreamSocket, hostDb: config?.hostFiles?.db ?? null,

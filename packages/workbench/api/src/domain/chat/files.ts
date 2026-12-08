@@ -107,7 +107,7 @@ export const uploadRoute = (app: App): RouteHandler => async (ctx: any) => {
   const mimeType = (ctx.headers['content-type'] ?? '').split(';')[0]!.trim() || 'application/octet-stream'
   const { row, error } = await uploadAs(app, { channelExternalId: room.externalId, name, bytes, mimeType })
   if (!row) {
-    if (error?.kind === 'auth_failed') return ctx.json({ message: 'Link your chat account first (Laptop → Chat)' }, 403)
+    if (error?.kind === 'auth_failed') return ctx.json({ message: 'Link your chat account first (Computer → Chat)' }, 403)
     if (error?.kind === 'forbidden')   return ctx.json({ message: 'The chat server will not take a file into that room from you' }, 403)
     if (error?.kind === 'refused')     return ctx.json({ message: `The chat server refused the file: ${error.message}` }, 422)
     return ctx.json({ message: `The chat server did not take the file (${error?.kind ?? 'no answer'})` }, 502)

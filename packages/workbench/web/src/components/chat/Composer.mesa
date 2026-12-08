@@ -8,7 +8,7 @@
   // everyone (lib/chat.js). A create is forwarded to the server as the reader and lands
   // back by its key, and the post list draws it from that push, so a send clears the box
   // and draws nothing itself. A clock beside Send writes the box as a scheduled post instead
-  // (local to this laptop, sent by the API's job), and clears the box the same way.
+  // (local to this computer, sent by the API's job), and clears the box the same way.
   //
   // `@` also offers the groups (`@handle`); a send writes each one out as its people's
   // usernames. `/` as the box's first character offers the slash commands

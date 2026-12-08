@@ -165,6 +165,11 @@ const HELP = `
     ${cyan('litestone migrate apply')}             apply all pending migrations
     ${dim('  --backup[=dir]')}                       copy every database first — there is no down
     ${dim('  refuses a file whose DESTRUCTIVE box still says "Accept data loss: no"')}
+    ${cyan('litestone migrate dev')} [label]       create, then apply — the verb a developer runs; refuses a database ahead of its history
+    ${cyan('litestone migrate baseline')} [through] record migration files as applied without running them (a database that already holds what they build)
+    ${cyan('litestone migrate accept')} <file>     let this database start without a recorded migration's file, named as the refusal printed it
+    ${cyan('litestone migrate check')}             does the migration history build the schema? reads the repo alone; exit 1 when it falls short
+    ${cyan('litestone migrate lock')}              write the migration lock, one checksum per file (--check in CI); a locked file never changes
     ${cyan('litestone migrate status')}            show applied / pending / modified
     ${cyan('litestone migrate verify')}            check if live db matches schema
     ${cyan('litestone db push')}                    apply schema directly — no migration files (dev)
@@ -203,12 +208,12 @@ const HELP = `
     ${cyan('litestone diagram')}                    ER diagram (opens in studio)
     ${cyan('litestone optimize')} [table]            optimize FTS5 indexes (all or one table)
     ${cyan('litestone edge eject')} <Model>.<field>  promote an @edge/@scoped field to a real model [--apply]
-    ${cyan('litestone backup')} [dest]               backup all databases (SQLite + JSONL/trail)
+    ${cyan('litestone backup')} [dest]               back up every database
     ${cyan('litestone replicate')} [config.js]       stream every SQLite db's WAL to S3/R2 via litestream
     ${dim('  --place=<name>')}                          backup/replicate one tenancy place alone; by default a place goes only where its ${dim('backup')} clause says
     ${cyan('litestone restore')} [config.js]         bring every db back from its replica — all or nothing
     ${dim('  --at=<instant>')}                          one point in time for every file
-    ${dim('  --from-backup=<dir>')}                     every db from a litestone backup ${dim('(with --url/--at: jsonl/trail only)')}
+    ${dim('  --from-backup=<dir>')}                     every db from a litestone backup ${dim('(with --url/--at: the parked jsonl/trail drivers only)')}
     ${dim('  --force')}                                 replace files that exist (stop the app first)
     ${dim('  --verify=<dir>')}                          restore into <dir> instead and prove the copy is good
     ${dim('  --verify-only=<dir>')}                     prove a copy already in <dir> is good, and leave it
@@ -220,6 +225,7 @@ const HELP = `
     ${cyan('litestone transform')} [config.js]      run a transform pipeline (DSL)
     ${cyan('litestone tenant list')}                list all tenants
     ${cyan('litestone tenant create <id>')}         create a new tenant
+    ${cyan('litestone tenant info <id>')}           show one tenant's path and metadata
     ${cyan('litestone tenant delete <id>')}         delete a tenant
     ${cyan('litestone tenant migrate')}             migrate all tenants
     ${cyan('litestone explain')} [@word]              what a .lite word is, what it accepts, where it is legal
@@ -2309,7 +2315,7 @@ async function cmdAdvise(cfg) {
 
 
 async function cmdExplain(word) {
-  const { CATALOG, POSITIONS, positionsOf, typed, grouped, docFor, bySynonym, seeAlsoWord } =
+  const { CATALOG, POSITIONS, positionsOf, typed, grouped, docFor, bySynonym, seeAlsoWord, valueLabel } =
     await import('../core/catalog.js')
   const { VISIBILITY, PER_CALLER } = await import('../core/advise.js')
 
@@ -2409,7 +2415,7 @@ async function cmdExplain(word) {
       console.log(`  ${dim('legal')}      ${where.map(p => POSITIONS[p] ?? p).join(', ')}`)
 
     for (const v of row.values ?? [])
-      console.log(`  ${dim(v.arg.padEnd(10))} ${v.of.map(e => typeof e === 'string' ? e : e.value).join(' · ')}`)
+      console.log(`  ${dim(v.arg.padEnd(10))} ${v.of.map(valueLabel).join(' · ')}`)
 
     if (row.excludes?.length) console.log(`  ${dim('not with')}   ${row.excludes.map(w => cyan('@' + w)).join(' ')}`)
     if (row.seeAlso?.length)  console.log(`  ${dim('see also')}   ${row.seeAlso.map(w => cyan(seeAlsoWord(w))).join(' ')}`)
@@ -4564,7 +4570,7 @@ async function cmdReplicate(cfg) {
   if (!targets.length) {
     fatal(
       `Nothing to replicate — no SQLite databases declared${onlyDb ? ` matching --db=${onlyDb}` : ''}.\n` +
-      `     litestream streams SQLite WAL; jsonl and trail databases need ${cyan('litestone backup')}.`
+      `     litestream streams SQLite WAL; a database on a parked jsonl or trail driver needs ${cyan('litestone backup')}.`
     )
   }
 

@@ -238,7 +238,7 @@ describe('every route but /health takes a signature', () => {
     // /exec runs a shell command as this process's user. An unsigned request
     // reaching it is remote code execution with extra steps, which is why the
     // default is refuse and a route opts out rather than in.
-    for (const path of ['/exec', '/deploy', '/pull', '/stop', '/health-check', '/system/prune']) {
+    for (const path of ['/exec', '/deploy', '/pull', '/stop', '/health-check', '/system/prune', '/system/upgrade', '/system/reboot']) {
       const res = await send(server, 'POST', path, { command: 'id' }, { key: null })
       expect(res.status).toBe(401)
     }
@@ -6180,5 +6180,89 @@ describe('a revert with Basecamp down (FJS-D2231)', () => {
     expect(code).toBe(0)
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatch(/^rel-1  111111111111  \S+  secrets: DB_PASSWORD@3$/)
+  })
+})
+
+describe('the patch run\'s two routes (server-posture Phase 5)', () => {
+  const PLAN = [
+    'Inst libc6 [2.35-0ubuntu3.7] (2.35-0ubuntu3.8 Ubuntu:22.04/jammy-security [amd64])',
+    'Inst linux-image-5.15.0-199-generic (5.15.0-199.209 Ubuntu:22.04/jammy-security [amd64])',
+    'Inst docker-ce [5:27.3.1-1~ubuntu.22.04~jammy] (5:27.4.0-1~ubuntu.22.04~jammy Docker CE:jammy [amd64])',
+    'Conf libc6 (2.35-0ubuntu3.8 Ubuntu:22.04/jammy-security [amd64])',
+  ].join('\n')
+
+  // Every argv this box would have run, and nothing executed.
+  function patchBox({ uid = 0, hostFiles = null, patching = true, upgradeExit = 0, versions } = {}) {
+    const argv = []
+    const run = async (a) => {
+      argv.push(a)
+      const line = a.join(' ')
+      if (line.includes(' -s ')) return { exitCode: 0, stdout: PLAN, stderr: '' }
+      if (a[0] === 'dpkg-query') return { exitCode: 0, stdout: versions ?? 'libc6\t2.35-0ubuntu3.8\nlinux-image-5.15.0-199-generic\t5.15.0-199.209\ndocker-ce\t5:27.3.1-1~ubuntu.22.04~jammy\n', stderr: '' }
+      if (line.endsWith('--with-new-pkgs upgrade') && a[0] === 'systemd-run') return { exitCode: upgradeExit, stdout: '', stderr: upgradeExit ? 'E: dpkg was interrupted' : '' }
+      if (a[0] === 'stat') return { exitCode: 0, stdout: '1764000000\n', stderr: '' }
+      if (a[0] === 'cat') return { exitCode: 0, stdout: 'linux-image-5.15.0-199-generic\n', stderr: '' }
+      return { exitCode: 0, stdout: '', stderr: '' }
+    }
+    const server = createOutpostServer(CONFIG, {
+      docker: createDocker({ appsDir: APPS, health: FAST, run: fakeRunner().run }),
+      inspector: createInspector({ run, uid: () => uid, hostFiles, patching }),
+      log: { warn() {}, error() {} },
+    })
+    return { server, argv }
+  }
+
+  test('an upgrade answers each package from and to as dpkg reads it after', async () => {
+    const { server, argv } = patchBox()
+    const res  = await send(server, 'POST', '/system/upgrade', { packages: ['x; reboot'], argv: ['rm', '-rf', '/'] })
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    // docker-ce was planned and did not move, so it is not in the record.
+    expect(body.upgrades).toEqual([
+      { package: 'libc6', from: '2.35-0ubuntu3.7', to: '2.35-0ubuntu3.8' },
+      { package: 'linux-image-5.15.0-199-generic', from: null, to: '5.15.0-199.209' },
+    ])
+    expect(body.planned).toBe(3)
+    expect(body.reboot_required).toBe(true)
+    expect(body.reboot_pkgs).toEqual(['linux-image-5.15.0-199-generic'])
+    expect(body.error).toBeUndefined()
+    // The writes leave the sandbox through the manager, and nothing the body said reached an argv.
+    const writes = argv.filter(a => a.includes('apt-get') && !a.includes('-s'))
+    expect(writes).toHaveLength(2)
+    for (const a of writes) expect(a.slice(0, 2)).toEqual(['systemd-run', '--no-ask-password'])
+    expect(writes[1]).toContain('--setenv=DEBIAN_FRONTEND=noninteractive')
+    expect(argv.flat().some(w => /reboot|rm/.test(w) && !w.includes('reboot-required'))).toBe(false)
+  })
+
+  test('a failed upgrade still answers what moved, beside the error', async () => {
+    const { server } = patchBox({ upgradeExit: 100, versions: 'libc6\t2.35-0ubuntu3.8\n' })
+    const body = await (await send(server, 'POST', '/system/upgrade', {})).json()
+    expect(body.upgrades).toEqual([{ package: 'libc6', from: '2.35-0ubuntu3.7', to: '2.35-0ubuntu3.8' }])
+    expect(body.error).toContain('apt-get upgrade failed (exit 100)')
+  })
+
+  test('a reboot is scheduled a few seconds out and answered first', async () => {
+    const { server, argv } = patchBox()
+    const res = await send(server, 'POST', '/system/reboot', {})
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ rebooting: true, in_seconds: 5 })
+    expect(argv).toHaveLength(1)
+    expect(argv[0][0]).toBe('systemd-run')
+    expect(argv[0]).toContain('--on-active=5')
+    expect(argv[0].slice(-2)).toEqual(['systemctl', 'reboot'])
+  })
+
+  test.each([
+    ['a non-root Outpost (a laptop enrolled for a drive)', { uid: 1000 }, 'does not run as root'],
+    ['the Outpost on Basecamp\'s own machine', { hostFiles: { db: '/x/basecamp.db', env: null, key: null } }, 'FJS-D2094'],
+    ['an Outpost without OUTPOST_PATCH=1 (enrolled before patching)', { patching: false }, 'OUTPOST_PATCH=1'],
+  ])('%s refuses both, running nothing', async (_, opts, says) => {
+    const { server, argv } = patchBox(opts)
+    for (const path of ['/system/upgrade', '/system/reboot']) {
+      const res = await send(server, 'POST', path, {})
+      expect(res.status).toBe(409)
+      expect((await res.json()).error).toContain(says)
+    }
+    expect(argv).toHaveLength(0)
   })
 })

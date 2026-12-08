@@ -435,7 +435,7 @@ export type Explanation = {
   id: string, state: 'working' | 'done' | 'error', turns: Turn[], cost: number, error: string | null, startedAt: string,
 }
 
-// Each run is a separate claude process on this laptop, and a swipe is cheap.
+// Each run is a separate claude process on this computer, and a swipe is cheap.
 export const EXPLAINING_MAX = 3
 const FOLLOW_MAX = 2000
 

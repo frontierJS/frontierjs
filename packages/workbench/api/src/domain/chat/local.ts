@@ -1,4 +1,4 @@
-// api/src/domain/chat/local.ts -- what the chat's laptop-only services share:
+// api/src/domain/chat/local.ts -- what the chat's computer-only services share:
 // who the caller is on the chat server, and the checks their hooks make.
 
 import { BadRequest, $ } from '@frontierjs/junction'

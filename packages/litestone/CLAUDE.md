@@ -56,7 +56,6 @@ touching the client, a policy, a migration or a seam.
 - **`getLevel()` is synchronous and clamped to 0–7.** `@@allow` holds only on TRUE, `@@deny` fires on TRUE or UNKNOWN, an absent claim is UNKNOWN.
 - **Protection refuses by name rather than dropping.** `@guarded` is system-only both ways; `@encrypted` hides and stays writable.
 - **Three schemas, and a migration question compares two** — declared, shadow, live (`FJS-D123`); a rename is a drop plus an add unless `migrate create` was told (`--rename`, `src/core/operations.js`, `FJS-D603`).
-- **A `jsonl` model has no update, delete, migration or FTS**; `findManyCursor` pages it.
 - **A bare `@computed` function widens its read to `SELECT *`**; declare `needs` to narrow it, and a computed field cannot be sorted (the fence is `docs/hazards.md` § Computed fields).
 - **A cache keyed on the ctx answers the first caller's value to everybody** (`FJS-722`) — key on `ctx._flavor ?? ctx`.
 - **A hook that reads another row reads it through `ctx.tables`** (`FJS-1358`), never a client captured at install.

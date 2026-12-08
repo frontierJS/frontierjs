@@ -121,7 +121,7 @@ Four things can decide it, most specific first:
 
 | | |
 | --- | --- |
-| `databases: ':memory:'` | every SQLite database in the schema, plus a tmpdir for each jsonl/trail one |
+| `databases: ':memory:'` | every SQLite database in the schema, the audit database included |
 | `databases: { name: { path } }` | one named database |
 | `db: './app.db'` | **main only** — a second declared database keeps its declared path |
 | `database main { path ... }` | the schema's own declaration |

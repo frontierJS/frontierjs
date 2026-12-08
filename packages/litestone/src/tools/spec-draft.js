@@ -21,7 +21,7 @@
 import { execSync }                 from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { CATALOG, POSITIONS, positionsOf, typed } from '../core/catalog.js'
+import { CATALOG, POSITIONS, positionsOf, typed, valueLabel } from '../core/catalog.js'
 import { ANNOUNCE_MODES } from '../core/hooks.js'
 import { WRITE_EVENT_KINDS, WRITE_EVENT_SCOPES } from '../core/write-events.js'
 import { REFUSED_BY } from '../core/policy.js'
@@ -204,7 +204,7 @@ function vocabulary(/** @type {any[]} */ rows, /** @type {(...l: any[]) => void}
   const valued = rows.filter((/** @type {any} */ r) => r.values)
   for (const row of valued)
     for (const v of row.values)
-      push(`- \`${typed(row)}\` **\`${v.arg}\`** takes ${v.of.map((/** @type {any} */ e) => `\`${typeof e === 'string' ? e : e.value}\``).join(' · ')}`)
+      push(`- \`${typed(row)}\` **\`${v.arg}\`** takes ${v.of.map((/** @type {any} */ e) => `\`${valueLabel(e)}\``).join(' · ')}`)
   if (valued.length) push('')
 }
 

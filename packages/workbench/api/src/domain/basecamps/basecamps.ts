@@ -1,5 +1,5 @@
 // api/src/domain/basecamps/basecamps.ts
-// The Basecamps this laptop made, from `~/.config/fli/basecamps.json`: each one
+// The Basecamps this computer made, from `~/.config/fli/basecamps.json`: each one
 // read with whether it answers, the newest backup it holds and the checks its
 // `/hub/` screen lists as needing attention, and the two
 // verbs the screen offers on one — Basecamp's own backup, taken over its API
@@ -10,13 +10,13 @@
 // `domain/atlas/atlas.ts`). A Workbench restart forgets them; Basecamp's own
 // `HubBackup` row is the record that outlives it.
 //
-// Beside each entry sit the backups already pulled to this laptop
+// Beside each entry sit the backups already pulled to this computer
 // (`dataDir()/basecamp/<name>`, one directory per backup, `core/basecamp.js`),
 // and Delete removes one. The client names an entry and a bare directory name;
 // the path is resolved here from the listing, so a crafted name can only miss.
 //
 // Set up B2 backups and its undo run `core/basecamp-backups.js`, the module
-// `fli basecamp:backups` runs, with the laptop's B2 key read from
+// `fli basecamp:backups` runs, with the computer's B2 key read from
 // `~/.config/fli/.env` here (the API's own env does not hold it). Each `say` line
 // is kept on the outcome for the page to show.
 //
@@ -63,7 +63,7 @@ type Cli = {
   listGlobal:    (o: { home?: string }) => Array<{ key: string, value: string }>
   listProfile:   (name: string, o: { home?: string }) => Array<{ key: string, value: string }>
   replWhere:     (e: Entry & { name: string }) => unknown
-  laptopSession: (o: { env: Record<string, string | undefined> }) => Promise<unknown>
+  computerSession: (o: { env: Record<string, string | undefined> }) => Promise<unknown>
   planBackups:   (e: Entry & { name: string }, o: { apps?: string[], session?: unknown }) => Promise<BackupsPlan>
   setUpBackups:  (e: Entry & { name: string }, o: { apps?: string[], session?: unknown, say: (l: string) => void }) => Promise<unknown>
   undoBackups:   (e: Entry & { name: string }, o: { session?: unknown, say: (l: string) => void }) => Promise<{ removed: number, kept: number }>
@@ -103,7 +103,7 @@ export type Outcome = {
   finishedAt: string | null
   /** backup: the row Basecamp recorded; download: the row fetched. */
   row?:       HubBackup
-  /** backup: taken, but kept on the box rather than at its destination; download: already on this laptop. */
+  /** backup: taken, but kept on the box rather than at its destination; download: already on this computer. */
   note?:      string
   /** restart: what `/setup/probe` answered once the API came back. */
   probe?:     unknown
@@ -113,7 +113,7 @@ export type Outcome = {
   lines?:     string[]
 }
 
-/** One backup pulled to this laptop: a directory under the entry's folder. */
+/** One backup pulled to this computer: a directory under the entry's folder. */
 export type LocalCopy = { file: string, kind: string, takenAt: string | null, bytes: number, mtime: string | null }
 
 export type Listed = {
@@ -132,7 +132,7 @@ export type Listed = {
   /** Why the hub's checks could not be read from a Basecamp that answers. */
   healthError:  string | null
   outcome:      Outcome | null
-  /** The backups on this laptop, oldest first. */
+  /** The backups on this computer, oldest first. */
   local:        LocalCopy[]
 }
 
@@ -236,7 +236,7 @@ export async function deleteLocal(name: string, file: string, opts: Options = {}
     return { refused: `'${file}' is not a backup name` }
   const c   = await loadCli()
   const row = localCopies(c, name, opts).find(b => b.file === file)
-  if (!row) return { refused: `no backup '${file}' on this laptop for '${name}'` }
+  if (!row) return { refused: `no backup '${file}' on this computer for '${name}'` }
   rmSync(join(copiesDir(c, name, opts), file), { recursive: true, force: true })
   return { freed: row.bytes }
 }
@@ -362,7 +362,7 @@ export function summarizePlan(plan: BackupsPlan, lockDays: number): PlanSummary 
   }
 }
 
-// The API's env does not hold the laptop's B2 key; fli's env files do. The
+// The API's env does not hold the computer's B2 key; fli's env files do. The
 // entry's profile is read before the global file, as `loadFliEnv` orders them.
 async function b2Env(c: Cli, opts: Options, profile?: string): Promise<Record<string, string>> {
   const env: Record<string, string> = {}
@@ -390,7 +390,7 @@ export async function backupsPlan(name: string, opts: Options = {}): Promise<Pla
   if ('refused' in got) return got
   const c = await loadCli()
   try {
-    const session = await c.laptopSession({ env: await b2Env(c, opts, got.entry.profile) })
+    const session = await c.computerSession({ env: await b2Env(c, opts, got.entry.profile) })
     return summarizePlan(await c.planBackups(got.entry, { session }), c.LOCK_DAYS)
   } catch (err) {
     return { refused: (err as Error).message }
@@ -409,7 +409,7 @@ export async function startB2Setup(name: string, input: B2Input = {}, opts: Opti
   const c = await loadCli()
   return hold(name, 'b2', async (held) => {
     held.lines = []
-    const session = await c.laptopSession({ env: await b2Env(c, opts, got.entry.profile) })
+    const session = await c.computerSession({ env: await b2Env(c, opts, got.entry.profile) })
     await c.setUpBackups(got.entry, { apps, session, say: (l) => { held.lines!.push(l) } })
   })
 }
@@ -422,7 +422,7 @@ export async function startB2Undo(name: string, input: B2Input = {}, opts: Optio
   const c = await loadCli()
   return hold(name, 'b2-undo', async (held) => {
     held.lines = []
-    const session = await c.laptopSession({ env: await b2Env(c, opts, got.entry.profile) })
+    const session = await c.computerSession({ env: await b2Env(c, opts, got.entry.profile) })
     const out = await c.undoBackups(got.entry, { session, say: (l) => { held.lines!.push(l) } })
     held.note = `${out.removed} removed, ${out.kept} kept`
   })
@@ -437,7 +437,7 @@ async function adminEntry(name: string, opts: Options): Promise<Entry | { refuse
   return e
 }
 
-/** Fetch the newest archive Basecamp holds into this laptop's copies, unpacked and checked against its manifest. Takes no backup. */
+/** Fetch the newest archive Basecamp holds into this computer's copies, unpacked and checked against its manifest. Takes no backup. */
 export async function startDownload(name: string, opts: Options = {}): Promise<Outcome | { refused: string }> {
   const e = await adminEntry(name, opts)
   if ('refused' in e) return e
@@ -448,7 +448,7 @@ export async function startDownload(name: string, opts: Options = {}): Promise<O
     held.row = row
     const stamp = c.archiveDirName(row)
     if (localCopies(c, name, opts).some(b => b.file === stamp && b.kind === 'archive')) {
-      held.note = `${stamp} is on this laptop already`
+      held.note = `${stamp} is on this computer already`
       return
     }
     await c.fetchHubArchive({ origin: e.url, key: e.apiKey!, row, out: copiesDir(c, name, opts) })
@@ -480,9 +480,9 @@ export type KeyCopy = {
   state:       KeyState
   /** The key on the box's disk. */
   box:         string | null
-  /** The copies filed on this laptop. */
+  /** The copies filed on this computer. */
   filed:       string[]
-  /** The key the newest archive on this laptop was taken under: the one Basecamp ran then. */
+  /** The key the newest archive on this computer was taken under: the one Basecamp ran then. */
   archive:     string | null
   /** The copy Basecamp has on record as kept off the box, and when. */
   attested:    string | null
@@ -511,7 +511,7 @@ async function attestation(c: Cli, e: Entry): Promise<{ fingerprint: string | nu
   return { fingerprint: row?.encryptionKeyFingerprint ?? null, at: row?.encryptionKeyEscrowedAt ?? null }
 }
 
-/** Whether this laptop holds a copy of the key on the box, read over ssh; changes nothing. */
+/** Whether this computer holds a copy of the key on the box, read over ssh; changes nothing. */
 export async function keyCopy(name: string, opts: Options = {}): Promise<KeyCopy | { refused: string }> {
   const e = await keyEntry(name, opts)
   if ('refused' in e) return e
@@ -529,7 +529,7 @@ export async function keyCopy(name: string, opts: Options = {}): Promise<KeyCopy
 }
 
 /**
- * File the box's key on this laptop, then attest it to Basecamp only when the
+ * File the box's key on this computer, then attest it to Basecamp only when the
  * newest pulled archive was taken under it (`FJS-D1876`): an attestation of a
  * key the API does not run grades `hub.key-escrowed` green for nothing.
  */
@@ -544,8 +544,8 @@ export async function saveKey(name: string, opts: Options = {}): Promise<{ kept:
     const fp = kept.fingerprint
     const archive = archiveKey(c, name, opts)
     const out = { kept: short(fp)!, already: kept.already }
-    if (!archive) return { ...out, attested: false, why: 'No archive on this laptop shows which key Basecamp runs — Download one, then Save key again to attest it' }
-    if (archive !== fp) return { ...out, attested: false, why: `The newest archive on this laptop was taken under ${short(archive)}, not the ${short(fp)} on the box's disk — Download the newest archive, then Save key again to attest it` }
+    if (!archive) return { ...out, attested: false, why: 'No archive on this computer shows which key Basecamp runs — Download one, then Save key again to attest it' }
+    if (archive !== fp) return { ...out, attested: false, why: `The newest archive on this computer was taken under ${short(archive)}, not the ${short(fp)} on the box's disk — Download the newest archive, then Save key again to attest it` }
     await c.attestKeyCopy({ origin: e.url, key: e.apiKey!, fingerprint: fp })
     return { ...out, attested: true, why: null }
   } catch (err) {

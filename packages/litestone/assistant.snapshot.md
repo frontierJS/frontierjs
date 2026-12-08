@@ -429,9 +429,6 @@ Everything above is loud. These are not.
 - **A `where` typo throws `ValidationError`**, naming the key with a *Did you
   mean* — an unknown field, an unknown operator, an `in` given a string, and a
   real key SQLite cannot filter (`@computed`, `@encrypted`). Over HTTP it is a 400.
-  A `jsonl` or `trail` model answers the scalar operators only (`not`, `gt`, `gte`,
-  `lt`, `lte`, `in`, `notIn`, `contains`, `startsWith`, `endsWith`) and refuses the
-  rest by name, `$raw` included: it is SQL, and a record there is a JSON line.
 
 - **The audit trail defers one event-loop tick.** A read in the same tick sees
   0 rows. Yield once; do not wait.
@@ -533,13 +530,16 @@ import "./auth.lite" into auth
 
 tier: **essential** · see also: `db`, `trail`
 
-A named database. `driver` is sqlite (default), jsonl or trail; `path` takes env("VAR", "./default") or a literal. A second database keeps its declared path even when createClient({ db }) moves main. `announce` is how far a write announcement reaches: inProcess (default) or crossProcess, and writing either one states how many processes the app runs, which silences Junction's boot report.
+A named database. `driver` is sqlite (default). jsonl and trail are parked (FJS-D936): the parser accepts them with a warning, and a new schema uses sqlite. The one schema still on trail waits for a fleet-wide SQLite trail under strategy database (FJS-2912). `model <Name>` makes the database the audit trail: the named model, carrying @@db(<this database>) and the columns operation, model and createdAt, receives every @trail / @@trail entry. `path` takes env("VAR", "./default") or a literal. A second database keeps its declared path even when createClient({ db }) moves main. `announce` is how far a write announcement reaches: inProcess (default) or crossProcess, and writing either one states how many processes the app runs, which silences Junction's boot report.
 
 ```lite
-database logs {
-  path   env("LOGS_PATH", "./logs.db")
-  driver jsonl
+database audit {
+  path      env("AUDIT_PATH", "./audit.db")
+  retention 90d
+  model     AuditTrail
 }
+
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 ```
 
 #### `tenancy` { strategy database | row, … }
@@ -1824,11 +1824,11 @@ How this model belongs to a tenant under `tenancy { strategy row }`. `none` says
 @@tenant(none)
 ```
 
-#### `@@transitions` (<field>, [lastMover: <column>,] [<name>:] <from>|[<from>,…] -> <to> [@gate(N)] [@allow(<predicate>)] [@system] [@seals] [@stamps(col, …, by: col)], …) | (<field>, declaredBy: Model, scope: <column>)
+#### `@@transitions` (<field>, [lastMover: <column>,] [<name>:] <from>|[<from>,…] -> <to> [@gate(N)] [@allow(<predicate>)] [@system] [@seals] [@stamps(col, …, by: col)] [while: <expr> | unless: <expr>], …) | (<field>, declaredBy: Model, scope: <column>)
 
 tier: **common** · legal in: in a model, in a trait · also called: workflow, status · see also: `gate`
 
-A state machine on a CLOSED column — an enum, or a Boolean, which is the two-state machine every schema has (isPrimary, isPublished, isSuspended) and whose two directions are routinely different authorities. Enforced at the Data boundary. `declaredBy:` is the machine a tenant edits: the field is a state's key, the moves are rows of the declaring model — `fromId?` (null is an entry, where a row may start), `toId`, an optional `gate Int?`, and the `scope:` column's twin — each move is checked inside the UPDATE's own WHERE, a create names one of its scope's entries or takes the only one, and a move is named for its target. A boolean move states its own name, because `-> true` says which value is written and not what a person did. @gate(N) on a move is a floor on top of the model update level, and @gate(8) marks a move the ENGINE makes: getLevel is clamped to 7, so no caller passes and asSystem() bypasses. Reaches the client as x-transitions keyed by field — on the model, never on the enum $def, because only a model can carry a per-transition gate. @seals on a move is the moment the row becomes a DOCUMENT: after it the row's @sealed children may not be created, changed or removed. A seal is an event rather than a state, so the sealed set is computed — everything reachable from the move's target — and nothing restates it.
+A state machine on a CLOSED column — an enum, or a Boolean, which is the two-state machine every schema has (isPrimary, isPublished, isSuspended) and whose two directions are routinely different authorities. Enforced at the Data boundary. `declaredBy:` is the machine a tenant edits: the field is a state's key, the moves are rows of the declaring model — `fromId?` (null is an entry, where a row may start), `toId`, an optional `gate Int?`, and the `scope:` column's twin — each move is checked inside the UPDATE's own WHERE, a create names one of its scope's entries or takes the only one, and a move is named for its target. A boolean move states its own name, because `-> true` says which value is written and not what a person did. @gate(N) on a move is a floor on top of the model update level, and @gate(8) marks a move the ENGINE makes: getLevel is clamped to 7, so no caller passes and asSystem() bypasses. Reaches the client as x-transitions keyed by field — on the model, never on the enum $def, because only a model can carry a per-transition gate. @seals on a move is the moment the row becomes a DOCUMENT: after it the row's @sealed children may not be created, changed or removed. A seal is an event rather than a state, so the sealed set is computed — everything reachable from the move's target — and nothing restates it. `while: <expr>` refuses the move while the predicate fails, and `unless: <expr>` while it holds; it is the move's last clause and is graded only when a write makes that move (FJS-D1286).
 
 ```lite
 @@transitions(status,
@@ -1869,7 +1869,7 @@ Every row is a person — where forgetting and export start. An @@auth model is 
 @@person
 ```
 
-#### `@@trail` (<database>[, reads: false][, writes: false])
+#### `@@trail` (<database>[, reads: true][, writes: false])
 
 tier: **common** · legal in: in a model, in a trait · see also: `trail`, `database`, `anonymous`
 

@@ -16,8 +16,9 @@ and where the knob is. The examples use this schema:
 ```lite
 database audit {
   path   "./audit.db"
-  driver trail
+  model  AuditTrail
 }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id    Int    @id
@@ -97,8 +98,7 @@ declare — a dropped key is a database silently keeping the default, which is t
 kind of silence this whole area is full of.
 
 Litestone applies the same number to every connection it opens: main's write and
-read handles, the tenant registry and each tenant's file, the CLI's handles, and
-the companion index beside a `jsonl`/`trail` file.
+read handles, the tenant registry and each tenant's file, and the CLI's handles.
 
 `@frontierjs/caravan` (`caravan({ busyTimeout })`) and Junction's SQLite
 cache (`createSqliteCache({ busyTimeout })`) have their own, because they own
@@ -169,8 +169,7 @@ on one client queue in the promise chain and never contend for the file lock.
   is two connections that can deadlock. `db.$setAuth(u)`, `db.asSystem()` and
   `db.$scopedBy(...)` are all views over the same handles — those are free.
 - **Under `strategy database`**, each tenant is its own file, so tenants never
-  contend with each other. The registry and any `jsonl`/`trail` database are
-  shared, and those are the ones to watch.
+  contend with each other. The registry is shared, and it is the one to watch.
 - **Do not `await` something slow inside `$transaction`.** The lock is held for
   the whole callback, so an HTTP call or a mail send inside one stalls every
   other transaction in the process — and the write lock is held on disk the
@@ -505,6 +504,6 @@ by fsync.
 | Requests stall in bursts | a long transaction, probably awaiting something | `ctx.afterCommit` / `ctx.enqueue` |
 | Requests stall while a job runs | a worker in the API's process | run the worker separately |
 | A migration loses to a live app | the CLI's default wait | `LITESTONE_BUSY_TIMEOUT=30000` |
-| Audit rows go missing under load | the log index lost the lock | it warns once per model; lower `{ audit: N }` or raise it |
+| Audit rows go missing under load | the trail write lost the lock and was dropped | it warns once per model; raise `{ audit: N }` if the loss matters |
 
 Background: `FJS-569`, `FJS-D155`, and `src/core/pragmas.js`.

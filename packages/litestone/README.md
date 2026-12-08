@@ -148,7 +148,7 @@ The comparison is organized around what you can **declare** in the schema and wh
 | **Multi-database in one schema** | ✓ | ✗ | ✗ | ✗ |
 | **Continuous WAL replication** (Litestream wrapper) | ✓ | ✗ | ✗ | ✗ |
 | **`$backup` / `$walStatus`** | ✓ | ✗ | ✗ | ✗ |
-| **Per-model storage backend** (SQLite + JSONL append-only) | ✓ | ✗ | ✗ | ✗ |
+| **Per-model database** (`@@db`, each with its own retention and path) | ✓ | ✗ | ✗ | ✗ |
 | **Application-level locks** (`$lock`) | ✓ | ✗ | ✗ | ✗ |
 | **First-class multi-tenant client cache** | ✓ | ✗ | ✗ | plugin |
 | **Migrations without an external dev database** | ✓ | ✓ | ✗ | ✗ |
@@ -269,7 +269,8 @@ The full layout is in the [root README](../../README.md#project-structure).
 Schemas live in a `.lite` file. Syntax is close to Prisma's SDL with SQLite-native additions.
 
 ```lite
-database audit { path "./audit/"; driver trail }   // where @@trail(audit) writes
+database audit { path "./audit.db"; model AuditTrail }   // where @@trail(audit) writes
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; recordId String?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 enum Plan { starter  pro  enterprise }
 enum Role { admin  member  viewer }
@@ -502,13 +503,15 @@ read would not. One-to-one, `@@relator`, `@from`, relation `orderBy` and recursi
 
 ## Multi-database
 
-Route models to separate SQLite files, JSONL logs, or auto-schema audit trails:
+Route models to separate SQLite files, one of them holding the audit trail:
 
 ```lite
 database main      { path env("MAIN_DB", "./app.db") }
 database analytics { path env("ANALYTICS_DB", "./analytics.db") }
-database logs      { path "./logs/"; driver jsonl; retention 30d }
-database audit     { path "./audit/"; driver trail; retention 90d }
+database logs      { path "./logs.db"; retention 30d }
+database audit     { path "./audit.db"; retention 90d; model AuditTrail }
+
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model PageView {
   id        Int  @id
@@ -521,10 +524,13 @@ model PageView {
 }
 
 model ApiRequest {
-  method  String
-  path    String
-  status  Int
-  @@db(logs)     // append-only JSONL — no migrations, no schema changes
+  id        Int      @id @default(autoincrement())
+  method    String
+  path      String
+  status    Int
+  createdAt DateTime @default(now())
+  @@db(logs)     // a table like any other; retention above deletes rows older than 30 days
+  @@gate(0)
 }
 ```
 
@@ -533,14 +539,13 @@ model ApiRequest {
 const db = await createClient({ path: './schema.lite' })
 
 await db.pageView.create({ data: { path: '/home', duration: 142 } })  // → analytics.db
-await db.apiRequest.create({ data: { method: 'GET', path: '/', status: 200 } })  // → logs/
-await db.asSystem().auditTrail.findMany({ where: { model: 'User' } })  // → audit/ — system-only
+await db.apiRequest.create({ data: { method: 'GET', path: '/', status: 200 } })  // → logs.db
+await db.asSystem().auditTrail.findMany({ where: { model: 'User' } })  // → audit.db — system-only
 ```
 
-**Drivers:**
-- `sqlite` (default) — standard SQLite file with full ORM support
-- `jsonl` — append-only log files, one `.jsonl` per model, `findMany` supported
-- `trail` — auto-schema audit trail, receives `@trail` / `@@trail` entries; queries via `db.asSystem().auditTrail` — the trail is readable in a system context only
+**Databases:**
+- `sqlite` (default) — standard SQLite file with full ORM support. The audit trail is one of these: a database that names a `model`, which receives `@trail` / `@@trail` entries; queries via `db.asSystem().auditTrail`, readable in a system context only.
+- `jsonl` and `trail` are parked (`FJS-D936`); no schema declares them.
 
 ---
 
@@ -595,9 +600,7 @@ model Plan    { id Int @id  code String  @@tenant(none) }        // spans tenant
 model Invoice { id Int @id  accountId Int  @@tenant(column: "accountId") }
 ```
 
-A model declaring neither is **reported by name at parse**, once. `jsonl` and
-`trail` models are never scoped — there is no policy engine there — and those
-databases stay schema-global under `strategy database` too.
+A model declaring neither is **reported by name at parse**, once. A trail model is no exception: it says `@@tenant(none)` where the trail spans tenants on purpose. Under `strategy database` every sqlite database, a trail included, lives in the tenant's own file; a fleet-wide one is open (`FJS-2912`).
 
 **Every reader asks one resolution** — `resolveTenancy(schema)`, reachable as
 `db.$tenancy` and `registry.tenancy` — and precedence is **option → declaration →
@@ -749,8 +752,7 @@ const db = await createClient({ path: './schema.lite',
 **`db:` names MAIN's path and nothing else.** It overrides a declared
 `database main`, so `db: ':memory:'` is the in-memory test client — but a
 *second* declared database keeps its declared path regardless.
-`databases: ':memory:'` is the shorthand that moves every one of them, jsonl and
-trail included. Most specific wins:
+`databases: ':memory:'` is the shorthand that moves every one of them. Most specific wins:
 `databases: ':memory:'` > `databases: { main: { path } }` > `db` > the declaration.
 
 **`placeModels` moves models for one client and leaves the schema alone.**
@@ -1460,7 +1462,8 @@ actor or the attempt.
 `db.$audit()` is the one way to put a row there by hand:
 
 ```lite
-database audit { path "./audit/"; driver trail }
+database audit { path "./audit.db"; model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; recordId String?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id       Int    @id
@@ -1500,8 +1503,8 @@ every secret field, and without redaction that writes plaintext beside a correct
 encrypted row. `null` is preserved rather than redacted.
 
 **The trail defers one event-loop tick.** `fireLog()` schedules with
-`setImmediate` and the jsonl driver appends synchronously, so a read in the same
-tick sees 0 rows and the `.jsonl` may not exist yet. Yield once; do not wait —
+`setImmediate`, so a read in the same
+tick sees 0 rows and the entry's row may not exist yet. Yield once; do not wait —
 there is no timed buffer and no flush on exit.
 
 ---
@@ -2654,7 +2657,7 @@ litestone edge eject <Model>.<field> promote an @edge/@scoped field to a real mo
 litestone optimize [table]           merge FTS5 index segments
 litestone transform [config.js]      anonymize / shard pipeline (dev only)
 
-litestone backup [dest]              back up every database (SQLite + JSONL/trail)
+litestone backup [dest]              back up every database
                                        --vacuum  compact first
 litestone replicate [config.js]      stream every SQLite WAL to S3/R2 via litestream
 litestone restore [config.js]        bring every db back from its replica — all or nothing

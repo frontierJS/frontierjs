@@ -1,6 +1,6 @@
 /// The table a SQLite audit trail writes into (`FJS-D936`).
 ///
-/// `driver trail` and `driver jsonl` are parked. A trail is an ordinary model on
+/// `driver trail` and `driver jsonl` are parked (`FJS-D936`). A trail is an ordinary model on
 /// an ordinary database, so it can carry a gate, an index and a migration, and
 /// `@@trail(audit)` on any model writes here:
 ///
@@ -12,8 +12,7 @@
 /// model AuditTrail { id Int @id @default(autoincrement())  @@trait(AuditTrail) @@db(audit) @@gate(8) @@tenant(none) @@index([createdAt]) }
 /// ```
 ///
-/// Naming the model `AuditTrail` keeps the accessor the jsonl trail had,
-/// `db.asSystem().auditTrail`.
+/// Naming the model `AuditTrail` gives the accessor `db.asSystem().auditTrail`.
 ///
 /// ─── What is deliberately NOT here ────────────────────────────────────────
 ///

@@ -7,4 +7,11 @@
   import { createResource } from '@frontierjs/sierra/resource'
 
   export const drafts = createResource('drafts', { model: null })
+
+  /** The ids of the sites the caller holds a grant on, for an "Edit site" link. A failed read is no grant: the link is an affordance and `/sites/` answers for itself. */
+  export const editableSiteIds = async () => {
+    try {
+      return new Set((await drafts.service.invoke('sites', null)).sites.map(s => s.id))
+    } catch { return new Set() }
+  }
 </script>

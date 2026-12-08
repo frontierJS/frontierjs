@@ -96,7 +96,7 @@ const BOX_SIGNED = new Set(['POST /revert'])
 
 export function createOutpostServer(config, {
   docker    = createDocker({ workDir: config.workDir, appsDir: config.appsDir, restoreDir: config.restoreDir, backupDir: config.backupDir, deployKeyDir: config.deployKeyDir }),
-  inspector = createInspector({ appsDir: config.appsDir, exclusive: docker.exclusive }),
+  inspector = createInspector({ appsDir: config.appsDir, exclusive: docker.exclusive, patching: config.patching }),
   statics   = createStatic({ staticDir: config.staticDir, staticUrl: config.staticUrl }),
   ingress   = createIngress({ admin: config.caddyAdmin }),
   analytics = createAnalytics(),
@@ -586,6 +586,10 @@ export function createOutpostServer(config, {
     'POST /system/prune':  (body) => inspector.prune({ targets: body.targets, keepImages: body.keep_images })
       .then(async result => ({ ...result, usage: await inspector.disk() })),
     'POST /volumes/prune': (body) => inspector.pruneVolumes(body.names ?? []),
+    // The patch run's two steps (`IDEAS/server-posture.md` Phase 5). Neither
+    // reads the body: the argv is the inspector's own.
+    'POST /system/upgrade': () => inspector.upgrade(),
+    'POST /system/reboot':  () => inspector.reboot(),
     // An archive on the machine, or a backup fetched by a pre-signed GET, into the app's stopped volume.
     // `per_file` replaces only the databases the archive holds (`FJS-D1724`).
     'POST /volume/restore': (body) => docker.restore({ appId: body.app_id, path: body.path, url: body.url, sha256: body.sha256, overwrite: body.overwrite, perFile: body.per_file, runId: body.run_id }),

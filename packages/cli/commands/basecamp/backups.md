@@ -57,7 +57,7 @@ retention ends anyway. The module is `core/basecamp-backups.js`, which
 Workbench's Basecamps screen calls too.
 
 <script>
-const { planBackups, setUpBackups, undoBackups, laptopSession, LOCK_DAYS, NIGHTLY } = await import(new URL('file://' + global.fliRoot + '/core/basecamp-backups.js'))
+const { planBackups, setUpBackups, undoBackups, computerSession, LOCK_DAYS, NIGHTLY } = await import(new URL('file://' + global.fliRoot + '/core/basecamp-backups.js'))
 
 const refuse = (log, message) => { log.error(message); process.exitCode = 1 }
 
@@ -100,7 +100,7 @@ const apps = flag.apps.split(',').map(s => s.trim()).filter(Boolean)
 echo`\n  {bold fli basecamp:backups}  {dim reading ${entry.name} and the B2 account}`
 let session, plan
 try {
-  session = await laptopSession()
+  session = await computerSession()
   plan    = await planBackups(entry, { apps, session })
 } catch (e) { return refuse(log, e.message) }
 

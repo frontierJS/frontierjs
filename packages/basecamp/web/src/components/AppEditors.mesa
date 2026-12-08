@@ -1,0 +1,163 @@
+<script>
+  // AppEditors.mesa — who may edit a static site's words, and who may also
+  // publish them (`FJS-D1230`). The grants are an administrator's to write; any
+  // member reads them.
+  //
+  // A person is added from this workspace's members or by the email of an
+  // account that exists. A client who belongs to no workspace is the second
+  // case, and the server answers 404 for an address no account has: nobody is
+  // invited from here.
+  //
+  // `session.level` does not know the workspace role, so the controls are drawn
+  // disabled below an admin by the caller's own row in the members list, which
+  // the picker needs anyway. The Data boundary refuses a write regardless.
+  import { appEditors } from '../resources/AppEditor.mesa'
+  import { workspaces } from '../resources/Workspace.mesa'
+  import { session }    from '../lib/session.js'
+
+  import Button from '@frontierjs/ui/components/forms/Button.mesa'
+  import Card   from '@frontierjs/ui/components/layout/Card.mesa'
+  import Input  from '@frontierjs/ui/components/forms/Input.mesa'
+  import Select from '@frontierjs/ui/components/forms/Select.mesa'
+
+  export let app = null
+  export let onchange = null   // called after a grant was added, changed or removed
+
+  const ROLES = [
+    { value: 'edit',    label: 'edit' },
+    { value: 'publish', label: 'edit and publish' },
+  ]
+
+  let rows    = []
+  let members = []
+  let loading = true
+  let error   = null
+  let busy    = null
+  let memberId = ''
+  let email    = ''
+  let role     = 'edit'
+
+  $: myRole   = members.find(m => m.userId === session.user?.id)?.role
+  $: isAdmin  = myRole === 'admin' || myRole === 'owner'
+  $: granted  = new Set(rows.map(r => r.userId))
+  $: pickable = members.filter(m => !granted.has(m.userId))
+  $: memberOptions = pickable.map(m => ({
+    value: m.userId,
+    label: `${m.user?.nickname ?? m.user?.name ?? m.user?.email} · ${m.user?.email}`,
+  }))
+
+  async function load() {
+    try {
+      // The members call is the workspace's own roster; a failure to read it
+      // leaves the grants listed and the picker empty.
+      const [grants, roster] = await Promise.all([
+        appEditors.service.find({ appId: app.id }, { limit: 100 }),
+        workspaces.service.invoke('members', session.workspaceId).catch(() => ({ data: [] })),
+      ])
+      rows    = grants.data
+      members = roster.data
+      error   = null
+    } catch (e) {
+      error = e.message
+    } finally {
+      loading = false
+    }
+  }
+
+  load()
+
+  // One write path: the server's sentence is the answer to a refusal.
+  async function act(key, write) {
+    error = null; busy = key
+    try {
+      await write()
+      await load()
+      onchange?.()
+    } catch (e) {
+      error = e.message
+    } finally {
+      busy = null
+    }
+  }
+
+  const addMember = () => act('add-member', async () => {
+    await appEditors.service.create({ appId: app.id, userId: memberId, role })
+    memberId = ''
+  })
+  const addEmail = () => act('add-email', async () => {
+    await appEditors.service.create({ appId: app.id, email: email.trim(), role })
+    email = ''
+  })
+  const change = (row, next) => act(row.id, () => appEditors.service.patch(row.id, { role: next }))
+  const remove = (row) => act(row.id, () => appEditors.service.remove(row.id))
+  const who    = (row) => row.user?.nickname ?? row.user?.name ?? row.user?.email ?? row.userId
+</script>
+
+<Card id="app-editors">
+  <h2 class="h4">Editors</h2>
+  <p class="text-sm text-muted">
+    Who may change this site's words from <code>/sites/</code>. An editor who may also publish
+    puts their saved changes live.
+  </p>
+
+  {#if error}
+    <article class="alert danger" id="app-editors-error">
+      <div class="alert-content">{error}</div>
+    </article>
+  {/if}
+
+  {#if loading}
+    <p class="text-sm text-muted">Loading…</p>
+  {:else if !rows.length}
+    <p class="text-sm text-muted" id="app-editors-empty">No one has been added as an editor of this site.</p>
+  {:else}
+    <ul class="stack" id="app-editors-list">
+      {#each rows as row (row.id)}
+        <li class="split" style:flex-wrap="wrap" data-editor={row.userId}>
+          <span>
+            <strong>{who(row)}</strong>
+            <span class="text-sm text-muted">{row.user?.email ?? ''}</span>
+          </span>
+          <span class="cluster">
+            <label class="visually-hidden" for={`editor-role-${row.id}`}>Role</label>
+            <Select id={`editor-role-${row.id}`} style="--field-inline-size: auto" placeholder=""
+                    options={ROLES} value={row.role} disabled={!isAdmin || busy === row.id}
+                    onchange={(e) => change(row, e.target.value)} />
+            <Button treatment="ghost" tone="danger" id={`editor-remove-${row.id}`} disabled={!isAdmin || busy === row.id}
+                    data-confirm={`${who(row)} can no longer edit this site.`}
+                    data-confirm-title="Remove this editor?" data-confirm-label="Remove"
+                    onclick={() => remove(row)}>Remove</Button>
+          </span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  <div class="stack" id="app-editors-add">
+    <div class="cluster">
+      <label class="visually-hidden" for="editor-role">Role</label>
+      <Select id="editor-role" style="--field-inline-size: auto" placeholder=""
+              options={ROLES} value={role} disabled={!isAdmin}
+              onchange={(e) => role = e.target.value} />
+    </div>
+    <div class="cluster">
+      <label class="visually-hidden" for="editor-member">Workspace member</label>
+      <Select id="editor-member" placeholder="A member of this workspace…" value={memberId}
+              options={memberOptions} disabled={!isAdmin}
+              oninput={(e) => memberId = e.target.value}
+              onchange={(e) => memberId = e.target.value} />
+      <Button id="editor-add-member" tone="primary" disabled={!isAdmin || !memberId || !!busy}
+              onclick={addMember}>Add member</Button>
+    </div>
+    <div class="cluster">
+      <Input id="editor-email" name="email" label="Anyone else, by email" type="email"
+             placeholder="client@example.com" disabled={!isAdmin} bind:value={email} />
+      <Button id="editor-add-email" tone="primary" disabled={!isAdmin || !email.trim() || !!busy}
+              onclick={addEmail}>Add by email</Button>
+    </div>
+    {#if !isAdmin && !loading}
+      <p class="text-sm text-muted" id="app-editors-admin-only">Only a workspace admin adds, changes or removes an editor.</p>
+    {/if}
+    <p class="text-sm text-muted">The person needs an account already; nobody is invited from here.</p>
+  </div>
+</Card>

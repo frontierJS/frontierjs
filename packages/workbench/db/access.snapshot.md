@@ -54,7 +54,7 @@ An operation with no `@@allow` is unrestricted at this layer.
 
 - allow **read** — `type == 'open' || members.some(profileExternalId == auth().profileExternalId)`
 - allow **create** — `true`
-- allow **update** — `members.some(profileExternalId == auth().profileExternalId && isAdmin)`
+- allow **update** — `members.some(profileExternalId == auth().profileExternalId)`
 - allow **delete** — `members.some(profileExternalId == auth().profileExternalId && isAdmin)`
 
 ### `ChannelMember`

@@ -7,7 +7,7 @@
 //         (`AutopilotAsk`), with an Open button and, where it may, a Rule button.
 //   tap   the button is an ntfy `http` action: the PHONE posts {id, letter} to
 //         the reply topic. Nothing here is reachable from outside; the poll is
-//         outbound, so it works with the laptop off the LAN (FJS-D1811).
+//         outbound, so it works with the computer off the LAN (FJS-D1811).
 //   rule  fli's `decide`, the loader the Atlas screen's decide uses -- never a
 //         second writer into DECISIONS.md.
 //

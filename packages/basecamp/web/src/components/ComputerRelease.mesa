@@ -1,5 +1,5 @@
 <script>
-  // LaptopRelease.mesa — how to release this App with fli basecamp:deploy, and
+  // ComputerRelease.mesa — how to release this App with fli basecamp:deploy, and
   // the key that command needs.
   //
   // The key is the step people miss: the command reads it from this Basecamp's
@@ -32,20 +32,20 @@
   ].join('\n')
 </script>
 
-<Card id="laptop-release">
-  <h2 class="h4">Release it from your laptop</h2>
+<Card id="computer-release">
+  <h2 class="h4">Release it from your computer</h2>
   <ol class="stack text-sm">
     <li>
       Make a key for the command and file it in this Basecamp's entry
       (<code>fli basecamp:key</code>). The command reads it from there, never from a flag.
       <span class="cluster">
-        <Button href={keyHref} treatment="outlined" size="sm" id="laptop-release-key">New deploy key</Button>
+        <Button href={keyHref} treatment="outlined" size="sm" id="computer-release-key">New deploy key</Button>
         <span class="text-muted">{scopes.join(' · ')}</span>
       </span>
     </li>
     <li>
       From the app's directory:
-      <pre><code id="laptop-release-command">{command}</code></pre>
+      <pre><code id="computer-release-command">{command}</code></pre>
       <CopyButton text={command} label="Copy command" treatment="outlined" />
       {#if inline}
         <p class="text-muted">Leave out <code>--dist</code> to build <code>web/</code> here first.</p>

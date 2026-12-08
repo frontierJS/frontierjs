@@ -38,7 +38,7 @@ not derived values.
 | `packages/workbench/web/src/routes/workbench/index.mesa` | 2,879 | 1,047 | 204 | A Claude chat per pinned checkout, polled. 70 `await`s, 311 functions, block nesting 12 (the deepest in the tree), no `$:` at all. |
 | `packages/basecamp/web/src/routes/apps/[id]/index.mesa` | 1,774 | 632 | 143 | The App page: seven tabs, one request feeding all of them, 39 imports, 40 `await`s, 18 `$:` that read each other (a `$:` guard at line 440 stops a log follow when the tab changes). |
 | `packages/workbench/web/src/components/claude/ClaudeCode.mesa` | 883 | 379 | 132 | Searchable tables, a drawer, a digest poll, writes that reread. 11 snippets, 32 imports. |
-| `packages/workbench/web/src/routes/laptop/index.mesa` | 1,201 | 285 | 116 | Mostly template: 623 markup lines. |
+| `packages/workbench/web/src/routes/computer/index.mesa` | 1,201 | 285 | 116 | Mostly template: 623 markup lines. |
 | `packages/basecamp/web/src/routes/servers/[id]/index.mesa` | 1,103 | 340 | 94 | Smaller sibling of the App page; 21 `$:`. |
 
 ## 2 — Hardest reusable components

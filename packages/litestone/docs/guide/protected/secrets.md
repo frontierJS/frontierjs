@@ -29,7 +29,7 @@ A hashed column is matched in a `where` and never read back, not even by `asSyst
 - `@secret` is `@encrypted` plus `@guarded` plus an audit entry on every write, with the value redacted
 - `@secret(deterministic: true)` stays findable by its own value, and `@secret(rotate: false)` is excluded from `$rotateKey`
 - `@secret @hashed` is a credential a server verifies: matchable, never readable, still guarded and audited
-- `@secret` needs a `driver trail` database in the schema, or its audit half is dropped with a warning
+- `@secret` needs a trail database (one that names a `model`) in the schema, or its audit half is dropped with a warning
 - `@guarded` is a column only the system reads or writes, and a `select` cannot unlock it
 - `@omit` leaves a column out of the default payload, and `@omit(all)` out of every read
 - A `@derived` Boolean such as `hasPassword` answers whether a hashed column is set without exposing it

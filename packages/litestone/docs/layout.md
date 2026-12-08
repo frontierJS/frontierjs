@@ -64,7 +64,7 @@ src/
     migrations.js — file migrations, buildShadow, historyGap, autoMigrate
     pre-migrate.js — the copy a boot takes before apply(), and each declared database's path to apply to (FJS-3907, FJS-4627)
     tenancy.js — resolveTenancy + tenantFrom; four readers, one answer
-    retention.js — the database block's retention: the SQLite sweep and the jsonl compaction
+    retention.js — the database block's retention: the SQLite sweep and the parked jsonl compaction (`FJS-D936`)
     watch.js — under bun --watch/--hot, imports each file parseFile read so a schema edit restarts the process (FJS-1235)
   plugins/
     gate.js — GatePlugin
@@ -74,7 +74,7 @@ src/
   engines/ — bun-sqlite.js · sqlite-wasm.js · none.js
   host/ — node.js · browser.js
   browser/ — worker.js · client.js
-  drivers/ — jsonl.js · jsonl-index.js (the sidecar index AND the write lock, FJS-D180)
+  drivers/ — jsonl.js · jsonl-index.js (the sidecar index AND the write lock, FJS-D180); parked, `FJS-D936`
   storage/ — the ./storage battery: index.js · file-storage.js (FileStorage) · ref-url.js (the one builder of a ref's public URL, FJS-1094) · sigv4.js (the clock and the signing-key cache for toolbelt's `/sigv4`, FJS-D892) · providers/s3.js · providers/local.js
   import/ — index.js · prisma.js · rails.js · sql.js · frappe.js · tiers.js · polymorphic.js · wide-int.js
   tools/ — cli.js · cli-helpers.js (what the commands share) · studio.js (Studio's server) · studio-queries.js (its saved queries, a sidecar) · studio.html · repl.js · introspect.js · typegen.js · replicate.js (./replicate) ·

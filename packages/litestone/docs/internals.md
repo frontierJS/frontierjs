@@ -257,7 +257,7 @@ has no model in scope, so the default belongs at the caller that has one.
   `client.js` itself rather than restating it, because one added later
   would be silent.
 - **`@updatedAt` is stamped by the CLIENT, and there is no trigger.** As an AFTER UPDATE trigger it could only ever read SQLite's own clock — so `createClient({ now })` moved a policy's `now()` and left every stamp on today, which meant the one thing a frozen clock is for (staging a row aging past a window) could not be staged (`FJS-531`). Three mechanisms became one: `@default(now())` and `@updatedAt`-on-create go through `buildGeneratedDefaultMap`, `@updatedAt`-on-update through `stampSets`, all three reading the client's clock. `isUpdatedAtField` in `ddl.js` is the one answer to *is this a stamp column* — the ATTRIBUTE, or the name `updatedAt` on a `DateTime`, because binding to the attribute alone leaves a column named for the job unstamped. **`FJS-396` is closed at the root rather than narrowed**: RETURNING is evaluated before an AFTER trigger, so a write that leaned on one handed back a value the row no longer held, and naming the column in the SET clause only fixed that while the two values DIFFERED — which they do not when the clock has not moved between two writes to one row (under an injected clock, every write after the first). With no trigger there is no window. **The floor is now asymmetric and that is the price**: the column DEFAULT stays, so a raw INSERT still stamps; a raw UPDATE does not, and a hand-written statement owns its own stamp. An existing database is migrated by `litestone migrate` — pristine stops carrying the trigger, `droppedTriggers` in `migrate.js` sees it, one `DROP TRIGGER IF EXISTS` and no table rebuild. `@@external` answers no stamp columns at all: a client stamp into a table litestone does not own is a silent write into somebody else's.
-- **Retention measures from the client's clock too.** `runSqliteRetention` and `compactJsonl` both took `Date.now()`, so `env.clock.advance('100d')` moved nothing either pass could see — the sweep is a crossing, and the clock could not stage the one thing it was reached for. One reading of the option (`nowMs` in `retention.js`) because both halves take it, and two interpretations is how the jsonl half ends up sweeping to a different instant than the SQLite half.
+- **Retention measures from the client's clock too.** `runSqliteRetention` and the parked `compactJsonl` (`FJS-D936`) both took `Date.now()`, so `env.clock.advance('100d')` moved nothing either pass could see — the sweep is a crossing, and the clock could not stage the one thing it was reached for. One reading of the option (`nowMs` in `retention.js`) because both halves take it, and two interpretations is how the jsonl half ends up sweeping to a different instant than the SQLite half.
 - **A SQLite database declaring `retention`, or holding a model with its own `@@retention`, is created `auto_vacuum = INCREMENTAL`, and the sweep reclaims per batch**
   (`FJS-2290`). The mode only takes on a file with nothing in it, so one that already exists keeps growing to its
   high-water mark until an operator runs a full `VACUUM` with `PRAGMA auto_vacuum = INCREMENTAL` set first; the sweep
@@ -307,7 +307,7 @@ has no model in scope, so the default belongs at the caller that has one.
   never the row** — writing the row would put the plaintext of every
   `@encrypted` and `@guarded` column into a table beside the ciphertext — so the
   receiver re-reads, which means **the row arrives as it is NOW** rather than as
-  it was when the event fired. Refused on a `jsonl`/`trail` driver by name.
+  it was when the event fired. Refused on a parked `jsonl`/`trail` driver (`FJS-D936`) by name.
   Two things it does not promise and both are stated: **one machine**, and
   **at-most-once across a crash**, since the row is recorded after the write's
   own transaction commits.
@@ -325,9 +325,8 @@ has no model in scope, so the default belongs at the caller that has one.
   columns, which every other event path strips. `announceBulk` is the one owner
   of the three-way branch for that reason.
 - **The audit trail defers one event-loop tick** — `fireLog()` writes via
-  `setImmediate`, then the jsonl driver appends synchronously. A read in the same
-  tick sees 0 rows and the `.jsonl` may not exist yet; anything after an `await`
-  sees the row. Yield once rather than waiting: there is no timed buffer, and no
+  `setImmediate`, then the driver writes. A read in the same tick sees 0 rows;
+  anything after an `await` sees the row. Yield once rather than waiting: there is no timed buffer, and no
   flush on exit to wait for. **The swallow has to be on the PROMISE**: every
   driver's `create` is `async`, so the `try`/`catch` that was around the call
   caught nothing and a failed audit write became an unhandled rejection rather
@@ -335,7 +334,7 @@ has no model in scope, so the default belongs at the caller that has one.
   index had a five-second wait; `busyTimeout: { audit: 0 }` makes it every time.
   Dropped but not silent — the first loss per model warns, once, because whatever
   produces one produces thousands.
-- **A jsonl/trail retention pass reads the FIRST line and stops if it is inside the window.** An append-only log is oldest-first, so a fresh first line means every line is fresh — the right optimization for a check that runs on every boot over a file that grows for the life of the deployment. What it costs is a probe: append an old row to the END and the pass returns `null`, having read nothing, so `$retain()` answers `[]` and the job that called it reports success while removing nothing. A test planting an old row has to plant it where an old row would actually be. The companion `.index.db` holds byte offsets and is DELETED by a compaction that rewrites the file, then rebuilt lazily — so anything rewriting that file by hand owes the same removal.
+- **A jsonl/trail retention pass (parked, `FJS-D936`; the SQLite trail's is a `DELETE`) reads the FIRST line and stops if it is inside the window.** An append-only log is oldest-first, so a fresh first line means every line is fresh — the right optimization for a check that runs on every boot over a file that grows for the life of the deployment. What it costs is a probe: append an old row to the END and the pass returns `null`, having read nothing, so `$retain()` answers `[]` and the job that called it reports success while removing nothing. A test planting an old row has to plant it where an old row would actually be. The companion `.index.db` holds byte offsets and is DELETED by a compaction that rewrites the file, then rebuilt lazily — so anything rewriting that file by hand owes the same removal.
 - **Protected fields are redacted.** Any `@encrypted` / `@guarded` / `@secret` field has its value replaced with `'[redacted]'` in both the field-level entry and the model-level `before`/`after` snapshot — the trail records *that* the field was written, never what it holds. This is what makes `@secret`'s expansion safe: `@secret` implies `@trail(<first trail db>)`, so declaring a trail database alone starts logging every `@secret` field, and without redaction that writes plaintext beside a correctly-encrypted row. `null` is preserved rather than redacted (nothing to leak, and it keeps `null → value` transitions visible); unprotected fields on the same model are still logged in full; the row returned to the caller is untouched.
 
 ## Policies
@@ -665,8 +664,10 @@ send has to stop being OFFERED, not just stop being demanded.
 
 `@@tenant(none)` marks a model that spans tenants; `@@tenant(column: "x")` names
 a different column. Models declaring neither are reported by name, once, at
-parse. `jsonl`/`trail` models are never scoped — no policy engine there — and
-those databases stay schema-global under `strategy database` too.
+parse. A trail model is scoped like any model: under `strategy row` it takes
+`@@tenant(none)`, and under `strategy database` a SQLite audit database is split
+into each tenant's file, with no spelling yet for a fleet-wide one (`FJS-2912`).
+Only the parked `jsonl`/`trail` drivers (`FJS-D936`) are never scoped.
 
 `registry.tenantFor({ host, headers, principal })` applies the declared
 `resolve`; Junction's `createApp({ tenants })` calls exactly that rather than
@@ -754,7 +755,7 @@ db.$protectedFields('secret')
                            // written down in plain text, and which protection
                            // each carries ('guarded' | 'encrypted' | 'hashed').
                            // For an APPLICATION keeping a trail of its own:
-                           // @@trail(audit) redacts these in its own JSONL, and an
+                           // @@trail(audit) redacts these in its own entries, and an
                            // app writing its own audit table had nothing to ask.
                            // Same contract as $checkWhere — unknown accessor is
                            // {}, every flavor of client answers the same

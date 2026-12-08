@@ -99,7 +99,7 @@ export async function profileOf(input: Pick<CreateInput, 'profile'>, opts: { hom
   const cli = await import('@frontierjs/cli/core/global-env.js') as unknown as { badProfileName: (n: string) => string | null, profileNames: (o: { home?: string }) => string[] }
   const bad = cli.badProfileName(picked)
   if (bad) return { refused: bad }
-  if (!cli.profileNames({ home: opts.home }).includes(picked)) return { refused: `No profile named '${picked}' — make it on the Laptop screen` }
+  if (!cli.profileNames({ home: opts.home }).includes(picked)) return { refused: `No profile named '${picked}' — make it on the Computer screen` }
   return picked
 }
 

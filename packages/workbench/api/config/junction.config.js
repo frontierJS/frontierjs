@@ -1,6 +1,6 @@
 // api/config/junction.config.js
 //
-// What Workbench declares about its API. It is one person's laptop: the
+// What Workbench declares about its API. It is one person's computer: the
 // listener binds loopback (core/env.ts HOST) and the only origins are its own
 // dev page's and the desktop shell's: that page is served from tauri://localhost
 // (http://tauri.localhost on Windows), so without them every call from desktop/

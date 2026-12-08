@@ -1,5 +1,5 @@
 <script module>
-  // src/resources/ChatGroup.mesa -- the the @handle groups (local to this laptop; every member reads, the creator writes).
+  // src/resources/ChatGroup.mesa -- the the @handle groups (local to this computer; every member reads, the creator writes).
   // Written through the `chatGroups` service itself; no chat server is involved.
   import { createResource } from '@frontierjs/sierra/resource'
 

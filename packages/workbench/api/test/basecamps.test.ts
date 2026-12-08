@@ -1,6 +1,6 @@
 /**
  * basecamps.test.ts -- the Basecamps screen's verbs against a stub Basecamp,
- * over a temp `basecamps.json` so the laptop's own index is never read. The
+ * over a temp `basecamps.json` so the computer's own index is never read. The
  * stub answers what `takeHubBackup` asks: `/health`, the `/hubBackups` list,
  * `hubConfig current`, the `take`, and the row it polls until settled.
  * Download asks `download` for a link and fetches a real tar.gz the stub
@@ -292,11 +292,11 @@ describe('download', () => {
     expect(copy?.kind).toBe('archive')
   })
 
-  test('a second press finds it on this laptop and fetches nothing', async () => {
+  test('a second press finds it on this computer and fetches nothing', async () => {
     const fetched = asked.filter(a => a.startsWith('GET /archive/')).length
     await startDownload('stub', { home })
     const o = await settled('stub')
-    expect(o.note).toContain('on this laptop already')
+    expect(o.note).toContain('on this computer already')
     expect(asked.filter(a => a.startsWith('GET /archive/')).length).toBe(fetched)
   })
 

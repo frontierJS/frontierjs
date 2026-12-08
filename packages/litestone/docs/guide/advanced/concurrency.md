@@ -5,8 +5,9 @@ SQLite runs on the calling thread, so a call that waits or runs long blocks ever
 ```lite
 database audit {
   path   "./audit.db"
-  driver trail
+  model  AuditTrail
 }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id    Int    @id

@@ -39,3 +39,8 @@ export function at(instant, none = '—') {
 export function clock(instant, none = '—') {
   return instant ? dt.format(instant, 'hh:mm:ss') : none
 }
+
+/** `'Sep 14, 16:05'` — a time somebody chose, which has no seconds to read. */
+export function chosen(instant, none = '—') {
+  return instant ? dt.format(instant, 'MMM D, hh:mm') : none
+}

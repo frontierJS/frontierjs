@@ -3,7 +3,7 @@
 // `~/.config/capture/config.toml`. No model: the file is Capture's, not this
 // app's database.
 //
-// Gated at ADMINISTRATOR like the laptop: the file holds the share key, and a
+// Gated at ADMINISTRATOR like the computer: the file holds the share key, and a
 // write changes what the tool uploads and where. The key never leaves -- a read
 // carries `webKeySet` and a masked hint, and a write that omits `webKey` keeps it.
 //

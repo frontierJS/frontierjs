@@ -6,7 +6,7 @@
   // replies show as a link that opens its thread beside the room; in the pane
   // itself (`inThread`) there is no count and no Reply.
   //
-  // The hover bar is 👀 and 👍 in one click, the full picker, reply and More. More holds what the server decides:
+  // The hover bar is 👀, 👍 and 🔥 in one click, the full picker, reply and More. More holds what the server decides:
   // Edit and Delete (the author's; a refusal comes back as its own words, never
   // a time window decided here), Pin, Mark unread (also Alt-click) and Follow.
   import PersonAvatar from './PersonAvatar.mesa'
@@ -42,7 +42,7 @@
   export let onnudge = undefined   // () => void, after a reminder is set, for a screen that lists them
   export let pending = false       // still on its way to the server: faded, with nothing to act on yet
 
-  const BAR_REACTIONS = ['eyes', '+1']
+  const BAR_REACTIONS = ['eyes', '+1', 'fire']
   const lists = getLists()
   $: author = personName(post.profileExternalId, people)
   $: body   = emojify(linkMentions(post.message, people))

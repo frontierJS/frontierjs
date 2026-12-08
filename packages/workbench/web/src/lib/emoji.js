@@ -170,8 +170,8 @@ const MORE = {
 
 const NAMES = { ...MORE, ...EMOJI }
 
-/** The six a post offers without opening the grid. */
-export const QUICK = ['+1', 'heart', 'tada', 'laughing', 'eyes', 'white_check_mark']
+/** The seven a post offers without opening the grid. */
+export const QUICK = ['+1', 'heart', 'tada', 'laughing', 'fire', 'eyes', 'white_check_mark']
 
 /** Whether a name is in either table. */
 export const isEmoji = (name) => Object.hasOwn(NAMES, name)

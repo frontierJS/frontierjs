@@ -1,4 +1,4 @@
-// FollowUp -- local to this laptop. The caller's own nudges on posts of theirs:
+// FollowUp -- local to this computer. The caller's own nudges on posts of theirs:
 // the chat-followup job raises a bell row at remindAt unless someone answered
 // first (`domain/chat/followup.ts`).
 //

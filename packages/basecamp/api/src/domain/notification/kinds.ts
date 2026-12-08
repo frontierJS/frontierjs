@@ -112,6 +112,12 @@ export const NOTIFICATION_KINDS: NotificationKindDef[] = [
     description: 'After Basecamp was restored, an app\'s replica was found in its bucket and can be restored.',
     email: true,  inApp: true, push: false },
 
+  // One person's own note, so it never rings the workspace's shared topic
+  // (`FJS-D2501`): push there would ring every phone subscribed to it.
+  { kind: 'Reminder',  label: 'Reminder',
+    description: 'A note you left yourself, sent at the time you chose.',
+    email: true,  inApp: true, push: false },
+
   // Spend is NOT in it. `cloudSpend` is a declared adapter with nothing behind
   // it (docs/providers.md), and a digest reporting a figure it cannot source is
   // a number somebody would act on. The description says what is counted.

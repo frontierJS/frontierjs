@@ -61,7 +61,7 @@ title: API keys
   const peerRoles = ['viewer', 'billing', 'developer', 'admin'].map(r => ({ value: r, label: r }))
   let peerRole  = 'admin'
   // ⌘K's New … entries land here with ?new, on this route or from another;
-  // an App's laptop-release card adds ?name= and ?scopes= for the key its
+  // an App's computer-release card adds ?name= and ?scopes= for the key its
   // command needs.
   function openFromQuery(q) {
     if (q?.new === undefined) return
@@ -287,7 +287,7 @@ title: API keys
   <Card>
     <form id="peer-form" class="stack" onsubmit={enrollPeer}>
       <Input name="peerName" id="peer-name" label="Name" value={peerName}
-             hint="The app that will call Basecamp — 'Workbench on my laptop'."
+             hint="The app that will call Basecamp — 'Workbench on my computer'."
              oninput={(e) => peerName = e.target.value} />
       <Textarea name="peerKey" id="peer-key" label="Public key" rows={2} value={peerKey}
                 hint="The 43-character Ed25519 key the peer shows. Its key here reaches a preview and nothing else."

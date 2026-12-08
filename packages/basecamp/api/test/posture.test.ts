@@ -20,7 +20,7 @@ import { GatePlugin }  from '@frontierjs/litestone'
 import { basecampGateLevel } from '../src/core/gate.ts'
 import { buildBasecampApp }  from '../src/app.ts'
 import { grantsFor }         from '../src/core/capabilities.ts'
-import { declaredFor, gradeCopies, gradeHub, gradeIngressNames, gradePosture, gradeReplication, gradeRuntimeContainers, gradeRuntimeUnits, HUB_CONTROL_IDS, lastKnownControls, postureChanges, publicKeyFingerprints, POSTURE_INTERVAL_MS } from '../src/domain/host/posture.ts'
+import { REBOOT_HIGH_DAYS, declaredFor, gradeCopies, gradeHub, gradeIngressNames, gradePosture, gradeReplication, gradeRuntimeContainers, gradeRuntimeUnits, HUB_CONTROL_IDS, lastKnownControls, postureChanges, publicKeyFingerprints, POSTURE_INTERVAL_MS } from '../src/domain/host/posture.ts'
 import { HOST_SLUG, cronGapDays, cronGapMs, hubApp, placeHub } from '../src/domain/host/host-machine.ts'
 import type { HostDeclared, PostureReadings } from '../src/domain/host/posture.ts'
 import { componentById, matchGithub, rangeOf, versionOf } from '../src/domain/host/components.ts'
@@ -174,6 +174,15 @@ describe('the grader', () => {
 
     const real = byId({ ...CLEAN, reboot: { required: true, since: '2026-09-01T00:00:00Z', pkgs: ['libc6'] } })
     expect(real['patch.reboot-pending'].ok).toBe(false)
+  })
+
+  test('a pending reboot fails at medium past the grace and rises to high at twice it', () => {
+    const DAY = 86_400_000
+    const at = (days: number) => grade({ ...CLEAN, reboot: { required: true, since: new Date(NOW - days * DAY).toISOString(), pkgs: ['libc6'] } })
+      .find(c => c.id === 'patch.reboot-pending')!
+    expect(at(3)).toMatchObject({ ok: true, severity: 'medium' })
+    expect(at(8)).toMatchObject({ ok: false, severity: 'medium' })
+    expect(at(REBOOT_HIGH_DAYS)).toMatchObject({ ok: false, severity: 'high' })
   })
 
   test('a key on the box that Basecamp did not issue is a finding', () => {

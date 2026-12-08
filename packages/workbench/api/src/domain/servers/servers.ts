@@ -1,5 +1,5 @@
 // src/domain/servers/servers.ts -- the Servers screen: the machines this
-// laptop's provider accounts list, beside the hosts its ssh config names.
+// computer's provider accounts list, beside the hosts its ssh config names.
 //
 // Fetched live on every call and kept nowhere (`FJS-D2008`): the provider's
 // account is the one origin, so a stored copy could only disagree with it.

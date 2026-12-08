@@ -1,4 +1,4 @@
-// api/src/domain/laptop/services.ts
+// api/src/domain/computer/services.ts
 // The accounts fli signs in to (`core/services.js`) as the Services tab shows
 // them: how each is signed in to, whether it is, and which fli commands use it.
 //
@@ -19,7 +19,7 @@ import { fileURLToPath }                                        from 'node:url'
 import { BadRequest, NotFound }                                 from '@frontierjs/junction'
 import { listGlobal }                                           from '@frontierjs/cli/core/global-env.js'
 import { commandsUsing, probeService as probe, services, servicesReport } from '@frontierjs/cli/core/services.js'
-import type { Where }                                           from './laptop.ts'
+import type { Where }                                           from './computer.ts'
 
 export type SignIn =
   | { kind: 'env',  keys: Array<{ key: string, present: boolean }> }

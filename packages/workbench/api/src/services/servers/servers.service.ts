@@ -1,10 +1,10 @@
 // src/services/servers/servers.service.ts
-// The Servers screen (`domain/servers/servers.ts`): the machines this laptop's
+// The Servers screen (`domain/servers/servers.ts`): the machines this computer's
 // provider accounts list, live, beside its ssh hosts. No model of its own --
 // the machines are the provider's -- and the one stored thing, a
 // ProviderAccount, is written here through `asSystem()` once its token verified.
 //
-// Gated at ADMINISTRATOR like laptop: a write stores a credential. No answer
+// Gated at ADMINISTRATOR like computer: a write stores a credential. No answer
 // carries a token; a member's read of ProviderAccount redacts it anyway.
 //
 //   GET  /servers  list    -> { fetchedAt, accounts: [{ id, label, provider, machines, error }], sshHosts }

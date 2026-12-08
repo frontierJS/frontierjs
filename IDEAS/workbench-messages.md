@@ -179,7 +179,7 @@ channels.
 - [x] 1.4 Services for the 8 models, the `chat` service, the file proxy
   routes, the backfill job; `/ws` carries the chat channels beside
   notifications.
-- [x] 1.5 The link card (paste a token, Connect, Disconnect) on `/laptop/`.
+- [x] 1.5 The link card (paste a token, Connect, Disconnect) on `/computer/`.
 - [x] 1.6 The drive, on the sink.
 
 ### Phase 2 — The core screen
@@ -279,7 +279,7 @@ None of this needs the server's help: 6.1 and 6.3 are queries over `Post`,
   and not stored. The drive runs it against a stub.
 - [x] 6.5 Post → Basecamp to-do (Q8, Q10) — *Built 2026-11-18 on the sink:
   `chat.makeTodo` through `api/src/providers/bc3/` (off until the
-  Connect Basecamp sign-in on `/laptop/` lands a grant, `FJS-D2265`, `FJS-D2341`), notes = `permalinkOf` alone.* a post menu entry: project and
+  Connect Basecamp sign-in on `/computer/` lands a grant, `FJS-D2265`, `FJS-D2341`), notes = `permalinkOf` alone.* a post menu entry: project and
   list picked, a title prefilled from the post's first line and editable, the
   permalink as the notes, sent through `conduit-37signals`. What crosses is
   exactly what the dialog shows, because a DM's text in a client-visible
@@ -294,7 +294,7 @@ None of this needs the server's help: 6.1 and 6.3 are queries over `Post`,
 - [x] 6.7 A grant of Workbench's own (Q11, `FJS-D2341`) — *Built 2026-11-23 on the
   sink: connector `registerClient` / `authorization` (drive 78 green; the
   device flow became `pkcePair` / `authorizeUrl` / `exchangeCode` 2026-11-24), `basecamp.json` (0600) in
-  `api/src/providers/bc3/`, `chat.todoConnect`, the Basecamp card on `/laptop/`;
+  `api/src/providers/bc3/`, `chat.todoConnect`, the Basecamp card on `/computer/`;
   verify:messages 267 green. verify:chat's sign-in rows never ran: that drive
   breaks earlier (`FJS-4619`).* The fixed access token
   (`BC3_ACCOUNT_ID` + `BC3_TOKEN`) is replaced by a refresh token in a grant store of Workbench's, minted by
@@ -304,7 +304,7 @@ None of this needs the server's help: 6.1 and 6.3 are queries over `Post`,
   registered client takes no device grant and must name `redirect_uris`):
   Workbench registers its own public client once for
   `http://127.0.0.1:<port>/todos-connected`, and a *Connect Basecamp* card on
-  `/laptop/`, beside the Mattermost link card, links to Basecamp's approve
+  `/computer/`, beside the Mattermost link card, links to Basecamp's approve
   page and polls until the browser lands back on `GET /todos-connected`, whose
   `state` is the proof. No client secret. Never a copy of Intake's or the
   CLI's token. A lost grant is a typed `auth_failed` that the dialog shows,

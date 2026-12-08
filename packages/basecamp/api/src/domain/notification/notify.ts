@@ -102,6 +102,10 @@ export async function notifyPeople(
   /** The workspace whose critical topic a `push` kind is published to. A kind
    *  with `push: true` and no workspace -- a hub-level event -- pings nobody. */
   workspaceId?: string,
+  /** `failed` collects each person a send threw for. The count alone cannot
+   *  tell a failed send from a person who wanted nothing, and a caller that
+   *  retries must retry only the first. */
+  opts: { failed?: string[] } = {},
 ): Promise<number> {
   const factory = (app as any).notifications?.get(kind)
   if (!factory) {
@@ -141,6 +145,7 @@ export async function notifyPeople(
       )
       sent++
     } catch (err) {
+      opts.failed?.push(userId)
       console.error(`[notify] ${kind} → ${userId}: ${(err as Error).message}`)
     }
   }

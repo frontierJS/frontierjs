@@ -1,6 +1,6 @@
 /// Workbench — Litestone schema
 ///
-/// THE SEED. The developer's own machine: one person, one laptop, the Claude
+/// THE SEED. The developer's own machine: one person, one computer, the Claude
 /// Code history indexed from `~/.claude` and the changes Workbench made to it.
 /// Nothing here is a fleet noun, and no model of Basecamp is read.
 ///
@@ -17,7 +17,7 @@ import "@frontierjs/litestone/references/Grant.lite"
 
 database main {
   path     env("DATABASE_URL", "./db/workbench.db")
-  announce inProcess    // one API process on one laptop; the channels plugin warns on an unstated database
+  announce inProcess    // one API process on one computer; the channels plugin warns on an unstated database
 }
 
 // The team chat's mirror, apart from workbench.db (`FJS-D2209`): rebuildable
@@ -27,7 +27,7 @@ database chat {
   announce inProcess
 }
 
-/// Whoever signed in at the door. One row on a laptop; a table so the principal
+/// Whoever signed in at the door. One row on a computer; a table so the principal
 /// is read the way every other app's is, and so a second person is a row.
 model Member {
   id        Int       @id
@@ -250,7 +250,7 @@ enum ComputeProvider { hetzner digitalocean }
 
 // ── The team chat, mirrored (`IDEAS/workbench-messages.md` Phase 1) ──────────
 //
-// The chat server holds the truth and these rows are this laptop's copy,
+// The chat server holds the truth and these rows are this computer's copy,
 // moved from the chat prototype. @@mirror(key: externalId) makes every column
 // @system, so a member's write to the server's data is refused by name rather
 // than overwritten by the next sync (`FJS-D843`); the writes a member may make
@@ -363,7 +363,9 @@ model Channel {
   @@index([teamExternalId])
   @@allow(read, type == 'open' || members.some(profileExternalId == auth().profileExternalId))
   @@allow(create, true)
-  @@allow(update, members.some(profileExternalId == auth().profileExternalId && isAdmin))
+  // Any member edits the name, purpose and header, as Mattermost's default scheme
+  // allows; a stricter scheme refuses on the caller's own token (FJS-D2481).
+  @@allow(update, members.some(profileExternalId == auth().profileExternalId))
   @@allow(delete, members.some(profileExternalId == auth().profileExternalId && isAdmin))
 }
 
@@ -593,7 +595,7 @@ model ChatSection {
   @@allow(read, profileExternalId == auth().profileExternalId)
 }
 
-// ─── Local to this laptop ──────────────────────────────────────
+// ─── Local to this computer ──────────────────────────────────────
 // The server refuses scheduled posts and groups unlicensed (`license_error`),
 // so these are Workbench's own rows in chat.db and reach no other client.
 
@@ -630,7 +632,7 @@ enum FollowUpStatus { pending raised cleared cancelled }
 
 // A nudge on one of the member's own posts: if nobody has answered by remindAt,
 // the chat-followup job raises a bell row. Answered first, it is cleared and
-// says nothing. Laptop-only, like ScheduledPost; the post is named by the
+// says nothing. Computer-only, like ScheduledPost; the post is named by the
 // server's id and read back from the mirror, so the row holds no copy of it.
 // The bell row's deliveryKey is followup:<id>, so a pass that runs twice, or
 // one cut off before it settled the row, raises one notice.

@@ -1,4 +1,4 @@
-// ChatGroup -- local to this laptop: the chat server refuses groups
+// ChatGroup -- local to this computer: the chat server refuses groups
 // unlicensed. Every member reads every group; its creator alone changes it.
 // The composer expands @handle into the people's @usernames at send.
 //

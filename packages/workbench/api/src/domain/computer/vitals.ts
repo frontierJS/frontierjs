@@ -1,5 +1,5 @@
-// api/src/domain/laptop/vitals.ts
-// How this laptop itself is doing: free disk per mounted drive, memory and swap,
+// api/src/domain/computer/vitals.ts
+// How this computer itself is doing: free disk per mounted drive, memory and swap,
 // load against the core count, CPU temperature, battery, uptime, and whether the
 // OS is waiting on a reboot or has updates queued. Every value is a file read or
 // a `statfs`, nothing shells out, so Home can ask once a minute.
@@ -54,7 +54,7 @@ export type Deps = {
 const DISK_LOW = 90, DISK_CRITICAL = 95
 // Of memory still available (MemAvailable, so page cache counts as free).
 const MEM_LOW = 10, MEM_CRITICAL = 5
-// Package temperature. Laptop CPUs throttle near 100 °C, and a build touches 90
+// Package temperature. Computer CPUs throttle near 100 °C, and a build touches 90
 // for a minute, so heat is never "critical" -- it is shown, not raised.
 const TEMP_LOW = 90
 const BATTERY_LOW = 20, BATTERY_CRITICAL = 10
@@ -155,7 +155,7 @@ function memory(readText: (p: string) => string | null): Vitals['memory'] {
   }
 }
 
-/** Load is only meaningful against the core count: 12 on a 12-core laptop is
+/** Load is only meaningful against the core count: 12 on a 12-core computer is
  *  busy, on a 4-core one it is a queue. The five-minute figure grades it, so
  *  one compile does not paint the panel. */
 function load(readText: (p: string) => string | null): Vitals['load'] {

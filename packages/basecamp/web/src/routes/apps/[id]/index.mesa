@@ -19,18 +19,21 @@ title: App
   import { getClient } from '@frontierjs/sierra/resource'
   import App, { apps, importDockerfile, dockerfileTemplate, mintDeployKey, connect } from '../../../resources/App.mesa'
   import { domains } from '../../../resources/Domain.mesa'
+  import { editableSiteIds } from '../../../resources/Draft.mesa'
   import { edge } from '../../../resources/Edge.mesa'
   import { servers } from '../../../resources/Server.mesa'
   import { deployments, DEPLOY_TONE } from '../../../resources/Deployment.mesa'
   import { session } from '../../../lib/session.js'
   import { at, ago } from '../../../lib/datetime.js'
-  import { shortSha } from '../../../lib/displays.js'
+  import { shortSha, doorOf } from '../../../lib/displays.js'
   import { formatBytes } from '@frontierjs/toolbelt/units'
 
   import NavIcon from '../../../components/NavIcon.mesa'
   import NoRecord from '../../../components/NoRecord.mesa'
-  import LaptopRelease from '../../../components/LaptopRelease.mesa'
+  import RemindMe from '../../../components/RemindMe.mesa'
+  import ComputerRelease from '../../../components/ComputerRelease.mesa'
   import AppBackups from '../../../components/AppBackups.mesa'
+  import AppEditors from '../../../components/AppEditors.mesa'
   import ReadOnlyCopy from '../../../components/ReadOnlyCopy.mesa'
   import LogView from '../../../components/LogView.mesa'
   import VariablesEditor from '../../../components/VariablesEditor.mesa'
@@ -535,6 +538,11 @@ title: App
   // A static app with nothing in it yet is offered the editor too: the kind is
   // what somebody is about to choose, and a screen that hides the box until the
   // source already exists has no way of ever creating one.
+  // The words of a static site built from git are edited by grant holders; the
+  // card mirrors what `appEditors.create` accepts (`isGit` in app-source.ts).
+  const isGitSite = () => app?.kind === 'static' && app?.source?.kind === 'git'
+  let editableIds = new Set()
+  editableSiteIds().then(ids => editableIds = ids)
   const canPaste = () => isInline() || (app?.kind === 'static' && !app?.source?.kind)
 
   /** Seed the draft from the row — but NEVER over something being typed. The
@@ -820,7 +828,7 @@ title: App
   $: primaryHost = app?.domains?.find(d => d.isPrimary)?.hostname ?? null
   // Deploy ships the Source tab, so over a sent build the app goes back to
   // what that tab names. The live row's trigger says which door it came
-  // through; nothing else on the row tells a laptop build from a push.
+  // through; nothing else on the row tells a build from a computer from a push.
   $: live        = app?.recent_deployments?.find(d => d.status === 'success') ?? null
   // After a hub restore the bucket held this app's replica (`IDEAS/backups.md`
   // 4.5). Hidden while a placement reads it replicating inside the lag window:
@@ -828,8 +836,8 @@ title: App
   $: foundShown  = !!app?.replicaFoundAt && !(app.placement ?? []).some(p => p.replication && !p.replication.late)
   $: overBuild   = live?.trigger === 'laptop'
     ? (app?.source?.kind === 'git'
-        ? 'A laptop build is live — fli basecamp:deploy sent it. Deploy, and the next push, replaces it with a build of the branch on the Source tab.'
-        : 'A laptop build is live — fli basecamp:deploy sent it. Deploy replaces it with the files on the Source tab.')
+        ? 'A build from a computer is live — fli basecamp:deploy sent it. Deploy, and the next push, replaces it with a build of the branch on the Source tab.'
+        : 'A build from a computer is live — fli basecamp:deploy sent it. Deploy replaces it with the files on the Source tab.')
     : live?.trigger === 'freeze'
       ? 'The live site is a frozen preview. Deploy replaces it with the files on the Source tab.'
       : null
@@ -905,8 +913,12 @@ title: App
       </span>
     </div>
     <span class="cluster">
+      <RemindMe subjectType="App" subjectId={app.id} note={`Check ${app.name}`} />
       {#if primaryHost}
         <Button treatment="outlined" href={`https://${primaryHost}`} target="_blank" rel="noopener" id="app-visit">Visit</Button>
+      {/if}
+      {#if editableIds.has(app.id)}
+        <Button treatment="outlined" href={`/sites/${app.id}/`} id="app-edit-site">Edit site</Button>
       {/if}
       <Button tone="primary" id="app-deploy" disabled={!!busy} onclick={deploy}
               data-confirm={overBuild} data-confirm-title="Replace the live build?" data-confirm-label="Deploy">
@@ -1026,7 +1038,7 @@ title: App
       {#if overBuild}
         <Callout tone="info" id="app-live-build">{overBuild}</Callout>
       {/if}
-      {#if !latest}<LaptopRelease app={app} />{/if}
+      {#if !latest}<ComputerRelease app={app} />{/if}
 
       {#if app.source?.kind === 'git'}
         <Card id="app-deploy-key">
@@ -1072,6 +1084,9 @@ title: App
         </Card>
       {/if}
 
+      {#if isGitSite()}
+        <AppEditors app={app} onchange={() => editableSiteIds().then(ids => editableIds = ids)} />
+      {/if}
       <Card>
         <h2 class="h4">Placement</h2>
         <p class="text-sm text-muted">Which machines run this app. A release with no placement is refused — there is nothing to send it to.</p>
@@ -1489,7 +1504,7 @@ title: App
     {#if overBuild}
       <Callout tone="info">{overBuild}</Callout>
     {/if}
-    <LaptopRelease app={app} />
+    <ComputerRelease app={app} />
     {#if !app.recent_deployments?.length}
       <EmptyState title="Never released">This app has no deployment history.</EmptyState>
     {:else}
@@ -1501,7 +1516,7 @@ title: App
             <td><code>{shortSha(d.commitSha) ?? '—'}</code>
               {#if d.commitMessage}<span class="text-sm"> {d.commitMessage}</span>{/if}</td>
             <td class="text-sm text-muted">{d.branch ?? '—'}</td>
-            <td class="text-sm text-muted">{d.trigger}{whoShipped(d)}</td>
+            <td class="text-sm text-muted">{doorOf(d.trigger)}{whoShipped(d)}</td>
             <td>
               {#if d === latest && rollbackIt}
                 <Button treatment="ghost" tone="warning" disabled={!rollbackIt.allowed || busy === d.id}

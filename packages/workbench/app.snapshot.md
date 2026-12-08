@@ -285,6 +285,57 @@ name when it declares none.
 | before | `patch` | `autoValidate` |
 | before | `update` | `autoValidate` |
 
+### `computer` · model `computer`
+
+- **methods** — `disk`, `keys`, `globalEnv`, `profiles`, `profileList`, `commands`, `ping`, `phone`, `running`, `services`, `setup`, `vitals`, `builds`, `docker`, `nodeModules`, `scratch`, `caches`, `biggest`, `clear`, `removeLane`, `fixMode`, `setGlobalEnv`, `unsetGlobalEnv`, `createProfile`, `setProfileKey`, `unsetProfileKey`, `setPing`, `probeService`, `clearBuild`, `clearDockerImages`, `clearDockerCache`, `clearDockerVolumes`, `clearNodeModules`, `clearScratch`, `clearToolCache`
+- **custom methods** — `disk`, `keys`, `globalEnv`, `profiles`, `profileList`, `commands`, `ping`, `phone`, `running`, `services`, `setup`, `vitals`, `builds`, `docker`, `nodeModules`, `scratch`, `caches`, `biggest`, `clear`, `removeLane`, `fixMode`, `setGlobalEnv`, `unsetGlobalEnv`, `createProfile`, `setProfileKey`, `unsetProfileKey`, `setPing`, `probeService`, `clearBuild`, `clearDockerImages`, `clearDockerCache`, `clearDockerVolumes`, `clearNodeModules`, `clearScratch`, `clearToolCache`
+- **who may call** —
+  - `disk` — standing 5 or above — declared `gate: 5`
+  - `keys` — standing 5 or above — declared `gate: 5`
+  - `globalEnv` — standing 5 or above — declared `gate: 5`
+  - `profiles` — standing 5 or above — declared `gate: 5`
+  - `profileList` — standing 5 or above — declared `gate: 5`
+  - `commands` — standing 5 or above — declared `gate: 5`
+  - `ping` — standing 5 or above — declared `gate: 5`
+  - `phone` — standing 5 or above — declared `gate: 5`
+  - `running` — standing 5 or above — declared `gate: 5`
+  - `services` — standing 5 or above — declared `gate: 5`
+  - `setup` — standing 5 or above — declared `gate: 5`
+  - `vitals` — standing 5 or above — declared `gate: 5`
+  - `builds` — standing 5 or above — declared `gate: 5`
+  - `docker` — standing 5 or above — declared `gate: 5`
+  - `nodeModules` — standing 5 or above — declared `gate: 5`
+  - `scratch` — standing 5 or above — declared `gate: 5`
+  - `caches` — standing 5 or above — declared `gate: 5`
+  - `biggest` — standing 5 or above — declared `gate: 5`
+  - `clear` — standing 5 or above — declared `gate: 5`
+  - `removeLane` — standing 5 or above — declared `gate: 5`
+  - `fixMode` — standing 5 or above — declared `gate: 5`
+  - `setGlobalEnv` — standing 5 or above — declared `gate: 5`
+  - `unsetGlobalEnv` — standing 5 or above — declared `gate: 5`
+  - `createProfile` — standing 5 or above — declared `gate: 5`
+  - `setProfileKey` — standing 5 or above — declared `gate: 5`
+  - `unsetProfileKey` — standing 5 or above — declared `gate: 5`
+  - `setPing` — standing 5 or above — declared `gate: 5`
+  - `probeService` — standing 5 or above — declared `gate: 5`
+  - `clearBuild` — standing 5 or above — declared `gate: 5`
+  - `clearDockerImages` — standing 5 or above — declared `gate: 5`
+  - `clearDockerCache` — standing 5 or above — declared `gate: 5`
+  - `clearDockerVolumes` — standing 5 or above — declared `gate: 5`
+  - `clearNodeModules` — standing 5 or above — declared `gate: 5`
+  - `clearScratch` — standing 5 or above — declared `gate: 5`
+  - `clearToolCache` — standing 5 or above — declared `gate: 5`
+
+| Phase | Method | Chain |
+| --- | --- | --- |
+| around | `all` | `gateAuth` |
+| before | `find` | `autoFilter` → `autoSort` |
+| before | `get` | `autoFilter` |
+| before | `aggregate` | `autoFilter` |
+| before | `create` | `autoValidate` |
+| before | `patch` | `autoValidate` |
+| before | `update` | `autoValidate` |
+
 ### `drafts` · model `Draft`
 
 - **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`
@@ -336,49 +387,6 @@ name when it declares none.
 - **custom methods** — `localRepos`
 - **who may call** —
   - `localRepos` — standing 5 or above — declared `gate: 5`
-
-| Phase | Method | Chain |
-| --- | --- | --- |
-| around | `all` | `gateAuth` |
-| before | `find` | `autoFilter` → `autoSort` |
-| before | `get` | `autoFilter` |
-| before | `aggregate` | `autoFilter` |
-| before | `create` | `autoValidate` |
-| before | `patch` | `autoValidate` |
-| before | `update` | `autoValidate` |
-
-### `laptop` · model `laptop`
-
-- **methods** — `disk`, `keys`, `globalEnv`, `profiles`, `profileList`, `commands`, `ping`, `phone`, `running`, `services`, `setup`, `vitals`, `builds`, `docker`, `clear`, `removeLane`, `fixMode`, `setGlobalEnv`, `unsetGlobalEnv`, `createProfile`, `setProfileKey`, `unsetProfileKey`, `setPing`, `probeService`, `clearBuild`, `clearDockerImages`, `clearDockerCache`
-- **custom methods** — `disk`, `keys`, `globalEnv`, `profiles`, `profileList`, `commands`, `ping`, `phone`, `running`, `services`, `setup`, `vitals`, `builds`, `docker`, `clear`, `removeLane`, `fixMode`, `setGlobalEnv`, `unsetGlobalEnv`, `createProfile`, `setProfileKey`, `unsetProfileKey`, `setPing`, `probeService`, `clearBuild`, `clearDockerImages`, `clearDockerCache`
-- **who may call** —
-  - `disk` — standing 5 or above — declared `gate: 5`
-  - `keys` — standing 5 or above — declared `gate: 5`
-  - `globalEnv` — standing 5 or above — declared `gate: 5`
-  - `profiles` — standing 5 or above — declared `gate: 5`
-  - `profileList` — standing 5 or above — declared `gate: 5`
-  - `commands` — standing 5 or above — declared `gate: 5`
-  - `ping` — standing 5 or above — declared `gate: 5`
-  - `phone` — standing 5 or above — declared `gate: 5`
-  - `running` — standing 5 or above — declared `gate: 5`
-  - `services` — standing 5 or above — declared `gate: 5`
-  - `setup` — standing 5 or above — declared `gate: 5`
-  - `vitals` — standing 5 or above — declared `gate: 5`
-  - `builds` — standing 5 or above — declared `gate: 5`
-  - `docker` — standing 5 or above — declared `gate: 5`
-  - `clear` — standing 5 or above — declared `gate: 5`
-  - `removeLane` — standing 5 or above — declared `gate: 5`
-  - `fixMode` — standing 5 or above — declared `gate: 5`
-  - `setGlobalEnv` — standing 5 or above — declared `gate: 5`
-  - `unsetGlobalEnv` — standing 5 or above — declared `gate: 5`
-  - `createProfile` — standing 5 or above — declared `gate: 5`
-  - `setProfileKey` — standing 5 or above — declared `gate: 5`
-  - `unsetProfileKey` — standing 5 or above — declared `gate: 5`
-  - `setPing` — standing 5 or above — declared `gate: 5`
-  - `probeService` — standing 5 or above — declared `gate: 5`
-  - `clearBuild` — standing 5 or above — declared `gate: 5`
-  - `clearDockerImages` — standing 5 or above — declared `gate: 5`
-  - `clearDockerCache` — standing 5 or above — declared `gate: 5`
 
 | Phase | Method | Chain |
 | --- | --- | --- |

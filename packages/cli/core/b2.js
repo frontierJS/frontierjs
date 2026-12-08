@@ -21,7 +21,7 @@ export const ARCHIVE_CAPABILITIES = ['listBuckets', 'listFiles', 'readFiles', 'w
 export const REPLICA_CAPABILITIES = ['listBuckets', 'listFiles', 'readFiles', 'writeFiles', 'deleteFiles']
 
 /** The laptop's key from `env`, or null when either half is missing. */
-export function laptopKey(env = process.env) {
+export function computerKey(env = process.env) {
   const keyId = env.B2_KEY_ID?.trim(), applicationKey = env.B2_APPLICATION_KEY?.trim()
   return keyId && applicationKey ? { keyId, applicationKey } : null
 }

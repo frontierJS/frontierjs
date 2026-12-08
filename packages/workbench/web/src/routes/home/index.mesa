@@ -11,9 +11,9 @@ title: Home
 </script>
 
 <script>
-  // What is live on this laptop, on one screen: the chats that need you, the
+  // What is live on this computer, on one screen: the chats that need you, the
   // ones working, each pinned checkout, the latest Claude Code sessions, the dev
-  // servers, the laptop's own disk, memory and heat, Autopilot and the unread
+  // servers, the computer's own disk, memory and heat, Autopilot and the unread
   // notifications. Every panel reads a service
   // another screen already owns and links there; nothing here writes.
   //
@@ -25,7 +25,7 @@ title: Home
   import { workbench } from '../../resources/Workbench.mesa'
   import { claude }    from '../../resources/Claude.mesa'
   import { atlas }     from '../../resources/Atlas.mesa'
-  import { laptop }    from '../../resources/Laptop.mesa'
+  import { computer }    from '../../resources/Computer.mesa'
   import { notifications, isUnread, titleOf, bodyOf, actionOf, INBOX } from '../../resources/Notification.mesa'
   import { ago } from '../../lib/datetime.js'
   import { bytes } from '../../lib/bytes.js'
@@ -49,8 +49,8 @@ title: Home
   let running   = cache.running
   let autopilot = cache.autopilot
   let quota     = cache.quota
-  let setup     = cache.setup        // the laptop's Setup checklist, read once per visit and on Refresh
-  let machine   = cache.machine      // the laptop's disk, memory, heat and battery
+  let setup     = cache.setup        // the computer's Setup checklist, read once per visit and on Refresh
+  let machine   = cache.machine      // the computer's disk, memory, heat and battery
   let errors    = cache.errors       // panel → message
   let readAt    = cache.readAt
   let loaded    = readAt > 0
@@ -82,17 +82,17 @@ title: Home
   })
 
   const loadRunning = () => read('running', async () => {
-    cache.running = running = await laptop.service.invoke('running', null)
+    cache.running = running = await computer.service.invoke('running', null)
   })
 
   // Setup shells out (a `which` and a `--version` per tool, and `claude auth status`),
   // so it is not part of the minute's read: a visit that has one keeps it until Refresh.
   const loadSetup = () => read('setup', async () => {
-    cache.setup = setup = await laptop.service.invoke('setup', null)
+    cache.setup = setup = await computer.service.invoke('setup', null)
   })
 
   const loadMachine = () => read('machine', async () => {
-    cache.machine = machine = await laptop.service.invoke('vitals', null)
+    cache.machine = machine = await computer.service.invoke('vitals', null)
   })
 
   const loadAutopilot = () => read('autopilot', async () => {
@@ -241,7 +241,7 @@ title: Home
   const pinAt = (cwd) => cwd && pins.find(p => p.path === cwd)
   const sessionTitle = (s) => s.title || s.firstPrompt || s.sessionId.slice(0, 8)
 
-  // Home shows a glance; the Laptop screen has the whole list.
+  // Home shows a glance; the Computer screen has the whole list.
   const SERVERS = 6
   const servers = () => (running?.sessions ?? []).filter(s => s.running)
   const answering = (r) => r.ports.filter(x => x.answering)
@@ -305,11 +305,11 @@ title: Home
       <ul class="home-list">
         {#if blocked.length}
           <li data-kind="setup">
-            <a href="/laptop/" class="home-row">
+            <a href="/computer/" class="home-row">
               <Badge tone="danger">setup</Badge>
               <span class="home-row-main">
-                <strong>This laptop</strong> · {blocked.map(g => g.label).join(', ')} cannot work yet
-                <span class="text-sm text-muted home-clip">Open Laptop to see what is missing and how to fix it.</span>
+                <strong>This computer</strong> · {blocked.map(g => g.label).join(', ')} cannot work yet
+                <span class="text-sm text-muted home-clip">Open Computer to see what is missing and how to fix it.</span>
               </span>
             </a>
           </li>
@@ -318,7 +318,7 @@ title: Home
           <li data-kind="machine">
             <a href="#home-machine" class="home-row">
               <Badge tone={STATE_TONE[a.state]}>{a.state === 'critical' ? 'machine' : 'disk'}</Badge>
-              <span class="home-row-main"><strong>This laptop</strong> · {a.text}</span>
+              <span class="home-row-main"><strong>This computer</strong> · {a.text}</span>
             </a>
           </li>
         {/each}
@@ -467,7 +467,7 @@ title: Home
   </section>
 
   <section class="home-panel" id="home-running">
-    <h2><a href="/laptop/">Dev servers</a></h2>
+    <h2><a href="/computer/">Dev servers</a></h2>
     {#if errors.running}
       <article class="alert danger"><div class="alert-content">{errors.running}</div></article>
     {:else if !running}
@@ -490,13 +490,13 @@ title: Home
         {/each}
       </ul>
       {#if servers().length > SERVERS}
-        <a href="/laptop/" class="text-sm text-muted">{servers().length - SERVERS} more on Laptop</a>
+        <a href="/computer/" class="text-sm text-muted">{servers().length - SERVERS} more on Computer</a>
       {/if}
     {/if}
   </section>
 
   <section class="home-panel" id="home-machine">
-    <h2><a href="/laptop/">This laptop</a></h2>
+    <h2><a href="/computer/">This computer</a></h2>
     {#if errors.machine}
       <article class="alert danger"><div class="alert-content">{errors.machine}</div></article>
     {:else if !machine}

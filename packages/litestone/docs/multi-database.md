@@ -1,6 +1,6 @@
 # Multi-Database
 
-A single Litestone schema can route models to multiple SQLite databases, append-only JSONL log files, and auto-schema audit trails. One `createClient` call handles all of them.
+A single Litestone schema can route models to multiple SQLite databases, one of which can hold the audit trail. One `createClient` call handles all of them.
 
 ## Database blocks
 
@@ -9,8 +9,9 @@ Declare databases at the top of your schema file. Models without `@@db` go to th
 ```lite
 database main      { path env("MAIN_DB", "./app.db") }
 database analytics { path env("ANALYTICS_DB", "./analytics.db") }
-database logs      { path "./logs/";  driver jsonl;   retention 30d }
-database audit     { path "./audit/"; driver trail;  retention 90d }
+database logs      { path "./logs.db";  retention 30d }
+database audit     { path "./audit.db"; retention 90d; model AuditTrail }
+model AuditTrail   { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 ```
 
 `env("VAR", "fallback")` reads from environment variables with an optional fallback.
@@ -20,8 +21,10 @@ database audit     { path "./audit/"; driver trail;  retention 90d }
 ```lite
 database main      { path env("MAIN_DB", "./app.db") }
 database analytics { path env("ANALYTICS_DB", "./analytics.db") }
-database logs      { path "./logs/";  driver jsonl;   retention 30d }
-database audit     { path "./audit/"; driver trail;  retention 90d }
+database logs      { path "./logs.db";  retention 30d }
+database audit     { path "./audit.db"; retention 90d; model AuditTrail }
+
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id    Int @id
@@ -43,10 +46,13 @@ model PageView {
 }
 
 model ApiRequest {
-  method  String
-  path    String
-  status  Int
-  @@db(logs)      // append-only JSONL, no migrations
+  id        Int      @id @default(autoincrement())
+  method    String
+  path      String
+  status    Int
+  createdAt DateTime @default(now())
+  @@db(logs)      // an ordinary table; retention deletes rows older than 30 days
+  @@gate(0)
 }
 ```
 
@@ -60,9 +66,9 @@ const db = await createClient({ path: './schema.lite' })
 // Queries route automatically
 await db.user.create({ data: { id: 1, email: 'a@example.com' } })               // → app.db
 await db.pageView.create({ data: { id: 1, path: '/', duration: 12 } })          // → analytics.db
-await db.apiRequest.create({ data: { method: 'GET', path: '/', status: 200 } }) // → logs/ApiRequest.jsonl
+await db.apiRequest.create({ data: { method: 'GET', path: '/', status: 200 } }) // → logs.db
 
-// audit/ (auto-generated model, @@gate(8) — read it as the system; an entry
+// audit.db (the AuditTrail model, @@gate(8) — read it as the system; an entry
 // lands one event-loop tick after the write that produced it)
 await new Promise(r => setTimeout(r, 0))
 const entries = await db.asSystem().auditTrail.findMany()
@@ -87,19 +93,13 @@ db.asSystem().$detach('archive')
 
 ### sqlite (default)
 
-Standard SQLite file with full ORM support — all queries, migrations, soft delete, policies, etc.
+Standard SQLite file with full ORM support — all queries, migrations, soft delete, policies, etc. Every database a schema declares is one.
 
-### jsonl
+### The audit trail
 
-Append-only log files, one `.jsonl` file per model under the specified directory. No migrations, no UPDATE/DELETE. Ideal for event logs, API request logs, analytics events.
+A SQLite database that names a `model` is the audit trail: it receives `@trail` and `@@trail` write entries into that model, which is an ordinary table with its own gate, indexes and migrations. Read it through the standard ORM API as the system (`db.asSystem().auditTrail`). The model must carry `@@db(<database>)` and the columns `operation`, `model` and `createdAt`.
 
-Supports: `create`, `createMany`, `findMany`, `findFirst`, `findUnique` (and their `OrThrow` forms), `count`; `findManyCursor` answers a single page. Every other verb — `update`, `delete`, `upsert`, `remove`, `restore` and their bulk forms, `search` — throws by name. Retention pruning on startup.
-
-### trail
-
-Auto-managed audit trail that receives `@trail` and `@@trail` write entries. Auto-creates `<dbName>Trail` model with a structured log entry schema. Queryable through the standard ORM API.
-
-See [trail.md](trail.md) for full details.
+`driver jsonl` and `driver trail` are parked (`FJS-D936`): the code stays in the tree, and no schema declares them. See [trail.md](trail.md) for full details.
 
 ## @@external — tables you don't own
 
@@ -163,4 +163,4 @@ model Ranking {
 }
 ```
 
-`GridPoint` rows are kept indefinitely; `Ranking` rows older than ninety days by `capturedAt` are swept. The clock column gets the index the sweep uses. The model form is SQLite only, because a jsonl database compacts as one file.
+`GridPoint` rows are kept indefinitely; `Ranking` rows older than ninety days by `capturedAt` are swept. The clock column gets the index the sweep uses. The model form is SQLite only; the parked `jsonl` driver (`FJS-D936`) compacts as one file.

@@ -323,7 +323,7 @@ describe('enumerated argument values', () => {
 
   const probeWith = (row: any, v: any, entry: any) => {
     const value = typeof entry === 'string' ? entry : entry.value
-    const line  = (typeof entry === 'string' ? v.probe : entry.probe).replaceAll('%s', value)
+    const line  = (typeof entry === 'string' ? v.probe : entry.probe ?? v.probe).replaceAll('%s', value)
     const ctx  = row.context ? row.context + '\n\n' : ''
     if (row.level === 'schema') return parse(ctx + line + '\nmodel Example { id Int @id }')
     const extra = row.extraFields ? `  ${row.extraFields}\n` : ''

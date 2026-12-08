@@ -1,13 +1,14 @@
 # The audit trail
 
-A `driver trail` database records who changed what. `@@trail` on a model files one entry per row written, with the before and after image and the actor, and protected fields are redacted on the way in.
+An audit trail database records who changed what. `@@trail` on a model files one entry per row written, with the before and after image and the actor, and protected fields are redacted on the way in.
 
 ```lite
 database audit {
-  path      "./audit/"
-  driver    trail
+  path      "./audit.db"
   retention 90d
+  model     AuditTrail
 }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model Vault {
   id     Int     @id
@@ -30,7 +31,7 @@ const text = JSON.stringify(entries)
 if (/sk-[12]/.test(text) || !/\[redacted\]/.test(text) || !/prod/.test(text)) throw new Error('the secret must be redacted and the name kept')
 ```
 
-The trail records that a protected field was written, by whom and when, never what it holds. A trail database synthesizes its own model, `AuditTrail`, read as `db.auditTrail` and open to `asSystem()` only.
+The trail records that a protected field was written, by whom and when, never what it holds. The database's `model` names the entry table, a model carrying `@@db(audit)`, the columns `operation`, `model` and `createdAt`, and any other column of an entry it chooses to keep. Named `AuditTrail`, it is read as `db.auditTrail`, and `@@gate(8)` opens it to `asSystem()` only.
 
 ## What else it can do
 
@@ -43,7 +44,7 @@ The trail records that a protected field was written, by whom and when, never wh
 - An entry carries `operation`, `model`, `recordId`, `field`, `transition`, `actorId`, `actorType` and `meta`
 - A refused access files a `denied` entry, so a policy that filtered to nothing can be told from a real miss
 - `onLog(entry, ctx)` overrides the actor and adds `meta`, and `logContext` supplies `ip`, `userAgent` and `correlationId`
-- The history of one record is a plain `where: { model, recordId }`, and a `$raw` predicate is refused
+- The history of one record is a plain `where: { model, recordId }`, and no SQL is needed
 - A reader that is not the system is declared on the host's own `AuditTrail` model with its own gate and policy
 - `retention 90d` prunes on startup, and `db.asSystem().$retain()` runs the same pass on demand
 - `@@anonymous` refuses a trail, or a writer stamp, on rows nobody may attribute

@@ -80,7 +80,7 @@ export function openLists() {
     drafts:   drafts.tethered({ state: 'local', all: true }),
     saved:    savedPosts.tethered({ state: 'local', all: true }),
     sections: chatSections.tethered({ state: 'local', all: true }),
-    // Local to this laptop: own scheduled rows, and every member's groups.
+    // Local to this computer: own scheduled rows, and every member's groups.
     scheduled: scheduledPosts.tethered({ state: 'local', all: true }),
     groups:   chatGroups.tethered({ state: 'local', all: true }),
     destroy() {
@@ -431,6 +431,12 @@ export async function createChannel({ teamExternalId, displayName, purpose, isPr
   throw new Error('The channel was made, but has not reached this screen yet. Reload to see it.')
 }
 
+/** The server refuses a channel header longer than this. */
+export const HEADER_MAX = 1024
+
+/** A channel's header, Markdown on one line above its posts; the row lands back by push. */
+export const setHeader = (channel, header) => channels.service.patch(channel.id, { header })
+
 /** The server's channel name: lower case, hyphens for spaces. */
 export const slugOf = (s) => String(s ?? '').trim().toLowerCase().replace(/^#+/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64)
 
@@ -494,7 +500,7 @@ export const pendingDrafts = (rows, now = Date.now()) => liveDrafts(rows).filter
   String(d.message).trim().length >= 3 && now - new Date(d.updatedAt ?? 0).getTime() < DRAFT_STALE_MS)
 
 // ── Scheduled posts ──
-// Local to this laptop: a job on the API sends each row as the reader at its time.
+// Local to this computer: a job on the API sends each row as the reader at its time.
 // A row that is not `scheduled` is history; the API refuses to change it (409).
 export const localInput = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16) }
 

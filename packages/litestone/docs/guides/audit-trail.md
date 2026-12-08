@@ -20,9 +20,28 @@ Set up a complete audit trail that records every write, captures before/after im
 ```lite
 // schema.lite
 database audit {
-  path      "./audit/"
-  driver    trail
+  path      "./audit.db"
   retention 365d    // keep 1 year of audit history
+  model     AuditTrail
+}
+
+model AuditTrail {
+  id            Int      @id @default(autoincrement())
+  operation     String
+  model         String
+  field         String?
+  recordId      String?
+  before        Json?
+  after         Json?
+  transition    String?
+  actorId       String?
+  actorType     String?
+  correlationId String?
+  ip            String?
+  meta          Json?
+  createdAt     DateTime @default(now())
+  @@db(audit)
+  @@gate(8)
 }
 
 model User {
@@ -50,8 +69,7 @@ model Order {
 }
 ```
 
-A `driver trail` database synthesizes its own model, named after the database:
-`audit` becomes the model `AuditTrail`, read as `db.auditTrail`.
+The trail is a SQLite database whose `model` key names the table entries are written to. That model carries `@@db(audit)` and the columns `operation`, `model` and `createdAt`; every other column is kept only if the model declares it. An app imports `@frontierjs/litestone/references/AuditTrail.lite` and writes `@@trait(AuditTrail)` instead of listing the columns. Named `AuditTrail`, the model is read as `db.asSystem().auditTrail`, and `@@gate(8)` keeps it system-only.
 
 ---
 
@@ -132,14 +150,14 @@ const [, entry] = await db.asSystem().auditTrail.findMany({ orderBy: { createdAt
 //   recordId:      '1',         // the one row this entry names, as text
 //   before:        { id: 1, email: 'ada@example.com', name: null, role: 'member' },
 //   after:         { id: 1, email: 'ada@example.com', name: null, role: 'admin' },
-//   actorId:       42,
+//   actorId:       '42',      // text, whatever the principal's id type
 //   actorType:     'user',
 //   correlationId: 'req_abc',
 //   ip:            '1.2.3.4',
 //   meta:          null,
 //   createdAt:     '2024-01-15T10:30:00.000Z',
 // }
-if (entry.operation !== 'update' || entry.actorId !== 42 || entry.correlationId !== 'req_abc') throw new Error(JSON.stringify(entry))
+if (entry.operation !== 'update' || entry.actorId !== '42' || entry.correlationId !== 'req_abc') throw new Error(JSON.stringify(entry))
 ```
 
 A protected field never reaches an image as its value: `@encrypted`,
@@ -198,29 +216,7 @@ if (recent.length !== 3 || actorHistory.length !== 3 || deletes !== 1) throw new
 A soft delete (`remove()`) is logged as a `delete`, with the row as its
 `before` image, exactly as a hard `delete()` is.
 
-The trail model answers `findMany`, `findFirst`, `findUnique`, `count` and
-`findManyCursor`; it has no `aggregate` or `groupBy`, so a per-day count is
-the application's loop over a windowed `findMany`.
-
-**A `$raw` predicate on the trail is refused by name**: a `where` on a
-`driver trail` or `driver jsonl` model answers the scalar operators only, and
-`$raw` is SQL over a column. The full history of one record needs none: it is
-a plain `where` on `model` and `recordId`, and a `$raw` beside it is refused:
-
-```js throws
-import { sql } from '@frontierjs/litestone'
-
-const db = await createClient({ path: './schema.lite', db: './app.db' })
-const sys = db.asSystem()
-await sys.order.create({ data: { id: 5, userId: 1, amount: 1 } })
-await sys.order.create({ data: { id: 6, userId: 1, amount: 1 } })
-await new Promise(r => setImmediate(r))
-
-await sys.auditTrail.findMany({
-  where:   { model: 'Order', $raw: sql`recordId = '5'` },
-  orderBy: { createdAt: 'asc' },
-})
-```
+The trail model is an ordinary model: it answers every read, including `count`, `aggregate`, `groupBy` and `findManyCursor`, and a `$raw` predicate works on it under its gate. The full history of one record needs no SQL: it is a plain `where` on `model` and `recordId`, which are indexed together.
 
 ---
 
@@ -229,10 +225,8 @@ await sys.auditTrail.findMany({
 Log reads and writes of a specific field, not the whole model:
 
 ```lite
-database audit {
-  path   "./audit/"
-  driver trail
-}
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id     Int    @id
@@ -254,10 +248,8 @@ model, you get both model-level and field-level granularity.
 `@secret` fields are logged automatically — no `@@trail` needed:
 
 ```lite
-database audit {
-  path   "./audit/"
-  driver trail
-}
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 
 model User {
   id     Int     @id
@@ -278,10 +270,11 @@ The `retention` config on the trail database prunes old entries on startup:
 
 ```lite
 database audit {
-  path      "./audit/"
-  driver    trail
+  path      "./audit.db"
   retention 365d
+  model     AuditTrail
 }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
 ```
 
-Accepts `30d`, `90d`, `365d`, `24h`, `2w`, `1mo`, `1y`. Pruning is synchronous and runs once at `createClient` time.
+Accepts `30d`, `90d`, `365d`, `24h`, `2w`, `1y`. The pass runs at `createClient` time and nowhere else on its own; `db.asSystem().$retain()` runs it on demand. See [Retention](../trail.md#retention).

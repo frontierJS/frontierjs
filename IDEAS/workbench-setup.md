@@ -19,8 +19,8 @@ the laptop has everything it might need.
   required, then sqlite3, zip, ssh, rsync, docker and cf), `config`, `namespaces` (each
   `requires:` key), `profiles`, `basecamps`, `secrets` and `services`, grouped by kind.
   `requiringModules()` takes the registry, which Workbench already builds once in
-  `api/src/domain/laptop/services.ts`.
-- **The rest of the answer is spread over four screens.** `/laptop/` has Disk, Keys (secret
+  `api/src/domain/computer/services.ts`.
+- **The rest of the answer is spread over four screens.** `/computer/` has Disk, Keys (secret
   modes, with the Fix button `fixMode`), Running and Services (accounts, with the Check button
   `probeService`). `/settings/` has the global env, profiles and the phone ping. The Claude Code
   tab runs `claude doctor`. `/recommended-services/` is a static list.
@@ -36,11 +36,11 @@ the laptop has everything it might need.
 
 ## Open questions
 
-- ~~**Q1 — Where does the checklist live?**~~ **Answered 2026-11-14 (`FJS-D2160`): A — A Setup tab, first on `/laptop/`, and a row in Home's "Needs you" when a required item fails. No new nav entry.**
-  - **A** — A Setup tab, first on `/laptop/`, and a row in Home's "Needs you" when a required
+- ~~**Q1 — Where does the checklist live?**~~ **Answered 2026-11-14 (`FJS-D2160`): A — A Setup tab, first on `/computer/`, and a row in Home's "Needs you" when a required item fails. No new nav entry.**
+  - **A** — A Setup tab, first on `/computer/`, and a row in Home's "Needs you" when a required
     item fails. No new nav entry.
   - **B** — A new `/setup/` screen with its own nav entry.
-  - **Recommend A** — `/laptop/` is already the screen about this machine, and B's screen
+  - **Recommend A** — `/computer/` is already the screen about this machine, and B's screen
     would overlap its Keys and Services tabs. Home's row covers finding it.
 
 - ~~**Q2 — How is the checklist grouped?**~~ **Answered 2026-11-14 (`FJS-D2161`): A — By goal, as `flutter doctor` groups by toolchain: Run fli, Use Claude in Workbench, Build & test apps, Desktop builds, Deploy & Basecamps. Each group says whether that goal works, and a goal with nothing set up reads "not set up", not failed.**
@@ -86,7 +86,7 @@ Done when: `fli doctor` prints the new rows, and `doctor.test.js` covers each.
 Goal: one call answers the whole checklist, grouped by goal.
 Done when: `api/test/` covers the grouping and the dev-default rows.
 
-- [x] 2.1 `api/src/domain/laptop/setup.ts`: runs `diagnose()` with `requiringModules()` off
+- [x] 2.1 `api/src/domain/computer/setup.ts`: runs `diagnose()` with `requiringModules()` off
   the registry `services.ts` already builds, and adds the rows only Workbench knows: `claude`
   signed in (`claudeAuthStatus()`), `WORKBENCH_KEY` and `ENCRYPTION_KEY` not the dev default
   (a boolean leaves, never the value), and the phone ping set. Answers
@@ -99,15 +99,15 @@ Done when: `api/test/` covers the grouping and the dev-default rows.
   runs a shell (Q3 = A).
 - [x] 2.3 A test asserts every row's fix is `copy`, `url` or `go`, so Q3 = A is enforced, not
   remembered.
-- [x] 2.4 `laptop.setup` as a read method on `laptop.service.ts`, gated at ADMINISTRATOR like
+- [x] 2.4 `computer.setup` as a read method on `computer.service.ts`, gated at ADMINISTRATOR like
   its siblings.
 
 ### Phase 3 — The tab and Home's row
 
-Goal: a new user opens `/laptop/` and sees what the laptop can and cannot do.
+Goal: a new user opens `/computer/` and sees what the laptop can and cannot do.
 Done when: the tab is driven in a browser on a scratch API port, signed in, with Recheck pressed.
 
-- [x] 3.1 `/laptop/` opens on a Setup tab: one card per goal, collapsed when `ok`, each failing
+- [x] 3.1 `/computer/` opens on a Setup tab: one card per goal, collapsed when `ok`, each failing
   row with its why and its fix. Recheck all reloads.
 - [ ] 3.2 Home's "Needs you" gains one row while a required goal is `error`, linking to the tab.
   - Built. Driven only in its empty state ("Nothing is waiting on you") on 2026-11-14: this

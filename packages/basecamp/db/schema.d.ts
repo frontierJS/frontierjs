@@ -60,7 +60,7 @@ export type ServerStatus = 'pending' | 'provisioning' | 'installing' | 'online' 
 
 export type ServerRole = 'general' | 'build' | 'database' | 'gateway' | 'worker'
 
-export type ServerEventKind = 'created' | 'removed' | 'rebootRequested' | 'drainStarted' | 'drainCancelled' | 'provisionRequested' | 'provisionCreated' | 'provisionReady' | 'provisionTimeout' | 'destroyRequested' | 'destroyFinished' | 'enrollmentIssued' | 'syncRequested' | 'statusSynced' | 'statusSyncIgnored' | 'syncFailed' | 'syncNoAccount' | 'syncUnsupported' | 'syncUnrecognized' | 'backupsReadFailed' | 'backupsSet' | 'backupsRestored' | 'backupsRestoreFailed' | 'adopted' | 'cameOnline' | 'unreachable' | 'rebooted' | 'containerCrashLooping' | 'containerRecovered' | 'unitFailed' | 'unitRestored' | 'recipeRan' | 'recipeFailed' | 'cleanupQueued' | 'cleanupRan' | 'cleanupFailed' | 'volumeRemoved' | 'volumesPruned' | 'appRetired' | 'archiveDiscarded' | 'postureFailed' | 'postureRestored'
+export type ServerEventKind = 'created' | 'removed' | 'drainStarted' | 'drainCancelled' | 'provisionRequested' | 'provisionCreated' | 'provisionReady' | 'provisionTimeout' | 'destroyRequested' | 'destroyFinished' | 'enrollmentIssued' | 'syncRequested' | 'statusSynced' | 'statusSyncIgnored' | 'syncFailed' | 'syncNoAccount' | 'syncUnsupported' | 'syncUnrecognized' | 'backupsReadFailed' | 'backupsSet' | 'backupsRestored' | 'backupsRestoreFailed' | 'adopted' | 'cameOnline' | 'unreachable' | 'rebooted' | 'containerCrashLooping' | 'containerRecovered' | 'unitFailed' | 'unitRestored' | 'recipeRan' | 'recipeFailed' | 'cleanupQueued' | 'cleanupRan' | 'cleanupFailed' | 'patchQueued' | 'patchUpgraded' | 'patchRebooting' | 'patchFailed' | 'patchFinished' | 'volumeRemoved' | 'volumesPruned' | 'appRetired' | 'archiveDiscarded' | 'postureFailed' | 'postureRestored'
 
 export type ProviderKind = 'custom' | 'hetzner' | 'digitalocean' | 'cloudflare' | 'github' | 'anthropic'
 
@@ -140,13 +140,13 @@ export type DependencyKind = 'dependency' | 'dev' | 'peer' | 'optional'
 
 export type NotificationContext = 'Deployment' | 'Alert' | 'JobRun' | 'Server' | 'Workspace' | 'Monitor' | 'App'
 
-export type NotificationKind = 'DeploySuccess' | 'DeployFailed' | 'AlertFiring' | 'AlertResolved' | 'ServerUnreachable' | 'MonitorDown' | 'MonitorUp' | 'PostureFailed' | 'HubPostureFailed' | 'DependencyVulnerable' | 'MemberJoined' | 'JobFailed' | 'WeeklyDigest' | 'ReplicaFound' | 'MonitorCertExpiring' | 'AppBackupFailed' | 'AppCrashed'
+export type NotificationKind = 'DeploySuccess' | 'DeployFailed' | 'AlertFiring' | 'AlertResolved' | 'ServerUnreachable' | 'MonitorDown' | 'MonitorUp' | 'PostureFailed' | 'HubPostureFailed' | 'DependencyVulnerable' | 'MemberJoined' | 'JobFailed' | 'WeeklyDigest' | 'ReplicaFound' | 'MonitorCertExpiring' | 'AppBackupFailed' | 'AppCrashed' | 'Reminder'
 
 export type VolumeKind = 'volume' | 'bind'
 
 export type EditorRole = 'edit' | 'publish'
 
-export type Capability = 'Environment.create' | 'Environment.delete' | 'Environment.update' | 'Server.create' | 'Server.delete' | 'Server.destroy' | 'Server.drain' | 'Server.provision' | 'Server.reboot' | 'Server.undrain' | 'Server.update' | 'Variable.create' | 'Variable.delete' | 'Variable.update'
+export type Capability = 'Environment.create' | 'Environment.delete' | 'Environment.update' | 'Server.create' | 'Server.delete' | 'Server.destroy' | 'Server.drain' | 'Server.provision' | 'Server.undrain' | 'Server.update' | 'Variable.create' | 'Variable.delete' | 'Variable.update'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -201,11 +201,23 @@ export interface WorkspaceMemberRole {
 }
 
 /**
+ * What `appEditors.create` accepts: a person by `userId` or by the `email` of
+ * an account that already exists. The model's own `userId` is required, so
+ * an email-only body could not pass the row's validation.
+ */
+export interface AppEditorAdd {
+  appId: string
+  userId?: string | null
+  email?: string | null
+  role?: EditorRole | null
+}
+
+/**
  * One package a patch `MaintenanceRun` moved.
  */
 export interface PackageUpgrade {
   package: string
-  from: string
+  from?: string | null
   to: string
 }
 
@@ -7077,6 +7089,78 @@ export interface NotificationRelations {
   user: User | null
 }
 
+// ─── Reminder ────────────────────────────────────────────────────
+
+export interface Reminder {
+  id: string
+  workspaceId: string
+  userId: string
+  subjectType?: NotificationContext | null
+  subjectId?: string | null
+  note: string
+  at: string
+  firedAt?: string | null
+  cancelledAt?: string | null
+  createdAt: string
+}
+
+export interface ReminderCreate {
+  id?: string
+  workspaceId?: string
+  workspace?: __BelongsToWrite<WorkspaceWhere, WorkspaceCreate>
+  userId?: string
+  user?: __BelongsToWrite<UserWhere, UserCreate>
+  subjectType?: NotificationContext | null
+  subjectId?: string | null
+  note: string
+  at: string | Date
+  cancelledAt?: string | Date | null
+}
+
+export interface ReminderUpdate {
+  id?: string
+  workspaceId?: string
+  workspace?: __BelongsToWrite<WorkspaceWhere, WorkspaceCreate>
+  userId?: string
+  user?: __BelongsToWrite<UserWhere, UserCreate>
+  subjectType?: NotificationContext | null
+  subjectId?: string | null
+  note?: string
+  at?: string | Date
+  cancelledAt?: string | Date | null
+}
+
+export interface ReminderSystem {
+  firedAt?: string | Date | null
+}
+
+export interface ReminderWhere extends WhereBase {
+  id?: string | WhereOp<string> | null
+  workspaceId?: string | WhereOp<string> | null
+  workspace?: { is?: WorkspaceWhere; isNot?: WorkspaceWhere }
+  userId?: string | WhereOp<string> | null
+  user?: { is?: UserWhere; isNot?: UserWhere }
+  subjectType?: NotificationContext | WhereOp<NotificationContext> | null
+  subjectId?: string | WhereOp<string> | null
+  note?: string | WhereOp<string> | null
+  at?: string | Date | WhereOp<string | Date> | null
+  firedAt?: string | Date | WhereOp<string | Date> | null
+  cancelledAt?: string | Date | WhereOp<string | Date> | null
+  createdAt?: string | Date | WhereOp<string | Date> | null
+  AND?: ReminderWhere[]
+  OR?:  ReminderWhere[]
+  NOT?: ReminderWhere
+}
+
+export type ReminderOrderBy =
+  | { [K in keyof Omit<Reminder, never>]?: OrderDir }
+  | Array<{ [K in keyof Omit<Reminder, never>]?: OrderDir }>
+
+export interface ReminderRelations {
+  workspace: Workspace | null
+  user: User | null
+}
+
 // ─── NotificationPreference ──────────────────────────────────────
 
 export interface NotificationPreference {
@@ -7260,6 +7344,7 @@ export interface ServiceTypes {
   dependencyUses: DependencyUse
   hubConfigs: HubConfig
   notifications: Notification
+  reminders: Reminder
   notificationPreferences: NotificationPreference
   fleetByProviders: FleetByProvider
 }
@@ -7276,6 +7361,7 @@ export interface SeedTypes {
   FlagChange: FlagChange
   WorkspaceMemberAdd: WorkspaceMemberAdd
   WorkspaceMemberRole: WorkspaceMemberRole
+  AppEditorAdd: AppEditorAdd
   PackageUpgrade: PackageUpgrade
   TileAdd: TileAdd
   TileUpdate: TileUpdate
@@ -7435,6 +7521,7 @@ export interface __Models {
   DependencyUse: { rel: DependencyUseRelations; hop: { project: 'Project'; dependency: 'Dependency' } }
   HubConfig: { rel: HubConfigRelations; hop: { app: 'App' } }
   Notification: { rel: NotificationRelations; hop: { user: 'User' } }
+  Reminder: { rel: ReminderRelations; hop: { workspace: 'Workspace'; user: 'User' } }
   NotificationPreference: { rel: NotificationPreferenceRelations; hop: { user: 'User' } }
 }
 type __Hop<N, K> = N extends keyof __Models ? K extends keyof __Models[N]['hop'] ? __Models[N]['hop'][K] : never : never
@@ -7594,7 +7681,7 @@ type __PackageLitestoneClient = import('@frontierjs/litestone').LitestoneClient
 type __NamedKeys<T> = keyof { [K in keyof T as string extends K ? never : number extends K ? never : K]: unknown }
 
 export interface LitestoneClient extends Pick<__PackageLitestoneClient, Exclude<__NamedKeys<__PackageLitestoneClient>,
-  'credential' | 'session' | 'verification' | 'loginChallenge' | 'oauthFlow' | 'metricSeries' | 'metricPoint' | 'metricHour' | 'flow' | 'flowVersion' | 'flowLayout' | 'run' | 'runStep' | 'wait' | 'flowCredential' | 'kvEntry' | 'auditTrail' | 'user' | 'account' | 'workspace' | 'workspaceMember' | 'invitation' | 'secret' | 'apiKey' | 'server' | 'serverEvent' | 'outpostNonce' | 'conduit_targets' | 'conduit_receipts' | 'volume' | 'network' | 'serverNetwork' | 'project' | 'environment' | 'app' | 'variable' | 'variableVersion' | 'domain' | 'domainRoute' | 'appEditor' | 'appServer' | 'appPlatform' | 'appBackup' | 'appDrill' | 'appCopy' | 'appNetwork' | 'deployment' | 'deploymentStep' | 'job' | 'jobRun' | 'recipe' | 'recipeRun' | 'diskUsage' | 'serverPosture' | 'maintenanceRun' | 'flag' | 'flagOverride' | 'notificationChannel' | 'backupDestination' | 'alertRule' | 'alertRuleChannel' | 'alert' | 'monitor' | 'monitorCheck' | 'monitorUptimeDay' | 'monitorEvent' | 'monitorChannel' | 'appChannel' | 'dashboard' | 'dashboardTile' | 'auditEvent' | 'blueprint' | 'blueprintParam' | 'registryImage' | 'dependency' | 'dependencyUse' | 'hubConfig' | 'notification' | 'notificationPreference' | 'fleetByProvider' | 'asSystem' | '$setAuth' | '$scopedBy' | '$checkWhere' | '$checkOrderBy' | '$protectedFields' | '$trailMarks' | '$transaction' | 'sql' | '$tapQuery' | '$tapEvents' | '$backup' | '$attach' | '$detach' | '$rotateKey' | '$close' | '$schema' | '$databases' | '$softDelete' | '$commitments' | '$enums' | '$cacheSize' | '$attached' | '$rawDbs' | '$walStatus' | '$backupStamp' | '$clearBackupStamp' | '$ping' | '$schemaGaps' | '$inTransaction' | '$now'>> {
+  'credential' | 'session' | 'verification' | 'loginChallenge' | 'oauthFlow' | 'metricSeries' | 'metricPoint' | 'metricHour' | 'flow' | 'flowVersion' | 'flowLayout' | 'run' | 'runStep' | 'wait' | 'flowCredential' | 'kvEntry' | 'auditTrail' | 'user' | 'account' | 'workspace' | 'workspaceMember' | 'invitation' | 'secret' | 'apiKey' | 'server' | 'serverEvent' | 'outpostNonce' | 'conduit_targets' | 'conduit_receipts' | 'volume' | 'network' | 'serverNetwork' | 'project' | 'environment' | 'app' | 'variable' | 'variableVersion' | 'domain' | 'domainRoute' | 'appEditor' | 'appServer' | 'appPlatform' | 'appBackup' | 'appDrill' | 'appCopy' | 'appNetwork' | 'deployment' | 'deploymentStep' | 'job' | 'jobRun' | 'recipe' | 'recipeRun' | 'diskUsage' | 'serverPosture' | 'maintenanceRun' | 'flag' | 'flagOverride' | 'notificationChannel' | 'backupDestination' | 'alertRule' | 'alertRuleChannel' | 'alert' | 'monitor' | 'monitorCheck' | 'monitorUptimeDay' | 'monitorEvent' | 'monitorChannel' | 'appChannel' | 'dashboard' | 'dashboardTile' | 'auditEvent' | 'blueprint' | 'blueprintParam' | 'registryImage' | 'dependency' | 'dependencyUse' | 'hubConfig' | 'notification' | 'reminder' | 'notificationPreference' | 'fleetByProvider' | 'asSystem' | '$setAuth' | '$scopedBy' | '$checkWhere' | '$checkOrderBy' | '$protectedFields' | '$trailMarks' | '$transaction' | 'sql' | '$tapQuery' | '$tapEvents' | '$backup' | '$attach' | '$detach' | '$rotateKey' | '$close' | '$schema' | '$databases' | '$softDelete' | '$commitments' | '$enums' | '$cacheSize' | '$attached' | '$rawDbs' | '$walStatus' | '$backupStamp' | '$clearBackupStamp' | '$ping' | '$schemaGaps' | '$inTransaction' | '$now'>> {
   readonly credential: TableClient<Credential, CredentialCreate, CredentialUpdate, CredentialWhere, CredentialRelations, never, 'value' | 'accessToken' | 'refreshToken' | '@@gate', {}, {}, 'Credential'>
   readonly session: TableClient<Session, SessionCreate, SessionUpdate, SessionWhere, SessionRelations, never, 'token' | 'refreshToken' | 'previousRefreshToken' | '@@gate', {}, {}, 'Session'>
   readonly verification: TableClient<Verification, VerificationCreate, VerificationUpdate, VerificationWhere, VerificationRelations, never, 'value' | 'secret' | 'code' | '@@gate', {}, {}, 'Verification'>
@@ -7619,7 +7706,7 @@ export interface LitestoneClient extends Pick<__PackageLitestoneClient, Exclude<
   readonly invitation: TableClient<Invitation, InvitationCreate, InvitationUpdate, InvitationWhere, InvitationRelations, never, 'token' | '@@gate', {}, Required<Pick<InvitationCreate, 'workspaceId'>>, 'Invitation'>
   readonly secret: TableClient<Secret, SecretCreate, SecretUpdate, SecretWhere, SecretRelations, never, 'verifiedAt' | 'verifyError' | '@@gate', SecretSystem, Required<Pick<SecretCreate, 'workspaceId'>>, 'Secret'>
   readonly apiKey: TableClient<ApiKey, ApiKeyCreate, ApiKeyUpdate, ApiKeyWhere, ApiKeyRelations, never, 'credentialId' | 'publicKey' | 'tokenHint' | 'revokedAt' | 'lastUsedAt' | 'totalUses' | 'usageDate' | 'usesOnDate' | '@@gate', ApiKeySystem, Required<Pick<ApiKeyCreate, 'workspaceId' | 'userId'>>, 'ApiKey'>
-  readonly server: TableClient<Server, ServerCreate, ServerUpdate, ServerWhere, ServerRelations, 'reboot' | 'drain' | 'undrain' | 'provision' | 'destroy' | 'checkIn' | 'loseContact' | 'reportProvisioned' | 'reportRunning' | 'reportStopped' | 'reportRebuilding' | 'reportDestroyed', 'providerKind' | 'providerSecretId' | 'providerServerId' | 'registerMethod' | 'enrollTokenHash' | 'outpostPublicKey' | 'outpostCert' | 'backupPolicy' | 'backupReading' | 'status' | '@@gate', ServerSystem, Required<Pick<ServerCreate, 'workspaceId'>>, 'Server'>
+  readonly server: TableClient<Server, ServerCreate, ServerUpdate, ServerWhere, ServerRelations, 'drain' | 'undrain' | 'provision' | 'destroy' | 'checkIn' | 'loseContact' | 'reportProvisioned' | 'reportRunning' | 'reportStopped' | 'reportRebuilding' | 'reportDestroyed', 'providerKind' | 'providerSecretId' | 'providerServerId' | 'registerMethod' | 'enrollTokenHash' | 'outpostPublicKey' | 'outpostCert' | 'backupPolicy' | 'backupReading' | 'status' | '@@gate', ServerSystem, Required<Pick<ServerCreate, 'workspaceId'>>, 'Server'>
   readonly serverEvent: TableClient<ServerEvent, ServerEventCreate, ServerEventUpdate, ServerEventWhere, ServerEventRelations, never, 'noticeOwedAt' | '@@gate', ServerEventSystem, {}, 'ServerEvent'>
   readonly outpostNonce: TableClient<OutpostNonce, OutpostNonceCreate, OutpostNonceUpdate, OutpostNonceWhere, OutpostNonceRelations, never, '@@gate', {}, {}, 'OutpostNonce'>
   readonly conduit_targets: TableClient<Conduit_targets, Conduit_targetsCreate, Conduit_targetsUpdate, Conduit_targetsWhere, Conduit_targetsRelations, never, '@@gate', {}, {}, 'Conduit_targets'>
@@ -7673,6 +7760,7 @@ export interface LitestoneClient extends Pick<__PackageLitestoneClient, Exclude<
   readonly dependencyUse: TableClient<DependencyUse, DependencyUseCreate, DependencyUseUpdate, DependencyUseWhere, DependencyUseRelations, never, '@@gate', {}, Required<Pick<DependencyUseCreate, 'workspaceId'>>, 'DependencyUse'>
   readonly hubConfig: TableClient<HubConfig, HubConfigCreate, HubConfigUpdate, HubConfigWhere, HubConfigRelations, never, 'installId' | 'encryptionKeyEscrowedAt' | 'encryptionKeyFingerprint' | 'appId' | '@@gate', HubConfigSystem, {}, 'HubConfig'>
   readonly notification: TableClient<Notification, NotificationCreate, NotificationUpdate, NotificationWhere, NotificationRelations, never, '@@gate', {}, {}, 'Notification'>
+  readonly reminder: TableClient<Reminder, ReminderCreate, ReminderUpdate, ReminderWhere, ReminderRelations, never, 'firedAt' | '@@gate', ReminderSystem, Required<Pick<ReminderCreate, 'workspaceId' | 'userId'>>, 'Reminder'>
   readonly notificationPreference: TableClient<NotificationPreference, NotificationPreferenceCreate, NotificationPreferenceUpdate, NotificationPreferenceWhere, NotificationPreferenceRelations, never, '@@gate', {}, {}, 'NotificationPreference'>
   readonly fleetByProvider: ViewClient<FleetByProvider, FleetByProviderWhere>
 

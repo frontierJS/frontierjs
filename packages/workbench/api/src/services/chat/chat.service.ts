@@ -152,7 +152,7 @@ const todoRefused = (what: string, e: Parameters<typeof kindOf>[0]) => {
   return fail(kind === 'forbidden' ? 403 : kind === 'gone' ? 404 : kind === 'refused' ? 400 : kind === 'rate_limited' ? 429 : 502, `chat.${what}: Basecamp refused (${kind})`)
 }
 const todosReady = (ctx: Ctx) => {
-  if (!todosOn(ctx.app)) throw fail(503, 'chat: Basecamp is not connected on this machine -- Connect Basecamp on /laptop/')
+  if (!todosOn(ctx.app)) throw fail(503, 'chat: Basecamp is not connected on this machine -- Connect Basecamp on /computer/')
 }
 const wholeOf = (ctx: Ctx, key: string): number => {
   const v = dataOf(ctx)[key]

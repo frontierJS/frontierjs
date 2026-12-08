@@ -1,0 +1,33 @@
+<script module>
+  // src/resources/AppEditor.mesa — the Resource layer for who may edit a static
+  // site's words, and who may also publish them (`FJS-D1230`).
+  //
+  // No `model:` — `appEditors` is the regular plural of `AppEditor`.
+  //
+  // `validate: false` because a create may name the person by `email` and not
+  // `userId`, and the browser would refuse the body for the row's required
+  // `userId`. The server validates the body it accepts (`AppEditorAdd`).
+  import { createResource } from '@frontierjs/sierra/resource'
+
+  export const appEditors = createResource('appEditors', { validate: false })
+</script>
+
+<script>
+  // The markup half — this model's DEFAULT form (repo Invariant 18). A create
+  // screen is <AppEditor />, an edit screen <AppEditor record={row} />.
+  import Form   from '@frontierjs/ui/components/forms/Form.mesa'
+  import Button from '@frontierjs/ui/components/forms/Button.mesa'
+
+  export let record      = undefined   // absent → a create form seeded from the schema
+  export let method      = undefined   // <Form>'s auto | create | patch
+  export let submitLabel = 'Save'
+  export let cancelHref  = null        // Cancel navigates…
+  export let oncancel    = null        // …or calls back, for a drawer
+  export let submitId    = undefined   // when something has to find the button
+  export let actions     = null        // snippet — replaces the whole button row
+</script>
+
+<Form resource={appEditors} bind:record={record} {method} {actions} {...$attributes}>
+  <Button slot="actions" type="submit" id={submitId}>{submitLabel}</Button>
+  <Button slot="actions" treatment="ghost" href={cancelHref} onclick={oncancel}>Cancel</Button>
+</Form>

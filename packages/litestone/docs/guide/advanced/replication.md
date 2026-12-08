@@ -36,7 +36,7 @@ The schema says what exists, so each declared database replicates to its own pat
 - Under `strategy database` the tenant files and the registry get their own targets, and a new tenant is picked up without a restart
 - `restore` is all or nothing, and refuses files already at a destination without `--force`
 - `--at` restores every file to one instant, within the `l0Retention` window
-- `--from-backup <dir>` restores from a `litestone backup`, the only way back for `jsonl` and `trail` databases
+- `--from-backup <dir>` restores every database from a `litestone backup`
 - `restore --verify <dir>` restores into an empty directory and grades every file against the schema
 - Every restored file gets Litestream's integrity check
 - `db.$walStatus()` reports the WAL's frames since the last full checkpoint
