@@ -541,7 +541,10 @@
     chips = make('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:12px;color:#94a3b8')
 
     input = make('textarea', 'box-sizing:border-box;width:100%;resize:vertical;min-height:84px;padding:10px 12px;border-radius:8px;border:1px solid #334155;background:' + WELL + ';color:#e2e8f0;font:14px/1.45 ui-sans-serif,system-ui')
-    input.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask() } }
+    // Enter sends and Shift+Enter breaks the line, as in ui's Composer; Enter
+    // that confirms an input method's word (isComposing) sends nothing.
+    // ⌘/Ctrl+Enter still sends, for the hands that learned it.
+    input.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask() } }
     input.onpaste = paste
     tray = make('div', 'display:none;flex-wrap:wrap;gap:6px')
 
@@ -834,8 +837,8 @@
     planner.style.cssText = ICON + (planning ? ';background:#0369a1;border-color:#0369a1' : '')
     planner.setAttribute('aria-pressed', String(planning))
     input.placeholder = planning
-      ? 'What should the new feature do? Claude writes a plan and builds nothing. (⌘/Ctrl+Enter sends)'
-      : 'What should change? Paste a screenshot to show it. (⌘/Ctrl+Enter sends)'
+      ? 'What should the new feature do? Claude writes a plan and builds nothing. (Enter sends, Shift+Enter for a new line)'
+      : 'What should change? Paste a screenshot to show it. (Enter sends, Shift+Enter for a new line)'
     send.textContent = planning ? 'Make a plan' : 'Send'
     chips.style.display = planning ? 'none' : 'flex'
   }

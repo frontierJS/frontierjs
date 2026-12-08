@@ -567,8 +567,12 @@ try {
       const spawned = spawns()
       await evaluate(`document.querySelector('textarea[placeholder^="What should change"]').focus(); return true`)
       await type('Make it bigger')
-      await evaluate(`${button('Send')}.click(); return true`)
-      await until(`(${panelText}.match(/sign in to the app first/g) || []).length >= 2`, 5000, 'an ask with no token was refused')
+      // Shift+Enter breaks the line and sends nothing; Enter sends.
+      await press('Enter', 8)
+      check('Shift+Enter breaks the line and sends nothing',
+        await evaluate(`return document.querySelector('textarea[placeholder^="What should change"]').value.includes('\\n') && (${panelText}.match(/sign in to the app first/g) || []).length === 1`))
+      await press('Enter')
+      await until(`(${panelText}.match(/sign in to the app first/g) || []).length >= 2`, 5000, 'Enter sent the ask, and with no token it was refused')
       check('with no token an ask is refused and no model runs', spawns() === spawned)
       check('and Submit is not offered', !await evaluate(`return !!${button('Submit for review')}`))
     }
