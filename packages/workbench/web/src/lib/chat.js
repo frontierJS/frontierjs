@@ -570,6 +570,8 @@ export const todoProjects = async () => (await say('todoProjects', {})).projects
 export const todoLists = async (projectId) => (await say('todoLists', { projectId })).lists ?? []
 /** The notes a to-do from this post carries: the permalink, computed on the server. */
 export const todoNotes = async (post) => (await say('todoNotes', { postExternalId: post.externalId })).notes
+/** This room's call link, the same every time; the server fills CALL_URL's `{room}` with the channel's name. */
+export const callLink = async (channelExternalId) => (await say('callLink', { channelExternalId })).url
 /** `{ id, appUrl }`; what is sent is the title, the two ids and the post's id, and the server adds the permalink. */
 // Bare ids, never names: a stored place Basecamp no longer answers is dropped by the dialog.
 const TODO_PLACE = 'workbench_messages_todo_place'

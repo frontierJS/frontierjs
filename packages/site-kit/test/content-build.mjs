@@ -20,6 +20,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serveSite } from '@frontierjs/sierra/site/serve'
+import { siteEditor, NO_JUNCTION } from '../config/editor.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SITE = join(ROOT, 'test', `.content-site-${process.pid}`)
@@ -202,6 +203,22 @@ try {
     const editor = read('assets/fjs-editor.js') ?? ''
     const missing = [...editor.matchAll(/from\s*"\.\/([^"]+)"/g)].map((m) => m[1]).filter((f) => read(`assets/${f}`) === null)
     check('the editor ships with every chunk it imports', !!editor && missing.length === 0, missing.join(', ') || 'no editor')
+  }
+
+  // junction is an optional peer: a site that does not install it builds a
+  // release, and a preview carrying the editor is refused by name, not by
+  // Rollup failing to resolve an import inside handoff.js.
+  {
+    let said = null
+    const emitted = []
+    const ctx = {
+      resolve: async () => null,
+      error: (m) => { said = m; throw new Error(m) },
+      emitFile: (f) => emitted.push(f),
+    }
+    await siteEditor().buildStart.call(ctx).catch(() => {})
+    check('a preview with the editor and no junction is refused, naming the install',
+      said === NO_JUNCTION && said.includes('bun add @frontierjs/junction') && emitted.length === 0, String(said))
   }
 } finally {
   rmSync(SITE, { recursive: true, force: true })

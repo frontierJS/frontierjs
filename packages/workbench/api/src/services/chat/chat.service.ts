@@ -41,6 +41,8 @@
 //   remind      the server messages the caller about a post { postExternalId, at }
 //   todoProjects / todoLists { projectId }  Basecamp's projects and a project's to-do lists -> { projects | lists: [{ id, name }] }
 //   todoNotes   { postExternalId } -> { notes }: the permalink, which is all a to-do carries
+//   callLink    { channelExternalId } -> { url }: the room's call, CALL_URL with the
+//               channel's name for {room}; 503 when CALL_URL is unset
 //   makeTodo    { postExternalId, projectId, listId, title } -> { id, appUrl }; 503 when Basecamp is not configured
 //   createSection   { teamExternalId, name, channelExternalIds? } -> the ChatSection row
 //   renameSection   { sectionExternalId, name } -> the row
@@ -65,7 +67,7 @@ import type { App, ServiceContext } from '@frontierjs/junction'
 import { LEVELS } from '@frontierjs/litestone'
 import {
   activityAs, browseAs, chatOn, createSectionAs, deleteDraftAs, deleteSectionAs, editHistoryAs, isSectionId, moveToSectionAs, remindAs, renameSectionAs, reorderSectionsAs, favoriteAs, followAs, land, listen, markUnreadAs, muteAs, openDirectAs, pinAs, profileOfCaller, readThreadAs,
-  saveAs, saveDraftAs, savedAs, searchAs, setCustomStatusAs, setStatusAs, statusesAs, sysOf, unlisten, viewAs, permalinkOf,
+  saveAs, saveDraftAs, savedAs, searchAs, setCustomStatusAs, setStatusAs, statusesAs, sysOf, unlisten, viewAs, permalinkOf, callLinkOf,
 } from '../../providers/chat/index.ts'
 import { connect as connectTodos, kindOf, listsOf, makeTodo, projectsOf, signInState, todosOn } from '../../providers/bc3/index.ts'
 
@@ -212,6 +214,7 @@ export default createService({
     { method: 'todoLists',    gate: LEVELS.CREATOR, read: true },
     { method: 'todoNotes',    gate: LEVELS.CREATOR, read: true },
     { method: 'makeTodo',     gate: LEVELS.CREATOR },
+    { method: 'callLink',     gate: LEVELS.CREATOR, read: true },
     { method: 'createSection',   gate: LEVELS.CREATOR },
     { method: 'renameSection',   gate: LEVELS.CREATOR },
     { method: 'deleteSection',   gate: LEVELS.CREATOR },
@@ -491,6 +494,15 @@ export default createService({
     const link = await permalinkOf(ctx.app, await readablePost(ctx))
     if (!link) throw fail(409, 'chat: no team is mirrored yet, so the post has no address')
     return { notes: link }
+  },
+
+  // Read through the caller's client: a channel they cannot read is the same 404 as one that is not here.
+  async callLink (ctx: Ctx) {
+    const channel = await $.db.channel.findFirst({ where: { externalId: idOf(ctx, 'channelExternalId')! }, select: { name: true } }) as { name: string } | null
+    if (!channel) throw fail(404, 'chat: that channel is not here')
+    const url = callLinkOf(ctx.app, channel)
+    if (!url) throw fail(503, 'chat: no call address is set on this machine (CALL_URL)')
+    return { url }
   },
 
   // Built only from what the dialog sent and the address computed here; the post's own text is never read.

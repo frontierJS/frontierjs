@@ -17,7 +17,7 @@ import links from './rules/links.js'
 import schema from './rules/schema.js'
 
 export { finding, plural, proseLines } from './finding.js'
-export { frontMatter, norm, routeOf, walk, DIST, MEDIA, PUBLIC, SETTINGS, sourceOf, TRAILING_SLASH, UA } from './context.js'
+export { frontMatter, norm, routeOf, DIST, MEDIA, PUBLIC, SETTINGS, sourceOf, TRAILING_SLASH, UA } from './context.js'
 export { makePage } from './html.js'
 export { withSchema, healthFindings } from './rules/schema.js'
 export { redirectRules } from './rules/crawl.js'

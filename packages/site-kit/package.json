@@ -1,8 +1,16 @@
 {
   "name": "@frontierjs/site-kit",
   "version": "0.0.0",
-  "private": true,
   "description": "The engine a marketing site takes as a dependency: the shell, the build, blocks and themes. The site that depends on it is its content/ folder.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/frontierJS/frontierjs.git",
+    "directory": "packages/site-kit"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "bin": {
     "site-kit": "./bin/site-kit.js"
@@ -20,12 +28,21 @@
     "./site/*.mesa": "./src/site/*.mesa",
     "./package.json": "./package.json"
   },
+  "files": [
+    "bin",
+    "check",
+    "config",
+    "fetch",
+    "src",
+    "index.html",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node ../../scripts/tmp-run.mjs 'node test/blocks.mjs && node test/preset.mjs && node test/content.mjs && node test/dialect.mjs && bun test/images.mjs && node test/words-build.mjs && node test/content-build.mjs && bun test/check.mjs && bun test/fetch.mjs && bun test/status.mjs && node test/shots.mjs'",
     "typecheck": "node ../../scripts/typecheck.mjs"
   },
   "dependencies": {
-    "@frontierjs/junction": "workspace:*",
     "happy-dom": "^20.11.6",
     "rehype-slug": "^6.0.0",
     "rehype-stringify": "^10.0.1",
@@ -36,14 +53,21 @@
     "unified": "^11.0.5"
   },
   "peerDependencies": {
-    "@frontierjs/css": "*",
-    "@frontierjs/mesa": "*",
-    "@frontierjs/sierra": "*",
-    "@frontierjs/toolbelt": "*",
-    "@frontierjs/ui": "*",
+    "@frontierjs/css": "workspace:^",
+    "@frontierjs/junction": "workspace:^",
+    "@frontierjs/mesa": "workspace:^",
+    "@frontierjs/sierra": "workspace:^",
+    "@frontierjs/toolbelt": "workspace:^",
+    "@frontierjs/ui": "workspace:^",
     "vite": "^8.3.2"
   },
+  "peerDependenciesMeta": {
+    "@frontierjs/junction": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@frontierjs/junction": "workspace:*",
     "acorn": "^8.0.0"
   }
 }

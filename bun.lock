@@ -889,7 +889,6 @@
         "site-kit": "./bin/site-kit.js",
       },
       "dependencies": {
-        "@frontierjs/junction": "workspace:*",
         "happy-dom": "^20.11.6",
         "rehype-slug": "^6.0.0",
         "rehype-stringify": "^10.0.1",
@@ -900,16 +899,21 @@
         "unified": "^11.0.5",
       },
       "devDependencies": {
+        "@frontierjs/junction": "workspace:*",
         "acorn": "^8.0.0",
       },
       "peerDependencies": {
-        "@frontierjs/css": "*",
-        "@frontierjs/mesa": "*",
-        "@frontierjs/sierra": "*",
-        "@frontierjs/toolbelt": "*",
-        "@frontierjs/ui": "*",
+        "@frontierjs/css": "workspace:^",
+        "@frontierjs/junction": "workspace:^",
+        "@frontierjs/mesa": "workspace:^",
+        "@frontierjs/sierra": "workspace:^",
+        "@frontierjs/toolbelt": "workspace:^",
+        "@frontierjs/ui": "workspace:^",
         "vite": "^8.3.2",
       },
+      "optionalPeers": [
+        "@frontierjs/junction",
+      ],
     },
     "packages/testing": {
       "name": "@frontierjs/testing",

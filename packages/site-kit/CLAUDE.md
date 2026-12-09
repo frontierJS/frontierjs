@@ -4,15 +4,18 @@
 site is `content/` over this package; everything a site would otherwise copy
 lives here.
 
-**Private until its first release** (`site-kit-plan.md` Phase 5), so the
-website's package pages, which walk `packages/*` and skip `private`, do not
-list it yet.
+**Publishable, not yet released** (`site-kit-plan.md` Phase 5 step 4): the
+manifest is no longer `private`, so `fli ws:pub` and the website's package
+pages, which walk `packages/*` and skip `private`, now include it.
 
 **Its dependencies are what a site-kit build needs that a peer only offers.**
 Mesa compiles Markdown and Sierra prerenders through `unified`, the
 remark/rehype five and `happy-dom`, all optional peers of mesa; a workspace
 link supplied them from the repo, and a registry install has nothing else
 that names them (`FJS-2842`). `turndown` is `fetch`'s; it parses with the same `happy-dom`.
+`@frontierjs/junction` is the one optional peer: only the owner's editor
+(`src/editor/handoff.js`) imports it, so a site edited in basecamp names it
+and `siteEditor()` refuses a preview build that carries the editor without it.
 
 **Two consumers, one engine.** `website/site/`, and `fjs-prototypes/ksite`,
 which names `@kobami/ksite` as its preset. A generic piece here and a ksite fork of

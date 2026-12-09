@@ -85,7 +85,7 @@ let env: any
 try {
   env = await createTestEnv({
     schema: join(DB, 'schema.lite'), migrations: join(DB, 'migrations'), encryptionKey: '0'.repeat(64),
-    api: ({ db }: any) => buildWorkbenchApp({ db, key: 'test-key', chatUrl: sink.url, todos: { apiOrigin: todoSink.url, tokenOrigin: todoSink.url }, deliver: (async (url: string, init: any) => { pushes.push({ url, title: init?.headers?.Title ?? '', body: String(init?.body ?? '') }); return new Response('', { status: 200 }) }) as unknown as typeof fetch }),
+    api: ({ db }: any) => buildWorkbenchApp({ db, key: 'test-key', chatUrl: sink.url, callUrl: 'https://calls.test/meet/{room}', todos: { apiOrigin: todoSink.url, tokenOrigin: todoSink.url }, deliver: (async (url: string, init: any) => { pushes.push({ url, title: init?.headers?.Title ?? '', body: String(init?.body ?? '') }); return new Response('', { status: 200 }) }) as unknown as typeof fetch }),
     listen: true,
   } as any)
   // The backfill rides the queue, which createTestEnv leaves stopped (FJS-4584).
@@ -136,6 +136,8 @@ try {
   check(boPosts.length === 0, 'bo reads no post of alice\'s private channel', boPosts)
   const boMembers = (await as(bo).service('channelMembers').find({ channelExternalId: ids.secret }) as any).data
   check(boMembers.length === 0, 'nor its members', boMembers)
+  const boCall = await as(bo).service('chat').call('callLink', null, { channelExternalId: ids.secret }).catch((e: any) => e)
+  check((boCall?.status ?? boCall?.code) === 404, 'nor its call link: the same 404 as a channel that is not here', { status: boCall?.status, url: boCall?.url })
   const boThreads = (await as(bo).service('threads').find({}) as any).data
   check(boThreads.every((t: any) => t.profileExternalId === ids.bob), 'nor anyone\'s threads but his own', boThreads)
   const adaPosts = (await as(ada).service('posts').find({ channelExternalId: ids.secret }) as any).data
@@ -829,6 +831,11 @@ try {
   check(await until(() => sys.post.findUnique({ where: { externalId: todoPost.id } })), 'the post to be turned into a to-do lands in the mirror')
   const permalink = `${sink.url}/town/pl/${todoPost.id}`
   check((await call(ada, 'todoNotes', { postExternalId: todoPost.id }) as any).notes === permalink, 'todoNotes is the Mattermost permalink: server, team name, pl, post id')
+  const openName = (await sys.channel.findUnique({ where: { externalId: ids.open }, select: { name: true } }))?.name
+  const callUrl = (await call(ada, 'callLink', { channelExternalId: ids.open }) as any).url
+  check(!!openName && callUrl === `https://calls.test/meet/${encodeURIComponent(openName)}`, 'callLink is CALL_URL with the channel\'s name for {room}', { openName, callUrl })
+  check((await call(ada, 'callLink', { channelExternalId: ids.open }) as any).url === callUrl, 'and the same link the second time')
+  check(codeOf(await call(ada, 'callLink', { channelExternalId: 'x' })) === 400, 'a channel id that is not a chat id is a 400')
   const todoBefore = (await todoPosts()).length
   const madeTodo = await call(ada, 'makeTodo', { postExternalId: todoPost.id, projectId: todoProjects.projects[0].id, listId: todoLists.lists[0].id, title: 'Ring the client' }) as { id: number, appUrl: string }
   check(typeof madeTodo.id === 'number' && /^https?:\/\//.test(madeTodo.appUrl ?? ''), 'makeTodo answers the to-do\'s id and its app_url', madeTodo)

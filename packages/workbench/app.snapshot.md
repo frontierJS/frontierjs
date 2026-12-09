@@ -171,8 +171,8 @@ name when it declares none.
 
 ### `chat`
 
-- **methods** — `todoConnect`, `status`, `connect`, `disconnect`, `view`, `readThread`, `pin`, `markUnread`, `mute`, `follow`, `browse`, `openDirect`, `saveDraft`, `deleteDraft`, `save`, `saved`, `favorite`, `setStatus`, `setCustomStatus`, `statuses`, `search`, `activity`, `waiting`, `catchUp`, `recap`, `editHistory`, `remind`, `todoProjects`, `todoLists`, `todoNotes`, `makeTodo`, `createSection`, `renameSection`, `deleteSection`, `reorderSections`, `moveToSection`
-- **custom methods** — `todoConnect`, `status`, `connect`, `disconnect`, `view`, `readThread`, `pin`, `markUnread`, `mute`, `follow`, `browse`, `openDirect`, `saveDraft`, `deleteDraft`, `save`, `saved`, `favorite`, `setStatus`, `setCustomStatus`, `statuses`, `search`, `activity`, `waiting`, `catchUp`, `recap`, `editHistory`, `remind`, `todoProjects`, `todoLists`, `todoNotes`, `makeTodo`, `createSection`, `renameSection`, `deleteSection`, `reorderSections`, `moveToSection`
+- **methods** — `todoConnect`, `status`, `connect`, `disconnect`, `view`, `readThread`, `pin`, `markUnread`, `mute`, `follow`, `browse`, `openDirect`, `saveDraft`, `deleteDraft`, `save`, `saved`, `favorite`, `setStatus`, `setCustomStatus`, `statuses`, `search`, `activity`, `waiting`, `catchUp`, `recap`, `editHistory`, `remind`, `todoProjects`, `todoLists`, `todoNotes`, `makeTodo`, `callLink`, `createSection`, `renameSection`, `deleteSection`, `reorderSections`, `moveToSection`
+- **custom methods** — `todoConnect`, `status`, `connect`, `disconnect`, `view`, `readThread`, `pin`, `markUnread`, `mute`, `follow`, `browse`, `openDirect`, `saveDraft`, `deleteDraft`, `save`, `saved`, `favorite`, `setStatus`, `setCustomStatus`, `statuses`, `search`, `activity`, `waiting`, `catchUp`, `recap`, `editHistory`, `remind`, `todoProjects`, `todoLists`, `todoNotes`, `makeTodo`, `callLink`, `createSection`, `renameSection`, `deleteSection`, `reorderSections`, `moveToSection`
 - **who may call** —
   - `todoConnect` — standing 5 or above — declared `gate: 5`
   - `status` — standing 3 or above — declared `gate: 3`
@@ -205,6 +205,7 @@ name when it declares none.
   - `todoLists` — standing 3 or above — declared `gate: 3`
   - `todoNotes` — standing 3 or above — declared `gate: 3`
   - `makeTodo` — standing 3 or above — declared `gate: 3`
+  - `callLink` — standing 3 or above — declared `gate: 3`
   - `createSection` — standing 3 or above — declared `gate: 3`
   - `renameSection` — standing 3 or above — declared `gate: 3`
   - `deleteSection` — standing 3 or above — declared `gate: 3`

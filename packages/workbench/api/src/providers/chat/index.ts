@@ -37,6 +37,8 @@ export interface Chat {
   url:     string | null
   sys:     () => any
   targets: ReturnType<typeof mattermostTargets> | null
+  /** A room's call address with `{room}` for the channel's name; null is /call off. */
+  callUrl: string | null
 }
 
 const chatOf = (app: App): Chat => (app as unknown as { chat: Chat }).chat
@@ -105,10 +107,10 @@ export async function unlisten (app: App, memberId: string): Promise<void> {
  * (`FJS-D1125`); then opens each linked member's socket. With no server the
  * claim is unbound and a write to a mirrored model is refused as @system.
  */
-export function chatProvider (app: App, opts: { db: Db, url?: string | null, alongside?: { targets: unknown[], credentials: Record<string, CredentialResolver> } }): void {
+export function chatProvider (app: App, opts: { db: Db, url?: string | null, callUrl?: string | null, alongside?: { targets: unknown[], credentials: Record<string, CredentialResolver> } }): void {
   const url = opts.url || null
   const targets = url ? mattermostTargets({ address: url, ref: 'CHAT_TOKEN', userRef: 'CHAT_USER_TOKEN' }) : null
-  app.own('chat', { url, sys: () => opts.db.asSystem(), targets } satisfies Chat)
+  app.own('chat', { url, sys: () => opts.db.asSystem(), targets, callUrl: opts.callUrl || null } satisfies Chat)
   // An app has one conduit plugin, so another provider's targets ride this one's.
   const all = [...(targets ? Object.values(targets) : []), ...(opts.alongside?.targets ?? [])]
   if (all.length) app.configure(conduit({ targets: all, credentials: credentials(opts.db, opts.alongside?.credentials) } as any))
@@ -139,6 +141,15 @@ export async function permalinkOf (app: App, post: { externalId: string, channel
     ? await sys.team.findUnique({ where: { externalId: channel.teamExternalId }, select: { name: true } })
     : await sys.team.findFirst({ orderBy: { id: 'asc' }, select: { name: true } })
   return team?.name ? `${url.replace(/\/+$/, '')}/${team.name}/pl/${post.externalId}` : null
+}
+
+/**
+ * A channel's call: CALL_URL with `{room}` replaced by the channel's name, so
+ * the same channel always answers the same link. Null when CALL_URL is unset.
+ */
+export function callLinkOf (app: App, channel: { name: string }): string | null {
+  const { callUrl } = chatOf(app)
+  return callUrl ? callUrl.replaceAll('{room}', encodeURIComponent(channel.name)) : null
 }
 
 /** The Profile a token belongs to, asked as the caller -- what `chat.connect` checks before keeping one. */

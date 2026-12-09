@@ -3,14 +3,15 @@
 // A command is the composer's, run in the browser through the verbs lib/chat.js already
 // has: a name, what it takes, one line of help and a run. `/` as the box's first character
 // opens the list (`commandAt`); Enter runs what is typed (`runCommand`). A command's answer
-// is for its sender alone, a line under the box and never a post: `{ text, tone, keep? }`,
-// where `keep` leaves the typed text in the box because the command could not act.
+// is for its sender alone, a line under the box: `{ text, tone, keep? }`, where `keep` leaves
+// the typed text in the box because the command could not act. `{ post }` is the one answer
+// the room sees: its text is sent as the sender's message.
 // A word that names no command is sent as text, and `//` sends a message that begins with `/`.
 // Nothing here is a permission boundary: each run is a call the server grades.
 
 import { goto } from '@frontierjs/sierra/router'
 import { isEmoji, glyphOf } from './emoji.js'
-import { leaveChannel, setCustomStatus, setMuted, setStatus, STATUS } from './chat.js'
+import { callLink, leaveChannel, setCustomStatus, setMuted, setStatus, STATUS } from './chat.js'
 
 const ago = (n, unit) => new Date(Date.now() + n * (unit === 'h' ? 3_600_000 : 60_000))
 
@@ -67,6 +68,13 @@ export const COMMANDS = [
     },
   },
   {
+    name: 'call', takes: '', help: 'Post this room\'s call link; the room keeps the same one',
+    async run(_rest, ctx) {
+      if (!ctx.channelId) return { keep: true, tone: 'warning', text: 'Open a room first.' }
+      return { post: `Call: ${await callLink(ctx.channelId)}` }
+    },
+  },
+  {
     name: 'search', takes: '[words]', help: 'Search messages',
     async run(rest) {
       const q = rest.trim()
@@ -105,12 +113,15 @@ export function commandAt(text) {
 
 /**
  * Run what the box holds: `{ answer }` (null when the command moved the screen), `{ literal }`
- * to send as text, or null when it is not a command. A failure is an answer that keeps the box.
+ * to send as text -- a `//` message or a command's `{ post }` -- or null when it is not a
+ * command. A failure is an answer that keeps the box.
  */
 export async function runCommand(text, ctx) {
   const read = readCommand(text)
   if (!read) return null
   if (read.literal != null) return { literal: read.literal }
-  try { return { answer: await read.command.run(read.rest, ctx) } }
-  catch (e) { return { answer: { keep: true, tone: 'danger', text: e?.message ?? String(e) } } }
+  try {
+    const answer = await read.command.run(read.rest, ctx)
+    return answer?.post != null ? { literal: answer.post } : { answer }
+  } catch (e) { return { answer: { keep: true, tone: 'danger', text: e?.message ?? String(e) } } }
 }

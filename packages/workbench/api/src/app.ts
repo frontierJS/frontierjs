@@ -46,6 +46,8 @@ export interface WorkbenchAppOptions {
   serversSend?: SendFor
   /** The team chat server's address. Default `CHAT_URL`; absent, chat is off. A drive hands the sink's. */
   chatUrl?: string | null
+  /** A room's call address, `{room}` for the channel's name. Default `CALL_URL`; absent, /call is off. */
+  callUrl?: string | null
   /** Basecamp, the 37signals product, for a post's to-do. Default `BASECAMP_ACCOUNT_ID`, `BASECAMP_TOKEN`, `BASECAMP_API_ORIGIN`; absent, to-dos are off. A drive hands the sink's. */
   todos?: { apiOrigin?: string | null, tokenOrigin?: string | null }
 }
@@ -136,7 +138,10 @@ export async function buildWorkbenchApp (opts: WorkbenchAppOptions = {}): Promis
     apiOrigin:   opts.todos?.apiOrigin   !== undefined ? opts.todos.apiOrigin   : env.BC3_API_ORIGIN,
     tokenOrigin: opts.todos?.tokenOrigin !== undefined ? opts.todos.tokenOrigin : env.BC3_TOKEN_ORIGIN,
   })
-  chatProvider(app, { db, url: opts.chatUrl !== undefined ? opts.chatUrl : env.CHAT_URL, alongside: todos })
+  chatProvider(app, {
+    db, url: opts.chatUrl !== undefined ? opts.chatUrl : env.CHAT_URL,
+    callUrl: opts.callUrl !== undefined ? opts.callUrl : env.CALL_URL, alongside: todos,
+  })
   app.configure(a => {
     a.get(FILE_PATH, fileRoute(app))
     a.get(PROFILE_IMAGE_PATH, profileImageRoute(app))

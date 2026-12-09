@@ -68,6 +68,10 @@ export const spec = {
   // spends yet; every member's call spends their own Member.chatToken.
   CHAT_URL:   {},
   CHAT_TOKEN: {},
+  // Where a room's call is, `{room}` standing for the channel's name:
+  // `https://kos.example/meet/{room}`. /call posts it, so each channel keeps
+  // one link. Unset, /call says so and posts nothing.
+  CALL_URL:   {},
 
   // BC3_ is Basecamp the 37signals product; `BASECAMP` above is the FrontierJS
   // Basecamp. The grant is no variable: the owner signs in from /computer/ and it

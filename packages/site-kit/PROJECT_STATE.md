@@ -4,7 +4,7 @@
 
 ## What it is
 
-`@frontierjs/site-kit` 0.0.0, private — the engine a markdown-authored
+`@frontierjs/site-kit` 0.0.0, publishable and not yet released — the engine a markdown-authored
 marketing site depends on.
 
 ## State

@@ -1,5 +1,17 @@
 # Changes — @frontierjs/site-kit
 
+## 2026-12-09 — publishable
+
+- **No longer `private`.** The manifest carries what every published FrontierJS package does: `publishConfig.access: public`, `license`, `repository`, a `LICENSE` and a `files` list (`bin`, `check`, `config`, `fetch`, `src`, `index.html`, `README.md`). Tests stay out of the tarball.
+- **The framework peers are `workspace:^`**, not `*`, so the packer writes each as a range on the version released beside it. A typed `*` is refused by the release preflight (`hand-typed-range`).
+- **`@frontierjs/site-kit/check` no longer re-exports `walk`.** Nothing imported it, and as a public name it collided with Sierra's scanner `walk` in the workspace exports check. site-kit's own modules still import it from `check/context.js`.
+- Nothing is on npm yet: the first release is `fli ws:pub minor --filter site-kit --to npm` (0.1.0), which is `site-kit-plan.md` Phase 5 step 4.
+
+## 2026-12-09 — junction is an optional peer
+
+- **`@frontierjs/junction` moved from `dependencies` to an optional peer.** Only the owner's editor uses it (`src/editor/handoff.js`, the client for basecamp's `drafts`), and the editor is built only by `build --preview` with `SITE_EDITOR` set. A site that is never edited in basecamp no longer installs it.
+- **A site edited in basecamp names it:** `bun add @frontierjs/junction`. Outpost installs the site's own lockfile, so without it the draft preview's build stops, naming that command, rather than failing to resolve an import inside the editor.
+
 ## 2026-12-03 — media, and the settings' root files, reach `dist/` (`FJS-D2466`, `FJS-4746`)
 
 - **`content/media/`** is served at `/media/` in dev and copied to `dist/media/` in the build, the top-level folder every legacy ksite client kept. It replaces `content/public/media/`, which is refused with a pointer. URLs stay `/media/…`.

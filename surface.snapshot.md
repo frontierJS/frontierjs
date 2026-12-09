@@ -28,7 +28,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 ```
 36 package(s) · 4974 source file(s) read
 394 entry point(s), 39 imported by nothing outside their package, 15 emitted
-2006 value export(s), 721 reached by nothing outside, 207 emitted
+2005 value export(s), 721 reached by nothing outside, 207 emitted
 590 type export(s), 414 reached by nothing outside
 ```
 
@@ -44,7 +44,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
 | `outpost` | 26 | 2 | 70 | 21 | 4 | 0 | 0 |
 | `claude` | 1 | 0 | 71 | 20 | 2 | 99 | 54 |
-| `site-kit` | 11 | 6 | 45 | 10 | 4 | 0 | 0 |
+| `site-kit` | 11 | 6 | 44 | 10 | 4 | 0 | 0 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
 | `conduit` | 5 | 1 | 30 | 11 | 0 | 61 | 32 |
 | `mcp` | 5 | 1 | 25 | 8 | 0 | 37 | 21 |
@@ -379,7 +379,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · 11 entry point(s) · 45 value, 0 type export(s)
+`packages/site-kit` · 11 entry point(s) · 44 value, 0 type export(s)
 
 **Entries imported by nothing outside (6):** `./tel` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa`
 

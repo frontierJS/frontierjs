@@ -30,13 +30,24 @@ export function editorTag(editor, base = '/') {
   return `<script type="module" src="${attr(base.replace(/\/$/, '') + '/' + FILE)}" data-fjs-editor="${attr(editor)}"></script>`
 }
 
+/** The editor's one import a site without basecamp never needs: an optional peer. */
+const CLIENT = '@frontierjs/junction/client'
+
+/** Why a site that does not install junction cannot carry the editor. */
+export const NO_JUNCTION = `[site-kit] the owner's editor talks to basecamp through ${CLIENT}, an optional peer this site does not install — `
+  + 'a site edited in basecamp names it: bun add @frontierjs/junction'
+
 /** @returns {import('vite').Plugin} */
 export function siteEditor() {
   return {
     name: 'site-kit:editor',
     apply: 'build',
     resolveId(id) { if (id === ENTRY) return MAIN },
-    buildStart() { this.emitFile({ type: 'chunk', id: ENTRY, fileName: FILE }) },
+    async buildStart() {
+      // Refused here by name, before Rollup's "failed to resolve" from inside handoff.js.
+      if (!await this.resolve(CLIENT, MAIN, { skipSelf: true })) this.error(NO_JUNCTION)
+      this.emitFile({ type: 'chunk', id: ENTRY, fileName: FILE })
+    },
   }
 }
 

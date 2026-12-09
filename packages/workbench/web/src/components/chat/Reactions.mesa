@@ -33,24 +33,31 @@
   async function landed(name, on) {
     const end = Date.now() + 8000
     while (isMine(name) !== on) {
-      if (Date.now() > end) throw new Error('The reaction was sent, but has not come back yet. Reload to see it.')
+      if (Date.now() > end) return false
       await $.sleep(50)
     }
+    return true
   }
 
+  // A row whose push never arrives keeps its want drawn, so the chip stays put
+  // rather than vanishing under an error.
   export async function toggle(name) {
     const w = wants[name]
     wants = { ...wants, [name]: { on: !(w && !w.done ? w.on : isMine(name)), done: false } }
     if (running.has(name)) return
     running.add(name)
+    let settled = true
     try {
       while (isMine(name) !== wants[name].on) {
         const on = wants[name].on
         await toggleReaction(post, name, have, me())
-        await landed(name, on)
+        if (!(await landed(name, on))) { settled = false; break }
       }
     } catch (e) { onerror?.(e) }
-    finally { running.delete(name); wants = { ...wants, [name]: { ...wants[name], done: true } } }
+    finally {
+      running.delete(name)
+      if (settled) wants = { ...wants, [name]: { ...wants[name], done: true } }
+    }
   }
 </script>
 

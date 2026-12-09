@@ -5,7 +5,7 @@ layouts, themes and build. The site that depends on it is its `content/` folder
 and nothing else, so upgrading a site is a version bump rather than a copy
 (`FJS-D33`).
 
-**Private until its first release.** frontierjs.com is its first consumer,
+**Publishable, not yet released.** frontierjs.com is its first consumer,
 and the Kobami client template (`fjs-prototypes/ksite`) extends it with a
 cleaning-company preset over the same engine.
 

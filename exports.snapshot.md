@@ -16,7 +16,7 @@ release moves sixteen at once, and a file that changes every release is a file
 nobody reads on the release that matters.
 
 ```
-29 publishable package(s) · 0 problem(s)
+30 publishable package(s) · 0 problem(s)
 ```
 
 ## Unpublished entry points
@@ -600,6 +600,27 @@ lists the pair, and a rename that removes one drops it on the next write.
 | bin | `sierra` | `src/tools/cli.js` | yes |
 
 - peers — `@frontierjs/mesa`: `^0.1.16` · `@frontierjs/junction`: `^0.1.18` · `@frontierjs/litestone`: `^1.1.24`
+
+## `@frontierjs/site-kit`
+
+`packages/site-kit` · ships `LICENSE` `README.md` `bin/` `check/` `config/` `fetch/` `index.html` `package.json` `src/`
+
+| Kind | Name | Target | Published |
+| --- | --- | --- | --- |
+| exports | `./vite` | `config/vite.js` | yes |
+| exports | `./collection` | `src/collection.js` | yes |
+| exports | `./tel` | `src/tel.js` | yes |
+| exports | `./editable` | `src/editable.js` | yes |
+| exports | `./status` | `src/status/keys.js` | yes |
+| exports | `./check` | `check/run.js` | yes |
+| exports | `./check/schema/*` | `check/schema/*.js` | 6 files |
+| exports | `./blocks/*.mesa` | `src/blocks/*.mesa` | 1 files |
+| exports | `./layouts/*.mesa` | `src/layouts/*.mesa` | 1 files |
+| exports | `./site/*.mesa` | `src/site/*.mesa` | 2 files |
+| exports | `./package.json` | `package.json` | yes |
+| bin | `site-kit` | `bin/site-kit.js` | yes |
+
+- peers — `@frontierjs/css`: `^0.16.15` · `@frontierjs/junction`: `^0.1.18` · `@frontierjs/mesa`: `^0.1.16` · `@frontierjs/sierra`: `^0.1.17` · `@frontierjs/toolbelt`: `^0.1.17` · `@frontierjs/ui`: `^0.1.15`
 
 ## `@frontierjs/testing`
 
