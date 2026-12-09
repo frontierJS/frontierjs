@@ -18988,6 +18988,42 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2507"></a>2026-12-09 · `FJS-D2507` — Q7 — How the agents are driven — The main thread spawns each run with the Agent tool, verifies, and spawns the next.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **A** was picked over **B** (a Workflow script per wave that chains runs and verification).
+
+The paper's recommendation, taken as written: every run ends in a verification and sometimes a fork for the owner, and a script cannot ask; B fits Phase 3.2's one-repo-per-run loop once its shape is proven.
+
+### <a id="fjs-d2506"></a>2026-12-09 · `FJS-D2506` — Q6 — App test coverage — Out of this sprint.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **A** was picked over **B** (a stream in Wave C).
+
+The paper's recommendation, taken as written: workbench chat is mid-change on `main`, and new test files wait until a design settles.
+
+### <a id="fjs-d2505"></a>2026-12-09 · `FJS-D2505` — Q5 — Haven in this sprint — Phase 16 plus the 9.x and 12.x boxes no open `Q` blocks.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **B** was picked over **A** (Phase 16 only), **C** (out; it is a product with its own priorities).
+
+Against the recommendation (**A**): Owner's call, 2026-12-09: the 9.x and 12.x boxes no open Q blocks run after Phase 16; a box that turns on a world-building call comes back to the owner as a fork, as every stream's does.
+
+### <a id="fjs-d2504"></a>2026-12-09 · `FJS-D2504` — Q3 — Model per stream — Opus everywhere (the fix-loop ladder).
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **B** was picked over **A** (Sonnet default, Opus for the two splits).
+
+Against the recommendation (**A**): Owner's call, 2026-12-09: every stream runs on Opus, with Sonnet allowed for a run the driver judges mechanical; only the driver runs on Fable (Q7). With the splits deferred, A would have left no Opus stream at all.
+
+### <a id="fjs-d2503"></a>2026-12-09 · `FJS-D2503` — Q2 — How many implementers at once — 3: reactivity, compiler-tests and studio first, then connectors and blueprints as a slot frees.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **A** was picked over **B** (5 (all of Wave A)).
+
+The paper's recommendation, taken as written: five Wave A streams in parallel is 25–35 runs landing at once, more than one main thread verifies well, and branch port blocks cap at five (`FJS-D2362`), so five worktrees would leave the owner's checkout and any peer lane no port.
+
+### <a id="fjs-d2502"></a>2026-12-09 · `FJS-D2502` — Q1 — Commits — The main thread commits each verified run on `sprint/<stream>` and the owner merges each stream to `main`.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **A** was picked over **B** (the main thread merges to `main` too), **C** (nothing is committed; the owner commits from each worktree).
+
+The paper's recommendation, taken as written: the owner sees one reviewable branch per stream, and a run is never lost to a cleaned worktree.
+
 ### <a id="fjs-d2501"></a>2026-12-07 · `FJS-D2501` — Q3 — Does a reminder ring phones — Email and in-app by default; no push until a person has their own topic. Each person can still change it under their notification preferences.
 
 Asked in [`IDEAS/reminders.md`](IDEAS/reminders.md) § Open questions. **A** was picked over **B** (Push to the workspace's topic as well).

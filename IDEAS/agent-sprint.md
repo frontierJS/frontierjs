@@ -6,7 +6,8 @@ dated: 2026-12-09
 
 # Idea — Agent sprint: the large work agents can build without a ruling
 
-**Status: PROPOSED 2026-12-09. Q1–Q7 open; owner reviews, then 0.1.**
+**Status: PROPOSED 2026-12-09. Q1–Q3 and Q5–Q7 ruled, Q4 moot; data-split and mesa-split
+deferred by the owner. 0.1 next.**
 Built from the 2026-12-09 audit (`fli next --json`, `fli plan` over `IDEAS/`, a debt scan).
 Do not cite this file as behavior — see `VERIFYING.md`.
 
@@ -24,6 +25,8 @@ real-machine rows). Those go through `fli decide`, not agents.
 
 ## How a stream runs
 
+- **The driver is a Fable session the owner starts; every run is its subagent** (Q7). The
+  driver briefs, verifies and commits. It never implements a stream itself.
 - **One implementer per worktree.** Each stream gets `isolation: "worktree"` on a branch
   `sprint/<stream>`, cut from `main` at the wave's start. Read-only helpers (an Explore
   hunt) may run beside it.
@@ -39,8 +42,8 @@ real-machine rows). Those go through `fli decide`, not agents.
 - **The main thread verifies every run** in the run's worktree: first
   `git diff --stat main...sprint/<stream>` against the untouchable list and the stream's
   `Touches`, then the stream's proof, then `fli done`. A run whose proof fails is
-  re-briefed with the failure, once; a second failure escalates a Sonnet stream to Opus for
-  its remaining runs, and an Opus failure comes to the owner.
+  re-briefed with the failure, once; a second failure goes to the owner. A run briefed on
+  Sonnet that fails moves to Opus for its retry.
 - **The main thread commits only inside a stream's worktree**, and never stashes or restores
   whole files in the shared checkout — other sessions work there.
 - **Untouchable while this runs** — re-derived from `git status` at each wave's start, since
@@ -53,29 +56,29 @@ real-machine rows). Those go through `fli decide`, not agents.
 ## Streams
 
 Runs are an estimate of 40-call agent runs, so of cost; a run at this repo's context is
-roughly 2–4M tokens, most of it cached.
+roughly 2–4M tokens, most of it cached. **Every stream runs on Opus** (Q3); the driver may
+brief a mechanical run (a caller move, a test-file rewrite) on Sonnet.
 
-| Stream | Source | Size | Runs | Touches | Model |
-|---|---|---|---|---|---|
-| reactivity | `IDEAS/mesa-declared-reactivity.md` 3.2, Phase 4, Phase 5 | XL | 6–10 | sierra, every app's `.mesa` | Sonnet |
-| compiler-tests | FJS-888 | XL | 4–6 | `packages/mesa/test` | Sonnet |
-| data-split | FJS-1548, litestone and junction halves | XL | 6–10 | `litestone/src/core/{client,parser}.js`, `junction/src/core/litestone.ts` | Opus |
-| connectors | FJS-4719 (ruled `FJS-D2429`) | L | 3–4 | `basecamp/api/src/providers`, `conduit-s3` | Sonnet |
-| blueprints | `IDEAS/blueprint-catalog.md` 1.4 onward | XL | 4–6 | basecamp catalog | Sonnet |
-| diagnostics | `IDEAS/mesa-diagnostics.md` 0.1 onward | L | 3–4 | mesa's four runtimes | Sonnet |
-| virtual-list | FJS-4737, 4763, 4392, 4645, 1333 | L | 4–6 | mesa runtime, virtual-each | Sonnet |
-| reuse | FJS-4721–4724, then 4720, 4725 | L | 3–5 | toolbelt, then callers across the tree | Sonnet |
-| studio | `IDEAS/basecamp-studio.md` Phases 1–3 | L | 4–6 | litestone studio, outpost, junction | Sonnet |
-| haven | `IDEAS/haven.md` 9.x, 12.x, 16.x | XL | 6–10 | `packages/haven` | Sonnet |
-| mesa-split | FJS-1548, mesa half | XL | 6–10 | `mesa/src/{compiler,runtime}.js` | Opus |
-| prototypes | FJS-3344, then reactivity 6.1 | XL | 6–10 | fjs-prototypes repos | Sonnet |
+| Stream | Source | Size | Runs | Touches |
+|---|---|---|---|---|
+| reactivity | `IDEAS/mesa-declared-reactivity.md` 3.2, Phase 4, Phase 5 | XL | 6–10 | sierra, every app's `.mesa` |
+| compiler-tests | FJS-888 | XL | 4–6 | `packages/mesa/test` |
+| ~~data-split~~ | FJS-1548, litestone and junction halves — **deferred** | XL | 6–10 | `litestone/src/core/{client,parser}.js`, `junction/src/core/litestone.ts` |
+| connectors | FJS-4719 (ruled `FJS-D2429`) | L | 3–4 | `basecamp/api/src/providers`, `conduit-s3` |
+| blueprints | `IDEAS/blueprint-catalog.md` 1.4 onward | XL | 4–6 | basecamp catalog |
+| diagnostics | `IDEAS/mesa-diagnostics.md` 0.1 onward | L | 3–4 | mesa's four runtimes |
+| virtual-list | FJS-4737, 4763, 4392, 4645, 1333 | L | 4–6 | mesa runtime, virtual-each |
+| reuse | FJS-4721–4724, then 4720, 4725 | L | 3–5 | toolbelt, then callers across the tree |
+| studio | `IDEAS/basecamp-studio.md` Phases 1–3 | L | 4–6 | litestone studio, outpost, junction |
+| haven | `IDEAS/haven.md` 9.x, 12.x, 16.x | XL | 6–10 | `packages/haven` |
+| ~~mesa-split~~ | FJS-1548, mesa half — **deferred** | XL | 6–10 | `mesa/src/{compiler,runtime}.js` |
+| prototypes | FJS-3344, then reactivity 6.1 | XL | 6–10 | fjs-prototypes repos |
 
 **Collisions decide the waves.** reactivity rewrites `.mesa` files in haven, basecamp and
-workbench, so haven waits for it. studio touches litestone, so it waits for data-split. The
-three mesa streams that edit the runtime (diagnostics, virtual-list) wait for nothing but
-each other's files; mesa-split edits the compiler everyone else reads, so it goes last, and
-after compiler-tests, whose behavioral suite is the net the split is proved against.
-prototypes link this tree's packages, so they move once the framework stops moving.
+workbench, so haven waits for it. The two mesa streams that edit the runtime (diagnostics,
+virtual-list) wait for nothing but each other's files. prototypes link this tree's packages,
+so they move once the framework stops moving. With the splits deferred, studio no longer
+waits on litestone and starts in Wave A.
 
 ## Plan
 
@@ -98,7 +101,8 @@ Done when: `fli ci` is green on `main`, each stream's baseline is recorded below
 
 ### Phase 1 — Wave A
 
-Goal: the five independent streams, run in parallel.
+Goal: the independent streams, three at a time (Q2): reactivity, compiler-tests and studio
+first, then connectors and blueprints as a slot frees.
 Done when: each stream's `Done when` below holds on its branch and the owner has merged it.
 
 - [ ] 1.1 reactivity — 3.2, then Phase 4 (4.1–4.7), then Phase 5.
@@ -108,7 +112,7 @@ Done when: each stream's `Done when` below holds on its branch and the owner has
   (mount, render, interact), one test file per run.
   Done when: the row's count of substring assertions is zero by its own `rg`, and
   `bun run test` in mesa passes with no behavior dropped (the test count does not fall).
-- [ ] 1.3 data-split — first run proposes cut lines for `junction/src/core/litestone.ts`,
+- [~] 1.3 data-split — deferred by the owner 2026-12-09; FJS-1548 stays open. First run proposes cut lines for `junction/src/core/litestone.ts`,
   `makeTable` in `litestone/src/core/client.js` (lines 396–5737, one closure) and
   `parser.js`, with the closure state each piece needs; the owner approves the lines (Q4)
   before code moves. Then junction first, parser second, `makeTable` last.
@@ -121,6 +125,8 @@ Done when: each stream's `Done when` below holds on its branch and the owner has
 - [ ] 1.5 blueprints — 1.4 onward, stopping at 1.8 (an owner step) and at any 3.x drive
   that needs a real deploy.
   Done when: the plan's own `Done when` for each phase reached.
+- [ ] 1.6 studio — Phases 1–3, stopping at 1.5 (a release) and 4.2 (yuma).
+  Done when: the plan's phase `Done when` lines.
 
 ### Phase 2 — Wave B
 
@@ -137,19 +143,18 @@ Done when: each stream's `Done when` holds on its branch and the owner has merge
   and 4725.
   Done when: each row's own count of hand-written copies is zero, `bun run test` in every
   package a run touched.
-- [ ] 2.4 studio — Phases 1–3, stopping at 1.5 (a release) and 4.2 (yuma).
-  Done when: the plan's phase `Done when` lines.
-- [ ] 2.5 haven — Phase 16 only (what the workspace grades); 9.x and 12.x are world-building
-  and stay in the owner's queue (Q5).
+- [~] 2.4 studio — moved to 1.6: it waited only on data-split, now deferred.
+- [ ] 2.5 haven — Phase 16, then the 9.x and 12.x boxes no open `Q` blocks (Q5). A box that
+  turns on a world-building call comes back as a fork.
   Done when: Phase 16's line — `fli check` and `bun run typecheck` clean in haven,
-  `bun run ci -- --only haven` passes.
+  `bun run ci -- --only haven` passes — and each 9.x/12.x box taken meets its own line.
 
 ### Phase 3 — Wave C
 
 Goal: the streams that move what every other stream stands on.
 Done when: each stream's `Done when` holds and the owner has merged it.
 
-- [ ] 3.1 mesa-split — the same shape as 1.3: cut lines approved first, then
+- [~] 3.1 mesa-split — deferred by the owner 2026-12-09; FJS-1548 stays open. The same shape as 1.3: cut lines approved first, then
   `compiler.js` (13,293 lines) by phase, then `runtime.js` (7,520).
   Done when: Mesa output is byte-identical before and after on the corpus (Invariant 12),
   `bun run test` in mesa, `exports.snapshot.md` unchanged.
@@ -168,33 +173,43 @@ Done when: `fli done` clear on `main`, `fli ci` green, every source plan's boxes
 
 ## Open questions
 
-- **Q1 — Commits.** **A** — the main thread commits each verified run on `sprint/<stream>`
-  and the owner merges each stream to `main`. **B** — the main thread merges to `main` too.
-  **C** — nothing is committed; the owner commits from each worktree.
-  **Recommend A** — the owner sees one reviewable branch per stream, and a run is never
-  lost to a cleaned worktree.
-- **Q2 — How many implementers at once.** **A** — 3. **B** — 5 (all of Wave A).
-  **Recommend A** — five Wave A streams in parallel is 25–35 runs landing at once, more than
-  one main thread verifies well, and branch port blocks cap at five (`FJS-D2362`), so five
-  worktrees would leave the owner's checkout and any peer lane no port. Take reactivity,
-  data-split and compiler-tests first and start connectors and blueprints as a slot frees.
-- **Q3 — Model per stream.** **A** — the table: Sonnet default, Opus for the two splits.
-  **B** — Opus everywhere (the fix-loop ladder). **Recommend A** — your delegation rule
-  reserves Opus for a cross-package seam or schema design, and only the splits carry
-  closure-threading risk across hundreds of call sites.
-- **Q4 — Cut lines before code moves.** **A** — the first run of each split proposes the
-  lines and stops; the owner approves. **B** — the agent cuts by its own judgment.
-  **Recommend A** — a split's shape is permanent, and a diff of proposed modules is cheap to
-  review.
-- **Q5 — Haven in this sprint.** **A** — Phase 16 only, as 2.5 is written. **B** — Phase 16
-  plus the 9.x and 12.x boxes no open `Q` blocks. **C** — out; it is a product with its own
-  priorities. **Recommend A** — Phase 16 is CI hygiene with no taste in it; 9.x and 12.x are
-  world-building calls.
-- **Q6 — App test coverage** (workbench 26 test files to 265 source, basecamp 69 to 390).
-  **A** — out of this sprint. **B** — a stream in Wave C. **Recommend A** — workbench chat
-  is mid-change on `main`, and new test files wait until a design settles.
-- **Q7 — How the agents are driven.** **A** — the main thread spawns each run with the
-  Agent tool, verifies, and spawns the next. **B** — a Workflow script per wave that chains
-  runs and verification. **Recommend A** — every run ends in a verification and sometimes a
-  fork for the owner, and a script cannot ask; B fits Phase 3.2's one-repo-per-run loop
-  once its shape is proven.
+- ~~**Q1 — Commits.**~~ **Answered 2026-12-09 (`FJS-D2502`): A — the main thread commits each verified run on `sprint/<stream>` and the owner merges each stream to `main`.**
+  - **A** — the main thread commits each verified run on `sprint/<stream>` and the owner
+    merges each stream to `main`.
+  - **B** — the main thread merges to `main` too.
+  - **C** — nothing is committed; the owner commits from each worktree.
+  - **Recommend A** — the owner sees one reviewable branch per stream, and a run is never
+    lost to a cleaned worktree.
+- ~~**Q2 — How many implementers at once.**~~ **Answered 2026-12-09 (`FJS-D2503`): A — 3: reactivity, compiler-tests and studio first, then connectors and blueprints as a slot frees.**
+  - **A** — 3: reactivity, compiler-tests and studio first, then connectors and blueprints
+    as a slot frees.
+  - **B** — 5 (all of Wave A).
+  - **Recommend A** — five Wave A streams in parallel is 25–35 runs landing at once, more
+    than one main thread verifies well, and branch port blocks cap at five (`FJS-D2362`),
+    so five worktrees would leave the owner's checkout and any peer lane no port.
+- ~~**Q3 — Model per stream.**~~ **Answered 2026-12-09 (`FJS-D2504`): B — Opus everywhere (the fix-loop ladder).**
+  - **A** — Sonnet default, Opus for the two splits.
+  - **B** — Opus everywhere (the fix-loop ladder).
+  - **Recommend A** — the delegation rule reserves Opus for a cross-package seam or schema
+    design, and only the splits carry closure-threading risk across hundreds of call sites.
+- ~~**Q4 — Cut lines before code moves.**~~ **Moot 2026-12-09: both splits (1.3, 3.1) are
+  deferred.** Reopen with them: the first run of each split proposes the lines and stops,
+  or the agent cuts by its own judgment.
+- ~~**Q5 — Haven in this sprint.**~~ **Answered 2026-12-09 (`FJS-D2505`): B — Phase 16 plus the 9.x and 12.x boxes no open `Q` blocks.**
+  - **A** — Phase 16 only.
+  - **B** — Phase 16 plus the 9.x and 12.x boxes no open `Q` blocks.
+  - **C** — out; it is a product with its own priorities.
+  - **Recommend A** — Phase 16 is CI hygiene with no taste in it; 9.x and 12.x are
+    world-building calls.
+- ~~**Q6 — App test coverage**~~ **Answered 2026-12-09 (`FJS-D2506`): A — out of this sprint.** (workbench 26 test files to 265 source, basecamp 69 to 390).
+  - **A** — out of this sprint.
+  - **B** — a stream in Wave C.
+  - **Recommend A** — workbench chat is mid-change on `main`, and new test files wait until
+    a design settles.
+- ~~**Q7 — How the agents are driven.**~~ **Answered 2026-12-09 (`FJS-D2507`): A — the main thread spawns each run with the Agent tool, verifies, and spawns the next.**
+  - **A** — the main thread spawns each run with the Agent tool, verifies, and spawns the
+    next.
+  - **B** — a Workflow script per wave that chains runs and verification.
+  - **Recommend A** — every run ends in a verification and sometimes a fork for the owner,
+    and a script cannot ask; B fits Phase 3.2's one-repo-per-run loop once its shape is
+    proven.
