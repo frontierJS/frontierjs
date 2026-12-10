@@ -234,7 +234,7 @@ title: Basecamps
   }
 
   // Every row carries the same buttons in the same places; one that does not apply is disabled with its reason as the title.
-  const busy     = (r) => r.outcome?.state === 'working' || !!pressed[r.name]
+  const busy     = (r, pressed) => r.outcome?.state === 'working' || !!pressed[r.name]
   const archived = (r) => r.hasKey && r.newestBackup?.status === 'success'
   const setUp    = (r) => r.hostKnown || r.name === 'dev'
   const sshLine  = (r) => !r.host ? 'no ssh Host' : r.hostKnown ? `ssh ${r.host}` : `ssh ${r.host} — no such Host in ~/.ssh/config`
@@ -407,12 +407,12 @@ title: Basecamps
         <td>
           <div class="actions">
             <Button size="sm" treatment="outlined"
-              disabled={!r.hasKey || busy(r)}
+              disabled={!r.hasKey || busy(r, pressed)}
               loading={pressed[r.name] === 'backup'}
               title={r.hasKey ? 'Take Basecamp\'s own backup now' : 'needs an API key: fli basecamp:key'}
               onclick={() => run(r, 'backup')}>Back up now</Button>
             <Button size="sm" treatment="outlined"
-              disabled={!archived(r) || busy(r)}
+              disabled={!archived(r) || busy(r, pressed)}
               loading={pressed[r.name] === 'download'}
               title={archived(r) ? 'Fetch the newest archive into Local copies, unpacked and checked; takes no backup' : 'no backup that succeeded to fetch'}
               onclick={() => run(r, 'download')}>Download</Button>
@@ -423,12 +423,12 @@ title: Basecamps
               onclick={() => saveArchive(r)}>Save .tar.gz</Button>
 
             <Button size="sm" treatment="outlined"
-              disabled={!setUp(r) || busy(r)}
+              disabled={!setUp(r) || busy(r, pressed)}
               loading={pressed[r.name] === 'setUpB2'}
               title={setUp(r) ? 'Make this Basecamp\'s B2 buckets and keys and point its backups at them' : noSsh(r)}
               onclick={() => ask(r, 'setup')}>Set up B2</Button>
             <Button size="sm" treatment="outlined"
-              disabled={!setUp(r) || busy(r)}
+              disabled={!setUp(r) || busy(r, pressed)}
               loading={pressed[r.name] === 'undoB2'}
               title={setUp(r) ? 'Take the B2 destinations off and delete their keys; the buckets stay' : noSsh(r)}
               onclick={() => ask(r, 'undo')}>Undo B2</Button>
@@ -436,7 +436,7 @@ title: Basecamps
               <ConfirmationPopover inline title={`Restart ${r.name}?`} confirmLabel="Restart" onconfirm={() => run(r, 'restart')}>
                 {#snippet trigger()}
                   <Button size="sm" treatment="outlined" tone="danger"
-                    disabled={busy(r)}
+                    disabled={busy(r, pressed)}
                     loading={pressed[r.name] === 'restart'}
                     title="Restart its API container over ssh">Restart</Button>
                 {/snippet}

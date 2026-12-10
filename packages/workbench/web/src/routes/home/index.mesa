@@ -230,25 +230,26 @@ title: Home
   const money = (n) => n == null ? '—' : `$${n.toFixed(2)}`
   const spentToday = live.reduce((sum, { s }) => sum + (s.spent?.today ?? 0), 0)
 
-  function recentSessions() {
+  function recentSessionsOf(sessions) {
     if (!sessions) return []
     return sessions.projects
       .flatMap(p => p.sessions.map(s => ({ ...s, cwd: p.cwd })))
       .sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))
       .slice(0, SESSIONS)
   }
+  const recentSessions = recentSessionsOf(sessions)
   const tail = (path) => path ? path.split('/').filter(Boolean).slice(-2).join('/') : '—'
-  const pinAt = (cwd) => cwd && pins.find(p => p.path === cwd)
+  const pinAt = (cwd, pins) => cwd && pins.find(p => p.path === cwd)
   const sessionTitle = (s) => s.title || s.firstPrompt || s.sessionId.slice(0, 8)
 
   // Home shows a glance; the Computer screen has the whole list.
   const SERVERS = 6
-  const servers = () => (running?.sessions ?? []).filter(s => s.running)
+  const servers = (running?.sessions ?? []).filter(s => s.running)
   const answering = (r) => r.ports.filter(x => x.answering)
 
-  const unread = () => inbox.rows.filter(isUnread).slice(0, 5)
+  $: unread = inbox.rows.filter(isUnread).slice(0, 5)
 
-  function meters() {
+  function metersOf(quota) {
     if (!quota?.ok) return []
     const q = quota.value
     return [
@@ -256,14 +257,15 @@ title: Home
       { id: 'weekly',  label: 'Weekly', m: q.weekly },
     ].filter(x => x.m).map(x => ({ ...x, pct: Math.round(x.m.utilization) }))
   }
+  const meters = metersOf(quota)
   const STATE_TONE = { ok: 'success', low: 'warning', critical: 'danger' }
-  const homeDisk = () => machine?.disks.find(d => d.home) ?? machine?.disks[0]
+  const homeDisk = machine?.disks.find(d => d.home) ?? machine?.disks[0]
   const days = (seconds) => seconds >= 86400 ? `${Math.floor(seconds / 86400)}d` : `${Math.floor(seconds / 3600)}h`
 
   const meterTone = (pct) => pct >= 90 ? 'danger' : pct >= 70 ? 'warning' : 'success'
 
   // A paper with a next step is one still in flight.
-  const plans = () => (autopilot?.plans.papers ?? []).filter(p => p.next).slice(0, 5)
+  const plans = (autopilot?.plans.papers ?? []).filter(p => p.next).slice(0, 5)
   // Most papers' titles open `Idea — `, which says nothing in a list of them.
   const planTitle = (p) => String(p.title ?? p.id).replace(/^Idea\s+—\s+/, '')
 </script>
@@ -283,10 +285,10 @@ title: Home
   <StatCard label="Working" value={loaded ? busy.length : '…'} tone={busy.length ? 'info' : ''} href="#home-working" />
   <StatCard label="Spent today" value={loaded ? money(spentToday) : '…'} sub="across pinned checkouts" />
   <StatCard label="To rule" value={autopilot ? autopilot.council.decidable : '…'} sub={autopilot ? `${autopilot.council.open} more without options` : ''} href="/atlas/decide/" />
-  {#if homeDisk()}
-    <StatCard label="Disk free" value={bytes(homeDisk().avail)} tone={STATE_TONE[homeDisk().state]} sub={`${homeDisk().pct}% of ${bytes(homeDisk().total)} used`} href="#home-machine" />
+  {#if homeDisk}
+    <StatCard label="Disk free" value={bytes(homeDisk.avail)} tone={STATE_TONE[homeDisk.state]} sub={`${homeDisk.pct}% of ${bytes(homeDisk.total)} used`} href="#home-machine" />
   {/if}
-  {#each meters() as x (x.id)}
+  {#each meters as x (x.id)}
     <StatCard label={`Claude ${x.label}`} value={`${x.pct}%`} tone={meterTone(x.pct)} sub={x.m.resetsAt ? `resets ${ago(x.m.resetsAt)}` : ''} />
   {/each}
 </div>
@@ -366,11 +368,11 @@ title: Home
     <h2><a href="/notifications/">Unread</a></h2>
     {#if inbox.loading && !inbox.rows.length}
       <p class="text-sm text-muted">Reading…</p>
-    {:else if !unread().length}
+    {:else if !unread.length}
       <p class="text-sm text-muted">All caught up.</p>
     {:else}
       <ul class="home-list">
-        {#each unread() as n (n.id)}
+        {#each unread as n (n.id)}
           <li>
             <a href={actionOf(n)?.url ?? '/notifications/'} class="home-row">
               <span class="home-row-main">
@@ -442,12 +444,12 @@ title: Home
       <article class="alert danger"><div class="alert-content">{errors.sessions}</div></article>
     {:else if !sessions}
       <p class="text-sm text-muted">Reading…</p>
-    {:else if !recentSessions().length}
+    {:else if !recentSessions.length}
       <ClaudeIndexBuild onbuilt={loadSessions} />
     {:else}
       <ul class="home-list">
-        {#each recentSessions() as s (s.sessionId)}
-          {@const pin = pinAt(s.cwd)}
+        {#each recentSessions as s (s.sessionId)}
+          {@const pin = pinAt(s.cwd, pins)}
           <li>
             <mesa:element this={pin ? 'a' : 'div'} href={pin ? chatHref(pin.id) : undefined} class="home-row">
               <span class="home-row-main">
@@ -472,11 +474,11 @@ title: Home
       <article class="alert danger"><div class="alert-content">{errors.running}</div></article>
     {:else if !running}
       <p class="text-sm text-muted">Reading…</p>
-    {:else if !servers().length}
+    {:else if !servers.length}
       <p class="text-sm text-muted">No dev server is up.</p>
     {:else}
       <ul class="home-list">
-        {#each servers().slice(0, SERVERS) as r (r.root + (r.worktree ?? '') + r.name)}
+        {#each servers.slice(0, SERVERS) as r (r.root + (r.worktree ?? '') + r.name)}
           <li class="home-row home-server" title={r.root}>
             <Dot tone={r.alive ? 'success' : 'warning'} label={r.alive ? 'alive' : 'ports answer, process gone'} />
             <strong class="home-clip home-server-name">{r.name}</strong>
@@ -489,8 +491,8 @@ title: Home
           </li>
         {/each}
       </ul>
-      {#if servers().length > SERVERS}
-        <a href="/computer/" class="text-sm text-muted">{servers().length - SERVERS} more on Computer</a>
+      {#if servers.length > SERVERS}
+        <a href="/computer/" class="text-sm text-muted">{servers.length - SERVERS} more on Computer</a>
       {/if}
     {/if}
   </section>
@@ -556,10 +558,10 @@ title: Home
         <span>{autopilot.registry.closedToday} closed today</span>
         {#if autopilot.ci}<Badge tone={autopilot.ci.green ? 'success' : 'danger'}>CI {autopilot.ci.verdict}</Badge>{/if}
       </div>
-      {#if plans().length}
+      {#if plans.length}
         <h3 class="text-sm text-muted">Plans in flight</h3>
         <ul class="home-list">
-          {#each plans() as p (p.id)}
+          {#each plans as p (p.id)}
             <li class="home-row">
               <span class="home-row-main">
                 <strong class="home-clip">{planTitle(p)}</strong>

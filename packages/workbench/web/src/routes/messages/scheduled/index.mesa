@@ -30,7 +30,7 @@ title: Scheduled
   ]
   const when = (r) => r.status === 'sent' ? r.sentAt ?? r.sendAt : r.sendAt
   $: parts = SECTIONS.map(g => ({ ...g, rows: lists.scheduled.rows.filter(r => r.status === g.status).slice().sort((a, b) => g.status === 'scheduled' ? String(a.sendAt).localeCompare(String(b.sendAt)) : String(when(b)).localeCompare(String(when(a)))) })).filter(g => g.rows.length)
-  const where = (r) => channelLabel(lists.channels.rows.find(c => c.externalId === r.channelExternalId), people, me()) || '…'
+  const where = (r, channels, people) => channelLabel(channels.find(c => c.externalId === r.channelExternalId), people, me()) || '…'
   const href = (r) => r.rootExternalId ? `/messages/${r.channelExternalId}/?thread=${r.rootExternalId}` : `/messages/${r.channelExternalId}/`
   const flat = (s, n = 240) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 
@@ -61,7 +61,7 @@ title: Scheduled
       {#each g.rows as r (r.id)}
         <article class="card later-row stack gap-xs" data-scheduled-row={r.id} data-scheduled-status={r.status}>
           <div class="cluster gap-xs text-sm text-muted">
-            <a class="later-where" href={href(r)} data-scheduled-where>{where(r)}</a>
+            <a class="later-where" href={href(r)} data-scheduled-where>{where(r, lists.channels.rows, people)}</a>
             {#if r.rootExternalId}<span>· in a thread</span>{/if}
             <span class="cluster gap-2xs" data-scheduled-when><Icon name="clock" /> {minute(when(r))}</span>
           </div>

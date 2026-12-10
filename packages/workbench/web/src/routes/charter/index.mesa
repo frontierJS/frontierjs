@@ -57,7 +57,7 @@ title: Charter
   let fileInput = null
 
   const ACTIVE = ['queued', 'starting', 'running']
-  const liveGoing = () => !!live && ((live.batch?.items ?? []).some(i => ACTIVE.includes(i.state)) || live.recent.some(r => r.state === 'running'))
+  const liveGoing = (live) => !!live && ((live.batch?.items ?? []).some(i => ACTIVE.includes(i.state)) || live.recent.some(r => r.state === 'running'))
 
   // The held run's cases, or with none held the newest day's records.
   const rows = () => !live ? [] : live.batch
@@ -72,7 +72,7 @@ title: Charter
     }
   }
 
-  $.every(POLL, loadLive, { when: liveGoing() })
+  $.every(POLL, loadLive, { when: liveGoing(live) })
 
   function toggle(name, on) {
     picked = on ? [...picked.filter(p => p !== name), name] : picked.filter(p => p !== name)
@@ -116,10 +116,10 @@ title: Charter
 
   const secs  = (ms) => ms ? `${Math.round(ms / 1000)} s` : ''
   const usd   = (n) => n ? `$${n.toFixed(2)}` : ''
-  const cantRun = () => !live?.checkout.ok ? 'no Charter checkout' : !entry ? 'no Basecamp runs Charter'
-    : !entry.hasScopedKey ? 'no run key filed' : !picked.length ? 'pick a case' : liveGoing() ? 'a run is going' : ''
+  const cantRun = !live?.checkout.ok ? 'no Charter checkout' : !entry ? 'no Basecamp runs Charter'
+    : !entry.hasScopedKey ? 'no run key filed' : !picked.length ? 'pick a case' : liveGoing(live) ? 'a run is going' : ''
 
-  const running = () => !!run && !run.exit && !run.error
+  const running = !!run && !run.exit && !run.error
 
   async function load() {
     try {
@@ -142,7 +142,7 @@ title: Charter
     }
   }
 
-  $.every(POLL, poll, { when: running() })
+  $.every(POLL, poll, { when: running })
 
   async function start() {
     starting = true
@@ -156,14 +156,15 @@ title: Charter
     }
   }
 
-  const verdict = () => {
-    if (!run || running()) return null
+  const verdictOf = (run) => {
+    if (!run || running) return null
     if (run.error) return { tone: 'text-danger', text: `Could not start: ${run.error}` }
     if (run.exit.code === 0) return { tone: 'text-success', text: run.argv.includes('--plan') ? 'The plan ran. Nothing changed.' : 'Reinstalled.' }
     return { tone: 'text-danger', text: `Exited with ${run.exit.code ?? run.exit.signal}. Read the log above.` }
   }
+  const verdict = verdictOf(run)
 
-  const why = () => !entry.host ? 'needs an ssh Host' : !entry.hasKey ? 'needs an admin API key: fli basecamp:key' : ''
+  const why = !entry ? '' : !entry.host ? 'needs an ssh Host' : !entry.hasKey ? 'needs an admin API key: fli basecamp:key' : ''
 
   load()
   poll()
@@ -220,7 +221,7 @@ title: Charter
       <Checkbox id="reinstall-plan" label="Plan only (--plan)" checked={plan} onchange={(v) => { plan = v }}
         description="Read the box and print the run; nothing is backed up or changed." />
       <div class="surface-footer">
-        {#if why()}<span class="text-sm text-muted">{why()}</span>{/if}
+        {#if why}<span class="text-sm text-muted">{why}</span>{/if}
         <ConfirmationPopover title={plan ? `Plan a reinstall of ${(entry, entry.name)}?` : `Reinstall ${(entry, entry.name)}?`}
           message={plan ? 'Nothing changes.' : mode === 'fresh'
             ? 'Basecamp is backed up, retired and installed empty. Every App it held is forgotten and the run key stops working.'
@@ -228,8 +229,8 @@ title: Charter
           confirmLabel={plan ? 'Plan' : 'Reinstall'} tone={plan ? 'primary' : 'danger'} onconfirm={start}>
           {#snippet trigger()}
             <Button id="reinstall-start" tone={plan ? 'primary' : 'danger'}
-              disabled={(entry, starting, run, !!why() || starting || running())} loading={starting}
-              title={why()}>{plan ? 'Plan the reinstall' : 'Reinstall'}</Button>
+              disabled={!!why || starting || running} loading={starting}
+              title={why}>{plan ? 'Plan the reinstall' : 'Reinstall'}</Button>
           {/snippet}
         </ConfirmationPopover>
       </div>
@@ -243,12 +244,12 @@ title: Charter
       <h2 class="h5">{run.name}</h2>
       <code class="text-sm charter-meta">{run.argv.join(' ')}</code>
     </div>
-    <pre id="reinstall-log" class="code charter-log"><code>{run.lines.join('\n') || ((run.exit, run.error, running()) ? 'Started, no output yet…' : '')}</code></pre>
-    {#if (run.exit, run.error, running())}
+    <pre id="reinstall-log" class="code charter-log"><code>{run.lines.join('\n') || (running ? 'Started, no output yet…' : '')}</code></pre>
+    {#if running}
       <div class="text-sm text-muted">Running, pid {run.pid}. This page keeps reading the log.</div>
     {/if}
-    {#if (run.exit, run.error, verdict())}
-      <div class={`text-sm ${verdict().tone}`} data-verdict>{verdict().text}</div>
+    {#if verdict}
+      <div class={`text-sm ${verdict.tone}`} data-verdict>{verdict.text}</div>
     {/if}
   </section>
 {/if}
@@ -293,13 +294,13 @@ title: Charter
       <Select id="charter-when-done" label="When a case is done" placeholder="" options={WHEN_DONE} bind:value={whenDone} />
 
       <div class="surface-footer">
-        {#if (live, entry, picked, cantRun())}<span class="text-sm text-muted">{cantRun()}</span>{/if}
+        {#if cantRun}<span class="text-sm text-muted">{cantRun}</span>{/if}
         <ConfirmationPopover title={`Run ${(picked, picked.length)} case${picked.length === 1 ? '' : 's'} on ${(entry, entry?.name)}?`}
           message={`One at a time, each is generated, given its feature, deployed to ${entry?.name} under the run key and used — about $1.50 and 10 minutes of model time a case. ${whenDone === 'keep' ? 'Each App is left standing.' : 'Each App is destroyed when done.'}`}
           confirmLabel="Run" tone="primary" onconfirm={launch}>
           {#snippet trigger()}
             <Button id="charter-run-start" tone="primary" loading={launching}
-              disabled={(live, entry, picked, launching, launching || !!cantRun())} title={(live, entry, picked, cantRun())}>Run</Button>
+              disabled={launching || !!cantRun} title={cantRun}>Run</Button>
           {/snippet}
         </ConfirmationPopover>
       </div>
@@ -360,7 +361,7 @@ title: Charter
                 message="Charter's clean stage removes its Domains, the App, its project and its data, then checks nothing else on the box changed."
                 confirmLabel="Delete" tone="danger" onconfirm={() => removeApp(k)}>
                 {#snippet trigger()}
-                  <Button size="sm" tone="danger" treatment="outlined" disabled={(live, liveGoing())}>Delete</Button>
+                  <Button size="sm" tone="danger" treatment="outlined" disabled={liveGoing(live)}>Delete</Button>
                 {/snippet}
               </ConfirmationPopover>
             </div>

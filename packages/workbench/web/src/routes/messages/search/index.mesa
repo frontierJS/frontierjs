@@ -48,7 +48,7 @@ title: Search
   $: shown = order.filter(id => byId.has(id)).map(id => byId.get(id))
 
   const refine = () => { const t = words.trim(); goto(t ? `/messages/search/?q=${encodeURIComponent(t)}` : '/messages/search/') }
-  const where = (p) => channelLabel(lists.channels.rows.find(c => c.externalId === p.channelExternalId), people, me()) || '…'
+  const where = (p, channels, people) => channelLabel(channels.find(c => c.externalId === p.channelExternalId), people, me()) || '…'
   const href = (p) => p.rootExternalId ? `/messages/${p.channelExternalId}/?thread=${p.rootExternalId}` : `/messages/${p.channelExternalId}/`
 </script>
 
@@ -68,7 +68,7 @@ title: Search
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
   {#each shown as p (p.externalId)}
     <section class="search-item stack gap-2xs" data-search-row={p.externalId}>
-      <a class="text-sm search-jump" href={href(p)} data-search-jump>{where(p)} <Icon name="external" /></a>
+      <a class="text-sm search-jump" href={href(p)} data-search-jump>{where(p, lists.channels.rows, people)} <Icon name="external" /></a>
       <PostItem post={p} {people} />
     </section>
   {:else}

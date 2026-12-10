@@ -32,7 +32,7 @@ title: Restore drill
   let error     = null
   let starting  = null
 
-  const going = () => !!view?.drills[0] && ACTIVE.includes(view.drills[0].state)
+  const going = (v) => !!v?.drills[0] && ACTIVE.includes(v.drills[0].state)
 
   async function load() {
     try {
@@ -43,7 +43,7 @@ title: Restore drill
     }
   }
 
-  $.every(POLL, load, { when: going() })
+  $.every(POLL, load, { when: going(view) })
 
   async function loadFleet() {
     try {
@@ -67,9 +67,9 @@ title: Restore drill
 
   const secs     = (ms) => ms ? `${Math.round(ms / 1000)} s` : ''
   const names    = () => (fleet?.apps ?? []).map(a => a.hostnames[0] ?? a.name).join(', ') || 'the Apps it manages'
-  const blocked  = () => !view?.basecamp ? 'no Basecamp runs Charter' : !view.basecamp.host ? 'needs an ssh Host'
-    : !view.basecamp.hasKey ? 'needs an admin API key' : going() ? 'a drill is going' : ''
-  const realWhy  = () => blocked() || (view?.gate.length ? 'this commit cannot deploy' : '')
+  const blocked  = !view?.basecamp ? 'no Basecamp runs Charter' : !view.basecamp.host ? 'needs an ssh Host'
+    : !view.basecamp.hasKey ? 'needs an admin API key' : going(view) ? 'a drill is going' : ''
+  const realWhy  = (blocked, view) => blocked || (view?.gate.length ? 'this commit cannot deploy' : '')
   const realText = () => `${view?.basecamp?.name} is backed up, retired and restored from that backup. ${names()} should keep serving, but have no hub during the run, and a failed run leaves them unmanaged until it is repaired.${view?.sample ? ` ${view.sample.appName} is stopped and overwritten from its own backup.` : ' No App is left standing, so the App data check is skipped.'}`
 
   load()
@@ -112,19 +112,19 @@ title: Restore drill
       </article>
     {/if}
     <div class="surface-footer">
-      {#if (view, blocked())}<span class="text-sm text-muted">{blocked()}</span>{/if}
+      {#if blocked}<span class="text-sm text-muted">{blocked}</span>{/if}
       <ConfirmationPopover title={`Rehearse on ${view.basecamp.name}?`} message="Reads the box and plans the reinstall. Nothing changes."
         confirmLabel="Rehearse" tone="primary" onconfirm={() => start('rehearse')}>
         {#snippet trigger()}
           <Button id="drill-rehearse" tone="primary" loading={starting === 'rehearse'}
-            disabled={(view, starting, !!starting || !!blocked())}>Rehearse</Button>
+            disabled={!!starting || !!blocked}>Rehearse</Button>
         {/snippet}
       </ConfirmationPopover>
       <ConfirmationPopover title={`Run the real drill on ${view.basecamp.name}?`} message={(view, fleet, realText())}
         confirmLabel="Run it" tone="danger" onconfirm={() => start('real')}>
         {#snippet trigger()}
           <Button id="drill-real" tone="danger" treatment="outlined" loading={starting === 'real'}
-            disabled={(view, starting, !!starting || !!realWhy())} title={(view, realWhy())}>Run for real</Button>
+            disabled={!!starting || !!realWhy(blocked, view)} title={realWhy(blocked, view)}>Run for real</Button>
         {/snippet}
       </ConfirmationPopover>
     </div>

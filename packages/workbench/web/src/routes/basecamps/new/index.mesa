@@ -70,15 +70,15 @@ title: New Basecamp
 
   const firstLabel = () => domain.trim().split('.')[0]
   const boxName    = () => name.trim() || firstLabel()
-  const running    = () => !!run && !run.exit && !run.error
-  const ready      = () => !!domain.trim() && !!boxName() && !!profile && !starting && !running()
-  const formShown  = () => !run || (again && !running())
+  const running    = !!run && !run.exit && !run.error
+  const ready      = !!domain.trim() && !!boxName() && !!profile && !starting && !running
+  const formShown  = (running) => !run || (again && !running)
   const isDry      = () => !!run && run.argv.includes('--dry')
   const failed     = () => !!run && (!!run.error || (!!run.exit && run.exit.code !== 0))
   const argOf      = (flag) => { const i = run.argv.indexOf(flag); return i < 0 ? '' : run.argv[i + 1] }
   // A create that bought its box and failed after names the install that
   // finishes it; the API reads it off the log (`resume`, FJS-4206).
-  const resumeBox  = () => (!!run && !running() && run.resume?.[2]) || ''
+  const resumeBox  = (running) => (!!run && !running && run.resume?.[2]) || ''
   const installed  = () => !!run && run.argv[1] === 'basecamp:install' && run.exit?.code === 0
   const keyLine    = () => `fli basecamp:key --server ${run.argv[2]} --basecamp ${run.name} --domain ${argOf('--domain')}`
 
@@ -97,7 +97,7 @@ title: New Basecamp
     }
   }
 
-  $.every(POLL, poll, { when: running() })
+  $.every(POLL, poll, { when: running })
 
   async function start() {
     starting = true
@@ -148,14 +148,15 @@ title: New Basecamp
     return seen.length ? `s${seen[seen.length - 1].n}` : 'check'
   }
 
-  const verdict = () => {
-    if (!run || running()) return null
+  const verdictOf = (run, now) => {
+    if (!run || running) return null
     if (run.error) return { tone: 'text-danger', text: `Could not start: ${run.error}` }
     if (installed()) return { tone: 'text-success', text: `Installed in ${elapsed()}. Its API key, so Basecamps lists it, is a terminal's: ${keyLine()}` }
     if (run.exit.code === 0) return { tone: 'text-success', text: isDry() ? 'The plan ran. Nothing was bought.' : `Done in ${elapsed()}.` }
-    if (resumeBox()) return { tone: 'text-danger', text: `Exited with ${run.exit.code ?? run.exit.signal} after the box was bought. Fix what the log says, then install on ${resumeBox()}; a new create is refused while it stands bare.` }
+    if (resumeBox(running)) return { tone: 'text-danger', text: `Exited with ${run.exit.code ?? run.exit.signal} after the box was bought. Fix what the log says, then install on ${resumeBox(running)}; a new create is refused while it stands bare.` }
     return { tone: 'text-danger', text: `Exited with ${run.exit.code ?? run.exit.signal}. The log below says why.` }
   }
+  const verdict = verdictOf(run, now)
 
   poll()
   loadProfiles()
@@ -168,7 +169,7 @@ title: New Basecamp
   </span>
 </div>
 
-{#if (run, again, formShown())}
+{#if (run, again, formShown(running))}
   <form class="stack" id="basecamps-new" onsubmit={(e) => e.preventDefault()}>
     <div class="grid" style="--grid-min: 14rem; gap: var(--space-md)">
       <Input id="new-domain" label="Domain" placeholder="ops.example.com" bind:value={domain} />
@@ -203,7 +204,7 @@ title: New Basecamp
         message={dry ? 'Nothing is bought.' : 'The cloud bills this box from now. Undo it with fli server:destroy from a terminal.'}
         confirmLabel={dry ? 'Plan' : 'Buy the box'} tone={dry ? 'primary' : 'danger'} onconfirm={start}>
         {#snippet trigger()}
-          <Button id="new-start" disabled={(domain, name, starting, run, !ready())} loading={starting}>{dry ? 'Plan a Basecamp' : 'Create the Basecamp'}</Button>
+          <Button id="new-start" disabled={!ready} loading={starting}>{dry ? 'Plan a Basecamp' : 'Create the Basecamp'}</Button>
         {/snippet}
       </ConfirmationPopover>
     </div>
@@ -218,15 +219,15 @@ title: New Basecamp
         <div class="text-sm text-muted">{(run, argOf('--domain'))}{(run, isDry()) ? ' · plan only' : ''} · {(run, now, elapsed())}</div>
       </div>
       <span class="cluster">
-        {#if (run, again, resumeBox() && !again)}
-          <ConfirmationPopover title={`Install Basecamp on ${(run, resumeBox())}?`}
+        {#if (run, again, resumeBox(running) && !again)}
+          <ConfirmationPopover title={`Install Basecamp on ${(run, resumeBox(running))}?`}
             message={(run, run.resume.join(' '))} confirmLabel="Install" tone="primary" onconfirm={resume}>
             {#snippet trigger()}
-              <Button id="new-resume" loading={starting} disabled={starting}>Install on {(run, resumeBox())}</Button>
+              <Button id="new-resume" loading={starting} disabled={starting}>Install on {(run, resumeBox(running))}</Button>
             {/snippet}
           </ConfirmationPopover>
         {/if}
-        {#if (run, again, !running() && !again)}
+        {#if !running && !again}
           <Button id="new-again" treatment="outlined" onclick={() => { again = true }}>Create another</Button>
         {/if}
       </span>
@@ -237,7 +238,7 @@ title: New Basecamp
     {:else}
       <Steps id="new-steps" orientation="vertical" label="Create stages" steps={(run, steps())} currentStep={(run, current())}>
         {#snippet marker(step, status)}
-          {#if status === 'active' && (run, running())}
+          {#if status === 'active' && running}
             <Spinner size="xs" label={step.label} />
           {:else if status === 'active' && (run, failed())}
             <span aria-label="failed">✕</span>
@@ -250,14 +251,14 @@ title: New Basecamp
       </Steps>
     {/if}
 
-    {#if (run, verdict())}
-      <div class={`text-sm ${verdict().tone}`} data-verdict>{verdict().text}</div>
+    {#if verdict}
+      <div class={`text-sm ${verdict.tone}`} data-verdict>{verdict.text}</div>
     {/if}
 
     <details id="new-details" open={(run, failed() || isDry())}>
       <summary class="text-sm text-muted">Full log</summary>
-      <div class="text-sm text-muted" id="new-argv">{(run, fliPrefix(run.profile))}{run.argv.join(' ')}{(run, running()) ? ` · pid ${run.pid}` : ''}</div>
-      <pre id="new-log" class="text-sm">{run.lines.join('\n') || ((run.exit, run.error, running()) ? 'Started, no output yet…' : '')}</pre>
+      <div class="text-sm text-muted" id="new-argv">{(run, fliPrefix(run.profile))}{run.argv.join(' ')}{running ? ` · pid ${run.pid}` : ''}</div>
+      <pre id="new-log" class="text-sm">{run.lines.join('\n') || (running ? 'Started, no output yet…' : '')}</pre>
     </details>
   </section>
 {/if}

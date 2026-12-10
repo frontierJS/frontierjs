@@ -108,17 +108,17 @@ title: Local repositories
   }
   document.addEventListener('visibilitychange', reread)
   $.onDestroy(() => document.removeEventListener('visibilitychange', reread))
-  function launcher(id, kind) {
+  function launcher(id, kind, rowsOf) {
     const rows = (rowsOf[id] ?? []).filter(r => r.kind === kind)
     return rows.find(r => r.dir === '.') ?? (rows.length === 1 ? rows[0] : null)
   }
   /** Started from the workbench and still up: only this one can be stopped here. */
-  const runOf = (id, row) => (runsOf[id] ?? []).find(r => r.id === row.id && r.running)
+  const runOf = (id, row, runsOf) => (runsOf[id] ?? []).find(r => r.id === row.id && r.running)
   // web before site; the API is never the page a person opens.
   const pageIn = (ports = []) => ports.find(s => s.label === 'web') ?? ports.find(s => s.label === 'site')
     ?? ports.find(s => s.label !== 'API')
-  const pageOf = (id, row) => pageIn(launcher(id, row.kind)?.served)
-  const isUp   = (id, row) => row.kind === 'app' ? !!pageOf(id, row) : !!runOf(id, row)
+  const pageOf = (id, row, rowsOf) => pageIn(launcher(id, row.kind, rowsOf)?.served)
+  const isUp   = (id, row, rowsOf, runsOf) => row.kind === 'app' ? !!pageOf(id, row, rowsOf) : !!runOf(id, row, runsOf)
 
   async function refreshRuns() {
     try {
@@ -130,7 +130,7 @@ title: Local repositories
   // The tab opens on the click, since one opened after a wait is a popup the
   // browser blocks; it is pointed at the page once the server answers.
   async function launch(p, row) {
-    const up = row.kind === 'app' && pageOf(p.id, row)
+    const up = row.kind === 'app' && pageOf(p.id, row, rowsOf)
     if (up) { window.open(`http://localhost:${up.port}/`, '_blank', 'noopener'); return }
     // Null where the browser blocked it; the button then reads Open dev, and
     // that click is a fresh gesture.
@@ -139,7 +139,7 @@ title: Local repositories
     runWait = { ...runWait, [key]: true }
     error = null
     try {
-      if (!runOf(p.id, row)) await workbench.service.invoke('run', p.id, { row: row.id })
+      if (!runOf(p.id, row, runsOf)) await workbench.service.invoke('run', p.id, { row: row.id })
       runsOf = { ...runsOf, [p.id]: [...(runsOf[p.id] ?? []).filter(r => r.id !== row.id), { id: row.id, running: true, ports: [] }] }
       if (row.kind === 'app') {
         const page = await servedPage(p.id, row)
@@ -160,7 +160,7 @@ title: Local repositories
     for (let i = 0; i < 5; i++) {
       await $.sleep(1000)
       await refreshRuns()
-      if (!runOf(id, row)) return false
+      if (!runOf(id, row, runsOf)) return false
     }
     return true
   }
@@ -170,11 +170,11 @@ title: Local repositories
     for (let i = 0; i < 60; i++) {
       const [rows] = await Promise.all([rowsFor(id), refreshRuns()])
       rowsOf = { ...rowsOf, [id]: rows }
-      const page = pageOf(id, row)
+      const page = pageOf(id, row, rowsOf)
       if (page) {
         try { await fetch(`http://localhost:${page.port}/`, { mode: 'no-cors' }); return page } catch {}
       }
-      if (!runOf(id, row)) return null
+      if (!runOf(id, row, runsOf)) return null
       await $.sleep(1000)
     }
     return null
@@ -196,7 +196,7 @@ title: Local repositories
     for (let i = 0; i < 10; i++) {
       const [rows] = await Promise.all([rowsFor(p.id), refreshRuns()])
       rowsOf = { ...rowsOf, [p.id]: rows }
-      if (!isUp(p.id, row)) return
+      if (!isUp(p.id, row, rowsOf, runsOf)) return
       await $.sleep(500)
     }
   }
@@ -296,22 +296,22 @@ title: Local repositories
               </span>
               <span class="text-sm text-muted">{t.repo.lastCommitAt ? ago(t.repo.lastCommitAt) : 'no commits'}</span>
             {/if}
-            {#if !t.pin.missing || launcher(t.pin.id, 'app') || launcher(t.pin.id, 'desktop')}
+            {#if !t.pin.missing || launcher(t.pin.id, 'app', rowsOf) || launcher(t.pin.id, 'desktop', rowsOf)}
               <span class="local-repos-tile-run" role="group" aria-label={`Run ${t.pin.name}`}>
                 {#if !t.pin.missing}
                   <Button size="xs" treatment="outlined" id={`local-repos-open-${t.pin.id}`}
                           title={`Open ${tilde(t.pin.path)} in Lathe`} onclick={() => openInLathe(t.pin)}>Open</Button>
                 {/if}
-                {#each [launcher(t.pin.id, 'app'), launcher(t.pin.id, 'desktop')].filter(Boolean) as row (row.id)}
-                  <Button size="xs" treatment="outlined" tone={isUp(t.pin.id, row) ? 'success' : undefined}
-                          disabled={runWait[`${t.pin.id} ${row.id}`] || (row.kind === 'desktop' && isUp(t.pin.id, row))}
-                          title={isUp(t.pin.id, row) && row.kind === 'app' ? `localhost:${pageOf(t.pin.id, row).port}` : row.start}
+                {#each [launcher(t.pin.id, 'app', rowsOf), launcher(t.pin.id, 'desktop', rowsOf)].filter(Boolean) as row (row.id)}
+                  <Button size="xs" treatment="outlined" tone={isUp(t.pin.id, row, rowsOf, runsOf) ? 'success' : undefined}
+                          disabled={runWait[`${t.pin.id} ${row.id}`] || (row.kind === 'desktop' && isUp(t.pin.id, row, rowsOf, runsOf))}
+                          title={isUp(t.pin.id, row, rowsOf, runsOf) && row.kind === 'app' ? `localhost:${pageOf(t.pin.id, row, rowsOf).port}` : row.start}
                           onclick={() => launch(t.pin, row)}>
                     {runWait[`${t.pin.id} ${row.id}`] ? 'Starting…'
-                      : row.kind === 'app' ? (isUp(t.pin.id, row) ? 'Open dev ↗' : '▶ Dev')
-                      : (isUp(t.pin.id, row) ? 'Desktop open' : '▶ Desktop')}
+                      : row.kind === 'app' ? (isUp(t.pin.id, row, rowsOf, runsOf) ? 'Open dev ↗' : '▶ Dev')
+                      : (isUp(t.pin.id, row, rowsOf, runsOf) ? 'Desktop open' : '▶ Desktop')}
                   </Button>
-                  {#if runOf(t.pin.id, row)}
+                  {#if runOf(t.pin.id, row, runsOf)}
                     <Button size="xs" treatment="outlined" tone="danger" square
                             aria-label={`Stop ${row.start} in ${t.pin.name}`}
                             onclick={() => halt(t.pin, row)}>■</Button>

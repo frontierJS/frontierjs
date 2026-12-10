@@ -41,7 +41,7 @@ title: Catch-up
   async function passed(g) {
     try { g.rootExternalId ? await readThread(g.rootExternalId) : await markRead(g.channelExternalId) } catch (e) { error = e.message }
   }
-  const labelOf = (g) => channelLabel(lists.channels.rows.find(c => c.externalId === g.channelExternalId), people, me()) || '…'
+  const labelOf = (g, channels, people) => channelLabel(channels.find(c => c.externalId === g.channelExternalId), people, me()) || '…'
 </script>
 
 <header class="catchup-head">
@@ -58,7 +58,7 @@ title: Catch-up
 
   {#key round}
     {#each groups as g (g.key)}
-      <CatchUpGroup group={g} label={labelOf(g)} {people} onpassed={passed} />
+      <CatchUpGroup group={g} label={labelOf(g, lists.channels.rows, people)} {people} onpassed={passed} />
     {:else}
       {#if ready}<p class="text-sm text-muted" data-catchup-empty>You are all caught up.</p>{/if}
     {/each}
