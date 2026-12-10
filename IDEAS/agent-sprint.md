@@ -165,6 +165,10 @@ Done when: each stream's `Done when` below holds on its branch and the owner has
   `bun run test` in mesa and sierra, the plan's Phase 0 diff, and no `WATCHED_CALLS` left
   under `packages/mesa/src`; the owner merges that alone. Then 3.2, Phase 4 (4.1–4.7,
   of which the port already carries part of 4.1), then Phase 5.
+  2026-12-09: the port is on `sprint/reactivity` (`a259f83f4`, `9dcdac83d`) and proved on
+  mesa's and sierra's whole scripts and `example`'s `verify`; `FJS-D2510` gave the
+  in-place-mutation warning one owner. The owner merges it now (Q10). Phase 4 then takes
+  workbench and basecamp first, where the bindings Q10 counts are, before 3.2.
   Done when: the plan's Phase 4 and 5 lines — Phase 0's diff empty, `fli done` clear,
   `doc-audit` clean — plus `bun run test` in sierra and `example`'s `verify`.
 - [ ] 1.2 compiler-tests — rewrite the substring assertions on compiler output as behavior
@@ -292,3 +296,16 @@ Done when: `fli done` clear on `main`, `fli ci` green, every source plan's boxes
   - **C** — now, from `main`, as `FJS-D2503` says; the owner resolves the conflicts.
   - **Recommend A** — behavior tests written against the old rule would be rewritten
     twice, and a stacked branch fixes the owner's merge order.
+- ~~**Q10 — Whether the port merges before Phase 4.**~~ **Answered 2026-12-10 (`FJS-D2511`): C — the owner merges the port now, as `FJS-D2509` says, and compiler-tests cuts from `main`. The workbench and basecamp bindings above are stale on `main` until Phase 4 lands; the compiler warns at each site.** The port is proved on mesa's and
+  sierra's scripts and `example`'s `verify` (2026-12-09), and its corpus check still lists
+  63 bindings that go static and 289 that lose a trigger until reactivity's Phase 4
+  migrates them: 50 and 231 in workbench, 10 and 38 in basecamp.
+  - **A** — reactivity stays on its branch through Phase 4 and merges then; compiler-tests
+    cuts from the port commit on `sprint/reactivity` now. Amends `FJS-D2509`.
+  - **B** — reactivity stays on its branch through Phase 4, and compiler-tests waits for
+    that merge.
+  - **C** — the owner merges the port now, as `FJS-D2509` says, and compiler-tests cuts from
+    `main`. The workbench and basecamp bindings above are stale on `main` until Phase 4
+    lands; the compiler warns at each site.
+  - **Recommend A** — nothing on `main` goes stale, and what the compiler emits is settled
+    by the port, so compiler-tests loses nothing by stacking.

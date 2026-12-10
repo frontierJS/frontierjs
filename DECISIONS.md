@@ -18994,6 +18994,12 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2511"></a>2026-12-10 · `FJS-D2511` — Q10 — Whether the port merges before Phase 4 — The owner merges the port now, as `FJS-D2509` says, and compiler-tests cuts from `main`. The workbench and basecamp bindings above are stale on `main` until Phase 4 lands; the compiler warns at each site.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **C** was picked over **A** (reactivity stays on its branch through Phase 4 and merges then; compiler-tests cuts from the port commit on `sprint/reactivity` now. Amends `FJS-D2509`), **B** (reactivity stays on its branch through Phase 4, and compiler-tests waits for that merge).
+
+Against the recommendation (**A**): the owner picked it in session, 2026-12-09, without giving a reason; the cost C names is accepted, and Phase 4 starts with workbench and basecamp so it is short-lived.
+
 ### <a id="fjs-d2509"></a>2026-12-10 · `FJS-D2509` — Q9 — When compiler-tests starts — After the owner merges the port to `main`; Wave A opens with reactivity, studio and connectors. This amends `FJS-D2503`'s first three.
 
 Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **A** was picked over **B** (stacked on `sprint/reactivity` once the port run is verified), **C** (now, from `main`, as `FJS-D2503` says; the owner resolves the conflicts).
