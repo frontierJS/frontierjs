@@ -7,6 +7,7 @@
   import { capture } from '../../resources/Capture.mesa'
   import { toasts }  from '@frontierjs/ui/stores/toastStore'
   import { at }      from '@frontierjs/mesa/browser'
+  import Icon        from '../Icon.mesa'
   import { captureImageUrl, captureMediaUrl, copyImage, fileSize } from '../../lib/capture-files.js'
 
   export let file = null          // a row of the service's `files`
@@ -97,18 +98,21 @@
       </p>
     {/if}
 
-    <div class="cluster">
-      <button type="button" class="btn outlined sm" onclick={open} disabled={!!busy} data-testid="open">Open</button>
-      <button type="button" class="btn outlined sm" onclick={reveal} disabled={!!busy} data-testid="reveal">Show in folder</button>
-      <button type="button" class="btn outlined sm" onclick={share} disabled={!!busy} data-testid="share">{busy === 'share' ? 'Sharing…' : 'Share'}</button>
-      {#if file.kind === 'image'}
-        <button type="button" class="btn outlined sm" onclick={copy} disabled={!!busy || failed} data-testid="copy">{copied ? 'Copied' : 'Copy'}</button>
-      {/if}
+    <div class="actions" role="group" aria-label={`Actions for ${file.name}`}>
       {#if confirming}
-        <button type="button" class="btn danger sm" onclick={remove} disabled={!!busy} data-testid="confirm-delete">Delete for good</button>
-        <button type="button" class="btn outlined sm" onclick={() => (confirming = false)} disabled={!!busy}>Keep it</button>
+        <span class="text-sm text-muted">Delete this file?</span>
+        <span class="push"></span>
+        <button type="button" class="btn ghost sm" onclick={() => (confirming = false)} disabled={!!busy}>Keep</button>
+        <button type="button" class="btn danger sm" onclick={remove} disabled={!!busy} aria-busy={busy === 'removeFile' ? 'true' : null} data-testid="confirm-delete">Delete</button>
       {:else}
-        <button type="button" class="btn outlined danger sm" onclick={() => (confirming = true)} disabled={!!busy} data-testid="delete">Delete</button>
+        <button type="button" class="btn ghost sm square" onclick={open} disabled={!!busy} aria-busy={busy === 'open' ? 'true' : null} aria-label="Open" title="Open" data-testid="open"><Icon name="external" /></button>
+        <button type="button" class="btn ghost sm square" onclick={reveal} disabled={!!busy} aria-busy={busy === 'reveal' ? 'true' : null} aria-label="Show in folder" title="Show in folder" data-testid="reveal"><Icon name="folder" /></button>
+        <button type="button" class="btn ghost sm square" onclick={share} disabled={!!busy} aria-busy={busy === 'share' ? 'true' : null} aria-label="Share" title="Share a link" data-testid="share"><Icon name="share" /></button>
+        {#if file.kind === 'image'}
+          <button type="button" class="btn ghost sm square" class:success={copied} onclick={copy} disabled={!!busy || failed} aria-label={copied ? 'Copied' : 'Copy image'} title={copied ? 'Copied' : 'Copy image'} data-testid="copy"><Icon name={copied ? 'check' : 'copy'} /></button>
+        {/if}
+        <span class="push"></span>
+        <button type="button" class="btn ghost danger sm square" onclick={() => (confirming = true)} disabled={!!busy} aria-label="Delete" title="Delete" data-testid="delete"><Icon name="trash" /></button>
       {/if}
     </div>
   </article>
@@ -120,5 +124,9 @@
   .media { display: flex; align-items: center; justify-content: center; min-block-size: var(--space-4xl); }
   .name { margin: 0; overflow-wrap: anywhere; }
   .transcript { margin: 0; white-space: pre-wrap; max-block-size: calc(var(--space-4xl) * 3); overflow: auto; background: var(--surface-sunken); padding: var(--space-sm); border-radius: var(--card-radius); }
+  /* The confirm buttons keep the icon row's height, so the card does not jump when Delete is pressed. */
+  .actions { display: flex; align-items: center; gap: var(--space-3xs); min-block-size: 2rem; }
+  .actions .btn:not(.square) { padding-block: 0.3em; }
+  .push { flex: 1; }
   .link-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin: 0; overflow-wrap: anywhere; }
 </style>

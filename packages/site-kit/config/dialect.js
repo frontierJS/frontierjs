@@ -17,10 +17,12 @@ import rehypeProse from './prose.js'
 
 /** Every class a selector in `css` names, read loosely: a false extra is harmless here. */
 export function classesIn(css) {
+  // Strings go before urls: a quoted SVG data URI holds `)` and quotes, and cut at its
+  // first `)` it leaves a stray quote that pairs with every string after it.
   const bare = css
     .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/url\([^)]*\)/g, '')
     .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '')
+    .replace(/url\([^)]*\)/g, '')
   return new Set([...bare.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]))
 }
 

@@ -32,7 +32,7 @@
 ## 2026-11-13 — a quote can name its element (`FJS-D2127`)
 
 - **`> [.checklist]`** as a quote's first line makes the quote `<div class="checklist">`, and the line is dropped. `> [section#faq.wide] Title` gives `<section id="faq" class="wide" title="Title">`. Any lowercase tag works. A capitalized word, or a bracket that is not `tag#id.class` (`[Note]`, `[!NOTE]`), stays a quote.
-- **`> [memo] ### Question`** or **`> [memo][### Question]`** gives `<details>` with the question as its `<summary>`.
+- **`> [memo] ### Question`** or **`> [memo][### Question]`** gives `<details>` with the question as its `<summary>`. `> [memo.open]` renders it expanded (`<details open>`); on a memo `open` is that attribute, not a class (`FJS-D2521`).
 - A decorator's class words are checked at build like a divider's: a class no stylesheet defines stops `site-kit build`.
 - A task-list checkbox (`- [ ] item`) carries `aria-label` with its item's words.
 

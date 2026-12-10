@@ -325,7 +325,7 @@ export const SKIP_LINK_GUARD_CSS =
  */
 export function documentParts({
   lang = '', htmlClass = '',
-  meta = [], links = [], jsonLd = [], bodyClass = '', bodyAttrs = {}, head = '', bodyEnd = '',
+  meta = [], links = [], jsonLd = [], bodyClass = '', bodyAttrs = {}, head = '', bodyEnd = '', scripts = [],
 } = {}) {
   const metaTags = (meta ?? []).map((m) => `\n  <meta${attrs(m)}>`).join('')
   const relTags = (links ?? []).map((l) => `\n  <link${attrs(l)}>`).join('')
@@ -336,6 +336,14 @@ export function documentParts({
   const ldTags = [].concat(jsonLd ?? [])
     .map((d) => `\n  <script type="application/ld+json">${JSON.stringify(d).replace(/</g, '\\u003c')}</script>`)
     .join('')
+
+  // A page's own script (FJS-D2522), after the site's bodyEnd. Its attributes are escaped like
+  // meta's; an inline body ends at the first `</script` and `<!--` changes how the parser reads
+  // the rest, so both are broken with a backslash, which a script's string or regex still reads.
+  const scriptTags = [].concat(scripts ?? []).map(({ text, ...rest }) => {
+    const body = text ? String(text).replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--') : ''
+    return `\n<script${attrs(rest)}>${body}</script>`
+  }).join('')
 
   // The theme class belongs on <html> and not on <body>, because that is where
   // the switcher writes it — `theme/index.js` says why the element is not a
@@ -350,7 +358,7 @@ export function documentParts({
     tags: metaTags + relTags + ldTags,
     head: head ? `\n  ${head}` : '',
     bodyAttr: (bodyClass ? ` class="${esc(bodyClass)}"` : '') + attrs(bodyAttrs),
-    bodyEnd: bodyEnd ? `\n${bodyEnd}` : '',
+    bodyEnd: (bodyEnd ? `\n${bodyEnd}` : '') + scriptTags,
   }
 }
 
@@ -422,10 +430,10 @@ export function sheetFile(prefix, css) {
 export function wrapDocument(bodyHTML, {
   title, description, css, styles, lang = DEFAULT_LANG, stylesheets = [],
   bodyClass = '', htmlClass = '',
-  meta = [], links = [], jsonLd = [], bodyAttrs = {}, head = '', bodyEnd = '',
+  meta = [], links = [], jsonLd = [], bodyAttrs = {}, head = '', bodyEnd = '', scripts = [],
   hydrateJson = null, base = '/', sheets = new Map(),
 } = {}) {
-  const parts = documentParts({ lang, htmlClass, meta, links, jsonLd, bodyClass, bodyAttrs, head, bodyEnd })
+  const parts = documentParts({ lang, htmlClass, meta, links, jsonLd, bodyClass, bodyAttrs, head, bodyEnd, scripts })
   // The guard rides with the link it hides: an app loading no `a11y.css` has
   // nothing else keeping the link off-screen, and first in <head> keeps its
   // layer the lowest.
@@ -827,6 +835,7 @@ export async function prerenderRoutes(opts) {
         meta:    meta.concat(defaults.meta),
         links:   links.concat(defaults.links),
         jsonLd:  [].concat(docJsonLd ?? [], head?.jsonLd ?? []),
+        scripts: head?.scripts ?? [],
         lang:   node.meta?.lang ?? lang,
       }
 
