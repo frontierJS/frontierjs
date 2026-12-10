@@ -352,6 +352,23 @@ describe('resolvePackageSource', () => {
       expect(source.packages.map(p => p.name)).toContain('@fixture/alpha')
     } finally { rmSync(outside, { recursive: true, force: true }) }
   })
+
+  // FJS-D2429: a held-out connector basecamp imports and that is missing from
+  // its build context is asked of npm, where it was never published, and the
+  // image build fails only after every other layer has run.
+  test('every connector basecamp depends on is in its build context, read from the real tree', () => {
+    const basecamp = resolve(ROOT, '..', 'basecamp')
+    const manifest = JSON.parse(readFileSync(join(basecamp, 'package.json'), 'utf8'))
+    const names    = linkedDeps(manifest)
+    const conduits = names.filter(n => /^@frontierjs\/conduit-/.test(n))
+    expect(conduits).toContain('@frontierjs/conduit-s3')
+
+    const source = resolvePackageSource(basecamp, names)
+    for (const name of conduits) {
+      const found = source.packages.find(p => p.name === name)
+      expect(found?.dir).toBe(resolve(ROOT, '..', 'conduits', name.slice('@frontierjs/'.length)))
+    }
+  })
 })
 
 // ─── basecamp:deploy --dry: vendoring is the Dockerfile's word (FJS-D1560) ──

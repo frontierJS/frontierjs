@@ -24182,6 +24182,8 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B
 
 Against the recommendation (**A**): the owner's pick: one change and one image build prove every swap, rather than four sittings each re-proving the build.
 
+**Amended 2026-12-09** (owner, in session, while the swap was being built): four answers for how basecamp meets a compute connector, DigitalOcean first and Hetzner the same way. **The connector’s sentence is the only one** — a failure reads `DigitalOcean: auth_failed (forbidden) — …; the token needs the droplet:update scope`, basecamp’s tests move to that spelling, and its adapter does not re-wrap (Invariant 4); no `action` is added to the failure. **A size the vendor lists with no price is sold nowhere**, never priced 0. **The connector’s `Size` carries `arch`** — DigitalOcean states `x86`, Hetzner reads it from the vendor row, and an unknown architecture is refused, not defaulted. **`RESERVED_EGRESS` is exported from conduit-digitalocean**, with a drive row that syntax-checks it; whether to use it stays basecamp’s.
+
 ### <a id="fjs-d2424"></a>2026-11-28 · `FJS-D2424` — Q2. Who owns the things on the shelf — **Recommend.** Both the group and members. That is the open ground: only ToolPool.Garden does both today, and it has no queue or due dates.
 
 Asked in [`IDEAS/group-lending.md`](IDEAS/group-lending.md) § Open questions. **A** was picked over **B** (The group only, as every library-of-things tool does).
