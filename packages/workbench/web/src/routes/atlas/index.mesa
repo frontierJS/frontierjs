@@ -93,18 +93,18 @@ title: Atlas
 
   // ─── the numbers ────────────────────────────────────────────────────
 
-  const issues    = () => data?.issues ?? []
-  const countOf   = (sev) => issues().filter(i => i.severity === sev).length
-  const defects   = () => issues().filter(i => i.severity !== 'decision').length
-  const decidable = () => (data?.questions ?? []).filter(q => q.state === 'decidable').length
+  const countOf   = (sev, rows) => rows.filter(i => i.severity === sev).length
+  const defects   = (data?.issues ?? []).filter(i => i.severity !== 'decision').length
+  const decidable = (data?.questions ?? []).filter(q => q.state === 'decidable').length
 
   // A row naming two packages counts for both, as the atlas's plates do.
-  function byPackage() {
+  function packagesOf(rows) {
     const n = new Map()
-    for (const i of issues()) for (const p of i.pkg.length ? i.pkg : ['—']) n.set(p, (n.get(p) ?? 0) + 1)
+    for (const i of rows) for (const p of i.pkg.length ? i.pkg : ['—']) n.set(p, (n.get(p) ?? 0) + 1)
     return [...n].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 20)
   }
-  const widest = () => byPackage()[0]?.count ?? 1
+  const byPackage = packagesOf(data?.issues ?? [])
+  const widest    = byPackage[0]?.count ?? 1
 
   // ─── the rings ──────────────────────────────────────────────────────
   //
@@ -121,55 +121,58 @@ title: Atlas
     { key: 'ci',        title: 'CI phases', of: r => r.ciPhases,  sub: 'bun run ci, phase by phase. The whole of CI.',
       cells: p => [p[0], p[2], p[1]] },
   ]
-  const proofGroups = () => rings ? PROOF.map(g => ({ ...g, rows: g.of(rings) })) : []
-  const ringDefects = () => (rings?.issues ?? []).filter(i => i[2] !== 'decision')
-  const ringOwed    = () => (rings?.issues ?? []).filter(i => i[2] === 'decision')
-  const guards      = (n) => (rings?.checks ?? []).filter(c => c[2] === n).length
+  const groupsOf    = (r) => r ? PROOF.map(g => ({ ...g, rows: g.of(r) })) : []
+  const ringDefects = (r) => (r?.issues ?? []).filter(i => i[2] !== 'decision')
+  const ringOwed    = (r) => (r?.issues ?? []).filter(i => i[2] === 'decision')
+  const guards      = (n, checks) => (checks ?? []).filter(c => c[2] === n).length
+  const proofGroups = groupsOf(rings)
 
   const RING_OF_TAB = { documents: 'core', invariants: 'invariants', issues: 'issues', questions: 'issues', rulings: 'decisions', ideas: 'ideas' }
 
-  function ringList() {
-    if (!rings) return []
+  function ringsOf(r) {
+    if (!r) return []
     return [
-      { id: 'core',       name: 'Core files',         count: rings.docs.length,       tone: 'secondary', tab: 'documents'  },
-      { id: 'invariants', name: 'Invariants & proof', count: rings.invariants.length, tone: 'primary',   tab: 'invariants' },
-      { id: 'decisions',  name: 'Decisions',          count: rings.decCount,          tone: 'success',   tab: 'rulings'    },
-      { id: 'issues',     name: 'Issues',             count: ringDefects().length,    tone: 'danger',    tab: 'issues'     },
-      { id: 'ideas',      name: 'Ideas',              count: rings.ideas.count,       tone: 'warning',   tab: 'ideas'      },
+      { id: 'core',       name: 'Core files',         count: r.docs.length,         tone: 'secondary', tab: 'documents'  },
+      { id: 'invariants', name: 'Invariants & proof', count: r.invariants.length,   tone: 'primary',   tab: 'invariants' },
+      { id: 'decisions',  name: 'Decisions',          count: r.decCount,            tone: 'success',   tab: 'rulings'    },
+      { id: 'issues',     name: 'Issues',             count: ringDefects(r).length, tone: 'danger',    tab: 'issues'     },
+      { id: 'ideas',      name: 'Ideas',              count: r.ideas.count,         tone: 'warning',   tab: 'ideas'      },
     ]
   }
 
-  function ringCards() {
-    const [core, inv, dec, iss, ideas] = ringList()
+  function cardsOf(r) {
+    const [core, inv, dec, iss, ideas] = ringsOf(r)
     if (!core) return []
     return [
       { ...core,  label: 'Ring 1 · Key documents',     sub: 'which file answers which question' },
-      { ...inv,   label: 'Ring 2 · Invariants & proof', sub: proofGroups().filter(g => g.rows.length).map(g => `${g.rows.length} ${g.title.toLowerCase()}`).join(' · ') },
-      { ...dec,   label: 'Ring 3 · Decisions',         sub: `${rings.decisions.length} topics` },
-      { ...iss,   label: 'Ring 4 · Open defects',      sub: `${ringOwed().length} questions owed a ruling · ${rings.closedCount} closed recently` },
-      { ...ideas, label: 'Ring 5 · Ideas',             sub: rings.ideas.byStatus.slice(0, 3).map(b => `${b.count} ${b.status}`).join(' · ') },
+      { ...inv,   label: 'Ring 2 · Invariants & proof', sub: groupsOf(r).filter(g => g.rows.length).map(g => `${g.rows.length} ${g.title.toLowerCase()}`).join(' · ') },
+      { ...dec,   label: 'Ring 3 · Decisions',         sub: `${r.decisions.length} topics` },
+      { ...iss,   label: 'Ring 4 · Open defects',      sub: `${ringOwed(r).length} questions owed a ruling · ${r.closedCount} closed recently` },
+      { ...ideas, label: 'Ring 5 · Ideas',             sub: r.ideas.byStatus.slice(0, 3).map(b => `${b.count} ${b.status}`).join(' · ') },
     ]
   }
+  const ringList  = ringsOf(rings)
+  const ringCards = cardsOf(rings)
 
   // ─── the lists ──────────────────────────────────────────────────────
 
-  const matches = (...texts) => {
-    const q = search.trim().toLowerCase()
+  const matches = (query, ...texts) => {
+    const q = query.trim().toLowerCase()
     return !q || texts.some(t => String(t ?? '').toLowerCase().includes(q))
   }
 
   // `fli next`'s order: the ready queue first, blocked rows by score after.
   const order = (a, b) => (a.rank?.n ?? Infinity) - (b.rank?.n ?? Infinity) || (b.rank?.score ?? 0) - (a.rank?.score ?? 0)
 
-  const filteredIssues = () => issues()
-    .filter(i => (!severity || i.severity === severity) && (!pkg || i.pkg.includes(pkg)) && matches(i.id, i.title, i.pkg.join(' ')))
+  const filteredIssues = (data?.issues ?? [])
+    .filter(i => (!severity || i.severity === severity) && (!pkg || i.pkg.includes(pkg)) && matches(search, i.id, i.title, i.pkg.join(' ')))
     .sort(order)
-  const filteredQuestions = () => (data?.questions ?? []).filter(q => matches(q.id, q.question, q.paper))
-  const filteredRulings   = () => (data?.rulings ?? []).filter(r => matches(r.id, r.title, r.section)).slice().reverse()
-  const filteredIdeas     = () => (data?.ideas ?? []).filter(i => matches(i.id, i.title, i.status))
+  const filteredQuestions = (data?.questions ?? []).filter(q => matches(search, q.id, q.question, q.paper))
+  const filteredRulings   = (data?.rulings ?? []).filter(r => matches(search, r.id, r.title, r.section)).slice().reverse()
+  const filteredIdeas     = (data?.ideas ?? []).filter(i => matches(search, i.id, i.title, i.status))
 
   function narrow(sev) {
-    tab = sev === 'decision' && !countOf('decision') ? 'questions' : 'issues'
+    tab = sev === 'decision' && !countOf('decision', data?.issues ?? []) ? 'questions' : 'issues'
     severity = severity === sev ? '' : sev
   }
 
@@ -217,7 +220,7 @@ title: Atlas
   let ruled   = null
   try { section = localStorage.getItem(SECTION_KEY) ?? '' } catch {}
 
-  const needsWhy = () => !!pick && openQuestion()?.recommend?.letter !== pick
+  const needsWhy = !!pick && open?.questions.find(q => q.state === 'decidable')?.recommend?.letter !== pick
 
   async function decide() {
     const q = openQuestion()
@@ -245,7 +248,7 @@ title: Atlas
   let sent    = null   // { pin, queued, ids }
   let run     = null   // the pin's workbench status
 
-  const known = () => {
+  function knownIn(data, text) {
     if (!data || !text.trim()) return []
     const ids = new Set()
     const word = data.prefix ? new RegExp(`\\b${data.prefix}-D?\\d+\\b`, 'gi') : null
@@ -253,11 +256,12 @@ title: Atlas
     for (const q of data.questions) if (text.includes(q.id)) ids.add(q.id)
     return [...ids].map(id => ({
       id,
-      issue:    issues().find(i => i.id === id),
+      issue:    data.issues.find(i => i.id === id),
       question: data.questions.find(q => q.id === id),
       ruling:   data.rulings.find(r => r.id === id),
     }))
   }
+  const known = knownIn(data, text)
 
   function bring(id, as, title = '') {
     text   = title ? `${id} — ${title}` : id
@@ -323,7 +327,7 @@ title: Atlas
 <div class="section-header">
   <h1>Atlas</h1>
   <span class="cluster">
-    <Button href="/atlas/decide/" id="atlas-decide-link">Decide{data ? ` · ${decidable()}` : ''}</Button>
+    <Button href="/atlas/decide/" id="atlas-decide-link">Decide{data ? ` · ${decidable}` : ''}</Button>
     <Button treatment="ghost" href="/workbench/">Workbench</Button>
   </span>
 </div>
@@ -364,10 +368,10 @@ title: Atlas
       {#if rings}
         <div class="atlas-project switcher" id="atlas-project">
           <div style="--side: 30rem">
-            <AtlasRings rings={ringList()} active={RING_OF_TAB[tab]} onselect={(t) => tab = t} />
+            <AtlasRings rings={ringList} active={RING_OF_TAB[tab]} onselect={(t) => tab = t} />
           </div>
           <div class="tiles atlas-cards" id="atlas-cards">
-            {#each ringCards() as c (c.id)}
+            {#each ringCards as c (c.id)}
               <StatCard label={c.label} value={c.count.toLocaleString()} sub={c.sub} tone={c.tone}
                         onclick={() => tab = c.tab} data-ring={c.id} aria-pressed={tab === c.tab} />
             {/each}
@@ -393,9 +397,9 @@ title: Atlas
                         oninput={(e) => text = e.target.value}
                         onkeydown={keydown}></textarea>
 
-              {#if known().length}
+              {#if known.length}
                 <div class="cluster gap-2xs" id="atlas-known">
-                  {#each known() as k (k.id)}
+                  {#each known as k (k.id)}
                     <button type="button" class="pill atlas-chip {k.issue ? toneOf(k.issue.severity) : k.question ? 'info' : k.ruling ? 'success' : 'muted'}"
                             onclick={() => show(k.id)}
                             title={k.issue?.title ?? k.question?.question ?? k.ruling?.title ?? 'not in the registers'}>
@@ -454,10 +458,10 @@ title: Atlas
                 <TabList>
                   <Tab id="documents">Documents · {rings?.docs.length ?? '…'}</Tab>
                   <Tab id="invariants">Invariants · {rings?.invariants.length ?? '…'}</Tab>
-                  <Tab id="issues">Issues · {filteredIssues().length}</Tab>
-                  <Tab id="questions">Questions · {filteredQuestions().length}</Tab>
-                  <Tab id="rulings">Rulings · {filteredRulings().length}</Tab>
-                  <Tab id="ideas">Ideas · {filteredIdeas().length}</Tab>
+                  <Tab id="issues">Issues · {filteredIssues.length}</Tab>
+                  <Tab id="questions">Questions · {filteredQuestions.length}</Tab>
+                  <Tab id="rulings">Rulings · {filteredRulings.length}</Tab>
+                  <Tab id="ideas">Ideas · {filteredIdeas.length}</Tab>
                 </TabList>
 
                 <TabPanel id="documents">
@@ -496,13 +500,13 @@ title: Atlas
                           <b>{inv[1]}</b>
                           <span class="text-sm text-muted">{inv[2]}</span>
                         </div>
-                        <Badge tone={guards(inv[0]) ? 'muted' : 'danger'}>{guards(inv[0])} {guards(inv[0]) === 1 ? 'check' : 'checks'}</Badge>
+                        <Badge tone={guards(inv[0], rings?.checks) ? 'muted' : 'danger'}>{guards(inv[0], rings?.checks)} {guards(inv[0], rings?.checks) === 1 ? 'check' : 'checks'}</Badge>
                       </li>
                     {/each}
                   </ol>
                   <div class="stack gap-sm" id="atlas-proof">
                     <h3 class="h5">What proves them</h3>
-                    {#each proofGroups() as g (g.key)}
+                    {#each proofGroups as g (g.key)}
                       <details class="atlas-proof" data-group={g.key}>
                         <summary><b>{g.title} · <span class="atlas-proof-count">{g.rows.length}</span></b> <span class="text-sm text-muted">{g.sub}</span></summary>
                         <ul class="rows divided atlas-list">
@@ -524,21 +528,21 @@ title: Atlas
                 <TabPanel id="issues">
                   <header class="stack gap-2xs" id="atlas-issues-head">
                     <h3 class="atlas-wrong">
-                      {defects()} things are wrong.
-                      <span class="text-muted">{countOf('S4') + countOf('S3') > defects() / 2 ? 'Most of them are small.' : 'Most of them are not small.'}</span>
+                      {defects} things are wrong.
+                      <span class="text-muted">{countOf('S4', data.issues) + countOf('S3', data.issues) > defects / 2 ? 'Most of them are small.' : 'Most of them are not small.'}</span>
                     </h3>
                     <div class="tiles" id="atlas-tiles">
-                      {#each SEVERITY.filter(s => s.key !== 'S1' || countOf('S1')) as s (s.key)}
-                        <StatCard label={s.label} value={countOf(s.key)} sub={s.key === 'decision' ? 'rows waiting on a ruling' : s.key}
+                      {#each SEVERITY.filter(s => s.key !== 'S1' || countOf('S1', data.issues)) as s (s.key)}
+                        <StatCard label={s.label} value={countOf(s.key, data.issues)} sub={s.key === 'decision' ? 'rows waiting on a ruling' : s.key}
                                   tone={s.tone} onclick={() => narrow(s.key)}
                                   data-severity={s.key} aria-pressed={severity === s.key} />
                       {/each}
-                      <StatCard label="Open questions" value={data.questions.length} sub={`${decidable()} ready to rule`}
+                      <StatCard label="Open questions" value={data.questions.length} sub={`${decidable} ready to rule`}
                                 tone="info" onclick={() => { tab = 'questions'; severity = '' }} />
                     </div>
                   </header>
                   <ul class="rows divided atlas-list" id="atlas-issues">
-                    {#each filteredIssues().slice(0, SHOWN) as i (i.id)}
+                    {#each filteredIssues.slice(0, SHOWN) as i (i.id)}
                       <li class="list-row atlas-row" data-id={i.id}>
                         <button type="button" class="atlas-open" onclick={() => show(i.id)}>
                           <span class="cluster gap-xs">
@@ -554,14 +558,14 @@ title: Atlas
                       </li>
                     {/each}
                   </ul>
-                  {#if filteredIssues().length > SHOWN}
-                    <p class="text-sm text-muted">{filteredIssues().length - SHOWN} more — narrow it with search, a tile or a package.</p>
+                  {#if filteredIssues.length > SHOWN}
+                    <p class="text-sm text-muted">{filteredIssues.length - SHOWN} more — narrow it with search, a tile or a package.</p>
                   {/if}
                 </TabPanel>
 
                 <TabPanel id="questions">
                   <ul class="rows divided atlas-list" id="atlas-questions">
-                    {#each filteredQuestions() as q (q.id)}
+                    {#each filteredQuestions as q (q.id)}
                       <li class="list-row atlas-row" data-id={q.id}>
                         <button type="button" class="atlas-open" onclick={() => show(q.id)}>
                           <span class="cluster gap-xs">
@@ -578,7 +582,7 @@ title: Atlas
 
                 <TabPanel id="rulings">
                   <ul class="rows divided atlas-list" id="atlas-rulings">
-                    {#each filteredRulings().slice(0, SHOWN) as r (`${r.id}|${r.date}|${r.title}`)}
+                    {#each filteredRulings.slice(0, SHOWN) as r (`${r.id}|${r.date}|${r.title}`)}
                       <li class="list-row atlas-row" data-id={r.id}>
                         <button type="button" class="atlas-open" disabled={!r.id} onclick={() => show(r.id)}>
                           <span class="cluster gap-xs">
@@ -595,7 +599,7 @@ title: Atlas
 
                 <TabPanel id="ideas">
                   <ul class="rows divided atlas-list" id="atlas-ideas">
-                    {#each filteredIdeas() as i (i.id)}
+                    {#each filteredIdeas as i (i.id)}
                       <li class="list-row atlas-row" data-id={i.id}>
                         <button type="button" class="atlas-open" onclick={() => show(i.id)}>
                           <span class="cluster gap-xs">
@@ -618,11 +622,11 @@ title: Atlas
           <Card>
             <div class="stack gap-sm" id="atlas-packages">
               <h2 class="h5">By package</h2>
-              {#each byPackage() as b (b.name)}
+              {#each byPackage as b (b.name)}
                 <button type="button" class="atlas-pkg" aria-pressed={pkg === b.name}
                         onclick={() => { pkg = pkg === b.name ? '' : b.name; tab = 'issues' }}>
                   <span class="text-sm">{b.name}</span>
-                  <span class="atlas-track"><span class="atlas-fill" style:inline-size={`${(b.count / widest()) * 100}%`}></span></span>
+                  <span class="atlas-track"><span class="atlas-fill" style:inline-size={`${(b.count / widest) * 100}%`}></span></span>
                   <span class="text-xs text-muted">{b.count}</span>
                 </button>
               {/each}
@@ -684,7 +688,7 @@ title: Atlas
               </fieldset>
 
               <label class="stack gap-3xs text-sm">
-                <span>Why {needsWhy() ? '(required — this is not the recommendation)' : '(optional)'}</span>
+                <span>Why {needsWhy ? '(required — this is not the recommendation)' : '(optional)'}</span>
                 <textarea class="field" rows="2" value={why} oninput={(e) => why = e.target.value}></textarea>
               </label>
               <label class="stack gap-3xs text-sm">
@@ -695,7 +699,7 @@ title: Atlas
                 </select>
               </label>
               <div class="cluster gap-2xs">
-                <Button type="submit" disabled={!pick || !section || ruling || (needsWhy() && !why.trim())}>
+                <Button type="submit" disabled={!pick || !section || ruling || (needsWhy && !why.trim())}>
                   {ruling ? 'Ruling…' : pick ? `Rule ${pick}` : 'Pick an option'}
                 </Button>
                 <Button size="sm" treatment="ghost" onclick={() => bring(q.id, 'discuss', q.question)}>Discuss first</Button>

@@ -212,7 +212,7 @@ title: Workbench
       // A log is reread while its server writes, and once more as it ends.
       for (const [key, open] of Object.entries(logOpen)) {
         const [id, row] = key.split(' ')
-        if (open && shows(id, 'run') && (runOf(id, row)?.running || was[id]?.runs?.find(r => r.id === row)?.running)) refreshLog(id, row)
+        if (open && shows(id, 'run') && (runOf(id, row, status)?.running || was[id]?.runs?.find(r => r.id === row)?.running)) refreshLog(id, row)
       }
       // The plan is read while its session writes it: the file is small and
       // a box ticked mid-run is the progress worth showing.
@@ -316,24 +316,24 @@ title: Workbench
   // the stalest one back.
   const touched = {}
 
-  const cells   = () => stage?.cells ?? []
-  const cols    = () => stage?.cols ?? 1
-  const rows    = () => Math.max(1, Math.ceil(cells().length / cols()))
-  const cellOf  = (id) => { const i = cells().indexOf(id); return i < 0 ? null : { r: Math.floor(i / cols()), c: i % cols() } }
-  const staged  = () => cells().map(id => pins.find(p => p.id === id)).filter(Boolean)
+  const cells   = (stage) => stage?.cells ?? []
+  const cols    = (stage) => stage?.cols ?? 1
+  const rows    = (stage) => Math.max(1, Math.ceil(cells(stage).length / cols(stage)))
+  const cellOf  = (id, stage) => { const i = cells(stage).indexOf(id); return i < 0 ? null : { r: Math.floor(i / cols(stage)), c: i % cols(stage) } }
+  const staged  = (stage, pins) => cells(stage).map(id => pins.find(p => p.id === id)).filter(Boolean)
   // Zoomed, one pane fills the stage and the others wait in the wings as
   // tiles. They are still staged, so un-zooming brings them back.
-  const zoomed  = () => staged().length > 1 && cells().includes(zoom) ? zoom : null
-  const visible = () => zoomed() ? staged().filter(p => p.id === zoom) : staged()
-  const offstage = () => ordered(pins).filter(p => !visible().some(v => v.id === p.id))
-  const inWings  = () => offstage().filter(p => !backstage.includes(p.id))
-  const behind   = () => offstage().filter(p => backstage.includes(p.id))
+  const zoomed  = (stage, pins, zoom) => staged(stage, pins).length > 1 && cells(stage).includes(zoom) ? zoom : null
+  const visible = (stage, pins, zoom) => zoomed(stage, pins, zoom) ? staged(stage, pins).filter(p => p.id === zoom) : staged(stage, pins)
+  const offstage = (stage, pins, zoom) => ordered(pins).filter(p => !visible(stage, pins, zoom).some(v => v.id === p.id))
+  const inWings  = (stage, pins, zoom, backstage) => offstage(stage, pins, zoom).filter(p => !backstage.includes(p.id))
+  const behind   = (stage, pins, zoom, backstage) => offstage(stage, pins, zoom).filter(p => backstage.includes(p.id))
 
   function keep() {
     try { localStorage.setItem(STAGE_KEY, JSON.stringify({ ...stage, zoom })) } catch {}
   }
 
-  const grid = () => Array.from({ length: rows() }, (_, r) => Array.from({ length: cols() }, (_, c) => cells()[r * cols() + c] ?? null))
+  const grid = () => Array.from({ length: rows(stage) }, (_, r) => Array.from({ length: cols(stage) }, (_, c) => cells(stage)[r * cols(stage) + c] ?? null))
 
   // An empty trailing row or column is not kept: the grid is as big as what
   // is in it, and a stage with nothing in it is empty rather than one box.
@@ -343,7 +343,7 @@ title: Workbench
     while (w > 1 && g.every(row => row[w - 1] === null)) w--
     const flat = g.flatMap(row => row.slice(0, w))
     stage = flat.some(Boolean) ? { cols: w, cells: flat } : { cols: 1, cells: [] }
-    if (zoom && !cells().includes(zoom)) zoom = null
+    if (zoom && !cells(stage).includes(zoom)) zoom = null
     keep()
   }
 
@@ -353,7 +353,7 @@ title: Workbench
   function put(id, r, c) {
     if (backstage.includes(id)) fromBackstage(id)
     const g    = grid()
-    const from = cellOf(id)
+    const from = cellOf(id, stage)
     if (from) g[from.r][from.c] = null
     while (g.length <= r) g.push(Array(g[0].length).fill(null))
     if (c >= g[0].length) for (const row of g) while (row.length <= c) row.push(null)
@@ -368,9 +368,9 @@ title: Workbench
   function settle() {
     const ids = new Set(pins.map(p => p.id))
     if (stage !== null) {
-      const kept = cells().map(id => ids.has(id) ? id : null)
-      if (kept.some(Boolean) || !cells().length) {
-        if (kept.some((id, i) => id !== cells()[i])) setGrid(grid().map(row => row.map(id => ids.has(id) ? id : null)))
+      const kept = cells(stage).map(id => ids.has(id) ? id : null)
+      if (kept.some(Boolean) || !cells(stage).length) {
+        if (kept.some((id, i) => id !== cells(stage)[i])) setGrid(grid().map(row => row.map(id => ids.has(id) ? id : null)))
         return
       }
     }
@@ -386,18 +386,18 @@ title: Workbench
   function stageOn(id) {
     const p = pins.find(x => x.id === id)
     if (!p) return
-    const wasZoomed = !!zoomed()
-    if (!cells().includes(id)) {
-      const empty = cells().indexOf(null)
-      if (empty >= 0) put(id, Math.floor(empty / cols()), empty % cols())
-      else if (cells().length < FIRST) put(id, 0, cells().length)
+    const wasZoomed = !!zoomed(stage, pins, zoom)
+    if (!cells(stage).includes(id)) {
+      const empty = cells(stage).indexOf(null)
+      if (empty >= 0) put(id, Math.floor(empty / cols(stage)), empty % cols(stage))
+      else if (cells(stage).length < FIRST) put(id, 0, cells(stage).length)
       else {
-        const stalest = cells().reduce((a, b) => (touched[b] ?? 0) < (touched[a] ?? 0) ? b : a)
-        const { r, c } = cellOf(stalest)
+        const stalest = cells(stage).reduce((a, b) => (touched[b] ?? 0) < (touched[a] ?? 0) ? b : a)
+        const { r, c } = cellOf(stalest, stage)
         put(id, r, c)
       }
       scrollToEnd(id)
-      if (tabOf(p) === 'diff') loadDiff(id)
+      if (tabOf(p, tabs, plans, diffs, status, transcripts) === 'diff') loadDiff(id)
     }
     // A chat asked for while zoomed takes the whole stage, as the one it
     // replaced had.
@@ -407,7 +407,7 @@ title: Workbench
   }
 
   function toWings(p) {
-    const at = cellOf(p.id)
+    const at = cellOf(p.id, stage)
     if (!at) return
     const g = grid()
     g[at.r][at.c] = null
@@ -432,10 +432,10 @@ title: Workbench
   // The panes that stay are redrawn at their new size; the one coming back
   // was not drawn at all, so it opens at its newest line.
   function toggleZoom(id) {
-    zoom = zoomed() === id ? null : id
+    zoom = zoomed(stage, pins, zoom) === id ? null : id
     keep()
     touched[id] = Date.now()
-    for (const p of staged()) p.id === id ? measure(p.id) : scrollToEnd(p.id)
+    for (const p of staged(stage, pins)) p.id === id ? measure(p.id) : scrollToEnd(p.id)
   }
 
   const freshest = () => [...staged()].sort((a, b) => (touched[b.id] ?? 0) - (touched[a.id] ?? 0))[0]
@@ -454,33 +454,33 @@ title: Workbench
   // a click on a pane's own header overrides just that one.
   let slim    = false
   let slimmed = {}
-  const isSlim = (id) => id in slimmed ? slimmed[id] : slim
+  const isSlim = (id, slim, slimmed) => id in slimmed ? slimmed[id] : slim
   const toggleSlim = () => { slim = !slim; slimmed = {} }
   function slimPane(id, e) {
     if (e.target.closest('button, a, summary')) return
-    slimmed = { ...slimmed, [id]: !isSlim(id) }
+    slimmed = { ...slimmed, [id]: !isSlim(id, slim, slimmed) }
   }
 
   function arrange(on = !arranging) {
     arranging = on
     asking    = null
     if (on && zoom) { zoom = null; keep() }
-    if (!on) for (const p of visible()) scrollToEnd(p.id)
+    if (!on) for (const p of visible(stage, pins, zoom)) scrollToEnd(p.id)
   }
 
   const area = (r, c) => `${r + 1} / ${c + 1}`
-  const areaOf = (id) => { const at = zoomed() ? { r: 0, c: 0 } : cellOf(id); return at ? area(at.r, at.c) : 'auto' }
-  const shownCols = () => zoomed() && !arranging ? 1 : cells().length ? cols() + (arranging ? 1 : 0) : 1
-  const shownRows = () => zoomed() && !arranging ? 1 : cells().length ? rows() + (arranging ? 1 : 0) : 1
+  const areaOf = (id, stage, pins, zoom) => { const at = zoomed(stage, pins, zoom) ? { r: 0, c: 0 } : cellOf(id, stage); return at ? area(at.r, at.c) : 'auto' }
+  const shownCols = (stage, pins, zoom, arranging) => zoomed(stage, pins, zoom) && !arranging ? 1 : cells(stage).length ? cols(stage) + (arranging ? 1 : 0) : 1
+  const shownRows = (stage, pins, zoom, arranging) => zoomed(stage, pins, zoom) && !arranging ? 1 : cells(stage).length ? rows(stage) + (arranging ? 1 : 0) : 1
 
   // The empty cells: the grid's own, plus the extra column and row while
   // arranging; one box when nothing is staged; none while zoomed.
-  function empties() {
-    if (zoomed() && !arranging) return []
+  function empties(stage, pins, zoom, arranging) {
+    if (zoomed(stage, pins, zoom) && !arranging) return []
     const out = []
-    for (let r = 0; r < shownRows(); r++) for (let c = 0; c < shownCols(); c++) {
-      const id = r < rows() && c < cols() ? cells()[r * cols() + c] ?? null : null
-      if (!id) out.push({ key: `${r},${c}`, r, c, phantom: r >= rows() || c >= cols() })
+    for (let r = 0; r < shownRows(stage, pins, zoom, arranging); r++) for (let c = 0; c < shownCols(stage, pins, zoom, arranging); c++) {
+      const id = r < rows(stage) && c < cols(stage) ? cells(stage)[r * cols(stage) + c] ?? null : null
+      if (!id) out.push({ key: `${r},${c}`, r, c, phantom: r >= rows(stage) || c >= cols(stage) })
     }
     return out
   }
@@ -506,25 +506,25 @@ title: Workbench
 
   // A box starts a NEW chat in a checkout not yet on the stage; one already
   // there has its pane.
-  const startable = () => offstage()
+  const startable = (stage, pins, zoom) => offstage(stage, pins, zoom)
   async function startIn(cell, pid) {
     const p = pins.find(x => x.id === pid)
     asking = null
     if (!p) return
     put(p.id, cell.r, cell.c)
     touched[p.id] = Date.now()
-    if (!blank(p.id)) await fresh(p)
+    if (!blank(p.id, status)) await fresh(p)
     else scrollToEnd(p.id)
   }
 
   const shows = (id, tab) => {
     const p = pins.find(x => x.id === id)
-    return !!p && visible().some(v => v.id === id) && tabOf(p) === tab
+    return !!p && visible(stage, pins, zoom).some(v => v.id === id) && tabOf(p, tabs, plans, diffs, status, transcripts) === tab
   }
 
   // A question first, then the oldest finish nobody has looked at; one this
   // tab did not see end counts as older than any it did.
-  function waiting() {
+  function waiting(pins, status) {
     const asks = (p) => needsYou(status[p.id]) ? 0 : 1
     return ordered(pins).filter(p => unreadOf(status[p.id]) || needsYou(status[p.id]))
       .sort((a, b) => asks(a) - asks(b) || (endedAt[a.id] ?? 0) - (endedAt[b.id] ?? 0))
@@ -544,11 +544,11 @@ title: Workbench
       const p = ordered(pins)[Number(digit) - 1]
       if (p) { e.preventDefault(); stageOn(p.id) }
     } else if (e.code === 'KeyJ') {
-      const next = waiting()[0]
+      const next = waiting(pins, status)[0]
       if (next) { e.preventDefault(); openWaiting(next) }
     } else if (e.code === 'KeyZ') {
-      const target = zoomed() ?? freshest()?.id
-      if (target && staged().length > 1) { e.preventDefault(); toggleZoom(target) }
+      const target = zoomed(stage, pins, zoom) ?? freshest()?.id
+      if (target && staged(stage, pins).length > 1) { e.preventDefault(); toggleZoom(target) }
     } else if (e.code === 'KeyL') {
       if (pins.length) { e.preventDefault(); arrange() }
     } else if (e.code === 'KeyF') {
@@ -562,12 +562,12 @@ title: Workbench
     const showView = (id) => () => { pageTab = id; onView(id) }
     if (pageTab !== 'checkouts')
       return [{ id: 'wb:view-checkouts', group: 'Workbench', label: 'Checkouts', action: showView('checkouts') }]
-    const next = waiting()[0]
+    const next = waiting(pins, status)[0]
     return [
       ...ordered(pins).map(p => ({
         id: `wb:pin:${p.id}`, group: 'Checkouts', label: p.name,
         sub: [p.branch, status[p.id]?.state].filter(Boolean).join(' · ') || undefined,
-        kbd: keyOf(p) || undefined, keywords: 'checkout pane stage',
+        kbd: keyOf(p, pins) || undefined, keywords: 'checkout pane stage',
         tone: needsYou(status[p.id]) ? 'warning' : undefined,
         action: () => stageOn(p.id),
       })),
@@ -587,7 +587,7 @@ title: Workbench
     if (el) el.style.setProperty('--workbench-top', `${Math.max(0, el.getBoundingClientRect().top + scrollY)}px`)
   }
 
-  const keyOf = (p) => {
+  const keyOf = (p, pins) => {
     const n = ordered(pins).findIndex(x => x.id === p.id) + 1
     return n >= 1 && n <= 9 ? `Alt+${n}` : ''
   }
@@ -599,12 +599,12 @@ title: Workbench
 
   let tabs = {}
 
-  function tabsOf(p) {
+  function tabsOf(p, plans, diffs, status, transcripts) {
     const out = [{ key: 'chat', label: 'Chat' }]
     if (!p.missing) out.push({ key: 'diff', label: diffs[p.id] ? `Diff · ${diffs[p.id].total}` : 'Diff' })
-    if (!p.missing) out.push({ key: 'run', tone: serving(p.id).length ? 'success' : '',
-                               label: serving(p.id).length ? `Run · ${serving(p.id).length} up` : 'Run' })
-    if (!p.missing) out.push({ key: 'plan', label: planLabel(p) })
+    if (!p.missing) out.push({ key: 'run', tone: serving(p.id, status).length ? 'success' : '',
+                               label: serving(p.id, status).length ? `Run · ${serving(p.id, status).length} up` : 'Run' })
+    if (!p.missing) out.push({ key: 'plan', label: planLabel(p, plans) })
     if (!p.missing) out.push({ key: 'terminal', label: 'Terminal' })
     const c = status[p.id]?.checks
     if (c) out.push({ key: 'checks', tone: CHECKS_TONE[c.state],
@@ -616,7 +616,7 @@ title: Workbench
     return out
   }
 
-  const tabOf = (p) => tabsOf(p).some(t => t.key === tabs[p.id]) ? tabs[p.id] : 'chat'
+  const tabOf = (p, tabs, plans, diffs, status, transcripts) => tabsOf(p, plans, diffs, status, transcripts).some(t => t.key === tabs[p.id]) ? tabs[p.id] : 'chat'
 
   function setTab(p, key) {
     tabs = { ...tabs, [p.id]: key }
@@ -627,7 +627,7 @@ title: Workbench
   }
 
   // What a run is doing, in the words a tile has room for.
-  function doing(id) {
+  function doing(id, status) {
     const s = status[id]
     if (s?.state === 'working') return s.tool ? `› ${s.tool}` : 'thinking…'
     if (s?.state === 'done')    return `done ${money(s.cost)}${s.turns ? ` · ${s.turns} turns` : ''}`
@@ -660,8 +660,8 @@ title: Workbench
 
   async function send(p, e) {
     e?.preventDefault()
-    const prompt = composed(p.id)
-    if (!prompt || pending(p.id)) return
+    const prompt = composed(p.id, comments, drafts)
+    if (!prompt || pending(p.id, shots)) return
     const images = (shots[p.id] ?? []).map(({ type, data }) => ({ type, data }))
     shots    = { ...shots, [p.id]: [] }
     drafts   = { ...drafts, [p.id]: '' }
@@ -681,7 +681,7 @@ title: Workbench
   // shows them, and one still shrinking holds Send.
 
   let shots = {}
-  const pending = (id) => (shots[id] ?? []).some(s => s.pending)
+  const pending = (id, shots) => (shots[id] ?? []).some(s => s.pending)
 
   function addShot(p, f) {
     if ((shots[p.id] ?? []).length >= MAX_IMAGES) { error = `${p.name}: ${MAX_IMAGES} images is the most one message takes`; return }
@@ -744,12 +744,12 @@ title: Workbench
 
   // ─── chats ───────────────────────────────────────────────────────────
 
-  const chatsOf   = (id) => status[id]?.chats ?? []
+  const chatsOf   = (id, status) => status[id]?.chats ?? []
   // The API sends chats grouped, so a group is a run of one package. Repo-wide
   // draws no label, which leaves a checkout without workspaces as it was.
-  function groupsOf(id) {
+  function groupsOf(id, status) {
     const groups = []
-    for (const c of chatsOf(id)) {
+    for (const c of chatsOf(id, status)) {
       const path = c.package?.path ?? '.'
       if (groups.at(-1)?.path !== path) groups.push({ path, name: c.package?.name ?? null, label: c.package && path.split('/').at(-1), chats: [] })
       groups.at(-1).chats.push(c)
@@ -758,19 +758,19 @@ title: Workbench
   }
   // A group's label folds it to a chip, per pin, kept as slim is.
   let groupFolds = {}
-  const groupFolded = (id, path) => !!groupFolds[id]?.[path]
-  const foldGroup   = (id, path) => { groupFolds = { ...groupFolds, [id]: { ...groupFolds[id], [path]: !groupFolded(id, path) } } }
+  const groupFolded = (id, path, groupFolds) => !!groupFolds[id]?.[path]
+  const foldGroup   = (id, path) => { groupFolds = { ...groupFolds, [id]: { ...groupFolds[id], [path]: !groupFolded(id, path, groupFolds) } } }
   // The chip wears the dot of the chat that most wants you, so a fold never
   // hides a question or a reply.
   const loudestOf   = (g) => g.chats.find(c => c.asks) ?? g.chats.find(c => c.unread) ?? g.chats.find(c => c.state === 'working')
-  const holdsShown  = (id, g) => g.chats.some(c => c.id === status[id]?.chat)
-  const shownOf   = (id) => chatsOf(id).find(c => c.id === status[id]?.chat)
+  const holdsShown  = (id, g, status) => g.chats.some(c => c.id === status[id]?.chat)
+  const shownOf   = (id, status) => chatsOf(id, status).find(c => c.id === status[id]?.chat)
   const chatTitle = (c) => c.title ?? 'New chat'
   // Nothing sent and nothing resumed: New chat would open its twin.
-  const blank     = (id) => !shownOf(id)?.title && !shownOf(id)?.session
+  const blank     = (id, status) => !shownOf(id, status)?.title && !shownOf(id, status)?.session
   // The checkout is working in a chat other than the one shown, so a message
   // here would be refused rather than queued.
-  const elsewhere = (id) => status[id]?.state === 'working' && !!status[id]?.running && status[id].running !== status[id].chat
+  const elsewhere = (id, status) => status[id]?.state === 'working' && !!status[id]?.running && status[id].running !== status[id].chat
 
   async function selectChat(p, chat) {
     if (chat === status[p.id]?.chat) return
@@ -800,7 +800,7 @@ title: Workbench
   }
   async function addChat(p) {
     slimmed = { ...slimmed, [p.id]: false }
-    if (!blank(p.id)) return fresh(p)
+    if (!blank(p.id, status)) return fresh(p)
     setTab(p, 'chat')
     afterDraw(() => document.getElementById(`workbench-draft-${p.id}`)?.focus())
   }
@@ -872,12 +872,12 @@ title: Workbench
     return out
   }
 
-  const branchesOf = (p) => pins.filter(b => b.from === p.id)
-  const parentOf   = (p) => pins.find(x => x.id === p.from)
+  const branchesOf = (p, pins) => pins.filter(b => b.from === p.id)
+  const parentOf   = (p, pins) => pins.find(x => x.id === p.from)
   const plural     = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
   // A parent's total is what it and its branches spent.
-  const totalOf = (p) => [p, ...branchesOf(p)].reduce((n, x) => n + (status[x.id]?.spent?.total ?? 0), 0)
+  const totalOf = (p, pins, status) => [p, ...branchesOf(p)].reduce((n, x) => n + (status[x.id]?.spent?.total ?? 0), 0)
 
   async function fork(p) {
     const slug = prompt(`Fork ${p.name} into a branch of its own. Name it (wb/…), or leave blank for the next free one.`, '')
@@ -888,7 +888,7 @@ title: Workbench
     notice = `${out.name} is ${out.branch}${out.carried?.total ? `, carrying ${plural(out.carried.total, 'uncommitted file')}` : ''}.${set}`
     await loadPins()
     // Beside its parent: the parent is touched last, so the other pane goes.
-    if (cells().includes(p.id)) touched[p.id] = Date.now()
+    if (cells(stage).includes(p.id)) touched[p.id] = Date.now()
     if (zoom) { zoom = null; keep() }
     stageOn(out.id)
   }
@@ -896,7 +896,7 @@ title: Workbench
   async function land(p) {
     const out = await act('land', p)
     if (!out) return
-    notice = `Landed ${plural(out.landed.length, 'file')} from ${p.name} into ${parentOf(p)?.name ?? 'its parent'}, uncommitted.`
+    notice = `Landed ${plural(out.landed.length, 'file')} from ${p.name} into ${parentOf(p, pins)?.name ?? 'its parent'}, uncommitted.`
     fetchedAt[p.id] = -1
     if (shows(p.id, 'diff')) loadDiff(p.id)
     await loadPins()
@@ -956,9 +956,9 @@ title: Workbench
   const unreadOf = (s) => (s?.notices ?? []).some(n => n.kind === 'unread')
   const noticeText = (n) => n.kind === 'question' ? `${n.plan}: ${markdownText(n.question)}` : n.text
   const needsYou = (s) => needsOf(s).length > 0 && s.state !== 'working'
-  const dotTone  = (id) => needsYou(status[id]) ? 'warning' : unreadOf(status[id]) ? 'success' : TONE[status[id]?.state ?? 'idle']
-  const dotLabel = (id) => needsYou(status[id]) ? 'needs you' : LABEL[status[id]?.state ?? 'idle']
-  const asksOf   = (id) => needsOf(status[id]).map(noticeText).join('\n')
+  const dotTone  = (id, status) => needsYou(status[id]) ? 'warning' : unreadOf(status[id]) ? 'success' : TONE[status[id]?.state ?? 'idle']
+  const dotLabel = (id, status) => needsYou(status[id]) ? 'needs you' : LABEL[status[id]?.state ?? 'idle']
+  const asksOf   = (id, status) => needsOf(status[id]).map(noticeText).join('\n')
 
   // A run is mostly tool calls; the chat shows the last few in a row and how
   // many came before them, so the words are not lost between the calls.
@@ -975,7 +975,7 @@ title: Workbench
   const money = (n) => n == null ? '' : `$${n.toFixed(2)}`
 
   // Across every card, so the header answers what today has cost so far.
-  const spentToday = () => Object.values(status).reduce((n, s) => n + (s.spent?.today ?? 0), 0)
+  const spentToday = (status) => Object.values(status).reduce((n, s) => n + (s.spent?.today ?? 0), 0)
 
   // ─── after a run: checks and review ──────────────────────────────────
 
@@ -990,12 +990,12 @@ title: Workbench
   }
   const whose = (scope, shown) => scope.chat === shown ? 'this chat\'s' : 'another chat\'s'
 
-  const reviewReply = (id) => (transcripts[id]?.review?.items ?? [])
+  const reviewReply = (id, transcripts) => (transcripts[id]?.review?.items ?? [])
     .filter(it => it.kind === 'text').map(it => it.text).join('\n\n')
 
   // Into the draft rather than sent, so the reply can be cut down first.
   function useReview(p) {
-    const reply = reviewReply(p.id)
+    const reply = reviewReply(p.id, transcripts)
     if (!reply) return
     drafts = { ...drafts, [p.id]: `A read-only reviewer read the change and said:\n\n${reply}` }
     document.getElementById(`workbench-draft-${p.id}`)?.focus()
@@ -1036,7 +1036,7 @@ title: Workbench
     comments = { ...comments, [p.id]: (comments[p.id] ?? []).filter((_, k) => k !== i) }
   }
 
-  function composed(id) {
+  function composed(id, comments, drafts) {
     const draft = (drafts[id] ?? '').trim()
     const list  = comments[id] ?? []
     if (!list.length) return draft
@@ -1054,14 +1054,14 @@ title: Workbench
   let messages   = {}
   let committing = {}
 
-  const chosenOf = (id) => (diffs[id]?.files ?? []).filter(f => !unchosen[id]?.[f.path])
+  const chosenOf = (id, diffs, unchosen) => (diffs[id]?.files ?? []).filter(f => !unchosen[id]?.[f.path])
   const choose   = (id, path, on) => unchosen = { ...unchosen, [id]: { ...unchosen[id], [path]: !on } }
   const chooseAll = (id, on) =>
     unchosen = { ...unchosen, [id]: on ? {} : Object.fromEntries((diffs[id]?.files ?? []).map(f => [f.path, true])) }
 
   async function commit(p, e) {
     e?.preventDefault()
-    const files = chosenOf(p.id).map(f => ({ path: f.path, blob: f.blob }))
+    const files = chosenOf(p.id, diffs, unchosen).map(f => ({ path: f.path, blob: f.blob }))
     committing = { ...committing, [p.id]: true }
     const out  = await act('commit', p, { message: messages[p.id] ?? '', files })
     committing = { ...committing, [p.id]: false }
@@ -1085,28 +1085,28 @@ title: Workbench
   let starting  = {}
 
   const rowKey  = (id, row) => `${id} ${row}`
-  const runOf   = (id, row) => status[id]?.runs?.find(r => r.id === row)
-  const rowsOf  = (id, of) => (runnables[id] ?? []).filter(r => r.kind === of)
+  const runOf   = (id, row, status) => status[id]?.runs?.find(r => r.id === row)
+  const rowsOf  = (id, of, runnables) => (runnables[id] ?? []).filter(r => r.kind === of)
   // The shown chat's package test leads; another member's test is listed only
   // once it has run, so its output stays reachable.
-  const testOf  = (id) => {
-    const pkg = shownOf(id)?.package
+  const testOf  = (id, status, runnables) => {
+    const pkg = shownOf(id, status)?.package
     return pkg ? (runnables[id] ?? []).find(r => r.kind !== 'app' && r.dir === pkg.path && r.start === 'bun run test') : null
   }
-  function runGroupsOf(id) {
-    const lead = testOf(id)
-    const rest = (of) => rowsOf(id, of).filter(r => r !== lead)
+  function runGroupsOf(id, status, runnables) {
+    const lead = testOf(id, status, runnables)
+    const rest = (of) => rowsOf(id, of, runnables).filter(r => r !== lead)
     return [
       { key: 'package', heading: "This chat's package", rows: lead ? [lead] : [] },
-      { key: 'app',     heading: 'Apps',    rows: rowsOf(id, 'app') },
+      { key: 'app',     heading: 'Apps',    rows: rowsOf(id, 'app', runnables) },
       { key: 'script',  heading: 'Scripts', rows: rest('script') },
-      { key: 'test',    heading: 'Tests',   rows: rest('test').filter(r => runOf(id, r.id)) },
+      { key: 'test',    heading: 'Tests',   rows: rest('test').filter(r => runOf(id, r.id, status)) },
     ].filter(g => g.rows.length)
   }
-  const startLabel = (id, row) => row.kind === 'app' ? '▶ Start' : row === testOf(id) ? `Test ${row.dir.split('/').at(-1)}` : 'Run'
-  const appsOf  = (id) => rowsOf(id, 'app')
-  const serving = (id) => (status[id]?.runs ?? []).filter(r => r.running)
-  const servingApps = (id) => serving(id).filter(r => r.id.startsWith('app:'))
+  const startLabel = (id, row, status, runnables) => row.kind === 'app' ? '▶ Start' : row === testOf(id, status, runnables) ? `Test ${row.dir.split('/').at(-1)}` : 'Run'
+  const appsOf  = (id, runnables) => rowsOf(id, 'app', runnables)
+  const serving = (id, status) => (status[id]?.runs ?? []).filter(r => r.running)
+  const servingApps = (id, status) => serving(id, status).filter(r => r.id.startsWith('app:'))
 
   async function loadRunnables(id) {
     try { runnables = { ...runnables, [id]: (await workbench.service.invoke('runnables', id)).rows } } catch {}
@@ -1143,7 +1143,7 @@ title: Workbench
 
   // A one-app checkout starts from the card; one holding several asks which.
   function startApp(p) {
-    const apps = appsOf(p.id)
+    const apps = appsOf(p.id, runnables)
     if (apps.length === 1) startRow(p, apps[0])
     else setTab(p, 'run')
   }
@@ -1184,10 +1184,10 @@ title: Workbench
     try { plans = { ...plans, [p.id]: await workbench.service.invoke('plan', p.id) } } catch (err) { error = `${p.name}: ${err.message}` }
   }
 
-  const parsedOf = (id) => plans[id]?.parsed ?? null
+  const parsedOf = (id, plans) => plans[id]?.parsed ?? null
 
-  function planLabel(p) {
-    const parsed = parsedOf(p.id)
+  function planLabel(p, plans) {
+    const parsed = parsedOf(p.id, plans)
     if (!p.plan || !parsed) return 'Plan'
     return parsed.next ? `Plan · ${parsed.next.id}` : 'Plan ✓'
   }
@@ -1195,18 +1195,18 @@ title: Workbench
   // The path follows the goal until it is typed in; after that it is the
   // owner's.
   const defaultPlanPath = (p, goal) => p.hasIdeas ? `IDEAS/${slug(goal, { max: 48 }) || 'plan'}.md` : 'PLAN.md'
-  const draftOf  = (p) => planDraft[p.id] ?? { goal: '', path: null, open: false }
-  const pathOf   = (p) => draftOf(p).path ?? defaultPlanPath(p, draftOf(p).goal)
-  const drafting = (p) => !p.plan || draftOf(p).open
+  const draftOf  = (p, planDraft) => planDraft[p.id] ?? { goal: '', path: null, open: false }
+  const pathOf   = (p, planDraft) => draftOf(p, planDraft).path ?? defaultPlanPath(p, draftOf(p, planDraft).goal)
+  const drafting = (p, planDraft) => !p.plan || draftOf(p, planDraft).open
   function setDraft(p, patch) { planDraft = { ...planDraft, [p.id]: { ...draftOf(p), ...patch } } }
 
   async function buildPlan(p, e) {
     e?.preventDefault()
-    const goal = draftOf(p).goal.trim()
+    const goal = draftOf(p, planDraft).goal.trim()
     if (!goal) return
     building = { ...building, [p.id]: true }
     try {
-      if (!await act('buildPlan', p, { goal, path: pathOf(p) })) return
+      if (!await act('buildPlan', p, { goal, path: pathOf(p, planDraft) })) return
       planDraft = { ...planDraft, [p.id]: null }
       lastState[p.id] = 'working'
       fetchedAt[p.id] = -1
@@ -1243,7 +1243,7 @@ title: Workbench
   // Open plan shows a file already in the checkout, or one on the pin; Close
   // plan forgets the shown one and its steps here, and the file stays.
   let opening = {}
-  const openingOf = (p) => opening[p.id] ?? null
+  const openingOf = (p, opening) => opening[p.id] ?? null
   function setOpening(p, v) { opening = { ...opening, [p.id]: v && { ...openingOf(p), ...v } } }
 
   // Where the first needs-you notice stands: the chat that asked, or the plan
@@ -1279,7 +1279,7 @@ title: Workbench
   // one started, and shows under it on the reread.
   let filing = {}
   let filed  = {}
-  const filingOf = (p) => filing[p.id] ?? null
+  const filingOf = (p, filing) => filing[p.id] ?? null
   function openFiling(p, kind) {
     filing = { ...filing, [p.id]: { kind, severity: 'S3', area: '', title: '', detail: '' } }
     filed  = { ...filed, [p.id]: null }
@@ -1290,7 +1290,7 @@ title: Workbench
 
   async function fileRow(p, e) {
     e?.preventDefault()
-    const f = filingOf(p)
+    const f = filingOf(p, filing)
     if (!fileReady(f)) return
     setFiling(p, { busy: true })
     const out = await act('file', p, {
@@ -1311,11 +1311,11 @@ title: Workbench
   let ruling      = {}
   let ruled       = {}
   let lastSection = {}
-  const rulingOf  = (p) => ruling[p.id] ?? null
+  const rulingOf  = (p, ruling) => ruling[p.id] ?? null
   const followsRec = (q, pick) => q.recommend?.letter === pick && !q.recommend.qualifier
   // Another letter on the same question keeps what was typed beside it.
   function openRuling(p, q, pick) {
-    const was = rulingOf(p)?.question === q.id ? rulingOf(p) : null
+    const was = rulingOf(p, ruling)?.question === q.id ? rulingOf(p, ruling) : null
     ruling = { ...ruling, [p.id]: { question: q.id, pick, why: was?.why ?? '', section: was?.section || lastSection[p.id] || '' } }
     ruled  = { ...ruled, [p.id]: null }
   }
@@ -1325,7 +1325,7 @@ title: Workbench
 
   async function rule(p, q, e) {
     e?.preventDefault()
-    const r = rulingOf(p)
+    const r = rulingOf(p, ruling)
     if (!ruleReady(q, r)) return
     setRuling(p, { busy: true })
     const out = await act('decide', p, { question: q.id, pick: r.pick, why: r.why, section: r.section })
@@ -1340,7 +1340,7 @@ title: Workbench
   // What the step's runs cost, summed by the API off its chat; nothing until
   // one has finished.
   const stepCost = (r) => r.cost == null ? '' : ` · ${money(r.cost)}${r.turns ? ` · ${plural(r.turns, 'turn')}` : ''}`
-  const leftOpen = (p, st) => st.box === 'open' && !!plans[p.id]?.steps?.[st.id] && status[p.id]?.state !== 'working'
+  const leftOpen = (p, st, plans, status) => st.box === 'open' && !!plans[p.id]?.steps?.[st.id] && status[p.id]?.state !== 'working'
 
   const BOX = { open: '☐', done: '☑', dropped: '⊘' }
   // A question still waiting is the row that holds the plan up; an S1/S2 is
@@ -1363,12 +1363,12 @@ title: Workbench
   let folds = {}
   let flips = {}
 
-  const foldOf = (id) => folds[id] ?? 'none'
-  const foldIndex = (id) => FOLDS.findIndex(f => f.key === foldOf(id))
-  const foldWord = (id, step = 0) => FOLDS[(foldIndex(id) + step) % FOLDS.length].label
+  const foldOf = (id, folds) => folds[id] ?? 'none'
+  const foldIndex = (id, folds) => FOLDS.findIndex(f => f.key === foldOf(id, folds))
+  const foldWord = (id, folds, step = 0) => FOLDS[(foldIndex(id, folds) + step) % FOLDS.length].label
   const side   = (it) => it.kind === 'you' ? 'you' : 'ai'
-  function folded(id, it, i) {
-    const mode = foldOf(id)
+  function folded(id, it, i, folds, flips) {
+    const mode = foldOf(id, folds)
     return (mode === 'both' || mode === side(it)) !== !!flips[id]?.[i]
   }
   function setFold(id, key) {
@@ -1419,7 +1419,7 @@ title: Workbench
 
   // The turn being read: the last one starting above the upper third of
   // what is on screen.
-  function current(id) {
+  function current(id, rails) {
     const r = rails[id]
     if (!r) return -1
     let at = -1
@@ -1437,7 +1437,7 @@ title: Workbench
 <div class="section-header workbench-title">
   <h1>Workbench</h1>
   <span class="cluster">
-    {#if spentToday() > 0}<span class="text-sm text-muted" id="workbench-today">today {money(spentToday())}</span>{/if}
+    {#if spentToday(status) > 0}<span class="text-sm text-muted" id="workbench-today">today {money(spentToday(status))}</span>{/if}
     <Button treatment="ghost" href="/git-activity/local/">Local repos</Button>
   </span>
 </div>
@@ -1487,69 +1487,69 @@ title: Workbench
                   title={focus ? 'Bring back the nav, the title and the tabs (Alt+F)' : 'Hide the nav, the title and the tabs (Alt+F)'}>{focus ? 'Unfocus' : 'Focus'}</Button>
         </span>
       </div>
-      <div class="workbench-panes" data-arranging={arranging ? '' : null} style:--cols={String(shownCols())} style:--rows={String(shownRows())}>
+      <div class="workbench-panes" data-arranging={arranging ? '' : null} style:--cols={String(shownCols(stage, pins, zoom, arranging))} style:--rows={String(shownRows(stage, pins, zoom, arranging))}>
       {#if arranging}
-        {#each staged() as p (p.id)}
+        {#each staged(stage, pins) as p (p.id)}
           <div class="workbench-tile workbench-card" id={`workbench-${p.id}`} data-state={status[p.id]?.state} data-branch={p.branch ?? null}
-               style:grid-area={areaOf(p.id)} draggable="true"
+               style:grid-area={areaOf(p.id, stage, pins, zoom)} draggable="true"
                ondragstart={(e) => dragStart(e, p.id)} ondragend={() => { dragging = null; over = null }}>
             <span class="cluster">
-              <Dot tone={dotTone(p.id)} pulse={status[p.id]?.state === 'working'} label={dotLabel(p.id)} />
+              <Dot tone={dotTone(p.id, status)} pulse={status[p.id]?.state === 'working'} label={dotLabel(p.id, status)} />
               <strong class="workbench-tile-name">{p.from ? '↳ ' : ''}{p.name}</strong>
               {#if needsYou(status[p.id])}<Badge tone="warning" class="workbench-needs">needs you</Badge>
               {:else if unreadOf(status[p.id])}<Badge tone="success">new</Badge>{/if}
               <Button size="xs" treatment="ghost" onclick={() => toWings(p)} aria-label={`Move ${p.name} to the wings`} title="To the wings — a run there keeps going">⇥</Button>
             </span>
-            <span class="text-sm text-muted workbench-now">{doing(p.id)}</span>
+            <span class="text-sm text-muted workbench-now">{doing(p.id, status)}</span>
           </div>
         {/each}
       {:else}
-      {#each visible() as p (p.id)}
-          <article class="card workbench-pane" id={`workbench-${p.id}`} data-state={status[p.id]?.state} style:grid-area={areaOf(p.id)}
-                   data-slim={isSlim(p.id) ? '' : null} data-branch={p.branch ?? null} onclick={() => { touched[p.id] = Date.now(); markSeen(p) }}>
+      {#each visible(stage, pins, zoom) as p (p.id)}
+          <article class="card workbench-pane" id={`workbench-${p.id}`} data-state={status[p.id]?.state} style:grid-area={areaOf(p.id, stage, pins, zoom)}
+                   data-slim={isSlim(p.id, slim, slimmed) ? '' : null} data-branch={p.branch ?? null} onclick={() => { touched[p.id] = Date.now(); markSeen(p) }}>
             <div class="section-header workbench-head" onclick={(e) => slimPane(p.id, e)}>
               <h2 class="h5 cluster">
-                <Dot tone={dotTone(p.id)}
+                <Dot tone={dotTone(p.id, status)}
                      pulse={status[p.id]?.state === 'working'}
-                     label={dotLabel(p.id)} />
+                     label={dotLabel(p.id, status)} />
                 {p.name}
               </h2>
               {#if !p.missing}
                 <Button size="xs" treatment="ghost" id={`workbench-open-${p.id}`} onclick={() => act('open', p)}
                         title={`Open ${p.path} in Lathe`}>Open</Button>
               {/if}
-              {#if !isSlim(p.id)}
+              {#if !isSlim(p.id, slim, slimmed)}
                 <span class="workbench-viewmenu">
                   <DropdownMenu placement="bottom-start">
                     {#snippet trigger()}
                       <Button size="xs" treatment="ghost" square id={`workbench-view-${p.id}`}
-                              aria-label={`${p.name} shows ${tabsOf(p).find(t => t.key === tabOf(p))?.label}`}
-                              title={tabsOf(p).find(t => t.key === tabOf(p))?.label}>
+                              aria-label={`${p.name} shows ${tabsOf(p, plans, diffs, status, transcripts).find(t => t.key === tabOf(p, tabs, plans, diffs, status, transcripts))?.label}`}
+                              title={tabsOf(p, plans, diffs, status, transcripts).find(t => t.key === tabOf(p, tabs, plans, diffs, status, transcripts))?.label}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18" /><path d="M9 10v10" /></svg>
                       </Button>
                     {/snippet}
-                    {#each tabsOf(p) as t (t.key)}
-                      <DropdownItem radio checked={tabOf(p) === t.key} tone={t.tone ?? ''} data-tab={t.key} onclick={() => setTab(p, t.key)}>{t.label}</DropdownItem>
+                    {#each tabsOf(p, plans, diffs, status, transcripts) as t (t.key)}
+                      <DropdownItem radio checked={tabOf(p, tabs, plans, diffs, status, transcripts) === t.key} tone={t.tone ?? ''} data-tab={t.key} onclick={() => setTab(p, t.key)}>{t.label}</DropdownItem>
                     {/each}
                   </DropdownMenu>
                 </span>
               {/if}
-              {#if isSlim(p.id) && !p.missing}
+              {#if isSlim(p.id, slim, slimmed) && !p.missing}
                 <div class="text-sm workbench-head-chats" role="group" aria-label={`Chats in ${p.name}`}>
-                  {#each groupsOf(p.id) as g (g.path)}
+                  {#each groupsOf(p.id, status) as g (g.path)}
                     <span class="workbench-chat-group" data-package={g.path} role={g.label ? 'group' : null} aria-label={g.name}>
                       {#if g.label}
-                        <button type="button" class="workbench-chat-group-label text-xs" aria-expanded={groupFolded(p.id, g.path) ? 'false' : 'true'}
-                                aria-current={groupFolded(p.id, g.path) && holdsShown(p.id, g) ? 'true' : null}
-                                data-unread={groupFolded(p.id, g.path) && g.chats.some(c => c.unread) ? '' : null}
-                                title={groupFolded(p.id, g.path) ? `${g.name} — show its ${g.chats.length} chats` : `${g.name} — fold its chats`}
+                        <button type="button" class="workbench-chat-group-label text-xs" aria-expanded={groupFolded(p.id, g.path, groupFolds) ? 'false' : 'true'}
+                                aria-current={groupFolded(p.id, g.path, groupFolds) && holdsShown(p.id, g, status) ? 'true' : null}
+                                data-unread={groupFolded(p.id, g.path, groupFolds) && g.chats.some(c => c.unread) ? '' : null}
+                                title={groupFolded(p.id, g.path, groupFolds) ? `${g.name} — show its ${g.chats.length} chats` : `${g.name} — fold its chats`}
                                 onclick={() => foldGroup(p.id, g.path)}>
-                          {#if groupFolded(p.id, g.path) && loudestOf(g)}<Dot tone={chatTone(loudestOf(g))} hollow={chatHollow(loudestOf(g))} pulse={loudestOf(g).state === 'working'} label={chatLabel(loudestOf(g))} />{/if}
-                          {g.label} ·{#if groupFolded(p.id, g.path)} <span class="workbench-chat-group-count">{g.chats.length}</span>{/if}
+                          {#if groupFolded(p.id, g.path, groupFolds) && loudestOf(g)}<Dot tone={chatTone(loudestOf(g))} hollow={chatHollow(loudestOf(g))} pulse={loudestOf(g).state === 'working'} label={chatLabel(loudestOf(g))} />{/if}
+                          {g.label} ·{#if groupFolded(p.id, g.path, groupFolds)} <span class="workbench-chat-group-count">{g.chats.length}</span>{/if}
                         </button>
                       {/if}
-                      {#if !groupFolded(p.id, g.path)}
+                      {#if !groupFolded(p.id, g.path, groupFolds)}
                       {#each g.chats as c (c.id)}
                         <button type="button" class="workbench-head-chat" data-chat={c.id} data-unread={c.unread ? '' : null}
                                 aria-current={c.id === status[p.id]?.chat ? 'true' : null}
@@ -1567,19 +1567,19 @@ title: Workbench
                 </div>
               {:else if !p.missing}
                 <div class="text-sm workbench-chats" role="group" aria-label={`Chats in ${p.name}`}>
-                  {#each groupsOf(p.id) as g (g.path)}
+                  {#each groupsOf(p.id, status) as g (g.path)}
                     <span class="workbench-chat-group" data-package={g.path} role={g.label ? 'group' : null} aria-label={g.name}>
                       {#if g.label}
-                        <button type="button" class="workbench-chat-group-label text-xs" aria-expanded={groupFolded(p.id, g.path) ? 'false' : 'true'}
-                                aria-current={groupFolded(p.id, g.path) && holdsShown(p.id, g) ? 'true' : null}
-                                data-unread={groupFolded(p.id, g.path) && g.chats.some(c => c.unread) ? '' : null}
-                                title={groupFolded(p.id, g.path) ? `${g.name} — show its ${g.chats.length} chats` : `${g.name} — fold its chats`}
+                        <button type="button" class="workbench-chat-group-label text-xs" aria-expanded={groupFolded(p.id, g.path, groupFolds) ? 'false' : 'true'}
+                                aria-current={groupFolded(p.id, g.path, groupFolds) && holdsShown(p.id, g, status) ? 'true' : null}
+                                data-unread={groupFolded(p.id, g.path, groupFolds) && g.chats.some(c => c.unread) ? '' : null}
+                                title={groupFolded(p.id, g.path, groupFolds) ? `${g.name} — show its ${g.chats.length} chats` : `${g.name} — fold its chats`}
                                 onclick={() => foldGroup(p.id, g.path)}>
-                          {#if groupFolded(p.id, g.path) && loudestOf(g)}<Dot tone={chatTone(loudestOf(g))} hollow={chatHollow(loudestOf(g))} pulse={loudestOf(g).state === 'working'} label={chatLabel(loudestOf(g))} />{/if}
-                          {g.label} ·{#if groupFolded(p.id, g.path)} <span class="workbench-chat-group-count">{g.chats.length}</span>{/if}
+                          {#if groupFolded(p.id, g.path, groupFolds) && loudestOf(g)}<Dot tone={chatTone(loudestOf(g))} hollow={chatHollow(loudestOf(g))} pulse={loudestOf(g).state === 'working'} label={chatLabel(loudestOf(g))} />{/if}
+                          {g.label} ·{#if groupFolded(p.id, g.path, groupFolds)} <span class="workbench-chat-group-count">{g.chats.length}</span>{/if}
                         </button>
                       {/if}
-                      {#if !groupFolded(p.id, g.path)}
+                      {#if !groupFolded(p.id, g.path, groupFolds)}
                       {#each g.chats as c (c.id)}
                         <span class="workbench-chat-tab" data-chat={c.id}>
                           <button type="button" class="workbench-chat-open" onclick={() => openChat(p, c.id)}
@@ -1619,7 +1619,7 @@ title: Workbench
                               </DropdownSubmenu>
                             </DropdownMenu>
                           {/if}
-                          {#if c.state !== 'working' && chatsOf(p.id).length > 1}
+                          {#if c.state !== 'working' && chatsOf(p.id, status).length > 1}
                             <button type="button" class="workbench-chat-close" aria-label={`Close ${chatTitle(c)}`}
                                     title="Close — Claude Code keeps the session"
                                     data-confirm={c.title ? 'Its transcript here goes; Claude Code keeps the session, and its cost stays in the total.' : null}
@@ -1631,9 +1631,9 @@ title: Workbench
                       {/if}
                     </span>
                   {/each}
-                  <Button size="xs" treatment="ghost" square class="workbench-chat-add" onclick={() => fresh(p)} disabled={blank(p.id)}
+                  <Button size="xs" treatment="ghost" square class="workbench-chat-add" onclick={() => fresh(p)} disabled={blank(p.id, status)}
                           aria-label={`New chat in ${p.name}`}
-                          title={blank(p.id) ? 'This chat has nothing sent yet' : 'Another chat in this checkout'}>
+                          title={blank(p.id, status) ? 'This chat has nothing sent yet' : 'Another chat in this checkout'}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
                   </Button>
@@ -1662,25 +1662,25 @@ title: Workbench
                 </div>
               {/if}
               <span class="cluster">
-                {#if tabOf(p) === 'chat' && transcripts[p.id]?.items?.length}
-                  <button type="button" class="workbench-fold text-xs" data-on={foldOf(p.id) !== 'none' ? '' : undefined}
-                  title={`Collapse messages: ${foldWord(p.id)} · click for ${foldWord(p.id, 1)}`}
-                  aria-label={`Collapse: ${foldWord(p.id)}`}
-                  onclick={() => setFold(p.id, FOLDS[(foldIndex(p.id) + 1) % FOLDS.length].key)}>
+                {#if tabOf(p, tabs, plans, diffs, status, transcripts) === 'chat' && transcripts[p.id]?.items?.length}
+                  <button type="button" class="workbench-fold text-xs" data-on={foldOf(p.id, folds) !== 'none' ? '' : undefined}
+                  title={`Collapse messages: ${foldWord(p.id, folds)} · click for ${foldWord(p.id, folds, 1)}`}
+                  aria-label={`Collapse: ${foldWord(p.id, folds)}`}
+                  onclick={() => setFold(p.id, FOLDS[(foldIndex(p.id, folds) + 1) % FOLDS.length].key)}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5" /><path d="m7 4 5 5 5-5" /></svg>
-                  {#if foldOf(p.id) !== 'none'}<span class="text-muted">{foldWord(p.id)}</span>{/if}
+                  {#if foldOf(p.id, folds) !== 'none'}<span class="text-muted">{foldWord(p.id, folds)}</span>{/if}
                   </button>
                 {/if}
                 {#if needsYou(status[p.id])}
                   <Button size="xs" treatment="outlined" tone="warning" class="workbench-needs" onclick={() => toQuestion(p)}
-                          title={asksOf(p.id)}>needs you · {needsOf(status[p.id]).length}</Button>
+                          title={asksOf(p.id, status)}>needs you · {needsOf(status[p.id]).length}</Button>
                 {:else if unreadOf(status[p.id])}<Badge tone="success">new</Badge>{/if}
                 {#if status[p.id]?.queued}<Badge tone="info">{status[p.id].queued} queued</Badge>{/if}
-                {#if staged().length > 1}
-                  <Button size="xs" treatment="ghost" onclick={() => toggleZoom(p.id)} aria-pressed={zoomed() === p.id ? 'true' : 'false'}
-                          aria-label={zoomed() === p.id ? 'Show every pane' : `Zoom ${p.name} to the whole stage`}
-                          title={zoomed() === p.id ? 'Every pane (Alt+Z)' : 'The whole stage — the other panes wait in the wings (Alt+Z)'}>{zoomed() === p.id ? '⊟' : '⊞'}</Button>
+                {#if staged(stage, pins).length > 1}
+                  <Button size="xs" treatment="ghost" onclick={() => toggleZoom(p.id)} aria-pressed={zoomed(stage, pins, zoom) === p.id ? 'true' : 'false'}
+                          aria-label={zoomed(stage, pins, zoom) === p.id ? 'Show every pane' : `Zoom ${p.name} to the whole stage`}
+                          title={zoomed(stage, pins, zoom) === p.id ? 'Every pane (Alt+Z)' : 'The whole stage — the other panes wait in the wings (Alt+Z)'}>{zoomed(stage, pins, zoom) === p.id ? '⊟' : '⊞'}</Button>
                 {/if}
                 <Button size="xs" treatment="ghost" onclick={() => toWings(p)}
                         aria-label={`Move ${p.name} to the wings`} title="To the wings — a run there keeps going">⇥</Button>
@@ -1697,7 +1697,7 @@ title: Workbench
 
             {#if p.from}
               <div class="text-sm text-muted workbench-from">
-                ↳ branch of <strong>{parentOf(p)?.name ?? 'a checkout no longer pinned'}</strong>{p.chats?.some(c => c.id === p.chat && c.forkOf && !c.session) ? ' — the first message forks its chat' : ''}
+                ↳ branch of <strong>{parentOf(p, pins)?.name ?? 'a checkout no longer pinned'}</strong>{p.chats?.some(c => c.id === p.chat && c.forkOf && !c.session) ? ' — the first message forks its chat' : ''}
                 {#if p.carried?.total}
                   <details class="workbench-carried">
                     <summary>carried {plural(p.carried.total, 'uncommitted file')}</summary>
@@ -1716,7 +1716,7 @@ title: Workbench
               </div>
             {/if}
 
-            {#if tabOf(p) === 'chat'}
+            {#if tabOf(p, tabs, plans, diffs, status, transcripts) === 'chat'}
               <div class="workbench-panel workbench-chat-panel" role="region" aria-labelledby={`workbench-view-${p.id}`}>
 
                 <div class="workbench-chat">
@@ -1724,23 +1724,23 @@ title: Workbench
                     {#each grouped(transcripts[p.id]?.items) as it, i}
                       {#if it.kind === 'you'}
                         <div class="workbench-msg workbench-you" id={`chat-${p.id}-${i}`} data-turn={i}>
-                          <button type="button" class="workbench-msg-head text-sm" aria-expanded={folded(p.id, it, i) ? 'false' : 'true'}
+                          <button type="button" class="workbench-msg-head text-sm" aria-expanded={folded(p.id, it, i, folds, flips) ? 'false' : 'true'}
                                   onclick={() => flip(p.id, i)}>
                             <Badge tone="info">You</Badge>
                             {#if it.at}<span class="text-xs text-muted workbench-when">{ago(it.at)}</span>{/if}
-                            <span class="workbench-chevron" aria-hidden="true">{folded(p.id, it, i) ? '▸' : '▾'}</span>
+                            <span class="workbench-chevron" aria-hidden="true">{folded(p.id, it, i, folds, flips) ? '▸' : '▾'}</span>
                           </button>
-                          <div class={`workbench-text${folded(p.id, it, i) ? ' clamp-2' : ''}`}>{it.text}</div>
+                          <div class={`workbench-text${folded(p.id, it, i, folds, flips) ? ' clamp-2' : ''}`}>{it.text}</div>
                           {#if it.images}<div class="text-xs text-muted">+ {plural(it.images, 'image')}</div>{/if}
                         </div>
                       {:else if it.kind === 'text'}
                         <div class="workbench-msg" id={`chat-${p.id}-${i}`}>
-                          <button type="button" class="workbench-msg-head text-sm" aria-expanded={folded(p.id, it, i) ? 'false' : 'true'}
+                          <button type="button" class="workbench-msg-head text-sm" aria-expanded={folded(p.id, it, i, folds, flips) ? 'false' : 'true'}
                                   onclick={() => flip(p.id, i)}>
                             <Badge>Claude</Badge>
-                            <span class="workbench-chevron" aria-hidden="true">{folded(p.id, it, i) ? '▸' : '▾'}</span>
+                            <span class="workbench-chevron" aria-hidden="true">{folded(p.id, it, i, folds, flips) ? '▸' : '▾'}</span>
                           </button>
-                          {#if folded(p.id, it, i)}
+                          {#if folded(p.id, it, i, folds, flips)}
                             <div class="workbench-text clamp-2">{markdownText(it.text)}</div>
                           {:else}
                             <div class="workbench-md"><Markdown text={it.text} headingBase={3} /></div>
@@ -1748,7 +1748,7 @@ title: Workbench
                         </div>
                       {:else if it.kind === 'tools'}
                         <div class="text-sm text-muted workbench-tools" id={`chat-${p.id}-${i}`}>
-                          {#if folded(p.id, it, i)}
+                          {#if folded(p.id, it, i, folds, flips)}
                             <button type="button" class="workbench-msg-head" aria-expanded="false" onclick={() => flip(p.id, i)}>
                               <code>› {it.calls.length} tool call{it.calls.length === 1 ? '' : 's'}</code>
                             </button>
@@ -1763,9 +1763,9 @@ title: Workbench
                         <div class="alert danger"><div class="alert-content text-sm">{it.text}</div></div>
                       {/if}
                     {/each}
-                    {#if status[p.id]?.state === 'working' && !elsewhere(p.id)}
+                    {#if status[p.id]?.state === 'working' && !elsewhere(p.id, status)}
                       <div class="text-sm text-muted workbench-working" role="status">
-                        <Spinner size="sm" label="Claude is working" /> <span>{doing(p.id)}</span>
+                        <Spinner size="sm" label="Claude is working" /> <span>{doing(p.id, status)}</span>
                       </div>
                     {/if}
                   </div>
@@ -1779,7 +1779,7 @@ title: Workbench
                       {#each rails[p.id].notches as n, k}
                         <button type="button" class="workbench-notch info" style:top={`${n.top}%`}
                                 title={n.label} aria-label={`Message ${k + 1}: ${n.label}`}
-                                aria-current={current(p.id) === n.i ? 'true' : null}
+                                aria-current={current(p.id, rails) === n.i ? 'true' : null}
                                 onclick={() => jump(p.id, n.i)}></button>
                       {/each}
                     </nav>
@@ -1787,7 +1787,7 @@ title: Workbench
                 </div>
               </div>
 
-            {:else if tabOf(p) === 'diff'}
+            {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'diff'}
               <div class="workbench-panel text-sm workbench-diff-panel" role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 {#if diffs[p.id]}
                   {#if p.from}
@@ -1798,17 +1798,17 @@ title: Workbench
                   {#if !diffs[p.id].files.length}<p class="text-muted">Nothing changed.</p>{/if}
                   {#if !p.from && diffs[p.id].files.length}
                     <form class="stack workbench-commit" id={`workbench-commit-${p.id}`} onsubmit={(e) => commit(p, e)}>
-                      <Checkbox label={`Every file listed (${chosenOf(p.id).length} of ${diffs[p.id].files.length} chosen)`} name="all"
-                                checked={chosenOf(p.id).length === diffs[p.id].files.length}
-                                indeterminate={chosenOf(p.id).length > 0 && chosenOf(p.id).length < diffs[p.id].files.length}
+                      <Checkbox label={`Every file listed (${chosenOf(p.id, diffs, unchosen).length} of ${diffs[p.id].files.length} chosen)`} name="all"
+                                checked={chosenOf(p.id, diffs, unchosen).length === diffs[p.id].files.length}
+                                indeterminate={chosenOf(p.id, diffs, unchosen).length > 0 && chosenOf(p.id, diffs, unchosen).length < diffs[p.id].files.length}
                                 onchange={(e) => chooseAll(p.id, e.target.checked)} />
                       <Textarea label="Commit message" name="message" rows={2} value={messages[p.id] ?? ''}
                                 hint="The chosen files as the panel shows them, committed on HEAD with the checkout's own hooks. What anyone else staged stays staged."
                                 oninput={(e) => messages = { ...messages, [p.id]: e.target.value }} />
                       <div class="cluster">
-                        <Button type="submit" disabled={!chosenOf(p.id).length || !(messages[p.id] ?? '').trim() || committing[p.id] || status[p.id]?.state === 'working'}
+                        <Button type="submit" disabled={!chosenOf(p.id, diffs, unchosen).length || !(messages[p.id] ?? '').trim() || committing[p.id] || status[p.id]?.state === 'working'}
                                 title={status[p.id]?.state === 'working' ? 'A chat here is working — commit when the run ends' : null}>
-                          Commit {plural(chosenOf(p.id).length, 'file')}
+                          Commit {plural(chosenOf(p.id, diffs, unchosen).length, 'file')}
                         </Button>
                       </div>
                     </form>
@@ -1857,15 +1857,15 @@ title: Workbench
                 {/if}
               </div>
 
-            {:else if tabOf(p) === 'run'}
+            {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'run'}
               <div class="workbench-panel stack text-sm workbench-run" id={`workbench-run-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 <p class="text-muted">Started in this checkout and left running on the API's machine. A new message does not stop one; {p.from ? 'Archive does' : 'Unpin does'}.</p>
                 {#if !runnables[p.id]}
                   <p class="text-muted">Reading the checkout…</p>
-                {:else if !runGroupsOf(p.id).length}
+                {:else if !runGroupsOf(p.id, status, runnables).length}
                   <p class="text-muted">Nothing to run — no app here, no package.json scripts, and no test in this chat's package.</p>
                 {/if}
-                {#each runGroupsOf(p.id) as group (group.key)}
+                {#each runGroupsOf(p.id, status, runnables) as group (group.key)}
                   <h3 class="text-sm" data-group={group.key}>{group.heading}</h3>
                   {#each group.rows as row (row.id)}
                     <div class="workbench-runrow" data-row={row.id}>
@@ -1874,26 +1874,26 @@ title: Workbench
                         <code title={row.script ?? row.start}>{row.start}</code>
                         {#if row.dir !== '.'}<span class="text-muted">in {row.dir}</span>{/if}
                         <span class="cluster workbench-runrow-end">
-                          {#if runOf(p.id, row.id)?.running}
-                            {#each runOf(p.id, row.id).ports as s}
+                          {#if runOf(p.id, row.id, status)?.running}
+                            {#each runOf(p.id, row.id, status).ports as s}
                               <a href={`http://localhost:${s.port}`} target="_blank" rel="noopener">{s.label} :{s.port} ↗</a>
                             {/each}
-                            <Badge tone="info">{runOf(p.id, row.id).stopped ? 'stopping…' : 'running'}</Badge>
+                            <Badge tone="info">{runOf(p.id, row.id, status).stopped ? 'stopping…' : 'running'}</Badge>
                             <Button size="xs" treatment="outlined" tone="danger" onclick={() => haltRow(p, row)}>Stop</Button>
                           {:else}
-                            {#if runOf(p.id, row.id)}
-                              <span class={ended(runOf(p.id, row.id)).tone}>{ended(runOf(p.id, row.id)).text}</span>
+                            {#if runOf(p.id, row.id, status)}
+                              <span class={ended(runOf(p.id, row.id, status)).tone}>{ended(runOf(p.id, row.id, status)).text}</span>
                             {/if}
                             <Button size="xs" treatment={row.kind === 'app' ? '' : 'outlined'} onclick={() => startRow(p, row)}
-                                    disabled={starting[rowKey(p.id, row.id)]}>{startLabel(p.id, row)}</Button>
-                            {#if runOf(p.id, row.id)}
+                                    disabled={starting[rowKey(p.id, row.id)]}>{startLabel(p.id, row, status, runnables)}</Button>
+                            {#if runOf(p.id, row.id, status)}
                               <Button size="xs" treatment="ghost" aria-label={`Forget ${row.name}'s last run`} title="Forget this run and its output"
                                       onclick={() => haltRow(p, row)}>×</Button>
                             {/if}
                           {/if}
                         </span>
                       </div>
-                      {#if runOf(p.id, row.id)}
+                      {#if runOf(p.id, row.id, status)}
                         <details class="workbench-runlog" open={logOpen[rowKey(p.id, row.id)] ? true : null}
                                  ontoggle={(e) => { if (e.target.open !== !!logOpen[rowKey(p.id, row.id)]) toggleLog(p.id, row.id, e.target.open) }}>
                           <summary class="text-muted">Output</summary>
@@ -1905,19 +1905,19 @@ title: Workbench
                 {/each}
               </div>
 
-            {:else if tabOf(p) === 'plan'}
+            {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'plan'}
               <div class="workbench-panel stack text-sm workbench-plan" id={`workbench-plan-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
-                {#if drafting(p)}
+                {#if drafting(p, planDraft)}
                   <form class="stack workbench-plan-build" onsubmit={(e) => buildPlan(p, e)}>
                     <p class="text-muted">A new chat reads the checkout and writes the plan — it may edit that one file and nothing else, so it cannot start building.</p>
-                    <Textarea label="Goal" name="goal" rows={3} value={draftOf(p).goal}
+                    <Textarea label="Goal" name="goal" rows={3} value={draftOf(p, planDraft).goal}
                               placeholder="What the plan is for, in a sentence or a paragraph"
                               oninput={(e) => setDraft(p, { goal: e.target.value })} />
-                    <Input label="Path in the checkout" name="path" value={pathOf(p)}
+                    <Input label="Path in the checkout" name="path" value={pathOf(p, planDraft)}
                            hint={p.hasIdeas ? 'Beside the other papers in IDEAS/.' : 'This checkout has no IDEAS/, so the plan sits at its root.'}
                            oninput={(e) => setDraft(p, { path: e.target.value })} />
                     <div class="cluster">
-                      <Button type="submit" disabled={!draftOf(p).goal.trim() || building[p.id] || status[p.id]?.state === 'working'}
+                      <Button type="submit" disabled={!draftOf(p, planDraft).goal.trim() || building[p.id] || status[p.id]?.state === 'working'}
                               title={status[p.id]?.state === 'working' ? 'A chat here is working — one run at a time in a checkout' : null}>Build plan</Button>
                       {#if p.plan}
                         <Button treatment="ghost" onclick={() => setDraft(p, { open: false })}>Cancel</Button>
@@ -1932,7 +1932,7 @@ title: Workbench
                     {:else}
                       <code>{p.plan}</code>
                     {/if}
-                    {#if parsedOf(p.id)?.title}<strong>{markdownText(parsedOf(p.id).title)}</strong>{/if}
+                    {#if parsedOf(p.id, plans)?.title}<strong>{markdownText(parsedOf(p.id, plans).title)}</strong>{/if}
                     <span class="cluster workbench-runrow-end">
                       <Button size="xs" treatment="ghost" onclick={() => openFiling(p, 'issue')}
                               title="A defect, as a row in this checkout's ISSUES.md">File issue</Button>
@@ -1946,33 +1946,33 @@ title: Workbench
                               title={status[p.id]?.state === 'working' ? 'A chat here is working — close it once it stops' : `Forget ${p.plan} here; the file stays`}>Close plan</Button>
                     </span>
                   </div>
-                  {#if openingOf(p)}
-                    <form class="cluster workbench-plan-open" onsubmit={(e) => openPlan(p, openingOf(p).path, e)} aria-label="Open plan">
-                      <Input label="Path in the checkout" name="open-path" value={openingOf(p).path} placeholder="IDEAS/<slug>.md or PLAN.md"
+                  {#if openingOf(p, opening)}
+                    <form class="cluster workbench-plan-open" onsubmit={(e) => openPlan(p, openingOf(p, opening).path, e)} aria-label="Open plan">
+                      <Input label="Path in the checkout" name="open-path" value={openingOf(p, opening).path} placeholder="IDEAS/<slug>.md or PLAN.md"
                              oninput={(e) => setOpening(p, { path: e.target.value })} />
-                      <Button type="submit" disabled={!openingOf(p).path.trim()}>Open</Button>
+                      <Button type="submit" disabled={!openingOf(p, opening).path.trim()}>Open</Button>
                       <Button treatment="ghost" onclick={() => setOpening(p, null)}>Cancel</Button>
                     </form>
                   {/if}
-                  {#if filingOf(p)}
-                    <form class="stack workbench-plan-file" data-filing={filingOf(p).kind} onsubmit={(e) => fileRow(p, e)}
-                          aria-label={filingOf(p).kind === 'question' ? 'Ask question' : 'File issue'}>
-                      <p class="text-muted">{filingOf(p).kind === 'question'
+                  {#if filingOf(p, filing)}
+                    <form class="stack workbench-plan-file" data-filing={filingOf(p, filing).kind} onsubmit={(e) => fileRow(p, e)}
+                          aria-label={filingOf(p, filing).kind === 'question' ? 'Ask question' : 'File issue'}>
+                      <p class="text-muted">{filingOf(p, filing).kind === 'question'
                         ? 'A row in § Needs a decision, under the id its ruling will carry.'
                         : 'A row at the top of its severity\'s table, open and verified today.'}</p>
-                      {#if filingOf(p).kind === 'issue'}
-                        <Select label="Severity" name="severity" placeholder="" value={filingOf(p).severity}
+                      {#if filingOf(p, filing).kind === 'issue'}
+                        <Select label="Severity" name="severity" placeholder="" value={filingOf(p, filing).severity}
                                 options={['S1', 'S2', 'S3', 'S4']}
                                 onchange={(e) => setFiling(p, { severity: e.target.value })} />
                       {/if}
-                      <Input label="Area" name="area" value={filingOf(p).area} placeholder="The package or surface — web, cli, litestone"
+                      <Input label="Area" name="area" value={filingOf(p, filing).area} placeholder="The package or surface — web, cli, litestone"
                              oninput={(e) => setFiling(p, { area: e.target.value })} />
-                      <Input label={filingOf(p).kind === 'question' ? 'Question' : 'Title'} name="title" value={filingOf(p).title}
+                      <Input label={filingOf(p, filing).kind === 'question' ? 'Question' : 'Title'} name="title" value={filingOf(p, filing).title}
                              oninput={(e) => setFiling(p, { title: e.target.value })} />
-                      <Textarea label="Detail" name="detail" rows={3} value={filingOf(p).detail}
+                      <Textarea label="Detail" name="detail" rows={3} value={filingOf(p, filing).detail}
                                 oninput={(e) => setFiling(p, { detail: e.target.value })} />
                       <div class="cluster">
-                        <Button type="submit" disabled={!fileReady(filingOf(p))}>{filingOf(p).kind === 'question' ? 'Ask' : 'File'}</Button>
+                        <Button type="submit" disabled={!fileReady(filingOf(p, filing))}>{filingOf(p, filing).kind === 'question' ? 'Ask' : 'File'}</Button>
                         <Button treatment="ghost" onclick={() => closeFiling(p)}>Cancel</Button>
                       </div>
                     </form>
@@ -1982,21 +1982,21 @@ title: Workbench
                   {/if}
                   {#if !plans[p.id]}
                     <p class="text-muted">Reading the plan…</p>
-                  {:else if !parsedOf(p.id)}
+                  {:else if !parsedOf(p.id, plans)}
                     <p class="text-muted">{status[p.id]?.state === 'working' ? 'The plan session is writing it…' : `Nothing at ${p.plan} yet.`}</p>
                   {:else}
                     {#if ruled[p.id]}
                       <p class="text-success workbench-ruled-note" data-ruled-note={ruled[p.id].ruling}>Ruled <code>{ruled[p.id].ruling}</code>: {ruled[p.id].pick} on {markdownText(ruled[p.id].question)}</p>
                     {/if}
-                    {#if parsedOf(p.id).blocking?.length}
-                      <Callout tone="warning" title={plural(parsedOf(p.id).blocking.length, 'open question')}>
-                        {#each parsedOf(p.id).blocking as q}
+                    {#if parsedOf(p.id, plans).blocking?.length}
+                      <Callout tone="warning" title={plural(parsedOf(p.id, plans).blocking.length, 'open question')}>
+                        {#each parsedOf(p.id, plans).blocking as q}
                           <div class="stack workbench-question" data-question={q.id}>
                             <div>{markdownText(q.question)}</div>
                             {#if q.state === 'decidable'}
                               {#each q.options as o}
                                 <div class="cluster">
-                                  <Button size="xs" treatment={rulingOf(p)?.question === q.id && rulingOf(p).pick === o.letter ? '' : 'outlined'}
+                                  <Button size="xs" treatment={rulingOf(p, ruling)?.question === q.id && rulingOf(p, ruling).pick === o.letter ? '' : 'outlined'}
                                           data-pick={o.letter} onclick={() => openRuling(p, q, o.letter)}
                                           disabled={status[p.id]?.state === 'working'}
                                           title={status[p.id]?.state === 'working' ? 'A chat here is working — answer once it stops' : `Rule ${o.letter}`}>{o.letter}</Button>
@@ -2004,16 +2004,16 @@ title: Workbench
                                   {#if q.recommend?.letter === o.letter}<Badge tone="info">{q.recommend.qualifier ? `recommended: ${q.recommend.qualifier}` : 'recommended'}</Badge>{/if}
                                 </div>
                               {/each}
-                              {#if rulingOf(p)?.question === q.id}
-                                <form class="stack workbench-plan-rule" onsubmit={(e) => rule(p, q, e)} aria-label={`Rule ${rulingOf(p).pick}`}>
-                                  <Select label="Section" name="section" placeholder="The DECISIONS.md section it goes under" value={rulingOf(p).section}
+                              {#if rulingOf(p, ruling)?.question === q.id}
+                                <form class="stack workbench-plan-rule" onsubmit={(e) => rule(p, q, e)} aria-label={`Rule ${rulingOf(p, ruling).pick}`}>
+                                  <Select label="Section" name="section" placeholder="The DECISIONS.md section it goes under" value={rulingOf(p, ruling).section}
                                           options={plans[p.id]?.sections ?? []}
                                           onchange={(e) => setRuling(p, { section: e.target.value })} />
-                                  <Textarea label={followsRec(q, rulingOf(p).pick) ? 'Why (optional — the recommendation is the reason)' : `Why — ${q.recommend ? (q.recommend.letter === rulingOf(p).pick ? 'what of it is ruled' : `${rulingOf(p).pick} is not the recommendation`) : 'there is no recommendation'}`}
-                                            name="why" rows={2} value={rulingOf(p).why}
+                                  <Textarea label={followsRec(q, rulingOf(p, ruling).pick) ? 'Why (optional — the recommendation is the reason)' : `Why — ${q.recommend ? (q.recommend.letter === rulingOf(p, ruling).pick ? 'what of it is ruled' : `${rulingOf(p, ruling).pick} is not the recommendation`) : 'there is no recommendation'}`}
+                                            name="why" rows={2} value={rulingOf(p, ruling).why}
                                             oninput={(e) => setRuling(p, { why: e.target.value })} />
                                   <div class="cluster">
-                                    <Button type="submit" disabled={!ruleReady(q, rulingOf(p)) || status[p.id]?.state === 'working'}>Rule {rulingOf(p).pick}</Button>
+                                    <Button type="submit" disabled={!ruleReady(q, rulingOf(p, ruling)) || status[p.id]?.state === 'working'}>Rule {rulingOf(p, ruling).pick}</Button>
                                     <Button treatment="ghost" onclick={() => closeRuling(p)}>Cancel</Button>
                                   </div>
                                 </form>
@@ -2025,10 +2025,10 @@ title: Workbench
                         {/each}
                       </Callout>
                     {/if}
-                    {#if !parsedOf(p.id).phases.length}
+                    {#if !parsedOf(p.id, plans).phases.length}
                       <p class="text-muted">No <code>### Phase N</code> heading in it yet.</p>
                     {/if}
-                    {#each parsedOf(p.id).phases as ph (ph.n)}
+                    {#each parsedOf(p.id, plans).phases as ph (ph.n)}
                       <section class="stack workbench-phase" data-phase={ph.n}>
                         <h3 class="text-sm">Phase {ph.n}{ph.title ? ` — ${ph.title}` : ''}</h3>
                         {#if ph.goal}<div class="text-muted">Goal: {markdownText(ph.goal)}</div>{/if}
@@ -2036,18 +2036,18 @@ title: Workbench
                         <ol class="workbench-steps">
                           {#each ph.steps as st (st.id)}
                             <li class={`workbench-step ${st.box}`} data-step={st.id} data-box={st.box}
-                                aria-current={parsedOf(p.id).next?.id === st.id ? 'step' : null}>
+                                aria-current={parsedOf(p.id, plans).next?.id === st.id ? 'step' : null}>
                               <div class="cluster">
                                 <span class="workbench-box" aria-label={st.box}>{BOX[st.box]}</span>
                                 <strong>{st.id}</strong>
                                 <span class="workbench-step-title">{markdownText(st.title)}</span>
-                                {#if parsedOf(p.id).next?.id === st.id}
+                                {#if parsedOf(p.id, plans).next?.id === st.id}
                                   <Badge tone="info">next</Badge>
                                   <span class="cluster workbench-runrow-end">
                                     <Button size="xs" onclick={() => go(p)} disabled={going[p.id] || status[p.id]?.state === 'working'}
                                             title={status[p.id]?.state === 'working' ? 'A chat here is working — Go starts the next step once it is done' : `Run ${st.id} in the shown chat`}>Go</Button>
-                                    <Button size="xs" treatment="outlined" onclick={() => go(p, 'next')} disabled={going[p.id] || status[p.id]?.state === 'working' || !!parsedOf(p.id).blocking?.length}
-                                            title={status[p.id]?.state === 'working' ? 'A chat here is working — Next starts the next step once it is done' : parsedOf(p.id).blocking?.length ? `Rule the open question before Next: ${parsedOf(p.id).blocking[0].question}` : `Run ${st.id} in a new chat, handed the plan and the last reply`}>Next</Button>
+                                    <Button size="xs" treatment="outlined" onclick={() => go(p, 'next')} disabled={going[p.id] || status[p.id]?.state === 'working' || !!parsedOf(p.id, plans).blocking?.length}
+                                            title={status[p.id]?.state === 'working' ? 'A chat here is working — Next starts the next step once it is done' : parsedOf(p.id, plans).blocking?.length ? `Rule the open question before Next: ${parsedOf(p.id, plans).blocking[0].question}` : `Run ${st.id} in a new chat, handed the plan and the last reply`}>Next</Button>
                                   </span>
                                 {/if}
                               </div>
@@ -2065,7 +2065,7 @@ title: Workbench
                                   </ul>
                                 {/if}
                               {/if}
-                              {#if leftOpen(p, st)}
+                              {#if leftOpen(p, st, plans, status)}
                                 <div class="cluster workbench-step-open">
                                   <span class="text-warning">The run ended and the box is still open.</span>
                                   <Button size="xs" treatment="outlined" onclick={() => tick(p, st)} disabled={ticking[p.id] === st.id}
@@ -2089,7 +2089,7 @@ title: Workbench
                 {/if}
               </div>
 
-            {:else if tabOf(p) === 'checks'}
+            {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'checks'}
               <div class="workbench-panel text-sm workbench-checks" id={`workbench-checks-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 <p class="text-muted">This checkout's own <code>fli done</code>, run when the last message finished.
                   {#if transcripts[p.id]?.checks?.scope}
@@ -2112,15 +2112,15 @@ title: Workbench
                 {/each}
               </div>
 
-            {:else if tabOf(p) === 'review'}
+            {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'review'}
               <div class="workbench-panel stack text-sm workbench-review" id={`workbench-review-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 {#if transcripts[p.id].review.state === 'working'}
                   <p class="text-muted">A read-only reviewer is reading the change…</p>
                 {:else if transcripts[p.id].review.state === 'error'}
                   <p class="text-danger">The review stopped with an error.</p>
                 {/if}
-                {#if reviewReply(p.id)}
-                  <div class="workbench-md"><Markdown text={reviewReply(p.id)} headingBase={3} /></div>
+                {#if reviewReply(p.id, transcripts)}
+                  <div class="workbench-md"><Markdown text={reviewReply(p.id, transcripts)} headingBase={3} /></div>
                   <div><Button size="xs" treatment="outlined" onclick={() => useReview(p)}>Use as message</Button></div>
                 {/if}
                 {#each (transcripts[p.id].review.items ?? []).filter(it => it.kind === 'error') as it}
@@ -2128,12 +2128,12 @@ title: Workbench
                 {/each}
               </div>
 
-            {:else if tabOf(p) === 'terminal'}
+            {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'terminal'}
               <div class="workbench-panel workbench-terminal-panel" role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 <Terminal session={p.id} url={terminalUrl} protocols={terminalProtocols} fontSize={scaled(13)} />
               </div>
 
-            {:else if tabOf(p) === 'settings'}
+            {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'settings'}
               <div class="workbench-panel text-sm workbench-settings" role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 <p class="text-muted"><code>{p.path}</code></p>
                 <form class="stack" onsubmit={(e) => { e.preventDefault(); configure(p, e.target) }}>
@@ -2152,8 +2152,8 @@ title: Workbench
                       <Button treatment="ghost" tone="danger" onclick={() => unpin(p)}
                               data-confirm="Its chats here are forgotten; Claude Code keeps the sessions."
                               data-confirm-title={`Unpin ${p.name}?`} data-confirm-label="Unpin"
-                              disabled={branchesOf(p).length > 0}
-                              title={branchesOf(p).length ? 'Archive its branches first' : `Unpin ${p.name}`}>Unpin</Button>
+                              disabled={branchesOf(p, pins).length > 0}
+                              title={branchesOf(p, pins).length ? 'Archive its branches first' : `Unpin ${p.name}`}>Unpin</Button>
                     {/if}
                   </div>
                 </form>
@@ -2188,17 +2188,17 @@ title: Workbench
                 </div>
               {/if}
               <textarea class="field" rows="3" id={`workbench-draft-${p.id}`}
-                        placeholder={elsewhere(p.id) ? 'Another chat here is working — one run at a time in a checkout'
+                        placeholder={elsewhere(p.id, status) ? 'Another chat here is working — one run at a time in a checkout'
                           : status[p.id]?.state === 'working' ? 'Queue a follow-up…' : 'Ask Claude to do something… (Ctrl+Enter)'}
                         value={drafts[p.id] ?? ''}
                         oninput={(e) => { drafts = { ...drafts, [p.id]: e.target.value }; fit(e.target) }}
                         onkeydown={(e) => keydown(p, e)}
                         onpaste={(e) => paste(p, e)}></textarea>
               <div class="cluster">
-                <Button type="submit" disabled={!composed(p.id) || elsewhere(p.id) || pending(p.id)}>
-                  {status[p.id]?.state === 'working' && !elsewhere(p.id) ? 'Queue' : 'Send'}
+                <Button type="submit" disabled={!composed(p.id, comments, drafts) || elsewhere(p.id, status) || pending(p.id, shots)}>
+                  {status[p.id]?.state === 'working' && !elsewhere(p.id, status) ? 'Queue' : 'Send'}
                 </Button>
-                {#if status[p.id]?.state === 'working' && !elsewhere(p.id)}
+                {#if status[p.id]?.state === 'working' && !elsewhere(p.id, status)}
                   <Button treatment="outlined" tone="danger" onclick={() => stop(p)}>Stop</Button>
                 {/if}
                 {#if status[p.id]?.state !== 'working'}
@@ -2210,7 +2210,7 @@ title: Workbench
                           disabled={status[p.id]?.review?.state === 'working'}>Review</Button>
                   {#if p.from}
                     <Button treatment="outlined" onclick={() => land(p)}
-                            title={`Apply this branch's work to ${parentOf(p)?.name ?? 'its parent'}'s tree, uncommitted`}>Land</Button>
+                            title={`Apply this branch's work to ${parentOf(p, pins)?.name ?? 'its parent'}'s tree, uncommitted`}>Land</Button>
                     <Button treatment="ghost" tone="danger" onclick={() => archive(p)}>Archive</Button>
                   {:else}
                     <Button treatment="ghost" onclick={() => fork(p)}
@@ -2231,35 +2231,35 @@ title: Workbench
                 {#if p.git.ahead}<Pill tone="info">↑{p.git.ahead}</Pill>{/if}
                 {#if p.git.lastCommitAt}<span class="text-muted">{ago(p.git.lastCommitAt)}</span>{/if}
               {/if}
-              {#each servingApps(p.id) as r (r.id)}
+              {#each servingApps(p.id, status) as r (r.id)}
                 {#each r.ports as s}
                   <a class="text-success" href={`http://localhost:${s.port}`} target="_blank" rel="noopener"
                      title={`${r.name}'s ${s.label}, started from the Run tab`}>{s.label} :{s.port} ↗</a>
                 {/each}
                 {#if !r.ports.length}<span class="text-info">{r.name} starting…</span>{/if}
               {/each}
-              {#if !p.missing && appsOf(p.id).length && !servingApps(p.id).length}
+              {#if !p.missing && appsOf(p.id, runnables).length && !servingApps(p.id, status).length}
                 <Button size="xs" treatment="ghost" class="workbench-start-app" onclick={() => startApp(p)}
-                        title={appsOf(p.id).length === 1 ? `fli dev in ${p.name}, left running on this machine` : 'Choose which app to start'}>▶ Start app</Button>
+                        title={appsOf(p.id, runnables).length === 1 ? `fli dev in ${p.name}, left running on this machine` : 'Choose which app to start'}>▶ Start app</Button>
               {/if}
               <span class="text-muted workbench-now" aria-live="polite">
-                {doing(p.id)}
-                {#if totalOf(p)}
-                  <span title={branchesOf(p).length ? 'Every run and review in this checkout and its branches' : 'Every run and review in this checkout'}>· {money(totalOf(p))} total</span>
+                {doing(p.id, status)}
+                {#if totalOf(p, pins, status)}
+                  <span title={branchesOf(p, pins).length ? 'Every run and review in this checkout and its branches' : 'Every run and review in this checkout'}>· {money(totalOf(p, pins, status))} total</span>
                 {/if}
               </span>
             </div>
           </article>
       {/each}
       {/if}
-        {#each empties() as cell (cell.key)}
+        {#each empties(stage, pins, zoom, arranging) as cell (cell.key)}
           <div class="workbench-slot" data-phantom={cell.phantom ? '' : null} data-over={over === cell.key ? '' : null} style:grid-area={area(cell.r, cell.c)}
                ondragover={(e) => dragOver(e, cell)} ondragleave={() => { if (over === cell.key) over = null }} ondrop={(e) => drop(e, cell)}>
             {#if asking === cell.key}
-              {#if startable().length}
+              {#if startable(stage, pins, zoom).length}
                 <form class="stack workbench-slot-pick" onsubmit={(e) => { e.preventDefault(); startIn(cell, e.target.elements.pin.value) }}>
-                  <Select label="Checkout" name="pin" placeholder="" value={startable()[0].id}
-                          options={startable().map(p => ({ value: p.id, label: `${p.from ? '↳ ' : ''}${p.name}` }))} />
+                  <Select label="Checkout" name="pin" placeholder="" value={startable(stage, pins, zoom)[0].id}
+                          options={startable(stage, pins, zoom).map(p => ({ value: p.id, label: `${p.from ? '↳ ' : ''}${p.name}` }))} />
                   <div class="cluster">
                     <Button size="sm" type="submit">Start</Button>
                     <Button size="sm" treatment="ghost" onclick={() => asking = null}>Cancel</Button>
@@ -2285,25 +2285,25 @@ title: Workbench
       <Button size="xs" treatment="ghost" class="workbench-wings-fold" onclick={toggleWings}
               aria-expanded={wingsFolded ? 'false' : 'true'} aria-label={wingsFolded ? 'Show the wings' : 'Fold the wings'}
               title={wingsFolded ? 'Show the wings' : 'Fold the wings away'}>{wingsFolded ? '«' : '»'}</Button>
-      {#if waiting().length}
-        <Button size="sm" treatment="outlined" tone={needsYou(status[waiting()[0].id]) ? 'warning' : 'success'} id="workbench-next" onclick={() => openWaiting(waiting()[0])}
-                title="A plan's open question first, then the oldest finished chat nobody has looked at (Alt+J)">Next waiting · {waiting().length}</Button>
+      {#if waiting(pins, status).length}
+        <Button size="sm" treatment="outlined" tone={needsYou(status[waiting(pins, status)[0].id]) ? 'warning' : 'success'} id="workbench-next" onclick={() => openWaiting(waiting(pins, status)[0])}
+                title="A plan's open question first, then the oldest finished chat nobody has looked at (Alt+J)">Next waiting · {waiting(pins, status).length}</Button>
       {/if}
-      {#each inWings() as p (p.id)}
+      {#each inWings(stage, pins, zoom, backstage) as p (p.id)}
         <div class="workbench-tile" id={`workbench-${p.id}`} data-state={status[p.id]?.state} data-branch={p.branch ?? null}
              draggable="true" ondragstart={(e) => dragStart(e, p.id)} ondragend={() => { dragging = null; over = null }}>
           <button type="button" class="workbench-tile-open" onclick={() => stageOn(p.id)}
-                  title={`Put ${p.name} on the stage${keyOf(p) ? ` (${keyOf(p)})` : ''}`}>
+                  title={`Put ${p.name} on the stage${keyOf(p, pins) ? ` (${keyOf(p, pins)})` : ''}`}>
             <span class="cluster">
-              <Dot tone={dotTone(p.id)}
+              <Dot tone={dotTone(p.id, status)}
                    pulse={status[p.id]?.state === 'working'}
-                   label={dotLabel(p.id)} />
+                   label={dotLabel(p.id, status)} />
               <strong class="workbench-tile-name">{p.from ? '↳ ' : ''}{p.name}</strong>
-              {#if needsYou(status[p.id])}<Badge tone="warning" class="workbench-needs" title={asksOf(p.id)}>needs you</Badge>
+              {#if needsYou(status[p.id])}<Badge tone="warning" class="workbench-needs" title={asksOf(p.id, status)}>needs you</Badge>
               {:else if unreadOf(status[p.id])}<Badge tone="success">new</Badge>{/if}
-              {#if keyOf(p)}<kbd class="text-xs text-muted">{keyOf(p)}</kbd>{/if}
+              {#if keyOf(p, pins)}<kbd class="text-xs text-muted">{keyOf(p, pins)}</kbd>{/if}
             </span>
-            <span class="text-sm text-muted workbench-now">{doing(p.id)}</span>
+            <span class="text-sm text-muted workbench-now">{doing(p.id, status)}</span>
           </button>
           <button type="button" class="workbench-tile-hide" onclick={() => toBackstage(p.id)}
                   aria-label={`Send ${p.name} backstage`} title="Backstage — out of the wings for now; a run there keeps going">⤓</button>
@@ -2316,27 +2316,27 @@ title: Workbench
                 <Button size="xs" treatment="ghost" tone="danger" onclick={() => unpin(p)}
                         data-confirm="Its chats here are forgotten; Claude Code keeps the sessions."
                         data-confirm-title={`Unpin ${p.name}?`} data-confirm-label="Unpin"
-                        disabled={branchesOf(p).length > 0}>Unpin</Button>
+                        disabled={branchesOf(p, pins).length > 0}>Unpin</Button>
               {/if}
             </div>
           {/if}
         </div>
       {/each}
 
-      {#if behind().length}
+      {#if behind(stage, pins, zoom, backstage).length}
         <details class="text-sm workbench-backstage" id="workbench-backstage">
           <summary>
-            Backstage · {behind().length}
-            {#if behind().some(p => needsYou(status[p.id]))}<Badge tone="warning">needs you</Badge>{/if}
+            Backstage · {behind(stage, pins, zoom, backstage).length}
+            {#if behind(stage, pins, zoom, backstage).some(p => needsYou(status[p.id]))}<Badge tone="warning">needs you</Badge>{/if}
           </summary>
           <ul class="workbench-backstage-list">
-            {#each behind() as p (p.id)}
+            {#each behind(stage, pins, zoom, backstage) as p (p.id)}
               <li class="cluster" data-state={status[p.id]?.state}>
                 <button type="button" class="workbench-backstage-open" onclick={() => stageOn(p.id)}
-                        title={`Put ${p.name} on the stage${keyOf(p) ? ` (${keyOf(p)})` : ''}`}>
-                  <Dot tone={dotTone(p.id)} pulse={status[p.id]?.state === 'working'} label={dotLabel(p.id)} />
+                        title={`Put ${p.name} on the stage${keyOf(p, pins) ? ` (${keyOf(p, pins)})` : ''}`}>
+                  <Dot tone={dotTone(p.id, status)} pulse={status[p.id]?.state === 'working'} label={dotLabel(p.id, status)} />
                   <span class="workbench-tile-name">{p.from ? '↳ ' : ''}{p.name}</span>
-                  {#if needsYou(status[p.id])}<Badge tone="warning" title={asksOf(p.id)}>needs you</Badge>
+                  {#if needsYou(status[p.id])}<Badge tone="warning" title={asksOf(p.id, status)}>needs you</Badge>
                   {:else if unreadOf(status[p.id])}<Badge tone="success">new</Badge>{/if}
                 </button>
                 <Button size="xs" treatment="ghost" onclick={() => fromBackstage(p.id)}
