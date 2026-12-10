@@ -27,7 +27,9 @@ export async function run(t) {
   // clientHeight after the browser has laid out, so it forces nothing. When the
   // browser sends one is its own business: counted, a delivery that landed
   // after the counters were zeroed failed the last row on a busy machine
-  // (FJS-4763). So a read inside a delivery is marked and not counted.
+  // (FJS-4763). So a read inside a delivery is marked and not counted. The
+  // list makes its observer a frame after mount when its first render was into
+  // a detached fragment, so the marking class stays until the spec ends.
   await t.evaluate(`
     const Native = window.ResizeObserver;
     window.__inResize = false;
@@ -42,8 +44,15 @@ export async function run(t) {
     window.__restoreResizeObserver = () => { window.ResizeObserver = Native };
     return true;
   `)
+  try {
+    await drive(t)
+  } finally {
+    await t.evaluate(`window.__restoreResizeObserver(); return true;`)
+  }
+}
+
+async function drive(t) {
   await t.mount('virtual-each')
-  await t.evaluate(`window.__restoreResizeObserver(); return true;`)
 
   t.ok((await t.evaluate(rowText)).startsWith('0,1,2'), 'the window is drawn from the top')
 
