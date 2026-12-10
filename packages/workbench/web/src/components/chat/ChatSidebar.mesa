@@ -154,7 +154,7 @@
   const drop = (g) => act(() => deleteSection(g.id))
 
   // ── Presence ──
-  $: peers = all.filter(c => c.type === 'direct' && listed(c)).map(c => peerOf(c, self))
+  $: peers = (counts, currentId, all.filter(c => c.type === 'direct' && listed(c)).map(c => peerOf(c, self)))
   const peerOfRoom = (c, people, self) => people.find(p => p.externalId === peerOf(c, self)) ?? null
   const ask = () => { if (document.visibilityState === 'visible') refreshStatuses([self, ...peers]).catch(() => {}) }
   let asked = ''

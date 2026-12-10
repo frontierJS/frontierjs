@@ -49,9 +49,6 @@ siteName: Basecamp
   // Composed: a deployment row arrives with its app and environment included.
   const depList = deployments.tethered({ state: 'local', composed: true })
   const jbsList = jobs.tethered({ state: 'local' })
-  const srv = () => srvList.rows
-  const dep = () => depList.rows
-  const jbs = () => jbsList.rows
 
   // Failures stay on each list and are not drawn: the shell is not the screen
   // that owns any of these lists, and a workspace the caller cannot read is
@@ -69,7 +66,7 @@ siteName: Basecamp
 
   // Derived here, not in the template: one definition of "needs attention",
   // shared with the home screen's queue (src/notices.js).
-  $: notices = computeNotices({ servers: srv(), deployments: dep(), jobs: jbs() })
+  $: notices = computeNotices({ servers: srvList.rows, deployments: depList.rows, jobs: jbsList.rows })
 
   // ── Recent ───────────────────────────────────────────────────────────────
   // The screens this browser visited, newest first, so ⌘K then Enter is
@@ -99,9 +96,9 @@ siteName: Basecamp
   $: page.pathname, session.workspaceId, () => remember()
 
   // The screen on show is not somewhere to go back to.
-  function recentHere() {
-    return recent
-      .filter(r => r.ws === session.workspaceId && r.path !== page.pathname)
+  function recentHere(list, here) {
+    return list
+      .filter(r => r.ws === session.workspaceId && r.path !== here)
       .slice(0, RECENT_MAX)
   }
 
@@ -136,7 +133,7 @@ siteName: Basecamp
     // A server the palette can reach is a server the fleet actually has —
     // the rows are the ones already loaded for the notice rules, so this
     // group costs no extra request.
-    ...srv().map(s => ({
+    ...srvList.rows.map(s => ({
       id: `srv-${s.id}`, group: 'Servers', label: s.name, sub: s.status,
       action: () => goto(`/servers/${s.id}/`),
     })),
@@ -148,7 +145,7 @@ siteName: Basecamp
         action: () => switchWorkspace(w.id),
       })),
 
-    ...recentHere().map((r, i) => ({
+    ...recentHere(recent, page.pathname).map((r, i) => ({
       id: `recent-${r.path}`, group: 'Recent',
       label: i === 0 ? `Go back to ${r.label}` : r.label, sub: r.path,
       action: () => goto(r.path),
@@ -181,7 +178,7 @@ siteName: Basecamp
   const current = (entry) => isActive(entry.href, entry.exact ? { exact: true } : undefined)
 
   // `show` reads two scalars, the shape the kit's Shell hands it.
-  const navGroups = visible(groups, { user: session.user, level: session.level })
+  $: navGroups = visible(groups, { user: session.user, level: session.level })
 
   // Below 767px the design system hides `.shell > .sidebar` and says its
   // contents belong in a <dialog class="drawer"> — a behavior, so the app owns

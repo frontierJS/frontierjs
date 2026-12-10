@@ -99,10 +99,10 @@ title: Dependencies
   // the declarations SHOWN, so the published switch can move a package: one an
   // app depends on and the framework only builds with is dev only for the
   // framework.
-  const isRuntime = (p) => visibleUses(p, publishedOnly).some(u => u.kind !== 'dev')
+  const isRuntime = (p, publishedOnly) => visibleUses(p, publishedOnly).some(u => u.kind !== 'dev')
   $: groups = [
-    { key: 'runtime', title: 'Runtime', sub: 'installed by anyone who installs the package', rows: shown.filter(isRuntime) },
-    { key: 'dev',     title: 'Dev only', sub: 'building, testing and tooling — never installed by a consumer', rows: shown.filter(p => !isRuntime(p)) },
+    { key: 'runtime', title: 'Runtime', sub: 'installed by anyone who installs the package', rows: shown.filter(p => isRuntime(p, publishedOnly)) },
+    { key: 'dev',     title: 'Dev only', sub: 'building, testing and tooling — never installed by a consumer', rows: shown.filter(p => !isRuntime(p, publishedOnly)) },
   ]
 
   const COLUMNS = [

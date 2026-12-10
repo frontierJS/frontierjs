@@ -25,12 +25,12 @@ title: Invitation
   let name       = ''
   let password   = ''
 
-  const token = () => page.params.token
+  const token = page.params.token
 
   async function look() {
     error = null; loading = true
     try {
-      invitation = await previewInvitation(token())
+      invitation = await previewInvitation(token)
     } catch (e) {
       // 404 unknown · 410 expired · 403 suspended. The service says which and
       // in what words; a screen that rewrote them would have four sentences to
@@ -50,13 +50,13 @@ title: Invitation
 
   async function accept(record) {
     error = null
-    await acceptInvitation({ token: token(), name: record?.name ?? name, password: record?.password ?? password })
+    await acceptInvitation({ token, name: record?.name ?? name, password: record?.password ?? password })
     goto('/')
   }
 
   // A sign-in that comes back here. Same-origin path only — `landing()` on the
   // login screen refuses anything else.
-  $: signInHref = `/login/?next=${encodeURIComponent(`/invite/${token()}/`)}`
+  $: signInHref = `/login/?next=${encodeURIComponent(`/invite/${token}/`)}`
 
   async function switchAccount() {
     await signOut()

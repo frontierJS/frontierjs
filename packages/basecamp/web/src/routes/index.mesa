@@ -30,11 +30,8 @@ title: Home
   const srvList = servers.tethered({ state: 'local' })
   const depList = deployments.tethered({ state: 'local', composed: true })
   const jbsList = jobs.tethered({ state: 'local' })
-  const srv = () => srvList.rows
-  const dep = () => depList.rows
-  const jbs = () => jbsList.rows
 
-  $: notices = computeNotices({ servers: srv(), deployments: dep(), jobs: jbs() })
+  $: notices = computeNotices({ servers: srvList.rows, deployments: depList.rows, jobs: jbsList.rows })
 
   $: (session.user, session.workspaceId, session.workspaces)
 
@@ -72,7 +69,7 @@ title: Home
     }
   }
   loadSummary()
-  $: session.workspaceId, srv(), dep(), () => { summaryAsked++ }
+  $: session.workspaceId, srvList.rows, depList.rows, () => { summaryAsked++ }
   $.after(500, loadSummary, { key: summaryAsked, when: summaryAsked > 0 })
 
   const n = (m, k) => m?.[k] ?? 0

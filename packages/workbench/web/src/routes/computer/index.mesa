@@ -133,10 +133,10 @@ title: Computer
   let keysError   = null
   let keysLoading = false
 
-  async function loadKeys() {
+  async function loadKeys(svc) {
     keysLoading = true
     try {
-      keysReport = await computer.service.invoke('keys')
+      keysReport = await svc.invoke('keys')
       keysError  = null
     } catch (err) {
       keysError = err.message
@@ -151,7 +151,7 @@ title: Computer
     try {
       const out = await computer.service.invoke('fixMode', null, { label: k.label })
       toasts.success(`${out.label} is now ${out.mode}`)
-      await loadKeys()
+      await loadKeys(computer.service)
     } catch (err) {
       toasts.error(err.message)
     } finally {
@@ -162,7 +162,7 @@ title: Computer
   $: ident   = keysReport?.identity
   $: present = keysReport ? keysReport.keys.filter(k => k.present).length : 0
   $: exposed = keysReport ? keysReport.keys.filter(k => k.exposed).length : 0
-  $: { if (tab === 'keys' && !keysReport && !keysLoading) loadKeys() }
+  $: { if (tab === 'keys' && !keysReport && !keysLoading) loadKeys(computer.service) }
 
   // Running loads when its tab first opens, and again on Refresh: it is a look at
   // processes, so it is never cached by the page.
@@ -170,10 +170,10 @@ title: Computer
   let runError   = null
   let runLoading = false
 
-  async function loadRunning() {
+  async function loadRunning(svc) {
     runLoading = true
     try {
-      runReport = await computer.service.invoke('running')
+      runReport = await svc.invoke('running')
       runError  = null
     } catch (err) {
       runError = err.message
@@ -182,7 +182,7 @@ title: Computer
     }
   }
 
-  $: { if (tab === 'running' && !runReport && !runLoading) loadRunning() }
+  $: { if (tab === 'running' && !runReport && !runLoading) loadRunning(computer.service) }
   $: up   = runReport ? runReport.sessions.filter(s => s.running) : []
   $: idle = runReport ? runReport.sessions.length - up.length : 0
 
@@ -192,10 +192,10 @@ title: Computer
   let setupError   = null
   let setupLoading = false
 
-  async function loadSetup() {
+  async function loadSetup(svc) {
     setupLoading = true
     try {
-      setupReport = await computer.service.invoke('setup')
+      setupReport = await svc.invoke('setup')
       setupError  = null
     } catch (err) {
       setupError = err.message
@@ -204,7 +204,7 @@ title: Computer
     }
   }
 
-  $: { if (tab === 'setup' && !setupReport && !setupLoading && !setupError) loadSetup() }
+  $: { if (tab === 'setup' && !setupReport && !setupLoading && !setupError) loadSetup(computer.service) }
 
   const GOAL_TONE = { ok: 'success', warn: 'warning', error: 'danger', unset: '' }
   const GOAL_WORD = { ok: 'works', warn: 'works, with gaps', error: 'cannot work', unset: 'not set up' }
@@ -233,10 +233,10 @@ title: Computer
   let svcLoading = false
   let checks     = {}   // service id → { pending } | { ok, who, ms } | { error }
 
-  async function loadServices() {
+  async function loadServices(svc) {
     svcLoading = true
     try {
-      svcReport = await computer.service.invoke('services')
+      svcReport = await svc.invoke('services')
       svcError  = null
     } catch (err) {
       svcError = err.message
@@ -255,7 +255,7 @@ title: Computer
     }
   }
 
-  $: { if (tab === 'services' && !svcReport && !svcLoading) loadServices() }
+  $: { if (tab === 'services' && !svcReport && !svcLoading) loadServices(computer.service) }
 
   // The Messages link, on the Services tab. The token goes to the API once and
   // is never read back: status answers who it is linked as, never the token.
@@ -264,8 +264,8 @@ title: Computer
   let linkBusy    = false
   let linkError   = null
 
-  async function loadLink() {
-    try { link = await chat.service.invoke('status'); linkError = null }
+  async function loadLink(svc) {
+    try { link = await svc.invoke('status'); linkError = null }
     catch (err) { linkError = err.message }
   }
   async function connectLink() {
@@ -273,7 +273,7 @@ title: Computer
     try {
       await chat.service.invoke('connect', null, { token: linkToken })
       linkToken = ''
-      await loadLink()
+      await loadLink(chat.service)
       await refreshSession()
       toasts.success(`Messages linked as @${link?.username}`)
     } catch (err) { linkError = err.message }
@@ -281,11 +281,11 @@ title: Computer
   }
   async function disconnectLink() {
     linkBusy = true
-    try { await chat.service.invoke('disconnect'); await loadLink(); await refreshSession() }
+    try { await chat.service.invoke('disconnect'); await loadLink(chat.service); await refreshSession() }
     catch (err) { linkError = err.message }
     finally { linkBusy = false }
   }
-  $: { if (tab === 'services' && !link && !linkError) loadLink() }
+  $: { if (tab === 'services' && !link && !linkError) loadLink(chat.service) }
 
   // The Basecamp to-do sign-in, beside it. The person approves in another tab,
   // which Basecamp sends back to the API, so this page only re-reads status
@@ -295,11 +295,11 @@ title: Computer
 
   async function connectTodos() {
     todoBusy = true; todoError = null
-    try { await chat.service.invoke('todoConnect'); await loadLink() }
+    try { await chat.service.invoke('todoConnect'); await loadLink(chat.service) }
     catch (err) { todoError = err.message }
     finally { todoBusy = false }
   }
-  $.every(3000, loadLink, { when: !!(link && !link.todos && !link.todoSignIn?.ended && link.todoSignIn?.signIn) })
+  $.every(3000, () => loadLink(chat.service), { when: !!(link && !link.todos && !link.todoSignIn?.ended && link.todoSignIn?.signIn) })
 
   const todoEndedWords = {
     denied:           'Basecamp sign-in was denied.',
@@ -353,7 +353,7 @@ title: Computer
 
       <div class="panel-foot">
         <p class="text-sm text-muted">What this computer can do, by what you want to do with it. A goal with nothing set up is not a failure; skip it until you need it. Nothing here runs a command for you.</p>
-        <Button id="setup-recheck" size="sm" treatment="outlined" loading={setupLoading} disabled={setupLoading} onclick={loadSetup}>Recheck all</Button>
+        <Button id="setup-recheck" size="sm" treatment="outlined" loading={setupLoading} disabled={setupLoading} onclick={() => loadSetup(computer.service)}>Recheck all</Button>
       </div>
 
       {#if setupLoading && !setupReport}
@@ -744,7 +744,7 @@ title: Computer
                 {up.length ? `${up.length} running` : 'none running'}{idle ? ` · ${idle} remembered, not running` : ''}
               </span>
             </div>
-            <Button size="sm" treatment="outlined" id="running-refresh" loading={runLoading} onclick={loadRunning}>Refresh</Button>
+            <Button size="sm" treatment="outlined" id="running-refresh" loading={runLoading} onclick={() => loadRunning(computer.service)}>Refresh</Button>
           </header>
 
           {#if up.length}
