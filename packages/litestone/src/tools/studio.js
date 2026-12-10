@@ -14,6 +14,9 @@ import { resolveTenancy }                           from '../core/tenancy.js'
 import { CATALOG, GROUPS, POSITIONS, positionsOf, docFor, synonymsFor, tierFor } from '../core/catalog.js'
 import { modelToAccessor, modelToTableName }        from '../core/ddl.js'
 import { trailMarksOf }                             from '../core/trail-entries.js'
+import { filterableKeysFor }                        from '../core/query.js'
+import { fieldPolicyOf }                            from '../core/schema-maps.js'
+import { comparisonEncoderFor }                     from '../core/encryption.js'
 import { csvCell }                                  from '@frontierjs/toolbelt/cells'
 import { authModelOf }                              from './principal.js'
 import { schemaLayers }                             from './schema-layers.js'
@@ -806,13 +809,19 @@ export async function cmdStudio(cfg) {
     const num = Number(q)
     const numeric = q !== '' && !Number.isNaN(num)
     const hidden  = maskedColumns(modelToAccessor(model.name))
+    // The client refuses a substring or a range on a column it can only compare
+    // for equality, and one refused column fails the whole OR — so the search
+    // asks the client's own owners which columns those are (FJS-4768).
+    const { filterable, opaque } = filterableKeysFor(model)
+    const policy  = fieldPolicyOf(model)
     for (const f of model.fields) {
-      if (f.type.kind === 'relation' || f.type.array || hidden.has(f.name)) continue
-      if (f.attributes?.some(a => ['computed', 'transient', 'guarded', 'secret', 'encrypted', 'omit'].includes(a.kind))) continue
+      if (f.type.kind === 'relation' || f.type.array || hidden.has(f.name) || !filterable.has(f.name)) continue
+      if (f.attributes?.some(a => ['guarded', 'omit'].includes(a.kind))) continue
+      const equalityOnly = opaque.has(f.name) || !!comparisonEncoderFor(policy[f.name])
       const t = f.type.name
-      if (t === 'String')                      or.push({ [f.name]: { contains: q } })
+      if (t === 'String' && !equalityOnly)     or.push({ [f.name]: { contains: q } })
       else if ((t === 'Int' || t === 'Float') && numeric) or.push({ [f.name]: num })
-      else if (t === 'DateTime' && /^\d{4}(-\d{2})?(-\d{2})?/.test(q)) or.push({ [f.name]: { gte: q, lt: q + '~' } })
+      else if (t === 'DateTime' && !equalityOnly && /^\d{4}(-\d{2})?(-\d{2})?/.test(q)) or.push({ [f.name]: { gte: q, lt: q + '~' } })
     }
     // No matchable protected field fits this query shape → return an impossible
     // filter (empty `in` compiles to 0 = 1) so the result is "no rows"

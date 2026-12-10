@@ -26,6 +26,13 @@ model Tag {
   id    Int    @id
   label String
 }
+
+model Card {
+  id     Int     @id
+  title  String
+  digest String? @hashed
+  sealed String? @opaque
+}
 `
 
 const LIVE = 1500, GONE = 40, TAGS = 7
@@ -65,6 +72,8 @@ beforeAll(async () => {
     for (let i = 1; i <= LIVE + GONE; i++)
       raw.run(`INSERT INTO "${table}" (id, kind, deletedAt) VALUES (?, 'x', ?)`, [i, i > LIVE ? '2026-01-01T00:00:00.000Z' : null])
     for (let i = 1; i <= TAGS; i++) raw.run(`INSERT INTO "${tags}" (id, label) VALUES (?, 't')`, [i])
+    const cards = (raw.query(`SELECT name FROM sqlite_master WHERE type='table' AND lower(name) LIKE 'card%'`).get() as any).name
+    raw.run(`INSERT INTO "${cards}" (id, title, digest, sealed) VALUES (1, 'needle card', 'needle', 'needle'), (2, 'other', 'x', 'x')`)
   })()
   raw.close()
 
@@ -122,5 +131,16 @@ describe('Studio load (FJS-2319)', () => {
     const commented = await post('/api/query', { sql: 'SELECT * FROM tag -- all of them' })
     expect(commented.error).toBeUndefined()
     expect(commented.rows.length).toBe(TAGS)
+  })
+  // The client compares an @opaque or @hashed column for equality alone, so a
+  // substring over one refused the whole search (FJS-4768).
+  test('a search over a model with an @opaque and a @hashed String column matches on the ordinary one', async () => {
+    const r = await fetch(`${base}/api/table`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ table: 'Card', search: 'needle' }),
+    })
+    expect(r.status).toBe(200)
+    const page = await r.json() as any
+    expect(page.items.map((c: any) => c.id)).toEqual([1])
   })
 })
