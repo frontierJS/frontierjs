@@ -923,8 +923,10 @@ export default createService({
     { method: 'seedOwner', gate: LEVELS.ADMINISTRATOR, scope: 'apps:seedOwner' },
     // Shows a copy of the App's production rows, masked; the level that may
     // restore them (`IDEAS/basecamp-studio.md` 3.1, 3.3).
-    { method: 'openStudio',  gate: LEVELS.ADMINISTRATOR, input: 'AppStudioOpen' },
-    { method: 'closeStudio', gate: LEVELS.ADMINISTRATOR },
+    // A key needs a scope of its own: `apps:write` is a key's everyday grant,
+    // and a Studio link shows every production row (`FJS-D2518`).
+    { method: 'openStudio',  gate: LEVELS.ADMINISTRATOR, input: 'AppStudioOpen', scope: 'apps:openStudio' },
+    { method: 'closeStudio', gate: LEVELS.ADMINISTRATOR, scope: 'apps:openStudio' },
   ],
   // Announced by the service DEFINITION, not by an after hook: `callService`
   // is junction's one announcement point and it excludes `find`/`get` by name,
@@ -1347,13 +1349,24 @@ export default createService({
     if (!placed) throw new NotFound('This app is not placed on that server — place it there first')
     const executor = await executorOn($.app, placed.serverId, placed.server?.name)
     if (!isExecutor(executor)) throw new BadRequest(executor.reason)
-    return openStudioSession($.app, { target, executor })
+    const release = await db().deployment.findFirst({
+      where: { appId: target.id, status: 'success' }, orderBy: { finishedAt: 'desc' },
+      select: { toImage: true, builtImage: true },
+    })
+    const opened = await openStudioSession($.app, { target, release, executor })
+    // The answer is the session's credential, so the workspace's other tabs
+    // are told of the App row instead.
+    $.dispatch = await db().app.findFirst({ where: { id: target.id, workspaceId: ws() } })
+    return opened
   },
 
   // ── closeStudio — POST /apps/:id  X-Service-Method: closeStudio ────
   async closeStudio() {
     const target = await getScoped('app', 'App')
-    return closeStudioSessions(target.id)
+    const closed = await closeStudioSessions(target.id)
+    // A count, not a row: the announcement states the App, as openStudio's does.
+    $.dispatch = await db().app.findFirst({ where: { id: target.id, workspaceId: ws() } })
+    return closed
   },
 
   // ── dismissFound — POST /apps/:id  X-Service-Method: dismissFound ──

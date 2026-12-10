@@ -155,11 +155,14 @@ Done when: each step below has its answer written under it.
     (`http.ts:573`), so the relay's own CSP wins.
   - The relay's CSP: `sandbox allow-scripts allow-forms allow-downloads
     allow-popups; default-src 'self'; script-src 'unsafe-inline';
-    style-src 'self' 'unsafe-inline'`. The sandboxed page's `api/*` calls carry
+    style-src 'self' 'unsafe-inline'; frame-ancestors 'none'`. The sandboxed page's `api/*` calls carry
     `Origin: null` and no credentials, so `Access-Control-Allow-Origin: *` and
     an `OPTIONS` answer for its JSON POSTs suffice. Whether `'self'` matches
     under an opaque origin is browser-dependent; the Phase 3 drive runs it in
     Chromium and Firefox (Firefox is the stricter one).
+  - 2026-12-10: `frame-ancestors 'none'` added (`FJS-D2519`) — the relay's
+    CSP replaces junction's, which carried it, so without it any site could
+    frame the link.
 - [x] 0.4 Confirm the prior art above against each vendor's docs.
   - § Prior art is rewritten from the sources.
 - [x] 0.5 Run `decision-rules` on the route and method names in Phases 2–3.
@@ -277,14 +280,31 @@ every protected column masked, and sees raw SQL and a write refused.
   as `drillApp` does. Holds the session (Q4) under a random 256-bit id and
   answers `/studio/<session>/`. The id is the whole credential — the
   `backup-archive.ts` stance, one secret in the link and nothing beside it.
+  - 2026-12-10: built in `domain/studio/studio-sessions.ts` and `apps.service.ts`;
+    the Deployment is read through the caller's scoped `db()`, a key needs
+    `apps:openStudio` (`FJS-D2518`), and one audit entry per open, without the
+    link. Proved by `services.test.ts` § Studio opens; unproved: the browser
+    drive in Chromium and Firefox beside a real `dev:outpost`, on a released image.
 - [ ] 3.2 Raw route `plugins/studio-relay.ts` at `/studio/<session>/*`: looks
   the session up, relays through `executor.call('/studio/relay')`, and
   isolates the document per Q3 with the CSP 0.3 wrote, plus CORS for its
   `null` origin. `/studio/` joins `NAVIGATED_API_PATHS`. A test asserts the
   sandbox header on `/`, `/studio.css`, `/api/*` and every error answer. The
   relay filters nothing: refusals are Studio's (1.4), which knows its routes.
+  - 2026-12-10: built, still in `plugins/studio-relay.ts` — the file-route
+    loader has no tail segment and no `OPTIONS` verb, so `app-layout` stands at
+    2 against 1 until that is ruled. Proved by `services.test.ts` § Studio opens
+    (sandbox CSP with `frame-ancestors 'none'` on every answer); unproved: the
+    browser drive in Chromium and Firefox beside a real `dev:outpost`, on a
+    released image.
 - [ ] 3.3 `apps.closeStudio`, and the relay answers an expired session with a
   page that says so.
+  - 2026-12-10: built; proved by `services.test.ts` § Studio opens (close,
+    reopen and time limit each answer the 410 page; a key needs
+    `apps:openStudio`); unproved: the browser drive in Chromium and Firefox
+    beside a real `dev:outpost`, on a released image. An Outpost 409 reaches
+    the browser as a 502 because `Executor.call` drops the status — waits on the
+    providers stream's merge.
 
 ### Phase 4 — The button, and a real box
 

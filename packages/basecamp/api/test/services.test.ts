@@ -6757,6 +6757,7 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
       }
       const sandboxed = (res: Response) => {
         expect(res.headers.get('content-security-policy')).toBe(STUDIO_CSP)
+        expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
         expect(res.headers.get('access-control-allow-origin')).toBe('*')
         expect(res.headers.get('cache-control')).toBe('no-store')
       }
@@ -6789,7 +6790,7 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
           } } as any
         const target = await sys.app.findFirst({ where: { id: app.id } })
 
-        const opened = await openStudio(env.app, { target, executor })
+        const opened = await openStudio(env.app, { target, release, executor })
         expect(opened.url).toMatch(/^\/studio\/[0-9a-f]{64}\/$/)
         expect(calls[0]).toMatchObject({ path: '/studio/open', body: { app_id: app.id, databases: ['main.db'], image: 'registry.test/studio:1' } })
         expect(calls[0].body.replica.app_id).toBeUndefined()
@@ -6835,13 +6836,47 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
         expect(await closed.text()).toContain('Studio was closed')
 
         // A reopen retires the last link; a session past Outpost's cap is over.
-        const first  = await openStudio(env.app, { target, executor })
+        const first  = await openStudio(env.app, { target, release, executor })
         expires = new Date(Date.now() - 1000).toISOString()
-        const capped = await openStudio(env.app, { target, executor })
+        const capped = await openStudio(env.app, { target, release, executor })
         expect(await (await hub(first.url)).text()).toContain('opened again')
         const late = await hub(capped.url)
         expect(late.status).toBe(410); sandboxed(late)
         expect(await late.text()).toContain('time limit')
+
+        // Through the service, on the App's own Outpost: an open is one audit
+        // entry and the link is not in it (Q4), and a key needs apps:openStudio
+        // for either door — apps:write is not it (FJS-D2518).
+        expires = new Date(Date.now() + 3_600_000).toISOString()
+        const c = (env.app as any).conduit
+        const real = { resolve: c.resolve, send: c.send }
+        c.resolve = async (t: string, ...rest: unknown[]) => t === `outpost:${server.id}` ? { pinned_cert: true } : real.resolve.call(c, t, ...rest)
+        c.send    = async (call: any) => call.target === `outpost:${server.id}` ? executor.call(call.path, call.body) : real.send.call(c, call)
+        try {
+          const trail = () => sys.auditEvent.findMany({ where: { action: 'apps.openStudio', subjectId: app.id } })
+          const before = (await trail()).length
+          const served = await apps(owner).call('openStudio', app.id, { serverId: server.id }) as any
+          const session = String(served.url).split('/')[2]
+          expect(session).toMatch(/^[0-9a-f]{64}$/)
+          const entries = await trail()
+          expect(entries).toHaveLength(before + 1)
+          expect(JSON.stringify(entries)).not.toContain(session)
+
+          const keyed = async (scopes: string[], method: string, body: Record<string, unknown>) => {
+            const made: any = await env.as(owner).service('apiKeys').create({ name: `studio-${tag()}`, scopes, expiresIn: '30d' })
+            return env.http.post(`/apps/${app.id}`).set('x-service-method', method)
+              .set('Authorization', `Bearer ${made.token}`).set('X-Workspace-Id', ws.id).send(body)
+          }
+          for (const [method, body] of [['openStudio', { serverId: server.id }], ['closeStudio', {}]] as const) {
+            const broad = await keyed(['apps:read', 'apps:write'], method, body)
+            expect(broad.status).toBe(403)
+            expect(JSON.stringify(broad.body)).toMatch(/apps:openStudio/)
+            const own = await keyed(['apps:openStudio'], method, body)
+            expect(own.status).toBe(200)
+          }
+        } finally {
+          c.resolve = real.resolve; c.send = real.send
+        }
       } finally {
         bucket.stop(true)
         await apps(owner).patch(app.id, { replicaDestinationId: null })

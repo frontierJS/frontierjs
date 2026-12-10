@@ -28,8 +28,10 @@ import { relayStudio, relayStudioStream, studioSession } from '../domain/studio/
 import type { App, TransportContext } from '@frontierjs/junction'
 import type { StudioRequest, StudioSession } from '../domain/studio/studio-sessions.ts'
 
+// `frame-ancestors 'none'`: a page that framed the link would draw over a
+// document holding production rows (`FJS-D2519`).
 export const STUDIO_CSP = "sandbox allow-scripts allow-forms allow-downloads allow-popups; " +
-  "default-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
+  "default-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
 
 /** Stamped on every answer under `/studio/`. The id is a credential in the
  *  path, so no answer may be cached or sent on as a referrer. */

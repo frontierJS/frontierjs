@@ -21,7 +21,7 @@ import { BadRequest, BadGateway }      from '@frontierjs/junction'
 import { replicaOf, replicaDatabases } from '../../jobs/replicate-sync.job.ts'
 import type { App }                    from '@frontierjs/junction'
 import type { Executor, StreamEvent }  from '../../providers/executor.ts'
-import type { App as AppRow }          from '#db/schema.d.ts'
+import type { App as AppRow, Deployment as DeploymentRow } from '#db/schema.d.ts'
 
 /** Opening stages the replica before Studio starts, and Outpost bounds a
  *  restore at an hour; a slow open reads as slow rather than as failed. */
@@ -57,24 +57,22 @@ function end(id: string, why: string): void {
 }
 
 type Target = Pick<AppRow, 'id' | 'slug' | 'name' | 'workspaceId' | 'replicaDestinationId'>
+type Release = Pick<DeploymentRow, 'toImage' | 'builtImage'>
 
 /**
- * Open Studio over the App's replica on the executor's machine, run by the
- * newest successful release's image, and hold the session. Refuses before
- * asking the machine when there is no replica or no image.
+ * Open Studio over the App's replica on the executor's machine, run by
+ * `release` — the newest successful one, read by the caller with the caller's
+ * standing — and hold the session. Refuses before asking the machine when
+ * there is no replica or no image.
  */
-export async function openStudio(app: App, opts: { target: Target; executor: Executor }): Promise<{
+export async function openStudio(app: App, opts: { target: Target; release: Release | null; executor: Executor }): Promise<{
   url: string; expiresAt: string; databases: string[]; serverId: string
 }> {
-  const { target, executor } = opts
-  const sys = app.db!.asSystem() as any
+  const { target, release, executor } = opts
 
   const replica = await replicaOf(app, { ...target, replicaDestinationId: target.replicaDestinationId ?? null })
     .catch((err: Error) => { throw new BadRequest(err.message) })
   if (!replica) throw new BadRequest(`App '${target.name}' names no replica destination — set a replica destination to open Studio`)
-  const release = await sys.deployment.findFirst({
-    where: { appId: target.id, status: 'success' }, orderBy: { finishedAt: 'desc' },
-  })
   if (!release?.toImage) throw new BadRequest(`App '${target.name}' has no successful release, so there is no image to run Studio from`)
   const databases = await replicaDatabases(app, replica.dest, replica.entry.path)
     .catch((err: Error) => { throw new BadRequest(`The replica could not be listed: ${err.message}`) })

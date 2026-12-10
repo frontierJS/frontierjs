@@ -1,7 +1,7 @@
 {
   "//": "One number per fli check rule id — the count that may never rise. Absent = 0 = clean. `fli check --update` locks in an improvement and cannot raise; `fli check --adopt` records what is there, which is the verb for taking debt on. The findings still print either way.",
-  "//app-layout": "One: the PUT/GET pair /app-archive-pull/{id} in api/src/plugins/app-archive-pull.ts (FJS-D1833) is a raw route and not a routes/ file, because its PUT reads the body as a stream ({ body: 'stream' }) and a route file registers its verbs with no options (FJS-4229). Debt, not a defence: it moves when a route file can state its options.",
-  "app-layout": 1,
+  "//app-layout": "Two raw routes that are not routes/ files. One: the PUT/GET pair /app-archive-pull/{id} in api/src/plugins/app-archive-pull.ts (FJS-D1833) is a raw route and not a routes/ file, because its PUT reads the body as a stream ({ body: 'stream' }) and a route file registers its verbs with no options (FJS-4229). Debt, not a defence: it moves when a route file can state its options. Two: /studio/{session}/* in api/src/plugins/studio-relay.ts (owner, 2026-12-10) — the route loader has no tail segment and no OPTIONS verb, which Studio's page, stylesheet, API and null-origin preflight all need; FJS-4769 is the loader gap, and closing it moves both routes and takes this to 0.",
+  "app-layout": 2,
   "//css-class-collision": "Adopted when CI first graded the rule (FJS-D1009), and each is a rename, not a defence: .topbar, .cluster and .sidebar in routes/_module.mesa. Each takes the kit's rules as well as its own, so a kit change restyles the shell. A ceiling that falls as they are renamed.",
   "css-class-collision": 3,
   "//prose-assembled": "Adopted when the rule landed (FJS-D254): plural suffixes and `+` chains in markup, each a sentence a catalog could not translate. Each is a move to a whole-sentence pick, not a defence.",
