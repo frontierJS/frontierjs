@@ -39,7 +39,7 @@
 
   $: office = officeSites(data?.plans)
 
-  const ci    = () => data?.ci ?? null
+  const ci    = data?.ci ?? null
   const tick  = (e) => { const g = e.target.closest?.('[data-b]'); if (g) onselect(g.dataset.b) }
   const press = (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.b) { e.preventDefault(); onselect(e.target.dataset.b) }
@@ -63,11 +63,11 @@
   <text class="ap-tiny" font-size="9.5" x="1040" y="474" text-anchor="end">edge of town</text>
 
   <g class="ap-b" tabindex="0" role="button" data-b="proving" aria-label="CI gate" id="ap-ci"
-     data-ci={!ci() ? 'none' : ci().green ? 'green' : 'red'}>
+     data-ci={!ci ? 'none' : ci.green ? 'green' : 'red'}>
     <rect class="ap-post" x="1062" y="466" width="6" height="38" />
     <rect class="ap-post" x="1080" y="466" width="6" height="38" />
-    <line class="ap-bar {ci()?.green ? 'ok' : 'bad'}" x1="1066" y1={ci()?.green ? 470 : 485} x2={ci()?.green ? 1066 : 1084} y2={ci()?.green ? 438 : 485} />
-    <text class="ap-tiny" font-size="9.5" x="1074" y="518" text-anchor="middle">{!ci() ? 'no CI run' : ci().green ? 'CI green' : 'CI red'}</text>
+    <line class="ap-bar {ci?.green ? 'ok' : 'bad'}" x1="1066" y1={ci?.green ? 470 : 485} x2={ci?.green ? 1066 : 1084} y2={ci?.green ? 438 : 485} />
+    <text class="ap-tiny" font-size="9.5" x="1074" y="518" text-anchor="middle">{!ci ? 'no CI run' : ci.green ? 'CI green' : 'CI red'}</text>
   </g>
 
   <!-- Registry -->
@@ -164,12 +164,12 @@
   <g class="ap-b {sel === 'proving' ? 'sel' : ''}" tabindex="0" role="button" data-b="proving" aria-label="Proving ground">
     <rect class="ap-shell" x={B.proving.x} y={B.proving.y} width={B.proving.w} height={B.proving.h} rx="4" />
     <text class="ap-lab" font-size="10.5" letter-spacing="1.2" x="750" y="533">PROVING GROUND</text>
-    <text class="ap-tiny" font-size="9.5" x="752" y="546">{(ci()?.header ?? '').replace(/\.\d+Z/, 'Z')}</text>
-    {#each phasesOf(ci()) as ph, i (i)}
+    <text class="ap-tiny" font-size="9.5" x="752" y="546">{(ci?.header ?? '').replace(/\.\d+Z/, 'Z')}</text>
+    {#each phasesOf(ci) as ph, i (i)}
       <rect class={ph[0]} x={752 + (i % 3) * 96} y={556 + Math.floor(i / 3) * 20} width="9" height="9" rx="1" />
       <text class="ap-tiny" font-size="9.5" x={766 + (i % 3) * 96} y={564.5 + Math.floor(i / 3) * 20}>{ph[1]}</text>
     {/each}
-    <text class="ap-sub" font-size="11" x="752" y="645">{ci()?.verdict ? ci().verdict.replace(/^✗\s*/, '') : 'no CI run on file'}</text>
+    <text class="ap-sub" font-size="11" x="752" y="645">{ci?.verdict ? ci.verdict.replace(/^✗\s*/, '') : 'no CI run on file'}</text>
   </g>
 
   <!-- Dock -->

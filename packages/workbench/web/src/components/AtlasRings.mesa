@@ -15,8 +15,8 @@
   export let active   = ''          // the ring id whose tab is open
   export let onselect = () => {}    // (tab) => void
 
-  const band   = () => (97 - HOLE - GAP * rings.length) / Math.max(rings.length, 1)
-  const radius = (i) => HOLE + GAP * (i + 1) + band() * (i + 0.5)
+  const band   = (97 - HOLE - GAP * rings.length) / Math.max(rings.length, 1)
+  const radius = (i, band) => HOLE + GAP * (i + 1) + band * (i + 0.5)
 </script>
 
 <div class="atlas-rings">
@@ -24,12 +24,12 @@
        aria-label={rings.map(r => `${r.name}: ${r.count.toLocaleString()}`).join(', ')}>
     {#each rings as r, i (r.id)}
       <circle class="atlas-ring-band {r.tone}" data-ring={r.id} data-on={active === r.id}
-              cx={CX} cy={CY} r={radius(i).toFixed(2)}
-              stroke-width={(active === r.id ? band() : band() - 3).toFixed(2)}
+              cx={CX} cy={CY} r={radius(i, band).toFixed(2)}
+              stroke-width={(active === r.id ? band : band - 3).toFixed(2)}
               onclick={() => onselect(r.tab)}>
         <title>{r.name}: {r.count.toLocaleString()}</title>
       </circle>
-      <text class="atlas-ring-count" data-on={active === r.id} x={CX} y={(CY - radius(i) + 2).toFixed(2)}
+      <text class="atlas-ring-count" data-on={active === r.id} x={CX} y={(CY - radius(i, band) + 2).toFixed(2)}
             text-anchor="middle" font-size="5">{r.count.toLocaleString()}</text>
     {/each}
   </svg>

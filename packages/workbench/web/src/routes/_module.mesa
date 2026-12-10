@@ -34,12 +34,15 @@ siteName: Workbench
   // A standalone read: badgeOf() is called from the template, and a leading read
   // inside a comma expression does not subscribe to an imported field.
   $: chat.badge
+  // The palette badges the current theme; with no watch here a theme picked
+  // in it would leave the old one marked Current.
+  $: theme.preference
 
-  const shown   = () => visible(groups, { user: session.user })
-  const current = (e) => e.exact ? page.pathname === e.href : page.pathname.startsWith(e.href)
+  const shown   = (user) => visible(groups, { user })
+  const current = (e, pathname) => e.exact ? pathname === e.href : pathname.startsWith(e.href)
   // A menu's trigger names the screen on show, so a page behind a closed menu
   // still says where it is.
-  const within  = (g) => g.entries.find(current)
+  const within  = (g, pathname) => g.entries.find(e => current(e, pathname))
 
   // Below md the bar's nav gives way to a drawer (frame.css shows the toggle
   // there). Navigating with it open would leave it over the page it went to.
@@ -71,23 +74,23 @@ siteName: Workbench
   // hides.
   const themeName = (t) => THEMES[t]?.label ?? t.replace(/^theme-/, '')
 
-  function commands() {
+  function commands(user, preference, focused) {
     return [
       ...pageCommands(),
-      ...paletteItems(groups, { user: session.user }, goto),
+      ...paletteItems(groups, { user }, goto),
       { id: 'nav:/home/',               group: 'Navigate', label: 'Home',        action: () => goto('/home/') },
       { id: 'nav:/git-activity/local/', group: 'Navigate', label: 'Local repos', action: () => goto('/git-activity/local/') },
       { id: 'nav:/settings/',           group: 'Navigate', label: 'Settings',    action: () => goto('/settings/') },
       ...themes().map(t => ({
         id: `theme:${t}`, group: 'Theme', label: themeName(t), sub: THEMES[t]?.blurb,
-        keywords: 'theme appearance color', badge: theme.preference === t ? 'Current' : undefined,
+        keywords: 'theme appearance color', badge: preference === t ? 'Current' : undefined,
         action: () => setTheme(t),
       })),
       { id: 'theme:system', group: 'Theme', label: 'Match system', keywords: 'theme appearance os light dark',
-        badge: theme.preference === 'system' ? 'Current' : undefined, action: () => setTheme('system') },
-      { id: 'focus-mode', group: 'Workbench', label: focusMode ? 'Focus mode: turn off' : 'Focus mode: turn on',
+        badge: preference === 'system' ? 'Current' : undefined, action: () => setTheme('system') },
+      { id: 'focus-mode', group: 'Workbench', label: focused ? 'Focus mode: turn off' : 'Focus mode: turn on',
         sub: 'hide the top nav', keywords: 'focus mode hide show top nav bar header toggle',
-        badge: focusMode ? 'On' : undefined, action: toggleFocusMode },
+        badge: focused ? 'On' : undefined, action: toggleFocusMode },
       // With the topbar hidden by focus mode these are the window's only controls.
       ...(inShell ? [
         { id: 'window:hide',     group: 'Window', label: 'Close to the tray', keywords: 'window close hide tray', action: hide },
@@ -131,21 +134,21 @@ siteName: Workbench
       <a href="/home/" class="wb-brand" title="Home"><strong>Workbench</strong></a>
       {#if session.user}
         <nav class="cluster wb-nav topbar-nav" aria-label="Workbench">
-          {#each shown() as g}
+          {#each shown(session.user) as g}
             {#if g.label}
               <DropdownMenu>
                 {#snippet trigger()}
-                  <Button treatment="ghost" size="sm" class="wb-menu" data-current={within(g) ? 'true' : undefined}>
-                    {g.label}{#if within(g) && within(g).label !== g.label}<span class="text-muted">· {within(g).label}</span>{/if} ▾
+                  <Button treatment="ghost" size="sm" class="wb-menu" data-current={within(g, page.pathname) ? 'true' : undefined}>
+                    {g.label}{#if within(g, page.pathname) && within(g, page.pathname).label !== g.label}<span class="text-muted">· {within(g, page.pathname).label}</span>{/if} ▾
                   </Button>
                 {/snippet}
                 {#each g.entries as e}
-                  <DropdownItem href={e.href} title={e.sub} aria-current={current(e) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></DropdownItem>
+                  <DropdownItem href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></DropdownItem>
                 {/each}
               </DropdownMenu>
             {:else}
               {#each g.entries as e}
-                <Button treatment="ghost" size="sm" href={e.href} title={e.sub} aria-current={current(e) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></Button>
+                <Button treatment="ghost" size="sm" href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></Button>
               {/each}
             {/if}
           {/each}
@@ -182,11 +185,11 @@ siteName: Workbench
 {#if session.user}
   <Drawer side="left" bind:open={navOpen} title="Workbench">
     <nav class="stack" aria-label="Workbench">
-      {#each shown() as g}
+      {#each shown(session.user) as g}
         {#if g.label}<div class="navlist-label">{g.label}</div>{/if}
         <ul class="navlist">
           {#each g.entries as e}
-            <li><a class="navlink" href={e.href} title={e.sub} aria-current={current(e) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></a></li>
+            <li><a class="navlink" href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></a></li>
           {/each}
         </ul>
       {/each}
@@ -201,7 +204,7 @@ siteName: Workbench
 
 {#if commandPalette.open}
   <CommandPalette
-    items={commands()}
+    items={commands(session.user, theme.preference, focusMode)}
     groupOrder={['Checkouts', 'Workbench', 'Navigate', 'Theme', 'Window', 'Session']}
     placeholder="Search checkouts, screens, themes…"
     onclose={() => commandPalette.hide()}
