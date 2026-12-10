@@ -103,7 +103,10 @@ title: Inventory
   // so the first pass through this component is usually signed OUT even for an
   // administrator — loading on import alone would leave the screen saying
   // "administrators only" to an administrator until they navigated away.
-  $: { if (session.level >= 5) load() }
+  // Only the level: a trigger on the ledger's error would reload on every
+  // failure. A watch does not run at mount, so a page opened signed in loads there.
+  $: session.level, () => { if (session.level >= 5) load() }
+  $.onMount(() => { if (session.level >= 5) load() })
 
   // ── What the tables show ────────────────────────────────────────────────
 

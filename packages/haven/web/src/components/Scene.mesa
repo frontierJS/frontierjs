@@ -311,7 +311,7 @@
     sync()
   }
   const talking = (text) => !!text.trim() && !text.trim().startsWith('/')
-  $: { if (here) setTyping(talking(draft)) }
+  $: here, draft, () => { if (here) setTyping(talking(draft)) }
   $.after(IDLE_MS, () => setTyping(false), { key: draft, when: here && talking(draft) })
 
   // ─── the figure ────────────────────────────────────────────────────────────

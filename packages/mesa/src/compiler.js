@@ -9209,8 +9209,11 @@ function _checkUnreadDerived(ctx) {
       for (const d of node.declaration.declarations) if (d.id.type === 'Identifier') exported.add(d.id.name)
   // The markup as text rather than the collected expressions, which miss
   // `style:left="{x}%"` and `{@const}` — a word match over-counts reads, and
-  // over-counting only costs a warning not given.
-  const markup = (ctx.source ?? '').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '')
+  // over-counting only costs a warning not given. A comment is matched in the
+  // same pass: one that says "<style>" was taken for the block's opening tag,
+  // and everything up to the real `</style>` (a snippet that read the value)
+  // was cut as stylesheet.
+  const markup = (ctx.source ?? '').replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/g, '')
   const beyondTeardown = (fn, call) => !_callsHook(call, ['onDestroy', 'onCleanup'])
 
   for (const v of Object.values(vars ?? {})) {

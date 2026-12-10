@@ -325,6 +325,28 @@ ${markup}`)
     }
   })
 
+  // A comment naming "<style>" above the snippet was read as the stylesheet's
+  // opening tag, so the snippet's read was cut with it.
+  it('counts a read in a snippet body below a comment that says <style>', async () => {
+    const src = (reads) => `<script>
+  import { visible } from './x.js'
+  export let groups
+  const navGroups = visible(groups)
+</script>
+<!-- The one <style> block below holds the layout. -->
+{#snippet navlists()}
+  {#each ${reads} as group}<p>{group}</p>{/each}
+{/snippet}
+<nav>{@render navlists()}</nav>
+<style>
+  nav { display: flex; }
+</style>`
+    expect(await warnings(src('navGroups'))).toEqual([])
+    const w = await warnings(src('groups'))
+    expect(w).toHaveLength(1)
+    expect(w[0]).toMatch(/nothing reads 'navGroups'/)
+  })
+
   // FJS-2607: a pattern over a call is bound to a compiler temp, and the temp
   // is read through the names the author wrote.
   it('is quiet for a destructured call whose names are read', async () => {
