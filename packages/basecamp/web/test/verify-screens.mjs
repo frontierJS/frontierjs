@@ -133,7 +133,7 @@ const api = spawn('bun', ['api/index.ts'], {
 api.stdout.on('data', d => { apiLog += d })
 api.stderr.on('data', d => { apiLog += d })
 children.push(api)
-children.push(spawn('bun', ['api/src/providers/edge/cloudflare-sink.ts'], {
+children.push(spawn('bun', [fileURLToPath(import.meta.resolve('@frontierjs/conduit-cloudflare/sink'))], {
   cwd: PKG, stdio: 'ignore', detached: true,
   env: { ...process.env, CF_SINK_PORT: String(CF_PORT) },
 }))

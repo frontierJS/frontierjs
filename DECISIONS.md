@@ -35,6 +35,12 @@ CI runs the same engine.
 
 ## Naming & vocabulary
 
+### <a id="fjs-d2517"></a>2026-12-10 · `FJS-D2517` — One shared export name is one job in each, kept: `deleteRecords` in `@frontierjs/conduit-cloudflare` beside `@frontierjs/conduit-airtable`; and conduit-cloudflare covers the vendor, Workers reads beside DNS
+
+The `FJS-D2278` ratchet refused the name when `FJS-D2429`'s swap lifted basecamp's guarded DNS delete into conduit-cloudflare. Each package uses its vendor's own word: Cloudflare's family is `records`, `setRecords`, `deleteRecords`, Airtable's `listRecords`, `createRecords`, `updateRecords`, `deleteRecords`. The job is the same in both, delete this connector's records, and a caller imports each package under a namespace, so a reader never meets two meanings. Renaming Cloudflare's would have broken its family; not exporting it would have moved the ownership guard's matching back into basecamp.
+
+The same swap moved the Workers reads (`verifyWorkers`, `accounts`, `workers`, `workerVersions`, `workerDeployments`) out of basecamp's `platform/cloudflare.ts` into the connector, which was DNS only. They share its envelope and pagination, and endpoints and field mappings are vendor dialect, which the amendment to `FJS-D2429` puts in the connector; exporting a generic `walk` instead would have collided with sierra's. Both picked by the owner in session, as recommended.
+
 ### <a id="fjs-d2515"></a>2026-12-10 · `FJS-D2515` — Five shared export names are the compute connectors' contract, kept: `backups`, `powerOff`, `setBackups`, `sshKey` and `unheldBackups` in `@frontierjs/conduit-digitalocean` beside `@frontierjs/conduit-hetzner`
 
 The `FJS-D2278` ratchet refused them when `FJS-D2429`'s swap lifted basecamp's compute dialect into the two connectors. Each name is one method of basecamp's `ComputeConnector`, both adapters call the two packages in the same shape, and the pair already shares `catalog`, `machine`, `create`, `destroy`, `list` and `verify` the same way, so a reader never meets two meanings. Prefixing Hetzner's copies was the alternative, and would have given one contract two spellings. Picked by the owner in session, as recommended.

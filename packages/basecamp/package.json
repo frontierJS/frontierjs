@@ -57,6 +57,7 @@
     "@frontierjs/caravan": "workspace:*",
     "@frontierjs/claude": "workspace:*",
     "@frontierjs/conduit": "workspace:*",
+    "@frontierjs/conduit-cloudflare": "workspace:*",
     "@frontierjs/conduit-digitalocean": "workspace:*",
     "@frontierjs/conduit-hetzner": "workspace:*",
     "@frontierjs/conduit-github": "workspace:*",

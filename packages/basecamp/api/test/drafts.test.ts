@@ -33,7 +33,7 @@ import { cloudflareFor, markPreview, previewStatuses } from '../src/domain/site/
 import { NO_KEY, PAGE_MAX_CHARS, askPage, askStatuses, pageFiles } from '../src/domain/site/site-ask.ts'
 import { MergeConflict, advanceBase, mergeDraft, remoteEnv, revertDraft, saveDraftFile, openDraft, readDraftFile } from '../src/domain/site/site-checkout.ts'
 import { registerAccount }        from '../src/providers/compute/accounts.ts'
-import { startCfSink, SINK_ACCOUNT } from '../src/providers/edge/cloudflare-sink.ts'
+import { startCfSink, SINK_ACCOUNT } from '@frontierjs/conduit-cloudflare/sink'
 
 let env: any, editor: any, admin: any, stranger: any, site: any, tmp: string, remote: string
 const uniq = () => Math.random().toString(36).slice(2, 8)
@@ -99,7 +99,7 @@ beforeAll(async () => {
   stranger = sessionContext({ id: s.id })
 })
 
-const sink = startCfSink(0)
+const sink = startCfSink()
 afterAll(() => { sink.stop(); rmSync(tmp, { recursive: true, force: true }) })
 
 const drafts = (who: any) => env.as(who).service('drafts')

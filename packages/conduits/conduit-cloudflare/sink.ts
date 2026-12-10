@@ -1,26 +1,41 @@
 // sink.ts — Cloudflare, standing in for Cloudflare.
 //
-// Copied from `packages/basecamp/api/src/providers/edge/cloudflare-sink.ts`
-// with the chaos switches added. A bearer token, the `/client/v4` prefix,
-// every answer inside `{ success, errors, result, result_info }`, lists paged
-// by `total_pages` at a cap of 2 so an ordinary read walks pages. `zone-broken`
-// answers 200 with `success: false` — the envelope failure a status check
-// reads as an empty zone. A batch applies whole or not at all.
+// Basecamp's stand-in, moved here with chaos added. A bearer token, the
+// `/client/v4` prefix, every answer inside `{ success, errors, result,
+// result_info }`, lists paged by `total_pages` at a cap of 2 so an ordinary
+// read walks pages. `zone-broken` answers 200 with `success: false` — the
+// envelope failure a status check reads as an empty zone. A batch applies whole
+// or not at all, in Cloudflare's order (deletes, patches, puts, posts), and
+// refuses an id that is not there and a CNAME sharing a name with an A, AAAA or
+// CNAME. A zone's Configuration Rules entrypoint is absent (404) until a PUT
+// makes it, and a PATCH honors `position.after`. The account runs a Worker
+// with code and an assets-only one, with versions and deployments; a POST to
+// deployments is what `wrangler versions deploy` sends. Not Cloudflare's
+// semantics beyond that: no plan, no propagation. Each listener holds its own
+// copy of the zones, so a write in one suite is not a record in the next.
 //
 // Chaos: `{ lost }`, `{ rateLimit: { retryAfter } }`, `{ failNext }`,
 // `{ lyingPages }` makes `total_pages` one more than there are, forever.
+//
+//   CF_SINK_PORT=8127 bun packages/conduits/conduit-cloudflare/sink.ts
 
 export interface CfSinkOptions { port?: number; token?: string }
 
 export const EMPTY_TOKEN = 'cfat_nozones'
 export const BROKEN_ZONE = 'zone-broken'
+/** The account every zone here is in, and the one Workers are listed under. */
+export const SINK_ACCOUNT = 'acct-sink'
 const PAGE_CAP = 2
 
 const ZONES = [
-  { id: 'zone-example', name: 'example.test', status: 'active'  },
-  { id: 'zone-shop',    name: 'shop.test',    status: 'active'  },
-  { id: 'zone-pending', name: 'pending.test', status: 'pending' },
-  { id: BROKEN_ZONE,    name: 'broken.test',  status: 'active'  },
+  { id: 'zone-example', name: 'example.test', status: 'active'  , account: { id: SINK_ACCOUNT } },
+  { id: 'zone-shop',    name: 'shop.test',    status: 'active'  , account: { id: SINK_ACCOUNT } },
+  { id: 'zone-pending', name: 'pending.test', status: 'pending' , account: { id: SINK_ACCOUNT } },
+  { id: BROKEN_ZONE,    name: 'broken.test',  status: 'active'  , account: { id: SINK_ACCOUNT } },
+]
+const SCRIPTS = [
+  { id: 'harbor-edge', tag: 'tag-harbor-edge', handlers: ['fetch'], has_assets: false, created_on: '2026-10-01T00:00:00Z', modified_on: '2026-10-20T00:00:00Z', last_deployed_from: 'wrangler' },
+  { id: 'harbor-docs', tag: 'tag-harbor-docs', handlers: [], has_assets: true, created_on: '2026-10-02T00:00:00Z', modified_on: '2026-10-21T00:00:00Z', last_deployed_from: 'dash' },
 ]
 type Rec = Record<string, unknown>
 const RECORDS: Record<string, Rec[]> = {
@@ -43,7 +58,8 @@ function applyBatch(zone: { name: string }, current: Rec[], body: Rec, nextId: (
   const list = (k: string) => Array.isArray(body[k]) ? body[k] as Rec[] : []
   const at = (id: unknown) => records.findIndex(r => r.id === id)
   for (const d of list('deletes')) { const i = at(d.id); if (i < 0) return { error: [81044, `Record does not exist: ${d.id}`] }; result.deletes.push(records.splice(i, 1)[0]) }
-  for (const p of list('patches')) { const i = at(p.id); if (i < 0) return { error: [81044, `Record does not exist: ${p.id}`] }; records[i] = { ...records[i], ...p }; result.patches.push(records[i]) }
+  for (const [kind, merge] of [['patches', true], ['puts', false]] as const)
+    for (const p of list(kind)) { const i = at(p.id); if (i < 0) return { error: [81044, `Record does not exist: ${p.id}`] }; records[i] = merge ? { ...records[i], ...p } : { ...p, id: records[i].id }; result[kind].push(records[i]) }
   for (const p of list('posts')) {
     const name = String(p.name ?? '').toLowerCase(), type = String(p.type ?? '')
     if (!type || !name || p.content === undefined) return { error: [9000, 'DNS record type, name and content are required'] }
@@ -62,8 +78,14 @@ const fail = (code: number, message: string, status: number, headers: Record<str
 export function startCfSink(opts: CfSinkOptions = {}) {
   const TOKEN = opts.token ?? 'cfat_devtoken'
   const zoneRecords: Record<string, Rec[]> = structuredClone(RECORDS)
+  const configSets: Record<string, Rec> = {}
+  const deployments: Record<string, Rec[]> = {}
   let made = 0
   const nextId = () => `rec-${++made}`
+  const deploymentOf = (versionId: string, source: string): Rec => ({ id: `dep-${++made}`, created_on: new Date().toISOString(), source, author_email: 'dev@sink.test',
+    annotations: { 'workers/message': `ship ${versionId}` }, versions: [{ version_id: versionId, percentage: 100 }] })
+  const versionsOf = (name: string): Rec[] => [2, 1].map(n => ({ id: `v-${n}`, number: n, metadata: { created_on: `2026-10-2${n}T00:00:00Z`, source: 'wrangler', author_email: 'dev@sink.test' },
+    annotations: n === 2 ? { 'workers/message': `${name} two`, 'workers/triggered_by': 'upload' } : {} }))
   const seen: { method: string; path: string; status: number }[] = []
   const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, lyingPages: false }
   const hanging: Array<() => void> = []
@@ -87,14 +109,31 @@ export function startCfSink(opts: CfSinkOptions = {}) {
       const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
 
       const auth = req.headers.get('authorization') ?? ''
-      if (auth !== `Bearer ${TOKEN}` && auth !== `Bearer ${EMPTY_TOKEN}`) return record(fail(10000, 'Authentication error', 403))
+      if (auth !== `Bearer ${TOKEN}` && auth !== `Bearer ${EMPTY_TOKEN}`) { console.error(`[cf-sink] refused ${req.method} ${url.pathname}`); return record(fail(10000, 'Authentication error', 403)) }
       if (armed.rateLimit) { const { retryAfter } = armed.rateLimit; armed.rateLimit = null; return record(fail(10000, 'Rate limited', 429, { 'retry-after': String(retryAfter) })) }
       if (armed.failNext) { armed.failNext = false; return record(fail(10000, 'Internal error', 500)) }
       const zones = auth === `Bearer ${EMPTY_TOKEN}` ? [] : ZONES
 
+      const done = (result: unknown) => record(json({ success: true, errors: [], messages: [], result }))
       if (path === '/zones') return record(ok(zones, url))
+      if (path === '/accounts') return record(ok(zones.length ? [{ id: SINK_ACCOUNT, name: 'Sink' }] : [], url))
+      const scripts = path.match(/^\/accounts\/([^/]+)\/workers\/scripts(?:\/([^/]+)\/(deployments|versions))?$/)
+      if (scripts) {
+        const [, account, name, what] = scripts
+        if (account !== SINK_ACCOUNT || !zones.length) return record(fail(10000, 'Authentication error', 403))
+        if (!name) return done(SCRIPTS)
+        if (!SCRIPTS.some(s => s.id === name)) return record(fail(10007, 'This Worker does not exist on your account.', 404))
+        if (what === 'versions') return done({ items: versionsOf(name).slice(0, Math.max(1, Number(url.searchParams.get('per_page') ?? 100))) })
+        const list = deployments[name] ??= [deploymentOf('v-1', 'wrangler')]
+        if (req.method === 'POST') {
+          const body = await req.json().catch(() => ({})) as { versions?: { version_id: string; percentage: number }[] }
+          list.unshift({ ...deploymentOf(body.versions?.[0]?.version_id ?? 'v-none', 'api'), versions: body.versions ?? [] })
+          return done(list[0])
+        }
+        return done({ deployments: list })
+      }
       const one = path.match(/^\/zones\/([^/]+)$/)
-      if (one) { const z = zones.find(z => z.id === decodeURIComponent(one[1])); return record(z ? json({ success: true, errors: [], messages: [], result: z }) : fail(7003, 'Could not route to /zones/' + one[1], 404)) }
+      if (one) { const z = zones.find(z => z.id === decodeURIComponent(one[1])); return z ? done(z) : record(fail(7003, 'Could not route to /zones/' + one[1], 404)) }
       const recs = path.match(/^\/zones\/([^/]+)\/dns_records(\/batch)?$/)
       if (recs) {
         const id = decodeURIComponent(recs[1]), zone = zones.find(z => z.id === id)
@@ -108,6 +147,37 @@ export function startCfSink(opts: CfSinkOptions = {}) {
         if ('error' in applied) return record(fail(applied.error[0], applied.error[1], 400))
         zoneRecords[id] = applied.records
         return record(json({ success: true, errors: [], messages: [], result: applied.result }))
+      }
+      const rs = path.match(/^\/zones\/([^/]+)\/rulesets\/(?:phases\/http_config_settings\/entrypoint|([^/]+)\/rules(?:\/([^/]+))?)$/)
+      if (rs) {
+        const id = decodeURIComponent(rs[1])
+        if (!zones.some(z => z.id === id)) return record(fail(7003, 'Could not route to /zones/' + id, 404))
+        const set = configSets[id]
+        const body = req.method === 'GET' ? null : await req.json().catch(() => null) as Rec | null
+        if (req.method !== 'GET' && !body) return record(fail(9207, 'Request body is invalid JSON', 400))
+        const stamp = (r: Rec) => ({ ...r, id: (r.id as string) ?? nextId().replace('rec', 'rule') })
+        if (!rs[2]) {
+          if (req.method === 'GET') return set ? done(set) : record(fail(10003, 'could not find entrypoint ruleset in the http_config_settings phase', 404))
+          if (req.method !== 'PUT') return record(fail(10405, 'Method not allowed', 405))
+          configSets[id] = { id: `rs-${id}`, phase: 'http_config_settings', rules: ((body!.rules as Rec[]) ?? []).map(stamp) }
+          return done(configSets[id])
+        }
+        if (!set || set.id !== decodeURIComponent(rs[2])) return record(fail(10003, 'ruleset not found', 404))
+        const rules = set.rules as Rec[]
+        if (!rs[3]) {
+          if (req.method !== 'POST') return record(fail(10405, 'Method not allowed', 405))
+          rules.push(stamp(body!))
+          return done(set)
+        }
+        if (req.method !== 'PATCH') return record(fail(10405, 'Method not allowed', 405))
+        const i = rules.findIndex(r => r.id === decodeURIComponent(rs[3]))
+        if (i < 0) return record(fail(10003, 'rule not found', 404))
+        const { position, ...fields } = body! as Rec & { position?: { after?: string } }
+        const [rule] = rules.splice(i, 1)
+        const merged = { ...rule, ...fields, id: rule.id }
+        const after = position?.after ? rules.findIndex(r => r.id === position.after) : -1
+        rules.splice(after >= 0 ? after + 1 : i, 0, merged)
+        return done(set)
       }
       return record(fail(7000, `No route for that URI: ${url.pathname}`, 404))
     },

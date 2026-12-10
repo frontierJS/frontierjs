@@ -55,6 +55,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 - `CURRENCY` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.`
 - `decodeJwt` — `@frontierjs/conduit-apns:.` · `@frontierjs/conduit-google:./fcm`
 - `DEFAULT_SERVICE_NAMES` — `@frontierjs/auth:.` · `@frontierjs/orion:.`
+- `deleteRecords` — `@frontierjs/conduit-airtable:.` · `@frontierjs/conduit-cloudflare:.` (FJS-D2517)
 - `destroy` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.`
 - `envelope` — `@frontierjs/conduit-cloudflare:.` · `@frontierjs/conduit-dataforseo:.`
 - `errorBody` — `@frontierjs/conduit:.` · `@frontierjs/junction:.`

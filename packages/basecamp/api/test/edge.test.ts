@@ -21,7 +21,7 @@ import { createTestEnv, sessionContext } from '@frontierjs/testing'
 import { GatePlugin }    from '@frontierjs/litestone'
 import { basecampGateLevel }       from '../src/core/gate.ts'
 import { buildBasecampApp }        from '../src/app.ts'
-import { startCfSink, EMPTY_TOKEN, BROKEN_ZONE } from '../src/providers/edge/cloudflare-sink.ts'
+import { startCfSink, EMPTY_TOKEN, BROKEN_ZONE } from '@frontierjs/conduit-cloudflare/sink'
 import { edgeConnectorFor, domainMark } from '../src/providers/edge/index.ts'
 import { connectorFor }            from '../src/providers/compute/index.ts'
 import { registerAccount, sendVia, accountConnectorFor } from '../src/providers/compute/accounts.ts'
@@ -35,7 +35,7 @@ process.env.BASECAMP_STUB_OUTPOST = '1'
 const SCHEMA     = join(import.meta.dir, '..', '..', 'db', 'schema.lite')
 const MIGRATIONS = join(import.meta.dir, '..', '..', 'db', 'migrations')
 const ENC_KEY    = '0'.repeat(64)
-const sink       = startCfSink(0)
+const sink       = startCfSink()
 const CF_SINK    = `http://localhost:${sink.port}/client/v4`
 const CF_TOKEN   = 'cfat_devtoken'
 
@@ -88,8 +88,12 @@ describe('Cloudflare dialect', () => {
   const answer = (body: unknown) => async () => ({ data: body, status: 200 })
 
   test('a 200 whose envelope says it failed is refused, not read as empty', async () => {
-    const send = answer({ success: false, errors: [{ code: 1000, message: 'Invalid zone' }], result: [] })
-    await expect(cloudflare.records(send, 'z')).rejects.toThrow('Invalid zone')
+    // What conduit answers when the connector's validator refuses the envelope.
+    const body = { success: false, errors: [{ code: 1000, message: 'Invalid zone' }], result: [] }
+    const send = async () => ({ data: body, status: 200, error: { kind: 'invalid_response', message: 'Invalid zone' } })
+    await expect(cloudflare.records(send, 'z')).rejects.toThrow('Cloudflare: refused (1000) — Invalid zone')
+    // …and the same envelope from a send that never ran the validator.
+    await expect(cloudflare.records(answer(body), 'z')).rejects.toThrow('Cloudflare: refused (1000) — Invalid zone')
   })
 
   test('a record keeps its comment, and a missing one is null rather than empty', async () => {
@@ -127,9 +131,9 @@ describe('Cloudflare dialect', () => {
   })
 
   test('verify: a 4xx is a bad token, anything else is not knowing', async () => {
-    expect(await cloudflare.verify(async () => ({ data: null, status: 403, error: { kind: 'client_error' } }))).toBe(false)
+    expect(await cloudflare.verify(async () => ({ data: null, status: 403, error: { kind: 'auth_failed' } }))).toBe(false)
     await expect(cloudflare.verify(async () => ({ data: null, status: 503, error: { kind: 'server_error' } })))
-      .rejects.toThrow('server_error')
+      .rejects.toThrow('Cloudflare: server_error')
   })
 })
 
@@ -160,7 +164,7 @@ describe('a Cloudflare account', () => {
     const send = sendVia(app, await registerAtSink(account))
     const recs = await cloudflare.records(send, 'zone-example')
     expect(recs.map((r: any) => r.type).sort()).toEqual(['CNAME', 'MX', 'TXT'])
-    expect(recs.find((r: any) => r.type === 'CNAME').comment).toBe('basecamp:domain:dom-1')
+    expect(recs.find((r: any) => r.type === 'CNAME').comment).toBe('app:domain:dom-1')
     await expect(cloudflare.records(send, BROKEN_ZONE)).rejects.toThrow('Invalid zone configuration')
   })
 
@@ -399,7 +403,7 @@ describe('the writes', () => {
     await expect(cloudflare.setRecords(send, ZONE, mark, [
       { type: 'A', name: 'fresh.shop.test', content: '198.51.100.9' },
       { type: 'A', name: 'www.shop.test',   content: '198.51.100.9' },
-    ])).rejects.toThrow(/A www\.shop\.test holds a record basecamp did not write \(rec-shop-www/)
+    ])).rejects.toThrow(/Cloudflare: refused — A www\.shop\.test holds a record this app did not write \(rec-shop-www/)
     expect(posts()).toHaveLength(0)
     expect(await at('fresh.shop.test', 'A')).toEqual([])
     expect(await at('www.shop.test', 'A')).toMatchObject([{ id: 'rec-shop-www', content: '192.0.2.10' }])
@@ -411,7 +415,7 @@ describe('the writes', () => {
     expect(await at('lb.shop.test', 'A')).toEqual([])
 
     await expect(cloudflare.deleteRecords(send, ZONE, [{ type: 'MX', name: 'shop.test' }]))
-      .rejects.toThrow('did not write')
+      .rejects.toThrow(/Cloudflare: refused — MX shop\.test holds a record this app did not write/)
     expect(await at('shop.test', 'MX')).toHaveLength(1)
   })
 
@@ -1619,7 +1623,7 @@ describe.skipIf(!hasDocker)('a read-only copy\'s Domains, minted against Pebble'
 // probe of it and passes every Cloudflare call through.
 
 describe('host-record.ts, with a record already at another address', () => {
-  const recordSink = startCfSink(0)
+  const recordSink = startCfSink()
   const script     = join(import.meta.dir, '..', 'src', 'domain', 'host', 'host-record.ts')
   const dir        = mkdtempSync(join(tmpdir(), 'host-record-'))
   const preload    = join(dir, 'probe-stub.ts')
@@ -1647,7 +1651,7 @@ globalThis.fetch = ((url, init) => String(url).includes('/setup/probe')
     return records.filter((r: any) => r.type === 'A' && r.name === host).map((r: any) => r.content)
   }
 
-  afterAll(() => { recordSink.stop?.(true); rmSync(dir, { recursive: true, force: true }) })
+  afterAll(() => { recordSink.stop(); rmSync(dir, { recursive: true, force: true }) })
 
   test('refuses to move a record whose address answers as a Basecamp, and the record stays', async () => {
     const host = 'yuma.example.test'

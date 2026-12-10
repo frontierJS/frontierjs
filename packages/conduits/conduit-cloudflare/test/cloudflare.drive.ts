@@ -2,12 +2,14 @@
 // What only this drive asks: a 200 whose envelope says it failed is a
 // failure; a batch is all or nothing; a lost response on a batch is
 // indeterminate and the zone re-read shows the write landed; the same batch
-// sent twice makes two records, because Cloudflare honors no key.
+// sent twice makes two records, because Cloudflare honors no key. And the
+// halves basecamp lifted in: a delete guarded like a set, a Configuration
+// Rule kept last, a 403 naming the grant, the Workers an account runs.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
 import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
-import { startCfSink, EMPTY_TOKEN, BROKEN_ZONE } from '../sink.ts'
-import { cloudflareTarget, bindSend, verify, zones, zone, records, batch, setRecords, CloudflareError } from '../src/index.ts'
+import { startCfSink, EMPTY_TOKEN, BROKEN_ZONE, SINK_ACCOUNT } from '../sink.ts'
+import { cloudflareTarget, bindSend, verify, zones, zone, records, batch, setRecords, deleteRecords, strictOrigin, verifyWorkers, accounts, workers, workerVersions, workerDeployments, CloudflareError, type Send } from '../src/index.ts'
 
 const { got, t } = results()
 const sink = startCfSink()
@@ -16,7 +18,7 @@ const conduit = createConduit({ credentials: createStaticResolver({ CF: 'cfat_de
 for (const [accountId, ref] of [['a', 'CF'], ['empty', 'CF_EMPTY'], ['bad', 'CF_BAD']]) await conduit.register(cloudflareTarget({ accountId, ref, address: sink.url }))
 const send = bindSend(conduit, 'provider:cloudflare:a')
 const seen = () => ctl.seen() as unknown as Promise<{ requests: { method: string; path: string; status: number }[] }>
-const failure = async (fn: () => Promise<unknown>) => { try { await fn(); return null } catch (e) { return e instanceof CloudflareError ? { kind: e.failure.kind, code: e.failure.code, retryable: e.failure.retryable, retryAfterMs: e.failure.retryAfterMs } : { threw: String(e) } } }
+const failure = async (fn: () => Promise<unknown>) => { try { await fn(); return null } catch (e) { return e instanceof CloudflareError ? { kind: e.failure.kind, code: e.failure.code, retryable: e.failure.retryable, retryAfterMs: e.failure.retryAfterMs, scope: e.failure.scope } : { threw: String(e) } } }
 const owns = (r: { comment: string | null }) => (r.comment ?? '').startsWith('app:')
 
 try {
@@ -60,6 +62,36 @@ try {
   await batch(send, 'zone-pending', { posts: [{ type: 'TXT', name: 'pending.test', content: 'dup' }] })
   t('batch.duplicateMakesTwo', { dups: (await records(send, 'zone-pending')).filter(r => r.content === 'dup').length })
 
+  t('zone.carriesItsAccount', (await zone(send, 'zone-example')).account)
+  // An app's own send that drops `validate` still meets the envelope.
+  const bare: Send = req => { const { validate: _v, ...rest } = req; return send(rest) }
+  t('records.200ThatIsAFailureWithoutValidate', await failure(() => records(bare, BROKEN_ZONE)))
+
+  await ctl.reset()
+  await setRecords(send, 'zone-shop', [{ type: 'A', name: 'lb.shop.test', content: '198.51.100.2', comment: 'app:domain:d1' }], owns)
+  const gone = await deleteRecords(send, 'zone-shop', [{ type: 'A', name: 'lb.shop.test' }], owns)
+  const refusedDelete = await failure(() => deleteRecords(send, 'zone-shop', [{ type: 'MX', name: 'shop.test' }], owns))
+  t('deleteRecords.ownedGoneForeignRefused', { gone: gone.map(r => r.content), left: (await records(send, 'zone-shop')).filter(r => r.name === 'lb.shop.test').length, refused: refusedDelete?.kind, mxLeft: (await records(send, 'zone-shop')).filter(r => r.type === 'MX').length })
+  // A ref naming its comment matches only that record, so a foreign one beside it is no reason to refuse.
+  await setRecords(send, 'zone-example', [{ type: 'MX', name: 'mail.example.test', content: 'mx2.mail.test', comment: 'app:domain:d2' }], owns)
+  t('deleteRecords.commentedRefIsUnguarded', (await deleteRecords(send, 'zone-example', [{ type: 'MX', name: 'mail.example.test', comment: 'app:domain:d2' }], owns)).length)
+
+  await ctl.reset()
+  const first = await strictOrigin(send, 'zone-example', 'App.Example.test', 'app:domain:d1')
+  const again = await strictOrigin(send, 'zone-example', 'app.example.test', 'app:domain:d1')
+  await strictOrigin(send, 'zone-example', 'other.example.test', 'app:domain:d3')
+  const moved = await strictOrigin(send, 'zone-example', 'app.example.test', 'app:domain:d1')
+  t('strictOrigin.createsKeepsAndKeepsLast', { first: first.changed, again: again.changed, sameRule: again.rule === first.rule, movedLast: moved.changed && moved.rule === first.rule,
+    calls: (await seen()).requests.map(r => r.method).join(' ') })
+  t('strictOrigin.403NamesTheGrant', await failure(() => strictOrigin(bindSend(conduit, 'provider:cloudflare:bad'), 'zone-example', 'app.example.test', 'x')))
+
+  t('workers.verify', { good: await verifyWorkers(send), empty: await verifyWorkers(bindSend(conduit, 'provider:cloudflare:empty')), bad: await verifyWorkers(bindSend(conduit, 'provider:cloudflare:bad')) })
+  t('workers.accounts', await accounts(send))
+  t('workers.list', (await workers(send, SINK_ACCOUNT)).map(w => `${w.name}:${w.kind}:${w.lastDeployedFrom}`))
+  t('workers.versions', (await workerVersions(send, SINK_ACCOUNT, 'harbor-edge', 1)).map(v => ({ id: v.id, number: v.number, message: v.message, triggeredBy: v.triggeredBy })))
+  t('workers.deployments', (await workerDeployments(send, SINK_ACCOUNT, 'harbor-edge')).map(d => ({ source: d.source, message: d.message, versions: d.versions })))
+  t('workers.missingIsMissing', await failure(() => workerDeployments(send, SINK_ACCOUNT, 'nope')))
+
   await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 1 } })
   const t0 = Date.now(); const z2 = await zones(send)
   t('rateLimited.getIsReplayedAfterWait', { ok: z2.length > 0, waited: Date.now() - t0 >= 1000 })
@@ -81,5 +113,17 @@ process.exit(report(got, {
   'batch.lostResponseIsIndeterminateAndLanded': { kind: 'timeout', retryable: false, landed: 1, attempts: 1 },
   'batch.duplicateMakesTwo':            { dups: 2 },
   'rateLimited.getIsReplayedAfterWait': { ok: true, waited: true },
+  'zone.carriesItsAccount':             'acct-sink',
+  'records.200ThatIsAFailureWithoutValidate': { kind: 'refused', code: 1000, retryable: false },
+  'deleteRecords.ownedGoneForeignRefused': { gone: ['198.51.100.2'], left: 0, refused: 'refused', mxLeft: 1 },
+  'deleteRecords.commentedRefIsUnguarded': 1,
+  'strictOrigin.createsKeepsAndKeepsLast': { first: true, again: false, sameRule: true, movedLast: true, calls: 'GET PUT GET GET POST GET PATCH' },
+  'strictOrigin.403NamesTheGrant':      { kind: 'auth_failed', code: 10000, retryable: false, scope: 'Zone › Config Rules › Edit' },
+  'workers.verify':                     { good: true, empty: false, bad: false },
+  'workers.accounts':                   [{ id: 'acct-sink', name: 'Sink' }],
+  'workers.list':                       ['harbor-edge:worker:wrangler', 'harbor-docs:site:dash'],
+  'workers.versions':                   [{ id: 'v-2', number: 2, message: 'harbor-edge two', triggeredBy: 'upload' }],
+  'workers.deployments':                [{ source: 'wrangler', message: 'ship v-1', versions: [{ id: 'v-1', percent: 100 }] }],
+  'workers.missingIsMissing':           { kind: 'missing', code: 10007, retryable: false },
   'rateLimited.batchIsHandedToCaller':  { kind: 'rate_limited', code: 10000, retryable: true, retryAfterMs: 1000 },
 }))
