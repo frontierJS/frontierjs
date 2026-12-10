@@ -32,6 +32,7 @@ import { machineStream }             from './plugins/machine-stream.ts'
 import { appArchiveUpload }          from './plugins/app-archive-upload.ts'
 import { appCrash }                  from './plugins/app-crash.ts'
 import { appArchivePull }            from './plugins/app-archive-pull.ts'
+import { studioRelay }               from './plugins/studio-relay.ts'
 import { bucketFromEnv, fetchHubArchive, listHubArchives, readBucket, receiveUpload, restoreStaged, restoreState, scratchTarball, stageHubArchive } from './domain/backup/hub-restore.ts'
 import { LEVELS }                                from '@frontierjs/litestone'
 import { apply, copyBeforeMigrating }            from '@frontierjs/litestone/migrations'
@@ -1034,6 +1035,10 @@ export async function buildBasecampApp(
   // A machine-kept app archive, pulled through the hub behind links
   // `appBackups.download` signed (plugins/app-archive-pull.ts).
   app.configure(function appArchivePullRoute() { appArchivePull(app) })
+
+  // A Studio session an administrator opened, relayed to the App's machine
+  // and sandboxed on every answer (plugins/studio-relay.ts).
+  app.configure(function studioRelayRoute() { studioRelay(app) })
 
   app.configure(function staticRoutes(a) {
     a.get('/', () => Bun.file(new URL('../../web/index.html', import.meta.url).pathname))

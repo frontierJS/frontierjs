@@ -399,6 +399,14 @@ export interface DeploymentRollback {
 }
 
 /**
+ * What `apps.openStudio` accepts: the machine the App is placed on, which
+ * runs Studio over its replica (`IDEAS/basecamp-studio.md` 3.1).
+ */
+export interface AppStudioOpen {
+  serverId: string
+}
+
+/**
  * What `apps.restoreReplica` accepts: the machine whose volume takes the
  * app's databases out of its Litestream replica, and the instant to bring
  * them back to — the latest when absent.
@@ -7383,6 +7391,7 @@ export interface SeedTypes {
   AppUnplace: AppUnplace
   AppVolumeRestore: AppVolumeRestore
   DeploymentRollback: DeploymentRollback
+  AppStudioOpen: AppStudioOpen
   AppReplicaRestore: AppReplicaRestore
   AppDrillRun: AppDrillRun
   AppPublish: AppPublish

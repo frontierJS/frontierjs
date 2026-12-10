@@ -129,9 +129,10 @@ export const API_PATHS = derive(readSnapshot())
  * snapshot above never names them. `/backup-archive/` is a hub archive's
  * download (`api/src/routes/backup-archive/[id].ts`) and `/app-archive-pull/` a
  * machine-kept app archive's (`api/src/plugins/app-archive-pull.ts`), each a
- * file and not a page.
+ * file and not a page. `/studio/` is a relayed Studio session
+ * (`api/src/plugins/studio-relay.ts`): a page, but Studio's, not this app's.
  */
-export const NAVIGATED_API_PATHS = ['/auth/oauth/', '/backup-archive/', '/app-archive-pull/']
+export const NAVIGATED_API_PATHS = ['/auth/oauth/', '/backup-archive/', '/app-archive-pull/', '/studio/']
 
 /** The WebSocket. No HTML ambiguity to resolve — always proxied, never served. */
 export const WS_PATH = '/ws'

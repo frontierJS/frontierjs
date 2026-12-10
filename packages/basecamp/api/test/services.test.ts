@@ -50,6 +50,8 @@ import { mintDownload } from '../src/jobs/app-backup-run.job.ts'
 import { mintArchiveUrl } from '../src/routes/backup-archive/[id].ts'
 import { mintUploadUrl } from '../src/plugins/app-archive-upload.ts'
 import { mintPullUrls, pullDir, sweepPulls } from '../src/plugins/app-archive-pull.ts'
+import { STUDIO_CSP } from '../src/plugins/studio-relay.ts'
+import { openStudio } from '../src/domain/studio/studio-sessions.ts'
 import { BODY_CEILING_BYTES } from '../src/plugins/signed-link.ts'
 import { replicasFor, syncReplicas, syncReplicasOn, hostReplicaFor } from '../src/jobs/replicate-sync.job.ts'
 import { reconcileFound } from '../src/domain/backup/found-replicas.ts'
@@ -6731,6 +6733,119 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
         }
         expect(onClock()).toBe('0 3 * * *')
       })
+    })
+
+    // IDEAS/basecamp-studio.md Phase 3: an administrator opens Studio, the link
+    // is its only credential, the relay forwards and answers untouched, every
+    // answer under it is sandboxed (FJS-D1821), and a closed or capped session
+    // answers the page that says so.
+    test('Studio opens for an administrator, relays untouched, and is sandboxed on every answer', async () => {
+      const sys    = env.system as any
+      const apps   = (who: any) => env.as(who).service('apps')
+      await expect(apps(developer).call('openStudio', app.id, { serverId: server.id })).rejects.toThrow()
+      await expect(apps(outsider).call('openStudio', app.id, { serverId: server.id })).rejects.toThrow()
+      await expect(apps(developer).call('closeStudio', app.id, {})).rejects.toThrow()
+
+      const bucket = Bun.serve({ port: 0, fetch(req) {
+        const prefix = new URL(req.url).searchParams.get('prefix') ?? ''
+        return new Response(`<ListBucketResult><IsTruncated>false</IsTruncated><CommonPrefixes><Prefix>${prefix}main.db/</Prefix></CommonPrefixes></ListBucketResult>`,
+          { headers: { 'content-type': 'application/xml' } })
+      } })
+      const hub = async (url: string, init?: RequestInit) => {
+        if (!env.app.http.router.isBuilt) await env.http.get('/setup/probe')
+        return env.app.http.fetch(new Request(`http://basecamp.test${url}`, init)) as Promise<Response>
+      }
+      const sandboxed = (res: Response) => {
+        expect(res.headers.get('content-security-policy')).toBe(STUDIO_CSP)
+        expect(res.headers.get('access-control-allow-origin')).toBe('*')
+        expect(res.headers.get('cache-control')).toBe('no-store')
+      }
+      try {
+        const made = await env.as(owner).service('backupDestinations').create({
+          name: `Studio ${tag()}`, endpoint: `http://127.0.0.1:${bucket.port}`, region: 'auto',
+          bucket: `studio-${tag()}`, secret: 'AKID:secret',
+        }) as any
+        await apps(owner).patch(app.id, { replicaDestinationId: made.id })
+        const release = await sys.deployment.create({ data: {
+          workspaceId: ws.id, appId: app.id, environmentId: app.environmentId, trigger: 'button', toImage: 'registry.test/studio:1',
+        } })
+        for (const move of ['build', 'succeed']) await sys.deployment.transition(release.id, move)
+        await sys.deployment.update({ where: { id: release.id }, data: { finishedAt: new Date().toISOString() } })
+
+        const calls: { path: string; body: any }[] = []
+        let expires = new Date(Date.now() + 3_600_000).toISOString(), n = 0
+        let relayed: any = { data: { status: 200, content_type: 'text/html; charset=utf-8', body: '<!doctype html><p>Studio</p>' } }
+        const executor = { kind: 'outpost', serverId: server.id, target: null,
+          call: async (path: string, body: any) => {
+            calls.push({ path, body })
+            if (path === '/studio/open') return { data: { studio_id: `s${++n}`, expires_at: expires, databases: ['main.db'] } }
+            return path === '/studio/relay' ? relayed : { data: { closed: true } }
+          },
+          stream: async function* () {
+            yield { event: 'message', data: { status: 200, content_type: 'application/json', content_disposition: 'attachment; filename="lead.json"' } }
+            yield { event: 'message', data: { chunk: '[1,' } }
+            yield { event: 'message', data: { chunk: '2]' } }
+            yield { event: 'end', data: {} }
+          } } as any
+        const target = await sys.app.findFirst({ where: { id: app.id } })
+
+        const opened = await openStudio(env.app, { target, executor })
+        expect(opened.url).toMatch(/^\/studio\/[0-9a-f]{64}\/$/)
+        expect(calls[0]).toMatchObject({ path: '/studio/open', body: { app_id: app.id, databases: ['main.db'], image: 'registry.test/studio:1' } })
+        expect(calls[0].body.replica.app_id).toBeUndefined()
+
+        const page = await hub(opened.url)
+        expect(page.status).toBe(200); sandboxed(page)
+        expect(await page.text()).toBe('<!doctype html><p>Studio</p>')
+        expect(calls.at(-1)).toEqual({ path: '/studio/relay', body: { studio_id: 's1', method: 'GET', path: '/' } })
+
+        relayed = { data: { status: 200, content_type: 'text/css', body: 'body{}' } }
+        const css = await hub(`${opened.url}studio.css`)
+        sandboxed(css); expect(css.headers.get('content-type')).toBe('text/css'); expect(await css.text()).toBe('body{}')
+
+        // Studio's refusal is the answer; nothing here filters (1.4).
+        relayed = { data: { status: 403, content_type: 'application/json', body: '{"error":"raw SQL is off"}' } }
+        const sql = await hub(`${opened.url}api/sql?db=main&q=a%20b`, {
+          method: 'POST', headers: { origin: 'null', 'content-type': 'application/json' }, body: '{"sql":"delete from lead"}' })
+        expect(sql.status).toBe(403); sandboxed(sql)
+        expect(sql.headers.get('content-type')).toBe('application/json')
+        expect(await sql.text()).toBe('{"error":"raw SQL is off"}')
+        expect(calls.at(-1)!.body).toEqual({ studio_id: 's1', method: 'POST', path: '/api/sql', query: 'db=main&q=a%20b', body: '{"sql":"delete from lead"}' })
+
+        const pre = await hub(`${opened.url}api/rows`, { method: 'OPTIONS', headers: { origin: 'null', 'access-control-request-method': 'POST' } })
+        expect(pre.status).toBe(204); sandboxed(pre)
+        expect(pre.headers.get('access-control-allow-headers')).toContain('content-type')
+
+        const dump = await hub(`${opened.url}api/table-dump?table=lead`)
+        sandboxed(dump); expect(dump.headers.get('content-disposition')).toContain('lead.json')
+        expect(await dump.text()).toBe('[1,2]')
+
+        relayed = { error: { message: 'Studio for the app did not answer GET /: timed out' } }
+        const failed = await hub(opened.url)
+        expect(failed.status).toBe(502); sandboxed(failed)
+        for (const url of [`/studio/${'0'.repeat(64)}/`, '/studio/not-a-session/api/x']) {
+          const unknown = await hub(url)
+          expect(unknown.status).toBe(410); sandboxed(unknown)
+        }
+
+        expect(await apps(owner).call('closeStudio', app.id, {})).toMatchObject({ closed: 1, unconfirmed: [] })
+        expect(calls.at(-1)).toEqual({ path: '/studio/close', body: { studio_id: 's1' } })
+        const closed = await hub(`${opened.url}api/tables`)
+        expect(closed.status).toBe(410); sandboxed(closed)
+        expect(await closed.text()).toContain('Studio was closed')
+
+        // A reopen retires the last link; a session past Outpost's cap is over.
+        const first  = await openStudio(env.app, { target, executor })
+        expires = new Date(Date.now() - 1000).toISOString()
+        const capped = await openStudio(env.app, { target, executor })
+        expect(await (await hub(first.url)).text()).toContain('opened again')
+        const late = await hub(capped.url)
+        expect(late.status).toBe(410); sandboxed(late)
+        expect(await late.text()).toContain('time limit')
+      } finally {
+        bucket.stop(true)
+        await apps(owner).patch(app.id, { replicaDestinationId: null })
+      }
     })
 
     // A refresh is one serve: the copy is stamped with the replica's time as

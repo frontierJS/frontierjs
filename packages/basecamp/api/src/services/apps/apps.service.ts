@@ -75,6 +75,7 @@ import { restoreSourceOf, VOLUME_RESTORE_TIMEOUT_MS } from '../../jobs/app-backu
 import { cronProblem, syncAppBackupSchedule, syncAppDrillSchedule, syncAppCopySchedule } from '../../domain/job/job-schedule.ts'
 import { unserveCopy } from '../../jobs/app-copy-refresh.job.ts'
 import { syncReplicasOn, syncReplicasOf, replicaHolder, replicaOf, replicaDatabases } from '../../jobs/replicate-sync.job.ts'
+import { openStudio as openStudioSession, closeStudio as closeStudioSessions } from '../../domain/studio/studio-sessions.ts'
 import type { App }            from '@frontierjs/junction'
 import { keyScope } from '../../domain/api-key/scopes.ts'
 import { previewSettings, previewLabelRefusal, openPreview, freezePreview, thawPreview, retirePreview }
@@ -920,6 +921,10 @@ export default createService({
     // `restoreVolume` replaces what it holds. A scope of its own: a key holding
     // `apps:write` must not gain a shell in every App's container (`FJS-D2002`).
     { method: 'seedOwner', gate: LEVELS.ADMINISTRATOR, scope: 'apps:seedOwner' },
+    // Shows a copy of the App's production rows, masked; the level that may
+    // restore them (`IDEAS/basecamp-studio.md` 3.1, 3.3).
+    { method: 'openStudio',  gate: LEVELS.ADMINISTRATOR, input: 'AppStudioOpen' },
+    { method: 'closeStudio', gate: LEVELS.ADMINISTRATOR },
   ],
   // Announced by the service DEFINITION, not by an after hook: `callService`
   // is junction's one announcement point and it excludes `find`/`get` by name,
@@ -1328,6 +1333,27 @@ export default createService({
     if (reply.error) throw new BadRequest(`The replica was not restored: ${reply.error.message}`)
     if (target.replicaFoundAt) await clearFound(target.id)
     return { serverId: placed.serverId, ...(reply.data ?? {}) }
+  },
+
+  // ── openStudio — POST /apps/:id  X-Service-Method: openStudio ──────
+  //
+  // Studio over a copy of the App's replica on a machine it is placed on,
+  // run by its newest successful release (`domain/studio/studio-sessions.ts`).
+  // The answer's `url` is the session's only credential.
+  async openStudio() {
+    const data   = $.data as Record<string, unknown>
+    const target = await getScoped('app', 'App')
+    const placed = await db().appServer.findFirst({ where: { appId: target.id, serverId: data.serverId as string }, include: { server: true } })
+    if (!placed) throw new NotFound('This app is not placed on that server — place it there first')
+    const executor = await executorOn($.app, placed.serverId, placed.server?.name)
+    if (!isExecutor(executor)) throw new BadRequest(executor.reason)
+    return openStudioSession($.app, { target, executor })
+  },
+
+  // ── closeStudio — POST /apps/:id  X-Service-Method: closeStudio ────
+  async closeStudio() {
+    const target = await getScoped('app', 'App')
+    return closeStudioSessions(target.id)
   },
 
   // ── dismissFound — POST /apps/:id  X-Service-Method: dismissFound ──
