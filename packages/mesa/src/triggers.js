@@ -410,6 +410,11 @@ export function triggersOf(node, scope, opts = {}) {
  * it calls in turn: what Q4 names when the calling expression does not.
  * `Map<path, helper>` — the helper the read was made in. `keep` is asked of
  * each read's trigger (`{ path, root, via }`) and drops the ones it refuses.
+ * @param {string} name
+ * @param {any} scope
+ * @param {Set<string>} [seen]
+ * @param {(trigger: any) => boolean} [keep]
+ * @returns {Map<string, string>}
  */
 export function helperReads(name, scope, seen = new Set(), keep = () => true) {
   const out = new Map()

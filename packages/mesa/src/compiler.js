@@ -9461,229 +9461,7 @@ function _checkDerivedAssigned(ctx) {
   }
 }
 
-// ─── in-place mutation of a rendered `let` ──────────────────────────────────
-
-const ARRAY_MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'])
-
-/**
- * `items.push(x)` in a handler renders nothing (RULE 43), and it is the first
- * thing a model trained on Svelte 5 or Vue writes — the click works, the
- * screen does not move, and no message says why.
- *
- * Warned only where the screen visibly goes stale, because a warning that is
- * usually wrong gets turned off: a field write when the template or a
- * derivation reads that field; an array method when the `let` began as an
- * array literal and is read at all (`fields.fill(…)` on a catalog object is a
- * method of its own). Not warned when a `$:` watches the root, when it is a
- * `bind:this` ref, or when the function — or a top-level function it calls —
- * assigns the binding itself (`items = items` is the idiom). A change at the
- * top level of the script is initialization, before mount.
- */
-function _checkInPlaceMutation(ctx) {
-  if (!ctx.DOM) return
-  const { vars = {}, watchPaths = [], watchHandlers = [], watchGroups = [] } = ctx.analysis
-  const state = new Set(Object.values(vars)
-    .filter((v) => v.kind === 'let' && !v.isAsync && !v.isContextConsume).map((v) => v.name))
-  if (!state.size) return
-  const arrays = new Set(Object.values(vars)
-    .filter((v) => v.initNode?.type === 'ArrayExpression' || /^\[/.test(String(v.initRaw ?? '').trim()))
-    .map((v) => v.name))
-
-  const rootOf = (p) => p.replace(/\?\./g, '.').split('.')[0]
-  const watched = new Set([
-    ...watchPaths.map((p) => rootOf(p.path)),
-    ...watchHandlers.flatMap((wh) => wh.deps.map(rootOf)),
-    ...watchGroups.flatMap((g) => g.entries.flatMap((e) => e.deps.map(rootOf))),
-  ])
-
-  const templateExprs = _collectTemplateExpressions(ctx.DOM.body)
-  const readSites = [...templateExprs]
-  for (const v of Object.values(vars))
-    if ((v.kind === 'const' || v.isWritableDerived) && v.initRaw) readSites.push(v.initRaw)
-  // Every static path read, with how many places read it: an element's own
-  // `oninput` writing the field its own `value` reads is a controlled input,
-  // and is stale only if something ELSE reads that field.
-  const countReads = (exprs) => {
-    const counts = new Map()
-    for (const expr of exprs)
-      for (const [, read] of _valueReads(expr))
-        for (const p of read.paths) {
-          const path = p.replace(/\?\./g, '.')
-          counts.set(path, (counts.get(path) ?? 0) + 1)
-        }
-    return counts
-  }
-  const reads = countReads(readSites)
-  const rendered = new Set()
-  for (const expr of readSites) for (const name of _valueReads(expr).keys()) rendered.add(name)
-  // A bare `{#if o}` or `<Child data={o} />` read is not counted for a field
-  // write: telling the two apart is not possible here, and the truthiness test
-  // is the common one.
-  const showsField = (name, path, own) => [...reads].some(([r, n]) =>
-    (r === name || r.startsWith(name + '.')) && n > (own?.get(r) ?? 0) &&
-    (r === path || r.startsWith(path + '.') || (r !== name && path.startsWith(r + '.'))))
-
-  // A `bind:this` target holds a node or a child's interface, and a field
-  // written on one (`el.scrollTop = 0`) is the DOM's business, not state.
-  const refs = new Set()
-  const collectRefs = (body) => {
-    for (const node of Array.isArray(body) ? body : body ? [body] : []) {
-      if (!node || typeof node !== 'object') continue
-      for (const a of Array.isArray(node.attributes) ? node.attributes : [])
-        if (a?.name === 'bind:this') refs.add(String(a.value ?? '').replace(/^\{|\}$/g, '').trim())
-      for (const part of Array.isArray(node.parts) ? node.parts : []) collectRefs(part?.body)
-      collectRefs(node.body); collectRefs(node.mainBlock); collectRefs(node.elsePart); collectRefs(node.elseBlock)
-    }
-  }
-  collectRefs(ctx.DOM.body)
-
-  const candidates = new Set([...state].filter((n) => rendered.has(n) && !watched.has(n) && !refs.has(n)))
-  if (!candidates.size) return
-
-  // `tabs[i].unread` is a write to the path `tabs`: a computed key ends the
-  // static part, read from the root outward.
-  const pathOf = (n) => {
-    const props = []
-    while (n?.type === 'MemberExpression') {
-      props.unshift(n.computed || n.property?.type !== 'Identifier' ? null : n.property.name)
-      n = n.object
-    }
-    if (n?.type !== 'Identifier') return null
-    const end = props.indexOf(null)
-    return { name: n.name, path: [n.name, ...(end === -1 ? props : props.slice(0, end))].join('.') }
-  }
-  const fieldWrite = (target, own) => {
-    const w = pathOf(target)
-    return w && showsField(w.name, w.path, own) ? { name: w.name, form: 'assign' } : null
-  }
-  const mutationOf = (n, own) => {
-    if (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression') return fieldWrite(n.left, own)
-    if (n.type === 'UpdateExpression' && n.argument.type === 'MemberExpression') return fieldWrite(n.argument, own)
-    if (n.type === 'UnaryExpression' && n.operator === 'delete' && n.argument.type === 'MemberExpression')
-      return fieldWrite(n.argument, own)
-    if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed &&
-        ARRAY_MUTATORS.has(n.callee.property.name)) {
-      const w = pathOf(n.callee.object)
-      return w && w.path === w.name && arrays.has(w.name) ? { name: w.name, form: n.callee.property.name } : null
-    }
-    return null
-  }
-  const isFn = (n) => /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type)
-  const declares = (fn, name) => {
-    const names = new Set()
-    const collect = (p) => {
-      if (!p) return
-      if (p.type === 'Identifier') names.add(p.name)
-      else if (p.type === 'AssignmentPattern') collect(p.left)
-      else if (p.type === 'RestElement') collect(p.argument)
-      else if (p.type === 'ObjectPattern') p.properties.forEach((q) => collect(q.value ?? q.argument))
-      else if (p.type === 'ArrayPattern') p.elements.forEach(collect)
-    }
-    fn.params.forEach(collect)
-    // A declaration in any block of the function shadows — `const sent = {}`
-    // inside a `try` — and a nested function's are its own.
-    const sweep = (n) => {
-      if (!n || typeof n !== 'object' || (n !== fn.body && isFn(n))) return
-      if (n.type === 'VariableDeclarator') collect(n.id)
-      for (const k of Object.keys(n)) {
-        const c = n[k]
-        if (Array.isArray(c)) c.forEach(sweep)
-        else if (c?.type) sweep(c)
-      }
-    }
-    sweep(fn.body)
-    return names.has(name)
-  }
-  // A helper that ends in `items = items` (a `keep()`, a `touch()`) notifies
-  // for every function that calls it. Named functions are matched by name at
-  // any depth, and two local helpers may share a name, so a call counts when
-  // ANY function of that name reassigns — erring toward not warning.
-  const topFns = new Map()
-  const addFn = (name, fn) => topFns.set(name, [...(topFns.get(name) ?? []), fn])
-  const collectFns = (n) => {
-    if (!n || typeof n !== 'object') return
-    if (n.type === 'FunctionDeclaration' && n.id) addFn(n.id.name, n)
-    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && isFn(n.init))
-      addFn(n.id.name, n.init)
-    for (const k of Object.keys(n)) {
-      const c = n[k]
-      if (Array.isArray(c)) c.forEach(collectFns)
-      else if (c?.type) collectFns(c)
-    }
-  }
-  collectFns(ctx.script?.ast)
-  const reassigns = (fn, name, seen = new Set()) => {
-    seen.add(fn)
-    let hit = false
-    const look = (n) => {
-      if (hit || !n || typeof n !== 'object') return
-      if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier' && n.left.name === name) { hit = true; return }
-      if (n.type === 'CallExpression' && n.callee.type === 'Identifier') {
-        for (const callee of topFns.get(n.callee.name) ?? [])
-          if (!seen.has(callee) && reassigns(callee, name, seen)) { hit = true; return }
-      }
-      for (const k of Object.keys(n)) {
-        const c = n[k]
-        if (Array.isArray(c)) c.forEach(look)
-        else if (c?.type) look(c)
-      }
-    }
-    look(fn.body)
-    return hit
-  }
-
-  const found = new Map()
-  const walk = (n, fns, posOf, own) => {
-    if (!n || typeof n !== 'object') return
-    if (isFn(n)) fns = [...fns, n]
-    const m = fns.length ? mutationOf(n, own) : null
-    if (m && candidates.has(m.name) && !found.has(m.name) &&
-        !fns.some((f) => declares(f, m.name)) && !reassigns(fns[fns.length - 1], m.name))
-      found.set(m.name, { form: m.form, at: posOf?.(n.start) })
-    for (const k of Object.keys(n)) {
-      if (k === 'start' || k === 'end' || k === 'type') continue
-      const c = n[k]
-      if (Array.isArray(c)) c.forEach((x) => walk(x, fns, posOf, own))
-      else if (c?.type) walk(c, fns, posOf, own)
-    }
-  }
-  walk(ctx.script?.ast, [], ctx.script?.posOf)
-
-  // An inline handler is the other place a click changes state, and the
-  // template-expression collector skips handlers.
-  const handlers = (body) => {
-    for (const node of Array.isArray(body) ? body : body ? [body] : []) {
-      if (!node || typeof node !== 'object') continue
-      const attrs = Array.isArray(node.attributes) ? node.attributes : []
-      const isHandler = (a) => a?.type === 'exp' && /^on[a-z]/.test(a.name ?? '')
-      const own = countReads(attrs
-        .filter((a) => a?.type === 'exp' && !isHandler(a) && !/:/.test(a.name ?? '') && typeof a.value === 'string')
-        .map((a) => a.value.replace(/^\{|\}$/g, '')))
-      for (const a of attrs)
-        if (isHandler(a) && /=>|function/.test(a.value ?? '')) {
-          let ast
-          try { ast = acorn.parseExpressionAt(a.value.replace(/^\{|\}$/g, ''), 0, { ecmaVersion: 'latest' }) }
-          catch { continue }
-          walk(ast, [], () => (a.start != null ? ctx.posOf?.(a.start) : null), own)
-        }
-      for (const part of Array.isArray(node.parts) ? node.parts : []) handlers(part?.body)
-      handlers(node.body); handlers(node.mainBlock); handlers(node.elsePart); handlers(node.elseBlock)
-    }
-  }
-  handlers(ctx.DOM.body)
-
-  for (const [name, { form, at }] of found) {
-    const written = form === 'assign' ? `a write to a field of '${name}'` : `'${name}.${form}(…)'`
-    const replace = form === 'assign' ? `${name} = { ...${name}, … }` : `${name} = [...${name}, …]`
-    const hint =
-      `MUTATION_NOT_RENDERED: ${written} changes '${name}' in place, and a top-level 'let' re-renders ` +
-      `only when it is replaced, so the screen will not update. Replace it ('${replace}'), follow ` +
-      `the change with '${name} = ${name}', or watch it deeply with '$: ${name}' (RULE 43).` +
-      (at ? ` — ${at}` : '')
-    ctx.analysis.warnings.push(hint)
-    ;(ctx.analysis.reactivityHints ??= []).push(hint)
-  }
-}
+// ─── a bind: into a field of a prop ─────────────────────────────────────────
 
 /**
  * `bind:value={line.quantity}` on a prop writes into the object the PARENT
@@ -11312,7 +11090,6 @@ export function emitScript(ctx) {
   _checkDerivedAssigned(ctx)
   _checkDerivedWrites(ctx)
   _checkEffectSelfWrites(ctx)
-  _checkInPlaceMutation(ctx)
   _checkPropFieldBind(ctx)
   warnUnseenWrites(ctx)
 
@@ -11942,6 +11719,7 @@ const calleeName = (c) => {
   return null
 }
 
+const oneLine = (raw) => String(raw ?? '').replace(/\s+/g, ' ').trim()
 // A multi-line initializer quoted whole buried the warning under it.
 const shortRaw = (raw) => { const t = (raw ?? '…').replace(/\s+/g, ' ').trim(); return t.length > 60 ? t.slice(0, 57) + '…' : t }
 
@@ -12016,14 +11794,23 @@ function rerunIsTheValue(callee) {
 
 const MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin', 'set', 'add', 'delete', 'clear'])
 
-/** The `on…` handlers and function-valued attributes a template hands out, each as `{ raw, name }`. */
+/**
+ * The `on…` handlers and function-valued attributes a template hands out,
+ * each as `{ raw, name, own }`: `own` is the element's other expression
+ * attributes, so a controlled input's `oninput` writing the field its own
+ * `value` reads is told apart from a write something else shows.
+ */
 function _collectHandlers(body, out = []) {
   if (!body || typeof body !== 'object') return out
   for (const node of Array.isArray(body) ? body : [body]) {
     if (!node || typeof node !== 'object' || Array.isArray(node)) continue
-    for (const attr of Array.isArray(node.attributes) ? node.attributes : []) {
-      if (attr?.type !== 'exp' || typeof attr.value !== 'string' || /^(bind|class|style):/.test(attr.name ?? '')) continue
-      out.push({ raw: attr.value.replace(/^\{|\}$/g, '').trim(), name: attr.name ?? '' })
+    const attrs = (Array.isArray(node.attributes) ? node.attributes : [])
+      .filter((a) => a?.type === 'exp' && typeof a.value === 'string')
+    const raw = (a) => a.value.replace(/^\{|\}$/g, '').trim()
+    const own = attrs.filter((a) => !/^on[a-z]/.test(a.name ?? '') && !/:/.test(a.name ?? '')).map(raw)
+    for (const attr of attrs) {
+      if (/^(bind|class|style):/.test(attr.name ?? '')) continue
+      out.push({ raw: raw(attr), name: attr.name ?? '', own, start: attr.start })
     }
     for (const part of Array.isArray(node.parts) ? node.parts : []) if (part && typeof part === 'object') _collectHandlers(part.body, out)
     for (const k of ['body', 'mainBlock', 'elsePart', 'elseBlock']) _collectHandlers(node[k], out)
@@ -12035,13 +11822,17 @@ function _collectHandlers(body, out = []) {
  * Every write to a top-level name after the script's first pass: in a
  * function, a `$:` or a template handler. A statement at the top level runs
  * before the first render, so its write is the initial value. Each write is
- * `{ name, path, how, fn, where }`: `how` is `=` for the name itself, `.push()`
+ * `{ name, path, how, fn, where, own, at }`: `how` is `=` for the name itself, `.push()`
  * for a mutating method, `member` for a property write, whose `prop` is the
  * name it ends in (null for a computed or element key); `fn` is the function
- * it sits in, for RULE 43's `x = x` in the same function.
+ * it sits in, for RULE 43's `x = x` in the same function; `own` is a
+ * handler's element's other attributes (see `_collectHandlers`).
  */
 function _laterWrites(ctx) {
   const out = []
+  let own = null
+  let at = null
+  const push = (w, n) => out.push({ ...w, own, at: at ?? ctx.script?.posOf?.(n.start) })
   const visitFn = (n, shadow, fn, where) => {
     const inner = new Set([...shadow, ...declaredIn(n)])
     for (const p of n.params) visit(p, inner, n, where)
@@ -12052,16 +11843,17 @@ function _laterWrites(ctx) {
     if (isFnLiteral(n)) { visitFn(n, shadow, fn, fn || n.type !== 'FunctionDeclaration' || !n.id ? where : `'${n.id.name}'`); return }
     if (!fn && n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && isFnLiteral(n.init)) { visitFn(n.init, shadow, fn, `'${n.id.name}'`); return }
     if (fn) {
-      const t = n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : null
-      if (t?.type === 'Identifier' && !shadow.has(t.name)) out.push({ name: t.name, how: '=', fn, where })
+      const t = n.type === 'AssignmentExpression' ? n.left
+        : n.type === 'UpdateExpression' || (n.type === 'UnaryExpression' && n.operator === 'delete') ? n.argument : null
+      if (t?.type === 'Identifier' && n.type !== 'UnaryExpression' && !shadow.has(t.name)) push({ name: t.name, how: '=', fn, where }, n)
       else if (t?.type === 'MemberExpression') {
         const sp = staticPath(t)
-        if (sp && !shadow.has(sp.root)) out.push({ name: sp.root, path: sp.path, how: 'member', prop: staticKey(t), fn, where })
+        if (sp && !shadow.has(sp.root)) push({ name: sp.root, path: sp.path, how: 'member', prop: staticKey(t), fn, where }, n)
       }
       if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && MUTATORS.has(n.callee.property.name)) {
         const obj = n.callee.object
         const sp = obj.type === 'Identifier' ? { root: obj.name, path: obj.name } : obj.type === 'MemberExpression' ? staticPath(obj) : null
-        if (sp && !shadow.has(sp.root)) out.push({ name: sp.root, path: sp.path, how: `.${n.callee.property.name}()`, fn, where })
+        if (sp && !shadow.has(sp.root)) push({ name: sp.root, path: sp.path, how: `.${n.callee.property.name}()`, fn, where }, n)
       }
     }
     for (const k in n) {
@@ -12081,6 +11873,8 @@ function _laterWrites(ctx) {
     const node = parseExpression(h.raw)
     if (!node) continue
     const where = /^on[A-Za-z]/.test(h.name) ? `an '${h.name}' handler` : `the '${h.name}' attribute`
+    own = h.own
+    at = h.start != null ? ctx.posOf?.(h.start) : null
     visit(node, new Set(), isFnLiteral(node) ? null : node, where)
   }
   return out
@@ -12150,12 +11944,20 @@ function warnUnseenWrites(ctx) {
     const { nowRefs, value } = triggersOf(node, scope)
     if (value) continue
     for (const r of nowRefs) if (!readers.has(r)) readers.set(r, `{${shortRaw(raw)}}`)
-    bindings.push({ node, nowRefs, shown: `{${shortRaw(raw)}}` })
+    bindings.push({ node, nowRefs, raw: oneLine(raw), shown: `{${shortRaw(raw)}}` })
   }
-  // A write to one property reaches only the bindings that read it (2.5).
-  const readerOf = (root, prop) => prop == null
-    ? readers.get(root)
-    : bindings.find((b) => b.nowRefs.has(root) && readsWrittenProp(b.node, root, prop))?.shown
+  // A write to one property reaches only the bindings that read it (2.5). An
+  // input's own `value` already shows what its own `oninput` wrote, so it is
+  // stale only when something else reads the field too.
+  const readerOf = (root, prop, own) => {
+    const mine = (own ?? []).map(oneLine)
+    return bindings.find((b) => {
+      if (!b.nowRefs.has(root) || (prop != null && !readsWrittenProp(b.node, root, prop))) return false
+      const i = mine.indexOf(b.raw)
+      if (i !== -1) { mine.splice(i, 1); return false }
+      return true
+    })?.shown
+  }
   const derivedReaders = new Map()
   for (const v of Object.values(vars)) {
     if (v.kind !== 'const' || !v.isDerived || !v.initNode) continue
@@ -12180,21 +11982,87 @@ function warnUnseenWrites(ctx) {
     ...(analysis.watchHandlers ?? []).flatMap((h) => h.deps ?? []),
     ...(analysis.watchGroups ?? []).flatMap((g) => g.entries.flatMap((e) => e.deps ?? [])),
   ].filter((p) => typeof p === 'string').map((p) => p.split(/[.?[]/)[0]))
+  // A `bind:this` target holds a node or a child's interface, and a field
+  // written on one (`el.scrollTop = 0`) is the DOM's business, not state.
+  const refs = _bindThisRefs(ctx.DOM.body)
+  const reassigns = _reassignsThroughCalls(ctx.script?.ast)
   for (const v of Object.values(vars)) {
-    if (v.kind !== 'let' || v.isProp || watchedRoots.has(v.name)) continue
+    if (v.kind !== 'let' || v.isProp || v.isAsync || v.isContextConsume || watchedRoots.has(v.name) || refs.has(v.name)) continue
     if (!readers.has(v.name)) continue
-    const assigned = new Set(writes.filter((w) => w.name === v.name && w.how === '=').map((w) => w.fn))
     for (const w of writes) {
-      if (w.name !== v.name || w.how === '=' || assigned.has(w.fn)) continue
-      const shown = readerOf(v.name, w.how === 'member' ? w.prop : null)
+      if (w.name !== v.name || w.how === '=' || reassigns(w.fn, v.name)) continue
+      const shown = readerOf(v.name, w.how === 'member' ? w.prop : null, w.own)
       if (!shown) continue
+      const n = v.name
       const change = w.how === 'member' ? `writes '${w.path}'` : `changes '${w.path}' in place with '${w.how}'`
-      const watch = w.how === 'member' ? `, or watch the path with \`$: ${w.path}\`` : ''
+      const made = String(v.initRaw ?? '').trim()
+      const replace = /^new (Weak)?Map\b/.test(made) ? `${n} = new Map(${n})`
+        : /^new (Weak)?Set\b/.test(made) ? `${n} = new Set(${n})`
+          : /^\[/.test(made) || (w.how !== 'member' && !/^\.(set|add|delete|clear)\(\)$/.test(w.how)) ? `${n} = [...${n}, …]`
+            : `${n} = { ...${n}, … }`
       hintOnce(analysis,
-        `${shown} will not re-run when ${w.where} ${change}: a \`let\` notifies its readers when it is assigned, not when it is mutated (RULE 43). ` +
-        `Assign it after the change in the same function, \`${v.name} = ${v.name}\`${watch}.`)
+        `MUTATION_NOT_RENDERED: ${shown} will not re-run when ${w.where} ${change}: a \`let\` notifies its readers when it is assigned, not when it is mutated (RULE 43). ` +
+        `Replace it (\`${replace}\`), follow the change with \`${n} = ${n}\` in the same function, or watch it deeply with \`$: ${n}\`.` +
+        (w.at ? ` — ${w.at}` : ''))
     }
   }
+}
+
+/** The names a template's `bind:this` attributes write to. */
+function _bindThisRefs(body, refs = new Set()) {
+  for (const node of Array.isArray(body) ? body : body ? [body] : []) {
+    if (!node || typeof node !== 'object') continue
+    for (const a of Array.isArray(node.attributes) ? node.attributes : [])
+      if (a?.name === 'bind:this') refs.add(String(a.value ?? '').replace(/^\{|\}$/g, '').trim())
+    for (const part of Array.isArray(node.parts) ? node.parts : []) _bindThisRefs(part?.body, refs)
+    for (const k of ['body', 'mainBlock', 'elsePart', 'elseBlock']) _bindThisRefs(node[k], refs)
+  }
+  return refs
+}
+
+/**
+ * Whether a function assigns a name itself or through a call: a helper that
+ * ends in `items = items` (a `keep()`, a `touch()`) notifies for every
+ * function that calls it. Named functions are matched by name at any depth,
+ * and two local helpers may share a name, so a call counts when ANY function
+ * of that name reassigns, erring toward not warning.
+ */
+function _reassignsThroughCalls(ast) {
+  const named = new Map()
+  const add = (name, fn) => named.set(name, [...(named.get(name) ?? []), fn])
+  const collect = (n) => {
+    if (!n || typeof n.type !== 'string') return
+    if (n.type === 'FunctionDeclaration' && n.id) add(n.id.name, n)
+    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && isFnLiteral(n.init)) add(n.id.name, n.init)
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach(collect)
+      else if (c && typeof c.type === 'string') collect(c)
+    }
+  }
+  collect(ast)
+  const reassigns = (fn, name, seen = new Set()) => {
+    if (!fn) return false
+    seen.add(fn)
+    let hit = false
+    const look = (n) => {
+      if (hit || !n || typeof n.type !== 'string') return
+      if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier' && n.left.name === name) { hit = true; return }
+      if (n.type === 'CallExpression' && n.callee.type === 'Identifier')
+        for (const callee of named.get(n.callee.name) ?? [])
+          if (!seen.has(callee) && reassigns(callee, name, seen)) { hit = true; return }
+      for (const k in n) {
+        if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+        const c = n[k]
+        if (Array.isArray(c)) c.forEach(look)
+        else if (c && typeof c.type === 'string') look(c)
+      }
+    }
+    look(fn.body ?? fn)
+    return hit
+  }
+  return (fn, name) => reassigns(fn, name)
 }
 
 // acorn hands back the inside of `(a, b())` and ends it before the `)`, so an

@@ -90,8 +90,13 @@ export function triggersOf(node?: any, scope?: any, opts?: {}): {
  * it calls in turn: what Q4 names when the calling expression does not.
  * `Map<path, helper>` — the helper the read was made in. `keep` is asked of
  * each read's trigger (`{ path, root, via }`) and drops the ones it refuses.
+ * @param {string} name
+ * @param {any} scope
+ * @param {Set<string>} [seen]
+ * @param {(trigger: any) => boolean} [keep]
+ * @returns {Map<string, string>}
  */
-export function helperReads(name?: any, scope?: any, seen?: Set<any>, keep?: () => boolean): Map<any, any>;
+export function helperReads(name: string, scope: any, seen?: Set<string>, keep?: (trigger: any) => boolean): Map<string, string>;
 /**
  * The names template syntax binds — an `{#each}` item and index, a snippet's
  * parameters, an `{@const}`, an `{#await}` value or error, a `let:` — read

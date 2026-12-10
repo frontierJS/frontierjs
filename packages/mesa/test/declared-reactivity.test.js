@@ -764,6 +764,8 @@ describe('a local helper’s unnamed read is warned (step 2.1, FJS-D2376)', () =
 describe('a write the graph never sees is warned (steps 2.4, 2.5)', () => {
   const warned = async (src) => (await compileSource(src, { filename: `/V${Math.random()}.mesa`, dev: false, css: false })).analysis.warnings
   const s = (script, markup) => `<script>\n${script}\n</script>\n${markup}`
+  // The location suffix names a random filename.
+  const unplaced = async (src) => (await warned(src)).map((w) => w.replace(/ — \S+:\d+:\d+$/, ''))
 
   it('a var a function or a handler writes later, read in a binding or a derived const (2.4)', async () => {
     expect(await warned(s(`var count = 0\nfunction inc() { count++ }`, '<p>{count}</p>'))).toEqual([`{count} will not re-run when 'count' changes: 'count' is a \`var\`, read once, and 'inc' writes it later. Declare it with \`let\`.`])
@@ -780,21 +782,25 @@ describe('a write the graph never sees is warned (steps 2.4, 2.5)', () => {
   })
 
   it('a let a binding reads, mutated in place by a method or a member write (2.5)', async () => {
-    expect(await warned(s(`let items = []\nfunction add(x) { items.push(x) }`, '<p>{items.length}</p>'))).toEqual([`{items.length} will not re-run when 'add' changes 'items' in place with '.push()': a \`let\` notifies its readers when it is assigned, not when it is mutated (RULE 43). Assign it after the change in the same function, \`items = items\`.`])
-    expect(await warned(s(`let o = { n: 1 }`, '<button onclick={() => o.n++}>{o.n}</button>'))).toEqual([`{o.n} will not re-run when an 'onclick' handler writes 'o.n': a \`let\` notifies its readers when it is assigned, not when it is mutated (RULE 43). Assign it after the change in the same function, \`o = o\`, or watch the path with \`$: o.n\`.`])
+    // One owner (FJS-D2510): toEqual on the whole list counts, so a second check warning the same write fails here.
+    expect(await unplaced(s(`let items = []\nfunction add(x) { items.push(x) }`, '<p>{items.length}</p>'))).toEqual([`MUTATION_NOT_RENDERED: {items.length} will not re-run when 'add' changes 'items' in place with '.push()': a \`let\` notifies its readers when it is assigned, not when it is mutated (RULE 43). Replace it (\`items = [...items, …]\`), follow the change with \`items = items\` in the same function, or watch it deeply with \`$: items\`.`])
+    expect(await unplaced(s(`let o = { n: 1 }`, '<button onclick={() => o.n++}>{o.n}</button>'))).toEqual([`MUTATION_NOT_RENDERED: {o.n} will not re-run when an 'onclick' handler writes 'o.n': a \`let\` notifies its readers when it is assigned, not when it is mutated (RULE 43). Replace it (\`o = { ...o, … }\`), follow the change with \`o = o\` in the same function, or watch it deeply with \`$: o\`.`])
+    expect(await warned(s(`let items = []\nfunction add(x) { items.push(x) }`, '<p>{items.length}</p>'))).toHaveLength(1)
+    expect((await warned(s(`let o = { n: 1 }\nfunction go() { o.n = 2 }`, '<p>{o.n}</p>')))[0]).toMatch(/ — \S+\.mesa:\d+:\d+$/)
   })
 
   it('warns a member write only on a binding that reads that property, the value whole, or a computed key (2.5)', async () => {
     const tabs = (markup, write = 'tabs[at].unread = false') =>
       warned(s(`let tabs = [{ reads: 1, unread: true }]\nlet at = 0\nfunction show() { ${write} }`, markup))
     expect(await tabs('<p>{tabs[at].reads}</p>')).toEqual([])
-    expect((await tabs('<p>{tabs[at].unread}</p>'))[0]).toMatch(/^\{tabs\[at\]\.unread\} will not re-run when 'show' writes 'tabs'/)
-    expect((await tabs('<p>{tabs[at].unread.toString()}</p>'))[0]).toMatch(/^\{tabs\[at\]\.unread\.toString\(\)\} will not re-run/)
-    expect((await tabs('<p>{JSON.stringify(tabs)}</p>'))[0]).toMatch(/^\{JSON\.stringify\(tabs\)\} will not re-run/)
-    expect((await tabs('<p>{String(tabs[at])}</p>'))[0]).toMatch(/^\{String\(tabs\[at\]\)\} will not re-run/)
-    expect((await tabs('<p>{tabs[at][key]}</p>'))[0]).toMatch(/^\{tabs\[at\]\[key\]\} will not re-run/)
-    expect((await tabs('<p>{tabs[at].reads}</p>', 'tabs[at] = {}'))[0]).toMatch(/^\{tabs\[at\]\.reads\} will not re-run when 'show' writes 'tabs'/)
-    expect((await tabs('<p>{tabs[at].reads}</p>', 'tabs.push({})'))[0]).toMatch(/^\{tabs\[at\]\.reads\} will not re-run when 'show' changes 'tabs' in place with '\.push\(\)'/)
+    expect(await tabs('<p>{tabs[at].unread}</p>')).toHaveLength(1)
+    expect((await tabs('<p>{tabs[at].unread}</p>'))[0]).toMatch(/^MUTATION_NOT_RENDERED: \{tabs\[at\]\.unread\} will not re-run when 'show' writes 'tabs'/)
+    expect((await tabs('<p>{tabs[at].unread.toString()}</p>'))[0]).toMatch(/^MUTATION_NOT_RENDERED: \{tabs\[at\]\.unread\.toString\(\)\} will not re-run/)
+    expect((await tabs('<p>{JSON.stringify(tabs)}</p>'))[0]).toMatch(/^MUTATION_NOT_RENDERED: \{JSON\.stringify\(tabs\)\} will not re-run/)
+    expect((await tabs('<p>{String(tabs[at])}</p>'))[0]).toMatch(/^MUTATION_NOT_RENDERED: \{String\(tabs\[at\]\)\} will not re-run/)
+    expect((await tabs('<p>{tabs[at][key]}</p>'))[0]).toMatch(/^MUTATION_NOT_RENDERED: \{tabs\[at\]\[key\]\} will not re-run/)
+    expect((await tabs('<p>{tabs[at].reads}</p>', 'tabs[at] = {}'))[0]).toMatch(/^MUTATION_NOT_RENDERED: \{tabs\[at\]\.reads\} will not re-run when 'show' writes 'tabs'/)
+    expect((await tabs('<p>{tabs[at].reads}</p>', 'tabs.push({})'))[0]).toMatch(/^MUTATION_NOT_RENDERED: \{tabs\[at\]\.reads\} will not re-run when 'show' changes 'tabs' in place with '\.push\(\)'/)
   })
 
   it('is silent when the same function assigns it, a $: watches it, or nothing reads it (2.5, RULE 43)', async () => {

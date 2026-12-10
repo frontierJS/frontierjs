@@ -74,6 +74,7 @@ The messages here are shortened. Each one names the thing you wrote.
 | What you did | The message says | Fix |
 |---|---|---|
 | `setTimeout` or `setInterval` in a script | `A raw timer is not on Mesa's clock` | `$.after`, `$.every`, or `await $.sleep(ms)`. A `clear*` call is quiet |
+| `items.push(x)` or `o.n = 2` in a function or handler, on a `let` a binding reads | `MUTATION_NOT_RENDERED: {items.length} will not re-run when 'add' changes 'items' in place` | Replace it (`items = [...items, x]`), follow the change with `items = items` in the same function, or watch it with `$: items`. A `bind:` into a prop's field warns with the same code |
 | A `const` that reads state, and nothing reads it | `'log' never runs` | Write `var log = …` to run at mount, or delete it |
 | Reading `user.age` from an imported object with no watch on it | `no '$: user.age' watch covers it` | Add `$: user.age`, or copy it into a `var` if it never changes |
 | `$: user.name` beside `$: user` | `'$: user.name' is redundant` | Remove the narrower watch |

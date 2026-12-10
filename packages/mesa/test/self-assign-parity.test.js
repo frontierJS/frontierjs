@@ -122,6 +122,15 @@ ${script}
 <button onclick={() => { ${body} }}>go</button>
 <p>{items.length}</p>`
 
+  it('names each way out once, for the push that renders nothing', async () => {
+    const { analysis } = await compileSource(list('', 'items.push(1)'), { filename: '/SAwarn.mesa', dev: false })
+    const warned = analysis.warnings.filter((w) => w.includes('MUTATION_NOT_RENDERED'))
+    expect(warned).toHaveLength(1)
+    expect(warned[0]).toContain('`items = [...items, …]`')
+    expect(warned[0]).toContain('`items = items`')
+    expect(warned[0]).toContain('`$: items`')
+  })
+
   it('a push alone renders nothing', async () => {
     expect(await clickThrough(list('', 'items.push(1)'))).toEqual(['0', '0'])
   })
