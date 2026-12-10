@@ -34,7 +34,7 @@
  *     never calls a prune route: on a workstation those delete somebody
  *     else's images. The one app data directory it fills is the restore's,
  *     under this run's own `.outpost`, and goes with it.
- *   - The bucket an archive round-trips through is `s3-sink.ts` in this
+ *   - The bucket an archive round-trips through is conduit-s3's sink in this
  *     process, on a port of its own picking. The Outpost runs as this user
  *     on a root daemon, so its take uploads only because the capture hands
  *     the archive back to it (FJS-3793).
@@ -53,7 +53,7 @@ import { createHash }                                         from 'node:crypto'
 import { Database }                                           from 'bun:sqlite'
 import { portFor }                                            from '@frontierjs/cli/core/ports.js'
 import { writeBasecamp }                                      from '@frontierjs/cli/core/basecamps.js'
-import { startS3Sink }                                        from '../src/providers/storage/s3-sink.ts'
+import { startS3Sink }                                        from '@frontierjs/conduit-s3/sink'
 
 const ROOT     = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const API_PORT = await portFor(import.meta.url, 'be')

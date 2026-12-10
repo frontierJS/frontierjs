@@ -56,7 +56,7 @@ import { reconcileFound } from '../src/domain/backup/found-replicas.ts'
 import { rescanAppArchives, hashFoundArchives } from '../src/domain/backup/backup-archives.ts'
 import { HOST_SLUG, useHost, behindPin, publicIp, hostServer, hubIds, placeHub } from '../src/domain/host/host-machine.ts'
 import { OUTPOST_VERSION } from '../src/providers/compute/enrollment.ts'
-import { startS3Sink }            from '../src/providers/storage/s3-sink.ts'
+import { startS3Sink }            from '@frontierjs/conduit-s3/sink'
 import { BLUEPRINTS }             from '../../db/blueprints.js'
 
 // The certificate a machine's command port answers with, which enrollment pins

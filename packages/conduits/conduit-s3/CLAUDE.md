@@ -14,6 +14,13 @@ own canonicalization · `test/s3.drive.ts`.
 - **Every header conduit sends is signed**, including its default
   `Accept: application/json`. A proxy that rewrites a header is a 403.
 - **A HEAD refusal has no code.** Real S3 sends none either.
+- **A locked version's refusal is `AccessDenied`**, the same code as a key
+  without delete permission, so `deleteObject({ versionId })` reads the
+  version's retention and legal hold before answering `locked`.
+- **Without `versionId` a versioned bucket only writes a marker** and the
+  object stays billed; `deleteEveryVersion` is the delete that removes it.
+- **The versions and lock rows run on the sink only.** No fixture bucket here
+  is versioned or locked, so they are unproved against a real server.
 - **No signing-key cache.** Toolbelt's kit is pure and the signer passes `now`
   on every request, so each one re-derives the day-key; litestone keeps a cache.
 

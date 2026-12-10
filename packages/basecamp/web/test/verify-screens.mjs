@@ -137,7 +137,7 @@ children.push(spawn('bun', ['api/src/providers/edge/cloudflare-sink.ts'], {
   cwd: PKG, stdio: 'ignore', detached: true,
   env: { ...process.env, CF_SINK_PORT: String(CF_PORT) },
 }))
-children.push(spawn('bun', ['api/src/providers/storage/s3-sink.ts'], {
+children.push(spawn('bun', [fileURLToPath(import.meta.resolve('@frontierjs/conduit-s3/sink'))], {
   cwd: PKG, stdio: 'ignore', detached: true,
   env: { ...process.env, S3_SINK_PORT: String(S3_PORT) },
 }))

@@ -1,7 +1,7 @@
 {
   "name": "@frontierjs/conduit-s3",
   "version": "0.0.1",
-  "description": "The S3 protocol over @frontierjs/conduit — put, get, head, delete, list, presign; SigV4 through the signer seam.",
+  "description": "The S3 protocol over @frontierjs/conduit — put, get, head, delete, list, versions, Object Lock, presign; SigV4 through the signer seam.",
   "type": "module",
   "license": "MIT",
   "exports": {

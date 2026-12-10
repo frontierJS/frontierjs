@@ -1,6 +1,6 @@
 # conduit-s3 — state
 
-**Drive green on the sink (14 rows), on Backblaze B2 live and on SeaweedFS 4.48 (10 protocol rows each).** 2026-10-24.
+**Drive green on the sink (22 rows; 14 before the 2026-12-09 lift from basecamp), on Backblaze B2 live and on SeaweedFS 4.48 (10 protocol rows each).** 2026-10-24.
 
 - B2 run: `s3.us-west-000.backblazeb2.com`, a private bucket, an application key
   restricted to that bucket and to the object-name prefix `basecamp-`
@@ -18,8 +18,11 @@
   on the first write too.** Nothing here may lean on it with B2 as the
   destination. The row asserts only that the second write never wins, and logs
   the answer; the sink and SeaweedFS answer 200 then `412 PreconditionFailed`.
-- Basecamp consumes this package as its own lift (`FJS-D1490`), not as a
-  dependency.
+- Basecamp's extras were lifted in (`FJS-D2429`, `FJS-4719`): `contentMd5`,
+  `fileMd5`, `deleteObject({ versionId })` → `locked`, `deleteEveryVersion`,
+  `getObjectLock`, `listObjectVersions`, `parseListing`, `listObjects`'s
+  `delimiter`; the sink's `scope`, `lockDays` and `versioned` arms. The
+  versions and lock rows are sink-only: unproved on B2 or SeaweedFS.
 
 - Source: litestone `storage/providers/s3.js` + `storage/sigv4.js` at `6ad199f2`; SigV4 imported, not copied.
 - `FJS-D889`'s two real servers: B2 and SeaweedFS 4.48 (`FJS-D1507`). The

@@ -10552,7 +10552,7 @@ How it holds, settled when the hearing found the first wording never fired:
 
 What fails when it stops: `verify:hub-restore` asserts that a delete inside N days comes back kept, against an Object Lock bucket in its container. N above the cron interval and at most the remote age retention is the operator's, said in `packages/basecamp/docs/backups.md` and not checked. Error codes per vendor, and whether R2 answers the lock read, are unprobed. DigitalOcean Spaces is unchecked. Built under `FJS-3913`.
 
-*Lives in:* `packages/basecamp/docs/backups.md`, `api/src/providers/storage/s3.ts`, `api/src/domain/backup/backup-archives.ts`, `api/src/services/backup-destinations/backup-destinations.service.ts`, `api/src/domain/host/posture.ts`.
+*Lives in:* `packages/basecamp/docs/backups.md`, `packages/conduits/conduit-s3/src/index.ts`, `api/src/domain/backup/backup-archives.ts`, `api/src/services/backup-destinations/backup-destinations.service.ts`, `api/src/domain/host/posture.ts`.
 
 ### <a id="fjs-d1054"></a>2026-11-02 · `FJS-D1054` — How does a `read: true` custom method make the one write it owns — Portal re-scopes for that one write: `spend` calls `$.db.$setAuth(<the request's claims>)` and creates the Pass through the result, a walk past the guard that `FJS-D581` already calls the author's explicit choice. No framework change, and the schema's create policy still decides forged against valid; a later guard that covers the claimed client breaks it again.
 

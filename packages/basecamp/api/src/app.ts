@@ -48,7 +48,7 @@ import { accountMail }         from './core/account-mail.ts'
 import { isPreviewOrigin }      from './domain/site/site-preview.ts'
 import { registerAllAccounts, retireUnreachableOutposts } from './providers/compute/accounts.ts'
 import { registerAllDestinations } from './providers/storage/index.ts'
-import { S3_SIGNER, s3Signer }    from './providers/storage/s3.ts'
+import { S3_SIGNER, s3Signer }    from '@frontierjs/conduit-s3'
 import { enrollTokenMatches, installScript, isCertificate, isSigningPublicKey } from './providers/compute/enrollment.ts'
 import { notifications, ntfy } from '@frontierjs/notifications'
 import { resolvePush, PUBLIC_NTFY } from './push.ts'
@@ -377,7 +377,7 @@ export async function buildBasecampApp(
     credentials: createSecretResolver(db),
     // The one signed scheme this app speaks: SigV4 for a `BackupDestination`'s
     // bucket. The region rides each target's `auth.params`, so one signer
-    // serves every destination (providers/storage/s3.ts).
+    // serves every destination (@frontierjs/conduit-s3).
     signers:     { [S3_SIGNER]: s3Signer },
     // Conduit refuses to register management routes without an explicit access
     // decision — GET|DELETE /conduitTargets is an operational endpoint.
