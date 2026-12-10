@@ -400,6 +400,25 @@ Done when: the owner browses a real App's data on yuma from Basecamp.
     appears.
   - **Recommend A** — B's chmod races the wait for the socket and widens the one thing the
     plan calls the control.
+- ~~**Q9 — Which key scope opens Studio.**~~ **Answered 2026-12-10 (`FJS-D2518`): A — its own scope, `apps:openStudio`, for opening and closing; `apps:write` alone is refused.** `apps.openStudio` is gated at ADMINISTRATOR for
+  a person, and for an API key it falls under the default `apps` scope, so a key written
+  for deploys could open a Studio over an App's production rows, masked as they are.
+  `seedOwner` has a scope of its own for the same reason (`FJS-D2002`).
+  - **A** — its own scope, `apps:openStudio`, for opening and closing; `apps:write` alone
+    is refused.
+  - **B** — the default `apps` scope.
+  - **C** — no key at all: only a signed-in administrator.
+  - **Recommend A** — reading production data is a different grant from writing an App's
+    settings, and a scripted open stays possible for a key that is given it.
+- ~~**Q10 — Whether the Studio document may be framed.**~~ **Answered 2026-12-10 (`FJS-D2519`): A — add `frame-ancestors 'none'` to 0.3's CSP and the relay's.** The relay's sandbox CSP (step 0.3)
+  replaces junction's default, which carries `frame-ancestors 'none'`, and 0.3's has no
+  `frame-ancestors`, so as written another site could frame a page whose URL is the
+  credential.
+  - **A** — add `frame-ancestors 'none'` to 0.3's CSP and the relay's.
+  - **B** — `frame-ancestors` Basecamp's own origin, for a later embedded view.
+  - **C** — leave 0.3's CSP as written.
+  - **Recommend A** — Basecamp opens Studio by navigating to the link, and every other
+    Basecamp answer already refuses framing.
 
 ## Out of scope
 

@@ -1981,6 +1981,18 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2519"></a>2026-12-10 · `FJS-D2519` — Q10 — Whether the Studio document may be framed — Add `frame-ancestors 'none'` to 0.3's CSP and the relay's.
+
+Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (`frame-ancestors` Basecamp's own origin, for a later embedded view), **C** (leave 0.3's CSP as written).
+
+The paper's recommendation, taken as written: Basecamp opens Studio by navigating to the link, and every other Basecamp answer already refuses framing.
+
+### <a id="fjs-d2518"></a>2026-12-10 · `FJS-D2518` — Q9 — Which key scope opens Studio — Its own scope, `apps:openStudio`, for opening and closing; `apps:write` alone is refused.
+
+Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (the default `apps` scope), **C** (no key at all: only a signed-in administrator).
+
+The paper's recommendation, taken as written: reading production data is a different grant from writing an App's settings, and a scripted open stays possible for a key that is given it.
+
 ### <a id="fjs-d2514"></a>2026-12-10 · `FJS-D2514` — Q8 — Which user the Studio container runs as — Outpost's own uid:gid with `HOME=/tmp`, as its run helper already does. It reads the staged files, Outpost reaches the socket, nothing runs as root.
 
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (`0:0` as the drill runs, and Outpost changes the socket's mode once it appears).
