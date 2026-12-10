@@ -23,7 +23,27 @@ const rowText = `return [...document.querySelectorAll('#vl .vrow')].map(e => e.t
 const firstRow = `document.querySelector('#vl .vrow')?.textContent`
 
 export async function run(t) {
+  // The list keeps its view height with a ResizeObserver, whose callback reads
+  // clientHeight after the browser has laid out, so it forces nothing. When the
+  // browser sends one is its own business: counted, a delivery that landed
+  // after the counters were zeroed failed the last row on a busy machine
+  // (FJS-4763). So a read inside a delivery is marked and not counted.
+  await t.evaluate(`
+    const Native = window.ResizeObserver;
+    window.__inResize = false;
+    window.ResizeObserver = class extends Native {
+      constructor(deliver) {
+        super((...args) => {
+          window.__inResize = true;
+          try { return deliver(...args) } finally { window.__inResize = false }
+        });
+      }
+    };
+    window.__restoreResizeObserver = () => { window.ResizeObserver = Native };
+    return true;
+  `)
   await t.mount('virtual-each')
+  await t.evaluate(`window.__restoreResizeObserver(); return true;`)
 
   t.ok((await t.evaluate(rowText)).startsWith('0,1,2'), 'the window is drawn from the top')
 
@@ -42,6 +62,7 @@ export async function run(t) {
     Object.defineProperty(el, 'clientHeight', {
       configurable: true,
       get() {
+        if (window.__inResize) return height.get.call(this)
         window.__reads.clientHeight++
         window.__readBy.push(new Error().stack.split('\\n').slice(2, 6).map((l) => l.trim()).join(' < '))
         return height.get.call(this)
@@ -94,9 +115,8 @@ export async function run(t) {
   `)
   t.is(after.first, before.first, 'a horizontal scroll leaves the window where it was')
   t.is(after.rebuilt, 0, 'and rebuilds no row')
-  // This row has failed with clientHeight 1 on a machine nobody could make fail
-  // again (FJS-4763), and a count says nothing about who read. So a failure
-  // carries the reader's stack in what it got.
+  // A count says nothing about who read, so a failure carries the reader's
+  // stack in what it got.
   const readers = after.readBy.length ? ' read by ' + after.readBy.join(' ; ') : ''
   t.is(JSON.stringify(after.reads) + readers, JSON.stringify({ scrollTop: 1, clientHeight: 0 }),
     'reading scrollTop once, in the scroll event, and clientHeight never')
