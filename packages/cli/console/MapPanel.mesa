@@ -20,6 +20,11 @@
   import AccordionItem from '@frontierjs/ui/components/layout/AccordionItem.mesa'
   import { REF } from './map-reference.js'
 
+  // `REF` describes FrontierJS, not the project, and nothing writes it: read once.
+  var WORKFLOWS = REF.WORKFLOWS
+  var ERRORS    = REF.ERROR_PATHS
+  var SESSION   = REF.SESSION_DATA
+
   export let model
   export let panel  = 'issues'
   export let shown  = () => true   // (...fields) => does the console's filter keep this row
@@ -75,9 +80,9 @@
     principal:     [],
     migrations:    model.migrations,
     env:           model.env?.vars ?? [],
-    workflows:     REF.WORKFLOWS,
-    errors:        REF.ERROR_PATHS,
-    session:       REF.SESSION_DATA.contextShape,
+    workflows:     WORKFLOWS,
+    errors:        ERRORS,
+    session:       SESSION.contextShape,
   }
   $: all  = lists[panel] ?? []
   $: seen = all.filter(x => (KEEP[panel] ?? (() => true))(shown, x))
@@ -328,12 +333,12 @@
     </Table>
     <strong class="text-sm">lifecycle</strong>
     <ol class="stack gap-2xs">
-      {#each REF.SESSION_DATA.lifecycle as l (l.step)}
+      {#each SESSION.lifecycle as l (l.step)}
         <li class="text-sm"><strong>{l.step}</strong> {l.desc}</li>
       {/each}
     </ol>
     <strong class="text-sm">the trust ladder: what @@gate(R.C.U.D) grades against</strong>
-    <Table columns={[col('level', 'Level'), col('name', 'Name'), col('desc', '')]} rows={REF.SESSION_DATA.trustLevels} compact>
+    <Table columns={[col('level', 'Level'), col('name', 'Name'), col('desc', '')]} rows={SESSION.trustLevels} compact>
       {#snippet row(t)}
         <tr><td>{t.level}</td><td><code>{t.name}</code></td><td>{t.desc}</td></tr>
       {/snippet}

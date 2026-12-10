@@ -20,8 +20,8 @@
   const area  = owner?.id ?? 'learn'
   const tree  = nav.trees?.[area] ?? []
   const home  = owner?.href ?? '/docs/'
-  const holds = (s) => s.pages.some((p) => p.href === current)
-  const opens = (s) => current === home || holds(s) || !tree.some(holds)
+  const holds = (s, at) => s.pages.some((p) => p.href === at)
+  const openAll = current === home || !tree.some((s) => holds(s, current))
 </script>
 
 <nav class="dnav" aria-label="Docs">
@@ -45,7 +45,7 @@
   </div>
 
   {#each tree as s}
-    <details class="sect" open={opens(s)}>
+    <details class="sect" open={openAll || holds(s, current)}>
       <summary>{s.section}</summary>
       <ul>
         {#each s.pages as p}

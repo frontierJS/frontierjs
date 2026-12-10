@@ -164,6 +164,11 @@
     close()
   }
 
+  // `keys()` reads its table through these at each key. Inline, every change
+  // of `field` or `maps` would re-attach the keymap.
+  function rootKeys() { return { active: field ? [] : maps, on } }
+  function fieldKeys() { return { active: [FIELD[field]], on: fieldKey } }
+
   function typed(e) {
     text = e.target.value
     if (field === 'filter') filter = text
@@ -181,7 +186,7 @@
 
 <mesa:window onkeydown={outside} />
 
-<div class="stack" bind:this={root} {@attach keys(() => ({ active: field ? [] : maps, on }))}>
+<div class="stack" bind:this={root} {@attach keys(rootKeys)}>
   {#if field}
     <div class="cluster gap-2xs" data-field={field}>
       <span>{field === 'command' ? ':' : '/'}</span>
@@ -191,7 +196,7 @@
         value={text}
         aria-label={field === 'command' ? 'pane' : 'filter'}
         oninput={typed}
-        {@attach keys(() => ({ active: [FIELD[field]], on: fieldKey }))}
+        {@attach keys(fieldKeys)}
       >
     </div>
   {/if}

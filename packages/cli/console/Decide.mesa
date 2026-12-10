@@ -64,11 +64,11 @@
   // not subscribe to what it reads.
   const pickOf    = (picks, q) => picks[q.id] ?? q.recommend?.letter ?? null
   const against   = (picks, q) => { const p = pickOf(picks, q); return !!p && q.recommend?.letter !== p }
-  const sectionOf = (section, q) => section[q.id] ?? sections[0] ?? ''
+  const sectionOf = (section, q, sections) => section[q.id] ?? sections[0] ?? ''
 
   async function rule(q) {
     ruling = q.id
-    const body = { id: q.id, pick: pickOf(picks, q), why: why[q.id] ?? '', section: sectionOf(section, q) }
+    const body = { id: q.id, pick: pickOf(picks, q), why: why[q.id] ?? '', section: sectionOf(section, q, sections) }
     const res  = await fetch(`${api}/api/decide`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
@@ -150,7 +150,7 @@
           aria-label="DECISIONS.md section"
           placeholder=""
           options={sections}
-          value={sectionOf(section, q)}
+          value={sectionOf(section, q, sections)}
           onchange={(e) => section = { ...section, [q.id]: e.target.value }}
         />
         <Button size="xs" disabled={!pickOf(picks, q)} loading={ruling === q.id} onclick={() => rule(q)}>rule</Button>

@@ -81,7 +81,7 @@
     return {}
   }
 
-  const order = (type) => [...(record ? [] : ['type']), 'name', ...FIELDS[type], 'ttl', ...(PROXIABLE.has(type) ? ['proxied'] : []), 'comment']
+  const order = (type, record) => [...(record ? [] : ['type']), 'name', ...FIELDS[type], 'ttl', ...(PROXIABLE.has(type) ? ['proxied'] : []), 'comment']
 
   // A name with no zone on the end is relative to it, and `@` is the apex.
   const full = (name) => {
@@ -155,7 +155,7 @@
 
   // From no field — focus left the form — Tab goes to the first.
   function step(from, by) {
-    const names = order(type)
+    const names = order(type, record)
     const at = names.indexOf(from)
     const next = at < 0 ? names[0] : names[(at + by + names.length) % names.length]
     if (controls[next]) $.focus(controls[next])
@@ -193,7 +193,7 @@
   }
 
   $.onMount(() => {
-    const first = controls[order(type)[0]]
+    const first = controls[order(type, record)[0]]
     if (first) $.focus(first)
   })
 </script>
@@ -203,7 +203,7 @@
     <strong class="text-sm">{record ? `edit ${record.name} ${record.type}` : `add a record to ${zone.name}`}</strong>
     {#if sending}<span class="text-xs text-muted">sending…</span>{/if}
   </div>
-  {#each order(type) as name (name)}
+  {#each order(type, record) as name (name)}
     <div class="cluster gap-2xs" data-field={name}>
       <span class="text-xs text-muted">{name === 'content' ? LABEL[type] : name}</span>
       {#if name === 'type'}

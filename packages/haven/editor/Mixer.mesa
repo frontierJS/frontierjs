@@ -22,7 +22,9 @@
     { key: 'open',  label: 'Open hat', of: (s) => s.feel.open },
   ]
   const named = (list) => list.map((x) => [x, x])
-  const KNOBS = [
+  // `MENUS` is band.js's fixed table, never written, so each knob reads it once.
+  var KNOB_KEYS = MENUS.keys
+  var KNOBS = [
     { group: 'harmony', key: 'tonic',       label: 'Key',             options: MENUS.keys.map((n, i) => [String(i), n]), parse: Number, now: (s) => MENUS.keys[s.tonic] },
     { group: 'harmony', key: 'progression', label: 'Progression',     options: named(MENUS.progressions), now: (s) => s.progression.name },
     { group: 'harmony', key: 'color',       label: 'Chord color',     options: named(MENUS.colors), now: (s) => (s.color === 'sus' ? `sus${s.sus}` : s.color) },
@@ -450,7 +452,7 @@
 
             {#if kind === 'piano'}
               <div class="piano">
-                {#each MENUS.keys as name, n (name)}
+                {#each KNOB_KEYS as name, n (name)}
                   <button class="key" class:black={BLACK.includes(n)} class:picked={pickedOf(conductor, 'tonic') === String(n)} class:playing={song.tonic === n} class:home={drawn.tonic === n} style="grid-column: {COLUMN[n]} / span 2" title={name} aria-label="Key of {name}" aria-pressed={pickedOf(conductor, 'tonic') === String(n)} onclick={() => press(knob, String(n), conductor)}><span>{name}</span></button>
                 {/each}
               </div>
