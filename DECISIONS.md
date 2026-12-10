@@ -19000,6 +19000,12 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2520"></a>2026-12-10 · `FJS-D2520` — Should the compile check count a reactivity warning as it counts a hint, and walk every `.mesa` a package ships — Both. Shipped means every git-tracked `.mesa` under a package except its test and fixture folders. The walk is built first and adopts the counts that are there; then reactivity warnings are counted under the per-app `check-baseline.json`, from a named compiler list as `reactivityHints` is, never by a warning's wording. A finding kept on purpose is an `allow` entry with its reason.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (The check counts reactivity warnings too, under the per-app `check-baseline.json`), **B** (The check also walks every `.mesa` a package ships), **D** (Neither: warnings stay advisory and a census is run by hand).
+
+The paper's recommendation, taken as written: a stale binding is the same defect whether the compiler words it as a hint or a warning, and a file nothing walks is where 33 of the 96 sat, so either half alone lets the census come back. Tracked files are what the census walked, and a manifest cannot forget one. `analysis.warnings` also holds warnings that are not about reactivity, which is why the count reads a named list. The baseline and its ratchet already exist, so this adds no concept.
+
 ### <a id="fjs-d2512"></a>2026-12-10 · `FJS-D2512` — Q11 — Whether the port still merges before its CI is green — The same, and compiler-tests waits for the green branch to be merged to `main`.
 
 Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **B** was picked over **A** (the fixes land on `sprint/reactivity` first and the merge is offered when the whole of CI is green there; compiler-tests cuts from the port commit on that branch now), **C** (the port merges as it stands, as `FJS-D2511` says, and `main` is red until the fixes follow).

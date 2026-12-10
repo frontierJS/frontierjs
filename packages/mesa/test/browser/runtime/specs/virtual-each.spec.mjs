@@ -33,6 +33,7 @@ export async function run(t) {
     const top = Object.getOwnPropertyDescriptor(proto, 'scrollTop');
     const height = Object.getOwnPropertyDescriptor(proto, 'clientHeight');
     window.__reads = { scrollTop: 0, clientHeight: 0 };
+    window.__readBy = [];
     Object.defineProperty(el, 'scrollTop', {
       configurable: true,
       get() { window.__reads.scrollTop++; return top.get.call(this) },
@@ -40,7 +41,11 @@ export async function run(t) {
     });
     Object.defineProperty(el, 'clientHeight', {
       configurable: true,
-      get() { window.__reads.clientHeight++; return height.get.call(this) },
+      get() {
+        window.__reads.clientHeight++
+        window.__readBy.push(new Error().stack.split('\\n').slice(2, 6).map((l) => l.trim()).join(' < '))
+        return height.get.call(this)
+      },
     });
     return true;
   `)
@@ -75,6 +80,7 @@ export async function run(t) {
   const before = await t.evaluate(`
     for (const r of document.querySelectorAll('#vl .vrow')) r.__stamp = r.textContent;
     window.__reads.scrollTop = window.__reads.clientHeight = 0;
+    window.__readBy = [];
     window.__scrolled = 0;
     const el = document.getElementById('vl');
     el.addEventListener('scroll', () => window.__scrolled++, { once: true });
@@ -84,10 +90,14 @@ export async function run(t) {
   await t.eventually(`window.__scrolled`, 1, 'a horizontal scroll fires its scroll event')
   const after = await t.evaluate(`
     const rows = [...document.querySelectorAll('#vl .vrow')];
-    return { reads: { ...window.__reads }, rebuilt: rows.filter(r => r.__stamp === undefined).length, first: ${firstRow} };
+    return { reads: { ...window.__reads }, readBy: window.__readBy, rebuilt: rows.filter(r => r.__stamp === undefined).length, first: ${firstRow} };
   `)
   t.is(after.first, before.first, 'a horizontal scroll leaves the window where it was')
   t.is(after.rebuilt, 0, 'and rebuilds no row')
-  t.is(JSON.stringify(after.reads), JSON.stringify({ scrollTop: 1, clientHeight: 0 }),
+  // This row has failed with clientHeight 1 on a machine nobody could make fail
+  // again (FJS-4763), and a count says nothing about who read. So a failure
+  // carries the reader's stack in what it got.
+  const readers = after.readBy.length ? ' read by ' + after.readBy.join(' ; ') : ''
+  t.is(JSON.stringify(after.reads) + readers, JSON.stringify({ scrollTop: 1, clientHeight: 0 }),
     'reading scrollTop once, in the scroll event, and clientHeight never')
 }
