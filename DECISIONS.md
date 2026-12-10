@@ -18994,6 +18994,12 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2512"></a>2026-12-10 · `FJS-D2512` — Q11 — Whether the port still merges before its CI is green — The same, and compiler-tests waits for the green branch to be merged to `main`.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **B** was picked over **A** (the fixes land on `sprint/reactivity` first and the merge is offered when the whole of CI is green there; compiler-tests cuts from the port commit on that branch now), **C** (the port merges as it stands, as `FJS-D2511` says, and `main` is red until the fixes follow).
+
+Against the recommendation (**A**): the owner picked it in session, 2026-12-10: one merge order, reactivity then compiler-tests from main, at the cost of compiler-tests starting two to four runs later; this replaces FJS-D2511.
+
 ### <a id="fjs-d2511"></a>2026-12-10 · `FJS-D2511` — Q10 — Whether the port merges before Phase 4 — The owner merges the port now, as `FJS-D2509` says, and compiler-tests cuts from `main`. The workbench and basecamp bindings above are stale on `main` until Phase 4 lands; the compiler warns at each site.
 
 Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **C** was picked over **A** (reactivity stays on its branch through Phase 4 and merges then; compiler-tests cuts from the port commit on `sprint/reactivity` now. Amends `FJS-D2509`), **B** (reactivity stays on its branch through Phase 4, and compiler-tests waits for that merge).

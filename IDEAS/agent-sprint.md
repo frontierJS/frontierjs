@@ -309,3 +309,16 @@ Done when: `fli done` clear on `main`, `fli ci` green, every source plan's boxes
     lands; the compiler warns at each site.
   - **Recommend A** — nothing on `main` goes stale, and what the compiler emits is settled
     by the port, so compiler-tests loses nothing by stacking.
+- ~~**Q11 — Whether the port still merges before its CI is green.**~~ **Answered 2026-12-10 (`FJS-D2512`): B — the same, and compiler-tests waits for the green branch to be merged to `main`.** The whole of CI on the
+  port (2026-12-10) fails where Q10 expected only stale screens: the reactivity hints count
+  as compile findings, so `structure` fails on 52 unmigrated sites (workbench 24, basecamp
+  23, orion 3, haven 2); a freshly scaffolded app fails its own `bun run check`, because
+  fli's templates still write the old pattern, and `tutor` fails behind it; one unused
+  variable fails `lint`.
+  - **A** — the fixes land on `sprint/reactivity` first and the merge is offered when the
+    whole of CI is green there; compiler-tests cuts from the port commit on that branch now.
+  - **B** — the same, and compiler-tests waits for the green branch to be merged to `main`.
+  - **C** — the port merges as it stands, as `FJS-D2511` says, and `main` is red until the
+    fixes follow.
+  - **Recommend A** — `main` stays green, and what the compiler emits is settled by the
+    port, so compiler-tests loses nothing by stacking.
