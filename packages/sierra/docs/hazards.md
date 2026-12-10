@@ -532,9 +532,9 @@ The full hazard catalog, moved verbatim from `CLAUDE.md`; the dozen that bite mo
   the file already watches some other path on the same import, which says nothing
   about the component that watches nothing, and that is the component that
   shipped the bug. Measured free: 0 warnings over all 218 `.mesa` in this repo.
-  A deliberate one-time read says `var`. **`fli check`'s `mesa-compiles` compiles
-  `'strict'` too and fails a file on a hint** (`mesa-check.js`), so a hint the
-  dev server prints is a finding there (`FJS-3173`). **A `static` build holds every hint
+  A deliberate one-time read says `var`. **`fli check` compiles `'strict'` too, and
+  its `mesa-reacts` fails a file on a hint or a reactivity warning** (`mesa-check.js`),
+  so one the dev server prints is a finding there (`FJS-3173`, `FJS-D2520`). **A `static` build holds every hint
   until the prune step** and prints the ones whose module a kept chunk carries
   (`FJS-D629`). The record is on the shared context because the island build is
   a second Vite build. A hint that vanishes from a static build is NOT a fixed

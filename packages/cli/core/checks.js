@@ -105,8 +105,10 @@ export const RULES = [
     title: 'a surface keeps its configuration in config/' },
   { id: 'desktop-tray-depends', scope: 'app',  severity: 'warn',  invariant: null,
     title: 'a desktop shell with a tray that bundles a .deb depends on libayatana-appindicator3' },
-  { id: 'mesa-compiles',        scope: 'app',  severity: 'error', invariant: null,
-    title: 'every .mesa in a surface compiles' },
+  { id: 'mesa-compiles',        scope: 'both', severity: 'error', invariant: null,
+    title: 'every shipped .mesa compiles' },
+  { id: 'mesa-reacts',          scope: 'both', severity: 'error', invariant: null,
+    title: 'every shipped .mesa keeps its reactive reads live' },
   { id: 'surface-src',          scope: 'app',  severity: 'warn',  invariant: 3,
     title: 'a surface keeps its source in src/, and only its entry beside it' },
   { id: 'widget-entry-name',    scope: 'app',  severity: 'error', invariant: 19,
@@ -376,8 +378,10 @@ export function runChecks({ root, only = null, scope = 'app', allow = {} } = {})
   const ran      = []
   const skipped  = []
 
+  // Work two rules both need, done once per run: the mesa rules share one compile.
+  const shared = new Map()
   for (const rule of wanted) {
-    const out = verdictOf(rule, CHECKS[rule.id]({ root, rule, rules: RULES }))
+    const out = verdictOf(rule, CHECKS[rule.id]({ root, rule, rules: RULES, shared }))
     if (out.skipped) skipped.push({ rule: rule.id, why: out.skipped, ...(out.blind && { blind: true }) })
     else             ran.push(rule.id)
     for (const f of out.findings ?? []) {

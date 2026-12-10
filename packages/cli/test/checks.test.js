@@ -15,7 +15,7 @@ import { spawnSync } from 'child_process'
 import { RULES, runChecks, findApps, applyFixes, verdictOf, blindSkips, formatFindings,
          BASELINE_FILE, readBaseline, gradeBaseline, writeBaseline, AUTH_SERVICES, workspaceChecks } from '../core/checks.js'
 import { API_SRC_KINDS, WEB_SRC_KINDS } from '../core/checks/app.js'
-import { proseAssembly } from '../core/checks/ui.js'
+import { proseAssembly, isShipped, CHECKS } from '../core/checks/ui.js'
 import { scaffoldWidgetSurface } from '../core/widget-surface.js'
 import { scaffoldExtensionSurface } from '../core/extension-surface.js'
 
@@ -6143,11 +6143,102 @@ describe('mesa-compiles', () => {
     expect(out.findings).toEqual([])
   })
 
-  test('a surface that cannot resolve sierra is skipped, not failed', () => {
+  // FJS-D2520: 33 reactivity hints sat in shipped .mesa no src/ walk reached.
+  const BROKEN = '<script>\nconst a = (\n</script>\n\n<p>x</p>\n'
+  const track = (root, ...paths) => {
+    spawnSync('git', ['init', '-q'], { cwd: root })
+    spawnSync('git', ['add', '--', ...paths], { cwd: root })
+  }
+
+  test('a test or fixture folder anywhere on the path is not shipped; a file named for one is', () => {
+    for (const rel of ['editor/Editor.mesa', 'web/src/routes/index.mesa', 'console/Console.mesa', 'test.mesa', 'web/src/testing/A.mesa'])
+      expect(isShipped(rel)).toBe(true)
+    for (const rel of ['test/A.mesa', 'tests/A.mesa', 'web/test/fixtures/app/src/routes/index.mesa',
+                       'pkg/fixtures/A.mesa', 'pkg/fixture/A.mesa', 'a/__tests__/B.mesa', 'a/__fixtures__/B.mesa'])
+      expect(isShipped(rel)).toBe(false)
+  })
+
+  test('a tracked .mesa outside every src/ is compiled; an untracked one and a fixture are not', () => {
+    const root = withSierra('mc-tracked', {
+      'editor/Broken.mesa':             BROKEN,
+      'editor/test/fixtures/Bad.mesa':  BROKEN,
+      'scratch/Broken.mesa':            BROKEN,
+    })
+    track(root, 'editor', 'web')
+    const { findings } = only(root, 'mesa-compiles')
+    expect(findings.map(f => relative(root, f.file))).toEqual(['editor/Broken.mesa'])
+  })
+
+  test('a file both under src/ and tracked is one finding', () => {
+    const root = withSierra('mc-twice', { 'web/src/Broken.mesa': BROKEN })
+    track(root, 'web')
+    expect(only(root, 'mesa-compiles').findings.map(f => relative(root, f.file))).toEqual(['web/src/Broken.mesa'])
+  })
+
+  // FJS-D2520: a package is no app, so only the repo run reaches its .mesa.
+  const HINT = '<script>\n  let n = 0\n  function total() { return n * 2 }\n  const twice = total()\n</script>\n<p>{twice}</p>\n<button onclick={() => n++}>+</button>\n'
+  test('the repo run grades a package\'s tracked .mesa and leaves an app\'s to the app run', () => {
+    const root = tree('mc-repo', {
+      'packages/ui/package.json':   '{"name":"ui"}',
+      'packages/ui/Panel.mesa':     HINT,
+      'apps/shop/package.json':     '{"name":"shop"}',
+      'apps/shop/db/schema.lite':   'model Item {\n  id Int @id\n}\n',
+      'apps/shop/editor/Pane.mesa': HINT,
+    })
+    mkdirSync(join(root, 'node_modules', '@frontierjs'), { recursive: true })
+    symlinkSync(join(import.meta.dir, '..', '..', 'sierra'), join(root, 'node_modules', '@frontierjs', 'sierra'))
+    track(root, 'packages', 'apps')
+    const repo = only(root, 'mesa-reacts', { scope: 'repo' })
+    expect(repo.findings.map(f => relative(root, f.file))).toEqual(['packages/ui/Panel.mesa'])
+    expect(repo.findings[0].message).toMatch(/function's body is not tracked/)
+    const app = only(join(root, 'apps/shop'), 'mesa-reacts')
+    expect(app.findings.map(f => relative(root, f.file))).toEqual(['apps/shop/editor/Pane.mesa'])
+  })
+
+  // 104 of ui's files were never compiled: ui cannot resolve sierra from where
+  // it sits, and the run still printed nothing to report.
+  test('a package that cannot resolve sierra is graded by the sierra fli resolves', () => {
+    const root = tree('mc-repo-nosierra', { 'packages/ui/package.json': '{"name":"ui"}', 'packages/ui/Panel.mesa': BROKEN })
+    track(root, 'packages')
+    const out = only(root, 'mesa-compiles', { scope: 'repo' })
+    expect(out.skipped).toEqual([])
+    expect(out.findings.map(f => relative(root, f.file))).toEqual(['packages/ui/Panel.mesa'])
+    expect(out.findings[0].message).toMatch(/does not compile/)
+  })
+
+  test('a surface that cannot resolve sierra is graded by the sierra fli resolves', () => {
     const root = tree('mc-nosierra', { ...CLEAN, 'web/src/routes/index.mesa': '{#if x}\n' })
     const out = only(root, 'mesa-compiles')
-    expect(out.findings).toEqual([])
-    expect(out.skipped[0].why).toMatch(/Sierra surface/)
+    expect(out.skipped).toEqual([])
+    expect(out.findings.map(f => relative(root, f.file))).toEqual(['web/src/routes/index.mesa'])
+  })
+
+  // FJS-D2520: a stale read kept on purpose is excused by name, and that must
+  // never excuse a file that does not compile.
+  test('an allowance for mesa-reacts does not excuse a compile error in the same file', () => {
+    const root = withSierra('mc-allow', { 'web/src/Broken.mesa': BROKEN })
+    const out = runChecks({ root, only: ['mesa-compiles', 'mesa-reacts'],
+                            allow: { 'mesa-reacts:web/src/Broken.mesa': 'kept on purpose' } })
+    expect(out.findings.map(f => [f.rule, relative(root, f.file)])).toEqual([['mesa-compiles', 'web/src/Broken.mesa']])
+  })
+
+  test('a file with only a reactivity hint fails mesa-reacts and not mesa-compiles', () => {
+    const root = withSierra('mc-hint', { 'web/src/Hint.mesa': HINT })
+    const out = runChecks({ root, only: ['mesa-compiles', 'mesa-reacts'] })
+    expect(out.ran).toEqual(expect.arrayContaining(['mesa-compiles', 'mesa-reacts']))
+    expect(out.findings.map(f => [f.rule, relative(root, f.file)])).toEqual([['mesa-reacts', 'web/src/Hint.mesa']])
+    expect(out.findings[0].message).toMatch(/function's body is not tracked/)
+  })
+
+  test('the two rules compile a root once between them', () => {
+    const root = withSierra('mc-once', { 'web/src/Hint.mesa': HINT, 'web/src/Broken.mesa': BROKEN })
+    let compiles = 0
+    const shared = new (class extends Map { set(k, v) { compiles++; return super.set(k, v) } })()
+    const compiled = CHECKS['mesa-compiles']({ root, shared })
+    const reacts   = CHECKS['mesa-reacts']({ root, shared })
+    expect(compiles).toBe(1)
+    expect(compiled.findings.map(f => relative(root, f.file))).toEqual(['web/src/Broken.mesa'])
+    expect(reacts.findings.map(f => relative(root, f.file))).toEqual(['web/src/Hint.mesa'])
   })
 })
 
