@@ -59,9 +59,11 @@ const read = (wrap) => ({
 })
 
 describe('a binding that throws in a shared render()', () => {
-  it('is one render() effect for the whole row', async () => {
+  // Each live binding has a render() of its own (declared reactivity step
+  // 1.3); the containment below must hold per binding all the same.
+  it('is one render() effect per live binding in the row', async () => {
     const { code } = await compileComp(ROW)
-    expect(code.match(/\$\$runtime\.render\(/g)).toHaveLength(1)
+    expect(code.match(/\$\$runtime\.render\(/g)).toHaveLength(4)
   })
 
   it('leaves the bindings after it updating, and keeps its own last value', async () => {
@@ -81,7 +83,8 @@ describe('a binding that throws in a shared render()', () => {
     api.inc()
     runtime.flushSync()
     expect(read(wrap)).toEqual({ before: '2', name: 'ada', after: '2', attr: '2' })
-    expect(errors).toHaveLength(2)
+    // `n` is not one of the thrower's reads, so it did not run again.
+    expect(errors).toHaveLength(1)
   })
 
   it('shows the new value once the expression stops throwing', async () => {
@@ -109,18 +112,21 @@ describe('a binding that throws in a shared render()', () => {
   it('inside a boundary, replaces the content and leaves nothing subscribed', async () => {
     const { Comp } = await compileComp(`
 <script>
-  export let api, count
+  export let api, box
   let user = { name: 'ada' }
   api.set = (u) => user = u
 </script>
 <mesa:boundary>
-  <p><i>{user.name}</i><u>{count()}</u></p>
+  <p><i>{user.name}</i><u>{box.n}</u></p>
   {#snippet failed(e)}<em>failed</em>{/snippet}
 </mesa:boundary>`)
     const { wrap, anchor } = host()
     const api = {}
     const [count] = runtime.createSignal(0)
-    runtime.mount(anchor, Comp, { props: { api, count } })
+    // A getter, not a call: a call's body is not tracked (FJS-D2372), so
+    // {count()} would subscribe to nothing and prove nothing here.
+    const box = { get n() { return count() } }
+    runtime.mount(anchor, Comp, { props: { api, box } })
     await tick()
     expect(count._src._subs.size).toBe(1)
 
@@ -130,7 +136,7 @@ describe('a binding that throws in a shared render()', () => {
     expect(wrap.querySelector('em')?.textContent).toBe('failed')
     expect(wrap.querySelector('u')).toBeNull()
     // The boundary disposed the render node mid-run, and the binding after the
-    // throw read count() again; that read must not subscribe the dead node.
+    // throw read box.n again; that read must not subscribe the dead node.
     expect(count._src._subs.size).toBe(0)
   })
 })

@@ -95,14 +95,27 @@ export function createPendingQueue({ now }?: {
  */
 export function unreachable(err?: any): boolean;
 /**
- * One queue for the whole app, not one per resource.
- *
- * Order is the reason. A write to an order and a write to its line have to
- * replay in the order they were made, and two queues draining side by side
- * cannot promise that — which is phase 2's dependent-write problem arriving
- * early and unfixably.
+ * Build the app's queue and arm its drain, for the resource that declared it
+ * holds writes (`FJS-1277`). Not exported from the package: a screen reads
+ * `pendingQueue`, and only a declaration starts it.
  */
-export function pendingQueue(): any;
+export function _armPendingQueue(): void;
+/**
+ * Start both held-write queues at boot when any registered model holds writes
+ * (`FJS-D2401`). `virtual:sierra` calls it right after `registerSchemas()`,
+ * before any route module runs.
+ *
+ * Without it the queue started on the first resource over such a model, so a
+ * screen that only read `pendingQueue.pending` showed an empty list while
+ * writes the last session held sat on disk: a false "nothing waiting".
+ *
+ * A model holds writes when it declares `@@sync` with any policy but `read`,
+ * the same test `createResource` makes. An app with none opens no IndexedDB.
+ * Answers whether it armed.
+ *
+ * @param {Record<string, any>} [schemas] model name → JSON schema; the registry's
+ */
+export function armHeldWrites(schemas?: Record<string, any>): Promise<boolean>;
 /** Drain everything waiting. Answers what it did, for a caller that wants it. */
 export function drainPending(client?: any): Promise<{
     settled: number;
@@ -110,3 +123,17 @@ export function drainPending(client?: any): Promise<{
 }>;
 /** Test seam: forget the app-wide queue so a suite can build its own. */
 export function _resetPendingQueue(): void;
+export namespace pendingQueue {
+    let entries: any[];
+    let pending: any[];
+    let rejected: any[];
+    let durable: boolean;
+    function add(entry?: any): any;
+    function settle(key?: any): any;
+    function reject(key?: any, error?: any): any;
+    function defer(key?: any, error?: any): any;
+    function discard(key?: any): any;
+    function retry(key?: any): any;
+    function subscribe(fn?: any): any;
+    function drain(send?: any): any;
+}

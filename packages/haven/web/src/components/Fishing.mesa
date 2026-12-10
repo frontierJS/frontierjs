@@ -73,7 +73,7 @@
   function onAnimal(name, did) {
     if (name !== 'animal' || !did?.id) return
     if (did.laid) stage.spook([did.laid])
-    if (did.line && String(did.by) !== String(here.get().self?.userId)) tell(did.line)
+    if (did.line && String(did.by) !== String(here.self?.userId)) tell(did.line)
   }
 
   const client = getClient()
@@ -81,18 +81,18 @@
   $.onDestroy(() => client?.off('event', onAnimal))
 
   /** The float at its cell of the view, or nothing out of view or in the dark. */
-  const drawn = (f, v) => (f && inView(f, v) && stage.light(f.x, f.y) !== 'dark' ? [{ x: f.x - v.x, y: f.y - v.y }] : [])
+  const drawn = (f, v, st) => (f && inView(f, v) && st.light(f.x, f.y) !== 'dark' ? [{ x: f.x - v.x, y: f.y - v.y }] : [])
 
   /** The penguin's glyphs at their cells of the view, only where they are in view and lit. */
-  const sprite = (p, v) => (p ? PENGUIN.flatMap((row, dy) => [...row].flatMap((ch, dx) => {
+  const sprite = (p, v, st) => (p ? PENGUIN.flatMap((row, dy) => [...row].flatMap((ch, dx) => {
     const c = { x: p.x + dx, y: p.y + dy }
-    return ch !== ' ' && inView(c, v) && stage.light(c.x, c.y) !== 'dark' ? [{ x: c.x - v.x, y: c.y - v.y, ch }] : []
+    return ch !== ' ' && inView(c, v) && st.light(c.x, c.y) !== 'dark' ? [{ x: c.x - v.x, y: c.y - v.y, ch }] : []
   })) : [])
 </script>
 
-{#each sprite(penguin, view) as c (`${c.x},${c.y}`)}
+{#each sprite(penguin, view, stage) as c (`${c.x},${c.y}`)}
   <p {@attach at(c.x, c.y, 9)} {@attach tint(PENGUIN_INK)}>{c.ch}</p>
 {/each}
-{#each drawn(float, view) as c (`${c.x},${c.y}`)}
+{#each drawn(float, view, stage) as c (`${c.x},${c.y}`)}
   <p {@attach at(c.x, c.y, 9)} {@attach tint(INK)}>{FLOAT[beat]}</p>
 {/each}

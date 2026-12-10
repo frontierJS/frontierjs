@@ -32,17 +32,17 @@
 
   const top = (rows) => [...rows].sort((a, b) => b.share - a.share)
 
-  let asked = 0
-  async function load(w) {
+  var asked = 0
+  async function load(w, svc) {
     const n = ++asked
     try {
-      const r = await claude.service.invoke('insights', null, { window: w })
+      const r = await svc.invoke('insights', null, { window: w })
       if (n === asked) { result = r; error = null }
     } catch (err) {
       if (n === asked) error = err.message
     }
   }
-  $: { load(span) }
+  $: { load(span, claude.service) }
 </script>
 
 <div class="stack" id="claude-drivers">
@@ -55,7 +55,7 @@
     <p class="text-sm text-muted">Reading…</p>
   {:else}
     {#if error}<Callout tone="warning" title="Refresh failed, showing the last read">{error}</Callout>{/if}
-    {#if !result.indexedAt}<ClaudeIndexBuild onbuilt={() => load(span)} />{/if}
+    {#if !result.indexedAt}<ClaudeIndexBuild onbuilt={() => load(span, claude.service)} />{/if}
     <div class="grid" id="claude-drivers-totals">
       <Stat label="Messages" value={count(result.messages)} />
       <Stat label="Estimated cost" value={usd(result.cost)} sub="the shares divide this" />

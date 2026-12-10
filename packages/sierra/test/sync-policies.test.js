@@ -115,7 +115,7 @@ async function withRow(service, model) {
   return r
 }
 
-const held = () => pendingQueue().pending()
+const held = () => pendingQueue.pending
 
 // ─── the crossing ─────────────────────────────────────────────────────────
 
@@ -317,8 +317,8 @@ describe('append and the attachment queue', () => {
 
     expect(held().length).toBe(1)
     expect('damage' in held()[0].data).toBe(false)
-    expect(attachmentQueue().list().length).toBe(1)
-    expect(attachmentQueue().list()[0].field).toBe('damage')
+    expect(attachmentQueue.entries.length).toBe(1)
+    expect(attachmentQueue.entries[0].field).toBe('damage')
   })
 })
 
@@ -415,7 +415,7 @@ describe('the boot drain', () => {
 
     // What the last session left behind, sent when the socket comes up.
     _proxy.create = offline
-    await pendingQueue().add({ service: 'ledgers', model: 'Ledger', method: 'create', data: { name: 'left behind' } })
+    await pendingQueue.add({ service: 'ledgers', model: 'Ledger', method: 'create', data: { name: 'left behind' } })
     _proxy.create = (d) => { _calls.push(['create', d]); return Promise.resolve({ ...d }) }
     connects()[0][1]()
     await vi.waitFor(() => expect(held()).toEqual([]))

@@ -73,11 +73,14 @@
   })()
 
   const span    = isLog ? Math.log(hi / lo) : hi - lo
-  const posOf   = (v) => {
+  // The scale in one value, for the helpers a binding calls: a helper body is
+  // not tracked, so the binding that names `axis` is the one that moves with it.
+  const axis    = { lo, hi, span, isLog }
+  const posOf   = (v, { lo, hi, span, isLog }) => {
     const c = v < lo ? lo : v > hi ? hi : v
     return span > 0 ? (isLog ? Math.log(c / lo) : c - lo) / span : 0
   }
-  const valueAt = (fraction) => (isLog ? lo * Math.exp(fraction * span) : lo + fraction * span)
+  const valueAt = (fraction, { lo, span, isLog }) => (isLog ? lo * Math.exp(fraction * span) : lo + fraction * span)
 
   const decimals = Number.isInteger(step) ? 0 : (String(step).split('.')[1]?.length ?? 0)
   const snap = (v) => parseFloat((Math.round((v - lo) / step) * step + lo).toFixed(decimals))
@@ -87,8 +90,8 @@
   // input either way: the keyboard, the touch target and the announcement are
   // the platform's, and a hand-drawn track has to re-earn all three.
   const TICKS      = 1000
-  const toSlider   = (v) => (isLog ? Math.round(posOf(v) * TICKS) : v)
-  const fromSlider = (p) => (isLog ? snap(valueAt(Number(p) / TICKS)) : snap(Number(p)))
+  const toSlider   = (v, axis) => (axis.isLog ? Math.round(posOf(v, axis) * TICKS) : v)
+  const fromSlider = (p) => (isLog ? snap(valueAt(Number(p) / TICKS, axis)) : snap(Number(p)))
   const sliderMin  = isLog ? 0 : lo
   const sliderMax  = isLog ? TICKS : hi
   const sliderStep = isLog ? 1 : step
@@ -111,11 +114,11 @@
     if (!data.length) return null
 
     const counts = new Array(bins).fill(0)
-    for (const v of data) counts[Math.min(bins - 1, Math.floor(posOf(v) * bins))]++
+    for (const v of data) counts[Math.min(bins - 1, Math.floor(posOf(v, axis) * bins))]++
     const peak = counts.reduce((m, c) => (c > m ? c : m), 1)
 
     const bars = counts.map((c, i) => {
-      const band = bandIndex(cuts, valueAt((i + 0.5) / bins))
+      const band = bandIndex(cuts, valueAt((i + 0.5) / bins, axis))
       return {
         height: `${Math.round((c / peak) * 100)}%`,
         // The top band is the accent at full strength and band 0 is nearly the
@@ -131,14 +134,14 @@
     const bands = perBand.map((n, b) => {
       const from = b === 0 ? lo : cuts[b - 1]
       const to   = b === cuts.length ? hi : cuts[b]
-      return { n, at: `${((posOf(from) + posOf(to)) / 2) * 100}%`, label: bandLabels[b] ?? '' }
+      return { n, at: `${((posOf(from, axis) + posOf(to, axis)) / 2) * 100}%`, label: bandLabels[b] ?? '' }
     })
 
     return { bars, bands, total: data.length }
   })()
 
-  const fmt      = (v) => (format ? format(v) : String(v))
-  const rowLabel = (i) => (bandLabels[i] ? `${bandLabels[i]} ends` : `band ${i} ends`)
+  const fmt      = (v, format) => (format ? format(v) : String(v))
+  const rowLabel = (i, bandLabels) => (bandLabels[i] ? `${bandLabels[i]} ends` : `band ${i} ends`)
 
   // The bars are a picture of numbers that are already on the page in the
   // outputs; what is NOT anywhere else is how many rows each band holds, so the
@@ -150,7 +153,7 @@
 
   const moved = Array.isArray(defaults) &&
     (defaults.length !== cuts.length || defaults.some((d, i) => d !== cuts[i]))
-  const noteText = moved ? `moved from ${defaults.map(fmt).join(' · ')}` : note
+  const noteText = moved ? `moved from ${defaults.map(d => fmt(d, format)).join(' · ')}` : note
 
   // ── Moving one ──────────────────────────────────────────────────────────────
 
@@ -162,7 +165,7 @@
   function syncRows(next) {
     if (!rowsEl) return
     const inputs = rowsEl.querySelectorAll('input[type="range"]')
-    next.forEach((v, k) => { if (inputs[k]) inputs[k].value = String(toSlider(v)) })
+    next.forEach((v, k) => { if (inputs[k]) inputs[k].value = String(toSlider(v, axis)) })
   }
 
   function commit(i, raw) {
@@ -219,29 +222,29 @@
           {/each}
         </div>
         {#each cuts as cut, i}
-          <span class="fjs-th-mark" style:left="{posOf(cut) * 100}%"></span>
+          <span class="fjs-th-mark" style:left="{posOf(cut, axis) * 100}%"></span>
         {/each}
-        <em class="fjs-th-bound fjs-th-lo">{fmt(lo)}</em>
-        <em class="fjs-th-bound fjs-th-hi">{fmt(hi)}</em>
+        <em class="fjs-th-bound fjs-th-lo">{fmt(lo, format)}</em>
+        <em class="fjs-th-bound fjs-th-hi">{fmt(hi, format)}</em>
       </div>
     {/if}
 
     <div class="fjs-th-rows" bind:this={rowsEl}>
       {#each cuts as cut, i}
         <label class="fjs-th-row">
-          <span class="fjs-th-rowlabel">{rowLabel(i)}</span>
+          <span class="fjs-th-rowlabel">{rowLabel(i, bandLabels)}</span>
           <input
             type="range"
             min={sliderMin}
             max={sliderMax}
             step={sliderStep}
-            value={toSlider(cut)}
+            value={toSlider(cut, axis)}
             disabled={resolvedDisabled}
-            aria-valuetext={fmt(cut)}
+            aria-valuetext={fmt(cut, format)}
             aria-invalid={!!displayError || null}
             oninput={(e) => commit(i, fromSlider(e.target.value))}
           />
-          <output class="fjs-th-value">{fmt(cut)}</output>
+          <output class="fjs-th-value">{fmt(cut, format)}</output>
         </label>
       {/each}
     </div>

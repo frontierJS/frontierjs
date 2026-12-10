@@ -79,12 +79,27 @@ export function createAttachmentQueue({ now }?: {
      */
     drain(send: any): Promise<void>;
 };
-/** One attachment queue for the whole app, the way there is one write queue. */
-export function attachmentQueue(): any;
 /** Drain everything waiting. Answers what it did, for a caller that wants it. */
+/** Build the app's attachment queue so `attachmentQueue` shows what is on disk. */
+export function _armAttachmentQueue(): void;
 export function drainAttachments(client?: any): Promise<{
     settled: number;
     rejected: number;
 }>;
 /** Test seam: forget the app-wide queue so a suite can build its own. */
 export function _resetAttachmentQueue(): void;
+export namespace attachmentQueue {
+    let entries: any[];
+    let pending: any[];
+    let rejected: any[];
+    let bytes: number;
+    let durable: boolean;
+    function add(entry?: any): any;
+    function pin(key?: any, version?: any): any;
+    function settle(key?: any): any;
+    function reject(key?: any, error?: any): any;
+    function defer(key?: any, error?: any): any;
+    function discard(key?: any): any;
+    function subscribe(fn?: any): any;
+    function drain(send?: any): any;
+}

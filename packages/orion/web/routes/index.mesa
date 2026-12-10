@@ -25,7 +25,6 @@ title: Automations
   const TONE = { draft: 'muted', active: 'success', paused: 'warning', archived: 'muted' }
 
   const list = flows.tethered({ directives: { orderBy: '-updatedAt' } })
-  const rows = () => list.rows
   $: (session.level)
 
   let error   = null
@@ -64,7 +63,7 @@ title: Automations
 
 {#if error || list.error}<Alert tone="danger" id="orion-error">{error ?? list.error.message}</Alert>{/if}
 
-<Table {columns} rows={rows()} striped hover>
+<Table {columns} rows={list.rows} striped hover>
   {#snippet row(f)}
     <tr data-flow={f.id}>
       <td>

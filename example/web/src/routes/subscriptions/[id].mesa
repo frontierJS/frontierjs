@@ -212,10 +212,10 @@ title: Subscription
   /** Whether this caller may stop or restart the renewal. Both methods write one
    *  `@system` column through the model's own `update` policy, so one answer
    *  covers both — and a row that has already ended is out either way, which the
-   *  service refuses independently. Spelt as `canStop(s)` to match the list
+   *  service refuses independently. Spelt as `canStop(s, level)` to match the list
    *  screen's, so the two cannot drift into different rules. */
-  const canStop = (s) => Boolean(s) && s.status !== 'cancelled'
-                         && subscriptions.can('update', session.level)
+  const canStop = (s, level) => Boolean(s) && s.status !== 'cancelled'
+                                && subscriptions.can('update', level)
 
   async function changePlan(e) {
     e.preventDefault()
@@ -284,11 +284,11 @@ title: Subscription
         {#each moves as move}
           <Button treatment="outlined" data-move={move.name} disabled={busy}>{move.name}</Button>
         {/each}
-        {#if canStop(sub) && sub.isCancelingAtPeriodEnd}
+        {#if canStop(sub, session.level) && sub.isCancelingAtPeriodEnd}
           <Button treatment="outlined" data-resume="1" disabled={busy} onclick={() => setRenewal(true)}>
             Resume
           </Button>
-        {:else if canStop(sub)}
+        {:else if canStop(sub, session.level)}
           <ConfirmationPopover
             title="Stop this subscription renewing?"
             message="It runs to the end of the period that has been paid for and ends there. Anything already invoiced is still owed."

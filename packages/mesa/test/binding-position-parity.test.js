@@ -15,13 +15,17 @@
  * A page over that controller is half live: the table moves and the sentence
  * beside it does not, which reads as a data bug and sends the reader to the
  * service. The downgrade that froze the last two guessed from emitted TEXT and
- * answered by the SHAPE of the read — a call on a bare local was reactive, the
- * identical value behind a member was not — which is why three of the four
- * rules above it in `_isReactive` are carve-outs for cases the guess got wrong.
+ * answered by the SHAPE of the read.
  *
- * The claim is asserted as a PROPERTY over the positions rather than as four
- * expectations, so a position added to the language fails here if it wires only
- * some of them.
+ * Under the rule (`FJS-D2372`) the verdict follows what is WRITTEN, the same in
+ * every position: a property read off the handle is tracked, so `list.sortKey`
+ * moves; a call is a boundary whose body is not tracked, so `list.rows()` does
+ * not, since `list` never changes and the live read is inside the method. Live
+ * state on a handle is a property.
+ *
+ * The claim is asserted as a PROPERTY over the positions rather than as one
+ * expectation each, so a position added to the language fails here if it wires
+ * only some of them.
  *
  * Two negative controls carry it, and both are the narrowing rather than the
  * fix. A binding is reached THROUGH an opaque value or it is nothing: a bare
@@ -74,25 +78,42 @@ function controller() {
 }
 
 describe('a value that came out of a call reads the same in every position (FJS-1070)', () => {
-  const POSITIONS = {
-    'text':           '<p>{list.sortKey}</p>',
-    'attribute':      '<span data-s={list.sortKey}>x</span>',
+  // A property read off the handle: tracked.
+  const READS = {
+    'text':      '<p>{list.sortKey}</p>',
+    'attribute': '<span data-s={list.sortKey}>x</span>',
+  }
+  // A method call on the handle: a boundary, and the handle never changes.
+  const CALLS = {
     'each thunk':     '{#each list.rows() as r}<i>{r.n}</i>{/each}',
     'method in text': '<b>{list.rows()[0].n}</b>',
   }
 
-  for (const [what, markup] of Object.entries(POSITIONS)) {
+  async function moved(markup) {
+    const api = controller()
+    const el = await mount(
+      `<script>\n  import { users } from './r.js'\n  const list = users.tethered()\n</script>\n${markup}`,
+      { users: { tethered: () => api } }
+    )
+    const shown = () => el.textContent + '|' + (el.querySelector('[data-s]')?.getAttribute('data-s') ?? '')
+    const before = shown()
+    api.move('total')
+    return [before, shown()]
+  }
+
+  for (const [what, markup] of Object.entries(READS)) {
     it(`${what} moves when the controller does`, async () => {
-      const api = controller()
-      const el = await mount(
-        `<script>\n  import { users } from './r.js'\n  const list = users.tethered()\n</script>\n${markup}`,
-        { users: { tethered: () => api } }
-      )
-      const before = el.textContent + '|' + (el.querySelector('[data-s]')?.getAttribute('data-s') ?? '')
-      api.move('total')
-      const after = el.textContent + '|' + (el.querySelector('[data-s]')?.getAttribute('data-s') ?? '')
+      const [before, after] = await moved(markup)
       expect(before).not.toBe(after)
       expect(after).toContain('total')
+    })
+  }
+
+  for (const [what, markup] of Object.entries(CALLS)) {
+    it(`${what} does not re-run: the call's body is not tracked`, async () => {
+      const [before, after] = await moved(markup)
+      expect(after).toBe(before)
+      expect(after).not.toContain('total')
     })
   }
 
@@ -104,7 +125,7 @@ describe('a value that came out of a call reads the same in every position (FJS-
     )
     expect(el.textContent).toContain('-')
     api.move('total')
-    expect(el.textContent).toContain('total')
+    expect(el.textContent).not.toContain('total')
   })
 })
 
@@ -141,11 +162,11 @@ describe('what the narrowing leaves alone', () => {
   })
 })
 
-// The template half of FJS-1439: a call to a `function` declaration WITH
-// arguments was written once, while the same call with none, or to a `const`
-// arrow, was a render effect — so the helper's spelling decided whether
-// `{label('n')}` over `let n` ever moved (FJS-4637).
-describe('a template call to a local function moves however the function is spelled (FJS-4637)', () => {
+// The template half of FJS-1439: the helper's spelling decided whether
+// `{label('n')}` over `let n` ever moved (FJS-4637). Under the rule
+// (`FJS-D2372`) a call is a boundary, so no spelling moves on a read the
+// expression does not name, and every spelling agrees.
+describe('a template call to a local function holds still however the function is spelled (FJS-4637)', () => {
   const SPELLINGS = {
     'declaration, no args':   ['function label() { return "n" + n }', 'label()'],
     'arrow const, with args': ['const label = (p) => p + n', "label('n')"],
@@ -162,8 +183,8 @@ describe('a template call to a local function moves however the function is spel
       const anchor = [...el.childNodes].find((c) => c.nodeType === 8)
       runtime.pushProps(anchor, { n: 5 })
       runtime.flushSync()
-      expect(el.querySelector('p').textContent).toBe('n5')
-      expect(el.querySelector('p').getAttribute('data-l')).toBe('n5')
+      expect(el.querySelector('p').textContent).toBe('n0')
+      expect(el.querySelector('p').getAttribute('data-l')).toBe('n0')
     })
   }
 })

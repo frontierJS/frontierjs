@@ -153,7 +153,6 @@ export function parseJS(exp?: any, fullParse?: any): {
 };
 export function extractKeywords(exp?: any): any[];
 export function checkRootName(name?: any, script?: any, warning?: any): any;
-export function withoutWatchedCalls(accessorMap?: any): any;
 export function rewriteExpr(expr?: any, accessorMap?: any, setterMap?: any, fireFns?: any): any;
 export function eachLiftFrame(ctx?: any, { getters, rowSource }?: {
     getters: any;
@@ -210,7 +209,7 @@ export function parseText(source?: any, options?: {}): {
 };
 export function templateSource(node?: any, out?: any[]): any[];
 export function boundaryWatchSet(asyncVars?: any, body?: any): any;
-export function analyzeScript(raw?: any, ast?: any): {
+export function analyzeScript(raw?: any, ast?: any, config?: {}): {
     vars: {};
     watchPaths: any[];
     watchHandlers: any[];
@@ -622,11 +621,29 @@ export function emitScript(ctx?: any): void;
  */
 export function emitTransforms(ctx?: any): void;
 /**
- * Whether the DOM path writes a binding once, ahead of the render effects,
- * rather than from one. An emitter that must match the DOM's attribute
- * order (the server's string mode) asks this rather than guessing.
+ * One template expression under the rule, as code. `verdict`, when given,
+ * learns whether the site is live: `live` true when any expression handed
+ * through it has a trigger, `unruled` when one did not parse and the site
+ * must keep the text guess.
  */
-export function writtenOnce(expr?: any, opaqueValues?: any): boolean;
+export function templateRead(ctx?: any, raw?: any, verdict?: any, rewrite?: (src: any) => any): any;
+/** `templateRead` where an assignment may stand, a callback prop or an
+ *  `{@attach}` handler: its target must become a signal write, not a read. */
+export function templateWrite(ctx?: any, raw?: any, verdict?: any, accessors?: any): any;
+/** `templateRead` for each hole of a quoted value or a text run; undefined where the site has no accessors. */
+export function templatePart(ctx?: any, verdict?: any): (raw: any) => any;
+/**
+ * `{ code, live }` for one expression: written once when it has no trigger,
+ * its body untracked when it calls something; otherwise evaluated tracked
+ * with each call it writes a boundary (`boundaryCalls`), a name read only
+ * inside an inline callback read first so it still triggers (Q5). Null when
+ * the source does not parse as one expression, and the site keeps the text
+ * guess.
+ */
+export function ruleBinding(ctx?: any, raw?: any, rewrite?: any, opts?: {}): {
+    live: boolean;
+    code: any;
+};
 /**
  * A live binding's name in a hydratable render: its source offset in the
  * `.mesa` file. The server's string mode walks the IR and the DOM builder
@@ -844,6 +861,8 @@ export function parseAttributes(source?: any, option?: {}): ({
 export function contentFallback(value?: any, snippet?: any): string;
 export function slotProp(name?: any): any;
 export function classSource(attr?: any, name?: any): any;
+export const CHEAP_PROP: RegExp;
+export function ruledLive(v?: any): boolean;
 export const REACHED_ELEMENT: Set<string>;
 export function dynamicElementBlock(start?: any): any;
 export const version: "2.0.0";

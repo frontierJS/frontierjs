@@ -20,8 +20,6 @@ title: Trash
   import { toasts } from '@frontierjs/ui/stores/toastStore'
 
   const bin   = trash.tethered({ state: 'local' })
-  const items = () => bin.rows
-
   let error = null
   let busy  = null
 
@@ -63,14 +61,14 @@ title: Trash
   </article>
 {/if}
 
-{#if bin.loading && !items().length}
+{#if bin.loading && !bin.rows.length}
   <p class="text-sm text-muted">Loading…</p>
-{:else if !items().length}
+{:else if !bin.rows.length}
   <EmptyState title="Nothing deleted">
     Projects, apps, servers, secrets and the rest land here when they are deleted, and can be restored from here.
   </EmptyState>
 {:else}
-  <Table id="trash-rows" columns={COLUMNS} rows={items()}>
+  <Table id="trash-rows" columns={COLUMNS} rows={bin.rows}>
     {#snippet row(item)}
       <tr data-trash-id={item.id}>
         <td>

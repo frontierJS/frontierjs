@@ -35,17 +35,17 @@
 
   const options = [{ value: '', label: 'All projects' }, ...projects.map(p => ({ value: p.value, label: p.label }))]
 
-  let asked = 0
-  async function load(path) {
+  var asked = 0
+  async function load(path, svc) {
     const n = ++asked
     try {
-      const r = await claude.service.invoke('sessions', null, path ? { cwd: path } : {})
+      const r = await svc.invoke('sessions', null, path ? { cwd: path } : {})
       if (n === asked) { result = r; error = null }
     } catch (err) {
       if (n === asked) error = err.message
     }
   }
-  $: { load(cwd) }
+  $: { load(cwd, claude.service) }
 
   const titleOf = (s) => (s.title || s.firstPrompt || s.sessionId).replace(/\s+/g, ' ').trim()
   const clip    = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
@@ -118,7 +118,7 @@
   {:else}
     {#if error}<Callout tone="warning" title="Refresh failed, showing the last read">{error}</Callout>{/if}
     {#if adoptError}<Callout tone="warning" title="Could not open it as a chat">{adoptError}</Callout>{/if}
-    {#if !result.indexedAt}<ClaudeIndexBuild onbuilt={() => load(cwd)} />{/if}
+    {#if !result.indexedAt}<ClaudeIndexBuild onbuilt={() => load(cwd, claude.service)} />{/if}
     {#each groups as g}
       <h3><code class="wrap">{g.label}</code> <span class="text-sm text-muted">{g.rows.length} {g.rows.length === 1 ? 'session' : 'sessions'}</span></h3>
       <Table id={`claude-sessions-${g.cwd ? 'project' : 'none'}`} class="claude-session-table" columns={COLUMNS} rows={g.rows} compact striped hover={false} emptyText="No sessions">

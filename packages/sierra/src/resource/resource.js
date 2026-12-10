@@ -124,7 +124,7 @@
  */
 
 import { getClient } from '@frontierjs/sierra/resource'
-import { watchPath } from '@frontierjs/mesa/runtime'
+import { watchPath, watchProxy } from '@frontierjs/mesa/runtime'
 import { defaultRegistry, serviceNameFor, resolveRef } from './schema-registry.js'
 import {buildFieldRules, buildRelations, buildGate, canAtLevel,
   buildTransitions, transitionsAt, buildCommitments, commitmentsAt, buildVersion, isStaleWrite, STALE_WRITE_MESSAGE, toConflict,
@@ -143,7 +143,7 @@ import { mintId } from '@frontierjs/toolbelt/ids'
 import { jittered } from '@frontierjs/toolbelt/rank'
 import { createTethered, ownsRows } from './tethered.js'
 import { liveRecord } from './record.js'
-import { pendingQueue, unreachable } from './pending.js'
+import { pendingQueue, _armPendingQueue, unreachable } from './pending.js'
 import { listCache, listKey } from './list-cache.js'
 import { makeOptions, dropOptionsOf } from './options.js'
 import { offeredNow, offered } from './offers.js'
@@ -814,7 +814,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
   // building it is what arms its drain — and a device reopened after an outage
   // makes no write, so what the last session held sat unsent until somebody
   // happened to make one (FJS-1277).
-  if (holdMode) pendingQueue()
+  if (holdMode) _armPendingQueue()
 
   // How this model's key is made when the CALLER makes it — `{ field, kind }`,
   // or null where only the server can key it. Crossed only for a model that
@@ -1137,7 +1137,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
       : null
 
     const held = holds && attachable
-      ? await pendingQueue().add({
+      ? await pendingQueue.add({
           service: serviceName, model, method, id: ctx.id, idField,
           data: _heldData(_withoutFiles(ctx.data, files), holdMode, versionOf),
           ...(heldBase ? { base: heldBase } : {}),
@@ -1154,7 +1154,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
     // main chunk whatever `pending.js` does (`FJS-2752`). Every later use of
     // `blobs` is inside a loop over `parked`, which is empty unless this ran.
     const blobs = held && Object.keys(files).length
-      ? (await import('./attachments.js')).attachmentQueue()
+      ? (await import('./attachments.js')).attachmentQueue
       : null
     const parked = blobs
       ? await Promise.all(Object.entries(files).map(([field, blob]) =>
@@ -1200,7 +1200,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
       // being sent again, so it leaves the queue and the caller hears the
       // refusal it would have heard with no queue at all.
       if (held && !unreachable(err)) {
-        await pendingQueue().reject(held.key, err)
+        await pendingQueue.reject(held.key, err)
         // The bytes go with the refusal. They were parked against a row the
         // boundary has declined, so replaying them would patch a row that
         // does not exist — and `rejected` is where somebody can see it.
@@ -1213,7 +1213,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
       // rather than *failed* — because resolving successfully here would be
       // claiming the server has a row it may not have (`FJS-D300`).
       if (held) {
-        await pendingQueue().defer(held.key, err)
+        await pendingQueue.defer(held.key, err)
         for (const a of parked) await blobs.defer(a.key, err)
         // A held create is a row this device has read: it wrote every
         // column, and litestone stamps a created row's `@version` at 1. With
@@ -1226,7 +1226,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
         throw Object.assign(
           new Error(
             `[${serviceName}] ${method} could not reach the server and is held on this device` +
-            `${pendingQueue().durable ? '' : ' — in memory only, so a reload loses it'}.`
+            `${pendingQueue.durable ? '' : ' — in memory only, so a reload loses it'}.`
           ),
           // `data` is what was held, and for a create on a model that mints
           // its own key that is the ROW — the only copy of it anywhere, since
@@ -1236,7 +1236,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
           // separately — a screen saying *1 write held* while a photograph is
           // also waiting is understating what has not arrived.
           { queued: true, key: held.key, data: ctx.data, attachments: parked.length,
-            durable: pendingQueue().durable, cause: err },
+            durable: pendingQueue.durable, cause: err },
         )
       }
       throw err
@@ -1246,7 +1246,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
     // call can leave on a socket that has not noticed the network is gone and
     // arrive minutes later, so clearing on SEND would count that as delivered
     // (measured — `example`'s `verify:offline`).
-    if (held) await pendingQueue().settle(held.key)
+    if (held) await pendingQueue.settle(held.key)
     // The bytes travelled on that same request, so the acknowledgement covers
     // them. Settling here and not on the send is the phase 1 rule applied to
     // the other queue.
@@ -1479,7 +1479,6 @@ export function createResource(serviceName, opts = {}, ...extra) {
    * so — *as of 14:02, from this device* — which is the difference between an
    * app that is honest about an outage and one that looks broken.
    */
-  let _cachedAt = null
 
   // A `@zoned` day window one relation away (`account.timeZone`) ends at the
   // row's own midnight only if the record carries that zone, so a load asks for
@@ -1539,7 +1538,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
         const rows = await live.load(query ?? {}, withWindowZone(directives))
         if (stamp === _loadIssued) {
           _rememberRows(rows)
-          _cachedAt = null
+          setCachedAt(null)
           // Both, where the warm writes one or the other: skipping the slot
           // needs the write-through to have LANDED (`FJS-D337`), and this one is
           // not awaited — the rows are already in hand and the screen is not
@@ -1580,7 +1579,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
           _sawRows(local)
           if (stamp === _loadIssued) {
             live.tether.set(local)
-            _cachedAt = Date.now()
+            setCachedAt(Date.now())
           }
           return local
         }
@@ -1599,7 +1598,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
           // the way it renders anything. A second path would be a second shape of
           // "the rows this list holds".
           live.tether.set(hit.rows)
-          _cachedAt = hit.at
+          setCachedAt(hit.at)
         }
         return hit.rows
       }
@@ -1643,7 +1642,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
    *
    *   const row = orders.record(page.params.id)   // released with the component
    *   $: order  = row.value              // moves on a push, with no reload
-   *   $: missing = row.loaded && !row.value && row.error()   // 404, 403, or 0
+   *   $: missing = row.loaded && !row.value && row.error   // 404, 403, or 0
    *   await row.ready                    // if the first read must be awaited
    *
    * The first read goes through this resource's own `_call('get')`, so its
@@ -2443,9 +2442,10 @@ export function createResource(serviceName, opts = {}, ...extra) {
     /**
      * When the server last answered the rows on screen, or null when the last
      * load reached it. A number here means the list came off this device
-     * because the call could not arrive.
+     * because the call could not arrive. A component follows it with
+     * `$: orders.cachedAt`, the way it follows `status.connected`.
      */
-    cachedAt: () => _cachedAt,
+    cachedAt: null,
     fields, collations, relations, gate, can, offers, transitions, commitments, validate, normalize, coerce,
     version, versionField: versionOf, templateField, conflict,
     formFields, columns, declaredFields, summary, children, filters, options, sealedFields, requiredFields, preview, declined,
@@ -2453,6 +2453,10 @@ export function createResource(serviceName, opts = {}, ...extra) {
     labelField: labelInfo.field, labelSource: labelInfo.source, labelAlt: labelInfo.alt, labelParts: labelInfo.parts,
     fieldErrors, context, hooks: addHooks,
   }
+  // The writer's handle. A write through the proxy fires the `$:` watches on
+  // `cachedAt`; a write to the plain object would leave every screen at its
+  // first value.
+  function setCachedAt(at) { watchProxy(resource).cachedAt = at }
   _machinery.set(resource, {
     tether, stale, load, more, hasMore: junctionResource.hasMore, total: junctionResource.total,
   })
@@ -2474,15 +2478,14 @@ function _emptyResource(name) {
       apply: () => {}, sort: () => {}, more: async () => {}, reload: () => {}, destroy: () => {},
     }),
     make:    (spec) => Object.assign({}, spec),
-    cachedAt: () => null,
+    cachedAt: null,
     mutate:  (_id, _intent, run) => (run ? run() : noop()),
     record:  () => ({
       id: null,
       ready: Promise.resolve(null),
       value: null,
       loaded: true,
-      get: () => null,
-      error: () => null,
+      error: null,
       subscribe: fn => { fn(null); return () => {} },
       refresh: async () => null,
       release: () => {},

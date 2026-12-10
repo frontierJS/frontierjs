@@ -944,7 +944,7 @@ reaches the server while telling the person it did.
 
 ### Presence
 
-Who else is on a channel, as a signal:
+Who else is on a channel, as a handle:
 
 ```html
 <script>
@@ -956,7 +956,10 @@ Who else is on a channel, as a signal:
 {#each members.others as m}<span>{m.meta.name}</span>{/each}
 ```
 
-The value is `{ members, others, self, count }`. `members.updateMeta(meta, { debounce })`
+`members`, `others`, `self` and `count` are getters, so a template path through one
+re-runs; there is no `get()` or `set()`, since the roster is the server's to write.
+`members.subscribe(fn)` hands `fn` the snapshot `{ members, others, self, count }` now and
+on every change. `members.updateMeta(meta, { debounce })`
 publishes a new meta for this connection — a cursor position, a "typing" flag — and
 `members.leave()` stops; a component that called `presence()` at init scope leaves
 automatically on destroy. Two views of the same channel on one page are refcounted, so the

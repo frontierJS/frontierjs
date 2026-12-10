@@ -721,14 +721,16 @@ describe('an in-place change the screen never shows warns (RULE 43)', () => {
 
   it('warns on a push to a rendered array, from a function or an inline handler', async () => {
     const fromFn = await cx(btn('function add() { items.push(1) }', 'add', '{items.length}'))
-    expect(mutation(fromFn.warnings).join('\n')).toMatch(/'items\.push\(…\)'.*items = items.*\$: items/)
+    expect(mutation(fromFn.warnings)).toHaveLength(1)
+    expect(mutation(fromFn.warnings)[0]).toMatch(/changes 'items' in place with '\.push\(\)'.*items = \[\.\.\.items, …\].*items = items.*\$: items/)
     const inline = await cx(btn('', '() => items.push(1)', '{items.length}'))
     expect(mutation(inline.warnings)).toHaveLength(1)
   })
 
   it('warns on a write to a field the template reads', async () => {
     const { warnings } = await cx(btn('function add() { o.n++ }', 'add', '{o.n}'))
-    expect(mutation(warnings).join('\n')).toMatch(/a write to a field of 'o'/)
+    expect(mutation(warnings)).toHaveLength(1)
+    expect(mutation(warnings)[0]).toMatch(/'add' writes 'o\.n'.*o = \{ \.\.\.o, … \}.*o = o.*\$: o/)
   })
 
   it('stays quiet where the change does notify, or nothing shows it', async () => {
@@ -741,6 +743,13 @@ describe('an in-place change the screen never shows warns (RULE 43)', () => {
     expect(await quiet('items.push(1)\nfunction add() {}')).toEqual([])
     expect(await quiet('function add() { o.hidden = true }')).toEqual([])
     expect(await quiet('function add() { items.push(1) }', 'add', 'nothing')).toEqual([])
+  })
+
+  // FJS-D2510: main's check warned any write under a path the template reads;
+  // the one owner warns only a binding that reads the written field.
+  it('stays quiet on a write to a field no binding reads, under a path one does', async () => {
+    const tabs = `<script>\nlet tabs = [{ reads: 1, unread: true }]\nlet at = 0\nfunction show() { tabs[at].unread = false }\n</script>\n<p>{tabs[at].reads}</p><button onclick={show}>go</button>`
+    expect(mutation((await cx(tabs)).warnings)).toEqual([])
   })
 
   it('stays quiet on a bind:this ref and on a method that is not the array one', async () => {
@@ -797,7 +806,8 @@ describe('a controlled input writing its own field', () => {
 
   it('warns when something else reads the field and will go stale', async () => {
     const { warnings } = await cx(`<script>\nlet draft = { name: '' }\n</script>\n${input}\n<h1>{draft.name}</h1>`)
-    expect(mutation(warnings).join('\n')).toMatch(/a write to a field of 'draft'/)
+    expect(mutation(warnings)).toHaveLength(1)
+    expect(mutation(warnings)[0]).toMatch(/MUTATION_NOT_RENDERED: \{draft\.name\} will not re-run when an 'oninput' handler writes 'draft\.name'/)
   })
 })
 

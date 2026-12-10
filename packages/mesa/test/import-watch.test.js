@@ -1,13 +1,14 @@
 // import-watch.test.js
 //
-// An imported object is inert until a `$:` in THIS component watches it (VISION
-// RULE 44). What this file pins, in three parts:
+// An imported path is inert until a `$:` in some mounted component watches it,
+// and then live for every reader on the page (VISION RULE 44, `FJS-D2391`).
+// What this file pins, in three parts:
 //
 //   * `$: store, () => f()` — a whole imported object as a handler's dep —
 //     registered no watch, so the handler never ran again (`FJS-1339`).
 //   * What RULE 47 actually does across components, measured rather than
 //     described: VISION states these as facts, and they fail here first.
-//   * The reads nothing watches, listed on `analysis.staticReads` and handed to
+//   * The reads nothing watches, listed on `analysis.armedElsewhere` and handed to
 //     devtools by a dev build (`FJS-1340`).
 
 import { describe, it, expect, beforeEach } from 'vitest'
@@ -79,21 +80,48 @@ describe('RULE 47, measured', () => {
     return text('.r')
   }
 
-  it('never updates a component that watches nothing on the import, in any order', async () => {
-    for (const order of ['watcher-first', 'reader-first', 'watcher-gone']) {
-      document.body.innerHTML = ''
-      expect(await run(NONE, order), order).toBe('0')
+  // FJS-D2391: a `$:` anywhere on the page arms the path for every reader, so
+  // mount order is no input and the declaring component leaving keeps it armed.
+  it('follows a path any mounted component watches, in any mount order', async () => {
+    for (const reader of [NONE, OTHER]) {
+      for (const order of ['watcher-first', 'reader-first', 'watcher-gone']) {
+        document.body.innerHTML = ''
+        expect(await run(reader, order), `${reader === NONE ? 'NONE' : 'OTHER'} ${order}`).toBe('1')
+      }
     }
   })
 
-  it('covers a component watching another path only if the watch existed when it mounted', async () => {
-    expect(await run(OTHER, 'watcher-first')).toBe('1')
-    document.body.innerHTML = ''
-    expect(await run(OTHER, 'reader-first')).toBe('0')
+  it('is inert when no component watches the path, and a write wakes nothing', async () => {
+    for (const reader of [NONE, OTHER]) {
+      document.body.innerHTML = ''
+      const store = { s: { count: 0, other: 0 } }
+      place((await comp(reader, store)).Comp)
+      await tick()
+      runtime.watchProxy(store.s).count = 1
+      runtime.flushSync(); await tick()
+      expect(text('.r')).toBe('0')
+    }
   })
 
-  it('keeps that cover after the component declaring the watch is destroyed', async () => {
-    expect(await run(OTHER, 'watcher-gone')).toBe('1')
+  // Dev only reports: the reader's own source names no watch, so the update
+  // has to say whose `$:` it rode on.
+  it('names the component whose `$:` armed the path as the cause, in a dev build', async () => {
+    const store = { s: { count: 0, other: 0 } }
+    const ctx = await compileSource(WATCHER, { filename: '/Watcher.mesa', dev: true, css: false })
+    let code = ctx.result.replace(/^import \{ ([^}]+) \} from '\.\/store\.js';$/m, 'const { $1 } = __store;')
+    code = code.replace(/^import\s+.+?from\s+'[^']+';$/gm, '').trim()
+    code = code.replace(/^export default\s+/m, 'const __c = ') + '\nreturn __c'
+    const W = new Function('$$runtime', '__store', code)(runtime, store)
+    place((await comp(NONE, store)).Comp)
+    await tick()
+    place(W)
+    await tick()
+    runtime.watchProxy(store.s).count = 1
+    runtime.flushSync(); await tick()
+    expect(text('.r')).toBe('1')
+    const entry = runtime.__dev._log.filter((e) => e.kind === 'watch').at(-1)
+    expect(entry).toMatchObject({ name: 's', armedBy: 'Watcher' })
+    expect(entry.woke.length).toBeGreaterThan(0)
   })
 })
 
@@ -112,7 +140,7 @@ describe('imported reads nothing here watches', () => {
 <Child />`
 
   const reads = async (src, opts) =>
-    (await compileSource(src, { filename: '/S.mesa', dev: false, css: false, ...opts })).analysis.staticReads ?? []
+    (await compileSource(src, { filename: '/S.mesa', dev: false, css: false, ...opts })).analysis.armedElsewhere ?? []
 
   it('lists a template read and a const built from one', async () => {
     expect(await reads(SCRATCH)).toEqual([
@@ -134,7 +162,7 @@ describe('imported reads nothing here watches', () => {
 </script>
 <p>{s.count} {s.other}</p>`
     const ctx = await compileSource(src, { filename: '/S.mesa', dev: false, css: false, externalReactivityHints: 'strict', warning: () => {} })
-    expect(ctx.analysis.staticReads).toEqual([{ path: 's.other', where: 'template', from: './store.js', watchedHere: true }])
+    expect(ctx.analysis.armedElsewhere).toEqual([{ path: 's.other', where: 'template', from: './store.js', watchedHere: true }])
     const warned = ctx.analysis.warnings.filter((w) => /watch covers it/.test(w))
     expect(warned).toHaveLength(1)
     expect(warned[0]).toMatch(/'s\.other'/)
@@ -218,7 +246,7 @@ describe('imported reads nothing here watches', () => {
 </script>
 <p>{meta}</p>`, opts)
     expect(bare.analysis.warnings.join('\n')).toMatch(/'page\.meta' is read by '\$: meta =' but no '\$: page\.meta' watch covers it/)
-    expect(bare.analysis.staticReads).toEqual([{ path: 'page.meta', where: '$: meta =', from: './router.js', watchedHere: false }])
+    expect(bare.analysis.armedElsewhere).toEqual([{ path: 'page.meta', where: '$: meta =', from: './router.js', watchedHere: false }])
     const watched = await compileSource(`<script>
   import { page } from './router.js'
   $: page.meta
@@ -226,7 +254,7 @@ describe('imported reads nothing here watches', () => {
 </script>
 <p>{meta}</p>`, opts)
     expect(watched.analysis.warnings.filter((w) => /watch covers it/.test(w))).toEqual([])
-    expect(watched.result).toContain('createWritableSignal(() => ($$proxy_page.meta))')
+    expect(watched.result).toContain('createWritableSignal(() => { $$proxy_page?.meta; return $$runtime.untrack(() => ($$proxy_page.meta)); })')
   })
 
   it('hands the list to devtools in a dev build, and emits nothing extra otherwise', async () => {
@@ -247,5 +275,25 @@ describe('imported reads nothing here watches', () => {
     place(Comp)
     const recs = [...runtime.__dev._components.values()]
     expect(recs.at(-1).statics).toEqual([{ path: 'stateObject.count', where: 'template', watchedHere: false }])
+  })
+})
+
+// A `const` over an imported path is derived by the rule alone, so the old
+// closure never marked a function `const` naming it, and that one was emitted
+// raw: `ring.top` read off the memo handle was undefined, and Haven's upstairs
+// notes all fell in the chandelier's ring and drew blank.
+describe('a function const naming a const derived over an import', () => {
+  it('reads the derived value, not the handle', async () => {
+    const src = `<script>
+  import { s } from './store.js'
+  const ring = { top: s.count }
+  const over = (x) => x > ring.top
+</script>
+<p class="r">{[0, 1, 2].filter(over).length}</p>`
+    const { ctx, Comp } = await comp(src, { s: { count: 0 } })
+    expect(ctx.result).toContain('$$runtime.get(ring).top')
+    place(Comp)
+    await tick()
+    expect(text('.r')).toBe('2')
   })
 })

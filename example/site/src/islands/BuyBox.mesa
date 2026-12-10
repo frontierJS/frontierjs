@@ -42,7 +42,7 @@
   // and not a sort: a shop that wants Parchment before Olive says so by the SKU
   // order it returns, and re-sorting here would overrule it.
   const colors = [...new Set(variants.map(v => v.color).filter(Boolean))]
-  const sizesIn = (c) => variants.filter(v => v.color === c).map(v => v.size)
+  const sizesIn = (variants, c) => variants.filter(v => v.color === c).map(v => v.size)
 
   let wait  = null   // from the last answer; a failed re-ask keeps it and tries again
 
@@ -87,23 +87,23 @@
   // combination reads as a sold-out product.
   $: {
     if (state === 'ready' && color === null && colors.length) {
-      color = colors.find(c => sizesIn(c).some(sz => availableOf(skuOf(c, sz)) > 0)) ?? colors[0]
+      color = colors.find(c => sizesIn(variants, c).some(sz => availableOf(skuOf(variants, c, sz), live) > 0)) ?? colors[0]
     }
   }
 
   $: {
-    const offered = color ? sizesIn(color) : []
+    const offered = color ? sizesIn(variants, color) : []
     if (offered.length && (size === null || !offered.includes(size))) {
-      size = offered.find(sz => availableOf(skuOf(color, sz)) > 0) ?? offered[0]
+      size = offered.find(sz => availableOf(skuOf(variants, color, sz), live) > 0) ?? offered[0]
     }
   }
 
-  const skuOf = (c, sz) => variants.find(v => v.color === c && v.size === sz)?.sku ?? null
-  const availableOf = (sku) => (sku && live.get(sku)?.available) ?? 0
+  const skuOf = (variants, c, sz) => variants.find(v => v.color === c && v.size === sz)?.sku ?? null
+  const availableOf = (sku, live) => (sku && live.get(sku)?.available) ?? 0
 
-  $: sku    = color && size ? skuOf(color, size) : null
+  $: sku    = color && size ? skuOf(variants, color, size) : null
   $: shelf  = sku ? live.get(sku) : null
-  $: avail  = availableOf(sku)
+  $: avail  = availableOf(sku, live)
   // The LIVE price where the shop answered one, the baked price otherwise. The
   // table beside this box says which it is showing; this is a button, and the
   // number on it has to be the number that will be charged.
@@ -157,7 +157,7 @@
     <div class="field-group">
       <label for="buy-size">Size</label>
       <select id="buy-size" class="field" bind:value={size}>
-        {#each (color ? sizesIn(color) : []) as sz}<option value={sz}>{sz}</option>{/each}
+        {#each (color ? sizesIn(variants, color) : []) as sz}<option value={sz}>{sz}</option>{/each}
       </select>
     </div>
 

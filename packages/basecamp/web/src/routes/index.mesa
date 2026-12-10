@@ -25,18 +25,13 @@ title: Home
   // filter by workspace would eventually forget, and that is a tenancy leak
   // rather than a missing filter.
   const list = projects.tethered({ state: 'local' })
-  const rows = () => list.rows
-
   // The queue reads the same three tethers the shell holds for the notice bar,
   // and the WebSocket keeps them current.
   const srvList = servers.tethered({ state: 'local' })
   const depList = deployments.tethered({ state: 'local', composed: true })
   const jbsList = jobs.tethered({ state: 'local' })
-  const srv = () => srvList.rows
-  const dep = () => depList.rows
-  const jbs = () => jbsList.rows
 
-  $: notices = computeNotices({ servers: srv(), deployments: dep(), jobs: jbs() })
+  $: notices = computeNotices({ servers: srvList.rows, deployments: depList.rows, jobs: jbsList.rows })
 
   $: (session.user, session.workspaceId, session.workspaces)
 
@@ -74,7 +69,7 @@ title: Home
     }
   }
   loadSummary()
-  $: session.workspaceId, srv(), dep(), () => { summaryAsked++ }
+  $: session.workspaceId, srvList.rows, depList.rows, () => { summaryAsked++ }
   $.after(500, loadSummary, { key: summaryAsked, when: summaryAsked > 0 })
 
   const n = (m, k) => m?.[k] ?? 0
@@ -139,13 +134,13 @@ title: Home
 
 <div class="section-header">
   <h2 class="h4">Projects</h2>
-  <span class="badge {rows().length ? 'success' : 'muted'}" id="project-count">
-    {list.loading ? '…' : `${rows().length} projects`}
+  <span class="badge {list.rows.length ? 'success' : 'muted'}" id="project-count">
+    {list.loading ? '…' : `${list.rows.length} projects`}
   </span>
 </div>
 
-{#if !list.loading && rows().length}
-  <Table id="project-rows" columns={PROJECT_COLUMNS} rows={rows()} striped>
+{#if !list.loading && list.rows.length}
+  <Table id="project-rows" columns={PROJECT_COLUMNS} rows={list.rows} striped>
     {#snippet row(project)}
       <tr>
         <td><a href={`/projects/${project.id}/`}>{project.name}</a></td>

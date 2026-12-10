@@ -159,7 +159,7 @@
 
   const ids = uid('shell')
 
-  function current(entry) {
+  function current(entry, path, query, isActive) {
     if (entry.match) return Boolean(entry.match(path, query ?? {}))
     return Boolean(isActive?.(entry.href, entry.exact ? { exact: true } : undefined))
   }
@@ -181,14 +181,14 @@
   let chosen = {}
   $: lead = shown.find(group => group.label)
 
-  function isOpen(group, lead, chosen) {
-    return chosen[group.label] ?? (group === lead || group.entries.some(current))
+  function isOpen(group, lead, chosen, path, query, isActive) {
+    return chosen[group.label] ?? (group === lead || group.entries.some(e => current(e, path, query, isActive)))
   }
   function choose(group, open) {
-    if (isOpen(group, lead, chosen) !== open) chosen = { ...chosen, [group.label]: open }
+    if (isOpen(group, lead, chosen, path, query, isActive) !== open) chosen = { ...chosen, [group.label]: open }
   }
   $: path, query, () => {
-    const here = shown.find(group => group.label && group.entries.some(current))
+    const here = shown.find(group => group.label && group.entries.some(e => current(e, path, query, isActive)))
     if (here && chosen[here.label] === false) chosen = { ...chosen, [here.label]: true }
   }
 
@@ -220,11 +220,9 @@
   below md. Only one of the two is ever in the accessibility tree: frame.css
   hides the sidebar at that width, and a closed <dialog> is not exposed.
 
-  Every aria-current here is inside an {#each} row, whose attributes are one
-  effect that tracks whatever its calls read, isActive's own signals
-  included. Lifted out of an {#each}, an expression naming no reactive value
-  is set once at mount and the highlight never moves; it then needs a
-  leading (path, query) read, as Sierra's isActive says.
+  A call is a boundary: `current(entry, path, query, isActive)` names what it
+  reads, so the highlight moves with them. A call that holds `isActive` without
+  naming (path, query, isActive) is set once at mount and never moves.
 
   The label is a .navlink-text, which a .sidebar.rail fades rather than
   removes, so it stays the link's name.
@@ -235,7 +233,7 @@
 -->
 {#snippet entryLink(entry)}
   <a {...linkAttrs(entry)} class="navlink" href={entry.href} prefetch="hover"
-     aria-current={current(entry) ? 'page' : null}
+     aria-current={current(entry, path, query, isActive) ? 'page' : null}
   >{#if entry.icon}{@render icon?.(entry.icon)}{/if}<span class="navlink-text">{entry.label}</span>{@render badge?.(entry)}</a>
 {/snippet}
 
@@ -305,9 +303,9 @@
   {@render head?.(where)}
   {#each shown as group, gi}
     {#if foldable && group.label && where !== 'rail'}
-      <!-- The open state is read with (path, query) first, for the same
-           reason as a topbar trigger's aria-current below. -->
-      <details open={(path, query, isOpen(group, lead, chosen))}
+      <!-- The open state is handed (path, query, isActive), which it reads to
+           find the current page. -->
+      <details open={isOpen(group, lead, chosen, path, query, isActive)}
                ontoggle={event => choose(group, event.currentTarget.open)}>
         <summary class="navlist-label" id="{ids}-{where}-{gi}">{group.label}</summary>
         <ul class="navlist" aria-labelledby="{ids}-{where}-{gi}">
@@ -346,7 +344,7 @@
     <nav class="cluster" aria-label="Section">
       {#each section.tabs ?? [] as tab}
         <a class="navlink" href={tab.href} prefetch="hover"
-           aria-current={current(tab) ? 'page' : null}>{tab.label}</a>
+           aria-current={current(tab, path, query, isActive) ? 'page' : null}>{tab.label}</a>
       {/each}
       {#if section.action}
         <a class="btn primary" href={section.action.href} prefetch="hover">{section.action.label}</a>
@@ -369,9 +367,8 @@
        every group out. The section bar heads the Screen, because the bar is
        the nav's now.
 
-       The trigger's aria-current is drawn inside DropdownMenu and not in the
-       {#each} row's effect, so it reads (path, query) first or it is set once
-       at mount. -->
+       The trigger's aria-current is drawn inside DropdownMenu, so it names
+       (path, query, isActive) itself. -->
   <div class="shell" {class} {...$attributes}>
     <header class="topbar">
       <div class="cluster">
@@ -383,11 +380,11 @@
               <DropdownMenu>
                 {#snippet trigger()}
                   <button class="navlink" type="button"
-                          aria-current={(path, query, group.entries.some(current)) ? 'true' : null}
+                          aria-current={group.entries.some(e => current(e, path, query, isActive)) ? 'true' : null}
                   >{group.label} ▾</button>
                 {/snippet}
                 {#each group.entries as entry}
-                  <DropdownItem href={entry.href} prefetch="hover" aria-current={current(entry) ? 'page' : null}>
+                  <DropdownItem href={entry.href} prefetch="hover" aria-current={current(entry, path, query, isActive) ? 'page' : null}>
                     {entry.label}
                     {#snippet trailing()}{@render badge?.(entry)}{/snippet}
                   </DropdownItem>

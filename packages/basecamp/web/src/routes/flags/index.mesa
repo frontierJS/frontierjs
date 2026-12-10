@@ -247,8 +247,8 @@ title: Flags
   // emits — never a list retyped here.
   $: types = flags.fields?.type?.enum ?? ['boolean', 'variant']
   // An environment's name alone is ambiguous: every project has a production.
-  const named    = (projectId, name) => projectNames[projectId] ? `${projectNames[projectId]} / ${name}` : name
-  const envLabel = (o) => o.environment ? named(o.environment.projectId, o.environment.name) : o.environmentId
+  const named    = (projectId, name, projectNames) => projectNames[projectId] ? `${projectNames[projectId]} / ${name}` : name
+  const envLabel = (o, projectNames) => o.environment ? named(o.environment.projectId, o.environment.name, projectNames) : o.environmentId
   const ROW_COLUMNS = [
     { name: 'environment', label: 'Environment' },
     { name: 'state',       label: 'State' },
@@ -335,7 +335,7 @@ title: Flags
             <Table columns={ROW_COLUMNS} rows={detail[flag.id].overrides} striped hover={false}>
               {#snippet row(o)}
                 <tr>
-                  <td>{envLabel(o)}</td>
+                  <td>{envLabel(o, projectNames)}</td>
                   <td>
                     {#if o.isEnabled}
                       <Badge tone="success">on</Badge>
@@ -345,13 +345,13 @@ title: Flags
                   </td>
                   <td>
                     <Input id={`rollout-${flag.id}-${o.environmentId}`} label="" type="number" min="0" max="100"
-                           aria-label={`Rollout in ${envLabel(o)}`} style="--field-inline-size: 5rem"
+                           aria-label={`Rollout in ${envLabel(o, projectNames)}`} style="--field-inline-size: 5rem"
                            value={o.rollout} disabled={busy === flag.id}
                            onchange={(e) => change(flag, o, { rollout: Number(e.target.value) })} />
                   </td>
                   <td>
                     {#if flag.type === 'variant'}
-                      <Select id={`pin-${flag.id}-${o.environmentId}`} label="" aria-label={`Variant in ${envLabel(o)}`}
+                      <Select id={`pin-${flag.id}-${o.environmentId}`} label="" aria-label={`Variant in ${envLabel(o, projectNames)}`}
                               placeholder="By weight" value={o.variantKey ?? ''}
                               options={(detail[flag.id].variants ?? []).map(v => v.key)}
                               onchange={(e) => change(flag, o, { variantKey: e.target.value || null })} />
@@ -365,8 +365,8 @@ title: Flags
                       {o.isEnabled ? 'Force off' : 'Turn on'}
                     </Button>
                     <Button treatment="ghost" disabled={busy === flag.id}
-                            aria-label={`Clear the ${envLabel(o)} override on ${flag.key}`}
-                            data-confirm={`${envLabel(o)} falls back to the flag's default.`}
+                            aria-label={`Clear the ${envLabel(o, projectNames)} override on ${flag.key}`}
+                            data-confirm={`${envLabel(o, projectNames)} falls back to the flag's default.`}
                             data-confirm-title="Clear this override?" data-confirm-label="Clear" data-confirm-tone="warning"
                             onclick={() => clear(flag, o.environmentId)}>Clear</Button>
                   </td>
@@ -384,7 +384,7 @@ title: Flags
                       value={picked[flag.id] ?? ''}
                       options={envs
                         .filter(e => !(detail[flag.id].overrides ?? []).some(o => o.environmentId === e.id))
-                        .map(e => ({ value: e.id, label: named(e.projectId, e.name) }))}
+                        .map(e => ({ value: e.id, label: named(e.projectId, e.name, projectNames) }))}
                       onchange={(e) => picked = { ...picked, [flag.id]: e.target.value }} />
               <Button treatment="outlined" disabled={busy === flag.id || !picked[flag.id]}
                       onclick={() => override(flag, picked[flag.id], true)}>Turn on here</Button>

@@ -47,7 +47,7 @@
 
   const currentIdx = steps.findIndex(s => s.id === currentStep)
 
-  function statusOf(i) {
+  function statusOf(i, currentIdx) {
     if (i < currentIdx)   return 'complete'
     if (i === currentIdx) return 'active'
     return 'pending'
@@ -55,7 +55,7 @@
 
   function handleClick(step, i) {
     if (!clickable) return
-    if (statusOf(i) === 'pending') return   // can't skip forward
+    if (statusOf(i, currentIdx) === 'pending') return   // can't skip forward
     onStepClick?.(step.id)
   }
 </script>
@@ -67,7 +67,7 @@
   {...$attributes}
 >
   {#each steps as step, i (step.id)}
-    {@const status = statusOf(i)}
+    {@const status = statusOf(i, currentIdx)}
 
     <li
       class={cx('step', status === 'complete' && 'complete')}

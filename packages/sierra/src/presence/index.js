@@ -1,11 +1,11 @@
 /**
  * @frontierjs/sierra/presence — Presence API
  *
- * presence() returns a Sierra signal whose value is:
- *   { members, others, self, count }
- *
- * In Mesa components, `const members = presence(...)` compiles to a reactive
- * const — template reads members.count, members.others etc. stay reactive.
+ * presence() returns a handle whose getters `members`, `others`, `self` and
+ * `count` read the roster, plus `subscribe`, `updateMeta` and `leave`. There is
+ * no `get()` and no `set()`: a template re-runs on a path it reads, so live
+ * state behind a method would be read once, and the roster is the server's to
+ * write.
  *
  * WHAT THE SERVER ACTUALLY DOES, because this module spoke to a client that
  * did not exist for its whole life (`FJS-811`):
@@ -41,7 +41,7 @@ function normalizeMember(raw) {
   }
 }
 
-// Build the enriched snapshot that is the signal value
+// Build the snapshot the handle's getters read
 function buildSnapshot(memberList, connectionId) {
   const self   = connectionId
     ? (memberList.find(m => m.connectionId === connectionId) ?? null)
@@ -86,20 +86,34 @@ export function _resetPresenceHolders() {
   _holders.clear()
 }
 
+/**
+ * @typedef {{ connectionId: string, userId: string, joinedAt: Date, meta: Record<string, any> }} PresenceMember
+ * @typedef {{ members: PresenceMember[], others: PresenceMember[], self: PresenceMember | null, count: number }} PresenceSnapshot
+ * @typedef {object} PresenceHandle
+ * @property {PresenceMember[]} members      every connection on the channel, this one included
+ * @property {PresenceMember[]} others       every member but this connection
+ * @property {PresenceMember | null} self    this connection, once the server's first sync names it
+ * @property {number} count
+ * @property {(fn: (snapshot: PresenceSnapshot) => void) => () => void} subscribe  called now and on every change
+ * @property {(meta: Record<string, unknown>, opts?: { debounce?: number }) => void} updateMeta
+ * @property {() => void} leave
+ */
+
 // ── presence() ───────────────────────────────────────────────────────────────
 
 /**
  * Register interest in presence for a channel.
  *
- * Returns a Sierra signal. In a Mesa component script:
- *   const members = presence('workspace:42', { meta: { name: user.name } })
+ * In a Mesa component script:
+ *   var members = presence('workspace:42', { meta: { name: user.name } })
  *
- * Template access (auto-reactive via Mesa's reactive const):
+ * Each getter is a tracked read, so a template path through one re-runs:
  *   {members.count}
  *   {#each members.others as m}{m.meta.name}{/each}
  *
  * @param {string} channelId
  * @param {{ meta?: Record<string, unknown> }} [options]
+ * @returns {PresenceHandle}
  */
 export function presence(channelId, options = {}) {
   const client = getClient()
@@ -242,10 +256,13 @@ export function presence(channelId, options = {}) {
 
   onDestroy(leave)
 
-  // ── Expose as enriched signal with updateMeta / leave ────────────────────
-
-  sig.updateMeta = updateMeta
-  sig.leave      = leave
-
-  return sig
+  return {
+    get members() { return sig.get().members },
+    get others()  { return sig.get().others },
+    get self()    { return sig.get().self },
+    get count()   { return sig.get().count },
+    subscribe: sig.subscribe,
+    updateMeta,
+    leave,
+  }
 }

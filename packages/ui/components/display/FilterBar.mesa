@@ -111,7 +111,7 @@
   const keyOf = (f) => f.queryKey ?? f.name
 
   /** What this column currently filters by, unwrapped from its operator. */
-  function current(f) {
+  function current(f, held) {
     const at = held?.[keyOf(f)]
     if (at === undefined || emptyTestOf(at)) return undefined
     if (f.kind === 'range') return { gte: at.gte, lte: at.lte }
@@ -166,22 +166,22 @@
   }
 
   /** …and back, for showing it. A bare day (a URL typed by hand) shows as is. */
-  function instantToDay(at) {
+  function instantToDay(at, zone) {
     if (at === undefined || at === null || at === '') return ''
     if (!String(at).includes('T')) return String(at)
     const ms = Date.parse(at)
     return Number.isNaN(ms) ? '' : plainDateIn(ms, zone)
   }
 
-  const showBound  = (f, key) => isInstant(f) ? instantToDay(current(f)?.[key]) : (current(f)?.[key] ?? '')
+  const showBound  = (f, key, held, zone) => isInstant(f) ? instantToDay(current(f, held)?.[key], zone) : (current(f, held)?.[key] ?? '')
   const writeBound = (f, key, text) =>
-    write(f, { ...current(f), [key]: isInstant(f) ? dayToInstant(text, key) : text })
+    write(f, { ...current(f, held), [key]: isInstant(f) ? dayToInstant(text, key) : text })
 
   /** A day range's bounds as `DayRangeFilter` holds them — days, an empty test, or nothing. */
-  function days(f) {
-    if (askedOf(f)) return emptyTest(askedOf(f))
-    const gte = showBound(f, 'gte') || undefined
-    const lte = showBound(f, 'lte') || undefined
+  function days(f, held, zone) {
+    if (askedOf(f, held)) return emptyTest(askedOf(f, held))
+    const gte = showBound(f, 'gte', held, zone) || undefined
+    const lte = showBound(f, 'lte', held, zone) || undefined
     return gte || lte ? { gte, lte } : undefined
   }
   // A relative day stays a token until `tethered()` builds the request (`FJS-D1601`).
@@ -196,7 +196,7 @@
   // to `write()` is *clear*; a hand-typed `?dueAt=null` in the query reads as
   // *Empty* all the same.
   const isEmptyTest = (v) => v !== null && !!emptyTestOf(v)
-  const askedOf     = (f) => emptyTestOf(held?.[keyOf(f)])
+  const askedOf     = (f, held) => emptyTestOf(held?.[keyOf(f)])
 
   // A text, number or set control on an optional column carries an operator
   // menu asking *is empty* and *has value* (`FJS-D1595`). Through a to-many
@@ -216,8 +216,8 @@
     write(f, op === 'value' ? undefined : emptyTest(op, { blank: f.kind === 'text' || f.rule?.type === 'string' }))
 
   /** Is anything filtered at all? Drives the clear-all affordance. */
-  const isSet  = (f) => !!askedOf(f) || current(f) !== undefined
-  const active = searching !== '' || offered.some(isSet)
+  const isSet  = (f, held) => !!askedOf(f, held) || current(f, held) !== undefined
+  const active = searching !== '' || offered.some(f => isSet(f, held))
 
   // ── The bar holds a few, the rest are added ──────────────────────────────
   //
@@ -227,12 +227,12 @@
   const INLINE  = 3
   let added     = []
   const inline  = offered.slice(0, INLINE)
-  const chips   = offered.slice(INLINE).filter(f => added.includes(f.name) || isSet(f))
-  const addable = offered.slice(INLINE).filter(f => !added.includes(f.name) && !isSet(f))
+  const chips   = offered.slice(INLINE).filter(f => added.includes(f.name) || isSet(f, held))
+  const addable = offered.slice(INLINE).filter(f => !added.includes(f.name) && !isSet(f, held))
 
   function remove(f) {
     added = added.filter(n => n !== f.name)
-    if (isSet(f)) write(f, undefined)
+    if (isSet(f, held)) write(f, undefined)
   }
 
   /**
@@ -316,7 +316,7 @@
   function seed() {
     for (const f of filters) {
       if (!f.op || !f.optionsFor || options?.[f.name]?.length) continue
-      f.optionsFor({ record: { [f.name]: current(f) } }).then(r => learn(f, r?.options))
+      f.optionsFor({ record: { [f.name]: current(f, held) } }).then(r => learn(f, r?.options))
     }
   }
   seed()
@@ -328,7 +328,7 @@
   }
 
   /** The page's rows, a fetched column's, or the enum's own members. */
-  function choicesFor(f) {
+  function choicesFor(f, options, fetched) {
     if (options?.[f.name]?.length) return options[f.name]
     return fetched[f.name] ?? f.rule?.options ?? f.rule?.enum ?? []
   }
@@ -339,7 +339,7 @@
    * `"1"`, which the Data boundary may refuse where it takes `1`.
    */
   function backToValues(f, picked) {
-    const offered = choicesFor(f)
+    const offered = choicesFor(f, options, fetched)
     return (picked ?? []).map(p => offered.find(o => String(o.value) === String(p))?.value ?? p)
   }
 
@@ -354,14 +354,14 @@
     && Array.isArray(f.rule?.enum) && f.rule.enum.length <= CHIP_LIMIT
 
   /** The members as `{ value, label }` — `rule.options` once labels are normalized, bare strings before. */
-  const chipsFor = (f) => choicesFor(f).map(o => (o && typeof o === 'object' ? o : { value: o, label: o }))
+  const chipsFor = (f, options, fetched) => choicesFor(f, options, fetched).map(o => (o && typeof o === 'object' ? o : { value: o, label: o }))
 
   /** A hand-typed URL may hold one member as a string rather than a list. */
-  const picked = (f) => [].concat(current(f) ?? []).map(String)
+  const picked = (f, held) => [].concat(current(f, held) ?? []).map(String)
 
   function toggle(f, v) {
-    const on = picked(f).includes(String(v))
-    write(f, backToValues(f, on ? picked(f).filter(p => p !== String(v)) : [...picked(f), v]))
+    const on = picked(f, held).includes(String(v))
+    write(f, backToValues(f, on ? picked(f, held).filter(p => p !== String(v)) : [...picked(f, held), v]))
   }
 
   // The query holds a boolean, or a string off a hand-typed URL, so each
@@ -383,16 +383,16 @@
   {#if entryFor(f)}
     {@const Custom = entryFor(f).component}
     <Custom {...(entryFor(f).props ?? defaultFilterProps)({
-      value: current(f), onvalue: (v) => write(f, v), column: f, options: choicesFor(f),
+      value: current(f, held), onvalue: (v) => write(f, v), column: f, options: choicesFor(f, options, fetched),
     })} />
   {:else if chipped(f)}
     <span class="filter-range" role="group" aria-label={f.label}>
       <span class="text-muted" aria-hidden="true">{f.label}</span>
-      {#each chipsFor(f) as c}
+      {#each chipsFor(f, options, fetched) as c}
         <Button
           treatment="outlined"
           size="sm"
-          aria-pressed={String(picked(f).includes(String(c.value)))}
+          aria-pressed={String(picked(f, held).includes(String(c.value)))}
           onclick={() => toggle(f, c.value)}
         >{c.label}</Button>
       {/each}
@@ -400,8 +400,8 @@
   {:else if f.kind === 'set'}
     <MultiSelect
       multiple
-      value={current(f) ?? []}
-      options={choicesFor(f)}
+      value={current(f, held) ?? []}
+      options={choicesFor(f, options, fetched)}
       asyncOptions={askFor(f) || undefined}
       placeholder={f.label}
       aria-label={f.label}
@@ -414,7 +414,7 @@
       <RadioGroup
         layout="segmented"
         items={EITHER}
-        value={current(f) === undefined || current(f) === null ? 'any' : String(current(f))}
+        value={current(f, held) === undefined || current(f, held) === null ? 'any' : String(current(f, held))}
         aria-label={f.label}
         onchange={(v) => write(f, v === 'any' ? undefined : v === 'true')}
       />
@@ -425,7 +425,7 @@
       <RadioGroup
         layout="segmented"
         items={EMPTINESS}
-        value={askedOf(f) ?? 'any'}
+        value={askedOf(f, held) ?? 'any'}
         aria-label={f.label}
         onchange={(v) => write(f, v === 'any' ? undefined : emptyTest(v))}
       />
@@ -433,16 +433,16 @@
   {:else if f.kind === 'range' && f.display === 'money'}
     <RangeInput
       label={f.label}
-      value={current(f)}
+      value={current(f, held)}
       show={showMinor(f)}
       read={readMinor(f)}
       data-currency={moneyCode(f)}
       onvalue={(next) => write(f, next)}
     />
   {:else if f.kind === 'range' && rangeType(f) === 'number'}
-    <RangeInput label={f.label} value={current(f)} onvalue={(next) => write(f, next)} />
+    <RangeInput label={f.label} value={current(f, held)} onvalue={(next) => write(f, next)} />
   {:else if f.kind === 'range' && rangeType(f) === 'date'}
-    <DayRangeFilter label={f.label} nullable={!!f.rule?.nullable} value={days(f)} onvalue={(next) => writeDays(f, next)} />
+    <DayRangeFilter label={f.label} nullable={!!f.rule?.nullable} value={days(f, held, zone)} onvalue={(next) => writeDays(f, next)} />
   {:else if f.kind === 'range'}
     <span class="filter-range">
       <!-- A time box draws its own format where a placeholder would be, so
@@ -451,14 +451,14 @@
       <span class="text-muted" aria-hidden="true">{f.label}</span>
       <Input
         type="time"
-        value={showBound(f, 'gte')}
+        value={showBound(f, 'gte', held, zone)}
         placeholder={f.label + ' from'}
         aria-label={f.label + ' from'}
         oninput={(e) => writeBound(f, 'gte', e.target.value)}
       />
       <Input
         type="time"
-        value={showBound(f, 'lte')}
+        value={showBound(f, 'lte', held, zone)}
         placeholder={f.label + ' to'}
         aria-label={f.label + ' to'}
         oninput={(e) => writeBound(f, 'lte', e.target.value)}
@@ -466,7 +466,7 @@
     </span>
   {:else}
     <Input
-      value={current(f) ?? ''}
+      value={current(f, held) ?? ''}
       placeholder={f.label}
       aria-label={f.label}
       oninput={(e) => write(f, e.target.value)}
@@ -478,14 +478,14 @@
   {#if askable(f)}
     <span class="filter-range">
       <Select
-        value={askedOf(f) ?? 'value'}
+        value={askedOf(f, held) ?? 'value'}
         options={opsFor(f)}
         placeholder=""
         aria-label={f.label + ': ' + ASKED[f.kind] + ', is empty or has value'}
         style="--field-inline-size: auto"
         oninput={(e) => writeAsked(f, e.target.value)}
       />
-      {#if !askedOf(f)}{@render control(f)}{/if}
+      {#if !askedOf(f, held)}{@render control(f)}{/if}
     </span>
   {:else}
     {@render control(f)}

@@ -3,12 +3,12 @@
  * @param {(row: any) => unknown} [keyOf] the row's identity; `row.id` when omitted
  */
 export function createSelection(keyOf?: (row: any) => unknown): {
-    has: (row: any) => any;
+    has: (row: any, keys: any) => boolean;
     toggle: (row: any) => void;
     set: (rows: any, on?: boolean) => void;
     clear: () => void;
     retain: (rows: any) => void;
-    stateOf: (rows: any) => "none" | "all" | "some";
+    stateOf: (rows: any, keys: any) => "none" | "all" | "some";
     readonly count: any;
     readonly keys: any[];
 };

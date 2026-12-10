@@ -35,7 +35,7 @@
  * come too late, which is why the DOM builder makes its own at build time.
  */
 
-import { xNode, Q, PRESERVE_WHITESPACE, contentFallback, writtenOnce, liveBinding, bindingKey, hydrationSite, dynamicElementBlock, LOC_ATTR } from '../compiler.js'
+import { xNode, Q, PRESERVE_WHITESPACE, CHEAP_PROP, contentFallback, liveBinding, bindingKey, hydrationSite, dynamicElementBlock, LOC_ATTR } from '../compiler.js'
 import { htmlEntitiesToText } from '../entities.js'
 import { eachNode } from '../ir.js'
 import { esc, attrs as attrString, VOID } from '../runtime-server.js'
@@ -362,7 +362,7 @@ export function buildHost(ctx, t) {
   const scope = !t.paintsCss ? null : string ? ctx.css?.id : ir.styles?.scope
   const styled = !!ctx.css?.active?.()
 
-  const seq = { el: 0, t: 0, m: 0, s: 0, arr: 0, id: 0 }
+  const seq = { el: 0, t: 0, m: 0, s: 0, arr: 0, id: 0, prop: 0 }
   // A hydratable render's markers (FJS-D2286) are written by the flagged string
   // mode alone, so an unflagged render keeps its bytes (FJS-D2176). `idVar`
   // names the structural id of whatever instance or row the code being
@@ -371,7 +371,6 @@ export function buildHost(ctx, t) {
   let idVar = '$$id0'
   const withId = (name, fn) => { const outer = idVar; idVar = name; try { fn() } finally { idVar = outer } }
   const keyOf36 = (n) => q1(bindingKey(n.start))
-  const opaque = ctx.analysis?.opaqueValues
   const lines = []
   // The string mode gathers a run of static text and holes and writes it as
   // ONE push — a template literal, or a plain string when nothing is live.
@@ -522,7 +521,7 @@ export function buildHost(ctx, t) {
     // The DOM path's order, which decides where happy-dom serializes each
     // attribute: the template's static attributes with `class` last, then
     // the live pieces in source order, where a run of consecutive live
-    // attributes writes its once-written members first (`writtenOnce`). The
+    // attributes writes its once-written members first (the rule's `live`). The
     // scope class is on an element with a static class, or on every one of a
     // styled component.
     const statics = [], pieces = []
@@ -530,7 +529,7 @@ export function buildHost(ctx, t) {
     for (const a of n.attrs) {
       if (typeof a.value === 'object') {
         dep(a.value.expr)
-        pieces.push({ at: a.at, plain: a.value.kind !== 'spread', entry: [a.value.kind === 'spread' ? '...' : a.name, a.value.expr.code] })
+        pieces.push({ at: a.at, plain: a.value.kind !== 'spread', entry: [a.value.kind === 'spread' ? '...' : a.name, a.value.expr.code], live: a.value.expr.live })
       } else if (a.name === 'class') cls = [a.name, htmlEntitiesToText(a.value)]
       // A literal style never reaches the DOM path's template (FJS-D1464): it
       // is the first write after the template, so it serializes after every
@@ -546,12 +545,12 @@ export function buildHost(ctx, t) {
       statics.push([LOC_ATTR, read ? { code: `$$host.stampAt(() => [${read.box}, ${read.key}]) ?? ${q1(at)}` } : at])
     }
     if (cls) statics.push(cls)
-    for (const st of n.styles) { dep(st.expr); pieces.push({ at: st.at, entry: [`style:${st.prop}`, st.expr.code] }) }
-    for (const c of n.classes) { dep(c.expr); pieces.push({ at: c.at, entry: [`class:${c.name}`, `!!(${c.expr.code})`] }) }
+    for (const st of n.styles) { dep(st.expr); pieces.push({ at: st.at, entry: [`style:${st.prop}`, st.expr.code], live: st.expr.live }) }
+    for (const c of n.classes) { dep(c.expr); pieces.push({ at: c.at, entry: [`class:${c.name}`, `!!(${c.expr.code})`], live: c.expr.live }) }
     pieces.sort((a, b) => a.at - b.at)
     const lives = []
     let run = []
-    const once = (p) => writtenOnce(p.entry[1], ctx.analysis?.opaqueValues)
+    const once = (p) => !p.live
     const endRun = () => { lives.push(...run.filter(once), ...run.filter((p) => !once(p))); run = [] }
     for (const p of pieces) {
       if (p.plain && p.entry[0] !== 'class') run.push(p)
@@ -575,7 +574,7 @@ export function buildHost(ctx, t) {
       push(ind + 1, '</'); hole(ind + 1, dyn); push(ind + 1, '>')
       line(ind, '}')
     } else if (!VOID.has(n.tag)) { emitChildren(n.children, '$$out', ind); push(ind, `</${n.tag}>`) }
-    if (pieces.some((p) => !writtenOnce(p.entry[1], opaque)) || n.handlers.length || n.binds.length || n.attachments.length || n.ref) {
+    if (pieces.some((p) => !once(p)) || n.handlers.length || n.binds.length || n.attachments.length || n.ref) {
       const key = liveBinding(ctx, n.start)
       if (hyd) hole(ind, `$$host.mark(${idVar}, ${q1(key)})`)
     }
@@ -764,7 +763,7 @@ export function buildHost(ctx, t) {
       return { ...p, value }
     })
     if (string) {
-      if (parts.some((p) => p.kind === 'binding' && !writtenOnce(p.expr.code, ctx.analysis?.opaqueValues))) liveBinding(ctx, n.start)
+      if (parts.some((p) => p.kind === 'binding' && p.expr.live)) liveBinding(ctx, n.start)
       for (const p of parts) {
         if (p.kind !== 'static') { dep(p.expr); hole(ind, `$$host.esc(${p.expr.code})`); continue }
         push(ind, esc(htmlEntitiesToText(p.value)))
@@ -962,6 +961,21 @@ export function buildHost(ctx, t) {
       dep(p.value.expr)
       return p.value.expr.code
     })
+    const live = !string && (n.spreads.length || n.props.some((p) => typeof p.value === 'object'))
+    // Each prop on its own memo, as on the DOM path: inline in the push,
+    // `{fmt('k')}` re-ran on a sibling's trigger and a callback prop reached
+    // the child as a new function on every push.
+    if (live) n.props.forEach((p, i) => {
+      if (typeof p.value !== 'object' || CHEAP_PROP.test(values[i])) return
+      const memo = `$$prop${seq.prop++}`
+      if (!p.value.expr.live) {
+        line(ind, `const ${memo} = ${values[i]};`)
+        values[i] = memo
+        return
+      }
+      line(ind, `const ${memo} = $$runtime.trackDerived(() => (${values[i]}));`)
+      values[i] = `$$runtime.get(${memo})`
+    })
     const props = n.props.map((p, i) => `${keyOf(p.name)}: ${values[i]}`)
     // Spreads first and the written props last, so a written prop wins, as
     // on the DOM path.
@@ -999,7 +1013,6 @@ export function buildHost(ctx, t) {
     }
     // The child's registry is found by its anchor, so every call below needs
     // it registered first; the order is the DOM path's.
-    const live = n.spreads.length || n.props.some((p) => typeof p.value === 'object')
     if (live || n.binds.length || n.ref) line(ind, `$$runtime.registerComponentAnchor(${m});`)
     for (const b of n.binds) line(ind, `$$runtime.bindProp(${m}, ${q1(b.name)}, (v) => ${b.setter}(v));`)
     if (n.ref) line(ind, `${n.ref}($$runtime.componentApi(${m}));`)

@@ -56,8 +56,6 @@ title: Payroll
   ]
 
   const list = payRuns.tethered({ directives: { orderBy: '-periodEnd' } })
-  const rows = () => list.rows
-
   $: (session.level, prefs.dense, prefs.currency)
 
   let error  = null
@@ -75,7 +73,7 @@ title: Payroll
 
   /** What this caller may ask for on this row, off the schema. `calculate` and
    *  `pay` are `@system` and are never in this list. */
-  const movesFor = (r) => payRuns.transitions(r, session.level).filter(m => m.allowed)
+  const movesFor = (r, level) => payRuns.transitions(r, level).filter(m => m.allowed)
 
   async function run(r, method, said) {
     busy = r.id
@@ -130,7 +128,7 @@ title: Payroll
 
 {#if error || list.error}<Alert tone="danger" id="r-error">{error ?? list.error.message}</Alert>{/if}
 
-<Table {columns} rows={rows()} striped hover compact={prefs.dense}>
+<Table {columns} rows={list.rows} striped hover compact={prefs.dense}>
   {#snippet row(r)}
     <tr data-run={r.id} data-reference={r.reference}>
       <td><a href={'/payroll/' + r.id + '/'} data-open><Mono size="xs">{r.reference}</Mono></a></td>
@@ -160,7 +158,7 @@ title: Payroll
           {/if}
 
           <!-- …and whatever the schema says this caller may ask for. -->
-          {#each movesFor(r) as m}
+          {#each movesFor(r, session.level) as m}
             {#if m.name === 'revert'}
               <Button treatment="ghost" tone="danger" data-move="revert" disabled={busy === r.id}
                       onclick={() => revert(r)}>Revert</Button>

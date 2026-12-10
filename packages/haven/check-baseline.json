@@ -4,7 +4,6 @@
   "prose-assembled": 1,
   "allow": {
     "detail-read-dead:web/src/components/Booth.mesa": "A member's nick, read once to sign a figure. FJS-D1451 rules a rename out at the post, so nothing writes the column again, and the members service publishes on no channel, so a watch would hear nothing.",
-    "detail-read-dead:web/src/components/Crier.mesa": "A member's nick, read once to sign a figure. FJS-D1451 rules a rename out at the post, so nothing writes the column again, and the members service publishes on no channel, so a watch would hear nothing.",
     "detail-read-dead:web/src/components/Notices.mesa": "A member's nick, read once to sign a notice. FJS-D1451 rules a rename out at the post, so nothing writes the column again, and the members service publishes on no channel, so a watch would hear nothing.",
     "detail-read-dead:web/src/components/Scores.mesa": "A member's nick, read once to sign a score. FJS-D1451 rules a rename out at the post, so nothing writes the column again, and the members service publishes on no channel, so a watch would hear nothing.",
     "service-as-system:api/src/services/barkeep.service.ts": "Correct: Miss is @@gate(8), written by the system alone, and ask() is the one writer. The count it answers is every unanswered question on purpose — the barkeep says how many have gone unanswered, not how many were the caller's.",

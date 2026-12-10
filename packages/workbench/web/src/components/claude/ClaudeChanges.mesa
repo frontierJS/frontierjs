@@ -22,7 +22,7 @@
     { name: 'scope', label: 'Scope / project' }, { name: 'keys', label: 'Keys' }, { name: 'undo', label: 'Undo', hideLabel: true },
   ]
 
-  const undo = (r) => [{
+  const undo = (r, home) => [{
     id: `claude-undo-${r.id}`, label: 'Undo', aria: `Undo ${r.action} ${tilde(r.target, home)}`,
     run: () => claude.service.invoke('undo', null, { id: r.id }),
   }]
@@ -49,7 +49,7 @@
           {#if r.undoneAt}
             <span class="text-sm text-muted" title={at(r.undoneAt)}>undone {ago(r.undoneAt)}</span>
           {:else if r.undoable}
-            <ClaudeActions actions={undo(r)} {onwrote} />
+            <ClaudeActions actions={undo(r, home)} {onwrote} />
           {:else}
             <span class="text-sm text-muted">not undoable</span>
           {/if}

@@ -38,8 +38,6 @@ title: Plans
   ]
 
   const list = plans.tethered({ directives: { orderBy: 'code' } })
-  const rows = () => list.rows
-
   $: (session.level, prefs.dense, prefs.currency)
 
   let error   = null
@@ -67,7 +65,7 @@ title: Plans
 
 {#if error || list.error}<Alert tone="danger" id="p-error">{error ?? list.error.message}</Alert>{/if}
 
-<Table {columns} rows={rows()} striped hover compact={prefs.dense}>
+<Table {columns} rows={list.rows} striped hover compact={prefs.dense}>
   {#snippet row(p)}
     <tr data-plan={p.id} data-code={p.code}>
       <td><Mono size="xs">{p.code}</Mono></td>

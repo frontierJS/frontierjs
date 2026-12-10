@@ -113,7 +113,7 @@ title: Dashboard
 
   $.onDestroy(() => { unwatch?.(); row?.release() })
 
-  const specFor = (kind) => kinds.find(k => k.kind === kind) ?? null
+  const specFor = (kind, kinds) => kinds.find(k => k.kind === kind) ?? null
 
   async function openPicker() {
     adding = !adding
@@ -260,7 +260,7 @@ title: Dashboard
   let repoint = {}      // tileId → the chosen subject id
 
   async function repointTile(tile) {
-    const spec = specFor(tile.kind)
+    const spec = specFor(tile.kind, kinds)
     const to   = repoint[tile.id] || null
     error = null; busy = tile.id
     try {
@@ -404,7 +404,7 @@ title: Dashboard
          style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-md, 1rem)">
       {#each board.tiles as tile}
         <div style={`grid-column: span ${Math.min(tile.cols ?? 1, 3)}`}>
-          <Tile tile={tile} spec={specFor(tile.kind)} editing={editing}
+          <Tile tile={tile} spec={specFor(tile.kind, kinds)} editing={editing}
                   onremove={() => removeTile(tile)}
                   onresize={(n) => resizeTile(tile, n)}
                   onmove={(d) => moveTile(tile, d)} />
@@ -412,10 +412,10 @@ title: Dashboard
             <div class="cluster" data-repoint={tile.id}>
               <Select id={`repoint-${tile.id}`} label="" aria-label="Point this tile at"
                       value={repoint[tile.id] ?? ''}
-                      placeholder={specFor(tile.kind)?.required ? 'Pick one' : 'Everything in this workspace'}
-                      options={specFor(tile.kind)?.subject === 'server' ? serverOptions : appOptions}
+                      placeholder={specFor(tile.kind, kinds)?.required ? 'Pick one' : 'Everything in this workspace'}
+                      options={specFor(tile.kind, kinds)?.subject === 'server' ? serverOptions : appOptions}
                       onchange={(e) => repoint = { ...repoint, [tile.id]: e.target.value }} />
-              <Button treatment="outlined" disabled={busy === tile.id || (specFor(tile.kind)?.required && !repoint[tile.id])}
+              <Button treatment="outlined" disabled={busy === tile.id || (specFor(tile.kind, kinds)?.required && !repoint[tile.id])}
                       onclick={() => repointTile(tile)}>Re-point</Button>
             </div>
           {/if}

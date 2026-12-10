@@ -14,8 +14,10 @@ import { describe, it, expect } from 'vitest'
 import * as acorn from 'acorn'
 import { compile } from '../src/compiler.js'
 
+// Each const is a derived over the reactive `list`: a const that is a function
+// literal is a value with no triggers (`FJS-D2389`), so it is never in a cycle.
 async function emit(script) {
-  const ctx = await compile(`<script>\n${script}\n</script><b>x</b>`, {
+  const ctx = await compile(`<script>\nlet list = [1]\n${script}\n</script><b>x</b>`, {
     filename: 'Shadow.mesa',
     warning: () => {}
   })
@@ -25,20 +27,20 @@ async function emit(script) {
 
 describe('an arrow parameter named like a top-level const', () => {
   it('is not an edge to that const', async () => {
-    expect(await emit('const across = (bar, e) => bar + e\nconst bar = (el) => across(el, 1)')).toEqual([])
+    expect(await emit('const across = list.map((bar, e) => bar + e)\nconst bar = list.map((el) => across[el])')).toEqual([])
   })
 
   it('a destructured and a defaulted parameter are bindings too', async () => {
-    expect(await emit('const a = ({ x: bar }, [baz] = []) => bar + baz\nconst bar = (el) => a(el)\nconst baz = (el) => a(el)')).toEqual([])
+    expect(await emit('const a = list.map(({ x: bar }, [baz] = []) => bar + baz)\nconst bar = list.map((el) => a[el])\nconst baz = list.map((el) => a[el])')).toEqual([])
   })
 
   it('a real cycle is still refused', async () => {
-    const errors = await emit('const a = () => b()\nconst b = () => a()')
+    const errors = await emit('const a = list.map(() => b)\nconst b = list.map(() => a)')
     expect(errors.some((e) => e.includes('Circular dependency'))).toBe(true)
   })
 
   it('a read of the const outside the parameter list is still an edge', async () => {
-    const errors = await emit('const a = (x) => b(x)\nconst b = (bar) => bar + a(1)')
+    const errors = await emit('const a = list.map((x) => b[x])\nconst b = list.map((bar) => bar + a[0])')
     expect(errors.some((e) => e.includes('Circular dependency'))).toBe(true)
   })
 })

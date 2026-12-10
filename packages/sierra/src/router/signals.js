@@ -36,9 +36,9 @@
  * A module-level signal is only reactive in a template if the consuming build
  * names it in an `externalSignals` map — in another package, by hand — and the
  * map is gone (`FJS-060`). `page`, `status` and `theme` are plain objects a
- * component watches with `$:`. The one caller left is `presence(channelId)`,
- * which returns a signal from a function call: no map could ever have described
- * that, and the caller holds the object rather than importing a name.
+ *  component watches with `$:`. The one caller left is `presence(channelId)`,
+ * which keeps its roster in one behind the getters of the handle it returns:
+ * a template reads a property path, never this `get()`.
  * `test/no-module-signals.test.js` is what keeps it that way.
  */
 

@@ -175,9 +175,9 @@
   $.onDestroy(verbs.add({ word: 'stops', help: '/stops', run: list }))
 
   /** The cells a stop marks on the art: each reach's own cell, in the view. */
-  const marked = (stop, v) => !stop ? [] : stop.reaches
+  const marked = (stop, v, st) => !stop ? [] : stop.reaches
     .filter((r) => r.x >= v.x && r.y >= v.y && r.x < v.x + v.w && r.y < v.y + v.h)
-    .map((r) => ({ key: `${r.x},${r.y}`, x: r.x - v.x, y: r.y - v.y, ch: stage.look(r.x, r.y, Date.now()).ch }))
+    .map((r) => ({ key: `${r.x},${r.y}`, x: r.x - v.x, y: r.y - v.y, ch: st.look(r.x, r.y, Date.now()).ch }))
 
   $.onDestroy(verbs.add({
     key: 'Tab',
@@ -203,7 +203,7 @@
   }))
 </script>
 
-{#each marked(going ?? (named && named.list[named.i]), view) as c (c.key)}
+{#each marked(going ?? (named && named.list[named.i]), view, stage) as c (c.key)}
   <p {@attach at(c.x, c.y, 9)} {@attach tint(MARK.ink, MARK.ground)}>{c.ch}</p>
 {/each}
 

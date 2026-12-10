@@ -48,17 +48,17 @@
   const ctl = new AbortController()
   $.onDestroy(() => ctl.abort())
 
-  function pull() {
+  function pull(signal) {
     asked = Date.now()
     offset = 0
     state = 'loading'
-    barActivity({ signal: ctl.signal })
+    barActivity({ signal })
       .then((r) => { if (r === null) { state = 'off'; return } rows = r; state = 'ready' })
-      .catch((e) => { if (ctl.signal.aborted) return; failed = e.message; state = 'failed' })
+      .catch((e) => { if (signal.aborted) return; failed = e.message; state = 'failed' })
   }
 
   $: sitting = !!me && stools.some((s) => s.x === me.x && s.y === me.y)
-  $: { if (sitting && Date.now() - asked > CACHE_MS) pull() }
+  $: { if (sitting && Date.now() - asked > CACHE_MS) pull(ctl.signal) }
   // A failure is not kept: standing up forgets it, so the next sitting asks again.
   $: { if (!sitting && state === 'failed') asked = 0 }
 

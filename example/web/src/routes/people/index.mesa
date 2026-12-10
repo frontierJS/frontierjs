@@ -51,8 +51,6 @@ title: People
   ]
 
   const list = employees.tethered({ directives: { orderBy: 'reference' } })
-  const rows = () => list.rows
-
   $: (session.level, prefs.dense, prefs.currency)
 
   let error = null
@@ -98,7 +96,7 @@ title: People
 
 {#if error || list.error}<Alert tone="danger" id="p-error">{error ?? list.error.message}</Alert>{/if}
 
-<Table {columns} rows={rows()} striped hover compact={prefs.dense}>
+<Table {columns} rows={list.rows} striped hover compact={prefs.dense}>
   {#snippet row(e)}
     <tr data-employee={e.id} data-reference={e.reference}>
       <td><a href={'/people/' + e.id + '/'} data-open><Mono size="xs">{e.reference}</Mono></a></td>

@@ -2,37 +2,66 @@
 /** Test seam — a suite that boots several times must not inherit a count. */
 export function _resetPresenceHolders(): void;
 /**
+ * @typedef {{ connectionId: string, userId: string, joinedAt: Date, meta: Record<string, any> }} PresenceMember
+ * @typedef {{ members: PresenceMember[], others: PresenceMember[], self: PresenceMember | null, count: number }} PresenceSnapshot
+ * @typedef {object} PresenceHandle
+ * @property {PresenceMember[]} members      every connection on the channel, this one included
+ * @property {PresenceMember[]} others       every member but this connection
+ * @property {PresenceMember | null} self    this connection, once the server's first sync names it
+ * @property {number} count
+ * @property {(fn: (snapshot: PresenceSnapshot) => void) => () => void} subscribe  called now and on every change
+ * @property {(meta: Record<string, unknown>, opts?: { debounce?: number }) => void} updateMeta
+ * @property {() => void} leave
+ */
+/**
  * Register interest in presence for a channel.
  *
- * Returns a Sierra signal. In a Mesa component script:
- *   const members = presence('workspace:42', { meta: { name: user.name } })
+ * In a Mesa component script:
+ *   var members = presence('workspace:42', { meta: { name: user.name } })
  *
- * Template access (auto-reactive via Mesa's reactive const):
+ * Each getter is a tracked read, so a template path through one re-runs:
  *   {members.count}
  *   {#each members.others as m}{m.meta.name}{/each}
  *
  * @param {string} channelId
  * @param {{ meta?: Record<string, unknown> }} [options]
+ * @returns {PresenceHandle}
  */
 export function presence(channelId: string, options?: {
     meta?: Record<string, unknown>;
-}): {
-    get(): {
-        members: any;
-        others: any;
-        self: any;
-        count: any;
-    };
-    set(v: {
-        members: any;
-        others: any;
-        self: any;
-        count: any;
-    }): void;
-    subscribe(fn: (v: {
-        members: any;
-        others: any;
-        self: any;
-        count: any;
-    }) => void): () => void;
+}): PresenceHandle;
+export type PresenceMember = {
+    connectionId: string;
+    userId: string;
+    joinedAt: Date;
+    meta: Record<string, any>;
+};
+export type PresenceSnapshot = {
+    members: PresenceMember[];
+    others: PresenceMember[];
+    self: PresenceMember | null;
+    count: number;
+};
+export type PresenceHandle = {
+    /**
+     * every connection on the channel, this one included
+     */
+    members: PresenceMember[];
+    /**
+     * every member but this connection
+     */
+    others: PresenceMember[];
+    /**
+     * this connection, once the server's first sync names it
+     */
+    self: PresenceMember | null;
+    count: number;
+    /**
+     * called now and on every change
+     */
+    subscribe: (fn: (snapshot: PresenceSnapshot) => void) => () => void;
+    updateMeta: (meta: Record<string, unknown>, opts?: {
+        debounce?: number;
+    }) => void;
+    leave: () => void;
 };

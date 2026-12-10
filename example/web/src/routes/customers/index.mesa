@@ -43,8 +43,6 @@ title: Customers
   import Table                from '@frontierjs/ui/components/display/Table.mesa'
 
   const list = customers.tethered({ state: 'local' })
-  const rows = () => list.rows
-
   // This shop's own fields, one read for the screen. Until it lands the form is
   // the schema's columns alone, and a refusal leaves it that way.
   let declared = null
@@ -78,7 +76,7 @@ title: Customers
 
   // Whether `notes` came back is a fact about the RESPONSE, not a rule copied
   // from the schema — the field is simply absent for anyone the policy rejects.
-  $: hasNotes = rows().some(c => 'notes' in c)
+  $: hasNotes = list.rows.some(c => 'notes' in c)
 
   // The column list is derived from the RESPONSE, the same fact the cells are.
   // A `const` is a memo in Mesa, so naming hasNotes here is what re-draws the
@@ -217,7 +215,7 @@ title: Customers
   </Alert>
 {/if}
 
-<Table {columns} rows={rows()} striped hover compact={prefs.dense}>
+<Table {columns} rows={list.rows} striped hover compact={prefs.dense}>
   {#snippet row(c)}
     <tr data-customer={c.id}>
       <!--

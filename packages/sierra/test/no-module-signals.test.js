@@ -23,8 +23,8 @@
  * `export const x = signal(...)` would be reactive nowhere and silent
  * everywhere, which is why this asserts the absence rather than a list.
  *
- * `signal()` itself is not gone: `presence(channelId)` returns one from a
- * function call, which no map could ever have described anyway.
+ * `signal()` itself is not gone: `presence(channelId)` keeps its roster in
+ * one, behind the getters of the handle it returns.
  */
 
 import { describe, test, expect } from 'vitest'

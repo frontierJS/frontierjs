@@ -288,8 +288,9 @@ Everything above is loud somewhere. These are not.
   place, so this component redraws and the parent's totals over it stay stale;
   watch it where it is owned (`$: lines` in the parent) or hand the change up
   through a callback prop. The compiler warns `MUTATION_NOT_RENDERED` where it
-  can see the screen go stale — a field the template reads, a push to a `let`
-  that began as `[]`, a `bind:` into a prop's field — and says nothing for a
+  can see the screen go stale — a write to a field a binding reads, a `push`
+  or other in-place method on a `let` a binding reads, a `bind:` into a prop's
+  field — and says nothing for a
   mutation reached through another object or a helper module.
 - **An imported object without a `$:` never updates the screen**, and neither
   does a `.js` module writing its raw object — it must write through

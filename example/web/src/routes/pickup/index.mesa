@@ -55,25 +55,25 @@ title: Pickup points
 
   const RADII = ['1mi', '5mi', '25mi', '100mi'].map(v => ({ value: v, label: v }))
 
-  const center = () => ({ lat, lng })
+  const center = { lat, lng }
 
   function search() {
     // One key, and the whole search is under it. `apply` navigates, and the
     // change arrives back through the router — so the back button works and
     // the address bar holds the question that was asked.
     list.apply({ site: { near: { lat, lng, within } } },
-               { ...list.directives, orderBy: { site: { near: center() } } })
+               { ...list.directives, orderBy: { site: { near: center } } })
   }
 
   function clearSearch() { list.apply({}, { ...list.directives, orderBy: undefined }) }
 
-  const searching = () => !!list.query?.site?.near
+  const searching = !!list.query?.site?.near
 
   // A row with no coordinate is in no circle and at no distance. It is shown
   // rather than hidden, because *this branch has not been located yet* is a
   // thing a person on this screen needs to see.
-  const awayFrom = (row) => isPoint(row.site)
-    ? formatDistance(distance(row.site, center()), { imperial: true })
+  const awayFrom = (row, from) => isPoint(row.site)
+    ? formatDistance(distance(row.site, from), { imperial: true })
     : null
 
   let creating = false
@@ -108,7 +108,7 @@ title: Pickup points
   <NumberInput label="Longitude" name="lng" bind:value={lng} step={0.0001} min={-180} max={180} />
   <Select label="Within" name="within" bind:value={within} options={RADII} />
   <Button type="submit" id="p-search-go">Search</Button>
-  {#if searching()}
+  {#if searching}
     <Button treatment="ghost" id="p-search-clear" onclick={clearSearch}>Show all</Button>
   {/if}
 </form>
@@ -122,9 +122,9 @@ title: Pickup points
       <td data-col="name">{p.name}</td>
       <td data-col="address">{p.address}</td>
       <td data-col="hours">{p.hours ?? '—'}</td>
-      <td data-col="away" data-away={awayFrom(p) ?? ''}>
-        {#if awayFrom(p)}
-          {awayFrom(p)}
+      <td data-col="away" data-away={awayFrom(p, center) ?? ''}>
+        {#if awayFrom(p, center)}
+          {awayFrom(p, center)}
         {:else}
           <Pill tone="muted" data-unlocated="true">not located yet</Pill>
         {/if}

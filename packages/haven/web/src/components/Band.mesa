@@ -132,7 +132,7 @@
   const edge   = scene.entryOf('l')?.fg
   const art    = box ? box.piece.art.split('\n') : []
   const GROUND = '#14181f'
-  const label  = (i) => PARTS[i].padEnd(box.piece.inner.dx - 3)
+  const label  = (i, dx) => PARTS[i].padEnd(dx - 3)
 
   let view  = scene.view
   let lanes = []
@@ -150,5 +150,5 @@
   {/each}
 {/if}
 {#each lanes as t, i (`${i}:${top}:${left}:${docked}`)}
-  <pre {@attach at(left + 2, top + 1 + i, 14)} {@attach tint(inks[i], docked ? GROUND : null)}>{`${label(i)} ${t}`}</pre>
+  <pre {@attach at(left + 2, top + 1 + i, 14)} {@attach tint(inks[i], docked ? GROUND : null)}>{`${label(i, box.piece.inner.dx)} ${t}`}</pre>
 {/each}

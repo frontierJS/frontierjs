@@ -10,11 +10,11 @@
  *
  *   const row = orders.record(id)          // released with the component
  *   $: record = row.value                  // moves on a push
- *   $: if (row.loaded && !row.value) failed = row.error()
+ *   $: if (row.loaded && !row.value) failed = row.error
  *
- * Everything the view already answered is still there — `subscribe`, `ready`,
- * `get`, `refresh`, `release` — so a screen written against the view is
- * unchanged by this.
+ * The view's `subscribe`, `ready`, `refresh` and `release` are still there. Its
+ * `get()` and `error()` are not: a template re-runs on a path it reads and never
+ * inside a call, so the row is `value` and the failure is `error`, both getters.
  *
  * ─── Released with its OWNER, never with its owner's next run ──────────────
  *
@@ -57,13 +57,15 @@ export function liveRecord(view) {
         setLoaded(true)
       })
 
+    const { get: _get, error: _error, ...rest } = view
     return {
-      ...view,
+      ...rest,
       /** The row, or `null` — tracked, so a `$:` reading it moves on a push. */
       get value()  { return value() },
       /** The first read has FINISHED, whatever it found. Tracked. */
       get loaded() { return loaded() },
-      error:   () => (failure(), view.error()),
+      /** `{ status, code }` of the read that failed, or `null`. Tracked. */
+      get error() { return failure(), view.error() },
       // A read that succeeds over an unchanged row moves no entry, so nothing
       // emits and a cleared failure would otherwise stay on screen.
       refresh: () => view.refresh().finally(() => setFailure(view.error())),

@@ -8,6 +8,7 @@
 const path = require('path')
 const fs   = require('fs')
 const os   = require('os')
+const { execFileSync } = require('child_process')
 const { LspClient, labels, hoverText } = require('./lsp-client')
 
 const ROOT = path.resolve(__dirname, '..')
@@ -372,17 +373,11 @@ async function main() {
     const { tokenize } = require(path.join(ROOT, 'out', 'litestone', 'parser-bundle'))
     ok('the parser bundle carries litestone\'s lexer', typeof tokenize === 'function')
     const repo  = path.resolve(ROOT, '..', '..')
-    const skip  = new Set(['node_modules', 'out', 'dist', '.git'])
-    const files = []
-    const walk  = dir => {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (skip.has(e.name)) continue
-        const p = path.join(dir, e.name)
-        if (e.isDirectory()) walk(p)
-        else if (e.name.endsWith('.lite')) files.push(p)
-      }
-    }
-    walk(repo)
+    // The tracked schemas, not a directory walk: the packages test side by side,
+    // and a walk that met another suite's scratch directory as it was removed
+    // crashed this one on the scandir.
+    const files = execFileSync('git', ['ls-files', '-z', '*.lite'], { cwd: repo, encoding: 'utf8' })
+      .split('\0').filter(Boolean).map(f => path.join(repo, f))
     ok('found the workspace schemas', files.length >= 20, `${files.length} under ${repo}`)
     const changed = [], unstable = []
     for (const f of files) {

@@ -40,8 +40,6 @@ title: Reports
   ]
 
   const list = revenue.tethered({ state: 'local', directives: { orderBy: 'status' } })
-  const rows = () => list.rows
-
   $: (session.level, prefs.dense, prefs.currency)
 
   // A gate refusal is not an error this screen reports, it is the state most
@@ -76,8 +74,8 @@ title: Reports
   // A pending order is unpaid and a refunded or cancelled one was given back, so
   // summing every row would show a bookkeeper money the shop does not hold.
   const TAKEN = new Set(['paid', 'shipped'])
-  $: banked = (rows() ?? []).reduce((n, r) => n + (TAKEN.has(r.status) ? (r.total ?? 0) : 0), 0)
-  $: placed = (rows() ?? []).reduce((n, r) => n + (r.orders ?? 0), 0)
+  $: banked = (list.rows ?? []).reduce((n, r) => n + (TAKEN.has(r.status) ? (r.total ?? 0) : 0), 0)
+  $: placed = (list.rows ?? []).reduce((n, r) => n + (r.orders ?? 0), 0)
 </script>
 
 <SectionHeader title="Reports" level={1}>
@@ -106,10 +104,10 @@ title: Reports
     <StatCard label="Orders" value={String(placed)} sub="across every state" />
   </div>
 
-  {#if (rows() ?? []).length === 0}
+  {#if (list.rows ?? []).length === 0}
     <EmptyState title="No orders yet">An order will show up here as soon as it is placed; it counts as taken once it is paid.</EmptyState>
   {:else}
-    <Table {columns} rows={rows()} striped hover compact={prefs.dense}>
+    <Table {columns} rows={list.rows} striped hover compact={prefs.dense}>
       {#snippet row(r)}
         <tr data-status={r.status}>
           <td><Badge>{r.status}</Badge></td>

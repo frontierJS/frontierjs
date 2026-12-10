@@ -1,15 +1,16 @@
 // watch-follows-calls.test.js
 //
 // `{money(v)}` under `$: prefs.currency` — a call to an imported function reads
-// the store out of the compiler's sight, so it subscribed to nothing and moved
-// only when another binding sharing its render() happened to name `prefs`
-// (`FJS-D404`). A call to an import, or to a local function reaching one, now
-// re-runs when the component's import watches fire — in a template binding or
-// a synchronous derived const, and nowhere a re-run would be a side effect.
+// the store out of the compiler's sight. `FJS-D404` made such a call re-run
+// whenever the component's import watches fired; the rule (`FJS-D2372`)
+// supersedes it: a call is a boundary, its arguments are tracked and its body
+// is not, so a watch on a path the expression does not write moves nothing.
+// `{money(v, prefs.currency)}` is the spelling that re-runs on the currency
+// (declared-reactivity.test.js).
 //
 // Every case mounts, writes the watched path through the proxy the way a store
 // does, and reads the screen; none has a sibling binding naming the store,
-// since that sibling is the accident the rows exist to rule out.
+// since a sibling sharing its render() is the accident these rows rule out.
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import * as acorn from 'acorn'
@@ -59,7 +60,7 @@ beforeEach(() => {
 })
 const flip = () => { runtime.watchProxy(prefs).currency = 'EUR' }
 
-describe('a call follows the component\'s import watches (FJS-D404)', () => {
+describe('a call does not follow the component\'s import watches (FJS-D2372)', () => {
   it('an imported function in the template', async () => {
     const host = await mount(`<script>
   import { money, prefs } from './store.js'
@@ -68,7 +69,7 @@ describe('a call follows the component\'s import watches (FJS-D404)', () => {
 <p>{money(5)}</p>`, { money, prefs })
     expect(text(host)).toBe('$5')
     flip(); await settle()
-    expect(text(host)).toBe('€5')
+    expect(text(host)).toBe('$5')
   })
 
   it('a derived const calling one — the MoneyCell shape', async () => {
@@ -80,7 +81,7 @@ describe('a call follows the component\'s import watches (FJS-D404)', () => {
 </script>
 {shown}`, { money, prefs })
     flip(); await settle()
-    expect(text(host)).toBe('€5')
+    expect(text(host)).toBe('$5')
   })
 
   it('a local helper that reaches one', async () => {
@@ -91,11 +92,12 @@ describe('a call follows the component\'s import watches (FJS-D404)', () => {
 </script>
 <p>{price(5)}</p>`, { money, prefs })
     flip(); await settle()
-    expect(text(host)).toBe('€5!')
+    expect(text(host)).toBe('$5!')
   })
 
-  // FJS-4636: the helper calls nothing imported, it only reads the store.
-  it('a local helper that reads a watched import', async () => {
+  // FJS-4636: the helper calls nothing imported, it only reads the store, and
+  // the expression names nothing that moves, so it is written once.
+  it('a local helper that reads a watched import is a boundary', async () => {
     const host = await mount(`<script>
   import { prefs } from './store.js'
   $: prefs.currency
@@ -104,7 +106,7 @@ describe('a call follows the component\'s import watches (FJS-D404)', () => {
 <b aria-current={is('EUR') ? 'page' : null}></b>`, { prefs })
     expect(host.querySelector('b').hasAttribute('aria-current')).toBe(false)
     flip(); await settle()
-    expect(host.querySelector('b').getAttribute('aria-current')).toBe('page')
+    expect(host.querySelector('b').hasAttribute('aria-current')).toBe(false)
   })
 
   it('inside a callback handed to a method call', async () => {
@@ -115,7 +117,7 @@ describe('a call follows the component\'s import watches (FJS-D404)', () => {
 </script>
 <p>{rows.map((r) => money(r)).join(' ')}</p>`, { money, prefs })
     flip(); await settle()
-    expect(text(host)).toBe('€1 €2')
+    expect(text(host)).toBe('$1 $2')
   })
 
   it('in each position a binding takes: {#if}, an attribute, class:, an {#each} row, a prop', async () => {
@@ -132,11 +134,11 @@ describe('a call follows the component\'s import watches (FJS-D404)', () => {
 {#each rows as r}<em>{money(r)}</em>{/each}
 <Child label={money(2)} />`, { money, isEur, prefs, Child })
     flip(); await settle()
-    expect(host.querySelector('i').textContent).toBe('eur')
-    expect(host.querySelector('b').dataset.c).toBe('€0')
-    expect(host.querySelector('b').classList.contains('eur')).toBe(true)
-    expect(host.querySelector('em').textContent).toBe('€1')
-    expect(host.querySelector('u').textContent).toBe('€2')
+    expect(host.querySelector('i').textContent).toBe('usd')
+    expect(host.querySelector('b').dataset.c).toBe('$0')
+    expect(host.querySelector('b').classList.contains('eur')).toBe(false)
+    expect(host.querySelector('em').textContent).toBe('$1')
+    expect(host.querySelector('u').textContent).toBe('$2')
   })
 
   it('a watch on another path of the store does not fire it', async () => {
@@ -152,7 +154,7 @@ describe('a call follows the component\'s import watches (FJS-D404)', () => {
   })
 })
 
-describe('where a watch adds no trigger (FJS-D404)', () => {
+describe('where a watch adds no trigger, the positions FJS-D404 already excluded', () => {
   it('a static const stays the value it was at mount', async () => {
     const host = await mount(`<script>
   import { money, prefs } from './store.js'
@@ -190,17 +192,23 @@ describe('where a watch adds no trigger (FJS-D404)', () => {
     expect(loads).toBe(1)
   })
 
-  it('a handler, a callback prop, and a callback that runs later, read no watch', async () => {
-    const out = await compile(`<script>
+  it('a handler, a callback prop, and a callback that runs later, run nothing on a watch', async () => {
+    let calls = 0
+    const counted = (v) => { calls++; return money(v) }
+    const save = () => {}
+    const Child = await childOf(`<script>export let onsave</script><u></u>`)
+    const host = await mount(`<script>
   import Child from './Child.mesa'
   import { money, save, prefs } from './store.js'
   $: prefs.currency
 </script>
 <button onclick={() => save(money(1))}>{money(2)}</button>
 <Child onsave={() => save(money(4))} />
-<p>{[1].forEach(() => 0) ?? setTimeout(() => money(3))}</p>`)
-    expect(out.match(/\$\$watches\(money\)/g)).toHaveLength(1)
-    expect(out).toContain('$$watches(money)(2)')
+<p>{[1].forEach(() => 0) ?? setTimeout(() => money(3))}</p>`, { money: counted, save, prefs, Child })
+    const before = calls
+    flip(); await settle()
+    expect(calls).toBe(before)
+    expect(host.querySelector('button').textContent).toBe('$2')
   })
 
   // A re-run of an attachment is a teardown and a setup: a dndzone set up again
@@ -218,12 +226,14 @@ describe('where a watch adds no trigger (FJS-D404)', () => {
     expect([setups, teardowns]).toEqual([1, 0])
   })
 
-  it('a component watching no import emits nothing for it', async () => {
-    const out = await compile(`<script>
+  it('a component watching no import re-runs a call on its argument', async () => {
+    const host = await mount(`<script>
   import { money } from './store.js'
   let n = 1
 </script>
-<p>{money(n)}</p>`)
-    expect(out).not.toContain('$$watches')
+<button onclick={() => n++}>+</button><p>{money(n)}</p>`, { money })
+    expect(host.querySelector('p').textContent).toBe('$1')
+    host.querySelector('button').click(); await settle()
+    expect(host.querySelector('p').textContent).toBe('$2')
   })
 })

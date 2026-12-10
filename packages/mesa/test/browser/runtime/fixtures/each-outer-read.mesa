@@ -12,10 +12,13 @@
   //   · a text interpolation
   //   · an {#if} condition
   //   · a nested {#each} over a derived slice
+  //
+  // `forRow` is handed `notes`: a call's body is not tracked (`FJS-D2372`), so
+  // the outer list is a trigger only where the binding names it.
   let rows  = [{ id: 1, open: true }]
   let notes = []
 
-  const forRow = (row) => notes.filter(n => n.rowId === row.id)
+  const forRow = (row, list) => list.filter(n => n.rowId === row.id)
 </script>
 
 <ul id="rows">
@@ -35,12 +38,12 @@
         <span class="if-inline">yes</span>
       {/if}
 
-      {#if forRow(row).length}
+      {#if forRow(row, notes).length}
         <span class="if-fn">yes</span>
       {/if}
 
       <ul class="nested">
-        {#each forRow(row) as n}<li class="note">{n.text}</li>{/each}
+        {#each forRow(row, notes) as n}<li class="note">{n.text}</li>{/each}
       </ul>
     </li>
   {/each}

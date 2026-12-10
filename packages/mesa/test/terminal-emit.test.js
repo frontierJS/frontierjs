@@ -47,7 +47,7 @@ describe('terminal target', () => {
     expect(result).toContain("$$host.append($$el1, $$host.text('Counter'));")
     expect(result).toContain('$$host.ifBlock($$m0, () => ($$runtime.get($$sig_count) > 2) ? 0 : 1, [')
     expect(result).toContain('$$host.eachBlock($$m1, () => ($$runtime.get($$sig_items)), (it, i) => (it), (it, i) => {')
-    expect(result).toContain("$$host.on($$el3, 'click', $$runtime.get(inc));")
+    expect(result).toContain("$$host.on($$el3, 'click', inc);")
     expect(result).toContain("if (__prev.a !== __a) $$host.set_text($$t0, __prev.a = __a);")
     expect(result).toContain('$$host.append(__anchor, $$parentElement);')
 
@@ -303,7 +303,10 @@ describe('terminal target', () => {
 <Card />
 `, 'P.mesa')
     expect(() => acorn.parse(result, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
-    const props = "{title: 'A', count: $$runtime.get($$sig_n), flag: true, 'aria-label': 'x', onpick: () => $$runtime.postUpdate($$sig_n, $$set_n, +1), actions: $$snip0_actions, children: $$snip1_children}"
+    // The callback prop is created once and handed to every push, so the
+    // child never sees a new function for a sibling's change.
+    const props = "{title: 'A', count: $$runtime.get($$sig_n), flag: true, 'aria-label': 'x', onpick: $$prop0, actions: $$snip0_actions, children: $$snip1_children}"
+    expect(result).toContain('const $$prop0 = () => $$runtime.postUpdate($$sig_n, $$set_n, +1);')
     expect(result).toContain('const $$m0 = $$host.marker();\n    $$host.append($$parentElement, $$m0);')
     expect(result).toContain(`Card($$m0, ${props});`)
     expect(result).toContain("const $$snip0_actions = $$runtime.content((__anchor) => {\n      const $$b = $$host.fragment();\n      const $$el0 = $$host.element('b');")

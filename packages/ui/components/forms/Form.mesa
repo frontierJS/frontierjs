@@ -238,12 +238,12 @@
   //
   // The write mode goes with it: on a patch a non-null column with a default is
   // necessary too, because blanking it is refused (`FJS-2065`).
-  $: _required = resource?.requiredFields?.(record, _writeKind(record)) ?? []
+  $: _required = resource?.requiredFields?.(record, _writeKind(record, method, idField)) ?? []
 
   // `upsert` is an alias of `auto` in the resource's `save`, so it asks the
   // same question here: answering `create` for it graded an existing row as a
   // draft and sealed nothing, required nothing and armed no autosave.
-  function _writeKind(rec) {
+  function _writeKind(rec, method, idField) {
     return method === 'patch' || ((method === 'auto' || method === 'upsert') && rec?.[idField] != null)
       ? 'patch' : 'create'
   }
@@ -286,17 +286,17 @@
   // on every keystroke sends the typed column as a key it never read, and
   // re-grading off that pushes the column out of the withheld set -- so the
   // value typed over an unseen one stops being dropped on the way out.
-  function _openRow(row) {
+  function _openRow(row, res, held) {
     const again = _opened != null && _opened[idField] === row[idField]
     _opened   = row
-    _sealed   = resource?.sealedFields?.(row) ?? []
-    _withheld = again ? _withheld : (resource?.withheld?.(row) ?? [])
+    _sealed   = res?.sealedFields?.(row) ?? []
+    _withheld = again ? held : (res?.withheld?.(row) ?? [])
     pristine  = { ...row }
   }
 
   $: {
     if (method !== 'create' && record !== _own && record !== _opened
-        && record?.[idField] != null) _openRow(record)
+        && record?.[idField] != null) _openRow(record, resource, _withheld)
   }
 
   // What descendants read. Rebuilt whenever any part changes, which is what
@@ -505,7 +505,7 @@
     reportInvalid(name, same ? raised.message : null)
   }
 
-  const _mode = () => _writeKind(record)
+  const _mode = () => _writeKind(record, method, idField)
 
   // Validate what the resource would SEND — coerced, then blanks nulled, the
   // order its own pipeline runs — never the raw record: every DOM control hands

@@ -24,6 +24,8 @@
  */
 
 import { test, expect, vi } from 'vitest'
+import { compileSource } from '../../mesa/src/compiler.js'
+import * as runtime from '../../mesa/src/runtime.js'
 
 import { createPendingQueue, unreachable } from '../src/resource/pending.js'
 
@@ -176,7 +178,7 @@ test('a rejected entry can be retried: back to pending, same key, error cleared'
 
 test('the app queue is reachable from @frontierjs/sierra/resource', async () => {
   const mod = await import('../src/resource/index.js')
-  expect(typeof mod.pendingQueue).toBe('function')
+  expect(typeof mod.pendingQueue.add).toBe('function')
 })
 
 // FJS-1300: made in Acme, drained after the author opened Globex. The live
@@ -185,8 +187,7 @@ test('the app queue is reachable from @frontierjs/sierra/resource', async () => 
 test('a held write replays under the call headers it was made under', async () => {
   const { pendingQueue, drainPending, _resetPendingQueue } = await import('../src/resource/pending.js')
   _resetPendingQueue()
-  const q = pendingQueue()
-  await q.ready
+  const q = pendingQueue
   await q.add(entry({ method: 'create', id: null, callHeaders: { 'x-workspace-id': 'acme' } }))
 
   const sent = []
@@ -204,10 +205,9 @@ test('a held write replays under the call headers it was made under', async () =
 test('a held write replays with the moment it was made', async () => {
   const { pendingQueue, drainPending, _resetPendingQueue } = await import('../src/resource/pending.js')
   _resetPendingQueue()
-  const q = pendingQueue()
-  await q.ready
+  const q = pendingQueue
   await q.add(entry({ method: 'create', id: null }))
-  const [held] = q.pending()
+  const [held] = q.pending
 
   const sent = []
   const client = {
@@ -224,8 +224,7 @@ test('a held write replays with the moment it was made', async () => {
 test('a write refused at replay is announced, and the app queue can retry it', async () => {
   const { pendingQueue, drainPending, _resetPendingQueue } = await import('../src/resource/pending.js')
   _resetPendingQueue()
-  const q = pendingQueue()
-  await q.ready
+  const q = pendingQueue
   const seen = []
   q.subscribe(l => seen.push(l.map(e => e.state)))
   const e = await q.add(entry())
@@ -240,7 +239,7 @@ test('a write refused at replay is announced, and the app queue can retry it', a
   expect(seen.at(-1)).toEqual(['rejected'])
 
   await q.retry(e.key)
-  expect(q.pending().map(x => x.key)).toEqual([e.key])
+  expect(q.pending.map(x => x.key)).toEqual([e.key])
   _resetPendingQueue()
 })
 
@@ -270,6 +269,142 @@ test('a write made before the database handle arrives is stored, not only held i
     expect(q.durable).toBe(true)
     expect([...fake.rows.keys()]).toEqual([e.key])
   } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+// A `$:` on the handle's path is what makes a screen redraw on it, so the
+// proof is a compiled component, mounted the way support-banner.test.js does.
+const _tick = () => new Promise((r) => setTimeout(r, 0))
+const settleDom = async () => { runtime.flushSync(); await _tick(); runtime.flushSync() }
+// The file runs in node, so the DOM is a happy-dom Window installed for the
+// one test and taken down after it, as devtools-perf.test.js installs one.
+const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Text', 'Comment', 'Element', 'Event', 'CustomEvent', 'DocumentFragment', 'ShadowRoot', 'MutationObserver']
+async function withDom(run) {
+  const { Window } = await import('happy-dom')
+  const win = new Window({ url: 'http://localhost/' })
+  const before = DOM_GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)])
+  for (const k of DOM_GLOBALS) Object.defineProperty(globalThis, k, { value: k === 'window' ? win : win[k], configurable: true, writable: true })
+  // The runtime read `document` when it loaded, and there was none.
+  runtime.setRenderEnvironment(true)
+  try { await run() }
+  finally {
+    runtime.setRenderEnvironment(false)
+    for (const [k, d] of before) d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k]
+    await win.happyDOM.close()
+  }
+}
+async function mountWatching(src, globals) {
+  const ctx = await compileSource(src, { filename: '/Watch.mesa', dev: false, css: false })
+  if (ctx.analysis?.errors?.length) throw new Error(ctx.analysis.errors[0])
+  let code = ctx.result.replace(/^import\s+.+?from\s+'[^']+';$/gm, '').trim()
+  code = code.replace(/^export default\s+/m, 'const __component = ') + '\nreturn __component'
+  const names = Object.keys(globals)
+  const Component = new Function('$$runtime', ...names, code)(runtime, ...names.map((k) => globals[k]))
+  const wrap = document.createElement('div')
+  document.body.appendChild(wrap)
+  const anchor = document.createElement('span')
+  wrap.appendChild(anchor)
+  runtime.mount(anchor, Component, { props: {} })
+  await settleDom()
+  return wrap
+}
+
+test('a screen watching pendingQueue.pending redraws when a write is held', async () => {
+  await withDom(async () => {
+    const { pendingQueue, _resetPendingQueue } = await import('../src/resource/pending.js')
+    _resetPendingQueue()
+    const wrap = await mountWatching(`<script>
+    import { pendingQueue } from '@frontierjs/sierra/resource'
+    $: pendingQueue.pending
+  </script>
+  <p>{pendingQueue.pending.length} held</p>`, { pendingQueue })
+    expect(wrap.textContent.trim()).toBe('0 held')
+
+    await pendingQueue.add(entry())
+    await settleDom()
+    expect(wrap.textContent.trim()).toBe('1 held')
+    _resetPendingQueue()
+  })
+})
+
+// FJS-D2401: the queues start at boot when a registered model holds writes, so a
+// screen that only reads `pendingQueue.pending` sees what the last session left
+// on disk. One store per database name, which is how the two queues keep their
+// rows apart in a real browser.
+function diskIndexedDB(stored = {}) {
+  const opened = []
+  const dbs = new Map()
+  const now = (req, result) => setTimeout(() => { req.result = result; req.onsuccess?.() }, 0)
+  const dbFor = (name) => {
+    if (!dbs.has(name)) {
+      const rows = new Map((stored[name] ?? []).map((e) => [e.key, e]))
+      const store = {
+        put:    (e) => { const r = {}; rows.set(e.key, e); now(r, e.key); return r },
+        delete: (k) => { const r = {}; rows.delete(k); now(r); return r },
+        getAll: ()  => { const r = {}; now(r, [...rows.values()]); return r },
+      }
+      dbs.set(name, { objectStoreNames: { contains: () => true }, transaction: () => ({ objectStore: () => store }) })
+    }
+    return dbs.get(name)
+  }
+  return { opened, indexedDB: { open: (name) => { opened.push(name); const r = {}; now(r, dbFor(name)); return r } } }
+}
+
+const heldOrder = { key: 'k1', service: 'orders', model: 'Order', method: 'patch', id: 1, data: { total: 2 }, state: 'pending', createdAt: 1 }
+const orderDef  = (sync) => ({ type: 'object', properties: { id: { type: 'integer' } }, ...(sync ? { 'x-sync': sync } : {}) })
+
+test('importing the queues opens no database', async () => {
+  const fake = diskIndexedDB()
+  vi.stubGlobal('indexedDB', fake.indexedDB)
+  try {
+    vi.resetModules()
+    await import('../src/resource/pending.js')
+    await import('../src/resource/attachments.js')
+    await _tick()
+    expect(fake.opened).toEqual([])
+  } finally {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  }
+})
+
+test('an app with no model that holds writes never opens IndexedDB at boot', async () => {
+  const fake = diskIndexedDB({ 'fjs-pending': [heldOrder] })
+  vi.stubGlobal('indexedDB', fake.indexedDB)
+  const { registerSchemas } = await import('../src/resource/schema-registry.js')
+  const { armHeldWrites, pendingQueue, _resetPendingQueue } = await import('../src/resource/pending.js')
+  try {
+    registerSchemas({ Order: orderDef(null), Note: orderDef({ policy: 'read' }) }, ['Order', 'Note'])
+    expect(await armHeldWrites()).toBe(false)
+    await _tick()
+    expect(fake.opened).toEqual([])
+    expect(pendingQueue.pending).toEqual([])
+  } finally {
+    registerSchemas({}, [])
+    _resetPendingQueue()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('one registered @@sync model and no resource: pendingQueue.pending fills from disk', async () => {
+  const fake = diskIndexedDB({ 'fjs-pending': [heldOrder] })
+  vi.stubGlobal('indexedDB', fake.indexedDB)
+  const { registerSchemas } = await import('../src/resource/schema-registry.js')
+  const { armHeldWrites, pendingQueue, _resetPendingQueue } = await import('../src/resource/pending.js')
+  const { attachmentQueue, _resetAttachmentQueue } = await import('../src/resource/attachments.js')
+  try {
+    registerSchemas({ Order: orderDef({ policy: 'field', on: ['update'] }), Note: orderDef(null) }, ['Order', 'Note'])
+    expect(await armHeldWrites()).toBe(true)
+    await vi.waitFor(() => expect(pendingQueue.pending.map((e) => e.key)).toEqual(['k1']))
+    expect(pendingQueue.durable).toBe(true)
+    await vi.waitFor(() => expect(attachmentQueue.durable).toBe(true))
+    expect(fake.opened).toContain('fjs-pending')
+    expect(fake.opened.length).toBe(2)
+  } finally {
+    registerSchemas({}, [])
+    _resetPendingQueue()
+    _resetAttachmentQueue()
     vi.unstubAllGlobals()
   }
 })

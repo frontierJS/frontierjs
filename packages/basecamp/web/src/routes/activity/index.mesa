@@ -122,7 +122,7 @@ title: Activity
   const verbOf  = (action) => String(action).split('.')[1] ?? action
   const toneOf  = (action) => VERB_TONE[verbOf(action)] ?? ''
   const hrefOf  = (r) => SUBJECT_ROUTE[r.subjectType] ? `${SUBJECT_ROUTE[r.subjectType]}${r.subjectId}/` : null
-  const actorOf = (r) => r.actorId ? (people[r.actorId] ?? r.actorId) : r.actorType
+  const actorOf = (r, people) => r.actorId ? (people[r.actorId] ?? r.actorId) : r.actorType
   const ACTIVITY_COLUMNS = [
     { name: 'when',    label: 'When' },
     { name: 'who',     label: 'Who' },
@@ -184,7 +184,7 @@ title: Activity
       <tr>
         <td class="text-sm text-muted">{at(r.createdAt)}</td>
         <td>
-          {actorOf(r)}
+          {actorOf(r, people)}
           {#if r.actorType !== 'user'}<Badge tone="muted">{r.actorType}</Badge>{/if}
         </td>
         <td><Pill tone={toneOf(r.action)}>{verbOf(r.action)}</Pill> {r.subjectType}</td>

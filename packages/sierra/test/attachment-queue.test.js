@@ -92,14 +92,14 @@ describe('a write the network could not carry, carrying bytes', () => {
     expect(thrown?.queued).toBe(true)
     expect(thrown?.attachments).toBe(1)
 
-    const write = pendingQueue().pending()
+    const write = pendingQueue.pending
     expect(write.length).toBe(1)
     // The whole argument for two queues: a 4MB photograph must not be sitting
     // in front of the next 200-byte write in one FIFO.
     expect('damage' in write[0].data).toBe(false)
     expect(write[0].data.name).toBe('crushed')
 
-    const bytes = attachmentQueue().pending()
+    const bytes = attachmentQueue.pending
     expect(bytes.length).toBe(1)
     expect(bytes[0].field).toBe('damage')
     expect(bytes[0].type).toBe('image/png')
@@ -120,8 +120,8 @@ describe('a write the network could not carry, carrying bytes', () => {
     try { await keyed.save({ name: 'crushed', damage: blob() }) } catch (e) { thrown = e }
 
     expect(thrown?.queued).toBeUndefined()
-    expect(pendingQueue().pending().length).toBe(0)
-    expect(attachmentQueue().pending().length).toBe(0)
+    expect(pendingQueue.pending.length).toBe(0)
+    expect(attachmentQueue.pending.length).toBe(0)
   })
 
   test('the server refusing the row rejects the bytes with it', async () => {
@@ -131,9 +131,9 @@ describe('a write the network could not carry, carrying bytes', () => {
     const shots = createResource('shots', { model: 'Shot' })
     await shots.save({ name: 'crushed', damage: blob() }).catch(() => {})
 
-    expect(pendingQueue().rejected().length).toBe(1)
-    expect(attachmentQueue().rejected().length).toBe(1)
-    expect(attachmentQueue().pending().length).toBe(0)
+    expect(pendingQueue.rejected.length).toBe(1)
+    expect(attachmentQueue.rejected.length).toBe(1)
+    expect(attachmentQueue.pending.length).toBe(0)
   })
 })
 
@@ -148,25 +148,25 @@ describe('a working network', () => {
     expect(_calls.filter(c => c[0] === 'create').length).toBe(1)
     expect(_calls.filter(c => c[0] === 'patch').length).toBe(0)
     expect(_calls[0][1].damage instanceof Blob).toBe(true)
-    expect(pendingQueue().list().length).toBe(0)
-    expect(attachmentQueue().list().length).toBe(0)
+    expect(pendingQueue.entries.length).toBe(0)
+    expect(attachmentQueue.entries.length).toBe(0)
   })
 })
 
 describe('the queue itself', () => {
-  test('bytes() is what a screen shows before asking to upload on data', async () => {
+  test('bytes is what a screen shows before asking to upload on data', async () => {
     creating = offline
     const shots = createResource('shots', { model: 'Shot' })
     await shots.save({ name: 'a', damage: blob() }).catch(() => {})
     await shots.save({ name: 'b', damage: blob() }).catch(() => {})
-    expect(attachmentQueue().pending().length).toBe(2)
-    expect(attachmentQueue().bytes()).toBe(8)
+    expect(attachmentQueue.pending.length).toBe(2)
+    expect(attachmentQueue.bytes).toBe(8)
   })
 
   test('an attachment with no row to name is refused rather than stored', async () => {
-    await expect(attachmentQueue().add({ service: 's', model: 'M', field: 'f', blob: blob() }))
+    await expect(attachmentQueue.add({ service: 's', model: 'M', field: 'f', blob: blob() }))
       .rejects.toThrow(/needs the id/)
-    await expect(attachmentQueue().add({ service: 's', model: 'M', id: 'x', blob: blob() }))
+    await expect(attachmentQueue.add({ service: 's', model: 'M', id: 'x', blob: blob() }))
       .rejects.toThrow(/needs the field/)
   })
 })
@@ -183,8 +183,8 @@ describe('draining the bytes onto a @version row', () => {
     creating = offline
     const notes = createResource('notes', { model: 'Note' })
     await notes.save({ name: 'scratched', damage: blob() }).catch(() => {})
-    expect(attachmentQueue().pending().length).toBe(1)
-    return attachmentQueue().pending()[0]
+    expect(attachmentQueue.pending.length).toBe(1)
+    return attachmentQueue.pending[0]
   }
 
   test('reads the row and patches with the version it is at', async () => {
@@ -209,7 +209,7 @@ describe('draining the bytes onto a @version row', () => {
     _proxy.get = (id) => Promise.resolve({ id, version: at })
     _proxy.patch = (id, d) => { _calls.push(['patch', id, d]); at = 4; return offline() }
     await drainAttachments(client())
-    expect(attachmentQueue().pending().length).toBe(1)
+    expect(attachmentQueue.pending.length).toBe(1)
 
     _proxy.patch = (id, d) => { _calls.push(['patch', id, d]); return Promise.resolve(d) }
     const out = await drainAttachments(client())

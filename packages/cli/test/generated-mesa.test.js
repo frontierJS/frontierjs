@@ -282,9 +282,9 @@ describe('the moves a row may make', () => {
   test('every list and detail page draws one button per move, from transitions() at runtime', () => {
     expect(pages.length).toBeGreaterThan(4)
     for (const [what, source] of pages) {
-      expect(source, `${what} does not ask the resource for the moves`).toMatch(/\.transitions\(rec, session\.level\)/)
+      expect(source, `${what} does not ask the resource for the moves`).toMatch(/\.transitions\(rec, level\)/)
       expect(source, `${what} offers a @system move a browser can never make`).toContain('.filter(t => !t.system)')
-      expect(source, `${what} has no button per move`).toMatch(/\{#each movesOf\(record\) as t \(t\.name\)\}/)
+      expect(source, `${what} has no button per move`).toMatch(/\{#each movesOf\(record, session\.level\) as t \(t\.name\)\}/)
       expect(source, `${what} does not call the move by its name`).toContain('.service.invoke(t.name, key)')
       expect(source, `${what} labels a button with the identifier`).toContain('>{t.label}</Button>')
     }
@@ -331,7 +331,7 @@ describe('the moves a row may make', () => {
 
   test('a detail page with no moves draws no empty cluster', () => {
     for (const [what, source] of pages.filter(([w]) => /edit|detail/.test(w))) {
-      expect(source, what).toContain('{#if record && movesOf(record).length}')
+      expect(source, what).toContain('{#if record && movesOf(record, session.level).length}')
     }
   })
 
@@ -339,16 +339,16 @@ describe('the moves a row may make', () => {
   // keyed by uuid, though the model said which column names it (maidtech 7d).
   test('a detail page is headed by the row\'s name where the model names one, and its delete says it', () => {
     for (const [what, source] of pages.filter(([w]) => /edit|detail/.test(w))) {
-      expect(source, what).toMatch(/const nameOf = \(rec\) => \(rec && \w+\.labelSource !== 'fallback' && rec\[\w+\.labelField\]\) \|\| null/)
-      expect(source, what).toMatch(/<SectionHeader title=\{nameOf\(record\) \?\? '[^']+ ' \+ id\}/)
-      expect(source, what).toContain("<ConfirmationPopover title={'Delete ' + (nameOf(record) ?? id) + '?'}")
+      expect(source, what).toMatch(/const name = \(record && \w+\.labelSource !== 'fallback' && record\[\w+\.labelField\]\) \|\| null/)
+      expect(source, what).toMatch(/<SectionHeader title=\{name \?\? '[^']+ ' \+ id\}/)
+      expect(source, what).toContain("<ConfirmationPopover title={'Delete ' + (name ?? id) + '?'}")
     }
   })
 
   test('the template names no move, state or column', () => {
     for (const [what, source] of pages) {
       expect(source, what).not.toMatch(/invoke\('/)
-      // `.status` as a property is the HTTP status on record().error(), not a column.
+      // `.status` as a property is the HTTP status on record().error, not a column.
       expect(source, what).not.toMatch(/(?<!\.)\bstatus\b/)
     }
   })

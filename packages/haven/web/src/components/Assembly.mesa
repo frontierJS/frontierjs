@@ -23,7 +23,7 @@
   import { nameOf } from '@/lib/hash/townhall.js'
   import WAVES from '@/lib/hash/townhall.data.json'
 
-  const scene = $context.scene
+  var scene = $context.scene
   var verbs = $context.commands
   var room = $context.room
 

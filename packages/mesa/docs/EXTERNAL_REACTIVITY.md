@@ -211,7 +211,7 @@ watch:
   covered read was reported as uncovered. It now reads the list the emitter
   registers from.
 
-**Every uncovered read is also RECORDED**, on `analysis.staticReads`, whatever the
+**Every uncovered read is also RECORDED**, on `analysis.armedElsewhere`, whatever the
 confidence level: `{ path, where, from, watchedHere }`. A dev build passes it to
 `push_component`, and the devtools panel lists each one under the component as
 *static*, with the watch that would track it — the answer to *why does this value

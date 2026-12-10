@@ -1,6 +1,6 @@
 # Presence
 
-`presence(channel)` is who else is on a channel, as a signal: a roster that updates as people join and leave, for an avatar strip, a cursor or a "typing" flag.
+`presence(channel)` is who else is on a channel, as a handle: a roster that updates as people join and leave, for an avatar strip, a cursor or a "typing" flag.
 
 ```html
 <script>
@@ -16,7 +16,8 @@ This page has no running example: presence is a fact about a live socket connect
 
 ## What else it can do
 
-- The value is `{ members, others, self, count }`
+- `members.members`, `.others`, `.self` and `.count` are getters, so a template path through one re-runs; there is no `get()` or `set()`, since the roster is the server's to write
+- `members.subscribe(fn)` hands `fn` the snapshot `{ members, others, self, count }` now and on every change
 - `members.updateMeta(meta, { debounce })` publishes a new meta for this connection
 - `members.leave()` stops, and a component that called `presence()` at init scope leaves on destroy
 - Two views of one channel on a page share the channel until the last one unmounts

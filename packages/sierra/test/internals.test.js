@@ -12,6 +12,7 @@ import {
   resolveChain,
   getComponents,
   remountKey,
+  _resetInternals,
 } from '../src/router/internals.js'
 
 import {
@@ -118,6 +119,25 @@ describe('buildLayoutMap + resolveChain', () => {
     // Page entry has route's own params
     expect(chain[2].ownParams).toEqual(['leadId'])
     expect(chain[2].meta).toBeDefined()
+  })
+
+  // An entry lives as long as the app, so a sub-proxy of page.route kept in it
+  // subscribed every later reader of its meta to page.route.
+  test('an entry resolved from the watched page.route holds the route table’s own meta and params', () => {
+    const node = tree.children[0].children[0]  // leads.[leadId]
+    _resetInternals()
+    registerFileComponent('src/routes/_module.mesa', RootLayout)
+    registerFileComponent('src/routes/leads/_module.mesa', LeadsLayout)
+    registerModule('leads.[leadId]', { default: LeadDetailPage })
+    buildLayoutMap(tree, new Map())
+    _p.route = node
+    const watched = _p.route
+    expect(watched).not.toBe(node)
+    const entry = resolveChain(watched).at(-1)
+    expect(entry.component).toBe(LeadDetailPage)
+    expect(entry.meta).toBe(node.meta)
+    expect(entry.ownParams).toBe(node.params)
+    _p.route = null
   })
 
   test('resolves 2-level chain for top-level route with one layout', () => {

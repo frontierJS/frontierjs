@@ -410,3 +410,34 @@ Done when: each app's drive passes on the new Mesa.
   - **B** — at boot, when any registered schema syncs; on first read or subscribe if no registry exists at boot
   - **Recommend B** — an empty list while writes wait on disk is a false
     "nothing waiting", and `FJS-1277` already rules the queue is built by the declaration, not the first write.
+- ~~**Q19 — Which check owns the in-place-mutation warning.**~~ **Answered 2026-12-10 (`FJS-D2510`): A — 2.5's per-binding check is the one owner and takes `MUTATION_NOT_RENDERED` and its three fix hints into its message. The `let` half of `_checkInPlaceMutation` is deleted once its guards — a `bind:this` ref, a called function that assigns, an inline handler — are tested on 2.5; `_checkPropFieldBind` stays. `main`'s five tests move to the narrower trigger, and a count assertion keeps a doubled warning from passing.** Porting this plan's code onto
+  `main` (2026-12-09) put two checks for one mistake side by side: `main`'s
+  `_checkInPlaceMutation`, which carries the code `MUTATION_NOT_RENDERED`, and step 2.5's
+  half of `warnUnseenWrites`. On nine probe cases four got both warnings; `main`'s alone
+  fired on a write to `tabs[at].unread` while the page read only `tabs[at].reads`, which is
+  not stale; 2.5's alone fired on `seen.set()` over a `let` Map read as `{seen.size}`,
+  which is.
+  - **A** — 2.5's per-binding check is the one owner and takes `MUTATION_NOT_RENDERED` and
+    its three fix hints into its message. The `let` half of `_checkInPlaceMutation` is
+    deleted once its guards — a `bind:this` ref, a called function that assigns, an inline
+    handler — are tested on 2.5; `_checkPropFieldBind` stays. `main`'s five tests move to
+    the narrower trigger, and a count assertion keeps a doubled warning from passing.
+  - **B** — `main`'s check is the one owner and the in-place half of 2.5 is deleted.
+  - **C** — both stay, and one skips what the other reported.
+  - **Recommend A** — a warning tied to a binding that reads the written property means a
+    stale screen every time it fires, and one function already owns 2.4 and 2.5
+    (Invariant 4).
+- ~~**Q20 — A `var` that cannot be a handle.**~~ **Answered 2026-12-10 (`FJS-D2516`): A — narrow the handle rule: a `var` whose initializer calls a function local to the component whose every `return` is a getter-free object literal is not a handle, and a `var` taken from `$context` is the one-time read 2.3 says it is. A `var` holding an imported handle (`var here = presence(…)`) stays live. `Assembly`'s `scene` becomes `var scene`. Amends `FJS-D2390`.** Two haven components are warned for a trigger
+  that never did anything, and the warning fails CI. `Brigade.mesa` holds
+  `var RAIL = box(rail)`, where the local `box()` returns a plain `{x, y, w, h}`, and the
+  hint wants 15 such paths passed to a helper; `Assembly.mesa` holds `var room` taken from
+  `$context`. `holdsHandle` treats any `var` holding a call's result as a possible handle.
+  - **A** — narrow the handle rule: a `var` whose initializer calls a function local to the
+    component whose every `return` is a getter-free object literal is not a handle, and a
+    `var` taken from `$context` is the one-time read 2.3 says it is. A `var` holding an
+    imported handle (`var here = presence(…)`) stays live. `Assembly`'s `scene` becomes
+    `var scene`. Amends `FJS-D2390`.
+  - **B** — pass every named path at each site.
+  - **C** — no path rooted at a `var` is ever a trigger or a hint.
+  - **Recommend A** — only a possible handle may be a trigger; B adds triggers that cannot
+    fire, and C contradicts 3.1, where a `var` handle's property reads stay live.

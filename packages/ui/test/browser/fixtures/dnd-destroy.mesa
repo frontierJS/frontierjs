@@ -20,18 +20,25 @@
     if (list === 'a') a = items
     else b = items
   }
+
+  function zoneA() {
+    return ({ items: a, type: 'task', onconsider: record('a', 'c'), onfinalize: record('a', 'f') })
+  }
+  function zoneB() {
+    return ({ items: b, type: 'task', onconsider: record('b', 'c'), onfinalize: record('b', 'f') })
+  }
 </script>
 
 <div class="board">
   {#if showA}
-    <ul id="a" {@attach dndzone(() => ({ items: a, type: 'task', onconsider: record('a', 'c'), onfinalize: record('a', 'f') }))}>
+    <ul id="a" {@attach dndzone(zoneA)}>
       {#each a as it (it.id)}
         <li data-id={it.id}>{it.t}</li>
       {/each}
     </ul>
   {/if}
   {#if showB}
-    <ul id="b" {@attach dndzone(() => ({ items: b, type: 'task', onconsider: record('b', 'c'), onfinalize: record('b', 'f') }))}>
+    <ul id="b" {@attach dndzone(zoneB)}>
       {#each b as it (it.id)}
         <li data-id={it.id}>{it.t}</li>
       {/each}

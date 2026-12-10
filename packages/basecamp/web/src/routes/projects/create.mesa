@@ -125,7 +125,7 @@ title: New project
   $: keyDone  = !!connect?.connected?.key
   $: hookDone = !!connect?.connected?.hook
 
-  const problem = (field) => errors.find(e => e.field === field)?.message
+  const problem = (field, errors) => errors.find(e => e.field === field)?.message
 
   async function save(e) {
     e.preventDefault()
@@ -214,12 +214,12 @@ title: New project
     {/if}
 
     <Input label="Name" name="name" id="name" required
-           value={draft.name} oninput={onName} error={problem('name')} />
+           value={draft.name} oninput={onName} error={problem('name', errors)} />
 
     <Input label="Slug" name="slug" id="slug" required
            value={draft.slug} oninput={onSlug}
            hint="Unique within the workspace — the API answers 409 if it is taken."
-           error={problem('slug')} />
+           error={problem('slug', errors)} />
 
     <Input label="Description" name="description" id="description"
            value={draft.description} oninput={(e) => draft.description = e.target.value} />

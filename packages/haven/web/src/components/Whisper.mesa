@@ -16,7 +16,7 @@
     if (!who) return `nobody here is called ${nick}`
     const text = args.slice(nick.length).trim()
     if (!text) return '/w <nick> <line>'
-    if (String(who.id) === String(here.get().self?.userId)) return 'a whisper is for somebody else'
+    if (String(who.id) === String(here.self?.userId)) return 'a whisper is for somebody else'
     await messages.save({ roomId: room.id, body: text, toId: who.id })
     return `whispered to ${who.nick}`
   }

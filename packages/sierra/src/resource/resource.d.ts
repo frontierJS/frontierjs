@@ -207,15 +207,14 @@ export function createResource(serviceName?: any, opts?: {}, ...extra: any[]): {
         destroy: () => void;
     };
     make: (spec: any) => any;
-    cachedAt: () => any;
+    cachedAt: any;
     mutate: (_id: any, _intent: any, run: any) => any;
     record: () => {
         id: any;
         ready: Promise<any>;
         value: any;
         loaded: boolean;
-        get: () => any;
-        error: () => any;
+        error: any;
         subscribe: (fn: any) => () => void;
         refresh: () => Promise<any>;
         release: () => void;
@@ -367,9 +366,10 @@ export function createResource(serviceName?: any, opts?: {}, ...extra: any[]): {
     /**
      * When the server last answered the rows on screen, or null when the last
      * load reached it. A number here means the list came off this device
-     * because the call could not arrive.
+     * because the call could not arrive. A component follows it with
+     * `$: orders.cachedAt`, the way it follows `status.connected`.
      */
-    cachedAt: () => any;
+    cachedAt: any;
     fields: Record<string, any>;
     collations: {
         [k: string]: any;

@@ -1,0 +1,11 @@
+<script>
+  import Card from './Card.mesa'
+  let a = 0
+  let b = 0
+  var runs = 0
+  const label = (v) => 'B' + v + ' run ' + ++runs
+</script>
+<div>
+  <Card title={label(b)} count={a} onpick={() => a++} />
+  <button onclick={() => b++}>Bump</button>
+</div>

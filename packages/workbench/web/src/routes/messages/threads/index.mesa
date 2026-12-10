@@ -26,7 +26,7 @@ title: Threads
 
   $: people = lists.people.rows
   $: byRoot = new Map(roots.rows.filter(p => !p.deletedAt).map(p => [p.externalId, p]))
-  const where  = (c) => channelLabel(lists.channels.rows.find(x => x.externalId === c), people, me())
+  const where  = (c, channels, people) => channelLabel(channels.find(x => x.externalId === c), people, me())
   const flat   = (s, n = 160) => emojify(String(s ?? '')).replace(/\s+/g, ' ').trim().slice(0, n)
   const isNew  = (t) => t.unreadReplies > 0 || t.unreadMentions > 0
 
@@ -64,7 +64,7 @@ title: Threads
     <div class="thread-item" data-thread-row={t.rootExternalId}>
       <a class="card thread-row stack gap-xs" class:unread={isNew(t)} href={threadHref(post)}>
         <div class="cluster gap-xs text-sm text-muted">
-          <span class="thread-where">{where(post.channelExternalId)}</span>
+          <span class="thread-where">{where(post.channelExternalId, lists.channels.rows, people)}</span>
           <span>· {ago(t.lastReplyAt)}</span>
           {#if isNew(t)}<span class="badge primary thread-new" data-thread-new>New</span>{/if}
         </div>
