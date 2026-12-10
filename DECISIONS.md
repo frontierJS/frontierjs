@@ -15243,6 +15243,12 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2516"></a>2026-12-10 · `FJS-D2516` — Q20 — A `var` that cannot be a handle — Narrow the handle rule: a `var` whose initializer calls a function local to the component whose every `return` is a getter-free object literal is not a handle, and a `var` taken from `$context` is the one-time read 2.3 says it is. A `var` holding an imported handle (`var here = presence(…)`) stays live. `Assembly`'s `scene` becomes `var scene`. Amends `FJS-D2390`.
+
+Asked in [`IDEAS/mesa-declared-reactivity.md`](IDEAS/mesa-declared-reactivity.md) § Open questions. **A** was picked over **B** (pass every named path at each site), **C** (no path rooted at a `var` is ever a trigger or a hint).
+
+The paper's recommendation, taken as written: only a possible handle may be a trigger; B adds triggers that cannot fire, and C contradicts 3.1, where a `var` handle's property reads stay live.
+
 ### <a id="fjs-d2510"></a>2026-12-10 · `FJS-D2510` — Q19 — Which check owns the in-place-mutation warning — 2.5's per-binding check is the one owner and takes `MUTATION_NOT_RENDERED` and its three fix hints into its message. The `let` half of `_checkInPlaceMutation` is deleted once its guards — a `bind:this` ref, a called function that assigns, an inline handler — are tested on 2.5; `_checkPropFieldBind` stays. `main`'s five tests move to the narrower trigger, and a count assertion keeps a doubled warning from passing.
 
 Asked in [`IDEAS/mesa-declared-reactivity.md`](IDEAS/mesa-declared-reactivity.md) § Open questions. **A** was picked over **B** (`main`'s check is the one owner and the in-place half of 2.5 is deleted), **C** (both stay, and one skips what the other reported).
