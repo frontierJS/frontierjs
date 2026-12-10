@@ -1981,6 +1981,18 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2514"></a>2026-12-10 · `FJS-D2514` — Q8 — Which user the Studio container runs as — Outpost's own uid:gid with `HOME=/tmp`, as its run helper already does. It reads the staged files, Outpost reaches the socket, nothing runs as root.
+
+Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (`0:0` as the drill runs, and Outpost changes the socket's mode once it appears).
+
+The paper's recommendation, taken as written: B's chmod races the wait for the socket and widens the one thing the plan calls the control.
+
+### <a id="fjs-d2513"></a>2026-12-10 · `FJS-D2513` — Q7 — How Studio opens a staged directory of databases — `litestone studio --copy=<dir>`, sharing that lookup: each declared database is `<dir>/<basename>`, a missing one is refused by name, and `--copy` beside `--db` is refused. It ships in the release 1.5 cuts, and 2.1's help probe names it.
+
+Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (Outpost passes `--db=<mount>/<main>` and attached paths resolve as the image resolves them), **C** (Outpost points the container's working directory or a generated config at the mount).
+
+The paper's recommendation, taken as written: litestone already owns how a database's file is found in a copy; B and C open the wrong or an empty file with no error.
+
 ### <a id="fjs-d2481"></a>2026-12-04 · `FJS-D2481` — Who may update a mirrored chat Channel in Workbench — any member of it, not only a channel admin; delete stays the admin's.
 
 Asked in chat (owner), to edit a channel's header from `/messages/`. **A** (any member) was picked over **B** (keep `isAdmin`: only a channel admin sees Edit header).

@@ -371,6 +371,29 @@ Done when: the owner browses a real App's data on yuma from Basecamp.
     on any route.
 
 ---
+- ~~**Q7 — How Studio opens a staged directory of databases.**~~ **Answered 2026-12-10 (`FJS-D2513`): A — `litestone studio --copy=<dir>`, sharing that lookup: each declared database is `<dir>/<basename>`, a missing one is refused by name, and `--copy` beside `--db` is refused. It ships in the release 1.5 cuts, and 2.1's help probe names it.** `litestone studio` takes
+  one `--db=<path>`, and 2.1 stages every database of the App into one directory, so an
+  attached database has nothing to resolve it inside the mount.
+  `restore --verify-only=<dir>` already finds each declared database under its own
+  basename.
+  - **A** — `litestone studio --copy=<dir>`, sharing that lookup: each declared database is
+    `<dir>/<basename>`, a missing one is refused by name, and `--copy` beside `--db` is
+    refused. It ships in the release 1.5 cuts, and 2.1's help probe names it.
+  - **B** — Outpost passes `--db=<mount>/<main>` and attached paths resolve as the image
+    resolves them.
+  - **C** — Outpost points the container's working directory or a generated config at the
+    mount.
+  - **Recommend A** — litestone already owns how a database's file is found in a copy;
+    B and C open the wrong or an empty file with no error.
+- ~~**Q8 — Which user the Studio container runs as.**~~ **Answered 2026-12-10 (`FJS-D2514`): A — Outpost's own uid:gid with `HOME=/tmp`, as its run helper already does. It reads the staged files, Outpost reaches the socket, nothing runs as root.** Outpost has to connect to the socket
+  the container makes inside its 0700 staging directory, and connecting needs write
+  permission on the socket.
+  - **A** — Outpost's own uid:gid with `HOME=/tmp`, as its run helper already does. It
+    reads the staged files, Outpost reaches the socket, nothing runs as root.
+  - **B** — `0:0` as the drill runs, and Outpost changes the socket's mode once it
+    appears.
+  - **Recommend A** — B's chmod races the wait for the socket and widens the one thing the
+    plan calls the control.
 
 ## Out of scope
 
