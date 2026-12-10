@@ -17,6 +17,7 @@
 
 import * as acorn from 'acorn'
 import { lower } from './ir.js'
+import { triggersOf, helperReads, ruleScope, parseExpression, pathSites, watchedImportPaths, declaredIn, staticPath } from './triggers.js'
 import { htmlEntitiesToText } from './entities.js'
 import { buildHost, hostRefusal } from './host/emit.js'
 import { TARGETS } from './host/targets.js'
@@ -830,31 +831,6 @@ function noteReadonlyWrite(accessorMap, name, shadowed) {
   return true
 }
 
-// ─── calls that follow the component's watches ───────────────────────────────
-//
-// A function imported from another file reads what it reads out of the
-// compiler's sight, so `{money(v)}` under `$: prefs.currency` subscribed to
-// nothing, and moved only when some OTHER binding sharing its `render()` named
-// `prefs` (`FJS-D404`). A call to one — or to a local function that reaches one
-// — reads the component's import watches first, so it re-runs when they fire.
-//
-// Only where Mesa already re-runs the expression: a template binding, a prop
-// and a synchronous derived `const`. A function literal is skipped unless it is
-// handed to a method call (`rows.map((r) => money(r))`), because anything else —
-// a handler first — runs later, outside the effect. `{#await}`, an async `const`
-// and `{@attach}` are given a map without the register, since a re-run there is
-// a request or a teardown rather than a diff.
-
-const WATCHED_CALLS = Symbol.for('mesa.watchedCalls')
-
-export function withoutWatchedCalls(accessorMap) {
-  if (!accessorMap?.[WATCHED_CALLS]) return accessorMap
-  const m = { ...accessorMap }
-  delete m[WATCHED_CALLS]
-  if (accessorMap[EACH_LIFT]) Object.defineProperty(m, EACH_LIFT, { value: accessorMap[EACH_LIFT], configurable: true })
-  return m
-}
-
 const STATEMENT_HEADS = new Set(['if', 'while', 'switch', 'with'])
 const isStatementHeadMethod = (p) =>
   p.type === 'Property' && p.method && !p.computed && STATEMENT_HEADS.has(p.key.name)
@@ -954,12 +930,13 @@ function scopeInside(n, scope) {
 export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
   if (!accessorMap || !expr) return expr
 
-  const rewrites = {}
+  // A binding named `valueOf` or `constructor` with no accessor must not find
+  // Object.prototype's, or its call is emitted as the function's source text.
+  const rewrites = Object.create(null)
   for (const [name, acc] of Object.entries(accessorMap)) {
     if (acc !== name) rewrites[name] = acc
   }
-  const watched = accessorMap[WATCHED_CALLS]
-  if (!Object.keys(rewrites).length && !setterMap && !fireFns && !watched) return expr
+  if (!Object.keys(rewrites).length && !setterMap && !fireFns) return expr
 
   let ast
   try {
@@ -984,9 +961,6 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
   // Function literals handed to a method call run inside the expression; the
   // depths say whether the walk is inside one that runs later, or inside a call
   // that already reads the watches.
-  const syncCallbacks = new Set()
-  let laterDepth = 0
-  let watchedDepth = 0
 
   const walk = (n, parentKey, localScope) => {
     if (!n || typeof n !== 'object') return
@@ -1004,8 +978,6 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
       // `const g = function f(){}` beside a `let f` emitted
       // `function $$runtime.get($$sig_f)(){}`.
       if (n.id) inner.add(n.id.name)
-      const later = !syncCallbacks.has(n)
-      if (later) laterDepth++
       for (const k of Object.keys(n)) {
         if (k === 'start' || k === 'end' || k === 'type' || k === 'raw' || k === 'id') continue
         const v = n[k]
@@ -1015,7 +987,6 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
           })
         else if (v?.type) walk(v, k, inner)
       }
-      if (later) laterDepth--
       return // already handled all children
     }
 
@@ -1180,23 +1151,6 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
       n.arguments?.length === 1 &&
       n.arguments[0]?.type === 'Identifier'
     ) return
-
-    if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression') {
-      for (const a of n.arguments)
-        if (a.type === 'ArrowFunctionExpression' || a.type === 'FunctionExpression') syncCallbacks.add(a)
-    }
-    if (
-      watched && !laterDepth && !watchedDepth &&
-      n.type === 'CallExpression' && n.callee.type === 'Identifier' &&
-      watched.callees.has(n.callee.name) &&
-      !localScope.has(n.callee.name) && rewrites[n.callee.name] === undefined
-    ) {
-      patches.push({ start: n.callee.start, end: n.callee.end, replacement: `$$watches(${n.callee.name})` })
-      watchedDepth++
-      for (const a of n.arguments) walk(a, 'arguments', localScope)
-      watchedDepth--
-      return
-    }
 
     if (n.type === 'Identifier') {
       // Skip non-computed property names (obj.name, { name: v }) but NOT computed
@@ -1404,12 +1358,13 @@ function liftKeyedEquals(code, frame) {
  */
 export function rewriteTextResult(pe, accessorMap, opts) {
   const coerceNullish = opts?.coerceNullish === true
-  if (!accessorMap && !coerceNullish) return pe.result
+  const part = opts?.rewritePart
+  if (!accessorMap && !coerceNullish && !part) return pe.result
   const result = []
   pe.parts.forEach((p) => {
     if (p.type === 'js') return
     if (p.type === 'exp') {
-      result.push({ ...p, value: accessorMap ? rewriteExpr(p.value, accessorMap) : p.value })
+      result.push({ ...p, value: part ? part(p.value) : accessorMap ? rewriteExpr(p.value, accessorMap) : p.value })
     } else {
       const l = last(result)
       if (l?.type === 'text') l.value += p.value
@@ -2925,31 +2880,6 @@ function readsName(node, name, enter) {
   return found
 }
 
-// The first member read `node` makes, outside any function, on one of `roots` —
-// `list.rows` in `[...list.rows]` — or on an inline call `isHandleCall` accepts,
-// `r.tethered().rows`, where `root` is null. A member that is CALLED is left
-// out: a call through a local binding already promotes the const that makes it.
-function memberReadOn(node, roots, isHandleCall = () => false) {
-  let found = null
-  const walk = (n, key, parent) => {
-    if (found || !n || typeof n !== 'object') return
-    if (/^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|ClassBody)$/.test(n.type)) return
-    if (n.type === 'MemberExpression' && !(key === 'callee' && parent?.type === 'CallExpression')) {
-      const prop = !n.computed && n.property.type === 'Identifier' ? n.property.name : null
-      if (n.object.type === 'Identifier' && roots.has(n.object.name)) { found = { root: n.object.name, prop }; return }
-      if (isHandleCall(n.object)) { found = { root: null, call: n.object, prop }; return }
-    }
-    for (const k of Object.keys(n)) {
-      if (k === 'start' || k === 'end' || k === 'type') continue
-      const c = n[k]
-      if (Array.isArray(c)) c.forEach((i) => { if (i?.type) walk(i, k, n) })
-      else if (c?.type) walk(c, k, n)
-    }
-  }
-  walk(node, null, null)
-  return found
-}
-
 // `onDestroy(fn)`, `$.onDestroy(fn)`, and the same for `onCleanup`.
 const _callsHook = (call, names) => {
   const c = call?.callee
@@ -4224,7 +4154,7 @@ function collectDeclaration(node, raw, st, helpers) {
       if (!name) {
         // Pattern declarator — attempt to expand into flat identifier vars.
         if (d.id.type === 'ObjectPattern' || d.id.type === 'ArrayPattern') {
-          const initExpr = d.init ? patternSource(d.init, { snapshot: node.kind === 'var' }, node) : 'undefined'
+          const initExpr = d.init ? patternSource(d.init, { snapshot: node.kind === 'var', declaredAs: node.kind, written: raw.slice(d.id.start, d.id.end) }, node) : 'undefined'
           // The bound temporary is what a dev build inspects for getters (FJS-D667).
           if (d.id.type === 'ObjectPattern' && vars[initExpr] && !vars[initExpr].destructured) {
             const keys = d.id.properties
@@ -4690,62 +4620,7 @@ function seedReactiveSet(ast, st) {
   watchRootsOf(dottedWatchDeps(watchPaths, watchHandlers, watchGroups, isImport)).forEach((root) => {
     if (!vars[root]) reactiveSet.add(root)  // only add imports, not local lets
   })
-  // A call to a binding THIS SCRIPT holds is a second door reactivity comes
-  // through, and it is invisible to the closure below. A record view hands back
-  // a getter, so `const row = r.record(id).get` is a plain function and
-  // `Math.max(...row().map(f))` reads a signal inside the call — which the
-  // blanket promotion covered by accident, through runtime auto-tracking, and
-  // which the narrowing dropped: `example`'s catalog computed its price
-  // ceiling once against an empty store and every filter above it collapsed to
-  // one row.
-  //
-  // An IMPORTED function is not this door. `EXTERNAL_REACTIVITY.md` is the
-  // standing rule that state arriving from outside must be declared with `$:`,
-  // and a function is state; so `const handle = subscribe(id)` over an imported
-  // `subscribe` stays eager and keeps its side effect, which is what FJS-D212
-  // is for.
-  //
-  // A call on the binding's OWN name is not that door: `const auto =
-  // make({ onsaved: () => auto.adopt() })` calls the value being defined, and
-  // promoting it for that turned `auto` in the callback into the memo handle
-  // (`FJS-1064`).
-  //
-  // A top-level `function` declaration is this script's own binding as much as
-  // a `const` arrow is, and only the arrow is in `vars`: `const tree =
-  // walk(folders.rows)` was a snapshot over `function walk` and derived over
-  // `const walk = () =>`, so the spelling of the helper decided whether the
-  // sidebar ever filled (`FJS-1439`).
-  const declaredFns = new Set()
-  for (const stmt of ast.body) {
-    const d = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
-    if (d?.type === 'FunctionDeclaration' && d.id) declaredFns.add(d.id.name)
-  }
-  const callsLocal = (node, self) => {
-    let found = false
-    const walk = (n) => {
-      if (!n || typeof n !== 'object' || found) return
-      if (n.type === 'CallExpression' || n.type === 'NewExpression') {
-        let callee = n.callee
-        while (callee?.type === 'MemberExpression') callee = callee.object
-        if (callee?.type === 'Identifier' && callee.name !== self && (vars[callee.name] || declaredFns.has(callee.name))) { found = true; return }
-      }
-      for (const k of Object.keys(n)) {
-        if (k === 'start' || k === 'end' || k === 'type' || k === 'raw') continue
-        const c = n[k]
-        if (Array.isArray(c)) c.forEach(walk)
-        else if (c && typeof c === 'object' && typeof c.type === 'string') walk(c)
-      }
-    }
-    walk(node)
-    return found
-  }
-  const opaqueLocalCall = new Set()
-  for (const v of Object.values(vars)) {
-    if (v.kind === 'var' || reactiveSet.has(v.name) || !v.initNode) continue
-    if (callsLocal(v.initNode, v.name)) { reactiveSet.add(v.name); opaqueLocalCall.add(v.name) }
-  }
-
-  return { rawRefs, reactiveSet, opaqueLocalCall }
+  return { rawRefs, reactiveSet }
 }
 
 /** Pass of analyzeScript: the names a call's result was bound to. */
@@ -4810,11 +4685,11 @@ function collectOpaqueValues(ast) {
     for (const d of decl.declarations) if (yieldsCall(d.init)) bindNames(d.id, opaqueValues)
   }
 
-  return { opaqueValues, yieldsCall }
+  return { opaqueValues }
 }
 
 /** Pass of analyzeScript: promotes every var that reads a reactive one, then sets each var's deps. */
-function closeReactiveSet(st, rawRefs, reactiveSet, opaqueLocalCall) {
+function closeReactiveSet(st, rawRefs, reactiveSet) {
   const { vars } = st
 
   // Closure: `const a = 1; const b = a; const c = b + page` promotes only `c`.
@@ -4830,65 +4705,89 @@ function closeReactiveSet(st, rawRefs, reactiveSet, opaqueLocalCall) {
   }
   for (const v of Object.values(vars)) {
     v.deps = (rawRefs[v.name] || []).filter((r) => reactiveSet.has(r) && r !== v.name)
-    // A local call has no dependency the compiler can name — what it reads is
-    // decided inside the callee — so it is derived on the strength of the call
-    // alone and its dependencies are whatever the memo tracks at runtime.
-    v.isDerived = v.deps.length > 0 || opaqueLocalCall.has(v.name)
+    v.isDerived = v.deps.length > 0
   }
 }
 
-/** Pass of analyzeScript: warns on a static const read through a call's handle. */
-function warnHandleReads(raw, ast, st, yieldsCall, importedNameSet) {
-  const { vars, warnings } = st
+// The imports a `$:` elsewhere on the page can arm a read through (`FJS-D2391`):
+// all but a component, whose default export is no store. The analyzer and the
+// emitter must agree, or a `const` is derived over a read emitted plain.
+function readableImports(imports) {
+  return new Set(imports.filter((i) => !String(i.source?.value).endsWith('.mesa')).flatMap((i) => i.specifiers.map((s) => s.local.name)))
+}
 
-  // A static `const` over a MEMBER of a call's handle is computed once, and the
-  // handle's getters read signals: `const rows = [...list.rows]` under `const
-  // list = r.tethered()` left a board on "Loading" with its rows present, and
-  // `const current = list.rows[0]` said a row was missing that was there
-  // (FJS-1969). Often the one read is meant, so this warns, and destructuring at
-  // the call is the spelling that says so — it names no handle to read through.
-  const handleInit = new Map()
-  const topConsts = []
-  for (const node of ast.body) {
-    const decl = node.type === 'VariableDeclaration' ? node
-      : node.type === 'ExportNamedDeclaration' && node.declaration?.type === 'VariableDeclaration' ? node.declaration
-      : null
-    if (!decl) continue
-    for (const d of decl.declarations) {
-      if (d.id.type !== 'Identifier') continue
-      if (yieldsCall(d.init)) handleInit.set(d.id.name, d.init)
-      if (decl.kind === 'const' && d.init) topConsts.push(d)
+/**
+ * Pass of analyzeScript: a `const` is derived exactly when the rule gives its
+ * initializer a trigger (`FJS-D2372`), so the script and the template agree on
+ * which names move. `const x = load()` over a local `load` reading `userId` is
+ * computed once; `const rows = list.rows` over a handle is live.
+ */
+function deriveByRule(ast, st, rawRefs, reactiveSet, importedNameSet, signals) {
+  const { vars } = st
+  const imported = new Set([...importedNameSet].filter((n) => !vars[n] && !signals.has(n)))
+  const imports = ast.body.filter((n) => n.type === 'ImportDeclaration')
+  const scope = ruleScope(ast, vars, watchedImportPaths(st, imported), imported, [], null, signals, readableImports(imports))
+  for (const v of Object.values(vars)) {
+    if (v.kind !== 'const' || v.isProp || v.isAsync || v.isContextConsume || v.isWritableDerived) continue
+    const derived = scope.kinds.get(v.name) === 'derived'
+    // Its text still names state the old closure saw, so it is emitted
+    // rewritten: a raw `n` there is the signal's name, not its value.
+    if (v.isDerived && !derived) v.ruleStatic = true
+    v.isDerived = derived
+    // A destructuring's synthetic var is a `const` whatever its declaration
+    // said, and a `var` or `let` pattern was warned as one (Q6: `var` alone
+    // clears it).
+    if (v.initNode && (v.declaredAs ?? 'const') === 'const') {
+      const { triggers, calls } = triggersOf(v.initNode, scope.script ??= scope.inScript())
+      const shown = `'const ${v.written ?? v.name} = ${v.initRaw ?? '…'}'`
+      warnHelperReads(st, shown, scope, triggers, calls, `; if it is read once on purpose, declare it with \`var\``)
+      warnArrowOnlyTriggers(st, `'const ${v.written ?? v.name} = ${shortRaw(v.initRaw)}'`, v.initNode, triggers, true)
+    }
+    if (derived) reactiveSet.add(v.name)
+    else reactiveSet.delete(v.name)
+  }
+  // A `$:` effect re-runs on what is written in it (`FJS-D2373`), so a helper's
+  // unnamed read leaves `$: { if (rows().length) … }` as stale as a binding.
+  // A `$: a, () => …` watch names its triggers; `$: x = …` re-derives on its
+  // initializer's text like the rest.
+  for (const ef of st.effects) {
+    if (!ef.node) continue
+    const { triggers, calls } = triggersOf(ef.node, scope.script ??= scope.inScript())
+    warnHelperReads(st, `'$: ${shortRaw(ef.raw)}'`, scope, triggers, calls)
+  }
+  for (const v of Object.values(vars)) {
+    if (!v.isWritableDerived || !v.initNode) continue
+    const { triggers, calls } = triggersOf(v.initNode, scope.script ??= scope.inScript())
+    const target = v.name.startsWith('$$pattern_') ? '(…)' : v.name
+    warnHelperReads(st, `'$: ${target} = ${shortRaw(v.initRaw)}'`, scope, triggers, calls)
+  }
+  // A const the rule made derived and the old closure did not — one over a
+  // watched import's path — is a memo handle, so a static const naming it in a
+  // function body read `ring.x1` off the handle: undefined, with no error.
+  for (const v of Object.values(vars)) {
+    if (v.kind !== 'const' || v.isDerived || v.ruleStatic || v.isProp || v.isAsync || v.isContextConsume || v.isWritableDerived) continue
+    if ((rawRefs[v.name] || []).some((r) => r !== v.name && reactiveSet.has(r))) v.ruleStatic = true
+  }
+  for (const v of Object.values(vars)) v.deps = (rawRefs[v.name] || []).filter((r) => reactiveSet.has(r) && r !== v.name)
+}
+
+/**
+ * The local names of the imports `config.externalSignals` declares. Each is a
+ * reactive root under the rule; filed as a plain import, a binding reading one
+ * was written once and never followed the signal.
+ */
+function externalSignalNames(body, externalSignals) {
+  const out = new Set()
+  if (!externalSignals) return out
+  for (const imp of body ?? []) {
+    if (imp.type !== 'ImportDeclaration') continue
+    const declared = externalSignals[imp.source.value]
+    if (!declared) continue
+    for (const spec of imp.specifiers) {
+      if (spec.type === 'ImportSpecifier' && declared.includes(spec.imported?.name ?? spec.local.name)) out.add(spec.local.name)
     }
   }
-  // The same read on a call never bound to a name — `r.tethered().rows.filter(…)`
-  // compiled static and silent (FJS-4284). Only a call rooted at an import, the
-  // opaque door a handle comes through: `Object.keys(cfg).length` and
-  // `title.split(' ').length` are values, and warning on them buries this one.
-  // The call's own callee holds no call, so the read named is the innermost one.
-  const isHandleCall = (n) => {
-    while (n.type === 'AwaitExpression' || n.type === 'ChainExpression') n = n.argument ?? n.expression
-    if (n.type !== 'CallExpression' && n.type !== 'NewExpression') return false
-    let c = n.callee
-    while (c.type === 'MemberExpression') c = c.object
-    return c.type === 'Identifier' && importedNameSet.has(c.name)
-  }
-  for (const d of topConsts) {
-    const name = d.id.name
-    if (vars[name]?.isDerived) continue
-    const read = memberReadOn(d.init, new Set([...handleInit.keys()].filter((h) => h !== name)), isHandleCall)
-    if (!read) continue
-    const callNode = read.root ? handleInit.get(read.root) : read.call
-    const call = raw.slice(callNode.start, callNode.end)
-    const root = read.root ?? call
-    const path = read.prop ? `${root}.${read.prop}` : `${root}[…]`
-    const holder = read.root ? `'${read.root}' holds what ${call.length > 40 ? 'a call' : call} handed back` : `'${call}' hands back a handle`
-    warnings.push(
-      `'${name}' reads '${path}' and is read once, when the component is set up — ` +
-      `${holder}, and a getter on it can move. ` +
-      `Write $: ${name} = … to follow it, or destructure at the call — ` +
-      `const { ${read.prop ?? '…'} } = ${call.length > 40 ? '…' : call} — when one read is meant.`
-    )
-  }
+  return out
 }
 
 /** Pass of analyzeScript: refuses a const read in its own initializer. */
@@ -5141,7 +5040,7 @@ function refuseReservedNames(ast) {
   }
 }
 
-export function analyzeScript(raw, ast) {
+export function analyzeScript(raw, ast, config = {}) {
   const vars = {}
   const watchPaths = []
   const watchHandlers = []
@@ -5165,10 +5064,10 @@ export function analyzeScript(raw, ast) {
   const helpers = declarationHelpers(raw, st)
   collectTopLevel(raw, ast, st, helpers, importedNameSet)
 
-  const { rawRefs, reactiveSet, opaqueLocalCall } = seedReactiveSet(ast, st)
-  const { opaqueValues, yieldsCall } = collectOpaqueValues(ast)
-  closeReactiveSet(st, rawRefs, reactiveSet, opaqueLocalCall)
-  warnHandleReads(raw, ast, st, yieldsCall, importedNameSet)
+  const { rawRefs, reactiveSet } = seedReactiveSet(ast, st)
+  const { opaqueValues } = collectOpaqueValues(ast)
+  closeReactiveSet(st, rawRefs, reactiveSet)
+  deriveByRule(ast, st, rawRefs, reactiveSet, importedNameSet, externalSignalNames(ast.body, config.externalSignals))
   refuseSelfReads(st)
   refuseDerivedBeforeDeclaration(st)
   refuseTimerBeforeDeclaration(ast, st)
@@ -5946,8 +5845,8 @@ export function buildBlock(data, option = {}) {
         // Also expose the snippet function in ctx.accessors so template *expressions*
         // (not just {@render}) can reference it by its original name.
         // e.g. {provideSlot('sidebar', sidebar)} → provideSlot('sidebar', $$snippet_sidebar)
-        // Guard: only if ctx.accessors exists (set by emitScript) and the name isn't
-        // already claimed by a prop/let/const accessor — those take precedence.
+        // A script name of the same spelling is refused (checkSnippetNames); an
+        // {#each} or {#await} name in scope here still takes precedence.
         if (ctx.accessors && ctx.accessors[n.name] === undefined) {
           ctx.accessors[n.name] = `$$snippet_${n.name}`
         }
@@ -6054,16 +5953,37 @@ export function buildBlock(data, option = {}) {
             // coerceNullish is the TEXT rule only (FJS-D208): an attribute value
             // still carries whatever it evaluates to, because `null` there means
             // remove and `undefined` there means leave alone.
-            const exp = rewriteTextResult(pe, ctx.accessors ?? null, { coerceNullish: true })
-            const once = writtenOnce(exp, ctx.analysis?.opaqueValues)
+            // Holes in one text run share one write. A live hole beside others
+            // is a memo of its own, so a change re-runs only the holes that
+            // name it (step 1.3); the write re-joins the cached values.
+            const holes = []
+            const verdict = {}
+            const ruled = templatePart(ctx, verdict)
+            const holeCount = pe.parts.filter((p) => p.type === 'exp').length
+            const part = ruled && holeCount > 1
+              ? (raw) => {
+                const own = {}
+                const code = templateRead(ctx, raw, own)
+                if (own.unruled) verdict.unruled = true
+                if (!own.live) return code
+                verdict.live = true
+                const name = `$$hole${ctx.uniqIndex++}`
+                holes.push(`const ${name} = $$runtime.createMemo(() => (${code}));`)
+                return `${name}()`
+              }
+              : ruled
+            const exp = rewriteTextResult(pe, ctx.accessors ?? null, { coerceNullish: true, rewritePart: part })
+            const live = ruledLive(verdict)
+            const once = !live
+            for (const h of holes) binds.push(xNode.raw(h))
             if (!once) { liveBinding(ctx, n.start); hydrationVar(ctx, textNode, n.start) }
             binds.push(
-              xNode('bindText', { el: textNode.bindName(), exp, srcStart: n.start }, (w, nd) => {
+              xNode('bindText', { el: textNode.bindName(), exp, live, srcStart: n.start }, (w, nd) => {
                 // _renderGroup turns a one-line constant into this write and
                 // passes a multi-line one through; left a bindText, the flagged
                 // client counts that node as a read nobody keyed (FJS-4573).
                 if (once && nd.exp.includes('\n')) w.writeLine(`${nd.el}.nodeValue = ${mark(nd.srcStart)}${nd.exp};`)
-                else w.writeLine(`$$runtime.bindText(${nd.el}, () => (${mark(nd.srcStart)}${nd.exp}));`)
+                else w.writeLine(`${verdictTag(nd.live)}$$runtime.bindText(${nd.el}, () => (${mark(nd.srcStart)}${nd.exp}));`)
               })
             )
           }
@@ -6229,7 +6149,7 @@ export function buildBlock(data, option = {}) {
             if (isRoot) requireFragment = true
             const toProp = n.attributes.find((a) => a.name === 'to')
             const toRaw = toProp?.value ? unwrapExp(toProp.value) : 'document.body'
-            const toExp = ctx.accessors ? rewriteExpr(toRaw, ctx.accessors) : toRaw
+            const toExp = ctx.accessors ? templateRead(ctx, toRaw) : toRaw
             ctx.detectDependency(toRaw)
             // A portal's children land in `to`, not here, so they are HTML
             // even when the portal is written inside an <svg>.
@@ -6317,7 +6237,7 @@ export function buildBlock(data, option = {}) {
               )
               return
             }
-            const tagExp = ctx.accessors ? rewriteExpr(rawTag, ctx.accessors) : rawTag
+            const tagExp = ctx.accessors ? templateRead(ctx, rawTag) : rawTag
             ctx.detectDependency(rawTag)
             const elNode = {
               ...n,
@@ -6412,9 +6332,10 @@ export function buildBlock(data, option = {}) {
           if (p.name.startsWith('{...') && p.name.endsWith('}')) {
             const rawExpr = p.name.slice(1, -1)   // strip outer { }
             const spreadExpr = rawExpr.slice(3)   // strip leading ...
-            const exp = ctx.accessors ? rewriteExpr(spreadExpr, ctx.accessors) : spreadExpr
+            const verdict = {}
+            const exp = ctx.accessors ? templateRead(ctx, spreadExpr, verdict) : spreadExpr
             ctx.detectDependency(spreadExpr)
-            if (!writtenOnce(exp, ctx.analysis?.opaqueValues)) { liveBinding(ctx, n.start); hydrationVar(ctx, el, n.start) }
+            if (ruledLive(verdict)) { liveBinding(ctx, n.start); hydrationVar(ctx, el, n.start) }
             binds.push(
               xNode('spreadAttributes', { el: el.bindName(), exp }, (w, nd) => {
                 w.writeLine(`$$runtime.spreadAttributes(${nd.el}, () => (${nd.exp}));`)
@@ -6424,7 +6345,7 @@ export function buildBlock(data, option = {}) {
           }
 
           const b = ctx.bindProp(p, n, el)
-          if ((LIVE_ATTRIBUTE.has(b?.bind?.$type) && !writtenOnce(b.bind.exp, ctx.analysis?.opaqueValues)) || REACHED_ELEMENT.has(b?.bind?.$type)) {
+          if ((LIVE_ATTRIBUTE.has(b?.bind?.$type) && b.bind.live) || REACHED_ELEMENT.has(b?.bind?.$type)) {
             liveBinding(ctx, n.start)
             hydrationVar(ctx, el, n.start)
           }
@@ -6499,7 +6420,7 @@ export function buildBlock(data, option = {}) {
         } else if (n.value.startsWith('@html ')) {
           if (isRoot) requireFragment = true
           const rawExpr = n.value.slice('@html '.length).trim()
-          const exp = ctx.accessors ? rewriteExpr(rawExpr, ctx.accessors) : rawExpr
+          const exp = ctx.accessors ? templateRead(ctx, rawExpr) : rawExpr
           ctx.detectDependency(rawExpr)
           const label = ownAnchor('html')
           hydrationSite(ctx, 'block', n.start)
@@ -6735,7 +6656,7 @@ export function makeifBlock(data, label) {
     const rawExp = rx?.[2]?.trim()
     assert(rawExp, 'Wrong binding: ' + part.value)
     // Rewrite condition expression so reactive lets read through signals.
-    const exp = this.accessors ? rewriteExpr(rawExp, this.accessors) : rawExp
+    const exp = this.accessors ? templateRead(this, rawExp) : rawExp
     this.detectDependency(exp)
     parts.push({ exp, block: getBlock(this.buildBlock(part, { allowSingleBlock: true })) })
   })
@@ -6778,7 +6699,7 @@ export function makeKeyBlock(data, label) {
   const rx = data.value.match(/^#key\s+(.+)$/s)
   assert(rx, 'Wrong #key expression: ' + data.value)
   const rawExp = rx[1].trim()
-  const exp = this.accessors ? rewriteExpr(rawExp, this.accessors) : rawExp
+  const exp = this.accessors ? templateRead(this, rawExp) : rawExp
   this.detectDependency(exp)
   const inner = this.buildBlock(data, { inline: true })
 
@@ -7046,8 +6967,9 @@ export function constDeclaration(ctx, tagValue) {
   }
   const names = pattern ? pattern.names : [constExpr.slice(0, eqIdx).trim()]
   const value = pattern ? pattern.value : constExpr.slice(eqIdx + 1).trim()
-  const code = ctx.accessors ? rewriteExpr(value, ctx.accessors) : value
-  const memo = code !== value ? `$$_const_${names.join('_')}` : null
+  const verdict = {}
+  const code = ctx.accessors ? templateRead(ctx, value, verdict) : value
+  const memo = (ruledLive(verdict) ?? code !== value) ? `$$_const_${names.join('_')}` : null
   const register = (name, read) => {
     if (!ctx.accessors) return
     ctx._constScope?.push({ name, prev: ctx.accessors[name] })
@@ -7321,7 +7243,7 @@ export function makeEachBlock(data, option) {
       // The key arrow takes the raw item as its own `$$item`; an enclosing
       // destructured row's `$$item` getter would turn it into `$$item()`.
       const { $$item: _outerItem, ...keyAccessors } = this.accessors ?? {}
-      const keyExp = this.accessors ? rewriteExpr(keyExp0, keyAccessors) : keyExp0
+      const keyExp = this.accessors ? templateRead(this, keyExp0, null, (src) => rewriteExpr(src, keyAccessors)) : keyExp0
       if (isDestructure) {
         keyFunction = xNode('key-function', { exp: keyExp, pat: destructurePattern }, (w, n) => {
           w.write(`($$item, $index) => { const ${n.pat} = $$item; return ${n.exp}; }`)
@@ -7369,7 +7291,7 @@ export function makeEachBlock(data, option) {
   }
 
   // Rewrite array expression so reactive lets read through signals.
-  const rewrittenArray = this.accessors ? rewriteExpr(arrayName, this.accessors) : arrayName
+  const rewrittenArray = this.accessors ? templateRead(this, arrayName) : arrayName
 
   const source = xNode(
     'each',
@@ -7438,7 +7360,7 @@ export function makeVirtualEachBlock(data, option) {
   const indexName = parts[1]?.trim() || null
 
   if (keyRx) {
-    const keyExp = ctx.accessors ? rewriteExpr(keyRx[2], ctx.accessors) : keyRx[2]
+    const keyExp = ctx.accessors ? templateRead(ctx, keyRx[2]) : keyRx[2]
     keyFunctionStr = `(${itemName}) => ${keyExp}`
   }
 
@@ -7459,7 +7381,7 @@ export function makeVirtualEachBlock(data, option) {
   ctx._eachSources = prevSources
   if (prevAccessors) ctx.accessors = prevAccessors
 
-  const arrayExpr = ctx.accessors ? rewriteExpr(arrayName, ctx.accessors) : arrayName
+  const arrayExpr = ctx.accessors ? templateRead(ctx, arrayName) : arrayName
   ctx.detectDependency(arrayName)
 
   return xNode('virtual-each',
@@ -7560,14 +7482,14 @@ export function makeAwaitBlock(data, label) {
   const rx = data.value.match(/^#await\s+(.+)$/s)
   assert(rx, 'Wrong #await expression')
   const rawExp = rx[1].trim()
-  const exp = this.accessors ? rewriteExpr(rawExp, withoutWatchedCalls(this.accessors)) : rawExp
+  const exp = this.accessors ? templateRead(this, rawExp, null, (src) => rewriteExpr(src, this.accessors)) : rawExp
   this.detectDependency(rawExp)
   // An adopted await reads the server's value instead of its expression, and
   // still has to re-run when what the expression reads changes.
   let deps
   if (this.config?.hydratable && !TARGETS[this.config.target]) {
     const reads = awaitReads(rawExp, (name) => !!this.accessors?.[name])
-    deps = reads === null ? null : this.accessors ? rewriteExpr(reads, withoutWatchedCalls(this.accessors)) : reads
+    deps = reads === null ? null : this.accessors ? rewriteExpr(reads, this.accessors) : reads
   }
 
   // A server render writes only the settled branch (FJS-D1647), so no pending
@@ -8214,6 +8136,71 @@ export function bindSetter(ctx, a, at) {
 }
 
 /**
+ * A `{#snippet}` may not share its name with anything the script declares
+ * (`FJS-D2400`). Expressions resolved the script's name and `{@render}` the
+ * snippet's, so one of the two was always the one the author did not mean —
+ * `{@attach track}` beside `{#snippet track()}` attached the snippet, which
+ * attached itself, and the page never answered. A snippet written as a child
+ * of a component is that component's slot, named for the child's prop, and
+ * shadows nothing here.
+ */
+function checkSnippetNames(ctx) {
+  const snippets = []
+  ;(function walk(v, inComponent) {
+    if (!v || typeof v !== 'object') return
+    if (Array.isArray(v)) return v.forEach((c) => walk(c, inComponent))
+    if (v.type === 'snippet' && !inComponent && v.name) snippets.push(v)
+    const component = v.type === 'node' && (v.name === 'component' || /^[A-Z]/.test(v.name ?? ''))
+    for (const k of Object.keys(v)) {
+      if (k === 'attributes') continue
+      walk(v[k], component && k === 'body')
+    }
+  })(ctx.DOM)
+  if (!snippets.length) return
+
+  const declared = scriptDeclarations(ctx)
+  const seen = new Set()
+  for (const s of snippets) {
+    const theirs = declared.get(s.name)
+    if (!theirs || seen.has(s.name)) continue
+    seen.add(s.name)
+    ctx.analysis.errors.push(
+      `{#snippet ${s.name}()} and the script's \`${theirs}\` share one name, so an expression ` +
+      `reaches one and {@render} the other. Rename one of them.` + placeOf(ctx, s)
+    )
+  }
+}
+
+/** Each name the instance and module scripts declare at top level, as the declaration is spelled. */
+function scriptDeclarations(ctx) {
+  const declared = new Map()
+  const collect = (d, spell) => {
+    if (!d) return
+    if (d.type === 'Identifier') { if (!declared.has(d.name)) declared.set(d.name, spell(d.name)) }
+    else if (d.type === 'ObjectPattern') d.properties.forEach((p) => collect(p.value ?? p.argument, spell))
+    else if (d.type === 'ArrayPattern') d.elements.forEach((e) => collect(e, spell))
+    else if (d.type === 'AssignmentPattern') collect(d.left, spell)
+    else if (d.type === 'RestElement') collect(d.argument, spell)
+  }
+  for (const node of ctx.script?.ast?.body ?? []) {
+    const exported = node.type === 'ExportNamedDeclaration'
+    const decl = exported ? node.declaration : node
+    if (!decl) continue
+    if (decl.type === 'ImportDeclaration') {
+      decl.specifiers.forEach((sp) => collect(sp.local, (n) => `import ${n}`))
+    } else if (decl.type === 'VariableDeclaration') {
+      decl.declarations.forEach((d) => collect(d.id, (n) => `${exported ? 'export ' : ''}${decl.kind} ${n}`))
+    } else if (decl.type === 'FunctionDeclaration' || decl.type === 'ClassDeclaration') {
+      collect(decl.id, (n) => `${exported ? 'export ' : ''}${decl.type === 'ClassDeclaration' ? 'class' : 'function'} ${n}`)
+    }
+  }
+  for (const n of moduleScopeNames(ctx)) {
+    if (!declared.has(n)) declared.set(n, `${n}`)
+  }
+  return declared
+}
+
+/**
  * A PascalCase tag or a `{@render}` that names nothing in the file is a call
  * against an undeclared identifier: it compiled clean, threw a ReferenceError
  * in a browser, and failed a prerender with a hint written for a browser global
@@ -8430,7 +8417,7 @@ export function makeComponent(node, option = {}) {
         ctx.analysis.errors.push(a.message + at)
         break
       case 'spread': {
-        const exp = ctx.accessors ? rewriteExpr(a.expr, ctx.accessors) : a.expr
+        const exp = ctx.accessors ? templateRead(ctx, a.expr) : a.expr
         ctx.detectDependency(a.expr)
         spreadProps.push(exp)
         break
@@ -8566,7 +8553,20 @@ export function makeComponent(node, option = {}) {
 
       if (n.placedAt) w.writeLine(`${n.anchorName}.${PLACED_PROP} = ${JSON.stringify(n.placedAt)};`)
 
-      const propsObj = buildPropsObj(n.allProps, n.hasSpreads ? n.spreadProps : [])
+      // Each prop on its own memo: the push re-runs when any prop moves, and
+      // inline there `{fmt('k')}` re-ran on a sibling's trigger, and a callback
+      // prop arrived as a new function and rewrote the child's prop each time.
+      const props = n.hasReactive || n.hasSpreads ? n.allProps.map((p) => {
+        if (CHEAP_PROP.test(p.value)) return p
+        const memo = `$$prop${ctx._propMemos = (ctx._propMemos ?? 0) + 1}`
+        if (p.isStatic) {
+          w.writeLine(`const ${memo} = ${p.value};`)
+          return { ...p, value: memo }
+        }
+        w.writeLine(`const ${memo} = $$runtime.trackDerived(() => (${p.value}));`)
+        return { ...p, value: `$$runtime.get(${memo})` }
+      }) : n.allProps
+      const propsObj = buildPropsObj(props, n.hasSpreads ? n.spreadProps : [])
 
       // Call: ComponentFn(anchor, props)
       // As an island: $$runtime.island(anchor, ComponentFn, props, meta)
@@ -8611,7 +8611,7 @@ export function makeComponent(node, option = {}) {
       // carrying only the reactive keys loses every static one, and a key can
       // never LEAVE a spread.
       if (n.hasReactive || n.hasSpreads) {
-        const pushObj = buildPropsObj(n.allProps, n.hasSpreads ? n.spreadProps : [])
+        const pushObj = buildPropsObj(props, n.hasSpreads ? n.spreadProps : [])
         w.writeLine(`$$runtime.createEffect(() => { $$runtime.${push}(${n.anchorName}, ${pushObj}); });`)
       }
     }
@@ -8619,6 +8619,9 @@ export function makeComponent(node, option = {}) {
 
   return { makeBind, reference: null }
 }
+
+// A prop value re-read for nothing but a signal or a name: no memo earns its keep.
+export const CHEAP_PROP = /^\s*(?:[\w$]+|\$\$runtime\.get\([\w$]+\)|'[^'\\]*'|-?\d[\d.]*)\s*$/
 
 export function bindProp(prop, node, element) {
   const ctx = this
@@ -8634,7 +8637,7 @@ export function bindProp(prop, node, element) {
     // rewritten as a READ that does not parse (FJS-1958). No watched calls: a
     // re-run is a teardown and a setup, and a dndzone set up again cancels the
     // drag in flight (FJS-2616).
-    const exp = ctx.accessors ? rewriteExpr(rawExp, withoutWatchedCalls(ctx.accessors), ctx.setters, ctx.proxyFireFns) : rawExp
+    const exp = ctx.accessors ? templateWrite(ctx, rawExp, null, ctx.accessors) : rawExp
     this.detectDependency(rawExp)
     return {
       bind: xNode('attach', { el: element.bindName(), exp }, (w, n) => {
@@ -8801,11 +8804,13 @@ export function bindProp(prop, node, element) {
   if (name.startsWith('class:')) {
     const className = name.slice(6)
     const rawExp = classSource(prop, className)
-    const exp = ctx.accessors ? rewriteExpr(rawExp, ctx.accessors) : rawExp
+    const verdict = {}
+    const exp = ctx.accessors ? templateRead(ctx, rawExp, verdict) : rawExp
     this.detectDependency(rawExp)
     return {
-      bind: xNode('bindClass', { el: element.bindName(), className, exp }, (w, n) => {
-        w.writeLine(`$$runtime.bindClass(${n.el}, () => !!(${n.exp}), '${n.className}');`)
+      bind: xNode('bindClass', { el: element.bindName(), className, exp, live: ruledLive(verdict) }, (w, n) => {
+        if (n.live === false) w.writeLine(`$$runtime.set_class(${n.el}, '${n.className}', ${n.exp});`)
+        else w.writeLine(`$$runtime.bindClass(${n.el}, () => !!(${n.exp}), '${n.className}');`)
       })
     }
   }
@@ -8815,18 +8820,20 @@ export function bindProp(prop, node, element) {
     const styleProp = name.slice(6)
     const src = styleSource(prop, styleProp)
     let exp
+    const verdict = {}
     if (src.template) {
       const pe = parseText(src.raw)
-      exp = ctx.accessors ? rewriteTextResult(pe, ctx.accessors) : pe.result
+      exp = ctx.accessors ? rewriteTextResult(pe, ctx.accessors, { rewritePart: templatePart(ctx, verdict) }) : pe.result
       this.detectDependency(pe)
     } else {
-      exp = ctx.accessors ? rewriteExpr(src.raw, ctx.accessors) : src.raw
+      exp = ctx.accessors ? templateRead(ctx, src.raw, verdict) : src.raw
       this.detectDependency(src.raw)
     }
 
     return {
-      bind: xNode('bindStyle', { el: element.bindName(), styleProp, exp }, (w, n) => {
-        w.writeLine(`$$runtime.bindStyle(${n.el}, '${n.styleProp}', () => (${n.exp}));`)
+      bind: xNode('bindStyle', { el: element.bindName(), styleProp, exp, live: ruledLive(verdict) }, (w, n) => {
+        if (n.live === false) w.writeLine(`$$runtime.set_style(${n.el}, '${n.styleProp}', ${n.exp});`)
+        else w.writeLine(`$$runtime.bindStyle(${n.el}, '${n.styleProp}', () => (${n.exp}));`)
       })
     }
   }
@@ -8834,15 +8841,17 @@ export function bindProp(prop, node, element) {
   // Dynamic attribute — expression or template-literal value
   if (prop.value && (prop.value.includes('{') || prop.type === 'exp')) {
     let exp
+    const verdict = {}
     if (prop.type === 'exp') {
       const rawExp = unwrapExp(prop.raw)
-      exp = ctx.accessors ? rewriteExpr(rawExp, ctx.accessors) : rawExp
+      exp = ctx.accessors ? templateRead(ctx, rawExp, verdict) : rawExp
       this.detectDependency(rawExp)
     } else {
       const pe = parseText(prop.value)
       this.detectDependency(pe)
-      exp = ctx.accessors ? rewriteTextResult(pe, ctx.accessors) : pe.result
+      exp = ctx.accessors ? rewriteTextResult(pe, ctx.accessors, { rewritePart: templatePart(ctx, verdict) }) : pe.result
     }
+    const live = ruledLive(verdict)
     // `class` merges into the element's existing classes; every other attribute
     // replaces. Routing it through bindAttribute overwrote the whole `class`,
     // so `<button class="btn primary" {class}>` rendered with no classes at all
@@ -8860,15 +8869,16 @@ export function bindProp(prop, node, element) {
     // here is the scope class; merging is exactly right.
     if (name === 'class') {
       return {
-        bind: xNode('bindClassPassthrough', { el: element.bindName(), exp }, (w, n) => {
-          w.writeLine(`$$runtime.bindClassPassthrough(${n.el}, () => (${n.exp}));`)
+        bind: xNode('bindClassPassthrough', { el: element.bindName(), exp, live }, (w, n) => {
+          if (n.live === false) w.writeLine(`$$runtime.set_classes(${n.el}, ${n.exp});`)
+          else w.writeLine(`$$runtime.bindClassPassthrough(${n.el}, () => (${n.exp}));`)
         })
       }
     }
 
     return {
-      bind: xNode('bindAttribute', { el: element.bindName(), name, exp, srcStart: prop.start }, (w, n) => {
-        w.writeLine(`$$runtime.bindAttribute(${n.el}, '${n.name}', () => (${mark(n.srcStart)}${n.exp}));`)
+      bind: xNode('bindAttribute', { el: element.bindName(), name, exp, live, srcStart: prop.start }, (w, n) => {
+        w.writeLine(`${verdictTag(n.live)}$$runtime.bindAttribute(${n.el}, '${n.name}', () => (${mark(n.srcStart)}${n.exp}));`)
       })
     }
   }
@@ -8927,14 +8937,16 @@ export function inspectProp(prop) {
     // loaded, and the click threw `Invalid left-hand side in assignment`, so a
     // dialog's Cancel button did nothing. `onclick` on an ELEMENT has always
     // passed setters here — this is the same call, on the component path.
-    const exp = ctx.accessors ? rewriteExpr(rawExp, ctx.accessors, ctx.setters, ctx.proxyFireFns) : rawExp
-    return { name, value: exp, static: false, mod: {} }
+    const verdict = {}
+    const exp = ctx.accessors ? templateWrite(ctx, rawExp, verdict) : rawExp
+    return { name, value: exp, static: ruledLive(verdict) === false, mod: {} }
   }
   if (prop.value.includes('{')) {
     const pe = this.parseText(prop.value)
     this.detectDependency(pe)
-    const result = ctx.accessors ? rewriteTextResult(pe, ctx.accessors) : pe.result
-    return { name, value: result, static: false, mod: {} }
+    const verdict = {}
+    const result = ctx.accessors ? rewriteTextResult(pe, ctx.accessors, { rewritePart: templatePart(ctx, verdict) }) : pe.result
+    return { name, value: result, static: ruledLive(verdict) === false, mod: {} }
   }
   return { name, value: `\`${Q(value)}\``, static: true, mod: {} }
 }
@@ -9165,7 +9177,7 @@ function _callResultReads(exprSrc) {
  * Warn about template reads of imported names that externalSignals doesn't
  * cover, for modules it otherwise describes — and record every read of an
  * imported object that no `$:` here covers, warned or not, on
- * `analysis.staticReads` (`FJS-1340`).
+ * `analysis.armedElsewhere` (`FJS-1340`).
  *
  * The record is for whoever asks why a value does not move: a dev build hands
  * it to devtools with the component. It does not depend on the confidence
@@ -9197,8 +9209,11 @@ function _checkUnreadDerived(ctx) {
       for (const d of node.declaration.declarations) if (d.id.type === 'Identifier') exported.add(d.id.name)
   // The markup as text rather than the collected expressions, which miss
   // `style:left="{x}%"` and `{@const}` — a word match over-counts reads, and
-  // over-counting only costs a warning not given.
-  const markup = (ctx.source ?? '').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '')
+  // over-counting only costs a warning not given. A comment is matched in the
+  // same pass: one that says "<style>" was taken for the block's opening tag,
+  // and everything up to the real `</style>` (a snippet that read the value)
+  // was cut as stylesheet.
+  const markup = (ctx.source ?? '').replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/g, '')
   const beyondTeardown = (fn, call) => !_callsHook(call, ['onDestroy', 'onCleanup'])
 
   for (const v of Object.values(vars ?? {})) {
@@ -9449,229 +9464,7 @@ function _checkDerivedAssigned(ctx) {
   }
 }
 
-// ─── in-place mutation of a rendered `let` ──────────────────────────────────
-
-const ARRAY_MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'])
-
-/**
- * `items.push(x)` in a handler renders nothing (RULE 43), and it is the first
- * thing a model trained on Svelte 5 or Vue writes — the click works, the
- * screen does not move, and no message says why.
- *
- * Warned only where the screen visibly goes stale, because a warning that is
- * usually wrong gets turned off: a field write when the template or a
- * derivation reads that field; an array method when the `let` began as an
- * array literal and is read at all (`fields.fill(…)` on a catalog object is a
- * method of its own). Not warned when a `$:` watches the root, when it is a
- * `bind:this` ref, or when the function — or a top-level function it calls —
- * assigns the binding itself (`items = items` is the idiom). A change at the
- * top level of the script is initialization, before mount.
- */
-function _checkInPlaceMutation(ctx) {
-  if (!ctx.DOM) return
-  const { vars = {}, watchPaths = [], watchHandlers = [], watchGroups = [] } = ctx.analysis
-  const state = new Set(Object.values(vars)
-    .filter((v) => v.kind === 'let' && !v.isAsync && !v.isContextConsume).map((v) => v.name))
-  if (!state.size) return
-  const arrays = new Set(Object.values(vars)
-    .filter((v) => v.initNode?.type === 'ArrayExpression' || /^\[/.test(String(v.initRaw ?? '').trim()))
-    .map((v) => v.name))
-
-  const rootOf = (p) => p.replace(/\?\./g, '.').split('.')[0]
-  const watched = new Set([
-    ...watchPaths.map((p) => rootOf(p.path)),
-    ...watchHandlers.flatMap((wh) => wh.deps.map(rootOf)),
-    ...watchGroups.flatMap((g) => g.entries.flatMap((e) => e.deps.map(rootOf))),
-  ])
-
-  const templateExprs = _collectTemplateExpressions(ctx.DOM.body)
-  const readSites = [...templateExprs]
-  for (const v of Object.values(vars))
-    if ((v.kind === 'const' || v.isWritableDerived) && v.initRaw) readSites.push(v.initRaw)
-  // Every static path read, with how many places read it: an element's own
-  // `oninput` writing the field its own `value` reads is a controlled input,
-  // and is stale only if something ELSE reads that field.
-  const countReads = (exprs) => {
-    const counts = new Map()
-    for (const expr of exprs)
-      for (const [, read] of _valueReads(expr))
-        for (const p of read.paths) {
-          const path = p.replace(/\?\./g, '.')
-          counts.set(path, (counts.get(path) ?? 0) + 1)
-        }
-    return counts
-  }
-  const reads = countReads(readSites)
-  const rendered = new Set()
-  for (const expr of readSites) for (const name of _valueReads(expr).keys()) rendered.add(name)
-  // A bare `{#if o}` or `<Child data={o} />` read is not counted for a field
-  // write: telling the two apart is not possible here, and the truthiness test
-  // is the common one.
-  const showsField = (name, path, own) => [...reads].some(([r, n]) =>
-    (r === name || r.startsWith(name + '.')) && n > (own?.get(r) ?? 0) &&
-    (r === path || r.startsWith(path + '.') || (r !== name && path.startsWith(r + '.'))))
-
-  // A `bind:this` target holds a node or a child's interface, and a field
-  // written on one (`el.scrollTop = 0`) is the DOM's business, not state.
-  const refs = new Set()
-  const collectRefs = (body) => {
-    for (const node of Array.isArray(body) ? body : body ? [body] : []) {
-      if (!node || typeof node !== 'object') continue
-      for (const a of Array.isArray(node.attributes) ? node.attributes : [])
-        if (a?.name === 'bind:this') refs.add(String(a.value ?? '').replace(/^\{|\}$/g, '').trim())
-      for (const part of Array.isArray(node.parts) ? node.parts : []) collectRefs(part?.body)
-      collectRefs(node.body); collectRefs(node.mainBlock); collectRefs(node.elsePart); collectRefs(node.elseBlock)
-    }
-  }
-  collectRefs(ctx.DOM.body)
-
-  const candidates = new Set([...state].filter((n) => rendered.has(n) && !watched.has(n) && !refs.has(n)))
-  if (!candidates.size) return
-
-  // `tabs[i].unread` is a write to the path `tabs`: a computed key ends the
-  // static part, read from the root outward.
-  const pathOf = (n) => {
-    const props = []
-    while (n?.type === 'MemberExpression') {
-      props.unshift(n.computed || n.property?.type !== 'Identifier' ? null : n.property.name)
-      n = n.object
-    }
-    if (n?.type !== 'Identifier') return null
-    const end = props.indexOf(null)
-    return { name: n.name, path: [n.name, ...(end === -1 ? props : props.slice(0, end))].join('.') }
-  }
-  const fieldWrite = (target, own) => {
-    const w = pathOf(target)
-    return w && showsField(w.name, w.path, own) ? { name: w.name, form: 'assign' } : null
-  }
-  const mutationOf = (n, own) => {
-    if (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression') return fieldWrite(n.left, own)
-    if (n.type === 'UpdateExpression' && n.argument.type === 'MemberExpression') return fieldWrite(n.argument, own)
-    if (n.type === 'UnaryExpression' && n.operator === 'delete' && n.argument.type === 'MemberExpression')
-      return fieldWrite(n.argument, own)
-    if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed &&
-        ARRAY_MUTATORS.has(n.callee.property.name)) {
-      const w = pathOf(n.callee.object)
-      return w && w.path === w.name && arrays.has(w.name) ? { name: w.name, form: n.callee.property.name } : null
-    }
-    return null
-  }
-  const isFn = (n) => /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type)
-  const declares = (fn, name) => {
-    const names = new Set()
-    const collect = (p) => {
-      if (!p) return
-      if (p.type === 'Identifier') names.add(p.name)
-      else if (p.type === 'AssignmentPattern') collect(p.left)
-      else if (p.type === 'RestElement') collect(p.argument)
-      else if (p.type === 'ObjectPattern') p.properties.forEach((q) => collect(q.value ?? q.argument))
-      else if (p.type === 'ArrayPattern') p.elements.forEach(collect)
-    }
-    fn.params.forEach(collect)
-    // A declaration in any block of the function shadows — `const sent = {}`
-    // inside a `try` — and a nested function's are its own.
-    const sweep = (n) => {
-      if (!n || typeof n !== 'object' || (n !== fn.body && isFn(n))) return
-      if (n.type === 'VariableDeclarator') collect(n.id)
-      for (const k of Object.keys(n)) {
-        const c = n[k]
-        if (Array.isArray(c)) c.forEach(sweep)
-        else if (c?.type) sweep(c)
-      }
-    }
-    sweep(fn.body)
-    return names.has(name)
-  }
-  // A helper that ends in `items = items` (a `keep()`, a `touch()`) notifies
-  // for every function that calls it. Named functions are matched by name at
-  // any depth, and two local helpers may share a name, so a call counts when
-  // ANY function of that name reassigns — erring toward not warning.
-  const topFns = new Map()
-  const addFn = (name, fn) => topFns.set(name, [...(topFns.get(name) ?? []), fn])
-  const collectFns = (n) => {
-    if (!n || typeof n !== 'object') return
-    if (n.type === 'FunctionDeclaration' && n.id) addFn(n.id.name, n)
-    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && isFn(n.init))
-      addFn(n.id.name, n.init)
-    for (const k of Object.keys(n)) {
-      const c = n[k]
-      if (Array.isArray(c)) c.forEach(collectFns)
-      else if (c?.type) collectFns(c)
-    }
-  }
-  collectFns(ctx.script?.ast)
-  const reassigns = (fn, name, seen = new Set()) => {
-    seen.add(fn)
-    let hit = false
-    const look = (n) => {
-      if (hit || !n || typeof n !== 'object') return
-      if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier' && n.left.name === name) { hit = true; return }
-      if (n.type === 'CallExpression' && n.callee.type === 'Identifier') {
-        for (const callee of topFns.get(n.callee.name) ?? [])
-          if (!seen.has(callee) && reassigns(callee, name, seen)) { hit = true; return }
-      }
-      for (const k of Object.keys(n)) {
-        const c = n[k]
-        if (Array.isArray(c)) c.forEach(look)
-        else if (c?.type) look(c)
-      }
-    }
-    look(fn.body)
-    return hit
-  }
-
-  const found = new Map()
-  const walk = (n, fns, posOf, own) => {
-    if (!n || typeof n !== 'object') return
-    if (isFn(n)) fns = [...fns, n]
-    const m = fns.length ? mutationOf(n, own) : null
-    if (m && candidates.has(m.name) && !found.has(m.name) &&
-        !fns.some((f) => declares(f, m.name)) && !reassigns(fns[fns.length - 1], m.name))
-      found.set(m.name, { form: m.form, at: posOf?.(n.start) })
-    for (const k of Object.keys(n)) {
-      if (k === 'start' || k === 'end' || k === 'type') continue
-      const c = n[k]
-      if (Array.isArray(c)) c.forEach((x) => walk(x, fns, posOf, own))
-      else if (c?.type) walk(c, fns, posOf, own)
-    }
-  }
-  walk(ctx.script?.ast, [], ctx.script?.posOf)
-
-  // An inline handler is the other place a click changes state, and the
-  // template-expression collector skips handlers.
-  const handlers = (body) => {
-    for (const node of Array.isArray(body) ? body : body ? [body] : []) {
-      if (!node || typeof node !== 'object') continue
-      const attrs = Array.isArray(node.attributes) ? node.attributes : []
-      const isHandler = (a) => a?.type === 'exp' && /^on[a-z]/.test(a.name ?? '')
-      const own = countReads(attrs
-        .filter((a) => a?.type === 'exp' && !isHandler(a) && !/:/.test(a.name ?? '') && typeof a.value === 'string')
-        .map((a) => a.value.replace(/^\{|\}$/g, '')))
-      for (const a of attrs)
-        if (isHandler(a) && /=>|function/.test(a.value ?? '')) {
-          let ast
-          try { ast = acorn.parseExpressionAt(a.value.replace(/^\{|\}$/g, ''), 0, { ecmaVersion: 'latest' }) }
-          catch { continue }
-          walk(ast, [], () => (a.start != null ? ctx.posOf?.(a.start) : null), own)
-        }
-      for (const part of Array.isArray(node.parts) ? node.parts : []) handlers(part?.body)
-      handlers(node.body); handlers(node.mainBlock); handlers(node.elsePart); handlers(node.elseBlock)
-    }
-  }
-  handlers(ctx.DOM.body)
-
-  for (const [name, { form, at }] of found) {
-    const written = form === 'assign' ? `a write to a field of '${name}'` : `'${name}.${form}(…)'`
-    const replace = form === 'assign' ? `${name} = { ...${name}, … }` : `${name} = [...${name}, …]`
-    const hint =
-      `MUTATION_NOT_RENDERED: ${written} changes '${name}' in place, and a top-level 'let' re-renders ` +
-      `only when it is replaced, so the screen will not update. Replace it ('${replace}'), follow ` +
-      `the change with '${name} = ${name}', or watch it deeply with '$: ${name}' (RULE 43).` +
-      (at ? ` — ${at}` : '')
-    ctx.analysis.warnings.push(hint)
-    ;(ctx.analysis.reactivityHints ??= []).push(hint)
-  }
-}
+// ─── a bind: into a field of a prop ─────────────────────────────────────────
 
 /**
  * `bind:value={line.quantity}` on a prop writes into the object the PARENT
@@ -9763,7 +9556,7 @@ function _checkExternalReactivity(ctx, imports) {
     if (/^(Arrow)?FunctionExpression$|^ClassExpression$/.test(v.initNode?.type ?? '')) continue
     sites.push({ expr: v.initRaw, where: v.isWritableDerived ? `$: ${v.name} =` : `const ${v.name}` })
   }
-  const staticReads = (ctx.analysis.staticReads ??= [])
+  const armedElsewhere = (ctx.analysis.armedElsewhere ??= [])
 
   const seen = new Set()
   for (const { expr, where } of sites) {
@@ -9794,16 +9587,17 @@ function _checkExternalReactivity(ctx, imports) {
           for (const path of read.paths) {
             if (path === name) continue           // bare read, handled below
             if (isWatched(path)) continue
-            if (!staticReads.some((r) => r.path === path && r.where === where))
-              staticReads.push({ path, where, from: b.source, watchedHere: anyWatchOnThisRoot })
+            if (!armedElsewhere.some((r) => r.path === path && r.where === where))
+              armedElsewhere.push({ path, where, from: b.source, watchedHere: anyWatchOnThisRoot })
             if (!(anyWatchOnThisRoot || strict)) continue
             if (seen.has(`p:${path}`)) continue
             seen.add(`p:${path}`)
             const at = where === 'template' ? 'in the template' : `by '${where}'`
             const hint =
               `'${path}' is read ${at} but no '$: ${path}' watch covers it. ` +
-              `Imported objects are inert — the read compiles to a static value and will ` +
-              `not update when '${name}' mutates. Add '$: ${path}' to the script block` +
+              `An imported path follows a write only while some mounted component declares ` +
+              `a '$:' covering it (FJS-D2391); until one does it stays at its first value when ` +
+              `'${name}' mutates. Add '$: ${path}' to the script block` +
               // A value fixed for the component's life needs no watch: a leaf
               // route's `const id = page.params.id` (a param change remounts it),
               // or a template read off an imported data module, which was told
@@ -9999,7 +9793,15 @@ function emitEffects(ctx) {
     const src = ef.node ? rewriteAssignments(ef.raw, ef.node, ctx) : ef.raw
     const rewritten = rewriteExpr(src, ctx.accessors)
     const opts = _effectOpts(ctx, ef.node?.start)
-    if (ef.type === 'expression') {
+    // A `$:` re-runs on the names and paths written in it and nothing its body
+    // reads besides (`FJS-D2373`): `$: { total += delta }` on `delta` only, an
+    // assignment target being a write (`FJS-D2379`).
+    const scope = ef.node && scriptRuleScope(ctx)
+    if (scope) {
+      const reads = [...triggersOf(ef.node, scope).triggers.values()].map((t) => rewriteExpr(pathRead(t.path), ctx.accessors) + '; ').join('')
+      const body = ef.type === 'expression' ? `{ ${rewritten}; }` : rewritten
+      mod.code.push(xNode.raw(`$$runtime.createEffect(() => { ${reads}$$runtime.untrack(() => ${body}); }, ${opts});`))
+    } else if (ef.type === 'expression') {
       mod.code.push(xNode.raw(`$$runtime.createEffect(() => { ${rewritten}; }, ${opts});`))
     } else {
       // block — raw already includes the { }
@@ -10368,11 +10170,27 @@ function planWatchProxies(ctx) {
     [...proxyRoots].filter((r) => !localProxyRoots.has(r) && !localVarRoots.has(r))
   )
 
-  return { importedNames, watchedPaths, localProxyRoots, localVarRoots, importProxyRoots }
+  // An imported path this file does not watch is still read through the proxy:
+  // a `$:` in another mounted component arms it for every reader (`FJS-D2391`).
+  // Handles and external signals carry their own reactivity, a component import
+  // is no store, and `plainOnly` leaves a class instance or a function alone.
+  const scope = templateScope(ctx)
+  // Only a root some read is armed through: the accessor rewrites every use of
+  // the name, so a proxy for an import used only as a function or a method's
+  // receiver (`toasts.push(t)`) would be bytes that track nothing.
+  const armed = new Set()
+  const take = (node, sc) => { for (const t of triggersOf(node, sc).triggers.values()) if (t.via === 'import') armed.add(t.root) }
+  if (scope && ctx.script?.ast) take(ctx.script.ast, scriptRuleScope(ctx))
+  if (scope && ctx.DOM) for (const raw of _collectTemplateExpressions(ctx.DOM.body)) { const n = parseExpression(raw); if (n) take(n, scope) }
+  const memberRoot = (r) => armed.has(r)
+  const readProxyRoots = new Set([...(scope?.readable ?? [])]
+    .filter((r) => scope.kindOf(r) === 'import' && !proxyRoots.has(r) && !scope.handles.has(r) && memberRoot(r)))
+
+  return { importedNames, watchedPaths, localProxyRoots, localVarRoots, importProxyRoots, readProxyRoots }
 }
 
 /** Phase of emitScript: static proxies over imported stores. */
-function emitImportedWatchProxies(ctx, { importProxyRoots }) {
+function emitImportedWatchProxies(ctx, { importProxyRoots, readProxyRoots }) {
   const { module: mod } = ctx
 
   // Imported store proxies — static, set up once
@@ -10380,6 +10198,10 @@ function emitImportedWatchProxies(ctx, { importProxyRoots }) {
   importProxyRoots.forEach((root) => {
     mod.head.push(xNode.raw(`const $$proxy_${root} = $$runtime.watchProxy(${root});`))
     if (flaggedServer) mod.head.push(xNode.raw(`$$host.watched(${root});`))
+    ctx.accessors[root] = `$$proxy_${root}`
+  })
+  readProxyRoots.forEach((root) => {
+    mod.head.push(xNode.raw(`const $$proxy_${root} = $$runtime.watchProxy(${root}, 1);`))
     ctx.accessors[root] = `$$proxy_${root}`
   })
   ctx.watchedStores = flaggedServer ? [...importProxyRoots] : []
@@ -10473,58 +10295,6 @@ function emitWatchPathSignals(ctx, { importProxyRoots, watchedPaths }) {
   }
 
   return { requireWatchSig, watchSigVars }
-}
-
-/** Phase of emitScript: the callee set that follows watches (`$$watches`). */
-function emitWatchedCalls(ctx, importedNames, watchSigVars) {
-  const { vars } = ctx.analysis
-  const { module: mod } = ctx
-  const ast = ctx.script.ast
-
-
-  // The calls that follow these watches (`FJS-D404`, `WATCHED_CALLS`): every
-  // imported name, and every local function whose body reaches one, since
-  // moving `money(r.total)` into a helper must not change what re-runs.
-  let watchedCalls = null
-  if (watchSigVars.length) {
-    const callees = new Set([...importedNames].filter((n) => !vars[n]))
-    const localFns = new Map()
-    for (const v of Object.values(vars)) {
-      const t = v.initNode?.type
-      if (v.kind !== 'let' && (t === 'ArrowFunctionExpression' || t === 'FunctionExpression')) localFns.set(v.name, v.initNode)
-    }
-    for (const s of ast?.body ?? []) {
-      const d = s.type === 'ExportNamedDeclaration' ? s.declaration : s
-      if (d?.type === 'FunctionDeclaration' && d.id) localFns.set(d.id.name, d)
-    }
-    const callsOneOf = (node) => {
-      let found = false
-      const visit = (n) => {
-        if (found || !n || typeof n.type !== 'string') return
-        if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && callees.has(n.callee.name)) { found = true; return }
-        for (const k of Object.keys(n)) {
-          if (k === 'start' || k === 'end' || k === 'type') continue
-          const c = n[k]
-          if (Array.isArray(c)) c.forEach(visit)
-          else if (c && typeof c === 'object') visit(c)
-        }
-      }
-      visit(node.body)
-      return found
-    }
-    for (let grew = true; grew;) {
-      grew = false
-      for (const [name, fn] of localFns) {
-        if (!callees.has(name) && callsOneOf(fn)) { callees.add(name); grew = true }
-      }
-    }
-    // Wraps the callee rather than the call: `$$watches(money)(v)` keeps the
-    // call's precedence, and `_renderGroup` strips a pair of parens it did not write.
-    mod.head.push(xNode.raw(`const $$watches = (fn) => { ${watchSigVars.map((s) => `${s}();`).join(' ')} return fn };`))
-    watchedCalls = { callees }
-  }
-
-  return watchedCalls
 }
 
 /** Phase of emitScript: path metadata for local `let` and `const` roots. */
@@ -10856,7 +10626,7 @@ function asyncUpstream(vars, name) {
 }
 
 /** Phase of emitScript: each declaration buffered as its own bucket of code. */
-function emitDeclarations(ctx, sorted, watchedCalls) {
+function emitDeclarations(ctx, sorted) {
   const { vars } = ctx.analysis
   const { module: mod, script } = ctx
   const raw = script.source
@@ -10991,16 +10761,22 @@ function emitDeclarations(ctx, sorted, watchedCalls) {
       // The binding's own name inside the initializer is the memo handle, so a
       // callback reaching back at it reads through the memo like every other
       // read does (`FJS-1064`). A read outside a callback was refused above.
-      const rewrittenInit = rewriteExpr(
-        v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init,
-        { ...ctx.accessors, [v.name]: `$$runtime.get(${v.name})`, [WATCHED_CALLS]: watchedCalls }
-      )
+      // It re-derives on the triggers written in it, never on what a call's
+      // body reads (`FJS-D2372`), spelled as a template binding is.
+      const src = v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init
+      const acc = { ...ctx.accessors, [v.name]: `$$runtime.get(${v.name})` }
+      const scope = scriptRuleScope(ctx)
+      const ruled = scope && ruleBinding(ctx, src, (s) => rewriteExpr(s, acc), { scope, shadow: [v.name], warn: false })
+      const rewrittenInit = ruled ? ruled.code : rewriteExpr(src, acc)
       mod.code.push(xNode.raw(`const ${v.name} = $$runtime.trackDerived(() => (${rewrittenInit}));`))
-      if (ctx.config?.dev) mod.code.push(xNode.raw(`$$runtime.__dev?.r(${v.name}, '${v.name}', 'derived');`))
+      if (ctx.config?.dev) mod.code.push(xNode.raw(`($$runtime.__devDerived ?? $$runtime.__dev?.r)?.(${v.name}, '${v.name}', 'derived');`))
       ctx.accessors[v.name] = `$$runtime.get(${v.name})`
     } else if (v.kind === 'const') {
       // Static const — no reactive wrapper, emitted as-is.
-      mod.code.push(xNode.raw(`const ${v.name} = ${init};`))
+      if (v.ruleStatic) {
+        const once = rewriteExpr(v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init, ctx.accessors)
+        mod.code.push(xNode.raw(`const ${v.name} = $$runtime.untrack(() => (${once}));`))
+      } else mod.code.push(xNode.raw(`const ${v.name} = ${init};`))
       if (ctx.config?.dev && v.destructured) {
         mod.code.push(xNode.raw(
           `$$runtime.warnDestructuredAccessors(${v.name}, ${JSON.stringify(v.destructured.keys)}, ${JSON.stringify(v.destructured.site)});`
@@ -11011,7 +10787,7 @@ function emitDeclarations(ctx, sorted, watchedCalls) {
       // If this const has $: path watches, emit the proxy setup HERE (after the
       // declaration) to avoid TDZ crash. These are simple static proxies — no
       // re-proxy effect needed since const can't be reassigned.
-      const varPaths = ctx.localVarProxyPaths?.[v.name]
+      const varPaths = ctx.localVarProxyPaths && Object.hasOwn(ctx.localVarProxyPaths, v.name) ? ctx.localVarProxyPaths[v.name] : null
       if (varPaths?.length) {
         mod.code.push(xNode.raw(`const $$proxy_${v.name} = $$runtime.watchProxy(${v.name});`))
         ctx.accessors[v.name] = `$$proxy_${v.name}`
@@ -11044,9 +10820,16 @@ function emitDeclarations(ctx, sorted, watchedCalls) {
         // $: myVar = expr — writable derived signal.
         // Re-derives when deps change, but can be overridden manually.
         // Uses createWritableSignal so that set() is not a no-op.
+        // It re-derives on the names and paths written in its initializer and
+        // nothing a helper's body reads (`FJS-D2373`), as a `$: expr` does. A
+        // pattern's per-name members carry no node and read their holder.
         const rewrittenInit = rewriteExpr(init, ctx.accessors)
+        const scope = v.initNode && scriptRuleScope(ctx)
+        const derive = scope
+          ? `() => { ${[...triggersOf(v.initNode, scope).triggers.values()].map((t) => rewriteExpr(pathRead(t.path), ctx.accessors) + '; ').join('')}return $$runtime.untrack(() => (${rewrittenInit})); }`
+          : `() => (${rewrittenInit})`
         mod.code.push(
-          xNode.raw(`const [${sigR}, ${sigW}] = $$runtime.createWritableSignal(() => (${rewrittenInit}));`)
+          xNode.raw(`const [${sigR}, ${sigW}] = $$runtime.createWritableSignal(${derive});`)
         )
         if (ctx.config?.dev) mod.code.push(xNode.raw(`$$runtime.__dev?.r(${sigR}, '${v.name}', 'writable-derived');`))
       } else {
@@ -11310,20 +11093,19 @@ export function emitScript(ctx) {
   _checkDerivedAssigned(ctx)
   _checkDerivedWrites(ctx)
   _checkEffectSelfWrites(ctx)
-  _checkInPlaceMutation(ctx)
   _checkPropFieldBind(ctx)
+  warnUnseenWrites(ctx)
 
   const watch = planWatchProxies(ctx)
   emitImportedWatchProxies(ctx, watch)
   warnRedundantWatchPaths(ctx)
-  const { requireWatchSig, watchSigVars } = emitWatchPathSignals(ctx, watch)
-  const watchedCalls = emitWatchedCalls(ctx, watch.importedNames, watchSigVars)
+  const { requireWatchSig } = emitWatchPathSignals(ctx, watch)
   collectLocalProxyPaths(ctx, watch)
 
   const deferredPropDefaults = emitProps(ctx)
   const asyncFns = emitAsyncContainer(ctx)
   const { sorted, classEdges, emittedClassStarts } = sortDeclarations(ctx)
-  const declBuckets = emitDeclarations(ctx, sorted, watchedCalls)
+  const declBuckets = emitDeclarations(ctx, sorted)
   emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBuckets, asyncFns })
 
   emitDeferredPropDefaults(ctx, deferredPropDefaults)
@@ -11335,7 +11117,6 @@ export function emitScript(ctx) {
   emitInstanceApi(ctx)
 
   // The template is compiled after this, against the same map.
-  if (watchedCalls) ctx.accessors[WATCHED_CALLS] = watchedCalls
 }
 
 /**
@@ -11543,13 +11324,6 @@ function _adoptRoots(code, ctx) {
     }
     return body
   }
-  // A text or attribute the body writes once, at its own level, already reads
-  // right on the page, so that write lands on a node nobody shows. A constant
-  // style:, class: or class passthrough is emitted as an effect and counts too,
-  // or its node reads unkeyed and the whole block re-renders (FJS-4543, FJS-4573).
-  const constBinds = (name, body, ind) =>
-    [...body.matchAll(new RegExp('^' + ind + '\\$\\$runtime\\.bind(?:Style|Class|ClassPassthrough)\\(' + name + ', (.*)\\);$', 'gm'))]
-      .filter((m) => writtenOnce(m[1], ctx.analysis?.opaqueValues)).length
   const plan = (walk, body, ind) => {
     const lines = walk.split('\n').filter(Boolean)
     const declared = lines.map((l) => l.match(/^\s*(?:let|var) (\S+) = /)?.[1]).filter(Boolean)
@@ -11558,8 +11332,8 @@ function _adoptRoots(code, ctx) {
     const read = declared.filter((n) => !byName.has(n) && !aliases.includes(n) && uses(n, body).length)
     const once = read.filter((n) => {
       const name = n.replace(/\$/g, '\\$')
-      const writes = body.match(new RegExp('^' + ind + '(?:' + name + '\\.nodeValue = |\\$\\$runtime\\.set_(?:attribute|class|style)\\(' + name + ', )', 'gm')) ?? []
-      return uses(n, body).length === writes.length + constBinds(name, body, ind)
+      const writes = body.match(new RegExp('^' + ind + '(?:' + name + '\\.nodeValue = |\\$\\$runtime\\.set_(?:attribute|class|classes|style)\\(' + name + ', )', 'gm')) ?? []
+      return uses(n, body).length === writes.length
     })
     const unkeyed = read.filter((n) => !once.includes(n))
     const adopt = [
@@ -11606,74 +11380,691 @@ function _adoptRoots(code, ctx) {
 }
 
 
-// ─── render() grouping: collect bindText/bindAttribute into one render block ──
-// Converts consecutive:
-//   $$runtime.bindText(el0, () => expr0);
-//   $$runtime.bindText(el1, () => expr1);
-// Into a single:
-//   $$runtime.render((__prev) => {
-//     var __a; try { __a = expr0 } catch (e) { __a = $$runtime.contain(e, __prev.a) }
-//     if (__prev.a !== __a) $$runtime.set_text(el0, __prev.a = __a)
-//     var __b; try { __b = expr1 } catch (e) { __b = $$runtime.contain(e, __prev.b) }
-//     if (__prev.b !== __b) $$runtime.set_text(el1, __prev.b = __b)
-//   }, { a: ' ', b: ' ' })
+// ─── THE DECLARED RULE, EMITTED ──────────────────────────────────────────────
 //
-// bindAttribute calls similarly grouped with set_attribute.
-// Static (non-signal) bindings are kept as direct assignments before render().
-//
-// Key counter for __prev keys: a, b, c, ... z, aa, ab, ...
-function indexToKey(i) {
-  const alpha = 'abcdefghijklmnopqrstuvwxyz'
-  if (i < 26) return alpha[i]
-  return alpha[Math.floor(i / 26) - 1] + alpha[i % 26]
+// `IDEAS/mesa-declared-reactivity.md` § The rule (`FJS-D2372`): a template
+// binding re-runs on the names and property paths written in its text, and a
+// call's body is untracked. WHICH paths are triggers is `triggersOf`'s answer
+// alone; this only spells it. The verdict travels as data beside the code — a
+// `verdict` the caller hands in, `live` on the IR part and the bind node —
+// because every emitter that must agree on a binding's liveness (the DOM
+// builder, the server's string mode keying hydration) has to: one that guessed
+// from the text instead keyed a binding the other wrote once, and hydration
+// adopted the wrong node.
+const RULE_SCOPES = new WeakMap()
+
+function templateScope(ctx) {
+  const analysis = ctx.analysis
+  if (!analysis?.vars || !ctx.script) return null
+  if (RULE_SCOPES.has(analysis)) return RULE_SCOPES.get(analysis)
+  const vars = analysis.vars
+  const signals = externalSignalNames(analysis.imports, ctx.config?.externalSignals)
+  const importedNames = new Set((analysis.imports ?? []).flatMap((i) => i.specifiers.map((s) => s.local.name)).filter((n) => !vars[n] && !signals.has(n)))
+  const moduleNames = [...(ctx._moduleScopeNames ?? []), ...Object.keys(ctx.script.rootVariables ?? {}), ...Object.keys(ctx.script.rootFunctions ?? {})]
+    .filter((n) => !vars[n] && !importedNames.has(n) && !signals.has(n))
+  // No template names: a name the script does not declare is one the template
+  // or the compiler bound (an {@const}, a snippet argument, `$async`), each a
+  // getter. Read off the source instead, `$async` and an {@const} the IR lowers
+  // apart were globals, and a pending button never re-enabled.
+  const scope = ruleScope(ctx.script.ast, vars, watchedImportPaths(analysis, importedNames), importedNames, moduleNames, null, signals, readableImports(analysis.imports ?? []))
+  RULE_SCOPES.set(analysis, scope)
+  return scope
 }
 
-// Detect whether a binding expression is reactive.
-// Reactive if it contains:
-//   - $$runtime.get(...)       — top-level signal accessor
-//   - $$proxy_                — watched path proxy
-//   - \bword()                — bare no-arg function call (each-block item/index getter)
-//     e.g. item().r, index()  — these are signal getters passed as makeBlock params
-function _isReactive(expr, opaqueRe) {
-  if (expr.includes('$$runtime.get') || expr.includes('$$proxy_') || expr.includes('$$watches(')) return true
-  // A value that came out of a call, named by the analysis rather than guessed
-  // from here. Everything below this line reads emitted TEXT and answers by the
-  // SHAPE of the read, which is why a call on a bare local was reactive and the
-  // same value behind a member was not (FJS-1070) — and why three of the four
-  // rules under it are carve-outs for a shape that guess got wrong.
-  if (opaqueRe && opaqueRe.test(expr)) return true
-  // A reactive {@const} is a memo, read as `$$_const_name()`. The bare-call
-  // pattern below cannot see it — its lookbehind excludes `$` on purpose — so
-  // an attribute whose only dependency was a {@const} was classed static and
-  // written ONCE. In @frontierjs/ui's Steps that was `aria-current`: the step's
-  // CLASS tracked the state (a class binding is always an effect) while the
-  // attribute kept the value it had at first render, so a completed step went
-  // on announcing itself as the current one.
-  if (/\$\$_const_[A-Za-z0-9_$]*\(\)/.test(expr)) return true
-  // A snippet parameter that is a destructuring pattern binds each of its names
-  // to a read through the one getter — `$$arg0()[0]` — and the bare-call pattern
-  // below cannot see that either, for the same reason. Classed static, the row
-  // rendered its first value and ignored every later one: the frozen-argument
-  // bug the getters exist to prevent, arriving through the fix for FJS-339.
-  if (/\$\$arg\d+\(\)/.test(expr)) return true
-  // The same shape for a destructured {#each} item, read as `$$pat1().name`.
-  if (/\$\$pat\d+\(\)/.test(expr)) return true
-  // Every field of an `$async` state is a signal getter behind a property
-  // read, which no rule here can see. Classed static, `disabled={$async.f.pending}`
-  // was written once and a button never re-enabled.
-  if (/(?<![\w$])(?:\$\$?async|\$\.async)\./.test(expr)) return true
-  // Bare no-arg call: identifier immediately followed by () — signal getter
-  // pattern. Kept below the analysis rule rather than replaced by it: a getter
-  // reached through a snippet parameter or an each binding is named by no
-  // declaration this script holds, so there is nothing for the analysis to put
-  // in the set. Excludes method chains like Math.floor() and $$runtime.x().
-  if (/(?<![.$])\b[a-z_][a-zA-Z0-9_]*\(\)/.test(expr)) return true
-  // External signal .get() calls — the Mesa bridge patches Sierra signals so their
-  // .get() becomes Mesa's reactive read function. Matches: identifier.get()
-  // but not: $$runtime.anything.get() or similar false positives.
-  if (/(?<!\$\$runtime\b[^.]*)\.get\(\)/.test(expr)) return true
-  return false
+/** The rule's scope as the script reads it: a name nobody declared is a global. */
+function scriptRuleScope(ctx) {
+  const scope = templateScope(ctx)
+  if (!scope) return null
+  if (!scope.script) scope.script = scope.inScript()
+  return scope.script
 }
+
+// A trigger read on its own may meet a null the expression guarded with `?.`
+// or `&&`; it must answer undefined, not throw before the value runs.
+const IDENT = /^[A-Za-z_$][\w$]*$/
+const pathRead = (path) => path.split('.').map((seg, i) => (i === 0 ? seg : IDENT.test(seg) ? '?.' + seg : `?.[${JSON.stringify(seg)}]`)).join('')
+
+/**
+ * One template expression under the rule, as code. `verdict`, when given,
+ * learns whether the site is live: `live` true when any expression handed
+ * through it has a trigger, `unruled` when one did not parse and the site
+ * must keep the text guess.
+ */
+export function templateRead(ctx, raw, verdict, rewrite = (src) => rewriteExpr(src, ctx.accessors)) {
+  const r = ruleBinding(ctx, raw, rewrite)
+  if (verdict) {
+    if (r) verdict.live = verdict.live || r.live
+    else verdict.unruled = true
+  }
+  return r ? r.code : rewrite(raw)
+}
+
+/** `templateRead` where an assignment may stand, a callback prop or an
+ *  `{@attach}` handler: its target must become a signal write, not a read. */
+export function templateWrite(ctx, raw, verdict, accessors = ctx.accessors) {
+  return templateRead(ctx, raw, verdict, (src) => rewriteExpr(src, accessors, ctx.setters, ctx.proxyFireFns))
+}
+
+/** `templateRead` for each hole of a quoted value or a text run; undefined where the site has no accessors. */
+export function templatePart(ctx, verdict) {
+  return ctx.accessors ? (raw) => templateRead(ctx, raw, verdict) : undefined
+}
+
+/** A verdict's answer under the rule: a site no hole made live is written once. */
+export const ruledLive = (v) => (v?.unruled ? unparsedLive() : !!v?.live)
+
+// Reached only by a hole that does not parse as one expression, which the
+// output then cannot parse either; live is the side that still updates.
+const unparsedLive = () => true
+
+const childNodes = (n) => {
+  const out = []
+  for (const k in n) {
+    if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+    const c = n[k]
+    for (const x of Array.isArray(c) ? c : [c]) if (x && typeof x.type === 'string' && !out.some((o) => o.start === x.start)) out.push(x)
+  }
+  return out.sort((a, b) => a.start - b.start)
+}
+
+/**
+ * The source with each call it writes spelled through `$$runtime.call` or
+ * `callMethod`: the receiver and arguments evaluate where they stand, tracked,
+ * so `h.for(k).pending` tracks `.pending`, a getter runs once, and only the
+ * callee's body is untracked. A function literal is left as written; its body
+ * runs inside the call that takes it. An optional chain keeps its short
+ * circuit: past a nullish link nothing further is evaluated, arguments
+ * included. Null for a shape this does not spell — an IIFE, `super`, a
+ * private method — which the caller computes whole, untracked.
+ */
+function boundaryCalls(node, raw, renderTag, marks = null) {
+  let ok = true
+  let n$ = 0
+  const fail = () => { ok = false; return '' }
+  const keyOf = (m) => (m.computed ? gen(m.property, false) : `'${m.property.name}'`)
+  // `x?.rest` as `x == null ? undefined : x.rest`, `x` evaluated once.
+  const guard = (code, rest) => {
+    const v = `$$c${n$++}`
+    return `((${v}) => ${v} == null ? undefined : ${rest(v)})(${code})`
+  }
+  // A tagged template is a call whose first argument is the site's strings
+  // object; an identity tag at one fixed site hands the same object every run.
+  const tagged = (n) => {
+    const q = n.quasi
+    let strings = ''
+    let at = q.start
+    for (const e of q.expressions) { strings += raw.slice(at, e.start) + '0'; at = e.end }
+    strings = `((s) => s)${strings}${raw.slice(at, q.end)}`
+    const holes = q.expressions.map((e) => gen(e, false))
+    const t = n.tag
+    if (isFunctionNode(t) || t.type === 'Super') return fail()
+    if (t.type !== 'MemberExpression') return calling(t, gen(t, false), [strings, ...holes])
+    if (t.property.type === 'PrivateIdentifier' || t.object.type === 'Super') return fail()
+    return method(t, t.object, gen(t.object, false), keyOf(t), [strings, ...holes])
+  }
+  // An import's call is spelled so a dev runtime can see what its body read;
+  // `ref` is the source node the code stands for, the import's name or not.
+  const calling = (ref, code, args) => {
+    if (ref.type === 'Identifier' && marks?.imported(ref.name) && (marks.hit = true)) return `$$runtime.importCall(${[marks.site, `'${ref.name}'`, code, ...args].join(', ')})`
+    return `$$runtime.call(${[code, ...args].join(', ')})`
+  }
+  const method = (m, ref, code, key, args) => {
+    if (ref.type === 'Identifier' && !m.computed && marks?.imported(ref.name) && (marks.hit = true)) return `$$runtime.importMethod(${[marks.site, `'${ref.name}.${m.property.name}'`, code, key, ...args].join(', ')})`
+    return `$$runtime.callMethod(${[code, key, ...args].join(', ')})`
+  }
+  const chainLinks = (n) => {
+    const links = []
+    let cur = n.expression
+    while (cur.type === 'MemberExpression' || cur.type === 'CallExpression') {
+      links.unshift(cur)
+      cur = cur.type === 'MemberExpression' ? cur.object : cur.callee
+    }
+    return { base: cur, links }
+  }
+  const chain = (n) => {
+    const { base, links } = chainLinks(n)
+    if (base.type === 'Super' || isFunctionNode(base) || base.type === 'ImportExpression') return fail()
+    const head = gen(base, false)
+    // The receiver is the chain's base only at the first link, guarded or not.
+    const on = (i) => (i === 0 ? base : links[i - 1])
+    const from = (code, i, guarded) => {
+      if (i === links.length || !ok) return code
+      const l = links[i]
+      if (l.optional && !guarded) return guard(code, (v) => from(v, i, true))
+      if (l.type === 'MemberExpression' && links[i + 1]?.type === 'CallExpression' && links[i + 1].callee === l) {
+        if (l.property.type === 'PrivateIdentifier') return fail()
+        const call = links[i + 1]
+        const key = keyOf(l)
+        if (!call.optional) return from(method(l, on(i), code, key, call.arguments.map((a) => gen(a, false))), i + 2, false)
+        // `a.b?.(c)`: the method is looked up once, as `callMethod` would,
+        // and called on its receiver only when it is there.
+        const r = `$$c${n$++}`
+        return `((${r}) => ${guard(`$$runtime.untrack(() => ${r}[${key}])`, (f) =>
+          from(method(l, on(i), f, `'call'`, [r, ...call.arguments.map((a) => gen(a, false))]), i + 2, false))})(${code})`
+      }
+      if (l.type === 'CallExpression') return from(calling(on(i), code, l.arguments.map((a) => gen(a, false))), i + 1, false)
+      const step = l.computed ? `${code}[${gen(l.property, false)}]` : `${code}.${l.property.type === 'PrivateIdentifier' ? '#' : ''}${l.property.name}`
+      return from(step, i + 1, false)
+    }
+    // A parenthesized base loses its parentheses in the node's range.
+    return from(base.type === 'Identifier' || base.type === 'ThisExpression' ? head : `(${head})`, 0, false)
+  }
+  const gen = (n, top) => {
+    if (!ok) return ''
+    if (isFunctionNode(n)) return raw.slice(n.start, n.end)
+    if (n.type === 'Super') return fail()
+    if (n.type === 'TaggedTemplateExpression') return tagged(n)
+    if (n.type === 'ChainExpression' && !(top && renderTag) && chainLinks(n).links.some((l) => l.type === 'CallExpression')) return chain(n)
+    if (n.type === 'NewExpression') {
+      if (isFunctionNode(n.callee)) return fail()
+      return `$$runtime.construct(${[gen(n.callee, false), ...n.arguments.map((a) => gen(a, false))].join(', ')})`
+    }
+    if (n.type === 'CallExpression' && !(top && renderTag)) {
+      const c = n.callee
+      if (isFunctionNode(c) || c.type === 'Super' || c.type === 'ImportExpression') return fail()
+      const args = n.arguments.map((a) => gen(a, false))
+      if (c.type !== 'MemberExpression') return calling(c, gen(c, false), args)
+      if (c.property.type === 'PrivateIdentifier' || c.object.type === 'Super') return fail()
+      return method(c, c.object, gen(c.object, false), keyOf(c), args)
+    }
+    let out = ''
+    let at = n.start
+    for (const k of childNodes(n)) {
+      out += raw.slice(at, k.start) + gen(k, top && n.type === 'ChainExpression')
+      at = k.end
+    }
+    return out + raw.slice(at, n.end)
+  }
+  const src = gen(node, true)
+  return ok ? src : null
+}
+
+const isFunctionNode = (n) => n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression'
+
+/**
+ * `{ code, live }` for one expression: written once when it has no trigger,
+ * its body untracked when it calls something; otherwise evaluated tracked
+ * with each call it writes a boundary (`boundaryCalls`), a name read only
+ * inside an inline callback read first so it still triggers (Q5). Null when
+ * the source does not parse as one expression, and the site keeps the text
+ * guess.
+ */
+export function ruleBinding(ctx, raw, rewrite, opts = {}) {
+  const scope = opts.scope ?? templateScope(ctx)
+  const node = scope && parseExpression(raw)
+  if (!node || !wholeExpression(raw)) return null
+  const { triggers, calls } = triggersOf(node, scope, opts)
+  if (opts.warn !== false && ctx.analysis) {
+    warnHelperReads(ctx.analysis, `{${raw.trim()}}`, scope, triggers, calls)
+    warnArrowOnlyTriggers(ctx.analysis, `{${shortRaw(raw)}}`, node, triggers, false)
+  }
+  const callsNow = calls.some((c) => !c.inArrow)
+  // A local helper was warned at compile time; an import is checked when it
+  // runs, so only an import call is marked, and only in a dev build.
+  const marks = ctx.config?.dev && callsNow
+    ? { site: JSON.stringify(`{${raw.trim()}}`), imported: (name) => scope.kindOf(name) === 'import', hit: false }
+    : null
+  // A comma list must be one argument where the code lands; anything else
+  // stands bare there, as each consumer already brackets what it concatenates.
+  const one = (list) => (list.length > 1 || node.type === 'SequenceExpression' ? `(${list.join(', ')})` : list[0])
+  if (!triggers.size) {
+    const probed = marks && boundaryCalls(node, raw, opts.renderTag, marks)
+    return { live: false, code: callsNow ? `$$runtime.untrack(() => (${rewrite(marks?.hit && probed ? probed : raw)}))` : one([rewrite(raw)]) }
+  }
+  const all = [...triggers.values()]
+  const first = all.filter((t) => t.inArrow).map((t) => rewrite(pathRead(t.path)))
+  const src = callsNow ? boundaryCalls(node, raw, opts.renderTag, marks) : raw
+  if (src != null) return { live: true, code: one([...first, rewrite(src)]) }
+  // A shape `boundaryCalls` does not spell: every trigger read tracked, the
+  // value computed untracked, a getter path handed in so it runs once.
+  const handed = new Map()
+  let body = raw
+  const sites = pathSites(node, all.filter((t) => t.via === 'handle' && !t.inArrow).map((t) => t.path))
+  for (const site of sites.sort((a, b) => b.start - a.start)) {
+    if (!handed.has(site.path)) handed.set(site.path, `$$trig${handed.size}`)
+    body = body.slice(0, site.start) + handed.get(site.path) + body.slice(site.end)
+  }
+  const args = [...handed.keys()].map((p) => rewrite(pathRead(p)))
+  for (const t of all) if (!handed.has(t.path)) args.push(rewrite(pathRead(t.path)))
+  return { live: true, code: `((${[...handed.values()].join(', ')}) => $$runtime.untrack(() => (${rewrite(body)})))(${args.join(', ')})` }
+}
+
+/**
+ * Q4 (`FJS-D2376`): a local helper's body is a call boundary, so a reactive
+ * read it makes that the expression does not name never re-runs it. A helper
+ * a handler or callback prop calls is not here: `triggersOf` records no call
+ * for a function literal that is the whole expression (`FJS-D2388`), and a
+ * helper called inside an arrow handed to a callee off EAGER_CALLBACK_METHODS
+ * (triggers.js) is a call made later (`FJS-D2392`).
+ */
+function warnHelperReads(analysis, shown, scope, triggers, calls, once = '') {
+  const named = [...triggers.keys()]
+  const missed = new Map()
+  const watchedRoots = new Set(scope.watched.map((w) => w.split(/[.?[]/)[0]))
+  for (const c of calls) {
+    if (c.kind !== 'local' || c.later) continue
+    for (const [read, via] of helperReads(c.name, scope, new Set(), armedHere(watchedRoots))) {
+      if (named.some((t) => read === t || read.startsWith(t + '.'))) continue
+      const byCall = missed.get(c.name) ?? new Map()
+      if (!byCall.has(read)) byCall.set(read, via)
+      missed.set(c.name, byCall)
+    }
+  }
+  if (!missed.size) return
+  const q = (xs) => xs.map((x) => `'${x}'`)
+  const list = (xs, last) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${last} ${xs.at(-1)}`)
+  const reads = [...new Set([...missed.values()].flatMap((m) => [...m.keys()]))]
+  const through = []
+  const pass = []
+  for (const [call, byCall] of missed) {
+    const byVia = new Map()
+    for (const [read, via] of byCall) byVia.set(via, [...(byVia.get(via) ?? []), read])
+    for (const [via, rs] of byVia) {
+      through.push(via === call ? `'${call}' reads ${list(q(rs), 'and')}` : `'${call}' calls '${via}', which reads ${list(q(rs), 'and')}`)
+    }
+    pass.push(`${list(q([...byCall.keys()]), 'and')} to '${call}'`)
+  }
+  const one = reads.length === 1
+  const hint =
+    `${shown} will not re-run when ${list(q(reads), 'or')} changes: ${through.join('; ')}, and a function's body is not tracked. ` +
+    `Pass ${list(pass, 'and')} as ${one ? 'an argument' : 'arguments'}, or name ${one ? 'it' : 'them'} in the expression${once}.`
+  const seen = (analysis.helperReadsWarned ??= new Set())
+  if (seen.has(hint)) return
+  seen.add(hint)
+  analysis.warnings.push(hint)
+  ;(analysis.reactivityHints ??= []).push(hint)
+}
+
+// A path on a plain import is inert until some mounted component's `$:` arms
+// it (`FJS-D2391`). One this file does not watch is the dev runtime's to name
+// (2.2), with the component that armed it; warned here it named every
+// constant table a helper looks a colour up in. A handle -- a Sierra import,
+// a `.mesa` export, a `const` holding a call's result such as `tethered()` --
+// is tracked by kind (`via: 'handle'`) and stays warned.
+const armedHere = (watchedRoots) => (t) => t.via !== 'import' || watchedRoots.has(t.root)
+
+// One expression is compiled by more than one path (the DOM builder and the
+// IR), so a warning keyed on its text would print once per path.
+function hintOnce(analysis, hint) {
+  const seen = (analysis.hintsWarned ??= new Set())
+  if (seen.has(hint)) return
+  seen.add(hint)
+  analysis.warnings.push(hint)
+  ;(analysis.reactivityHints ??= []).push(hint)
+}
+
+const calleeName = (c) => {
+  if (c?.type === 'ChainExpression') return calleeName(c.expression)
+  if (c?.type === 'Identifier') return c.name
+  if (c?.type === 'MemberExpression' && !c.computed) { const o = calleeName(c.object); return o ? `${o}.${c.property.name}` : c.property.name }
+  return null
+}
+
+const oneLine = (raw) => String(raw ?? '').replace(/\s+/g, ' ').trim()
+// A multi-line initializer quoted whole buried the warning under it.
+const shortRaw = (raw) => { const t = (raw ?? '…').replace(/\s+/g, ' ').trim(); return t.length > 60 ? t.slice(0, 57) + '…' : t }
+
+const isFnLiteral = (n) => n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression' || n?.type === 'FunctionDeclaration'
+
+/**
+ * Step 2.6: under Q5 an inline function's names are triggers, so where they
+ * are the expression's only triggers, each change re-runs the call that was
+ * handed the function — `{@attach zone(() => ({ items: roster }))}`
+ * re-attaches, `const off = svc.on('*', () => rows)` subscribes again and
+ * leaks the old listener. A trigger outside the function (`items.filter(i =>
+ * i.price < max)`) means the expression is a value of that state, and is quiet.
+ */
+function warnArrowOnlyTriggers(analysis, shown, node, triggers, inScript) {
+  const all = [...triggers.values()]
+  if (!all.length || !all.every((t) => t.inArrow)) return
+  let handed = null
+  let handedNode = null
+  const holdsFn = (n) => {
+    if (!n || typeof n.type !== 'string') return false
+    if (isFnLiteral(n)) return true
+    if (n.type === 'CallExpression' || n.type === 'NewExpression') return false
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+      const c = n[k]
+      if (Array.isArray(c) ? c.some(holdsFn) : c && typeof c.type === 'string' && holdsFn(c)) return true
+    }
+    return false
+  }
+  const find = (n) => {
+    if (handed || !n || typeof n.type !== 'string') return
+    if ((n.type === 'CallExpression' || n.type === 'NewExpression') && n.arguments.some(holdsFn) && !rerunIsTheValue(n.callee)) { handed = calleeName(n.callee) ?? 'the call'; handedNode = n; return }
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach(find)
+      else if (c && typeof c.type === 'string') find(c)
+    }
+  }
+  find(node)
+  if (!handed) return
+  const names = [...new Set(all.map((t) => `'${t.path}'`))]
+  const shownNames = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names
+  const list = shownNames.length < 2 ? shownNames[0] : `${shownNames.slice(0, -1).join(', ')} or ${shownNames.at(-1)}`
+  const q = handed === 'the call' ? handed : `'${handed}'`
+  // A script const whose value IS the handed call's return (`const off =
+  // svc.on(…)`) is kept for its effect, and an effect with a cleanup has a
+  // home that runs the cleanup before each re-run: `{@attach}` (VISION 10.6).
+  let top = node
+  while (top?.type === 'AwaitExpression' || top?.type === 'ChainExpression') top = top.argument ?? top.expression
+  const effect = inScript && top === handedNode
+  hintOnce(analysis,
+    `${shown} re-runs when ${list} changes, read only inside the inline function, so ${q} runs again and is handed a new function each time: ` +
+    `an attachment re-attaches, a subscription subscribes again. If ${q} should run once, declare the function by name and pass the name` +
+    `${inScript ? ', or declare it with `var`' : ''}.` +
+    (effect ? ` If it is set up for its effect and has a cleanup, it belongs in an \`{@attach}\` on the element it serves, which runs the function the attachment returns before each re-run and on destroy.` : ''))
+}
+
+// Not triggers.js's EAGER_CALLBACK_METHODS: that list is the callees that run a
+// callback now, and this one the callees whose re-run is the value, callback or not.
+// A callee whose re-run is not the leak 2.6 names: an array method that only
+// computes a value, where running again on a change IS the intended value, and
+// `$.mounted`, which the compiler emits to run once whatever its body reads.
+const VALUE_METHODS = new Set(['filter', 'map', 'find', 'findIndex', 'findLast', 'findLastIndex', 'some', 'every', 'reduce', 'reduceRight', 'flatMap', 'toSorted', 'toSpliced', 'includes', 'indexOf', 'join', 'slice', 'concat', 'flat', 'at', 'with', 'toReversed', 'from', 'groupBy'])
+function rerunIsTheValue(callee) {
+  const c = callee?.type === 'ChainExpression' ? callee.expression : callee
+  if (c?.type === 'Identifier') return c.name === '$mounted'
+  if (c?.type !== 'MemberExpression' || c.computed) return false
+  if (c.object?.type === 'Identifier' && c.object.name === '$' && c.property.name === 'mounted') return true
+  return VALUE_METHODS.has(c.property.name)
+}
+
+const MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin', 'set', 'add', 'delete', 'clear'])
+
+/**
+ * The `on…` handlers and function-valued attributes a template hands out,
+ * each as `{ raw, name, own }`: `own` is the element's other expression
+ * attributes, so a controlled input's `oninput` writing the field its own
+ * `value` reads is told apart from a write something else shows.
+ */
+function _collectHandlers(body, out = []) {
+  if (!body || typeof body !== 'object') return out
+  for (const node of Array.isArray(body) ? body : [body]) {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) continue
+    const attrs = (Array.isArray(node.attributes) ? node.attributes : [])
+      .filter((a) => a?.type === 'exp' && typeof a.value === 'string')
+    const raw = (a) => a.value.replace(/^\{|\}$/g, '').trim()
+    const own = attrs.filter((a) => !/^on[a-z]/.test(a.name ?? '') && !/:/.test(a.name ?? '')).map(raw)
+    for (const attr of attrs) {
+      if (/^(bind|class|style):/.test(attr.name ?? '')) continue
+      out.push({ raw: raw(attr), name: attr.name ?? '', own, start: attr.start })
+    }
+    for (const part of Array.isArray(node.parts) ? node.parts : []) if (part && typeof part === 'object') _collectHandlers(part.body, out)
+    for (const k of ['body', 'mainBlock', 'elsePart', 'elseBlock']) _collectHandlers(node[k], out)
+  }
+  return out
+}
+
+/**
+ * Every write to a top-level name after the script's first pass: in a
+ * function, a `$:` or a template handler. A statement at the top level runs
+ * before the first render, so its write is the initial value. Each write is
+ * `{ name, path, how, fn, where, own, at }`: `how` is `=` for the name itself, `.push()`
+ * for a mutating method, `member` for a property write, whose `prop` is the
+ * name it ends in (null for a computed or element key); `fn` is the function
+ * it sits in, for RULE 43's `x = x` in the same function; `own` is a
+ * handler's element's other attributes (see `_collectHandlers`).
+ */
+function _laterWrites(ctx) {
+  const out = []
+  let own = null
+  let at = null
+  const push = (w, n) => out.push({ ...w, own, at: at ?? ctx.script?.posOf?.(n.start) })
+  const visitFn = (n, shadow, fn, where) => {
+    const inner = new Set([...shadow, ...declaredIn(n)])
+    for (const p of n.params) visit(p, inner, n, where)
+    visit(n.body, inner, n, where)
+  }
+  const visit = (n, shadow, fn, where) => {
+    if (!n || typeof n.type !== 'string') return
+    if (isFnLiteral(n)) { visitFn(n, shadow, fn, fn || n.type !== 'FunctionDeclaration' || !n.id ? where : `'${n.id.name}'`); return }
+    if (!fn && n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && isFnLiteral(n.init)) { visitFn(n.init, shadow, fn, `'${n.id.name}'`); return }
+    if (fn) {
+      const t = n.type === 'AssignmentExpression' ? n.left
+        : n.type === 'UpdateExpression' || (n.type === 'UnaryExpression' && n.operator === 'delete') ? n.argument : null
+      if (t?.type === 'Identifier' && n.type !== 'UnaryExpression' && !shadow.has(t.name)) push({ name: t.name, how: '=', fn, where }, n)
+      else if (t?.type === 'MemberExpression') {
+        const sp = staticPath(t)
+        if (sp && !shadow.has(sp.root)) push({ name: sp.root, path: sp.path, how: 'member', prop: staticKey(t), fn, where }, n)
+      }
+      if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && MUTATORS.has(n.callee.property.name)) {
+        const obj = n.callee.object
+        const sp = obj.type === 'Identifier' ? { root: obj.name, path: obj.name } : obj.type === 'MemberExpression' ? staticPath(obj) : null
+        if (sp && !shadow.has(sp.root)) push({ name: sp.root, path: sp.path, how: `.${n.callee.property.name}()`, fn, where }, n)
+      }
+    }
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach((x) => visit(x, shadow, fn, where))
+      else if (c && typeof c.type === 'string') visit(c, shadow, fn, where)
+    }
+  }
+  for (const s of ctx.script?.ast?.body ?? []) {
+    // A `$:` runs again on its triggers, after the first render, so it is
+    // later the way a function body is.
+    if (s.type === 'LabeledStatement' && /^\$(_.+)?$/.test(s.label.name)) visit(s.body, new Set(), s, `a '$:'`)
+    else visit(s, new Set(), null, 'a function')
+  }
+  for (const h of _collectHandlers(ctx.DOM?.body)) {
+    const node = parseExpression(h.raw)
+    if (!node) continue
+    const where = /^on[A-Za-z]/.test(h.name) ? `an '${h.name}' handler` : `the '${h.name}' attribute`
+    own = h.own
+    at = h.start != null ? ctx.posOf?.(h.start) : null
+    visit(node, new Set(), isFnLiteral(node) ? null : node, where)
+  }
+  return out
+}
+
+// The property name a member expression ends in: `a.b` and `a['b']` are 'b';
+// `a[i]` and `a[0]` are an element, and null.
+const staticKey = (m) => !m.computed
+  ? m.property.name
+  : m.property.type === 'Literal' && typeof m.property.value === 'string' ? m.property.value : null
+
+/**
+ * Whether a binding reads what a write of `prop` on `root` changes: it names
+ * `prop` somewhere along a path off `root`, or takes `root` or an element of
+ * it whole (`{count(tabs)}`, `{tabs[at]}`, a method's receiver), or ends in a
+ * computed key, which may be `prop`. `{tabs[at].reads}` does not read a write
+ * to `tabs[at].unread`.
+ */
+function readsWrittenProp(node, root, prop) {
+  let hit = false
+  const visit = (n, parent) => {
+    if (hit || !n || typeof n.type !== 'string') return
+    if (n.type === 'MemberExpression' && !(parent?.type === 'MemberExpression' && parent.object === n)) {
+      // A method call reads its receiver, and the method name is not data.
+      const chain = parent?.type === 'CallExpression' && parent.callee === n ? n.object : n
+      let base = chain
+      const keys = []
+      while (base.type === 'MemberExpression') { keys.unshift(base); base = base.object }
+      if (base.type === 'Identifier' && base.name === root) {
+        const last = keys.at(-1)
+        const names = keys.map(staticKey)
+        if (!last || names.at(-1) == null || names.includes(prop)) { hit = true; return }
+      }
+    } else if (n.type === 'Identifier' && n.name === root &&
+      !(parent?.type === 'MemberExpression' && (parent.object === n || (parent.property === n && !parent.computed))) &&
+      !(parent?.type === 'Property' && parent.key === n && !parent.computed && !parent.shorthand)) {
+      hit = true
+      return
+    }
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach((x) => visit(x, n))
+      else if (c && typeof c.type === 'string') visit(c, n)
+    }
+  }
+  visit(node, null)
+  return hit
+}
+
+/**
+ * Steps 2.4 and 2.5: a binding re-runs on its own reads only (step 1.3), so a
+ * write the reactive graph never sees leaves it stale forever. A `var` is read
+ * once whatever writes it later; a `let` mutated in place notifies nobody
+ * (RULE 43) unless a `$:` watches it or the same function assigns it.
+ */
+function warnUnseenWrites(ctx) {
+  const analysis = ctx.analysis
+  const vars = analysis?.vars ?? {}
+  const scope = templateScope(ctx)
+  if (!scope || !ctx.DOM) return
+  const readers = new Map()
+  const bindings = []
+  for (const raw of _collectTemplateExpressions(ctx.DOM.body)) {
+    const node = parseExpression(raw)
+    if (!node) continue
+    const { nowRefs, value } = triggersOf(node, scope)
+    if (value) continue
+    for (const r of nowRefs) if (!readers.has(r)) readers.set(r, `{${shortRaw(raw)}}`)
+    bindings.push({ node, nowRefs, raw: oneLine(raw), shown: `{${shortRaw(raw)}}` })
+  }
+  // A write to one property reaches only the bindings that read it (2.5). An
+  // input's own `value` already shows what its own `oninput` wrote, so it is
+  // stale only when something else reads the field too.
+  const readerOf = (root, prop, own) => {
+    const mine = (own ?? []).map(oneLine)
+    return bindings.find((b) => {
+      if (!b.nowRefs.has(root) || (prop != null && !readsWrittenProp(b.node, root, prop))) return false
+      const i = mine.indexOf(b.raw)
+      if (i !== -1) { mine.splice(i, 1); return false }
+      return true
+    })?.shown
+  }
+  const derivedReaders = new Map()
+  for (const v of Object.values(vars)) {
+    if (v.kind !== 'const' || !v.isDerived || !v.initNode) continue
+    for (const r of triggersOf(v.initNode, scope.inScript()).nowRefs) if (!derivedReaders.has(r)) derivedReaders.set(r, `'const ${v.written ?? v.name} = ${shortRaw(v.initRaw)}'`)
+  }
+  const writes = _laterWrites(ctx)
+  const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
+
+  for (const v of Object.values(vars)) {
+    if (v.kind !== 'var' || v.isProp) continue
+    const shown = readers.get(v.name) ?? derivedReaders.get(v.name)
+    const at = writes.filter((w) => w.name === v.name && w.how === '=')
+    if (!shown || !at.length) continue
+    const where = [...new Set(at.map((w) => w.where))]
+    hintOnce(analysis,
+      `${shown} will not re-run when '${v.name}' changes: '${v.name}' is a \`var\`, read once, and ${list(where)} ` +
+      `${where.length === 1 ? 'writes' : 'write'} it later. Declare it with \`let\`.`)
+  }
+
+  const watchedRoots = new Set([
+    ...(analysis.watchPaths ?? []).map((w) => w.path),
+    ...(analysis.watchHandlers ?? []).flatMap((h) => h.deps ?? []),
+    ...(analysis.watchGroups ?? []).flatMap((g) => g.entries.flatMap((e) => e.deps ?? [])),
+  ].filter((p) => typeof p === 'string').map((p) => p.split(/[.?[]/)[0]))
+  // A `bind:this` target holds a node or a child's interface, and a field
+  // written on one (`el.scrollTop = 0`) is the DOM's business, not state.
+  const refs = _bindThisRefs(ctx.DOM.body)
+  const reassigns = _reassignsThroughCalls(ctx.script?.ast)
+  for (const v of Object.values(vars)) {
+    if (v.kind !== 'let' || v.isProp || v.isAsync || v.isContextConsume || watchedRoots.has(v.name) || refs.has(v.name)) continue
+    if (!readers.has(v.name)) continue
+    for (const w of writes) {
+      if (w.name !== v.name || w.how === '=' || reassigns(w.fn, v.name)) continue
+      const shown = readerOf(v.name, w.how === 'member' ? w.prop : null, w.own)
+      if (!shown) continue
+      const n = v.name
+      const change = w.how === 'member' ? `writes '${w.path}'` : `changes '${w.path}' in place with '${w.how}'`
+      const made = String(v.initRaw ?? '').trim()
+      const replace = /^new (Weak)?Map\b/.test(made) ? `${n} = new Map(${n})`
+        : /^new (Weak)?Set\b/.test(made) ? `${n} = new Set(${n})`
+          : /^\[/.test(made) || (w.how !== 'member' && !/^\.(set|add|delete|clear)\(\)$/.test(w.how)) ? `${n} = [...${n}, …]`
+            : `${n} = { ...${n}, … }`
+      hintOnce(analysis,
+        `MUTATION_NOT_RENDERED: ${shown} will not re-run when ${w.where} ${change}: a \`let\` notifies its readers when it is assigned, not when it is mutated (RULE 43). ` +
+        `Replace it (\`${replace}\`), follow the change with \`${n} = ${n}\` in the same function, or watch it deeply with \`$: ${n}\`.` +
+        (w.at ? ` — ${w.at}` : ''))
+    }
+  }
+}
+
+/** The names a template's `bind:this` attributes write to. */
+function _bindThisRefs(body, refs = new Set()) {
+  for (const node of Array.isArray(body) ? body : body ? [body] : []) {
+    if (!node || typeof node !== 'object') continue
+    for (const a of Array.isArray(node.attributes) ? node.attributes : [])
+      if (a?.name === 'bind:this') refs.add(String(a.value ?? '').replace(/^\{|\}$/g, '').trim())
+    for (const part of Array.isArray(node.parts) ? node.parts : []) _bindThisRefs(part?.body, refs)
+    for (const k of ['body', 'mainBlock', 'elsePart', 'elseBlock']) _bindThisRefs(node[k], refs)
+  }
+  return refs
+}
+
+/**
+ * Whether a function assigns a name itself or through a call: a helper that
+ * ends in `items = items` (a `keep()`, a `touch()`) notifies for every
+ * function that calls it. Named functions are matched by name at any depth,
+ * and two local helpers may share a name, so a call counts when ANY function
+ * of that name reassigns, erring toward not warning.
+ */
+function _reassignsThroughCalls(ast) {
+  const named = new Map()
+  const add = (name, fn) => named.set(name, [...(named.get(name) ?? []), fn])
+  const collect = (n) => {
+    if (!n || typeof n.type !== 'string') return
+    if (n.type === 'FunctionDeclaration' && n.id) add(n.id.name, n)
+    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && isFnLiteral(n.init)) add(n.id.name, n.init)
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach(collect)
+      else if (c && typeof c.type === 'string') collect(c)
+    }
+  }
+  collect(ast)
+  const reassigns = (fn, name, seen = new Set()) => {
+    if (!fn) return false
+    seen.add(fn)
+    let hit = false
+    const look = (n) => {
+      if (hit || !n || typeof n.type !== 'string') return
+      if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier' && n.left.name === name) { hit = true; return }
+      if (n.type === 'CallExpression' && n.callee.type === 'Identifier')
+        for (const callee of named.get(n.callee.name) ?? [])
+          if (!seen.has(callee) && reassigns(callee, name, seen)) { hit = true; return }
+      for (const k in n) {
+        if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
+        const c = n[k]
+        if (Array.isArray(c)) c.forEach(look)
+        else if (c && typeof c.type === 'string') look(c)
+      }
+    }
+    look(fn.body ?? fn)
+    return hit
+  }
+  return (fn, name) => reassigns(fn, name)
+}
+
+// acorn hands back the inside of `(a, b())` and ends it before the `)`, so an
+// end check against that node called a parenthesized hole two expressions and
+// sent it to the text guess.
+function wholeExpression(raw) {
+  try {
+    return !raw.slice(acorn.parseExpressionAt(raw, 0, { ecmaVersion: 'latest', allowAwaitOutsideFunction: true, preserveParens: true }).end).trim()
+  } catch (_) {
+    return false
+  }
+}
+
+/**
+ * The rule's verdict, written on the binding's own line for `_renderGroup`,
+ * which runs on the built STRING after `_domTraversal` has renamed the
+ * element: the xNode is gone by then, and an expression's text cannot say
+ * whether the rule called it live.
+ */
+const verdictTag = (live) => (live ? '/*$$live*/' : '/*$$once*/')
+const VERDICT_TAG = /^([ \t]*)\/\*\$\$(live|once)\*\//
 
 // Is this line a COMPLETE bind statement, or the first line of one that runs on?
 //
@@ -11699,26 +12090,6 @@ function _isCompleteBindLine(line) {
     if (line[i] === '`' && line[i - 1] !== '\\') ticks++
   }
   return ticks % 2 === 0
-}
-
-// One regex for the whole set — this runs per binding run, per file.
-// Reached THROUGH — a member, an index or a call — and never the bare name.
-// What the analysis knows is that the VALUE came out of a call and so may
-// hold getters over signals; the binding itself is a const and cannot move,
-// so `{titleId}` over `const titleId = uniqueId()` stays the one-time write
-// it should be. Twelve kit components take that shape and the bare form
-// would have put every one of them in a render block for nothing.
-const _opaqueRe = (opaqueValues) => opaqueValues?.length
-  ? new RegExp(`(?<![.$\\w])(?:${opaqueValues.join('|')})\\s*(?=[.?[(])`)
-  : null
-
-/**
- * Whether the DOM path writes a binding once, ahead of the render effects,
- * rather than from one. An emitter that must match the DOM's attribute
- * order (the server's string mode) asks this rather than guessing.
- */
-export function writtenOnce(expr, opaqueValues) {
-  return !_isReactive(expr, _opaqueRe(opaqueValues))
 }
 
 /**
@@ -11780,8 +12151,7 @@ export function liveBinding(ctx, offset) {
   return key
 }
 
-function _renderGroup(code, opaqueValues) {
-  const opaqueRe = _opaqueRe(opaqueValues)
+function _renderGroup(code) {
   // Collect consecutive runs of complete bindText / bindAttribute statements at
   // the same indent, and fold each run into one render() block.
   //
@@ -11792,7 +12162,7 @@ function _renderGroup(code, opaqueValues) {
   // bind whose expression wraps onto the next line — ends the run and is passed
   // through untouched. Grouping is an optimization; leaving a binding alone is
   // always correct, and truncating one never is.
-  const BIND_START = /^([ \t]*)\$\$runtime\.(?:bindText|bindAttribute)\(/
+  const BIND_START = /^([ \t]*)(?:\/\*\$\$(live|once)\*\/)?\$\$runtime\.(?:bindText|bindAttribute)\(/
 
   const srcLines = code.split('\n')
   const output = []
@@ -11801,7 +12171,7 @@ function _renderGroup(code, opaqueValues) {
   while (cursor < srcLines.length) {
     const startM = srcLines[cursor].match(BIND_START)
     if (!startM || !_isCompleteBindLine(srcLines[cursor])) {
-      output.push(srcLines[cursor++])
+      output.push(srcLines[cursor++].replace(VERDICT_TAG, '$1'))
       continue
     }
 
@@ -11813,18 +12183,22 @@ function _renderGroup(code, opaqueValues) {
       lines.push(srcLines[cursor++])
     }
 
-    const bindings = lines.map(line => {
+    const bindings = lines.map(tagged => {
+      const verdict = tagged.match(VERDICT_TAG)?.[2]
+      const line = tagged.replace(VERDICT_TAG, '$1')
+      const ruled = verdict && { ruled: verdict === 'live' }
       const textM = line.match(/\$\$runtime\.bindText\((\S+),\s*\(\)\s*=>\s*\(?([\s\S]+?)\)?\);\s*$/)
-      if (textM) return { type: 'text', el: textM[1], expr: textM[2].trim() }
+      if (textM) return { type: 'text', el: textM[1], expr: textM[2].trim(), ...ruled }
 
       const attrM = line.match(/\$\$runtime\.bindAttribute\((\S+),\s*'([^']+)',\s*\(\)\s*=>\s*\(?([\s\S]+?)\)?\);\s*$/)
-      if (attrM) return { type: 'attr', el: attrM[1], name: attrM[2], expr: attrM[3].trim() }
+      if (attrM) return { type: 'attr', el: attrM[1], name: attrM[2], expr: attrM[3].trim(), ...ruled }
 
       return { type: 'raw', line }
     })
 
-    const reactive = bindings.filter(b => b.type !== 'raw' && _isReactive(b.expr, opaqueRe))
-    const statics  = bindings.filter(b => b.type !== 'raw' && !_isReactive(b.expr, opaqueRe))
+    const liveOf = (b) => b.ruled
+    const reactive = bindings.filter(b => b.type !== 'raw' && liveOf(b))
+    const statics  = bindings.filter(b => b.type !== 'raw' && !liveOf(b))
     const raws     = bindings.filter(b => b.type === 'raw')
 
     const I = indent
@@ -11841,26 +12215,14 @@ function _renderGroup(code, opaqueValues) {
 
     for (const b of raws) out.push(b.line)
 
-    if (reactive.length > 0) {
-      // All reactive bindings in one render() block with __prev dirty-checking
-      const init = {}
-      const body = []
-      reactive.forEach((b, i) => {
-        const k = indexToKey(i)
-        init[k] = b.type === 'text' ? "' '" : 'null'
-        // A throw is contained to its own binding: the rest of the level still
-        // updates, and this one keeps its last value (FJS-D379).
-        body.push(I + '  var __' + k + '; try { __' + k + ' = ' + b.expr + '; } catch (e) { __' + k + ' = $$runtime.contain(e, __prev.' + k + '); }')
-        if (b.type === 'text') {
-          body.push(I + '  if (__prev.' + k + ' !== __' + k + ') $$runtime.set_text(' + b.el + ', __prev.' + k + ' = __' + k + ');')
-        } else {
-          body.push(I + '  if (__prev.' + k + ' !== __' + k + ') $$runtime.set_attribute(' + b.el + ', \'' + b.name + '\', __prev.' + k + ' = __' + k + ');')
-        }
-      })
-      const initStr = Object.entries(init).map(([k, v]) => k + ': ' + v).join(', ')
+    // A binding under the rule re-runs on its own triggers only (step 1.3): in
+    // a shared render() a change to one binding's trigger re-ran every other.
+    for (const b of reactive) {
       out.push(I + '$$runtime.render((__prev) => {')
-      body.forEach(l => out.push(l))
-      out.push(I + '}, { ' + initStr + ' });')
+      out.push(I + '  var __a; try { __a = ' + b.expr + '; } catch (e) { __a = $$runtime.contain(e, __prev.a); }')
+      if (b.type === 'text') out.push(I + '  if (__prev.a !== __a) $$runtime.set_text(' + b.el + ', __prev.a = __a);')
+      else out.push(I + '  if (__prev.a !== __a) $$runtime.set_attribute(' + b.el + ', \'' + b.name + '\', __prev.a = __a);')
+      out.push(I + '}, { a: ' + (b.type === 'text' ? "' '" : 'null') + ' });')
     }
 
     output.push(...out)
@@ -12573,7 +12935,7 @@ async function parseScript(ctx, hook, slotReads) {
 function runAnalysis(ctx, script) {
   const { rawScript, scriptAST, scriptParseError, _scriptStart, _scriptEdits } = script
 
-  ctx.analysis = analyzeScript(rawScript, scriptAST)
+  ctx.analysis = analyzeScript(rawScript, scriptAST, ctx.config)
   // A script diagnostic may carry the offset it happened at. Only here are the
   // filename and the script's own start in scope, so the offset becomes a
   // `File.mesa:line:column` on the way out — the same shape the template's
@@ -12600,6 +12962,7 @@ function runAnalysis(ctx, script) {
 
   checkTemplateNamesBound(ctx, rawScript)
   checkModuleScriptBound(ctx)
+  checkSnippetNames(ctx)
 
   // A <style> block is extracted from the TOP LEVEL of the component only (the
   // filter above does not recurse). One nested inside a block — a {#snippet},
@@ -12982,8 +13345,8 @@ async function assembleOutput(ctx, hook) {
         // The imported reads nothing here watches (`FJS-1340`), for the
         // devtools panel to show beside the component. Dev only, and only when
         // there are some, so a clean component emits what it did before.
-        const _static = ctx.analysis?.staticReads?.length
-          ? ', ' + JSON.stringify(ctx.analysis.staticReads.map(({ path, where, watchedHere }) => ({ path, where, watchedHere })))
+        const _static = ctx.analysis?.armedElsewhere?.length
+          ? ', ' + JSON.stringify(ctx.analysis.armedElsewhere.map(({ path, where, watchedHere }) => ({ path, where, watchedHere })))
           : ''
         w.write(true, `$$runtime.push_component('${_displayName}', '${_escFilename}'${_static});`)
       } else {
@@ -13024,7 +13387,7 @@ async function assembleOutput(ctx, hook) {
     })
     for (const k in ctx.glob ?? {}) resolveDependencies(ctx.glob[k])
     const adopts = ctx.config.hydratable && !TARGETS[ctx.config.target]
-    const built = _renderGroup(_domTraversal(hoistTemplates(xBuild(root, { warning: config.warning }), adopts)), ctx.analysis?.opaqueValues).replace(/^const \$\$set_/mg, (m) => '  ' + m)
+    const built = _renderGroup(_domTraversal(hoistTemplates(xBuild(root, { warning: config.warning }), adopts))).replace(/^const \$\$set_/mg, (m) => '  ' + m)
     return adopts ? _adoptRoots(built, ctx) : built
   })
 

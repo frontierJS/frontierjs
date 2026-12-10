@@ -85,13 +85,13 @@ title: Dependencies
   $: shown  = scoped.filter(p =>
     (!status || p.status === status) &&
     (!search || p.name.toLowerCase().includes(search.toLowerCase())))
-  const countOf = (key) => scoped.filter(p => p.status === key).length
+  const countOf = (key, scoped) => scoped.filter(p => p.status === key).length
 
-  const visibleUses = (p) => p.uses.filter(u => !publishedOnly || u.isPublished)
+  const visibleUses = (p, publishedOnly) => p.uses.filter(u => !publishedOnly || u.isPublished)
 
   // Who declares it, folded to one line per member: a package three apps
   // declare is three lines, and the kind only when it is not a plain dependency.
-  const declaredBy = (p) => visibleUses(p)
+  const declaredBy = (p, publishedOnly) => visibleUses(p, publishedOnly)
     .map(u => `${u.member}${u.kind === 'dependency' ? '' : ` (${u.kind})`} ${u.declared}`)
 
   // Runtime is any declaration a consumer installs — a dependency, a peer or
@@ -99,10 +99,10 @@ title: Dependencies
   // the declarations SHOWN, so the published switch can move a package: one an
   // app depends on and the framework only builds with is dev only for the
   // framework.
-  const isRuntime = (p) => visibleUses(p).some(u => u.kind !== 'dev')
+  const isRuntime = (p, publishedOnly) => visibleUses(p, publishedOnly).some(u => u.kind !== 'dev')
   $: groups = [
-    { key: 'runtime', title: 'Runtime', sub: 'installed by anyone who installs the package', rows: shown.filter(isRuntime) },
-    { key: 'dev',     title: 'Dev only', sub: 'building, testing and tooling — never installed by a consumer', rows: shown.filter(p => !isRuntime(p)) },
+    { key: 'runtime', title: 'Runtime', sub: 'installed by anyone who installs the package', rows: shown.filter(p => isRuntime(p, publishedOnly)) },
+    { key: 'dev',     title: 'Dev only', sub: 'building, testing and tooling — never installed by a consumer', rows: shown.filter(p => !isRuntime(p, publishedOnly)) },
   ]
 
   const COLUMNS = [
@@ -165,8 +165,8 @@ title: Dependencies
 
   {#if report.project}
     <div class="tiles" style="--tile-min: 10rem" id="dependencies-tiles">
-      {#each STATUS.filter(s => countOf(s.key)) as s (s.key)}
-        <StatCard label={s.label} value={countOf(s.key)} sub={s.sub} tone={s.tone}
+      {#each STATUS.filter(s => countOf(s.key, scoped)) as s (s.key)}
+        <StatCard label={s.label} value={countOf(s.key, scoped)} sub={s.sub} tone={s.tone}
                   data-status={s.key} aria-pressed={status === s.key}
                   onclick={() => status = status === s.key ? '' : s.key} />
       {/each}
@@ -216,7 +216,7 @@ title: Dependencies
                     {#if p.checkError}<div class="text-sm text-muted">{p.checkError}</div>{/if}
                   </td>
                   <td class="text-sm text-muted">
-                    {#each declaredBy(p) as line}<div>{line}</div>{/each}
+                    {#each declaredBy(p, publishedOnly) as line}<div>{line}</div>{/each}
                   </td>
                 </tr>
               {/snippet}

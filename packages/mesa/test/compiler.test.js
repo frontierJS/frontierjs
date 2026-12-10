@@ -872,7 +872,7 @@ describe('compile() output shape', () => {
     it('compiles a guard modifier on a component into the value it hands over', async () => {
       const ctx = await onComponent(`<Child onclick|preventDefault={go} />`)
       expect(ctx.analysis.errors).toHaveLength(0)
-      expect(ctx.result).toMatch(/onclick: \(\$\$e\) => \{ \$\$e\.preventDefault\(\); \(go\)\(\$\$e\); \}/)
+      expect(ctx.result).toMatch(/const (\$\$prop\d+) = \$\$runtime\.trackDerived\(\(\) => \(\(\$\$e\) => \{ \$\$e\.preventDefault\(\); \(go\)\(\$\$e\); \}\)\);[\s\S]*onclick: \$\$runtime\.get\(\1\)/)
     })
 
     it('refuses a listener option on a component by name', async () => {
@@ -1026,6 +1026,36 @@ function provideSlot(name, fn) { return null }
       // sidebar is a prop — it should be read through $$sig_sidebar, not $$snippet_sidebar
       expect(out).not.toContain('$$snippet_sidebar')
       expect(out).toContain('$$sig_sidebar')
+    })
+
+    // FJS-D2400: one name with two resolution rules resolved, in silence, to the
+    // one the author did not mean -- `{@attach track}` attached the snippet.
+    const errorsOf = async (src) => (await compile(src, { css: false })).analysis.errors
+    it('a snippet sharing its name with a script const is refused, naming both', async () => {
+      const errors = await errorsOf(
+        `<script>
+const track = (el) => () => {}
+</script>
+{#snippet track()}<div {@attach track}></div>{/snippet}
+{@render track()}`
+      )
+      expect(errors.join('\n')).toMatch(/\{#snippet track\(\)\} and the script's `const track` share one name/)
+    })
+
+    it('a snippet sharing its name with a prop, an import or a boundary snippet is refused', async () => {
+      expect((await errorsOf(`<script>export let header = null</script>{#snippet header()}<h1></h1>{/snippet}{@render header()}`)).join('\n'))
+        .toMatch(/`export let header`/)
+      expect((await errorsOf(`<script>import { row } from './x.js'</script><div>{#snippet row()}<b></b>{/snippet}{@render row()}</div>`)).join('\n'))
+        .toMatch(/`import row`/)
+      expect((await errorsOf(`<script>let failed = 1</script><mesa:boundary>{#snippet failed()}<b></b>{/snippet}<p>x</p></mesa:boundary>`)).join('\n'))
+        .toMatch(/`let failed`/)
+    })
+
+    it("a snippet passed to a child component is the child's slot and may share a script name", async () => {
+      const src = `<script>import Card from './Card.mesa'
+export let actions = null</script><Card>{#snippet actions()}<b></b>{/snippet}</Card>`
+      expect(await errorsOf(src)).toHaveLength(0)
+      expect(await cx(src)).toMatch(/\$\$snip\d+_actions/)
     })
 
     it('multiple snippets each get their own accessor', async () => {
@@ -1868,6 +1898,25 @@ function provide(n, f) { return null }
     )
     expect(result).toContain('$$runtime.render(')
     expect(result).toContain('theme.get()')
+  })
+
+  it('a const over an external signal is a derived reading .get()', async () => {
+    const { result } = await compile(
+      `<script>import { theme } from 'sierra/theme'\nconst dark = theme === 'dark'</script><p>{dark}</p>`,
+      { debug: false, css: false, externalSignals: { 'sierra/theme': ['theme'] } }
+    )
+    expect(result).toContain(`const dark = $$runtime.trackDerived(() => (theme.get() === 'dark'))`)
+    expect(result).toContain('$$runtime.render(')
+    parseProgram(result)
+  })
+
+  it('a $: block reading an external signal re-runs on it', async () => {
+    const { result } = await compile(
+      `<script>import { theme } from 'sierra/theme'\nlet n = 0\n$: { n = theme.length }</script><p>{n}</p>`,
+      { debug: false, css: false, externalSignals: { 'sierra/theme': ['theme'] } }
+    )
+    expect(result).toMatch(/createEffect\(\(\) => \{ theme\.get\(\)\?\.length; \$\$runtime\.untrack\(/)
+    parseProgram(result)
   })
 
   it('warns when a specific path watch is redundant due to whole-object watch', async () => {
@@ -4816,9 +4865,9 @@ describe('dev instrumentation — compiler output', () => {
     expect(out).toContain(`__dev?.r($$sig_first, 'first', 'writable-derived')`)
   })
 
-  it('emits __dev.r() for derived const', async () => {
+  it('registers a derived const through __devDerived, which a production bundle does not carry', async () => {
     const out = await cxDevMode(`<script>let count = 0\nconst double = count * 2</script><p>{double}</p>`)
-    expect(out).toContain(`__dev?.r(double, 'double', 'derived')`)
+    expect(out).toContain(`($$runtime.__devDerived ?? $$runtime.__dev?.r)?.(double, 'double', 'derived')`)
   })
 
   it('does NOT emit __dev.r() for static const', async () => {

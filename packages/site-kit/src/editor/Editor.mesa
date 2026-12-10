@@ -173,7 +173,7 @@
   // The menu's words name a page before a button's ("Contact Us", not "Get started").
   const rank = (a) => 2 * !!a.closest('nav, header') + !a.classList.contains('btn')
 
-  function commands() {
+  function commands(files, pickOn) {
     const links = [...document.querySelectorAll('a[href]')]
       .filter((a) => !a.closest(OURS) && a.origin === location.origin && !a.getAttribute('href').startsWith('#'))
       .sort((a, b) => rank(b) - rank(a))
@@ -184,7 +184,7 @@
       ...pages.map((p) => ({ id: `go:${p.address}`, group: 'Go to', label: p.label, hint: p.here ? 'this page' : p.address,
                              run: () => location.assign(p.address) })),
       { id: 'ask', group: 'Action', label: 'Ask for a change', run: () => { asking = true; opened = null } },
-      { id: 'pick', group: 'Action', label: picking ? 'Browse — let clicks follow links' : 'Pick — click words to edit them',
+      { id: 'pick', group: 'Action', label: pickOn ? 'Browse — let clicks follow links' : 'Pick — click words to edit them',
         run: () => { picking = !picking; leave() } },
       ...pages.map((p) => ({ id: `edit:${p.file}`, group: 'Edit', label: p.label, hint: p.file.replace(/^content\//, ''),
                              run: () => { asking = false; opened = { path: p.file, line: null } } })),
@@ -195,7 +195,7 @@
     ]
   }
 
-  const items = () => commands().map((c) => ({ id: c.id, group: c.group, label: c.label, sub: c.hint, action: c.run }))
+  const items = (files, pickOn) => commands(files, pickOn).map((c) => ({ id: c.id, group: c.group, label: c.label, sub: c.hint, action: c.run }))
   const results = (q) => index.results(q, (url) => location.assign(url))
 
   // The visitor's Search island hands its key and button to this palette while
@@ -229,7 +229,8 @@
   // A panel ends above the bar, which wraps taller on a narrow screen and
   // covered the panel's Save button at a fixed offset.
   let dock
-  const docked = new ResizeObserver(() => root?.host.style.setProperty('--fjs-dock', `${dock.offsetHeight}px`))
+  // Made once: a remake on each resize would leave the old observer watching.
+  var docked = new ResizeObserver(() => root?.host.style.setProperty('--fjs-dock', `${dock.offsetHeight}px`))
   $.onMount(() => docked.observe(dock))
   $.onDestroy(() => docked.disconnect())
 </script>
@@ -237,7 +238,7 @@
 <mesa:window onkeydown={keydown} />
 
 {#if palette}
-  <CommandPalette host={root} items={items()} search={results} searchMinLength={2}
+  <CommandPalette host={root} items={items(files, picking)} search={results} searchMinLength={2}
                   groupOrder={['Go to', 'Results', 'Action', 'Edit']}
                   placeholder="Go to a page, find words, edit a file…" onclose={() => palette = false} />
 {/if}

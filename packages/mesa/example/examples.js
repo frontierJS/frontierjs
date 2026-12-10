@@ -190,14 +190,14 @@ export const EXAMPLES = {
   let seenAt   = new Date(2026, 0, 1)
 
   // The declared watch is what opts this plain object into deep reactivity —
-  // without it, the delete below would be just as invisible as tags.set().
+  // without it, the delete below would be just as invisible as a bare tags.set().
   let flags = { beta: true, verbose: false, legacy: true }
   $: flags
 
-  function mutateMap()   { tags.set('review', 1) }              // invisible
+  function mutateMap()   { tags.set('review', 1); tags = tags } // announced (RULE 43)
   function replaceMap()  { tags = new Map(tags).set('done', 4) } // reactive
 
-  function mutateSet()   { selected.add('b') }                  // invisible
+  function mutateSet()   { selected.add('b'); selected = selected } // announced
   function replaceSet()  { selected = new Set([...selected, 'c']) }
 
   function advanceDate() { seenAt.setDate(seenAt.getDate() + 1) } // invisible
@@ -210,11 +210,11 @@ export const EXAMPLES = {
 <h2>Values the proxy cannot see into</h2>
 
 <p><strong>Map</strong> — {tags.size} entries: {[...tags.keys()].join(', ')}</p>
-<button onclick={mutateMap}>tags.set(...) — nothing happens</button>
+<button onclick={mutateMap}>tags.set(...); tags = tags — updates</button>
 <button onclick={replaceMap}>tags = new Map(tags) — updates</button>
 
 <p><strong>Set</strong> — {selected.size} selected: {[...selected].join(', ')}</p>
-<button onclick={mutateSet}>selected.add(...) — nothing happens</button>
+<button onclick={mutateSet}>selected.add(...); selected = selected — updates</button>
 <button onclick={replaceSet}>selected = new Set(...) — updates</button>
 
 <p><strong>Date</strong> — {seenAt.toDateString()}</p>
@@ -3263,10 +3263,10 @@ anything that changes at runtime.`,
   const max  = Math.max(...bars.map(b => b.value))
   const barW = (W - padL) / bars.length
 
-  function barX(i)    { return padL + i * barW + barW * 0.15 }
-  function barH(v)    { return (v / max) * H }
-  function barY(v)    { return H - barH(v) }
-  function labelX(i)  { return padL + i * barW + barW * 0.5 }
+  function barX(i, w)    { return padL + i * w + w * 0.15 }
+  function barH(v, top)  { return (v / top) * H }
+  function barY(v, top)  { return H - barH(v, top) }
+  function labelX(i, w)  { return padL + i * w + w * 0.5 }
 
   function randomize() {
     bars = bars.map(b => ({ ...b, value: Math.floor(Math.random() * 85) + 10 }))
@@ -3282,23 +3282,23 @@ anything that changes at runtime.`,
 
   {#each bars as bar, i (bar.label)}
     <rect
-      x={barX(i)}
-      y={barY(bar.value)}
+      x={barX(i, barW)}
+      y={barY(bar.value, max)}
       width={barW * 0.7}
-      height={barH(bar.value)}
+      height={barH(bar.value, max)}
       fill={selected === i ? '#fe8a11' : '#4f46e5'}
       rx="2"
       style="cursor:pointer;transition:fill .15s"
       onclick={() => selected = selected === i ? null : i}
     />
     <text
-      x={labelX(i)} y={H + 16}
+      x={labelX(i, barW)} y={H + 16}
       text-anchor="middle"
       font-size="11" fill="#6b7280"
     >{bar.label}</text>
     {#if selected === i}
       <text
-        x={labelX(i)} y={barY(bar.value) - 4}
+        x={labelX(i, barW)} y={barY(bar.value, max) - 4}
         text-anchor="middle"
         font-size="10" font-weight="600" fill="#fe8a11"
       >{bar.value}</text>
@@ -4006,7 +4006,7 @@ anything that changes at runtime.`,
 
   // var — captures price at the start of the operation.
   // Does NOT subscribe to price changes.
-  var priceBeforeSave = null
+  let priceBeforeSave = null
 
   // Derived — always reflects current price
   const displayPrice = price
@@ -4017,7 +4017,7 @@ anything that changes at runtime.`,
     saving  = true
     saved   = false
 
-    priceBeforeSave = price          // snapshot current value — no re-render
+    priceBeforeSave = price          // snapshot current value, for the rollback below
     const optimistic = price * 0.9  // apply discount optimistically
     price = +optimistic.toFixed(2)   // reactive write — UI updates immediately
 

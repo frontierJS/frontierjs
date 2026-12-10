@@ -27,7 +27,7 @@ import {
   rewriteExpr, rewriteTextResult, extractKeywords, eventAttribute, applyEventModifiers,
   unwrapExp, parseEachHeader, eachFrame, templateSource, componentAttributes, styleSource, classSource,
   bindSetter, elementBindTarget, snippetParam, parseRenderTag, constScope, constDeclaration, boundaryWatchSet,
-  withoutWatchedCalls, withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, writtenOnce,
+  withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, templateRead, templateWrite, templatePart, ruledLive,
 } from './compiler.js'
 
 // ─── expressions ──────────────────────────────────────────────────────────────
@@ -39,13 +39,38 @@ function readsOf(ctx, raw) {
   return names.filter((n) => Object.hasOwn(ctx.accessors, n)).sort()
 }
 
-function expr(ctx, raw, code) {
-  return { raw, code, reads: readsOf(ctx, raw) }
+function expr(ctx, raw, code, live) {
+  return live === undefined ? { raw, code, reads: readsOf(ctx, raw) } : { raw, code, reads: readsOf(ctx, raw), live }
 }
 
 function read(ctx, raw) {
   return expr(ctx, raw, ctx.accessors ? rewriteExpr(raw, ctx.accessors) : raw)
 }
+
+/** A binding's value under the rule (`templateRead`): the DOM builder spells
+ *  the same source the same way, so both key the same bindings live. */
+function bound(ctx, raw) {
+  const verdict = {}
+  const code = ctx.accessors ? templateRead(ctx, raw, verdict) : raw
+  return expr(ctx, raw, code, ruledLive(verdict))
+}
+
+/** `bound` where an assignment may stand: a callback prop, an `{@attach}`. */
+function boundWrite(ctx, raw, accessors = ctx.accessors) {
+  const verdict = {}
+  const code = accessors ? templateWrite(ctx, raw, verdict, accessors) : raw
+  return expr(ctx, raw, code, ruledLive(verdict))
+}
+
+function boundInterpolated(ctx, raw) {
+  const pe = ctx.parseText(raw)
+  const verdict = {}
+  const code = ctx.accessors ? rewriteTextResult(pe, ctx.accessors, { rewritePart: templatePart(ctx, verdict) }) : pe.result
+  return expr(ctx, raw, code, ruledLive(verdict))
+}
+
+/** Whether a part's value changes after mount: the rule's verdict. */
+export const partLive = (ctx, e) => !!e.live
 
 /** An expression in a position that may assign — a handler or a callback
  *  prop — where an assignment target must become a signal write. */
@@ -55,10 +80,6 @@ function write(ctx, raw) {
 
 /** A quoted value with holes, `"y {n}"`: one template literal, the shape the
  *  DOM path gives the same attribute. */
-function interpolated(ctx, raw) {
-  const pe = ctx.parseText(raw)
-  return expr(ctx, raw, ctx.accessors ? rewriteTextResult(pe, ctx.accessors) : pe.result)
-}
 
 // ─── attributes ───────────────────────────────────────────────────────────────
 
@@ -71,7 +92,7 @@ const DIRECTIVE_PREFIXES = [
 
 function styleValue(ctx, p, prop) {
   const src = styleSource(p, prop)
-  return src.template ? interpolated(ctx, src.raw) : read(ctx, src.raw)
+  return src.template ? boundInterpolated(ctx, src.raw) : bound(ctx, src.raw)
 }
 
 /** An element's attributes by what each is. `ref` is `bind:this`'s setter
@@ -93,12 +114,12 @@ function lowerAttributes(ctx, n) {
     // `style:` together as they were written.
     const at = p.start ?? n.start
     const raw = p.content ?? p.raw ?? name
-    if (p.type === 'attach' || name === '@attach') { attachments.push({ expr: write(ctx, p.value), loc }); continue }
+    if (p.type === 'attach' || name === '@attach') { attachments.push({ expr: boundWrite(ctx, p.value, ctx.accessors && ctx.accessors), loc }); continue }
     // `{...spread}`, `{*raw}` and `*{raw}` carry their whole text as the name.
     // A spread stays among the attributes because their order is the order
     // the DOM path applies them in, and a later one wins.
     if (name.startsWith('{...') && name.endsWith('}')) {
-      attrs.push({ name, value: { kind: 'spread', expr: read(ctx, name.slice(4, -1)) }, at })
+      attrs.push({ name, value: { kind: 'spread', expr: bound(ctx, name.slice(4, -1)) }, at })
       continue
     }
     if (name[0] === '{' || name.startsWith('*{')) { directives.push({ name, raw, loc }); continue }
@@ -121,7 +142,7 @@ function lowerAttributes(ctx, n) {
     }
     if (name.startsWith('class:')) {
       const cls = name.slice(6)
-      classes.push({ name: cls, expr: read(ctx, classSource(p, cls)), loc, at })
+      classes.push({ name: cls, expr: bound(ctx, classSource(p, cls)), loc, at })
       continue
     }
     if (name === 'bind:value' || name === ':value' || name === 'bind:checked' || name === ':checked') {
@@ -144,11 +165,11 @@ function lowerAttributes(ctx, n) {
       continue
     }
     if (p.type === 'exp') {
-      attrs.push({ name, value: { kind: 'binding', expr: read(ctx, unwrapExp(p.value)), to: 'attr' }, at })
+      attrs.push({ name, value: { kind: 'binding', expr: bound(ctx, unwrapExp(p.value)), to: 'attr' }, at })
       continue
     }
     if (p.type === 'text' && p.value.includes('{')) {
-      attrs.push({ name, value: { kind: 'binding', expr: interpolated(ctx, p.value), to: 'attr' }, at })
+      attrs.push({ name, value: { kind: 'binding', expr: boundInterpolated(ctx, p.value), to: 'attr' }, at })
       continue
     }
     if (name === LOC_ATTR) {
@@ -199,7 +220,7 @@ function lowerComponent(ctx, n) {
         break
       }
       case 'spread':
-        spreads.push(read(ctx, a.expr))
+        spreads.push(bound(ctx, a.expr))
         break
       case 'bind': {
         const setter = bindSetter(ctx, a, ` — ${at}`)
@@ -218,8 +239,8 @@ function lowerComponent(ctx, n) {
           const code = applyEventModifiers(ctx, a.modifiers, a.event, write(ctx, rawHand).code).handler
           value = { kind: 'binding', expr: expr(ctx, rawHand, code), to: 'prop' }
         } else if (p.value === undefined) value = true
-        else if (p.type === 'exp') value = { kind: 'binding', expr: write(ctx, unwrapExp(p.raw)), to: 'prop' }
-        else if (p.value.includes('{')) value = { kind: 'binding', expr: interpolated(ctx, p.value), to: 'prop' }
+        else if (p.type === 'exp') value = { kind: 'binding', expr: boundWrite(ctx, unwrapExp(p.raw)), to: 'prop' }
+        else if (p.value.includes('{')) value = { kind: 'binding', expr: boundInterpolated(ctx, p.value), to: 'prop' }
         else value = p.value
         props.push({ name: a.name, value })
         break
@@ -329,7 +350,7 @@ function lowerText(ctx, n) {
   const pe = ctx.parseText(n.value, { pathOnly: ctx.config?.pathInterpolation === true })
   const parts = pe.parts.map((p) => {
     if (p.type === 'text') return { kind: 'static', value: p.value }
-    if (p.type === 'exp') return { kind: 'binding', expr: read(ctx, p.value), to: 'text' }
+    if (p.type === 'exp') return { kind: 'binding', expr: bound(ctx, p.value), to: 'text' }
     return { kind: 'unlowered', what: 'js-text', loc, node: p }
   })
   return { kind: 'text', start: n.start, parts, static: parts.every((p) => p.kind === 'static') }
@@ -338,7 +359,7 @@ function lowerText(ctx, n) {
 function lowerIf(ctx, n) {
   const branches = n.parts.map((part) => {
     const rx = part.value.match(/^(#if|:elif|:else\s+if)\s(.*)$/s)
-    return { test: read(ctx, rx?.[2]?.trim() ?? ''), children: lowerChildren(ctx, part.body) }
+    return { test: bound(ctx, rx?.[2]?.trim() ?? ''), children: lowerChildren(ctx, part.body) }
   })
   return {
     kind: 'if',
@@ -353,7 +374,7 @@ function lowerIf(ctx, n) {
  *  value (`===`), the DOM path's rule. */
 function lowerKey(ctx, n) {
   const rx = n.value.match(/^#key\s+(.+)$/s)
-  return { kind: 'key', start: n.start, loc: ctx.posOf(n.start), key: read(ctx, rx?.[1]?.trim() ?? ''), children: lowerChildren(ctx, n.body) }
+  return { kind: 'key', start: n.start, loc: ctx.posOf(n.start), key: bound(ctx, rx?.[1]?.trim() ?? ''), children: lowerChildren(ctx, n.body) }
 }
 
 /**
@@ -363,7 +384,8 @@ function lowerKey(ctx, n) {
  */
 function lowerAwait(ctx, n) {
   const raw = n.value.match(/^#await\s+(.+)$/s)?.[1]?.trim() ?? ''
-  const value = expr(ctx, raw, ctx.accessors ? rewriteExpr(raw, withoutWatchedCalls(ctx.accessors)) : raw)
+  const verdict = {}
+  const value = expr(ctx, raw, ctx.accessors ? templateRead(ctx, raw, verdict, (src) => rewriteExpr(src, ctx.accessors)) : raw, ruledLive(verdict))
   const branch = (body, header) => {
     if (!body?.length) return null
     const param = header?.match(/^:(?:then|catch)\s*(.*)/s)?.[1]?.trim() || null
@@ -384,7 +406,7 @@ function lowerAwait(ctx, n) {
 function lowerEach(ctx, n) {
   const header = parseEachHeader(n.value)
   const { arrayName, itemName, indexName, keyName, isDestructure, destructurePattern, patNames } = header
-  const items = read(ctx, arrayName)
+  const items = bound(ctx, arrayName)
 
   // The key is called with VALUES, so the row names are plain parameters
   // there: they shadow the outer accessors instead of becoming getters.
@@ -395,7 +417,7 @@ function lowerEach(ctx, n) {
       const shadowed = { ...ctx.accessors }
       for (const name of isDestructure ? patNames : [itemName]) shadowed[name] = name
       if (indexName) shadowed[indexName] = indexName
-      code = rewriteExpr(keyName, shadowed)
+      code = templateRead(ctx, keyName, null, (src) => rewriteExpr(src, shadowed))
     }
     key = expr(ctx, keyName, code)
   }
@@ -427,7 +449,7 @@ function lowerEach(ctx, n) {
 function lowerDynamicElement(ctx, n) {
   const at = n.attributes.find((a) => a.name === 'this')
   const lowered = lowerAttributes(ctx, n)
-  const tag = !at ? null : at.type === 'exp' ? read(ctx, unwrapExp(at.value)) : expr(ctx, at.value, JSON.stringify(at.value))
+  const tag = !at ? null : at.type === 'exp' ? bound(ctx, unwrapExp(at.value)) : expr(ctx, at.value, JSON.stringify(at.value))
   return {
     kind: 'dynamic-element',
     tag,
@@ -460,7 +482,7 @@ function lowerPortal(ctx, n) {
   const to = n.attributes.find((a) => a.name === 'to')
   return {
     kind: 'portal',
-    to: to?.value ? read(ctx, unwrapExp(to.value)) : null,
+    to: to?.value ? bound(ctx, unwrapExp(to.value)) : null,
     loc: ctx.posOf(n.start),
     children: n.closedTag ? [] : lowerChildren(ctx, n.body ?? []),
   }
@@ -556,7 +578,7 @@ function lowerNode(ctx, n) {
       const tag = n.value.match(/^@([\w-]*)/)?.[1]
       if (tag === 'render') return lowerRender(ctx, n)
       if (tag === 'const') return lowerConst(ctx, n)
-      if (tag === 'html') return { kind: 'html', start: n.start, loc: ctx.posOf(n.start), value: read(ctx, n.value.slice('@html'.length).trim()) }
+      if (tag === 'html') return { kind: 'html', start: n.start, loc: ctx.posOf(n.start), value: bound(ctx, n.value.slice('@html'.length).trim()) }
       return unlowered(ctx, SYSTAGS[tag] ?? 'systag', n)
     }
     case 'snippet':
@@ -636,7 +658,7 @@ function textRuns(ctx, out) {
       first ??= ir
       ir.start = first.start
       ir.live ??= false
-      if (ir.parts.some((p) => p.kind === 'binding' && !writtenOnce(p.expr.code, ctx.analysis?.opaqueValues))) first.live = true
+      if (ir.parts.some((p) => p.kind === 'binding' && partLive(ctx, p.expr))) first.live = true
       continue
     }
     if (ir.kind === 'snippet' || (ir.kind === 'comment' && !ctx.config?.preserveComments)) continue

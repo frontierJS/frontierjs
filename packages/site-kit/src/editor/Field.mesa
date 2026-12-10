@@ -116,10 +116,10 @@
     busy = false
   }
 
-  const photoOf = (k) => photos[k.key] ?? { alt: k.photo.alt, file: null, url: null }
+  const photoOf = (photos, k) => photos[k.key] ?? { alt: k.photo.alt, file: null, url: null }
 
   function setPhoto(k, change) {
-    const was = photoOf(k)
+    const was = photoOf(photos, k)
     if (was.url && 'url' in change) URL.revokeObjectURL(was.url)
     photos = { ...photos, [k.key]: { ...was, ...change } }
   }
@@ -132,7 +132,7 @@
   }
 
   async function sendPhoto(k) {
-    const p = photoOf(k)
+    const p = photoOf(photos, k)
     busy = true; error = null; notice = null
     try {
       const sent = { ...args(), blob: form.blob, key: k.key, alt: p.alt }
@@ -194,15 +194,15 @@
         {:else if k.photo}
           <div class="field-group fjs-photo" data-key={k.key}>
             <label for={`fjs-photo-${k.key}`}>{k.key}</label>
-            <img src={photoOf(k).url ?? k.photo.src} alt="" />
+            <img src={photoOf(photos, k).url ?? k.photo.src} alt="" />
             <input id={`fjs-photo-${k.key}`} type="file" accept="image/*" disabled={busy}
                    onchange={(e) => choose(k, e.target)} />
             <label for={`fjs-alt-${k.key}`}>What the photo shows</label>
-            <input id={`fjs-alt-${k.key}`} type="text" value={photoOf(k).alt} required
+            <input id={`fjs-alt-${k.key}`} type="text" value={photoOf(photos, k).alt} required
                    oninput={(e) => setPhoto(k, { alt: e.target.value })} />
             <button class="btn ghost" data-act="photo"
-                    disabled={busy || !photoOf(k).alt.trim() || (!photoOf(k).file && photoOf(k).alt === k.photo.alt)}
-                    onclick={() => sendPhoto(k)}>{photoOf(k).file ? 'Save photo' : 'Save words'}</button>
+                    disabled={busy || !photoOf(photos, k).alt.trim() || (!photoOf(photos, k).file && photoOf(photos, k).alt === k.photo.alt)}
+                    onclick={() => sendPhoto(k)}>{photoOf(photos, k).file ? 'Save photo' : 'Save words'}</button>
           </div>
         {:else if k.field}
           <div class="field-group">

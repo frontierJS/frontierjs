@@ -76,7 +76,7 @@
     return out
   }
 
-  function fill(c, key) {
+  function fill(c, key, forced, edited) {
     if (!c) return
     options = layerOptions(c)
     const { scope, project, loaded } = layerOf(c, key)
@@ -84,21 +84,22 @@
     const s = loaded.result.ok ? loaded.result.value : null
     const sig = JSON.stringify([key, loaded.path, loaded.absent, s && [s.model, s.theme, s.language, s.effortLevel, s.alwaysThinkingEnabled, s.voiceEnabled, s.permissions.allow, s.permissions.ask, s.permissions.deny], loaded.result.ok ? null : loaded.result.reason])
     if (sig === drawn.sig) return
-    if (drawn.key === key && !force && (dirty || permsDirty)) { stale = true; return }
+    if (drawn.key === key && !forced && edited) { stale = true; return }
     force = false; stale = false
     drawn.sig = sig
     if (drawn.key !== key) { drawn.key = key; setMsg = ''; setErr = ''; permMsg = ''; permErr = ''; checks = [] }
     info = { scope, project, path: loaded.path, absent: loaded.absent, reason: loaded.result.ok ? '' : loaded.result.reason }
-    base = {
+    const b = {
       model: s?.model ?? '', theme: s?.theme ?? '', language: s?.language ?? '', effort: s?.effortLevel ?? '',
       thinking: triOf(s?.alwaysThinkingEnabled), voice: triOf(s?.voiceEnabled),
       allow: (s?.permissions.allow ?? []).join('\n'), ask: (s?.permissions.ask ?? []).join('\n'), deny: (s?.permissions.deny ?? []).join('\n'),
     }
-    model = base.model; theme = base.theme; language = base.language; effort = base.effort
-    thinking = base.thinking; voice = base.voice
-    allow = base.allow; ask = base.ask; deny = base.deny
+    base = b
+    model = b.model; theme = b.theme; language = b.language; effort = b.effort
+    thinking = b.thinking; voice = b.voice
+    allow = b.allow; ask = b.ask; deny = b.deny
   }
-  $: { fill(config, layer) }
+  $: { fill(config, layer, force, dirty || permsDirty) }
 
   const target = () => ({ scope: info.scope, ...(info.project ? { project: info.project } : {}) })
   const readable = () => !!info && !info.reason
@@ -165,7 +166,7 @@
 
   const flagged = (list) => list.filter(c => c.error || c.warning)
 
-  function showFile() { force = true; drawn.sig = ''; fill(config, layer) }
+  function showFile() { force = true; drawn.sig = ''; fill(config, layer, true, dirty || permsDirty) }
 </script>
 
 <div class="stack" id="claude-settings-editor">

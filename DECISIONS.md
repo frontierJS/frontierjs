@@ -15253,6 +15253,18 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2516"></a>2026-12-10 · `FJS-D2516` — Q20 — A `var` that cannot be a handle — Narrow the handle rule: a `var` whose initializer calls a function local to the component whose every `return` is a getter-free object literal is not a handle, and a `var` taken from `$context` is the one-time read 2.3 says it is. A `var` holding an imported handle (`var here = presence(…)`) stays live. `Assembly`'s `scene` becomes `var scene`. Amends `FJS-D2390`.
+
+Asked in [`IDEAS/mesa-declared-reactivity.md`](IDEAS/mesa-declared-reactivity.md) § Open questions. **A** was picked over **B** (pass every named path at each site), **C** (no path rooted at a `var` is ever a trigger or a hint).
+
+The paper's recommendation, taken as written: only a possible handle may be a trigger; B adds triggers that cannot fire, and C contradicts 3.1, where a `var` handle's property reads stay live.
+
+### <a id="fjs-d2510"></a>2026-12-10 · `FJS-D2510` — Q19 — Which check owns the in-place-mutation warning — 2.5's per-binding check is the one owner and takes `MUTATION_NOT_RENDERED` and its three fix hints into its message. The `let` half of `_checkInPlaceMutation` is deleted once its guards — a `bind:this` ref, a called function that assigns, an inline handler — are tested on 2.5; `_checkPropFieldBind` stays. `main`'s five tests move to the narrower trigger, and a count assertion keeps a doubled warning from passing.
+
+Asked in [`IDEAS/mesa-declared-reactivity.md`](IDEAS/mesa-declared-reactivity.md) § Open questions. **A** was picked over **B** (`main`'s check is the one owner and the in-place half of 2.5 is deleted), **C** (both stay, and one skips what the other reported).
+
+The paper's recommendation, taken as written: a warning tied to a binding that reads the written property means a stale screen every time it fires, and one function already owns 2.4 and 2.5 (Invariant 4).
+
 ### <a id="fjs-d2490"></a>2026-12-05 · `FJS-D2490` — A `.md` page gets style-only containers and inline marks: `:::name[title]{attrs}` becomes a `div` and `:name[text]{attrs}` a `span`, each carrying its name as a class. CSS alone defines them, and they know nothing about Mesa.
 
 Ruled in conversation after a `decision-rules` run; there is no question paper. It answers what a Mesa component is too heavy for: a reusable look an app or a client can add with a stylesheet, without writing or importing a component. A Mesa component (`<Name>` wrapping blank-line-separated Markdown) stays the way to reach code.
@@ -16956,7 +16968,7 @@ Asked while weighing [`FJS-D371`](ISSUES_ARCHIVE.md#fjs-d371), by measuring what
 
 The watch is already how a component says an import is live (`FJS-D381`), so A reads a declaration that exists rather than adding one, and whether a call is live stops depending on which bindings the compiler grouped, the same invisibility `FJS-D379` gave a throw. B leaves a screen correct or stale by what else is on it. C would fire on every formatter in a watching component. **A watch never makes anything reactive that was not**: it adds a trigger to a template binding, a prop and a derived `const`, and a static `const` stays a snapshot, since promoting one would make `const off = store.on(…)` lazy and re-subscribe it on every fire. A handler, a callback that runs later, `{#await}` and an async `const` are excluded, since a re-run there is a side effect or a request. **What A costs** is that every such call in a watching component re-runs when a watch fires, whether or not it reads the watched path. Measured over the repo, 71 render effects in 88 watching components gain a subscription, nearly all formatters; a 1000-row list of `{money(r.total)}` costs 1.6 ms per fire with a cached `Intl.NumberFormat` and 31 ms with one built per call. A narrower `$:` is the lever.
 
-*Lives in:* `packages/mesa/docs/VISION.md` RULE 64 · `packages/mesa/src/compiler.js` (`WATCHED_CALLS` in `rewriteExpr`, `$$watches` in `emitScript`, `_isReactive`) · `packages/mesa/test/watch-follows-calls.test.js`
+*Lives in:* `packages/mesa/docs/VISION.md` RULE 64 · `packages/mesa/test/watch-follows-calls.test.js`, whose cases now assert the opposite. The compiler half is gone: the watched-call list and the reactivity guess were deleted from `packages/mesa/src/compiler.js` when `FJS-D2372` made a call a boundary, and `packages/mesa/src/triggers.js` is where the triggers of a binding are decided.
 
 ### <a id="fjs-d381"></a>2026-09-24 · `FJS-D381` — A component watches its imports itself; a cover it gets from another component's watch is incidental, kept as a feature, and measured rather than designed away
 
@@ -18997,6 +19009,24 @@ verified admin 5. Invariant 6 has no exceptions. Basecamp's gates are outstandin
 work, not a decision.)*
 
 ## Repo conventions
+
+### <a id="fjs-d2520"></a>2026-12-10 · `FJS-D2520` — Should the compile check count a reactivity warning as it counts a hint, and walk every `.mesa` a package ships — Both. Shipped means every git-tracked `.mesa` under a package except its test and fixture folders. The walk is built first and adopts the counts that are there; then reactivity warnings are counted under the per-app `check-baseline.json`, from a named compiler list as `reactivityHints` is, never by a warning's wording. A finding kept on purpose is an `allow` entry with its reason.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (The check counts reactivity warnings too, under the per-app `check-baseline.json`), **B** (The check also walks every `.mesa` a package ships), **D** (Neither: warnings stay advisory and a census is run by hand).
+
+The paper's recommendation, taken as written: a stale binding is the same defect whether the compiler words it as a hint or a warning, and a file nothing walks is where 33 of the 96 sat, so either half alone lets the census come back. Tracked files are what the census walked, and a manifest cannot forget one. `analysis.warnings` also holds warnings that are not about reactivity, which is why the count reads a named list. The baseline and its ratchet already exist, so this adds no concept.
+
+### <a id="fjs-d2512"></a>2026-12-10 · `FJS-D2512` — Q11 — Whether the port still merges before its CI is green — The same, and compiler-tests waits for the green branch to be merged to `main`.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **B** was picked over **A** (the fixes land on `sprint/reactivity` first and the merge is offered when the whole of CI is green there; compiler-tests cuts from the port commit on that branch now), **C** (the port merges as it stands, as `FJS-D2511` says, and `main` is red until the fixes follow).
+
+Against the recommendation (**A**): the owner picked it in session, 2026-12-10: one merge order, reactivity then compiler-tests from main, at the cost of compiler-tests starting two to four runs later; this replaces FJS-D2511.
+
+### <a id="fjs-d2511"></a>2026-12-10 · `FJS-D2511` — Q10 — Whether the port merges before Phase 4 — The owner merges the port now, as `FJS-D2509` says, and compiler-tests cuts from `main`. The workbench and basecamp bindings above are stale on `main` until Phase 4 lands; the compiler warns at each site.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **C** was picked over **A** (reactivity stays on its branch through Phase 4 and merges then; compiler-tests cuts from the port commit on `sprint/reactivity` now. Amends `FJS-D2509`), **B** (reactivity stays on its branch through Phase 4, and compiler-tests waits for that merge).
+
+Against the recommendation (**A**): the owner picked it in session, 2026-12-09, without giving a reason; the cost C names is accepted, and Phase 4 starts with workbench and basecamp so it is short-lived.
 
 ### <a id="fjs-d2509"></a>2026-12-10 · `FJS-D2509` — Q9 — When compiler-tests starts — After the owner merges the port to `main`; Wave A opens with reactivity, studio and connectors. This amends `FJS-D2503`'s first three.
 

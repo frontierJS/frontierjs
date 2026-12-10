@@ -24,15 +24,22 @@
     if (list === 'todo') todo = items
     else done = items
   }
+
+  function zoneTodo() {
+    return ({ items: todo, type: 'task', onconsider: record('todo', 'c'), onfinalize: record('todo', 'f') })
+  }
+  function zoneDone() {
+    return ({ items: done, type: 'task', onconsider: record('done', 'c'), onfinalize: record('done', 'f') })
+  }
 </script>
 
 <div class="board">
-  <ul id="todo" {@attach dndzone(() => ({ items: todo, type: 'task', onconsider: record('todo', 'c'), onfinalize: record('todo', 'f') }))}>
+  <ul id="todo" {@attach dndzone(zoneTodo)}>
     {#each todo as it (it.id)}
       <li data-id={it.id}>{it.t}</li>
     {/each}
   </ul>
-  <ul id="done" {@attach dndzone(() => ({ items: done, type: 'task', onconsider: record('done', 'c'), onfinalize: record('done', 'f') }))}>
+  <ul id="done" {@attach dndzone(zoneDone)}>
     {#each done as it (it.id)}
       <li data-id={it.id}>{it.t}</li>
     {/each}

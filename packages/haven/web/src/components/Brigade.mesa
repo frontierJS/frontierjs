@@ -95,12 +95,12 @@
     const rows = piece.art.split('\n')
     return { x: m.x, y: m.y, w: rows[0].length, h: rows.length }
   }
-  const RAIL  = box(rail)
-  const LINE  = box(line)
-  const BOARD = box(board)
-  const PASS  = box(pass)
-  const LAMPS = box(lamps)
-  const BELL  = box(bell)
+  var RAIL = box(rail)
+  var LINE = box(line)
+  var BOARD = box(board)
+  var PASS = box(pass)
+  var LAMPS = box(lamps)
+  var BELL = box(bell)
   var TICKETS = Math.floor((RAIL.w + TICKET.gap) / (TICKET.w + TICKET.gap))
 
   let workers = readWorkers()
@@ -162,7 +162,7 @@
   $.onDestroy(() => ctl.abort())
 
   /** Read the board's list for a menu; a read overtaken by a newer menu is dropped. */
-  const order = (() => {
+  var order = (() => {
     let asked = 0
     return (m) => {
       const n = ++asked

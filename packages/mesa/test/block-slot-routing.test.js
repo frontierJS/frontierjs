@@ -149,7 +149,7 @@ describe('a slot is a snippet with no arguments (FJS-D668)', () => {
     const src = `<script>import Form from './Form.mesa'\nexport let actions = null</script>\n` +
       `<Form {actions}><b slot="actions">go</b></Form>`
     const dom = await compileSource(src, { filename: '/O.mesa' })
-    expect(dom.result).toMatch(/Form\(\$\$el\d+, \{actions: \(\$\$runtime\.get\(\$\$sig_actions\)\) \?\? \$\$snip\d+_actions\}\)/)
+    expect(dom.result).toMatch(/const (\$\$prop\d+) = \$\$runtime\.trackDerived\(\(\) => \(\(\$\$runtime\.get\(\$\$sig_actions\)\) \?\? \$\$snip\d+_actions\)\);\s*Form\(\$\$el\d+, \{actions: \$\$runtime\.get\(\1\)\}\)/)
     const tui = await compileSource(src, { filename: '/O.mesa', target: 'terminal' })
     expect(tui.result).toMatch(/Form\(\$\$m\d+, \{actions: \(\$\$runtime\.get\(\$\$sig_actions\)\) \?\? \$\$snip\d+_actions\}\)/)
   })

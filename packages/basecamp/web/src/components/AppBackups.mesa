@@ -256,7 +256,7 @@
   // A bare `.db` upload is wrapped under a `.db.tar.gz` key and restores per
   // file (`FJS-D1724`), so its confirmation must not promise a whole volume.
   const wrapped = (b) => !!b.location?.endsWith('.db.tar.gz')
-  const confirmText = (b) => wrapped(b)
+  const confirmText = (b, machineName) => wrapped(b)
     ? `The database in this archive, and its -wal and -shm, are replaced in this app's volume on ${machineName}. Its other databases and files stay. Stop the app there first.`
     : `The files in this app's volume on ${machineName} are replaced by this archive. Stop the app there first.`
 
@@ -412,7 +412,7 @@
             {/if}
             {#if restorable(b)}
               <Button treatment="ghost" disabled={!machine || !!busy} aria-label={`Restore the backup taken ${when(b)}`}
-                      data-confirm={confirmText(b)}
+                      data-confirm={confirmText(b, machineName)}
                       data-confirm-title="Restore this backup?" data-confirm-label="Restore" data-confirm-tone="danger"
                       onclick={() => restore(b)}>Restore</Button>
             {/if}

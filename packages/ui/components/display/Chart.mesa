@@ -68,8 +68,8 @@
 
   const seriesName  = label || y
   const compareName = compareLabel || compare
-  const valueText = (v) => v == null ? 'no data' : format(v)
-  const tickText  = (v) => (formatTick ?? format)(v)
+  const valueText = (v, format) => v == null ? 'no data' : format(v)
+  const tickText  = (v, formatTick, format) => (formatTick ?? format)(v)
 
   // Horizontal bars carry their names in a left gutter and every value at its
   // tip, so the margins are estimated from the longest of each, as the x ticks
@@ -108,16 +108,8 @@
     return { min, max, ticks }
   })()
 
-  // `at` places a value on the value axis and `mid` a category on the other;
-  // which screen axis each one is depends only on `flip`.
-  const at = (v) => flip
-    ? M.left + (v - scale.min) / (scale.max - scale.min) * innerW
-    : M.top + (1 - (v - scale.min) / (scale.max - scale.min)) * innerH
-  const zero = at(0)
-
   const span = flip ? innerH : innerW
   const band = rows.length ? span / rows.length : span
-  const mid  = (i) => (flip ? M.top : M.left) + band * (i + 0.5)
 
   // A compared pair is two marks a band, the compared one second, with a 2px
   // surface gap between them rather than a stroke around either.
@@ -125,15 +117,29 @@
     ? Math.max(2, Math.min(18, (band * 0.7 - 2) / 2))
     : Math.max(2, Math.min(24, band * 0.6))
   const offset = compare ? (barW + 2) / 2 : 0
-  const ownAt   = (i) => mid(i) - offset
-  const priorAt = (i) => mid(i) + offset
+
+  // What placing a mark reads, in one value the placing helpers take: a helper
+  // body is not tracked, so a binding that names `geo` is the one that moves
+  // when the plot's size, margins or scale do.
+  const geo = { flip, M, scale, innerW, innerH, band, barW, offset, W }
+
+  // `at` places a value on the value axis and `mid` a category on the other;
+  // which screen axis each one is depends only on `flip`.
+  const at = (v, g) => g.flip
+    ? g.M.left + (v - g.scale.min) / (g.scale.max - g.scale.min) * g.innerW
+    : g.M.top + (1 - (v - g.scale.min) / (g.scale.max - g.scale.min)) * g.innerH
+  const zero = at(0, geo)
+  const mid  = (i, g) => (g.flip ? g.M.top : g.M.left) + g.band * (i + 0.5)
+  const ownAt   = (i, g) => mid(i, g) - g.offset
+  const priorAt = (i, g) => mid(i, g) + g.offset
 
   // A bar: square at the baseline, a 4px round on its data end, in either
   // orientation. `c` is its center across the category axis.
-  function barPath(c, v) {
+  function barPath(c, v, g, zero) {
     if (v == null) return ''
+    const { flip, barW } = g
     const a = c - barW / 2, b = a + barW
-    const e = at(v)
+    const e = at(v, g)
     const h = Math.abs(e - zero)
     if (h < 0.5) return ''
     const r = Math.min(4, barW / 2, h)
@@ -145,17 +151,17 @@
 
   // One subpath per run. A run of one point repeats it, so the round cap
   // draws a dot where a bare moveto would draw nothing.
-  const runPath = (run, vs) => run.concat(run.length === 1 ? run : [])
-    .map((i, k) => `${k ? 'L' : 'M'}${mid(i)},${at(vs[i])}`).join(' ')
-  const linePath  = runs.map(run => runPath(run, values)).join(' ')
-  const priorPath = priorRuns.map(run => runPath(run, prior)).join(' ')
+  const runPath = (run, vs, g) => run.concat(run.length === 1 ? run : [])
+    .map((i, k) => `${k ? 'L' : 'M'}${mid(i, g)},${at(vs[i], g)}`).join(' ')
+  const linePath  = runs.map(run => runPath(run, values, geo)).join(' ')
+  const priorPath = priorRuns.map(run => runPath(run, prior, geo)).join(' ')
   const areaPath  = runs
-    .map(run => `${runPath(run, values)} L${mid(run[run.length - 1])},${zero} L${mid(run[0])},${zero} Z`)
+    .map(run => `${runPath(run, values, geo)} L${mid(run[run.length - 1], geo)},${zero} L${mid(run[0], geo)},${zero} Z`)
     .join(' ')
 
   // A value label at either end anchors inward, so it never hangs off the plot.
-  const anchorAt = (i) => mid(i) > W - M.right - 40 ? 'end' : mid(i) < M.left + 40 ? 'start' : 'middle'
-  const labelX   = (i) => anchorAt(i) === 'end' ? ownAt(i) + barW / 2 : anchorAt(i) === 'start' ? ownAt(i) - barW / 2 : ownAt(i)
+  const anchorAt = (i, g) => mid(i, g) > g.W - g.M.right - 40 ? 'end' : mid(i, g) < g.M.left + 40 ? 'start' : 'middle'
+  const labelX   = (i, g) => anchorAt(i, g) === 'end' ? ownAt(i, g) + g.barW / 2 : anchorAt(i, g) === 'start' ? ownAt(i, g) - g.barW / 2 : ownAt(i, g)
 
   // Label selectively: the largest value and the last, never every mark. A
   // horizontal bar is the exception — a ranked list is read by its values, one
@@ -184,7 +190,7 @@
   const room  = flip
     ? Math.max(1, Math.floor((gutter - 16) / CHAR))
     : Math.max(1, Math.floor((band * every - 8) / CHAR))
-  const tickX = (v) => { const s = formatX(v); return s.length > room ? s.slice(0, Math.max(1, room - 1)) + '…' : s }
+  const tickX = (v, formatX, room) => { const s = formatX(v); return s.length > room ? s.slice(0, Math.max(1, room - 1)) + '…' : s }
 
   const refText = ref == null ? '' : referenceLabel ? `${referenceLabel} ${format(ref)}` : format(ref)
 
@@ -194,10 +200,10 @@
     { name: compareName, x: M.left + seriesName.length * CHAR + 40, cls: 'fjs-chart-key fjs-chart-key-compare' },
   ] : []
 
-  const named = (i) => {
-    const own = `${formatX(rows[i][x])}: ${valueText(values[i])}`
-    return compare ? `${own}, ${compareName}: ${valueText(prior[i])}` : own
-  }
+  const names = rows.map((r, i) => {
+    const own = `${formatX(r[x])}: ${valueText(values[i], format)}`
+    return compare ? `${own}, ${compareName}: ${valueText(prior[i], format)}` : own
+  })
 
   // The mark under the pointer or the keyboard, and its tooltip's box. The
   // width is estimated from the text, since nothing here measures.
@@ -219,17 +225,17 @@
 
   const tip = (() => {
     if (active == null || !rows[active]) return null
-    const value = valueText(values[active])
+    const value = valueText(values[active], format)
     const cat   = formatX(rows[active][x])
-    const then  = compare ? `${compareName}: ${valueText(prior[active])}` : ''
+    const then  = compare ? `${compareName}: ${valueText(prior[active], format)}` : ''
     const w = Math.max(value.length * 8, cat.length * CHAR, then.length * CHAR) + 20
     const h = then ? 58 : 42
     if (flip) {
-      const end = Math.max(at(values[active] ?? 0), at(prior[active] ?? 0), zero)
-      return { value, cat, then, w, h, x: Math.min(end + 12, W - w - 2), y: Math.min(Math.max(2, mid(active) - h / 2), H - h - 2) }
+      const end = Math.max(at(values[active] ?? 0, geo), at(prior[active] ?? 0, geo), zero)
+      return { value, cat, then, w, h, x: Math.min(end + 12, W - w - 2), y: Math.min(Math.max(2, mid(active, geo) - h / 2), H - h - 2) }
     }
-    const cx_ = Math.min(Math.max(mid(active), M.left + w / 2), W - M.right - w / 2)
-    const top = Math.max(2, Math.min(at(values[active] ?? 0), at(prior[active] ?? values[active] ?? 0), zero) - h - 10)
+    const cx_ = Math.min(Math.max(mid(active, geo), M.left + w / 2), W - M.right - w / 2)
+    const top = Math.max(2, Math.min(at(values[active] ?? 0, geo), at(prior[active] ?? values[active] ?? 0, geo), zero) - h - 10)
     return { value, cat, then, w, h, x: cx_ - w / 2, y: top }
   })()
 </script>
@@ -252,16 +258,16 @@
       <line class="fjs-chart-grid fjs-chart-zero" x1={zero} x2={zero} y1={M.top} y2={H - M.bottom} />
     {:else}
       {#each scale.ticks as v (v)}
-        <line class="fjs-chart-grid" class:fjs-chart-zero={v === 0} x1={M.left} x2={W - M.right} y1={at(v)} y2={at(v)} />
-        <text class="fjs-chart-tick" x={M.left - 8} y={at(v)} text-anchor="end" dominant-baseline="middle">{tickText(v)}</text>
+        <line class="fjs-chart-grid" class:fjs-chart-zero={v === 0} x1={M.left} x2={W - M.right} y1={at(v, geo)} y2={at(v, geo)} />
+        <text class="fjs-chart-tick" x={M.left - 8} y={at(v, geo)} text-anchor="end" dominant-baseline="middle">{tickText(v, formatTick, format)}</text>
       {/each}
     {/if}
 
     {#each rows as r, i}
       {#if flip}
-        <text class="fjs-chart-tick fjs-chart-name" x={gutter - 8} y={mid(i)} text-anchor="end" dominant-baseline="middle">{tickX(r[x])}</text>
+        <text class="fjs-chart-tick fjs-chart-name" x={gutter - 8} y={mid(i, geo)} text-anchor="end" dominant-baseline="middle">{tickX(r[x], formatX, room)}</text>
       {:else if i % every === 0}
-        <text class="fjs-chart-tick" x={mid(i)} y={H - M.bottom + 18} text-anchor="middle">{tickX(r[x])}</text>
+        <text class="fjs-chart-tick" x={mid(i, geo)} y={H - M.bottom + 18} text-anchor="middle">{tickX(r[x], formatX, room)}</text>
       {/if}
     {/each}
 
@@ -284,33 +290,33 @@
       <path class="fjs-chart-line" d={linePath} />
       {#each values as v, i}
         {#if v != null && (labelled.has(i) || active === i)}
-          <circle class="fjs-chart-dot" cx={mid(i)} cy={at(v)} r="4" />
+          <circle class="fjs-chart-dot" cx={mid(i, geo)} cy={at(v, geo)} r="4" />
         {/if}
       {/each}
     {:else}
       {#each values as v, i}
-        <path class="fjs-chart-bar" class:fjs-chart-active={active === i} d={barPath(ownAt(i), v)} />
+        <path class="fjs-chart-bar" class:fjs-chart-active={active === i} d={barPath(ownAt(i, geo), v, geo, zero)} />
         {#if compare}
-          <path class="fjs-chart-bar fjs-chart-compare" class:fjs-chart-active={active === i} d={barPath(priorAt(i), prior[i])} />
+          <path class="fjs-chart-bar fjs-chart-compare" class:fjs-chart-active={active === i} d={barPath(priorAt(i, geo), prior[i], geo, zero)} />
         {/if}
       {/each}
     {/if}
 
     {#if ref != null}
       <line class="fjs-chart-reference"
-        x1={flip ? at(ref) : M.left} x2={flip ? at(ref) : W - M.right}
-        y1={flip ? M.top : at(ref)}  y2={flip ? H - M.bottom : at(ref)} />
+        x1={flip ? at(ref, geo) : M.left} x2={flip ? at(ref, geo) : W - M.right}
+        y1={flip ? M.top : at(ref, geo)}  y2={flip ? H - M.bottom : at(ref, geo)} />
       <text class="fjs-chart-reference-text"
-        x={flip ? at(ref) : W - M.right} y={flip ? H - M.bottom + 16 : at(ref) - 6}
+        x={flip ? at(ref, geo) : W - M.right} y={flip ? H - M.bottom + 16 : at(ref, geo) - 6}
         text-anchor={flip ? 'middle' : 'end'}>{refText}</text>
     {/if}
 
     {#each values as v, i}
       {#if labelled.has(i) && active !== i}
         {#if flip}
-          <text class="fjs-chart-value" x={v >= 0 ? at(v) + 6 : at(v) - 6} y={ownAt(i)} text-anchor={v >= 0 ? 'start' : 'end'} dominant-baseline="middle">{format(v)}</text>
+          <text class="fjs-chart-value" x={v >= 0 ? at(v, geo) + 6 : at(v, geo) - 6} y={ownAt(i, geo)} text-anchor={v >= 0 ? 'start' : 'end'} dominant-baseline="middle">{format(v)}</text>
         {:else}
-          <text class="fjs-chart-value" x={labelX(i)} y={v >= 0 ? at(v) - 8 : at(v) + 16} text-anchor={anchorAt(i)}>{format(v)}</text>
+          <text class="fjs-chart-value" x={labelX(i, geo)} y={v >= 0 ? at(v, geo) - 8 : at(v, geo) + 16} text-anchor={anchorAt(i, geo)}>{format(v)}</text>
         {/if}
       {/if}
     {/each}
@@ -325,14 +331,14 @@
         x={flip ? 0 : M.left + band * i} y={flip ? M.top + band * i : M.top}
         width={flip ? W : band} height={flip ? band : innerH}
         tabindex={i === stopAt ? 0 : -1}
-        aria-label={named(i)}
+        aria-label={names[i]}
         data-index={i}
         onpointerenter={() => { active = i }}
         onpointerleave={() => { if (active === i) active = null }}
         onfocus={() => { active = i; stop = i }}
         onkeydown={(e) => step(e, i)}
         onblur={() => { if (active === i) active = null }}
-      ><title>{named(i)}</title></rect>
+      ><title>{names[i]}</title></rect>
     {/each}
 
     {#if tip}

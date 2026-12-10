@@ -518,7 +518,7 @@ describe('the scaffold verification link lands on a page fli new writes', () => 
     const page = makeRouteVerifyEmail()
     // sierra's verifyEmail, which loads the session a registration's link signs in (FJS-D1310).
     expect(page).toContain("import { session, verifyEmail } from '@frontierjs/sierra/resource'")
-    expect(page).toContain('await verifyEmail(token())')
+    expect(page).toContain('await verifyEmail(token)')
     expect(page).toContain("if (session.user)         return goto('/')")
     expect(page).not.toMatch(/onload|onMount[^\n]*verifyEmail/)
   })

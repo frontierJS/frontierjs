@@ -164,7 +164,7 @@ title: DNS & edge
     { name: 'edge',    label: 'Edge' },
     { name: 'served',  label: 'Hostname here' },
   ]
-  const hostnameOf = (id) => rows.find(d => d.id === id)?.hostname
+  const hostnameOf = (id, rows) => rows.find(d => d.id === id)?.hostname
   $: missingTitle = zone?.missing.length === 1
     ? 'A hostname this workspace serves has no record'
     : `${zone?.missing.length} hostnames this workspace serves have no record`
@@ -355,8 +355,8 @@ title: DNS & edge
         {#snippet row(r)}
           <tr>
             <td>
-              <code>{hostnameOf(r.domainId) ?? r.hostname ?? r.domainId}</code>
-              {#if !hostnameOf(r.domainId) && r.domainDeletedAt}
+              <code>{hostnameOf(r.domainId, rows) ?? r.hostname ?? r.domainId}</code>
+              {#if !hostnameOf(r.domainId, rows) && r.domainDeletedAt}
                 <Pill tone="muted" data-route-dormant>hostname deleted</Pill>
                 <div class="text-sm text-muted">
                   Answers nothing until the hostname is restored from <a href="/trash/">Trash</a>.
@@ -377,7 +377,7 @@ title: DNS & edge
                 <Button treatment="ghost" aria-label={`Edit ${r.pathPrefix}`} onclick={() => routing = r}>Edit</Button>
                 <Button treatment="ghost" disabled={removingId === r.id}
                         aria-label={`Delete ${r.pathPrefix}`}
-                        data-confirm={`${r.pathPrefix} on ${hostnameOf(r.domainId) ?? r.hostname ?? 'that hostname'} goes back to the hostname's own app.`}
+                        data-confirm={`${r.pathPrefix} on ${hostnameOf(r.domainId, rows) ?? r.hostname ?? 'that hostname'} goes back to the hostname's own app.`}
                         data-confirm-title="Delete this route?" data-confirm-label="Delete"
                         onclick={() => removeRoute(r)}>Delete</Button>
               </span>
@@ -512,7 +512,7 @@ title: DNS & edge
                 <td>{r.proxied ? 'proxied' : 'direct'} · {r.ttl === 1 ? 'auto' : `${r.ttl}s`}</td>
                 <td>
                   {#if r.domainId}
-                    <Badge tone="success">{hostnameOf(r.domainId) ?? 'a Domain'}</Badge>
+                    <Badge tone="success">{hostnameOf(r.domainId, rows) ?? 'a Domain'}</Badge>
                   {:else}
                     <span class="text-muted">—</span>
                   {/if}

@@ -218,7 +218,7 @@
   // UTC is the API's floor for a shop that set nothing. A plain date — a period
   // end — is already a day and is shown as itself: read as midnight UTC in the
   // shop's zone it would name the day before anywhere west of Greenwich.
-  const when = value => /^\d{4}-\d{2}-\d{2}$/.test(value)
+  const when = (value, calendar) => /^\d{4}-\d{2}-\d{2}$/.test(value)
     ? new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`))
     : new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: calendar ?? 'UTC' }).format(new Date(value))
 </script>
@@ -250,7 +250,7 @@
               <span class="when text-muted">
                 {sub.status === 'cancelled' ? 'ended'
                  : sub.isCancelingAtPeriodEnd    ? 'ends'
-                 :                            'renews'} {when(sub.currentPeriodEnd)}
+                 :                            'renews'} {when(sub.currentPeriodEnd, calendar)}
               </span>
               <!--
                 `isCancelingAtPeriodEnd` is a flag and not a state, so the row still
@@ -298,7 +298,7 @@
             <li data-needs={p.id}>
               <div class="row static">
                 <span class="ref">{money(p.amount)}</span>
-                <span class="when text-muted">{when(p.createdAt)}</span>
+                <span class="when text-muted">{when(p.createdAt, calendar)}</span>
                 <span class="total">
                   {#if p.actionUrl}
                     <a class="btn primary" data-confirm={p.id} href={p.actionUrl} rel="noopener">Confirm it</a>
@@ -322,7 +322,7 @@
           <li data-bill={bill.number}>
             <button class="row" onclick={() => showBill(bill)} data-open-bill={bill.number}>
               <span class="ref">{bill.number}</span>
-              <span class="when text-muted">{when(bill.issuedAt)}</span>
+              <span class="when text-muted">{when(bill.issuedAt, calendar)}</span>
               <span class="status" data-bill-status={bill.status}>{bill.status}</span>
               <span class="total" data-bill-total={bill.total}>{money(bill.total)}</span>
             </button>
@@ -358,7 +358,7 @@
           <li data-order={order.reference}>
             <button class="row" onclick={() => show(order)} data-open={order.reference}>
               <span class="ref">{order.reference}</span>
-              <span class="when text-muted">{when(order.createdAt)}</span>
+              <span class="when text-muted">{when(order.createdAt, calendar)}</span>
               <span class="status" data-status={order.status}>{order.status}</span>
               <span class="total">{money(order.total)}</span>
             </button>

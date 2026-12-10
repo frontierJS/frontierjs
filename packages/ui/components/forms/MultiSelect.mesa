@@ -123,24 +123,24 @@
   }
 
   // Coerce value to correct type
-  function coerce(v) {
+  function coerce(v, type) {
     return type === 'number' ? Number(v) : String(v)
   }
 
   // A value typed in is read strictly, not by `coerce`: Number() reads `abc`
   // as NaN, which goes over the wire as null, and `0x1F` as 31, while the chip
   // shows the text typed (FJS-2595).
-  function mint(text) {
+  function mint(text, type) {
     return type === 'number' ? parseCell(text, 'float') : { value: text }
   }
 
   // Normalize options to { value, textContent, disabled }
   function normalize(opt) {
     if (typeof opt === 'string' || typeof opt === 'number') {
-      return { value: coerce(opt), textContent: String(opt), disabled: false }
+      return { value: coerce(opt, type), textContent: String(opt), disabled: false }
     }
     return {
-      value:       coerce(opt.value),
+      value:       coerce(opt.value, type),
       textContent: opt.label ?? opt.textContent ?? String(opt.value),
       disabled:    opt.disabled ?? false,
       description: opt.description ?? '',
@@ -220,15 +220,15 @@
   // Selected values as a Set for O(1) lookup
   const selectedValues = new Set(
     multiple
-      ? (Array.isArray(value) ? value : []).map(coerce)
-      : value != null ? [coerce(value)] : []
+      ? (Array.isArray(value) ? value : []).map(v => coerce(v, type))
+      : value != null ? [coerce(value, type)] : []
   )
 
   // Sync selected set when value prop changes from outside
   $: value, () => {
     selectedValues.clear()
     const vals = multiple ? (Array.isArray(value) ? value : []) : value != null ? [value] : []
-    for (const v of vals) selectedValues.add(coerce(v))
+    for (const v of vals) selectedValues.add(coerce(v, type))
   }
 
   // Ranked rather than filtered. What was here scored by `indexOf` with a bonus
@@ -298,7 +298,7 @@
   }
 
   function remove(val) {
-    const value = coerce(val)
+    const value = coerce(val, type)
     const next  = new Set(selectedValues)
     next.delete(value)
     return commitValue(next, () => onremove?.(value))
@@ -413,7 +413,7 @@
         selectedValues.has(target.value) ? remove(target.value) : add(target)
       } else if (allowNew && inputValue.trim()) {
         const text   = inputValue.trim()
-        const minted = mint(text)
+        const minted = mint(text, type)
         if (minted.reason) return
         add({ value: minted.value, textContent: text, disabled: false }, { created: true })
         inputValue = ''
@@ -595,8 +595,8 @@
           {#if filtered.length === 0}
             <li class="item text-muted" aria-disabled="true">
               {allowNew && inputValue.trim()
-                ? (mint(inputValue.trim()).reason
-                    ? `Cannot add "${inputValue.trim()}": ${mint(inputValue.trim()).reason}`
+                ? (mint(inputValue.trim(), type).reason
+                    ? `Cannot add "${inputValue.trim()}": ${mint(inputValue.trim(), type).reason}`
                     : `Press Enter to add "${inputValue.trim()}"`)
                 : allowNew ? 'Type a value and press Enter' : 'No options'}
             </li>

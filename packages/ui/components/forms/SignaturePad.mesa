@@ -94,35 +94,40 @@
     form?.changed?.(name)
   }
 
-  const pointer = drag(() => ({
-    accept: (e) => !resolvedDisabled && (e.pointerType !== 'mouse' || e.button === 0),
-    start: (e) => {
-      if (!size) {
+  // A named getter: `drag` reads it at each press, so what it reads is live without
+  // the attachment being made again when any of it changes.
+  function gesture() {
+    return {
+      accept: (e) => !resolvedDisabled && (e.pointerType !== 'mouse' || e.button === 0),
+      start: (e) => {
+        if (!size) {
+          const r = canvas.getBoundingClientRect()
+          size = { width: Math.round(r.width), height: Math.round(r.height) }
+        }
+        stroke = [pointOf(e)]
+        paint()
+      },
+      move: (e) => {
+        if (!stroke) return
+        stroke = [...stroke, pointOf(e)]
+        paint()
+      },
+      // A cancelled stroke is kept: the browser took the gesture, not the person.
+      end: () => {
+        if (!stroke) return
+        // A tap is a dot: a stroke of one point is drawn as a short one.
+        const points = stroke.length === 1 ? [stroke[0], [stroke[0][0] + 0.5, stroke[0][1] + 0.5]] : stroke
+        // Into the first stroke's pixels, when the pad has been resized since.
         const r = canvas.getBoundingClientRect()
-        size = { width: Math.round(r.width), height: Math.round(r.height) }
-      }
-      stroke = [pointOf(e)]
-      paint()
-    },
-    move: (e) => {
-      if (!stroke) return
-      stroke = [...stroke, pointOf(e)]
-      paint()
-    },
-    // A cancelled stroke is kept: the browser took the gesture, not the person.
-    end: () => {
-      if (!stroke) return
-      // A tap is a dot: a stroke of one point is drawn as a short one.
-      const points = stroke.length === 1 ? [stroke[0], [stroke[0][0] + 0.5, stroke[0][1] + 0.5]] : stroke
-      // Into the first stroke's pixels, when the pad has been resized since.
-      const r = canvas.getBoundingClientRect()
-      const back = size && r.width ? size.width / r.width : 1
-      paths = [...paths, dOf(points.map(([x, y]) => [x * back, y * back]))]
-      stroke = null
-      paint()
-      commit()
-    },
-  }))
+        const back = size && r.width ? size.width / r.width : 1
+        paths = [...paths, dOf(points.map(([x, y]) => [x * back, y * back]))]
+        stroke = null
+        paint()
+        commit()
+      },
+    }
+  }
+  const pointer = drag(gesture)
 
   export function clear() {
     paths  = []

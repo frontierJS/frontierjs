@@ -29,13 +29,13 @@
   let error   = null
   let loading = false
 
-  let asked = 0
-  async function load(path) {
+  var asked = 0
+  async function load(path, svc) {
     if (!path) return
     const n = ++asked
     loading = true
     try {
-      const r = await claude.service.invoke('context', null, { cwd: path })
+      const r = await svc.invoke('context', null, { cwd: path })
       if (n === asked) { answer = r; error = null }
     } catch (err) {
       if (n === asked) { answer = null; error = err.message }
@@ -43,7 +43,7 @@
       if (n === asked) loading = false
     }
   }
-  $: { load(cwd) }
+  $: { load(cwd, claude.service) }
 
   // A window is the denominator when the transcript names one; else the parts are shares of the total.
   const rowsOf = (c) => c.parts.map(p => ({ ...p, share: share(p.tokens / (c.window ?? c.measuredTotal)) }))

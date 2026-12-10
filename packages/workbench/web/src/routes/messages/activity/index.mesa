@@ -57,7 +57,7 @@ title: Activity
   $: mentioned = mentions.filter(id => byId.has(id)).map(id => byId.get(id))
   $: replied = roots.filter(id => byId.has(id)).map(id => byId.get(id))
 
-  const where = (p) => channelLabel(lists.channels.rows.find(c => c.externalId === p.channelExternalId), people, me()) || '…'
+  const where = (p, channels, people) => channelLabel(channels.find(c => c.externalId === p.channelExternalId), people, me()) || '…'
   const href = (p) => p.rootExternalId ? `/messages/${p.channelExternalId}/?thread=${p.rootExternalId}` : `/messages/${p.channelExternalId}/`
   const flat = (s, n = 160) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 </script>
@@ -74,7 +74,7 @@ title: Activity
     <h2 class="h5">Mentions</h2>
     {#each mentioned as p (p.externalId)}
       <div class="activity-item stack gap-2xs" data-mention-row={p.externalId}>
-        <a class="text-sm activity-jump" href={href(p)} data-activity-jump>{where(p)} <Icon name="external" /></a>
+        <a class="text-sm activity-jump" href={href(p)} data-activity-jump>{where(p, lists.channels.rows, people)} <Icon name="external" /></a>
         <PostItem post={p} {people} />
       </div>
     {:else}
@@ -87,7 +87,7 @@ title: Activity
     {#each replied as p (p.externalId)}
       <a class="card activity-thread stack gap-xs" href={threadHref(p)} data-thread-activity={p.externalId}>
         <div class="cluster gap-xs text-sm text-muted">
-          <span class="activity-where">{where(p)}</span>
+          <span class="activity-where">{where(p, lists.channels.rows, people)}</span>
           {#if p.lastReplyAt}<span>· {ago(p.lastReplyAt)}</span>{/if}
           <span class="badge primary activity-new">New replies</span>
         </div>

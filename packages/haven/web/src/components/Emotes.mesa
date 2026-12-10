@@ -45,15 +45,16 @@
   const away = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))
 
   /** Every seat on the stage as a cell, with the piece it belongs to. */
-  const seats = () => stage.marks
+  const seatCells = stage.marks
     .filter((m) => m.kind === 'piece')
     .flatMap((m) => spotsOf(m.piece, 'seat').map((s) => ({ x: m.x + s.dx, y: m.y + s.dy, of: m.piece.name })))
-  const onSeat = (c) => seats().some((s) => s.x === c.x && s.y === c.y)
+  const seats = () => seatCells
+  const onSeat = (c) => seatCells.some((s) => s.x === c.x && s.y === c.y)
 
   let beat = 0
   const moving = (e) => !!FRAMES[e]
   $.onDestroy(stage.task('emotes', () => {
-    if (moving(emote) || here.get().others.some((m) => moving(m.meta?.emote))) beat = (beat + 1) % 2
+    if (moving(emote) || here.others.some((m) => moving(m.meta?.emote))) beat = (beat + 1) % 2
   }, { every: BEAT_MS }))
 
   /** A wave or a dance for EMOTE_MS, then back to sitting if the figure is on a seat. */
@@ -69,7 +70,7 @@
     acted = null
     const me = { x, y }
     if (onSeat(me)) { emoteTo('sit'); return 'you sit' }
-    const taken = new Set(here.get().others.map((m) => key(cellOf(m, spawn))))
+    const taken = new Set(here.others.map((m) => key(cellOf(m, spawn))))
     const seat = seats()
       .filter((s) => !taken.has(key(s)) && away(s, me) <= 1)
       .sort((a, b) => away(a, me) - away(b, me))[0]
@@ -79,20 +80,20 @@
   }
 
   // A step clears the emote (`Scene.mesa`'s `moveTo`); a step onto a seat sits.
-  function arrived(cx, cy) {
-    const cell = `${cx},${cy}`
-    if (cell === stood) return
-    stood = cell
-    if (onSeat({ x: cx, y: cy }) && emote !== 'sit') { acted = null; emoteTo('sit') }
+  $: {
+    const cell = `${x},${y}`
+    if (cell !== stood) {
+      stood = cell
+      if (seatCells.some((s) => s.x === x && s.y === y) && emote !== 'sit') { acted = null; emoteTo('sit') }
+    }
   }
-  $: arrived(x, y)
 
   $.onDestroy(verbs.add({ word: 'wave',  help: '/wave',  run: () => act('wave') }))
   $.onDestroy(verbs.add({ word: 'dance', help: '/dance', run: () => act('dance') }))
   $.onDestroy(verbs.add({ word: 'sit',   help: '/sit — on the seat beside you, or where you stand', run: sit }))
 
   /** The cells each emote draws this beat, at their cell of the view. */
-  function drawn(h, v, b, sx, sy, mine) {
+  function drawn(others, v, b, sx, sy, mine, st, sp) {
     const out = []
     const add = (id, c, e) => {
       for (const f of FRAMES[e]?.[b] ?? []) {
@@ -101,11 +102,11 @@
       }
     }
     add('me', { x: sx, y: sy }, mine)
-    for (const f of figures(h, v, stage, spawn)) add(f.m.connectionId, cellOf(f.m, spawn), f.m.meta?.emote)
+    for (const f of figures(others, v, st, sp)) add(f.m.connectionId, cellOf(f.m, sp), f.m.meta?.emote)
     return out
   }
 </script>
 
-{#each drawn(here.get(), view, beat, x, y, emote) as c (c.key)}
+{#each drawn(here.others, view, beat, x, y, emote, stage, spawn) as c (c.key)}
   <p {@attach at(c.x, c.y, 9)}>{c.ch}</p>
 {/each}

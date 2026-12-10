@@ -38,7 +38,7 @@ title: New lead
     .then(res => { options = res.data ?? [] })
     .catch(() => { options = [] })
 
-  const problem = (name) => errors.find(e => e.field === name)?.message
+  const problem = (name, errors) => errors.find(e => e.field === name)?.message
 
   async function save() {
     failed = null
@@ -130,8 +130,8 @@ title: New lead
         />
       {/if}
 
-      {#if problem(name)}
-        <p class="field-hint danger">{problem(name)}</p>
+      {#if problem(name, errors)}
+        <p class="field-hint danger">{problem(name, errors)}</p>
       {:else}
         <p class="field-hint">{rule.type}{rule.enum ? ' · enum' : ''}{rule.nullable ? ' · nullable' : ''}</p>
       {/if}
@@ -146,8 +146,8 @@ title: New lead
         <option value={opt.id}>{opt.name}</option>
       {/each}
     </select>
-    {#if problem('accountId')}
-      <p class="field-hint danger">{problem('accountId')}</p>
+    {#if problem('accountId', errors)}
+      <p class="field-hint danger">{problem('accountId', errors)}</p>
     {:else}
       <p class="field-hint">→ {fk.model}.{fk.field}</p>
     {/if}

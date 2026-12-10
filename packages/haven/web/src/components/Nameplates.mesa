@@ -13,6 +13,6 @@
   export let spawn
 </script>
 
-{#each plates(here.get(), view, nicks, x, y, stage, spawn) as n (n.key)}
+{#each plates(here.others, view, nicks, x, y, stage, spawn) as n (n.key)}
   <p {@attach at(n.x, n.y, 9)}>{n.text}</p>
 {/each}

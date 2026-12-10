@@ -524,12 +524,13 @@ describe('multi-line interpolated attributes', () => {
     c.remove()
   })
 
-  it('still group single-line bindings into one render() block', async () => {
-    // The fix must not disable the optimization for the ordinary case.
+  it('still write each single-line binding through a render() block of its own', async () => {
+    // The fix must not disable the optimization for the ordinary case; under
+    // the rule each live binding re-runs on its own reads (step 1.3).
     const { result } = await compile(
       `<script>let a = 1\n let b = 2</script><div id={a} title={b}>{a}</div>`)
-    expect(result).toContain('$$runtime.render(')
-    expect((result.match(/\$\$runtime\.render\(/g) ?? []).length).toBe(1)
+    expect((result.match(/\$\$runtime\.render\(/g) ?? []).length).toBe(3)
+    expect(result).not.toMatch(/\$\$runtime\.bind(?:Text|Attribute)\(/)
   })
 })
 

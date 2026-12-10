@@ -26,10 +26,11 @@
   const REACH = 2
   const PANE = { w: 56, h: 6 }
 
-  const marked = (name) => scene.marks.filter((m) => m.kind === 'piece' && m.piece.name === name)
+  const piecesNamed = (marks, name) => marks.filter((m) => m.kind === 'piece' && m.piece.name === name)
+  const marked = (name) => piecesNamed(scene.marks, name)
   const one = (name) => marked(name)[0] ?? null
-  const cork = one('corkboard'), screen = one('screen'), desk = one('desk')
-  const cal = one('calendar'), bell = one('bell'), mat = one('doormat')
+  var cork = one('corkboard'), screen = one('screen'), desk = one('desk')
+  var cal = one('calendar'), bell = one('bell'), mat = one('doormat')
   const chair = desk ? spotsOf(desk.piece, 'seat').map((s) => desk.spot(s.name)) : []
 
   let board  = null
@@ -60,11 +61,11 @@
   // ─── the lane ──────────────────────────────────────────────────────────────
 
   /** The mailbox nearest this board's cottage door, or null outside the lane. */
-  function mailboxOf(b) {
-    const home = b && scene.marks.find((m) => m.kind === 'piece' && m.piece.home === b.home)
-    const door = home && scene.doors.find((d) => d.to === `/${b.home}/`)
+  function mailboxOf(b, marks, doors) {
+    const home = b && marks.find((m) => m.kind === 'piece' && m.piece.home === b.home)
+    const door = home && doors.find((d) => d.to === `/${b.home}/`)
     if (!door) return null
-    const boxes = marked('mailbox')
+    const boxes = piecesNamed(marks, 'mailbox')
     const dist = (m) => Math.abs(m.x - door.x) + Math.abs(m.y - door.y)
     return boxes.sort((a, b2) => dist(a) - dist(b2))[0] ?? null
   }
@@ -72,7 +73,7 @@
   // ─── the home ──────────────────────────────────────────────────────────────
 
   $: mine    = !!board && board.home === scene.slug
-  $: box     = board && !mine ? mailboxOf(board) : null
+  $: box     = board && !mine ? mailboxOf(board, scene.marks, scene.doors) : null
   $: letters = board ? post(board) : 0
   $: sitting = mine && !!me && chair.some((c) => c.x === me.x && c.y === me.y)
   $: near    = mine && !!me && !!bell && Math.abs(me.x - (bell.x + 2)) <= REACH + 2 && Math.abs(me.y - (bell.y + 2)) <= REACH

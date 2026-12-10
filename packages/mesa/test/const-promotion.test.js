@@ -233,14 +233,11 @@ describe('a computed member names a variable (FJS-D212)', () => {
 })
 
 /*
- * The half the closure cannot see (FJS-D212, amended).
- *
- * A record view hands back a getter, so a const holding one is an ordinary
- * function and a const CALLING it reads a signal inside the call — a
- * dependency with no name for the closure to walk. Blanket promotion covered
- * this by accident through runtime auto-tracking; the narrowing dropped it and
- * `example`'s catalog computed its price ceiling once against an empty store.
- * Every unit suite stayed green, which is why the pair below is here.
+ * A call is a boundary (`FJS-D2372`): what a called function reads is not a
+ * trigger of the const that calls it. `FJS-1439` derived a const on the
+ * strength of a call to a local binding, because the call might read a signal;
+ * the rule supersedes it. A const that must move names its trigger, as an
+ * argument or as a property read off the handle (`const out = list.rows`).
  */
 import { describe as d2, it as i2, expect as e2 } from 'vitest'
 import { compileSource as cs2 } from '../src/compiler.js'
@@ -251,9 +248,10 @@ const emit = async (script) => (await cs2(
 )).result
 
 d2('a const whose initializer calls a local binding', () => {
-  i2('is derived, because what the call reads is decided at runtime', async () => {
+  i2('is read once: the call names nothing reactive and its body is not tracked', async () => {
     const js = await emit(`const rows = makeGetter()\n  const out = Math.max(0, ...rows().map(x => x))`)
-    e2(js).toMatch(/const out = \$\$runtime\.trackDerived/)
+    e2(js).toMatch(/const out = Math\.max\(0, \.\.\.rows\(\)\.map/)
+    e2(js).not.toMatch(/const out = \$\$runtime\.trackDerived/)
   })
 
   // The control, and it is the whole point: an IMPORTED function is not that
@@ -325,6 +323,28 @@ describe('a derived const read only in teardown (FJS-1062)', () => {
 ${markup}`)
       expect(w, r).toEqual([])
     }
+  })
+
+  // A comment naming "<style>" above the snippet was read as the stylesheet's
+  // opening tag, so the snippet's read was cut with it.
+  it('counts a read in a snippet body below a comment that says <style>', async () => {
+    const src = (reads) => `<script>
+  import { visible } from './x.js'
+  export let groups
+  const navGroups = visible(groups)
+</script>
+<!-- The one <style> block below holds the layout. -->
+{#snippet navlists()}
+  {#each ${reads} as group}<p>{group}</p>{/each}
+{/snippet}
+<nav>{@render navlists()}</nav>
+<style>
+  nav { display: flex; }
+</style>`
+    expect(await warnings(src('navGroups'))).toEqual([])
+    const w = await warnings(src('groups'))
+    expect(w).toHaveLength(1)
+    expect(w[0]).toMatch(/nothing reads 'navGroups'/)
   })
 
   // FJS-2607: a pattern over a call is bound to a compiler temp, and the temp
@@ -432,26 +452,31 @@ describe('a const reached from its own initializer (FJS-1064)', () => {
 
 // ─── a const over a member of a call's handle ────────────────────────────────
 
-// `const list = r.tethered()` stays eager (FJS-D212), so `const rows = [...list.rows]`
-// over it is computed once — and the handle's getters read signals, so the
-// page sat on "Loading" with its rows present (FJS-1969). The read is often a
-// snapshot on purpose, so it warns rather than refuses, and destructuring at
-// the call is the spelling that says so.
+// `const list = r.tethered()` stays eager (FJS-D212). `const rows = [...list.rows]`
+// over it was computed once, so the page sat on "Loading" with its rows present
+// (FJS-1969), and a warning named it. Under the rule a property read is tracked,
+// so a const over a member of the handle is a live derived and the warning has
+// no reason left (step 1.2). An inline call to an import is a call boundary
+// whose result has no name to be a root, so a const over it is read once.
+// Destructuring at the call is a property read like any other (`FJS-D2378`).
 describe('a const reading a member of a call-result handle (FJS-1969)', () => {
   const warned = async (script) =>
     (await compile(`<script>\n${script}\n</script><p>{out}</p>`, { debug: false, css: false, warning: () => {} }))
       .analysis.warnings.filter((w) => /read once/.test(w))
 
-  it('warns for each const that reads through the handle, naming $:', async () => {
-    const w = await warned(`import { r } from './r.js'
+  const script = `import { r } from './r.js'
 const list = r.tethered()
 const out = [...list.rows]
 const busy = list.loading && 'loading'
-const current = list.rows[0]`)
-    expect(w).toHaveLength(3)
-    expect(w[0]).toMatch(/'out' reads 'list\.rows'/)
-    expect(w[0]).toMatch(/\$: out = /)
-    expect(w[2]).toMatch(/'current' reads 'list\.rows'/)
+const current = list.rows[0]`
+
+  it('derives each const that reads through the handle, and warns for none', async () => {
+    expect(await warned(script)).toEqual([])
+    const js = await cx(`<script>\n${script}\n</script><p>{out}</p>`)
+    expect(js).toMatch(/const list = r\.tethered\(\)/)
+    expect(js).toMatch(/const out = \$\$runtime\.trackDerived/)
+    expect(js).toMatch(/const busy = \$\$runtime\.trackDerived/)
+    expect(js).toMatch(/const current = \$\$runtime\.trackDerived/)
   })
 
   it('is quiet where the read follows the handle', async () => {
@@ -474,17 +499,16 @@ const { port: out } = load()`)).toEqual([])
   })
 
   // FJS-4284: the handle never named, so there was no local to look through.
-  it('warns for a member read on an inline call to an import', async () => {
-    const w = await warned(`import { r } from './r.js'
+  it('reads a member of an inline call to an import once, without the FJS-1969 warning', async () => {
+    const script = `import { r } from './r.js'
 const out = r.tethered().rows.filter((x) => x.on)
 const busy = (await r.record(1)).value
-const n = r.tethered().rows.filter((x) => x.on).length`)
-    expect(w).toHaveLength(3)
-    expect(w[0]).toMatch(/'out' reads 'r\.tethered\(\)\.rows'/)
-    expect(w[0]).toMatch(/\$: out = /)
-    expect(w[0]).toMatch(/const \{ rows \} = r\.tethered\(\)/)
-    expect(w[1]).toMatch(/'busy' reads '.*\.value'/)
-    expect(w[2]).toMatch(/'n' reads 'r\.tethered\(\)\.rows'/)
+const n = r.tethered().rows.filter((x) => x.on).length`
+    expect(await warned(script)).toEqual([])
+    const js = await cx(`<script>\n${script}\n</script><p>{out}</p>`)
+    expect(js).toMatch(/const out = r\.tethered\(\)\.rows\.filter/)
+    expect(js).toMatch(/const n = r\.tethered\(\)\.rows\.filter/)
+    expect(js).not.toMatch(/trackDerived/)
   })
 
   it('is quiet for an inline call to a global or a method of a local', async () => {

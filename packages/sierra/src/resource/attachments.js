@@ -43,6 +43,7 @@
 
 import { unreachable } from './pending.js'
 import { isStaleWrite } from './field-rules.js'
+import { watchProxy }   from '@frontierjs/mesa/runtime'
 
 const DB_NAME    = 'fjs-attachments'
 const DB_VERSION = 1
@@ -258,10 +259,56 @@ export function createAttachmentQueue({ now = () => Date.now() } = {}) {
 
 let _queue = null
 
-/** One attachment queue for the whole app, the way there is one write queue. */
-export function attachmentQueue() {
-  if (!_queue) _queue = createAttachmentQueue()
+/**
+ * Built on the first method call, or at boot by `armHeldWrites()` in
+ * `pending.js` (`FJS-D2401`); never on import: building it opens IndexedDB.
+ */
+function _appQueue() {
+  if (!_queue) {
+    _queue = createAttachmentQueue()
+    _queue.subscribe(_mirror)
+  }
   return _queue
+}
+
+// The writer's handle, written from inside the queue's own announce — the
+// write queue's shape (`pending.js`).
+function _mirror(entries) {
+  const w = watchProxy(attachmentQueue)
+  const pending = entries.filter(e => e.state === 'pending')
+  w.entries  = entries
+  w.pending  = pending
+  w.rejected = entries.filter(e => e.state === 'rejected')
+  w.bytes    = pending.reduce((n, e) => n + (e.size ?? 0), 0)
+  w.durable  = _queue?.durable ?? false
+}
+
+/**
+ * One attachment queue for the whole app, the way there is one write queue,
+ * and read the way `pendingQueue` is: `$: attachmentQueue.pending`. Empty
+ * until the queue has started.
+ */
+export const attachmentQueue = {
+  /** Every held upload, oldest first. */
+  entries:  [],
+  /** The ones still waiting to go. */
+  pending:  [],
+  /** The ones the server refused. */
+  rejected: [],
+  /** Bytes waiting, in total. What a screen shows before asking to upload on data. */
+  bytes:    0,
+  /** False where the queue lives in memory only, so a reload loses it. */
+  durable:  false,
+
+  add:       (entry)        => _appQueue().add(entry),
+  pin:       (key, version) => _appQueue().pin(key, version),
+  settle:    (key)          => _appQueue().settle(key),
+  reject:    (key, error)   => _appQueue().reject(key, error),
+  defer:     (key, error)   => _appQueue().defer(key, error),
+  discard:   (key)          => _appQueue().discard(key),
+  /** Called with the list after every change; answers the unsubscribe. */
+  subscribe: (fn)           => _appQueue().subscribe(fn),
+  drain:     (send)         => _appQueue().drain(send),
 }
 
 /**
@@ -296,8 +343,11 @@ async function _send(client, q, entry) {
 }
 
 /** Drain everything waiting. Answers what it did, for a caller that wants it. */
+/** Build the app's attachment queue so `attachmentQueue` shows what is on disk. */
+export function _armAttachmentQueue() { _appQueue() }
+
 export async function drainAttachments(client) {
-  const q = attachmentQueue()
+  const q = _appQueue()
   let settled = 0, rejected = 0
   await q.drain(async (entry) => {
     try {
@@ -329,4 +379,8 @@ export async function drainAttachments(client) {
 }
 
 /** Test seam: forget the app-wide queue so a suite can build its own. */
-export function _resetAttachmentQueue() { _queue = null }
+export function _resetAttachmentQueue() {
+  _queue = null
+  const w = watchProxy(attachmentQueue)
+  w.entries = []; w.pending = []; w.rejected = []; w.bytes = 0; w.durable = false
+}

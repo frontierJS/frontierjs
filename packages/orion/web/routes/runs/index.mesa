@@ -29,7 +29,6 @@ title: Runs
   ]
 
   const list = runs.tethered({ directives: { orderBy: '-createdAt', limit: 50 } })
-  const rows = () => list.rows
   // The bar is the schema's: `Run.status` is an enum and so filters by
   // membership, `createdAt` is an instant and so filters by day range. No list
   // of either is written here.
@@ -67,7 +66,7 @@ title: Runs
   </div>
 {/if}
 
-<Table {columns} rows={rows()} striped hover compact>
+<Table {columns} rows={list.rows} striped hover compact>
   {#snippet row(r)}
     <tr data-run={r.id}>
       <td><a href={'/automations/runs/' + r.id + '/'} data-open><Pill tone={TONE[r.status] ?? 'muted'} data-status={r.status}>{r.status}</Pill></a></td>

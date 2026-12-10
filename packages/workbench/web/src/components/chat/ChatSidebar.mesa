@@ -71,8 +71,8 @@
   $: savedCount = lists.saved.rows.length
   $: waiting = lists.scheduled.rows.filter(r => r.status === 'scheduled').length
 
-  const label    = (c) => channelLabel(c, people, self)
-  const byName   = (a, b) => label(a).localeCompare(label(b))
+  const label    = (c, people, self) => channelLabel(c, people, self)
+  const byName   = (a, b) => label(a, people, self).localeCompare(label(b, people, self))
   const byRecent = (a, b) => String(b.lastPostAt ?? '').localeCompare(String(a.lastPostAt ?? ''))
   const isDm     = (c) => c.type === 'direct' || c.type === 'group'
 
@@ -146,7 +146,7 @@
   const act = async (fn) => { error = null; try { await fn() } catch (e) { error = e.message } }
 
   // Where a room can go: favorites, each custom section, and its own default.
-  const targets = (c) => mySections.filter(r => r.kind === 'favorites' || r.kind === 'custom' || r.kind === (isDm(c) ? 'direct' : 'channels'))
+  const targets = (c, mySections) => mySections.filter(r => r.kind === 'favorites' || r.kind === 'custom' || r.kind === (isDm(c) ? 'direct' : 'channels'))
   const moveTo = (c, r) => act(() => r.kind === 'favorites' ? setFavorite(c.externalId, true) : moveToSection(c.externalId, r.externalId))
   const newSection = (c) => askName('New section', '', async (name) => { await createSection(team, name, [c.externalId]) })
   const addSection = () => askName('New section', '', async (name) => { await createSection(team, name) })
@@ -154,8 +154,8 @@
   const drop = (g) => act(() => deleteSection(g.id))
 
   // ── Presence ──
-  $: peers = all.filter(c => c.type === 'direct' && listed(c)).map(c => peerOf(c, self))
-  const peerOfRoom = (c) => people.find(p => p.externalId === peerOf(c, self)) ?? null
+  $: peers = (counts, currentId, all.filter(c => c.type === 'direct' && listed(c)).map(c => peerOf(c, self)))
+  const peerOfRoom = (c, people, self) => people.find(p => p.externalId === peerOf(c, self)) ?? null
   const ask = () => { if (document.visibilityState === 'visible') refreshStatuses([self, ...peers]).catch(() => {}) }
   let asked = ''
   // Asked again when the set of people on screen grows, not on each push into the rows.
@@ -277,11 +277,11 @@
         {@const n = counts[c.externalId]}
         {@const unread = n?.unread ?? 0}
         {@const named = n?.mentions ?? 0}
-        {@const peer = c.type === 'direct' ? peerOfRoom(c) : null}
+        {@const peer = c.type === 'direct' ? peerOfRoom(c, people, self) : null}
         <li class="chat-row">
           <a class="navlink chat-room" class:not-joined={!n} class:muted-room={n?.muted} class:unread={unread > 0 || named > 0}
              href={`/messages/${c.externalId}/`} aria-current={c.externalId === currentId ? 'page' : null}
-             title={label(c)} data-channel={c.externalId}>
+             title={label(c, people, self)} data-channel={c.externalId}>
             <span class="chat-glyph">
               {#if peer?.status}<Presence status={statusOf(peer)} />
               {:else if c.type === 'direct' || c.type === 'group'}<Icon name="message" />
@@ -289,10 +289,10 @@
               {:else}<span class="chat-hash" aria-hidden="true">#</span>{/if}
             </span>
             <span class="chat-tile" aria-hidden="true">
-              <PersonAvatar profile={peer?.externalId ?? null} name={label(c).slice(2)} size="sm" shape={isDm(c) ? 'circle' : 'square'} />
+              <PersonAvatar profile={peer?.externalId ?? null} name={label(c, people, self).slice(2)} size="sm" shape={isDm(c) ? 'circle' : 'square'} />
               {#if peer?.status}<Presence status={statusOf(peer)} badge />{/if}
             </span>
-            <span class="chat-room-name">{label(c).slice(2)}</span>
+            <span class="chat-room-name">{label(c, people, self).slice(2)}</span>
             {#if peer && statusLine(peer)}<span class="chat-mood" title={statusLine(peer)} data-dm-mood>{statusLine(peer)}</span>{/if}
             {#if draftRooms.has(c.externalId)}<span class="chat-quiet" title="You have a draft here" data-room-draft><Icon name="edit" label="Draft" /></span>{/if}
             {#if n?.muted}<span class="chat-quiet"><Icon name="muted" label="Muted" /></span>{/if}
@@ -305,10 +305,10 @@
           {#if n}
             <span class="chat-row-menu">
               <DropdownMenu placement="bottom-end">
-                {#snippet trigger()}<button type="button" class="btn ghost square xs" aria-label={`${label(c).slice(2)} actions`} title="Room actions" data-room-actions={c.externalId}><Icon name="more" /></button>{/snippet}
+                {#snippet trigger()}<button type="button" class="btn ghost square xs" aria-label={`${label(c, people, self).slice(2)} actions`} title="Room actions" data-room-actions={c.externalId}><Icon name="more" /></button>{/snippet}
                 <DropdownItem onclick={() => act(() => setFavorite(c.externalId, !favIds.has(c.externalId)))}>{favIds.has(c.externalId) ? 'Remove from favorites' : 'Add to favorites'}</DropdownItem>
                 <DropdownSubmenu heading="Move to…">
-                  {#each targets(c) as r (r.externalId)}
+                  {#each targets(c, mySections) as r (r.externalId)}
                     <DropdownItem onclick={() => moveTo(c, r)}><span data-move-to={r.externalId}>{r.kind === 'favorites' ? 'Favorites' : r.kind === 'channels' ? 'Channels' : r.kind === 'direct' ? 'Direct messages' : r.name}</span></DropdownItem>
                   {/each}
                   <DropdownSeparator />

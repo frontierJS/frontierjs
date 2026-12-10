@@ -11,7 +11,7 @@
   var verbs = $context.commands
 
   function clear() {
-    const me = String(here.get().self?.userId)
+    const me = String(here.self?.userId)
     const mine = lines.find((l) => String(l.memberId) === me)
     if (!mine) return 'nothing over your head'
     hush(mine.id)

@@ -168,9 +168,9 @@
 
   // ─── hook programs ───────────────────────────────────────────────────────────
 
-  async function readPrograms() {
+  async function readPrograms(svc) {
     try {
-      const r = await claude.service.invoke('hookTools', null)
+      const r = await svc.invoke('hookTools', null)
       programs = { path: r.path, byHook: Object.fromEntries(r.hooks.map(h => [`${h.file}\n${h.command}`, h.tools])) }
       programsErr = null
     } catch (err) {
@@ -178,7 +178,7 @@
     }
   }
   // Read when the hooks section opens, and again after a reread while it shows.
-  $: { if (section === 'hooks' && cfg) readPrograms() }
+  $: { if (section === 'hooks' && cfg) readPrograms(claude.service) }
   const missing = (tools) => (tools ?? []).filter(t => !t.found)
 
   // After any write: the scan and the change list, so every control shows the new state.
@@ -631,7 +631,7 @@
         <p class="text-sm text-muted">
           Programs are read off each command line and looked up on the Workbench API's PATH, which is the shell it was
           started from and may not be the one Claude Code runs in.
-          <Button id="claude-hooks-recheck" treatment="link" size="sm" onclick={readPrograms}>Check again</Button>
+          <Button id="claude-hooks-recheck" treatment="link" size="sm" onclick={() => readPrograms(claude.service)}>Check again</Button>
         </p>
         <Table id="claude-hooks" columns={HOOK_COLUMNS} rows={shown.hooks} striped hover={false} compact emptyText="No hooks match">
           {#snippet row(h)}

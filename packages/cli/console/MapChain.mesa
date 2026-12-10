@@ -21,7 +21,10 @@
 
   export let model   // buildModel()'s
 
-  const NODES  = REF.CHAIN_DATA.nodes
+  // `REF` describes FrontierJS, not the project, and nothing writes it: read once.
+  var NODES  = REF.CHAIN_DATA.nodes
+  var REALMS = REF.CHAIN_DATA.realms
+  var DETAIL = REF.CHAIN_DATA.hookDetail
   const lane   = (which) => NODES.filter(n => n.lane === which)
   const OUT    = bands(lane('out'))
   const IN     = bands([...lane('in')].reverse())
@@ -48,10 +51,10 @@
   // does not subscribe to what it reads.
   const pressed = (selected, kind, id) => selected?.kind === kind && selected.id === id
   const tagsAt  = (model, id) => model.packages.filter(p => p.installed && (p.chainPoints ?? []).some(c => c.nodeId === id))
-  const realmOf = (id) => REF.CHAIN_DATA.realms.find(r => r.id === id)
+  const realmOf = (id) => REALMS.find(r => r.id === id)
 
   $: node    = selected?.kind === 'node' ? NODES.find(n => n.id === selected.id) : null
-  $: ref     = node ? REF.CHAIN_DATA.hookDetail[node.id] : null
+  $: ref     = node ? DETAIL[node.id] : null
   $: live    = node ? liveHooksFor(model, node.id) : null
   $: realm   = selected?.kind === 'realm' || selected?.kind === 'noun' ? realmOf(selected.id) : null
   $: noun    = selected?.kind === 'noun'
@@ -126,7 +129,7 @@
       {#each lane('mid') as n (n.id)}{@render nodeSlot(n)}{/each}
     </div>
     <div class="realms" style="grid-area: 2 / 3">
-      {#each REF.CHAIN_DATA.realms as r (r.id)}
+      {#each REALMS as r (r.id)}
         <article class="card realm" style={realmStyle(r.realm)} data-realm={r.id}>
           <div class="bar dense">
             <button

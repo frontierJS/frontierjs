@@ -90,7 +90,7 @@ describe('resource.record(id)', () => {
     const orders = createResource('orders', { model: 'Order' })
     const row = orders.record(1)
     expect(await row.ready).toEqual({ id: 1, status: 'pending', version: 3 })
-    expect(row.get()).toEqual({ id: 1, status: 'pending', version: 3 })
+    expect(row.value).toEqual({ id: 1, status: 'pending', version: 3 })
   })
 
   test('the read goes through the resource, so the version is remembered', async () => {
@@ -109,7 +109,7 @@ describe('resource.record(id)', () => {
     row.subscribe(v => seen.push(v?.status ?? null))
     client.service('orders')._receive('patched', { id: 1, status: 'paid', version: 4 })
 
-    expect(row.get().status).toBe('paid')
+    expect(row.value.status).toBe('paid')
     expect(seen).toEqual(['pending', 'paid'])
     expect(calls.length).toBe(before)
   })
@@ -122,7 +122,7 @@ describe('resource.record(id)', () => {
 
     client.service('orders')._receive('patched', { id: 1, status: 'paid', version: 4 })
 
-    expect(row.get().version).toBe(4)   // the value moved
+    expect(row.value.version).toBe(4)   // the value moved
     expect(orders.version(1)).toBe(3)   // what this screen READ did not
   })
 
@@ -138,7 +138,7 @@ describe('resource.record(id)', () => {
 
     client.service('orders')._receive('patched', { id: 1, status: 'paid', version: 4 })
     expect(tetherOf(orders).tether.get()[0].status).toBe('paid')
-    expect(row.get().status).toBe('paid')
+    expect(row.value.status).toBe('paid')
   })
 
   test('answers null once the row is removed', async () => {
@@ -146,7 +146,7 @@ describe('resource.record(id)', () => {
     const row = orders.record(1)
     await row.ready
     client.service('orders')._receive('removed', { id: 1 })
-    expect(row.get()).toBeNull()
+    expect(row.value).toBeNull()
   })
 
   test('an optimistic patch shows before it lands and rolls back when refused', async () => {
@@ -173,7 +173,7 @@ describe('resource.record(id)', () => {
     let release
     const gate = new Promise(res => { release = res })
     const done = orders.mutate(1, { status: 'paid', version: 99 }, () => gate)
-    expect(tetherOf(orders).tether.get()[0]?.status ?? orders.record(1).get().status).toBe('paid')
+    expect(tetherOf(orders).tether.get()[0]?.status ?? orders.record(1).value.status).toBe('paid')
     expect(orders.version(1)).toBe(3)
 
     release({ id: 1, status: 'paid', version: 4 })
@@ -199,7 +199,7 @@ describe('resource.record(id)', () => {
     await orders.save({ id: 1, status: 'paid' }, { mode: 'patch' })
 
     expect(tetherOf(orders).tether.get()[0]).toEqual({ id: 1, status: 'paid', version: 4 })
-    expect(row.get()).toEqual({ id: 1, status: 'paid', version: 4 })
+    expect(row.value).toEqual({ id: 1, status: 'paid', version: 4 })
     expect(orders.version(1)).toBe(4)
   })
 
@@ -225,7 +225,7 @@ describe('resource.record(id)', () => {
     const orders = createResource('orders', { model: 'Order' })
     const row = orders.record(1)
     expect(await row.ready).toBeNull()
-    expect(row.get()).toBeNull()
+    expect(row.value).toBeNull()
   })
 })
 
@@ -263,7 +263,7 @@ describe('resource.record(id) in a component', () => {
     await settle()
     expect(row.loaded).toBe(true)
     expect(row.value).toBeNull()
-    expect(row.error()).toMatchObject({ status: 404 })
+    expect(row.error).toMatchObject({ status: 404 })
     dispose()
   })
 
@@ -273,7 +273,7 @@ describe('resource.record(id) in a component', () => {
     let row
     const dispose = createRoot((d) => {
       row = orders.record(1)
-      createEffect(() => { statuses.push(row.error()?.status ?? null) })
+      createEffect(() => { statuses.push(row.error?.status ?? null) })
       return d
     })
     await settle()

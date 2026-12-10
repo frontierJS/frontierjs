@@ -18,6 +18,8 @@
  */
 
 import { describe, test, expect, vi, beforeEach } from 'vitest'
+import { compileSource } from '../../mesa/src/compiler.js'
+import * as runtime from '../../mesa/src/runtime.js'
 import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
@@ -106,7 +108,7 @@ describe('a syncable model', () => {
   test('a load that cannot reach the server answers what it last saw', async () => {
     const sheets = createResource('sheets', { model: 'Sheet' })
     expect(await tetherOf(sheets).load({}, null)).toHaveLength(2)
-    expect(sheets.cachedAt()).toBe(null)
+    expect(sheets.cachedAt).toBe(null)
 
     finding = offline
     const again = await tetherOf(sheets).load({}, null)
@@ -114,7 +116,7 @@ describe('a syncable model', () => {
     expect(again[0].name).toBe('one')
     // A number here is the screen's licence to say *as of then, from this
     // device* rather than pretending the rows are current.
-    expect(typeof sheets.cachedAt()).toBe('number')
+    expect(typeof sheets.cachedAt).toBe('number')
   })
 
   test('the rows go into the same tether the live layer writes', async () => {
@@ -176,7 +178,7 @@ describe('a composed list', () => {
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0))
     expect(list.error).toBe(null)
     expect(list.rows).toHaveLength(2)
-    expect(typeof sheets.cachedAt()).toBe('number')
+    expect(typeof sheets.cachedAt).toBe('number')
   })
 
   test('a refusal still refuses', async () => {
@@ -206,12 +208,67 @@ describe('a row the device answered', () => {
     const sheets = createResource('sheets', { model: 'Sheet' })
     finding = offline
     const [row] = await tetherOf(sheets).load({}, null)
-    expect(typeof sheets.cachedAt()).toBe('number')
+    expect(typeof sheets.cachedAt).toBe('number')
 
     const sent = []
     _proxy.create = (d) => { sent.push('create'); return Promise.resolve(d) }
     _proxy.patch  = (id, d) => { sent.push('patch'); return Promise.resolve(d) }
     await sheets.save({ ...row, name: 'read' })
     expect(sent).toEqual(['patch'])
+  })
+})
+
+// A `$:` on the handle's path is what makes a screen redraw on it, so the
+// proof is a compiled component, mounted the way support-banner.test.js does.
+const _tick = () => new Promise((r) => setTimeout(r, 0))
+const settleDom = async () => { runtime.flushSync(); await _tick(); runtime.flushSync() }
+// The file runs in node, so the DOM is a happy-dom Window installed for the
+// one test and taken down after it, as devtools-perf.test.js installs one.
+const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Text', 'Comment', 'Element', 'Event', 'CustomEvent', 'DocumentFragment', 'ShadowRoot', 'MutationObserver']
+async function withDom(run) {
+  const { Window } = await import('happy-dom')
+  const win = new Window({ url: 'http://localhost/' })
+  const before = DOM_GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)])
+  for (const k of DOM_GLOBALS) Object.defineProperty(globalThis, k, { value: k === 'window' ? win : win[k], configurable: true, writable: true })
+  // The runtime read `document` when it loaded, and there was none.
+  runtime.setRenderEnvironment(true)
+  try { await run() }
+  finally {
+    runtime.setRenderEnvironment(false)
+    for (const [k, d] of before) d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k]
+    await win.happyDOM.close()
+  }
+}
+async function mountWatching(src, globals) {
+  const ctx = await compileSource(src, { filename: '/Watch.mesa', dev: false, css: false })
+  if (ctx.analysis?.errors?.length) throw new Error(ctx.analysis.errors[0])
+  let code = ctx.result.replace(/^import\s+.+?from\s+'[^']+';$/gm, '').trim()
+  code = code.replace(/^export default\s+/m, 'const __component = ') + '\nreturn __component'
+  const names = Object.keys(globals)
+  const Component = new Function('$$runtime', ...names, code)(runtime, ...names.map((k) => globals[k]))
+  const wrap = document.createElement('div')
+  document.body.appendChild(wrap)
+  const anchor = document.createElement('span')
+  wrap.appendChild(anchor)
+  runtime.mount(anchor, Component, { props: {} })
+  await settleDom()
+  return wrap
+}
+
+test('a screen watching resource.cachedAt redraws when a load is answered from the device', async () => {
+  await withDom(async () => {
+    const sheets = createResource('sheets', { model: 'Sheet' })
+    await tetherOf(sheets).load({}, null)
+    const wrap = await mountWatching(`<script>
+    import { sheets } from '@/resources/Sheet.mesa'
+    $: sheets.cachedAt
+  </script>
+  <p>{sheets.cachedAt === null ? 'live' : 'from this device'}</p>`, { sheets })
+    expect(wrap.textContent.trim()).toBe('live')
+
+    finding = offline
+    await tetherOf(sheets).load({}, null)
+    await settleDom()
+    expect(wrap.textContent.trim()).toBe('from this device')
   })
 })

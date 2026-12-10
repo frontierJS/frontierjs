@@ -91,7 +91,7 @@ title: Project
   }
 
   const primaryHost = (app) => app?.domains?.find(d => d.isPrimary)?.hostname ?? null
-  const envHref     = (e) => `/projects/${page.params.id}/?env=${e.slug}`
+  const envHref     = (e, projectId) => `/projects/${projectId}/?env=${e.slug}`
 
   async function load() {
     error = null; loadError = null; loading = true
@@ -289,7 +289,7 @@ title: Project
       {#if envs.length}
         <TabList nav variant="pills" label="Environment">
           {#each envs as e (e.id)}
-            <Tab href={envHref(e)} current={e.id === env?.id}>{e.name}</Tab>
+            <Tab href={envHref(e, page.params.id)} current={e.id === env?.id}>{e.name}</Tab>
           {/each}
         </TabList>
       {/if}

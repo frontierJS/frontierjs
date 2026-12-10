@@ -51,29 +51,12 @@ export function warmOffline(): Promise<Array<{
     kept?: boolean;
     error?: string;
 }>>;
-/**
- * What this device holds, as the last warm found it (`FJS-D484`).
- *
- * The boot and reconnect warms are armed by Sierra and answer to nobody, so
- * their report was discarded and an app could not tell a device holding its
- * window from one that holds nothing. It is a status object beside
- * `pendingQueue()` for the same reason: one noun a screen reads, subscribes to
- * and shows, rather than a raw promise from a call it did not make.
- *
- * `report()` is `warmOffline()`'s answer — `{service, rows?, kept?, error?}`
- * per declared service — and `kept` is what says the rows are on the device
- * rather than only in the list cache.
- */
-export function offlineStatus(): {
-    /** The last warm's report, per service — `null` until one has finished. */
-    report: () => any;
-    /** When that warm finished, ms since the epoch; `null` until one has. */
-    ranAt: () => any;
-    /** What was declared, which the report says the outcome of. */
-    services: () => any[];
-    /** After every warm; answers the unsubscribe. */
-    subscribe: (fn: any) => () => boolean;
-};
 /** Test seam: forget every declaration so a suite can build its own. */
 export function _resetOffline(): void;
+export namespace offlineStatus {
+    let report: any;
+    let ranAt: any;
+    let services: any[];
+    function subscribe(fn?: any): () => boolean;
+}
 export function offlineServices(): any[];

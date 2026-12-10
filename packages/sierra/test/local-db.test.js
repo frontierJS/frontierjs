@@ -198,7 +198,7 @@ describe('an app that did not ask for one', () => {
     _proxy.find = offline
     const rows = await tetherOf(r).load({})
     expect(rows[0].id).toBe('S1')
-    expect(r.cachedAt()).toBeTypeOf('number')
+    expect(r.cachedAt).toBeTypeOf('number')
   })
 })
 
@@ -390,7 +390,7 @@ describe('a load that cannot reach the server', () => {
     const rows = await tetherOf(r).load({ closedAt: null }, { limit: 5 })
     expect(rows.map(x => x.id)).toEqual(['FROM-SQL'])
     expect(tetherOf(r).tether.get().map(x => x.id)).toEqual(['FROM-SQL'])
-    expect(r.cachedAt()).toBeTypeOf('number')
+    expect(r.cachedAt).toBeTypeOf('number')
   })
 
   test('and falls through to the list cache when the device declines', async () => {
@@ -433,7 +433,7 @@ describe('a load that cannot reach the server', () => {
 
     await expect(tetherOf(r).load({}, { search: 'tachyon' })).rejects.toThrow(/Failed to fetch/)
     expect(tetherOf(r).tether.get()).toEqual([])
-    expect(r.cachedAt()).toBeNull()
+    expect(r.cachedAt).toBeNull()
   })
 
   // The rule the cache underneath already follows, and the one thing neither
@@ -606,8 +606,7 @@ describe('a row the server no longer answers leaves the device', () => {
     useDevice(d)
     const { pendingQueue, drainPending, _resetPendingQueue } = await import('../src/resource/pending.js')
     _resetPendingQueue()
-    const q = pendingQueue()
-    await q.ready
+    const q = pendingQueue
     await q.add({ service: 'sheets', model: 'Sheet', method: 'remove', id: 'S1', idField: 'id' })
     await drainPending({ callHeaders: () => ({}), service: () => ({ remove: () => Promise.resolve({ id: 'S1' }) }) })
     expect(d.held()).toEqual(['S2'])
@@ -636,7 +635,7 @@ describe('record(id) with no network', () => {
     useDevice(makeDevice({ rows: [{ id: 'S1', name: 'held' }, { id: 'S2', name: 'other' }] }))
     const row = sheets().record('S1')
     expect(await row.ready).toEqual({ id: 'S1', name: 'held' })
-    expect(row.error()).toBeNull()
+    expect(row.error).toBeNull()
     row.release()
   })
 
@@ -644,7 +643,7 @@ describe('record(id) with no network', () => {
     useDevice(makeDevice({ rows: [{ id: 'S2', name: 'other' }] }))
     const row = sheets().record('S1')
     expect(await row.ready).toBeNull()
-    expect(row.error()).toEqual({ status: 0, code: 'TypeError' })
+    expect(row.error).toEqual({ status: 0, code: 'TypeError' })
     row.release()
   })
 
@@ -656,7 +655,7 @@ describe('record(id) with no network', () => {
     vi.stubGlobal('fetch', () => Promise.resolve(json({ name: 'Forbidden', message: 'no', code: 403 }, 403)))
     const row = sheets().record('S1')
     expect(await row.ready).toBeNull()
-    expect(row.error().status).toBe(403)
+    expect(row.error.status).toBe(403)
     expect(d.calls.length).toBe(0)
     row.release()
   })

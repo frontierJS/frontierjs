@@ -217,9 +217,6 @@
     onchange?.(next)
   }
 
-  const canUndo = () => past.length > 0
-  const canRedo = () => future.length > 0
-
   function undo() {
     if (!past.length) return
     const previous = past[past.length - 1]
@@ -550,7 +547,7 @@
   }
 
   /** What happened at this row, or '' where nothing did. */
-  const diffOf = (row) => (diff ? (diff.status[row.key] ?? '') : '')
+  const diffOf = (row, diff) => (diff ? (diff.status[row.key] ?? '') : '')
 
   // A diff is a statement about two documents the caller named. An edit has no
   // side to land on, so it is refused out loud rather than half-applied.
@@ -628,7 +625,7 @@
             class="fjs-json-history"
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
-            disabled={!canUndo()}
+            disabled={!past.length}
             onclick={() => undo()}
           >↶</button>
           <button
@@ -636,7 +633,7 @@
             class="fjs-json-history"
             aria-label="Redo"
             title="Redo (Ctrl+Shift+Z)"
-            disabled={!canRedo()}
+            disabled={!future.length}
             onclick={() => redo()}
           >↷</button>
         {/if}
@@ -757,24 +754,24 @@
           role="gridcell"
           data-stop
           tabindex="-1"
-          data-diff={diffOf(row) || null}
+          data-diff={diffOf(row, diff) || null}
           title={row.container || row.circular ? null : String(row.value)}
         >
           {#if row.circular}
             <!-- A cycle is not a JSON document, but a value handed to a viewer
                  is not necessarily a parsed one, and recursing takes the tab. -->
             <sup>↺ circular reference</sup>
-          {:else if diffOf(row) === 'removed'}
+          {:else if diffOf(row, diff) === 'removed'}
             <del>{@render tokens(row.value, row.open)}</del>
-          {:else if diffOf(row) === 'added'}
+          {:else if diffOf(row, diff) === 'added'}
             <ins>{@render tokens(row.value, row.open)}</ins>
-          {:else if diffOf(row) === 'changed' && !row.container}
+          {:else if diffOf(row, diff) === 'changed' && !row.container}
             <!-- Both sides, in reading order. `<del>` and `<ins>` are stripes
                  the width of the cell, so the old value sits on the line above
                  the new one — which is how a diff reads everywhere else, and
                  the only rendering that answers *changed from what*. -->
             <del>{@render tokens(diff.previous[row.key], false)}</del><ins>{@render tokens(row.value, row.open)}</ins>
-          {:else if diffOf(row) === 'changed'}
+          {:else if diffOf(row, diff) === 'changed'}
             <!-- A container is a rollup: the detail is in the rows under it,
                  so this says only that something below moved. -->
             <dfn>{@render tokens(row.value, row.open)}</dfn>

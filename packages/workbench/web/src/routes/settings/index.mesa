@@ -227,7 +227,6 @@ title: Settings
     goto('/login/')
   }
 
-  const following = () => theme.preference === 'system'
 
   // Leaving "Match system" keeps the theme on screen rather than jumping to the
   // configured default.
@@ -250,7 +249,7 @@ title: Settings
   <h2 class="h5">Appearance</h2>
   <Switch id="settings-theme-system" label="Match system"
           description="Follow the operating system's light or dark setting"
-          checked={following()} onchange={follow} />
+          checked={theme.preference === 'system'} onchange={follow} />
   <ThemePicker id="settings-theme" label="Theme"
                themes={themes()} value={theme.preference}
                onchange={setTheme} />

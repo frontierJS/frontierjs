@@ -12,29 +12,36 @@
   let log    = []
 
   const record = (list, info) => log = [...log, `${list}:${info.trigger}:${info.items.map((it) => it.id).join('+')}`]
+
+  function zoneRoster() {
+    return {
+      items: roster,
+      type: 'staff',
+      copy: true,
+      onconsider: ({ items, info }) => { record('roster', info); roster = items },
+      onfinalize: ({ items, info }) => { record('roster', info); roster = items },
+    }
+  }
+  function zoneShift() {
+    return {
+      items: shift,
+      type: 'staff',
+      onconsider: ({ items }) => shift = items,
+      onfinalize: ({ items, info }) => {
+        record('shift', info)
+        shift = items.map((it) => (it.id.startsWith('p') ? { id: `a-${it.id}`, t: it.t } : it))
+      },
+    }
+  }
 </script>
 
 <div class="board">
-  <ul id="roster" {@attach dndzone(() => ({
-    items: roster,
-    type: 'staff',
-    copy: true,
-    onconsider: ({ items, info }) => { record('roster', info); roster = items },
-    onfinalize: ({ items, info }) => { record('roster', info); roster = items },
-  }))}>
+  <ul id="roster" {@attach dndzone(zoneRoster)}>
     {#each roster as p (p.id)}
       <li data-id={p.id}>{p.t}</li>
     {/each}
   </ul>
-  <ul id="shift" {@attach dndzone(() => ({
-    items: shift,
-    type: 'staff',
-    onconsider: ({ items }) => shift = items,
-    onfinalize: ({ items, info }) => {
-      record('shift', info)
-      shift = items.map((it) => (it.id.startsWith('p') ? { id: `a-${it.id}`, t: it.t } : it))
-    },
-  }))}>
+  <ul id="shift" {@attach dndzone(zoneShift)}>
     {#each shift as a (a.id)}
       <li data-id={a.id}>{a.t}</li>
     {/each}

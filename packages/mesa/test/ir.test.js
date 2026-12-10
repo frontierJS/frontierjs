@@ -52,13 +52,13 @@ describe('lower()', () => {
           el('p', 'Counter.mesa:8:3', [
             text(stat('Count: '), {
               kind: 'binding', to: 'text',
-              expr: { raw: 'count', code: '$$runtime.get($$sig_count)', reads: ['count'] },
+              expr: { raw: 'count', code: '$$runtime.get($$sig_count)', reads: ['count'], live: true },
             }),
           ]),
           el('button', 'Counter.mesa:9:3', [text(stat('Add'))], {
             handlers: [{
               event: 'click', modifiers: [], loc: 'Counter.mesa:9:11',
-              expr: { raw: 'inc', code: '$$runtime.get(inc)', reads: ['inc'] },
+              expr: { raw: 'inc', code: 'inc', reads: [] },
             }],
           }),
           {
@@ -66,7 +66,7 @@ describe('lower()', () => {
             start: expect.any(Number),
             loc: 'Counter.mesa:10:3',
             branches: [{
-              test: { raw: 'count > 2', code: '$$runtime.get($$sig_count) > 2', reads: ['count'] },
+              test: { raw: 'count > 2', code: '$$runtime.get($$sig_count) > 2', reads: ['count'], live: true },
               children: [text(stat('\n    ')), el('p', 'Counter.mesa:11:5', [text(stat('Many'))]), text(stat('\n  '))],
             }],
             else: [text(stat('\n    ')), el('p', 'Counter.mesa:13:5', [text(stat('Few'))]), text(stat('\n  '))],
@@ -75,7 +75,7 @@ describe('lower()', () => {
             kind: 'each',
             start: expect.any(Number),
             loc: 'Counter.mesa:16:5',
-            items: { raw: 'items', code: '$$runtime.get($$sig_items)', reads: ['items'] },
+            items: { raw: 'items', code: '$$runtime.get($$sig_items)', reads: ['items'], live: true },
             item: { name: 'it' },
             index: 'i',
             key: { raw: 'it', code: 'it', reads: [] },
@@ -84,9 +84,9 @@ describe('lower()', () => {
               text(stat('\n      ')),
               el('li', 'Counter.mesa:17:7', [
                 text(
-                  { kind: 'binding', to: 'text', expr: { raw: 'i', code: 'i()', reads: ['i'] } },
+                  { kind: 'binding', to: 'text', expr: { raw: 'i', code: 'i()', reads: ['i'], live: true } },
                   stat(': '),
-                  { kind: 'binding', to: 'text', expr: { raw: 'it', code: 'it()', reads: ['it'] } },
+                  { kind: 'binding', to: 'text', expr: { raw: 'it', code: 'it()', reads: ['it'], live: true } },
                 ),
               ]),
               text(stat('\n    ')),
@@ -248,7 +248,7 @@ describe('lower()', () => {
         kind: 'each',
         start: expect.any(Number),
         loc: 'E.mesa:5:3',
-        items: { raw: 'rows', code: '$$runtime.get($$sig_rows)', reads: ['rows'] },
+        items: { raw: 'rows', code: '$$runtime.get($$sig_rows)', reads: ['rows'], live: true },
         item: { pattern: '[a, b]', names: ['a', 'b'], fn: '$$pat1' },
         index: 'i',
         key: { raw: 'a', code: 'a', reads: [] },
@@ -257,8 +257,8 @@ describe('lower()', () => {
           text(stat('\n    ')),
           el('li', 'E.mesa:6:5', [
             text(
-              { kind: 'binding', to: 'text', expr: { raw: 'a', code: '$$pat1().a', reads: ['a'] } },
-              { kind: 'binding', to: 'text', expr: { raw: 'i', code: 'i()', reads: ['i'] } },
+              { kind: 'binding', to: 'text', expr: { raw: 'a', code: '$$pat1().a', reads: ['a'], live: true } },
+              { kind: 'binding', to: 'text', expr: { raw: 'i', code: 'i()', reads: ['i'], live: true } },
             ),
           ]),
           text(stat('\n  ')),
@@ -277,9 +277,9 @@ describe('lower()', () => {
     expect(tree.children).toEqual([
       el('p', 'T.mesa:4:1', [
         text(
-          { kind: 'binding', to: 'text', expr: { raw: 'a', code: '$$runtime.get($$sig_a)', reads: ['a'] } },
+          { kind: 'binding', to: 'text', expr: { raw: 'a', code: '$$runtime.get($$sig_a)', reads: ['a'], live: true } },
           stat(' and '),
-          { kind: 'binding', to: 'text', expr: { raw: 'b', code: '$$runtime.get($$sig_b)', reads: ['b'] } },
+          { kind: 'binding', to: 'text', expr: { raw: 'b', code: '$$runtime.get($$sig_b)', reads: ['b'], live: true } },
           stat('!'),
         ),
       ]),
@@ -296,9 +296,9 @@ describe('lower()', () => {
     expect(p.attrs).toEqual([{ name: 'class', value: 'x', at: 98 }])
     expect(p.directives).toEqual([])
     expect(p.styles).toEqual([
-      { prop: 'font-size', loc: 'S.mesa:4:4', at: 48, expr: { raw: 'fontSize', code: '$$runtime.get($$sig_fontSize)', reads: ['fontSize'] } },
-      { prop: 'gap', loc: 'S.mesa:4:20', at: 64, expr: { raw: 'w', code: '$$runtime.get($$sig_w)', reads: ['w'] } },
-      { prop: 'width', loc: 'S.mesa:4:34', at: 78, expr: { raw: '{w}ch', code: '`${$$runtime.get($$sig_w)}ch`', reads: ['w'] } },
+      { prop: 'font-size', loc: 'S.mesa:4:4', at: 48, expr: { raw: 'fontSize', code: '$$runtime.get($$sig_fontSize)', reads: ['fontSize'], live: true } },
+      { prop: 'gap', loc: 'S.mesa:4:20', at: 64, expr: { raw: 'w', code: '$$runtime.get($$sig_w)', reads: ['w'], live: true } },
+      { prop: 'width', loc: 'S.mesa:4:34', at: 78, expr: { raw: '{w}ch', code: '`${$$runtime.get($$sig_w)}ch`', reads: ['w'], live: true } },
     ])
   })
 
@@ -312,8 +312,8 @@ describe('lower()', () => {
     expect(p.attrs).toEqual([{ name: 'class', value: 'x', at: 73 }])
     expect(p.directives).toEqual([])
     expect(p.classes).toEqual([
-      { name: 'on', loc: 'C.mesa:4:4', at: 45, expr: { raw: 'on', code: '$$runtime.get($$sig_on)', reads: ['on'] } },
-      { name: 'wide', loc: 'C.mesa:4:13', at: 54, expr: { raw: 'n > 1', code: '$$runtime.get($$sig_n) > 1', reads: ['n'] } },
+      { name: 'on', loc: 'C.mesa:4:4', at: 45, expr: { raw: 'on', code: '$$runtime.get($$sig_on)', reads: ['on'], live: true } },
+      { name: 'wide', loc: 'C.mesa:4:13', at: 54, expr: { raw: 'n > 1', code: '$$runtime.get($$sig_n) > 1', reads: ['n'], live: true } },
     ])
   })
 

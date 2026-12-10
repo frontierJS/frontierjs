@@ -57,9 +57,9 @@ title: Pages
   const running = (r) => !!(r.state?.pid && !r.state?.exit)
   const lastRun = (r) => r.state?.exit ?? r.state?.last?.exit ?? null
 
-  const generated = () => rows.filter(r => r.kind === 'page')
-  const committed = () => rows.filter(r => r.kind === 'snapshot')
-  const tools     = () => rows.filter(r => r.kind === 'tool')
+  const generated = rows.filter(r => r.kind === 'page')
+  const committed = rows.filter(r => r.kind === 'snapshot')
+  const tools     = rows.filter(r => r.kind === 'tool')
 
   async function act(r, method) {
     busy = { ...busy, [r.id]: true }
@@ -194,7 +194,7 @@ title: Pages
             <p class="text-sm text-muted">Written on demand and never committed — regenerate one when it has gone stale</p>
           </div>
           <ul class="rows divided" id="pages-generated">
-          {#each generated() as r (r.id)}{@render pageRow(r)}{/each}
+          {#each generated as r (r.id)}{@render pageRow(r)}{/each}
           </ul>
         </div>
       </Card>
@@ -206,7 +206,7 @@ title: Pages
             <p class="text-sm text-muted">Snapshots CI rechecks — regenerating one changes a tracked file</p>
           </div>
           <ul class="rows divided" id="pages-committed">
-          {#each committed() as r (r.id)}{@render pageRow(r)}{/each}
+          {#each committed as r (r.id)}{@render pageRow(r)}{/each}
           </ul>
         </div>
       </Card>
@@ -218,7 +218,7 @@ title: Pages
             <p class="text-sm text-muted">fli's servers on the reserved ports — open one that is up, or start it here</p>
           </div>
           <ul class="rows divided" id="pages-tools">
-          {#each tools() as r (r.id)}
+          {#each tools as r (r.id)}
             <li class="list-row" data-id={r.id}>
               <div class="stack gap-3xs">
                 <div class="cluster gap-sm">

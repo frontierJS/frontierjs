@@ -159,22 +159,22 @@
   var shown      = paintAll(paintable.split(/\r?\n/), glowLanguage(paintable, language) || '')
   var firstPaint = shown.markup
 
-  function repaint(text) {
-    if (!paint) return
+  function repaint(text, tongue, layer, prior) {
+    if (!layer) return prior
     const next = text.split(/\r?\n/)
-    const lang = glowLanguage(next, language) || ''
+    const lang = glowLanguage(next, tongue) || ''
 
-    if (lang !== shown.lang) {
-      shown = paintAll(next, lang)
-      paint.innerHTML = shown.markup
-      return
+    if (lang !== prior.lang) {
+      const fresh = paintAll(next, lang)
+      layer.innerHTML = fresh.markup
+      return fresh
     }
 
-    const prev = shown.lines
+    const prev = prior.lines
     const min  = Math.min(prev.length, next.length)
     let from = 0
     while (from < min && prev[from] === next[from]) from++
-    if (from === prev.length && from === next.length) return
+    if (from === prev.length && from === next.length) return prior
     let tail = 0
     while (tail < min - from && prev[prev.length - 1 - tail] === next[next.length - 1 - tail]) tail++
 
@@ -185,10 +185,10 @@
       else { prevTo++; nextTo++ }
     }
 
-    const out = glowLines(next, lang, from, nextTo, from > 0 ? shown.states[from - 1] : undefined)
+    const out = glowLines(next, lang, from, nextTo, from > 0 ? prior.states[from - 1] : undefined)
     // Opening or closing a comment or a string recolors every line up to where
     // the old and new paints agree on the state again.
-    while (nextTo < next.length && out.states[out.states.length - 1] !== shown.states[prevTo - 1]) {
+    while (nextTo < next.length && out.states[out.states.length - 1] !== prior.states[prevTo - 1]) {
       const more = glowLines(next, lang, nextTo, nextTo + 1, out.states[out.states.length - 1])
       out.html.push(more.html[0])
       out.states.push(more.states[0])
@@ -197,34 +197,34 @@
     }
 
     // The chunks holding old lines [from, prevTo), and the lines they span.
-    const { sizes } = shown
+    const { sizes } = prior
     let first = 0, start = 0
     while (start + sizes[first] <= from) start += sizes[first++]
     let last = first, end = start + sizes[first]
     while (end < prevTo) end += sizes[++last]
 
-    const html  = shown.html.slice(0, from).concat(out.html, shown.html.slice(prevTo))
+    const html  = prior.html.slice(0, from).concat(out.html, prior.html.slice(prevTo))
     const shift = nextTo - prevTo
     const c     = chunk(html, start, end + shift, end === prev.length, lang)
 
     const range = document.createRange()
-    range.setStartBefore(paint.children[first])
-    range.setEndAfter(paint.children[last])
+    range.setStartBefore(layer.children[first])
+    range.setEndAfter(layer.children[last])
     range.deleteContents()
     const tpl = document.createElement('template')
     tpl.innerHTML = c.markup
     range.insertNode(tpl.content)
 
-    shown = {
+    return {
       lines: next,
       lang,
       html,
-      states: shown.states.slice(0, from).concat(out.states, shown.states.slice(prevTo)),
+      states: prior.states.slice(0, from).concat(out.states, prior.states.slice(prevTo)),
       sizes: sizes.slice(0, first).concat(c.sizes, sizes.slice(last + 1)),
     }
   }
 
-  $: repaint(paintable)
+  $: { shown = repaint(paintable, language, paint, shown) }
 
   function matchWidth() {
     paint.style.setProperty('--text-width', el.scrollWidth + 'px')

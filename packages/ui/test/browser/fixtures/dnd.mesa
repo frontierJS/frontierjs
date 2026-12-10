@@ -31,20 +31,29 @@
     else if (list === 'done') done = items
     else other = items
   }
+
+  function zoneTodo() { return { items: todo, type: 'task', onconsider: record('todo', 'c'), onfinalize: record('todo', 'f') } }
+  function zoneDone() { return { items: done, type: 'task', announcements: wording, onconsider: record('done', 'c'), onfinalize: record('done', 'f') } }
+  function zoneOther() { return { items: other, type: 'note', onconsider: record('other', 'c'), onfinalize: record('other', 'f') } }
+  function zoneClipA() { return { items: clipA, type: 'lane', onconsider: ({ items }) => clipA = items, onfinalize: ({ items }) => clipA = items } }
+  function zoneClipB() { return { items: clipB, type: 'lane', onconsider: ({ items }) => clipB = items, onfinalize: ({ items }) => clipB = items } }
+  function zoneChips() { return { items: chips, type: 'chip', onconsider: ({ items }) => chips = items, onfinalize: ({ items }) => chips = items } }
+  function zoneCols() { return { items: cols, type: 'col', onconsider: ({ items }) => cols = items, onfinalize: ({ items }) => cols = items } }
+  function zoneGrid() { return { items: grid, type: 'cell', onconsider: ({ items }) => grid = items, onfinalize: ({ items }) => grid = items } }
 </script>
 
 <div class="board">
-  <ul id="todo" {@attach dndzone(() => ({ items: todo, type: 'task', onconsider: record('todo', 'c'), onfinalize: record('todo', 'f') }))}>
+  <ul id="todo" {@attach dndzone(zoneTodo)}>
     {#each todo as it (it.id)}
       <li data-id={it.id}>{it.t} <button class="poke" onclick={() => clicks++}>·</button></li>
     {/each}
   </ul>
-  <ul id="done" {@attach dndzone(() => ({ items: done, type: 'task', announcements: wording, onconsider: record('done', 'c'), onfinalize: record('done', 'f') }))}>
+  <ul id="done" {@attach dndzone(zoneDone)}>
     {#each done as it (it.id)}
       <li data-id={it.id}>{it.t}</li>
     {/each}
   </ul>
-  <ul id="other" {@attach dndzone(() => ({ items: other, type: 'note', onconsider: record('other', 'c'), onfinalize: record('other', 'f') }))}>
+  <ul id="other" {@attach dndzone(zoneOther)}>
     {#each other as it (it.id)}
       <li data-id={it.id}>{it.t}</li>
     {/each}
@@ -52,31 +61,31 @@
 </div>
 
 <div id="clip">
-  <ul id="clipa" {@attach dndzone(() => ({ items: clipA, type: 'lane', onconsider: ({ items }) => clipA = items, onfinalize: ({ items }) => clipA = items }))}>
+  <ul id="clipa" {@attach dndzone(zoneClipA)}>
     {#each clipA as it (it.id)}
       <li data-id={it.id}>{it.t}</li>
     {/each}
   </ul>
-  <ul id="clipb" {@attach dndzone(() => ({ items: clipB, type: 'lane', onconsider: ({ items }) => clipB = items, onfinalize: ({ items }) => clipB = items }))}>
+  <ul id="clipb" {@attach dndzone(zoneClipB)}>
     {#each clipB as it (it.id)}
       <li data-id={it.id}>{it.t}</li>
     {/each}
   </ul>
 </div>
 
-<ul id="wrap" {@attach dndzone(() => ({ items: chips, type: 'chip', onconsider: ({ items }) => chips = items, onfinalize: ({ items }) => chips = items }))}>
+<ul id="wrap" {@attach dndzone(zoneChips)}>
   {#each chips as c (c.id)}
     <li data-id={c.id}>{c.t}</li>
   {/each}
 </ul>
 
-<ul id="cwrap" {@attach dndzone(() => ({ items: cols, type: 'col', onconsider: ({ items }) => cols = items, onfinalize: ({ items }) => cols = items }))}>
+<ul id="cwrap" {@attach dndzone(zoneCols)}>
   {#each cols as c (c.id)}
     <li data-id={c.id}>{c.t}</li>
   {/each}
 </ul>
 
-<ul id="grid" {@attach dndzone(() => ({ items: grid, type: 'cell', onconsider: ({ items }) => grid = items, onfinalize: ({ items }) => grid = items }))}>
+<ul id="grid" {@attach dndzone(zoneGrid)}>
   {#each grid as c (c.id)}
     <li data-id={c.id}>{c.t}</li>
   {/each}

@@ -116,7 +116,6 @@
   var here = presence(`room:${room.id}`, { meta: { x: 0, y: 0 } })
 
   var roomLines = messages.tethered({ state: 'local', where: { roomId: room.id }, directives: { orderBy: '-createdAt', limit: 50 } })
-  const lines = () => roomLines.rows
   let note  = ''
   let draft = ''
   $: { if (roomLines.error) note = roomLines.error.message }
@@ -142,8 +141,8 @@
       .then((row) => { nicks = { ...nicks, [id]: row.nick } })
       .catch(() => {})
   }
-  const meOf   = (h) => Number(h.self?.userId)
-  const themOf = (h) => [room.pairLoId, room.pairHiId].find((id) => id !== meOf(h))
+  const meId   = Number(here.self?.userId)
+  const themId = [room.pairLoId, room.pairHiId].find((id) => id !== meId)
 
   // Plain `var`s, not reactive: the idle timer writes `typing`, and a watch
   // that read it would run again and lean the flame back.
@@ -186,7 +185,7 @@
     stage.touch()
   }
 
-  $: { others = here.get().others; light() }
+  $: { others = here.others; light() }
   $: setTyping(!!draft.trim())
   $.after(IDLE_MS, () => setTyping(false), { key: draft, when: draft.trim() })
   $.after(SMOKE_MS, clearSmoke, { when: smoking })
@@ -242,19 +241,19 @@
   <Piece of={mine} x={SIDE.me}   y={SIDE.y} />
   {#if !gone}<Piece of={them} x={SIDE.them} y={SIDE.y} />{/if}
   <Piece of={candle} x={CANDLE.x} y={CANDLE.y} />
-  <p {@attach at(SIDE.me, SIDE.y + FACE.h + 1)}>{nicks[meOf(here.get())] ?? 'you'}</p>
-  <p {@attach at(SIDE.them, SIDE.y + FACE.h + 1)}>{gone ? `${nicks[themOf(here.get())] ?? 'they'} left` : nicks[themOf(here.get())] ?? '…'}</p>
+  <p {@attach at(SIDE.me, SIDE.y + FACE.h + 1)}>{nicks[meId] ?? 'you'}</p>
+  <p {@attach at(SIDE.them, SIDE.y + FACE.h + 1)}>{gone ? `${nicks[themId] ?? 'they'} left` : nicks[themId] ?? '…'}</p>
   {#if game}
-    {#each boardRows(game, sideFor(game, meOf(here.get()))).map((text, key) => ({ key, text })) as r (r.key)}
+    {#each boardRows(game, sideFor(game, meId)).map((text, key) => ({ key, text })) as r (r.key)}
       <p class="surface" {@attach at(BOARD.x, BOARD.y + r.key, 12)}>{r.text}</p>
     {/each}
-    <p class="surface" {@attach at(MID.x, MID.y + BOARD_H, 12)}>{status(game, { me: meOf(here.get()), nicks })}</p>
+    <p class="surface" {@attach at(MID.x, MID.y + BOARD_H, 12)}>{status(game, { me: meId, nicks })}</p>
   {/if}
-  {#each transcript(lines(), { me: meOf(here.get()), roomId: room.id, height: CANDLE.y - MID.y - (game ? BELOW : 0) }) as r (r.key)}
+  {#each transcript(roomLines.rows, { me: meId, roomId: room.id, height: CANDLE.y - MID.y - (game ? BELOW : 0) }) as r (r.key)}
     <p class="surface" {@attach at(MID.x + r.x, MID.y + (game ? BELOW : 0) + r.y, 12)}>{r.text}</p>
   {/each}
 </div>
-<p>You and {nicks[themOf(here.get())] ?? '…'}, across the table{here.get().others.length ? '' : ' · they have stood up'} · Esc stands up{game ? '' : ' · /checkers plays'}</p>
+<p>You and {nicks[themId] ?? '…'}, across the table{here.others.length ? '' : ' · they have stood up'} · Esc stands up{game ? '' : ' · /checkers plays'}</p>
 {#if note}<p>{note}</p>{/if}
 <form onsubmit|preventDefault={say}>
   <input {@attach focus} bind:value={draft} placeholder="Enter says it, Esc stands up" />

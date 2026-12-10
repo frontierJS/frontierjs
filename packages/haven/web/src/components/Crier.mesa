@@ -19,15 +19,15 @@
 
   // The room's lines, which the scene holds; slot content gets no prop from it.
   var roomLines = $context.roomLines
-  const lines = () => roomLines?.rows ?? []
+  const lines = roomLines?.rows ?? []
 
   let names = {}
   const asked = new Set()
-  function askNames(ids) {
+  function askNames(ids, svc) {
     for (const id of ids) {
       if (asked.has(id)) continue
       asked.add(id)
-      members.service.get(id).then((row) => { names = { ...names, [id]: row.nick } }).catch(() => {})
+      svc.get(id).then((row) => { names = { ...names, [id]: row.nick } }).catch(() => {})
     }
   }
 
@@ -35,14 +35,14 @@
   let tick = 0
 
   /** The newest line the crier said within CRY_MS, newest first in the store. */
-  function cryOf(said, who) {
+  function cryOf(said, who, svc) {
     const now = Date.now()
     const fresh = (said ?? []).filter((l) => now - Date.parse(l.createdAt) < CRY_MS)
-    askNames(fresh.map((l) => l.memberId))
+    askNames(fresh.map((l) => l.memberId), svc)
     return fresh.find((l) => who[l.memberId] === CRIER) ?? null
   }
 
-  $: cry = (tick, cryOf(lines(), names))
+  $: cry = (tick, cryOf(lines, names, members.service))
   $: deadline = cry ? Date.parse(cry.createdAt) + CRY_MS : Infinity
   // `tick` is in the key: a timer that fires a millisecond early leaves the
   // deadline unchanged, and keyed on it alone the cry would never be cleared.

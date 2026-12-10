@@ -70,22 +70,30 @@ title: Decide
   let ruled   = []     // { id, question, pick, ruling, closed, state: 'writing' | 'done' } — this visit
   let pending = null   // { q, pick, why, section } — inside the undo window
 
-  const only = () => (page.query?.ids ?? '').split(',').map(s => s.trim()).filter(Boolean)
+  const idsOf = (raw) => (raw ?? '').split(',').map(s => s.trim()).filter(Boolean)
 
   // The walk's order — or `?ids=`'s — with what was skipped moved to the back
   // in the order it was skipped. A question being ruled or inside its undo
   // window is out.
-  function remaining() {
-    if (!queue) return []
-    const out   = new Set([...ruled.map(r => r.id), pending?.q.id].filter(Boolean))
-    const ids   = only()
-    const walk  = ids.length ? ids.map(id => queue.questions.find(q => q.id === id)).filter(Boolean) : queue.questions
+  function remainingOf(q0, done, held, later, ids) {
+    if (!q0) return []
+    const out   = new Set([...done.map(r => r.id), held?.q.id].filter(Boolean))
+    const walk  = ids.length ? ids.map(id => q0.questions.find(q => q.id === id)).filter(Boolean) : q0.questions
     const live  = walk.filter(q => !out.has(q.id))
-    const back  = new Set(skipped)
-    return [...live.filter(q => !back.has(q.id)), ...skipped.map(id => live.find(q => q.id === id)).filter(Boolean)]
+    const back  = new Set(later)
+    return [...live.filter(q => !back.has(q.id)), ...later.map(id => live.find(q => q.id === id)).filter(Boolean)]
   }
-  const current = () => remaining()[0] ?? null
-  const top     = () => current() ? [current()] : []
+  // A handler asks at the moment it runs, after its own writes; the template
+  // reads the values below, which re-run on what they name.
+  const remaining = () => remainingOf(queue, ruled, pending, skipped, idsOf(page.query?.ids))
+  const current   = () => remaining()[0] ?? null
+
+  // With no watch here a link from one `?ids=` list to another would keep
+  // walking the first.
+  $: page.query.ids
+  $: listed = idsOf(page.query?.ids)
+  $: left   = remainingOf(queue, ruled, pending, skipped, listed)
+  $: head   = left[0] ?? null
 
   const optionText = (q, letter) => q.options.find(o => o.letter === letter)?.text ?? ''
 
@@ -153,7 +161,7 @@ title: Decide
     arrived()
   }
 
-  const stamp = (side) => {
+  const stamp = (side, dx) => {
     const d = side === 'right' ? dx : -dx
     return d > 0 ? Math.min(1, d / 120) : 0
   }
@@ -308,7 +316,7 @@ title: Decide
     <a href="/atlas/" class="text-sm">← Atlas</a>
     {#if queue}
       <span class="text-sm text-muted" id="decide-count">
-        {#if only().length}<a href="/atlas/decide/" id="decide-all">your list</a> · {/if}{remaining().length} left{#if ruled.length} · {ruled.length} ruled{/if}{#if skipped.length} · {skipped.filter(id => remaining().some(q => q.id === id)).length} skipped{/if}
+        {#if listed.length}<a href="/atlas/decide/" id="decide-all">your list</a> · {/if}{left.length} left{#if ruled.length} · {ruled.length} ruled{/if}{#if skipped.length} · {skipped.filter(id => left.some(q => q.id === id)).length} skipped{/if}
       </span>
     {/if}
   </header>
@@ -336,12 +344,12 @@ title: Decide
       <article class="alert danger" id="screen-error"><div class="alert-content">{error}</div></article>
     {/if}
 
-    {#each top() as q (q.id)}
+    {#each head ? [head] : [] as q (q.id)}
       <article class="decide-card {dragging ? 'dragging' : ''} {flying ? 'flying' : ''}" id="decide-card" data-id={q.id}
                style:transform={dx ? `translateX(${dx}px) rotate(${dx / 30}deg)` : null}
                onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel}>
-        {#if q.recommend}<span class="pill success decide-stamp decide-stamp-right" style:opacity={stamp('right')}>{q.recommend.letter} ✓</span>{/if}
-        <span class="pill decide-stamp decide-stamp-left" style:opacity={stamp('left')}>Later</span>
+        {#if q.recommend}<span class="pill success decide-stamp decide-stamp-right" style:opacity={stamp('right', dx)}>{q.recommend.letter} ✓</span>{/if}
+        <span class="pill decide-stamp decide-stamp-left" style:opacity={stamp('left', dx)}>Later</span>
 
         <div class="cluster gap-xs">
           {#if q.paper}<Pill tone="info">{q.paper}</Pill>{/if}
@@ -438,7 +446,7 @@ title: Decide
     {/if}
   {/if}
 
-  {#if queue && (current() || pending)}
+  {#if queue && (head || pending)}
     <div class="decide-bar stack gap-xs" id="decide-bar">
       {#if pending}
         <div class="decide-undo" id="decide-undo">
@@ -448,11 +456,11 @@ title: Decide
         </div>
       {/if}
 
-      {#if current()}
+      {#if head}
         {#if asking}
           <form class="stack gap-xs" id="decide-reason" onsubmit={confirmWhy}>
             <label class="text-sm" for="decide-why">
-              Why <strong>{asking.letter}</strong>{current().recommend ? ` over ${current().recommend.letter}` : ''}?
+              Why <strong>{asking.letter}</strong>{head.recommend ? ` over ${head.recommend.letter}` : ''}?
               <span class="text-muted">It becomes the ruling's reason.</span>
             </label>
             <textarea class="field" rows="3" id="decide-why" value={why} oninput={(e) => why = e.target.value}></textarea>
@@ -464,13 +472,13 @@ title: Decide
         {:else}
           <div class="decide-actions" id="decide-actions">
             <Button treatment="ghost" id="decide-skip" onclick={skip}>Skip</Button>
-            {#each current().options.filter(o => o.letter !== current().recommend?.letter) as o (o.letter)}
+            {#each head.options.filter(o => o.letter !== head.recommend?.letter) as o (o.letter)}
               <Button treatment="outlined" data-letter={o.letter} onclick={() => press(o.letter)}>{o.letter}</Button>
             {/each}
-            {#if current().recommend}
-              <Button tone="success" id="decide-accept" data-letter={current().recommend.letter}
-                      onclick={() => rule(current(), current().recommend.letter)}>
-                {current().recommend.letter} · Recommended
+            {#if head.recommend}
+              <Button tone="success" id="decide-accept" data-letter={head.recommend.letter}
+                      onclick={() => rule(head, head.recommend.letter)}>
+                {head.recommend.letter} · Recommended
               </Button>
             {/if}
           </div>

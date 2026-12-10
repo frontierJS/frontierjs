@@ -60,8 +60,6 @@ title: Inventory
   // not rows of any table, so there is nothing for a tether to hold or for a
   // channel to push. They are re-asked after every write on this screen.
   const ledgerList = inventoryMovements.tethered({ state: 'local', directives: { limit: 40, orderBy: '-id' } })
-  const ledger     = () => ledgerList.rows
-
   let levels      = []
   let holdMinutes = 0
   let loading     = true
@@ -105,7 +103,10 @@ title: Inventory
   // so the first pass through this component is usually signed OUT even for an
   // administrator — loading on import alone would leave the screen saying
   // "administrators only" to an administrator until they navigated away.
-  $: { if (session.level >= 5) load() }
+  // Only the level: a trigger on the ledger's error would reload on every
+  // failure. A watch does not run at mount, so a page opened signed in loads there.
+  $: session.level, () => { if (session.level >= 5) load() }
+  $.onMount(() => { if (session.level >= 5) load() })
 
   // ── What the tables show ────────────────────────────────────────────────
 
@@ -155,9 +156,8 @@ title: Inventory
   // Every variant, not a page: a picker that stopped at the server's page max
   // would leave a SKU unreceivable with nothing said.
   const variantList = productVariants.tethered({ state: 'local', all: true, directives: { orderBy: 'sku' } })
-  const variantRows = () => variantList.rows
 
-  $: variantOptions = variantRows().map(v => ({ value: v.id, label: v.sku }))
+  $: variantOptions = variantList.rows.map(v => ({ value: v.id, label: v.sku }))
 
   let rcVariant   = null
   let rcQuantity  = 1
@@ -327,7 +327,7 @@ title: Inventory
   <SectionHeader title="Movements" level={2}
                  sub="append-only — update and delete are gated at 9, which nothing passes" />
 
-  <Table columns={ledgerColumns} rows={ledger()} striped compact emptyText="Nothing has moved yet">
+  <Table columns={ledgerColumns} rows={ledgerList.rows} striped compact emptyText="Nothing has moved yet">
     {#snippet row(m)}
       <tr class="movement" data-kind={m.kind}>
         <td class="text-sm text-muted">{new Date(m.createdAt).toLocaleString()}</td>

@@ -6,7 +6,6 @@ title: Leads
   import { session } from '../../session.js'
 
   const list = leads.tethered()
-  const rows = () => list.rows
 
   $: session.level
 
@@ -54,7 +53,7 @@ title: Leads
       </tr>
     </thead>
     <tbody>
-      {#each rows() as lead}
+      {#each list.rows as lead}
         <tr>
           <td>{lead.name}</td>
           <td>{lead.email}</td>

@@ -60,15 +60,15 @@
   const tallyOf = ({ encoding, length, count }) =>
     `${length} ${encoding === 'UCS-2' ? 'characters' : 'septets'} · ${count} ${count === 1 ? 'segment' : 'segments'} · ${encoding}`
 
-  const render = (source, mode) => {
+  const render = (source, mode, fields, data) => {
     const s = source ?? ''
     if (fields) return fields.fill(s, data ?? fields.example(), { mode })
     return fill(s, data ?? {}, { mode })
   }
 
-  $: html = channel === 'sms' ? '' : render(body, 'html')
-  $: plain = channel === 'sms' ? render(body, 'text') : channel === 'email' ? render(text, 'text') : ''
-  $: head = channel === 'email' ? render(subject, 'text') : ''
+  $: html = channel === 'sms' ? '' : render(body, 'html', fields, data)
+  $: plain = channel === 'sms' ? render(body, 'text', fields, data) : channel === 'email' ? render(text, 'text', fields, data) : ''
+  $: head = channel === 'email' ? render(subject, 'text', fields, data) : ''
   // One string: mesa trims the whitespace a markup line break leaves beside an
   // expression, so a count laid out across the template loses its spaces.
   $: tally = channel === 'sms' ? tallyOf(segmentsOf(plain)) : ''

@@ -124,9 +124,9 @@ title: Server
 
   // What the reminder says for a failing control: the fix, the machine and the
   // control id, so the note still reads on its own in an email a day later.
-  const postureNote = (c) => c.id === 'patch.reboot-pending'
-    ? `Reboot ${server.name} (${c.id})`
-    : `${c.fix || c.message} — ${server.name} (${c.id})`
+  const postureNote = (c, serverName) => c.id === 'patch.reboot-pending'
+    ? `Reboot ${serverName} (${c.id})`
+    : `${c.fix || c.message} — ${serverName} (${c.id})`
   async function loadPosture() {
     try {
       posture = await serverPostures.service.invoke('latest', page.params.id)
@@ -974,7 +974,7 @@ title: Server
               <td><span class="badge {POSTURE_TONE[String(c.ok)]}">{c.ok === true ? 'pass' : c.ok === false ? 'fail' : 'unknown'}</span></td>
               <td><code>{c.id}</code></td>
               <td class="text-sm">{c.message}{#if c.fix}<br><strong>Fix:</strong> {c.fix}{/if}
-                {#if c.ok === false}<br><RemindMe subjectType="Server" subjectId={server.id} note={postureNote(c)} />{/if}</td>
+                {#if c.ok === false}<br><RemindMe subjectType="Server" subjectId={server.id} note={postureNote(c, server.name)} />{/if}</td>
             </tr>
           {/each}
         </tbody>

@@ -75,8 +75,10 @@ const sessionLine = (o) => `  ${o.sessionImport ?? SIERRA_SESSION}\n`
 function moveScript(o, error) {
   return `
   // The moves this row's state allows, as the schema's @@transitions declares
-  // them -- a model with no machine answers none and draws nothing.
-  const movesOf = (rec) => ${o.res}.transitions(rec, session.level).filter(t => !t.system)
+  // them -- a model with no machine answers none and draws nothing. The level
+  // is passed in, not read here: a binding re-runs only on what its own text
+  // names, so a sign-in that changes the level redraws the buttons.
+  const movesOf = (rec, level) => ${o.res}.transitions(rec, level).filter(t => !t.system)
 
   let moving = null
 
@@ -91,7 +93,7 @@ function moveScript(o, error) {
 `
 }
 
-const moveButtons = (indent, row, busy) => `{#each movesOf(${row}) as t (t.name)}
+const moveButtons = (indent, row, busy) => `{#each movesOf(${row}, session.level) as t (t.name)}
 ${indent}  <Button
 ${indent}    treatment="outlined"
 ${indent}    size="sm"
@@ -475,9 +477,9 @@ ${idFieldLine(o.res)}${watch}
   // row.loaded is the read FINISHED, whatever it found. Without it the spinner
   // is drawn from record == null, which cannot tell "still loading" from "the
   // read came back with nothing" — so a row that does not exist, and one this
-  // caller may not read, both spin forever with nothing said. row.error() says
+  // caller may not read, both spin forever with nothing said. row.error says
   // which: 404 is a row that is not there, 403 a refusal, 0 no answer.
-  $: { if (row.loaded && !row.value) failed = whyMissing(row.error()?.status) }
+  $: { if (row.loaded && !row.value) failed = whyMissing(row.error?.status) }
 
   function whyMissing(code) {
     return code === 404 ? id + ' was not found.'
@@ -489,7 +491,7 @@ ${idFieldLine(o.res)}${watch}
   // (\`@@label\`, or a conventional \`name\`/\`title\`), once the row is here. The
   // id until then, and where the model names no column — a uuid in the
   // heading is the id a person cannot read back.
-  const nameOf = (rec) => (rec && ${o.res}.labelSource !== 'fallback' && rec[${o.res}.labelField]) || null
+  const name = (record && ${o.res}.labelSource !== 'fallback' && record[${o.res}.labelField]) || null
 
   // What the FORM cannot show, which is most of what a person opens a record
   // to read: a computed total, a generated name, a system timestamp, the
@@ -522,7 +524,7 @@ ${moveScript(o, 'failed')}${kids.script}
 ${SC}
 
 <div class="container narrow">
-<SectionHeader title={nameOf(record) ?? '${o.heading} ' + id} level={1}>
+<SectionHeader title={name ?? '${o.heading} ' + id} level={1}>
   {#snippet action()}
     <Button treatment="ghost" href="${o.basePath}">${o.backLabel}</Button>
   {/snippet}
@@ -541,7 +543,7 @@ ${o.gate ? gateNotice(o.res, 'patch') : ''}{#if record && facts.length}
   </div>
 {/if}
 
-{#if record && movesOf(record).length}
+{#if record && movesOf(record, session.level).length}
   <p class="cluster">
     ${moveButtons('    ', 'record', 'moving != null')}
   </p>
@@ -566,7 +568,7 @@ ${kids.markup}{#if record}
         <Button type="submit">${o.submitLabel}</Button>
       {/if}
       {#if ${o.res}.offers('remove')}
-        <ConfirmationPopover title={'Delete ' + (nameOf(record) ?? id) + '?'}
+        <ConfirmationPopover title={'Delete ' + (name ?? id) + '?'}
                              confirmLabel="${o.deleteLabel}" onconfirm={remove}>
           {#snippet trigger()}
             <Button tone="danger" treatment="outlined" loading={deleting}>${o.deleteLabel}</Button>

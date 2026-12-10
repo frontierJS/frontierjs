@@ -46,8 +46,11 @@ export async function run(t) {
   t.is(kinds, 'block,effect', 'doubled is read by the render and by the $: block')
   const render = graph.doubled.dependents.find((d) => d.kind === 'block')
   t.is(render.componentId, comp, 'and each node names the component it lives in')
-  t.is(graph.seen.dependents.some((d) => d.nodeId === render.nodeId), true,
-    'the same render reads seen, and it is the same node id from both sides')
+  // Each live binding has its own render (declared reactivity, step 1.3), so
+  // the click re-runs the text it changed and not its neighbor's.
+  const seenRender = graph.seen.dependents.find((d) => d.kind === 'block')
+  t.is(seenRender?.componentId === comp && seenRender.nodeId !== render.nodeId, true,
+    'seen is read by a render of its own in the same component, not by the doubled one')
 
   const before = await t.evaluate(`return window.__MESA_DEV__._runs.length;`)
 
@@ -55,15 +58,16 @@ export async function run(t) {
   await t.eventually(`document.querySelector('#doubled').textContent`, '2', 'the derivation rendered')
   await t.eventually(`document.querySelector('#seen').textContent`, '2', 'and the effect wrote seen')
 
-  const runs = await t.evaluate(
-    `return { v: window.__MESA_DEV__._runs.slice(${before}).filter((r) => r.nodeId === ${render.nodeId}) };`
-  ).then((r) => r.v)
-  const chains = runs.map((r) => r.cause.map((c) => c.write ? `write ${c.name}=${c.value}` : `${c.kind} ${c.name ?? ''}`.trim()))
+  const chainsOf = (nodeId) => t.evaluate(
+    `return { v: window.__MESA_DEV__._runs.slice(${before}).filter((r) => r.nodeId === ${nodeId}) };`
+  ).then((r) => r.v.map((run) => run.cause.map((c) => c.write ? `write ${c.name}=${c.value}` : `${c.kind} ${c.name ?? ''}`.trim()).join(' <- ')))
+  const doubledChains = await chainsOf(render.nodeId)
+  const seenChains = await chainsOf(seenRender.nodeId)
 
-  t.is(chains.some((c) => c.join(' <- ') === 'derived doubled <- write count=1'), true,
-    'one run of the render names its cause: doubled, woken by the write to count')
-  t.is(chains.some((c) => c.join(' <- ') === 'write seen=2 <- effect <- derived doubled <- write count=1'), true,
-    'and one names the chain through the effect that wrote seen, back to the same click')
+  t.is(doubledChains.join(' | '), 'derived doubled <- write count=1',
+    'the doubled render ran once, and names its cause: doubled, woken by the write to count')
+  t.is(seenChains.join(' | '), 'write seen=2 <- effect <- derived doubled <- write count=1',
+    'the seen render ran once, and names the chain through the effect that wrote seen, back to the same click')
 
   const why = await t.evaluate(`return window.__MESA_DEV__.why(${render.nodeId});`)
   t.is(why?.nodeId, render.nodeId, 'why() answers that node\'s latest run')

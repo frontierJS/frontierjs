@@ -16,7 +16,7 @@ title: Drafts
   const lists = getLists()
   $: people = lists.people.rows
   $: rows = liveDrafts(lists.drafts.rows).slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-  const where = (d) => channelLabel(lists.channels.rows.find(c => c.externalId === d.channelExternalId), people, me()) || '…'
+  const where = (d, channels, people) => channelLabel(channels.find(c => c.externalId === d.channelExternalId), people, me()) || '…'
   const href = (d) => d.rootExternalId ? threadHref({ channelExternalId: d.channelExternalId, externalId: d.rootExternalId }) : `/messages/${d.channelExternalId}/`
   const flat = (s, n = 240) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 
@@ -61,7 +61,7 @@ title: Drafts
   {#each rows as d (d.externalId)}
     <article class="card draft-row stack gap-xs" data-draft-row={d.externalId}>
       <div class="cluster gap-xs text-sm text-muted">
-        <span class="draft-where" data-draft-where>{where(d)}</span>
+        <span class="draft-where" data-draft-where>{where(d, lists.channels.rows, people)}</span>
         {#if d.rootExternalId}<span>· in a thread</span>{/if}
         <span>· {ago(d.updatedAt)}</span>
       </div>

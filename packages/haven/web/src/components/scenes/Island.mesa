@@ -41,8 +41,8 @@
     const rows = [...Array(INSIDE.h)].map((_, dy) => [...Array(INSIDE.w)].map((_, dx) => ground(INSIDE.x + dx, INSIDE.y + dy) === kind ? ch : ' ').join(''))
     return piece(name, rows.join('\n'), rows.map((r) => r.replaceAll(ch, key)).join('\n'), options)
   }
-  const sea   = block('sea', 'sea', '~', 'b')
-  const beach = block('beach', 'beach', '.', 's', { floor: true })
+  var sea   = block('sea', 'sea', '~', 'b')
+  var beach = block('beach', 'beach', '.', 's', { floor: true })
 
   const jetty = deck('jetty', JETTY.w, JETTY.h)
 
