@@ -62,6 +62,7 @@
         "@frontierjs/conduit": "workspace:*",
         "@frontierjs/conduit-digitalocean": "workspace:*",
         "@frontierjs/conduit-github": "workspace:*",
+        "@frontierjs/conduit-hetzner": "workspace:*",
         "@frontierjs/conduit-s3": "workspace:*",
         "@frontierjs/css": "workspace:*",
         "@frontierjs/junction": "workspace:*",

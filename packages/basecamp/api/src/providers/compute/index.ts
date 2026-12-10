@@ -17,7 +17,7 @@
 // else's machines (`FJS-1020`). `targetFor` is the one place the string is
 // built and every caller goes through it.
 
-import type { TargetDescriptor } from '@frontierjs/conduit'
+import type { ConduitError, ConduitRequest, ConduitResult, TargetDescriptor } from '@frontierjs/conduit'
 import type { BackupPolicy, ComputeProvider, ProviderKind } from '#db/schema.d.ts'
 import { digitalOcean }          from './digitalocean.ts'
 import { hetzner }               from './hetzner.ts'
@@ -299,6 +299,18 @@ export type AccountSend = (req: {
   headers?: Record<string, string>
   error?:  { kind: string; message?: string }
 }>
+
+/** An account send as a conduit connector reads it. The connector reads
+ *  conduit's result where an account send answers the status and headers
+ *  beside the body; on a refusal the body is the vendor's own, which is where
+ *  the connector reads its sentence from, so the sentence is the connector's. */
+export const viaAccount = (send: AccountSend) => async <T>(req: Omit<ConduitRequest, 'target'>): Promise<ConduitResult<T>> => {
+  const res = await send(req as Parameters<AccountSend>[0])
+  const meta = { status: res.status, headers: res.headers ?? {} }
+  if (!res.error) return { data: res.data, error: null, meta } as never
+  const error = res.error as { kind: string; message?: string; retryable?: boolean; raw?: unknown }
+  return { data: null, meta, error: { ...error, message: error.message ?? '', retryable: error.retryable ?? false, raw: error.raw ?? res.data } as ConduitError } as never
+}
 
 /**
  * One cloud's dialect. Everything vendor-specific is behind this and nothing

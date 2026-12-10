@@ -205,8 +205,9 @@ api/src/  app.ts (builds the app, never starts it) · services/ ·
           ACCOUNT — a `providerKey` Secret that compute/accounts.ts registers
           as `provider:<kind>:<secretId>` through `accountConnectorFor`
           (`FJS-D558`); a *-sink.ts beside each connector is its stand-in,
-          except compute/digitalocean.ts, basecamp's policy over
-          `@frontierjs/conduit-digitalocean`, whose sink is that package's.
+          except compute/digitalocean.ts and compute/hetzner.ts, basecamp's
+          policy over `@frontierjs/conduit-digitalocean` and
+          `@frontierjs/conduit-hetzner`, whose sinks are those packages'.
           source/github.ts writes an App's deploy key and push hook to its
           repository with a fine-grained token (`FJS-D1571`), each write
           repeatable, and reads its Dockerfile (`FJS-D1573`) — the token is

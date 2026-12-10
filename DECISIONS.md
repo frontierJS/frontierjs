@@ -35,6 +35,10 @@ CI runs the same engine.
 
 ## Naming & vocabulary
 
+### <a id="fjs-d2515"></a>2026-12-10 · `FJS-D2515` — Five shared export names are the compute connectors' contract, kept: `backups`, `powerOff`, `setBackups`, `sshKey` and `unheldBackups` in `@frontierjs/conduit-digitalocean` beside `@frontierjs/conduit-hetzner`
+
+The `FJS-D2278` ratchet refused them when `FJS-D2429`'s swap lifted basecamp's compute dialect into the two connectors. Each name is one method of basecamp's `ComputeConnector`, both adapters call the two packages in the same shape, and the pair already shares `catalog`, `machine`, `create`, `destroy`, `list` and `verify` the same way, so a reader never meets two meanings. Prefixing Hetzner's copies was the alternative, and would have given one contract two spellings. Picked by the owner in session, as recommended.
+
 ### <a id="fjs-d2497"></a>2026-12-06 · `FJS-D2497` — Q15 — The parked drivers in the catalog's `database` row — Keep both values and label each one parked (`FJS-D936`) wherever the catalog prints them, so `explain` and the editor steer a new schema to sqlite. `example/db/schema.lite` still declares `driver trail` until `FJS-2912` gives a fleet-wide SQLite trail a spelling; C keeps the catalog agreeing with it.
 
 Asked in [`IDEAS/vocabulary-ledger.md`](IDEAS/vocabulary-ledger.md) § Open questions. **C** was picked over **A** (drop them from the values list, so the catalog offers only what an app may declare), **B** (keep the list a mirror of what the parser accepts).

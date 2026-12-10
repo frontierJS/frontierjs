@@ -44,7 +44,7 @@ import { GatePlugin }    from '@frontierjs/litestone'
 import { basecampGateLevel }       from '../src/core/gate.ts'
 import { buildBasecampApp }        from '../src/app.ts'
 import { startDoSink } from '@frontierjs/conduit-digitalocean/sink'
-import { startHzSink, hzSinkHoldBackups, hzSinkSettleBackups, hzBoot, HZ_CREATED } from '../src/providers/compute/hetzner-sink.ts'
+import { startHzSink } from '@frontierjs/conduit-hetzner/sink'
 import { connectorFor, targetFor, markFor, fleetMark, priceIn, backupCost } from '../src/providers/compute/index.ts'
 import { registerAccount, sendVia } from '../src/providers/compute/accounts.ts'
 import type { ComputeProvider }    from '../../db/schema.d.ts'
@@ -60,7 +60,7 @@ const MIGRATIONS = join(import.meta.dir, '..', '..', 'db', 'migrations')
 const ENC_KEY    = '0'.repeat(64)
 const sink       = startDoSink()
 const SINK       = `http://localhost:${sink.port}`
-const hzSink     = startHzSink(0)
+const hzSink     = startHzSink()
 const HZ_SINK    = `http://localhost:${hzSink.port}`
 /** The stand-in's token, which is 64 characters and carries no prefix — DO's
  *  starts `dop_v1_` and Hetzner's does not, which is itself a difference a
@@ -2166,7 +2166,7 @@ describe('the Hetzner dialect', () => {
     // be chosen here — and whichever was chosen is the figure quoted on the
     // wizard's cost line and copied onto `Server.plan`.
     const cat = await catalogOf([{
-      name: 'cpx11', description: 'CPX 11', cores: 2, memory: 2, disk: 40,
+      name: 'cpx11', architecture: 'x86', description: 'CPX 11', cores: 2, memory: 2, disk: 40,
       prices: [
         { location: 'nbg1', price_monthly: priceRow(4.35) },
         { location: 'hel1', price_monthly: priceRow(4.85) },
@@ -2181,7 +2181,7 @@ describe('the Hetzner dialect', () => {
     // and gross differ by the account's own VAT, so a connector reading the
     // wrong one is off by nineteen percent and still looks like a price.
     const cat = await catalogOf([{
-      name: 'cpx11', cores: 2, memory: 2, disk: 40,
+      name: 'cpx11', architecture: 'x86', cores: 2, memory: 2, disk: 40,
       prices: [{ location: 'nbg1', price_monthly: { net: '4.3500000000', gross: '5.1765000000' } }],
     }])
     expect(cat.sizes[0].prices.nbg1).toBe(518)   // gross
@@ -2194,7 +2194,7 @@ describe('the Hetzner dialect', () => {
     // that the CODE travels, so a screen dividing by a hundred is dividing by
     // the euro’s exponent and not by a constant that happens to match.
     const cat = await catalogOf([{
-      name: 'cax11', cores: 2, memory: 1.9, disk: 40,
+      name: 'cax11', architecture: 'arm', cores: 2, memory: 1.9, disk: 40,
       prices: [{ location: 'fsn1', price_monthly: priceRow(3.79) }],
     }])
     expect(cat.sizes[0].currency).toBe('EUR')
@@ -2206,7 +2206,7 @@ describe('the Hetzner dialect', () => {
     // would carry 1.9 MB into a picker rendering `0 GB`, which is a size nobody
     // would choose and nothing would report as broken.
     const cat = await catalogOf([{
-      name: 'cax11', cores: 2, memory: 1.9, disk: 40,
+      name: 'cax11', architecture: 'arm', cores: 2, memory: 1.9, disk: 40,
       prices: [{ location: 'fsn1', price_monthly: priceRow(3.79) }],
     }])
     expect(cat.sizes[0].memoryMb).toBe(1946)
@@ -2217,11 +2217,23 @@ describe('the Hetzner dialect', () => {
     // The keys of `prices` are the availability list, so a type with an empty
     // one is a size the picker would offer and the cost line could not fill.
     const cat = await catalogOf([
-      { name: 'ghost', cores: 1, memory: 1, disk: 20, prices: [] },
-      { name: 'cpx11', cores: 2, memory: 2, disk: 40,
+      { name: 'ghost', architecture: 'x86', cores: 1, memory: 1, disk: 20, prices: [] },
+      { name: 'cpx11', architecture: 'x86', cores: 2, memory: 2, disk: 40,
         prices: [{ location: 'nbg1', price_monthly: priceRow(4.35) }] },
     ])
     expect(cat.sizes.map((s: any) => s.slug)).toEqual(['cpx11'])
+  })
+
+  test('an architecture the connector does not know is not offered, never read as x86', async () => {
+    // An amd64 image on a box of another architecture does not run, so a size
+    // with a word nobody has seen is refused rather than defaulted.
+    const cat = await catalogOf([
+      { name: 'rx11', architecture: 'riscv', cores: 2, memory: 2, disk: 40,
+        prices: [{ location: 'fsn1', price_monthly: priceRow(2.99) }] },
+      { name: 'cax11', architecture: 'arm', cores: 2, memory: 4, disk: 40,
+        prices: [{ location: 'fsn1', price_monthly: priceRow(3.79) }] },
+    ])
+    expect(cat.sizes.map((s: any) => [s.slug, s.arch])).toEqual([['cax11', 'arm']])
   })
 
   test('a location is a region, and every one Hetzner lists is available', async () => {
@@ -2377,9 +2389,9 @@ describe('the Hetzner dialect', () => {
 
   test('a 403 on a write is a Read token, Hetzner having no finer scope to name', async () => {
     await expect(hetzner.setBackups(async (req: any) => req.method === 'POST'
-      ? { data: { error: { code: 'forbidden', message: 'insufficient permissions' } }, status: 403, error: { kind: 'client_error' } }
+      ? { data: { error: { code: 'forbidden', message: 'insufficient permissions' } }, status: 403, error: { kind: 'auth_failed' } }
       : { data: { server: { id: 9, backup_window: null } }, status: 200 },
-      '9', { plan: 'daily', hour: null })).rejects.toThrow(/refused enable_backup.*403.*needs Read & Write/)
+      '9', { plan: 'daily', hour: null })).rejects.toThrow(/^Hetzner: auth_failed \(forbidden\) — insufficient permissions; the token needs Read & Write$/)
   })
 })
 
@@ -2410,12 +2422,11 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
     // `MachineSpec` carrying a flat list of tag strings could not be written
     // here at all — which is why the caller states a mark and each connector
     // states the spelling.
-    const { resetHzSink, HZ_CREATED } = await import('../src/providers/compute/hetzner-sink.ts')
-    resetHzSink()
+    hzSink.reset()
     const send = sendVia(app, await registerAtHz(hzAccount))
 
     await hetzner.create(send, hzSpec({ mark: markFor('hz-xyz') }))
-    expect((HZ_CREATED[0] as any).labels).toEqual({ basecamp: '', 'basecamp.server': 'hz-xyz' })
+    expect((hzSink.created[0] as any).labels).toEqual({ basecamp: '', 'basecamp.server': 'hz-xyz' })
 
     // The negative control, and it is the vendor's own refusal rather than
     // this repo's opinion of it: the stand-in applies Hetzner's key grammar,
@@ -2427,8 +2438,7 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
   })
 
   test('the mark comes back OUT, so an orphan at Hetzner names itself too', async () => {
-    const { resetHzSink } = await import('../src/providers/compute/hetzner-sink.ts')
-    resetHzSink()
+    hzSink.reset()
     const send = sendVia(app, await registerAtHz(hzAccount))
     const made = await hetzner.create(send, hzSpec({ mark: markFor('hz-round') }))
 
@@ -2442,8 +2452,7 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
     // Hetzner's selector grammar, which is not DO's exact-match tag filter —
     // and the two questions have to stay different: a sweep has no id, which is
     // the whole reason it is a list.
-    const { resetHzSink } = await import('../src/providers/compute/hetzner-sink.ts')
-    resetHzSink()
+    hzSink.reset()
     const send = sendVia(app, await registerAtHz(hzAccount))
     await hetzner.create(send, hzSpec({ mark: markFor('hz-one') }))
     await hetzner.create(send, hzSpec({ name: 'hz-web-02', mark: markFor('hz-two') }))
@@ -2458,7 +2467,7 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
   test('a create names a type the location does not sell and is refused BY THE VENDOR', async () => {
     const send = sendVia(app, await registerAtHz(hzAccount))
     await expect(hetzner.create(send, hzSpec({ size: 'cax11', region: 'nbg1' })))
-      .rejects.toThrow(/refused the create/)
+      .rejects.toThrow(/^Hetzner: refused \(invalid_input\) — server type cax11 is not available in nbg1$/)
     // Paired with the same call one location over, which the vendor accepts.
     await expect(hetzner.create(send, hzSpec({ size: 'cax11', region: 'fsn1' })))
       .resolves.toMatchObject({ providerServerId: expect.any(String) })
@@ -2473,8 +2482,7 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
   test('a destroy answers 200 WITH A BODY, where DigitalOcean answers 204 with none', async () => {
     // A connector reading a body unconditionally works against one vendor and
     // throws against the other, and neither dialect tier can see it.
-    const { resetHzSink } = await import('../src/providers/compute/hetzner-sink.ts')
-    resetHzSink()
+    hzSink.reset()
     const send = sendVia(app, await registerAtHz(hzAccount))
     const made = await hetzner.create(send, hzSpec())
 
@@ -2533,8 +2541,8 @@ describe('two clouds, one vocabulary', () => {
       region: 'nbg1', size: 'cpx11', image: 'ubuntu-24.04', currency: 'EUR',
       // Hetzner picks the window, so the policy names no hour.
       backupPolicy: { plan: 'daily' as const, hour: null },
-      hold: hzSinkHoldBackups, settle: hzSinkSettleBackups, boot: hzBoot, created: HZ_CREATED,
-      reset: async () => (await import('../src/providers/compute/hetzner-sink.ts')).resetHzSink() },
+      hold: hzSink.holdBackups, settle: hzSink.settleBackups, boot: hzSink.boot, created: hzSink.created,
+      reset: async () => hzSink.reset() },
   ]
 
   for (const c of clouds()) {

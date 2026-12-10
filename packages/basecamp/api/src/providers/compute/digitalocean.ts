@@ -14,19 +14,8 @@
 
 import * as dO from '@frontierjs/conduit-digitalocean'
 import { env } from '../../core/env.ts'
-import { FLEET } from './index.ts'
+import { FLEET, viaAccount } from './index.ts'
 import type { AccountSend, ComputeConnector, ComputeMachine, MachineMark, ReservedIp, ReservedIps } from './index.ts'
-
-/** The connector reads conduit's result; an account send answers the status
- *  and headers beside the body. On a refusal the body is the vendor's
- *  `{ id, message }`, which is where the connector reads its sentence from. */
-const viaAccount = (send: AccountSend): dO.Send => async req => {
-  const res = await send(req as Parameters<AccountSend>[0])
-  const meta = { status: res.status, headers: res.headers ?? {} }
-  if (!res.error) return { data: res.data, error: null, meta } as never
-  const error = res.error as { kind: string; message?: string; retryable?: boolean; raw?: unknown }
-  return { data: null, meta, error: { ...error, message: error.message ?? '', retryable: error.retryable ?? false, raw: error.raw ?? res.data } } as never
-}
 
 // ─── DO's spelling of a mark ─────────────────────────────────────────────
 // Flat tag strings, which is what DO takes. The colon is legal here and is not
