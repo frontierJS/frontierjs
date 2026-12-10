@@ -66,20 +66,50 @@ const HANDLE_SOURCE = /^@frontierjs\/sierra(\/|$)|\.mesa$/
  * Whether a `const` or `var` initializer may hold a handle: a call's result
  * (`presence()`, `resource()`), a path through another handle, or an object
  * with a getter. A literal or a path through a plain import holds none, so a
- * path through it never fires.
+ * path through it never fires. Nor does a call to a component's own function
+ * whose every return is a plain object literal (`FJS-D2516`): `plainCall`
+ * names those, and without it a `var RAIL = box(rail)` asked every helper
+ * reading `RAIL.w` to pass a path that cannot change.
  */
-function holdsHandle(n, isHandle) {
+function holdsHandle(n, isHandle, plainCall = () => false) {
   if (!n) return false
+  const holds = (x) => holdsHandle(x, isHandle, plainCall)
   switch (n.type) {
-    case 'CallExpression': case 'NewExpression': case 'AwaitExpression': case 'TaggedTemplateExpression': return true
-    case 'ChainExpression': return holdsHandle(n.expression, isHandle)
-    case 'ConditionalExpression': return holdsHandle(n.consequent, isHandle) || holdsHandle(n.alternate, isHandle)
-    case 'LogicalExpression': return holdsHandle(n.left, isHandle) || holdsHandle(n.right, isHandle)
+    case 'CallExpression': return !plainCall(n)
+    case 'NewExpression': case 'AwaitExpression': case 'TaggedTemplateExpression': return true
+    case 'ChainExpression': return holds(n.expression)
+    case 'ConditionalExpression': return holds(n.consequent) || holds(n.alternate)
+    case 'LogicalExpression': return holds(n.left) || holds(n.right)
     case 'Identifier': return isHandle(n.name)
-    case 'MemberExpression': { const sp = staticPath(n); return sp ? isHandle(sp.root) : holdsHandle(n.object, isHandle) }
+    case 'MemberExpression': { const sp = staticPath(n); return sp ? isHandle(sp.root) : holds(n.object) }
     case 'ObjectExpression': return n.properties.some((p) => p.kind === 'get')
     default: return false
   }
+}
+
+/**
+ * Whether every value a function returns is an object literal with no getter,
+ * setter or method, so what it builds holds no handle. A function with no
+ * `return`, a bare `return`, or any other returned expression may hand one
+ * back. A function literal inside the body is its own function, not searched.
+ */
+function returnsPlainObject(fn) {
+  const plain = (e) => e?.type === 'ObjectExpression' &&
+    e.properties.every((p) => p.type === 'SpreadElement' || (p.kind === 'init' && !p.method && !isFunction(p.value)))
+  if (fn.type === 'ArrowFunctionExpression' && fn.expression) return plain(fn.body)
+  const returns = []
+  const visit = (n) => {
+    if (!n || typeof n.type !== 'string' || (n !== fn && (isFunction(n) || n.type === 'ClassDeclaration' || n.type === 'ClassExpression'))) return
+    if (n.type === 'ReturnStatement') returns.push(n.argument)
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach(visit)
+      else if (c && typeof c.type === 'string') visit(c)
+    }
+  }
+  visit(fn.body)
+  return returns.length > 0 && returns.every(plain)
 }
 
 /**
@@ -507,14 +537,25 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
     const d = s.type === 'ExportNamedDeclaration' ? s.declaration : s
     if (d?.type === 'FunctionDeclaration' && d.id) { kinds.set(d.id.name, 'function'); functions.set(d.id.name, d) }
   }
+  // A helper declared below the `var` that calls it is not in `functions` yet
+  // when the loop reaches that `var`, so the lookup also reads `vars`.
+  const localFunction = (name) => functions.get(name) ?? (vars[name] && !vars[name].isProp && vars[name].kind !== 'let' && isFunction(init(vars[name])) ? init(vars[name]) : null)
+  const plainCall = (call) => {
+    if (call.callee.type !== 'Identifier' || call.optional) return false
+    const fn = localFunction(call.callee.name)
+    return !!fn && !fn.async && !fn.generator && returnsPlainObject(fn)
+  }
   for (const v of Object.values(vars)) {
     // An `export var` is a prop read once, at mount: a snapshot, as any `var`.
     if (v.isProp) { kinds.set(v.name, v.kind === 'var' ? 'var' : 'prop'); continue }
     if (v.kind === 'let') { kinds.set(v.name, 'let'); continue }
+    // A `var` from `$context` is emitted as a snapshot taken at mount, so its
+    // reads are the one-time read any `var` is (`FJS-D2516`).
+    if (v.isContextConsume && v.kind === 'var') { kinds.set(v.name, 'var'); continue }
     if (v.isContextConsume || v.isAsync) { kinds.set(v.name, 'let'); continue }
     if (isFunction(init(v))) { kinds.set(v.name, 'function'); functions.set(v.name, init(v)); continue }
     kinds.set(v.name, v.kind === 'var' ? 'var' : 'const')
-    if (holdsHandle(init(v), isHandle)) handles.add(v.name)
+    if (holdsHandle(init(v), isHandle, plainCall)) handles.add(v.name)
     if (v.kind === 'const') consts.push(v)
   }
   const scope = makeScope({ kinds, watched, readable, handles, functions, initOf: init, fallback: templateNames ? 'global' : 'template' })

@@ -666,6 +666,29 @@ describe('a local helper’s unnamed read is warned (step 2.1, FJS-D2376)', () =
     expect(await warned(s(script('var [first] = [load().name]'), '<p>{first}</p>'))).toEqual([])
   })
 
+  // Only a possible handle may be a trigger (FJS-D2516).
+  const placed = (decl, read) => s(`let items = []\n${decl}\nfunction rows(list) { return list.map((x) => x + ${read}) }`, '{#each rows(items) as r}<p>{r}</p>{/each}')
+
+  it('is silent on a var holding what a local function builds as a plain object literal (Q20)', async () => {
+    expect(await warned(placed(`function box(v) { const w = v * 2; return { x: v, w } }\nvar RAIL = box(1)`, 'RAIL.w'))).toEqual([])
+    expect(await warned(placed(`var RAIL = box(1)\nconst box = (v) => ({ x: v })`, 'RAIL.x'))).toEqual([])
+  })
+
+  it('still warns a var whose local function returns a getter, and one holding an imported handle (Q20, 3.1)', async () => {
+    const getter = await warned(placed(`function box(v) { return { get x() { return v } } }\nvar RAIL = box(1)`, 'RAIL.x'))
+    expect(getter).toEqual([`{rows(items)} will not re-run when 'RAIL.x' changes: 'rows' reads 'RAIL.x', and a function's body is not tracked. Pass 'RAIL.x' to 'rows' as an argument, or name it in the expression.`])
+    const handle = await warned(placed(`import { presence } from '@frontierjs/sierra'\nvar here = presence('room')`, 'here.count'))
+    expect(handle).toEqual([`{rows(items)} will not re-run when 'here.count' changes: 'rows' reads 'here.count', and a function's body is not tracked. Pass 'here.count' to 'rows' as an argument, or name it in the expression.`])
+  })
+
+  it('is silent on a var taken from $context, a one-time read (Q20, 2.3)', async () => {
+    expect(await warned(placed('var room = $context.room', 'room.name'))).toEqual([])
+  })
+
+  it('still warns a const taken from $context, which follows the provider (Q20)', async () => {
+    expect(await warned(placed('const room = $context.room', 'room.name'))).toEqual([`{rows(items)} will not re-run when 'room.name' changes: 'rows' reads 'room.name', and a function's body is not tracked. Pass 'room.name' to 'rows' as an argument, or name it in the expression.`])
+  })
+
   it('is silent when the read is passed, the helper is a value, or it runs in a handler (FJS-D2388)', async () => {
     expect(await warned(s(`let n = 0\nconst label = (v) => 'n=' + v`, '<p>{label(n)}</p>'))).toEqual([])
     expect(await warned(s(`import Child from './Child.mesa'\nlet n = 0\nconst onpick = () => n`, '<Child onpick={onpick} />'))).toEqual([])
