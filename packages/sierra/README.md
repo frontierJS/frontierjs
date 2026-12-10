@@ -1251,6 +1251,11 @@ what every built page does. An attribute stated in both — a body class in
   `jsonLd` is one object or an array. These values come from a row, so they are escaped; an
   attribute name that is not a name fails the build. Static only — the router's `head()`
   reads title and description.
+- **`head()`'s `scripts` is a page's own script** (`FJS-D2522`): `[{ src, async }]`, or
+  `{ text }` for an inline body, written after `document.bodyEnd` on that page alone. The
+  attributes are escaped like `meta`'s and an inline body cannot close its own element. It
+  is written at prerender, so a client-side navigation to the page does not run it: a
+  thank-you page's conversion event fires on a full load only.
 - **Every page gets the tags a shared link and a crawler read.** `document.titleTemplate`
   (`'%s | Acme'`) wraps a page's title, from `head()` or frontmatter; an untitled page stays
   untitled. The description is `head()`'s, then frontmatter's, then the config's

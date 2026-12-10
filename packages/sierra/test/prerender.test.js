@@ -309,6 +309,18 @@ describe('wrapDocument', () => {
       expect(head).not.toContain('</script><b>')
     })
 
+    test('scripts are a page\'s own, after bodyEnd, escaped and unable to close themselves (FJS-D2522)', () => {
+      const out = wrapDocument('<p></p>', {
+        bodyEnd: '<script src="/lead.js" defer></script>',
+        scripts: [{ src: '/a.js?x=1&y="2"', async: true }, { text: 'var s = "</script><b>x"' }],
+      })
+      expect(out).toContain('<script src="/a.js?x=1&amp;y=&quot;2&quot;" async></script>')
+      expect(out.indexOf('/a.js')).toBeGreaterThan(out.indexOf('/lead.js'))
+      expect(out.indexOf('/a.js')).toBeLessThan(out.indexOf('</body>'))
+      expect(out).toContain('var s = "<\\/script><b>x"')
+      expect(() => wrapDocument('', { scripts: [{ 'x onload=alert(1) y': 'z' }] })).toThrow(/attribute/)
+    })
+
     test('a single jsonLd object is one script', () => {
       const head = headOf(wrapDocument('', { jsonLd: { '@type': 'Thing' } }))
       expect(head.match(/application\/ld\+json/g)).toHaveLength(1)
@@ -523,6 +535,19 @@ describe('prerenderRoutes', () => {
     expect(head).toContain('<link rel="canonical" href="https://x.test/blog/second-post/">')
     const ld = head.match(/<script type="application\/ld\+json">(.*?)<\/script>/)
     expect(JSON.parse(ld[1])).toEqual({ '@type': 'BlogPosting', headline: 'second-post' })
+  }, REAL_RENDER_TIMEOUT)
+
+  test('head() scripts reach that page alone, after the document bodyEnd (FJS-D2522)', async () => {
+    const out = tmpDir('sierra-page-scripts-')
+    const { renderComponent } = await import('@frontierjs/mesa/render-component')
+    const { scan } = await import('../src/scanner/index.js')
+    const tree = await scan('src/routes', { cwd: ROOT })
+    await prerenderRoutes({ tree, root: ROOT, outDir: out, renderComponent, docBodyEnd: '<script src="/lead.js" defer></script>' })
+    const own = readFileSync(resolve(out, 'blog/second-post/index.html'), 'utf8')
+    expect(own).toContain('<script src="/thanks.js" async></script>')
+    expect(own).toContain("<script>gtag('event', 'conversion')</script>")
+    expect(own.indexOf('/thanks.js')).toBeGreaterThan(own.indexOf('/lead.js'))
+    expect(readFileSync(resolve(out, 'blog/hello-world/index.html'), 'utf8')).not.toContain('thanks.js')
   }, REAL_RENDER_TIMEOUT)
 
   test('document head, bodyEnd and bodyAttrs reach every page (FJS-1539)', async () => {

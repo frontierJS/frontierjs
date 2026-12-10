@@ -14,5 +14,7 @@ export function head({ params, data }) {
     meta:        [{ property: 'og:title', content: `Read ${params.slug}` }],
     links:       [{ rel: 'canonical', href: `https://x.test/blog/${params.slug}/` }],
     jsonLd:      { '@type': 'BlogPosting', headline: params.slug },
+    // One page's own script, as a thank-you page's conversion event is (FJS-D2522).
+    scripts:     params.slug === 'second-post' ? [{ src: '/thanks.js', async: true }, { text: "gtag('event', 'conversion')" }] : [],
   }
 }
