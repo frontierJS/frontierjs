@@ -48,7 +48,7 @@ export function composeWrapper(pageFile?: any, layoutChain?: any): string;
  * The `document` keys as HTML. One serializer for the prerendered page and for
  * the `index.html` shell (`document-shell.js`), so the two cannot escape differently.
  */
-export function documentParts({ lang, htmlClass, meta, links, jsonLd, bodyClass, bodyAttrs, head, bodyEnd, }?: {
+export function documentParts({ lang, htmlClass, meta, links, jsonLd, bodyClass, bodyAttrs, head, bodyEnd, scripts, }?: {
     lang?: string;
     htmlClass?: string;
     meta?: any[];
@@ -58,6 +58,7 @@ export function documentParts({ lang, htmlClass, meta, links, jsonLd, bodyClass,
     bodyAttrs?: {};
     head?: string;
     bodyEnd?: string;
+    scripts?: any[];
 }): {
     htmlAttr: string;
     tags: string;
@@ -101,7 +102,7 @@ export function sheetFile(prefix?: any, css?: any): string;
  * component CSS at all (`FJS-4585`). The CSS goes in `sheets` (path → text)
  * for the caller to write beside the page, and the link names it under `base`.
  */
-export function wrapDocument(bodyHTML?: any, { title, description, css, styles, lang, stylesheets, bodyClass, htmlClass, meta, links, jsonLd, bodyAttrs, head, bodyEnd, hydrateJson, base, sheets, }?: {
+export function wrapDocument(bodyHTML?: any, { title, description, css, styles, lang, stylesheets, bodyClass, htmlClass, meta, links, jsonLd, bodyAttrs, head, bodyEnd, scripts, hydrateJson, base, sheets, }?: {
     lang?: string;
     stylesheets?: any[];
     bodyClass?: string;
@@ -112,6 +113,7 @@ export function wrapDocument(bodyHTML?: any, { title, description, css, styles, 
     bodyAttrs?: {};
     head?: string;
     bodyEnd?: string;
+    scripts?: any[];
     hydrateJson?: any;
     base?: string;
     sheets?: Map<any, any>;

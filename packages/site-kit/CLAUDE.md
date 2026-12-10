@@ -122,7 +122,8 @@ what they mean in any app.
   (rehype) emits kickers, `<mark>` and tel:/mailto: links, and labels a task
   checkbox. `config/decorators.js` (remark, after dividers, whose per-file
   reset it shares) turns a quote opening `[tag#id.class]` into that element,
-  `memo` into `details` (`FJS-D2127`). A divider or decorator word
+  `memo` into `details` (`FJS-D2127`), whose `.open` is the open
+  attribute, not a class (`FJS-D2521`). A divider or decorator word
   that is not a css look word is the site's class; the check stops the build
   when no stylesheet in the output defines it (`FJS-D918`). It runs as a
   Sierra config plugin's `closeBundle`, which Sierra calls once the pages are

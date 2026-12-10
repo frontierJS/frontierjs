@@ -7,6 +7,7 @@
 //   > [aside.note] Heads up     <aside class="note" title="Heads up">
 //   > [memo] ### Question       <details><summary><h3>Question</h3></summary>
 //   > [memo][### Question]      the same: the title may sit in a second bracket
+//   > [memo.open] ### Question  <details open>: shown expanded
 //
 // The tag is any lowercase word (FJS-D2127): a capital would reach Mesa as a
 // component, so `> [Note]` stays a quote, and so does a line whose bracket is
@@ -30,11 +31,16 @@ function decoratorOf(quote) {
   if (!m || !(m[1] || m[2] || m[3])) return null
   const after = m[4].trim()
   const title = (SECOND_BRACKET.exec(after)?.[1] ?? after).trim()
+  const tag = m[1] === 'memo' ? 'details' : m[1] || 'div'
+  const words = m[3].split('.').filter(Boolean)
+  // On a memo `.open` is details' own attribute, shown expanded, never a class to style (FJS-D2521).
+  const open = tag === 'details' && words.includes('open')
   return {
     line: line.trim(),
-    tag: m[1] === 'memo' ? 'details' : m[1] || 'div',
+    tag,
     id: m[2],
-    classes: m[3].split('.').filter(Boolean),
+    open,
+    classes: open ? words.filter((w) => w !== 'open') : words,
     title,
   }
 }
@@ -63,6 +69,7 @@ function decorate(quote, d) {
   const props = {}
   if (d.classes.length) props.className = d.classes
   if (d.id) props.id = d.id
+  if (d.open) props.open = true
   if (d.title && d.tag === 'details') quote.children.unshift(summaryOf(d.title))
   else if (d.title) props.title = d.title.replace(/#/g, '').trim()
   quote.data = { ...quote.data, hName: d.tag, hProperties: props }
