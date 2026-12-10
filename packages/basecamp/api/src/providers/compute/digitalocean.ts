@@ -15,7 +15,7 @@
 import * as dO from '@frontierjs/conduit-digitalocean'
 import { env } from '../../core/env.ts'
 import { FLEET, viaAccount } from './index.ts'
-import type { AccountSend, ComputeConnector, ComputeMachine, MachineMark, ReservedIp, ReservedIps } from './index.ts'
+import type { ComputeConnector, ComputeMachine, MachineMark, ReservedIp, ReservedIps } from './index.ts'
 
 // ─── DO's spelling of a mark ─────────────────────────────────────────────
 // Flat tag strings, which is what DO takes. The colon is legal here and is not
