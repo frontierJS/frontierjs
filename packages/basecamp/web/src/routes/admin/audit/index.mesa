@@ -35,8 +35,6 @@ title: Audit trail
   // window that grows in a different size than it started.
   const PAGE = 50
   const list = auditEvents.tethered({ state: 'local', directives: { limit: PAGE } })
-  const rows = () => list.rows
-
   // The service filters; the browser does not. A page-local .filter() would
   // hide rows that are simply past the far edge and call that a result.
   const load = () => list.apply(filter ? { subjectType: filter } : {})
@@ -81,12 +79,12 @@ title: Audit trail
 
 {#if list.loading}
   <p class="text-sm text-muted">Loading…</p>
-{:else if !rows().length}
+{:else if !list.rows.length}
   <article class="alert info">
     <div class="alert-content">Nothing recorded yet — the trail fills as work happens.</div>
   </article>
 {:else}
-  <Table id="audit-rows" columns={AUDIT_COLUMNS} rows={rows()} striped hover={false}>
+  <Table id="audit-rows" columns={AUDIT_COLUMNS} rows={list.rows} striped hover={false}>
     {#snippet row(event)}
       <tr>
         <td class="text-sm text-muted">{at(event.createdAt)}</td>
@@ -102,7 +100,7 @@ title: Audit trail
        claims to be complete. What the reader needs is whether there is more,
        which is the button being there. -->
   <div class="cluster" id="audit-window">
-    <span class="text-sm text-muted">{rows().length} events</span>
+    <span class="text-sm text-muted">{list.rows.length} events</span>
     {#if list.hasMore}
       <Button id="audit-more" treatment="outlined" disabled={growing} onclick={grow}>
         {growing ? 'Loading…' : 'Load more'}

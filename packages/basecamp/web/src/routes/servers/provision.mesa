@@ -45,7 +45,7 @@ title: Provision a machine
 
   $: roles = servers.fields?.role?.enum ?? ['general']
 
-  const problem = (field) => errors.find(e => e.field === field)?.message
+  const problem = (field, errors) => errors.find(e => e.field === field)?.message
 
   // The account list and the clouds this app can speak to arrive together —
   // one call, because a first step needing both would otherwise flicker
@@ -208,7 +208,7 @@ title: Provision a machine
       <Input label="Name" name="name" id="name" required
              value={draft.name} oninput={(e) => draft.name = e.target.value}
              hint="The slug is derived from this by the service, and must be unique in the workspace."
-             error={problem('name')} />
+             error={problem('name', errors)} />
 
       <Select label="Role" name="role" id="role" placeholder=""
               options={roles} value={draft.role}

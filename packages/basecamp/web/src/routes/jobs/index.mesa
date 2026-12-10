@@ -12,6 +12,9 @@ title: Jobs
   import { page } from '@frontierjs/sierra/router'
 
   $: session.workspaceId
+  // Run now asks the job's machine at this level, so a level that lands after
+  // the first render would leave every button as it was drawn.
+  $: session.level
 
   let rows    = []
   let error   = null
@@ -53,7 +56,7 @@ title: Jobs
 
   // `start: [pending, failed] -> running` — the same machine the detail
   // screen reads, so a running or cancelled job offers no Run now here either.
-  const startable = job => jobs.transitions(job, session.level).some(m => m.name === 'start')
+  const startable = (job, level) => jobs.transitions(job, level).some(m => m.name === 'start')
 
   const TONE = { running: 'info', failed: 'danger', cancelled: 'muted' }
   const RUN_TONE = { success: 'success', failed: 'danger', timeout: 'warning', running: 'info' }
@@ -112,7 +115,7 @@ title: Jobs
         </td>
         <td>
           <div class="cluster">
-            <Button treatment="ghost" disabled={busy === job.id || !startable(job)} onclick={() => trigger(job)}>
+            <Button treatment="ghost" disabled={busy === job.id || !startable(job, session.level)} onclick={() => trigger(job)}>
               {busy === job.id ? 'Queuing…' : 'Run now'}
             </Button>
             <Button treatment="ghost" href={`/jobs/${job.id}/`}>Open</Button>

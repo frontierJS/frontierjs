@@ -73,15 +73,15 @@ title: Registry
   $: repositories = (summary?.repositories ?? []).filter(r =>
     !search || r.repository.toLowerCase().includes(search.toLowerCase()))
 
-  function tagsOf(repository) {
+  function tagsOf(repository, tags) {
     return tags.filter(t => t.repository === repository)
   }
 
   // Which tags share a digest with an earlier one in the same repository. The
   // screen marks the alias rather than hiding it: both names are real and
   // deleting either leaves the image, which is the thing worth knowing.
-  function aliasOf(repository, tag) {
-    const rows = tagsOf(repository)
+  function aliasOf(repository, tag, tags) {
+    const rows = tagsOf(repository, tags)
     const first = rows.find(t => t.digest === tag.digest)
     return first && first.tag !== tag.tag ? first.tag : null
   }
@@ -164,18 +164,18 @@ title: Registry
         </Button>
 
         {#if opened === repo.repository}
-          <Table columns={TAG_COLUMNS} rows={tagsOf(repo.repository)} striped hover={false}>
+          <Table columns={TAG_COLUMNS} rows={tagsOf(repo.repository, tags)} striped hover={false}>
             {#snippet row(t)}
               <tr>
                 <td><code>{t.tag}</code></td>
                 <td class="text-sm text-muted"><code>{t.digest.slice(0, 19)}</code></td>
                 <td class="text-sm">
                   {size(t.sizeBytes)}
-                  {#if aliasOf(repo.repository, t)}
+                  {#if aliasOf(repo.repository, t, tags)}
                     <!-- The same bytes under a second name. Marked rather than
                          hidden: both tags are real, and neither one deleting
                          would free this. -->
-                    <Pill tone="muted">same image as {aliasOf(repo.repository, t)}</Pill>
+                    <Pill tone="muted">same image as {aliasOf(repo.repository, t, tags)}</Pill>
                   {/if}
                 </td>
                 <td class="text-sm text-muted">{ago(t.pushedAt)}{t.pushedBy ? ` by ${t.pushedBy}` : ''}</td>

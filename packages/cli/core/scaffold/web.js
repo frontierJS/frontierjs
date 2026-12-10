@@ -737,7 +737,7 @@ title: Reset your password
   let sent     = false
   let done     = false
 
-  const token = () => new URLSearchParams(String(page.hash ?? '').replace(/^#/, '')).get('token') ?? ''
+  const token = new URLSearchParams(String(page.hash ?? '').replace(/^#/, '')).get('token') ?? ''
 
   async function run(fn) {
     busy  = true
@@ -756,13 +756,13 @@ title: Reset your password
     // The server sees one box. A typo in a password nobody can see is a
     // password nobody can use, so the second box is checked here.
     if (password !== again) throw new Error('The two passwords are not the same.')
-    await getClient().auth.confirmPasswordReset(token(), password)
+    await getClient().auth.confirmPasswordReset(token, password)
     password = ''; again = ''
     done = true
   })
 </script>
 
-<form class="auth-card card stack gap-md" onsubmit|preventDefault={token() ? confirm : request}>
+<form class="auth-card card stack gap-md" onsubmit|preventDefault={token ? confirm : request}>
   <h1 class="text-xl">Reset your password</h1>
 
   {#if error}
@@ -774,7 +774,7 @@ title: Reset your password
       <div class="alert-content">Your password is set, and every other place you were signed in has been signed out.</div>
     </div>
     <a class="btn primary" href="/login/">Sign in</a>
-  {:else if token()}
+  {:else if token}
     <input class="field" bind:value={password} type="password" placeholder="New password"     aria-label="New password"     autocomplete="new-password" />
     <input class="field" bind:value={again}    type="password" placeholder="The same again"   aria-label="The same again"   autocomplete="new-password" />
     <button class="btn primary" type="submit" disabled={busy}>
@@ -833,13 +833,13 @@ title: Verify your email
   let error = ''
   let done  = false
 
-  const token = () => new URLSearchParams(String(page.hash ?? '').replace(/^#/, '')).get('token') ?? ''
+  const token = new URLSearchParams(String(page.hash ?? '').replace(/^#/, '')).get('token') ?? ''
 
   async function confirm() {
     busy  = true
     error = ''
     try {
-      await verifyEmail(token())
+      await verifyEmail(token)
       if (session.user)         return goto('/')
       if (session.awaitingCode) return goto('/login/')
       done = true
@@ -863,7 +863,7 @@ title: Verify your email
       <div class="alert-content">Your email address is confirmed.</div>
     </div>
     <a class="btn primary" href="/login/">Sign in</a>
-  {:else if token()}
+  {:else if token}
     <p class="text-sm text-muted">Confirm that this address is yours.</p>
     <button class="btn primary" type="button" onclick={confirm} disabled={busy}>
       {busy ? 'Confirming…' : 'Confirm email'}

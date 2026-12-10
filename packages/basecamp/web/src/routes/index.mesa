@@ -25,8 +25,6 @@ title: Home
   // filter by workspace would eventually forget, and that is a tenancy leak
   // rather than a missing filter.
   const list = projects.tethered({ state: 'local' })
-  const rows = () => list.rows
-
   // The queue reads the same three tethers the shell holds for the notice bar,
   // and the WebSocket keeps them current.
   const srvList = servers.tethered({ state: 'local' })
@@ -139,13 +137,13 @@ title: Home
 
 <div class="section-header">
   <h2 class="h4">Projects</h2>
-  <span class="badge {rows().length ? 'success' : 'muted'}" id="project-count">
-    {list.loading ? '…' : `${rows().length} projects`}
+  <span class="badge {list.rows.length ? 'success' : 'muted'}" id="project-count">
+    {list.loading ? '…' : `${list.rows.length} projects`}
   </span>
 </div>
 
-{#if !list.loading && rows().length}
-  <Table id="project-rows" columns={PROJECT_COLUMNS} rows={rows()} striped>
+{#if !list.loading && list.rows.length}
+  <Table id="project-rows" columns={PROJECT_COLUMNS} rows={list.rows} striped>
     {#snippet row(project)}
       <tr>
         <td><a href={`/projects/${project.id}/`}>{project.name}</a></td>

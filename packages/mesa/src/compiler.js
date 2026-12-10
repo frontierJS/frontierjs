@@ -17,7 +17,7 @@
 
 import * as acorn from 'acorn'
 import { lower } from './ir.js'
-import { triggersOf, helperReads, ruleScope, parseExpression, pathSites, watchedImportPaths, templateBindings, declaredIn, staticPath } from './triggers.js'
+import { triggersOf, helperReads, ruleScope, parseExpression, pathSites, watchedImportPaths, declaredIn, staticPath } from './triggers.js'
 import { htmlEntitiesToText } from './entities.js'
 import { buildHost, hostRefusal } from './host/emit.js'
 import { TARGETS } from './host/targets.js'
@@ -11096,7 +11096,7 @@ export function emitScript(ctx) {
   const watch = planWatchProxies(ctx)
   emitImportedWatchProxies(ctx, watch)
   warnRedundantWatchPaths(ctx)
-  const { requireWatchSig, watchSigVars } = emitWatchPathSignals(ctx, watch)
+  const { requireWatchSig } = emitWatchPathSignals(ctx, watch)
   collectLocalProxyPaths(ctx, watch)
 
   const deferredPropDefaults = emitProps(ctx)
@@ -11376,28 +11376,6 @@ function _adoptRoots(code, ctx) {
   return out
 }
 
-
-// ─── render() grouping: collect bindText/bindAttribute into one render block ──
-// Converts consecutive:
-//   $$runtime.bindText(el0, () => expr0);
-//   $$runtime.bindText(el1, () => expr1);
-// Into a single:
-//   $$runtime.render((__prev) => {
-//     var __a; try { __a = expr0 } catch (e) { __a = $$runtime.contain(e, __prev.a) }
-//     if (__prev.a !== __a) $$runtime.set_text(el0, __prev.a = __a)
-//     var __b; try { __b = expr1 } catch (e) { __b = $$runtime.contain(e, __prev.b) }
-//     if (__prev.b !== __b) $$runtime.set_text(el1, __prev.b = __b)
-//   }, { a: ' ', b: ' ' })
-//
-// bindAttribute calls similarly grouped with set_attribute.
-// Static (non-signal) bindings are kept as direct assignments before render().
-//
-// Key counter for __prev keys: a, b, c, ... z, aa, ab, ...
-function indexToKey(i) {
-  const alpha = 'abcdefghijklmnopqrstuvwxyz'
-  if (i < 26) return alpha[i]
-  return alpha[Math.floor(i / 26) - 1] + alpha[i % 26]
-}
 
 // ─── THE DECLARED RULE, EMITTED ──────────────────────────────────────────────
 //

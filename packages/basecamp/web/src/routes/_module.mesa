@@ -112,7 +112,7 @@ siteName: Basecamp
   $: COMMANDS = [
     // Navigate is derived from src/lib/nav.js through the same `show`, so it
     // cannot offer a screen the nav hides or miss one the nav lists.
-    ...paletteItems([primary, ...groups, ...elsewhere], navSession(), goto),
+    ...paletteItems([primary, ...groups, ...elsewhere], { user: session.user, level: session.level }, goto),
 
     // Spread, not a conditional entry: a falsy item in the list renders as a
     // blank row in the palette rather than as nothing.
@@ -181,8 +181,7 @@ siteName: Basecamp
   const current = (entry) => isActive(entry.href, entry.exact ? { exact: true } : undefined)
 
   // `show` reads two scalars, the shape the kit's Shell hands it.
-  const navSession = () => ({ user: session.user, level: session.level })
-  const navGroups  = () => visible(groups, navSession())
+  const navGroups = visible(groups, { user: session.user, level: session.level })
 
   // Below 767px the design system hides `.shell > .sidebar` and says its
   // contents belong in a <dialog class="drawer"> — a behavior, so the app owns
@@ -262,7 +261,7 @@ siteName: Basecamp
      computed once, at mount — no `page.route` read in it, so a navigation
      cannot re-close what the person opened. -->
 {#snippet navlists()}
-  {#each navGroups() as group}
+  {#each navGroups as group}
     {#if group.direct}
       <!-- A group of one screen that is not a Basecamp screen: no fold, the
            label is the link, and the warning tone sets it apart from the rest. -->

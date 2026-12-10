@@ -108,9 +108,9 @@ title: App
   // no `runtime`, or one whose box could not take the container part. That is
   // unknown, so it never reads as "stopped"; an empty array is a real reading of
   // no live container.
-  const observedOf = (p) => {
+  const observedOf = (p, appId) => {
     const list = p.server?.runtime?.containers
-    return Array.isArray(list) ? list.filter(c => c.app_id === app.id && c.replaced === false) : null
+    return Array.isArray(list) ? list.filter(c => c.app_id === appId && c.replaced === false) : null
   }
   // The same kinds the grader holds to a container (`domain/host/runtime.ts`
   // LONG_RUNNING_KINDS): a static or cron App has none, and "not on the box" is
@@ -534,16 +534,15 @@ title: App
 </html>
 `
 
-  const isInline = () => app?.source?.kind === 'inline'
   // A static app with nothing in it yet is offered the editor too: the kind is
   // what somebody is about to choose, and a screen that hides the box until the
   // source already exists has no way of ever creating one.
   // The words of a static site built from git are edited by grant holders; the
   // card mirrors what `appEditors.create` accepts (`isGit` in app-source.ts).
-  const isGitSite = () => app?.kind === 'static' && app?.source?.kind === 'git'
+  const gitSite = app?.kind === 'static' && app?.source?.kind === 'git'
   let editableIds = new Set()
   editableSiteIds().then(ids => editableIds = ids)
-  const canPaste = () => isInline() || (app?.kind === 'static' && !app?.source?.kind)
+  const pasteable = app?.source?.kind === 'inline' || (app?.kind === 'static' && !app?.source?.kind)
 
   /** Seed the draft from the row — but NEVER over something being typed. The
    *  record is live, so a push from anybody's write re-enters `load()`, and a
@@ -1084,7 +1083,7 @@ title: App
         </Card>
       {/if}
 
-      {#if isGitSite()}
+      {#if gitSite}
         <AppEditors app={app} onchange={() => editableSiteIds().then(ids => editableIds = ids)} />
       {/if}
       <Card>
@@ -1098,12 +1097,12 @@ title: App
                 <Badge tone="muted">replica {p.replicaIndex}</Badge>
                 <Pill>{p.status}</Pill>
                 {#if holdsContainer}
-                  {#if observedOf(p) === null}
+                  {#if observedOf(p, app.id) === null}
                     <Badge tone="muted" data-observed="none">Container: no reading yet</Badge>
-                  {:else if observedOf(p).length === 0}
+                  {:else if observedOf(p, app.id).length === 0}
                     <Badge tone="warning" data-observed="absent">Container: not on the box</Badge>
                   {:else}
-                    {#each observedOf(p) as c (c.name)}
+                    {#each observedOf(p, app.id) as c (c.name)}
                       <Badge tone={stateTone(c)} data-observed={c.state}>
                         Container: {c.state ?? 'unknown'} · {c.restart_count ?? 0} restart{c.restart_count === 1 ? '' : 's'}{sinceSays(c) ? ` · ${sinceSays(c)}` : ''}
                       </Badge>
@@ -1324,7 +1323,7 @@ title: App
   {/if}
 
   {#if tab === 'source'}
-    {#if canPaste()}
+    {#if pasteable}
       <Card>
         <div class="section-header">
           <h2 class="h4">Files</h2>

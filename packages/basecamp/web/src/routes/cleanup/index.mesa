@@ -49,7 +49,7 @@ title: Disk cleanup
   //
   // Two points is the fewest that is a line. One hourly fold drawn as a
   // sparkline is a dot the reader takes for a steady week.
-  const lines = (s) => (usage?.readings ?? [])
+  const lines = (s, readings) => (readings ?? [])
     .map(r => ({ ...r, points: s.trend?.[r.name] }))
     .filter(r => Array.isArray(r.points) && r.points.length > 1)
   let busy    = null
@@ -105,7 +105,7 @@ title: Disk cleanup
   // them would count the same bytes twice and promise double what a sweep can
   // deliver. Which source a target draws on is declared in the vocabulary, so
   // this is arithmetic rather than a second opinion about what frees what.
-  function estimate(server) {
+  function estimate(server, picked, targets) {
     const sources = new Set(
       picked.map(name => targets.find(t => t.target === name)?.estimate).filter(Boolean))
     let total = 0
@@ -210,7 +210,7 @@ title: Disk cleanup
           <h2 class="h4"><a href={`/servers/${s.serverId}/`}>{s.serverName}</a></h2>
           <span class="cluster">
             {#if s.reported}
-              <Badge tone={estimate(s) ? 'warning' : 'muted'}>{size(estimate(s))} by these targets</Badge>
+              <Badge tone={estimate(s, picked, targets) ? 'warning' : 'muted'}>{size(estimate(s, picked, targets))} by these targets</Badge>
               <Badge tone="muted">reported {ago(s.reportedAt)}</Badge>
             {:else}
               <Badge tone="muted">never reported</Badge>
@@ -261,9 +261,9 @@ title: Disk cleanup
                it is the only thing on this page that can answer whether last
                Tuesday's sweep held. The newest hour is still being folded, so
                the line stops short of the badge on purpose. -->
-          {#if lines(s).length}
+          {#if lines(s, usage?.readings).length}
             <div class="cluster" id={`trend-${s.serverId}`}>
-              {#each lines(s) as line}
+              {#each lines(s, usage?.readings) as line}
                 <span class="cluster">
                   <span class="text-xs text-muted">{line.label} · 7d</span>
                   <Sparkline data={line.points} width={96} height={20}

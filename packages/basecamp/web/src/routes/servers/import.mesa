@@ -57,7 +57,7 @@ title: Import a machine
 
   $: roles = servers.fields?.role?.enum ?? ['general']
 
-  const problem = (field) => errors.find(e => e.field === field)?.message
+  const problem = (field, errors) => errors.find(e => e.field === field)?.message
 
   async function save(e) {
     e.preventDefault()
@@ -119,7 +119,7 @@ title: Import a machine
     <Input label="Name" name="name" id="name" required
            value={draft.name} oninput={(e) => draft.name = e.target.value}
            hint="The slug is derived from this by the service, and must be unique in the workspace."
-           error={problem('name')} />
+           error={problem('name', errors)} />
 
     <Select label="Role" name="role" id="role" placeholder=""
             options={roles} value={draft.role}
@@ -127,15 +127,15 @@ title: Import a machine
 
     <Input label="IP address" name="ipAddress" id="ipAddress" placeholder="10.0.1.10"
            value={draft.ipAddress} oninput={(e) => draft.ipAddress = e.target.value}
-           error={problem('ipAddress')} />
+           error={problem('ipAddress', errors)} />
 
     <Input label="SSH user" name="sshUser" id="sshUser"
            value={draft.sshUser} oninput={(e) => draft.sshUser = e.target.value}
-           error={problem('sshUser')} />
+           error={problem('sshUser', errors)} />
 
     <Input label="SSH port" name="sshPort" id="sshPort" type="number"
            value={draft.sshPort} oninput={(e) => draft.sshPort = e.target.value}
-           error={problem('sshPort')} />
+           error={problem('sshPort', errors)} />
 
     <Input label="Region" name="region" id="region" placeholder="nbg1"
            value={draft.region} oninput={(e) => draft.region = e.target.value}

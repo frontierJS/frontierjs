@@ -371,7 +371,6 @@ export function buildHost(ctx, t) {
   let idVar = '$$id0'
   const withId = (name, fn) => { const outer = idVar; idVar = name; try { fn() } finally { idVar = outer } }
   const keyOf36 = (n) => q1(bindingKey(n.start))
-  const opaque = ctx.analysis?.opaqueValues
   const lines = []
   // The string mode gathers a run of static text and holes and writes it as
   // ONE push — a template literal, or a plain string when nothing is live.

@@ -12,8 +12,6 @@ title: Projects
   // request. A page that had to remember to filter by workspace would
   // eventually forget, and that is a tenancy leak rather than a missing where.
   const list = projects.tethered({ state: 'local' })
-  const rows = () => list.rows
-
   let error = null
 
   $: session.workspaceId, () => list.reload()
@@ -48,16 +46,16 @@ title: Projects
   </article>
 {/if}
 
-{#if list.loading && !rows().length}
+{#if list.loading && !list.rows.length}
   <p class="text-sm text-muted">Loading…</p>
-{:else if !rows().length}
+{:else if !list.rows.length}
   <article class="alert info">
     <div class="alert-content">
       No projects in this workspace yet. <a href="/projects/create/">Create one</a>, or seed the example fleet with <code>bun run db:seed</code>.
     </div>
   </article>
 {:else}
-  <Table id="project-rows" columns={PROJECT_COLUMNS} rows={rows()} striped>
+  <Table id="project-rows" columns={PROJECT_COLUMNS} rows={list.rows} striped>
     {#snippet row(project)}
       <tr>
         <td><a href={`/projects/${project.id}/`}>{project.name}</a></td>

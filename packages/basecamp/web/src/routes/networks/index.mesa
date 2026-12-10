@@ -149,7 +149,7 @@ title: Networking
     }
   }
 
-  const unattached = (id) => fleet.filter(s => !(members[id] ?? []).some(m => m.serverId === s.id))
+  const unattached = (id, fleet, members) => fleet.filter(s => !(members[id] ?? []).some(m => m.serverId === s.id))
 </script>
 
 <div class="section-header">
@@ -229,7 +229,7 @@ title: Networking
           {#if attachTo === n.id}
             <label class="visually-hidden" for={`attach-${n.id}`}>Server to attach</label>
             <Select id={`attach-${n.id}`} value={pickedSrv} placeholder="Pick a server…"
-                    options={unattached(n.id).map(s => ({ value: s.id, label: s.name }))}
+                    options={unattached(n.id, fleet, members).map(s => ({ value: s.id, label: s.name }))}
                     oninput={(e) => pickedSrv = e.target.value}
                     onchange={(e) => pickedSrv = e.target.value} />
             <Input id={`attach-ip-${n.id}`} label="" placeholder="Address (optional)"
