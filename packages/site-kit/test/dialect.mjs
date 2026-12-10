@@ -219,6 +219,14 @@ Not A Kicker
 > [memo] Plain title
 > Answer in the same paragraph.
 
+> [memo.open.module][### Shown]
+>
+> Open.
+
+> [aside.open] Note
+>
+> Aside.
+
 > [Note] stays a quote
 
 > [see p. 3] stays a quote
@@ -230,6 +238,10 @@ Not A Kicker
     html.includes('<section class="gap-square wide" id="faq" title="Questions">') && /<p>Body\.<\/p>\s*<\/section>/.test(html), html)
   check('memo is details, a # title its summary heading',
     /<details>\s*<summary><h3 id="what-does-it-cost">What does it cost\?<\/h3><\/summary>\s*<p>It depends\.<\/p>\s*<\/details>/.test(html), html)
+  check('memo.open is details open, its other words still classes',
+    /<details class="module" open>\s*<summary><h3 id="shown">Shown<\/h3><\/summary>/.test(html), html)
+  check('open on any other tag stays a class',
+    html.includes('<aside class="open" title="Note">'), html)
   check('a plain title is a plain summary, and the rest of its paragraph stays',
     /<details>\s*<summary>Plain title<\/summary>\s*<p>Answer in the same paragraph\.<\/p>/.test(html), html)
   check('a capital or a bracket that is not tag#id.class stays a quote',
@@ -238,7 +250,7 @@ Not A Kicker
     html.includes('<input type="checkbox" disabled aria-label="What is the current CRM?">') &&
     html.includes('<input type="checkbox" checked disabled aria-label="Install Plausible">') && html.includes('<li><em>+ 28 more</em></li>'), html)
   check('decorator classes join the words the build checks',
-    JSON.stringify(dialect.remarkPlugins[0][1].words.get(PAGE).map((w) => w.word)) === JSON.stringify(['checklist', 'gap-square', 'wide']),
+    JSON.stringify(dialect.remarkPlugins[0][1].words.get(PAGE).map((w) => w.word)) === JSON.stringify(['checklist', 'gap-square', 'wide', 'module', 'open']),
     JSON.stringify(dialect.remarkPlugins[0][1].words.get(PAGE)))
 }
 
@@ -250,6 +262,9 @@ Not A Kicker
     ['band', 'duo', 'x', 'prose', 'night', 'md'].every((c) => found.has(c)), [...found].join(' '))
   check('classesIn ignores comments, urls and numbers',
     !found.has('commented') && !found.has('png') && !found.has('5rem'))
+  const svg = `.stars{background:url("data:image/svg+xml,%3Cpath transform='translate(1 2)' d='M5 0Z'/%3E")}.after{content:" "}.brick{}`
+  check('classesIn reads past a quoted data URI holding parentheses',
+    classesIn(svg).has('brick') && classesIn(svg).has('after'), [...classesIn(svg)].join(' '))
 
   const dialect = siteDialect()
   await compile('====|.duo\n\nx\n\n====|.dou\n\ny\n', dialect)

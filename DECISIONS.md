@@ -15243,6 +15243,16 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2522"></a>2026-12-10 · `FJS-D2522` — A page's own script has a home: a route's `head()` returns `scripts`, an array of attribute objects like `meta` and `links` (`{ src, async }`, or `{ text }` for an inline body), escaped like them and written into that page alone after the site's `document.bodyEnd`; the ksite converter moves a legacy page's body `<script>` there.
+
+Asked in chat while grouping the ksite 0.5 sweep's build failures: three sites stop on a body `<script>` Mesa refuses (distinguished-images' Google Ads conversion event on its thank-you page, scrub-it-clean's and maidbrigadedfw's review-widget loaders). **Sierra's `head()` takes it** was picked over **a site-wide `bodyEnd` guarded on `location.pathname`** (every page carries every page's script) and **a hand fix per site**. As recommended: by-package.md had already placed the fix in Sierra, and a per-page script is the first thing a converted landing page needs. The question offered `bodyEnd (or scripts)`; `scripts` is the spelling because every key `head()` returns is escaped data and `head()` receives a row (`{ params, data }`), so a verbatim HTML string there would be the one key that interpolates a row unescaped. Like the rest of `head()` it is written at prerender: a client-side navigation to the page does not run it, which the README says.
+*Lives in:* `packages/sierra` (head merge, prerender) · `fjs-prototypes/ksite/packages/ksite/port/convert.js` (unbuilt).
+
+### <a id="fjs-d2521"></a>2026-12-10 · `FJS-D2521` — On a memo, `.open` is `<details open>`, not a class: `> [memo.open][### Question]` renders expanded, and the word is not checked against the stylesheets. Amends `FJS-D2127`.
+
+Asked in chat: listeningsells writes `> [memo.open]` for a course module shown expanded, as legacy rendered it, and the post-build check stopped the build on `open` as an undefined class. **site-kit reads it** was picked over dropping the word at port, which renders the module closed. As recommended. A `details` written as itself (`[details.open]`) reads it too, since it is the same element; `open` on any other tag stays a class.
+*Lives in:* `packages/site-kit/config/decorators.js` · `test/dialect.mjs` § Decorators.
+
 ### <a id="fjs-d2516"></a>2026-12-10 · `FJS-D2516` — Q20 — A `var` that cannot be a handle — Narrow the handle rule: a `var` whose initializer calls a function local to the component whose every `return` is a getter-free object literal is not a handle, and a `var` taken from `$context` is the one-time read 2.3 says it is. A `var` holding an imported handle (`var here = presence(…)`) stays live. `Assembly`'s `scene` becomes `var scene`. Amends `FJS-D2390`.
 
 Asked in [`IDEAS/mesa-declared-reactivity.md`](IDEAS/mesa-declared-reactivity.md) § Open questions. **A** was picked over **B** (pass every named path at each site), **C** (no path rooted at a `var` is ever a trigger or a hint).
