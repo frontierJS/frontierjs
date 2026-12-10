@@ -198,7 +198,7 @@ src/
     ask-plugin.js        dev only — turns on `@frontierjs/cli`'s ask panel when
                          the app has the cli, resolved from the Vite root
     mesa-check.js        `@frontierjs/sierra/check` — compile without building,
-                         for `fli check`'s `mesa-compiles` (`FJS-1228`)
+                         for `fli check`'s `mesa-compiles` and `mesa-reacts`
     scanner-plugin.js    runs the scanner
     schema-plugin.js     .lite → client-side model schemas, and the DEVICE
                          schema litestone's `deviceSchema()` filters out of the

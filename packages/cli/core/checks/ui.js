@@ -8,6 +8,7 @@
 import { readdirSync, statSync, readFileSync, existsSync } from 'fs'
 import { join, extname, basename, relative, dirname }      from 'path'
 import { spawnSync }                                       from 'child_process'
+import { fileURLToPath }                                   from 'url'
 import { modelName, pluralize, camel }                     from '@frontierjs/toolbelt/inflect'
 import { ARIA, RELATIONSHIPS }                             from '@frontierjs/toolbelt/aria'
 import { appSchemaViews }                                  from '../app-schema.js'
@@ -19,6 +20,7 @@ import {
   servingServices, bodyOf,
 } from './lib.js'
 import { walk, safeRead }                                  from '../fs.js'
+import { findApps }                                        from '../runnables.js'
 
 export const CHECKS = {
 
@@ -419,42 +421,32 @@ export const CHECKS = {
   // The UI realm's only grader short of `vite build`. Lint cannot read a
   // `.mesa` and tsc is told not to, so an unclosed `{#if}` or a RULE 7 watch
   // passed the whole `bun run check` a scaffold's CI runs (`FJS-1228`).
-  //
-  // Sierra owns what a build does to a file before Mesa sees it, so the
-  // compile is `@frontierjs/sierra/check`, resolved from the SURFACE — the
-  // copy that surface builds with. The compiler is async and this runner is
-  // not, hence the child process. A surface that cannot resolve sierra is
-  // skipped rather than failed: it is not a Sierra surface, or not installed.
-  'mesa-compiles': ({ root }) => {
-    if (!isAppRoot(root)) return { skipped: 'not an app root' }
-    const findings = []
-    let looked = 0
-    for (const surface of safeRead(root)) {
-      const dir = join(root, surface)
-      const files  = filesUnder(join(dir, 'src'), '.mesa')
-      // A package's routes are compiled in this surface's build and sit in no
-      // src/ here, so a mount is followed to the directory it names (`FJS-3352`).
-      const mounts = filesUnder(join(dir, 'src'), '.mount.js')
-      if (!files.length && !mounts.length) continue
-      const run = spawnSync(process.versions.bun ? process.execPath : 'bun', ['-e', MESA_CHECK_SCRIPT], {
-        cwd: dir, input: JSON.stringify({ files, mounts }), encoding: 'utf8', timeout: 120_000,
-        env: { ...process.env, BUN_BE_BUN: '1' },
-      })
-      const out = run.stdout?.trim().split('\n').pop()
-      if (run.status !== 0 || !out) continue
-      const verdict = JSON.parse(out)
-      if (verdict.unresolved) continue
-      looked += files.length
-      for (const { file, errors } of verdict.failed) {
-        findings.push({
-          file,
-          message: `does not compile clean — ${errors.length} Mesa error(s) or reactivity hint(s), ` +
-                   `which \`vite build\` stops on or \`bun run dev\` prints:\n` + errors.map(e => `    ${e}`).join('\n'),
-        })
-      }
-    }
-    if (!looked) return { skipped: 'no .mesa files in a Sierra surface' }
+  // A stale read is `mesa-reacts`, so an allowance for one never excuses a file
+  // that does not compile (`FJS-D2520`).
+  'mesa-compiles': ({ root, shared }) => {
+    const verdict = mesaVerdict(root, shared)
+    if (verdict.skipped) return { skipped: verdict.skipped }
+    const findings = verdict.failed.filter(f => f.errors.length).map(({ file, errors }) => ({
+      file,
+      message: `does not compile clean — ${errors.length} Mesa error(s), which \`vite build\` stops on:\n` +
+               errors.map(e => `    ${e}`).join('\n'),
+    }))
+    // A directory nothing could grade passed in silence while its neighbours
+    // were graded: 104 of ui's files were never compiled.
+    for (const { dir, why } of verdict.ungraded)
+      findings.push({ file: dir, message: `no .mesa here was graded — ${why}` })
     return { findings }
+  },
+
+  'mesa-reacts': ({ root, shared }) => {
+    const verdict = mesaVerdict(root, shared)
+    if (verdict.skipped) return { skipped: verdict.skipped }
+    return { findings: verdict.failed.filter(f => f.reactivity.length).map(({ file, reactivity }) => ({
+      file,
+      message: `reads reactive state the compiler cannot keep live — ${reactivity.length} reactivity hint(s) or ` +
+               `warning(s), which \`bun run dev\` prints and the page renders stale:\n` +
+               reactivity.map(e => `    ${e}`).join('\n'),
+    })) }
   },
 
   // Invariant 3's third question, and the one no rule was asking. `app-layout`
@@ -2034,6 +2026,102 @@ function requiredSystemColumns({ path, text }) {
   return out
 }
 
+// Sierra owns what a build does to a file before Mesa sees it, so the compile
+// is `@frontierjs/sierra/check`, resolved from the file's own package — the copy
+// it builds with — and else from this cli, so a package that cannot resolve
+// sierra from where it sits is still graded. The compiler is async and this
+// runner is not, hence the child process. Both mesa rules read one verdict per
+// root from the run's `shared` map, so a file compiles once.
+function mesaVerdict(root, shared = new Map()) {
+  const key = `mesa-verdict:${root}`
+  if (!shared.has(key)) shared.set(key, compileMesa(root))
+  return shared.get(key)
+}
+
+function compileMesa(root) {
+  // Each set is compiled from its directory, so sierra resolves as that
+  // directory builds with it; a Set, so a file reached two ways compiles once.
+  const homes = new Map()
+  const home  = dir => homes.get(dir) ?? homes.set(dir, { files: new Set(), mounts: [] }).get(dir)
+  const placed = new Set()
+  if (isAppRoot(root)) for (const surface of safeRead(root)) {
+    const dir = join(root, surface)
+    const files  = filesUnder(join(dir, 'src'), '.mesa')
+    // A package's routes are compiled in this surface's build and sit in no
+    // src/ here, so a mount is followed to the directory it names (`FJS-3352`).
+    const mounts = filesUnder(join(dir, 'src'), '.mount.js')
+    if (!files.length && !mounts.length) continue
+    for (const f of files) { home(dir).files.add(f); placed.add(f) }
+    home(dir).mounts.push(...mounts)
+  }
+  // A .mesa outside every src/ is shipped too, and 33 reactivity hints sat in
+  // files nothing walked (`FJS-D2520`). A nested app grades its own in its
+  // own run, as ci splits the workspace, so nothing is reported twice; at the
+  // workspace root that leaves the packages.
+  const apps = findApps(root).filter(a => a !== root)
+  for (const file of trackedMesa(root)) {
+    if (placed.has(file) || apps.some(a => file.startsWith(a + '/'))) continue
+    home(packageDir(root, file)).files.add(file)
+  }
+  const known = [...homes.values()].flatMap(h => [...h.files])
+  const seen  = new Set()
+  const failed = []
+  const ungraded = []
+  let looked = 0
+  for (const [dir, h] of homes) {
+    const files = [...h.files]
+    // Without --no-install a tree with no node_modules has bun fetch the
+    // published sierra, and the file is graded by a copy nothing builds with.
+    const run = spawnSync(process.versions.bun ? process.execPath : 'bun', ['--no-install', '-e', MESA_CHECK_SCRIPT], {
+      cwd: dir, input: JSON.stringify({ files, mounts: h.mounts, known, fallback: CLI_DIR }), encoding: 'utf8',
+      timeout: 120_000, env: { ...process.env, BUN_BE_BUN: '1' },
+    })
+    const out = run.stdout?.trim().split('\n').pop()
+    let verdict = null
+    try { verdict = run.status === 0 && out ? JSON.parse(out) : null } catch { /* reported below */ }
+    if (!verdict || verdict.unresolved) {
+      ungraded.push({ dir, why: verdict ? 'neither it nor fli resolves @frontierjs/sierra/check'
+                                        : `the compile did not finish${run.error ? ` (${run.error.message})` : ''}` })
+      continue
+    }
+    looked += files.length
+    for (const f of verdict.failed) if (!seen.has(f.file)) { seen.add(f.file); failed.push(f) }
+  }
+  if (!looked) return { skipped: ungraded.length
+    ? `no Sierra resolves to grade a .mesa from ${ungraded.map(u => `${relative(root, u.dir) || '.'} (${u.why})`).join(', ')}`
+    : isAppRoot(root) ? 'no .mesa files in a Sierra surface or tracked by git'
+                      : 'not an app root, and git tracks no .mesa under it' }
+  return { failed, ungraded }
+}
+
+const CLI_DIR = dirname(fileURLToPath(import.meta.url))
+
+// A test or fixture folder holds a .mesa written to fail, or to stand in for
+// an app, so grading it as shipped code fails the check on its own inputs.
+const NOT_SHIPPED = new Set(['test', 'tests', 'fixture', 'fixtures', '__tests__', '__fixtures__'])
+
+/** Whether a root-relative path is a shipped file: no folder on it is a test or fixture folder. */
+export const isShipped = rel => !rel.split('/').slice(0, -1).some(dir => NOT_SHIPPED.has(dir))
+
+// What git tracks, so scratch and build output are never graded; a root git
+// does not know adds nothing, and the src/ walk still runs.
+export function trackedMesa(root) {
+  const run = spawnSync('git', ['ls-files', '-z', '--', '*.mesa'], { cwd: root, encoding: 'utf8' })
+  if (run.status !== 0) return []
+  return run.stdout.split('\0')
+    .filter(rel => rel && isShipped(rel))
+    .map(rel => join(root, rel))
+    .filter(file => existsSync(file))
+}
+
+// The nearest directory holding a package.json, up to the root: the package a
+// file ships in, so it compiles against the sierra that package builds with.
+function packageDir(root, file) {
+  for (let dir = dirname(file); dir.startsWith(root + '/'); dir = dirname(dir))
+    if (existsSync(join(dir, 'package.json'))) return dir
+  return root
+}
+
 function filesUnder(dir, suffix) {
   const out = []
   for (const name of safeRead(dir)) {
@@ -2047,12 +2135,16 @@ function filesUnder(dir, suffix) {
   return out
 }
 
-// Run in the surface's directory, so sierra resolves as that surface builds it.
+// Run in the package's directory, so sierra resolves as that package builds it.
 const MESA_CHECK_SCRIPT = `
+const { files, mounts, known, fallback } = JSON.parse(await Bun.stdin.text())
 let checkMesaFiles
-try { ({ checkMesaFiles } = await import(Bun.resolveSync('@frontierjs/sierra/check', process.cwd() + '/'))) }
-catch { console.log(JSON.stringify({ unresolved: true })); process.exit(0) }
-const { files, mounts } = JSON.parse(await Bun.stdin.text())
+for (const from of [process.cwd(), fallback]) {
+  try { ({ checkMesaFiles } = await import(Bun.resolveSync('@frontierjs/sierra/check', from + '/'))); break } catch {}
+}
+if (!checkMesaFiles) { console.log(JSON.stringify({ unresolved: true })); process.exit(0) }
+// A mount can name a directory another set already compiles.
+const taken = new Set(known)
 // Resolved as sierra's scanner resolves one. A mount that will not import is
 // left to the scanner, which refuses it by name at the first build or dev boot.
 const { fileURLToPath } = await import('node:url')
@@ -2061,7 +2153,7 @@ for (const mount of mounts) {
   try { dir = (await import(mount)).default } catch { continue }
   if (dir instanceof URL || String(dir).startsWith('file:')) dir = fileURLToPath(dir)
   if (typeof dir !== 'string') continue
-  files.push(...new Bun.Glob('**/*.mesa').scanSync({ cwd: dir, absolute: true }))
+  for (const f of new Bun.Glob('**/*.mesa').scanSync({ cwd: dir, absolute: true })) if (!taken.has(f)) { taken.add(f); files.push(f) }
 }
 console.log(JSON.stringify({ failed: await checkMesaFiles(files, { root: process.cwd() }) }))
 `

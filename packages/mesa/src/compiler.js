@@ -5082,21 +5082,12 @@ export function analyzeScript(raw, ast, config = {}) {
 
   refuseReservedNames(ast)
 
+  // Every list a warning was raised onto travels: a script-half hint left on
+  // `st` alone printed as a warning and failed no gate (`FJS-D2520`).
   return {
-    vars,
-    watchPaths,
-    watchHandlers,
-    watchGroups,
-    postCallHooks,
-    effects,
-    imports,
-    errors,
-    warnings,
-    contextProvides,
-    exportedMembers,
+    ...st,
     reactiveNames: [...reactiveSet],
     opaqueValues: [...opaqueValues],
-    passthroughDeclStarts
   }
 }
 
@@ -9244,13 +9235,15 @@ function _checkUnreadDerived(ctx) {
     if (names.some((n) => readIn(n, beyondTeardown))) continue
     const inTeardown = names.some((n) => body.some((node) => node !== v.initNode && readsName(node, n, () => true) &&
       !(node.type === 'VariableDeclaration' && node.declarations.some((d) => d.init === v.initNode))))
-    ctx.analysis.warnings.push(
+    // A named list, so a gate counts it without reading the wording (`FJS-D2520`).
+    const msg =
       `'${shown}' never runs: a 'const' that reads reactive state is computed when it is read, and ` +
       (inTeardown ? `'${shown}' ${names.length > 1 ? 'are' : 'is'} read only in teardown, so its initializer runs there if at all. `
                   : `nothing reads '${shown}'. `) +
       (synthetic ? `For work that starts at mount, write 'var' where it says 'const'` : `For work that starts at mount, write 'var ${v.name} = …'`) +
       (inTeardown ? '.' : `; for a value nobody needs, delete it.`)
-    )
+    ctx.analysis.warnings.push(msg)
+    ;(ctx.analysis.reactivityWarnings ??= []).push(msg)
   }
 }
 
@@ -9386,12 +9379,14 @@ function _checkEffectSelfWrites(ctx) {
       if (!readFirst(w) || w.guards.has(w.name) || named.has(w.name)) continue
       named.add(w.name)
       const at = ctx.script?.posOf?.(w.start ?? start)
-      ctx.analysis.warnings.push(
+      const msg =
         `This '$:' writes '${w.name}', which it also ${watched ? 'watches' : 'reads'}. Its own write ` +
         `does not wake it, so '${w.name}' moves once per outside change instead of settling. ` +
         `Test '${w.name}' before writing it ('if (${w.name} === undefined) ${w.name} = …'), ` +
         `compute the value as a 'const', or take a previous value from a watch ` +
-        `('$: x, (now, was) => …').` + (at ? ` — ${at}` : ''))
+        `('$: x, (now, was) => …').` + (at ? ` — ${at}` : '')
+      ctx.analysis.warnings.push(msg)
+      ;(ctx.analysis.reactivityWarnings ??= []).push(msg)
     }
   }
   for (const node of ctx.script?.ast?.body ?? []) {
@@ -9634,13 +9629,14 @@ function _checkExternalReactivity(ctx, imports) {
 
       if (!list.includes(b.importedName) && !seen.has(name)) {
         seen.add(name)
-        ctx.analysis.warnings.push(
+        const msg =
           `'${name}' is read in the template but is not declared in externalSignals ` +
           `for '${b.source}'. If it is a signal it will not be reactive — the expression ` +
           `is hoisted as static and the signal object renders as permanently truthy. ` +
           `Add '${b.importedName}' to the externalSignals entry, or ignore this if it is ` +
           `a plain value.`
-        )
+        ctx.analysis.warnings.push(msg)
+        ;(ctx.analysis.reactivityWarnings ??= []).push(msg)
       }
     }
   }

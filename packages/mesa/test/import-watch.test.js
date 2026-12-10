@@ -12,6 +12,7 @@
 //     devtools by a dev build (`FJS-1340`).
 
 import { describe, it, expect, beforeEach } from 'vitest'
+import { parse } from 'acorn'
 import { compileSource } from '../src/compiler.js'
 import * as runtime from '../src/runtime.js'
 
@@ -182,6 +183,65 @@ describe('imported reads nothing here watches', () => {
     const hints = ctx.analysis.warnings.filter((w) => /watch covers it/.test(w))
     expect(hints).toHaveLength(1)
     expect(ctx.analysis.reactivityHints).toEqual(hints)
+  })
+
+  // FJS-D2520: a hint the <script> half raised printed as a warning and was
+  // missing from the list, so the compile check passed it.
+  it('lists a hint the <script> half raises, and not the timer warning beside it', async () => {
+    const ctx = await compileSource(`<script>
+  let n = 0
+  function total() { return n * 2 }
+  const twice = total()
+  $: console.log(total())
+  setTimeout(() => { n = 1 }, 10)
+</script>
+<p>{twice}</p>
+<button onclick={() => n++}>+</button>`, { filename: '/S.mesa', dev: false, css: false, externalReactivityHints: 'strict', warning: () => {} })
+    expect(ctx.analysis.errors).toEqual([])
+    const hints = ctx.analysis.warnings.filter((w) => /a function's body is not tracked/.test(w))
+    expect(hints).toHaveLength(2)
+    expect(ctx.analysis.reactivityHints).toEqual(hints)
+    expect(ctx.analysis.warnings.some((w) => /setTimeout\(\) is called/.test(w))).toBe(true)
+    expect(() => parse(ctx.result, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
+  })
+
+  // FJS-D2520: a gate counts a reactivity warning from a named list, never by
+  // its wording, so each one the compiler raises has to land on that list.
+  it.each([
+    ['a $: that writes what it reads', `<script>
+  let n = 0
+  let total = 0
+  $: { total = total + n }
+</script>
+<p>{total}</p>
+<button onclick={() => n++}>+</button>`, /writes 'total', which it also reads/],
+    ['a const nothing reads', `<script>
+  let n = 0
+  const log = console.log('n is', n)
+</script>
+<button onclick={() => n++}>{n}</button>`, /'log' never runs/],
+    ['a template read missing from externalSignals', `<script>
+  import { a, b } from './store.js'
+</script>
+<p>{a} {b}</p>`, /'b' is read in the template but is not declared in externalSignals/],
+  ])('lists %s on reactivityWarnings', async (_, src, said) => {
+    const ctx = await compileSource(src, { filename: '/W.mesa', dev: false, css: false, externalSignals: { './store.js': ['a'] }, warning: () => {} })
+    expect(ctx.analysis.errors).toEqual([])
+    expect(ctx.analysis.reactivityWarnings).toHaveLength(1)
+    expect(ctx.analysis.reactivityWarnings[0]).toMatch(said)
+    expect(ctx.analysis.warnings).toContain(ctx.analysis.reactivityWarnings[0])
+    expect(() => parse(ctx.result, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
+  })
+
+  it('leaves the timer warning off reactivityWarnings', async () => {
+    const ctx = await compileSource(`<script>
+  let n = 0
+  setTimeout(() => { n = 1 }, 10)
+</script>
+<p>{n}</p>`, { filename: '/T.mesa', dev: false, css: false, warning: () => {} })
+    expect(ctx.analysis.warnings.some((w) => /setTimeout\(\) is called/.test(w))).toBe(true)
+    expect(ctx.analysis.reactivityWarnings ?? []).toEqual([])
+    expect(() => parse(ctx.result, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
   })
 
   it('names the const in the strict warning when only a const reads it', async () => {

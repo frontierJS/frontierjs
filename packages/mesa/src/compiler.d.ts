@@ -210,6 +210,8 @@ export function parseText(source?: any, options?: {}): {
 export function templateSource(node?: any, out?: any[]): any[];
 export function boundaryWatchSet(asyncVars?: any, body?: any): any;
 export function analyzeScript(raw?: any, ast?: any, config?: {}): {
+    reactiveNames: any[];
+    opaqueValues: any[];
     vars: {};
     watchPaths: any[];
     watchHandlers: any[];
@@ -219,11 +221,9 @@ export function analyzeScript(raw?: any, ast?: any, config?: {}): {
     imports: any[];
     errors: any[];
     warnings: any[];
+    passthroughDeclStarts: Set<any>;
     contextProvides: any[];
     exportedMembers: any[];
-    reactiveNames: any[];
-    opaqueValues: any[];
-    passthroughDeclStarts: Set<any>;
 };
 /**
  * Core CSS tokenizer and scoper.
