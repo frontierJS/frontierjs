@@ -18988,6 +18988,18 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2509"></a>2026-12-10 · `FJS-D2509` — Q9 — When compiler-tests starts — After the owner merges the port to `main`; Wave A opens with reactivity, studio and connectors. This amends `FJS-D2503`'s first three.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **A** was picked over **B** (stacked on `sprint/reactivity` once the port run is verified), **C** (now, from `main`, as `FJS-D2503` says; the owner resolves the conflicts).
+
+The paper's recommendation, taken as written: behavior tests written against the old rule would be rewritten twice, and a stacked branch fixes the owner's merge order.
+
+### <a id="fjs-d2508"></a>2026-12-10 · `FJS-D2508` — Q8 — How reactivity starts — The stream's first run ports the commit onto `sprint/reactivity` cut from `main`, then 3.2.
+
+Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **A** was picked over **B** (the owner lands it on `main` first; reactivity waits and connectors takes its slot), **C** (discard it, untick the plan, restart at Phase 1 on `main`), **D** (reactivity leaves the sprint).
+
+The paper's recommendation, taken as written: the plan's rulings stand, so the built work is the cheapest way to make `main` match its own ticked boxes, and a branch the owner merges is how every other stream lands.
+
 ### <a id="fjs-d2507"></a>2026-12-09 · `FJS-D2507` — Q7 — How the agents are driven — The main thread spawns each run with the Agent tool, verifies, and spawns the next.
 
 Asked in [`IDEAS/agent-sprint.md`](IDEAS/agent-sprint.md) § Open questions. **A** was picked over **B** (a Workflow script per wave that chains runs and verification).

@@ -7,7 +7,7 @@ dated: 2026-12-09
 # Idea — Agent sprint: the large work agents can build without a ruling
 
 **Status: PROPOSED 2026-12-09. Q1–Q3 and Q5–Q7 ruled, Q4 moot; data-split and mesa-split
-deferred by the owner. 0.1 next.**
+deferred by the owner. 0.1 done on `sprint/groundwork`; 0.2 next.**
 Built from the 2026-12-09 audit (`fli next --json`, `fli plan` over `IDEAS/`, a debt scan).
 Do not cite this file as behavior — see `VERIFYING.md`.
 
@@ -47,11 +47,9 @@ real-machine rows). Those go through `fli decide`, not agents.
 - **The main thread commits only inside a stream's worktree**, and never stashes or restores
   whole files in the shared checkout — other sessions work there.
 - **Untouchable while this runs** — re-derived from `git status` at each wave's start, since
-  these will have moved: the uncommitted work on `main` from other sessions, as of 0.1 —
-  `packages/site-kit/**`, `packages/workbench/api/src/services/chat/**`,
-  `packages/workbench/api/src/providers/chat/**`, `packages/workbench/web/src/lib/chat*.js`,
-  `packages/workbench/web/src/components/chat/**`. A stream that needs one of them stops
-  and reports.
+  these will have moved: the uncommitted work on `main` from other sessions. At 0.1
+  (2026-12-09, `0156a12af`) `main` was clean, so the list was empty. A stream that needs
+  a listed path stops and reports.
 
 ## Streams
 
@@ -61,7 +59,7 @@ brief a mechanical run (a caller move, a test-file rewrite) on Sonnet.
 
 | Stream | Source | Size | Runs | Touches |
 |---|---|---|---|---|
-| reactivity | `IDEAS/mesa-declared-reactivity.md` 3.2, Phase 4, Phase 5 | XL | 6–10 | sierra, every app's `.mesa` |
+| reactivity | `IDEAS/mesa-declared-reactivity.md` — the port of `f7ac4fa24` (Q8), then 3.2, Phase 4, Phase 5 | XL | 7–11 | mesa's compiler, runtime and tests, sierra, every app's `.mesa` |
 | compiler-tests | FJS-888 | XL | 4–6 | `packages/mesa/test` |
 | ~~data-split~~ | FJS-1548, litestone and junction halves — **deferred** | XL | 6–10 | `litestone/src/core/{client,parser}.js`, `junction/src/core/litestone.ts` |
 | connectors | FJS-4719 (ruled `FJS-D2429`) | L | 3–4 | `basecamp/api/src/providers`, `conduit-s3` |
@@ -78,7 +76,9 @@ brief a mechanical run (a caller move, a test-file rewrite) on Sonnet.
 workbench, so haven waits for it. The two mesa streams that edit the runtime (diagnostics,
 virtual-list) wait for nothing but each other's files. prototypes link this tree's packages,
 so they move once the framework stops moving. With the splits deferred, studio no longer
-waits on litestone and starts in Wave A.
+waits on litestone and starts in Wave A. reactivity's port rewrites what the compiler emits
+and edits 20 mesa test files, `compiler.test.js` among them, so compiler-tests waits for
+the port to be on `main` (Q9).
 
 ## Plan
 
@@ -88,29 +88,59 @@ Goal: every stream starts from a green, measured `main` with its next box confir
 Done when: `fli ci` is green on `main`, each stream's baseline is recorded below, and two
 `example` drives ran side by side in two worktrees.
 
-- [ ] 0.1 CI green: the two `.gitignore` hygiene failures (confirm the `website/` paths are
+- [x] 0.1 CI green: the two `.gitignore` hygiene failures (confirm the `website/` paths are
   generated, then `generatedIgnored` in `scripts/ci-allowances.json` or a narrower rule),
   and the `shell-quote` override for the one critical advisory.
+  2026-12-09, on `sprint/groundwork`: `main` had four failures by then, not two.
+  Both `website/` paths are generated, so each has an allowance, the build output under a
+  `/site/dist/` rule of its own in `website/.gitignore` so the root `dist/` rule stays
+  unvouched. site-kit turning publishable put `happy-dom` and `ws` on the published
+  runtime path: `happy-dom` is `^21.0.4`, `ws` `^8.23.0`, and `wrangler` `^4.171.0`,
+  the first whose miniflare carries a fixed `ws`. `shell-quote` moved to 1.12.0 inside
+  concurrently's own range, so it took no override. site-kit is in the website's
+  `HELD_BACK` until it has a release. Proved by a full `bun run ci` (15 phases, 30
+  suites) and `example`'s `verify:site`, 47 of 47.
 - [ ] 0.2 Baseline per stream: run each source's proof on `main` and record pass/fail and
   test counts here, so a pre-existing failure is never charged to a stream.
+  2026-12-09, recorded so far: every package suite is green in 0.1's full run, so no
+  stream inherits a red suite. compiler-tests: FJS-888 names no `rg` of its own; its
+  number is `grep -c 'toContain(' packages/mesa/test/compiler.test.js`, 446 today of 888
+  `expect(`. Still to run: test counts per suite, `example`'s `verify`, the connector
+  sink drives, virtual-each ten times, FJS-1333's heap figure, the reuse rows' counts.
 - [ ] 0.3 Confirm each source's next box with `fli plan` / `fli find --show`, and that
   nothing in it is waiting on an open `Q`. A stream whose next box is blocked drops to a
   later wave or out.
+  2026-12-09: every plan's next box and every row is where the table says, with two
+  exceptions. reactivity's Phases 0–3.1 are ticked in its plan and absent from `main`: the
+  code was 161 uncommitted files in the worktree `../frontierjs-reactivity`, now the WIP
+  commit `f7ac4fa24` on `mesa-declared-reactivity`, 34 commits behind `main` (Q8, Q9).
+  diagnostics' Phase 0 closes only when its own Q1–Q5 are ruled, so that stream does 0.1
+  and 0.2 and then waits on the owner.
 - [ ] 0.4 Prove two worktrees can each run `example`'s `verify` at once (ports, db).
   If they cannot, streams whose proof is that drive take turns driving.
+  2026-12-09, one worktree so far: `verify:site` ran green in `sprint/groundwork` on
+  its own block (API 17110) and its own db. What a brief has to say: copy `example/.env`
+  in, export `FRONTIER_PORT_BE` for the API AND for `build:site` (the site bakes its API
+  origin at build), and stop the API by pid — `bun run stop` kills any shell whose
+  command line names `api/index.ts`, the driver's included.
 
 ### Phase 1 — Wave A
 
-Goal: the independent streams, three at a time (Q2): reactivity, compiler-tests and studio
-first, then connectors and blueprints as a slot frees.
+Goal: the independent streams, three at a time (Q2): reactivity, studio and connectors
+first, then blueprints as a slot frees, and compiler-tests once reactivity's port is on
+`main` (Q9).
 Done when: each stream's `Done when` below holds on its branch and the owner has merged it.
 
-- [ ] 1.1 reactivity — 3.2, then Phase 4 (4.1–4.7), then Phase 5.
+- [ ] 1.1 reactivity — first the port (Q8): `f7ac4fa24` carried onto `sprint/reactivity`,
+  its nine conflicts resolved (`compiler.js` the one that needs judgment), proved by
+  `bun run test` in mesa and sierra, the plan's Phase 0 diff, and no `WATCHED_CALLS` left
+  under `packages/mesa/src`; the owner merges that alone. Then 3.2, Phase 4 (4.1–4.7,
+  of which the port already carries part of 4.1), then Phase 5.
   Done when: the plan's Phase 4 and 5 lines — Phase 0's diff empty, `fli done` clear,
   `doc-audit` clean — plus `bun run test` in sierra and `example`'s `verify`.
 - [ ] 1.2 compiler-tests — rewrite the substring assertions on compiler output as behavior
   (mount, render, interact), one test file per run.
-  Done when: the row's count of substring assertions is zero by its own `rg`, and
+  Done when: the count of substring assertions (0.2 names the command) is zero, and
   `bun run test` in mesa passes with no behavior dropped (the test count does not fall).
 - [~] 1.3 data-split — deferred by the owner 2026-12-09; FJS-1548 stays open. First run proposes cut lines for `junction/src/core/litestone.ts`,
   `makeTable` in `litestone/src/core/client.js` (lines 396–5737, one closure) and
@@ -213,3 +243,23 @@ Done when: `fli done` clear on `main`, `fli ci` green, every source plan's boxes
   - **Recommend A** — every run ends in a verification and sometimes a fork for the owner,
     and a script cannot ask; B fits Phase 3.2's one-repo-per-run loop once its shape is
     proven.
+- ~~**Q8 — How reactivity starts.**~~ **Answered 2026-12-10 (`FJS-D2508`): A — the stream's first run ports the commit onto `sprint/reactivity` cut from `main`, then 3.2.** Its plan ticks Phases 0–3.1, and `main` has none of that
+  code: it is the WIP commit `f7ac4fa24`, 34 commits behind. 145 of its 154 file diffs
+  still apply to `main`; nine do not.
+  - **A** — the stream's first run ports the commit onto `sprint/reactivity` cut from
+    `main`, then 3.2.
+  - **B** — the owner lands it on `main` first; reactivity waits and connectors takes its
+    slot.
+  - **C** — discard it, untick the plan, restart at Phase 1 on `main`.
+  - **D** — reactivity leaves the sprint.
+  - **Recommend A** — the plan's rulings stand, so the built work is the cheapest way to
+    make `main` match its own ticked boxes, and a branch the owner merges is how every
+    other stream lands.
+- ~~**Q9 — When compiler-tests starts.**~~ **Answered 2026-12-10 (`FJS-D2509`): A — after the owner merges the port to `main`; Wave A opens with reactivity, studio and connectors. This amends `FJS-D2503`'s first three.** The port edits 55 lines of `compiler.test.js`, the
+  file FJS-888 rewrites, and changes what the compiler emits.
+  - **A** — after the owner merges the port to `main`; Wave A opens with reactivity,
+    studio and connectors. This amends `FJS-D2503`'s first three.
+  - **B** — stacked on `sprint/reactivity` once the port run is verified.
+  - **C** — now, from `main`, as `FJS-D2503` says; the owner resolves the conflicts.
+  - **Recommend A** — behavior tests written against the old rule would be rewritten
+    twice, and a stacked branch fixes the owner's merge order.

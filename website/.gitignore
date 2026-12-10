@@ -3,3 +3,7 @@
 
 # The Mesa REPL and the files it reaches, copied by scripts/stage-repl.mjs.
 /site/content/public/packages/
+
+# site-kit's build output. The root `dist/` rule already hides it; named here so
+# the allowance that vouches for it covers this directory and no other `dist/`.
+/site/dist/

@@ -296,7 +296,7 @@ export function scaffoldSiteSurface({
  */
 export function siteDevDeps() {
   return {
-    'happy-dom': '^20.11.6',
+    'happy-dom': '^21.0.4',
   }
 }
 

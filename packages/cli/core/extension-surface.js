@@ -280,7 +280,7 @@ export function scaffoldExtensionSurface({
 export function extensionDevDeps() {
   return {
     'vite':     '^8.3.2',
-    'ws':       '^8.20.0',
+    'ws':       '^8.23.0',
   }
 }
 

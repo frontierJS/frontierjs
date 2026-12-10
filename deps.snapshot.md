@@ -37,7 +37,7 @@ others.
 | `@xterm/xterm` | `6.0.0` | @frontierjs/basecamp `6.0.0`<br>@frontierjs/ui (optional peer) `6.0.0`<br>@frontierjs/workbench `6.0.0` |
 | `acorn` | `8.18.0` | @frontierjs/map-kit (dev) `^8.0.0`<br>@frontierjs/mesa `^8.0.0`<br>@frontierjs/site-kit (dev) `^8.0.0`<br>@frontierjs/ui (dev) `^8.0.0` |
 | `css-tree` | `2.3.1` | @frontierjs/email-kit (dev) `^2.0.0`<br>@frontierjs/email-kit (peer) `^2.0.0`<br>@frontierjs/mesa (dev) `^2.0.0`<br>@frontierjs/mesa (optional peer) `^2.0.0` |
-| `happy-dom` | `20.11.6` | @frontierjs/email-kit (dev) `^20.11.6`<br>@frontierjs/email-kit (peer) `^20.11.6`<br>@frontierjs/jetty (dev) `^20.11.6`<br>@frontierjs/mesa (dev) `^20.11.6`<br>@frontierjs/mesa (optional peer) `^20.11.6`<br>@frontierjs/sierra (dev) `^20.11.6`<br>@frontierjs/site-kit `^20.11.6` |
+| `happy-dom` | `21.0.4` | @frontierjs/email-kit (dev) `^21.0.4`<br>@frontierjs/email-kit (peer) `^21.0.4`<br>@frontierjs/jetty (dev) `^21.0.4`<br>@frontierjs/mesa (dev) `^21.0.4`<br>@frontierjs/mesa (optional peer) `^21.0.4`<br>@frontierjs/sierra (dev) `^21.0.4`<br>@frontierjs/site-kit `^21.0.4` |
 | `postal-mime` | `4.0.11` | @frontierjs/conduit-mailgun `4.0.11` |
 | `rehype-slug` | `6.0.0` | @frontierjs/mesa (dev) `^6.0.0`<br>@frontierjs/mesa (optional peer) `^6.0.0`<br>@frontierjs/site-kit `^6.0.0` |
 | `rehype-stringify` | `10.0.1` | @frontierjs/mesa (dev) `^10.0.1`<br>@frontierjs/mesa (optional peer) `^10.0.1`<br>@frontierjs/site-kit `^10.0.1` |
@@ -88,5 +88,5 @@ Never installed for a consumer.
 | `vitest` | `5.0.3` | @frontierjs/email-kit (dev) `^5.0.3`<br>@frontierjs/mesa (dev) `^5.0.3`<br>@frontierjs/sierra (dev) `^5.0.3` |
 | `vscode-oniguruma` | `2.0.1` | vscode-frontierjs (dev) `^2.0.1` |
 | `vscode-textmate` | `9.3.2` | vscode-frontierjs (dev) `^9.3.2` |
-| `wrangler` | `4.145.0` | @frontierjs/website (dev) `^4.145.0` |
-| `ws` | `8.21.1` | @frontierjs/example (dev) `^8.20.0`<br>@frontierjs/jetty (dev) `^8.20.0`<br>@frontierjs/jetty (optional peer) `^8.20.0` |
+| `wrangler` | `4.171.0` | @frontierjs/website (dev) `^4.171.0` |
+| `ws` | `8.23.1` | @frontierjs/example (dev) `^8.23.0`<br>@frontierjs/jetty (dev) `^8.23.0`<br>@frontierjs/jetty (optional peer) `^8.23.0` |
