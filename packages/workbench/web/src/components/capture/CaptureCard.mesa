@@ -125,8 +125,7 @@
   .name { margin: 0; overflow-wrap: anywhere; }
   .transcript { margin: 0; white-space: pre-wrap; max-block-size: calc(var(--space-4xl) * 3); overflow: auto; background: var(--surface-sunken); padding: var(--space-sm); border-radius: var(--card-radius); }
   /* The confirm buttons keep the icon row's height, so the card does not jump when Delete is pressed. */
-  .actions { display: flex; align-items: center; gap: var(--space-3xs); min-block-size: 2rem; }
-  .actions .btn:not(.square) { padding-block: 0.3em; }
+  .actions { display: flex; align-items: center; gap: var(--space-3xs); min-block-size: calc(var(--space-2xl) * 2); --control-padding-block: var(--space-2xs); }
   .push { flex: 1; }
   .link-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin: 0; overflow-wrap: anywhere; }
 </style>
