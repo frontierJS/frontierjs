@@ -35,14 +35,16 @@ export function digitaloceanTarget(opts: { accountId: string; ref: string; addre
 // ─── Shapes ──────────────────────────────────────────────────────────────
 
 export interface Region { slug: string; label: string; available: boolean }
-export interface Size   { slug: string; label: string; vcpu: number; memoryMb: number; diskGb: number; currency: string; /** region → monthly, minor units */ prices: Record<string, number> }
+/** `arch` is stated, never defaulted: an amd64 image on an Arm box does not run. */
+export type Arch = 'x86' | 'arm'
+export interface Size   { slug: string; label: string; vcpu: number; memoryMb: number; diskGb: number; currency: string; arch: Arch; /** region → monthly, minor units */ prices: Record<string, number> }
 export interface Image  { slug: string; label: string }
 export interface Catalog { regions: Region[]; sizes: Size[]; images: Image[] }
 export type MachineState = 'running' | 'starting' | 'stopping' | 'off' | 'rebuilding' | 'deleting' | 'unknown'
 export interface Machine { providerServerId: string; name: string | null; size: string | null; status: MachineState; ipAddress: string | null; region: string | null; tags: string[]; createdAt: string | null }
 /** As DO's `backup_policy` reads it; `weekday` only on a weekly plan. */
-export interface BackupPolicy { plan: string; hour: number | null; weekday?: string | null }
-export interface MachineSpec { name: string; region: string; size: string; image: string; userData: string; tags: string[]; /** fingerprints, as `sshKey` answers them */ sshKeys?: string[]; backups?: BackupPolicy }
+export interface BackupPolicy { plan: string; hour?: number | null; weekday?: string | null }
+export interface MachineSpec { name: string; region: string; size: string; image: string; userData?: string; tags: string[]; /** fingerprints, as `sshKey` answers them */ sshKeys?: string[]; backups?: BackupPolicy }
 
 /** `indeterminate` is a create DO accepted without naming the machine: it may exist, and only the tag finds it. */
 export type DoFailureKind = 'gone' | 'refused' | 'indeterminate' | ConduitError['kind']
@@ -86,6 +88,8 @@ export function toSize(s: Row): Size {
   const minor = price ?? 0
   const regions = price === null ? [] : Array.isArray(s.regions) ? (s.regions as unknown[]).map(str).filter(Boolean) : []
   return { slug: str(s.slug), label: str(s.description) || str(s.slug), vcpu: num(s.vcpus), memoryMb: num(s.memory), diskGb: num(s.disk), currency: CURRENCY,
+    // DO sells no Arm droplet.
+    arch: 'x86',
     // DO states one price and the regions that have it; the map is what makes this and Hetzner's per-location pricing one shape.
     prices: Object.fromEntries(regions.map(r => [r, minor])) }
 }
@@ -294,3 +298,52 @@ export async function releaseIp(send: Send, ip: string): Promise<void> {
   if (r.meta.status === 404) return
   if (r.error) fail(r as never)
 }
+
+/**
+ * Cloud-init that sends the box's outbound traffic out its reserved IP, so an
+ * allowlist at a mail relay or a third-party API names the address that
+ * outlives the box rather than the droplet's own.
+ *
+ * Read from metadata every 30 seconds rather than written into netplan: the
+ * address is assigned after boot, it can be moved or released, and a default
+ * route through the anchor gateway with no reserved IP behind it is a box that
+ * cannot reach apt, its certificate authority or Basecamp. The two source rules
+ * keep a reply leaving by the gateway its request came in on, so ssh to the
+ * droplet's own address still answers once the default has moved.
+ */
+export const RESERVED_EGRESS = `#!/bin/sh
+cat > /usr/local/sbin/reserved-egress <<'SH'
+#!/bin/sh
+md=http://169.254.169.254/metadata/v1
+get() { curl -sf --max-time 2 "$md/$1"; }
+pub=$(get interfaces/public/0/ipv4/address) || exit 0
+pubgw=$(get interfaces/public/0/ipv4/gateway) || exit 0
+ip route replace default via "$pubgw" dev eth0 table 100
+ip rule show | grep -q "from $pub lookup 100" || ip rule add from "$pub" lookup 100 priority 100
+gw=$pubgw src=$pub
+anchor=$(get interfaces/public/0/anchor_ipv4/address) && anchorgw=$(get interfaces/public/0/anchor_ipv4/gateway) && {
+  ip route replace default via "$anchorgw" dev eth0 table 101
+  ip rule show | grep -q "from $anchor lookup 101" || ip rule add from "$anchor" lookup 101 priority 101
+  [ "$(get reserved_ip/ipv4/active)" = true ] && gw=$anchorgw src=$anchor
+}
+ip route replace default via "$gw" dev eth0 src "$src"
+SH
+chmod 755 /usr/local/sbin/reserved-egress
+cat > /etc/systemd/system/reserved-egress.service <<'UNIT'
+[Unit]
+Description=Route outbound traffic out the reserved IP while one is assigned
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/reserved-egress
+UNIT
+cat > /etc/systemd/system/reserved-egress.timer <<'UNIT'
+[Timer]
+OnBootSec=5
+OnUnitActiveSec=30
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now reserved-egress.timer
+`

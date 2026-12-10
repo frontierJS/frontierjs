@@ -9,7 +9,7 @@ import { createConduit, createStaticResolver } from '@frontierjs/conduit'
 import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startDoSink } from '../sink.ts'
 import { digitaloceanTarget, bindSend, catalog, machine, create, destroy, list, verify, DigitalOceanError,
-  powerOff, addTags, sshKey, backups, setBackups, reservedIps, reservedIp, reserveIp, assignIp, releaseIp } from '../src/index.ts'
+  powerOff, addTags, sshKey, backups, setBackups, reservedIps, reservedIp, reserveIp, assignIp, releaseIp, toSize, RESERVED_EGRESS } from '../src/index.ts'
 
 const { got, t } = results()
 const sink = startDoSink(), ctl = control(sink.url)
@@ -107,6 +107,11 @@ try {
   const acrossRegions = await failure(async () => { const f = await reserveIp(send, 'fra1'); await assignIp(send, f.ip, '901') })
   await releaseIp(send, ip.ip)
   t('reservedIp.reserveAssignRelease', { fresh: ip.machineId, assigned: assigned?.machineId, region: assigned?.region, acrossRegions: acrossRegions?.kind, listed: (await reservedIps(send)).length, released: await reservedIp(send, ip.ip), releaseTwice: await releaseIp(send, ip.ip) })
+  const unpriced = toSize({ slug: 's-free', vcpus: 1, memory: 512, disk: 10, regions: ['nyc3', 'fra1'] })
+  t('catalog.unpricedSizeIsSoldNowhere', { regions: Object.keys(unpriced.prices), zeroPrice: toSize({ slug: 's-zero', price_monthly: 0, regions: ['nyc3'] }).prices.nyc3 })
+  t('catalog.sizeArchIsX86', { arches: [...new Set((await catalog(send)).sizes.map(s => s.arch))] })
+  const shN = Bun.spawnSync(['sh', '-n'], { stdin: new TextEncoder().encode(RESERVED_EGRESS) })
+  t('reservedEgress.parsesAndReadsMetadata', { sh: shN.exitCode, stderr: shN.stderr.toString(), metadata: RESERVED_EGRESS.includes('md=http://169.254.169.254/metadata/v1'), anchor: RESERVED_EGRESS.includes('interfaces/public/0/anchor_ipv4/address') })
 } catch (e) { console.error('\nThe drive threw:', (e as Error).stack); got.__threw = String((e as Error).message) }
 finally { sink.stop(); slow.stop(); await conduit.destroy() }
 
@@ -132,5 +137,8 @@ process.exit(report(got, {
   'backups.403NamesTheScope':          { kind: 'auth_failed', scope: 'image:read', said: true },
   'powerOff.offThen404IsFalse':        { asked: true, status: 'off', gone: false },
   'addTags.makesTheTagThenTags':       { found: ['901'] },
+  'catalog.unpricedSizeIsSoldNowhere': { regions: [], zeroPrice: 0 },
+  'catalog.sizeArchIsX86':             { arches: ['x86'] },
+  'reservedEgress.parsesAndReadsMetadata': { sh: 0, stderr: '', metadata: true, anchor: true },
   'reservedIp.reserveAssignRelease':   { fresh: null, assigned: '901', region: 'nyc3', acrossRegions: 'refused', listed: 1, released: null, releaseTwice: undefined },
 }))

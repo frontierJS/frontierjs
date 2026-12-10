@@ -146,7 +146,7 @@ for (const [name, port] of [['API', API_PORT], ['web', WEB_PORT],
 // Authorization header conduit really wrote, from a Secret that was really
 // decrypted — and the created droplet really comes up a few seconds later
 // rather than being moved by a function call.
-const sinkProc = spawn('bun', ['api/src/providers/compute/digitalocean-sink.ts'], {
+const sinkProc = spawn('bun', [fileURLToPath(import.meta.resolve('@frontierjs/conduit-digitalocean/sink'))], {
   cwd: PKG, stdio: ['ignore', 'ignore', 'pipe'], detached: true,
   env: { ...process.env, DO_SINK_PORT: String(SINK_PORT), DO_SINK_BOOT_MS: '4000' },
 })
