@@ -5717,7 +5717,7 @@ export const CLIENT_OPTIONS = [
   'hooks', 'onEvent', 'announce', 'filters', 'plugins', 'databases', 'access',
   'readOnly', 'busyTimeout', 'pluralize', 'onLog', 'onQuery', 'policyDebug',
   'now', 'scopes', 'allowChildFkOverride', 'logContext', 'claims', 'untrusted',
-  'previousEncryptionKeys', 'placeModels',
+  'previousEncryptionKeys', 'placeModels', 'withoutKey',
 ]
 
 // A key with a real answer says it, rather than being suggested at — the
@@ -5789,6 +5789,10 @@ export async function createClient({
   db:         dbPath,
   computed: computedInput,
   encryptionKey,       // 64-char hex string — required for @encrypted / @secret fields
+  withoutKey = false,  // true — open a sealed schema with no key: @encrypted and @secret
+                       // read as '[redacted]' and every write to them, or to a @hashed
+                       // column, is refused. For a viewer that must never hold the key
+                       // (`FJS-D1832`); the default still refuses a sealed schema keyless
   previousEncryptionKeys,  // string[] — keys this client can still READ but never writes.
                            // A rotation runs one transaction per DATABASE, so a crash
                            // between two commits leaves a schema in two keys; holding the
@@ -6445,6 +6449,8 @@ export async function createClient({
         throw new Error(`previousEncryptionKeys[${i}] must be 32 bytes (got ${b?.length ?? 0}) — it is parsed as hex`)
       return b
     })
+  if (withoutKey && (encKey || prevKeys.length))
+    throw new Error('withoutKey was given with an encryption key — a client either holds the key or reads sealed columns as [redacted], not both')
   const encRing = encKey ? makeKeyring(encKey, prevKeys) : null
   if (!encKey && prevKeys.length)
     throw new Error('previousEncryptionKeys was given with no encryptionKey — there is nothing to rotate to')
@@ -6454,7 +6460,7 @@ export async function createClient({
       if (f.attributes.find(a => a.kind === 'encrypted'))
         encryptedFields.push(`${m.name}.${f.name}`)
   const hasEncryptedFields = encryptedFields.length > 0
-  if (hasEncryptedFields && !encKey) {
+  if (hasEncryptedFields && !encKey && !withoutKey) {
     // Look for env vars the user *probably* intended to pass — common naming
     // patterns and any var matching a 64-char hex string. Helps diagnose the
     // forgot-to-forward-the-env case (Bun loads .env, but createClient still
@@ -6880,7 +6886,7 @@ export async function createClient({
     // `key` is the CURRENT key and stays a Buffer, because every write uses it
     // and nothing else may. `ring` is what a READ asks, so a value written under
     // a key this client has rotated away from is still readable (`FJS-714`).
-    enc:           { key: encKey, ring: encRing },
+    enc:           { key: encKey, ring: encRing, withoutKey: !!withoutKey },
     isSystem:      false,
     hookRunner,
     emitter,

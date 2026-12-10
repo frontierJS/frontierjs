@@ -1,0 +1,177 @@
+// A --redact Studio (FJS-D1831) over a sealed schema with no key (FJS-D1832),
+// served on a unix socket (FJS-D1830): what Basecamp's relay will reach. One
+// sentinel per protected kind is seeded with the key, Studio starts without
+// it, and every route Studio's router names is asked for — read off studio.js
+// rather than listed here, so a route added later is walked without anybody
+// remembering to add it.
+//
+// Spawns the real CLI, since the endpoints live inside cmdStudio's closure.
+//
+// Run with:  bun test test/studio-redact.test.ts
+
+import { describe, test, expect, beforeAll, afterAll } from 'bun:test'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'fs'
+import { join, resolve } from 'path'
+import { tmpdir } from 'os'
+import { createClient } from '../src/core/client.js'
+import { REDACT_ROUTES } from '../src/tools/studio.js'
+
+const CLI = resolve(import.meta.dir, '..', 'src', 'tools', 'cli.js')
+const STUDIO_SRC = readFileSync(resolve(import.meta.dir, '..', 'src', 'tools', 'studio.js'), 'utf8')
+const KEY = 'a'.repeat(64)
+
+const SCHEMA = `
+model Owner {
+  id     Int     @id
+  name   String
+  note   String? @guarded
+  vaults Vault[]
+}
+
+model Vault {
+  id       Int     @id
+  name     String
+  secretF  String? @secret
+  encF     String? @encrypted
+  guardedF String? @guarded
+  hashedF  String? @hashed
+  emailF   String? @personal(contact)
+  sealedF  String? @opaque
+  ownerId  Int?
+  owner    Owner?  @relation(fields: [ownerId], references: [id])
+}
+`
+
+const SENTINELS = {
+  secretF:  'SENTINEL-secret-7f3a',
+  encF:     'SENTINEL-encrypted-7f3a',
+  guardedF: 'SENTINEL-guarded-7f3a',
+  hashedF:  'SENTINEL-hashed-7f3a',
+  emailF:   'SENTINEL-personal-7f3a',
+  sealedF:  'SENTINEL-opaque-7f3a',
+}
+const PARENT_SENTINEL = 'SENTINEL-parent-guarded-7f3a'
+const ALL = [...Object.values(SENTINELS), PARENT_SENTINEL]
+
+// Every path the router compares against, as written in studio.js.
+const ROUTES = [...new Set([...STUDIO_SRC.matchAll(/path(?: === |\.startsWith\()'(\/api\/[^']*)'/g)].map(m => m[1]))]
+
+let dir: string
+let sock: string
+let proc: ReturnType<typeof Bun.spawn>
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ENCRYPTION_KEY'))
+
+async function cli(args: string[], extra: Record<string, string> = {}) {
+  const p = Bun.spawn(['bun', CLI, ...args], { cwd: dir, stdout: 'pipe', stderr: 'pipe', env: { ...env, ...extra } })
+  const code = await p.exited
+  return { code, out: await new Response(p.stdout).text() + await new Response(p.stderr).text() }
+}
+
+const ask = (method: string, path: string, body?: unknown) =>
+  fetch(`http://localhost${path}`, {
+    unix: sock, method,
+    ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) } : {}),
+  } as any)
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'studio-redact-'))
+  writeFileSync(join(dir, 'schema.lite'), SCHEMA)
+  writeFileSync(join(dir, 'litestone.config.js'),
+    `export default { schema: './schema.lite', migrations: './migrations', db: './test.db' }\n`)
+  mkdirSync(join(dir, 'migrations'))
+  await cli(['migrate', 'create', 'init'], { ENCRYPTION_KEY: KEY })
+  await cli(['migrate', 'apply'], { ENCRYPTION_KEY: KEY })
+
+  const db = await createClient({ path: join(dir, 'schema.lite'), db: join(dir, 'test.db'), encryptionKey: KEY })
+  const sys = db.asSystem()
+  await sys.owner.create({ data: { id: 1, name: 'o', note: PARENT_SENTINEL } })
+  await sys.vault.create({ data: { id: 1, name: 'v', ownerId: 1, ...SENTINELS } })
+  db.$close()
+
+  sock = join(dir, 'studio.sock')
+  proc = Bun.spawn(['bun', CLI, 'studio', '--socket', sock, '--redact', '--no-open'], { cwd: dir, stdout: 'pipe', stderr: 'pipe', env })
+  const deadline = Date.now() + 20_000
+  while (Date.now() < deadline && !existsSync(sock)) await Bun.sleep(50)
+}, 30_000)
+
+afterAll(async () => {
+  try { proc.kill('SIGTERM') } catch {}
+  try { await proc.exited } catch {}
+  try { rmSync(dir, { recursive: true, force: true }) } catch {}
+})
+
+describe('createClient withoutKey (FJS-D1832)', () => {
+  test('a sealed schema opens keyless, sealed columns read [redacted], and a write to one is refused', async () => {
+    const db = await createClient({ path: join(dir, 'schema.lite'), db: join(dir, 'test.db'), withoutKey: true })
+    const row = await db.asSystem().vault.findFirst({ where: { id: 1 } })
+    expect(row.secretF).toBe('[redacted]')
+    expect(row.encF).toBe('[redacted]')
+    await expect(db.asSystem().vault.update({ where: { id: 1 }, data: { encF: 'x' } })).rejects.toThrow(/withoutKey/)
+    await expect(db.asSystem().vault.update({ where: { id: 1 }, data: { hashedF: 'x' } })).rejects.toThrow(/withoutKey/)
+    db.$close()
+  })
+
+  test('withoutKey beside a key is refused', async () => {
+    await expect(createClient({ path: join(dir, 'schema.lite'), db: join(dir, 'test.db'), withoutKey: true, encryptionKey: KEY }))
+      .rejects.toThrow(/withoutKey/)
+  })
+})
+
+describe('studio --socket --redact (FJS-D1830, FJS-D1831)', () => {
+  test('the route table read off studio.js is not empty, and names every allowlisted route', () => {
+    expect(ROUTES.length).toBeGreaterThan(30)
+    for (const r of REDACT_ROUTES) expect(ROUTES).toContain(r)
+  })
+
+  test('no route answers a sentinel in the clear, and every route outside the allowlist is refused by name', async () => {
+    const body = { table: 'Vault', id: 1, format: 'json', sql: 'SELECT * FROM vaults', code: 'db' }
+    for (const route of ROUTES) {
+      for (const method of ['GET', 'POST']) {
+        const res  = await ask(method, route, body)
+        const text = await res.text()
+        for (const s of ALL) expect({ route, method, leaked: text.includes(s) ? s : null }).toEqual({ route, method, leaked: null })
+        if (!REDACT_ROUTES.includes(route)) {
+          expect({ route, method, status: res.status }).toEqual({ route, method, status: 403 })
+          expect(text).toContain(route)
+        }
+      }
+    }
+  }, 60_000)
+
+  test('browse, row detail and both dumps answer the audit trail\'s masks', async () => {
+    const table = await (await ask('POST', '/api/table', { table: 'Vault' })).json()
+    const row = table.items[0]
+    expect(row.secretF).toBe('[redacted]')
+    expect(row.encF).toBe('[redacted]')
+    expect(row.guardedF).toBe('[redacted]')
+    expect(row.emailF).toBe('[personal]')
+    expect(row.sealedF).toMatch(/^\[opaque:[A-Za-z0-9_-]+\]$/)
+    expect(row.hashedF).toBeUndefined()
+
+    const detail = await (await ask('POST', '/api/row/detail', { table: 'Vault', id: 1 })).json()
+    expect(detail.row.emailF).toBe('[personal]')
+    expect(detail.parents[0].row.note).toBe('[redacted]')
+
+    const csv = await (await ask('POST', '/api/table-dump', { table: 'Vault', format: 'csv' })).text()
+    expect(csv).toContain('[personal]')
+    for (const s of ALL) expect(csv).not.toContain(s)
+  })
+
+  test('/api/query is refused', async () => {
+    const res = await ask('POST', '/api/query', { sql: 'SELECT * FROM vaults' })
+    expect(res.status).toBe(403)
+  })
+
+  test('the page and its stylesheet are served, with relative paths', async () => {
+    const page = await (await ask('GET', '/')).text()
+    expect(page).toContain(`const API = 'api'`)
+    expect(page).toContain('href="studio.css"')
+    expect((await ask('GET', '/studio.css')).status).toBe(200)
+  })
+
+  test('--socket beside --port is refused', async () => {
+    const { code, out } = await cli(['studio', '--socket', join(dir, 'other.sock'), '--port=0', '--no-open'])
+    expect(code).toBe(1)
+    expect(out).toContain('--socket')
+  })
+})

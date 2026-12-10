@@ -181,6 +181,9 @@ export function applyFieldPolicyTo(row, modelName, fieldPolicy, ctx, { mode = 'l
 
     // ── Decrypt if field is present and encrypted ─────────────────────────
     if (encrypted && fieldName in out && out[fieldName] != null) {
+      // A keyless client cannot open the value, and the ciphertext is not an
+      // answer either: it reads as the mask the audit trail writes (`FJS-D1832`).
+      if (ctx.enc.withoutKey) { out[fieldName] = '[redacted]'; continue }
       try {
         out[fieldName] = decryptField(out[fieldName], ctx.enc.ring ?? ctx.enc.key)
 

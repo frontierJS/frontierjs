@@ -206,14 +206,17 @@ Done when: litestone's `verify:studio:*` drives pass, and
 `litestone studio --socket <path> --redact` over a sealed schema with no key
 answers `curl --unix-socket` with every protected sentinel masked.
 
-- [ ] 1.1 Relative paths in `studio.html`: `API = 'api'`, `href="studio.css"`.
+- [x] 1.1 Relative paths in `studio.html`: `API = 'api'`, `href="studio.css"`.
   The page is then served at a URL ending in `/`.
-- [ ] 1.2 `--socket <path>` in `cmdStudio`: `Bun.serve({ unix })`, refusing
+  - 2026-12-09: `bun run verify:studio` 229/229 (six drives) with the relative paths; `test/studio-redact.test.ts` asserts both on the served page.
+- [x] 1.2 `--socket <path>` in `cmdStudio`: `Bun.serve({ unix })`, refusing
   `--host`/`--port` beside it. (Under Q1 = A.)
-- [ ] 1.3 `--without-key`: a `createClient` mode in which `@encrypted` and
+  - 2026-12-09: `curl --unix-socket` answered `/api/table` from `litestone studio --socket`; `test/studio-redact.test.ts` drives every route over the socket and asserts `--socket` beside `--port` exits 1. A socket path over 108 bytes binds in Bun but curl refuses it; Outpost's staging path must stay short.
+- [x] 1.3 `--without-key`: a `createClient` mode in which `@encrypted` and
   `@secret` read as `[redacted]` where the client now refuses, and every write
   to them is refused. (Under Q2 = A.)
-- [ ] 1.4 `--redact`, implying `--without-key` and `--readonly`: Studio serves
+  - 2026-12-09: `createClient({ withoutKey: true })`; `@hashed` writes are refused too, since there is no key to hash with. `test/studio-redact.test.ts` asserts the keyless read, both refused writes, and `withoutKey` beside a key refused.
+- [x] 1.4 `--redact`, implying `--without-key` and `--readonly`: Studio serves
   an allowlist of routes whose answers are masked — info, browse, row detail,
   dump — with Invariant 7's masks for `@guarded`, `@personal`, `@opaque`, and
   `@hashed` dropped as today. Every other route is refused by name, so a route
@@ -221,6 +224,7 @@ answers `curl --unix-socket` with every protected sentinel masked.
   per protected kind and walks Studio's route table, not a hand list,
   asserting no sentinel in the clear. Fixes `FJS-3939` on the way. (Under
   Q6 = B.)
+  - 2026-12-09: `test/studio-redact.test.ts` walks the routes read off studio.js (GET and POST each) with a sentinel per kind and finds none in the clear, and gets 403 by name outside `REDACT_ROUTES`. A curl over `--socket --redact` with no key printed `[redacted]`, `[personal]` and `[opaque:…]`, a parent row's `@guarded` masked, and `/api/query` refused. `FJS-3939` was already closed (JSON dump writes only `columnPlan`'s columns); the dump now masks `@personal`/`@opaque` as well.
 - [ ] 1.5 Release litestone, and redeploy one fleet App so an image carries
   1.1–1.4. An older image is refused by 2.1 with "redeploy to open Studio".
 

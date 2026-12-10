@@ -93,7 +93,8 @@ describe('Studio transport (FJS-2322)', () => {
     const page = await (await get('/')).text()
     expect(page).not.toMatch(/<link[^>]+rel="stylesheet"[^>]+href="https?:/)
     expect(page).not.toMatch(/@import\s+url\(\s*['"]?https?:/)
-    expect(page).toContain('href="/studio.css"')
+    // Relative, so the page works under a prefix as well as at the root (Basecamp's relay serves it at /studio/<session>/).
+    expect(page).toContain('href="studio.css"')
 
     const css = await get('/studio.css')
     expect(css.status).toBe(200)

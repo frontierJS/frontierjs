@@ -230,6 +230,11 @@ function parsePlanDetail(detail, ctx) {
 
 // ─── Studio ───────────────────────────────────────────────────────────────────
 
+// What a --redact Studio serves. Every route here answers masked rows; a route
+// not named is refused by name, which is what makes one added later fail closed.
+// /api/query is out because raw SQL cannot be masked by column (`FJS-D1831`).
+export const REDACT_ROUTES = ['/api/info', '/api/table', '/api/row/detail', '/api/table-dump']
+
 export async function cmdStudio(cfg) {
   header('litestone studio')
 
@@ -248,6 +253,26 @@ export async function cmdStudio(cfg) {
   // for its whole life, which the scheme had never heard of: the reserved slot
   // answered nothing and the tool sat outside the range (`FJS-557`).
   const port        = parseInt(getFlag('port') ?? '5502', 10)
+
+  // ── --socket ──────────────────────────────────────────────────────────────
+  // A unix socket is how a Studio in a container with no network is reached
+  // (`FJS-D1830`); the socket's directory mode is its only access control. A
+  // TCP flag beside it would open a second door the caller did not mean to.
+  const socketPath = getFlag('socket') ?? null
+  if (socketPath && (getFlag('host') || getFlag('port'))) {
+    console.error(`\n  ${red('✗')}  ${bold('--socket')} serves on a unix socket and nothing else — drop ${bold(getFlag('host') ? '--host' : '--port')}.\n`)
+    process.exit(1)
+  }
+
+  // ── --redact, --without-key ───────────────────────────────────────────────
+  // --without-key opens a sealed schema with no key: @encrypted and @secret
+  //   read as [redacted] and a write to them is refused (`FJS-D1832`).
+  // --redact is the viewer a fleet operator gets (`FJS-D1831`): keyless,
+  //   read-only, every protected kind answered with the audit trail's mask,
+  //   and every route outside REDACT_ROUTES refused by name, so a route added
+  //   later is closed until somebody masks it.
+  const REDACT      = flag('redact')
+  const WITHOUT_KEY = REDACT || flag('without-key')
 
   // ── --host without --token ────────────────────────────────────────────────
   // Refused here, before the schema is read and before a database is opened, so
@@ -303,7 +328,7 @@ export async function cmdStudio(cfg) {
     gatePlugins.push(new GatePlugin({ getLevel: appGetLevel }))
   }
 
-  const db     = await createClient({ parsed: parseResult, path: cfg.schema, resolveFrom: 'schema', db: clientDb(parseResult, cfg), encryptionKey: getEncKey(),
+  const db     = await createClient({ parsed: parseResult, path: cfg.schema, resolveFrom: 'schema', db: clientDb(parseResult, cfg), ...(WITHOUT_KEY ? { withoutKey: true } : { encryptionKey: getEncKey() }),
                                       ...(gatePlugins.length ? { plugins: gatePlugins } : {}) })
   const rawDb  = db.asSystem().$db
   const rawDbs = db.$rawDbs
@@ -314,8 +339,18 @@ export async function cmdStudio(cfg) {
   //   saves, migrations, maintenance, REPL, non-SELECT SQL, transform runs).
   // --token:    require a bearer token on every /api call. Required by the
   //   --host guard above, which refuses a non-loopback bind without one.
-  const READONLY = flag('readonly')   // bare boolean flag — getFlag() returns null for these
+  const READONLY = REDACT || flag('readonly')   // bare boolean flag — getFlag() returns null for these
   const TOKEN    = getFlag('token') ?? null
+
+  // The audit trail's own marks (`$trailMarks`), so a redacted Studio shows no
+  // more of a row than the trail keeps of it (Invariant 7).
+  function masked(accessor, row) {
+    if (!REDACT || !row || typeof row !== 'object') return row
+    const out = { ...row }
+    for (const [f, mark] of Object.entries(activeDb.$trailMarks(accessor)))
+      if (f in out && out[f] != null) out[f] = mark(out[f])
+    return out
+  }
 
   // ── Active database context ────────────────────────────────────────────────
   // Studio normally serves the base client; opening a tenant re-points the
@@ -348,7 +383,7 @@ export async function cmdStudio(cfg) {
         dir:           _tenantDirOpt,
         registry:      _tenantRegOpt,
         migrationsDir: cfg.tenants?.migrationsDir ? resolve(cfg.tenants.migrationsDir) : (existsSync(cfg.migrations) ? cfg.migrations : null),
-        encryptionKey: getEncKey() ?? null,
+        ...(WITHOUT_KEY ? { withoutKey: true } : { encryptionKey: getEncKey() ?? null }),
       })
     }
     return _tenantRegistry
@@ -839,6 +874,9 @@ export async function cmdStudio(cfg) {
       if (path === '/' || path === '/index.html')
         return fixedResponse(req, fixed('html', html, 'text/html'))
 
+      if (REDACT && path.startsWith('/api/') && !REDACT_ROUTES.includes(path))
+        return json({ error: `${path} is not served by a --redact Studio` }, 403)
+
       if (isWrite(req, path, body)) generation++
 
       if (path === '/studio.css')
@@ -857,7 +895,7 @@ export async function cmdStudio(cfg) {
         const MUTATING = ['/api/row/', '/api/rows/', '/api/import', '/api/repl', '/api/factory',
           '/api/migrations/apply', '/api/migrations/auto', '/api/migrations/create',
           '/api/maint/', '/api/transform/run', '/api/tenants/migrate', '/api/perf/advisor/fix']
-        if (MUTATING.some(p => path.startsWith(p)) && path !== '/api/maint/integrity')
+        if (MUTATING.some(p => path.startsWith(p)) && path !== '/api/maint/integrity' && path !== '/api/row/detail')
           return json({ error: 'Litestone Studio is running in --readonly mode' }, 403)
         if (path === '/api/schema-source' && req.method !== 'GET')
           // allow validation, block the save
@@ -936,6 +974,7 @@ export async function cmdStudio(cfg) {
             limit,
             ...(withDeleted ? { withDeleted: true } : {}),
           })
+          if (REDACT) result.items = result.items.map(r => masked(accessor, r))
           return json({ ...result, columns, total, query, paged: Boolean(cursor) })
         }
 
@@ -1025,9 +1064,10 @@ export async function cmdStudio(cfg) {
                   // whole row put every withheld value in the JSON file (`FJS-3939`).
                   for (const row of page.items) {
                     if (format === 'csv') {
-                      controller.enqueue(enc.encode(cols.map(c => csvCell(row[c])).join(',') + '\n'))
+                      const shown = masked(accessor, row)
+                      controller.enqueue(enc.encode(cols.map(c => csvCell(shown[c])).join(',') + '\n'))
                     } else {
-                      const out = Object.fromEntries(cols.map(c => [c, row[c]]))
+                      const out = masked(accessor, Object.fromEntries(cols.map(c => [c, row[c]])))
                       controller.enqueue(enc.encode((first ? '' : ',\n') + '  ' + JSON.stringify(out)))
                       first = false
                     }
@@ -1529,7 +1569,7 @@ export async function cmdStudio(cfg) {
             let parent = null
             try { parent = await tableDb[targetAccessor].findFirst({ where, withDeleted: true }) } catch {}
             const targetId = target?.fields.find(x => x.attributes.some(a => a.kind === 'id'))?.name ?? 'id'
-            parents.push({ relation: f.name, table: f.type.name, fk, value, jump: parent?.[targetId] ?? (fks.length === 1 ? row[fks[0]] : null), row: parent })
+            parents.push({ relation: f.name, table: f.type.name, fk, value, jump: parent?.[targetId] ?? (fks.length === 1 ? row[fks[0]] : null), row: masked(targetAccessor, parent) })
           }
 
           // hasMany children — other models with a belongsTo FK pointing here
@@ -1548,7 +1588,7 @@ export async function cmdStudio(cfg) {
               } catch {}
             }
           }
-          return json({ row, idField, parents, children })
+          return json({ row: masked(accessor, row), idField, parents, children })
         }
 
         // ── Saved SQL queries (base project) — studio-queries.js
@@ -2448,7 +2488,14 @@ export async function cmdStudio(cfg) {
       }
     },
   }
-  const server = Bun.serve({ port, hostname, fetch: async req => ship(req, await router.fetch(req)) })
+  const handle = async req => ship(req, await router.fetch(req))
+  if (socketPath) {
+    Bun.serve({ unix: socketPath, fetch: handle })
+    console.log(`  ${green('✓')}  Litestone Studio on ${cyan(socketPath)}${REDACT ? dim('  (--redact)') : WITHOUT_KEY ? dim('  (--without-key)') : ''}`)
+    console.log(`  ${dim('Press Ctrl+C to stop')}\n`)
+    return
+  }
+  const server = Bun.serve({ port, hostname, fetch: handle })
 
   const displayHost = (hostname === '127.0.0.1' || hostname === '0.0.0.0') ? 'localhost' : hostname
   // server.port, never the requested one: `--port=0` asks the OS for any free

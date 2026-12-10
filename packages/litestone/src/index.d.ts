@@ -331,6 +331,12 @@ export interface CreateClientOptions {
    * would silently match nothing.
    */
   previousEncryptionKeys?: string[]
+  /**
+   * Open a sealed schema with no key: `@encrypted` and `@secret` read as
+   * `'[redacted]'`, and a write to them or to a `@hashed` column is refused.
+   * Refused beside `encryptionKey`.
+   */
+  withoutKey?:    boolean
   /** Plugins — GatePlugin, FileStorage, custom */
   plugins?:       LitestonePlugin[]
   /**

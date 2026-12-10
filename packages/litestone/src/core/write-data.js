@@ -463,6 +463,15 @@ export function makeWriteData(shape, ctx, {
     if (clearing.length) throw new ValidationError(clearing)
   }
 
+  function refuseKeylessWrites(transformed) {
+    const sealed = Object.entries(fieldPolicy)
+      .filter(([name, policy]) => (policy.encrypted || policy.hashed) && name in transformed)
+      .map(([name, policy]) => ({ path: [name], message:
+        `${name} is ${policy.hashed ? '@hashed' : '@encrypted'}, and this client was opened withoutKey — ` +
+        `it cannot seal a value, so it writes none` }))
+    if (sealed.length) throw new ValidationError(sealed)
+  }
+
   function protectEncryptedFields(transformed) {
     for (const [fieldName, policy] of Object.entries(fieldPolicy)) {
       if (!policy.encrypted && !policy.hashed) continue
@@ -897,6 +906,9 @@ export function makeWriteData(shape, ctx, {
 
     // Encrypt @encrypted / hash @hashed fields before write
     if (ctx.enc.key && hasFieldPolicy) protectEncryptedFields(transformed)
+    // Without the key there is nothing to seal with, and the value would land in
+    // plaintext in a column the schema promises is sealed (`FJS-D1832`).
+    else if (ctx.enc.withoutKey && hasFieldPolicy) refuseKeylessWrites(transformed)
 
     // Validate enum fields with friendly errors before hitting SQLite's CHECK
     if (_hasEnumFields) refuseBadEnums(transformed)

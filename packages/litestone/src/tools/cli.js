@@ -183,6 +183,10 @@ const HELP = `
     ${dim('  --gate <path[#export]>')}              grade previews with this app's own getLevel
     ${dim('  --host <addr> --token <secret>')}      serve beyond loopback; the token is required there
     ${dim('  --insecure')}                          serve beyond loopback with no token
+    ${dim('  --readonly')}                          refuse every write route
+    ${dim('  --socket <path>')}                     serve on a unix socket instead of a port
+    ${dim('  --without-key')}                       open a sealed schema keyless: @encrypted, @secret read as [redacted]
+    ${dim('  --redact')}                            keyless, read-only, protected values masked, routes allowlisted
     ${cyan('litestone repl')} [--as|--level|--gate]  a console that boots at a gate level
     ${dim(`  --eval '<expr>'`)}                     evaluate one line, print it as JSON, exit 1 on a throw
     ${dim('  --tenant <id>')}                       whose database, under strategy database (asked when omitted)
