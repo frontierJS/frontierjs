@@ -13,6 +13,7 @@ import { schemaAnchor }                             from '../core/db-path.js'
 import { resolveTenancy }                           from '../core/tenancy.js'
 import { CATALOG, GROUPS, POSITIONS, positionsOf, docFor, synonymsFor, tierFor } from '../core/catalog.js'
 import { modelToAccessor, modelToTableName }        from '../core/ddl.js'
+import { trailMarksOf }                             from '../core/trail-entries.js'
 import { csvCell }                                  from '@frontierjs/toolbelt/cells'
 import { authModelOf }                              from './principal.js'
 import { schemaLayers }                             from './schema-layers.js'
@@ -350,6 +351,26 @@ export async function cmdStudio(cfg) {
     for (const [f, mark] of Object.entries(activeDb.$trailMarks(accessor)))
       if (f in out && out[f] != null) out[f] = mark(out[f])
     return out
+  }
+
+  // The columns `masked` hides, read off the same marks. @personal, @opaque and
+  // @guarded sit in plaintext, so a substring search or a sort over one would
+  // recover what the cell masks; whatever the masker covers, this covers.
+  function maskedColumns(accessor) {
+    return REDACT ? new Set(Object.keys(activeDb.$trailMarks(accessor))) : new Set()
+  }
+
+  // A sort the caller asked for by name is refused by name: falling back to
+  // `id` would answer a page the caller reads as sorted by the column.
+  function refusedOrderBy(model, accessor, orderBy) {
+    const col = orderBy?.col
+    if (!col || !maskedColumns(accessor).has(col)) return null
+    const field = model.fields.find(f => f.name === col)
+    // @secret is expanded into @encrypted and @guarded by the parser, and the
+    // reader looks for the word they wrote.
+    const attr = field?.attributes.find(a => a.kind === 'secret')
+      ?? field?.attributes.find(a => trailMarksOf({ [col]: { [a.kind]: true } }).size)
+    return `orderBy ${col} is not served by a --redact Studio: ${col} is @${attr?.kind ?? 'protected'}`
   }
 
   // ── Active database context ────────────────────────────────────────────────
@@ -784,8 +805,9 @@ export async function cmdStudio(cfg) {
     const or  = []
     const num = Number(q)
     const numeric = q !== '' && !Number.isNaN(num)
+    const hidden  = maskedColumns(modelToAccessor(model.name))
     for (const f of model.fields) {
-      if (f.type.kind === 'relation' || f.type.array) continue
+      if (f.type.kind === 'relation' || f.type.array || hidden.has(f.name)) continue
       if (f.attributes?.some(a => ['computed', 'transient', 'guarded', 'secret', 'encrypted', 'omit'].includes(a.kind))) continue
       const t = f.type.name
       if (t === 'String')                      or.push({ [f.name]: { contains: q } })
@@ -950,6 +972,8 @@ export async function cmdStudio(cfg) {
           const accessor = modelToAccessor(model.name)
           const tableDb  = authCtx ? activeDb.$setAuth(authCtx) : activeDb.asSystem()
           const limit    = Math.max(10, Math.min(500, parseInt(pageSize, 10) || 50))
+          const refused  = refusedOrderBy(model, accessor, orderBy)
+          if (refused) return json({ error: refused }, 403)
           const where    = buildSearchWhere(model, search)
           const ob       = buildOrderBySpec(model, orderBy)
           const result   = await tableDb[accessor].findManyCursor({ cursor, limit, where, withDeleted, orderBy: ob })

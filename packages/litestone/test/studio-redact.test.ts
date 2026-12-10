@@ -15,6 +15,8 @@ import { join, resolve } from 'path'
 import { tmpdir } from 'os'
 import { createClient } from '../src/core/client.js'
 import { REDACT_ROUTES } from '../src/tools/studio.js'
+import { trailMarksOf } from '../src/core/trail-entries.js'
+import { buildFieldPolicyMap } from '../src/core/schema-maps.js'
 
 const CLI = resolve(import.meta.dir, '..', 'src', 'tools', 'cli.js')
 const STUDIO_SRC = readFileSync(resolve(import.meta.dir, '..', 'src', 'tools', 'studio.js'), 'utf8')
@@ -37,6 +39,7 @@ model Vault {
   hashedF  String? @hashed
   emailF   String? @personal(contact)
   sealedF  String? @opaque
+  redactF  String? @redacted
   ownerId  Int?
   owner    Owner?  @relation(fields: [ownerId], references: [id])
 }
@@ -49,7 +52,14 @@ const SENTINELS = {
   hashedF:  'SENTINEL-hashed-7f3a',
   emailF:   'SENTINEL-personal-7f3a',
   sealedF:  'SENTINEL-opaque-7f3a',
+  redactF:  'SENTINEL-redacted-7f3a',
 }
+// The masker's own list of protected kinds, probed key by key, and the masker's
+// columns on Vault, both captured with the key in hand in beforeAll.
+let MARKING_KINDS: string[]
+let SEEDED_KINDS: Set<string>
+let MASKED: string[]
+let FIELD_ATTRS: Record<string, string[]>
 const PARENT_SENTINEL = 'SENTINEL-parent-guarded-7f3a'
 const ALL = [...Object.values(SENTINELS), PARENT_SENTINEL]
 
@@ -86,6 +96,14 @@ beforeAll(async () => {
   const sys = db.asSystem()
   await sys.owner.create({ data: { id: 1, name: 'o', note: PARENT_SENTINEL } })
   await sys.vault.create({ data: { id: 1, name: 'v', ownerId: 1, ...SENTINELS } })
+  const policy = buildFieldPolicyMap(db.$schema).Vault
+  const policyKeys = new Set(Object.values(policy).flatMap(p => Object.keys(p as object)))
+  MARKING_KINDS = [...policyKeys].filter(k => trailMarksOf({ f: { [k]: true } }).size)
+  SEEDED_KINDS = new Set(Object.keys(SENTINELS).flatMap(f =>
+    Object.keys(policy[f] ?? {}).filter(k => policy[f][k] && trailMarksOf({ f: { [k]: true } }).size)))
+  MASKED = Object.keys(db.$trailMarks('vault'))
+  FIELD_ATTRS = Object.fromEntries(db.$schema.models.find((m: any) => m.name === 'Vault').fields
+    .map((f: any) => [f.name, f.attributes.map((a: any) => a.kind)]))
   db.$close()
 
   sock = join(dir, 'studio.sock')
@@ -173,5 +191,45 @@ describe('studio --socket --redact (FJS-D1830, FJS-D1831)', () => {
     const { code, out } = await cli(['studio', '--socket', join(dir, 'other.sock'), '--port=0', '--no-open'])
     expect(code).toBe(1)
     expect(out).toContain('--socket')
+  })
+})
+
+describe('studio --redact search and sort (owner ruling 2026-12-09)', () => {
+  test('every kind the masker marks has a seeded sentinel, and the masker names every sentinel column', () => {
+    for (const k of MARKING_KINDS) expect({ kind: k, seeded: SEEDED_KINDS.has(k) }).toEqual({ kind: k, seeded: true })
+    expect([...MASKED].sort()).toEqual(Object.keys(SENTINELS).sort())
+  })
+
+  test('a search for a protected value selects no row, on browse and on the dump', async () => {
+    for (const col of MASKED) {
+      const needle = (SENTINELS as Record<string, string>)[col].slice(0, -5)
+      const res = await (await ask('POST', '/api/table', { table: 'Vault', search: needle })).json()
+      expect({ col, items: res.items.length, total: res.total }).toEqual({ col, items: 0, total: 0 })
+      const dump = await (await ask('POST', '/api/table-dump', { table: 'Vault', format: 'json', search: needle })).text()
+      expect({ col, dump: JSON.parse(dump).length }).toEqual({ col, dump: 0 })
+    }
+  })
+
+  test('a sort on a protected column is refused by name, with its attribute', async () => {
+    for (const col of MASKED) {
+      const res  = await ask('POST', '/api/table', { table: 'Vault', orderBy: { col, dir: 'asc' } })
+      const text = await res.text()
+      expect({ col, status: res.status }).toEqual({ col, status: 403 })
+      const attr = text.match(new RegExp(`${col} is @(\\w+)`))?.[1]
+      expect({ col, attr: FIELD_ATTRS[col].includes(attr!) ? attr : text }).toEqual({ col, attr })
+      for (const s of ALL) expect(text).not.toContain(s)
+    }
+  })
+
+  test('a search and a sort over an ordinary column still work', async () => {
+    const found = await (await ask('POST', '/api/table', { table: 'Vault', search: 'v' })).json()
+    expect(found.items.map((r: any) => r.id)).toEqual([1])
+    const miss = await (await ask('POST', '/api/table', { table: 'Vault', search: 'nothing-here' })).json()
+    expect(miss.items).toEqual([])
+    const sorted = await ask('POST', '/api/table', { table: 'Vault', orderBy: { col: 'name', dir: 'desc' } })
+    expect(sorted.status).toBe(200)
+    expect((await sorted.json()).items.map((r: any) => r.id)).toEqual([1])
+    const dump = JSON.parse(await (await ask('POST', '/api/table-dump', { table: 'Vault', format: 'json', search: 'v' })).text())
+    expect(dump.map((r: any) => r.id)).toEqual([1])
   })
 })

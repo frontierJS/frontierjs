@@ -225,6 +225,7 @@ answers `curl --unix-socket` with every protected sentinel masked.
   asserting no sentinel in the clear. Fixes `FJS-3939` on the way. (Under
   Q6 = B.)
   - 2026-12-09: `test/studio-redact.test.ts` walks the routes read off studio.js (GET and POST each) with a sentinel per kind and finds none in the clear, and gets 403 by name outside `REDACT_ROUTES`. A curl over `--socket --redact` with no key printed `[redacted]`, `[personal]` and `[opaque:…]`, a parent row's `@guarded` masked, and `/api/query` refused. `FJS-3939` was already closed (JSON dump writes only `columnPlan`'s columns); the dump now masks `@personal`/`@opaque` as well.
+  - 2026-12-09: under `--redact`, an `orderBy` naming a masked column answers 403 naming the column and its attribute, and `search` skips every masked column on browse and dump; both read the masker's own `$trailMarks`. `test/studio-redact.test.ts` (a sentinel per kind the masker marks, `@redacted` added) asserts no row selected by a sentinel substring, each sort refused by name, and an ordinary search and sort still answering.
 - [ ] 1.5 Release litestone, and redeploy one fleet App so an image carries
   1.1–1.4. An older image is refused by 2.1 with "redeploy to open Studio".
 
