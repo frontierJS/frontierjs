@@ -185,6 +185,7 @@ const HELP = `
     ${dim('  --insecure')}                          serve beyond loopback with no token
     ${dim('  --readonly')}                          refuse every write route
     ${dim('  --socket <path>')}                     serve on a unix socket instead of a port
+    ${dim('  --copy=<dir>')}                        open a staged copy: each declared database is <dir>/<its file name>
     ${dim('  --without-key')}                       open a sealed schema keyless: @encrypted, @secret read as [redacted]
     ${dim('  --redact')}                            keyless, read-only, protected values masked, routes allowlisted
     ${cyan('litestone repl')} [--as|--level|--gate]  a console that boots at a gate level
@@ -5011,12 +5012,38 @@ async function confirmKeyless(parseResult) {
 async function verifyInPlace(parseResult, cfg, dir, onlyDb) {
   if (!existsSync(dir)) fatal(`${cyan('--verify-only')} checks a directory a restore wrote, and ${rel(dir)} does not exist.`)
   await confirmKeyless(parseResult)
+  const { jobs } = await stagedDatabases(parseResult, cfg, dir, onlyDb, 'verify')
+  await verifyRestored({ parseResult, cfg, jobs, other: [], files: null, dir, binary: null, keep: true })
+}
+
+// ─── A copy staged in one directory ───────────────────────────────────────────
+// `restore --verify-only` and `studio --copy` both read a copy something else
+// wrote (`FJS-D2513`). A database left out of it is refused by name rather than
+// skipped, because a skipped one is opened — and so created — empty, and reads
+// as a database with no rows. `other` (jsonl and trail directories) points
+// into the copy too and is not required, so nothing writes beside the live app.
+
+async function stagedDatabases(parseResult, cfg, dir, onlyDb, purpose) {
   const targets = await copyTargets(parseResult, cfg, onlyDb)
   const jobs = targets.sqlite.map(t => ({ kind: 'declared', name: t.name, url: null, dest: join(dir, basename(t.path)) }))
-  if (!jobs.length) fatal(`No SQLite databases are declared${onlyDb ? ` matching --db=${onlyDb}` : ''}, so there is nothing to verify.`)
+  if (!jobs.length) fatal(`No SQLite databases are declared${onlyDb ? ` matching --db=${onlyDb}` : ''}, so there is nothing to ${purpose}.`)
   const missing = jobs.filter(j => !existsSync(j.dest))
   if (missing.length) fatal(`Not restored: ${missing.map(j => cyan(rel(j.dest))).join(', ')}`)
-  await verifyRestored({ parseResult, cfg, jobs, other: [], files: null, dir, binary: null, keep: true })
+  const other = targets.other.map(o => ({ name: o.name, path: join(dir, basename(o.path)) + (o.path.endsWith('/') ? '/' : '') }))
+  return { jobs, other }
+}
+
+// `--db` is a second answer to which file a database is, and the copy is the
+// only answer `--copy` allows.
+async function studioCopy(cfg) {
+  if (!flag('copy')) return null
+  const given = getFlag('copy')
+  if (!given) fatal(`${cyan('--copy')} names the directory the copy is staged in: ${cyan('--copy=<dir>')}.`)
+  if (getFlag('db')) fatal(`${cyan('--copy')} opens every declared database from the copy, so ${cyan('--db')} has nothing to choose.`)
+  const dir = resolve(given)
+  const parseResult = loadSchema(cfg.schema)
+  const { jobs, other } = await stagedDatabases(parseResult, cfg, dir, null, 'open')
+  return { dir, paths: Object.fromEntries([...jobs.map(j => [j.name, j.dest]), ...other.map(o => [o.name, o.path])]) }
 }
 
 // ─── restore --verify ─────────────────────────────────────────────────────────
@@ -5873,7 +5900,7 @@ async function main() {
   if (cmd === 'studio') {
     const cfg = await loadConfig()
     const { cmdStudio } = await import('./studio.js')
-    await cmdStudio(cfg)
+    await cmdStudio(cfg, { copy: await studioCopy(cfg) })
     return
   }
 

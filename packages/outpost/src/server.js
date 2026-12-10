@@ -27,9 +27,12 @@ import { createStatic, validName } from './static.js'
 import { createIngress, checkRouteAppId, hostsOf, pathsOf, redirectsOf, removingOf } from './ingress.js'
 import { doorRefusal } from './doors.js'
 import { createReplicator } from './replicate.js'
+import { randomBytes } from 'node:crypto'
 import { createAnalytics } from './analytics.js'
 import { createReleaseCache, revertPlan } from './release-cache.js'
 
+// A Studio session's hard cap (`IDEAS/basecamp-studio.md` 2.3 holds it as a timer).
+const STUDIO_HARD_CAP_MS = 2 * 60 * 60 * 1000
 const JSON_HEADERS = { 'content-type': 'application/json' }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS })
 
@@ -154,6 +157,8 @@ export function createOutpostServer(config, {
     }
   }
 
+  // One Studio per App (2.1), by app id.
+  const studios = new Map()
   const routes = {
     // snake_case in, camelCase inside. The bodies are basecamp's wire contract
     // — `app_id`, `timeout_s`, `keep_images` — and a route that passed one
@@ -605,6 +610,24 @@ export function createOutpostServer(config, {
         const verified = await docker.verifyCopy({ appId: body.app_id, dir: staged.dir, image: body.image, digest: body.digest, env: body.env })
         return { databases: staged.databases, ...verified }
       } finally { await replicator.unstage(staged.dir) }
+    },
+    // Studio over a staged replica (`IDEAS/basecamp-studio.md` 2.1): the image
+    // is asked first, so an old one is refused before a byte is downloaded.
+    // The session is held here; its id is what 2.2's relay names.
+    'POST /studio/open': async (body) => {
+      const { ref } = await docker.studioReady({ image: body.image, digest: body.digest })
+      const staged = await replicator.stage({ appId: body.app_id, replica: body.replica, databases: body.databases })
+      let opened
+      try { opened = await docker.openStudio({ appId: body.app_id, dir: staged.dir, ref }) }
+      catch (err) { await replicator.unstage(staged.dir); throw err }
+      const last = studios.get(body.app_id)
+      if (last) await replicator.unstage(last.dir)
+      const session = {
+        studio_id: randomBytes(16).toString('hex'), app_id: body.app_id, dir: staged.dir, ...opened,
+        expires_at: new Date(Date.now() + STUDIO_HARD_CAP_MS).toISOString(),
+      }
+      studios.set(body.app_id, session)
+      return { studio_id: session.studio_id, expires_at: session.expires_at, databases: staged.databases }
     },
     // The drill's staging, kept for the copy's life and served by the release
     // image read-only (`FJS-D1996`), stamped with the newest point the replica

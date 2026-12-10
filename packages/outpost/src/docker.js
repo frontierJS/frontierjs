@@ -323,6 +323,20 @@ const DRILL_MOUNT = '/fjs-drill'
 // Every row of every model read through the client; a large app is minutes.
 const VERIFY_TIMEOUT_MS = 1_800_000
 
+// ─── Studio over a staged copy ───────────────────────────────────────────────
+// The staged directory is mounted here and the socket is made inside it, so the
+// one bind both hands Studio the copy and hands Outpost the socket.
+export const STUDIO_MOUNT  = '/fjs-studio'
+export const STUDIO_SOCKET = 'studio.sock'
+// What `litestone studio --help` must name: an image built before them would
+// start a Studio Outpost could never reach and fail as a socket wait.
+export const STUDIO_FLAGS  = ['--redact', '--socket', '--copy']
+// The kernel's sun_path is 108 bytes with its terminator. Bun binds a longer
+// path and nothing can connect to it.
+const SOCKET_PATH_MAX   = 107
+const STUDIO_WAIT_MS    = 60_000
+const STUDIO_PROBE_MS   = 120_000
+
 // ─── a read-only copy ────────────────────────────────────────────────────────
 // `--internal` drops everything the copy sends past the bridge, so its jobs,
 // mail and webhooks reach nothing, while the host still dials its address.
@@ -450,6 +464,15 @@ export function createDocker({
     writeFileSync(`${uidFile}.partial`, JSON.stringify(table, null, 2) + '\n', { mode: 0o600 })
     renameSync(`${uidFile}.partial`, uidFile)
     return table[appId]
+  }
+
+  /** Outpost's own uid:gid. A root Outpost is refused rather than handing
+   *  Studio root, which `FJS-D2514` rules out. */
+  function studioUser() {
+    const uid = process.getuid?.(), gid = process.getgid?.()
+    if (uid == null || gid == null) throw new Error('Studio runs as Outpost\'s own user, and this platform reports none')
+    if (uid === 0) throw new Error('Outpost runs as root, and Studio never does (FJS-D2514): run Outpost as its own user to open Studio')
+    return `${uid}:${gid}`
   }
 
   function checkAppId(appId) {
@@ -1775,6 +1798,76 @@ export function createDocker({
         throw new Error(`the verify did not run in ${ref} (exit ${result.exitCode}): ${said}`)
       }
       return { verified: report.ok, verify: report }
+    },
+
+    /**
+     * Whether a release image's litestone can serve Studio in Basecamp: asked
+     * before anything is staged, so an older image is refused in words rather
+     * than as a socket that never appears. Runs as `studioUser()`, no network.
+     */
+    async studioReady({ image, digest }) {
+      if (typeof image !== 'string' || !image) throw new Error('Studio needs the image of the release whose schema reads the copy')
+      const user = studioUser()
+      const ref  = await reference(image, digest)
+      const said = await run(['docker', 'run', '--rm', '--network', 'none', '--user', user, '-e', 'HOME=/tmp',
+        '--entrypoint', 'bun', ref, 'x', 'litestone', 'studio', '--help'], { env: {}, timeoutMs: STUDIO_PROBE_MS })
+      const text    = stripVTControlCharacters(`${said.stdout ?? ''}${said.stderr ?? ''}`)
+      const missing = STUDIO_FLAGS.filter(f => !text.includes(f))
+      if (said.exitCode !== 0 || missing.length)
+        throw new Error(`this release's litestone predates Studio in Basecamp — redeploy to open it (${ref} names no ${missing.join(', ') || 'studio --help'})`)
+      return { ref }
+    },
+
+    /**
+     * Litestone Studio over a staged copy (`FJS-D2513`): `dir`, the replicator's
+     * staging directory, mounted at `STUDIO_MOUNT` in a container with no
+     * network, serving `--redact` on a unix socket inside the mount. No key
+     * reaches the container: `--redact` is keyless and the container's
+     * environment is the image's plus `HOME`.
+     *
+     * It runs as this process's uid:gid (`FJS-D2514`): the copy is Outpost's
+     * 0700 directory, and the socket Studio makes has to be one Outpost can
+     * connect to without widening its mode. One per App: an earlier one is
+     * removed first; the caller unstages its directory.
+     */
+    async openStudio({ appId, dir, ref, waitMs = STUDIO_WAIT_MS }) {
+      checkAppId(appId)
+      const user = studioUser()
+      const src  = await realpath(dir)
+      if (/[,:]/.test(src)) throw new Error(`'${src}' has a ':' or ',' that a mount cannot carry`)
+      const socket = `${src}/${STUDIO_SOCKET}`
+      if (Buffer.byteLength(socket) > SOCKET_PATH_MAX)
+        throw new Error(`${socket} is ${Buffer.byteLength(socket)} bytes, longer than a unix socket path can be (${SOCKET_PATH_MAX})`)
+      await this.closeStudio({ appId })
+      const started = await run(['docker', 'run', '-d', '--network', 'none', '--label', `fjs.studio=${appId}`,
+        '--user', user, '-e', 'HOME=/tmp',
+        '--mount', `type=bind,src=${src},dst=${STUDIO_MOUNT}`,
+        '--entrypoint', 'bun', ref,
+        'x', 'litestone', 'studio', `--copy=${STUDIO_MOUNT}`, '--socket', `${STUDIO_MOUNT}/${STUDIO_SOCKET}`, '--redact', '--no-open',
+      ], { env: {} })
+      if (started.exitCode !== 0) {
+        const said = (started.stderr || started.stdout || '').trim().split('\n').slice(-3).join(' ')
+        throw new Error(`Studio did not start in ${ref} (exit ${started.exitCode}): ${said}`)
+      }
+      const container = started.stdout.trim().split('\n').at(-1)
+      const deadline  = Date.now() + waitMs
+      while (!existsSync(socket) && Date.now() < deadline) await Bun.sleep(100)
+      if (!existsSync(socket)) {
+        const logs = await run(['docker', 'logs', '--tail', '5', container])
+        await run(['docker', 'rm', '-f', container])
+        const said = stripVTControlCharacters(`${logs.stdout ?? ''}${logs.stderr ?? ''}`).trim().split('\n').slice(-3).join(' ')
+        throw new Error(`Studio in ${ref} made no socket in ${Math.round(waitMs / 1000)} s: ${said}`)
+      }
+      return { container, socket }
+    },
+
+    /** Every Studio container of `appId`, removed. */
+    async closeStudio({ appId }) {
+      checkAppId(appId)
+      const found = await run(['docker', 'ps', '-aq', '--filter', `label=fjs.studio=${appId}`])
+      const ids   = (found.stdout ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+      if (ids.length) await run(['docker', 'rm', '-f', ...ids])
+      return { removed: ids }
     },
 
     /**

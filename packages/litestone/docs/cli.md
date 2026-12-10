@@ -20,7 +20,7 @@ litestone migrate check                                  # does the history buil
 litestone migrate lock [--check]                         # freeze applied files: an edit fails, an append passes
 litestone migrate baseline [file]                        # record the files (through `file`) as applied, running none
 litestone db push [--accept-data-loss]                   # apply the schema directly, no file written (dev)
-litestone studio [--port=5502] [--no-open] [--gate <path[#export]>] [--host <addr> --token <secret>] [--readonly]
+litestone studio [--port=5502] [--no-open] [--gate <path[#export]>] [--host <addr> --token <secret>] [--readonly] [--socket <path>] [--without-key | --redact] [--copy=<dir>]
 litestone repl [--as <who|Model:who>] [--level <0-9>] [--gate <path[#export]>] [--tenant <id>] [--eval '<expr>']
 litestone doctor
 litestone types [out.d.ts] [--only=User,Post] [--audience=client|system] [--augment=junction] [--out=<path>] [--stdout]
@@ -129,9 +129,9 @@ Apply the schema to the database directly, writing no migration file — prototy
 ## Development commands
 
 ```bash
-litestone studio [--port=5502] [--no-open] [--gate <path[#export]>] [--host <addr> --token <secret>] [--readonly]
+litestone studio [--port=5502] [--no-open] [--gate <path[#export]>] [--host <addr> --token <secret>] [--readonly] [--socket <path>] [--without-key | --redact] [--copy=<dir>]
 ```
-Launch the browser UI at `http://localhost:5502` and open it (`--no-open` to not). `--gate` grades access previews with the app's own `getLevel`; `--host` beyond loopback is refused without `--token`; `--readonly` blocks every mutating endpoint. [studio.md](studio.md) is the full reference.
+Launch the browser UI at `http://localhost:5502` and open it (`--no-open` to not). `--gate` grades access previews with the app's own `getLevel`; `--host` beyond loopback is refused without `--token`; `--readonly` blocks every mutating endpoint. `--socket` serves on a unix socket in place of a port; `--without-key` opens a sealed schema keyless and `--redact` adds read-only and masking. `--copy=<dir>` opens a copy staged in one directory — each declared database is `<dir>/<its file name>`, a missing one is refused by name, and `--db` beside it is refused (`FJS-D2513`). [studio.md](studio.md) is the full reference.
 
 ```bash
 litestone repl [--as <who|Model:who>] [--level <0-9>] [--gate <path[#export]>] [--tenant <id>] [--eval '<expr>']

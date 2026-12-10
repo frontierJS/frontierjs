@@ -466,6 +466,44 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
         verify: any;
     }>;
     /**
+     * Whether a release image's litestone can serve Studio in Basecamp: asked
+     * before anything is staged, so an older image is refused in words rather
+     * than as a socket that never appears. Runs as `studioUser()`, no network.
+     */
+    studioReady({ image, digest }: {
+        image: any;
+        digest: any;
+    }): Promise<{
+        ref: any;
+    }>;
+    /**
+     * Litestone Studio over a staged copy (`FJS-D2513`): `dir`, the replicator's
+     * staging directory, mounted at `STUDIO_MOUNT` in a container with no
+     * network, serving `--redact` on a unix socket inside the mount. No key
+     * reaches the container: `--redact` is keyless and the container's
+     * environment is the image's plus `HOME`.
+     *
+     * It runs as this process's uid:gid (`FJS-D2514`): the copy is Outpost's
+     * 0700 directory, and the socket Studio makes has to be one Outpost can
+     * connect to without widening its mode. One per App: an earlier one is
+     * removed first; the caller unstages its directory.
+     */
+    openStudio({ appId, dir, ref, waitMs }: {
+        appId: any;
+        dir: any;
+        ref: any;
+        waitMs?: number;
+    }): Promise<{
+        container: string;
+        socket: string;
+    }>;
+    /** Every Studio container of `appId`, removed. */
+    closeStudio({ appId }: {
+        appId: any;
+    }): Promise<{
+        removed: string[];
+    }>;
+    /**
      * The release image's API over a staged copy (`FJS-D1996`), with
      * `FRONTIER_READ_ONLY_COPY=<asOf>` set and nothing outbound. It is
      * answered only once the API says `x-frontier-read-only`; anything else
@@ -864,5 +902,8 @@ export const DRAIN_MS: 60000;
  *  container. The install's `inet basecamp` table drops every other one. */
 export const EXPOSED_LABEL: "fjs.exposed-port";
 export const RELEASE_LABEL: "fjs.release";
+export const STUDIO_MOUNT: "/fjs-studio";
+export const STUDIO_SOCKET: "studio.sock";
+export const STUDIO_FLAGS: string[];
 export const BACKUP_SCRIPT: "set -e\numask 077\nstate() { find /data -type f -exec stat -c '%n %s %y' {} + | sort; }\ntries=0\nwhile :; do\n  before=$(state)\n  tar -czf \"/out/$FRONTIER_NAME.partial\" -C /data .\n  [ \"$before\" = \"$(state)\" ] && break\n  tries=$((tries + 1))\n  [ \"$tries\" -lt 5 ] || { rm -f \"/out/$FRONTIER_NAME.partial\"; echo \"the data kept changing under the tar\" >&2; exit 4; }\ndone\nmv \"/out/$FRONTIER_NAME.partial\" \"/out/$FRONTIER_NAME\"\n[ -z \"${FRONTIER_OWNER:-}\" ] || chown \"$FRONTIER_OWNER\" \"/out/$FRONTIER_NAME\"\necho \"$(stat -c %s \"/out/$FRONTIER_NAME\") $(find /data -type f | wc -l) $(sha256sum \"/out/$FRONTIER_NAME\" | cut -d ' ' -f 1)\"";
 import { swapFor } from './swap.js';

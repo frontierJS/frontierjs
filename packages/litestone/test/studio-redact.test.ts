@@ -10,7 +10,8 @@
 // Run with:  bun test test/studio-redact.test.ts
 
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, copyFileSync } from 'fs'
+import { Database } from 'bun:sqlite'
 import { join, resolve } from 'path'
 import { tmpdir } from 'os'
 import { createClient } from '../src/core/client.js'
@@ -231,5 +232,101 @@ describe('studio --redact search and sort (owner ruling 2026-12-09)', () => {
     expect((await sorted.json()).items.map((r: any) => r.id)).toEqual([1])
     const dump = JSON.parse(await (await ask('POST', '/api/table-dump', { table: 'Vault', format: 'json', search: 'v' })).text())
     expect(dump.map((r: any) => r.id)).toEqual([1])
+  })
+})
+
+// A copy staged by something else, the way Basecamp's Outpost stages a replica
+// (FJS-D2513): each declared database is <dir>/<its file name>, and nothing the
+// live app keeps is opened.
+describe('studio --copy (FJS-D2513)', () => {
+  const run = async (cwd: string, args: string[]) => {
+    const p = Bun.spawn(['bun', CLI, ...args], { cwd, stdout: 'pipe', stderr: 'pipe', env })
+    const code = await p.exited
+    return { code, out: await new Response(p.stdout).text() + await new Response(p.stderr).text() }
+  }
+  const serve = async (cwd: string, socket: string, args: string[]) => {
+    const p = Bun.spawn(['bun', CLI, 'studio', '--socket', socket, '--no-open', ...args], { cwd, stdout: 'pipe', stderr: 'pipe', env })
+    const deadline = Date.now() + 20_000
+    while (Date.now() < deadline && !existsSync(socket) && p.exitCode === null) await Bun.sleep(50)
+    return p
+  }
+  const askAt = (socket: string, path: string, body: unknown) =>
+    fetch(`http://localhost${path}`, { unix: socket, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } as any)
+
+  test('--copy --socket --redact with no key serves the copy, sentinels masked, and never the live file', async () => {
+    const copy = join(dir, 'copy')
+    mkdirSync(copy, { recursive: true })
+    copyFileSync(join(dir, 'test.db'), join(copy, 'test.db'))
+    const staged = new Database(join(copy, 'test.db'))
+    staged.run(`INSERT INTO vault (id, name) VALUES (2, 'only-in-the-copy')`)
+    staged.close()
+
+    const socket = join(dir, 'copy.sock')
+    const p = await serve(dir, socket, [`--copy=${copy}`, '--redact'])
+    try {
+      const table = await (await askAt(socket, '/api/table', { table: 'Vault' })).json()
+      expect(table.items.map((r: any) => r.id).sort()).toEqual([1, 2])
+      const row = table.items.find((r: any) => r.id === 1)
+      expect(row.encF).toBe('[redacted]')
+      expect(row.emailF).toBe('[personal]')
+      const text = JSON.stringify(table)
+      for (const s of ALL) expect(text).not.toContain(s)
+    } finally { p.kill('SIGTERM'); await p.exited }
+
+    const live = new Database(join(dir, 'test.db'), { readonly: true })
+    expect(live.query('SELECT count(*) AS n FROM vault').get()).toEqual({ n: 1 })
+    live.close()
+  }, 30_000)
+
+  describe('a schema that declares two databases', () => {
+    let app: string
+    let stage: string
+    beforeAll(async () => {
+      app = mkdtempSync(join(tmpdir(), 'studio-copy-'))
+      writeFileSync(join(app, 'schema.lite'), `database main { path "./main.db" }
+database extra { path "./extra.db" }
+model Widget { id Int @id  name String }
+model Note   { id Int @id  body String  @@db(extra) }
+`)
+      writeFileSync(join(app, 'litestone.config.js'), `export default { schema: './schema.lite', migrations: './migrations' }\n`)
+      expect((await run(app, ['db', 'push'])).code).toBe(0)
+      stage = join(app, 'stage')
+      mkdirSync(stage)
+      copyFileSync(join(app, 'main.db'), join(stage, 'main.db'))
+      copyFileSync(join(app, 'extra.db'), join(stage, 'extra.db'))
+      const m = new Database(join(stage, 'main.db')); m.run(`INSERT INTO widget VALUES (1, 'staged-widget')`); m.close()
+      const e = new Database(join(stage, 'extra.db')); e.run(`INSERT INTO note VALUES (1, 'staged-note')`); e.close()
+    }, 30_000)
+    afterAll(() => { try { rmSync(app, { recursive: true, force: true }) } catch {} })
+
+    test('both databases open from the staged directory and serve', async () => {
+      const socket = join(app, 's.sock')
+      const p = await serve(app, socket, [`--copy=${stage}`])
+      try {
+        const widgets = await (await askAt(socket, '/api/table', { table: 'Widget' })).json()
+        const notes   = await (await askAt(socket, '/api/table', { table: 'Note' })).json()
+        expect(widgets.items.map((r: any) => r.name)).toEqual(['staged-widget'])
+        expect(notes.items.map((r: any) => r.body)).toEqual(['staged-note'])
+      } finally { p.kill('SIGTERM'); await p.exited }
+    }, 30_000)
+
+    test('a database missing from the copy is refused by name', async () => {
+      const partial = join(app, 'partial')
+      mkdirSync(partial)
+      copyFileSync(join(stage, 'main.db'), join(partial, 'main.db'))
+      const { code, out } = await run(app, ['studio', `--copy=${partial}`, '--socket', join(app, 'p.sock'), '--no-open'])
+      expect(code).toBe(1)
+      expect(out).toContain('Not restored')
+      expect(out).toContain('extra.db')
+      expect(out).not.toContain('main.db')
+      expect(existsSync(join(partial, 'extra.db'))).toBe(false)
+    }, 30_000)
+
+    test('--copy beside --db is refused', async () => {
+      const { code, out } = await run(app, ['studio', `--copy=${stage}`, '--db=extra', '--socket', join(app, 'd.sock'), '--no-open'])
+      expect(code).toBe(1)
+      expect(out).toContain('--db')
+      expect(out).toContain('--copy')
+    }, 30_000)
   })
 })

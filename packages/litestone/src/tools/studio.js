@@ -22,7 +22,7 @@ import { authModelOf }                              from './principal.js'
 import { schemaLayers }                             from './schema-layers.js'
 import { openSavedQueries, sidecarFor }           from './studio-queries.js'
 import { bold, dim, green, red, cyan, rel, header, flag, getFlag,
-         loadSchema, getEncKey, resolveDbPath, clientDb, loadGateResolver,
+         loadSchema, getEncKey, resolveDbPath, clientDb, declaresDatabases, loadGateResolver,
          loadBaselineSchema, parseBaseline, git } from './cli-helpers.js'
 
 // An asset that must survive \`bun build --compile\`: a text import is embedded
@@ -239,7 +239,9 @@ function parsePlanDetail(detail, ctx) {
 // /api/query is out because raw SQL cannot be masked by column (`FJS-D1831`).
 export const REDACT_ROUTES = ['/api/info', '/api/table', '/api/row/detail', '/api/table-dump']
 
-export async function cmdStudio(cfg) {
+// `copy` is a staged copy (`--copy=<dir>`, `FJS-D2513`): `{ dir, paths }`, one
+// path per declared database, every one inside `dir`, resolved by the CLI.
+export async function cmdStudio(cfg, { copy = null } = {}) {
   header('litestone studio')
 
   const { isSoftDelete }  = await import('../core/ddl.js')
@@ -317,6 +319,9 @@ export async function cmdStudio(cfg) {
   }
 
   const parseResult = loadSchema(cfg.schema)
+  // A single-database schema's file is `cfg.db` everywhere below, so the copy
+  // has to replace it there or a panel reports — and opens — the live file.
+  if (copy && !declaresDatabases(parseResult)) cfg = { ...cfg, db: copy.paths.main }
 
   // Studio was the only one of the three principal-taking commands that did not
   // accept `--gate`, so every preview here was graded by toolbelt's default
@@ -332,7 +337,12 @@ export async function cmdStudio(cfg) {
     gatePlugins.push(new GatePlugin({ getLevel: appGetLevel }))
   }
 
-  const db     = await createClient({ parsed: parseResult, path: cfg.schema, resolveFrom: 'schema', db: clientDb(parseResult, cfg), ...(WITHOUT_KEY ? { withoutKey: true } : { encryptionKey: getEncKey() }),
+  // Under --copy every declared database is pointed into the copy, the ones the
+  // schema does not store in SQLite included, so nothing opens beside the app.
+  const target = copy && declaresDatabases(parseResult)
+    ? { databases: Object.fromEntries(parseResult.schema.databases.map(d => [d.name, { path: copy.paths[d.name] }])) }
+    : { db: clientDb(parseResult, cfg) }
+  const db     = await createClient({ parsed: parseResult, path: cfg.schema, resolveFrom: 'schema', ...target, ...(WITHOUT_KEY ? { withoutKey: true } : { encryptionKey: getEncKey() }),
                                       ...(gatePlugins.length ? { plugins: gatePlugins } : {}) })
   const rawDb  = db.asSystem().$db
   const rawDbs = db.$rawDbs
@@ -396,7 +406,9 @@ export async function cmdStudio(cfg) {
   const _fileTenancy    = _declaredTenancy?.strategy === 'database' ? _declaredTenancy : null
   const _tenantDirOpt   = cfg.tenants?.dir      ? resolve(cfg.tenants.dir)      : (_fileTenancy?.dir      ?? join(_schemaDir, 'tenants'))
   const _tenantRegOpt   = cfg.tenants?.registry ? resolve(cfg.tenants.registry) : (_fileTenancy?.registry ?? join(_schemaDir, 'tenants-registry.db'))
-  const tenantsEnabled  = !!cfg.tenants || !!_fileTenancy || existsSync(_tenantRegOpt)
+  // A copy holds no tenant registry Studio knows how to find, and the default
+  // one beside the schema is the live app's.
+  const tenantsEnabled  = !copy && (!!cfg.tenants || !!_fileTenancy || existsSync(_tenantRegOpt))
   let   _tenantRegistry = null
   async function getRegistry() {
     if (!_tenantRegistry) {
@@ -2555,7 +2567,7 @@ export async function cmdStudio(cfg) {
   const _declared = parseResult.schema?.databases?.filter(d => !d.driver || d.driver === 'sqlite') ?? []
   if (_declared.length) {
     for (const d of _declared) {
-      const absPath = resolveDbPath(d.path, null, schemaAnchor(cfg.schema))
+      const absPath = copy ? copy.paths[d.name] : resolveDbPath(d.path, null, schemaAnchor(cfg.schema))
       if (absPath) console.log(`  ${dim(`db (${d.name}):`)}  ${rel(absPath)}`)
     }
   } else if (cfg.db) console.log(`  ${dim('db:')}     ${rel(resolve(cfg.db))}`)

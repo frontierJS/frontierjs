@@ -28,7 +28,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 ```
 36 package(s) · 4975 source file(s) read
 394 entry point(s), 39 imported by nothing outside their package, 15 emitted
-2005 value export(s), 721 reached by nothing outside, 207 emitted
+2008 value export(s), 722 reached by nothing outside, 209 emitted
 590 type export(s), 414 reached by nothing outside
 ```
 
@@ -42,7 +42,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
-| `outpost` | 26 | 2 | 70 | 21 | 4 | 0 | 0 |
+| `outpost` | 26 | 2 | 73 | 22 | 6 | 0 | 0 |
 | `claude` | 1 | 0 | 71 | 20 | 2 | 99 | 54 |
 | `site-kit` | 11 | 6 | 44 | 10 | 4 | 0 | 0 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
@@ -343,15 +343,15 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/outpost`
 
-`packages/outpost` · 26 entry point(s) · 70 value, 0 type export(s)
+`packages/outpost` · 26 entry point(s) · 73 value, 0 type export(s)
 
 **Entries imported by nothing outside (2):** `.` `./release-cache`
 
 **Entries not source (13, not graded):** `.` `./server` `./docker` `./swap` `./dockerfile` `./doors` `./static` `./serve` `./vitals` `./cert` `./layout` `./release-cache` `./release`
 
-**Unreached values (21):** `archivesIn` `BACKUP_SCRIPT` `checkRunConfig` `checkStopGrace` `checkSwap` `createInspector` `createReleaseCache` `createStatic` `digestOfFiles` `DRAIN_MS` `exactCopies` `followLines` `healthyStatus` `logArgs` `repointRoutes` `revertPlan` `spawnRun` `spawnStream` `staleTarballs` `validName` `validRelativePath`
+**Unreached values (22):** `archivesIn` `BACKUP_SCRIPT` `checkRunConfig` `checkStopGrace` `checkSwap` `createInspector` `createReleaseCache` `createStatic` `digestOfFiles` `DRAIN_MS` `exactCopies` `followLines` `healthyStatus` `logArgs` `repointRoutes` `revertPlan` `spawnRun` `spawnStream` `staleTarballs` `STUDIO_FLAGS` `validName` `validRelativePath`
 
-**Emitted (4):** `EXPOSED_LABEL` `isDigest` `MAX_RECORDS` `RELEASE_LABEL`
+**Emitted (6):** `EXPOSED_LABEL` `isDigest` `MAX_RECORDS` `RELEASE_LABEL` `STUDIO_MOUNT` `STUDIO_SOCKET`
 
 ## `@frontierjs/print-kit`
 

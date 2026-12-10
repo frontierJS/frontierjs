@@ -1687,6 +1687,96 @@ describe('what the machine is asked to do', () => {
     })
   })
 
+  describe('/studio/open — Studio over a staged replica (FJS-D2513, FJS-D2514)', () => {
+    const replica = {
+      bucket: 'frontier', path: 'apps/ela', endpoint: 'https://s3.us-west-000.backblazeb2.com',
+      region: 'us-west-000', access_key_id: 'K-ela', secret_access_key: 'S-ela',
+    }
+    const HELP = '  litestone studio [--no-open]\n    --socket <path>\n    --redact\n    --copy=<dir>\n'
+    const opening = ({ help = HELP, running = [] } = {}) => {
+      const stageDir = mkdtempSync(join(tmpdir(), 'op-st-'))
+      const calls = []
+      let n = 0
+      const run = async (argv, opts = {}) => {
+        calls.push({ argv, env: opts.env })
+        if (argv[0] === '/usr/local/bin/litestream') {
+          if (argv[1] === 'ltx') return { exitCode: 0, stdout: JSON.stringify([{ timestamp: '2026-10-25T12:00:00Z' }]), stderr: '' }
+          writeFileSync(argv[argv.indexOf('-o') + 1], 'SQLite format 3\0')
+          return { exitCode: 0, stdout: '', stderr: '' }
+        }
+        if (argv.includes('--help')) return { exitCode: 0, stdout: help, stderr: '' }
+        if (argv[1] === 'ps') return { exitCode: 0, stdout: running.join('\n'), stderr: '' }
+        if (argv[1] === 'run' && argv[2] === '-d') {
+          const src = argv.find(a => a.startsWith('type=bind')).match(/src=([^,]+)/)[1]
+          writeFileSync(join(src, 'studio.sock'), '')
+          return { exitCode: 0, stdout: `studio${++n}\n`, stderr: '' }
+        }
+        return { exitCode: 0, stdout: '', stderr: '' }
+      }
+      const server = createOutpostServer(CONFIG, {
+        docker: createDocker({ appsDir: APPS, health: FAST, run }), inspector: createInspector({ run }),
+        replicator: createReplicator({ run, configPath: join(stageDir, 'litestream.yml'), stageDir }),
+        log: { warn() {}, error() {} },
+      })
+      return { server, calls, stageDir }
+    }
+    const open = async (server, over = {}) => {
+      const res = await send(server, 'POST', '/studio/open', { app_id: 'ela', replica, databases: ['app.db'], image: 'ghcr.io/x/ela:1', env: { ENCRYPTION_KEY: 'k-secret' }, ...over })
+      return { status: res.status, body: await res.json() }
+    }
+
+    test('the container runs as Outpost\'s own user over the copy, with no network and no key', async () => {
+      const { server, calls, stageDir } = opening()
+      const { status, body } = await open(server)
+      expect(status).toBe(200)
+      expect(body.studio_id).toMatch(/^[0-9a-f]{32}$/)
+      expect(Date.parse(body.expires_at)).toBeGreaterThan(Date.now())
+      const probe = calls.findIndex(c => c.argv.includes('--help'))
+      expect(probe).toBeLessThan(calls.findIndex(c => c.argv[0] === '/usr/local/bin/litestream'))
+      const started = calls.find(c => c.argv[1] === 'run' && c.argv[2] === '-d')
+      const argv = started.argv
+      const user = `${process.getuid()}:${process.getgid()}`
+      expect(argv[argv.indexOf('--user') + 1]).toBe(user)
+      expect(argv).not.toContain('0:0')
+      expect(argv).toEqual(expect.arrayContaining(['--network', 'none', '--label', 'fjs.studio=ela', '-e', 'HOME=/tmp',
+        'ghcr.io/x/ela:1', '--copy=/fjs-studio', '--socket', '/fjs-studio/studio.sock', '--redact']))
+      expect(argv.find((a) => a.startsWith('type=bind'))).toMatch(new RegExp(`src=${stageDir}/ela-[^,]+,dst=/fjs-studio$`))
+      // HOME is the only variable handed in, and nothing names the key.
+      expect(argv.filter((a, i) => argv[i - 1] === '-e')).toEqual(['HOME=/tmp'])
+      expect(started.env).toEqual({})
+      for (const c of calls.filter(c => c.argv[0] === 'docker')) {
+        expect(c.argv.join(' ')).not.toContain('k-secret')
+        expect(c.argv.join(' ')).not.toContain('ENCRYPTION_KEY')
+        expect(JSON.stringify(c.env ?? {})).not.toContain('k-secret')
+      }
+      expect(argv.join(' ')).not.toContain(`${APPS}/ela`)
+    })
+
+    test('an image whose litestone predates --copy is refused before anything is staged', async () => {
+      const { server, calls, stageDir } = opening({ help: '  --socket <path>\n  --redact\n' })
+      const { status, body } = await open(server)
+      expect(status).toBe(500)
+      expect(body.error).toContain('redeploy to open it')
+      expect(body.error).toContain('--copy')
+      expect(calls.some(c => c.argv[0] === '/usr/local/bin/litestream')).toBe(false)
+      expect(readdirSync(stageDir).filter(f => f.startsWith('ela-'))).toEqual([])
+    })
+
+    test('opening again removes the App\'s last Studio and its staging directory', async () => {
+      const first = opening()
+      await open(first.server)
+      const [dir1] = readdirSync(first.stageDir).filter(f => f.startsWith('ela-'))
+      const again = await open(first.server)
+      expect(again.status).toBe(200)
+      expect(readdirSync(first.stageDir).filter(f => f.startsWith('ela-'))).not.toContain(dir1)
+      expect(readdirSync(first.stageDir).filter(f => f.startsWith('ela-')).length).toBe(1)
+
+      const held = opening({ running: ['studio-old'] })
+      await open(held.server)
+      expect(held.calls.some(c => c.argv.join(' ') === 'docker rm -f studio-old')).toBe(true)
+    })
+  })
+
   describe('/replica/drill — a replica restored beside the app and proven by its own image (FJS-D1524)', () => {
     const replica = {
       bucket: 'frontier', path: 'apps/ela', endpoint: 'https://s3.us-west-000.backblazeb2.com',

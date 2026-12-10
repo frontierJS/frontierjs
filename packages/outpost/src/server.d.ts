@@ -258,6 +258,26 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             verified: any;
             verify: any;
         }>;
+        studioReady({ image, digest }: {
+            image: any;
+            digest: any;
+        }): Promise<{
+            ref: any;
+        }>;
+        openStudio({ appId, dir, ref, waitMs }: {
+            appId: any;
+            dir: any;
+            ref: any;
+            waitMs?: number;
+        }): Promise<{
+            container: string;
+            socket: string;
+        }>;
+        closeStudio({ appId }: {
+            appId: any;
+        }): Promise<{
+            removed: string[];
+        }>;
         serveCopy: ({ appId, dir, image, digest, imageUrl, imageSha256, asOf, config }: {
             appId: any;
             dir: any;

@@ -74,7 +74,7 @@ export const getFlags   = name => {
 // is not listed here.
 export const KNOWN_FLAGS = new Set([
   'accept-data-loss', 'all-modes', 'apply', 'as', 'at', 'audience', 'augment',
-  'backup', 'bare', 'check', 'ci', 'concurrency', 'config', 'db', 'debug',
+  'backup', 'bare', 'check', 'ci', 'concurrency', 'config', 'copy', 'db', 'debug',
   'dir', 'dry-run', 'env-file', 'eval', 'fix', 'for', 'force', 'format', 'from',
   'from-backup', 'gate', 'help', 'host', 'include-deleted-at',
   'include-protected', 'include-timestamps', 'insecure', 'interval', 'json',

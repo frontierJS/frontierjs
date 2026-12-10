@@ -1987,6 +1987,8 @@ Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open question
 
 The paper's recommendation, taken as written: B's chmod races the wait for the socket and widens the one thing the plan calls the control.
 
+**Amended 2026-12-10** (owner, in session): the question was asked without the fact that on a fleet box Outpost itself runs as root, so "Outpost's own uid:gid" is `0:0` there and the answer as written opens Studio nowhere on the fleet. **On a root Outpost the Studio container runs as the App's own host uid** — the one `appUid` already hands its release — with the staged copy owned by that uid and kept 0700; that uid already owns the App's live data, so no new principal reads anything, and root reaches the socket. Where Outpost is not root it stays Outpost's own uid:gid. Never `0:0`, and no chmod of the socket.
+
 ### <a id="fjs-d2513"></a>2026-12-10 · `FJS-D2513` — Q7 — How Studio opens a staged directory of databases — `litestone studio --copy=<dir>`, sharing that lookup: each declared database is `<dir>/<basename>`, a missing one is refused by name, and `--copy` beside `--db` is refused. It ships in the release 1.5 cuts, and 2.1's help probe names it.
 
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (Outpost passes `--db=<mount>/<main>` and attached paths resolve as the image resolves them), **C** (Outpost points the container's working directory or a generated config at the mount).

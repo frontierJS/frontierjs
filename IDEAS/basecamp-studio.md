@@ -228,6 +228,7 @@ answers `curl --unix-socket` with every protected sentinel masked.
   - 2026-12-09: under `--redact`, an `orderBy` naming a masked column answers 403 naming the column and its attribute, and `search` skips every masked column on browse and dump; both read the masker's own `$trailMarks`. `test/studio-redact.test.ts` (a sentinel per kind the masker marks, `@redacted` added) asserts no row selected by a sentinel substring, each sort refused by name, and an ordinary search and sort still answering.
 - [ ] 1.5 Release litestone, and redeploy one fleet App so an image carries
   1.1–1.4. An older image is refused by 2.1 with "redeploy to open Studio".
+  - 2026-12-10: the release must also carry `studio --copy=<dir>` (`FJS-D2513`), built after 1.4 — 2.1 opens the staged replica with it and its help probe names it.
 
 ### Phase 2 — Outpost: a Studio over a staged replica
 
@@ -247,6 +248,7 @@ on `bun run dev:outpost` an example App's image serves `/api/info` through
   litestone predates Studio in Basecamp — redeploy to open it", rather than
   surfacing as a socket-wait timeout. A test asserts the container's
   environment carries no encryption key.
+  - 2026-12-10: built, not ticked — `docker.studioReady`/`openStudio`/`closeStudio` and `POST /studio/open`; `test/outpost.test.js` § /studio/open (stubbed docker) asserts the probe runs before staging and refuses an image naming no `--copy`, the run is `--user <outpost uid:gid>` (never `0:0`), `--network none`, the bind at `/fjs-studio`, `--copy --socket --redact`, `-e HOME=/tmp` the only variable and no key, and a second open removes the last container and its staging. Unproved until a 1.5 image exists: a real container making the socket, and the socket-wait timeout path.
 - [ ] 2.2 `POST /studio/relay` `{studio_id, method, path, query, body}` →
   fetch over the socket, answers `{status, content_type, body}`. Any path is
   forwarded: the socket reaches one Studio and Studio's own allowlist (1.4)
