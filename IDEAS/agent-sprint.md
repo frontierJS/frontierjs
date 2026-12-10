@@ -7,7 +7,8 @@ dated: 2026-12-09
 # Idea — Agent sprint: the large work agents can build without a ruling
 
 **Status: PROPOSED 2026-12-09. Q1–Q3 and Q5–Q7 ruled, Q4 moot; data-split and mesa-split
-deferred by the owner. 0.1 done on `sprint/groundwork`; 0.2 next.**
+deferred by the owner. Q8 and Q9 ruled. Phase 0 done on `sprint/groundwork`; Wave A starts once the owner has
+merged it, with reactivity's port.**
 Built from the 2026-12-09 audit (`fli next --json`, `fli plan` over `IDEAS/`, a debt scan).
 Do not cite this file as behavior — see `VERIFYING.md`.
 
@@ -100,14 +101,11 @@ Done when: `fli ci` is green on `main`, each stream's baseline is recorded below
   concurrently's own range, so it took no override. site-kit is in the website's
   `HELD_BACK` until it has a release. Proved by a full `bun run ci` (15 phases, 30
   suites) and `example`'s `verify:site`, 47 of 47.
-- [ ] 0.2 Baseline per stream: run each source's proof on `main` and record pass/fail and
+- [x] 0.2 Baseline per stream: run each source's proof on `main` and record pass/fail and
   test counts here, so a pre-existing failure is never charged to a stream.
-  2026-12-09, recorded so far: every package suite is green in 0.1's full run, so no
-  stream inherits a red suite. compiler-tests: FJS-888 names no `rg` of its own; its
-  number is `grep -c 'toContain(' packages/mesa/test/compiler.test.js`, 446 today of 888
-  `expect(`. Still to run: test counts per suite, `example`'s `verify`, the connector
-  sink drives, virtual-each ten times, FJS-1333's heap figure, the reuse rows' counts.
-- [ ] 0.3 Confirm each source's next box with `fli plan` / `fli find --show`, and that
+  2026-12-09: § Baselines, measured on `sprint/groundwork`. No stream inherits a red
+  suite or a red drive. Three figures are the row's own and are not re-measured here.
+- [x] 0.3 Confirm each source's next box with `fli plan` / `fli find --show`, and that
   nothing in it is waiting on an open `Q`. A stream whose next box is blocked drops to a
   later wave or out.
   2026-12-09: every plan's next box and every row is where the table says, with two
@@ -116,13 +114,44 @@ Done when: `fli ci` is green on `main`, each stream's baseline is recorded below
   commit `f7ac4fa24` on `mesa-declared-reactivity`, 34 commits behind `main` (Q8, Q9).
   diagnostics' Phase 0 closes only when its own Q1–Q5 are ruled, so that stream does 0.1
   and 0.2 and then waits on the owner.
-- [ ] 0.4 Prove two worktrees can each run `example`'s `verify` at once (ports, db).
+- [x] 0.4 Prove two worktrees can each run `example`'s `verify` at once (ports, db).
   If they cannot, streams whose proof is that drive take turns driving.
-  2026-12-09, one worktree so far: `verify:site` ran green in `sprint/groundwork` on
-  its own block (API 17110) and its own db. What a brief has to say: copy `example/.env`
+  2026-12-09: they can. Two worktrees (branch blocks 2 and 3, each its own db) ran
+  `verify` at the same moment twice: 72 of 72 in both on the second pairing; on the first,
+  one was 72 of 72 and the other failed `invoicesList.currency` alone, which then passed
+  alone and paired (FJS-4766, a check that reads the first row twice). A stream that sees
+  that one check fail reruns before it reports. `verify` starts its own servers on the
+  worktree's block. For a drive that does not, what a brief has to say: copy `example/.env`
   in, export `FRONTIER_PORT_BE` for the API AND for `build:site` (the site bakes its API
   origin at build), and stop the API by pid — `bun run stop` kills any shell whose
   command line names `api/index.ts`, the driver's included.
+
+### Baselines
+
+Measured 2026-12-09 on `sprint/groundwork` (`main` at `0156a12af` plus 0.1). Suite
+counts are what `bun run ci` logged in `.cache/ci-runs/`, so a later run compares like
+with like; `~` marks a suite whose count CI reads from only some of its runners. A stream
+in Wave B or C runs its own line again when its wave starts, since Wave A's merges move it.
+
+| Stream | Proof | Today |
+|---|---|---|
+| reactivity | `bun run test` in mesa, sierra · `example`'s `verify` | ~2,931 · ~2,635 pass, 0 fail · 72 of 72 |
+| reactivity | `WATCHED_CALLS` and `opaqueLocalCall` in `mesa/src/compiler.js` | 7 and 7 hits; the port takes both to 0 |
+| compiler-tests | `grep -c 'toContain(' packages/mesa/test/compiler.test.js` · mesa's count | 446 of 888 `expect(` · ~2,931 |
+| connectors | `bun run test` in basecamp, conduit · the four sink drives | ~1,459 · 556 pass · s3 14, digitalocean 13, hetzner 14, cloudflare 12 rows, all green |
+| connectors | lines of `.ts` under `basecamp/api/src/providers` | 6,735 |
+| blueprints | `bun run test` in basecamp | ~1,459 pass, 0 fail |
+| studio | litestone's `verify:studio` · `bun run test` in litestone, outpost, junction | 6 drives, 229 assertions, all pass · ~8,917 (13 skip) · ~596 (7 skip) · 3,790 |
+| diagnostics | `bun run test` in mesa | ~2,931 pass, 0 fail |
+| virtual-list | `node test/browser/runtime/run.mjs virtual-each`, ten times | 10 of 10, 9 checks each |
+| virtual-list | FJS-1333's heap figure (`bun run bench` in mesa) | the row's 2.4 MB; not re-measured |
+| reuse | each row's count of hand-written copies | the rows' own (about 30, 14, 12, 11); no command names them |
+| haven | `bun run test` · typecheck · `fli check` in haven | 737 pass, 0 fail · at its baseline · 1 baselined finding |
+| prototypes | api tests across the linked repos | FJS-3344's 25 of 28 failing; not re-measured |
+
+Whole tree: `bun run ci` green, 15 judged phases and 30 suites, with two perf ratios
+reported over their ceilings on a shared machine (junction `get-1` 25.9x of 25x, litestone
+`findUnique-pk` 6.1x of 6x) and `deploy --source npm` skipped by name (FJS-3774).
 
 ### Phase 1 — Wave A
 
