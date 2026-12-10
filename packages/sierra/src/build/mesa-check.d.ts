@@ -2,12 +2,15 @@
 /**
  * @param {string[]} files — absolute paths
  * @param {{ root?: string }} [opts] — where `@frontierjs/mesa` resolves from
- * @returns {Promise<{ file: string, errors: string[] }[]>} one entry per file
- *   that fails; a clean file is absent
+ * @returns {Promise<{ file: string, errors: string[], reactivity: string[] }[]>}
+ *   one entry per file that fails; a clean file is absent. `errors` holds the
+ *   compile errors and an emitted module that does not parse; `reactivity`
+ *   holds `analysis.reactivityHints` and `analysis.reactivityWarnings`
  */
 export function checkMesaFiles(files: string[], { root }?: {
     root?: string;
 }): Promise<{
     file: string;
     errors: string[];
+    reactivity: string[];
 }[]>;

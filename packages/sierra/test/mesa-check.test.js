@@ -42,6 +42,7 @@ describe('checkMesaFiles', () => {
     expect(failed).toHaveLength(1)
     expect(failed[0].file).toBe(file)
     expect(failed[0].errors[0]).toMatch(/does not parse/)
+    expect(failed[0].reactivity).toEqual([])
   })
 
   test('a clean compile whose output parses passes', async () => {
@@ -65,7 +66,19 @@ describe('checkMesaFiles — reactivity hints', () => {
     const failed = await checkMesaFiles([file])
     expect(failed).toHaveLength(1)
     expect(failed[0].file).toBe(file)
-    expect(failed[0].errors[0]).toMatch(/page\.params\.id/)
+    expect(failed[0].errors).toEqual([])
+    expect(failed[0].reactivity[0]).toMatch(/page\.params\.id/)
+  })
+
+  // FJS-D2520: a reactivity warning is the same stale read as a hint, kept apart
+  // from compile errors so an allowance for one never excuses the other.
+  test('a $: that writes what it reads fails the file as reactivity, not as an error', async () => {
+    const file = write('Writes.mesa',
+      '<script>\n  let n = 0\n  let total = 0\n  $: { total = total + n }\n</script>\n<p>{total}</p>\n<button onclick={() => n++}>+</button>\n')
+    const failed = await checkMesaFiles([file])
+    expect(failed).toHaveLength(1)
+    expect(failed[0].errors).toEqual([])
+    expect(failed[0].reactivity[0]).toMatch(/writes 'total', which it also reads/)
   })
 
   test('the same read as a var, the stated snapshot, passes', async () => {
