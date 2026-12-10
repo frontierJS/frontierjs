@@ -40,10 +40,10 @@
   $.onDestroy(scene.subscribe(() => { me = scene.seer; view = scene.view }))
 
   const away = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))
-  const nearest = (c) => c && stools.filter((s) => away(s, c) <= REACH).sort((a, b) => away(a, c) - away(b, c))[0]
+  const nearest = (c, seats) => c && seats.filter((s) => away(s, c) <= REACH).sort((a, b) => away(a, c) - away(b, c))[0]
 
   // Walking off from the bar puts the answer away.
-  $: { if (close && !nearest(me)) close() }
+  $: { if (close && !nearest(me, stools)) close() }
 
   async function ask({ args }) {
     if (!args) return 'ask the barkeep about something — /ask row policies'
@@ -88,7 +88,7 @@
     return [...quote, ...where].slice(0, room)
   }
 
-  $: keeper = bar && (nearest(me) ?? middle)
+  $: keeper = bar && (nearest(me, stools) ?? middle)
   $: shown = keeper && keeper.x >= view.x && keeper.x < view.x + view.w && bar.y - 1 >= view.y && bar.y - 1 < view.y + view.h
 </script>
 

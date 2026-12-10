@@ -93,18 +93,16 @@ title: Users
   // changed off the screen.
   const PAGE = 20
   const list = users.tethered({ state: 'local', directives: { orderBy: 'email', limit: PAGE } })
-  const rows = () => list.rows
-
   // `more()` reports a failure on `list.error`, so each loop stops on an error
   // and on a page that added nothing, never on `hasMore` alone.
   async function reload() {
     loading = true
-    const had = rows().length
+    const had = list.rows.length
     await list.reload()
-    while (!list.error && rows().length < had && list.hasMore) {
-      const before = rows().length
+    while (!list.error && list.rows.length < had && list.hasMore) {
+      const before = list.rows.length
       await list.more()
-      if (rows().length === before) break
+      if (list.rows.length === before) break
     }
     loading = false
   }
@@ -219,7 +217,7 @@ title: Users
 {#if error || list.error}<Alert tone="danger" id="u-error">{error ?? list.error.message}</Alert>{/if}
 {#if note}<Alert tone="warning" id="u-note">{note}</Alert>{/if}
 
-<Table {columns} rows={rows()} striped hover compact={prefs.dense}>
+<Table {columns} rows={list.rows} striped hover compact={prefs.dense}>
   {#snippet row(u)}
     <tr data-user={u.id}>
       <td>
@@ -258,7 +256,7 @@ title: Users
 </Table>
 
 <div class="cluster" id="u-window" style="align-items: center; gap: .5rem">
-  <span class="text-sm text-muted" data-shown>{rows().length} shown</span>
+  <span class="text-sm text-muted" data-shown>{list.rows.length} shown</span>
   {#if list.hasMore}
     <Button id="u-more" treatment="outlined" disabled={growing} onclick={grow}>
       {growing ? 'Loading…' : 'Load more'}

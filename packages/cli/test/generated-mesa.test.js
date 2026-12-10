@@ -348,7 +348,7 @@ describe('the moves a row may make', () => {
   test('the template names no move, state or column', () => {
     for (const [what, source] of pages) {
       expect(source, what).not.toMatch(/invoke\('/)
-      // `.status` as a property is the HTTP status on record().error(), not a column.
+      // `.status` as a property is the HTTP status on record().error, not a column.
       expect(source, what).not.toMatch(/(?<!\.)\bstatus\b/)
     }
   })

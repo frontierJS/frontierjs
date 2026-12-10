@@ -420,7 +420,7 @@ function generateVirtualSierra(config, tableOutput, root, sierraContext) {
   // a model's field shape without each resource file restating it.
   if (sierraContext?.schemaDefs && Object.keys(sierraContext.schemaDefs).length > 0) {
     lines.push(`// ── Model schemas (generated from ${sierraContext.schemaPath ?? 'schema.lite'}) ──`)
-    lines.push(`import { registerSchemas } from '@frontierjs/sierra/resource'`)
+    lines.push(`import { registerSchemas, armHeldWrites } from '@frontierjs/sierra/resource'`)
     // The whole $defs table goes over, plus which of its entries are models.
     // The table is what `$ref` points into (enum fields are emitted as
     // {"$ref":"#/$defs/Plan"}), and the model list is what keeps an enum from
@@ -442,6 +442,11 @@ function generateVirtualSierra(config, tableOutput, root, sierraContext) {
       `${JSON.stringify(sierraContext.schemaUpdate ?? null)}, ` +
       `${JSON.stringify(sierraContext.schemaRead ?? null)})`
     )
+    // The held-write queues start here when a model holds writes, so a screen
+    // reading `pendingQueue` sees what the last session left on disk before
+    // any resource over that model is built (FJS-D2401). Opens nothing in an
+    // app with no `@@sync` model.
+    lines.push(`armHeldWrites()`)
     lines.push(``)
   } else if (sierraContext?.schemaFailure) {
     // A schema.lite was found and nothing reached the browser: forms render no

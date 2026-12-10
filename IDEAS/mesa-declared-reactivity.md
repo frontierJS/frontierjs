@@ -410,3 +410,20 @@ Done when: each app's drive passes on the new Mesa.
   - **B** — at boot, when any registered schema syncs; on first read or subscribe if no registry exists at boot
   - **Recommend B** — an empty list while writes wait on disk is a false
     "nothing waiting", and `FJS-1277` already rules the queue is built by the declaration, not the first write.
+- ~~**Q19 — Which check owns the in-place-mutation warning.**~~ **Answered 2026-12-10 (`FJS-D2510`): A — 2.5's per-binding check is the one owner and takes `MUTATION_NOT_RENDERED` and its three fix hints into its message. The `let` half of `_checkInPlaceMutation` is deleted once its guards — a `bind:this` ref, a called function that assigns, an inline handler — are tested on 2.5; `_checkPropFieldBind` stays. `main`'s five tests move to the narrower trigger, and a count assertion keeps a doubled warning from passing.** Porting this plan's code onto
+  `main` (2026-12-09) put two checks for one mistake side by side: `main`'s
+  `_checkInPlaceMutation`, which carries the code `MUTATION_NOT_RENDERED`, and step 2.5's
+  half of `warnUnseenWrites`. On nine probe cases four got both warnings; `main`'s alone
+  fired on a write to `tabs[at].unread` while the page read only `tabs[at].reads`, which is
+  not stale; 2.5's alone fired on `seen.set()` over a `let` Map read as `{seen.size}`,
+  which is.
+  - **A** — 2.5's per-binding check is the one owner and takes `MUTATION_NOT_RENDERED` and
+    its three fix hints into its message. The `let` half of `_checkInPlaceMutation` is
+    deleted once its guards — a `bind:this` ref, a called function that assigns, an inline
+    handler — are tested on 2.5; `_checkPropFieldBind` stays. `main`'s five tests move to
+    the narrower trigger, and a count assertion keeps a doubled warning from passing.
+  - **B** — `main`'s check is the one owner and the in-place half of 2.5 is deleted.
+  - **C** — both stay, and one skips what the other reported.
+  - **Recommend A** — a warning tied to a binding that reads the written property means a
+    stale screen every time it fires, and one function already owns 2.4 and 2.5
+    (Invariant 4).

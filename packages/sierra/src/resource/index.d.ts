@@ -80,7 +80,6 @@ export function connectApp({ url, apiPrefix, authPrefix, schema, user }?: {
 };
 export { paletteSource } from "./palette-source.js";
 export { configureLocalDb } from "./local-db.js";
-export { pendingQueue } from "./pending.js";
 export { offlineStatus } from "./offline.js";
 /**
  * Resolves once the Junction WebSocket has been confirmed by the server, or
@@ -109,3 +108,4 @@ export namespace status {
 export { registerSchemas, schemaFor, modelNameFor, allSchemas, allDefs, hasSchemas, resolveRef, suggestModel, createSchemaRegistry } from "./schema-registry.js";
 export { session, ready, refresh, signIn, warmSignIn, completeSignIn, signUp, verifyEmail, signOut, oauthErrorMessage, OAUTH_ERRORS } from "./session.js";
 export { createResource, createMakeFromSchema, buildFieldRules, buildRelations, buildGate, canAtLevel, buildTransitions, transitionsAt, buildCommitments, commitmentsAt, buildVersion, validateAgainstFields, normalizeBlanks, coerceToSchema, ResourceValidationError, ResourceHookError, toFieldErrors, isStaleWrite, toConflict, STALE_WRITE_MESSAGE, matchesQuery, controlFor, defaultControlFor, formFieldList, labelFieldFor, labelFieldInfo, registerControl, unregisterControl, registeredControls, INTERACTION_TASKS, displayFor, defaultDisplayFor, columnList, filterOpFor, registerDisplay, unregisterDisplay, registeredDisplays } from "./resource.js";
+export { pendingQueue, armHeldWrites } from "./pending.js";

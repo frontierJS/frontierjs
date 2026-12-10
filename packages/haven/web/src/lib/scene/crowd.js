@@ -1,6 +1,6 @@
 // src/crowd.js — what the other figures in a room put on this screen: where
 // each stands, who is drawn, the name under one within reach and the line over
-// one that spoke. Pure over a presence snapshot (`here.get()`), a stage and the
+// one that spoke. Pure over a presence snapshot (`here`), a stage and the
 // view, so `Scene.mesa`, `Bubbles.mesa` and `Nameplates.mesa` ask one rule and
 // a test asks it without a terminal.
 import { hears } from '#shared/hearing.ts'
@@ -30,7 +30,7 @@ export const covered = (stage, c, shape) =>
 export const inView = (c, v) => c.x >= v.x && c.x < v.x + v.w && c.y >= v.y && c.y < v.y + v.h
 
 /** The other figures on screen and in the light, each at its cell of the view. */
-export const figures = (h, v, stage, spawn) => h.others
+export const figures = (others, v, stage, spawn) => others
   .filter((m) => inView(cellOf(m, spawn), v) && stage.light(cellOf(m, spawn).x, cellOf(m, spawn).y) === 'lit')
   .map((m) => ({ m, x: cellOf(m, spawn).x - v.x, y: cellOf(m, spawn).y - v.y }))
 
@@ -39,7 +39,7 @@ export const figures = (h, v, stage, spawn) => h.others
 // row above. Under the figures' layer, so a name never hides one.
 export const NEAR = { x: 4, y: 2 }
 
-export const plates = (h, v, names, sx, sy, stage, spawn) => figures(h, v, stage, spawn)
+export const plates = (others, v, names, sx, sy, stage, spawn) => figures(others, v, stage, spawn)
   .filter((f) => names[f.m.userId] && Math.abs(cellOf(f.m, spawn).x - sx) <= NEAR.x && Math.abs(cellOf(f.m, spawn).y - sy) <= NEAR.y)
   .map((f) => {
     const text = names[f.m.userId]
@@ -108,11 +108,11 @@ export function picked(rows, picks) {
  * thinking within earshot has `TYPING` or `THINKING` there instead of their
  * line, since the next one is what they are on.
  */
-export function bubbles(h, said, sx, sy, v, spawn, { mine = null, names = {}, now = Date.now() } = {}) {
-  const me = h.self?.userId
-  const where = new Map(h.others.map((m) => [String(m.userId), cellOf(m, spawn)]))
-  const hushed = new Map(h.others.map((m) => [String(m.userId), m.meta?.hushed ?? 0]))
-  const inks = new Map(h.others.map((m) => [String(m.userId), m.meta?.ink]))
+export function bubbles(self, others, said, sx, sy, v, spawn, { mine = null, names = {}, now = Date.now() } = {}) {
+  const me = self?.userId
+  const where = new Map(others.map((m) => [String(m.userId), cellOf(m, spawn)]))
+  const hushed = new Map(others.map((m) => [String(m.userId), m.meta?.hushed ?? 0]))
+  const inks = new Map(others.map((m) => [String(m.userId), m.meta?.ink]))
   if (me != null) { where.set(String(me), { x: sx, y: sy }); hushed.set(String(me), mine ?? 0) }
   const crowded = (who, at) => [...where].some(([id, c]) => id !== who && id !== String(me)
     && Math.abs(c.x - at.x) <= NEAR.x && Math.abs(c.y - at.y) <= NEAR.y)
@@ -143,7 +143,7 @@ export function bubbles(h, said, sx, sy, v, spawn, { mine = null, names = {}, no
     if (until != null && until > now) b.until = until
     out.push(b)
   }
-  for (const m of h.others) {
+  for (const m of others) {
     const busy = m.meta?.thinking ? THINKING : m.meta?.typing ? TYPING : null
     const who  = String(m.userId)
     if (!busy || seen.has(who)) continue

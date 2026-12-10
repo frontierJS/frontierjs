@@ -100,7 +100,7 @@
   $: tall  = PANE.h + (slack ?? 0)
   $: fits  = tall - 3
   $: drawn = answer ? answerRows(answer, INNER, { urls: !hyper, picked: filter, numbered: links.length > 0 }) : []
-  $: body  = peek ? withPeek(drawn, peek) : drawn
+  $: body  = peek ? withPeek(drawn, peek, links) : drawn
   $: last  = Math.max(0, body.length - fits)
   $: spots = body.flatMap((row, r) => row.some((s) => s.link != null) ? [r] : [])   // the row of each linked item
   $: hot   = links.length ? spots[Math.min(cursor, links.length - 1)] : -1
@@ -388,7 +388,7 @@
   }
 
   /** `rows` with the peek's rows after its item's row, and after the URL printed under it. */
-  function withPeek(rows, p) {
+  function withPeek(rows, p, links) {
     const n = links.findIndex((l) => l.url === p.url)
     let r = n < 0 ? -1 : rows.findIndex((row) => row.some((s) => s.link === n))
     if (r < 0) return rows

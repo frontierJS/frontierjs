@@ -177,10 +177,10 @@ let failed = null
 let row    = null
 row = orders.record(page.params.id)   // { composed: true } if get() answers includes
 $: { order = row.value }
-$: { if (row.loaded && !row.value) failed = row.error() }   // { status: 404 | 403 | 0 }
+$: { if (row.loaded && !row.value) failed = row.error }   // { status: 404 | 403 | 0 }
 ```
 
-`row.value`, `row.loaded` and `row.error()` are tracked, and the view is
+`row.value`, `row.loaded` and `row.error` are tracked, and the view is
 released when the component that made it is torn down — not when a `$:` that
 made it runs again. Write the handle as a `let` assigned on its own line, as
 above — the reason is a language rule and lives in Mesa's AGENTS file.
@@ -355,22 +355,29 @@ has no id for a child to name, and a create carrying a file is not held at all.
 first, stopping at the first entry that still cannot arrive. An entry clears only
 when the server ACKNOWLEDGES it, and a replay carries the entry's key as its
 idempotency key, so a write that did arrive is answered, not applied twice.
-`pendingQueue()` from `@frontierjs/sierra/resource` is the screen's view of it:
+`pendingQueue` from `@frontierjs/sierra/resource` is the screen's view of it, a
+plain object followed with `$: pendingQueue.pending`; a read with no watch keeps
+its first value:
 
 ```js fragment
-const q = pendingQueue()
-q.pending()  ·  q.rejected()      // entries, oldest first
-q.subscribe(list => …)            // after every change; answers the unsubscribe
-q.retry(key)  ·  q.discard(key)   // a person's answer to a rejected entry
-q.durable                         // false = memory only, a reload loses the queue
+pendingQueue.pending  ·  pendingQueue.rejected   // entries, oldest first; entries is both
+pendingQueue.durable                            // false = memory only, a reload loses the queue
+pendingQueue.subscribe(list => …)               // after every change; answers the unsubscribe
+pendingQueue.retry(key)  ·  pendingQueue.discard(key)   // a person's answer to a rejected entry
 ```
 
-**A write the server refuses at replay moves to `rejected()`, never dropped.**
+The queue starts at boot when any model in `db/schema.lite` holds writes — a
+`@@sync` with any policy but `read` — right after `virtual:sierra` registers the
+schemas and before a route module runs, so a screen that only reads
+`pendingQueue` sees what the last session left on disk (`FJS-D2401`).
+`attachmentQueue` starts with it. An app with no such model opens no IndexedDB.
+
+**A write the server refuses at replay moves to `rejected`, never dropped.**
 Nothing but a console warning says so — a screen that promises *will sync* shows
-`rejected()`.
+`rejected`.
 
 **Reads: `tethered()` answers from the device when the server is SILENT,
-never when it refuses.** `orders.cachedAt()` is non-null while the rows on screen
+never when it refuses.** `orders.cachedAt` (followed with `$: orders.cachedAt`) is non-null while the rows on screen
 came off the device — render it (*as of 14:02*) rather than presenting old rows as
 live. What the device holds is what screens loaded, plus each resource's declared
 `offlineQuery`, warmed at boot and on every reconnect:
@@ -385,15 +392,16 @@ export const sheets = createResource('stocktakeSheets', {
 are code-split — the screen nobody opened declares nothing. Import every
 resource that must work offline from `main.js`, which `virtual:sierra` imports after its boot.
 
-**`offlineStatus()` from `@frontierjs/sierra/resource` is what the last warm found**
-(`FJS-D484`), beside `pendingQueue()`:
+**`offlineStatus` from `@frontierjs/sierra/resource` is what the last warm found**
+(`FJS-D484`), beside `pendingQueue`. It is a plain object like `status`: a
+component follows it with `$: offlineStatus.report`, and a read with no watch
+keeps its first value.
 
 ```js fragment
-const s = offlineStatus()
-s.report()       // [{ service, rows?, kept?, error? }] — null until a warm finishes
-s.ranAt()        // ms since the epoch, or null
-s.services()     // what was declared
-s.subscribe(s => …)   // after every warm; answers the unsubscribe
+offlineStatus.report     // [{ service, rows?, kept?, error? }] — null until a warm finishes
+offlineStatus.ranAt      // ms since the epoch, or null
+offlineStatus.services   // what was declared
+offlineStatus.subscribe(s => …)   // after every warm; answers the unsubscribe
 ```
 
 `kept: false` is rows held in the list cache only; `error` is a read or a device
@@ -529,7 +537,7 @@ Everything above is loud. These are not.
 
 - **`record(id).ready` resolves `null` for a missing row AND a refused one.** It
   does not reject for either, so a spinner keyed on `order == null` spins
-  forever. Key it on `row.loaded`; `row.error()` says which.
+  forever. Key it on `row.loaded`; `row.error` says which.
 
 - **A patch can take a row OUT of a live list.** A tether means the query that
   filled it, so a row edited out of the filter is removed. Past the first page a

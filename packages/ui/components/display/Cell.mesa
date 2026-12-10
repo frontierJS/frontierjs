@@ -70,7 +70,7 @@
   // An enum's `@label`, normalized onto `rule.options` by buildFieldRules. The
   // member NAME is the fallback and not the answer: `awaiting_payment` is what
   // a schema declaring `@label("Awaiting payment")` was written to avoid.
-  function enumLabel(v) {
+  function enumLabel(v, column) {
     const opts = column?.options
     if (!Array.isArray(opts)) return String(v)
     const hit = opts.find(o => (o?.value ?? o) === v)
@@ -82,7 +82,7 @@
   // Read the way the picker reads it (`labelOf`, sierra's resource.js): a
   // declared list joins its parts with ' · ', a hop through a relation of the
   // related row, and a conventional label falls to the columns below it.
-  function relationLabel() {
+  function relationLabel(record, column) {
     const row = record?.[column?.relation]
     const filled = v => v !== null && v !== undefined && v !== ''
     if (column?.labelParts) {
@@ -100,7 +100,7 @@
   // A `@money` column holds MINOR UNITS, and `formatMinor` is the one reading
   // of them — handing the stored integer to `formatMoney`, which takes MAJOR
   // units, renders 1299 cents as $1,299.00, which reads as correct.
-  function money(v) {
+  function money(v, column, record) {
     const currency = column?.currency
       ?? (record && column?.currencyField ? record[column.currencyField] : null)
     // No currency is no scale (`FJS-D556`), so there is no amount to show.
@@ -119,7 +119,7 @@
     }
   }
 
-  function scaled(v) {
+  function scaled(v, column) {
     const places = Number.isInteger(column?.scale) ? column.scale : 0
     return (v / 10 ** places).toFixed(places)
   }
@@ -128,13 +128,13 @@
   // reader (sierra's field-rules § x-unit): `7.5` in an hours column is not a
   // number anybody can read without the `h` beside it.
   const unit = column?.rule?.['x-unit']?.symbol ?? null
-  const withUnit = (shown) => unit ? `${shown} ${unit}` : String(shown)
+  const withUnit = (shown, unit) => unit ? `${shown} ${unit}` : String(shown)
 
   // A Float has no `@scale` to name its places, and one computed in JS carries
   // noise (0.1 + 0.7 = 0.7999999999999999). With a unit beside it the number
   // is a sentence, so it rounds to two places and drops trailing zeros.
   const UNIT_PLACES = 2
-  const measured = (v) => {
+  const measured = (v, unit) => {
     if (!unit || typeof v !== 'number' || !Number.isFinite(v)) return v
     return Number(v.toFixed(UNIT_PLACES))
   }
@@ -143,7 +143,7 @@
   // somebody's wall; rendering the second in the viewer's zone moves an
   // appointment. So the declaration decides, and only a resolved instant is
   // localized.
-  function time(v) {
+  function time(v, column, timeZone) {
     const kind = column?.time?.kind
     if (kind === 'date' || kind === 'wall') return String(v).replace('T', ' ').replace(/Z$/, '')
     const d = new Date(v)
@@ -158,7 +158,7 @@
   // fallback would print `[object Object]`. The keys are the MODEL's —
   // `@point(latitude, longitude)` is as ordinary as `@point(lat, lng)` — and
   // arrive as `column.geo`; a value missing either half is not a place.
-  function point(v) {
+  function point(v, column) {
     const latKey = column?.geo?.lat ?? 'lat'
     const lngKey = column?.geo?.lng ?? 'lng'
     const lat = Number(v?.[latKey])
@@ -217,23 +217,23 @@
   {:else if empty}
     <span class="muted">{EMPTY}</span>
   {:else if column?.display === 'money'}
-    {money(value)}
+    {money(value, column, record)}
   {:else if column?.display === 'scale'}
-    {withUnit(scaled(value))}
+    {withUnit(scaled(value, column), unit)}
   {:else if column?.display === 'number'}
-    {withUnit(measured(value))}
+    {withUnit(measured(value, unit), unit)}
   {:else if column?.display === 'boolean'}
     {value ? 'yes' : 'no'}
   {:else if column?.display === 'enum'}
-    <Badge>{enumLabel(value)}</Badge>
+    <Badge>{enumLabel(value, column)}</Badge>
   {:else if column?.display === 'time'}
-    {time(value)}
+    {time(value, column, timeZone)}
   {:else if column?.display === 'geo'}
-    {point(value)}
+    {point(value, column)}
   {:else if column?.display === 'file'}
     {fileLabel(value)}
   {:else if column?.display === 'list'}
-    {Array.isArray(value) ? value.map(enumLabel).join(', ') : String(value)}
+    {Array.isArray(value) ? value.map(v => enumLabel(v, column)).join(', ') : String(value)}
   {:else if column?.display === 'code'}
     <!-- One cell, one line of a table: monospace and escaped, never highlighted
          markup — a block editor's worth of paint does not fit in a row. -->
@@ -246,7 +246,7 @@
     <!-- The id is what the row HOLDS. The related row is here only when the
          query included it, so its label is shown when it came and the id
          when it did not. -->
-    {relationLabel() ?? value}
+    {relationLabel(record, column) ?? value}
   {:else if column?.display === null}
     <!-- displayFor could not place this column and said why. The cell shows the
          nothing it has rather than pretending, and the reason rides the entry

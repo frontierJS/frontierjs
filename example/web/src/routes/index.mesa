@@ -30,10 +30,7 @@ title: Home
   // paying an order on /orders/ moves these numbers in an untouched tab.
   const orderList    = orders.tethered({ state: 'local' })
   const customerList = customers.tethered({ state: 'local' })
-  const orderRows    = () => orderList.rows
-  const customerRows = () => customerList.rows
-
-  const revenue = orderRows()
+  const revenue = orderList.rows
     .filter(o => o.status === 'paid' || o.status === 'shipped')
     .reduce((sum, o) => sum + o.total, 0)
 
@@ -45,7 +42,7 @@ title: Home
     const day    = 86_400_000
     const today  = new Date().setHours(0, 0, 0, 0)
     const counts = Array(DAYS).fill(0)
-    for (const o of orderRows()) {
+    for (const o of orderList.rows) {
       const placed = new Date(o.createdAt).setHours(0, 0, 0, 0)
       const back   = Math.round((today - placed) / day)
       if (back >= 0 && back < DAYS) counts[DAYS - 1 - back] += 1
@@ -57,13 +54,13 @@ title: Home
   // here would silently stop covering a status the day one is added.
   const byStatus = orders.fields.status.enum.map(s => ({
     status: s,
-    count:  orderRows().filter(o => o.status === s).length,
+    count:  orderList.rows.filter(o => o.status === s).length,
   }))
 
   // AvatarGroup takes { name }, and Avatar derives the initials — there is no
   // avatar column in the schema and inventing one would be a fact about the
   // shop that db/schema.lite does not state.
-  const faces = customerRows().map(c => ({ name: c.name }))
+  const faces = customerList.rows.map(c => ({ name: c.name }))
 
   const ladderColumns = [
     { name: 'session', label: 'Session' },
@@ -103,7 +100,7 @@ title: Home
          a second bordered surface inside it draws a box in a box. -->
     <Stat
       label="Orders"
-      value={String(orderRows().length)}
+      value={String(orderList.rows.length)}
       sub={'last ' + DAYS + ' days'}
       trend={perDay[DAYS - 1] > perDay[DAYS - 2] ? 'up' : perDay[DAYS - 1] < perDay[DAYS - 2] ? 'down' : 'flat'}
     />
@@ -115,7 +112,7 @@ title: Home
   </Card>
 
   <Card class="stack">
-    <Stat label="Customers" value={String(customerRows().length)} />
+    <Stat label="Customers" value={String(customerList.rows.length)} />
     <!-- A face per customer, initials derived by Avatar. `standalone` is NOT
          set: the names are in the table on /customers/, and announcing the
          initials here would spell them out with nothing to attach them to. -->
@@ -135,8 +132,8 @@ title: Home
     <Bar
       label={s.status}
       value={s.count}
-      max={Math.max(1, orderRows().length)}
-      unit={' of ' + orderRows().length}
+      max={Math.max(1, orderList.rows.length)}
+      unit={' of ' + orderList.rows.length}
       tone={s.status === 'cancelled' ? 'danger' : s.status === 'refunded' ? 'muted' : s.status === 'shipped' ? 'success' : s.status === 'paid' ? 'info' : 'warning'}
     />
   {/each}

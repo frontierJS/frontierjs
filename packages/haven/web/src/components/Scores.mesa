@@ -15,7 +15,7 @@
   import { rooms } from '@/resources/Room.mesa'
   import { FLY_MS } from '#shared/bolt.ts'
 
-  var scene = $context.scene
+  const scene = $context.scene
   var room  = $context.room
   const SHOW_MS = 1_500
   const INKS = ['#facc15', '#e5e7eb', '#d97706', '#9ca3af']

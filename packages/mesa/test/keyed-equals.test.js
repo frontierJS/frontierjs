@@ -278,27 +278,21 @@ describe('a mounted table wakes two rows on a select', () => {
     expect(page.danger()).toEqual(['30'])
   })
 
-  // docs/VISION.md § 9.2 — the hand-written form, behind a helper the compiler
-  // cannot see into.
-  it('the VISION example: a selector called from a helper', async () => {
-    const page = await mountCounting(`<script>
+  // The hand-written `createKeyedEquals` behind a helper is retired from
+  // docs/VISION.md § 9.2: the test above already counts the two-row wake of the
+  // direct comparison, so this pins that the old form is warned, not taught.
+  it('the retired VISION form: a selector called from a helper is warned', async () => {
+    const ctx = await compileSource(`<script>
   import { createKeyedEquals } from '@frontierjs/mesa/runtime'
-  let rows = Array.from({ length: 50 }, (_, i) => ({ id: i + 1, done: i % 2 === 0 }))
+  let rows = []
   let selected = 0
   const isSelected = createKeyedEquals(() => selected)
   const rowClass = (row) => isSelected(row.id) ? 'danger' : row.done ? 'muted' : ''
 </script>
-<table><tbody>
 {#each rows as row (row.id)}
   <tr class={rowClass(row)}><td><a onclick={() => selected = row.id}>{row.id}</a></td></tr>
-{/each}
-</tbody></table>`)
-    expect(page.reads()).toBe(50)
-    page.pick(4)
-    expect(page.reads()).toBe(1)
-    page.pick(7)
-    expect(page.reads()).toBe(2)
-    expect(page.danger()).toEqual(['8'])
-    expect(page.wrap.querySelectorAll('tr.muted')).toHaveLength(25)
+{/each}`, { filename: '/K.mesa', dev: false, css: false, warning: () => {} })
+    const warned = ctx.analysis.warnings.join('\n')
+    expect(warned).toMatch(/\{rowClass\(row\)\} will not re-run when 'isSelected' changes: 'rowClass' reads 'isSelected'/)
   })
 })

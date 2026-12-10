@@ -101,6 +101,12 @@ export function createMemo(fn?: any, opts?: any): {
 export function createKeyedEquals(source?: any): (key: any) => boolean;
 export function batch(fn?: any): any;
 export function tick(fn?: any): Promise<void>;
+export function call(fn?: any, ...args: any[]): any;
+export function callMethod(target?: any, key?: any, ...args: any[]): any;
+export function construct(C?: any, ...args: any[]): any;
+export function importCall(site?: any, name?: any, fn?: any, ...args: any[]): any;
+export function importMethod(site?: any, name?: any, target?: any, key?: any, ...args: any[]): any;
+export function __devDerived(sig?: any, name?: any): void;
 export function untrack(fn?: any): any;
 export function onCleanup(fn?: any): void;
 export function onMount(fn?: any): void;
@@ -189,8 +195,12 @@ export function recorded(value?: any, at?: any): any;
 export function stampFrom(el?: any, read?: any): void;
 export function bindAttribute(el?: any, name?: any, fn?: any): void;
 export function bindClass(el?: any, fn?: any, className?: any): void;
+/** `class:` the rule writes once. */
+export function set_class(el?: any, className?: any, on?: any): void;
 export function bindClassExp(el?: any, fn?: any): void;
 export function bindStyle(el?: any, name?: any, fn?: any): void;
+/** `style:` the rule writes once. */
+export function set_style(el?: any, name?: any, v?: any): void;
 export function bindInput(el?: any, name?: any, get?: any, set?: any): void;
 /**
  * bindMask — input masking for bind:value|mask({"pattern"})={value}
@@ -668,7 +678,7 @@ export function orderedGroup(entries: Array<{
 export function warnDestructuredAccessors(source?: any, keys?: any, site?: any): void;
 /** Test seam: the destructure warning is once per site per process. */
 export function resetDestructureWarnings(): void;
-export function watchProxy(obj?: any): any;
+export function watchProxy(obj?: any, plainOnly?: any): any;
 export function watchPath(obj?: any, path?: any, label?: any): any;
 /**
  * unproxy — unwrap a Mesa watch proxy to its underlying plain object.
@@ -981,6 +991,8 @@ export function setInnerHTML(anchor?: any, html?: any): void;
 export function set_attribute(el?: any, name?: any, value?: any): void;
 /** Test seam: the warning is once per element-name and attribute per process. */
 export function resetAttributeWarnings(): void;
+/** A class passthrough the rule writes once: it adds, since the element's own classes stay. */
+export function set_classes(el?: any, raw?: any): void;
 export function bindClassPassthrough(el?: any, fn?: any): void;
 export function makeExternalProperty(name?: any, getter?: any, setter?: any, fallback?: any): {
     get: any;
@@ -1088,6 +1100,11 @@ export namespace __dev {
             pending: boolean;
         };
     };
+    /** A watch signal's fire, logged as an update whose cause names the
+     *  component whose `$:` armed the path: a reader in another component
+     *  follows it page-wide (`FJS-D2391`), and nothing in that reader's own
+     *  source says why it re-ran. */
+    function _watch(read?: any, write?: any, path?: any): () => void;
     function _endWrite(entry?: any): void;
     /** Called by the flush for every node it runs. */
     function _onRun(node?: any): void;

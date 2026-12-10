@@ -202,7 +202,7 @@ title: Order
     }
   }
 
-  const eventsFor = (payment) => told.filter(e => e.paymentRef === payment.providerRef)
+  const eventsFor = (payment, told) => told.filter(e => e.paymentRef === payment.providerRef)
 
   /** What is still refundable on a payment, in the payment's own minor units —
    *  the schema's two columns, not a flag. `refundedAmount` is a running total
@@ -568,7 +568,7 @@ title: Order
                 NO {#if} AROUND THIS, deliberately. An empty list renders no
                 rows on its own, so the conditional buys nothing — and it once
                 cost the panel its ledger: wrapped in
-                `{#if eventsFor(p).length}` the block never appeared on the
+                `{#if eventsFor(p, told).length}` the block never appeared on the
                 render that completes a refund, while the count beside it and
                 the nested {#each} both updated. That was `FJS-468`, a sibling
                 block sharing this one's anchor, and it is fixed in the
@@ -577,10 +577,10 @@ title: Order
               -->
               <div>
                 <p class="text-sm text-muted">
-                  What the provider told us ({eventsFor(p).length})
+                  What the provider told us ({eventsFor(p, told).length})
                 </p>
                 <ul class="stack" data-events={p.id}>
-                  {#each eventsFor(p) as e}
+                  {#each eventsFor(p, told) as e}
                     <li class="cluster text-sm">
                       <Mono>{e.type}</Mono>
                       <span class="text-muted">{e.receivedAt}</span>

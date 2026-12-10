@@ -30,6 +30,11 @@
  *
  * The fix is idempotence in `rewriteExpr` rather than making every caller apply
  * it exactly once, which is a rule nothing can check.
+ *
+ * A derived holding a function is spelled `const cellFor = finder(rows)`: a
+ * call with a reactive argument re-runs on it. `const cellFor = (x) => …` is a
+ * function value with no triggers (`FJS-D2389`), not a derived, and would not
+ * reach the double wrap at all.
  */
 
 import { describe, test, expect } from 'vitest'
@@ -50,7 +55,8 @@ describe('a derived is wrapped once, however it is reached', () => {
     const js = await compile(`<script>
   let rows = [1]
   let pick = null
-  const cellFor = (x) => rows.find(v => v === x)
+  function finder(rs) { return (x) => rs.find(v => v === x) }
+  const cellFor = finder(rows)
   function go() { pick = cellFor(1) }
 </script>
 <p onclick={go}>{pick}</p>`)
@@ -68,8 +74,10 @@ describe('a derived is wrapped once, however it is reached', () => {
   let pickColor = null
   let pickSize = null
   const avail = (v) => (v?.stock ?? 0)
-  const cellFor = (c, sz) => rows.find(v => v.color === c && v.size === sz) ?? null
-  const sizesFor = (c) => rows.filter(v => v.color === c).map(v => v.size)
+  function cells(rs) { return (c, sz) => rs.find(v => v.color === c && v.size === sz) ?? null }
+  function sizes(rs) { return (c) => rs.filter(v => v.color === c).map(v => v.size) }
+  const cellFor = cells(rows)
+  const sizesFor = sizes(rows)
   $: {
     const offered = pickColor ? sizesFor(pickColor) : []
     if (offered.length) {
@@ -102,7 +110,8 @@ describe('a derived is wrapped once, however it is reached', () => {
     const js = await compile(`<script>
   let rows = [1]
   let pick = null
-  const cellFor = (x) => rows.find(v => v === x)
+  function finder(rs) { return (x) => rs.find(v => v === x) }
+  const cellFor = finder(rows)
   function go() { pick ??= cellFor(1) }
 </script>
 <p onclick={go}>{pick}</p>`)
@@ -114,7 +123,8 @@ describe('a derived is wrapped once, however it is reached', () => {
     const js = await compile(`<script>
   let rows = [1]
   let pick = null
-  const cellFor = (x) => rows.find(v => v === x)
+  function finder(rs) { return (x) => rs.find(v => v === x) }
+  const cellFor = finder(rows)
   function go() { pick = (sz) => cellFor(sz) }
 </script>
 <p onclick={go}>{pick}</p>`)
@@ -139,7 +149,8 @@ describe('what was already correct stays correct', () => {
   test('a derived read with no assignment', async () => {
     const js = await compile(`<script>
   let rows = [1]
-  const cellFor = (x) => rows.find(v => v === x)
+  function finder(rs) { return (x) => rs.find(v => v === x) }
+  const cellFor = finder(rows)
   function go() { console.log(cellFor(1)) }
 </script>
 <p onclick={go}>x</p>`)
@@ -159,7 +170,8 @@ describe('what was already correct stays correct', () => {
     const js = await compile(`<script>
   let rows = [1]
   let pick = null
-  const cellFor = (x) => rows.find(v => v === x)
+  function finder(rs) { return (x) => rs.find(v => v === x) }
+  const cellFor = finder(rows)
   function go() {
     const cellFor = (x) => x
     pick = cellFor(1)

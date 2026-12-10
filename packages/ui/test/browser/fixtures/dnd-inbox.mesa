@@ -20,28 +20,35 @@
     if (list === 'inbox') inbox = items
     else tickets = items
   }
+
+  function zoneInbox() {
+    return {
+      items: inbox,
+      type: 'mail',
+      dragSet: () => inbox.filter((m) => picked.includes(m.id)),
+      onconsider: ({ items }) => inbox = items,
+      onfinalize: finalize('inbox'),
+    }
+  }
+  function zoneTickets() {
+    return {
+      items: tickets,
+      type: 'mail',
+      dropOnto: (tk) => tk.id !== 102,
+      accept: (m) => ({ id: `new-${m.id}`, t: `from ${m.t}` }),
+      onconsider: ({ items }) => tickets = items,
+      onfinalize: finalize('tickets'),
+    }
+  }
 </script>
 
 <div class="board">
-  <ul id="inbox" {@attach dndzone(() => ({
-    items: inbox,
-    type: 'mail',
-    dragSet: () => inbox.filter((m) => picked.includes(m.id)),
-    onconsider: ({ items }) => inbox = items,
-    onfinalize: finalize('inbox'),
-  }))}>
+  <ul id="inbox" {@attach dndzone(zoneInbox)}>
     {#each inbox as m (m.id)}
       <li data-id={m.id}>{m.t}</li>
     {/each}
   </ul>
-  <ul id="tickets" {@attach dndzone(() => ({
-    items: tickets,
-    type: 'mail',
-    dropOnto: (tk) => tk.id !== 102,
-    accept: (m) => ({ id: `new-${m.id}`, t: `from ${m.t}` }),
-    onconsider: ({ items }) => tickets = items,
-    onfinalize: finalize('tickets'),
-  }))}>
+  <ul id="tickets" {@attach dndzone(zoneTickets)}>
     {#each tickets as tk (tk.id)}
       <li data-id={tk.id}>{tk.t}</li>
     {/each}

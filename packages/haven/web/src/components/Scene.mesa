@@ -244,10 +244,10 @@
   }
   // Each figure's last cell, by connection, to tell its next move from a jump.
   const stood = new Map()
-  function trackSteps(others) {
+  function trackSteps(others, home) {
     const laid = []
     for (const m of others) {
-      const c = cell(m)
+      const c = cellOf(m, home)
       if (stepped(stood.get(m.connectionId), c)) laid.push(c)
       stood.set(m.connectionId, c)
     }
@@ -256,11 +256,11 @@
 
   // A figure and a line carry a member id; the nick is read once per member.
   const asked = new Set()
-  function askNicks(ids) {
+  function askNicks(ids, svc) {
     for (const id of ids) {
       if (asked.has(id)) continue
       asked.add(id)
-      members.service.get(id)
+      svc.get(id)
         .then((row) => {
           if (row.isAgent) agents = { ...agents, [id]: true }
           nicks = { ...nicks, [id]: row.nick }
@@ -268,7 +268,7 @@
         .catch(() => {})
     }
   }
-  $: { if (here) askNicks(here.get().members.map((m) => m.userId)) }
+  $: { if (here) askNicks(here.members.map((m) => m.userId), members.service) }
 
   // A sitting figure is its initial in lower case.
   const glyph  = (m, names) => {
@@ -278,8 +278,8 @@
   const cell = (m) => cellOf(m, spawn)
 
   // A table's candle burns only while a stool of it is taken.
-  $: { if (here) stage.occupy([...standsOn({ x, y }, shape), ...here.get().others.flatMap((m) => standsOn(cell(m), m.meta?.shape))]) }
-  $: { if (here) trackSteps(here.get().others) }
+  $: { if (here) stage.occupy([...standsOn({ x, y }, shape), ...here.others.flatMap((m) => standsOn(cellOf(m, spawn), m.meta?.shape))]) }
+  $: { if (here) trackSteps(here.others, spawn) }
 
   // The shell focuses a route's first control when it mounts it, and this
   // scene mounts later, once the room's row is read. Every focus is NORMAL in
@@ -295,6 +295,7 @@
   // The home row's `{ active, on }`, read by the line's `keys()` at each key.
   var homeKeys = null
   const NO_KEYS = { active: [] }
+  const homeKeysNow = () => homeKeys?.() ?? NO_KEYS
   $: line, () => line?.focus()
   const normal = () => { line?.blur(); line?.focus() }
 
@@ -402,7 +403,7 @@
 
   /** What a bolt does once it has crossed its cells. */
   function land(blast) {
-    const me = here.get().self?.userId
+    const me = here.self?.userId
     const t = Date.now()
     for (const s of blast.struck ?? []) {
       stun = { ...stun, [s.id]: t + STUN_MS }
@@ -438,7 +439,7 @@
   function onPickup(name, got) {
     if (name !== 'pickup' || !got?.laid) return
     stage.shatter([got.laid])
-    if (String(got.by) === String(here.get().self?.userId)) note = `you take ${got.n} ${got.item}${got.n > 1 ? 's' : ''}`
+    if (String(got.by) === String(here.self?.userId)) note = `you take ${got.n} ${got.item}${got.n > 1 ? 's' : ''}`
   }
 
   if (room) {
@@ -543,19 +544,19 @@
 <div {@attach paint(stage, scale)} {@attach (el) => { art = el }}>
   <slot />
   {#if here}
-    {#each figures(here.get(), view, stage, spawn).filter((f) => !covered(stage, cell(f.m), f.m.meta?.shape)) as f (f.m.connectionId)}
+    {#each figures(here.others, view, stage, spawn).filter((f) => !covered(stage, cell(f.m), f.m.meta?.shape)) as f (f.m.connectionId)}
       <p {@attach at(f.x, f.y, spanOf(f.m.meta?.shape) > 1 ? WIDE_LAYER : 10)} {@attach tint(f.m.meta?.ink)}>{face(f.m.userId, f.m.meta?.shape ?? glyph(f.m, nicks), stun, flick)}</p>
     {/each}
     <Nameplates {here} nicks={named} {x} {y} {view} {stage} {spawn} />
     {#if !covered(stage, { x, y }, shape)}
-      <p {@attach at(x - view.x, y - view.y, spanOf(shape) > 1 ? WIDE_LAYER : 11)} {@attach tint(ink)}>{face(here.get().self?.userId, shape ?? '@', stun, flick)}</p>
+      <p {@attach at(x - view.x, y - view.y, spanOf(shape) > 1 ? WIDE_LAYER : 11)} {@attach tint(ink)}>{face(here.self?.userId, shape ?? '@', stun, flick)}</p>
     {/if}
     {#each flying(beam, view) as b (b.key)}
       <p {@attach at(b.x, b.y, 10)} {@attach tint(BEAM_INK)}>{b.ch}</p>
     {/each}
     {#if !paned}<Bubbles {here} {x} {y} {view} {spawn} {hushed} nicks={named} lines={roomLines?.rows ?? []} />{/if}
     <WorldMap {stage} route={page.pathname} {x} {y} box={PANE} />
-    <History {room} nicks={named} box={PANE} {askNicks} {roomLines} />
+    <History {room} nicks={named} box={PANE} askNicks={(ids) => askNicks(ids, members.service)} {roomLines} />
     <Sitting {stage} {here} {x} {y} {spawn} {settle} tell={(text) => { note = text }} />
     <HomeRow {stage} {here} {spawn} {nicks} {draft} {where} {moveTo} {shapeTo} tell={(text) => { note = text }} keyed={(k) => { homeKeys = k }} />
     <Stops {stage} {view} {draft} {where} {stepTo} box={PANE} tell={(text) => { note = text }} />
@@ -574,10 +575,10 @@
 </div>
 {#if here}
   <div {@attach fill((rows) => { slack = rows })}></div>
-  <p>{room.name} · {here.get().count} here{#each here.get().others as m (m.connectionId)} · {named[m.userId] ?? '…'}{/each}</p>
+  <p>{room.name} · {here.count} here{#each here.others as m (m.connectionId)} · {named[m.userId] ?? '…'}{/each}</p>
   {#if note}<p>{note}</p>{/if}
   {#if hints.length}<p>{hints.map((c) => choice.head === '/' ? `/${c}` : c).join('  ')} · {hints.length === 1 ? 'Tab completes, Enter runs' : 'Tab completes'}</p>{/if}
-  <form {@attach keys(() => homeKeys?.() ?? NO_KEYS)}>
+  <form {@attach keys(homeKeysNow)}>
     <Textbox bind:this={line} bind:value={draft} idle={!draft} keys={LINE_KEYS} placeholder="arrows walk, type and Enter says, PageUp reads back" />
   </form>
   <Profile {here} {nicks} {stage} {room} {facing} {x} {y} route={page.pathname} glyph={shape ?? '@'} />

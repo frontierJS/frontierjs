@@ -61,17 +61,25 @@ const stage = stages.get('square')
 const view = stage.view
 const spawn = stage.spawn
 
-for (const [i, { body, dx, dy, me = spawn }] of JSON.parse(process.argv[2]).entries()) {
-  const them = { userId: 2, connectionId: 'c2', meta: { x: me.x + dx, y: me.y + dy } }
-  const here = { get: () => ({ self: { userId: 1 }, others: [them] }) }
-  const by = them.meta.y - view.y - 2
-  const before = rowCells(t, by)
-  const lines = [{ id: i + 1, memberId: 2, roomId: 1, body }]
-  const m = tui.mount(Bubbles, { renderer: t.renderer, props: { here, x: me.x, y: me.y, view, spawn, lines } })
-  await settle(t)
-  const after = rowCells(t, by)
-  console.log(JSON.stringify({ body, by, w: view.w, before, after }))
-  m.dispose()
-  await settle(t)
+// The renderer takes `uncaughtException`, `unhandledRejection` and SIGTERM for
+// itself, so a throw past here left this child idling forever and the parent's
+// `spawnSync` with it. Caught here, it ends the child loudly.
+try {
+  for (const [i, { body, dx, dy, me = spawn }] of JSON.parse(process.argv[2]).entries()) {
+    const them = { userId: 2, connectionId: 'c2', meta: { x: me.x + dx, y: me.y + dy } }
+    const here = { self: { userId: 1 }, others: [them] }
+    const by = them.meta.y - view.y - 2
+    const before = rowCells(t, by)
+    const lines = [{ id: i + 1, memberId: 2, roomId: 1, body }]
+    const m = tui.mount(Bubbles, { renderer: t.renderer, props: { here, x: me.x, y: me.y, view, spawn, lines } })
+    await settle(t)
+    const after = rowCells(t, by)
+    console.log(JSON.stringify({ body, by, w: view.w, before, after }))
+    m.dispose()
+    await settle(t)
+  }
+} catch (e) {
+  console.error(e)
+  process.exit(1)
 }
 process.exit(0)

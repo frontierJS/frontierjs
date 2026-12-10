@@ -33,14 +33,14 @@
   $.onDestroy(() => close?.())
 
   /** The map's cells: what was kept, less this scene's old snap, plus this scene as it stands. */
-  function grid(kept, x, y) {
+  function grid(kept, x, y, route, stage, w, h) {
     const snaps = [...kept.filter((s) => s.route !== route), coarse(stage, route)]
-    return painted(layoutOf(snaps), { route, x, y }, { w: box.w, h: box.h - 1 })
+    return painted(layoutOf(snaps), { route, x, y }, { w, h: h - 1 })
   }
 </script>
 
 {#if open}
-  <div class="surface map" {@attach at(box.x, box.y, 13, [box.w, box.h])} {@attach paintGrid(grid(kept, x, y))}>
+  <div class="surface map" {@attach at(box.x, box.y, 13, [box.w, box.h])} {@attach paintGrid(grid(kept, x, y, route, stage, box.w, box.h))}>
     <p {@attach at(0, box.h - 1, 14)}>— the map · @ you · ▯ a door · Esc closes —</p>
   </div>
 {/if}

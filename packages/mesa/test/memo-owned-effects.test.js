@@ -86,6 +86,7 @@ describe('a memo owns the effects its body creates', () => {
 
 // The shape the stressor wrote: a const over a prop calling a factory that
 // opens an effect, read by the template beside a value that moves on its own.
+// Both are property reads, since a call's body is not tracked (`FJS-D2372`).
 describe('a const handle over a prop keeps listening (FJS-1747)', () => {
   function execCompiled(code, mock = {}) {
     const importNames = [], importValues = []
@@ -110,23 +111,24 @@ describe('a const handle over a prop keeps listening (FJS-1747)', () => {
       tethered({ where }) {
         const [rows, setRows] = runtime.createSignal(0)
         runtime.createEffect(() => { announced(); finds++; setRows(finds) })
-        return { where, rows }
+        return { where, get rows() { return rows() } }
       }
     }
+    const clock = { get now() { return tick() } }
     const src = `<script>
-import { blocks, tick } from './res.js'
-export let pageId
+import { blocks } from './res.js'
+export let pageId, clock
 const list = blocks.tethered({ where: { pageId } })
 </script>
-<p>{list.rows()}:{tick()}</p>`
+<p>{list.rows}:{clock.now}</p>`
     const ctx = await compile(src, { debug: false, css: false })
     if (ctx.analysis.errors.length) throw new Error(ctx.analysis.errors[0])
-    const Component = execCompiled(ctx.result, { blocks, tick })
+    const Component = execCompiled(ctx.result, { blocks })
     const container = document.createElement('div')
     document.body.appendChild(container)
     const anchor = document.createComment('')
     container.appendChild(anchor)
-    runtime.createRoot(() => { Component(anchor, { pageId: 'p1' }, null) })
+    runtime.createRoot(() => { Component(anchor, { pageId: 'p1', clock }, null) })
     runtime.flushSync()
     expect(finds).toBe(1)
 

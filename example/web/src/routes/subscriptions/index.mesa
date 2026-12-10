@@ -42,8 +42,6 @@ title: Subscriptions
   ]
 
   const list = subscriptions.tethered({ directives: { orderBy: '-createdAt' } })
-  const rows = () => list.rows
-
   $: (session.level, prefs.dense, prefs.currency)
 
   let error   = null
@@ -58,7 +56,7 @@ title: Subscriptions
    *  `@system` column through the model's own `update` policy, so `can`
    *  answers for both — and a row that has already ended is out either way,
    *  which the service refuses independently. */
-  const canStop = (s) => s.status !== 'cancelled' && subscriptions.can('update', session.level)
+  const canStop = (s, level) => s.status !== 'cancelled' && subscriptions.can('update', level)
 
   /** Stop renewing, or start again. One handler because they are one write
    *  with one refusal between them, exactly as the service is. */
@@ -89,7 +87,7 @@ title: Subscriptions
 
 {#if error || list.error}<Alert tone="danger" id="s-error">{error ?? list.error.message}</Alert>{/if}
 
-<Table {columns} rows={rows()} striped hover compact={prefs.dense}>
+<Table {columns} rows={list.rows} striped hover compact={prefs.dense}>
   {#snippet row(s)}
     <tr data-subscription={s.id} data-reference={s.reference}>
       <td><a href={'/subscriptions/' + s.id + '/'} data-open><Mono size="xs">{s.reference}</Mono></a></td>
@@ -105,14 +103,14 @@ title: Subscriptions
       <td>
         <div class="cluster">
           <Button treatment="ghost" href={'/subscriptions/' + s.id + '/'}>Open</Button>
-          {#if canStop(s) && s.isCancelingAtPeriodEnd}
+          {#if canStop(s, session.level) && s.isCancelingAtPeriodEnd}
             <Button
               treatment="ghost"
               data-resume={s.reference}
               disabled={busy === s.id}
               onclick={() => setRenewal(s, true)}
             >Resume</Button>
-          {:else if canStop(s)}
+          {:else if canStop(s, session.level)}
             <!--
               Stopping is no longer a one-way door — the row keeps running to
               its period end and Resume above takes it back — but it is still

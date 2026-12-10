@@ -66,7 +66,7 @@ model Ledger { id String @id @default(uuid())  name String                  @@ga
     expect(calls.at(-1)).toEqual({ method: 'tools/call', params: {
       name: 'merges_patch', arguments: { id: 'M-1', data: { name: 'renamed', v: 3 } }, _meta: { 'frontierjs/base': ROW },
     } })
-    expect(pendingQueue().list()).toEqual([])
+    expect(pendingQueue.entries).toEqual([])
   })
 
   test('a policy that only decides a HELD write says nothing: the save leaves as a plain patch', async () => {
@@ -77,7 +77,7 @@ model Ledger { id String @id @default(uuid())  name String                  @@ga
       await r.save({ ...ROW, name: 'renamed' })
       expect(calls.at(-1).params).toEqual({ name: `${service}_patch`, arguments: { id: 'M-1', data: model === 'Ledger' ? { name: 'renamed' } : { name: 'renamed', v: 3 } } })
     }
-    expect(pendingQueue().list()).toEqual([])
+    expect(pendingQueue.entries).toEqual([])
   })
 
   test('an offlineQuery is not read as a model that declared no @@sync, and asks nothing', async () => {

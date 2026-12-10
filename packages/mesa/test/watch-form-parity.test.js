@@ -34,10 +34,13 @@ ${line}
 
 const emit = async (line) => String((await compile(SCRIPT(line), { debug: false, css: false })).result)
 
-/** The two halves, read off the emitted module. */
+/** The two halves, read off the emitted module, and whether this file arms a
+ *  watch on `page` itself. A path on an import is a possible trigger whatever
+ *  this file declares (`FJS-D2391`): a `$:` in any mounted component arms it. */
 const halves = (js) => ({
   derived: /const urlQuery = \$\$runtime\.trackDerived/.test(js),
-  proxied: /const \$\$proxy_page = \$\$runtime\.watchProxy\(page\)/.test(js),
+  proxied: /const \$\$proxy_page = \$\$runtime\.watchProxy\(page(, 1)?\)/.test(js),
+  watched: /\$\$runtime\.watchPath\(page\b/.test(js),
 })
 
 // Forms that NAME a path on `page`. Each must reach both halves.
@@ -49,7 +52,8 @@ const NAMING = {
   'a group of two entries': '  $: { page.query, () => load()\n     page.directives, () => load() }',
 }
 
-// Forms that name nothing on `page`. Each must reach neither.
+// Forms that name nothing on `page`. The read is still live, armed by the page,
+// but this file registers no watch on `page`.
 const NOT_NAMING = {
   'no $: at all':            '',
   'a bare call in a block':  '  $: { load() }',
@@ -59,15 +63,15 @@ const NOT_NAMING = {
 describe('every $: form that names a path makes its root reactive', () => {
   for (const [name, line] of Object.entries(NAMING)) {
     it(`${name} promotes the const that reads it`, async () => {
-      expect(halves(await emit(line))).toEqual({ derived: true, proxied: true })
+      expect(halves(await emit(line))).toEqual({ derived: true, proxied: true, watched: true })
     })
   }
 })
 
-describe('a form that names nothing makes nothing reactive', () => {
+describe('a form that names nothing on the import registers no watch on it', () => {
   for (const [name, line] of Object.entries(NOT_NAMING)) {
-    it(`${name} leaves the const a plain value`, async () => {
-      expect(halves(await emit(line))).toEqual({ derived: false, proxied: false })
+    it(`${name} leaves the const waiting on a watch elsewhere`, async () => {
+      expect(halves(await emit(line))).toEqual({ derived: true, proxied: true, watched: false })
     })
   }
 })

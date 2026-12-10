@@ -57,7 +57,7 @@ title: Stocktake
   let busy    = false
   let pending = 0         // writes this device is holding
 
-  $: variantOptions = variantRows().map(v => ({ value: v.id, label: v.sku }))
+  $: variantOptions = variantList.rows.map(v => ({ value: v.id, label: v.sku }))
   $: stockOf = (id) => variantRows().find(v => v.id === Number(id))?.stock ?? 0
 
   // A write the network could not carry throws with `queued` on it. That is a

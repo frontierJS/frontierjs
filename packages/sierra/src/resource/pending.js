@@ -50,6 +50,8 @@
 
 import { getClient } from '@frontierjs/sierra/resource'
 import { dropRows }  from './local-db.js'
+import { allSchemas } from './schema-registry.js'
+import { watchProxy } from '@frontierjs/mesa/runtime'
 
 const DB_NAME    = 'fjs-pending'
 const DB_VERSION = 1
@@ -287,16 +289,96 @@ let _queue = null
  * replay in the order they were made, and two queues draining side by side
  * cannot promise that — which is phase 2's dependent-write problem arriving
  * early and unfixably.
+ *
+ * Built at boot by `armHeldWrites()` when a registered model holds writes, or
+ * on the first method call or `_armPendingQueue()`; never on import: building
+ * it opens IndexedDB and arms the drain.
  */
-export function pendingQueue() {
+function _appQueue() {
   if (!_queue) {
     _queue = createPendingQueue()
     const retry = _queue.retry
     // A retry the person asked for goes now if it can, not at the next reconnect.
     _queue.retry = async (key) => { await retry(key); _drainNow?.() }
+    _queue.subscribe(_mirror)
   }
   _armDrain()
   return _queue
+}
+
+/**
+ * Build the app's queue and arm its drain, for the resource that declared it
+ * holds writes (`FJS-1277`). Not exported from the package: a screen reads
+ * `pendingQueue`, and only a declaration starts it.
+ */
+export function _armPendingQueue() { _appQueue() }
+
+/**
+ * Start both held-write queues at boot when any registered model holds writes
+ * (`FJS-D2401`). `virtual:sierra` calls it right after `registerSchemas()`,
+ * before any route module runs.
+ *
+ * Without it the queue started on the first resource over such a model, so a
+ * screen that only read `pendingQueue.pending` showed an empty list while
+ * writes the last session held sat on disk: a false "nothing waiting".
+ *
+ * A model holds writes when it declares `@@sync` with any policy but `read`,
+ * the same test `createResource` makes. An app with none opens no IndexedDB.
+ * Answers whether it armed.
+ *
+ * @param {Record<string, any>} [schemas] model name → JSON schema; the registry's
+ */
+export async function armHeldWrites(schemas = allSchemas()) {
+  const holds = Object.values(schemas ?? {}).some((def) => {
+    const policy = def?.['x-sync']?.policy
+    return !!policy && policy !== 'read'
+  })
+  if (!holds) return false
+  _appQueue()
+  // Imported here for the reason `_armDrain` gives: the two modules stay a
+  // one-way dependency, and an app with no held model never loads this one.
+  const { _armAttachmentQueue } = await import('./attachments.js')
+  _armAttachmentQueue()
+  return true
+}
+
+// The writer's handle: a write through it fires the `$:` watches on the path
+// written. Called from inside the queue's own announce, so a screen hears
+// every change a subscriber does, the load of what the last session left
+// behind among them.
+function _mirror(entries) {
+  const w = watchProxy(pendingQueue)
+  w.entries  = entries
+  w.pending  = entries.filter(e => e.state === 'pending')
+  w.rejected = entries.filter(e => e.state === 'rejected')
+  w.durable  = _queue?.durable ?? false
+}
+
+/**
+ * The app's held writes, as a screen reads them. A plain object a component
+ * follows with `$: pendingQueue.pending`; a read with no watch keeps its first
+ * value. Every property is a fresh array on each change and an empty one
+ * until the queue has started.
+ */
+export const pendingQueue = {
+  /** Every held write, oldest first. */
+  entries:  [],
+  /** The ones still waiting to be sent. */
+  pending:  [],
+  /** The ones the server answered and refused — kept until somebody acts. */
+  rejected: [],
+  /** False where the queue lives in memory only, so a reload loses it. */
+  durable:  false,
+
+  add:       (entry)      => _appQueue().add(entry),
+  settle:    (key)        => _appQueue().settle(key),
+  reject:    (key, error) => _appQueue().reject(key, error),
+  defer:     (key, error) => _appQueue().defer(key, error),
+  discard:   (key)        => _appQueue().discard(key),
+  retry:     (key)        => _appQueue().retry(key),
+  /** Called with the list after every change; answers the unsubscribe. */
+  subscribe: (fn)         => _appQueue().subscribe(fn),
+  drain:     (send)       => _appQueue().drain(send),
 }
 
 /**
@@ -334,7 +416,7 @@ async function _send(client, entry) {
 
 /** Drain everything waiting. Answers what it did, for a caller that wants it. */
 export async function drainPending(client) {
-  const q = pendingQueue()
+  const q = _appQueue()
   let settled = 0, rejected = 0
   await q.drain(async (entry) => {
     try {
@@ -396,4 +478,8 @@ function _armDrain() {
 }
 
 /** Test seam: forget the app-wide queue so a suite can build its own. */
-export function _resetPendingQueue() { _queue = null; _armed = false; _drainNow = null }
+export function _resetPendingQueue() {
+  _queue = null; _armed = false; _drainNow = null
+  const w = watchProxy(pendingQueue)
+  w.entries = []; w.pending = []; w.rejected = []; w.durable = false
+}

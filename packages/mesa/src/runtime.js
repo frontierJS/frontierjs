@@ -1076,6 +1076,130 @@ export function tick(fn) {
   return _resolved
 }
 
+// A call a template binding writes is a boundary (`FJS-D2372`): its receiver
+// and arguments were read where the binding stands, so a property read off
+// its result still tracks, and only the callee's body must not subscribe.
+export function call(fn, ...args) {
+  return _boundary(() => fn(...args))
+}
+
+export function callMethod(target, key, ...args) {
+  return _boundary(() => target[key](...args))
+}
+
+export function construct(C, ...args) {
+  return _boundary(() => new C(...args))
+}
+
+// An imported helper's body is opaque to the compiler, so a signal it reads
+// that the binding does not name is a binding that never updates on it
+// (`FJS-D2383`). Only a dev build emits these calls, so the check is not in a
+// production bundle.
+export function importCall(site, name, fn, ...args) {
+  return _devOn ? _probed(site, name, () => fn(...args)) : _boundary(() => fn(...args))
+}
+
+export function importMethod(site, name, target, key, ...args) {
+  return _devOn ? _probed(site, name, () => target[key](...args)) : _boundary(() => target[key](...args))
+}
+
+const _probeWarned = new Set()
+const _droppedWarned = new Set()
+
+/* An imported call's reads, gathered by standing in as the listener: the
+ * binding's own reads are known only once it finishes, since `{fmt(x) + y}`
+ * reads `y` after the call, so the check waits for that. A watched path the
+ * helper reads subscribes through the proxy like any other read, and is
+ * named by its path. The stand-in carries the memo the call runs inside, so
+ * a write there is still refused under that memo's name (`FJS-D1367`).
+ */
+function _probed(site, name, fn) {
+  const node = _listener
+  const probe = { _deps: new Set(), _notify() {} }
+  try {
+    return _boundary(() => {
+      probe._out = _boundaryMemo?._out
+      const prev = _listener
+      _listener = probe
+      try { return fn() } finally { _listener = prev }
+    })
+  } finally {
+    const reads = probe._deps
+    for (const s of reads) s._subs.delete(probe)
+    if (reads.size && !_probeWarned.has(site)) {
+      if (node) queueMicrotask(() => { if (!node._disposed) _warnProbe(site, name, reads, node._deps) })
+      else _warnProbe(site, name, reads, null)
+    }
+  }
+}
+
+function _warnProbe(site, name, reads, named) {
+  const missed = [...reads].filter((s) => !s._arm && !named?.has(s))
+  if (!missed.length || _probeWarned.has(site)) return
+  _probeWarned.add(site)
+  const names = [...new Set(missed.map((s) => __dev._bySrc.get(s)?.name ?? s._watchPath).filter(Boolean))].map((n) => `'${n}'`)
+  const unnamed = missed.filter((s) => !__dev._bySrc.has(s) && !s._watchPath).length
+  const what = [...names, ...(unnamed ? [`${unnamed === 1 ? 'a signal' : `${unnamed} signals`} with no name here`] : [])]
+  const list = what.length < 2 ? what[0] : `${what.slice(0, -1).join(', ')} or ${what.at(-1)}`
+  const one = missed.length === 1
+  console.warn(
+    `[Mesa] ${site} will not re-run when ${list} changes: the imported '${name}' read ${one ? 'it' : 'them'}, and a function's body is not tracked. ` +
+    `Pass ${one ? 'it' : 'them'} to '${name}' as ${one ? 'an argument' : 'arguments'}, or name ${one ? 'it' : 'them'} in the expression.`
+  )
+}
+
+/* A derived `const` holding a connection, a subscription or a controller
+ * is created again on each change of what it names, and nothing closes the
+ * one it replaced: a leak no test sees until the page has run for a while.
+ */
+function _watchDropped(memo, name) {
+  let seen = false
+  let last
+  const read = () => {
+    const value = memo()
+    if (seen && value !== last && last != null && (typeof last === 'object' || typeof last === 'function') && !_droppedWarned.has(name)) {
+      const closer = ['destroy', 'dispose', 'close', 'disconnect', 'unsubscribe', 'abort'].find((k) => typeof last[k] === 'function')
+      if (closer) {
+        _droppedWarned.add(name)
+        const deps = [...new Set([...(memo._src?._node?._deps ?? [])].map((s) => __dev._bySrc.get(s)?.name).filter(Boolean))]
+        const on = deps.length ? deps.map((d) => `'${d}'`).join(deps.length === 2 ? ' or ' : ', ') : 'what it names'
+        const watch = deps.length ? deps.join(', ') : '…'
+        console.warn(
+          `[Mesa] 'const ${name}' was derived again when ${on} changed, and the value it replaced has '${closer}()', which nothing called: the old one leaked. ` +
+          `Declare it with \`var\` to create it once, or create it in \`$: ${watch}, () => { … return () => ${name}.${closer}() }\`, which closes each one before the next.`
+        )
+      }
+    }
+    seen = true
+    last = value
+    return value
+  }
+  read._src = memo._src
+  return read
+}
+
+// A dev build registers a derived `const` through here rather than `__dev.r`,
+// so the check and its message are not in a production bundle.
+export function __devDerived(sig, name) {
+  __dev.r(sig, name, 'derived')
+  if (sig?._isMemo) sig._memo = _watchDropped(sig._memo, name)
+}
+
+// The memo a boundary call runs inside, in a dev build: untracked is not
+// outside it, and a write the callee makes there is still the bug
+// `_refuseMemoWrite` names.
+let _boundaryMemo = null
+function _boundary(fn) {
+  if (!_devOn || !_listener?._out) return untrack(fn)
+  const prev = _boundaryMemo
+  _boundaryMemo = _listener
+  try {
+    return untrack(fn)
+  } finally {
+    _boundaryMemo = prev
+  }
+}
+
 export function untrack(fn) {
   const prev = _listener
   _listener = null
@@ -1639,6 +1763,10 @@ export function bindClass(el, fn, className) {
     { value: false }
   )
 }
+/** `class:` the rule writes once. */
+export function set_class(el, className, on) {
+  if (on) el.classList.add(className)
+}
 export function bindClassExp(el, fn) {
   createEffect(() => {
     const v = fn()
@@ -1647,18 +1775,19 @@ export function bindClassExp(el, fn) {
   })
 }
 export function bindStyle(el, name, fn) {
-  createEffect(() => {
-    const v = fn()
-    // `null` means "do not set this property" — every conditional style in the
-    // repo is written `style:position={float ? 'absolute' : null}`. Handing
-    // that null to setProperty leaves the answer to the DOM implementation:
-    // happy-dom wrote the literal string for some properties and dropped it
-    // for others, so one element rendered `style="position: null; z-index:
-    // null;"` on the server and nothing on the client — which is exactly what
-    // hydration compares.
-    if (v == null || v === '') el.style.removeProperty(name)
-    else el.style.setProperty(name, v)
-  })
+  createEffect(() => set_style(el, name, fn()))
+}
+/** `style:` the rule writes once. */
+export function set_style(el, name, v) {
+  // `null` means "do not set this property" — every conditional style in the
+  // repo is written `style:position={float ? 'absolute' : null}`. Handing
+  // that null to setProperty leaves the answer to the DOM implementation:
+  // happy-dom wrote the literal string for some properties and dropped it
+  // for others, so one element rendered `style="position: null; z-index:
+  // null;"` on the server and nothing on the client — which is exactly what
+  // hydration compares.
+  if (v == null || v === '') el.style.removeProperty(name)
+  else el.style.setProperty(name, v)
 }
 /**
  * The JS value an <option> stands for.
@@ -5306,7 +5435,9 @@ export function orderedGroup(entries) {
 //   children Map<segment, node>
 //   parent   for the ancestor walk on write
 function _watchNode(parent) {
-  return { sig: null, cover: parent ? parent.cover : null, children: new Map(), parent }
+  const n = { sig: null, cover: parent ? parent.cover : null, children: new Map(), parent, root: null }
+  n.root = parent ? parent.root : n
+  return n
 }
 
 function _watchChild(node, key) {
@@ -5325,7 +5456,7 @@ function _watchDescend(node, key) {
   if (child) return child
   if (!node || node.children === _NO_CHILDREN) return node
   return node._off ??
-    (node._off = { sig: null, cover: node.cover, children: _NO_CHILDREN, parent: node })
+    (node._off = { sig: null, cover: node.cover, children: _NO_CHILDREN, parent: node, root: node.root })
 }
 
 function _watchEnsure(root, segments) {
@@ -5351,10 +5482,23 @@ function _watchRefreshCover(node) {
 
 // A read of node[key] subscribes to the nearest watch covering it: the child's
 // own cover when that segment is declared, otherwise the container's.
+//
+// A read no watch covers yet waits on its store's ARM instead (`FJS-D2391`).
+// Subscribing only to a cover that existed at read time made the page's answer
+// depend on mount order: a reader mounted before the component declaring the
+// `$:` never followed it. The arm is fired by a registration, never by a write,
+// so a path nobody watches stays inert and a write to it wakes nobody. The
+// mark keeps that read out of an imported helper's dev warning: no change to
+// an unwatched path reaches anyone, so there is nothing for it to miss.
 function _watchSubscribe(node, key) {
   const child = _watchChild(node, key)
   const sig = child ? child.cover : node && node.cover
   if (sig) sig.read()
+  else if (node) {
+    const [read] = node.root.arm ??= createSignal(undefined, { equals: () => false })
+    read._src._arm = true
+    read()
+  }
 }
 
 // A write at node[key] notifies every watch that covers it — the exact segment
@@ -5407,7 +5551,7 @@ function _watchFire(node, key) {
  * design and is not refused.
  */
 function _refuseMemoWrite(written) {
-  const memo = __dev._bySrc.get(_listener._out)?.name
+  const memo = __dev._bySrc.get((_listener ?? _boundaryMemo)._out)?.name
   throw new Error(
     `[Mesa] ${memo ? `'${memo}'` : 'A derived value'} wrote ${written} while it computed, ` +
     `and a derived value runs only when read. Write it in a '$:' or an event handler.`,
@@ -5697,7 +5841,7 @@ function _buildProxy(obj, byTarget, entry, pathPrefix) {
       // A frozen target throws here, and the bare message names the property
       // and `#<Object>` — neither the path it sits at nor the store it belongs
       // to, which is everything a reader needs to find it.
-      if (_devOn && _listener?._out) _refuseMemoWrite(`'${pathPrefix ? `${pathPrefix}.${String(key)}` : String(key)}'`)
+      if (_devOn && (_listener ?? _boundaryMemo)?._out) _refuseMemoWrite(`'${pathPrefix ? `${pathPrefix}.${String(key)}` : String(key)}'`)
       try {
         target[key] = _unwrapValue(value)
       } catch (e) {
@@ -5726,9 +5870,13 @@ function _buildProxy(obj, byTarget, entry, pathPrefix) {
   })
 }
 
-export function watchProxy(obj) {
+export function watchProxy(obj, plainOnly) {
   if (!_isClient) return obj // Rule 19: path watches are no-ops on server
   if (typeof obj !== 'object' || obj === null) return obj
+  // An import read by a file that declares no `$:` on it is proxied only when
+  // it is plain data: a class instance's methods would run with the proxy as
+  // `this`, where its private fields throw.
+  if (plainOnly && !_isPlainContainer(obj) && !_proxyToRoot.has(obj)) return obj
 
   // Already a watch proxy — hand it straight back.
   //
@@ -5819,8 +5967,10 @@ export function watchPath(obj, path, label) {
     // equals:()=>false makes every write notify, so the value carried is
     // irrelevant — these signals are pure edge triggers.
     const [read, write] = createSignal(undefined, { equals: () => false })
-    node.sig = { read, fire: () => write(undefined), tuple: [read, write] }
+    const fire = _devOn ? __dev._watch(read, write, label ? (path ? `${label}.${path}` : label) : path) : () => write(undefined)
+    node.sig = { read, fire, tuple: [read, fire] }
     _watchRefreshCover(node)
+    node.root.arm?.[1](undefined)
   }
   return node.sig.tuple
 }
@@ -6395,6 +6545,27 @@ export const __dev = {
       value:       _serializeValue(value),
       woke:        src ? [...src._subs].map(_describeNode) : [],
       by:          _devCause && !_devCause._isWrite ? _describeNode(_devCause) : null,
+    }
+  },
+
+  /** A watch signal's fire, logged as an update whose cause names the
+   *  component whose `$:` armed the path: a reader in another component
+   *  follows it page-wide (`FJS-D2391`), and nothing in that reader's own
+   *  source says why it re-ran. */
+  _watch(read, write, path) {
+    read._src._watchPath = path
+    const armedBy = this._components.get(_devCompId)?.name ?? null
+    return () => {
+      const entry = {
+        _isWrite: true, _by: _devCause, write: ++_devWriteCount, ts: Date.now(),
+        signalId: null, name: path, kind: 'watch', armedBy, componentId: null, value: undefined,
+        woke: [...read._src._subs].map(_describeNode),
+        by: _devCause && !_devCause._isWrite ? _describeNode(_devCause) : null,
+      }
+      const prev = _devCause
+      _devCause = entry
+      try { write(undefined) } finally { _devCause = prev }
+      this._endWrite(entry)
     }
   },
 
@@ -7074,7 +7245,7 @@ export function set(tracked, value, force) {
       tracked._write(value, force)
       return value
     }
-    if (_listener?._out) {
+    if ((_listener ?? _boundaryMemo)?._out) {
       const name = __dev._signals.get(tracked)?.name
       _refuseMemoWrite(name ? `'${name}'` : 'a signal')
     }
@@ -7401,6 +7572,10 @@ function warnStringifiedObject(el, name) {
 /** Test seam: the warning is once per element-name and attribute per process. */
 export function resetAttributeWarnings() { _warnedStringified.clear() }
 
+/** A class passthrough the rule writes once: it adds, since the element's own classes stay. */
+export function set_classes(el, raw) {
+  if (raw != null && raw !== false) for (const c of ('' + raw).split(/\s+/)) if (c) el.classList.add(c)
+}
 /*
  * The `{class}` passthrough — MERGE, never replace.
  *

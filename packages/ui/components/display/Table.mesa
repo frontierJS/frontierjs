@@ -115,7 +115,7 @@
   // Keys must be unique: a duplicate is reported by mesa and corrupts the list.
   export let rowKey  = null
 
-  function keyOf(r, i) {
+  function keyOf(r, i, rowKey) {
     if (rowKey == null) return i
     return typeof rowKey === 'function' ? rowKey(r, i) : r?.[rowKey]
   }
@@ -127,7 +127,7 @@
   // marker has to answer for the ordering the caller is showing NOW, which is
   // the defect this component was already carrying one layer up — a header that
   // reports a sort without stating the current one never reverses.
-  function sortedBy(col) {
+  function sortedBy(col, orderBy) {
     const { key, dir } = orderByPair(orderBy)
     return key === col.name ? dir : null
   }
@@ -155,15 +155,15 @@
 
   function handleSort(col) {
     if (!col.sortable) return
-    const current = sortedBy(col)
+    const current = sortedBy(col, orderBy)
     const next = orderByValue(col.name, current === 'asc' ? 'desc' : 'asc')
     if (onsort) return onsort(next)
     orderBy = next
   }
 
-  function sortStateOf(col) {
+  function sortStateOf(col, orderBy) {
     if (!col.sortable) return null
-    const dir = sortedBy(col)
+    const dir = sortedBy(col, orderBy)
     if (!dir) return 'none'
     return dir === 'asc' ? 'ascending' : 'descending'
   }
@@ -184,7 +184,7 @@
           {#each columns as col (col.name)}
             <th
               scope="col"
-              aria-sort={sortStateOf(col)}
+              aria-sort={sortStateOf(col, orderBy)}
               style:width={col.width ?? null}
               style:text-align={col.align ?? null}
             >
@@ -198,9 +198,9 @@
                 -->
                 <button type="button" class="btn link" onclick={() => handleSort(col)}>
                   {col.label}
-                  {#if sortedBy(col) === 'asc'}
+                  {#if sortedBy(col, orderBy) === 'asc'}
                     <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M6 3l4 6H2z"/></svg>
-                  {:else if sortedBy(col) === 'desc'}
+                  {:else if sortedBy(col, orderBy) === 'desc'}
                     <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M6 9L2 3h8z"/></svg>
                   {:else}
                     <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" style:opacity="0.4"><path d="M6 2l3 4H3zm0 8L3 6h6z"/></svg>
@@ -251,7 +251,7 @@
 
         {:else}
           <!-- Data rows — the snippet supplies its own <tr>. -->
-          {#each visible as r, i (keyOf(r, i))}
+          {#each visible as r, i (keyOf(r, i, rowKey))}
             {@render row?.(r, i)}
           {/each}
         {/if}

@@ -10,3 +10,4 @@ export function lower(ctx?: any): {
     diagnostics: any;
     islands: boolean;
 };
+export function partLive(ctx?: any, e?: any): boolean;

@@ -21,11 +21,11 @@
   // Bumped when the freshest line on screen turns old, so it is drawn again.
   let tick = 0
 
-  function shown(h, said, names, sx, sy, v, mine) {
-    return bubbles(h, said, sx, sy, v, spawn, { mine, names, now: Date.now() })
+  function shown(self, others, said, names, sx, sy, v, mine, sp) {
+    return bubbles(self, others, said, sx, sy, v, sp, { mine, names, now: Date.now() })
   }
 
-  $: list = (tick, shown(here.get(), lines, nicks, x, y, view, hushed))
+  $: list = (tick, shown(here.self, here.others, lines, nicks, x, y, view, hushed, spawn))
   $: next = Math.min(...list.map((b) => b.until ?? Infinity))
   // `tick` is in the key: a timer that fires a millisecond early leaves `next`
   // unchanged, and keyed on `next` alone the bubble would never be redrawn.

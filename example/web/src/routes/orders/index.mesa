@@ -52,8 +52,6 @@ title: Orders
   // and a link can ask for any window of this table — which is also how a drive
   // finds a row it did not just create (repo Invariant 10).
   const list = orders.tethered({ directives: { orderBy: '-createdAt' } })
-  const rows = () => list.rows
-
   // The schema says delete needs level 5. Asking before rendering is the only
   // reason this button can be disabled rather than 403-ing on click — and it is
   // still the server that actually refuses.
@@ -119,7 +117,7 @@ title: Orders
   // change makes 23 or 25 hours after the last day began.
   const from    = placedFrom === undefined ? -Infinity : startOfDay(pickedDay(placedFrom), calendarZone())
   const through = placedTo   === undefined ?  Infinity : startOfDay(addToDate(pickedDay(placedTo), { days: 1 }), calendarZone())
-  const visible = rows().filter(o => {
+  const visible = list.rows.filter(o => {
     if (placedFrom === undefined && placedTo === undefined) return true
     const at = Date.parse(o.createdAt)
     return at >= from && at < through
@@ -215,14 +213,14 @@ title: Orders
       →
       {placedTo !== undefined ? day(pickedDay(placedTo)) : 'any'}
     </Tag>
-    <span class="text-sm text-muted">{visible.length} of {rows().length}</span>
+    <span class="text-sm text-muted">{visible.length} of {list.rows.length}</span>
   {/if}
 </div>
 
 <!--
   The kit's Table owns the structure, the wrap, the striping and the empty
   state; the row snippet stays here because what a cell CONTAINS is this app's
-  business. `rows()` is named inside the prop expression so the tether's next
+  business. `list.rows` is named inside the prop expression so the tether's next
   value re-renders the body.
 -->
 <Table {columns} rows={visible} striped hover compact={prefs.dense}>

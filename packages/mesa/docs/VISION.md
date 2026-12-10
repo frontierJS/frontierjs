@@ -368,7 +368,10 @@ Two facts explain nearly every question about which form to use.
 
 > **RULE 44** — The compiler tracks what it compiled. It knows every `let` and `const`
 > in the component, so those need no annotation to be read reactively. It knows nothing
-> about an imported binding, so anything imported is inert until a `$:` says otherwise.
+> about an imported binding, so anything imported is inert until a `$:` says otherwise —
+> a `$:` in any component on the page, since a watch belongs to the object (RULE 47). A
+> read of an imported path waits on that path: while nobody declares it the read costs one
+> subscription and nothing fires, and once a `$:` anywhere arms it the read follows it.
 >
 > **An imported primitive is a constant, and no `$:` makes it otherwise.** A watch observes
 > an object's fields and a number has none, so `const d = count * 2` over an imported
@@ -378,13 +381,21 @@ Two facts explain nearly every question about which form to use.
 > `count`.
 >
 > **A `const` built from an import is the same read.** `const d = store.count * 2` with no
-> `$:` on `store` computes once, and `{d}` shows it for ever, exactly as `{store.count}`
-> does. Add the watch to make it a derivation, or write `var` to say it is a snapshot (§6).
+> `$:` on `store.count` anywhere computes once, and `{d}` shows it for ever, exactly as
+> `{store.count}` does. Add the watch to make it a derivation, or write `var` to say it is
+> a snapshot (§6).
+>
+> **A file with no `$:` of its own on an import reads it through the proxy only when it is
+> a plain object or array.** An imported class instance — a client, a connection, anything
+> built with `new` — is read raw there, because its methods would run with the proxy as
+> `this`, where its private fields throw. A watch in another component never covers that
+> read; a `$:` on the instance in this file does, and is this file saying it is safe.
 >
 > The compiler lists every imported read no `$:` here covers — in the template and in a
-> top-level `const` — on `analysis.staticReads`. A dev build hands the list to the devtools
-> panel, which shows each one beside the component's signals as **static**, with the watch
-> that would track it; `externalReactivityHints: 'strict'`, which Sierra sets, also warns at
+> top-level `const` — on `analysis.armedElsewhere`: each follows its path once some other
+> component's `$:` arms it, and is fixed until then. A dev build hands the list to the
+> devtools panel, which shows each one beside the component's signals with the watch that
+> would track it; `externalReactivityHints: 'strict'`, which Sierra sets, also warns at
 > build time (`FJS-1340`, `docs/EXTERNAL_REACTIVITY.md`).
 
 Everything below follows from those two.
@@ -461,26 +472,31 @@ deep copy, which is also what to log and what to send over the wire.
 > same limitation and are not detected; keep them out of watched state.
 
 > **RULE 47** — Watches are a property of the **object**, not of the component that
-> declares them. The registry is keyed by the object and shared process-wide, so a watch
-> another component declares can cover a read in yours — **but only a read made through
-> the proxy**, and a component reads an import through the proxy only when it has a `$:`
-> of its own on that import. A component with no `$:` on `store` reads the raw object, and
-> no watch anywhere ever updates it (RULE 44).
+> declares them. The registry is keyed by the object and shared across the page, so a
+> `$:` any component declares covers the same path read in every other one (`FJS-D2391`):
 >
-> Where it applies — `$: store.other` here, `{store.count}` beside it, `$: store` in some
-> other component — the cover is **incidental**, and two facts decide it:
+> ```html
+> <!-- Header.mesa -->            <!-- Cart.mesa -->
+> <p>{cart.total}</p>             $: cart.total
+> ```
 >
-> - **It depends on what mounted first.** A read subscribes to the nearest watch that exists
->   when its binding runs. Mounted after the watcher, the read is covered; mounted before
->   it, it is not, until something else makes that binding run again.
-> - **A watch is never removed.** It outlives the component that declared it, until the
->   page reloads, so a cover once gained is kept.
+> `{cart.total}` in Header follows `cart.total` while Cart is on the page, whichever of
+> the two mounted first: a read made before any watch existed waits on the path, and the
+> `$:` that arms it later wakes it. **Mount order is no input.** A path nobody declares is
+> inert — the read is made, and nothing fires.
 >
-> This is a feature rather than a defect (`FJS-D381`): a value this component does not
-> watch shows its current value whenever something re-runs the binding, and the component
-> never asked for more. **Write `$:` for the path when you care, and `var` when you want
-> the value as it was.** It can cause an extra render, never a missed one the component
-> asked for. How often it matters is being watched rather than designed away.
+> **A watch is never removed.** It outlives the component that declared it, until the
+> page reloads, so a path once armed stays armed.
+>
+> Because the cover comes from another file, nothing in the reader's source says why it
+> re-ran, so a dev build names it: the devtools log records each such update with the
+> component whose `$:` armed the path. **Write `$:` for the path when this component cares,
+> and `var` when you want the value as it was.** An arming elsewhere can cause an extra
+> render here, never a missed one this component asked for.
+>
+> A file reads an import it declares no `$:` on through the plain-object proxy
+> (`watchProxy(x, 1)`), so an imported class instance is read raw there, and a watch
+> elsewhere does not reach that read (RULE 44).
 
 > **RULE 64** — **A call follows this component's watches.** The compiler cannot see what an
 > imported function reads, so `{money(v)}` under `$: prefs.currency` would otherwise re-run
@@ -1179,21 +1195,16 @@ wakes the row it left and the row it arrived at (`FJS-1332`). The compiler does
 this for `===` and `!==` where one side reads the row — its item, index or
 pattern — and the other is a `let`, a prop or a derived `const`, or a member of
 one, that nothing inside the row declares again. Everything else compiles as
-written and re-runs in every row, which is correct and costs what it costs. A
-comparison hidden behind a function is the common case the compiler cannot see;
-call the primitive yourself there:
+written and re-runs in every row, which is correct and costs what it costs. So
+write the comparison in the markup, where the compiler can see it — not behind a
+helper, whose body is a call boundary the binding never re-runs on; the compiler
+warns on that form:
 
 ```html
-<script>
-  import { createKeyedEquals } from '@frontierjs/mesa/runtime'
-  let rows = []
-  let selected = 0
-  const isSelected = createKeyedEquals(() => selected)
-  const rowClass = (row) => isSelected(row.id) ? 'danger' : row.done ? 'muted' : ''
-</script>
-
 {#each rows as row (row.id)}
-  <tr class={rowClass(row)}><td><a onclick={() => selected = row.id}>{row.id}</a></td></tr>
+  <tr class:danger={selected === row.id} class:muted={row.done}>
+    <td><a onclick={() => selected = row.id}>{row.id}</a></td>
+  </tr>
 {/each}
 ```
 

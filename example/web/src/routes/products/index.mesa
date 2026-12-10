@@ -38,8 +38,6 @@ title: Products
   // with no thumbnail, which looks like a catalog problem rather than a paging
   // one. The price and stock columns arrive on the product row.
   const imageList = productImages.tethered({ state: 'local', all: true })
-  const rows   = () => catalog.rows
-  const images = () => imageList.rows
 
   $: (session.level, prefs.perPage, prefs.dense, prefs.currency)
 
@@ -60,8 +58,8 @@ title: Products
   ]
 
   // ── Derived, per product ─────────────────────────────────────────────────
-  const thumbOf = (id) => images().filter(i => i.productId === id)
-                                  .sort((a, b) => a.position - b.position)[0]
+  const thumbOf = (id, images) => images.filter(i => i.productId === id)
+                                       .sort((a, b) => a.position - b.position)[0]
 
   // `priceFrom` / `priceTo` are equal when there is nothing to choose between,
   // and both are null for a product with no variants — which is a family
@@ -82,18 +80,18 @@ title: Products
   let pageNo   = 1
   const PER_PAGE = prefs.perPage
 
-  const names      = rows().map(p => p.name)
-  const brandNames = [...new Set(rows().map(p => p.brand))]
+  const names      = catalog.rows.map(p => p.name)
+  const brandNames = [...new Set(catalog.rows.map(p => p.brand))]
 
   // The ceiling is the dearest variant in the catalog, which is what
   // `priceTo` already is per product. Read a price off the product itself and
   // it would be 10 — the floor — and the slider would filter everything out.
-  const ceiling = Math.max(10, ...rows().map(p => Math.ceil(p.priceTo ?? 0)))
+  const ceiling = Math.max(10, ...catalog.rows.map(p => Math.ceil(p.priceTo ?? 0)))
   let widened = false
   // The slider opens on the whole range once the first answer is in.
-  $: { if (!widened && !loading && !error && rows().length) { high = ceiling; widened = true } }
+  $: { if (!widened && !loading && !error && catalog.rows.length) { high = ceiling; widened = true } }
 
-  const filtered = rows().filter(p => {
+  const filtered = catalog.rows.filter(p => {
     const r = priceRange(p)
     return (!pick || p.name === pick)
         && (!brands.length   || brands.includes(p.brand))
@@ -168,8 +166,8 @@ title: Products
     <tr class="product-row" onclick={() => goto(`/products/${p.id}/`)}>
       <td>
         <span class="cluster" style="align-items: center; gap: .6rem">
-          {#if thumbOf(p.id)}
-            <img class="thumb" src={thumbOf(p.id).file} alt={thumbOf(p.id).alt} width="40" height="40" loading="lazy" />
+          {#if thumbOf(p.id, imageList.rows)}
+            <img class="thumb" src={thumbOf(p.id, imageList.rows).file} alt={thumbOf(p.id, imageList.rows).alt} width="40" height="40" loading="lazy" />
           {:else}
             <span class="thumb thumb-empty" aria-hidden="true"></span>
           {/if}
@@ -202,9 +200,9 @@ title: Products
     <tr>
       <td colspan={columns.length}>
         <EmptyState
-          title={rows().length ? 'No product matches those filters' : 'No products yet'}
+          title={catalog.rows.length ? 'No product matches those filters' : 'No products yet'}
         >
-          {rows().length ? 'Widen the price range or clear the brand.' : 'Seed the database and reload.'}
+          {catalog.rows.length ? 'Widen the price range or clear the brand.' : 'Seed the database and reload.'}
           {#snippet action()}
             <Button treatment="outlined" onclick={clearFilters}>Clear filters</Button>
           {/snippet}

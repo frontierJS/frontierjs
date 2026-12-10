@@ -36,5 +36,5 @@
       goto('/booth/', { room: booth.slug, from: page.pathname, x: seat.stand.x, y: seat.stand.y })
     } catch (e) { tell(e.message) }
   }
-  $: sitAcross(x, y, here.get().others)
+  $: sitAcross(x, y, here.others)
 </script>

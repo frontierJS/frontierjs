@@ -70,6 +70,7 @@
 import { listCache, listKey }              from './list-cache.js'
 import { writeRows, readMark, answeredWhole, localDbConfigured } from './local-db.js'
 import { getClient }                       from '@frontierjs/sierra/resource'
+import { watchProxy }                      from '@frontierjs/mesa/runtime'
 
 /**
  * What has been declared, keyed by service name.
@@ -102,6 +103,7 @@ export function declareOffline({ service, model, find, query, directives, idFiel
     service, model: model ?? null, find, idField: idField ?? null,
     query: query ?? {}, directives: directives ?? null,
   })
+  _w().services = offlineServices()
   _armWarm()
 }
 
@@ -172,26 +174,15 @@ export async function warmOffline() {
   for (const r of read)
     if (!r.entry.kept) await listCache().remember(listKey(r.service, r.query, r.directives), r.rows)
 
-  _last = { report: out, ranAt: Date.now() }
-  _listeners.forEach(fn => fn(_status))
+  _w().report = out
+  _w().ranAt = Date.now()
+  _listeners.forEach(fn => fn(offlineStatus))
   return out
 }
 
 /* ─── what the warm answered ───────────────────────────────────────────────── */
 
-let _last = null
 const _listeners = new Set()
-
-const _status = {
-  /** The last warm's report, per service — `null` until one has finished. */
-  report:    () => _last?.report ?? null,
-  /** When that warm finished, ms since the epoch; `null` until one has. */
-  ranAt:     () => _last?.ranAt ?? null,
-  /** What was declared, which the report says the outcome of. */
-  services:  () => offlineServices(),
-  /** After every warm; answers the unsubscribe. */
-  subscribe: (fn) => { _listeners.add(fn); return () => _listeners.delete(fn) },
-}
 
 /**
  * What this device holds, as the last warm found it (`FJS-D484`).
@@ -199,14 +190,29 @@ const _status = {
  * The boot and reconnect warms are armed by Sierra and answer to nobody, so
  * their report was discarded and an app could not tell a device holding its
  * window from one that holds nothing. It is a status object beside
- * `pendingQueue()` for the same reason: one noun a screen reads, subscribes to
- * and shows, rather than a raw promise from a call it did not make.
+ * `pendingQueue` for the same reason: one noun a screen reads, subscribes to
+ * and shows, rather than a raw promise from a call it did not make. Like
+ * `status`, it is a plain object a component follows with
+ * `$: offlineStatus.report`; a read with no watch keeps its first value.
  *
- * `report()` is `warmOffline()`'s answer — `{service, rows?, kept?, error?}`
+ * `report` is `warmOffline()`'s answer — `{service, rows?, kept?, error?}`
  * per declared service — and `kept` is what says the rows are on the device
  * rather than only in the list cache.
  */
-export function offlineStatus() { return _status }
+export const offlineStatus = {
+  /** The last warm's report, per service — `null` until one has finished. */
+  report:    null,
+  /** When that warm finished, ms since the epoch; `null` until one has. */
+  ranAt:     null,
+  /** What was declared, which the report says the outcome of. */
+  services:  [],
+  /** After every warm; answers the unsubscribe. */
+  subscribe: (fn) => { _listeners.add(fn); return () => _listeners.delete(fn) },
+}
+
+// The writer's handle: a write through it fires the `$:` watches on the path
+// written, the way `status` is written. Resolved per write, as `page` is.
+const _w = () => watchProxy(offlineStatus)
 
 // Once per service per document: the warm re-runs on every reconnect, and a
 // window the device cannot hold is refused the same way every time.
@@ -249,4 +255,6 @@ function _armWarm() {
 }
 
 /** Test seam: forget every declaration so a suite can build its own. */
-export function _resetOffline() { _declared.clear(); _armed = false; _warned.clear(); _last = null; _listeners.clear() }
+export function _resetOffline() { _declared.clear(); _armed = false; _warned.clear(); _listeners.clear()
+  Object.assign(_w(), { report: null, ranAt: null, services: [] })
+}

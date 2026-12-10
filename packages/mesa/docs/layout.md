@@ -112,6 +112,9 @@ src/
                          findChrome, createNetwork. Published: an app's drive
                          and every in-repo drive import it (`FJS-D554`). No
                          framework import, no dependency
+  triggers.js          — triggersOf(node, scope): what an expression re-runs on under the
+                         declared rule (IDEAS/mesa-declared-reactivity.md); Phase 0's corpus
+                         measures with it, Phase 1 emits from it
   window-binds.js      — what <mesa:window bind:prop> binds and the event
                          that moves each; the compiler refuses any other prop
   browser/             — @frontierjs/mesa/browser, the browser kit (`FJS-D1097`;

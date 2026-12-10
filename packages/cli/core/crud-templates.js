@@ -475,9 +475,9 @@ ${idFieldLine(o.res)}${watch}
   // row.loaded is the read FINISHED, whatever it found. Without it the spinner
   // is drawn from record == null, which cannot tell "still loading" from "the
   // read came back with nothing" — so a row that does not exist, and one this
-  // caller may not read, both spin forever with nothing said. row.error() says
+  // caller may not read, both spin forever with nothing said. row.error says
   // which: 404 is a row that is not there, 403 a refusal, 0 no answer.
-  $: { if (row.loaded && !row.value) failed = whyMissing(row.error()?.status) }
+  $: { if (row.loaded && !row.value) failed = whyMissing(row.error?.status) }
 
   function whyMissing(code) {
     return code === 404 ? id + ' was not found.'

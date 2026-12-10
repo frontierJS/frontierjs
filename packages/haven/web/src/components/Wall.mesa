@@ -22,23 +22,23 @@
   // Every building's wall cell on the stage, read off the marks when first
   // asked: the scene's pieces claim before anything in its slot draws.
   var found = null
-  const walls = () => (found ??= scene.marks
+  const walls = (marks) => (found ??= marks
     .filter((m) => m.kind === 'piece' && m.piece.pkg)
     .map((m) => ({ pkg: m.piece.pkg, ...m.spot('wall') })))
 
-  const beside = (c) => c && walls().find((w) => Math.abs(w.x - c.x) <= 1 && Math.abs(w.y - c.y) <= 1)
+  const beside = (c, marks) => c && walls(marks).find((w) => Math.abs(w.x - c.x) <= 1 && Math.abs(w.y - c.y) <= 1)
 
   /** What the wall beside `c` says: the building's name, then the package's headline. */
-  function speech(c) {
-    const w = beside(c)
+  function speech(c, marks) {
+    const w = beside(c, marks)
     const wall = w && BY_PKG.get(w.pkg)
     if (!wall) return null
     return { w, lines: [`${wall.sign} · packages/${wall.pkg}/PROJECT_STATE.md`, ...(wall.lines.length ? wall.lines : ['(its state file has no words to lead with)'])] }
   }
 
   /** The words in the view's cells, kept inside it. */
-  function placed(v, c) {
-    const said = speech(c)
+  function placed(v, c, marks) {
+    const said = speech(c, marks)
     if (!said) return []
     return said.lines
       .map((text, i) => ({ key: `w:${i}`, text: text.slice(0, v.w), x: said.w.x, y: said.w.y + 1 + i }))
@@ -47,6 +47,6 @@
   }
 </script>
 
-{#each placed(view, me) as o (o.key)}
+{#each placed(view, me, scene.marks) as o (o.key)}
   <p class="surface" {@attach at(o.x, o.y, 12)}>{o.text}</p>
 {/each}

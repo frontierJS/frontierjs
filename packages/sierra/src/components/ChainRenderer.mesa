@@ -31,13 +31,6 @@
   // `apps.get` asked for a deployment (`FJS-1684`).
   const Component = chain[depth]?.component
   const isLast    = depth === chain.length - 1
-
-  // getRemountKey — for same-route param changes (e.g. /blog/a/ → /blog/b/).
-  // The component at this depth is the same, but ownParams changed.
-  function getRemountKey() {
-    if (!isLast) return null
-    return remountKey(chain[depth], page.params)
-  }
 </script>
 
 {#snippet failed(error, reset)}
@@ -54,8 +47,11 @@
 {#if Component}
   {#key Component}
     {#if isLast}
-      {#if getRemountKey() !== null}
-        {#key getRemountKey()}
+      <!-- A same-route param change (/blog/a/ to /blog/b/) keeps the component
+           and remounts it. The inputs are written as arguments: a call's body is
+           not tracked, so a helper reading them kept the old page. -->
+      {#if remountKey(chain[depth], page.params) !== null}
+        {#key remountKey(chain[depth], page.params)}
           <mesa:boundary><Component data={page.data} /></mesa:boundary>
         {/key}
       {:else}

@@ -412,7 +412,7 @@ export const MUTED_TEXT: "text-muted";
  * no row smaller than one, so it leaves none.
  */
 export const STACK: "stack";
-export function stackRows(cls?: any, gap?: any): 1 | 0;
+export function stackRows(cls?: any, gap?: any): 0 | 1;
 export function paintsStyle(prop?: any): boolean;
 export function paintsClass(name?: any): boolean;
 /**

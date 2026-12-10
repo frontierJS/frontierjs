@@ -149,7 +149,7 @@ describe('a .mesa file still takes any expression (FJS-D213)', () => {
 
   it('a call is still compiled', async () => {
     const src = '<script>\n  let n = 1\n</script>\n<p>{String(n)}</p>'
-    expect(await out(src)).toContain('String(')
+    expect(await out(src)).toContain('$$runtime.call(String, ')
   })
 })
 

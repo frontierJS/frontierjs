@@ -30,18 +30,18 @@
 </script>
 
 <Checkbox label="All" data-all
-          checked={picked.stateOf(shown) === 'all'}
-          indeterminate={picked.stateOf(shown) === 'some'}
+          checked={picked.stateOf(shown, picked.keys) === 'all'}
+          indeterminate={picked.stateOf(shown, picked.keys) === 'some'}
           onchange={(on) => picked.set(shown, on)} />
 
 {#each groups as g (g)}
   <section data-group={g}>
     <Checkbox label={'Group ' + g} data-group-all={g}
-              checked={picked.stateOf(inGroup(g)) === 'all'}
-              indeterminate={picked.stateOf(inGroup(g)) === 'some'}
+              checked={picked.stateOf(inGroup(g), picked.keys) === 'all'}
+              indeterminate={picked.stateOf(inGroup(g), picked.keys) === 'some'}
               onchange={(on) => picked.set(inGroup(g), on)} />
     {#each inGroup(g) as r (keyOf(r))}
-      <Checkbox label={r.kind + ' ' + r.id} data-row={keyOf(r)} checked={picked.has(r)} onchange={() => picked.toggle(r)} />
+      <Checkbox label={r.kind + ' ' + r.id} data-row={keyOf(r)} checked={picked.has(r, picked.keys)} onchange={() => picked.toggle(r)} />
     {/each}
   </section>
 {/each}

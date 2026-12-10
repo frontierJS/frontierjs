@@ -9,6 +9,11 @@
  *   bun run corpus -- --portability terminal
  *                                        also say how much of the corpus a target lowers today,
  *                                        and what stops the rest (`IDEAS/mesa-ir.md` § 3, § 6 step 2)
+ *   bun run corpus -- --triggers [--root <dir>]...
+ *                                        for every expression whose triggers differ between today's
+ *                                        compiler and the declared rule, a row by file and line, written
+ *                                        to .cache/mesa-triggers/<root>/ with counts per class
+ *                                        (`IDEAS/mesa-declared-reactivity.md` Phase 0; `scripts/triggers.js`)
  *   bun run corpus -- --portability server
  *                                        the same tally, and then every file that lowers is RENDERED
  *                                        on both paths and the HTML compared byte for byte
@@ -67,13 +72,14 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import * as acorn from 'acorn'
 import { compile } from '../src/compiler.js'
 import { hostOffenses } from '../src/host/emit.js'
 import { TARGETS } from '../src/host/targets.js'
 import { callsOf, follow, lowering, plan } from './portability.js'
+import { measure } from './triggers.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../../..')
@@ -118,6 +124,11 @@ const portability = flag('--portability')
 if (portability && !TARGETS[portability]) {
   console.error(`no portability report for target ${portability} — one of: ${Object.keys(TARGETS).join(', ')}`)
   process.exit(2)
+}
+
+if (args.includes('--triggers')) {
+  await reportTriggers(args.flatMap((a, i) => (args[i - 1] === '--root' ? [resolve(a)] : [])))
+  process.exit(process.exitCode ?? 0)
 }
 
 // What an `@frontierjs/<name>/…` import resolves to, for the report's walk to a child's file.
@@ -256,6 +267,81 @@ async function reportPortability(target) {
   console.log(`\n  every offender, by file: ${relative(ROOT, path)}`)
 
   if (TARGETS[target].mode === 'string') await reportParity(target, [...now].sort())
+}
+
+// ── Triggers ────────────────────────────────────────────────────────────────
+
+// Every class a row can carry, in the order the counts print. A function,
+// since the `--triggers` run starts above this line.
+function triggerClasses() {
+  return [
+    'goes-static', 'loses-trigger', 'gains-trigger', 'goes-live', 'goes-live-path', 'const-becomes-derived',
+    'arrow-only-triggers', 'block', 'helper-unnamed-read', 'var-assigned-after-init', 'let-mutated-in-place',
+  ]
+}
+
+async function reportTriggers(roots) {
+  if (!roots.length) roots = [ROOT]
+  const out = join(ROOT, '.cache/mesa-triggers')
+  const table = []
+  for (const root of roots) {
+    const label = root === ROOT ? 'workspace' : root.split('/').pop()
+    // rg skips gitignored output already; node_modules, dist and dot-dirs are
+    // named too, since a prototype repo may ignore nothing.
+    // rg exits 1 on a root with no `.mesa` file, which is a count of zero and not a failure.
+    const found = spawnSync('rg', ['--files', '-g', '*.mesa', '-g', '!node_modules', '-g', '!dist', '-g', '!.*'], { cwd: root, encoding: 'utf8' })
+    if (found.status > 1 || found.error) throw new Error(`rg failed in ${root}: ${found.stderr || found.error}`)
+    const list = found.stdout.split('\n').filter(Boolean).sort()
+    const rows = []
+    let refused = 0
+    for (const file of list) {
+      const source = readFileSync(join(root, file), 'utf8')
+      let ctx
+      try {
+        ctx = await compile(source, { filename: file, dev: false, warning: () => {} })
+      } catch (_) { refused++; continue }
+      try { rows.push(...measure(file, source, ctx)) } catch (err) { rows.push({ file, line: 0, kind: 'error', raw: String(err?.stack ?? err).split('\n').slice(0, 2).join(' '), classes: ['measure-error'] }) }
+    }
+    const counts = Object.fromEntries([...triggerClasses(), 'measure-error'].map((c) => [c, rows.filter((r) => r.classes.includes(c)).length]))
+    const filesWith = new Set(rows.map((r) => r.file)).size
+    table.push({ label, files: list.length, refused, filesWith, counts })
+    const dir = join(out, label)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'rows.json'), JSON.stringify(rows, null, 1))
+    writeFileSync(join(dir, 'rows.txt'), triggerListing(label, rows))
+  }
+  const cols = triggerClasses().filter((c) => table.some((t) => t.counts[c]))
+  const pad = (s, n) => String(s).padStart(n)
+  console.log('repo'.padEnd(22) + pad('files', 6) + pad('rows@', 6) + cols.map((c) => pad(c, Math.max(6, c.length + 1))).join(''))
+  for (const t of table) console.log(t.label.padEnd(22) + pad(t.files, 6) + pad(t.filesWith, 6) + cols.map((c) => pad(t.counts[c], Math.max(6, c.length + 1))).join('') + (t.refused ? `  (${t.refused} refused)` : '') + (t.counts['measure-error'] ? `  (${t.counts['measure-error']} measure errors)` : ''))
+  writeFileSync(join(out, 'summary.json'), JSON.stringify(table, null, 1))
+  console.log(`\nrows by file and line: ${relative(ROOT, out)}/<repo>/rows.txt (and rows.json)`)
+}
+
+function triggerListing(label, rows) {
+  const lines = [`# ${label} — expressions whose triggers differ, today vs the declared rule`, '']
+  for (const c of [...triggerClasses(), 'measure-error']) {
+    const of = rows.filter((r) => r.classes.includes(c))
+    if (!of.length) continue
+    lines.push(`## ${c} (${of.length})`, '')
+    for (const r of of) {
+      const extra = [
+        r.liveToday === true ? 'live today' : r.liveToday === false ? 'written once today' : null,
+        r.sharedRender ? 'shares a render()' : null,
+        r.initCallOrNew ? 'initializer is new/call (4.7)' : null,
+        r.handleOnly ? 'only paths through a handle' : null,
+        r.how ? `mutated by ${r.how}` : null,
+        r.readIn ? `read in ${r.readIn.join(', ')}` : null,
+      ].filter(Boolean).join(' · ')
+      lines.push(`${r.file}:${r.line}  [${r.kind}]  ${r.raw}`)
+      if (r.kind !== 'var' && r.kind !== 'let' && r.kind !== 'error') lines.push(`    today: ${r.today.join(', ') || '-'}    rule: ${r.rule.join(', ') || '-'}${extra ? '    ' + extra : ''}`)
+      else if (extra) lines.push(`    ${extra}`)
+      if (r.missed?.length) lines.push(`    missed: ${r.missed.map((m) => `${m.path} (${m.from})`).join(', ')}`)
+      if (r.helperUnnamed?.length) lines.push(`    helper reads not named: ${r.helperUnnamed.map((m) => `${m.path} (in ${m.helper})`).join(', ')}`)
+    }
+    lines.push('')
+  }
+  return lines.join('\n')
 }
 
 // ── Parity ──────────────────────────────────────────────────────────────────

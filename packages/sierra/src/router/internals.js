@@ -131,6 +131,11 @@ function _stableEntry(key, component, ownParams, meta) {
 
 export function resolveChain(routeNode) {
   if (!routeNode) return []
+  // RouterView hands in `page.route`, a watch proxy, and an entry is cached
+  // for the life of the app: its `meta` and `params` read through that proxy
+  // subscribed every later reader to `page.route`. The entry takes them off
+  // the route table, where they are constants.
+  routeNode = _routeById.get(routeNode.id) ?? routeNode
 
   const layoutChain = getLayoutChainForNode(routeNode)
 
@@ -197,6 +202,9 @@ export function resolveChain(routeNode) {
 
 const _layoutParents = new Map()
 
+// Maps route id → the route table's own node, never a proxy over it
+const _routeById = new Map()
+
 // Maps file path → component factory
 const _fileToComponent = new Map()
 
@@ -212,6 +220,7 @@ export function buildLayoutMap(tree, components) {
 }
 
 function _walkTreeForLayouts(node, parentLayout, components) {
+  if (node.id != null) _routeById.set(node.id, node)
   if (node.layout && node.layout !== parentLayout) {
     // This node introduces a new layout
     if (parentLayout) {
@@ -334,6 +343,7 @@ export function _resetInternals() {
   _loadedComponents.clear()
   _fileToComponent.clear()
   _layoutParents.clear()
+  _routeById.clear()
   _chainCache.clear()
   _entryCache.clear()
 }

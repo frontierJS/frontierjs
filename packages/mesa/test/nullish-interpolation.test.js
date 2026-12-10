@@ -86,10 +86,12 @@ describe('a nullish interpolation is coerced in the emitted module', () => {
     expect(out).toContain(`\${($$runtime.get($$sig_a)) ?? ''}`)
   })
 
+  // Each live hole is a memo of its own (declared reactivity step 1.3), so the
+  // guard lands on the memo's read.
   it('guards each hole of a mixed text node, not the literal around them', async () => {
     const out = await cx(`<script>let a = 1, b = 2</script><p>hi {a} and {b}!</p>`)
     expect(out).toContain(
-      `\`hi \${($$runtime.get($$sig_a)) ?? ''} and \${($$runtime.get($$sig_b)) ?? ''}!\``
+      `\`hi \${($$hole0()) ?? ''} and \${($$hole1()) ?? ''}!\``
     )
   })
 

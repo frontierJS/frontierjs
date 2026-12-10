@@ -21,6 +21,8 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
+import { compileSource } from '../../mesa/src/compiler.js'
+import * as runtime from '../../mesa/src/runtime.js'
 import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
@@ -169,7 +171,7 @@ describe('a screen nobody opened still has its rows', () => {
     const rows = await tetherOf(r).load(OPEN.query)
     expect(rows.length).toBe(1)
     expect(rows[0].id).toBe('S1')
-    expect(r.cachedAt()).toBeTypeOf('number')
+    expect(r.cachedAt).toBeTypeOf('number')
   })
 
   // The honest bound, and it earns a test of its own because the feature reads
@@ -315,14 +317,14 @@ describe('a warm that cannot reach the server', () => {
 
 // ─── what the device says it holds ────────────────────────────────────────
 
-describe('offlineStatus() — the last warm, readable by an app (FJS-1374)', () => {
+describe('offlineStatus — the last warm, readable by an app (FJS-1374)', () => {
   test('before any warm it says nothing ran, and names what was declared', () => {
     _client = makeClient({ connected: false })
     sheets({ offlineQuery: OPEN })
-    const s = offlineStatus()
-    expect(s.report()).toBeNull()
-    expect(s.ranAt()).toBeNull()
-    expect(s.services()).toEqual(['sheets'])
+    const s = offlineStatus
+    expect(s.report).toBeNull()
+    expect(s.ranAt).toBeNull()
+    expect(s.services).toEqual(['sheets'])
   })
 
   test('after a warm it holds that warm\'s report and when it ran', async () => {
@@ -330,26 +332,80 @@ describe('offlineStatus() — the last warm, readable by an app (FJS-1374)', () 
     _proxy.find = offline
     const before = Date.now()
     const report = await warmOffline()
-    const s = offlineStatus()
-    expect(s.report()).toEqual(report)
-    expect(s.report()[0].error).toMatch(/Failed to fetch/)
-    expect(s.ranAt()).toBeGreaterThanOrEqual(before)
+    const s = offlineStatus
+    expect(s.report).toEqual(report)
+    expect(s.report[0].error).toMatch(/Failed to fetch/)
+    expect(s.ranAt).toBeGreaterThanOrEqual(before)
   })
 
   test('the warm the socket arms lands on it without the app calling warmOffline', async () => {
     sheets({ offlineQuery: OPEN })
-    await vi.waitFor(() => expect(offlineStatus().report()).toEqual([{ service: 'sheets', rows: 1, kept: false }]))
+    await vi.waitFor(() => expect(offlineStatus.report).toEqual([{ service: 'sheets', rows: 1, kept: false }]))
   })
 
   test('a subscriber hears each warm, and stops hearing after it unsubscribes', async () => {
     _client = makeClient({ connected: false })
     sheets({ offlineQuery: OPEN })
     const heard = []
-    const off = offlineStatus().subscribe(s => heard.push(s.report()))
+    const off = offlineStatus.subscribe(s => heard.push(s.report))
     await warmOffline()
     expect(heard).toEqual([[{ service: 'sheets', rows: 1, kept: false }]])
     off()
     await warmOffline()
     expect(heard.length).toBe(1)
+  })
+})
+
+// A `$:` on the handle's path is what makes a screen redraw on it, so the
+// proof is a compiled component, mounted the way support-banner.test.js does.
+const _tick = () => new Promise((r) => setTimeout(r, 0))
+const settleDom = async () => { runtime.flushSync(); await _tick(); runtime.flushSync() }
+// The file runs in node, so the DOM is a happy-dom Window installed for the
+// one test and taken down after it, as devtools-perf.test.js installs one.
+const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Text', 'Comment', 'Element', 'Event', 'CustomEvent', 'DocumentFragment', 'ShadowRoot', 'MutationObserver']
+async function withDom(run) {
+  const { Window } = await import('happy-dom')
+  const win = new Window({ url: 'http://localhost/' })
+  const before = DOM_GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)])
+  for (const k of DOM_GLOBALS) Object.defineProperty(globalThis, k, { value: k === 'window' ? win : win[k], configurable: true, writable: true })
+  // The runtime read `document` when it loaded, and there was none.
+  runtime.setRenderEnvironment(true)
+  try { await run() }
+  finally {
+    runtime.setRenderEnvironment(false)
+    for (const [k, d] of before) d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k]
+    await win.happyDOM.close()
+  }
+}
+async function mountWatching(src, globals) {
+  const ctx = await compileSource(src, { filename: '/Watch.mesa', dev: false, css: false })
+  if (ctx.analysis?.errors?.length) throw new Error(ctx.analysis.errors[0])
+  let code = ctx.result.replace(/^import\s+.+?from\s+'[^']+';$/gm, '').trim()
+  code = code.replace(/^export default\s+/m, 'const __component = ') + '\nreturn __component'
+  const names = Object.keys(globals)
+  const Component = new Function('$$runtime', ...names, code)(runtime, ...names.map((k) => globals[k]))
+  const wrap = document.createElement('div')
+  document.body.appendChild(wrap)
+  const anchor = document.createElement('span')
+  wrap.appendChild(anchor)
+  runtime.mount(anchor, Component, { props: {} })
+  await settleDom()
+  return wrap
+}
+
+test('a screen watching offlineStatus.report redraws when a warm finishes', async () => {
+  await withDom(async () => {
+    _client = makeClient({ connected: false })
+    sheets({ offlineQuery: OPEN })
+    const wrap = await mountWatching(`<script>
+    import { offlineStatus } from '@frontierjs/sierra/resource'
+    $: offlineStatus.report
+  </script>
+  <p>{offlineStatus.report ? offlineStatus.report.length + ' warmed' : 'not yet'}</p>`, { offlineStatus })
+    expect(wrap.textContent.trim()).toBe('not yet')
+
+    await warmOffline()
+    await settleDom()
+    expect(wrap.textContent.trim()).toBe('1 warmed')
   })
 })

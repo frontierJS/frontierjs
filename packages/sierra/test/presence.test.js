@@ -107,9 +107,9 @@ describe('presence() against a real junction client and a real app', () => {
     const members = presence(ROOM, { meta: { name: 'Alice' } })
     await settle()
 
-    expect(members.get().count).toBe(1)
-    expect(members.get().members[0].userId).toBe('alice')
-    expect(members.get().members[0].meta).toEqual({ name: 'Alice' })
+    expect(members.count).toBe(1)
+    expect(members.members[0].userId).toBe('alice')
+    expect(members.members[0].meta).toEqual({ name: 'Alice' })
   }, 20000)
 
   test('and a channel the app never joined this connection to stays empty', async () => {
@@ -119,7 +119,7 @@ describe('presence() against a real junction client and a real app', () => {
     const members = presence(OTHER, { meta: { name: 'Alice' } })
     await settle()
 
-    expect(members.get().count).toBe(0)
+    expect(members.count).toBe(0)
   }, 20000)
 
   test('self is this connection, and others is everybody else', async () => {
@@ -135,27 +135,27 @@ describe('presence() against a real junction client and a real app', () => {
     const bView = presence(ROOM, { meta: { name: 'Bob' } })
     await settle(400)
 
-    expect(aView.get().count).toBe(2)
-    expect(aView.get().self?.meta).toEqual({ name: 'Alice' })
-    expect(aView.get().others.map(m => m.meta.name)).toEqual(['Bob'])
+    expect(aView.count).toBe(2)
+    expect(aView.self?.meta).toEqual({ name: 'Alice' })
+    expect(aView.others.map(m => m.meta.name)).toEqual(['Bob'])
 
-    expect(bView.get().self?.meta).toEqual({ name: 'Bob' })
-    expect(bView.get().others.map(m => m.meta.name)).toEqual(['Alice'])
+    expect(bView.self?.meta).toEqual({ name: 'Bob' })
+    expect(bView.others.map(m => m.meta.name)).toEqual(['Alice'])
   }, 20000)
 
   test('a second connection arriving reaches the first one\'s store', async () => {
     _client = await connect('tok-alice')
     const members = presence(ROOM, { meta: { name: 'Alice' } })
     await settle()
-    expect(members.get().count).toBe(1)
+    expect(members.count).toBe(1)
 
     const bob = await connect('tok-bob')
     await settle(400)
-    expect(members.get().count).toBe(2)
+    expect(members.count).toBe(2)
 
     bob.disconnect()
     await settle(400)
-    expect(members.get().count).toBe(1)
+    expect(members.count).toBe(1)
   }, 20000)
 
   test('updateMeta reaches the other connection', async () => {
@@ -170,7 +170,7 @@ describe('presence() against a real junction client and a real app', () => {
     bView.updateMeta({ name: 'Bob', typing: true })
     await settle(400)
 
-    expect(aView.get().others[0].meta).toEqual({ name: 'Bob', typing: true })
+    expect(aView.others[0].meta).toEqual({ name: 'Bob', typing: true })
   }, 20000)
 
   // ── FJS-824 — two components, one channel ────────────────────────────────
@@ -184,7 +184,7 @@ describe('presence() against a real junction client and a real app', () => {
     await connect('tok-bob')
     await settle(400)
 
-    expect(sidebar.get().count).toBe(2)
+    expect(sidebar.count).toBe(2)
 
     header.leave()             // the header unmounts; the sidebar is still shown
     await settle(200)
@@ -192,8 +192,8 @@ describe('presence() against a real junction client and a real app', () => {
     // The sidebar is still being told about the channel.
     sidebar.updateMeta({ name: 'Alice', still: 'here' })
     await settle(300)
-    expect(sidebar.get().count).toBe(2)
-    expect(sidebar.get().self?.meta).toEqual({ name: 'Alice', still: 'here' })
+    expect(sidebar.count).toBe(2)
+    expect(sidebar.self?.meta).toEqual({ name: 'Alice', still: 'here' })
   }, 25000)
 
   test('and the LAST one leaving does release it — the count is not a leak', async () => {
@@ -245,18 +245,18 @@ describe('the store the frames build', () => {
     // Asserted as *no change*, not as zero: this connection IS in ROOM, so the
     // server has already answered the subscribe with a real sync. A test that
     // demanded an empty store here would be asserting the server said nothing.
-    const before = store.get().count
+    const before = store.count
     _client.emit('event', 'presence:sync', {
       channelId: OTHER, you: 'conn-self', members: [member('conn-b')],
     })
-    expect(store.get().count).toBe(before)
-    expect(store.get().members.map(m => m.connectionId)).not.toContain('conn-b')
+    expect(store.count).toBe(before)
+    expect(store.members.map(m => m.connectionId)).not.toContain('conn-b')
   })
 
   test('presence:diff applies several joins and leaves in one frame', () => {
     sync([member('conn-self'), member('conn-b')])
     frame('presence:diff', { joined: [member('conn-c'), member('conn-d')], left: [{ connectionId: 'conn-b' }] })
-    expect(store.get().members.map(m => m.connectionId).sort())
+    expect(store.members.map(m => m.connectionId).sort())
       .toEqual(['conn-c', 'conn-d', 'conn-self'])
   })
 
@@ -268,28 +268,28 @@ describe('the store the frames build', () => {
       joined: [member('conn-b', { name: 'back' })],
       left:   [{ connectionId: 'conn-b' }],
     })
-    expect(store.get().count).toBe(2)
-    expect(store.get().members.find(m => m.connectionId === 'conn-b').meta.name).toBe('back')
+    expect(store.count).toBe(2)
+    expect(store.members.find(m => m.connectionId === 'conn-b').meta.name).toBe('back')
   })
 
   test('presence:diff does not duplicate a member a sync already reported', () => {
     sync([member('conn-b')])
     frame('presence:diff', { joined: [member('conn-b')] })
-    expect(store.get().count).toBe(1)
+    expect(store.count).toBe(1)
   })
 
   test('presence:join appends, presence:leave removes by connectionId', () => {
     sync([member('conn-self')])
     frame('presence:join', { member: member('conn-b') })
-    expect(store.get().count).toBe(2)
+    expect(store.count).toBe(2)
     frame('presence:leave', { member: { connectionId: 'conn-b' } })
-    expect(store.get().members.map(m => m.connectionId)).toEqual(['conn-self'])
+    expect(store.members.map(m => m.connectionId)).toEqual(['conn-self'])
   })
 
   test('presence:update replaces meta on the matching member', () => {
     sync([member('conn-b', { typing: false })])
     frame('presence:update', { connectionId: 'conn-b', meta: { typing: true } })
-    expect(store.get().members[0].meta.typing).toBe(true)
+    expect(store.members[0].meta.typing).toBe(true)
   })
 
   test('absent meta normalizes to {}', () => {
@@ -297,7 +297,7 @@ describe('the store the frames build', () => {
       channelId: ROOM, you: 'conn-self',
       members: [{ connectionId: 'conn-b', userId: 2, joinedAt: new Date() }],
     })
-    expect(store.get().members[0].meta).toEqual({})
+    expect(store.members[0].meta).toEqual({})
   })
 
   test('self is null before the first sync, and everyone is an other', () => {
@@ -306,24 +306,24 @@ describe('the store the frames build', () => {
     // stated by the server on sync and by nothing else, and until it arrives an
     // avatar strip must show every member as somebody else rather than guess.
     const cold = presence(OTHER)
-    expect(cold.get().self).toBeNull()
+    expect(cold.self).toBeNull()
     _client.emit('event', 'presence:join', { channelId: OTHER, member: member('conn-b') })
-    expect(cold.get().self).toBeNull()
-    expect(cold.get().others).toHaveLength(1)
+    expect(cold.self).toBeNull()
+    expect(cold.others).toHaveLength(1)
     cold.leave()
   })
 
   test('two presence() calls on different channels are independent', () => {
     const other = presence(OTHER)
     sync([member('conn-x')])
-    expect(store.get().count).toBe(1)
-    expect(other.get().count).toBe(0)
+    expect(store.count).toBe(1)
+    expect(other.count).toBe(0)
   })
 
   test('frames after leave() are ignored', () => {
     store.leave()
     frame('presence:join', { member: member('conn-x') })
-    expect(store.get().count).toBe(0)
+    expect(store.count).toBe(0)
   })
 
   test('debounced updateMeta sends one frame per window, carrying the last value', async () => {
@@ -351,6 +351,6 @@ describe('the store the frames build', () => {
     store.leave()
 
     expect(sent.some(m => m.type === 'subscribe' && m.meta?.typing === true)).toBe(true)
-    expect(store.get().count).toBe(0)
+    expect(store.count).toBe(0)
   })
 })

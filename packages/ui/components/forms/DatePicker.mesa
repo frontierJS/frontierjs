@@ -482,7 +482,15 @@
 
   // ── Day classification helpers ──────────────────────────────────────────────
 
-  function isToday(day, month, year) {
+  // What a day's classes read, in one value the helpers take: a helper body is
+  // not tracked, so the binding that names `cal` is the one that moves when a
+  // selection, a bound or the disabled list does.
+  const cal = {
+    today, todayMonth, todayDay, todayYear, _startDate, _endDate, tempEndDate, isRange,
+    enabled, blocked, enablePastDates, enableFutureDates, resolvedDisabled,
+  }
+
+  function isToday(day, month, year, { today, todayMonth, todayDay, todayYear }) {
     return today && todayMonth === month && todayDay === day && todayYear === year
   }
 
@@ -493,7 +501,7 @@
     return c >= s && c <= e
   }
 
-  function inRange(day, month, year) {
+  function inRange(day, month, year, { _startDate, _endDate, isRange }) {
     const ts = createTimestamp(year, month, day)
     if (normalizeTimestamp(_startDate) === ts) return true
     return isRange
@@ -501,7 +509,7 @@
       : normalizeTimestamp(_startDate) === ts
   }
 
-  function isFirstInRange(day, month, year) {
+  function isFirstInRange(day, month, year, { _startDate, _endDate, tempEndDate, isRange }) {
     const cur      = createTimestamp(year, month, day)
     const startCmp = normalizeTimestamp(_startDate)
     const tempCmp  = normalizeTimestamp(tempEndDate)
@@ -513,7 +521,7 @@
     return isRange ? startCmp === curCmp : tempCmp === curCmp
   }
 
-  function isLastInRange(day, month, year) {
+  function isLastInRange(day, month, year, { _startDate, _endDate, tempEndDate, isRange }) {
     const cur      = createTimestamp(year, month, day)
     const endCmp   = normalizeTimestamp(_endDate)
     const startCmp = normalizeTimestamp(_startDate)
@@ -526,7 +534,7 @@
     return isRange ? endCmp === curCmp : startCmp === curCmp
   }
 
-  function isDisabledDay(day, month, year) {
+  function isDisabledDay(day, month, year, { enabled, blocked }) {
     const ts = createTimestamp(year, month, day)
     if (!enabled.length && !blocked.length) return false
     if (enabled.length && !enabled.includes(ts)) return true
@@ -534,20 +542,20 @@
     return false
   }
 
-  function isFutureDate(day, month, year) {
+  function isFutureDate(day, month, year, { enableFutureDates, today }) {
     if (enableFutureDates) return false
     return normalizeTimestamp(today) < createTimestamp(year, month, day)
   }
 
-  function isPastDate(day, month, year) {
+  function isPastDate(day, month, year, { enablePastDates, today }) {
     if (enablePastDates) return false
     return normalizeTimestamp(today) > createTimestamp(year, month, day)
   }
 
   // Asked of the day, not read off its classes: a terminal node has no
   // className, so a class test there lets a disabled day be picked.
-  function unpickable(day, month, year) {
-    return resolvedDisabled || isPastDate(day, month, year) || isFutureDate(day, month, year) || isDisabledDay(day, month, year)
+  function unpickable(day, month, year, cal) {
+    return cal.resolvedDisabled || isPastDate(day, month, year, cal) || isFutureDate(day, month, year, cal) || isDisabledDay(day, month, year, cal)
   }
 
   // A day cell's text is its bare number, which names nothing out of context.
@@ -561,7 +569,7 @@
     return day === Math.max(...calendar.flat(10))
   }
 
-  function inRangeHover(day, month, year) {
+  function inRangeHover(day, month, year, { isRange, _endDate, _startDate, tempEndDate }) {
     if (!isRange || _endDate || !_startDate || !tempEndDate) return false
     const ts       = createTimestamp(year, month, day)
     const startCmp = normalizeTimestamp(_startDate)
@@ -612,7 +620,7 @@
   }
 
   function onClick(e, day, month, year) {
-    if (unpickable(day, month, year)) {
+    if (unpickable(day, month, year, cal)) {
       e.preventDefault()
       return
     }
@@ -637,7 +645,7 @@
 
   function onMouseEnter(day, month, year) {
     if (_startDate && _endDate) { tempEndDate = null; return }
-    if (unpickable(day, month, year)) return
+    if (unpickable(day, month, year, cal)) return
     tempEndDate = createTimestamp(year, month, day)
   }
 
@@ -673,14 +681,14 @@
   // the same three questions rather than restate them — a control whose two
   // halves disagree about which days exist is worse than one with no stepper.
 
-  function daySelectable(timestamp) {
+  function daySelectable(timestamp, cal) {
     const d     = new Date(timestamp)
     const day   = d.getDate()
     const month = d.getMonth()
     const year  = d.getFullYear()
-    return !isDisabledDay(day, month, year) &&
-           !isPastDate(day, month, year) &&
-           !isFutureDate(day, month, year)
+    return !isDisabledDay(day, month, year, cal) &&
+           !isPastDate(day, month, year, cal) &&
+           !isFutureDate(day, month, year, cal)
   }
 
   /**
@@ -692,17 +700,18 @@
    * `today` is a guess, and an empty field that fills itself on a click near
    * the calendar is how a date nobody chose gets saved.
    */
-  function stepTarget(days) {
+  function stepTarget(days, cal) {
+    const { resolvedDisabled, _startDate, _endDate, isRange } = cal
     if (resolvedDisabled || !_startDate) return null
     const start = shiftDays(_startDate, days)
     const end   = isRange && _endDate ? shiftDays(_endDate, days) : null
-    if (!daySelectable(start)) return null
-    if (end !== null && !daySelectable(end)) return null
+    if (!daySelectable(start, cal)) return null
+    if (end !== null && !daySelectable(end, cal)) return null
     return { start, end }
   }
 
   function stepBy(days) {
-    const next = stepTarget(days)
+    const next = stepTarget(days, cal)
     if (!next) return
 
     _startDate = next.start
@@ -724,8 +733,8 @@
     announce(currentEvent(next.start, next.end ?? _endDate))
   }
 
-  const canStepBack    = !!stepTarget(-1)
-  const canStepForward = !!stepTarget(1)
+  const canStepBack    = !!stepTarget(-1, cal)
+  const canStepForward = !!stepTarget(1, cal)
 
   // Normalize startOfWeek if passed as string
   if (typeof startOfWeek === 'string') startOfWeek = parseInt(startOfWeek, 10)
@@ -928,20 +937,20 @@
                       <button
                         type="button"
                         class="fjs-dp-day"
-                        class:today={isToday(day, startDateMonth, startDateYear)}
-                        class:start={isFirstInRange(day, startDateMonth, startDateYear)}
-                        class:end={isLastInRange(day, startDateMonth, startDateYear)}
-                        class:range={inRange(day, startDateMonth, startDateYear)}
-                        class:rangehover={inRangeHover(day, startDateMonth, startDateYear)}
-                        class:past={isPastDate(day, startDateMonth, startDateYear)}
-                        class:future={isFutureDate(day, startDateMonth, startDateYear)}
+                        class:today={isToday(day, startDateMonth, startDateYear, cal)}
+                        class:start={isFirstInRange(day, startDateMonth, startDateYear, cal)}
+                        class:end={isLastInRange(day, startDateMonth, startDateYear, cal)}
+                        class:range={inRange(day, startDateMonth, startDateYear, cal)}
+                        class:rangehover={inRangeHover(day, startDateMonth, startDateYear, cal)}
+                        class:past={isPastDate(day, startDateMonth, startDateYear, cal)}
+                        class:future={isFutureDate(day, startDateMonth, startDateYear, cal)}
                         class:first={isFirstDayOfMonth(day)}
                         class:last={isLastDayOfMonth(day, startDateCalendar)}
-                        class:disabled={isDisabledDay(day, startDateMonth, startDateYear)}
+                        class:disabled={isDisabledDay(day, startDateMonth, startDateYear, cal)}
                         aria-label={dayName(day, startDateMonth, startDateYear)}
-                        aria-disabled={unpickable(day, startDateMonth, startDateYear) ? 'true' : null}
-                        aria-pressed={inRange(day, startDateMonth, startDateYear) ? 'true' : 'false'}
-                        aria-current={isToday(day, startDateMonth, startDateYear) ? 'date' : null}
+                        aria-disabled={unpickable(day, startDateMonth, startDateYear, cal) ? 'true' : null}
+                        aria-pressed={inRange(day, startDateMonth, startDateYear, cal) ? 'true' : 'false'}
+                        aria-current={isToday(day, startDateMonth, startDateYear, cal) ? 'date' : null}
                         class:norange={isRange && tempEndDate === _startDate}
                         onmouseenter={() => onMouseEnter(day, startDateMonth, startDateYear)}
                         onmouseleave={onMouseLeave}
@@ -1020,20 +1029,20 @@
                         <button
                           type="button"
                           class="fjs-dp-day"
-                          class:today={isToday(day, endDateMonth, endDateYear)}
-                          class:range={inRange(day, endDateMonth, endDateYear)}
-                          class:rangehover={inRangeHover(day, endDateMonth, endDateYear)}
-                          class:start={isFirstInRange(day, endDateMonth, endDateYear)}
-                          class:end={isLastInRange(day, endDateMonth, endDateYear)}
-                          class:past={isPastDate(day, endDateMonth, endDateYear)}
-                          class:future={isFutureDate(day, endDateMonth, endDateYear)}
+                          class:today={isToday(day, endDateMonth, endDateYear, cal)}
+                          class:range={inRange(day, endDateMonth, endDateYear, cal)}
+                          class:rangehover={inRangeHover(day, endDateMonth, endDateYear, cal)}
+                          class:start={isFirstInRange(day, endDateMonth, endDateYear, cal)}
+                          class:end={isLastInRange(day, endDateMonth, endDateYear, cal)}
+                          class:past={isPastDate(day, endDateMonth, endDateYear, cal)}
+                          class:future={isFutureDate(day, endDateMonth, endDateYear, cal)}
                           class:first={isFirstDayOfMonth(day)}
                           class:last={isLastDayOfMonth(day, endDateCalendar)}
-                          class:disabled={isDisabledDay(day, endDateMonth, endDateYear)}
+                          class:disabled={isDisabledDay(day, endDateMonth, endDateYear, cal)}
                         aria-label={dayName(day, endDateMonth, endDateYear)}
-                        aria-disabled={unpickable(day, endDateMonth, endDateYear) ? 'true' : null}
-                        aria-pressed={inRange(day, endDateMonth, endDateYear) ? 'true' : 'false'}
-                        aria-current={isToday(day, endDateMonth, endDateYear) ? 'date' : null}
+                        aria-disabled={unpickable(day, endDateMonth, endDateYear, cal) ? 'true' : null}
+                        aria-pressed={inRange(day, endDateMonth, endDateYear, cal) ? 'true' : 'false'}
+                        aria-current={isToday(day, endDateMonth, endDateYear, cal) ? 'date' : null}
                           class:norange={isRange && tempEndDate === _startDate}
                           onmouseenter={() => onMouseEnter(day, endDateMonth, endDateYear)}
                           onmouseleave={onMouseLeave}

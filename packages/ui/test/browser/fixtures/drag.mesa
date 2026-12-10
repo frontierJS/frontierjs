@@ -12,11 +12,14 @@
   let last   = { x: 0, y: 0 }
   let ends   = []
 
-  const box = drag(() => ({
-    start: (e) => { starts++; window.__pid = e.pointerId; return moves },
-    move:  (_e, _from, d) => { moves++; last = d },
-    end:   (_e, from, { cancelled }) => { ends = [...ends, `${cancelled ? 'cancel' : 'up'}@${from}`] },
-  }))
+  function gesture() {
+    return {
+      start: (e) => { starts++; window.__pid = e.pointerId; return moves },
+      move:  (_e, _from, d) => { moves++; last = d },
+      end:   (_e, from, { cancelled }) => { ends = [...ends, `${cancelled ? 'cancel' : 'up'}@${from}`] },
+    }
+  }
+  const box = drag(gesture)
 </script>
 
 <div id="box" style="width: 80px; height: 80px; margin: 40px; background: gray; touch-action: none" {@attach box}></div>

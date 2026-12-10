@@ -89,9 +89,9 @@ title: Settings
   // The document this screen is, as an object. Rebuilt from the controls above,
   // so the tree below always shows what the form holds — which is what makes
   // the two of them editors of one thing rather than two screens that drift.
-  const asDoc = () => ({ dense, perPage, defaultStatus, noteTemplate, quickView, currency })
+  const doc = { dense, perPage, defaultStatus, noteTemplate, quickView, currency }
 
-  const asJson = () => JSON.stringify(asDoc(), null, 2)
+  const json = JSON.stringify(doc, null, 2)
 
   /**
    * A document → this screen's state, key by key.
@@ -265,7 +265,7 @@ title: Settings
   <h2 class="h4">Copy them out, read them back</h2>
 
   <div class="cluster">
-    <CopyButton text={asJson()} label="Copy as JSON" treatment="outlined" />
+    <CopyButton text={json} label="Copy as JSON" treatment="outlined" />
     <span class="text-sm text-muted">the whole of this browser's state, as one object</span>
   </div>
 
@@ -281,7 +281,7 @@ title: Settings
     change it in the tree and the spinner follows. Nothing is stored until Save,
     exactly like every other control on this screen.
   -->
-  <Json id="prefs-doc" value={asDoc()} editable expand={1} onchange={adopt} />
+  <Json id="prefs-doc" value={doc} editable expand={1} onchange={adopt} />
 
   <!--
     FileUpload hands back File objects and uploads nothing — which is the right

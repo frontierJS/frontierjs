@@ -526,7 +526,7 @@ The full hazard catalog, moved verbatim from `CLAUDE.md`; the dozen that bite mo
   reactive nowhere: a bare template read of one is only rewritten if the
   consuming build names it, by hand, in another package, and omitting an entry
   is silent. `test/no-module-signals.test.js` asserts the absence. `signal()`
-  survives for `presence(channelId)`, which returns one from a call.
+  survives inside `presence(channelId)`, behind the getters of its handle.
 - **The plugin passes `externalReactivityHints: 'strict'`.** An uncovered member
   read on an imported object is reported — Mesa's default only reports it when
   the file already watches some other path on the same import, which says nothing

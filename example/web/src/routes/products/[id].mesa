@@ -46,8 +46,8 @@ title: Product
   var productId = Number(page.params.id)
   const variantList = productVariants.tethered({ state: 'local', where: { productId }, all: true, directives: { orderBy: 'sku' } })
   const imageList   = productImages.tethered({ state: 'local', where: { productId }, all: true, directives: { orderBy: 'position' } })
-  const variants = () => variantList.rows
-  const images   = () => imageList.rows
+  const variants = variantList.rows
+  const images   = imageList.rows
 
   $: (page.params, session.level)
   $: (cart.busy, cart.count, cart.error)
@@ -125,26 +125,26 @@ title: Product
    * showing `0` for a shelf that is full, and the Data boundary refuses an
    * over-add either way with the sentence this screen renders.
    */
-  const availOf = (v) => (v && levels[v.id]) ? levels[v.id].available : (v?.stock ?? 0)
+  const availOf = (v, levels) => (v && levels[v.id]) ? levels[v.id].available : (v?.stock ?? 0)
 
   // ── The option axes, read off the rows ───────────────────────────────────
   //
   // Sizes sort by the ENUM's declaration order, which is the order they are
   // worn in; sorting them alphabetically would read l, m, one, s, xl.
-  const sizeOrder = productVariants.fields.size.enum
-  $: colors = [...new Set(variants().map(v => v.color))]
-  $: sizes   = [...new Set(variants().map(v => v.size))]
+  var sizeOrder = productVariants.fields.size.enum
+  $: colors = [...new Set(variants.map(v => v.color))]
+  $: sizes   = [...new Set(variants.map(v => v.size))]
                  .sort((a, b) => sizeOrder.indexOf(a) - sizeOrder.indexOf(b))
 
-  const cellFor = (c, sz) =>
-    variants().find(v => v.color === c && v.size === sz) ?? null
+  const cellFor = (variants, c, sz) =>
+    variants.find(v => v.color === c && v.size === sz) ?? null
 
   // A photograph is of a COLOR, so it hangs off one variant of that color
   // and is found here by matching the color rather than the variant id —
   // which is what lets one picture stand for every size it is cut in.
-  function imageFor(c) {
-    const ids = new Set(variants().filter(v => v.color === c).map(v => v.id))
-    return images().find(i => ids.has(i.variantId)) ?? null
+  function imageFor(variants, images, c) {
+    const ids = new Set(variants.filter(v => v.color === c).map(v => v.id))
+    return images.find(i => ids.has(i.variantId)) ?? null
   }
 
   // ── The buy box ──────────────────────────────────────────────────────────
@@ -157,34 +157,34 @@ title: Product
   let pickSize   = null
   let qty        = 1
 
-  $: hero = (pickColor && imageFor(pickColor)) || images()[0] || null
+  $: hero = (pickColor && imageFor(variants, images, pickColor)) || images[0] || null
 
   // The first thing that can actually be bought, chosen once the rows arrive.
   // Reactive rather than set in `load()`: the variants come from a tether, so a
   // repricing or a restock in another tab arrives after the load resolved.
   $: {
-    const rows = variants()
+    const rows = variants
     if (rows.length && (pickColor === null || !colors.includes(pickColor))) {
-      pickColor = (rows.find(v => availOf(v) > 0) ?? rows[0]).color
+      pickColor = (rows.find(v => availOf(v, levels) > 0) ?? rows[0]).color
     }
   }
 
-  const sizesFor = (c) => variants().filter(v => v.color === c)
-                                    .map(v => v.size)
-                                    .sort((a, b) => sizeOrder.indexOf(a) - sizeOrder.indexOf(b))
+  const sizesFor = (variants, c) => variants.filter(v => v.color === c)
+                                           .map(v => v.size)
+                                           .sort((a, b) => sizeOrder.indexOf(a) - sizeOrder.indexOf(b))
 
   $: {
-    const offered = pickColor ? sizesFor(pickColor) : []
+    const offered = pickColor ? sizesFor(variants, pickColor) : []
     if (offered.length && (pickSize === null || !offered.includes(pickSize))) {
-      pickSize = offered.find(sz => availOf(cellFor(pickColor, sz)) > 0) ?? offered[0]
+      pickSize = offered.find(sz => availOf(cellFor(variants, pickColor, sz), levels) > 0) ?? offered[0]
     }
   }
 
-  $: chosen = pickColor && pickSize ? cellFor(pickColor, pickSize) : null
+  $: chosen = pickColor && pickSize ? cellFor(variants, pickColor, pickSize) : null
 
   // Everything the button needs to say, in one place. A disabled control with
   // no reason beside it is the shape people click twice and then reload.
-  $: available = chosen ? availOf(chosen) : 0
+  $: available = chosen ? availOf(chosen, levels) : 0
 
   $: reason =
       !chosen           ? 'That size is not cut in this color'
@@ -214,10 +214,10 @@ title: Product
     }
   }
 
-  $: totalStock = variants().reduce((n, v) => n + v.stock, 0)
-  $: totalAvail = variants().reduce((n, v) => n + availOf(v), 0)
-  $: priceLo    = variants().length ? Math.min(...variants().map(v => v.price)) : 0
-  $: priceHi    = variants().length ? Math.max(...variants().map(v => v.price)) : 0
+  $: totalStock = variants.reduce((n, v) => n + v.stock, 0)
+  $: totalAvail = variants.reduce((n, v) => n + availOf(v, levels), 0)
+  $: priceLo    = variants.length ? Math.min(...variants.map(v => v.price)) : 0
+  $: priceHi    = variants.length ? Math.max(...variants.map(v => v.price)) : 0
 </script>
 
 <Breadcrumbs items={[
@@ -274,10 +274,10 @@ title: Product
         </div>
       {/if}
 
-      {#if images().length > 1}
+      {#if images.length > 1}
         <div class="strip">
           {#each colors as c (c)}
-            {#if imageFor(c)}
+            {#if imageFor(variants, images, c)}
               <button
                 class="swatch"
                 type="button"
@@ -285,7 +285,7 @@ title: Product
                 aria-label={`Choose ${c}`}
                 onclick={() => pickColor = c}
               >
-                <img src={imageFor(c).file} alt={imageFor(c).alt} loading="lazy" />
+                <img src={imageFor(variants, images, c).file} alt={imageFor(variants, images, c).alt} loading="lazy" />
                 <span class="text-xs">{c}</span>
               </button>
             {/if}
@@ -326,7 +326,7 @@ title: Product
           <Select
             id="buy-size"
             label="Size"
-            options={pickColor ? sizesFor(pickColor) : []}
+            options={pickColor ? sizesFor(variants, pickColor) : []}
             placeholder=""
             bind:value={pickSize}
           />
@@ -391,19 +391,19 @@ title: Product
             <th scope="row">{c}</th>
             {#each sizes as s (s)}
               <td>
-                {#if cellFor(c, s) === null}
+                {#if cellFor(variants, c, s) === null}
                   <span class="text-muted" aria-label="not cut">·</span>
                 {:else}
-                  <Mono>{cellFor(c, s).sku}</Mono>
-                  <span class="cell-price">{money(cellFor(c, s).price)}</span>
-                  {#if availOf(cellFor(c, s)) === 0}
-                    <Pill tone={cellFor(c, s).stock > 0 ? 'warning' : 'danger'}>
-                      {cellFor(c, s).stock > 0 ? 'all held' : 'sold out'}
+                  <Mono>{cellFor(variants, c, s).sku}</Mono>
+                  <span class="cell-price">{money(cellFor(variants, c, s).price)}</span>
+                  {#if availOf(cellFor(variants, c, s), levels) === 0}
+                    <Pill tone={cellFor(variants, c, s).stock > 0 ? 'warning' : 'danger'}>
+                      {cellFor(variants, c, s).stock > 0 ? 'all held' : 'sold out'}
                     </Pill>
                   {:else}
-                    <span class="text-sm text-muted cell-avail">{availOf(cellFor(c, s))} available</span>
-                    {#if cellFor(c, s).stock > availOf(cellFor(c, s))}
-                      <span class="text-xs text-muted">{cellFor(c, s).stock - availOf(cellFor(c, s))} held</span>
+                    <span class="text-sm text-muted cell-avail">{availOf(cellFor(variants, c, s), levels)} available</span>
+                    {#if cellFor(variants, c, s).stock > availOf(cellFor(variants, c, s), levels)}
+                      <span class="text-xs text-muted">{cellFor(variants, c, s).stock - availOf(cellFor(variants, c, s), levels)} held</span>
                     {/if}
                   {/if}
                 {/if}

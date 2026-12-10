@@ -15243,6 +15243,12 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2510"></a>2026-12-10 · `FJS-D2510` — Q19 — Which check owns the in-place-mutation warning — 2.5's per-binding check is the one owner and takes `MUTATION_NOT_RENDERED` and its three fix hints into its message. The `let` half of `_checkInPlaceMutation` is deleted once its guards — a `bind:this` ref, a called function that assigns, an inline handler — are tested on 2.5; `_checkPropFieldBind` stays. `main`'s five tests move to the narrower trigger, and a count assertion keeps a doubled warning from passing.
+
+Asked in [`IDEAS/mesa-declared-reactivity.md`](IDEAS/mesa-declared-reactivity.md) § Open questions. **A** was picked over **B** (`main`'s check is the one owner and the in-place half of 2.5 is deleted), **C** (both stay, and one skips what the other reported).
+
+The paper's recommendation, taken as written: a warning tied to a binding that reads the written property means a stale screen every time it fires, and one function already owns 2.4 and 2.5 (Invariant 4).
+
 ### <a id="fjs-d2490"></a>2026-12-05 · `FJS-D2490` — A `.md` page gets style-only containers and inline marks: `:::name[title]{attrs}` becomes a `div` and `:name[text]{attrs}` a `span`, each carrying its name as a class. CSS alone defines them, and they know nothing about Mesa.
 
 Ruled in conversation after a `decision-rules` run; there is no question paper. It answers what a Mesa component is too heavy for: a reusable look an app or a client can add with a stylesheet, without writing or importing a component. A Mesa component (`<Name>` wrapping blank-line-separated Markdown) stays the way to reach code.
