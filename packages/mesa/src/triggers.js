@@ -89,13 +89,17 @@ function holdsHandle(n, isHandle, plainCall = () => false) {
 
 /**
  * Whether every value a function returns is an object literal with no getter,
- * setter or method, so what it builds holds no handle. A function with no
- * `return`, a bare `return`, or any other returned expression may hand one
- * back. A function literal inside the body is its own function, not searched.
+ * setter or method, and no value or spread that `holds` says may hold a
+ * handle, so what it builds holds none. A literal that holds `presence()` is
+ * still a handle one level down, and a helper reading `X.here.count` would
+ * lose that trigger unwarned. A function with no `return`, a bare `return`,
+ * or any other returned expression may hand one back. A function literal
+ * inside the body is its own function, not searched.
  */
-function returnsPlainObject(fn) {
+function returnsPlainObject(fn, holds) {
+  const value = (e) => e.type === 'ObjectExpression' ? plain(e) : !holds(e)
   const plain = (e) => e?.type === 'ObjectExpression' &&
-    e.properties.every((p) => p.type === 'SpreadElement' || (p.kind === 'init' && !p.method && !isFunction(p.value)))
+    e.properties.every((p) => p.type === 'SpreadElement' ? value(p.argument) : (p.kind === 'init' && !p.method && !isFunction(p.value) && value(p.value)))
   if (fn.type === 'ArrowFunctionExpression' && fn.expression) return plain(fn.body)
   const returns = []
   const visit = (n) => {
@@ -540,10 +544,15 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
   // A helper declared below the `var` that calls it is not in `functions` yet
   // when the loop reaches that `var`, so the lookup also reads `vars`.
   const localFunction = (name) => functions.get(name) ?? (vars[name] && !vars[name].isProp && vars[name].kind !== 'let' && isFunction(init(vars[name])) ? init(vars[name]) : null)
+  // A function whose literal calls itself is asked again before it is
+  // answered; not plain, so the recursion ends and a handle is never lost.
+  const asking = new Set()
   const plainCall = (call) => {
     if (call.callee.type !== 'Identifier' || call.optional) return false
     const fn = localFunction(call.callee.name)
-    return !!fn && !fn.async && !fn.generator && returnsPlainObject(fn)
+    if (!fn || fn.async || fn.generator || asking.has(fn)) return false
+    asking.add(fn)
+    try { return returnsPlainObject(fn, (x) => holdsHandle(x, isHandle, plainCall)) } finally { asking.delete(fn) }
   }
   for (const v of Object.values(vars)) {
     // An `export var` is a prop read once, at mount: a snapshot, as any `var`.

@@ -156,13 +156,13 @@ title: Charter
     }
   }
 
-  const verdictOf = (run) => {
+  const verdictOf = (run, running) => {
     if (!run || running) return null
     if (run.error) return { tone: 'text-danger', text: `Could not start: ${run.error}` }
     if (run.exit.code === 0) return { tone: 'text-success', text: run.argv.includes('--plan') ? 'The plan ran. Nothing changed.' : 'Reinstalled.' }
     return { tone: 'text-danger', text: `Exited with ${run.exit.code ?? run.exit.signal}. Read the log above.` }
   }
-  const verdict = verdictOf(run)
+  const verdict = verdictOf(run, running)
 
   const why = !entry ? '' : !entry.host ? 'needs an ssh Host' : !entry.hasKey ? 'needs an admin API key: fli basecamp:key' : ''
 

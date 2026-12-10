@@ -150,7 +150,7 @@ title: Home
 
   const chatsOf = (s) => s.chats ?? []
 
-  function needsYou() {
+  function needsYou(live) {
     const out = []
     for (const { pin, s } of live) {
       const chats = new Map(chatsOf(s).map(c => [c.id, c]))
@@ -167,7 +167,7 @@ title: Home
     return out.sort((a, b) => rank[a.kind] - rank[b.kind])
   }
 
-  function working() {
+  function working(live) {
     const out = []
     for (const { pin, s } of live) {
       for (const c of chatsOf(s)) if (c.state === 'working')
@@ -181,14 +181,14 @@ title: Home
     return out
   }
 
-  const needs = needsYou()
+  const needs = needsYou(live)
   // A required goal that cannot work is the one thing here that is not about a chat.
   const blocked = (setup?.goals ?? []).filter(g => g.required && g.state === 'error')
-  const busy  = working()
+  const busy  = working(live)
 
   // A drive filling is the reading that creeps up unseen, so it is raised from
   // low; memory and battery only once they are critical, since both swing.
-  function machineAlerts() {
+  function machineAlerts(machine) {
     if (!machine) return []
     const out = machine.disks.filter(d => d.state !== 'ok')
       .map(d => ({ key: `disk:${d.mount}`, state: d.state, text: `${d.mount} has ${bytes(d.avail)} free (${d.pct}% used)` }))
@@ -198,30 +198,30 @@ title: Home
       out.push({ key: 'battery', state: 'critical', text: `battery at ${machine.battery.percent}% and draining` })
     return out
   }
-  const alerts = machineAlerts()
+  const alerts = machineAlerts(machine)
 
   const LABEL = { asks: 'asks', question: 'plan question', unread: 'finished' }
   const KIND_TONE = { asks: 'warning', question: 'warning', unread: 'success' }
 
   // Busy first, then whatever needs you, then the most recently pinned.
-  function weight(p) {
+  function weight(p, status) {
     const s = status[p.id]
     if (!s) return 3
     if (s.state === 'working') return 0
     if ((s.notices ?? []).length) return 1
     return 2
   }
-  const ordered = [...pins].sort((a, b) => weight(a) - weight(b) || String(b.pinnedAt).localeCompare(String(a.pinnedAt)))
+  const ordered = [...pins].sort((a, b) => weight(a, status) - weight(b, status) || String(b.pinnedAt).localeCompare(String(a.pinnedAt)))
 
   // A pin with nothing going on today gets a chip, not a card: a dozen idle
   // cards bury the three that moved.
-  function stirring(p) {
+  function stirring(p, status) {
     const s = status[p.id]
     if (!s || p.missing) return false
     return s.state !== 'idle' || !!s.notices?.length || s.spent?.today > 0 || !!s.runs?.some(r => r.running)
   }
-  const active = ordered.filter(stirring)
-  const quiet  = ordered.filter(p => !stirring(p))
+  const active = ordered.filter(p => stirring(p, status))
+  const quiet  = ordered.filter(p => !stirring(p, status))
 
   const CHECKS_TONE = { pass: 'success', fail: 'danger', error: 'danger', running: 'info' }
 

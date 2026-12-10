@@ -65,7 +65,7 @@
   // The property's own `description`, which is the sentence the schema wrote
   // for a person. `buildFieldRules` does not carry it — a litestone model has
   // no equivalent — so it is read off the document here.
-  const describe = (name) => schema?.properties?.[name]?.description ?? ''
+  const describe = (name, schema) => schema?.properties?.[name]?.description ?? ''
 
   const setKey = (name, value) => {
     const next = { ...(node?.config ?? {}) }
@@ -110,7 +110,7 @@
       <ConfigValue
         {field}
         {disabled}
-        hint={describe(field.name)}
+        hint={describe(field.name, schema)}
         value={node?.config?.[field.name]}
         write={(v) => setKey(field.name, v)}
       />

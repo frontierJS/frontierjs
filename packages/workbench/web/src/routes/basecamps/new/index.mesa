@@ -71,7 +71,7 @@ title: New Basecamp
   const firstLabel = () => domain.trim().split('.')[0]
   const boxName    = () => name.trim() || firstLabel()
   const running    = !!run && !run.exit && !run.error
-  const ready      = !!domain.trim() && !!boxName() && !!profile && !starting && !running
+  const ready      = !!domain.trim() && !!(name.trim() || firstLabel()) && !!profile && !starting && !running
   const formShown  = (running) => !run || (again && !running)
   const isDry      = () => !!run && run.argv.includes('--dry')
   const failed     = () => !!run && (!!run.error || (!!run.exit && run.exit.code !== 0))
@@ -148,7 +148,7 @@ title: New Basecamp
     return seen.length ? `s${seen[seen.length - 1].n}` : 'check'
   }
 
-  const verdictOf = (run, now) => {
+  const verdictOf = (run, now, running) => {
     if (!run || running) return null
     if (run.error) return { tone: 'text-danger', text: `Could not start: ${run.error}` }
     if (installed()) return { tone: 'text-success', text: `Installed in ${elapsed()}. Its API key, so Basecamps lists it, is a terminal's: ${keyLine()}` }
@@ -156,7 +156,7 @@ title: New Basecamp
     if (resumeBox(running)) return { tone: 'text-danger', text: `Exited with ${run.exit.code ?? run.exit.signal} after the box was bought. Fix what the log says, then install on ${resumeBox(running)}; a new create is refused while it stands bare.` }
     return { tone: 'text-danger', text: `Exited with ${run.exit.code ?? run.exit.signal}. The log below says why.` }
   }
-  const verdict = verdictOf(run, now)
+  const verdict = verdictOf(run, now, running)
 
   poll()
   loadProfiles()

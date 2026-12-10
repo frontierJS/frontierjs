@@ -75,6 +75,10 @@ The messages here are shortened. Each one names the thing you wrote.
 |---|---|---|
 | `setTimeout` or `setInterval` in a script | `A raw timer is not on Mesa's clock` | `$.after`, `$.every`, or `await $.sleep(ms)`. A `clear*` call is quiet |
 | `items.push(x)` or `o.n = 2` in a function or handler, on a `let` a binding reads | `MUTATION_NOT_RENDERED: {items.length} will not re-run when 'add' changes 'items' in place` | Replace it (`items = [...items, x]`), follow the change with `items = items` in the same function, or watch it with `$: items`. A `bind:` into a prop's field warns with the same code |
+| `{label()}`, where the script's own `label` reads `n` and the expression does not name it | `{label()} will not re-run when 'n' changes: 'label' reads 'n', and a function's body is not tracked. Pass 'n' to 'label' as an argument, or name it in the expression.` | Pass it as an argument, `{label(n)}`, or name it in the expression, `{(n, label())}` |
+| `const name = load().name` or `const { name } = load()`, where `load` reads `userId` | ``'const name = load().name' will not re-run when 'userId' changes: 'load' reads 'userId', and a function's body is not tracked. Pass 'userId' to 'load' as an argument, or name it in the expression; if it is read once on purpose, declare it with `var`.`` | Pass it or name it, as above. A value read once at mount is `var name = load().name` |
+| A top-level `var` a binding or a derived `const` reads, assigned again in a function or handler | ``{count} will not re-run when 'count' changes: 'count' is a `var`, read once, and 'inc' writes it later. Declare it with `let`.`` | Declare it with `let` |
+| `{@attach zone(() => ({ items: roster }))}`: an inline function's names are the expression's only triggers, and a call is handed it | `re-runs when 'roster' changes, read only inside the inline function, so 'zone' runs again and is handed a new function each time` | Declare the function by name and pass the name; in `<script>`, `var` also runs it once. A `const` kept for an effect with a cleanup belongs in an `{@attach}` |
 | A `const` that reads state, and nothing reads it | `'log' never runs` | Write `var log = …` to run at mount, or delete it |
 | Reading `user.age` from an imported object with no watch on it | `no '$: user.age' watch covers it` | Add `$: user.age`, or copy it into a `var` if it never changes |
 | `$: user.name` beside `$: user` | `'$: user.name' is redundant` | Remove the narrower watch |
@@ -100,6 +104,12 @@ A `[Mesa]` console message is a render the framework survived but corrupted. For
 example, `onCleanup() called with no owning scope` means the callback will never
 run. A drive treats any `[Mesa]` warning as an error. See
 [Testing](../misc/testing.md).
+
+The compiler cannot see into an imported function, so a dev build names what
+one read that the expression does not: `[Mesa] {fmt(v)} will not re-run when
+'prefs.currency' changes: the imported 'fmt' read it, and a function's body is
+not tracked. Pass it to 'fmt' as an argument, or name it in the expression.`
+The fix is the one the message names: `{fmt(v, prefs.currency)}`.
 
 ---
 

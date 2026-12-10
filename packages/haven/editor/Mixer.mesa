@@ -128,11 +128,11 @@
   const command = `bun run band:wav ${k} --conductor '${json}'`
   const chosen  = Object.keys(conductor).length
   const length  = clock(((song.bars + 1) * song.barN) / 44100)
-  const spec    = specOf(song, conductor)
+  const spec    = specOf(song, conductor, length)
 
   // The song's draw as the knob groups read it; `set` names the conductor keys
   // that make a row the user's, so it shows in the choice color like the knob.
-  function specOf(s, c) {
+  function specOf(s, c, length) {
     const strings = s.ensemble === 'strings'
     const prog    = s.progression.rewrites ? `${s.progression.name} (${s.progression.rewrites.join(', ')})` : s.progression.name
     const row     = (label, value, set = [], chorus = null) => ({ label, value, chorus, set: set.some((x) => c[x] !== undefined) })

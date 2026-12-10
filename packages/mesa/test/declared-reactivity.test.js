@@ -672,6 +672,14 @@ describe('a local helper’s unnamed read is warned (step 2.1, FJS-D2376)', () =
   it('is silent on a var holding what a local function builds as a plain object literal (Q20)', async () => {
     expect(await warned(placed(`function box(v) { const w = v * 2; return { x: v, w } }\nvar RAIL = box(1)`, 'RAIL.w'))).toEqual([])
     expect(await warned(placed(`var RAIL = box(1)\nconst box = (v) => ({ x: v })`, 'RAIL.x'))).toEqual([])
+    expect(await warned(placed(`function box(v) { return { at: { x: v, y: 2 }, ...{ w: 3 } } }\nvar RAIL = box(1)`, 'RAIL.at.x'))).toEqual([])
+  })
+
+  it('still warns a var whose local function puts a handle inside its plain literal (Q20, FJS-D2516)', async () => {
+    const inside = await warned(placed(`import { presence } from '@frontierjs/sierra'\nfunction box() { return { here: presence('room') } }\nvar X = box()`, 'X.here.count'))
+    expect(inside).toEqual([`{rows(items)} will not re-run when 'X.here.count' changes: 'rows' reads 'X.here.count', and a function's body is not tracked. Pass 'X.here.count' to 'rows' as an argument, or name it in the expression.`])
+    const spread = await warned(placed(`import { presence } from '@frontierjs/sierra'\nconst here = presence('room')\nconst box = () => ({ ...here })\nvar X = box()`, 'X.count'))
+    expect(spread).toEqual([`{rows(items)} will not re-run when 'X.count' changes: 'rows' reads 'X.count', and a function's body is not tracked. Pass 'X.count' to 'rows' as an argument, or name it in the expression.`])
   })
 
   it('still warns a var whose local function returns a getter, and one holding an imported handle (Q20, 3.1)', async () => {
