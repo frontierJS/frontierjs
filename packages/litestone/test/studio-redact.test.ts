@@ -278,6 +278,32 @@ describe('studio --copy (FJS-D2513)', () => {
     live.close()
   }, 30_000)
 
+  // Outpost blanks the variable on the container's argv so an image's ENV
+  // cannot hand Studio a key; a blank read as a key would open the sealed columns.
+  test('an empty ENCRYPTION_KEY opens keyless and masks exactly as an absent one', async () => {
+    const copy = join(dir, 'copy-blank')
+    mkdirSync(copy, { recursive: true })
+    copyFileSync(join(dir, 'test.db'), join(copy, 'test.db'))
+    const read = async (extra: Record<string, string>, name: string) => {
+      const socket = join(dir, name)
+      const p = Bun.spawn(['bun', CLI, 'studio', '--socket', socket, '--no-open', `--copy=${copy}`, '--redact'],
+        { cwd: dir, stdout: 'pipe', stderr: 'pipe', env: { ...env, ...extra } })
+      const deadline = Date.now() + 20_000
+      while (Date.now() < deadline && !existsSync(socket) && p.exitCode === null) await Bun.sleep(50)
+      try {
+        expect(existsSync(socket)).toBe(true)
+        return await (await askAt(socket, '/api/table', { table: 'Vault' })).json()
+      } finally { p.kill('SIGTERM'); await p.exited }
+    }
+    const absent = await read({}, 'absent.sock')
+    const blank  = await read({ ENCRYPTION_KEY: '' }, 'blank.sock')
+    expect(blank).toEqual(absent)
+    const row = blank.items.find((r: any) => r.id === 1)
+    expect(row.encF).toBe('[redacted]')
+    expect(row.secretF).toBe('[redacted]')
+    for (const s of ALL) expect(JSON.stringify(blank)).not.toContain(s)
+  }, 40_000)
+
   describe('a schema that declares two databases', () => {
     let app: string
     let stage: string

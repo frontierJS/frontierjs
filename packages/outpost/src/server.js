@@ -31,8 +31,16 @@ import { randomBytes } from 'node:crypto'
 import { createAnalytics } from './analytics.js'
 import { createReleaseCache, revertPlan } from './release-cache.js'
 
-// A Studio session's hard cap (`IDEAS/basecamp-studio.md` 2.3 holds it as a timer).
+// A Studio session ends after this long with no relay, and at the cap however
+// busy (`IDEAS/basecamp-studio.md` 2.3): it holds a copy of an App's data.
+const STUDIO_IDLE_MS     = 30 * 60 * 1000
 const STUDIO_HARD_CAP_MS = 2 * 60 * 60 * 1000
+// Basecamp's call gives up at 10 s; a relay left waiting on a wedged Studio
+// would hold its socket long after nobody reads the answer.
+const STUDIO_RELAY_MS    = 30_000
+// Why a session ended, kept so a relay naming it is told which, not just "unknown".
+const STUDIO_ENDED_KEPT  = 64
+const RELAY_METHOD       = /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/
 const JSON_HEADERS = { 'content-type': 'application/json' }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS })
 
@@ -106,6 +114,7 @@ export function createOutpostServer(config, {
   releases  = createReleaseCache({ dir: config.releasesDir }),
   replicator = createReplicator({ configPath: config.litestreamConfig, appsDir: config.appsDir, metaDir: config.litestreamMetaDir, litestream: config.litestreamBin, stageDir: config.replicaStageDir, hostDb: config.hostFiles?.db ?? null }),
   log       = console,
+  studioLimits = { idleMs: STUDIO_IDLE_MS, capMs: STUDIO_HARD_CAP_MS },
 } = {}) {
 
   const TOLERANCE_S = 300
@@ -157,8 +166,100 @@ export function createOutpostServer(config, {
     }
   }
 
-  // One Studio per App (2.1), by app id.
+  // One Studio per App (2.1), by app id; a relay names it by `studio_id`.
   const studios = new Map()
+  const ended   = new Map()
+
+  function studioOf(studioId) {
+    if (typeof studioId !== 'string' || !studioId) throw new Error('studio_id is required')
+    for (const session of studios.values()) if (session.studio_id === studioId) return session
+    const why = ended.get(studioId)
+    throw refusal(why ? `Studio session ${studioId} has ended (${why}) — open Studio again`
+                      : `no Studio session ${studioId} is open on this machine — it never was, or Outpost restarted since; open Studio again`)
+  }
+
+  // Each relay pushes the idle limit out; the cap is set once, at open.
+  function touch(session) {
+    clearTimeout(session.idle)
+    session.idle = setTimeout(() => endStudio(session, `idle for ${Math.round(studioLimits.idleMs / 60_000)} minutes`), studioLimits.idleMs)
+    session.idle.unref?.()
+  }
+
+  // The session is forgotten before anything awaits, so a relay arriving
+  // meanwhile is refused rather than sent to a socket being torn down.
+  async function endStudio(session, why) {
+    if (studios.get(session.app_id) !== session) return
+    studios.delete(session.app_id)
+    retire(session, why)
+    try { await docker.closeStudio({ appId: session.app_id, container: session.container }) }
+    catch (err) { log.error?.(`outpost: Studio ${session.studio_id} of ${session.app_id} was not removed — ${err.message}`) }
+    finally { await replicator.unstage(session.dir) }
+  }
+
+  function retire(session, why) {
+    clearTimeout(session.idle)
+    clearTimeout(session.cap)
+    ended.set(session.studio_id, why)
+    if (ended.size > STUDIO_ENDED_KEPT) ended.delete(ended.keys().next().value)
+  }
+
+  /** One request over the session's socket. Studio answers what it does not
+   *  serve itself (its `--redact` allowlist), so nothing here picks paths. */
+  async function studioFetch(session, { method = 'GET', path, query = null, body = null }, signal, { timeout = true } = {}) {
+    if (typeof method !== 'string' || !RELAY_METHOD.test(method)) throw new Error(`method '${method}' is not an HTTP method`)
+    if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//'))
+      throw new Error(`path '${path}' is not a path on Studio — it starts with one '/'`)
+    const url = new URL(path, 'http://studio.invalid')
+    if (url.origin !== 'http://studio.invalid' || url.search || url.hash) throw new Error(`path '${path}' carries more than a path — the query rides in 'query'`)
+    if (query != null) {
+      if (typeof query === 'string') url.search = query
+      else if (typeof query === 'object' && !Array.isArray(query)) for (const [k, v] of Object.entries(query)) url.searchParams.append(k, String(v))
+      else throw new Error('query is a string or an object of parameters')
+    }
+    const sent = body == null ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
+    if (sent !== undefined && (method === 'GET' || method === 'HEAD')) throw new Error(`a ${method} carries no body`)
+    touch(session)
+    // A stream's caller holds it open as long as it reads; its abort ends it.
+    const signals = [signal, timeout ? AbortSignal.timeout(STUDIO_RELAY_MS) : null].filter(Boolean)
+    try {
+      return await fetch(url, {
+        unix: session.socket, method, body: sent, redirect: 'manual',
+        headers: sent === undefined ? {} : { 'content-type': 'application/json' },
+        signal: signals.length ? AbortSignal.any(signals) : undefined,
+      })
+    } catch (err) {
+      throw new Error(`Studio for ${session.app_id} did not answer ${method} ${path}: ${err.message}`)
+    }
+  }
+
+  // The session is looked up before the stream opens, so an unknown one is a
+  // refusal like the relay's. Each chunk resets the idle timer, so a long dump
+  // is not cut off as idle.
+  function studioStream(body, signal) {
+    return relayed(studioOf(body.studio_id), body, signal)
+  }
+  async function* relayed(session, body, signal) {
+    const res = await studioFetch(session, { method: body.method ?? 'POST', path: body.path, query: body.query, body: body.body }, signal, { timeout: false })
+    yield { status: res.status, content_type: res.headers.get('content-type'), content_disposition: res.headers.get('content-disposition') }
+    if (!res.body) return
+    const dec = new TextDecoder()
+    for await (const bytes of res.body) {
+      if (studios.get(session.app_id) !== session) throw new Error(`Studio session ${session.studio_id} ended during the stream`)
+      touch(session)
+      const chunk = dec.decode(bytes, { stream: true })
+      if (chunk) yield { chunk }
+    }
+    const rest = dec.decode()
+    if (rest) yield { chunk: rest }
+  }
+
+  /** At start: no session survives a restart, so every Studio container and
+   *  staging directory a previous process left is removed. */
+  async function sweepStudios() {
+    const swept = await docker.sweepStudios()
+    for (const dir of swept.dirs) await replicator.unstage(dir)
+    return swept
+  }
   const routes = {
     // snake_case in, camelCase inside. The bodies are basecamp's wire contract
     // — `app_id`, `timeout_s`, `keep_images` — and a route that passed one
@@ -615,19 +716,34 @@ export function createOutpostServer(config, {
     // is asked first, so an old one is refused before a byte is downloaded.
     // The session is held here; its id is what 2.2's relay names.
     'POST /studio/open': async (body) => {
-      const { ref } = await docker.studioReady({ image: body.image, digest: body.digest })
+      const { ref } = await docker.studioReady({ appId: body.app_id, image: body.image, digest: body.digest })
       const staged = await replicator.stage({ appId: body.app_id, replica: body.replica, databases: body.databases })
       let opened
       try { opened = await docker.openStudio({ appId: body.app_id, dir: staged.dir, ref }) }
       catch (err) { await replicator.unstage(staged.dir); throw err }
+      // `openStudio` already removed the last one's container.
       const last = studios.get(body.app_id)
-      if (last) await replicator.unstage(last.dir)
+      if (last) { retire(last, 'Studio was opened again for this App'); await replicator.unstage(last.dir) }
       const session = {
         studio_id: randomBytes(16).toString('hex'), app_id: body.app_id, dir: staged.dir, ...opened,
-        expires_at: new Date(Date.now() + STUDIO_HARD_CAP_MS).toISOString(),
+        expires_at: new Date(Date.now() + studioLimits.capMs).toISOString(),
       }
       studios.set(body.app_id, session)
+      session.cap = setTimeout(() => endStudio(session, `reached its ${Math.round(studioLimits.capMs / 60_000)}-minute cap`), studioLimits.capMs)
+      session.cap.unref?.()
+      touch(session)
       return { studio_id: session.studio_id, expires_at: session.expires_at, databases: staged.databases }
+    },
+    // A relayed request answered as text: Studio serves JSON, its page and its
+    // stylesheet. Whatever Studio answers, a 403 included, is the answer.
+    'POST /studio/relay': async (body) => {
+      const res = await studioFetch(studioOf(body.studio_id), body)
+      return { status: res.status, content_type: res.headers.get('content-type'), body: await res.text() }
+    },
+    'POST /studio/close': async (body) => {
+      const session = studioOf(body.studio_id)
+      await endStudio(session, 'closed')
+      return { closed: true }
     },
     // The drill's staging, kept for the copy's life and served by the release
     // image read-only (`FJS-D1996`), stamped with the newest point the replica
@@ -716,6 +832,9 @@ export function createOutpostServer(config, {
     'POST /logs/follow': (body, signal) => docker.follow({
       appId: body.app_id, tail: body.tail, since: body.since, signal,
     }),
+    // `/api/table-dump` outgrows a relayed call's 10 MiB answer (2.4): the head
+    // `{status, content_type, content_disposition}`, then `{chunk}` events.
+    'POST /studio/relay/stream': studioStream,
   }
   let streaming = 0
 
@@ -798,7 +917,7 @@ export function createOutpostServer(config, {
         return eventStream(opener(payload, abort.signal), abort, () => { streaming-- })
       } catch (err) {
         streaming--
-        return json({ error: err.message }, 500)
+        return failed(req, path, err)
       }
     }
 
@@ -808,15 +927,21 @@ export function createOutpostServer(config, {
     try {
       return json(await route(payload) ?? {})
     } catch (err) {
-      log.error?.(`outpost: ${req.method} ${path} failed — ${err.message}`)
-      // The machine's own words, back to the operator. A generic 500 here is
-      // how a deploy fails with nothing on screen but a red pill. A flag on the
-      // error rides with them: `volume_touched` is how a caller that failed a
-      // restore knows whether the data directory is still what it was.
-      return json({ error: err.message, ...(err.volumeTouched ? { volume_touched: true } : {}),
-                    ...(err.offer ? { offer: err.offer } : {}) }, err.refusal ? 409 : 500)
+      return failed(req, path, err)
     }
   }
 
-  return { handle, routes: [...Object.keys(routes), ...Object.keys(streams)] }
+  // The one place a thrown value becomes a status, for a body route and a
+  // stream's opener alike.
+  function failed(req, path, err) {
+    log.error?.(`outpost: ${req.method} ${path} failed — ${err.message}`)
+    // The machine's own words, back to the operator. A generic 500 here is
+    // how a deploy fails with nothing on screen but a red pill. A flag on the
+    // error rides with them: `volume_touched` is how a caller that failed a
+    // restore knows whether the data directory is still what it was.
+    return json({ error: err.message, ...(err.volumeTouched ? { volume_touched: true } : {}),
+                  ...(err.offer ? { offer: err.offer } : {}) }, err.refusal ? 409 : 500)
+  }
+
+  return { handle, sweepStudios, routes: [...Object.keys(routes), ...Object.keys(streams)] }
 }

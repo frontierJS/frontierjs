@@ -77,6 +77,8 @@ function serveMachine(config) {
   docker.reconcile()
     .catch(err => console.error(`outpost: set-aside containers were not reconciled — ${err.message}`))
     .then(repoint)
+  outpost.sweepStudios()
+    .catch(err => console.error(`outpost: Studio containers left by the last process were not removed — ${err.message}`))
   const repointTimer = setInterval(repoint, config.heartbeatMs)
 
   console.log(

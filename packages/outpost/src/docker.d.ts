@@ -66,7 +66,7 @@ export function archivesIn(dir?: any): Promise<{
     bytes: any;
     at: string;
 }[]>;
-export function createDocker({ run, stream, fetch: fetchFn, workDir, health, appsDir, namesDir, restoreDir, backupDir, restoreBeganDir, uidFile, deployKeyDir, }?: {
+export function createDocker({ run, stream, fetch: fetchFn, workDir, health, appsDir, namesDir, restoreDir, backupDir, restoreBeganDir, uidFile, deployKeyDir, uid, gid, studioWaitMs, }?: {
     run?: typeof spawnRun;
     stream?: typeof spawnStream;
     fetch?: typeof fetch;
@@ -82,6 +82,9 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
     restoreBeganDir?: string;
     uidFile?: string;
     deployKeyDir?: string;
+    uid?: () => number;
+    gid?: () => number;
+    studioWaitMs?: number;
 }): {
     digestOf: (image: any) => Promise<string>;
     /** Whether the image a digest names is on this daemon, so a rollback is
@@ -468,9 +471,10 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
     /**
      * Whether a release image's litestone can serve Studio in Basecamp: asked
      * before anything is staged, so an older image is refused in words rather
-     * than as a socket that never appears. Runs as `studioUser()`, no network.
+     * than as a socket that never appears. Runs as `studioUser(appId)`, no network.
      */
-    studioReady({ image, digest }: {
+    studioReady({ appId, image, digest }: {
+        appId: any;
         image: any;
         digest: any;
     }): Promise<{
@@ -481,11 +485,12 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
      * staging directory, mounted at `STUDIO_MOUNT` in a container with no
      * network, serving `--redact` on a unix socket inside the mount. No key
      * reaches the container: `--redact` is keyless and the container's
-     * environment is the image's plus `HOME`.
+     * environment is the image's plus `HOME`, with `ENCRYPTION_KEY` blanked so
+     * an image's own ENV cannot supply one (litestone reads a blank as absent).
      *
-     * It runs as this process's uid:gid (`FJS-D2514`): the copy is Outpost's
-     * 0700 directory, and the socket Studio makes has to be one Outpost can
-     * connect to without widening its mode. One per App: an earlier one is
+     * It runs as `studioUser(appId)`: the copy is a 0700 directory its user
+     * owns, and the socket Studio makes is one Outpost reaches without widening
+     * its mode — as the same uid, or as root. One per App: an earlier one is
      * removed first; the caller unstages its directory.
      */
     openStudio({ appId, dir, ref, waitMs }: {
@@ -497,11 +502,20 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
         container: string;
         socket: string;
     }>;
-    /** Every Studio container of `appId`, removed. */
-    closeStudio({ appId }: {
+    /** Every Studio container of `appId`, removed; with `container`, only that
+     *  one, so a timer ending an old session cannot take the App's newer one. */
+    closeStudio({ appId, container }: {
         appId: any;
+        container?: any;
     }): Promise<{
         removed: string[];
+    }>;
+    /** Every Studio container on the machine, removed, and the staging
+     *  directory each was labelled with: a session lives in one process's
+     *  memory, so after a restart nothing could relay to or close them. */
+    sweepStudios(): Promise<{
+        removed: string[];
+        dirs: string[];
     }>;
     /**
      * The release image's API over a staged copy (`FJS-D1996`), with

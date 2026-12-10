@@ -249,16 +249,20 @@ on `bun run dev:outpost` an example App's image serves `/api/info` through
   surfacing as a socket-wait timeout. A test asserts the container's
   environment carries no encryption key.
   - 2026-12-10: built, not ticked — `docker.studioReady`/`openStudio`/`closeStudio` and `POST /studio/open`; `test/outpost.test.js` § /studio/open (stubbed docker) asserts the probe runs before staging and refuses an image naming no `--copy`, the run is `--user <outpost uid:gid>` (never `0:0`), `--network none`, the bind at `/fjs-studio`, `--copy --socket --redact`, `-e HOME=/tmp` the only variable and no key, and a second open removes the last container and its staging. Unproved until a 1.5 image exists: a real container making the socket, and the socket-wait timeout path.
+  - 2026-12-10: user per amended `FJS-D2514` — a root Outpost runs the probe and the container as the App's `appUid` and `chown -R`s the 0700 copy to it first, a non-root one its own uid:gid, never `0:0`, no chmod of the socket (tests inject `uid`); `-e ENCRYPTION_KEY=` added, litestone's `studio-redact.test.ts` proving a blank opens keyless and masks as an absent one; the socket-wait timeout is proved via `createDocker({ studioWaitMs })`. Unproved: a real container making the socket (1.5).
 - [ ] 2.2 `POST /studio/relay` `{studio_id, method, path, query, body}` →
   fetch over the socket, answers `{status, content_type, body}`. Any path is
   forwarded: the socket reaches one Studio and Studio's own allowlist (1.4)
   answers what it does not serve, so there is no second route list to drift.
   Each request resets the idle timer.
+  - 2026-12-10: built, not ticked — tested against a stand-in Studio on a real unix socket: the answer shape, `query` and JSON `body` forwarded, `/api/sql` answered by the stand-in's 403 unchanged, a path that is not a bare `/path` refused, an unknown or ended `studio_id` a 409 naming why. Unproved: a real `litestone studio --redact` behind the socket.
 - [ ] 2.3 `POST /studio/close`, the idle limit (30 min) and hard cap (2 h) as
   Outpost timers, and a startup sweep that removes every `fjs.studio` container
   and its staging directory.
+  - 2026-12-10: built, not ticked — close, idle (reset by each relay) and cap timers proved with short limits (`studioLimits`); the sweep runs at start from `index.js`, finds containers by `fjs.studio` and their copy by the `fjs.studio.dir` label, and unstages only under the stage directory. Unproved: docker's real `ps --format` output for that label; a staging directory whose container never started is not swept.
 - [ ] 2.4 `POST /studio/relay/stream` for `/api/table-dump`: a dump outgrows
   the 10 MiB call cap (0.1), so it rides a stream route as `/logs/follow` does.
+  - 2026-12-10: built, not ticked — events are the head `{status, content_type, content_disposition}` then `{chunk}` text; proved against a stand-in streaming three chunks, and an unknown id is a 409 before the stream opens. Unproved: a real dump's size and Basecamp's reader (3.2).
 
 ### Phase 3 — Basecamp: open and relay
 

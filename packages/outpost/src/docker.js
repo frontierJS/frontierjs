@@ -16,7 +16,7 @@
 
 import { stripVTControlCharacters } from 'node:util'
 import { basename, dirname, relative } from 'node:path'
-import { mkdir, readdir, readFile, realpath, rename, rm, stat, symlink } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, realpath, rename, rm, stat, symlink } from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync, createWriteStream } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { Readable }                from 'node:stream'
@@ -450,6 +450,7 @@ export function createDocker({
   restoreDir = '/var/lib/outpost/restore', backupDir = '/var/lib/outpost/backups',
   restoreBeganDir = '/var/lib/outpost/restore-began',
   uidFile = '/var/lib/outpost/uids.json', deployKeyDir = '/var/lib/outpost/deploy-keys',
+  uid = () => process.getuid?.(), gid = () => process.getgid?.(), studioWaitMs = STUDIO_WAIT_MS,
 } = {}) {
 
   /** The app's host uid, made and recorded on its first ask. Read, chosen and
@@ -466,13 +467,17 @@ export function createDocker({
     return table[appId]
   }
 
-  /** Outpost's own uid:gid. A root Outpost is refused rather than handing
-   *  Studio root, which `FJS-D2514` rules out. */
-  function studioUser() {
-    const uid = process.getuid?.(), gid = process.getgid?.()
-    if (uid == null || gid == null) throw new Error('Studio runs as Outpost\'s own user, and this platform reports none')
-    if (uid === 0) throw new Error('Outpost runs as root, and Studio never does (FJS-D2514): run Outpost as its own user to open Studio')
-    return `${uid}:${gid}`
+  /** Who a Studio container runs as (`FJS-D2514`, amended). A fleet Outpost
+   *  is root, and its own uid:gid would hand Studio root: there it is the App's
+   *  own host uid, which already owns the App's live data, and `owner` is the
+   *  uid the staged copy is handed to. Anywhere else, Outpost's own uid:gid. */
+  function studioUser(appId) {
+    const own = uid(), group = gid()
+    if (own == null || group == null) throw new Error('Studio runs as Outpost\'s own user or the App\'s, and this platform reports no uid')
+    if (own !== 0) return { user: `${own}:${group}`, owner: null }
+    const app = appUid(appId)
+    if (!Number.isInteger(app) || app <= 0) throw new Error(`${appId}'s host uid is ${app}, and Studio never runs as root (FJS-D2514)`)
+    return { user: `${app}:${app}`, owner: app }
   }
 
   function checkAppId(appId) {
@@ -1803,11 +1808,12 @@ export function createDocker({
     /**
      * Whether a release image's litestone can serve Studio in Basecamp: asked
      * before anything is staged, so an older image is refused in words rather
-     * than as a socket that never appears. Runs as `studioUser()`, no network.
+     * than as a socket that never appears. Runs as `studioUser(appId)`, no network.
      */
-    async studioReady({ image, digest }) {
+    async studioReady({ appId, image, digest }) {
+      checkAppId(appId)
       if (typeof image !== 'string' || !image) throw new Error('Studio needs the image of the release whose schema reads the copy')
-      const user = studioUser()
+      const { user } = studioUser(appId)
       const ref  = await reference(image, digest)
       const said = await run(['docker', 'run', '--rm', '--network', 'none', '--user', user, '-e', 'HOME=/tmp',
         '--entrypoint', 'bun', ref, 'x', 'litestone', 'studio', '--help'], { env: {}, timeoutMs: STUDIO_PROBE_MS })
@@ -1823,24 +1829,32 @@ export function createDocker({
      * staging directory, mounted at `STUDIO_MOUNT` in a container with no
      * network, serving `--redact` on a unix socket inside the mount. No key
      * reaches the container: `--redact` is keyless and the container's
-     * environment is the image's plus `HOME`.
+     * environment is the image's plus `HOME`, with `ENCRYPTION_KEY` blanked so
+     * an image's own ENV cannot supply one (litestone reads a blank as absent).
      *
-     * It runs as this process's uid:gid (`FJS-D2514`): the copy is Outpost's
-     * 0700 directory, and the socket Studio makes has to be one Outpost can
-     * connect to without widening its mode. One per App: an earlier one is
+     * It runs as `studioUser(appId)`: the copy is a 0700 directory its user
+     * owns, and the socket Studio makes is one Outpost reaches without widening
+     * its mode — as the same uid, or as root. One per App: an earlier one is
      * removed first; the caller unstages its directory.
      */
-    async openStudio({ appId, dir, ref, waitMs = STUDIO_WAIT_MS }) {
+    async openStudio({ appId, dir, ref, waitMs = studioWaitMs }) {
       checkAppId(appId)
-      const user = studioUser()
+      const { user, owner } = studioUser(appId)
       const src  = await realpath(dir)
       if (/[,:]/.test(src)) throw new Error(`'${src}' has a ':' or ',' that a mount cannot carry`)
       const socket = `${src}/${STUDIO_SOCKET}`
       if (Buffer.byteLength(socket) > SOCKET_PATH_MAX)
         throw new Error(`${socket} is ${Buffer.byteLength(socket)} bytes, longer than a unix socket path can be (${SOCKET_PATH_MAX})`)
       await this.closeStudio({ appId })
+      await chmod(src, 0o700)
+      if (owner != null) {
+        const handed = await run(['chown', '-R', `${owner}:${owner}`, '--', src])
+        if (handed.exitCode !== 0)
+          throw new Error(`the staged copy could not be handed to ${appId}'s uid ${owner}: ${(handed.stderr || handed.stdout || '').trim()}`)
+      }
       const started = await run(['docker', 'run', '-d', '--network', 'none', '--label', `fjs.studio=${appId}`,
-        '--user', user, '-e', 'HOME=/tmp',
+        '--label', `fjs.studio.dir=${src}`,
+        '--user', user, '-e', 'HOME=/tmp', '-e', 'ENCRYPTION_KEY=',
         '--mount', `type=bind,src=${src},dst=${STUDIO_MOUNT}`,
         '--entrypoint', 'bun', ref,
         'x', 'litestone', 'studio', `--copy=${STUDIO_MOUNT}`, '--socket', `${STUDIO_MOUNT}/${STUDIO_SOCKET}`, '--redact', '--no-open',
@@ -1861,13 +1875,31 @@ export function createDocker({
       return { container, socket }
     },
 
-    /** Every Studio container of `appId`, removed. */
-    async closeStudio({ appId }) {
+    /** Every Studio container of `appId`, removed; with `container`, only that
+     *  one, so a timer ending an old session cannot take the App's newer one. */
+    async closeStudio({ appId, container = null }) {
       checkAppId(appId)
+      if (container != null) {
+        if (typeof container !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(container)) throw new Error(`'${container}' is not a container id`)
+        const gone = await run(['docker', 'rm', '-f', container])
+        return { removed: gone.exitCode === 0 ? [container] : [] }
+      }
       const found = await run(['docker', 'ps', '-aq', '--filter', `label=fjs.studio=${appId}`])
       const ids   = (found.stdout ?? '').split('\n').map(l => l.trim()).filter(Boolean)
       if (ids.length) await run(['docker', 'rm', '-f', ...ids])
       return { removed: ids }
+    },
+
+    /** Every Studio container on the machine, removed, and the staging
+     *  directory each was labelled with: a session lives in one process's
+     *  memory, so after a restart nothing could relay to or close them. */
+    async sweepStudios() {
+      const found = await run(['docker', 'ps', '-a', '--filter', 'label=fjs.studio', '--format', '{{.ID}}\t{{.Label "fjs.studio.dir"}}'])
+      if (found.exitCode !== 0) throw new Error(`docker ps failed (exit ${found.exitCode}): ${(found.stderr || '').trim()}`)
+      const rows = (found.stdout ?? '').split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split('\t'))
+      const ids  = rows.map(([id]) => id)
+      if (ids.length) await run(['docker', 'rm', '-f', ...ids])
+      return { removed: ids, dirs: rows.map(([, dir]) => dir).filter(Boolean) }
     },
 
     /**

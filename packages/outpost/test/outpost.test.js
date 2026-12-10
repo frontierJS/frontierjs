@@ -1687,13 +1687,26 @@ describe('what the machine is asked to do', () => {
     })
   })
 
-  describe('/studio/open — Studio over a staged replica (FJS-D2513, FJS-D2514)', () => {
+  describe('/studio/* — Studio over a staged replica (FJS-D2513, FJS-D2514)', () => {
     const replica = {
       bucket: 'frontier', path: 'apps/ela', endpoint: 'https://s3.us-west-000.backblazeb2.com',
       region: 'us-west-000', access_key_id: 'K-ela', secret_access_key: 'S-ela',
     }
     const HELP = '  litestone studio [--no-open]\n    --socket <path>\n    --redact\n    --copy=<dir>\n'
-    const opening = ({ help = HELP, running = [] } = {}) => {
+    // What a `--redact` Studio answers on its socket: its allowlist refuses
+    // every other /api/ path with 403, as `litestone/src/tools/studio.js` does.
+    const fakeStudio = (req) => {
+      const path = new URL(req.url).pathname
+      if (path === '/api/info') return Response.json({ models: ['Vault'], query: new URL(req.url).search })
+      if (path === '/api/table') return req.json().then(b => Response.json({ items: [{ id: 1, encF: '[redacted]' }], asked: b }))
+      if (path === '/api/table-dump') return new Response(new ReadableStream({
+        start(c) { for (let i = 0; i < 3; i++) c.enqueue(new TextEncoder().encode(`{"id":${i}}\n`)); c.close() },
+      }), { headers: { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="Vault.json"' } })
+      if (path.startsWith('/api/')) return Response.json({ error: `${path} is not served by a --redact Studio` }, { status: 403 })
+      return new Response('<html>studio</html>', { headers: { 'content-type': 'text/html' } })
+    }
+    const listening = []
+    const opening = ({ help = HELP, running = [], uid, socket = 'serve', limits, waitMs, ps = '' } = {}) => {
       const stageDir = mkdtempSync(join(tmpdir(), 'op-st-'))
       const calls = []
       let n = 0
@@ -1705,18 +1718,23 @@ describe('what the machine is asked to do', () => {
           return { exitCode: 0, stdout: '', stderr: '' }
         }
         if (argv.includes('--help')) return { exitCode: 0, stdout: help, stderr: '' }
+        if (argv[1] === 'ps' && argv.includes('--format')) return { exitCode: 0, stdout: ps, stderr: '' }
         if (argv[1] === 'ps') return { exitCode: 0, stdout: running.join('\n'), stderr: '' }
         if (argv[1] === 'run' && argv[2] === '-d') {
           const src = argv.find(a => a.startsWith('type=bind')).match(/src=([^,]+)/)[1]
-          writeFileSync(join(src, 'studio.sock'), '')
+          if (socket === 'serve') listening.push(Bun.serve({ unix: join(src, 'studio.sock'), fetch: fakeStudio }))
           return { exitCode: 0, stdout: `studio${++n}\n`, stderr: '' }
         }
+        if (argv[1] === 'logs') return { exitCode: 0, stdout: '', stderr: 'error: no schema\n' }
         return { exitCode: 0, stdout: '', stderr: '' }
       }
+      const ids = uid == null ? {} : { uid: () => uid, gid: () => uid, uidFile: join(stageDir, 'uids.json') }
       const server = createOutpostServer(CONFIG, {
-        docker: createDocker({ appsDir: APPS, health: FAST, run }), inspector: createInspector({ run }),
+        docker: createDocker({ appsDir: APPS, health: FAST, run, ...ids, ...(waitMs ? { studioWaitMs: waitMs } : {}) }),
+        inspector: createInspector({ run }),
         replicator: createReplicator({ run, configPath: join(stageDir, 'litestream.yml'), stageDir }),
         log: { warn() {}, error() {} },
+        ...(limits ? { studioLimits: limits } : {}),
       })
       return { server, calls, stageDir }
     }
@@ -1724,32 +1742,63 @@ describe('what the machine is asked to do', () => {
       const res = await send(server, 'POST', '/studio/open', { app_id: 'ela', replica, databases: ['app.db'], image: 'ghcr.io/x/ela:1', env: { ENCRYPTION_KEY: 'k-secret' }, ...over })
       return { status: res.status, body: await res.json() }
     }
+    const relay = async (server, body) => {
+      const res = await send(server, 'POST', '/studio/relay', body)
+      return { status: res.status, body: await res.json() }
+    }
+    const staged = (stageDir) => readdirSync(stageDir).filter(f => f.startsWith('ela-'))
+    const started = (calls) => calls.find(c => c.argv[1] === 'run' && c.argv[2] === '-d')
+    const stopAll = () => { while (listening.length) listening.pop().stop(true) }
 
-    test('the container runs as Outpost\'s own user over the copy, with no network and no key', async () => {
+    test('a non-root Outpost runs the container as its own uid:gid over the copy, with no network and no key', async () => {
       const { server, calls, stageDir } = opening()
       const { status, body } = await open(server)
+      stopAll()
       expect(status).toBe(200)
       expect(body.studio_id).toMatch(/^[0-9a-f]{32}$/)
       expect(Date.parse(body.expires_at)).toBeGreaterThan(Date.now())
       const probe = calls.findIndex(c => c.argv.includes('--help'))
       expect(probe).toBeLessThan(calls.findIndex(c => c.argv[0] === '/usr/local/bin/litestream'))
-      const started = calls.find(c => c.argv[1] === 'run' && c.argv[2] === '-d')
-      const argv = started.argv
+      const { argv, env } = started(calls)
       const user = `${process.getuid()}:${process.getgid()}`
       expect(argv[argv.indexOf('--user') + 1]).toBe(user)
-      expect(argv).not.toContain('0:0')
+      expect(calls[probe].argv[calls[probe].argv.indexOf('--user') + 1]).toBe(user)
+      expect(calls.some(c => c.argv[0] === 'chown')).toBe(false)
       expect(argv).toEqual(expect.arrayContaining(['--network', 'none', '--label', 'fjs.studio=ela', '-e', 'HOME=/tmp',
         'ghcr.io/x/ela:1', '--copy=/fjs-studio', '--socket', '/fjs-studio/studio.sock', '--redact']))
       expect(argv.find((a) => a.startsWith('type=bind'))).toMatch(new RegExp(`src=${stageDir}/ela-[^,]+,dst=/fjs-studio$`))
-      // HOME is the only variable handed in, and nothing names the key.
-      expect(argv.filter((a, i) => argv[i - 1] === '-e')).toEqual(['HOME=/tmp'])
-      expect(started.env).toEqual({})
+      // HOME and a BLANK key are all that is handed in: the blank shadows any
+      // key an image's own ENV sets, and litestone reads a blank as absent.
+      expect(argv.filter((a, i) => argv[i - 1] === '-e')).toEqual(['HOME=/tmp', 'ENCRYPTION_KEY='])
+      expect(env).toEqual({})
       for (const c of calls.filter(c => c.argv[0] === 'docker')) {
         expect(c.argv.join(' ')).not.toContain('k-secret')
-        expect(c.argv.join(' ')).not.toContain('ENCRYPTION_KEY')
+        expect(c.argv.filter(a => a.includes('ENCRYPTION_KEY') && a !== 'ENCRYPTION_KEY=')).toEqual([])
         expect(JSON.stringify(c.env ?? {})).not.toContain('k-secret')
       }
       expect(argv.join(' ')).not.toContain(`${APPS}/ela`)
+      expect(statSync(join(stageDir, staged(stageDir)[0])).mode & 0o777).toBe(0o700)
+    })
+
+    test('a root Outpost runs the probe and the container as the App\'s own host uid, and hands it the copy', async () => {
+      const { server, calls, stageDir } = opening({ uid: 0 })
+      const { status } = await open(server)
+      stopAll()
+      expect(status).toBe(200)
+      const appUid = JSON.parse(readFileSync(join(stageDir, 'uids.json'), 'utf8')).ela
+      expect(appUid).toBeGreaterThan(0)
+      const { argv } = started(calls)
+      const probe = calls.find(c => c.argv.includes('--help')).argv
+      for (const a of [argv, probe]) {
+        expect(a[a.indexOf('--user') + 1]).toBe(`${appUid}:${appUid}`)
+        expect(a).not.toContain('0:0')
+      }
+      const dir = join(stageDir, staged(stageDir)[0])
+      const chown = calls.findIndex(c => c.argv[0] === 'chown')
+      expect(calls[chown].argv).toEqual(['chown', '-R', `${appUid}:${appUid}`, '--', realpathSync(dir)])
+      expect(chown).toBeLessThan(calls.indexOf(started(calls)))
+      expect(statSync(dir).mode & 0o777).toBe(0o700)
+      expect(calls.some(c => c.argv.some(a => /chmod/.test(a)))).toBe(false)
     })
 
     test('an image whose litestone predates --copy is refused before anything is staged', async () => {
@@ -1759,21 +1808,144 @@ describe('what the machine is asked to do', () => {
       expect(body.error).toContain('redeploy to open it')
       expect(body.error).toContain('--copy')
       expect(calls.some(c => c.argv[0] === '/usr/local/bin/litestream')).toBe(false)
-      expect(readdirSync(stageDir).filter(f => f.startsWith('ela-'))).toEqual([])
+      expect(staged(stageDir)).toEqual([])
     })
 
-    test('opening again removes the App\'s last Studio and its staging directory', async () => {
+    test('a Studio that makes no socket in its wait is removed, with its logs in the error and its copy unstaged', async () => {
+      const { server, calls, stageDir } = opening({ socket: 'none', waitMs: 200 })
+      const { status, body } = await open(server)
+      expect(status).toBe(500)
+      expect(body.error).toContain('made no socket')
+      expect(body.error).toContain('error: no schema')
+      expect(calls.some(c => c.argv.join(' ') === 'docker rm -f studio1')).toBe(true)
+      expect(staged(stageDir)).toEqual([])
+    })
+
+    test('opening again removes the App\'s last Studio and its staging directory, and the old id is refused as replaced', async () => {
       const first = opening()
-      await open(first.server)
-      const [dir1] = readdirSync(first.stageDir).filter(f => f.startsWith('ela-'))
+      const one = await open(first.server)
+      const [dir1] = staged(first.stageDir)
       const again = await open(first.server)
       expect(again.status).toBe(200)
-      expect(readdirSync(first.stageDir).filter(f => f.startsWith('ela-'))).not.toContain(dir1)
-      expect(readdirSync(first.stageDir).filter(f => f.startsWith('ela-')).length).toBe(1)
+      expect(staged(first.stageDir)).not.toContain(dir1)
+      expect(staged(first.stageDir).length).toBe(1)
+      const old = await relay(first.server, { studio_id: one.body.studio_id, method: 'GET', path: '/api/info' })
+      expect(old.status).toBe(409)
+      expect(old.body.error).toContain('opened again')
+      stopAll()
 
       const held = opening({ running: ['studio-old'] })
       await open(held.server)
+      stopAll()
       expect(held.calls.some(c => c.argv.join(' ') === 'docker rm -f studio-old')).toBe(true)
+    })
+
+    test('a relay is answered by Studio over the socket, a path outside its allowlist is Studio\'s own 403, and an unknown id is refused', async () => {
+      const { server } = opening()
+      const { body: { studio_id } } = await open(server)
+      try {
+        const info = await relay(server, { studio_id, method: 'GET', path: '/api/info', query: { t: 'Vault' } })
+        expect(info.status).toBe(200)
+        expect(info.body.status).toBe(200)
+        expect(info.body.content_type).toContain('application/json')
+        expect(JSON.parse(info.body.body)).toEqual({ models: ['Vault'], query: '?t=Vault' })
+
+        const table = await relay(server, { studio_id, method: 'POST', path: '/api/table', body: { table: 'Vault' } })
+        expect(JSON.parse(table.body.body).asked).toEqual({ table: 'Vault' })
+
+        const sql = await relay(server, { studio_id, method: 'POST', path: '/api/sql', body: { sql: 'select 1' } })
+        expect(sql.status).toBe(200)
+        expect(sql.body.status).toBe(403)
+        expect(JSON.parse(sql.body.body).error).toContain('not served by a --redact Studio')
+
+        for (const path of ['http://elsewhere/api/info', '//elsewhere/api/info', '/api/info?x=1', 'api/info'])
+          expect((await relay(server, { studio_id, method: 'GET', path })).status).toBe(500)
+
+        const unknown = await relay(server, { studio_id: 'f'.repeat(32), method: 'GET', path: '/api/info' })
+        expect(unknown.status).toBe(409)
+        expect(unknown.body.error).toContain(`no Studio session ${'f'.repeat(32)}`)
+      } finally { stopAll() }
+    })
+
+    test('close removes the container and the copy, and the id is then refused as closed', async () => {
+      const { server, calls, stageDir } = opening()
+      const { body: { studio_id } } = await open(server)
+      stopAll()
+      const res = await send(server, 'POST', '/studio/close', { studio_id })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ closed: true })
+      expect(calls.some(c => c.argv.join(' ') === 'docker rm -f studio1')).toBe(true)
+      expect(staged(stageDir)).toEqual([])
+      const after = await relay(server, { studio_id, method: 'GET', path: '/api/info' })
+      expect(after.status).toBe(409)
+      expect(after.body.error).toContain('has ended (closed)')
+    })
+
+    test('a session idle past its limit ends; a relay inside the limit keeps it open', async () => {
+      const { server, stageDir } = opening({ limits: { idleMs: 300, capMs: 60_000 } })
+      const { body: { studio_id } } = await open(server)
+      try {
+        for (let i = 0; i < 4; i++) {
+          await Bun.sleep(150)
+          expect((await relay(server, { studio_id, method: 'GET', path: '/api/info' })).body.status).toBe(200)
+        }
+        await Bun.sleep(500)
+        const idle = await relay(server, { studio_id, method: 'GET', path: '/api/info' })
+        expect(idle.status).toBe(409)
+        expect(idle.body.error).toContain('idle')
+        expect(staged(stageDir)).toEqual([])
+      } finally { stopAll() }
+    })
+
+    test('a session busy past its hard cap ends anyway', async () => {
+      const { server, calls } = opening({ limits: { idleMs: 60_000, capMs: 400 } })
+      const { body } = await open(server)
+      expect(Date.parse(body.expires_at) - Date.now()).toBeLessThan(1000)
+      try {
+        for (let i = 0; i < 4; i++) { await Bun.sleep(150); await relay(server, { studio_id: body.studio_id, method: 'GET', path: '/api/info' }) }
+        const capped = await relay(server, { studio_id: body.studio_id, method: 'GET', path: '/api/info' })
+        expect(capped.status).toBe(409)
+        expect(capped.body.error).toContain('cap')
+        expect(calls.some(c => c.argv.join(' ') === 'docker rm -f studio1')).toBe(true)
+      } finally { stopAll() }
+    })
+
+    test('a table dump rides the stream route: the head, then the body in chunks', async () => {
+      const { server } = opening()
+      const { body: { studio_id } } = await open(server)
+      try {
+        const res = await send(server, 'POST', '/studio/relay/stream', { studio_id, path: '/api/table-dump', body: { table: 'Vault' } })
+        expect(res.status).toBe(200)
+        expect(res.headers.get('content-type')).toBe('text/event-stream')
+        const events = (await res.text()).split('\n\n').filter(e => e.startsWith('data: ')).map(e => JSON.parse(e.slice(6)))
+        expect(events[0]).toEqual({ status: 200, content_type: 'application/json', content_disposition: 'attachment; filename="Vault.json"' })
+        expect(events.slice(1).map(e => e.chunk).join('')).toBe('{"id":0}\n{"id":1}\n{"id":2}\n')
+
+        const unknown = await send(server, 'POST', '/studio/relay/stream', { studio_id: 'e'.repeat(32), path: '/api/table-dump' })
+        expect(unknown.status).toBe(409)
+      } finally { stopAll() }
+    })
+
+    test('the startup sweep removes every Studio container and the staging directory each was labelled with', async () => {
+      const stageDir = mkdtempSync(join(tmpdir(), 'op-sw-'))
+      const left = join(stageDir, 'ela-left'), outside = mkdtempSync(join(tmpdir(), 'op-sw-out-'))
+      mkdirSync(left)
+      const calls = []
+      const ok = { exitCode: 0, stdout: '', stderr: '' }
+      const run = async (argv) => {
+        calls.push(argv)
+        return argv[1] === 'ps' ? { ...ok, stdout: `abc123\t${left}\ndef456\t${outside}\n` } : ok
+      }
+      const swept = await createOutpostServer(CONFIG, {
+        docker: createDocker({ appsDir: APPS, health: FAST, run }), inspector: createInspector({ run }),
+        replicator: createReplicator({ run, configPath: join(stageDir, 'litestream.yml'), stageDir }),
+        log: { warn() {}, error() {} },
+      }).sweepStudios()
+      expect(swept.removed).toEqual(['abc123', 'def456'])
+      expect(calls.some(a => a.join(' ') === 'docker rm -f abc123 def456')).toBe(true)
+      expect(existsSync(left)).toBe(false)
+      // A label naming a directory outside the stage is not followed.
+      expect(existsSync(outside)).toBe(true)
     })
   })
 
