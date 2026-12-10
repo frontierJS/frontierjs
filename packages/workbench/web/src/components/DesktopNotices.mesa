@@ -59,7 +59,7 @@
     })
   }
 
-  const offs = [notifications.service.on('created', fromBell), posts.service.on('created', fromPost)]
+  var offs = [notifications.service.on('created', fromBell), posts.service.on('created', fromPost)]
 
   $.onDestroy(() => { offs.forEach(off => off?.()); rooms?.destroy(); mine?.destroy(); people?.destroy() })
 </script>

@@ -32,12 +32,12 @@
   let error   = null
   let loading = false
 
-  let asked = 0
-  async function load(value) {
+  var asked = 0
+  async function load(value, svc) {
     const n = ++asked
     loading = true
     try {
-      const s = await claude.service.invoke('stats', null, { days: Number(value) })
+      const s = await svc.invoke('stats', null, { days: Number(value) })
       if (n === asked) { stats = s; error = null }
     } catch (err) {
       if (n === asked) error = err.message
@@ -45,7 +45,7 @@
       if (n === asked) loading = false
     }
   }
-  $: { load(range) }
+  $: { load(range, claude.service) }
 </script>
 
 <div class="stack" id="claude-usage">
@@ -58,7 +58,7 @@
     <p class="text-sm text-muted">Reading…</p>
   {:else}
     {#if error}<Callout tone="warning" title="Refresh failed, showing the last read">{error}</Callout>{/if}
-    {#if !stats.indexedAt}<ClaudeIndexBuild onbuilt={() => load(range)} />{/if}
+    {#if !stats.indexedAt}<ClaudeIndexBuild onbuilt={() => load(range, claude.service)} />{/if}
     <div class="grid" id="claude-usage-totals">
       <Stat label="Sessions" value={count(stats.totals.sessions)} />
       <Stat label="Messages" value={count(stats.totals.messages)} />

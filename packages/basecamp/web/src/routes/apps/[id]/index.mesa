@@ -440,7 +440,7 @@ title: App
     followState = 'ended'
   }
 
-  $: { if (tab !== 'logs') stopFollow() }
+  $: tab, () => { if (tab !== 'logs') stopFollow() }
   $.onDestroy(() => stopFollow())
 
   // Placement — POST /apps/:id with X-Service-Method. The row it writes is
@@ -818,12 +818,12 @@ title: App
   // offered only where the service found the copy taken before that release.
   let restore    = null
   let restoreFor = null
-  async function loadRestore(id) {
+  async function loadRestore(id, svc) {
     restoreFor = id
-    try { restore = await deployments.service.invoke('rollbackCopy', id, {}) }
+    try { restore = await svc.invoke('rollbackCopy', id, {}) }
     catch { restore = null }
   }
-  $: { if (latest && rollbackIt && restoreFor !== latest.id) loadRestore(latest.id) }
+  $: { if (latest && rollbackIt && restoreFor !== latest.id) loadRestore(latest.id, deployments.service) }
   $: primaryHost = app?.domains?.find(d => d.isPrimary)?.hostname ?? null
   // Deploy ships the Source tab, so over a sent build the app goes back to
   // what that tab names. The live row's trigger says which door it came

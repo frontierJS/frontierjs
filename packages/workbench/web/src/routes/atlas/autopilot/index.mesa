@@ -118,7 +118,7 @@ title: Autopilot
 
   // ─── the place card ─────────────────────────────────────────────────
 
-  function placeOf(id, d, m) {
+  function placeOf(id, d, m, t) {
     const b = B[id]
     const R = d.registry, C = d.council
     const sev = (o) => Object.entries(o).map(([k, v]) => k + ' ' + v).join(' · ') || 'none'
@@ -173,7 +173,7 @@ title: Autopilot
     return card
   }
 
-  $: place = data && moment && B[sel] ? placeOf(sel, data, moment) : null
+  $: place = data && moment && B[sel] ? placeOf(sel, data, moment, t) : null
 
   const pick = (id) => { sel = id }
   const openRegister = (what) => goto('/atlas/?tab=' + what[0])

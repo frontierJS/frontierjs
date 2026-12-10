@@ -83,12 +83,12 @@ title: Deployment
   // and the confirm names what it throws away.
   let restore    = null
   let restoreFor = null
-  async function loadRestore(id) {
+  async function loadRestore(id, svc) {
     restoreFor = id
-    try { restore = await deployments.service.invoke('rollbackCopy', id, {}) }
+    try { restore = await svc.invoke('rollbackCopy', id, {}) }
     catch { restore = null }
   }
-  $: { if (deployment && rollbackIt && restoreFor !== deployment.id) loadRestore(deployment.id) }
+  $: { if (deployment && rollbackIt && restoreFor !== deployment.id) loadRestore(deployment.id, deployments.service) }
 
   // A new release of the app AS IT IS NOW, not a rerun of this row's snapshot:
   // that is `rollback`, and only from a release that went live. The service
