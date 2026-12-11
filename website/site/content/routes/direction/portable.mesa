@@ -1,0 +1,159 @@
+---
+title: "Taking an app with you — FrontierJS"
+description: "Where a FrontierJS app can go besides the server it was built on: another Basecamp, a person's own machine, one file, no server at all, or into another app as a feature. Each option says what is built and what is not."
+render: static
+---
+
+<!--
+  Each option's tag is a claim about the tree. Sources, by option:
+  01 IDEAS/blueprint-catalog.md (FJS-D2014, D2124, D2017, D2523, D2524) and
+     FJS-D1719 for the archive; 02 IDEAS/portable-install.md (FJS-D1842,
+     D1843, D1844, D1815); 03 IDEAS/single-binary.md; 04 IDEAS/no-port-app.md
+     and IDEAS/homestead.md; 05 the auth package's schema.lite. Move a tag only
+     when its source moves.
+-->
+<section id="top" class="hero">
+  <div class="container">
+    <p class="eyebrow">Direction</p>
+    <h1>Taking an app with you.</h1>
+    <p class="lede">
+      A FrontierJS app is three things: the code, the settings it runs with,
+      and its data. Moving an app means moving all three, and each place an
+      app can go answers each of them differently. These are the five places,
+      and what each one carries.
+    </p>
+    <p class="status">
+      Each option is tagged with how far along it is. <em>Built</em> works
+      today. <em>Being built</em> and <em>Prototyped</em> are on the way. <em>Not yet</em>
+      and <em>Direction</em> mean nothing ships.
+    </p>
+  </div>
+</section>
+
+<section class="block">
+  <div class="container">
+    <h2 class="section">The three parts</h2>
+    <dl class="pairs">
+      <dt>Code</dt>
+      <dd>A container image on a server, or a folder with the runtime inside it on a person's machine.</dd>
+      <dt>Settings</dt>
+      <dd>A blueprint file: the image, the environment, the volume and the values someone is asked for. Secrets are never written into it.</dd>
+      <dt>Data</dt>
+      <dd>A backup archive of the app's SQLite databases, or a bare <code>.db</code> file.</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="chapters">
+  <div class="container">
+    <h2 class="section">Where an app can go</h2>
+    <ol class="arc">
+      <li>
+        <span class="n">01</span>
+        <div>
+          <h3>Another Basecamp <span class="tag">being built</span></h3>
+          <p>An app is exported as one blueprint file, <code>&lt;slug&gt;.blueprint.yml</code>. It is a valid <code>docker-compose.yml</code> with an <code>x-blueprint</code> block that holds the form a person fills in. Because it is plain compose, <code>docker compose up</code> runs it on a machine that has never seen FrontierJS.</p>
+          <p>On export, secret values are left blank, and a generated password is written as the rule that makes it rather than the password itself. On import, the file is checked against a stated subset of compose. Anything that reaches the host, like <code>docker.sock</code>, <code>privileged</code> or host networking, is refused by name. An unknown key is refused too, never quietly dropped.</p>
+          <p>The data follows as an archive, or as a bare <code>.db</code> that Basecamp wraps into one, restored onto the new machine with the app stopped.</p>
+          <dl class="carry">
+            <dt>Today</dt><dd>Archive restore works. The file's reader and writer, Export and Import are being built.</dd>
+            <dt>Closest</dt><dd>Coolify and Dokploy templates, CapRover one-click apps, and compose itself</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">02</span>
+        <div>
+          <h3>A person's own machine <span class="tag">prototyped</span></h3>
+          <p>The app ships as a folder: a launcher with Bun and every FrontierJS package compiled in, and the app's own files on disk beside it. The data lives apart, in <code>~/.local/share/&lt;app&gt;</code>, so an upgrade replaces the program and never touches the data. Installing needs no sudo, and uninstalling keeps the data unless it is asked to delete it.</p>
+          <p>A real app with 41 services, PDF printing and a report sandbox has been installed this way and run in a clean Ubuntu 24.04 and 20.04, with no Bun, Node or Chrome installed beforehand. With Bun inside it zips to about 52&nbsp;MB, nearly all of it the runtime. Without Bun inside it is 2.6&nbsp;MB.</p>
+          <p>For a desktop app, the same launcher runs as a Tauri sidecar. The window starts it on a free local port, restarts it if it dies, and stops it on Quit.</p>
+          <dl class="carry">
+            <dt>Today</dt><dd>A prototype outside <code>fli</code>. The fixes it works around go into the packages first, then <code>fli release:portable</code>.</dd>
+            <dt>Closest</dt><dd>Syncthing and Actual Budget's desktop app, and Flatpak's per-app data folders</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">03</span>
+        <div>
+          <h3>One executable file <span class="tag">not yet</span></h3>
+          <p><code>bun build --compile</code> turns a whole app into one 84&nbsp;MB binary without an error, and the binary does not start. Inside it, every module that finds its files by its own location looks in a filesystem that has no directories, so the schema, the services and the print templates can't be found.</p>
+          <p>The folder in option 02 sidesteps that by leaving the app's files on disk. One file comes back when the packages stop locating themselves by path.</p>
+          <dl class="carry">
+            <dt>Today</dt><dd>Measured, not built</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">04</span>
+        <div>
+          <h3>No server at all <span class="tag">direction</span></h3>
+          <p>A static site plus the database in the browser. Litestone already runs over SQLite's WebAssembly build in a worker, with the same schema and the same gates. That suits an app whose work can all happen on the device: no port, no process, and no database on a machine anyone operates.</p>
+          <p>It can't host a FrontierJS server on a Worker-style runtime. Junction runs on Bun only.</p>
+          <dl class="carry">
+            <dt>Today</dt><dd>Litestone in the browser works. An app that runs with no server at all is not built.</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">05</span>
+        <div>
+          <h3>Into another app, as a feature <span class="tag">built</span></h3>
+          <p>Not the whole app, just one part of it. A package ships a piece of schema an app imports, and the models, gates and fields arrive with it. Auth works this way: an app's <code>schema.lite</code> imports <code>@frontierjs/auth/schema.lite</code>, and the credentials, sessions and email verifications sign-in needs arrive with it.</p>
+          <dl class="carry">
+            <dt>Today</dt><dd>Schema fragments, imported by path</dd>
+          </dl>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="block last">
+  <div class="container">
+    <h2 class="section">What every option keeps</h2>
+    <p class="body">The data stays SQLite files and stays apart from the program. Secrets never go into a file meant to be shared. And whatever reads a file from somewhere else checks it against a list it states, refusing everything outside that list by name.</p>
+    <p class="takeaway">An app is portable when its code, settings and data each have one place to live.</p>
+    <p class="see">See: <a href="/docs/basecamp/">The Basecamp guide</a> · <a href="/direction/story/">The story</a> · <a href="/basecamp/">Basecamp</a></p>
+  </div>
+</section>
+
+<style>
+  .hero { padding: 4.5rem 0 1.5rem; }
+  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.03em; margin: .3em 0; }
+  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: 60ch; line-height: 1.6; }
+  .status { max-width: 60ch; margin: 1rem 0 0; padding: .6rem .9rem; border-left: 2px solid var(--color-primary); font-size: .95rem; line-height: 1.55; color: var(--ink); }
+
+  .block { padding: 1.5rem 0; }
+  .block.last { padding-bottom: 5rem; }
+  .section { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); font-weight: 600; margin: 0 0 .9rem; }
+  .body { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
+  .body + .takeaway, .takeaway + .see { margin-top: .6rem; }
+
+  .chapters { padding: 1.5rem 0; }
+  .arc { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+  .arc li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1.4rem 0; border-top: 1px solid var(--rule); }
+  .arc .n { font-size: .78rem; letter-spacing: .14em; color: var(--ink-mute); padding-top: .3rem; }
+  .arc h3 { font-size: 1.15rem; letter-spacing: -.01em; margin: 0 0 .4rem; }
+  .arc p { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
+  .arc p + p { margin-top: .45rem; }
+  .tag { font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; color: var(--ink-mute); border: 1px solid var(--rule); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; vertical-align: middle; }
+
+  .carry { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; max-width: 64ch; margin: .7rem 0 0; padding: .55rem .9rem; border-left: 2px solid var(--rule); font-size: .9rem; line-height: 1.5; }
+  .carry dt { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-mute); padding-top: .15rem; }
+  /* A package path is one unbreakable token wider than a phone. */
+  .carry dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+  .pairs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .6rem 1.4rem; max-width: 64ch; margin: 0; line-height: 1.55; }
+  .pairs dt { font-weight: 600; color: var(--ink); }
+  .pairs dd { margin: 0; color: var(--ink-soft); }
+  @media (max-width: 560px) {
+    .pairs { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
+    .pairs dd + dt { margin-top: .6rem; }
+  }
+
+  .takeaway { color: var(--ink); font-weight: 600; margin: 0; }
+  .see { font-size: .82rem; color: var(--ink-mute); margin: 0; }
+</style>

@@ -1,0 +1,62 @@
+services:
+  ghost:
+    image: ghost:5-alpine
+    environment:
+      url: "${url}"
+      database__client: "${database__client}"
+      database__connection__host: "${database__connection__host}"
+      database__connection__user: "${database__connection__user}"
+      database__connection__password: "${database__connection__password}"
+      database__connection__database: "${database__connection__database}"
+      mail__transport: "${mail__transport}"
+      mail__options__host: "${mail__options__host}"
+    volumes:
+      - data:/var/lib/ghost/content
+    deploy:
+      resources:
+        limits:
+          cpus: 0.5
+          memory: 512M
+volumes:
+  data: {}
+x-blueprint:
+  slug: ghost
+  name: Ghost
+  category: CMS
+  description: "Professional publishing platform. Blog, newsletter, membership."
+  version: 5.x
+  icon: 👻
+  port: 2368
+  healthCheck: /ghost/api/v4/admin/site/
+  notes: Requires a MySQL/MariaDB database. Deploy a database app first and fill in the connection details here.
+  links:
+    - label: Docs
+      url: https://ghost.org/docs/self-hosting
+  params:
+    - key: url
+      label: Public URL
+      hint: https://blog.acme.com
+      required: true
+    - key: database__client
+      label: DB client
+      default: mysql
+    - key: database__connection__host
+      label: DB host
+      required: true
+    - key: database__connection__user
+      label: DB user
+      default: ghost
+      required: true
+    - key: database__connection__password
+      label: DB password
+      required: true
+      secret: true
+    - key: database__connection__database
+      label: DB name
+      default: ghost_db
+      required: true
+    - key: mail__transport
+      label: Mail transport
+      default: SMTP
+    - key: mail__options__host
+      label: SMTP host

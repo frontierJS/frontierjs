@@ -1,0 +1,40 @@
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.48
+    environment:
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
+    volumes:
+      - data:/data
+    deploy:
+      resources:
+        limits:
+          cpus: 0.5
+          memory: 512M
+volumes:
+  data: {}
+x-blueprint:
+  slug: seaweedfs
+  name: SeaweedFS
+  category: Storage
+  description: S3-compatible object storage in one container.
+  version: "4.48"
+  icon: 🪣
+  port: 8333
+  healthCheck: /healthz
+  notes: "S3 API on port 8333, path-style. The image runs `weed mini`, which also starts an Admin UI on 23646 with no password, so never publish that port. Once 10 GiB are stored it reports anonymous usage to telemetry.seaweedfs.com."
+  links:
+    - label: Docs
+      url: https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API
+  params:
+    - key: AWS_ACCESS_KEY_ID
+      label: Access key
+      required: true
+      generate: randomHex
+      length: 32
+    - key: AWS_SECRET_ACCESS_KEY
+      label: Secret key
+      required: true
+      secret: true
+      generate: randomHex
+      length: 64

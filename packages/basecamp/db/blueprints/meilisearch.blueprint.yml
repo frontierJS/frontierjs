@@ -1,0 +1,39 @@
+services:
+  meilisearch:
+    image: getmeili/meilisearch:v1.6
+    environment:
+      MEILI_MASTER_KEY: "${MEILI_MASTER_KEY}"
+      MEILI_ENV: "${MEILI_ENV}"
+    volumes:
+      - data:/meili_data
+    deploy:
+      resources:
+        limits:
+          cpus: 0.5
+          memory: 512M
+volumes:
+  data: {}
+x-blueprint:
+  slug: meilisearch
+  name: Meilisearch
+  category: Search
+  description: "Fast, typo-tolerant, open-source search engine."
+  version: v1.6
+  icon: 🔍
+  port: 7700
+  healthCheck: /health
+  notes: The master key is used to generate API keys for your applications. Changing it invalidates all existing keys.
+  links:
+    - label: Docs
+      url: https://www.meilisearch.com/docs
+  params:
+    - key: MEILI_MASTER_KEY
+      label: Master key
+      hint: All API keys are derived from this. Keep it safe.
+      required: true
+      secret: true
+      generate: randomHex
+      length: 64
+    - key: MEILI_ENV
+      label: Environment
+      default: production

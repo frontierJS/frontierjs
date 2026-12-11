@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB}"
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+    volumes:
+      - data:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          cpus: 0.5
+          memory: 1024M
+volumes:
+  data: {}
+x-blueprint:
+  slug: postgres
+  name: PostgreSQL
+  category: Database
+  description: "The world's most advanced open source relational database."
+  version: "16"
+  icon: 🐘
+  appKind: database
+  port: 5432
+  notes: Accessible only on the private mesh network. Connect your apps using the service name as the host.
+  links:
+    - label: Docs
+      url: https://www.postgresql.org/docs/16/index.html
+  params:
+    - key: POSTGRES_DB
+      label: Database name
+      default: app_db
+      required: true
+    - key: POSTGRES_USER
+      label: Superuser
+      default: postgres
+      required: true
+    - key: POSTGRES_PASSWORD
+      label: Superuser password
+      required: true
+      secret: true
+      generate: randomHex
+      length: 32

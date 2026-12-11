@@ -237,8 +237,9 @@ render: static
         <h3>Offline-first, small, self-hosted</h3>
         <p class="text-sm text-muted">
           The same SQLite engine on both sides means the schema, the queries and the gates
-          come along. Local enforcement, a sync queue, and an app you can run as one
-          binary next to one file.
+          come along. Local enforcement, a sync queue, and an app you copy onto a
+          machine as one folder, with its data kept apart.
+          <a href="/direction/portable/">Taking an app with you</a>
         </p>
       </article>
       <article class="card stack">

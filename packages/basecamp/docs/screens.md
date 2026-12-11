@@ -1160,7 +1160,7 @@ refusal or a clock fifteen minutes out, and only the first is the credential.
 
 ### Seed rows followed the same day
 
-`db/blueprints.js` carries eight applications read out of the mock's own
+`db/blueprints/` (one `.blueprint.yml` each) carries eight applications read out of the mock's own
 `BLUEPRINTS` constant — 31 params, all three `ParamGenerator` values — plus a
 `HubConfig`, one completed `Backup`, 15 `RegistryImage` rows across the two
 workspaces and two `NotificationPreference` rows. Three of those are shaped by
