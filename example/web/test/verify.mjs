@@ -1091,8 +1091,11 @@ try {
     // true, about one run in three (FJS-632).
     //
     // The page draws the undecided state now, so this waits for the comparison
-    // to be DECIDED rather than for either half of it to arrive.
-    await waitFor(() => !document.querySelector('#sd-price-pending'));
+    // to be DECIDED rather than for either half of it to arrive. The tile is
+    // waited for too: until the subscription itself arrives the page draws
+    // neither it nor the pending marker, so "no marker" was true at once and
+    // the built preview, which loads later than dev, read a tile not yet drawn.
+    await waitFor(() => document.querySelector('#sd-sold-at') && !document.querySelector('#sd-price-pending'));
     return {
       alert:     !!document.querySelector('#sd-price-moved'),
       notTheNew: !document.querySelector('#sd-sold-at').textContent.includes('${repriceShown}'),
