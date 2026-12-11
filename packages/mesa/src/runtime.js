@@ -1133,8 +1133,19 @@ function _probed(site, name, fn) {
   }
 }
 
+// A write beneath a watched path fires every watch above it, so a binding
+// that names `page.params` re-runs when `page.params.id` changes: warning that
+// a helper's read of the child was missed sent people to fix a binding that
+// worked. Only an ancestor on the same store counts; a sibling or a child of
+// the read does not see every write the helper's read does.
+function _namedAbove(s, named) {
+  if (!named) return false
+  for (let n = s._watchNode?.parent; n; n = n.parent) if (n.sig && named.has(n.sig.read._src)) return true
+  return false
+}
+
 function _warnProbe(site, name, reads, named) {
-  const missed = [...reads].filter((s) => !s._arm && !named?.has(s))
+  const missed = [...reads].filter((s) => !s._arm && !named?.has(s) && !_namedAbove(s, named))
   if (!missed.length || _probeWarned.has(site)) return
   _probeWarned.add(site)
   const names = [...new Set(missed.map((s) => __dev._bySrc.get(s)?.name ?? s._watchPath).filter(Boolean))].map((n) => `'${n}'`)
@@ -5969,6 +5980,7 @@ export function watchPath(obj, path, label) {
     const [read, write] = createSignal(undefined, { equals: () => false })
     const fire = _devOn ? __dev._watch(read, write, label ? (path ? `${label}.${path}` : label) : path) : () => write(undefined)
     node.sig = { read, fire, tuple: [read, fire] }
+    if (_devOn) read._src._watchNode = node
     _watchRefreshCover(node)
     node.root.arm?.[1](undefined)
   }

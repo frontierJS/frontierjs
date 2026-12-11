@@ -963,6 +963,46 @@ describe('an imported helper’s unnamed signal read is warned in dev (step 2.2,
     } finally { spy.mockRestore() }
   })
 
+  // A store with `a`, `a.b`, `x` and `y` declared, as other components' `$:` would.
+  const watched = async (markup, helpers) => {
+    const store = runtime.watchProxy({ a: { b: 1, c: 1 }, x: 1, y: 1 })
+    for (const path of ['a', 'a.b', 'x', 'y']) runtime.watchPath(store, path, 'store')
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const fns = helpers(store)
+      const host = await devMount(`<script>\nimport { store, ${Object.keys(fns).join(', ')} } from './store.js'\n</script>\n${markup}`, { store, ...fns })
+      await settle()
+      const warned = spy.mock.calls.map((c) => c[0]).filter((m) => typeof m === 'string' && m.includes("a function's body is not tracked"))
+      return { host, store, warned }
+    } finally { spy.mockRestore() }
+  }
+
+  it('is silent when the binding names an ancestor of the watched path the helper reads, which every write beneath fires', async () => {
+    const { host, store, warned } = await watched('<p>{peek(store.a)}</p>', () => ({ peek: (o) => o.b }))
+    expect(warned).toEqual([])
+    expect(text(host, 'p')).toBe('1')
+    store.a.b = 2
+    await settle()
+    expect(text(host, 'p')).toBe('2')
+  })
+
+  it('names a sibling path the helper reads, which the binding\'s own watch does not see', async () => {
+    const { warned } = await watched('<p>{other(store.x)}</p>', (store) => ({ other: (v) => v + store.y }))
+    expect(warned).toEqual([`[Mesa] {other(store.x)} will not re-run when 'store.y' changes: the imported 'other' read it, and a function's body is not tracked. Pass it to 'other' as an argument, or name it in the expression.`])
+  })
+
+  it('is silent on a parent the helper reads when the binding names the child, since reaching the child reads every segment above it', async () => {
+    const { host, store, warned } = await watched('<p>{sum(store.a.b)}</p>', (store) => ({ sum: (v) => v + store.a.c }))
+    expect(warned).toEqual([])
+    expect(text(host, 'p')).toBe('2')
+    store.a = { b: 1, c: 5 }
+    await settle()
+    expect(text(host, 'p')).toBe('6')
+    store.a.c = 9
+    await settle()
+    expect(text(host, 'p')).toBe('10')
+  })
+
   it('leaves a local helper to the compile-time warning, so it is not warned twice', async () => {
     expect(await warnings('<p>{label()}</p>', `const label = () => 'n=' + y`)).toEqual([])
   })
