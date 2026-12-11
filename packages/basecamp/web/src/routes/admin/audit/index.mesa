@@ -25,8 +25,6 @@ title: Audit trail
   import Input  from '@frontierjs/ui/components/forms/Input.mesa'
   import Table  from '@frontierjs/ui/components/display/Table.mesa'
 
-  $: session.workspaceId
-
   let growing = false
   let filter  = ''
 

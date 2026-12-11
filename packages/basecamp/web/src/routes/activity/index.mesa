@@ -37,8 +37,6 @@ title: Activity
   import Pill       from '@frontierjs/ui/components/display/Pill.mesa'
   import Table      from '@frontierjs/ui/components/display/Table.mesa'
 
-  $: session.workspaceId
-
   let rows    = []
   let people  = {}
   let error   = null

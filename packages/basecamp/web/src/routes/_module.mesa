@@ -267,7 +267,7 @@ siteName: Basecamp
          title={rail ? group.label : null}
       ><NavIcon name={group.icon} /><span class="navlink-text">{group.label}</span></a>
     {:else}
-    <details class="nav-group" open={group.open || group.entries.some(current) ? true : null}>
+    <details class="nav-group" open={group.open || (page.route, group.entries.some(current)) ? true : null}>
       <summary class="navlist-label" title={rail ? group.label : null}>
         <NavIcon name={group.icon} /><span class="navlink-text">{group.label}</span>
       </summary>

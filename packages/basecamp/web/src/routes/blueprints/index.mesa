@@ -53,9 +53,6 @@ title: Blueprints
   import Table      from '@frontierjs/ui/components/display/Table.mesa'
 
   $: session.user
-  // Watched for the Deploy button alone; nothing on this screen reloads when
-  // it moves (see the header).
-  $: session.workspaceId
 
   let rows       = []
   let categories = []

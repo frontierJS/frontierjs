@@ -38,8 +38,6 @@ title: Dashboard
   import NoRecord from '../../../components/NoRecord.mesa'
   import { offerUndo } from '../../../resources/Trash.mesa'
 
-  $: page.params
-
   let board     = null
   let kinds     = []
   let sources   = []          // what a counter may count

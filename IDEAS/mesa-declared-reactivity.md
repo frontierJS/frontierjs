@@ -215,6 +215,19 @@ Done when: Phase 0's diff is empty and `fli done` is clear.
     change. Its 12 `prefs.currency` watches are deleted and `MoneyCell.mesa`
     and `lib/money.js` say a change applies on the next screen. Left: the
     audit's 147 bare `$:` lines outside `example`, a separate run.
+  - 2026-12-10: basecamp's 69 bare lines (regex
+    `^\s*\$:\s*\(?[\w$]+\.[\w$.]+(\s*,\s*[\w$]+\.[\w$.]+)*\)?\s*$`): 39 dead,
+    deleted, each path already watched by a `$: path, () => …` handler in the
+    same file and read nowhere else but imperative code; 30 kept as the watch
+    a direct read needs, since a `$: x = store.y` derivation is no watch and a
+    local `let`'s member write is heard only through one (probed: `{d}` stale
+    without the bare line, live with it); no line was a cover alone. One stale
+    call was found under a kept line: `_module.mesa`'s nav group
+    `open={… group.entries.some(current) …}` passes `current` by value, so it
+    stopped following navigation; it now leads with `page.route` (mounted
+    against sierra's router: open stayed `false` on navigating into the group
+    before, `true` after). Left: 45 outside basecamp and `example` — workbench
+    17, orion 9, sierra 7, ui 7, website 1, haven 2, and 2 in a mesa test fixture.
 - [ ] 4.4 Haven's `here.get()` (Booth, Scene) as values in the script — `me`, `them`,
   `alone` — and the other `presence()` callers (workbench `chat-commands.js`,
   sierra `router/signals.js`, two sierra tests)

@@ -22,8 +22,6 @@
 
   export let always = false
 
-  $: session.workspaceId
-
   let state = null
   let error = null
 

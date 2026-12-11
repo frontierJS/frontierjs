@@ -60,8 +60,6 @@ title: App
   import { offerUndo } from '../../../resources/Trash.mesa'
   import AppEnvironments from '../../../components/AppEnvironments.mesa'
 
-  $: page.params
-
   let app       = null
   let error     = null
   let loadError = null

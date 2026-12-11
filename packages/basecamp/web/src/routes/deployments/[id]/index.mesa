@@ -13,7 +13,6 @@ title: Deployment
   import NoRecord from '../../../components/NoRecord.mesa'
   import RemindMe from '../../../components/RemindMe.mesa'
 
-  $: page.params
   $: status.connected
   $: session.level
 

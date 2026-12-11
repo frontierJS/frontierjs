@@ -33,8 +33,6 @@ title: Disk cleanup
   import { toasts } from '@frontierjs/ui/stores/toastStore'
   import Table from '@frontierjs/ui/components/display/Table.mesa'
 
-  $: session.workspaceId
-
   let targets = []          // the vocabulary, as the service declares it
   let picked  = []          // the target names currently ticked
   let usage   = null
