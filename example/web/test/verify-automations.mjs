@@ -472,7 +472,9 @@ try {
 
   // ─── activation ───────────────────────────────────────────────────────────
 
-  t('admin.activateIsOfferedAtFive', await waitFor('#flow-activate', 4000), true)
+  // The save above still holds the row busy when its version lands, and a
+  // click on a disabled button is dropped without a word.
+  t('admin.activateIsOfferedAtFive', await waitFor('#flow-activate:not([disabled])', 4000), true)
   await click('#flow-activate')
   t('admin.theFlowIsActive', await until(`document.querySelector('#flow-status')?.getAttribute('data-status') === 'active'`), true)
   t('admin.andActivateIsNoLongerOffered', await until(`!document.querySelector('#flow-activate')`, 4000), true)
