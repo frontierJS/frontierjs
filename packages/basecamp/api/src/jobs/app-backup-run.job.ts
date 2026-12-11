@@ -40,7 +40,7 @@ import { resolveExecutor, isExecutor }               from '../providers/executor
 import type { Executor }                             from '../providers/executor.ts'
 import { createSecretResolver, secretRef }           from '../core/credentials.ts'
 import { keyUnder }                                  from '../providers/storage/index.ts'
-import { objectPath, presign }                       from '../providers/storage/s3.ts'
+import { objectPath, presign }                       from '@frontierjs/conduit-s3'
 import { refuseHubVolume }                           from '../domain/host/host-machine.ts'
 import type { App }                                  from '@frontierjs/junction'
 import type { App as AppRow, AppBackup, BackupDestination, BackupKind } from '#db/schema.d.ts'

@@ -204,17 +204,20 @@ api/src/  app.ts (builds the app, never starts it) · services/ ·
           a key. compute/, edge/ and source/ are the vendors held as a workspace
           ACCOUNT — a `providerKey` Secret that compute/accounts.ts registers
           as `provider:<kind>:<secretId>` through `accountConnectorFor`
-          (`FJS-D558`); a *-sink.ts beside each connector is its stand-in.
+          (`FJS-D558`). Each connector is basecamp's policy over a conduit
+          package, whose sink is its stand-in: compute/digitalocean.ts and
+          compute/hetzner.ts over `@frontierjs/conduit-digitalocean` and
+          `@frontierjs/conduit-hetzner`, edge/cloudflare.ts and
+          platform/cloudflare.ts over `@frontierjs/conduit-cloudflare`.
           source/github.ts writes an App's deploy key and push hook to its
           repository with a fine-grained token (`FJS-D1571`), each write
           repeatable, and reads its Dockerfile (`FJS-D1573`) — the token is
           used at connect and at that read, never at a push.
           storage/ is a bucket held as a workspace `BackupDestination` row —
-          s3.ts is basecamp's own lift of conduit-s3 over toolbelt's sigv4
-          (`FJS-D1490`, no `link:` on the sibling repo survives the image
-          build), index.ts registers each row as `storage:s3:<id>` on
-          write and at boot, a credential ref and never a key, and s3-sink.ts
-          is the connector's SigV4-verifying stand-in lifted the same way
+          the dialect is `@frontierjs/conduit-s3` (`FJS-D2429`), and
+          index.ts registers each row as `storage:s3:<id>` on
+          write and at boot, a credential ref and never a key; the
+          connector's sink is the SigV4-verifying stand-in the tests use.
           edge/ writes only records it MARKED, and the connector is where an
           unmarked set is refused (`FJS-D560`, `FJS-D562`), so no caller can
           skip the check by forgetting it

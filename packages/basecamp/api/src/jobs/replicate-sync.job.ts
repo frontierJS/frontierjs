@@ -54,7 +54,7 @@ import { executorOn, isExecutor }            from '../providers/executor.ts'
 import { createSecretResolver, secretRef }   from '../core/credentials.ts'
 import { hubReplicaKey, keyUnder, sendFor }  from '../providers/storage/index.ts'
 import { hubInstallId }                      from '../domain/backup/backup-archives.ts'
-import { splitCredential, listObjects }      from '../providers/storage/s3.ts'
+import { splitCredential, listObjects }      from '@frontierjs/conduit-s3'
 import { hostServer, hubApp }                from '../domain/host/host-machine.ts'
 import type { App }                          from '@frontierjs/junction'
 

@@ -35,6 +35,16 @@ CI runs the same engine.
 
 ## Naming & vocabulary
 
+### <a id="fjs-d2517"></a>2026-12-10 · `FJS-D2517` — One shared export name is one job in each, kept: `deleteRecords` in `@frontierjs/conduit-cloudflare` beside `@frontierjs/conduit-airtable`; and conduit-cloudflare covers the vendor, Workers reads beside DNS
+
+The `FJS-D2278` ratchet refused the name when `FJS-D2429`'s swap lifted basecamp's guarded DNS delete into conduit-cloudflare. Each package uses its vendor's own word: Cloudflare's family is `records`, `setRecords`, `deleteRecords`, Airtable's `listRecords`, `createRecords`, `updateRecords`, `deleteRecords`. The job is the same in both, delete this connector's records, and a caller imports each package under a namespace, so a reader never meets two meanings. Renaming Cloudflare's would have broken its family; not exporting it would have moved the ownership guard's matching back into basecamp.
+
+The same swap moved the Workers reads (`verifyWorkers`, `accounts`, `workers`, `workerVersions`, `workerDeployments`) out of basecamp's `platform/cloudflare.ts` into the connector, which was DNS only. They share its envelope and pagination, and endpoints and field mappings are vendor dialect, which the amendment to `FJS-D2429` puts in the connector; exporting a generic `walk` instead would have collided with sierra's. Both picked by the owner in session, as recommended.
+
+### <a id="fjs-d2515"></a>2026-12-10 · `FJS-D2515` — Five shared export names are the compute connectors' contract, kept: `backups`, `powerOff`, `setBackups`, `sshKey` and `unheldBackups` in `@frontierjs/conduit-digitalocean` beside `@frontierjs/conduit-hetzner`
+
+The `FJS-D2278` ratchet refused them when `FJS-D2429`'s swap lifted basecamp's compute dialect into the two connectors. Each name is one method of basecamp's `ComputeConnector`, both adapters call the two packages in the same shape, and the pair already shares `catalog`, `machine`, `create`, `destroy`, `list` and `verify` the same way, so a reader never meets two meanings. Prefixing Hetzner's copies was the alternative, and would have given one contract two spellings. Picked by the owner in session, as recommended.
+
 ### <a id="fjs-d2497"></a>2026-12-06 · `FJS-D2497` — Q15 — The parked drivers in the catalog's `database` row — Keep both values and label each one parked (`FJS-D936`) wherever the catalog prints them, so `explain` and the editor steer a new schema to sqlite. `example/db/schema.lite` still declares `driver trail` until `FJS-2912` gives a fleet-wide SQLite trail a spelling; C keeps the catalog agreeing with it.
 
 Asked in [`IDEAS/vocabulary-ledger.md`](IDEAS/vocabulary-ledger.md) § Open questions. **C** was picked over **A** (drop them from the values list, so the catalog offers only what an app may declare), **B** (keep the list a mirror of what the parser accepts).
@@ -10596,7 +10606,7 @@ How it holds, settled when the hearing found the first wording never fired:
 
 What fails when it stops: `verify:hub-restore` asserts that a delete inside N days comes back kept, against an Object Lock bucket in its container. N above the cron interval and at most the remote age retention is the operator's, said in `packages/basecamp/docs/backups.md` and not checked. Error codes per vendor, and whether R2 answers the lock read, are unprobed. DigitalOcean Spaces is unchecked. Built under `FJS-3913`.
 
-*Lives in:* `packages/basecamp/docs/backups.md`, `api/src/providers/storage/s3.ts`, `api/src/domain/backup/backup-archives.ts`, `api/src/services/backup-destinations/backup-destinations.service.ts`, `api/src/domain/host/posture.ts`.
+*Lives in:* `packages/basecamp/docs/backups.md`, `packages/conduits/conduit-s3/src/index.ts`, `api/src/domain/backup/backup-archives.ts`, `api/src/services/backup-destinations/backup-destinations.service.ts`, `api/src/domain/host/posture.ts`.
 
 ### <a id="fjs-d1054"></a>2026-11-02 · `FJS-D1054` — How does a `read: true` custom method make the one write it owns — Portal re-scopes for that one write: `spend` calls `$.db.$setAuth(<the request's claims>)` and creates the Pass through the result, a walk past the guard that `FJS-D581` already calls the author's explicit choice. No framework change, and the schema's create policy still decides forged against valid; a later guard that covers the claimed client breaks it again.
 
@@ -24291,6 +24301,8 @@ Supersedes `FJS-D1490`'s C. The proof is each dialect's existing sink-driven tes
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (yes, S3 first: lift the S3 extras into conduit-s3 and swap its import, then the three compute and edge connectors one at a time), **C** (keep `FJS-D1490`'s C: basecamp keeps its copies. Cost: two copies of each dialect drift with nothing failing).
 
 Against the recommendation (**A**): the owner's pick: one change and one image build prove every swap, rather than four sittings each re-proving the build.
+
+**Amended 2026-12-09** (owner, in session, while the swap was being built): four answers for how basecamp meets a compute connector, DigitalOcean first and Hetzner the same way. **The connector’s sentence is the only one** — a failure reads `DigitalOcean: auth_failed (forbidden) — …; the token needs the droplet:update scope`, basecamp’s tests move to that spelling, and its adapter does not re-wrap (Invariant 4); no `action` is added to the failure. **A size the vendor lists with no price is sold nowhere**, never priced 0. **The connector’s `Size` carries `arch`** — DigitalOcean states `x86`, Hetzner reads it from the vendor row, and an unknown architecture is refused, not defaulted. **`RESERVED_EGRESS` is exported from conduit-digitalocean**, with a drive row that syntax-checks it; whether to use it stays basecamp’s.
 
 ### <a id="fjs-d2424"></a>2026-11-28 · `FJS-D2424` — Q2. Who owns the things on the shelf — **Recommend.** Both the group and members. That is the open ground: only ToolPool.Garden does both today, and it has no queue or due dates.
 

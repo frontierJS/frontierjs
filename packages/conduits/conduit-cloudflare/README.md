@@ -1,21 +1,25 @@
 # @frontierjs/conduit-cloudflare
 
-Cloudflare over `@frontierjs/conduit`: DNS (zones, records, and one
-all-or-nothing batch) and a pasted token checked against one account. Extracted from
-`frontierjs/packages/basecamp/api/src/providers/edge/cloudflare.ts` and
-`cloudflare-sink.ts` at commit `6ad199f2`. Basecamp keeps its copy, the mark
-(`basecamp:domain:<id>`) and the `IEdge` interface; here the ownership test is
-an `owns(record)` predicate the app passes. Purge cache is not here.
+Cloudflare over `@frontierjs/conduit`: DNS zones and records with one
+all-or-nothing batch, a zone's Configuration Rules, the Workers an account
+runs, and a pasted token checked against one account. Basecamp's
+`providers/edge/cloudflare.ts` and `platform/cloudflare.ts` are adapters over
+it (`FJS-D2429`). What an app keeps is its MARK in a record's `comment`
+(basecamp's is `basecamp:domain:<id>`); here the ownership test is an
+`owns(record)` predicate the app passes. Purge cache is not here.
 
 ## What it covers
 
 | Piece | Where |
 | --- | --- |
 | target builder | `cloudflareTarget({ accountId, ref, address? })` — one target per account, bearer |
-| calls | `verify`, `account`, `tokenStatus`, `checkToken`, `zones`, `zone`, `records` (paged by `total_pages`, capped), `batch`, `setRecords(send, zoneId, wanted, owns)` |
-| error mapping | `envelope` validator (a 200 with `success: false` is `invalid_response`) + `translate` |
-| sink | `sink.ts`, the basecamp stand-in plus chaos |
-| drive | `bun run drive` — 23 rows, sink only |
+| DNS | `verify`, `zones`, `zone` (with its `account`), `records` (paged by `total_pages`, capped), `batch`, `setRecords(send, zoneId, wanted, owns)`, `deleteRecords(send, zoneId, refs, owns)` |
+| Configuration Rules | `strictOrigin(send, zoneId, host, description)` — origin SSL strict for one host, kept last in `http_config_settings` |
+| Workers | `verifyWorkers`, `accounts`, `workers`, `workerVersions`, `workerDeployments` |
+| token check | `account`, `tokenStatus`, `checkToken` — below |
+| error mapping | `envelope` validator + `translate`; the envelope is read again after the call, so a send that drops `validate` still refuses a 200 with `success: false` |
+| sink | `sink.ts` — `CF_SINK_PORT=8127 bun sink.ts`; zones, records, batch, rulesets, accounts, Workers, token verify, chaos |
+| drive | `bun run drive` — 35 rows, sink only |
 
 ## Checking a token against an account
 
@@ -51,7 +55,8 @@ user endpoint; `null` is a 4xx).
 ### Sink tokens, for an app's tests
 
 Register a target whose credential is the token, with `address` at the sink's
-`url`; `sink.ts` exports the tokens and `ACCOUNT_ID` / `ACCOUNT_NAME`.
+`url`; `sink.ts` exports the tokens and `ACCOUNT_ID` / `ACCOUNT_NAME`, the one
+account every sink zone and Worker is in.
 
 | Case | Bearer | Account id |
 | --- | --- | --- |
@@ -63,12 +68,16 @@ Register a target whose credential is the token, with `address` at the sink's
 
 ## Errors
 
+One sentence, `Cloudflare: <kind> (<code>) — <message>`, with `; the token
+needs <grant>` where the call knows which grant a 403 lacks. An app does not
+re-wrap it.
+
 | vendor | HTTP | conduit kind | `CfFailure.kind` | retryable |
 | --- | --- | --- | --- | --- |
 | `success: false` | **200** | `invalid_response` (via `validate`) | `refused`, code + message | no |
 | `81053` CNAME beside A | 400 | `client_error` | `conflict` | no |
-| `81044`, `7003` | 400/404 | `client_error` | `missing` | no |
-| `10000` auth | 403 | `auth_failed` | `forbidden` | no |
+| `81044`, `7003`, `10007` | 400/404 | `client_error` | `missing` | no |
+| `10000` auth, `9109` account read | 403 | `auth_failed` | `auth_failed`, `scope` on a Configuration Rule call | no |
 | 429 (1,200 / 5 min) | 429 | `rate_limited` | `rate_limited` | GET yes; batch by the caller |
 | 5xx | 5xx | `server_error` | `server_error` | GET yes; batch no |
 

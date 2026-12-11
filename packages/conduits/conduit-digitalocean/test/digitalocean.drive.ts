@@ -8,7 +8,8 @@
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
 import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startDoSink } from '../sink.ts'
-import { digitaloceanTarget, bindSend, catalog, machine, create, destroy, list, verify, DigitalOceanError } from '../src/index.ts'
+import { digitaloceanTarget, bindSend, catalog, machine, create, destroy, list, verify, DigitalOceanError,
+  powerOff, addTags, sshKey, backups, setBackups, reservedIps, reservedIp, reserveIp, assignIp, releaseIp, toSize, RESERVED_EGRESS } from '../src/index.ts'
 
 const { got, t } = results()
 const sink = startDoSink(), ctl = control(sink.url)
@@ -65,6 +66,52 @@ try {
   await Bun.sleep(150)
   const booted = await machine(sendSlow, late.providerServerId)
   t('sink.tokenAndBootDelay', { tokenOption: await verify(sendSlow), defaultTokenRefused: !(await verify(bindSend(conduit, 'provider:digitalocean:slowDefault'))), atCreate, afterBoot: booted?.status, ip: booted?.ipAddress })
+
+  // Lifted from basecamp's copy (FJS-D2429): each call below is one it made.
+  sink.reset()
+  const pub = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsink'
+  const fp = await sshKey(send, { name: 'hub', publicKey: `${pub} hub@one` })
+  const again = await sshKey(send, { name: 'hub', publicKey: `${pub} other-comment` })
+  t('sshKey.addedOnceThenFoundByBody', { fp, again, posts: (await seen()).requests.filter(r => r.method === 'POST' && r.path === '/v2/account/keys').length })
+
+  const keyed = await create(send, { ...spec, sshKeys: [fp], backups: { plan: 'weekly', hour: 4, weekday: 'MON' } })
+  const wire = sink.created.at(-1)!
+  t('create.keysAndBackupPolicyCrossTheWire', { ssh_keys: wire.ssh_keys, backups: wire.backups, backup_policy: wire.backup_policy, createdAt: typeof (await machine(send, keyed.providerServerId))?.createdAt, seedCreatedAt: (await machine(send, '901'))?.createdAt })
+
+  const off = await backups(send, '901')
+  const enabled = await setBackups(send, '901', { plan: 'daily', hour: 20 })
+  const on = await backups(send, '901')
+  t('backups.enableTakesOneAndReadsBack', { before: off?.enabled, enabled, after: on?.enabled, plan: on?.plan, hour: on?.hour, retentionDays: on?.retentionDays, taken: on?.taken.length, sameAgain: await setBackups(send, '901', { plan: 'daily', hour: 20 }), gone: await backups(send, '424242') })
+
+  sink.holdBackups()
+  await setBackups(send, '901', { plan: 'weekly', hour: 8, weekday: 'SUN' })
+  const held = await backups(send, '901'); sink.settleBackups(); const settled = await backups(send, '901')
+  sink.holdBackups(false)
+  t('backups.heldChangeIsPendingUntilSettled', { pending: held?.pending, heldPlan: held?.plan, settledPending: settled?.pending, settledPlan: settled?.plan, weekday: settled?.weekday })
+
+  t('backups.unheldPolicyRefusedBeforeSending', { ...(await failure(() => setBackups(send, '901', { plan: 'daily', hour: 3 }))), message: await setBackups(send, '901', { plan: 'daily', hour: 3 }).catch(e => (e as Error).message.includes('0, 4, 8, 12, 16, 20')) })
+
+  sink.refuseScope('image:read')
+  const denied = await backups(send, '901').catch(e => e as DigitalOceanError)
+  sink.refuseScope(null)
+  t('backups.403NamesTheScope', { kind: (denied as DigitalOceanError).failure?.kind, scope: (denied as DigitalOceanError).failure?.scope, said: String((denied as Error).message).endsWith('the token needs the image:read scope') })
+
+  t('powerOff.offThen404IsFalse', { asked: await powerOff(send, keyed.providerServerId), status: (await machine(send, keyed.providerServerId))?.status, gone: await powerOff(send, '424242') })
+
+  await addTags(send, '901', ['fleet:host', 'fleet:host'])
+  t('addTags.makesTheTagThenTags', { found: (await list(send, { tag: 'fleet:host' })).map(m => m.providerServerId) })
+
+  const ip = await reserveIp(send, 'nyc3')
+  await assignIp(send, ip.ip, '901')
+  const assigned = await reservedIp(send, ip.ip)
+  const acrossRegions = await failure(async () => { const f = await reserveIp(send, 'fra1'); await assignIp(send, f.ip, '901') })
+  await releaseIp(send, ip.ip)
+  t('reservedIp.reserveAssignRelease', { fresh: ip.machineId, assigned: assigned?.machineId, region: assigned?.region, acrossRegions: acrossRegions?.kind, listed: (await reservedIps(send)).length, released: await reservedIp(send, ip.ip), releaseTwice: await releaseIp(send, ip.ip) })
+  const unpriced = toSize({ slug: 's-free', vcpus: 1, memory: 512, disk: 10, regions: ['nyc3', 'fra1'] })
+  t('catalog.unpricedSizeIsSoldNowhere', { regions: Object.keys(unpriced.prices), zeroPrice: toSize({ slug: 's-zero', price_monthly: 0, regions: ['nyc3'] }).prices.nyc3 })
+  t('catalog.sizeArchIsX86', { arches: [...new Set((await catalog(send)).sizes.map(s => s.arch))] })
+  const shN = Bun.spawnSync(['sh', '-n'], { stdin: new TextEncoder().encode(RESERVED_EGRESS) })
+  t('reservedEgress.parsesAndReadsMetadata', { sh: shN.exitCode, stderr: shN.stderr.toString(), metadata: RESERVED_EGRESS.includes('md=http://169.254.169.254/metadata/v1'), anchor: RESERVED_EGRESS.includes('interfaces/public/0/anchor_ipv4/address') })
 } catch (e) { console.error('\nThe drive threw:', (e as Error).stack); got.__threw = String((e as Error).message) }
 finally { sink.stop(); slow.stop(); await conduit.destroy() }
 
@@ -82,4 +129,16 @@ process.exit(report(got, {
   'rateLimited.createHandedToCaller':  { kind: 'rate_limited', id: 'too_many_requests', retryable: true, retryAfterMs: 1000, reset: 'number' },
   'sink.resetEmptiesToTheSeed':        { createdBefore: 1, createdAfter: 0, fleet: 1, nextId: '1000', handleSaw: '#cloud-config' },
   'sink.tokenAndBootDelay':            { tokenOption: true, defaultTokenRefused: true, atCreate: 'starting', afterBoot: 'running', ip: '203.0.113.100' },
+  'sshKey.addedOnceThenFoundByBody':   { fp: 'sink:fp:1000', again: 'sink:fp:1000', posts: 1 },
+  'create.keysAndBackupPolicyCrossTheWire': { ssh_keys: ['sink:fp:1000'], backups: true, backup_policy: { plan: 'weekly', hour: 4, weekday: 'MON' }, createdAt: 'string', seedCreatedAt: '2026-01-05T12:00:00Z' },
+  'backups.enableTakesOneAndReadsBack': { before: false, enabled: true, after: true, plan: 'daily', hour: 20, retentionDays: 7, taken: 1, sameAgain: true, gone: null },
+  'backups.heldChangeIsPendingUntilSettled': { pending: true, heldPlan: 'daily', settledPending: false, settledPlan: 'weekly', weekday: 'SUN' },
+  'backups.unheldPolicyRefusedBeforeSending': { kind: 'refused', retryable: false, reset: 'undefined', message: true },
+  'backups.403NamesTheScope':          { kind: 'auth_failed', scope: 'image:read', said: true },
+  'powerOff.offThen404IsFalse':        { asked: true, status: 'off', gone: false },
+  'addTags.makesTheTagThenTags':       { found: ['901'] },
+  'catalog.unpricedSizeIsSoldNowhere': { regions: [], zeroPrice: 0 },
+  'catalog.sizeArchIsX86':             { arches: ['x86'] },
+  'reservedEgress.parsesAndReadsMetadata': { sh: 0, stderr: '', metadata: true, anchor: true },
+  'reservedIp.reserveAssignRelease':   { fresh: null, assigned: '901', region: 'nyc3', acrossRegions: 'refused', listed: 1, released: null, releaseTwice: undefined },
 }))

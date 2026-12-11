@@ -41,7 +41,7 @@
   export let close   = () => {}
 
   // Cloudflare refuses `proxied` on the rest; the edge connector's list
-  // (`PROXIABLE` in `basecamp/api/src/providers/edge/cloudflare.ts`).
+  // (`PROXIABLE` in `conduits/conduit-cloudflare/src/index.ts`).
   const PROXIABLE = new Set(['A', 'AAAA', 'CNAME'])
   // SRV and CAA are written as `data`, which Cloudflare renders into `content`.
   const FIELDS = {

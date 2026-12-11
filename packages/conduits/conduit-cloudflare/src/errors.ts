@@ -11,9 +11,11 @@
 import type { ConduitError, ResponseValidator } from '@frontierjs/conduit'
 import type { CfEnvelope } from './types.ts'
 
-export type CfFailureKind = 'refused' | 'conflict' | 'forbidden' | 'missing' | ConduitError['kind']
+export type CfFailureKind = 'refused' | 'conflict' | 'missing' | ConduitError['kind']
 
-export interface CfFailure { kind: CfFailureKind; code?: number; message: string; retryable: boolean; retryAfterMs?: number }
+export interface CfFailure { kind: CfFailureKind; code?: number; message: string; retryable: boolean; retryAfterMs?: number
+  /** A 403 where the call knows the grant: Cloudflare answers *Authentication error* for every missing permission, which names none. */
+  scope?: string }
 
 export const envelope: ResponseValidator<CfEnvelope> = {
   validate(data) {
@@ -32,11 +34,10 @@ const first = (raw: unknown): { code: number; message: string } | undefined => {
 export const CONFLICT_CODES = new Set([81053, 81057, 81058])
 export const MISSING_CODES  = new Set([81044, 7003])
 
-export function translate(error: ConduitError, status?: number): CfFailure {
+export function translate(error: ConduitError, status?: number, scope?: string): CfFailure {
   const e = first(error.raw)
   const base: CfFailure = { kind: error.kind, message: e?.message ?? error.message, retryable: error.retryable,
-    ...(e ? { code: e.code } : {}), ...(error.retry_after_ms !== undefined ? { retryAfterMs: error.retry_after_ms } : {}) }
-  if (error.kind === 'auth_failed' && status === 403) return { ...base, kind: 'forbidden' }
+    ...(e ? { code: e.code } : {}), ...(error.retry_after_ms !== undefined ? { retryAfterMs: error.retry_after_ms } : {}), ...(status === 403 && scope ? { scope } : {}) }
   if (error.kind !== 'client_error' && error.kind !== 'invalid_response') return base
   if (e && CONFLICT_CODES.has(e.code)) return { ...base, kind: 'conflict', retryable: false }
   if (e && MISSING_CODES.has(e.code))  return { ...base, kind: 'missing', retryable: false }

@@ -11,7 +11,11 @@
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
 import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
 import { startS3Sink } from '../sink.ts'
-import { s3Target, s3Signer, S3_SIGNER, bindSend, putObject, getObject, headObject, deleteObject, listObjects, presign, objectPath } from '../src/index.ts'
+import { s3Target, s3Signer, S3_SIGNER, bindSend, putObject, getObject, headObject, deleteObject, listObjects, presign, objectPath,
+  contentMd5, fileMd5, parseListing, getObjectLock, listObjectVersions, deleteEveryVersion } from '../src/index.ts'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const { got, t } = results()
 const sink = startS3Sink()
@@ -79,6 +83,18 @@ async function protocolRows(prefix: string, address: string, region: string, cre
   for (const name of listed) await deleteObject(send, bucket, name)
   t(`${prefix}.listPagesInByteOrder`, { pages, sizes })
 
+  // A delimiter folds a directory's keys into one prefix, and a listing
+  // fetched over a presigned URL reads the same through `parseListing`.
+  const tree = ['tree/top.bin', 'tree/a/1.bin', 'tree/a/2.bin', 'tree/b/1.bin'].map(n => k(`drive/${n}`))
+  for (const name of tree) await putObject(send, bucket, name, bytes)
+  const folded = await listObjects(send, bucket, { prefix: k('drive/tree/'), delimiter: '/' })
+  const listUrl = await presign({ url: `${address}/${encodeURIComponent(bucket)}?list-type=2&delimiter=%2F&prefix=${encodeURIComponent(k('drive/tree/'))}`, credential, region, expiresIn: 60 })
+  const viaUrl = parseListing(await (await fetch(listUrl)).text())
+  for (const name of tree) await deleteObject(send, bucket, name)
+  const strip = (s: string) => s.slice(k('drive/tree/').length)
+  t(`${prefix}.delimiterFoldsPrefixes`, { objects: folded.objects?.map(o => strip(o.key)), prefixes: folded.prefixes?.map(strip) })
+  t(`${prefix}.presignedListingParses`, { objects: viaUrl.objects.map(o => strip(o.key)), prefixes: viaUrl.prefixes.map(strip), nextToken: viaUrl.nextToken })
+
   const wrong = createConduit({ credentials: createStaticResolver({ S3: `${credential.split(':')[0]}:wrong` }), signers: { [S3_SIGNER]: s3Signer } })
   await wrong.register(s3Target({ address, region, ref: 'S3', id: 'provider:s3:wrong' }))
   // A GET, because a HEAD answers no body and so no <Code> — on real S3 too.
@@ -111,6 +127,13 @@ try {
   const send = bindSend(conduit, `provider:s3:${sink.region}`)
   const seen = () => ctl.seen() as unknown as Promise<{ requests: unknown[] }>
 
+  // The empty string's MD5 is the RFC 1321 vector; a file hashes as its bytes do.
+  const dir = mkdtempSync(join(tmpdir(), 's3-drive-'))
+  const file = join(dir, 'archive.bin'), big = new Uint8Array(200_000).map((_, i) => i % 251)
+  writeFileSync(file, big)
+  t('md5.bytesAndFileAgree', { empty: contentMd5(new Uint8Array()), file: await fileMd5(file) === contentMd5(big) })
+  rmSync(dir, { recursive: true })
+
   const denied = await putObject(send, 'bucket', 'private/x', 'no')
   t('chaos.policyRefusalIsForbidden', { kind: denied.error?.kind, code: denied.error?.code })
 
@@ -126,6 +149,42 @@ try {
   await ctl.reset(); await ctl.arm({ skew: 1200 })
   const skewed = await getObject(send, 'bucket', 'drive/slow')
   t('chaos.movedClockIsSkewNotRetried', { kind: skewed.error?.kind, code: skewed.error?.code, attempts: (await seen()).requests.length })
+  await ctl.reset()
+
+  // ── Object Lock and versions, sink only: a fixture bucket is neither ───
+  const noLock = await getObjectLock(send, 'bucket')
+  await ctl.arm({ lockDays: 30 })
+  const lock = await getObjectLock(send, 'bucket')
+  const withMd5 = await putObject(send, 'bucket', 'drive/locked', 'x')
+  const bare = await send<null>({ method: 'PUT', path: objectPath('bucket', 'drive/locked'), body: new TextEncoder().encode('x'), headers: { 'content-type': 'text/plain' } })
+  t('lock.readsBucketDefault', { none: noLock.lock, armed: lock.lock })
+  t('lock.putWithoutMd5IsRefused', { withMd5: !withMd5.error, bare: (bare.error?.raw as string | undefined)?.match(/<Code>([^<]+)/)?.[1] })
+  await ctl.reset()
+
+  await putObject(send, 'bucket', 'drive/plain', 'x')
+  const unversioned = await listObjectVersions(send, 'bucket', { prefix: 'drive/plain' })
+  const plain = await deleteEveryVersion(send, 'bucket', 'drive/plain')
+  const plainKeys = ((await ctl.seen()) as unknown as { keys: string[] }).keys.filter(id => id === 'bucket/drive/plain')
+  t('versions.unkeptFallsBackToPlainDelete', { code: unversioned.error?.code, result: plain, left: plainKeys })
+
+  await ctl.arm({ versioned: true })
+  await putObject(send, 'bucket', 'drive/v', 'one'); await putObject(send, 'bucket', 'drive/v', 'two')
+  await deleteObject(send, 'bucket', 'drive/v')
+  await putObject(send, 'bucket', 'drive/v-other', 'x')
+  const listed = await listObjectVersions(send, 'bucket', { prefix: 'drive/v' })
+  const every = await deleteEveryVersion(send, 'bucket', 'drive/v')
+  const after = await listObjectVersions(send, 'bucket', { prefix: 'drive/v' })
+  t('versions.everyVersionAndMarkerDeleted', {
+    listed: listed.versions?.map(v => `${v.key}:${v.deleteMarker ? 'marker' : 'version'}:${v.isLatest}`), next: listed.next,
+    result: every, left: after.versions?.map(v => v.key) })
+
+  await ctl.arm({ lockDays: 30 })
+  await putObject(send, 'bucket', 'drive/held', 'x')
+  const [held] = (await listObjectVersions(send, 'bucket', { prefix: 'drive/held' })).versions ?? []
+  const byId = await deleteObject(send, 'bucket', 'drive/held', { versionId: held?.versionId })
+  const all = await deleteEveryVersion(send, 'bucket', 'drive/held')
+  const days = (until: string | null | undefined) => until ? Math.round((Date.parse(until) - Date.now()) / 86_400_000) : null
+  t('versions.lockedVersionIsLocked', { gone: byId.gone, daysLeft: days(byId.locked?.until), error: byId.error, every: 'locked' in all ? days(all.locked.until) : all })
   await ctl.reset()
   await conduit.destroy()
 
@@ -147,6 +206,8 @@ const protocol = (p: string) => ({
   [`${p}.listPagesInByteOrder`]:     { pages: [['a & b.bin', 'b.bin'], ['ü.bin']], sizes: [8, 8, 8] },
   [`${p}.wrongSecretIsAuthFailed`]:  { kind: 'auth_failed', code: 'SignatureDoesNotMatch' },
   [`${p}.presignedGetWorksAndExpires`]: { status: 200, bytes: true, expiredRefused: true },
+  [`${p}.delimiterFoldsPrefixes`]:   { objects: ['top.bin'], prefixes: ['a/', 'b/'] },
+  [`${p}.presignedListingParses`]:   { objects: ['top.bin'], prefixes: ['a/', 'b/'], nextToken: null },
 })
 process.exit(report(got, {
   ...protocol('sink'),
@@ -155,4 +216,12 @@ process.exit(report(got, {
   'chaos.slowDownIsRetriedAfterWait':  { ok: true, attempts: 2, waited: true },
   'chaos.lostPutIsReplayed':           { ok: true, attempts: 2 },
   'chaos.movedClockIsSkewNotRetried':  { kind: 'clock_skew', code: 'RequestTimeTooSkewed', attempts: 1 },
+  'md5.bytesAndFileAgree':             { empty: '1B2M2Y8AsgTpgAmY7PhCfg==', file: true },
+  'lock.readsBucketDefault':           { none: { enabled: false, mode: null, days: null }, armed: { enabled: true, mode: 'COMPLIANCE', days: 30 } },
+  'lock.putWithoutMd5IsRefused':       { withMd5: true, bare: 'InvalidRequest' },
+  'versions.unkeptFallsBackToPlainDelete': { code: 'NotImplemented', result: { gone: true }, left: [] },
+  'versions.everyVersionAndMarkerDeleted': {
+    listed: ['drive/v:marker:true', 'drive/v:version:false', 'drive/v:version:false', 'drive/v-other:version:true'], next: null,
+    result: { gone: true }, left: ['drive/v-other'] },
+  'versions.lockedVersionIsLocked':    { gone: false, daysLeft: 30, every: 30 },
 }))

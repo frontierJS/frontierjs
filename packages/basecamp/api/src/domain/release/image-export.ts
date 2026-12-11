@@ -16,7 +16,7 @@
 
 import { executorOn, isExecutor }                     from '../../providers/executor.ts'
 import { sendFor }                                    from '../../providers/storage/index.ts'
-import { deleteObject, listObjects }                  from '../../providers/storage/s3.ts'
+import { deleteObject, listObjects }                  from '@frontierjs/conduit-s3'
 import { replicaOf }                                  from '../../jobs/replicate-sync.job.ts'
 import { mintPut, BACKUP_TIMEOUT_MS }                 from '../../jobs/app-backup-run.job.ts'
 import type { App }                                   from '@frontierjs/junction'

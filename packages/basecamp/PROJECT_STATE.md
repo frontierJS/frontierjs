@@ -81,8 +81,8 @@ and read on the backups screen (1.7, `FJS-D1497`). `backup-destinations.test`
 PUTs and DELETEs a probe key through the registered target and stamps
 `lastTestAt` only when both answered; the hub screen runs it as a bucket is
 added and says the connector's failure kind in words (`forbidden`,
-`clock_skew`…), against `providers/storage/s3-sink.ts`, basecamp's lift of
-`conduit-s3`'s SigV4-verifying stand-in (1.8). The operator's recipe is `docs/backups.md` (1.9); the hand run against a real B2 bucket, with its result here, is still owed.
+`clock_skew`…), against `@frontierjs/conduit-s3/sink`, the connector's SigV4-verifying
+stand-in (1.8). The operator's recipe is `docs/backups.md` (1.9); the hand run against a real B2 bucket, with its result here, is still owed.
 A dev database from before the tables has to be reset;
 there is no upgrade step pre-alpha.
 

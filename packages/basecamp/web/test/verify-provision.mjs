@@ -146,7 +146,7 @@ for (const [name, port] of [['API', API_PORT], ['web', WEB_PORT],
 // Authorization header conduit really wrote, from a Secret that was really
 // decrypted — and the created droplet really comes up a few seconds later
 // rather than being moved by a function call.
-const sinkProc = spawn('bun', ['api/src/providers/compute/digitalocean-sink.ts'], {
+const sinkProc = spawn('bun', [fileURLToPath(import.meta.resolve('@frontierjs/conduit-digitalocean/sink'))], {
   cwd: PKG, stdio: ['ignore', 'ignore', 'pipe'], detached: true,
   env: { ...process.env, DO_SINK_PORT: String(SINK_PORT), DO_SINK_BOOT_MS: '4000' },
 })
@@ -159,7 +159,7 @@ sinkProc.stderr.on('data', d => { const t = String(d); if (/refused/.test(t)) si
 // The SECOND cloud, and a second process for the reason the first one is one:
 // two vendors answered by one listener would share a router and an error shape,
 // which is exactly what a second connector is here to disprove.
-const hzProc = spawn('bun', ['api/src/providers/compute/hetzner-sink.ts'], {
+const hzProc = spawn('bun', [fileURLToPath(import.meta.resolve('@frontierjs/conduit-hetzner/sink'))], {
   cwd: PKG, stdio: ['ignore', 'ignore', 'pipe'], detached: true,
   env: { ...process.env, HZ_SINK_PORT: String(HZ_PORT), HZ_SINK_BOOT_MS: '4000' },
 })

@@ -17,8 +17,8 @@
 // re-registered.
 
 import { secretRef }           from '../../core/credentials.ts'
-import { s3Target, bindSend }  from './s3.ts'
-import type { Send }           from './s3.ts'
+import { s3Target, bindSend }  from '@frontierjs/conduit-s3'
+import type { Send }           from '@frontierjs/conduit-s3'
 import type { App }            from '@frontierjs/junction'
 
 export type DestinationRow = {

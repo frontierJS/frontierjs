@@ -43,8 +43,8 @@ import { createTestEnv, sessionContext } from '@frontierjs/testing'
 import { GatePlugin }    from '@frontierjs/litestone'
 import { basecampGateLevel }       from '../src/core/gate.ts'
 import { buildBasecampApp }        from '../src/app.ts'
-import { startDoSink, sinkHoldBackups, sinkSettleBackups, sinkBoot, CREATED } from '../src/providers/compute/digitalocean-sink.ts'
-import { startHzSink, hzSinkHoldBackups, hzSinkSettleBackups, hzBoot, HZ_CREATED } from '../src/providers/compute/hetzner-sink.ts'
+import { startDoSink } from '@frontierjs/conduit-digitalocean/sink'
+import { startHzSink } from '@frontierjs/conduit-hetzner/sink'
 import { connectorFor, targetFor, markFor, fleetMark, priceIn, backupCost } from '../src/providers/compute/index.ts'
 import { registerAccount, sendVia } from '../src/providers/compute/accounts.ts'
 import type { ComputeProvider }    from '../../db/schema.d.ts'
@@ -58,9 +58,9 @@ const MACHINE = await generateSigningKeys()
 const SCHEMA     = join(import.meta.dir, '..', '..', 'db', 'schema.lite')
 const MIGRATIONS = join(import.meta.dir, '..', '..', 'db', 'migrations')
 const ENC_KEY    = '0'.repeat(64)
-const sink       = startDoSink(0)
+const sink       = startDoSink()
 const SINK       = `http://localhost:${sink.port}`
-const hzSink     = startHzSink(0)
+const hzSink     = startHzSink()
 const HZ_SINK    = `http://localhost:${hzSink.port}`
 /** The stand-in's token, which is 64 characters and carries no prefix — DO's
  *  starts `dop_v1_` and Hetzner's does not, which is itself a difference a
@@ -208,6 +208,19 @@ describe('the DigitalOcean dialect', () => {
     expect(m!.status).toBe('starting')
   })
 
+  test('a size the vendor lists with no price is sold nowhere, never priced 0; every size is x86', async () => {
+    // A missing price read as 0 would offer the size free in every region it names.
+    const cat = await digitalOcean.catalog(async (req: { path: string }) => ({ status: 200, data:
+      req.path.startsWith('/v2/sizes') ? { sizes: [
+        { slug: 's-free', vcpus: 1, memory: 512, disk: 10, regions: ['nyc3', 'fra1'] },
+        { slug: 's-1vcpu-1gb', vcpus: 1, memory: 1024, disk: 25, price_monthly: 6, regions: ['nyc3'] },
+      ] } : req.path.startsWith('/v2/regions') ? { regions: [] } : { images: [] } }))
+    expect(cat.sizes.map((s: any) => [s.slug, s.prices, s.arch])).toEqual([
+      ['s-free', {}, 'x86'],
+      ['s-1vcpu-1gb', { nyc3: 600 }, 'x86'],
+    ])
+  })
+
   test('a 404 is *the vendor no longer has it*; any other failure is not knowing', async () => {
     // The distinction the caller turns into a `reportDestroyed` move, so
     // collapsing them destroys a machine's row over a bad request.
@@ -217,7 +230,7 @@ describe('the DigitalOcean dialect', () => {
 
     await expect(digitalOcean.machine(
       async () => ({ data: null, status: 400, error: { kind: 'client_error' } }), '1'
-    )).rejects.toThrow(/400/)
+    )).rejects.toThrow(/^DigitalOcean: refused/)
 
     // And a transport that never reached the vendor must not read as *gone*
     // either — conduit answers this shape with no status at all.
@@ -317,8 +330,8 @@ describe('the DigitalOcean dialect', () => {
     await expect(digitalOcean.backups(async (req: { path: string }) =>
       req.path.includes('/policy')
         ? { data: { policy: { backup_enabled: true } }, status: 200 }
-        : { data: { id: 'forbidden', message: 'You are not authorized' }, status: 403, error: { kind: 'client_error' } },
-      '1')).rejects.toThrow(/403.*not authorized/)
+        : { data: { id: 'forbidden', message: 'You are not authorized' }, status: 403, error: { kind: 'auth_failed' } },
+      '1')).rejects.toThrow(/^DigitalOcean: auth_failed \(forbidden\) — You are not authorized; the token needs the image:read scope$/)
   })
 
   test('a 403 names the scope the refused request needed, since DO names none', async () => {
@@ -362,13 +375,13 @@ describe('the DigitalOcean dialect', () => {
     await expect(digitalOcean.setBackups(never, '1', { plan: 'daily', hour: 4, weekday: 'SUN' })).rejects.toThrow(/names no day/)
   })
 
-  test('a droplet DO no longer has answers false; a refused action throws with the action named', async () => {
+  test('a droplet DO no longer has answers false; a refused action throws naming the scope it needed', async () => {
     expect(await digitalOcean.setBackups(
       async () => ({ data: null, status: 404, error: { kind: 'client_error' } }), '1', null)).toBe(false)
     await expect(digitalOcean.setBackups(async (req: any) => req.method === 'POST'
-      ? { data: { id: 'forbidden', message: 'You are not authorized' }, status: 403, error: { kind: 'client_error' } }
+      ? { data: { id: 'forbidden', message: 'You are not authorized' }, status: 403, error: { kind: 'auth_failed' } }
       : { data: { policy: OFF }, status: 200 },
-      '1', { plan: 'daily', hour: 20 })).rejects.toThrow(/refused enable_backups.*403.*needs the droplet:update scope/)
+      '1', { plan: 'daily', hour: 20 })).rejects.toThrow(/^DigitalOcean: auth_failed \(forbidden\) — You are not authorized; the token needs the droplet:update scope$/)
   })
 })
 
@@ -544,40 +557,36 @@ describe('a machine is made, and can be unmade', () => {
   })
 
   test('a create sends the spec and answers the vendor id', async () => {
-    const { resetSink, CREATED } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
 
     const made = await digitalOcean.create(send, spec())
     expect(made.providerServerId).toBeTruthy()
-    expect(CREATED).toHaveLength(1)
-    expect(CREATED[0]).toMatchObject({ region: 'nyc3', size: 's-2vcpu-4gb' })
+    expect(sink.created).toHaveLength(1)
+    expect(sink.created[0]).toMatchObject({ region: 'nyc3', size: 's-2vcpu-4gb' })
   })
 
   test('the user_data crosses whole — it is the entire install', async () => {
-    const { resetSink, CREATED } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     await digitalOcean.create(send, spec({ userData: '#!/bin/bash\necho hello' }))
-    expect((CREATED[0] as any).user_data).toContain('echo hello')
+    expect((sink.created[0] as any).user_data).toContain('echo hello')
   })
 
   test('the MARK crosses as DO spells it, and it is the only thread back to an orphan', async () => {
-    const { resetSink, CREATED } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     await digitalOcean.create(send, spec({ mark: markFor('xyz') }))
     // Flat colon-joined strings, which is DO's spelling and not the caller's:
     // the caller stated `{ fleet, serverId }` and never a tag.
-    expect((CREATED[0] as any).tags).toEqual(['basecamp', 'basecamp:server:xyz'])
+    expect((sink.created[0] as any).tags).toEqual(['basecamp', 'basecamp:server:xyz'])
   })
 
   test('and it comes back OUT of the machine, which is what makes an orphan nameable', async () => {
     // The round trip, and the half that had no reader at all: the identity tag
     // was written and nothing ever read it, so a reconciliation sweep answered
     // a vendor id and a person had to go and look.
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     const made = await digitalOcean.create(send, spec({ mark: markFor('round-trip') }))
 
@@ -591,8 +600,7 @@ describe('a machine is made, and can be unmade', () => {
     // A create answers before the machine is up at every cloud. A caller that
     // read the create response as *ready* would work against a fake and fail
     // against every real vendor.
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     const made = await digitalOcean.create(send, spec())
     const seen = await digitalOcean.machine(send, made.providerServerId)
@@ -601,11 +609,10 @@ describe('a machine is made, and can be unmade', () => {
   })
 
   test('once the cloud brings it up it is `running` WITH an address', async () => {
-    const { resetSink, sinkBoot } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     const made = await digitalOcean.create(send, spec())
-    sinkBoot(made.providerServerId, '203.0.113.77')
+    sink.boot(made.providerServerId, '203.0.113.77')
     const seen = await digitalOcean.machine(send, made.providerServerId)
     expect(seen!.status).toBe('running')
     expect(seen!.ipAddress).toBe('203.0.113.77')
@@ -614,17 +621,16 @@ describe('a machine is made, and can be unmade', () => {
   test('a size the region does not offer is refused BY THE VENDOR', async () => {
     // The picker filters sizes by region; this is what happens when something
     // gets past it. It must be an error, not a machine of the wrong shape.
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     await expect(digitalOcean.create(send, spec({ size: 'c-4', region: 'fra1' })))
-      .rejects.toThrow(/refused the create/)
+      .rejects.toThrow(/^DigitalOcean: refused \(unprocessable_entity\) — size c-4 is not offered in fra1$/)
   })
 
   test('an unavailable region is refused too', async () => {
     const send = sendVia(app, await registerAtSink(account))
     await expect(digitalOcean.create(send, spec({ region: 'ams2' })))
-      .rejects.toThrow(/refused the create/)
+      .rejects.toThrow(/^DigitalOcean: refused \(unprocessable_entity\) — size s-2vcpu-4gb is not offered in ams2$/)
   })
 
   test('the refusal carries the vendor\'s OWN sentence, not just the status', async () => {
@@ -632,7 +638,7 @@ describe('a machine is made, and can be unmade', () => {
     // body `sendVia` hands over as `data`.
     const send = sendVia(app, await registerAtSink(account))
     await expect(digitalOcean.create(send, spec({ region: 'ams2' })))
-      .rejects.toThrow(/ams2 is not available/)
+      .rejects.toThrow(/size s-2vcpu-4gb is not offered in ams2/)
     await expect(digitalOcean.create(send, spec({ size: 'nope' })))
       .rejects.toThrow(/unknown size nope/)
   })
@@ -641,8 +647,7 @@ describe('a machine is made, and can be unmade', () => {
     // Idempotent on purpose: every path into a destroy is a job that may be
     // redelivered, and a destroy that throws the second time is one that cannot
     // be retried to completion.
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     const made = await digitalOcean.create(send, spec())
 
@@ -654,8 +659,7 @@ describe('a machine is made, and can be unmade', () => {
   test('reconciliation finds a machine by tag — the orphan case', async () => {
     // The only question that can find what nothing on this side recorded, which
     // is why it is a LIST and not a lookup.
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     await digitalOcean.create(send, spec({ mark: markFor('orphan') }))
 
@@ -1088,8 +1092,7 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
     // The order is the design. A create that called the cloud first and crashed
     // before writing leaves a machine nobody here can name — and the row is
     // what the enrollment token, the tag and every later step hang off.
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     await registerAtSink(account)
 
     const server = await env.as(owner).service('servers').call('provision', null, {
@@ -1169,18 +1172,17 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
   })
 
   test('the create step tags the machine with its own row id', async () => {
-    const { CREATED } = await import('../src/providers/compute/digitalocean-sink.ts')
     const row = await (env.system as any).server.findFirst({ where: { name: 'prod-web-01' } })
 
     await env.as(owner).service('servers').call('provisionStep', row.id, {
       step: 'create', enrollToken: 'bcen_test',
     })
 
-    expect(CREATED).toHaveLength(1)
+    expect(sink.created).toHaveLength(1)
     // Two tags: the fleet one a sweep can search for, and the identity one that
     // turns a found machine back into this row. A vendor's tag filter is an
     // exact match, so the first is what makes reconciliation possible at all.
-    expect((CREATED[0] as any).tags).toEqual(['basecamp', `basecamp:server:${row.id}`])
+    expect((sink.created[0] as any).tags).toEqual(['basecamp', `basecamp:server:${row.id}`])
     // And the vendor's id is recorded — the window an orphan is born in.
     const after = await (env.system as any).server.findFirst({ where: { id: row.id } })
     expect(after.providerServerId).toBeTruthy()
@@ -1195,9 +1197,8 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
   })
 
   test('…and DOES once the cloud brings it up with one', async () => {
-    const { sinkBoot } = await import('../src/providers/compute/digitalocean-sink.ts')
     const row = await (env.system as any).server.findFirst({ where: { name: 'prod-web-01' } })
-    sinkBoot(String(row.providerServerId), '203.0.113.90')
+    sink.boot(String(row.providerServerId), '203.0.113.90')
 
     const seen = await env.as(owner).service('servers').call('provisionStep', row.id, { step: 'poll' }) as any
     expect(seen.status).toBe('installing')
@@ -1205,7 +1206,6 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
   })
 
   test('sync records the vendor’s backup reading, and a refused read keeps the last one', async () => {
-    const { sinkRefuseScope } = await import('../src/providers/compute/digitalocean-sink.ts')
     const sys = env.system as any
     // A machine of its own: a sync moves status off the vendor's answer, and
     // `prod-web-01` is still at `installing` for the destroy below.
@@ -1230,8 +1230,8 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
 
     // A token without `image:read`. Writing *off* here would show a box that
     // has seven backups as having none.
-    sinkRefuseScope('image:read')
-    try { await servers.call('sync', row.id) } finally { sinkRefuseScope(null) }
+    sink.refuseScope('image:read')
+    try { await servers.call('sync', row.id) } finally { sink.refuseScope(null) }
     expect(await reading()).toEqual(first)
     const events = await sys.serverEvent.findMany({ where: { serverId: row.id, kind: 'backupsReadFailed' } })
     expect(events).toHaveLength(1)
@@ -1348,7 +1348,6 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
   })
 
   test('a change still applying is not drift, and a push that fails is recorded once a sync', async () => {
-    const { sinkHoldBackups, sinkSettleBackups } = await import('../src/providers/compute/digitalocean-sink.ts')
     const sys     = env.system as any
     const row     = await sys.server.findFirst({ where: { name: 'backed-up' } })
     const servers = env.as(owner).service('servers')
@@ -1357,13 +1356,13 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
 
     // DO answered the switch and has not applied it: the read after it, and a
     // sync before it lands, both see *off* with the action running.
-    sinkHoldBackups()
+    sink.holdBackups()
     try {
       await servers.call('setBackups', row.id, { choice: 'on', plan: 'daily', hour: 20 })
       await servers.call('sync', row.id)
       expect((await sys.server.findFirst({ where: { id: row.id } })).backupReading)
         .toMatchObject({ enabled: false, pending: true })
-    } finally { sinkHoldBackups(false); sinkSettleBackups() }
+    } finally { sink.holdBackups(false); sink.settleBackups() }
     expect(await events('backupsRestored')).toHaveLength(before)
     expect(await events('backupsRestoreFailed')).toHaveLength(0)
     await servers.call('sync', row.id)
@@ -1383,18 +1382,17 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
   })
 
   test('a switch the token may not make is a 502 naming the scope, and nothing is stored', async () => {
-    const { sinkRefuseScope } = await import('../src/providers/compute/digitalocean-sink.ts')
     const sys     = env.system as any
     const row     = await sys.server.findFirst({ where: { name: 'backed-up' } })
     const servers = env.as(owner).service('servers')
     const sets    = (await sys.serverEvent.findMany({ where: { serverId: row.id, kind: 'backupsSet' } })).length
 
-    sinkRefuseScope('droplet:update')
+    sink.refuseScope('droplet:update')
     try {
       const err = await servers.call('setBackups', row.id, { choice: 'on', plan: 'daily', hour: 20 }).catch((e: any) => e)
       expect(err.code).toBe(502)
-      expect(err.message).toMatch(/refused enable_backups.*needs the droplet:update scope/)
-    } finally { sinkRefuseScope(null) }
+      expect(err.message).toMatch(/DigitalOcean: auth_failed \(forbidden\) — .*; the token needs the droplet:update scope/)
+    } finally { sink.refuseScope(null) }
     expect((await sys.server.findFirst({ where: { id: row.id } })).backupPolicy).toBeNull()
     expect(await sys.serverEvent.findMany({ where: { serverId: row.id, kind: 'backupsSet' } })).toHaveLength(sets)
   })
@@ -1459,8 +1457,7 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
 
   test('reconcile finds a machine at the vendor that this app does not know', async () => {
     // The orphan case, and the only question a lookup cannot ask.
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     const send = sendVia(app, await registerAtSink(account))
     await digitalOcean.create(send, {
       name: 'ghost', region: 'nyc3', size: 's-1vcpu-1gb', image: 'ubuntu-24-04-x64',
@@ -1509,8 +1506,7 @@ describe('adopt links an imported row to a machine, and Basecamp never destroys 
   const send    = () => sendVia(app, targetFor('digitalocean', account.id))
 
   test('a marked machine no row holds is linked, `registerMethod` is set to adopted and the trail says so', async () => {
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     await registerAtSink(account)
     const base = await sys().server.findFirst({ where: {} })
     // The stand-in numbers its machines from the top again, so a row an
@@ -1646,8 +1642,7 @@ describe('a machine enrolls itself, over HTTP, holding nothing else', () => {
   let target: any, minted: string
 
   test('a provisioned machine is handed a token that is not in its own row', async () => {
-    const { resetSink } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     await registerAtSink(account)
 
     const server = await env.as(owner).service('servers').call('provision', null, {
@@ -2171,7 +2166,7 @@ describe('the Hetzner dialect', () => {
     // be chosen here — and whichever was chosen is the figure quoted on the
     // wizard's cost line and copied onto `Server.plan`.
     const cat = await catalogOf([{
-      name: 'cpx11', description: 'CPX 11', cores: 2, memory: 2, disk: 40,
+      name: 'cpx11', architecture: 'x86', description: 'CPX 11', cores: 2, memory: 2, disk: 40,
       prices: [
         { location: 'nbg1', price_monthly: priceRow(4.35) },
         { location: 'hel1', price_monthly: priceRow(4.85) },
@@ -2186,7 +2181,7 @@ describe('the Hetzner dialect', () => {
     // and gross differ by the account's own VAT, so a connector reading the
     // wrong one is off by nineteen percent and still looks like a price.
     const cat = await catalogOf([{
-      name: 'cpx11', cores: 2, memory: 2, disk: 40,
+      name: 'cpx11', architecture: 'x86', cores: 2, memory: 2, disk: 40,
       prices: [{ location: 'nbg1', price_monthly: { net: '4.3500000000', gross: '5.1765000000' } }],
     }])
     expect(cat.sizes[0].prices.nbg1).toBe(518)   // gross
@@ -2199,7 +2194,7 @@ describe('the Hetzner dialect', () => {
     // that the CODE travels, so a screen dividing by a hundred is dividing by
     // the euro’s exponent and not by a constant that happens to match.
     const cat = await catalogOf([{
-      name: 'cax11', cores: 2, memory: 1.9, disk: 40,
+      name: 'cax11', architecture: 'arm', cores: 2, memory: 1.9, disk: 40,
       prices: [{ location: 'fsn1', price_monthly: priceRow(3.79) }],
     }])
     expect(cat.sizes[0].currency).toBe('EUR')
@@ -2211,7 +2206,7 @@ describe('the Hetzner dialect', () => {
     // would carry 1.9 MB into a picker rendering `0 GB`, which is a size nobody
     // would choose and nothing would report as broken.
     const cat = await catalogOf([{
-      name: 'cax11', cores: 2, memory: 1.9, disk: 40,
+      name: 'cax11', architecture: 'arm', cores: 2, memory: 1.9, disk: 40,
       prices: [{ location: 'fsn1', price_monthly: priceRow(3.79) }],
     }])
     expect(cat.sizes[0].memoryMb).toBe(1946)
@@ -2222,11 +2217,23 @@ describe('the Hetzner dialect', () => {
     // The keys of `prices` are the availability list, so a type with an empty
     // one is a size the picker would offer and the cost line could not fill.
     const cat = await catalogOf([
-      { name: 'ghost', cores: 1, memory: 1, disk: 20, prices: [] },
-      { name: 'cpx11', cores: 2, memory: 2, disk: 40,
+      { name: 'ghost', architecture: 'x86', cores: 1, memory: 1, disk: 20, prices: [] },
+      { name: 'cpx11', architecture: 'x86', cores: 2, memory: 2, disk: 40,
         prices: [{ location: 'nbg1', price_monthly: priceRow(4.35) }] },
     ])
     expect(cat.sizes.map((s: any) => s.slug)).toEqual(['cpx11'])
+  })
+
+  test('an architecture the connector does not know is not offered, never read as x86', async () => {
+    // An amd64 image on a box of another architecture does not run, so a size
+    // with a word nobody has seen is refused rather than defaulted.
+    const cat = await catalogOf([
+      { name: 'rx11', architecture: 'riscv', cores: 2, memory: 2, disk: 40,
+        prices: [{ location: 'fsn1', price_monthly: priceRow(2.99) }] },
+      { name: 'cax11', architecture: 'arm', cores: 2, memory: 4, disk: 40,
+        prices: [{ location: 'fsn1', price_monthly: priceRow(3.79) }] },
+    ])
+    expect(cat.sizes.map((s: any) => [s.slug, s.arch])).toEqual([['cax11', 'arm']])
   })
 
   test('a location is a region, and every one Hetzner lists is available', async () => {
@@ -2382,9 +2389,9 @@ describe('the Hetzner dialect', () => {
 
   test('a 403 on a write is a Read token, Hetzner having no finer scope to name', async () => {
     await expect(hetzner.setBackups(async (req: any) => req.method === 'POST'
-      ? { data: { error: { code: 'forbidden', message: 'insufficient permissions' } }, status: 403, error: { kind: 'client_error' } }
+      ? { data: { error: { code: 'forbidden', message: 'insufficient permissions' } }, status: 403, error: { kind: 'auth_failed' } }
       : { data: { server: { id: 9, backup_window: null } }, status: 200 },
-      '9', { plan: 'daily', hour: null })).rejects.toThrow(/refused enable_backup.*403.*needs Read & Write/)
+      '9', { plan: 'daily', hour: null })).rejects.toThrow(/^Hetzner: auth_failed \(forbidden\) — insufficient permissions; the token needs Read & Write$/)
   })
 })
 
@@ -2415,12 +2422,11 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
     // `MachineSpec` carrying a flat list of tag strings could not be written
     // here at all — which is why the caller states a mark and each connector
     // states the spelling.
-    const { resetHzSink, HZ_CREATED } = await import('../src/providers/compute/hetzner-sink.ts')
-    resetHzSink()
+    hzSink.reset()
     const send = sendVia(app, await registerAtHz(hzAccount))
 
     await hetzner.create(send, hzSpec({ mark: markFor('hz-xyz') }))
-    expect((HZ_CREATED[0] as any).labels).toEqual({ basecamp: '', 'basecamp.server': 'hz-xyz' })
+    expect((hzSink.created[0] as any).labels).toEqual({ basecamp: '', 'basecamp.server': 'hz-xyz' })
 
     // The negative control, and it is the vendor's own refusal rather than
     // this repo's opinion of it: the stand-in applies Hetzner's key grammar,
@@ -2432,8 +2438,7 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
   })
 
   test('the mark comes back OUT, so an orphan at Hetzner names itself too', async () => {
-    const { resetHzSink } = await import('../src/providers/compute/hetzner-sink.ts')
-    resetHzSink()
+    hzSink.reset()
     const send = sendVia(app, await registerAtHz(hzAccount))
     const made = await hetzner.create(send, hzSpec({ mark: markFor('hz-round') }))
 
@@ -2447,8 +2452,7 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
     // Hetzner's selector grammar, which is not DO's exact-match tag filter —
     // and the two questions have to stay different: a sweep has no id, which is
     // the whole reason it is a list.
-    const { resetHzSink } = await import('../src/providers/compute/hetzner-sink.ts')
-    resetHzSink()
+    hzSink.reset()
     const send = sendVia(app, await registerAtHz(hzAccount))
     await hetzner.create(send, hzSpec({ mark: markFor('hz-one') }))
     await hetzner.create(send, hzSpec({ name: 'hz-web-02', mark: markFor('hz-two') }))
@@ -2463,7 +2467,7 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
   test('a create names a type the location does not sell and is refused BY THE VENDOR', async () => {
     const send = sendVia(app, await registerAtHz(hzAccount))
     await expect(hetzner.create(send, hzSpec({ size: 'cax11', region: 'nbg1' })))
-      .rejects.toThrow(/refused the create/)
+      .rejects.toThrow(/^Hetzner: refused \(invalid_input\) — server type cax11 is not available in nbg1$/)
     // Paired with the same call one location over, which the vendor accepts.
     await expect(hetzner.create(send, hzSpec({ size: 'cax11', region: 'fsn1' })))
       .resolves.toMatchObject({ providerServerId: expect.any(String) })
@@ -2478,8 +2482,7 @@ describe('Hetzner answers through conduit, and is marked with LABELS', () => {
   test('a destroy answers 200 WITH A BODY, where DigitalOcean answers 204 with none', async () => {
     // A connector reading a body unconditionally works against one vendor and
     // throws against the other, and neither dialect tier can see it.
-    const { resetHzSink } = await import('../src/providers/compute/hetzner-sink.ts')
-    resetHzSink()
+    hzSink.reset()
     const send = sendVia(app, await registerAtHz(hzAccount))
     const made = await hetzner.create(send, hzSpec())
 
@@ -2532,14 +2535,14 @@ describe('two clouds, one vocabulary', () => {
     { kind: 'digitalocean' as ComputeProvider, connector: digitalOcean, account: () => account, address: SINK,
       region: 'nyc3', size: 's-1vcpu-1gb', image: 'ubuntu-24-04-x64', currency: 'USD',
       backupPolicy: { plan: 'daily' as const, hour: 20 },
-      hold: sinkHoldBackups, settle: sinkSettleBackups, boot: sinkBoot, created: CREATED,
-      reset: async () => (await import('../src/providers/compute/digitalocean-sink.ts')).resetSink() },
+      hold: sink.holdBackups, settle: sink.settleBackups, boot: sink.boot, created: sink.created,
+      reset: async () => sink.reset() },
     { kind: 'hetzner' as ComputeProvider, connector: hetzner, account: () => hzAccount, address: HZ_SINK,
       region: 'nbg1', size: 'cpx11', image: 'ubuntu-24.04', currency: 'EUR',
       // Hetzner picks the window, so the policy names no hour.
       backupPolicy: { plan: 'daily' as const, hour: null },
-      hold: hzSinkHoldBackups, settle: hzSinkSettleBackups, boot: hzBoot, created: HZ_CREATED,
-      reset: async () => (await import('../src/providers/compute/hetzner-sink.ts')).resetHzSink() },
+      hold: hzSink.holdBackups, settle: hzSink.settleBackups, boot: hzSink.boot, created: hzSink.created,
+      reset: async () => hzSink.reset() },
   ]
 
   for (const c of clouds()) {
@@ -2709,8 +2712,7 @@ describe('two clouds, one vocabulary', () => {
   }
 
   test('a refused start leaves the provision standing and says the next sync asks again', async () => {
-    const { resetSink, sinkRefuseScope } = await import('../src/providers/compute/digitalocean-sink.ts')
-    resetSink()
+    sink.reset()
     await registerAtSink(account)
     const servers = env.as(owner).service('servers')
     const sys     = env.system as any
@@ -2719,11 +2721,11 @@ describe('two clouds, one vocabulary', () => {
       image: 'ubuntu-24-04-x64', backups: { plan: 'daily', hour: 20 },
     }) as any
     await servers.call('provisionStep', row.id, { step: 'create', enrollToken: 'bcen_test' })
-    sinkBoot(String((await sys.server.findFirst({ where: { id: row.id } })).providerServerId))
+    sink.boot(String((await sys.server.findFirst({ where: { id: row.id } })).providerServerId))
 
-    sinkRefuseScope('droplet:read')
+    sink.refuseScope('droplet:read')
     let seen: any
-    try { seen = await servers.call('provisionStep', row.id, { step: 'poll' }) } finally { sinkRefuseScope(null) }
+    try { seen = await servers.call('provisionStep', row.id, { step: 'poll' }) } finally { sink.refuseScope(null) }
     expect(seen.status).toBe('installing')
     expect(seen.backupPolicy).toEqual({ plan: 'daily', hour: 20 })
     const failed = await sys.serverEvent.findMany({ where: { serverId: row.id, kind: 'backupsRestoreFailed' } })

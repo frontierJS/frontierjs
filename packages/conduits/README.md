@@ -34,7 +34,7 @@ This folder is the live home (`FJS-D1559`, which superseded `FJS-D1185`). Every 
 | | `conduit-zapier` | Posting to a pasted hook URL, reverse unsubscribe, the host-pinned subscribe reader (`FJS-D1528`) |
 | AI | `conduit-anthropic` | Messages, token counting, a tool loop, SSE streaming |
 | | `conduit-openai` | The chat-completions protocol, one target per implementation (OpenAI, Ollama, llama.cpp, Groq, vLLM) |
-| Infrastructure | `conduit-cloudflare` | DNS: zones, records, the all-or-nothing batch |
+| Infrastructure | `conduit-cloudflare` | DNS: zones, records, the all-or-nothing batch; Configuration Rules; Workers reads |
 | | `conduit-digitalocean` | Compute: catalog, droplets, money as minor units |
 | | `conduit-hetzner` | Compute: catalog, servers, per-location prices |
 | | `conduit-s3` | The S3 protocol: put, get, head, delete, list, presign over SigV4 |

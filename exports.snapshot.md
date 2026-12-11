@@ -39,6 +39,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 - `assemble` — `@frontierjs/conduit-anthropic:.` · `@frontierjs/conduit-openai:.`
 - `assertHeaderValue` — `@frontierjs/junction:./mail` · `@frontierjs/conduit-gmail:.`
 - `authorizeUrl` — `@frontierjs/conduit-37signals:.` · `@frontierjs/conduit-microsoft:.` (FJS-D2366)
+- `backups` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.` (FJS-D2515)
 - `batch` — `@frontierjs/mesa:./runtime` · `@frontierjs/conduit-cloudflare:.`
 - `bindSend` — `@frontierjs/conduit-airtable:.` · `@frontierjs/conduit-anthropic:.` · `@frontierjs/conduit-cloudflare:.` · `@frontierjs/conduit-dataforseo:.` · `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-easypost:.` · `@frontierjs/conduit-esri:.` · `@frontierjs/conduit-github:.` · `@frontierjs/conduit-gmail:.` · `@frontierjs/conduit-hetzner:.` · `@frontierjs/conduit-mailgun:.` · `@frontierjs/conduit-openai:.` · `@frontierjs/conduit-plausible:.` · `@frontierjs/conduit-postmark:.` · `@frontierjs/conduit-resend:.` · `@frontierjs/conduit-s3:.` · `@frontierjs/conduit-sendgrid:.` · `@frontierjs/conduit-stripe:.` · `@frontierjs/conduit-telnyx:.` · `@frontierjs/conduit-turnstile:.` · `@frontierjs/conduit-twilio:.` · `@frontierjs/conduit-zapier:.`
 - `bindStream` — `@frontierjs/conduit-anthropic:.` · `@frontierjs/conduit-openai:.`
@@ -54,6 +55,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 - `CURRENCY` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.`
 - `decodeJwt` — `@frontierjs/conduit-apns:.` · `@frontierjs/conduit-google:./fcm`
 - `DEFAULT_SERVICE_NAMES` — `@frontierjs/auth:.` · `@frontierjs/orion:.`
+- `deleteRecords` — `@frontierjs/conduit-airtable:.` · `@frontierjs/conduit-cloudflare:.` (FJS-D2517)
 - `destroy` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.`
 - `envelope` — `@frontierjs/conduit-cloudflare:.` · `@frontierjs/conduit-dataforseo:.`
 - `errorBody` — `@frontierjs/conduit:.` · `@frontierjs/junction:.`
@@ -86,6 +88,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 - `parseText` — `@frontierjs/mesa:.` · `@frontierjs/toolbelt:./predicate`
 - `PER_PAGE` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.`
 - `postMessage` — `@frontierjs/conduit-37signals:.` · `@frontierjs/conduit-mattermost:.` · `@frontierjs/conduit-slack:.`
+- `powerOff` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.` (FJS-D2515)
 - `preview` — `@frontierjs/litestone:./transform` · `@frontierjs/toolbelt:./json`
 - `RATE_LIMIT_FALLBACK_MS` — `@frontierjs/conduit-gmail:.` · `@frontierjs/conduit-google:./maps`
 - `resolveComponent` — `@frontierjs/email-kit:./render` · `@frontierjs/sierra:./islands`
@@ -93,10 +96,12 @@ lists the pair, and a rename that removes one drops it on the next write.
 - `sendBatch` — `@frontierjs/conduit-postmark:.` · `@frontierjs/conduit-resend:.`
 - `sendEmail` — `@frontierjs/conduit-mailgun:.` · `@frontierjs/conduit-postmark:.` · `@frontierjs/conduit-resend:.` · `@frontierjs/conduit-sendgrid:.`
 - `sendMessage` — `@frontierjs/conduit-gmail:.` · `@frontierjs/conduit-quo:.` · `@frontierjs/conduit-telnyx:.` · `@frontierjs/conduit-twilio:.`
+- `setBackups` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.` (FJS-D2515)
 - `signIn` — `@frontierjs/jetty:.` · `@frontierjs/sierra:./resource`
 - `signOut` — `@frontierjs/jetty:.` · `@frontierjs/sierra:./resource`
 - `splitCredential` — `@frontierjs/conduit-oidc:.` · `@frontierjs/conduit-s3:.`
 - `spread` — `@frontierjs/mesa:./runtime/terminal` · `@frontierjs/toolbelt:./rank`
+- `sshKey` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.` (FJS-D2515)
 - `STATES` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.`
 - `summarize` — `@frontierjs/litestone:./import` · `@frontierjs/toolbelt:./json`
 - `suppressionFor` — `@frontierjs/conduit-postmark:.` · `@frontierjs/conduit-resend:.`
@@ -105,6 +110,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 - `TONES` — `@frontierjs/toolbelt:./tty` · `@frontierjs/ui:./utils`
 - `toSize` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.`
 - `translate` — `@frontierjs/conduit-37signals:.` · `@frontierjs/conduit-airtable:.` · `@frontierjs/conduit-anthropic:.` · `@frontierjs/conduit-apns:.` · `@frontierjs/conduit-cloudflare:.` · `@frontierjs/conduit-dataforseo:.` · `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-easypost:.` · `@frontierjs/conduit-esri:.` · `@frontierjs/conduit-github:.` · `@frontierjs/conduit-gmail:.` · `@frontierjs/conduit-google:./maps` · `@frontierjs/conduit-hetzner:.` · `@frontierjs/conduit-mailgun:.` · `@frontierjs/conduit-mattermost:.` · `@frontierjs/conduit-microsoft:.` · `@frontierjs/conduit-n8n:.` · `@frontierjs/conduit-oidc:.` · `@frontierjs/conduit-openai:.` · `@frontierjs/conduit-plausible:.` · `@frontierjs/conduit-postmark:.` · `@frontierjs/conduit-quo:.` · `@frontierjs/conduit-resend:.` · `@frontierjs/conduit-s3:.` · `@frontierjs/conduit-sendgrid:.` · `@frontierjs/conduit-stripe:.` · `@frontierjs/conduit-telnyx:.` · `@frontierjs/conduit-turnstile:.` · `@frontierjs/conduit-twilio:.` · `@frontierjs/conduit-zapier:.`
+- `unheldBackups` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.` (FJS-D2515)
 - `UNREGISTERED_CODES` — `@frontierjs/conduit-quo:.` · `@frontierjs/conduit-twilio:.`
 - `verify` — `@frontierjs/litestone:./migrations` · `@frontierjs/conduit-ahrefs:.` · `@frontierjs/conduit-cloudflare:.` · `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-github:.` · `@frontierjs/conduit-hetzner:.`
 - `walk` — `@frontierjs/sierra:./scanner` · `@frontierjs/conduit-37signals:.`

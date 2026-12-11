@@ -179,7 +179,7 @@ try {
   await exited(seed)
   if (seed.exitCode !== 0) throw new Error(`db/seed.js exited ${seed.exitCode}\n${seed.out}`)
 
-  start(['api/src/providers/edge/cloudflare-sink.ts'])
+  start([fileURLToPath(import.meta.resolve('@frontierjs/conduit-cloudflare/sink'))])
   const api = start(['api/index.ts'])
   const up  = await until(() => fetch(`${API}/health`).then(r => r.ok, () => false), 30_000)
     && await until(() => answers(CF_PORT), 10_000)

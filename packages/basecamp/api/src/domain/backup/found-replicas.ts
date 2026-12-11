@@ -25,7 +25,7 @@
 import { replicaOf, replicaDatabases } from '../../jobs/replicate-sync.job.ts'
 import { hubReplicaKey, sendFor } from '../../providers/storage/index.ts'
 import { hubInstallId }                from './backup-archives.ts'
-import { listObjects }                 from '../../providers/storage/s3.ts'
+import { listObjects }                 from '@frontierjs/conduit-s3'
 import { notifyPeople, workspaceMembers } from '../notification/notify.ts'
 import { hubApp }                      from '../host/host-machine.ts'
 import type { App }                    from '@frontierjs/junction'
