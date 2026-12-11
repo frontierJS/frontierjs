@@ -24102,6 +24102,18 @@ the file puts the judgement where judgement lives.
 
 ## Dependencies & the ecosystem
 
+### <a id="fjs-d2524"></a>2026-12-11 · `FJS-D2524` — Whether Phase 1 carries an App's export and a file's import — Two steps in Phase 1: `apps.export` writes a running App as a `.blueprint.yml` through 1.5's writer, and `blueprints.import` takes a file through 1.4's reader into the catalog, each with its button.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (Phase 1 as written; export and import wait for a later plan).
+
+The paper's recommendation, taken as written: moving an App between Basecamps is what the one format was ruled for, and both steps are thin over the reader and writer.
+
+### <a id="fjs-d2523"></a>2026-12-11 · `FJS-D2523` — What `db:catalog-sync` does with a slug the hub already holds — Sync upserts by slug: an existing bundled row's columns, params and `environment` are rewritten from its file. Apps made from it keep `blueprintId`.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (the owner deletes the 9 rows and sync stays create-only. Every App made from one loses `blueprintId` (`onDelete: SetNull`), and every later file change needs the same delete).
+
+The paper's recommendation, taken as written: after 1.6 the file is the catalog's origin and the row is derived from it, as Coolify and CapRover re-pull their template catalogs. The cost is that a hand edit to a bundled row on a hub is overwritten by the next sync.
+
 ### <a id="fjs-d2491"></a>2026-12-06 · `FJS-D2491` — Q5 — How does a WindiCSS site move — Extend `ksite port` to read their source.
 
 Asked in [`IDEAS/ksite-cutover.md`](IDEAS/ksite-cutover.md) § Open questions. **A** was picked over **B** (`site-kit fetch` the live site into content, the way alpinemaids did, then restyle onto the preset), **C** (retire the dormant ones rather than port them).

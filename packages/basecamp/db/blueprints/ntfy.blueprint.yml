@@ -1,0 +1,74 @@
+services:
+  ntfy:
+    image: binwiederhier/ntfy:v2.14.0
+    environment:
+      NTFY_BASE_URL: "${NTFY_BASE_URL}"
+      NTFY_AUTH_USERS: "${NTFY_AUTH_USERS}"
+      NTFY_AUTH_TOKENS: "${NTFY_SENDER}:${NTFY_SENDER_TOKEN}:frontier-post"
+      NTFY_AUTH_DEFAULT_ACCESS: "${NTFY_AUTH_DEFAULT_ACCESS}"
+      NTFY_UPSTREAM_BASE_URL: "${NTFY_UPSTREAM_BASE_URL}"
+    command:
+      - serve
+      - "--listen-http"
+      - ":2586"
+      - "--cache-file"
+      - /var/lib/ntfy/cache.db
+      - "--auth-file"
+      - /var/lib/ntfy/user.db
+      - "--behind-proxy"
+    volumes:
+      - data:/var/lib/ntfy
+    deploy:
+      resources:
+        limits:
+          cpus: 0.25
+          memory: 128M
+volumes:
+  data: {}
+x-blueprint:
+  slug: ntfy
+  name: ntfy
+  category: Notifications
+  description: Push notifications to your phone or desktop with one HTTP request.
+  version: v2.14.0
+  icon: 🔔
+  brandColor: "#338574"
+  port: 2586
+  healthCheck: /v1/health
+  notes: "Install the ntfy app on your phone and subscribe it to your server. A password hash comes from `docker run --rm -i binwiederhier/ntfy user hash`. The sender token is minted for you; its sender user must also be a user above, or the install is refused. iOS delivers through Apple, so a self-hosted server forwards a content-free poll request to the upstream URL and the phone fetches the message from you; leave it blank and iOS hears nothing in the background."
+  links:
+    - label: Docs
+      url: https://docs.ntfy.sh/config/
+    - label: Docker Hub
+      url: https://hub.docker.com/r/binwiederhier/ntfy
+  params:
+    - key: NTFY_BASE_URL
+      label: Public URL
+      hint: https://ntfy.acme.com — the address phones subscribe to
+      required: true
+    - key: NTFY_AUTH_USERS
+      label: Users
+      hint: "name:hash:role (admin or user), comma-separated; hash from `ntfy user hash`"
+      required: true
+      secret: true
+    - key: NTFY_SENDER
+      label: Sender user
+      hint: "The user the Frontier post publishes as; must also be a user above, role `user`"
+      default: frontier
+      required: true
+      validRegex: "^[^:,\\s]+$"
+    - key: NTFY_SENDER_TOKEN
+      label: Sender token
+      hint: "Left blank, one is minted"
+      required: true
+      secret: true
+      generate: ntfyToken
+      validRegex: "^tk_[A-Za-z0-9]{29}$"
+    - key: NTFY_AUTH_DEFAULT_ACCESS
+      label: Access without a login
+      hint: "deny-all, read-only, write-only or read-write"
+      default: deny-all
+    - key: NTFY_UPSTREAM_BASE_URL
+      label: iOS relay
+      hint: Where iOS poll requests go; blank keeps everything on this box
+      default: https://ntfy.sh

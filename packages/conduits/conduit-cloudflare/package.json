@@ -1,7 +1,7 @@
 {
   "name": "@frontierjs/conduit-cloudflare",
   "version": "0.1.1",
-  "description": "Cloudflare DNS over @frontierjs/conduit — zones, records, one all-or-nothing batch; a 200 that is a failure.",
+  "description": "Cloudflare over @frontierjs/conduit — DNS (zones, records, one all-or-nothing batch), a token checked against one account; a 200 that is a failure.",
   "type": "module",
   "license": "MIT",
   "exports": {

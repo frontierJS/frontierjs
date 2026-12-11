@@ -272,11 +272,13 @@ Done when: every bundled blueprint goes file → rows → file unchanged, `docke
 - [x] 1.1 `image` and env values carry `${PARAM}`, interpolated by `apps.fromBlueprint` (183 of CapRover's 212 single-service apps put the version in the tag). `Blueprint.environment` holds the env (`FJS-D2140`), and only its keys become Variables (`FJS-D2157`). `$$` is a literal `$`, and bare `$NAME`, `${X-y}` and `${X:?y}` are refused by name. `BLUEPRINT_SLUG` works; `BLUEPRINT_HOST` and `BLUEPRINT_URL` are refused until 1.7.
 - [x] 1.2 `validRegex String?` on `BlueprintParam`, checked by the deploy form and by `fromBlueprint`.
 - [x] 1.3 The generator per Q6: kind plus length, the 9 rows moved in the same change. The kinds are `randomHex`, `randomAlphanumeric` and `randomBase64`, plus `uuid`, which takes no length and is the kind with no length that `FJS-D2122` foresaw. They come from § The Coolify and Dokploy catalogs, counted. `mint` in `apps.service.ts` grows; no second minter. **The unit changes:** today's number is bytes (`randomHex32` is 64 characters), and `length` counts characters, so the 9 rows move as `randomHex32` → `length: 64`. Converters 3.3 and 3.4 check their catalog's unit and do not assume it. Tests: one mints at length 24 and asserts 24 hex characters, and one refuses `uuid` with a `length` by name. The pairing is two `@@check`s on `BlueprintParam`. Migration `20261114173127_blueprint_param_length_environment`.
-- [ ] 1.4 The reader: file → `Blueprint` + `BlueprintParam` rows. It is the one place a blueprint file is validated. It refuses § Supported subset's refusals and any unknown key by name, and it refuses a param under the `BLUEPRINT_` prefix.
-- [ ] 1.5 The writer: rows → file. Secrets are blank and a minted value is written as its rule (§ Export from a running App).
-- [ ] 1.6 The 9 rows in `db/blueprints.js` become `db/blueprints/<slug>.blueprint.yml`; `db:seed` and `db:catalog-sync` read the directory, and `blueprints.js` is deleted. Each file writes its `KEY: ${KEY}` environment out, which `blueprints.js` derives today.
+- [x] 1.4 (`api/src/domain/blueprint/blueprint-reader.ts`, `readBlueprint`; the interpolator moved to `interpolate.ts`, shared with `fromBlueprint`) The reader: file → `Blueprint` + `BlueprintParam` rows. It is the one place a blueprint file is validated. It refuses § Supported subset's refusals and any unknown key by name, and it refuses a param under the `BLUEPRINT_` prefix.
+- [x] 1.5 (`blueprint-writer.ts`, `writeBlueprint`, over `Bun.YAML.stringify`; a file it writes round-trips byte-identical) The writer: rows → file. Secrets are blank and a minted value is written as its rule (§ Export from a running App).
+- [x] 1.6 (`db/blueprints/*.blueprint.yml`, 10 files, and `domain/blueprint/bundled-catalog.ts`'s `readBundled` and `syncCatalog`, which `db:seed` and `db:catalog-sync` both call; `blueprints.js` deleted) The 9 rows in `db/blueprints.js` become `db/blueprints/<slug>.blueprint.yml`; `db:seed` and `db:catalog-sync` read the directory, and `blueprints.js` is deleted. Each file writes its `KEY: ${KEY}` environment out, which `blueprints.js` derives today. `db:catalog-sync` upserts by slug (Q12): it rewrites an existing row's columns, params and `environment` from its file through 1.4's reader, and leaves `deprecatedAt` and every App's `blueprintId` alone; its header says a hand edit to a bundled row is overwritten. Tests: run twice changes nothing, a row with cleared params is restored, a withdrawn row stays withdrawn.
 - [ ] 1.7 `BLUEPRINT_HOST` and `BLUEPRINT_URL` at release (`FJS-D2156`): the Variable keeps the template, and `domain/release/variables.ts` fills it each release from the primary Domain, else the ingress name. Before Phase 3, because most Coolify and Dokploy apps name their own URL.
-- [ ] 1.8 (owner) Before the next yuma release, clear the catalog's `blueprint_param` rows so the migration applies (`FJS-D2158`). A row still holding `randomHex16/32/64` fails the new enum check. **Open:** `db:catalog-sync` skips a slug that already exists, so it restores neither the params nor the `environment` the migration leaves as `{}`, and under `FJS-D2157` an App made from such a row gets no env. Either the 9 blueprint rows go too (an App made from one loses its `blueprintId`, `onDelete: SetNull`), or `catalog-sync` refreshes an existing row's params and `environment`. Found 2026-11-14 on the local dev db, which is in this state now: params cleared, 9 blueprints left.
+- [ ] 1.8 (owner) Before the next yuma release, clear the catalog's `blueprint_param` rows so the migration applies (`FJS-D2158`). A row still holding `randomHex16/32/64` fails the new enum check. **Ruled `FJS-D2523`:** `db:catalog-sync` refreshes an existing row from its file (1.6), so after the clear it restores the params and `environment` the migration leaves as `{}`. Found 2026-11-14 on the local dev db, which is in this state now: params cleared, 9 blueprints left.
+- [ ] 1.9 `apps.export`: a running App written as a `.blueprint.yml` by 1.5's writer (`FJS-D2124`) — its image, env and volume filled in, secrets blank, a minted value written as its `generate` rule, hostnames blank. A Download button on the App page.
+- [ ] 1.10 `blueprints.import`: a pasted or uploaded file through 1.4's reader into the shared catalog, hub tier only (`FJS-D2017`); a refusal names the key. It goes through `blueprints.service`'s hub-tier door, never `blueprint.create` directly. A slug that names a file in `db/blueprints/` is refused by name (sync would overwrite it), and so is a slug the catalog already holds. It reads only this format, so `FJS-D2123`'s refusal of a runtime CapRover/Coolify/Dokploy import stands. An Import button on the catalog screen.
 
 ### Phase 2 — Several volumes
 
@@ -425,3 +427,24 @@ Done when: one such app deploys on the test camp.
     - **B** — the owner clears the catalog's param rows by hand before the next yuma
       release, and `db:catalog-sync` reseeds them.
     - **Recommend A** — yuma migrates with no hand step, and each param keeps its output.
+12. ~~**What `db:catalog-sync` does with a slug the hub already holds**~~ **Answered 2026-12-11 (`FJS-D2523`): A — sync upserts by slug: an existing bundled row's columns, params and `environment` are rewritten from its file. Apps made from it keep `blueprintId`.** (step 1.8). It
+    creates only missing slugs, so a row whose params the migration cleared stays with
+    no params and `environment: {}`, and under `FJS-D2157` an App made from it gets no env.
+    - **A** — sync upserts by slug: an existing bundled row's columns, params and
+      `environment` are rewritten from its file. Apps made from it keep `blueprintId`.
+    - **B** — the owner deletes the 9 rows and sync stays create-only. Every App made
+      from one loses `blueprintId` (`onDelete: SetNull`), and every later file change
+      needs the same delete.
+    - **Recommend A** — after 1.6 the file is the catalog's origin and the row is
+      derived from it, as Coolify and CapRover re-pull their template catalogs. The
+      cost is that a hand edit to a bundled row on a hub is overwritten by the next sync.
+13. ~~**Whether Phase 1 carries an App's export and a file's import.**~~ **Answered 2026-12-11 (`FJS-D2524`): A — two steps in Phase 1: `apps.export` writes a running App as a `.blueprint.yml` through 1.5's writer, and `blueprints.import` takes a file through 1.4's reader into the catalog, each with its button.** `FJS-D2124` makes
+    an App export a blueprint file, and `FJS-D2017` lands an import in the shared
+    catalog by the hub tier, but no step builds either, so a file never leaves or
+    enters a running Basecamp.
+    - **A** — two steps in Phase 1: `apps.export` writes a running App as a
+      `.blueprint.yml` through 1.5's writer, and `blueprints.import` takes a file
+      through 1.4's reader into the catalog, each with its button.
+    - **B** — Phase 1 as written; export and import wait for a later plan.
+    - **Recommend A** — moving an App between Basecamps is what the one format was
+      ruled for, and both steps are thin over the reader and writer.

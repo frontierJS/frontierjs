@@ -1,0 +1,58 @@
+services:
+  headscale:
+    image: headscale/headscale:v0.29.7
+    environment:
+      HEADSCALE_SERVER_URL: "${HEADSCALE_SERVER_URL}"
+      HEADSCALE_DNS_BASE_DOMAIN: "${HEADSCALE_DNS_BASE_DOMAIN}"
+      HEADSCALE_LISTEN_ADDR: 0.0.0.0:8080
+      HEADSCALE_UNIX_SOCKET: /tmp/headscale.sock
+      HEADSCALE_NOISE_PRIVATE_KEY_PATH: /var/lib/headscale/noise_private.key
+      HEADSCALE_DATABASE_TYPE: sqlite
+      HEADSCALE_DATABASE_SQLITE_PATH: /var/lib/headscale/db.sqlite
+      HEADSCALE_PREFIXES_V4: 100.64.0.0/10
+      HEADSCALE_PREFIXES_V6: fd7a:115c:a1e0::/48
+      HEADSCALE_DNS_OVERRIDE_LOCAL_DNS: "false"
+      HEADSCALE_DERP_SERVER_ENABLED: "true"
+      HEADSCALE_DERP_SERVER_REGION_ID: "999"
+      HEADSCALE_DERP_SERVER_REGION_CODE: frontier
+      HEADSCALE_DERP_SERVER_REGION_NAME: Frontier DERP
+      HEADSCALE_DERP_SERVER_PRIVATE_KEY_PATH: /var/lib/headscale/derp_server_private.key
+      HEADSCALE_DERP_SERVER_STUN_LISTEN_ADDR: 0.0.0.0:3478
+      HEADSCALE_DERP_SERVER_AUTOMATICALLY_ADD_EMBEDDED_DERP_REGION: "true"
+    command:
+      - serve
+    volumes:
+      - data:/var/lib/headscale
+    deploy:
+      resources:
+        limits:
+          cpus: 0.25
+          memory: 256M
+volumes:
+  data: {}
+x-blueprint:
+  slug: headscale
+  name: Headscale
+  category: Networking
+  description: "Self-hosted Tailscale control server with its own relay, for a private network of your machines and phones."
+  version: v0.29.7
+  icon: 🕸️
+  port: 8080
+  healthCheck: /health
+  notes: "Give it a Domain that answers over HTTPS and is not proxied by a CDN (the control protocol does not pass one). Its own DERP relay runs on that same hostname, with no UDP port published, so nodes reach each other directly where their networks allow and otherwise relay through this server. It is a single tailnet, and its ACL stays allow-all. Mint a key with `docker exec <container> headscale preauthkeys create --user <id>`, and join a node with `tailscale up --login-server <public url> --authkey <key>`. Its SQLite file and keys are in the volume; the node and user list lives only there."
+  links:
+    - label: Docs
+      url: https://headscale.net/stable/
+    - label: Docker Hub
+      url: https://hub.docker.com/r/headscale/headscale
+  params:
+    - key: HEADSCALE_SERVER_URL
+      label: Public URL
+      hint: "https://hs.acme.com — the address nodes log in to, and where the relay answers"
+      required: true
+      validRegex: "^https://[^/\\s]+$"
+    - key: HEADSCALE_DNS_BASE_DOMAIN
+      label: Network domain
+      hint: "The suffix nodes get inside the network; it must not be the public URL's domain or a parent of it"
+      default: tailnet.internal
+      required: true

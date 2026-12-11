@@ -1,0 +1,63 @@
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      N8N_BASIC_AUTH_ACTIVE: "${N8N_BASIC_AUTH_ACTIVE}"
+      N8N_BASIC_AUTH_USER: "${N8N_BASIC_AUTH_USER}"
+      N8N_BASIC_AUTH_PASSWORD: "${N8N_BASIC_AUTH_PASSWORD}"
+      WEBHOOK_URL: "${WEBHOOK_URL}"
+      N8N_ENCRYPTION_KEY: "${N8N_ENCRYPTION_KEY}"
+      GENERIC_TIMEZONE: "${GENERIC_TIMEZONE}"
+    volumes:
+      - data:/home/node/.n8n
+    deploy:
+      resources:
+        limits:
+          cpus: 0.5
+          memory: 512M
+volumes:
+  data: {}
+x-blueprint:
+  slug: n8n
+  name: n8n
+  category: Automation
+  description: Workflow automation platform. Connect anything to everything.
+  version: 1.1.1
+  icon: 🔄
+  brandColor: "#ea4b71"
+  port: 5678
+  healthCheck: /healthz
+  notes: n8n stores credentials and workflow data in /home/node/.n8n. The persistent volume ensures nothing is lost on redeploy.
+  links:
+    - label: Docs
+      url: https://docs.n8n.io
+    - label: Docker Hub
+      url: https://hub.docker.com/r/n8nio/n8n
+  params:
+    - key: N8N_BASIC_AUTH_ACTIVE
+      label: Enable basic auth
+      default: "true"
+    - key: N8N_BASIC_AUTH_USER
+      label: Admin username
+      hint: Your login username
+      default: admin
+      required: true
+    - key: N8N_BASIC_AUTH_PASSWORD
+      label: Admin password
+      hint: Min 8 characters
+      required: true
+      secret: true
+    - key: WEBHOOK_URL
+      label: Public URL
+      hint: https://n8n.acme.com — used for webhooks
+    - key: N8N_ENCRYPTION_KEY
+      label: Encryption key
+      hint: Random string to encrypt credentials
+      required: true
+      secret: true
+      generate: randomHex
+      length: 64
+    - key: GENERIC_TIMEZONE
+      label: Timezone
+      hint: e.g. America/New_York
+      default: UTC
