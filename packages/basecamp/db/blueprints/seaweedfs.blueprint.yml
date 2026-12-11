@@ -1,3 +1,5 @@
+# The drives' S3 server too (FJS-D1507). Both keys are required because
+# with neither set it serves every bucket to anyone, unsigned.
 services:
   seaweedfs:
     image: chrislusf/seaweedfs:4.48

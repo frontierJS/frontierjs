@@ -90,6 +90,9 @@ function _remove(arr, item) {
 }
 
 let _listener = null
+// Counts forced writes (`x = x`), so a reader can ask whether one of its
+// sources took one since it last ran. See `forcedSince`.
+let _forceClock = 0
 let _owner = null
 let _roots = null   // set by trackOwners(); the ownerless roots still alive
 let _batching = false
@@ -552,6 +555,7 @@ export function createSignal(value, opts) {
     // Per-write, never per-signal: making a signal always-notify would discard
     // the equality optimization for every ordinary write to it.
     if (!force && eq(value, next)) return false
+    if (force) self._forcedAt = ++_forceClock
     value = next
     for (const sub of [...self._subs]) sub._notify()
     return true
@@ -561,6 +565,18 @@ export function createSignal(value, opts) {
   // from the one that actually runs.
   read._src = self
   return [read, write]
+}
+
+/**
+ * Whether a signal `node` has read so far in this run took a forced write
+ * (`x = x`) after `clock`. An {#each} asks it: `list = [...list]; list = list`
+ * in one tick reaches the effect as a new array, and the forced write that
+ * followed says its rows were mutated in place all the same (RULE 43).
+ */
+function forcedSince(node, clock) {
+  if (!node || clock === _forceClock) return false
+  for (const dep of node._deps) if (dep._forcedAt > clock) return true
+  return false
 }
 
 export function createEffect(fn, opts) {
@@ -4142,8 +4158,11 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
   // place (RULE 43), and every row holds the same item, so the test alone left
   // `{#if t.dirty}` reading the old field forever. A list that arrives as the
   // reference it was last time rewrites every row's item past the equality guard.
+  // So does one whose source was assigned to itself since the last run: a
+  // replacement and then `list = list` in one tick arrive as one new array.
   let lastList
   let sameList = false
+  let seenForce = _forceClock
   const _sync = (block, item, index) => {
     if (!sameList && item === block._item && index === block._index) return
     block._item = item
@@ -4195,7 +4214,8 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
 
   createEffect(() => {
     const list   = getArray()
-    sameList     = list === lastList
+    sameList     = list === lastList || forcedSince(_listener, seenForce)
+    seenForce    = _forceClock
     lastList     = list
     const array  = eachItems(list)
     const newLen = array.length

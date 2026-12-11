@@ -26,6 +26,11 @@ export function readBundled(dir = CATALOG_DIR): BlueprintData[] {
   })
 }
 
+/** The slugs the directory holds a file for, which `syncCatalog` owns. */
+export function bundledSlugs(dir = CATALOG_DIR): string[] {
+  return readdirSync(dir).filter(n => n.endsWith(SUFFIX)).map(n => n.slice(0, -SUFFIX.length)).sort()
+}
+
 export interface SyncResult { slug: string, status: 'added' | 'updated' | 'unchanged', params: number }
 
 /**

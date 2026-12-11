@@ -2341,6 +2341,68 @@ try {
         .map(e => e.id || e.getAttribute('name') || e.textContent.trim()).join(' | ')
       return why || d.textContent.replace(/\\s+/g, ' ').slice(0, 200) })()`))
 
+  // Import file — a sysadmin pastes a `<slug>.blueprint.yml` and it joins the
+  // catalog. Both refusals are the server's sentence, shown in the drawer.
+  const blueprintFile = (slug, name) => `services:
+  ${slug}:
+    image: nginx:alpine
+    environment:
+      GREETING: hello
+x-blueprint:
+  slug: ${slug}
+  name: ${name}
+  category: Testing
+  description: Imported by the drive
+  version: '1'
+`
+  const importFile = async text => {
+    await goto('/blueprints/')
+    await until(`!!document.getElementById('import-blueprint')`, v => v, 'a sysadmin is not offered Import file')
+    await click('#import-blueprint')
+    await until(`!!document.getElementById('import-text')`, v => v, 'the import drawer never opened')
+    await typeIn('#import-text', text)
+    await until(`document.getElementById('import-save')?.disabled === false`, v => v, 'Add to catalog never enabled')
+    await click('#import-save')
+  }
+  await goto('/blueprints/')
+  await until(`!!document.getElementById('import-blueprint')`, v => v, 'a sysadmin is not offered Import file')
+  ok('a system admin is offered Import file beside New blueprint')
+
+  await importFile(blueprintFile('drive-imported', 'Drive imported'))
+  const imported = await eventually(async () => (await apiGet('/blueprints')).body?.data?.find(b => b.slug === 'drive-imported'), b => !!b)
+  check('a pasted blueprint file is added to the catalog', !!imported)
+  const importedCard = await until(`document.getElementById('blueprint-grid')?.textContent.includes('Drive imported') ?? false`,
+    v => v, 'the imported blueprint never showed in the grid').catch(() => false)
+  check('and its card is on the screen', importedCard === true)
+  check('the drawer closes on success', !(await present('#import-text')))
+
+  const beforeRefused = ((await apiGet('/blueprints')).body?.data ?? []).length
+  await importFile(blueprintFile('postgres', 'Not Postgres'))
+  const bundledRefusal = await until(`document.getElementById('import-error')?.textContent.trim() ?? ''`,
+    t => t.length > 0, 'a bundled slug was not refused on the screen').catch(() => '')
+  check('a file naming a bundled blueprint is refused, naming the slug', bundledRefusal.includes("'postgres'"), bundledRefusal.slice(0, 200))
+  check('the drawer stays open on the refusal', await present('#import-text'))
+  check('and nothing is added to the catalog',
+    ((await apiGet('/blueprints')).body?.data ?? []).length === beforeRefused
+      && !((await apiGet('/blueprints')).body?.data ?? []).some(b => b.name === 'Not Postgres'))
+
+  await importFile(blueprintFile('drive-imported', 'Drive imported twice'))
+  const heldRefusal = await until(`document.getElementById('import-error')?.textContent.trim() ?? ''`,
+    t => t.length > 0, 'a slug the catalog holds was not refused on the screen').catch(() => '')
+  check('a file naming a slug the catalog holds is refused, naming the slug', heldRefusal.includes("'drive-imported'"), heldRefusal.slice(0, 200))
+
+  // A person who is not a system admin: Kim, back from her second-factor reset,
+  // signs in by token swap and is not offered the button.
+  const adminToken = await evaluate(`localStorage.getItem('basecamp_token')`)
+  await evaluate(`localStorage.setItem('basecamp_token', ${JSON.stringify(signedIn)})`)
+  await goto('/blueprints/')
+  await until(`document.querySelectorAll('#blueprint-grid .card').length`, n => n > 0,
+    'the catalog never rendered for a person who is not a system admin')
+  check('a person who is not a system admin is offered no Import file',
+    !(await present('#import-blueprint')) && !(await present('#new-blueprint')))
+  await evaluate(`localStorage.setItem('basecamp_token', ${JSON.stringify(adminToken)})`)
+  await goto('/blueprints/')
+
   // ─── Home, the palette's New entries, a release's own screen ───────────
   console.log('\n  home, ⌘K\'s New entries, the deployment screen')
 
@@ -2713,6 +2775,29 @@ try {
     bpApp?.memLimitMb === redisBp?.memLimitMb && bpApp?.cpuLimit === redisBp?.cpuLimit
       && runtime.includes(`${redisBp?.memLimitMb} MiB`) && runtime.includes(String(redisBp?.port)),
     runtime)
+
+  // Download blueprint — saved through a hidden anchor, which headless Chrome
+  // does not let this drive observe, so the page's own calls are wrapped: the
+  // Blob's text is read as it is made and the click is recorded, not followed.
+  await goto(`/apps/${bpAppId}/`)
+  await until(`!!document.getElementById('app-export')`, v => v, 'the app screen offers no Download blueprint')
+  await evaluate(`(() => {
+    window.__saved = null
+    const make = URL.createObjectURL.bind(URL)
+    URL.createObjectURL = blob => { blob.text().then(t => { window.__saved = { text: t, type: blob.type } }); return make(blob) }
+    HTMLAnchorElement.prototype.click = function () { window.__clicked = { download: this.download, href: this.href } }
+  })()`)
+  await until(`document.getElementById('app-export')?.disabled === false`, v => v, 'Download blueprint never enabled')
+  await click('#app-export')
+  const exported = await until(`window.__saved`, v => !!v, 'Download blueprint never made a file').catch(() => null)
+  const exportClick = await evaluate(`window.__clicked ?? null`)
+  check('Download blueprint saves a file named for the app, ending .blueprint.yml',
+    /^[^/]+\.blueprint\.yml$/.test(exportClick?.download ?? '') && /^blob:/.test(exportClick?.href ?? ''), JSON.stringify(exportClick))
+  check('the file is a compose service with its blueprint header',
+    /^services:/m.test(exported?.text ?? '') && /^x-blueprint:/m.test(exported?.text ?? ''), (exported?.text ?? '').slice(0, 200))
+  check('it carries the image the app runs', (exported?.text ?? '').includes(redisBp?.image ?? 'no image'), (exported?.text ?? '').slice(0, 200))
+  check('and not the password typed for it', !!exported?.text && !exported.text.includes('drive-pw-7c1'))
+  check('the screen says nothing is wrong', !(await present('#screen-error')), await text('#screen-error'))
   // The grace was settable by API patch alone, with nowhere to read it back (FJS-3984).
   check('…and says the grace is the machine\'s default while none is set',
     bpApp?.stopGraceSeconds == null && /Stop grace\s*the machine's default/.test(runtime), runtime)

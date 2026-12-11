@@ -1,3 +1,14 @@
+# The control server for the overlay a fleet's machines and phones join
+# (FJS-D2331, IDEAS/app-peering.md). A blueprint cannot write a config
+# file, so the whole of it is HEADSCALE_* env, which the image reads with
+# no config.yaml at all. The embedded DERP relay answers on the same
+# listener behind Caddy, and no UDP port is published (FJS-D2342): the
+# STUN listener the server insists on stays inside the container, so a
+# client's probe of it times out and its traffic relays over HTTPS.
+# derp.urls has no default without a config file, so no Tailscale map is
+# fetched and a client's netmap lists only this region (read from a
+# Tailscale client, v0.29.7). An absent ACL policy is allow-all, which is
+# the ruling: trust never comes from the network.
 services:
   headscale:
     image: headscale/headscale:v0.29.7
@@ -5,18 +16,23 @@ services:
       HEADSCALE_SERVER_URL: "${HEADSCALE_SERVER_URL}"
       HEADSCALE_DNS_BASE_DOMAIN: "${HEADSCALE_DNS_BASE_DOMAIN}"
       HEADSCALE_LISTEN_ADDR: 0.0.0.0:8080
+      # The socket is the CLI's door into the running server; outside the volume
+      # so a backup of the volume is not asked to copy a socket.
       HEADSCALE_UNIX_SOCKET: /tmp/headscale.sock
       HEADSCALE_NOISE_PRIVATE_KEY_PATH: /var/lib/headscale/noise_private.key
       HEADSCALE_DATABASE_TYPE: sqlite
       HEADSCALE_DATABASE_SQLITE_PATH: /var/lib/headscale/db.sqlite
       HEADSCALE_PREFIXES_V4: 100.64.0.0/10
       HEADSCALE_PREFIXES_V6: fd7a:115c:a1e0::/48
+      # With no nameserver to hand it refuses override_local_dns, and nothing
+      # here sets one.
       HEADSCALE_DNS_OVERRIDE_LOCAL_DNS: "false"
       HEADSCALE_DERP_SERVER_ENABLED: "true"
       HEADSCALE_DERP_SERVER_REGION_ID: "999"
       HEADSCALE_DERP_SERVER_REGION_CODE: frontier
       HEADSCALE_DERP_SERVER_REGION_NAME: Frontier DERP
       HEADSCALE_DERP_SERVER_PRIVATE_KEY_PATH: /var/lib/headscale/derp_server_private.key
+      # Required whenever the relay is on. Unpublished, so it is unreachable.
       HEADSCALE_DERP_SERVER_STUN_LISTEN_ADDR: 0.0.0.0:3478
       HEADSCALE_DERP_SERVER_AUTOMATICALLY_ADD_EMBEDDED_DERP_REGION: "true"
     command:

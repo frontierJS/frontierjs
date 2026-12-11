@@ -51,12 +51,12 @@ render: static
       <li>
         <span class="n">01</span>
         <div>
-          <h3>Another Basecamp <span class="tag">being built</span></h3>
+          <h3>Another Basecamp <span class="tag">built</span></h3>
           <p>An app is exported as one blueprint file, <code>&lt;slug&gt;.blueprint.yml</code>. It is a valid <code>docker-compose.yml</code> with an <code>x-blueprint</code> block that holds the form a person fills in. Because it is plain compose, <code>docker compose up</code> runs it on a machine that has never seen FrontierJS.</p>
           <p>On export, secret values are left blank, and a generated password is written as the rule that makes it rather than the password itself. On import, the file is checked against a stated subset of compose. Anything that reaches the host, like <code>docker.sock</code>, <code>privileged</code> or host networking, is refused by name. An unknown key is refused too, never quietly dropped.</p>
-          <p>The data follows as an archive, or as a bare <code>.db</code> that Basecamp wraps into one, restored onto the new machine with the app stopped.</p>
+          <p>The data follows as an archive, or as a bare <code>.db</code> that Basecamp wraps into one, restored onto the new machine with the app stopped. An address the app names for itself, <code>$&#123;BLUEPRINT_URL&#125;</code> or <code>$&#123;BLUEPRINT_HOST&#125;</code>, is filled at each release from wherever the app now answers.</p>
           <dl class="carry">
-            <dt>Today</dt><dd>Archive restore works. The file's reader and writer, Export and Import are being built.</dd>
+            <dt>Today</dt><dd>Download blueprint on an App, Import file on the catalog, and archive restore all work for an app with one service and one volume. Several volumes, several services, and converters from the three catalogs are being built.</dd>
             <dt>Closest</dt><dd>Coolify and Dokploy templates, CapRover one-click apps, and compose itself</dd>
           </dl>
         </div>

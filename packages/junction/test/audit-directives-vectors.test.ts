@@ -14,15 +14,18 @@
 // the refusal of an unknown `$`-name (`FJS-D237`), which is the shape every row
 // below asks a malformed VALUE to take.
 
-import { describe, test, expect } from 'bun:test'
+import { describe, test, expect, beforeAll } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createClient }  from '../../litestone/src/index.js'
 import { createApp }     from '../src/core/app.ts'
 import { createService } from '../src/core/service.ts'
 import { bridge }        from '../src/transport/bridge.ts'
 import { parseListQuery } from '../src/core/litestone.ts'
-import { normalizeOrderBy } from '@frontierjs/toolbelt/query'
+import { normalizeOrderBy, normalizeSelect, parsePopulate } from '@frontierjs/toolbelt/query'
 import { orderByPair }   from '@frontierjs/toolbelt/directives'
 import { request }       from '../src/testing/index.ts'
+import type { ServiceContext } from '../src/core/context.ts'
 
 type Row = { id: number, title: string, status: string }
 type AnyClient = Record<string, any>
@@ -31,6 +34,7 @@ const SCHEMA = `
   model Post {
     id        Int       @id
     title     String
+    name      String?
     status    String
     deletedAt DateTime?
 
@@ -171,4 +175,129 @@ describe('a directive VALUE the grammar does not admit is refused by name, as an
   test('parseListQuery holds no flag grammar of its own: a $-key on query is refused, not read as a third truthy table', () => {
     expect(() => parseListQuery({ $withDeleted: '1' } as never, 20, 100, {})).toThrow(/\$withDeleted/)
   })
+})
+
+// ─── The shared vectors ───────────────────────────────────────────────────
+//
+// `packages/toolbelt/test/fixtures/directive-vectors.json` is one set of cases
+// for every reader of the `$` convention (`FJS-D2528`). Toolbelt's spec grades
+// the kit against it; this grades the request boundary, which is where a
+// refusal is a status and a `data.directives`, and where the window the kit
+// does not have is declared. A text case goes over HTTP and a typed bag down
+// the internal path, so both doors are asked.
+//
+// A split is read inside a hand-written `find`, the first code past the
+// bridge, and what happens after it is not graded here.
+
+interface Vector {
+  id:       string
+  why:      string
+  input?:   string
+  bag?:     Record<string, unknown>
+  write?:   Record<string, unknown>
+  surface?: 'url'
+  needs?:   'window'
+  refuse?:  string[]
+  split?:   { query: Record<string, unknown>, directives: Record<string, unknown>, flags?: Record<string, boolean> }
+}
+
+const vectors = JSON.parse(
+  readFileSync(join(import.meta.dir, '..', '..', 'toolbelt', 'test', 'fixtures', 'directive-vectors.json'), 'utf8'),
+) as { count: number, core: string[], transport: string[], window: { default: number, max: number }, cases: Vector[] }
+
+// A navigation and the write direction are not a request this boundary answers.
+const asked = vectors.cases.filter(c => c.surface !== 'url' && !c.write)
+
+const canon = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(canon)
+  : v && typeof v === 'object'
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon((v as Record<string, unknown>)[k])]))
+    : v
+
+// The vectors' populate list → the include tree `parsePopulate` answers.
+function includeOf(list: { relation: string, select?: string[] }[]): Record<string, unknown> {
+  const tree: Record<string, any> = {}
+  for (const { relation, select } of list) {
+    const path = relation.split('.')
+    let level = tree
+    for (const hop of path.slice(0, -1)) level = (level[hop] ??= {}).include ??= {}
+    level[path.at(-1)!] = select ? { select: Object.fromEntries(select.map(f => [f, true])) } : true
+  }
+  return tree
+}
+
+// `ctx.directives` carries orderBy, select and populate as the wire sent them.
+const listForms = (d: Record<string, unknown>) => ({
+  ...d,
+  ...('orderBy' in d  && { orderBy:  normalizeOrderBy(d.orderBy as never) }),
+  ...('select' in d   && { select:   Object.keys(normalizeSelect(d.select as never)) }),
+  ...('populate' in d && { populate: parsePopulate(d.populate as never) }),
+})
+
+const expectedSplit = (split: NonNullable<Vector['split']>) => canon({
+  query:      split.query,
+  directives: {
+    ...split.directives,
+    ...(split.directives.populate ? { populate: includeOf(split.directives.populate as never) } : {}),
+  },
+})
+
+describe('the shared directive vectors, at the request boundary', () => {
+  let app: Awaited<ReturnType<typeof appWith>>
+  let seen: { query: unknown, directives: Record<string, unknown> } | null = null
+
+  beforeAll(async () => {
+    const db = await createClient({ db: ':memory:', schema: SCHEMA }) as unknown as AnyClient
+    app = createApp({ db: db as never, config: { port: 0, paginate: vectors.window } as never })
+    app.services.register(createService({ name: 'posts', model: 'Post' } as never))
+    const echo = async (c: ServiceContext) => {
+      seen = { query: c.query, directives: { ...(c.directives ?? {}) } }
+      return []
+    }
+    // `$first` sends a find to `get`, so the echo answers both.
+    app.services.register(createService({ name: 'echo', model: null, find: echo, get: echo } as never))
+  })
+
+  test('the file says how many cases it holds, and this boundary is asked all but the navigations and the writes', () => {
+    expect(vectors.cases.length).toBe(vectors.count)
+    expect(asked.length).toBe(vectors.count - vectors.cases.filter(c => c.surface === 'url' || c.write).length)
+    expect(asked.filter(c => c.refuse).length).toBeGreaterThanOrEqual(30)
+  })
+
+  for (const c of asked) {
+    test(`${c.id}: ${c.input ?? JSON.stringify(c.bag)} → ${c.refuse ? `refuse ${c.refuse}` : 'split'}`, async () => {
+      seen = null
+      let refused: { status: number, data: { directives?: string[], available?: string[] } | null } | null = null
+
+      if (c.bag) {
+        try {
+          const ctx = bridge.internal('echo', 'find', null, { query: c.bag }) as unknown as ServiceContext
+          seen = { query: ctx.query, directives: { ...(ctx.directives ?? {}) } }
+        } catch (e) {
+          const err = e as { code?: number, data?: never }
+          refused = { status: err.code ?? 0, data: err.data ?? null }
+        }
+      } else {
+        // The default find for a refusal, since a bad direction is refused
+        // where the ordering is read; the echo for a split.
+        const res = await request(app).get(`/${c.refuse ? 'posts' : 'echo'}${c.input}`)
+        if (res.status === 400) refused = { status: 400, data: (res.body as { data: never }).data }
+      }
+
+      if (c.refuse) {
+        expect(refused?.status, c.why).toBe(400)
+        expect(refused?.data?.directives, c.why).toEqual(c.refuse)
+        // An unknown name answers the host's whole declared table, sorted.
+        if (refused?.data?.available) {
+          expect(refused.data.available).toEqual([...refused.data.available].sort())
+          expect(refused.data.available).toEqual(expect.arrayContaining([...vectors.core, ...vectors.transport]))
+        }
+        return
+      }
+
+      expect(refused, c.why).toBeNull()
+      expect(seen, `${c.id} reached the service`).not.toBeNull()
+      expect(canon({ query: seen!.query, directives: listForms(seen!.directives) }), c.why).toEqual(expectedSplit(c.split!))
+    })
+  }
 })

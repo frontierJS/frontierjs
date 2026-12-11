@@ -101,7 +101,7 @@ describe('readBlueprint refuses by name', () => {
     ['an unknown param key', '      label: Mode\n',        '      label: Mode\n      frobnicate: 1\n',        "'frobnicate'"],
     ['an unquoted default',  '      default: fast\n',      '      default: true\n',                            'quote it'],
     ['an env value naming no param', '      MODE: ${MODE}\n', '      MODE: ${NOPE}\n',                          "'${NOPE}'"],
-    ['BLUEPRINT_HOST',       '      MODE: ${MODE}\n',      '      MODE: ${BLUEPRINT_HOST}\n',                 'BLUEPRINT_HOST'],
+    ['an unknown built-in',  '      MODE: ${MODE}\n',      '      MODE: ${BLUEPRINT_NOPE}\n',                 'BLUEPRINT_NOPE'],
     ['a length with no generate', '      label: Mode\n',    '      label: Mode\n      length: 8\n',            'no generate'],
     ['uuid with a length',   '      label: Mode\n',        '      label: Mode\n      generate: uuid\n      length: 8\n', 'takes no length'],
     ['randomHex with no length', '      label: Mode\n',    '      label: Mode\n      generate: randomHex\n',  'needs a length'],
@@ -162,9 +162,14 @@ describe('the bundled catalog', () => {
     expect(readBundled().map(b => `${b.slug}.blueprint.yml`)).toEqual(files)
   })
 
-  test.each(files)('%s goes file → rows → file byte-identical', name => {
+  // A bundled file may carry whole-line comments, which explain values a
+  // maintainer would otherwise "fix"; the writer cannot keep them, so the
+  // round trip is compared with them stripped. A trailing comment is not
+  // stripped and fails here, because YAML's quoting makes it ambiguous.
+  test.each(files)('%s goes file → rows → file unchanged but for its comments', name => {
     const text = readFileSync(join(CATALOG_DIR, name), 'utf8')
-    expect(writeBlueprint(readBlueprint(text))).toBe(text)
+    const bare = text.split('\n').filter(l => !/^\s*#/.test(l)).join('\n')
+    expect(writeBlueprint(readBlueprint(text))).toBe(bare)
   })
 
   test('the generator list is the schema\'s enum', () => {

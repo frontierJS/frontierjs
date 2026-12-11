@@ -73,7 +73,7 @@ and what it does.
 | `notificationPreferences.save` | **any signed-in caller** — floor, read gate 1; standing not graded |
 | `notificationPreferences.reset` | **any signed-in caller** — floor, read gate 1; standing not graded |
 
-### A service hook runs in front of the body (90)
+### A service hook runs in front of the body (91)
 
 Whether a hook grades the caller is in its source, which this file does not
 read. A named hook says what it is; `anonymous` is a function the app did not
@@ -94,6 +94,7 @@ name, and is as unread as the body.
 | `apps.analytics` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `apps.liveCheck` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `apps.fromBlueprint` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
+| `apps.export` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `backupDestinations.restore` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `blueprints.setParams` | **any signed-in caller** — floor, read gate 1; standing not graded | `requireSystemAdmin` |
 | `dashboards.restore` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
@@ -382,8 +383,8 @@ name when it declares none.
 
 ### `apps` · model `App`
 
-- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`, `restore`, `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`
-- **custom methods** — `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`
+- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`, `restore`, `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`
+- **custom methods** — `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`
 - **input** — `fromBlueprint` takes `AppFromBlueprint`
 - **input** — `place` takes `AppPlace`
 - **input** — `publish` takes `AppPublish`
@@ -398,6 +399,7 @@ name when it declares none.
   - `liveCheck` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
   - `retryLive` — standing 4 or above — declared `gate: 4`
   - `fromBlueprint` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
+  - `export` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
   - `place` — standing 4 or above — declared `gate: 4`
   - `unplace` — standing 4 or above — declared `gate: 4`; body writes as the app
   - `restoreVolume` — standing 5 or above — declared `gate: 5`
@@ -471,11 +473,12 @@ name when it declares none.
 
 ### `blueprints` · model `Blueprint`
 
-- **methods** — `find`, `get`, `create`, `patch`, `remove`, `categories`, `setParams`
-- **custom methods** — `categories`, `setParams`
+- **methods** — `find`, `get`, `create`, `patch`, `remove`, `categories`, `setParams`, `import`
+- **custom methods** — `categories`, `setParams`, `import`
 - **who may call** —
   - `categories` — **any signed-in caller** — floor, read gate 1; standing not graded
   - `setParams` — **any signed-in caller** — floor, read gate 1; standing not graded; then `requireSystemAdmin`
+  - `import` — standing 7 or above — declared `gate: 7`
 
 | Phase | Method | Chain |
 | --- | --- | --- |
@@ -484,6 +487,7 @@ name when it declares none.
 | before | `patch` | `requireSystemAdmin` → `refuseInlineParams` → `autoValidate` |
 | before | `remove` | `requireSystemAdmin` |
 | before | `setParams` | `requireSystemAdmin` |
+| before | `import` | `requireSystemAdmin` |
 | before | `find` | `autoFilter` → `autoSort` |
 | before | `get` | `autoFilter` |
 | before | `aggregate` | `autoFilter` |

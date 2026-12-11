@@ -51,6 +51,7 @@ title: Blueprints
   import Input      from '@frontierjs/ui/components/forms/Input.mesa'
   import Pill       from '@frontierjs/ui/components/display/Pill.mesa'
   import Table      from '@frontierjs/ui/components/display/Table.mesa'
+  import Textarea   from '@frontierjs/ui/components/forms/Textarea.mesa'
 
   $: session.user
 
@@ -225,6 +226,34 @@ title: Blueprints
     }
   }
 
+  // ─── Import (sysadmin) ───────────────────────────────────────────────
+  // A pasted or chosen `<slug>.blueprint.yml`. `blueprints.import` is the one
+  // judge of it, so a refusal is the server's sentence, shown as it came.
+  let importing   = false
+  let importText  = ''
+  let importError = null
+  let importBusy  = false
+
+  async function chooseFile(e) {
+    const file = e.target.files?.[0]
+    if (file) importText = await file.text()
+  }
+
+  async function importFile() {
+    importError = null; importBusy = true
+    try {
+      const row = await blueprints.service.invoke('import', null, { text: importText })
+      importing = false; importText = ''
+      toasts.success(`${row.name} added to the catalog`)
+      await load()
+      watchSelected(row.id)
+    } catch (e) {
+      importError = e.message
+    } finally {
+      importBusy = false
+    }
+  }
+
   // ─── Deploy ──────────────────────────────────────────────────────────
   let deploying   = null     // the blueprint whose drawer is open
   let deployForm  = null     // { environmentId, name, serverId, values }
@@ -311,6 +340,7 @@ title: Blueprints
   <span class="cluster">
     <span class="text-sm text-muted">Pre-configured applications. The same catalog in every workspace.</span>
     {#if isAdmin}
+      <Button treatment="outlined" id="import-blueprint" onclick={() => { importError = null; importing = true }}>Import file</Button>
       <Button tone="primary" id="new-blueprint" onclick={() => authoring = 'new'}>New blueprint</Button>
     {/if}
   </span>
@@ -324,6 +354,24 @@ title: Blueprints
   {:else if authoring}
     <Blueprint record={authoring} except={['deprecatedAt', 'slug']} oncancel={() => authoring = null}
                ondone={authored} submitId="blueprint-save" />
+  {/if}
+</Drawer>
+
+<Drawer open={importing} title="Import a blueprint file" onclose={() => importing = false}>
+  {#if importing}
+    <div class="stack" id="blueprint-import">
+      {#if importError}
+        <article class="alert danger" id="import-error"><div class="alert-content">{importError}</div></article>
+      {/if}
+      <p class="text-sm text-muted">A <code>&lt;slug&gt;.blueprint.yml</code>, as Download blueprint writes it. It joins the catalog for every workspace.</p>
+      <input type="file" id="import-file" accept=".yml,.yaml,text/yaml" onchange={chooseFile} />
+      <Textarea label="Or paste the file" id="import-text" name="import-text" rows="16" spellcheck="false"
+                value={importText} oninput={(e) => importText = e.target.value} />
+      <div class="cluster">
+        <Button tone="primary" id="import-save" disabled={importBusy || !importText.trim()} onclick={importFile}>Add to catalog</Button>
+        <Button treatment="ghost" onclick={() => importing = false}>Cancel</Button>
+      </div>
+    </div>
   {/if}
 </Drawer>
 

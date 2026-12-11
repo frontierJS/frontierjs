@@ -238,7 +238,7 @@ function refuseRecursive(recursive: unknown, beside: string, ctx: ServiceContext
   throw new BadRequest(
     `$recursive does not combine with ${beside}${ctx.method === 'find' ? '' : ` on ${ctx.service}.${ctx.method}`}: ` +
     `only a list read walks a tree. Read the length of the tree read, or page the flat result.`,
-    { directive: '$recursive', beside }
+    { directives: ['$recursive'], beside }
   )
 }
 
@@ -255,7 +255,7 @@ function recursiveOf(v: unknown): ParsedQuery['recursive'] {
   throw new BadRequest(
     `$recursive is true, or a structure: $recursive[direction]=ancestors, $recursive[maxDepth]=3 ` +
     `(also nested, via). Got ${JSON.stringify(v)}.`,
-    { directive: '$recursive', value: v }
+    { directives: ['$recursive'], value: v }
   )
 }
 

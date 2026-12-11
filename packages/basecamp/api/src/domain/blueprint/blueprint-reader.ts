@@ -10,7 +10,7 @@
 // (`@length`, `@gte`) stay litestone's, which refuses them on create.
 
 import { BadRequest } from '@frontierjs/junction'
-import { interpolate } from './interpolate.ts'
+import { interpolate, DEFERRED_BUILTINS } from './interpolate.ts'
 
 /** A param's row data, in the shape `BlueprintParam` takes. */
 export interface BlueprintParamData {
@@ -129,10 +129,12 @@ export function readBlueprint(text: string): BlueprintData {
 
   // Every name an image or an env value interpolates must be a param or a
   // built-in this deploy answers; apps.fromBlueprint refuses it otherwise.
+  // The image is read at creation, before any Domain exists, so only an env
+  // value may name the release-time built-ins.
   const scope = { declared: new Set(params.map(p => p.key)), values: new Map(), builtins: { BLUEPRINT_SLUG: meta.slug } }
   interpolate(service.image, 'The image', scope)
   for (const [key, value] of Object.entries(service.environment))
-    interpolate(value, `The environment value for '${key}'`, scope)
+    interpolate(value, `The environment value for '${key}'`, { ...scope, deferred: DEFERRED_BUILTINS })
 
   const { cpuLimit, memLimitMb } = service.limits
   return {

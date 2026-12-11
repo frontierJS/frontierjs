@@ -1,0 +1,86 @@
+// domain/blueprint/blueprint-export.ts
+// A running App as a `<slug>.blueprint.yml` (`FJS-D2124`): the one format, with
+// the App's values filled in. The rows go to `writeBlueprint` and the text it
+// makes is read back through `readBlueprint` before it is returned, so an
+// export this reader would refuse never leaves.
+//
+// A secret never leaves. A secret Variable made from a blueprint keeps that
+// blueprint's template and the params it names, so the file re-mints it by its
+// `generate` rule; any other secret becomes a blank param the importer fills.
+
+import { BadRequest } from '@frontierjs/junction'
+import { readBlueprint, APP_KINDS, type BlueprintData, type BlueprintParamData } from './blueprint-reader.ts'
+import { writeBlueprint } from './blueprint-writer.ts'
+import { DEFERRED_BUILTINS } from './interpolate.ts'
+
+export interface ExportApp {
+  slug: string, name: string, kind: string, source: unknown
+  port: number | null, volumePath: string | null, healthCheck: string | null
+  cpuLimit: number | null, memLimitMb: number | null, command: string[] | null
+}
+export interface ExportVariable { key: string, isSecret: boolean, value: string | null }
+export interface ExportBlueprint {
+  category: string, description: string, version: string, icon: string | null, brandColor: string | null
+  notes: string | null, links: { label: string, url: string }[] | null
+  environment: Record<string, string> | null
+  params: Array<BlueprintParamData & { position?: number }>
+}
+
+const TEMPLATE_NAME = /\$\{([A-Za-z_][A-Za-z0-9_]*)/g
+const DEFERRED_TEMPLATE = new RegExp(`\\$\\{(?:${DEFERRED_BUILTINS.join('|')})(?::-[^}]*)?\\}`, 'g')
+
+/** A stored value as file text: a literal `$` is `$$`, and a deferred
+ *  built-in's template is left as the template a release fills. */
+function literal(value: string): string {
+  const keep = value.match(DEFERRED_TEMPLATE) ?? []
+  let i = 0
+  return value.split(DEFERRED_TEMPLATE).map(part => part.replaceAll('$', '$$$$')).reduce((out, part, n) => out + (n ? keep[i++] : '') + part, '')
+}
+
+export function exportBlueprint(app: ExportApp, variables: ExportVariable[], from: ExportBlueprint | null): string {
+  const source = app.source as { kind?: string, image?: string } | null
+  if (source?.kind !== 'image' || !source.image)
+    throw new BadRequest(`${app.name} is not an image App, and a blueprint runs an image`)
+  if (!APP_KINDS.includes(app.kind))
+    throw new BadRequest(`${app.name} is a ${app.kind} App, and a blueprint is one of ${APP_KINDS.join(', ')}`)
+
+  const declared = new Map<string, BlueprintParamData>()
+  const rows = new Map((from?.params ?? []).map(p => [p.key, p]))
+  const declare = (p: BlueprintParamData) => { if (!declared.has(p.key)) declared.set(p.key, p) }
+  const environment: Record<string, string> = {}
+
+  for (const v of [...variables].sort((a, b) => a.key.localeCompare(b.key))) {
+    if (!v.isSecret) { environment[v.key] = literal(v.value ?? ''); continue }
+    const template = from?.environment?.[v.key]
+    const named = [...(template ?? '').matchAll(TEMPLATE_NAME)].map(m => m[1]).filter(k => rows.has(k))
+    if (template != null && named.length) {
+      // The rule travels and the minted value does not.
+      for (const key of named) {
+        const p = rows.get(key)!
+        declare({ ...p, defaultValue: p.isSecret ? null : p.defaultValue })
+      }
+      environment[v.key] = template
+      continue
+    }
+    declare({ key: v.key, label: v.key, hint: null, defaultValue: null, isRequired: false, isSecret: true,
+              generate: null, generateLength: null, validRegex: null })
+    environment[v.key] = `\${${v.key}}`
+  }
+
+  const data: BlueprintData = {
+    slug: app.slug, name: app.name,
+    category:    from?.category ?? 'Exported',
+    description: from?.description ?? `${app.name}, exported from Basecamp.`,
+    version:     from?.version ?? '1',
+    image:       source.image.replaceAll('$', '$$$$'),
+    icon: from?.icon ?? null, brandColor: from?.brandColor ?? null, appKind: app.kind,
+    port: app.port, volumePath: app.volumePath, healthCheck: app.healthCheck,
+    cpuLimit: app.cpuLimit, memLimitMb: app.memLimitMb, command: app.command ?? [],
+    notes: from?.notes ?? null, links: from?.links ?? [],
+    environment, params: [...declared.values()],
+  }
+  const text = writeBlueprint(data)
+  try { readBlueprint(text) }
+  catch (e) { throw new BadRequest(`${app.name} does not export as a blueprint: ${(e as Error).message}`) }
+  return text
+}
