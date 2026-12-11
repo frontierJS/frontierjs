@@ -17,30 +17,84 @@ export const CONTAINER_KINDS: ReadonlySet<string> = new Set(['container', 'funct
  *  The declared residual of `restated-fields` (`FJS-D1438`): `db/test/schema.test.ts`
  *  'App runtime columns' fails on a name that is no column and on an App column neither here nor
  *  named exempt there. */
-export const RUNTIME_COLUMNS = ['port', 'containerPort', 'volumePath', 'healthCheck', 'cpuLimit', 'memLimitMb', 'stopGraceSeconds', 'healthTimeoutSeconds', 'command'] as const
+export const RUNTIME_COLUMNS = ['port', 'containerPort', 'volumePath', 'extraVolumes', 'healthCheck', 'cpuLimit', 'memLimitMb', 'stopGraceSeconds', 'healthTimeoutSeconds', 'command'] as const
 
 /** The two columns that carry their unit in the name. The release runtime is what Outpost reads and
  *  keeps its own spelling, so the column maps onto it here and nowhere else. */
-const WIRE_KEY = { stopGraceSeconds: 'stopGrace', healthTimeoutSeconds: 'healthTimeout' } as const
+const WIRE_KEY = { stopGraceSeconds: 'stopGrace', healthTimeoutSeconds: 'healthTimeout', extraVolumes: 'volumes' } as const
 
 type Column = (typeof RUNTIME_COLUMNS)[number]
 type Wire<C> = C extends keyof typeof WIRE_KEY ? (typeof WIRE_KEY)[C] : C
 
-export type Runtime = Partial<Record<Wire<Column>, string | number | string[]>>
+/** A volume beside `data`, as `App.extraVolumes` stores it and the release sends it. */
+export type VolumeMount = { name: string; path: string }
+
+type Value = string | number | string[] | VolumeMount[]
+
+export type Runtime = Partial<Record<Wire<Column>, Value>>
 
 /**
- * The settings a row states, nulls and an empty `command` left out, under the release runtime's
- * keys. Read off an `App` when a release is made, and off a `Blueprint` when an app is made from
- * one — the names are the same on both, which is what makes that a copy.
+ * The settings a row states, nulls and empty lists left out, under the columns' own names: what
+ * `apps.fromBlueprint` copies from a `Blueprint` onto its `App` — the names are the same on both,
+ * which is what makes that a copy.
  */
-export function runtimeOf(row: Record<string, unknown>): Runtime {
-  const out: Record<string, string | number | string[]> = {}
+export function runtimeColumnsOf(row: Record<string, unknown>): Partial<Record<Column, Value>> {
+  const out: Record<string, Value> = {}
   for (const key of RUNTIME_COLUMNS) {
     const value = row[key]
-    if (value != null && !(Array.isArray(value) && !value.length))
-      out[(WIRE_KEY as Record<string, string>)[key] ?? key] = value as string | number | string[]
+    if (value != null && !(Array.isArray(value) && !value.length)) out[key] = value as Value
   }
+  return out
+}
+
+/** The same settings under the release runtime's keys, read off an `App` when a release is made. */
+export function runtimeOf(row: Record<string, unknown>): Runtime {
+  const out: Record<string, Value> = {}
+  for (const [key, value] of Object.entries(runtimeColumnsOf(row)))
+    out[(WIRE_KEY as Record<string, string>)[key] ?? key] = value as Value
   return out as Runtime
+}
+
+const VOLUME_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/
+const VOLUME_PATH = /^\/[^:,]*$/
+
+/**
+ * Why an App's volumes cannot all be mounted, or null — the one check, asked by the blueprint
+ * reader, `apps` create and patch, and `apps.fromBlueprint` (`FJS-D2529`). A name is a host
+ * directory, `apps/<app>/volumes/<name>/`, and `data` is already `volumePath`'s. Two mounts at one
+ * path, or one inside another, hide a volume's files from the app; the machine would find out only
+ * after the old container is gone.
+ */
+export function volumesProblem(volumePath: unknown, extra: unknown): string | null {
+  if (extra == null) return null
+  if (!Array.isArray(extra)) return 'extraVolumes must be a list of { name, path }'
+  if (!extra.length) return null
+  if (volumePath == null)
+    return `extraVolumes mounts ${extra.length} volume(s) beside 'data', so the app needs a volumePath for 'data' first`
+  const taken: Array<[string, string]> = [['data', String(volumePath).replace(/\/+$/, '') || '/']]
+  for (const [i, entry] of extra.entries()) {
+    if (entry == null || typeof entry !== 'object' || typeof entry.name !== 'string' || typeof entry.path !== 'string')
+      return `extraVolumes.${i} must be { name, path }`
+    const { name, path } = entry as VolumeMount
+    if (name === 'data') return `extraVolumes.${i}: 'data' is the volume at volumePath; name this one something else`
+    if (!VOLUME_NAME.test(name))
+      return `extraVolumes.${i}: '${name}' must be lowercase letters, digits, '-' and '_', starting with a letter or digit`
+    if (taken.some(([other]) => other === name)) return `extraVolumes: '${name}' is named twice`
+    if (!VOLUME_PATH.test(path) || path.split('/').includes('..'))
+      return `extraVolumes '${name}': '${path}' must be an absolute path with no ':', ',' or '..'`
+    const at = path.replace(/\/+$/, '') || '/'
+    for (const [other, otherAt] of taken) {
+      if (at === otherAt) return `extraVolumes '${name}' mounts at ${at}, where '${other}' already does`
+      if (within(otherAt, at)) return `extraVolumes '${name}' at ${at} is inside '${other}' at ${otherAt}`
+      if (within(at, otherAt)) return `extraVolumes '${name}' at ${at} holds '${other}' at ${otherAt}`
+    }
+    taken.push([name, at])
+  }
+  return null
+}
+
+function within(outer: string, inner: string): boolean {
+  return inner.startsWith(outer === '/' ? '/' : `${outer}/`)
 }
 
 /** How the release's container starts — the snapshot's, falling back to the

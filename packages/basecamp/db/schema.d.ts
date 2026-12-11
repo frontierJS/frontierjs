@@ -287,6 +287,38 @@ export interface NetworkDetach {
 }
 
 /**
+ * A volume an App mounts beside its `data` one (`FJS-D2529`). The name is a
+ * host directory, `apps/<app>/volumes/<name>/`, so it is held to one safe path
+ * segment here; the rules that span entries (never `data`, no path inside
+ * another) are `domain/release/runtime.ts`'s `volumesProblem`, which the
+ * reader, `apps` create and patch and `fromBlueprint` all ask.
+ */
+export interface VolumeMount {
+  name: string
+  path: string
+}
+
+/**
+ * A blueprint's service beside its main one, which becomes a sibling App
+ * (`FJS-D2533`). The fields are `App`'s runtime columns of the same names, so
+ * `apps.fromBlueprint` copies them as it copies the main service's. No port,
+ * health check or kind: a sibling is reached by its service name on the
+ * group's network (`FJS-D2530`) and never published, and Basecamp's check is
+ * an HTTP path on a published port.
+ */
+export interface BlueprintService {
+  composeService: string
+  image: string
+  command: string[]
+  volumePath?: string | null
+  extraVolumes?: unknown | null
+  environment?: unknown | null
+  cpuLimit?: number | null
+  memLimitMb?: number | null
+  dependsOn: string[]
+}
+
+/**
  * What an outpost's `volumes.report` sends: the machine and the whole set of
  * volumes it holds, each entry read leniently by the method.
  */
@@ -3502,6 +3534,7 @@ export interface App {
   port?: number | null
   containerPort?: number | null
   volumePath?: string | null
+  extraVolumes: VolumeMount[]
   healthCheck?: string | null
   cpuLimit?: number | null
   memLimitMb?: number | null
@@ -3520,6 +3553,9 @@ export interface App {
   pushActorId?: string | null
   deployPublicKey?: string | null
   blueprintId?: string | null
+  groupId?: string | null
+  composeService?: string | null
+  dependsOn: string[]
   backupCron?: string | null
   backupDestinationId?: string | null
   replicaDestinationId?: string | null
@@ -3544,6 +3580,7 @@ export type AppCreate = {
   port?: number | null
   containerPort?: number | null
   volumePath?: string | null
+  extraVolumes?: VolumeMount[]
   healthCheck?: string | null
   cpuLimit?: number | null
   memLimitMb?: number | null
@@ -3588,6 +3625,7 @@ export interface AppUpdate {
   port?: number | null
   containerPort?: number | null
   volumePath?: string | null
+  extraVolumes?: VolumeMount[]
   healthCheck?: string | null
   cpuLimit?: number | null
   memLimitMb?: number | null
@@ -3628,6 +3666,9 @@ export interface AppSystem {
   pushActorId?: string | null
   deployPublicKey?: string | null
   blueprintId?: string | null
+  groupId?: string | null
+  composeService?: string | null
+  dependsOn?: string[]
   replicaFoundAt?: string | Date | null
   replicaSyncedAt?: string | Date | null
 }
@@ -3647,6 +3688,7 @@ export interface AppWhere extends WhereBase {
   port?: number | WhereOp<number> | null
   containerPort?: number | WhereOp<number> | null
   volumePath?: string | WhereOp<string> | null
+  extraVolumes?: VolumeMount[] | WhereOp<VolumeMount[]> | null
   healthCheck?: string | WhereOp<string> | null
   cpuLimit?: number | WhereOp<number> | null
   memLimitMb?: number | WhereOp<number> | null
@@ -3664,6 +3706,9 @@ export interface AppWhere extends WhereBase {
   deployPublicKey?: string | WhereOp<string> | null
   blueprintId?: string | WhereOp<string> | null
   blueprint?: { is?: BlueprintWhere; isNot?: BlueprintWhere }
+  groupId?: string | WhereOp<string> | null
+  composeService?: string | WhereOp<string> | null
+  dependsOn?: string[] | WhereOp<string[]> | null
   backupCron?: string | WhereOp<string> | null
   backupDestinationId?: string | WhereOp<string> | null
   backupDestination?: { is?: BackupDestinationWhere; isNot?: BackupDestinationWhere }
@@ -6539,10 +6584,14 @@ export interface Blueprint {
   appKind: AppKind
   port?: number | null
   volumePath?: string | null
+  extraVolumes: VolumeMount[]
   healthCheck?: string | null
   cpuLimit?: number | null
   memLimitMb?: number | null
   command: string[]
+  composeService?: string | null
+  dependsOn: string[]
+  siblings: BlueprintService[]
   notes?: string | null
   links: unknown
   environment: unknown
@@ -6566,10 +6615,14 @@ export interface BlueprintCreate {
   appKind?: AppKind
   port?: number | null
   volumePath?: string | null
+  extraVolumes?: VolumeMount[]
   healthCheck?: string | null
   cpuLimit?: number | null
   memLimitMb?: number | null
   command?: string[]
+  composeService?: string | null
+  dependsOn?: string[]
+  siblings?: BlueprintService[]
   notes?: string | null
   links?: unknown
   environment?: unknown
@@ -6591,10 +6644,14 @@ export interface BlueprintUpdate {
   appKind?: AppKind
   port?: number | null
   volumePath?: string | null
+  extraVolumes?: VolumeMount[]
   healthCheck?: string | null
   cpuLimit?: number | null
   memLimitMb?: number | null
   command?: string[]
+  composeService?: string | null
+  dependsOn?: string[]
+  siblings?: BlueprintService[]
   notes?: string | null
   links?: unknown
   environment?: unknown
@@ -6617,10 +6674,14 @@ export interface BlueprintWhere extends WhereBase {
   appKind?: AppKind | WhereOp<AppKind> | null
   port?: number | WhereOp<number> | null
   volumePath?: string | WhereOp<string> | null
+  extraVolumes?: VolumeMount[] | WhereOp<VolumeMount[]> | null
   healthCheck?: string | WhereOp<string> | null
   cpuLimit?: number | WhereOp<number> | null
   memLimitMb?: number | WhereOp<number> | null
   command?: string[] | WhereOp<string[]> | null
+  composeService?: string | WhereOp<string> | null
+  dependsOn?: string[] | WhereOp<string[]> | null
+  siblings?: BlueprintService[] | WhereOp<BlueprintService[]> | null
   notes?: string | WhereOp<string> | null
   links?: unknown | WhereOp<unknown> | null
   environment?: unknown | WhereOp<unknown> | null
@@ -7380,6 +7441,8 @@ export interface SeedTypes {
   AlertSnooze: AlertSnooze
   NetworkAttach: NetworkAttach
   NetworkDetach: NetworkDetach
+  VolumeMount: VolumeMount
+  BlueprintService: BlueprintService
   VolumeReport: VolumeReport
   DomainCertUpload: DomainCertUpload
   NotificationPreferenceSave: NotificationPreferenceSave
@@ -7725,7 +7788,7 @@ export interface LitestoneClient extends Pick<__PackageLitestoneClient, Exclude<
   readonly serverNetwork: TableClient<ServerNetwork, ServerNetworkCreate, ServerNetworkUpdate, ServerNetworkWhere, ServerNetworkRelations, never, '@@gate', {}, {}, 'ServerNetwork'>
   readonly project: TableClient<Project, ProjectCreate, ProjectUpdate, ProjectWhere, ProjectRelations, never, '@@gate', {}, Required<Pick<ProjectCreate, 'workspaceId'>>, 'Project'>
   readonly environment: TableClient<Environment, EnvironmentCreate, EnvironmentUpdate, EnvironmentWhere, EnvironmentRelations, never, '@@gate', {}, Required<Pick<EnvironmentCreate, 'workspaceId'>>, 'Environment'>
-  readonly app: TableClient<App, AppCreate, AppUpdate, AppWhere, AppRelations, never, 'projectId' | 'status' | 'isDeployedOnPush' | 'pushSecret' | 'pushTokenHash' | 'pushActorId' | 'deployPublicKey' | 'blueprintId' | 'replicaFoundAt' | 'replicaSyncedAt' | '@@gate', AppSystem, Required<Pick<AppCreate, 'workspaceId'>>, 'App'>
+  readonly app: TableClient<App, AppCreate, AppUpdate, AppWhere, AppRelations, never, 'projectId' | 'status' | 'isDeployedOnPush' | 'pushSecret' | 'pushTokenHash' | 'pushActorId' | 'deployPublicKey' | 'blueprintId' | 'groupId' | 'composeService' | 'dependsOn' | 'replicaFoundAt' | 'replicaSyncedAt' | '@@gate', AppSystem, Required<Pick<AppCreate, 'workspaceId'>>, 'App'>
   readonly variable: TableClient<Variable, VariableCreate, VariableUpdate, VariableWhere, VariableRelations, never, 'revision' | '@@gate', VariableSystem, Required<Pick<VariableCreate, 'workspaceId'>>, 'Variable'>
   readonly variableVersion: TableClient<VariableVersion, VariableVersionCreate, VariableVersionUpdate, VariableVersionWhere, VariableVersionRelations, never, '@@gate', {}, Required<Pick<VariableVersionCreate, 'workspaceId'>>, 'VariableVersion'>
   readonly domain: TableClient<Domain, DomainCreate, DomainUpdate, DomainWhere, DomainRelations, never, 'certSecretId' | 'certKind' | 'certIssuedAt' | 'certExpiresAt' | 'copyCertSecretId' | 'copyCertExpiresAt' | '@@gate', DomainSystem, Required<Pick<DomainCreate, 'workspaceId'>>, 'Domain'>

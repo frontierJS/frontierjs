@@ -160,6 +160,95 @@ export async function* followLines(proc, signal) {
   }
 }
 
+const VOLUME_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/
+const MOUNT_PATH  = /^\/[^:,]*$/
+
+/**
+ * The volumes beside `data` (`FJS-D2529`), refused by the rules Basecamp's
+ * `volumesProblem` holds them to: this process is reached by whatever can sign
+ * a request, and a name that is not one path segment is a bind of some other
+ * directory on the box. Two mounts at one path, or one inside another, start a
+ * container where the later mount hides the earlier one's files.
+ *
+ * @param {unknown} volumes `[{ name, path }]`, or absent
+ * @param {unknown} volumePath where the `data` volume is mounted
+ * @returns {Array<{ name: string, path: string }>}
+ */
+export function checkVolumes(volumes, volumePath) {
+  if (volumes == null) return []
+  if (!Array.isArray(volumes)) throw new Error(`volumes must be a list of { name, path } — got '${JSON.stringify(volumes)}'`)
+  if (!volumes.length) return []
+  if (volumePath == null) throw new Error(`volumes mounts ${volumes.length} volume(s) beside 'data', and there is no volumePath for 'data'`)
+  const trim  = (path) => path.replace(/\/+$/, '') || '/'
+  const under = (outer, inner) => inner.startsWith(outer === '/' ? '/' : `${outer}/`)
+  const taken = [['data', trim(String(volumePath))]]
+  const out   = []
+  for (const [i, entry] of volumes.entries()) {
+    if (entry == null || typeof entry !== 'object' || typeof entry.name !== 'string' || typeof entry.path !== 'string')
+      throw new Error(`volumes.${i} must be { name, path }`)
+    const { name, path } = entry
+    if (name === 'data') throw new Error(`volumes.${i}: 'data' is the volume at volumePath; name this one something else`)
+    if (!VOLUME_NAME.test(name)) throw new Error(`volumes.${i}: '${name}' must be lowercase letters, digits, '-' and '_', starting with a letter or digit`)
+    if (taken.some(([other]) => other === name)) throw new Error(`volumes: '${name}' is named twice`)
+    if (!MOUNT_PATH.test(path) || path.split('/').includes('..'))
+      throw new Error(`volumes '${name}': '${path}' must be an absolute path with no ':', ',' or '..'`)
+    const at = trim(path)
+    for (const [other, otherAt] of taken) {
+      if (at === otherAt) throw new Error(`volumes '${name}' mounts at ${at}, where '${other}' already does`)
+      if (under(otherAt, at)) throw new Error(`volumes '${name}' at ${at} is inside '${other}' at ${otherAt}`)
+      if (under(at, otherAt)) throw new Error(`volumes '${name}' at ${at} holds '${other}' at ${otherAt}`)
+    }
+    taken.push([name, at])
+    out.push({ name, path: at })
+  }
+  return out
+}
+
+/**
+ * The names of the volumes beside `data` a backup or restore carries
+ * (`FJS-D2529`), from the deploy's own `volumes` key; a `path` is not read,
+ * since neither touches a mount point. Absent is none.
+ *
+ * @param {unknown} volumes `[{ name }]`, or absent
+ * @returns {string[]}
+ */
+export function volumeNames(volumes) {
+  if (volumes == null) return []
+  if (!Array.isArray(volumes)) throw new Error(`volumes must be a list of { name } — got '${JSON.stringify(volumes)}'`)
+  const names = []
+  for (const [i, entry] of volumes.entries()) {
+    const name = entry?.name
+    if (typeof name !== 'string' || !VOLUME_NAME.test(name) || name === 'data') throw new Error(`volumes.${i} must be { name } naming a volume other than 'data'`)
+    if (names.includes(name)) throw new Error(`volumes: '${name}' is named twice`)
+    names.push(name)
+  }
+  return names
+}
+
+const GROUP_NETWORK = /^fjs-g-[a-z0-9]{1,32}$/
+const NETWORK_ALIAS = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/
+
+/**
+ * The group network an App joins and the name its siblings reach it by
+ * (`FJS-D2530`), or null for an App in no group, which stays on the default
+ * bridge. A key this Outpost does not know is refused rather than ignored: a
+ * sibling Basecamp addresses some other way would start unreachable and
+ * nothing would say so.
+ *
+ * @param {unknown} network `{ name, alias }`, or absent
+ * @returns {{ name: string, alias: string } | null}
+ */
+export function checkNetwork(network) {
+  if (network == null) return null
+  if (typeof network !== 'object' || Array.isArray(network)) throw new Error(`network must be { name, alias } -- got '${JSON.stringify(network)}'`)
+  const extra = Object.keys(network).filter(k => k !== 'name' && k !== 'alias')
+  if (extra.length) throw new Error(`network.${extra[0]} is not something this Outpost can do; upgrade it`)
+  const { name, alias } = /** @type {Record<string, unknown>} */ (network)
+  if (typeof name !== 'string' || !GROUP_NETWORK.test(name)) throw new Error(`network.name '${name}' is not a group network: 'fjs-g-' and up to 32 lowercase letters or digits`)
+  if (typeof alias !== 'string' || !NETWORK_ALIAS.test(alias)) throw new Error(`network.alias '${alias}' is not a service name: letters, digits, '.', '-' and '_', starting with a letter or digit`)
+  return { name, alias }
+}
+
 /**
  * The run config `deploy` would refuse, refused without touching the machine.
  * `/deploy` asks this before it re-points Caddy: a refusal after the route has
@@ -169,6 +258,8 @@ export async function* followLines(proc, signal) {
 export function checkRunConfig(config = {}) {
   if (config.volumePath != null && !/^\/[^:,]*$/.test(String(config.volumePath)))
     throw new Error(`volumePath must be an absolute path with no ':' or ',' — got '${config.volumePath}'`)
+  checkVolumes(config.volumes, config.volumePath)
+  checkNetwork(config.network)
   if (config.cpuLimit != null && !(Number(config.cpuLimit) > 0))
     throw new Error(`cpuLimit must be a number of CPUs above 0 — got '${config.cpuLimit}'`)
   if (config.memLimitMb != null && !(Number.isInteger(Number(config.memLimitMb)) && Number(config.memLimitMb) >= 6))
@@ -223,6 +314,7 @@ const EXPOSED_SET   = 'inet basecamp exposed'
  *  person can rename; this label carries the App's id, which cannot change, so
  *  every lookup asks for the label and a rename never orphans a container. */
 const APP_LABEL = 'fjs.app'
+const GROUP_LABEL = 'fjs.group'
 // Which Release a container was started from. A revert with Basecamp down reads
 // it to know which cached record is live: the newest record is only the newest
 // one written, and a revert writes one too (`FJS-D2231`).
@@ -268,13 +360,53 @@ const RESTORE_IMAGE = 'busybox:1.36'
 // Exit 3 is the refusal. Overwrite empties the directory first rather than
 // extracting over it: a `-wal` left from the old database beside a new one is
 // replayed into it on the next open.
-const RESTORE_SCRIPT = `set -e
-if [ -n "$(ls -A /data)" ]; then
+//
+// An archive of an app with volumes beside `data` (`FJS-D2529`) carries
+// each as `volumes/<name>/` and lists them in a `volumes.json` that is the
+// archive's FIRST entry; a `volumes/` anywhere else is the app's own data. The
+// marker is held to the volumes the caller named before anything is emptied
+// (exit 5): a volume the archive lacks would stay as it was beside data from
+// another moment, and one the app lacks would be extracted into `data`. The
+// volumes move out of `data` by rename, so `$D` and `$V` sit in one mount.
+export const RESTORE_SCRIPT = `set -e
+D=\${FRONTIER_DATA:-/data}
+V=\${FRONTIER_VOLUME_ROOT:-}
+want=\${FRONTIER_VOLUMES:-}
+have=
+first=$(tar -tf /restore 2>/dev/null | head -n 1)
+case "$first" in
+  volumes.json|./volumes.json)
+    have=$(tar -xOf /restore "$first" | tr -d '[]" \\t\\r\\n' | tr ',' ' ')
+    for n in $have; do
+      case "$n" in *[!a-z0-9_-]*|[_-]*) echo "the archive's volumes.json names '$n', which is not a volume name -- nothing was restored" >&2; exit 5;; esac
+    done ;;
+esac
+for n in $have; do
+  case " $want " in *" $n "*) ;; *) echo "the archive holds volume '$n', which this app does not have -- nothing was restored" >&2; exit 5;; esac
+done
+for n in $want; do
+  case " $have " in *" $n "*) ;; *) echo "the archive holds no volume '$n', so that volume would be left as it is -- nothing was restored" >&2; exit 5;; esac
+done
+full=
+[ -z "$(ls -A "$D")" ] || full=1
+for n in $want; do [ -z "$(ls -A "$V/$n" 2>/dev/null)" ] || full=1; done
+if [ -n "$full" ]; then
   [ "$FRONTIER_OVERWRITE" = 1 ] || { echo "the directory already holds files" >&2; exit 3; }
-  find /data -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+  find "$D" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+  for n in $want; do rm -rf "$V/$n"; done
 fi
-tar -xf /restore -C /data
-find /data -type f -exec stat -c %s {} + | awk '{ n++; b += $1 } END { printf "%.0f %.0f\\n", n, b }'`
+tar -xf /restore -C "$D"
+if [ -n "$have" ]; then
+  mkdir -p "$V"
+  for n in $have; do
+    [ -d "$D/volumes/$n" ] || mkdir -p "$D/volumes/$n"
+    rm -rf "$V/$n"
+    mv "$D/volumes/$n" "$V/$n"
+  done
+  rm -f "$D/volumes.json"
+  rmdir "$D/volumes" 2>/dev/null || true
+fi
+find "$D" $(for n in $want; do echo "$V/$n"; done) -type f -exec stat -c %s {} + | awk '{ n++; b += $1 } END { printf "%.0f %.0f\\n", n, b }'`
 // A multi-GB archive is minutes of disk, and the runner's default would kill
 // it partway with the data half written.
 const RESTORE_TIMEOUT_MS = 3_600_000
@@ -376,20 +508,39 @@ const READ_ONLY_HEADER = 'x-frontier-read-only'
 // tar that saw anything move is thrown away and taken again; data that
 // never holds still for five tries exits 4 rather than archive a split copy.
 // The last line is `<bytes> <files>`.
+//
+// With `FRONTIER_VOLUMES`, each volume beside `data` is mounted read-only at
+// `/volumes/<name>` and rides as `volumes/<name>/` after a `volumes.json`
+// listing them (`FJS-D2529`), the marker first so a restore reads it without
+// a pass over the whole archive. A `data` already holding either name at its
+// top would be read back as a volume, so it is refused (exit 5). With none the
+// tar is the one every earlier archive was made by.
 export const BACKUP_SCRIPT = `set -e
 umask 077
-state() { find /data -type f -exec stat -c '%n %s %y' {} + | sort; }
+src=/data; more=
+if [ -n "\${FRONTIER_VOLUMES:-}" ]; then
+  for top in volumes volumes.json; do
+    [ ! -e "/data/$top" ] && [ ! -L "/data/$top" ] || { echo "the data volume holds a top-level $top, the name the other volumes ride under in its archive -- move it to back this app up" >&2; exit 5; }
+  done
+  printf '%s' "$FRONTIER_VOLUMES_JSON" > /volumes.json
+  src="/data /volumes"; more="volumes.json volumes"
+fi
+state() { find $src -type f -exec stat -c '%n %s %y' {} + | sort; }
 tries=0
 while :; do
   before=$(state)
-  tar -czf "/out/$FRONTIER_NAME.partial" -C /data .
+  if [ -n "$more" ]; then
+    (cd /data && tar -czf "/out/$FRONTIER_NAME.partial" $(for m in $more; do echo "../$m"; done) .)
+  else
+    tar -czf "/out/$FRONTIER_NAME.partial" -C /data .
+  fi
   [ "$before" = "$(state)" ] && break
   tries=$((tries + 1))
   [ "$tries" -lt 5 ] || { rm -f "/out/$FRONTIER_NAME.partial"; echo "the data kept changing under the tar" >&2; exit 4; }
 done
 mv "/out/$FRONTIER_NAME.partial" "/out/$FRONTIER_NAME"
 [ -z "\${FRONTIER_OWNER:-}" ] || chown "$FRONTIER_OWNER" "/out/$FRONTIER_NAME"
-echo "$(stat -c %s "/out/$FRONTIER_NAME") $(find /data -type f | wc -l) $(sha256sum "/out/$FRONTIER_NAME" | cut -d ' ' -f 1)"`
+echo "$(stat -c %s "/out/$FRONTIER_NAME") $(find $src -type f | wc -l) $(sha256sum "/out/$FRONTIER_NAME" | cut -d ' ' -f 1)"`
 const BACKUP_TIMEOUT_MS = 3_600_000
 // The archive streams off disk; an hour covers a multi-GB one on a slow link,
 // and the signed URL Basecamp mints outlives both this and the tar.
@@ -514,6 +665,19 @@ export function createDocker({
   async function dataDir(appId, { make = false } = {}) {
     checkAppId(appId)
     const dir = `${appsDir}/${appId}/data`
+    if (/[,:]/.test(dir)) throw new Error(`'${dir}' has a ':' or ',' that a mount cannot carry`)
+    if (make) await mkdir(dir, { recursive: true, mode: 0o700 })
+    return dir
+  }
+
+  /** A volume beside `data`, `apps/<app>/volumes/<name>/` (`FJS-D2529`),
+   *  bind-mounted at its own path. The name was held to one segment by
+   *  `checkVolumes`; asked again here because a backup or restore reaches this
+   *  without a run config. */
+  async function volumeDir(appId, name, { make = false } = {}) {
+    checkAppId(appId)
+    if (typeof name !== 'string' || !VOLUME_NAME.test(name) || name === 'data') throw new Error(`'${name}' is not a volume name`)
+    const dir = `${appsDir}/${appId}/volumes/${name}`
     if (/[,:]/.test(dir)) throw new Error(`'${dir}' has a ':' or ',' that a mount cannot carry`)
     if (make) await mkdir(dir, { recursive: true, mode: 0o700 })
     return dir
@@ -649,6 +813,31 @@ export function createDocker({
   /** Whether this daemon holds the image `ref` names. */
   async function holds(ref) {
     return (await run(['docker', 'image', 'inspect', '--format', '{{.Id}}', ref])).exitCode === 0
+  }
+
+  /** A group's network, made on its first sibling's release. Not internal: a
+   *  sibling still pulls, mails and calls out. A create that lost a race to a
+   *  sibling released at the same moment finds the network the other made. */
+  async function groupNetwork(name) {
+    if ((await run(['docker', 'network', 'inspect', '--format', '{{.Name}}', name])).exitCode === 0) return
+    const made = await run(['docker', 'network', 'create', '--label', `${GROUP_LABEL}=${name}`, name])
+    if (made.exitCode === 0) return
+    if ((await run(['docker', 'network', 'inspect', '--format', '{{.Name}}', name])).exitCode !== 0)
+      throw new Error(`docker network ${name} was not created (exit ${made.exitCode}): ${(made.stderr ?? '').trim()}`)
+  }
+
+  /** The group networks `names` are on, read before they are removed. */
+  async function groupNetworksOf(names) {
+    const seen = await run(['docker', 'inspect', '--format', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}', ...names])
+    return [...new Set(String(seen.stdout ?? '').split(/\s+/).filter(n => GROUP_NETWORK.test(n)))]
+  }
+
+  /** The network gone once no container names it, stopped ones included: a
+   *  stopped sibling still on it would not start again without it. One left
+   *  behind is harmless, the next release finds it, so a failure is not thrown. */
+  async function dropIfEmpty(name) {
+    const left = await run(['docker', 'ps', '-aq', '--filter', `network=${name}`])
+    if (left.exitCode === 0 && !String(left.stdout ?? '').trim()) await run(['docker', 'network', 'rm', name])
   }
 
   /**
@@ -1238,7 +1427,7 @@ export function createDocker({
 
   // The archive at `path` under the restore directory, extracted into the
   // app's stopped data directory. Both doors of `restore` end here.
-  async function extract({ appId, path, overwrite, perFile, runId }) {
+  async function extract({ appId, path, overwrite, perFile, runId, volumes = [] }) {
     const relative = typeof path === 'string' && path.startsWith(`${restoreDir}/`) ? path.slice(restoreDir.length + 1) : path
     const bad = validRelativePath(relative)
     if (bad) throw new Error(`${bad} — name a file under ${restoreDir}`)
@@ -1255,6 +1444,13 @@ export function createDocker({
 
     const dir = await refuseHeld(appId)
     await dataDir(appId, { make: true })
+    // The volumes leave `data` by rename, so the mount is the app's directory
+    // and not one per volume: a rename across two mounts is a copy.
+    const mounts = volumes.length
+      ? ['--mount', `type=bind,src=${appsDir}/${appId},dst=/app`,
+         '-e', 'FRONTIER_DATA=/app/data', '-e', 'FRONTIER_VOLUME_ROOT=/app/volumes', '-e', `FRONTIER_VOLUMES=${volumes.join(' ')}`]
+      : ['--mount', `type=bind,src=${dir},dst=/data`]
+    for (const name of volumes) await volumeDir(appId, name)
 
     // Written before the container that empties the directory, and kept after it:
     // a caller whose connection died here cannot be told, and asks by `restoreBegan`.
@@ -1268,12 +1464,14 @@ export function createDocker({
     const result = await run([
       'docker', 'run', '--rm', '--network', 'none',
       '-e', `FRONTIER_OVERWRITE=${overwrite === true ? 1 : 0}`,
-      '--mount', `type=bind,src=${dir},dst=/data`,
+      ...mounts,
       '--mount', `type=bind,src=${archive},dst=/restore,readonly`,
       RESTORE_IMAGE, 'sh', '-c', perFile === true ? ARCHIVE_FILES_SCRIPT : RESTORE_SCRIPT,
     ], { timeoutMs: RESTORE_TIMEOUT_MS })
     if (result.exitCode === 3 && perFile === true) throw holdsAlready(dir, result.stderr)
-    if (result.exitCode === 3) throw new Error(`${dir} already holds files — send overwrite: true to replace them`)
+    if (result.exitCode === 3) throw new Error(`${volumes.length ? `${dir} or a volume beside it` : dir} already holds files — send overwrite: true to replace them`)
+    // Exit 5 is the volumes.json check, refused before the directory was emptied.
+    if (result.exitCode === 5) throw new Error((result.stderr || '').trim().split('\n').at(-1))
     if (result.exitCode !== 0) {
       const said = (result.stderr || result.stdout || '').trim().split('\n').slice(-3).join(' ')
       // 125 is docker itself refusing to start the container, so the script
@@ -1284,7 +1482,7 @@ export function createDocker({
         result.exitCode === 125 ? {} : { volumeTouched: true })
     }
     const [files, bytes] = result.stdout.trim().split('\n').at(-1).split(/\s+/).map(Number)
-    return { data_dir: dir, archive, files, bytes, overwrite: overwrite === true, per_file: perFile === true }
+    return { data_dir: dir, archive, files, bytes, overwrite: overwrite === true, per_file: perFile === true, ...(volumes.length ? { volumes } : {}) }
   }
 
   const api = {
@@ -1534,16 +1732,30 @@ export function createDocker({
       // before the old container was touched.
       const data = config.volumePath != null ? await dataDir(appId, { make: true }) : null
       if (data) await nameLink(appId, appSlug)
-      if (data) argv.push('--mount', `type=bind,src=${data},dst=${config.volumePath}`)
+      // Each volume beside it the same way: an image whose second path has no
+      // mount writes into the container's own layer, and the next release
+      // starts it empty with nothing failing.
+      const mounts = data ? [`type=bind,src=${data},dst=${config.volumePath}`] : []
+      const owned  = data ? [config.volumePath] : []
+      for (const v of data ? checkVolumes(config.volumes, config.volumePath) : []) {
+        mounts.push(`type=bind,src=${await volumeDir(appId, v.name, { make: true })},dst=${v.path}`)
+        owned.push(v.path)
+      }
+      for (const mount of mounts) argv.push('--mount', mount)
       if (config.cpuLimit   != null) argv.push('--cpus', String(config.cpuLimit))
       if (config.memLimitMb != null) argv.push('--memory', `${config.memLimitMb}m`)
+      const group = checkNetwork(config.network)
+      if (group) {
+        await groupNetwork(group.name)
+        argv.push('--network', group.name, '--network-alias', group.alias)
+      }
       // The arguments after the image replace its CMD, as compose's `command:`
       // does; ntfy's image does nothing without `serve`.
       argv.push(ref, ...config.command ?? [])
 
       const chown = uid != null && data
-        ? ['run', '--rm', '--user', '0:0', '--entrypoint', 'chown', '--mount', `type=bind,src=${data},dst=${config.volumePath}`,
-           ref, '-R', `${uid}:${uid}`, config.volumePath]
+        ? ['run', '--rm', '--user', '0:0', '--entrypoint', 'chown', ...mounts.flatMap(m => ['--mount', m]),
+           ref, '-R', `${uid}:${uid}`, ...owned]
         : null
       const opts = Object.keys(clientEnv).length ? { env: clientEnv } : undefined
       const path = config.healthCheck ?? null
@@ -1631,7 +1843,9 @@ export function createDocker({
       // an app somebody removed, and it holds the data directory in the meantime.
       // A refused `rm -f` is a throw (`FJS-3888`): answered as `stopped: false`
       // the route went on to remove the Caddy route of a container still serving.
+      const groups = all.length ? await groupNetworksOf(all) : []
       if (all.length) await docker(['rm', '-f', ...all])
+      for (const net of groups) await dropIfEmpty(net)
       // No container is not an error: a first deploy has no previous one, and
       // Basecamp treats this step as non-fatal for that reason.
       return { stopped: !!live }
@@ -1689,11 +1903,17 @@ export function createDocker({
      * `perFile` restores a wrapped `.db` (`FJS-D1724`): each top-level `.db`
      * in the archive replaces its own file and that file's `-wal`/`-shm`, and
      * the rest of the directory stays.
+     *
+     * `volumes` names the app's volumes beside `data` (`FJS-D2529`): an
+     * archive's `volumes.json` must list exactly those, and each is put back at
+     * `apps/<app>/volumes/<name>/`. Absent, the archive must list none.
      */
-    async restore({ appId, path, url, sha256, overwrite = false, perFile = false, runId }) {
+    async restore({ appId, path, url, sha256, overwrite = false, perFile = false, runId, volumes: wanted }) {
       checkAppId(appId)
+      const volumes = volumeNames(wanted)
+      if (volumes.length && perFile === true) throw new Error('per_file replaces databases in data alone; send no volumes with it')
       if (runId !== undefined && (typeof runId !== 'string' || !runId || runId.length > 100)) throw new Error('run_id is a string of 1 to 100 characters')
-      if (url === undefined) return extract({ appId, path, overwrite, perFile, runId })
+      if (url === undefined) return extract({ appId, path, overwrite, perFile, runId, volumes })
       if (path !== undefined) throw new Error('send path or url, not both')
       let parsed
       try { parsed = new URL(url) } catch { throw new Error('url is not a URL') }
@@ -1716,7 +1936,7 @@ export function createDocker({
         const got = hash.digest('hex')
         if (got !== sha256) throw new Error(`the archive fetched is not the one taken (sha256 ${got}, expected ${sha256}) — nothing was restored`)
         await rename(`${root}/${name}.partial`, `${root}/${name}`)
-        return { ...await extract({ appId, path: name, overwrite, perFile, runId }), sha256 }
+        return { ...await extract({ appId, path: name, overwrite, perFile, runId, volumes }), sha256 }
       } finally {
         await rm(`${root}/${name}.partial`, { force: true })
         await rm(`${root}/${name}`, { force: true })
@@ -2062,12 +2282,25 @@ export function createDocker({
      * The answer then carries `uploaded`, and `upload_error` in the bucket's
      * words when it did not land. The archive stays on disk either way, so a
      * refused upload is a backup that exists and has not left yet.
+     *
+     * `volumes` names the app's volumes beside `data` (`FJS-D2529`); each rides
+     * in the archive as `volumes/<name>/`. Absent, the archive is the data
+     * volume alone, as every archive before them.
      */
-    async backup({ appId, uploadUrl }) {
+    async backup({ appId, uploadUrl, volumes: wanted }) {
       const dir = await dataDir(appId)
+      const volumes = volumeNames(wanted)
       if (uploadUrl !== undefined) checkUploadUrl(uploadUrl)
       if (!await stat(dir).then(s => s.isDirectory(), () => false))
         throw new Error(`${dir} does not exist on this machine — the app has no data here to back up`)
+      const extra = []
+      for (const name of volumes) {
+        const at = await volumeDir(appId, name)
+        // An archive without it would restore as a volume emptied.
+        if (!await stat(at).then(s => s.isDirectory(), () => false))
+          throw new Error(`${at} does not exist on this machine — release the app with its '${name}' volume before backing it up`)
+        extra.push('--mount', `type=bind,src=${at},dst=/volumes/${name},readonly`)
+      }
 
       await mkdir(backupDir, { recursive: true, mode: 0o700 })
       const root = await realpath(backupDir)
@@ -2079,7 +2312,9 @@ export function createDocker({
         'docker', 'run', '--rm', '--network', 'none',
         '-e', `FRONTIER_NAME=${name}`,
         '-e', `FRONTIER_OWNER=${process.getuid()}:${process.getgid()}`,
+        ...(volumes.length ? ['-e', `FRONTIER_VOLUMES=${volumes.join(' ')}`, '-e', `FRONTIER_VOLUMES_JSON=${JSON.stringify(volumes)}`] : []),
         '--mount', `type=bind,src=${dir},dst=/data,readonly`,
+        ...extra,
         '--mount', `type=bind,src=${root},dst=/out`,
         RESTORE_IMAGE, 'sh', '-c', BACKUP_SCRIPT,
       ], { timeoutMs: BACKUP_TIMEOUT_MS })
@@ -2093,11 +2328,12 @@ export function createDocker({
       const bytes  = Number(size), files = Number(count)
       const sha256 = SHA256.test(digest ?? '') ? digest : null
       const path = `${root}/${name}`
-      if (uploadUrl === undefined) return { data_dir: dir, path, bytes, files, sha256 }
+      const carried = volumes.length ? { volumes } : {}
+      if (uploadUrl === undefined) return { data_dir: dir, path, bytes, files, sha256, ...carried }
 
       // Answered, never thrown: the archive exists and the path is the answer.
       // A throw here would read as a backup that failed.
-      return { data_dir: dir, path, bytes, files, sha256, ...await putFile(uploadUrl, path) }
+      return { data_dir: dir, path, bytes, files, sha256, ...carried, ...await putFile(uploadUrl, path) }
     },
 
     /**
@@ -2761,12 +2997,13 @@ export function createInspector({ run = spawnRun, hostFiles = null, appsDir = la
     return { in_use: containers ? containers.length > 0 : null, containers }
   }
 
-  // An app's data directory is a Volume row named by its path (`FJS-D1615`).
-  // Only `<appsDir>/<app>/data` itself: a name that resolves anywhere else is
+  // An app's data directory is a Volume row named by its path (`FJS-D1615`),
+  // and so is each `volumes/<name>` beside it (`FJS-D2529`).
+  // Only `<appsDir>/<app>/data` or one such volume itself: a name that resolves anywhere else is
   // an `rm -rf` of whatever a signed caller wrote.
   const appData = (name) => {
     const rest = typeof name === 'string' && name.startsWith(`${appsDir}/`) ? name.slice(appsDir.length + 1) : null
-    return rest !== null && /^[a-zA-Z0-9][a-zA-Z0-9._-]*\/data$/.test(rest)
+    return rest !== null && /^[a-zA-Z0-9][a-zA-Z0-9._-]*\/(data|volumes\/[a-z0-9][a-z0-9_-]{0,62})$/.test(rest)
   }
   // Inside the app's chain (`FJS-3849`): a release landing between the holder
   // check and the `rm -rf` would start a container on a directory being
@@ -2811,8 +3048,15 @@ export function createInspector({ run = spawnRun, hostFiles = null, appsDir = la
       // Docker lists no bind mount, and app databases are most of what fills
       // a disk. `du` rather than a walk here: a non-root image's directory is
       // its own uid's, 0700, and a walk would read it as empty.
+      // A volume beside `data` fills the same disk, and one left off this list
+      // outlives its app with nothing offering to remove it.
+      const dirs = []
       for (const app of await readdir(appsDir).catch(() => [])) {
-        const dir  = `${appsDir}/${app}/data`
+        dirs.push(`${appsDir}/${app}/data`)
+        for (const v of await readdir(`${appsDir}/${app}/volumes`).catch(() => []))
+          if (/^[a-z0-9][a-z0-9_-]{0,62}$/.test(v)) dirs.push(`${appsDir}/${app}/volumes/${v}`)
+      }
+      for (const dir of dirs) {
         const info = await stat(dir).catch(() => null)
         if (!info?.isDirectory()) continue
         const du         = await run(['du', '-sb', dir])

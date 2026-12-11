@@ -74,6 +74,8 @@ import { releaseEnv, secretRefsOf, basecampIdentity } from '../domain/release/va
 import { runtimeFor, routedHosts, routedPaths, routedRedirects, routeRemovals, noindexHosts, markRunning, type Runtime } from '../domain/release/runtime.ts'
 import { takeAppBackup, destinationFor, releaseCopyOf, restoreSourceOf, VOLUME_RESTORE_TIMEOUT_MS } from './app-backup-run.job.ts'
 import { pushIngressCert } from './ingress-cert.job.ts'
+import { volumesOutpostProblem, groupOutpostProblem } from '../domain/host/host-machine.ts'
+import { siblingNetworkOf } from '../domain/release/sibling-network.ts'
 import type { App }         from '@frontierjs/junction'
 import type { StepStatus, DeploySwap, DeployPivot } from '#db/schema.d.ts'
 
@@ -222,6 +224,23 @@ function runner(app: App) {
     return { project: project.slug, environment: env.slug, app_slug: service.slug }
   }
 
+  // A sibling is released after what it names in depends_on, and a running
+  // container counts as ready (FJS-D2532): one started before its database
+  // exists fails its first connect, and its logs blame the database.
+  async function unstartedDependency(service: ServiceRow, serverId: string | null): Promise<string | null> {
+    const names: string[] = Array.isArray(service.dependsOn) ? service.dependsOn : []
+    if (!service.groupId || !names.length) return null
+    const sys = (app.db as any).asSystem()
+    const siblings = await sys.app.findMany({ where: { groupId: service.groupId, composeService: { in: names } }, select: { id: true, slug: true, composeService: true } })
+    for (const name of names) {
+      const sibling = siblings.find((s: any) => s.composeService === name)
+      if (!sibling) return `${service.slug} depends on the service '${name}', which no App in its group is — nothing was stopped`
+      const running = await sys.appServer.findFirst({ where: { appId: sibling.id, status: 'running', ...(serverId ? { serverId } : {}) } })
+      if (!running) return `Release ${sibling.slug} first: ${service.slug} depends on its service '${name}', which is not running on this machine — nothing was stopped`
+    }
+    return null
+  }
+
   // ── Core runner ───────────────────────────────────────────────────
   async function runDeployment(deploymentId: string): Promise<void> {
     const startedAt = Date.now()
@@ -271,6 +290,19 @@ function runner(app: App) {
 
     // configSnapshot is a Json column — already an object, never JSON.parse'd.
     const config = deploy.configSnapshot ?? {}
+
+    if (executor.kind === 'outpost') {
+      const server  = await (app.db as any).asSystem().server.findFirst({ where: { id: executor.serverId }, select: { name: true, outpostVersion: true } })
+      const refused = volumesOutpostProblem(runtimeFor(config, service as never).volumes, server ?? {})
+        ?? groupOutpostProblem(siblingNetworkOf(service), server ?? {})
+        ?? await unstartedDependency(service, executor.serverId)
+      if (refused) {
+        await failDeploy(deploymentId, startedAt, refused, steps[0]?.id)
+        log.error('deployment refused before the machine was asked', { id: deploymentId, server: executor.serverId })
+        await tellThem('DeployFailed', deploy, service, { reason: refused })
+        return
+      }
+    }
 
     log.info('deployment starting', {
       id:       deploymentId,
@@ -454,6 +486,12 @@ function runner(app: App) {
       // their ids, so a release record never holds the credential it shipped with.
       config: {
         ...runtime,
+        // Stated when empty: the machine reads a missing list as one it was
+        // never told about, and each volume beside 'data' is FJS-D2529's.
+        volumes: runtime.volumes ?? [],
+        // The live App's group, as the hosts are: a rollback puts back old
+        // bytes, never a sibling's address from before the group changed.
+        ...(siblingNetworkOf(service) ? { network: siblingNetworkOf(service) } : {}),
         env: {
           ...await releaseEnv(app.db as never, config as never),
           // The commit the static App's bundle was stamped with (`FJS-D1969`).
@@ -878,7 +916,7 @@ function runner(app: App) {
       // A real machine refuses a null commit by name; a stub's build names none.
       app_id: deploy.appId, source, branch: source.branch ?? 'main', commit: ctx.commit ?? null,
       ...('refused' in cloudflare ? {} : { cloudflare: { token: cloudflare.token, account_id: cloudflare.accountId } }),
-      app: { volume_path: runtime.volumePath, env: await releaseEnv(app.db as never, ctx.config as never) },
+      app: { volume_path: runtime.volumePath, volumes: runtime.volumes ?? [], env: await releaseEnv(app.db as never, ctx.config as never) },
     }, { timeoutMs: BUILD_TIMEOUT_MS })
     if (reply.error) throw new Error('refused' in cloudflare ? `${reply.error.message} — ${cloudflare.refused}` : reply.error.message)
     if (reply.data?.stubbed) return { output: String(reply.data.note ?? 'stub executor — nothing was published'), digest }

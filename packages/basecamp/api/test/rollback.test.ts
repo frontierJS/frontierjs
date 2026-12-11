@@ -641,8 +641,28 @@ describe('how the machine swapped, on the row', () => {
       (deploymentRun as any).handler({ app: via, data: { deployment_id: replacement.id } }))
     const row = await sys.deployment.findUnique({ where: { id: replacement.id } })
     const body = sent.find(c => c.path === '/deploy')?.body
-    return Object.assign(row, { asked: body?.swap, env: body?.config?.env, rollback: body?.rollback })
+    return Object.assign(row, { asked: body?.swap, env: body?.config?.env, rollback: body?.rollback, sent })
   }
+
+  // FJS-D2529: an Outpost before the one that mounts a list ignores it and
+  // starts the app with only data mounted, so the release stops before the machine is asked anything.
+  test('a release with a volume beside data is refused by name on an Outpost too old to mount it', async () => {
+    const volumes = { volumePath: '/db', volumes: [{ name: 'repos', path: '/srv/repos' }] }
+    const versionAll = (v: string | null) => async () => {
+      const sys = env.system as any
+      for (const s of await sys.server.findMany({})) await sys.server.update({ where: { id: s.id }, data: { outpostVersion: v } })
+      return {}
+    }
+    const old = await startAgainst({}, {}, volumes, undefined, versionAll('0.1.18'))
+    expect(old.status).toBe('failed')
+    expect(old.sent).toEqual([])
+    const steps = await (env.system as any).deploymentStep.findMany({ where: { deploymentId: old.id } })
+    expect(JSON.stringify(steps)).toContain('runs Outpost 0.1.18')
+    expect(JSON.stringify(steps)).toContain('0.1.19 or later; nothing was stopped')
+
+    const current = await startAgainst({}, {}, volumes, undefined, versionAll('0.1.19'))
+    expect(current.sent.find((c: any) => c.path === '/deploy')?.body?.config?.volumes).toEqual(volumes.volumes)
+  })
 
   // FJS-4124: a rollback states no pivot because its migrations are recorded,
   // which holds only for a release older than the one undone. A rollback of a

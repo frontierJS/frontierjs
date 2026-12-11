@@ -31,3 +31,5 @@ Every migration a database may have applied, with the checksum `migrate apply` r
 | `migrations/main/20261207173113_reminders.sql` | `00c430f73955b7ba` |
 | `migrations/main/20261207193613_patch_run_events.sql` | `26fa73ff82e5342d` |
 | `migrations/main/20261208002415_reminder_workspace_index.sql` | `055302a1277d217e` |
+| `migrations/main/20261211101157_extra_volumes.sql` | `6c9c355d110bae14` |
+| `migrations/main/20261211144336_blueprint_siblings.sql` | `443fb0f71a69f84e` |

@@ -211,7 +211,7 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             healthy: boolean;
             reason?: undefined;
         }>;
-        restore({ appId, path, url, sha256, overwrite, perFile, runId }: {
+        restore({ appId, path, url, sha256, overwrite, perFile, runId, volumes: wanted }: {
             appId: any;
             path: any;
             url: any;
@@ -219,7 +219,18 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             overwrite?: boolean;
             perFile?: boolean;
             runId: any;
+            volumes: any;
         }): Promise<{
+            volumes?: any[];
+            data_dir: string;
+            archive: any;
+            files: number;
+            bytes: number;
+            overwrite: boolean;
+            per_file: boolean;
+        } | {
+            sha256: string;
+            volumes?: any[];
             data_dir: string;
             archive: any;
             files: number;
@@ -312,10 +323,19 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
         unserveCopy: ({ appId }: {
             appId: any;
         }) => any;
-        backup({ appId, uploadUrl }: {
+        backup({ appId, uploadUrl, volumes: wanted }: {
             appId: any;
             uploadUrl: any;
+            volumes: any;
         }): Promise<{
+            volumes: string[];
+            data_dir: string;
+            path: string;
+            bytes: number;
+            files: number;
+            sha256: string;
+        } | {
+            volumes?: undefined;
             data_dir: string;
             path: string;
             bytes: number;
@@ -324,6 +344,7 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
         } | {
             uploaded: boolean;
             upload_error?: undefined;
+            volumes: string[];
             data_dir: string;
             path: string;
             bytes: number;
@@ -332,6 +353,25 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
         } | {
             uploaded: boolean;
             upload_error: any;
+            volumes: string[];
+            data_dir: string;
+            path: string;
+            bytes: number;
+            files: number;
+            sha256: string;
+        } | {
+            uploaded: boolean;
+            upload_error?: undefined;
+            volumes?: undefined;
+            data_dir: string;
+            path: string;
+            bytes: number;
+            files: number;
+            sha256: string;
+        } | {
+            uploaded: boolean;
+            upload_error: any;
+            volumes?: undefined;
             data_dir: string;
             path: string;
             bytes: number;

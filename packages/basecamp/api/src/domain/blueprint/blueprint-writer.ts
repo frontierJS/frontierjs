@@ -10,25 +10,35 @@
 // writer owns carries none.
 
 import type { BlueprintData, BlueprintParamData } from './blueprint-reader.ts'
+import type { VolumeMount } from '../release/runtime.ts'
 
-/** The service and its volume carry the slug and `data`: the rows hold
- *  neither name, so the file always spells the same one. */
+/** The main service and its first volume carry the slug and `data`: the rows hold
+ *  neither name, so the file always spells the same one. A sibling's first volume
+ *  is `<service>-data`, since one file declares one `data`. Every other volume
+ *  keeps the name its `extraVolumes` entry holds, after its service's first. */
 const VOLUME = 'data'
 
-export function writeBlueprint(bp: BlueprintData): string {
-  const service: Record<string, unknown> = { image: bp.image }
-  if (Object.keys(bp.environment ?? {}).length)
-    service.environment = Object.fromEntries(Object.entries(bp.environment).map(([k, v]) => [k, String(v)]))
-  if (bp.command?.length) service.command = [...bp.command]
-  if (bp.volumePath) service.volumes = [`${VOLUME}:${bp.volumePath}`]
-  const limits: Record<string, unknown> = {}
-  if (bp.cpuLimit != null)   limits.cpus   = bp.cpuLimit
-  if (bp.memLimitMb != null) limits.memory = `${bp.memLimitMb}M`
-  if (Object.keys(limits).length) service.deploy = { resources: { limits } }
+interface ServiceRows {
+  image: string, environment: Record<string, string> | null, command: string[] | null
+  volumePath: string | null, extraVolumes: VolumeMount[] | null
+  cpuLimit: number | null, memLimitMb: number | null, dependsOn?: string[] | null
+}
+
+/** A single-service blueprint may leave its group's fields out. */
+export type WritableBlueprint = Omit<BlueprintData, 'composeService' | 'dependsOn' | 'siblings'>
+  & Partial<Pick<BlueprintData, 'composeService' | 'dependsOn' | 'siblings'>>
+
+export function writeBlueprint(bp: WritableBlueprint): string {
+  const siblings = bp.siblings ?? []
+  const main = siblings.length ? (bp.composeService ?? bp.slug) : bp.slug
+  const volumes: string[] = []
+  const services: Record<string, unknown> = { [main]: service(bp, VOLUME, volumes) }
+  for (const s of siblings) services[s.composeService] = service(s, `${s.composeService}-${VOLUME}`, volumes)
 
   const meta: Record<string, unknown> = {
     slug: bp.slug, name: bp.name, category: bp.category, description: bp.description, version: bp.version,
   }
+  if (siblings.length) meta.main    = main
   if (bp.icon)        meta.icon        = bp.icon
   if (bp.brandColor)  meta.brandColor  = bp.brandColor
   if (bp.appKind && bp.appKind !== 'container') meta.appKind = bp.appKind
@@ -38,10 +48,28 @@ export function writeBlueprint(bp: BlueprintData): string {
   if (bp.links?.length) meta.links     = bp.links.map(l => ({ label: l.label, url: l.url }))
   if (bp.params?.length) meta.params   = ordered(bp.params).map(param)
 
-  const doc: Record<string, unknown> = { services: { [bp.slug]: service } }
-  if (bp.volumePath) doc.volumes = { [VOLUME]: {} }
+  const doc: Record<string, unknown> = { services }
+  if (volumes.length) doc.volumes = Object.fromEntries(volumes.map(name => [name, {}]))
   doc['x-blueprint'] = meta
   return Bun.YAML.stringify(doc, null, 2)
+}
+
+function service(s: ServiceRows, dataName: string, volumes: string[]): Record<string, unknown> {
+  const extras = s.extraVolumes ?? []
+  const out: Record<string, unknown> = { image: s.image }
+  if (Object.keys(s.environment ?? {}).length)
+    out.environment = Object.fromEntries(Object.entries(s.environment!).map(([k, v]) => [k, String(v)]))
+  if (s.command?.length) out.command = [...s.command]
+  if (s.volumePath) {
+    out.volumes = [`${dataName}:${s.volumePath}`, ...extras.map(v => `${v.name}:${v.path}`)]
+    volumes.push(dataName, ...extras.map(v => v.name))
+  }
+  const limits: Record<string, unknown> = {}
+  if (s.cpuLimit != null)   limits.cpus   = s.cpuLimit
+  if (s.memLimitMb != null) limits.memory = `${s.memLimitMb}M`
+  if (Object.keys(limits).length) out.deploy = { resources: { limits } }
+  if (s.dependsOn?.length) out.depends_on = [...s.dependsOn]
+  return out
 }
 
 function ordered(params: BlueprintParamData[]): BlueprintParamData[] {

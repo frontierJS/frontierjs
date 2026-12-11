@@ -11029,7 +11029,7 @@ Asked in [`IDEAS/third-party.md`](IDEAS/third-party.md) step 1.5. **A** was pick
 
 The image's default command, `weed mini`, serves S3 on 8333 and answers `/healthz` with 200, so it runs as-is. Its own help lists "small deployments" beside dev and test. Both key params are `required`, because with neither set it serves every bucket unsigned. Two things the row cannot turn off are stated in its `notes`: an Admin UI on 23646 with no password, and anonymous usage reporting once 10 GiB are stored. `n8n` and `umami` still pin `latest`, and nothing refuses a `:latest` pin.
 
-*Lives in:* `packages/basecamp/db/blueprints.js`.
+*Lives in:* `packages/basecamp/db/blueprints/seaweedfs.blueprint.yml`.
 
 ### <a id="fjs-d1510"></a>2026-10-24 · `FJS-D1510` — Q4 — Where the third-party register lives once ruled — docs/THIRD-PARTY.md beside `PORTS.md`, moved when its rows cite rulings, with the Pin column replaced by a pointer to the file that holds each pin.
 
@@ -24162,11 +24162,40 @@ the file puts the judgement where judgement lives.
 
 ## Dependencies & the ecosystem
 
+### <a id="fjs-d2533"></a>2026-12-11 · `FJS-D2533` — What ties a group together — A nullable `groupId` on App and no new noun: a group is the Apps sharing a `groupId`; stop and delete stay per App, with a warning when deleting what a live sibling depends on.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (a named group model with its own screen, stopped and deleted as a whole).
+
+The paper's recommendation, taken as written: `FJS-D2015` held the noun until Phase 4 showed a need; the need shown is an identity, not a concept. Coolify's Service, CapRover's Project and Dokploy's Compose are named, and B reopens when a group action is asked for.
+
+### <a id="fjs-d2532"></a>2026-12-11 · `FJS-D2532` — Start order — Release in `depends_on` order, and a running container counts as ready.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (hold each sibling until its dependency passes a health check).
+
+The paper's recommendation, taken as written: CapRover orders by `depends_on` without a health gate (its Plausible template sleeps 10 s itself). A blueprint's health check is HTTP-only, so a database has nothing for B to wait on.
+
+**Converters, at 4.5 (owner, 2026-12-11):** a converted `depends_on` saying `condition: service_healthy` is written as `service_started`, with the drop printed, since running counts as ready here; `service_completed_successfully` (a one-shot job) stays refused, and the reader still refuses either in a hand-written file.
+
+
+### <a id="fjs-d2531"></a>2026-12-11 · `FJS-D2531` — Whether siblings share a machine — The same machine for now, with the mesh kept open: a sibling is always addressed by its compose service name (the file stays plain compose and `<SERVICE>_HOST` is that name); one Basecamp function decides per release how the name resolves (a group network alias now; an Outpost `--add-host <service>:<mesh-ip>` for a sibling on another machine later); and "same machine" is one placement refusal in `placeApp`, never a schema constraint. Lifting it is the mesh phase, which also owns reaching a sibling's port on the mesh address.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (siblings may span machines now, which needs Q15's C).
+
+The paper's recommendation, taken as written: Coolify, Dokploy and Dokku keep a group on one host; CapRover's swarm overlay and Kamal's per-accessory host are the spanning shape A leaves room for.
+
+### <a id="fjs-d2530"></a>2026-12-11 · `FJS-D2530` — How siblings find each other — One Docker network per group, each sibling joined with `--network-alias <service>`.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (one network per Environment, shared by every App in it), **C** (the existing `Network`/`AppNetwork` mesh, so siblings may sit on different machines).
+
+The paper's recommendation, taken as written: Coolify (a network per Service), Dokploy's isolated mode, Dokku (a network per link) and Kamal (one network) resolve siblings this way. B lets unrelated Apps reach each other and collides on two groups' `postgres`, which Dokploy warns about.
+
 ### <a id="fjs-d2529"></a>2026-12-11 · `FJS-D2529` — Where a second volume lives on the host — The volume named `data` stays at `apps/<app>/data/`; every other volume is `apps/<app>/volumes/<name>/`, bind-mounted at its path; backup and restore tar all.
 
 Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (Docker named volumes `<appId>-<name>` for the extras, read by a helper container for backup and restore), **C** (`apps/<app>/data/<name>/` for every volume, moving each live app's data).
 
 The paper's recommendation, taken as written: no live app moves and one mechanism covers every volume. Dokku mounts per-app host directories (`/var/lib/dokku/data/storage/<app>`); Coolify and CapRover default to named volumes, which is B's second mechanism.
+
+**Shape, at the build (through `decision-rules`):** `volumePath` keeps meaning the `data` volume, and the others are `extraVolumes Json @type(VolumeMount[])` on `App` and `Blueprint`, never naming `data`, refused without a `volumePath`, validated once by `volumesProblem` (`domain/release/runtime.ts`). Turning `volumePath` into a list was refused: an Outpost too old to read it would start every live app with no data mount and say nothing, and a rollback's immutable `configSnapshot` holds the old field. The wire key to Outpost is `volumes`, `[{ name, path }]`. In a file with several volumes the one named `data` is `volumePath`; a converter names the first listed `data` when none is. **Archive, at 2.3 (owner):** an app's archive root stays the `data` volume's contents, and extra volumes ride as `volumes/<name>/` beside a `volumes.json` marker, so no one-volume archive changes shape. A multi-volume release refuses an Outpost below 0.1.19, and one that never reported a version.
 
 ### <a id="fjs-d2524"></a>2026-12-11 · `FJS-D2524` — Whether Phase 1 carries an App's export and a file's import — Two steps in Phase 1: `apps.export` writes a running App as a `.blueprint.yml` through 1.5's writer, and `blueprints.import` takes a file through 1.4's reader into the catalog, each with its button.
 

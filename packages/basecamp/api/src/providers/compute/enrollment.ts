@@ -42,6 +42,14 @@ import { litestreamInstall } from '@frontierjs/litestone/replicate'
  *  repositories. */
 export const BUN_VERSION     = '1.4.4'
 export const OUTPOST_VERSION = '0.1.18'
+/** The first Outpost that mounts `volumes` (`FJS-D2529`). One before it reads
+ *  only `volumePath` and starts the app with its other volumes unmounted, so
+ *  their writes land in the container and vanish at the next release. */
+export const VOLUMES_OUTPOST_VERSION = '0.1.19'
+/** The first Outpost that joins a grouped App to its group's network
+ *  (`FJS-D2530`). One before it ignores `network` and starts the sibling on
+ *  the default bridge, where no sibling can resolve its service name. */
+export const GROUPS_OUTPOST_VERSION = '0.1.19'
 
 const NPM_REGISTRY = 'https://registry.npmjs.org'
 const PACKAGE_HOST = 'https://packages.frontierjs.com'

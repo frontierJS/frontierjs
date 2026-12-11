@@ -1,0 +1,58 @@
+<script>
+  // components/chat/PostAttachments.mesa -- the cards a webhook or bot posts in `props.attachments`
+  // (Uptime Kuma's alerts, CI results): a bar in the sender's color, title as the link, Markdown
+  // text and the fields, a short one sharing its row. Without this a post whose message is only
+  // "Uptime Kuma Alert" says nothing about what went down. lib/chat.js `attachmentsOf` checks
+  // every URL and drops what would load from the sender's host.
+  import Markdown from '@frontierjs/ui/components/display/Markdown.mesa'
+  import { emojify } from '../../lib/emoji.js'
+  import { attachmentsOf } from '../../lib/chat.js'
+
+  export let post = null
+
+  $: cards = attachmentsOf(post)
+</script>
+
+{#if cards.length}
+  <div class="stack gap-xs post-cards" data-post-attachments>
+    {#each cards as a, i (i)}
+      {#if a.pretext}<div class="post-card-md" data-attachment-pretext><Markdown text={emojify(a.pretext)} breaks /></div>{/if}
+      <div class="card outlined dense stack gap-xs post-card" class:success={a.tone === 'success'} class:warning={a.tone === 'warning'} class:danger={a.tone === 'danger'} style:--card-bar={a.color} data-attachment>
+        {#if a.author}
+          {#if a.author.url}<a class="text-sm" href={a.author.url} target="_blank" rel="noopener noreferrer" data-attachment-author>{a.author.name}</a>
+          {:else}<span class="text-sm text-muted" data-attachment-author>{a.author.name}</span>{/if}
+        {/if}
+        {#if a.title}
+          {#if a.url}<a class="post-card-title" href={a.url} target="_blank" rel="noopener noreferrer" data-attachment-title><strong>{emojify(a.title)}</strong></a>
+          {:else}<strong class="post-card-title" data-attachment-title>{emojify(a.title)}</strong>{/if}
+        {/if}
+        {#if a.text}<div class="post-card-md" data-attachment-text><Markdown text={emojify(a.text)} headingBase={5} breaks /></div>{/if}
+        {#if a.fields.length}
+          <dl class="post-card-fields" data-attachment-fields>
+            {#each a.fields as f, j (j)}
+              <div class:wide={!f.short}>
+                {#if f.title}<dt class="text-sm">{f.title}</dt>{/if}
+                <dd class="post-card-md"><Markdown text={emojify(f.value)} breaks /></dd>
+              </div>
+            {/each}
+          </dl>
+        {/if}
+        {#if a.image}<a class="text-sm post-card-title" href={a.image} target="_blank" rel="noopener noreferrer" data-attachment-image>{a.image}</a>{/if}
+        {#if a.footer}<span class="text-xs text-muted" data-attachment-footer>{a.footer}</span>{/if}
+      </div>
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .post-cards { max-inline-size: calc(var(--space-2xl) * 22); }
+  /* The sender's own color is content, as Mattermost draws it; a named one takes the tone's ink. */
+  .post-card { --bar: var(--card-bar, var(--border-color)); border-inline-start: calc(var(--border-width) * 4) solid var(--bar); }
+  .post-card:is(.success, .warning, .danger) { --bar: var(--card-bar, var(--tint-ink)); }
+  .post-card-title { overflow-wrap: anywhere; }
+  .post-card-md :global(p) { margin: 0; }
+  .post-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs) var(--space-lg); margin: 0; }
+  .post-card-fields .wide { grid-column: 1 / -1; }
+  .post-card-fields dt { font-weight: var(--label-font-weight); }
+  .post-card-fields dd { margin: 0; overflow-wrap: anywhere; }
+</style>

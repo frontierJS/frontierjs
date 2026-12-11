@@ -50,7 +50,8 @@ import { env }      from '../../core/env.ts'
 import { notHub, refuseHubRemoval } from '../../domain/host/host-machine.ts'
 import { mintPush } from '../../plugins/git-push.ts'
 import { exportBlueprint } from '../../domain/blueprint/blueprint-export.ts'
-import { interpolate, DEFERRED_BUILTINS, hasDeferred, type Interpolation } from '../../domain/blueprint/interpolate.ts'
+import { interpolate, serviceHosts, DEFERRED_BUILTINS, hasDeferred, type Interpolation } from '../../domain/blueprint/interpolate.ts'
+import type { BlueprintService } from '../../domain/blueprint/blueprint-reader.ts'
 // The ONE definition of a certificate's condition, imported rather than
 // recomputed: an include returns raw Domain rows, so without this the app
 // detail screen received hostnames with no cert_status at all and every one of
@@ -67,14 +68,14 @@ import type { ProviderKind } from '#db/schema.d.ts'
 import { parseAppSource, sourceKindOf, summarizeSource, describeSource, isGit, byteLength, DOCKERFILE_BYTES }
   from '../../domain/release/app-source.ts'
 import { fjsDockerfileTemplate, readRepoDockerfile, forgeRepo, DOCKERFILE_PATHS } from '../../domain/release/dockerfile-template.ts'
-import { runtimeOf, CONTAINER_KINDS, servingAddresses, ingressStateOf } from '../../domain/release/runtime.ts'
+import { runtimeColumnsOf, volumesProblem, CONTAINER_KINDS, servingAddresses, ingressStateOf } from '../../domain/release/runtime.ts'
 import { containerName } from '@frontierjs/outpost/docker'
 import { runLiveCheck } from '../../domain/release/live-check.ts'
 import type { DnsAnswer, HttpsAnswer } from '../../domain/release/live-check.ts'
 import { ingressRefusal } from '../edge/edge.service.ts'
 import ingressDns from '../../jobs/ingress-dns.job.ts'
 import { portHolders, serversOf, assertPortFree, allocatePort, withPortLock } from '../../domain/release/host-port.ts'
-import { restoreSourceOf, VOLUME_RESTORE_TIMEOUT_MS } from '../../jobs/app-backup-run.job.ts'
+import { restoreSourceOf, volumesWire, VOLUME_RESTORE_TIMEOUT_MS } from '../../jobs/app-backup-run.job.ts'
 import { cronProblem, syncAppBackupSchedule, syncAppDrillSchedule, syncAppCopySchedule } from '../../domain/job/job-schedule.ts'
 import { unserveCopy } from '../../jobs/app-copy-refresh.job.ts'
 import { syncReplicasOn, syncReplicasOf, replicaHolder, replicaOf, replicaDatabases } from '../../jobs/replicate-sync.job.ts'
@@ -165,10 +166,23 @@ export async function placeableServer(serverId: string) {
  */
 export async function placeApp(
   app: App,
-  target: { id: string, kind: string, port?: number | null, replicaDestinationId?: string | null },
+  target: { id: string, kind: string, port?: number | null, replicaDestinationId?: string | null, groupId?: string | null, slug?: string | null },
   server: { id: string, name: string },
   stated?: number,
 ): Promise<void> {
+  // Siblings reach each other over one machine's group network (FJS-D2531):
+  // a sibling elsewhere would start healthy and resolve none of them.
+  if (target.groupId) {
+    const siblings = await db().app.findMany({ where: { groupId: target.groupId, id: { not: target.id } }, select: { id: true, slug: true } })
+    const elsewhere = siblings.length ? await db().appServer.findFirst({
+      where:   { appId: { in: siblings.map((a: any) => a.id) }, serverId: { not: server.id } },
+      include: { server: true },
+    }) : null
+    if (elsewhere) {
+      const holder = siblings.find((a: any) => a.id === elsewhere.appId)?.slug
+      throw new BadRequest(`${target.slug ?? 'This app'} is in a group with ${holder}, which is placed on '${elsewhere.server?.name}', and siblings share one machine — place it on '${elsewhere.server?.name}'`)
+    }
+  }
   const existing = await db().appServer.findMany({ where: { appId: target.id, serverId: server.id } })
   const replicaIndex = stated ?? existing.reduce((n: number, p: any) => Math.max(n, p.replicaIndex + 1), 0)
   if (existing.some((p: any) => p.replicaIndex === replicaIndex))
@@ -185,6 +199,19 @@ export async function placeApp(
     })
   })
   if (target.replicaDestinationId) await syncReplicasOn(app, [server.id])
+}
+
+/** A sibling's `depends_on` is the one place a group says what breaks
+ *  without this App (`FJS-D2533`). Deleting it is still the caller's call, so
+ *  the refusal asks for the App's slug typed back as `?confirm=`, the
+ *  friction a machine's destroy asks for. */
+async function refuseBreakingSibling(target: Record<string, any>): Promise<void> {
+  if (!target.groupId || !target.composeService) return
+  const group = await db().app.findMany({ where: { groupId: target.groupId }, select: { id: true, slug: true, dependsOn: true } })
+  const dependents = group.filter((a: any) => a.id !== target.id && (a.dependsOn ?? []).includes(target.composeService))
+  if (!dependents.length || ($.reserved as Record<string, unknown>)?.confirm === target.slug) return
+  throw new Conflict(`${dependents.map((a: any) => a.slug).join(', ')} ${dependents.length === 1 ? 'depends' : 'depend'} on ${target.slug} (service '${target.composeService}') and would lose it — `
+    + `send confirm=${target.slug} to delete it anyway`)
 }
 
 /** An SSH public key as a machine reports one. Never trusted further than
@@ -482,6 +509,12 @@ function checkRuntime(data: Record<string, unknown>, current?: Record<string, un
   const port = 'port' in data ? data.port : current?.port
   if (path != null && port == null)
     throw new BadRequest(`A health check is asked of the published port, so '${path}' needs a port`)
+  if ('volumePath' in data || 'extraVolumes' in data) {
+    const problem = volumesProblem(
+      'volumePath' in data ? data.volumePath : current?.volumePath,
+      'extraVolumes' in data ? data.extraVolumes : current?.extraVolumes)
+    if (problem) throw new BadRequest(problem)
+  }
 }
 
 /**
@@ -654,6 +687,23 @@ function patternOf(p: { key: string, validRegex: string }): RegExp {
  * absent from the container, not set to ''. These are the app's only
  * variables (`FJS-D2157`).
  */
+const GROUP_COLUMNS = ['blueprintId', 'groupId', 'composeService', 'dependsOn']
+
+/** A sibling App's slug: the service's name under the slug the group was given,
+ *  so CapRover's `plausible-postgres` beside `plausible`, deployed as `stats`, is `stats-postgres`. */
+function siblingSlug(slug: string, mainService: string, service: string): string {
+  const rest = service.startsWith(`${mainService}-`) ? service.slice(mainService.length + 1) : service
+  return slugify(`${slug}-${rest}`).slice(0, 64)
+}
+
+async function writeVariables(tx: any, environmentId: string, appId: string, variables: { key: string, value: string, isSecret: boolean }[]) {
+  for (const p of variables)
+    await tx.variable.create({
+      data: { environmentId, appId, key: p.key, isSecret: p.isSecret,
+              ...(p.isSecret ? { secretValue: p.value } : { value: p.value }) },
+    })
+}
+
 function environmentValues(environment: unknown, scope: Interpolation) {
   if (environment == null) return []
   if (typeof environment !== 'object' || Array.isArray(environment))
@@ -911,7 +961,7 @@ export default createService({
   channel: workspaceChannel,
   // `?serverId=` is not a column of App — a placement is an AppServer row —
   // so it is reserved rather than graded as a filter, and read below.
-  reservedQuery: [...WORKSPACE_QUERY, 'serverId'],
+  reservedQuery: [...WORKSPACE_QUERY, 'serverId', 'confirm'],
 
   async find() {
     const { limit, offset } = getPagination()
@@ -986,6 +1036,7 @@ export default createService({
   async remove() {
     const target  = await getScoped('app', 'App')
     await refuseHubRemoval(db().asSystem(), target.id as string)
+    await refuseBreakingSibling(target)
     const machine = await retireFromMachine($.app, target)
     const removed = await removeScoped('app', 'App')
     await unpublishAppsIn([target.id as string])
@@ -1172,7 +1223,7 @@ export default createService({
     await assertEnvironmentInWorkspace(environmentId)
     const appName = name || bp.name
     const slug    = typeof data.slug === 'string' && data.slug ? data.slug : slugify(appName)
-    checkRuntime(runtimeOf(bp))
+    checkRuntime(runtimeColumnsOf(bp))
 
     const values = (data.values ?? {}) as Record<string, unknown>
     if (typeof values !== 'object' || Array.isArray(values))
@@ -1184,8 +1235,24 @@ export default createService({
       values:   new Map(params.map(p => [p.key, p])),
       builtins: { BLUEPRINT_SLUG: slug },
     }
+    // A group's members reach each other by compose service name (`FJS-D2531`),
+    // so `<SERVICE>_HOST` is that name and never an App's slug or address.
+    const siblings = (bp.siblings ?? []) as BlueprintService[]
+    const mainService = bp.composeService ?? bp.slug
+    Object.assign(scope.builtins, serviceHosts([mainService, ...siblings.map(s => s.composeService)]))
     const image = interpolate(bp.image, 'The image', scope).value
     const variables = environmentValues(bp.environment, { ...scope, deferred: DEFERRED_BUILTINS })
+    const members = siblings.map(s => {
+      const columns = runtimeColumnsOf(s as unknown as Record<string, unknown>)
+      checkRuntime(columns)
+      return {
+        service: s, columns,
+        slug:      siblingSlug(slug, mainService, s.composeService),
+        image:     interpolate(s.image, `Service '${s.composeService}': The image`, scope).value,
+        variables: environmentValues(s.environment, { ...scope, deferred: DEFERRED_BUILTINS }),
+      }
+    })
+    const groupId = members.length ? crypto.randomUUID() : null
     // Graded on what the container is handed: NTFY_AUTH_TOKENS is composed
     // from params, so no single param holds it.
     if (bp.slug === 'ntfy') {
@@ -1202,16 +1269,26 @@ export default createService({
           environmentId, name: appName, slug,
           kind:   bp.appKind,
           source: parseAppSource({ kind: 'image', image }),
-          ...runtimeOf(bp),
+          ...runtimeColumnsOf(bp),
           blueprintId: bp.id,
+          // The main App's id is the group's, which is how a group knows its main.
+          ...(groupId ? { id: groupId, groupId, composeService: mainService, dependsOn: bp.dependsOn ?? [] } : {}),
         },
-        system: ['blueprintId'],
+        system: GROUP_COLUMNS,
       })
-      for (const p of variables)
-        await tx.variable.create({
-          data: { environmentId, appId: row.id, key: p.key, isSecret: p.isSecret,
-                  ...(p.isSecret ? { secretValue: p.value } : { value: p.value }) },
+      await writeVariables(tx, environmentId, row.id, variables)
+      for (const m of members) {
+        const sibling = await tx.app.create({
+          data: {
+            environmentId, name: `${appName} ${m.service.composeService}`.slice(0, 80), slug: m.slug,
+            source: parseAppSource({ kind: 'image', image: m.image }),
+            ...m.columns,
+            blueprintId: bp.id, groupId, composeService: m.service.composeService, dependsOn: m.service.dependsOn ?? [],
+          },
+          system: GROUP_COLUMNS,
         })
+        await writeVariables(tx, environmentId, sibling.id, m.variables)
+      }
       return row
     })
 
@@ -1230,7 +1307,17 @@ export default createService({
         ? db().blueprint.findFirst({ where: { id: target.blueprintId }, include: { params: { orderBy: [{ position: 'asc' }, { key: 'asc' }] } } })
         : null,
     ])
-    return { filename: `${target.slug}.blueprint.yml`, text: exportBlueprint(target as never, variables, from) }
+    if (!target.groupId)
+      return { filename: `${target.slug}.blueprint.yml`, text: exportBlueprint(target as never, variables, from) }
+
+    // An App in a group exports the whole group, as one blueprint made it.
+    const group = await db().app.findMany({ where: { groupId: target.groupId }, orderBy: [{ composeService: 'asc' }] })
+    const main = group.find((a: any) => a.id === target.groupId)
+    if (!main) throw new BadRequest(`${target.name}'s group has lost its main App, so no member says which one a Domain goes on`)
+    const varsOf = (appId: string) => db().variable.findMany({ where: { appId }, select: { key: true, isSecret: true, value: true } })
+    const siblings = await Promise.all(group.filter((a: any) => a.id !== main.id).map(async (a: any) => ({ app: a, variables: await varsOf(a.id) })))
+    const mainVars = main.id === target.id ? variables : await varsOf(main.id)
+    return { filename: `${main.slug}.blueprint.yml`, text: exportBlueprint(main as never, mainVars, from, siblings) }
   },
 
   async place() {
@@ -1288,8 +1375,11 @@ export default createService({
     const from = data.path != null ? { path: data.path } : await backupSource(target.id, data.backupId as string)
     const executor = await executorOn($.app, placed.serverId, placed.server?.name)
     if (!isExecutor(executor)) throw new BadRequest(executor.reason)
+    // Every volume comes back, or the machine refuses before touching one
+    // (`FJS-D2529`); a wrapped `.db` replaces a database in `data` and nothing else.
+    const volumes = 'per_file' in from ? {} : volumesWire(target)
     const reply = await executor.call('/volume/restore', {
-      app_id: target.id, ...from, overwrite: data.isOverwriting === true,
+      app_id: target.id, ...from, ...volumes, overwrite: data.isOverwriting === true,
     }, { timeoutMs: VOLUME_RESTORE_TIMEOUT_MS })
     if (reply.error) throw new BadRequest(`The data was not restored: ${reply.error.message}`)
     return { serverId: placed.serverId, ...(reply.data ?? {}) }

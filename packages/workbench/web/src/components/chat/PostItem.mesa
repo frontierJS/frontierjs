@@ -26,6 +26,7 @@
   import Reactions from './Reactions.mesa'
   import PostFiles from './PostFiles.mesa'
   import PostLinks from './PostLinks.mesa'
+  import PostAttachments from './PostAttachments.mesa'
   import EditedMark from './EditedMark.mesa'
   import ReactionPicker from './ReactionPicker.mesa'
   import WhenDialog from './WhenDialog.mesa'
@@ -134,6 +135,7 @@
     {/if}
     {#if error}<p class="text-sm text-danger post-note" role="alert" data-post-error>{error}</p>{/if}
     {#if reminded}<p class="text-sm text-muted post-note" role="status" data-post-reminded>{reminded}</p>{/if}
+    <PostAttachments {post} />
     <PostFiles {post} rows={fileRows} />
     <PostLinks {post} />
     <Reactions bind:this={reactions} {post} {people} rows={reactionRows} onerror={(e) => error = e.message} />

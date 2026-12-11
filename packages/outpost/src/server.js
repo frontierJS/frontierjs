@@ -698,7 +698,7 @@ export function createOutpostServer(config, {
     'POST /system/reboot':  () => inspector.reboot(),
     // An archive on the machine, or a backup fetched by a pre-signed GET, into the app's stopped volume.
     // `per_file` replaces only the databases the archive holds (`FJS-D1724`).
-    'POST /volume/restore': (body) => docker.restore({ appId: body.app_id, path: body.path, url: body.url, sha256: body.sha256, overwrite: body.overwrite, perFile: body.per_file, runId: body.run_id }),
+    'POST /volume/restore': (body) => docker.restore({ appId: body.app_id, path: body.path, url: body.url, sha256: body.sha256, overwrite: body.overwrite, perFile: body.per_file, runId: body.run_id, volumes: body.volumes }),
     'POST /volume/restore/began': (body) => docker.restoreBegan({ appId: body.app_id, runId: body.run_id }),
     // An app's databases out of its Litestream replica, at an instant or the
     // latest, into its stopped volume. The key rides in the body like
@@ -807,7 +807,7 @@ export function createOutpostServer(config, {
     },
     // An app's data volume, tarred into this machine's backup directory and,
     // given a pre-signed URL, uploaded from there.
-    'POST /backup':        (body) => docker.backup({ appId: body.app_id, uploadUrl: body.upload_url }),
+    'POST /backup':        (body) => docker.backup({ appId: body.app_id, uploadUrl: body.upload_url, volumes: body.volumes }),
     // The release image saved and PUT to a minted URL, for a copy on a machine
     // that did not build it.
     'POST /image/export':  (body) => docker.exportImage({ appId: body.app_id, image: body.image, digest: body.digest, uploadUrl: body.upload_url }),

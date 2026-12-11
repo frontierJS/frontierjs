@@ -1015,6 +1015,22 @@ try {
   check('no preview asked the linked host for anything', !thirdParty.some(u => new URL(u).hostname === 'example.com'), thirdParty)
   check('a post with no link has no preview', !(await exists(`[data-post="${needleOne.id}"] [data-post-embeds]`)) && !(await exists(`[data-post="${heyPost.id}"] [data-post-embeds]`)))
 
+  console.log('\n  Webhook attachments')
+  // Uptime Kuma's shape, as the live server stores it: the message is only a label, the alert is in the card.
+  const alert = (await sinkCall('/posts', tokens.bob, { method: 'POST', body: { channel_id: ids.open, message: 'Uptime Kuma Alert', props: { from_webhook: 'true', attachments: [{
+    fallback: 'Your site went down.', color: '#FF0000', title: `❌ down-${tag}.example.com service went down. ❌`, title_link: `https://down-${tag}.example.com`,
+    author_name: 'Kuma', author_link: 'javascript:alert(1)', author_icon: `https://example.com/icon-${tag}.png`, thumb_url: `https://example.com/thumb-${tag}.png`,
+    fields: [{ title: 'Service Name', value: `down-${tag}.example.com`, short: true }, { title: 'Time (UTC)', value: '2026-12-11 13:33:49.970', short: true }, { title: 'Error', value: 'self signed certificate', short: false }],
+  }] } } })).json
+  await until(`!!document.querySelector('[data-post="${alert.id}"] [data-attachment]')`, v => v, 'the webhook post never drew its attachment card', 30_000)
+  const kuma = await evaluate(`(() => { const c = document.querySelector('[data-post="${alert.id}"] [data-attachment]'); const a = c.querySelector('[data-attachment-title]'); return { title: a.textContent.trim(), href: a.getAttribute('href'), target: a.target, rel: a.rel, bar: c.style.getPropertyValue('--card-bar'), terms: [...c.querySelectorAll('dt')].map(d => d.textContent.trim()), values: [...c.querySelectorAll('dd')].map(d => d.textContent.trim()), wide: [...c.querySelectorAll('[data-attachment-fields] > div')].map(d => d.classList.contains('wide')), author: c.querySelector('[data-attachment-author]')?.tagName, imgs: c.querySelectorAll('img').length } })()`)
+  check('an attachment is a card: title as the link, in a new tab, with the sender bar color', kuma.title === `❌ down-${tag}.example.com service went down. ❌` && kuma.href === `https://down-${tag}.example.com/` && kuma.target === '_blank' && /noopener/.test(kuma.rel) && kuma.bar === '#FF0000', kuma)
+  check('its fields draw as terms and values, the short two sharing a row', kuma.terms.join('|') === 'Service Name|Time (UTC)|Error' && kuma.values[2] === 'self signed certificate' && kuma.wide.join() === 'false,false,true', kuma)
+  check('a javascript: author link is no link, and no icon or thumbnail is drawn', kuma.author === 'SPAN' && kuma.imgs === 0, kuma)
+  await sleep(500)
+  check('no attachment asked the sending host for anything', !thirdParty.some(u => u.includes(`icon-${tag}`) || u.includes(`thumb-${tag}`)), thirdParty)
+  check('a post with no attachment draws no card', !(await exists(`[data-post="${needleOne.id}"] [data-post-attachments]`)))
+
   console.log('\n  Edit history')
   const hist = (await sinkPost(tokens.alice, ids.open, 'history one')).json
   await sinkCall(`/posts/${hist.id}/patch`, tokens.alice, { method: 'PUT', body: { message: 'history two' } })

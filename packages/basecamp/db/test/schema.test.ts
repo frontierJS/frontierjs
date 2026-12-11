@@ -2518,6 +2518,8 @@ describe('App runtime columns', () => {
   const NOT_RUNTIME = [
     'id', 'workspaceId', 'environmentId', 'projectId', 'name', 'slug', 'kind', 'status', 'source', 'hasExposedPort', 'swap',
     'isDeployedOnPush', 'pushSecret', 'pushTokenHash', 'pushActorId', 'deployPublicKey', 'blueprintId',
+    // A group's identity and order (FJS-D2533, FJS-D2532): the release reads them to place and sequence, never as a docker run flag.
+    'groupId', 'composeService', 'dependsOn',
     'backupCron', 'backupDestinationId', 'replicaDestinationId', 'drillCron', 'replicaFoundAt',
     'replicaSyncedAt', 'isIngressNamePublished', 'isCrashAlerted', 'createdAt', 'updatedAt', 'deletedAt',
   ]

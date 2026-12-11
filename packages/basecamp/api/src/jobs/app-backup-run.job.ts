@@ -57,7 +57,18 @@ const STALE_AFTER_MS = BACKUP_TIMEOUT_MS + 60_000
  *  that expired mid-upload is a 403 the machine reports as a kept archive. */
 const UPLOAD_URL_TTL_S = 3 * 3600
 
-type Target = Pick<AppRow, 'id' | 'name' | 'workspaceId' | 'backupDestinationId' | 'volumePath'>
+type Target = Pick<AppRow, 'id' | 'name' | 'workspaceId' | 'backupDestinationId' | 'volumePath' | 'extraVolumes'>
+
+/**
+ * The app's volumes beside `data` as Outpost's `/backup` and `/volume/restore`
+ * read them (`FJS-D2529`): the deploy's own `volumes` key, absent for none, so
+ * a one-volume app's archive is the shape every earlier one had. Left out of
+ * either call, an extra volume is data lost with no error.
+ */
+export function volumesWire(target: Pick<AppRow, 'extraVolumes'>): { volumes?: Array<{ name: string; path: string }> } {
+  const extra = Array.isArray(target.extraVolumes) ? target.extraVolumes as Array<{ name: string; path: string }> : []
+  return extra.length ? { volumes: extra.map(({ name, path }) => ({ name, path })) } : {}
+}
 
 /** The pre-signed GET a restore fetches by. The fetch is bounded at an hour
  *  on the machine; the URL outlives it so a slow one does not read as a 403. */
@@ -204,7 +215,10 @@ export async function takeAppBackup(app: App, opts: {
     })
   }
 
-  const reply = await executor.call('/backup', { app_id: target.id, ...(upload ? { upload_url: upload.url } : {}) }, { timeoutMs: BACKUP_TIMEOUT_MS })
+  // The copy before a swap is `data` alone: a rollback puts back only what
+  // the new image's migration could have changed (`FJS-D1496`).
+  const volumes = kind === 'release' ? {} : volumesWire(target)
+  const reply = await executor.call('/backup', { app_id: target.id, ...volumes, ...(upload ? { upload_url: upload.url } : {}) }, { timeoutMs: BACKUP_TIMEOUT_MS })
     .catch((err: Error) => ({ error: { message: err.message } }) as Awaited<ReturnType<typeof executor.call>>)
   if (reply.error)
     return finish({ status: 'failed', error: reply.error.message.slice(0, 2000) })

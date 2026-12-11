@@ -144,13 +144,13 @@ form (see `plausible.yml` there for every feature at once).
 | CapRover | Blueprint file |
 | --- | --- |
 | `$$cap_X` in any value | `${X}`, and a param `X` |
-| `$$cap_appname` / `$$cap_root_domain` | `BLUEPRINT_SLUG` / `BLUEPRINT_HOST` (`FJS-D2016`) |
+| `$$cap_appname` / `$$cap_appname.$$cap_root_domain` | `BLUEPRINT_SLUG` / `BLUEPRINT_HOST` (`FJS-D2016`); a lone `$$cap_root_domain` is the hub's base domain and is refused (owner, 2026-12-11) |
 | `srv-captain--$$cap_appname-db` | `${DB_HOST}`, the sibling built-in (Phase 4) |
 | `$$cap_gen_random_hex(n)` | a param with `generate: randomHex`, `length: n` (Q6) |
 | `variables[].validRegex: /…/` | `validRegex` on the param, slashes stripped |
 | `caproverExtra.containerHttpPort` | `port` |
 | `caproverExtra.notExposeAsWebApp` | no domain on that service |
-| `dockerfileLines` of only `FROM` + `CMD`/`ENTRYPOINT`/`ENV`/`EXPOSE` | `image` + `command` + `environment` + `port` |
+| `dockerfileLines` of only `FROM` + `CMD`/`ENV`/`EXPOSE` | `image` + `command` + `environment` + `port`; `ENTRYPOINT` is refused, since `command` replaces only CMD (owner, 2026-12-11) |
 | `instructions.start` / `.end`, `description`, `displayName` | `notes`, `description`, `name` |
 | `hostname`, `container_name`, `restart` | dropped, each with a reason the report prints |
 | anything else | refused by name |
@@ -214,11 +214,11 @@ must mean exactly what it says.
 | Key | Reader | Becomes |
 | --- | --- | --- |
 | `name` | refused: a second copy of `x-blueprint.slug` | dropped by the converter |
-| `services` | accepted; exactly one until Phase 4 | the App |
-| `volumes` | accepted; each a bare name, or `{}` | the named volume |
+| `services` | accepted; one or several, and with several `x-blueprint.main` names the one a Domain goes on; the rest are siblings, each an App in the group (`FJS-D2533`) | the main App and its siblings |
+| `volumes` | accepted; each a bare name, or `{}`, and mounted by exactly one service (none unmounted, none shared) | the named volume |
 | `x-blueprint` | required | the `Blueprint` row and its `BlueprintParam`s |
 | `volumes.<v>.driver` / `external` / `driver_opts` | refused | — |
-| `networks`, `configs`, `secrets`, `include` | refused | — |
+| `networks`, `configs`, `secrets`, `include` | refused; `networks` because siblings reach each other by service name on the group's network (`FJS-D2530`) | — |
 | any other `x-` key | refused; the converter drops it after YAML has expanded its anchors | — |
 
 **Per service**
@@ -227,12 +227,12 @@ must mean exactly what it says.
 | --- | --- | --- |
 | `image` | accepted; may carry `${PARAM}` (1.1) | `Blueprint.image` |
 | `environment` (list or map) | accepted; a `${X}` must name a param or a `BLUEPRINT_` built-in | one App `Variable` per key, interpolated (1.1) |
-| `volumes` | a named volume only; one until Phase 2 | `volumePath`, a list after 2.1 |
+| `volumes` | named volumes only; one is `volumePath` whatever its name, and with several the one named `data` (a sibling's: `<service>-data`) is, as every App keeps `data` at `apps/<app>/data/` (`FJS-D2529`) | `volumePath` for `data`, `extraVolumes` for the rest, under their compose names |
 | `command` | accepted; a string is split as compose splits it | `command` (argv) |
-| `ports` | at most one `host:container`, and only for a port reached directly rather than through Caddy (`FJS-D930`) | `port`, `containerPort`, `hasExposedPort: true`. A web app has no `ports:`: its container port is `x-blueprint.port` and placement picks the host port (`FJS-D1557`), so the converter drops a `ports:` entry for the web port with that reason |
+| `ports` | refused: `Blueprint` has no published-port column yet, and a web app's container port is `x-blueprint.port`, so placement picks its host port (`FJS-D1557`) | the converter drops a `ports:` entry for the web port with that reason, and refuses any other published port |
 | `restart` | refused | dropped by the converter; Outpost runs every container `--restart unless-stopped` |
 | `deploy.resources.limits.cpus` / `.memory` | accepted; every other `deploy` key refused | `cpuLimit`, `memLimitMb` |
-| `depends_on` | refused until Phase 4 | 4.2 |
+| `depends_on` | accepted as a list, or a map whose only condition is `service_started`; `service_healthy` and `service_completed_successfully` refused, since a running sibling counts as ready (`FJS-D2532`); a loop, itself or an unknown service is refused | the Release order. A converter writes `service_healthy` as `service_started` and prints the drop (4.5, owner 2026-12-11); `service_completed_successfully` stays refused |
 | `build` | refused until Phase 5 | 5.1 |
 | `healthcheck` | refused; Basecamp checks an HTTP path, so the check moves to `x-blueprint.healthCheck` | the converter translates a `curl`/`wget` against localhost into the path and drops anything else with a reason |
 | `expose` | refused | the converter folds a single entry into `x-blueprint.port` |
@@ -244,13 +244,18 @@ must mean exactly what it says.
 | a volume carrying `content:`, or Dokploy's `../files/` | refused: a mounted file (see above) | — |
 | `entrypoint`, `user`, `working_dir`, `stop_grace_period`, `shm_size`, `ulimits`, `tmpfs`, `init`, `tty`, `stdin_open`, `env_file` | refused: no App column | each gets a column when a curated app needs one |
 | `cap_drop`, `read_only` | refused | dropping a restriction would deploy something less safe |
-| `networks`, `links`, `volumes_from`, `profiles`, `secrets`, `configs` | refused | Phase 4 owns how siblings reach each other |
+| `networks`, `links`, `volumes_from`, `profiles`, `secrets`, `configs` | refused; siblings reach each other by service name on the group's own network (`FJS-D2530`), so `networks` and `links` have nothing to say, and `volumes_from` would share a disk | — |
 
 **`x-blueprint`**: `slug`, `name`, `category`, `description`, `version`, `icon`,
-`brandColor`, `port`, `healthCheck`, `notes`, `links`, `params`, and on an import `source`
-(`catalog`, `path`, `commit`) and `license`. A param is `key`, `label`, `hint`, `default`,
-`required`, `secret`, `generate`, `length` and `validRegex`. `main` is refused until
-Phase 4, because one service has nothing to choose between.
+`brandColor`, `port`, `healthCheck`, `notes`, `links`, `params`. Where a file came from and
+its license are header comments (`# source: <remote> <path> @ <commit>`, `# license: <spdx>`),
+not keys: `Blueprint` has no column for them, and the bundled files keep their comments
+(owner, 2026-12-11). A param is `key`, `label`, `hint`, `default`,
+`required`, `secret`, `generate`, `length` and `validRegex`. `main` is required with
+several services and refused with one, which has nothing to choose between. `notes` holds
+at most 1,000 characters: the reader passes it, the import's create refuses a longer one,
+and a converter cuts it at a sentence end and prints the cut. With several services each
+gets a `<SERVICE>_HOST` built-in, its service name, for the others' environment.
 
 ## Phases
 
@@ -287,10 +292,10 @@ Done when: a two-volume blueprint deploys on the test camp and `docker inspect` 
 
 Before the converters, because 71 of CapRover's 212 single-service apps need it, and a converter written first would be rewritten when the column changes.
 
-- [ ] 2.1 `volumePath String?` becomes a list on `App` and `Blueprint`, with every caller moved in one change; Outpost passes one `-v` per entry.
-- [ ] 2.2 The reader and writer carry compose's own `volumes:` list.
-- [ ] 2.3 Backup, restore and the archive import carry every volume (Q14): an app's archive holds `data/` and each `volumes/<name>/`, and a restore puts each back. A volume left out of the archive is data lost with no error.
-- [ ] 2.4 An Outpost too old to mount a list is refused by name before a multi-volume release stops anything, since it would ignore the extra mounts and start the container without them.
+- [x] 2.1 (both halves built; Outpost mounts `volumes` from `apps/<app>/volumes/<name>/` via `checkVolumes`/`volumeDir` in `docker.js`, verify:outpost reads both binds) `volumePath` stays the `data` volume and `extraVolumes Json @type(VolumeMount[]) @default("[]")` beside it on `App` and `Blueprint` holds every other `{ name, path }`, checked by `runtime.ts`'s `volumesProblem` and sent to Outpost as `volumes` in the deploy config and `/site/publish`'s `app`; Outpost passes one mount per entry.
+- [x] 2.2 The reader and writer carry compose's own `volumes:` list — `data` (or a lone volume) is `volumePath`, the rest `extraVolumes`, and the converters name a volume called `data`, else the first, `data`.
+- [x] 2.3 (Outpost's `/backup` and `/volume/restore` take `volumes`, the archive adds `volumes/<name>/` behind a first-entry `volumes.json`, `tarRefusal` holds the marker to the App's `extraVolumes`; verify:outpost round-trips both) Backup, restore and the archive import carry every volume (Q14): an app's archive holds the `data` volume and every extra volume, and a restore puts each back. A volume left out of the archive is data lost with no error. **Archive layout (owner, 2026-12-11):** the root stays the `data` volume's contents, so every one-volume archive is unchanged; an app with extra volumes adds `volumes/<name>/` and a `volumes.json` marker listing the names, and a restore moves each into `apps/<app>/volumes/<name>/`. **Owner, 2026-12-11:** Restore of a pre-release (`release`-kind) copy on a multi-volume App is refused; a schema rollback leaves the extra volumes as they are (documented in backups.md § 7); a backup refuses an extra volume whose directory the machine lacks.
+- [x] 2.4 (`volumesOutpostProblem` in `domain/host/host-machine.ts`, asked at the top of `runDeployment`; expects Outpost `VOLUMES_OUTPOST_VERSION` 0.1.19, unreleased) An Outpost too old to mount a list is refused by name before a multi-volume release stops anything, since it would ignore the extra mounts and start the container without them. A machine that never reported its Outpost version is refused too (owner, 2026-12-11).
 
 ### Phase 3 — Converters: CapRover, Coolify, Dokploy
 
@@ -299,12 +304,12 @@ Done when: for each catalog, the batch report converts at least 85% of the conve
 
 A converter only translates. It writes a file and never writes rows, so the Phase 1 reader stays the only gate (Invariant 4).
 
-- [ ] 3.1 The converter's frame per Q7: input file or URL, `--from caprover|coolify|dokploy`, output a `.blueprint.yml` plus a report of what was dropped and what was refused.
-- [ ] 3.2 CapRover, per § What a converter maps. Golden fixtures: `plausible`, one with `validRegex`, one with a `FROM`+`CMD` `dockerfileLines`, one refused for `docker.sock`.
-- [ ] 3.3 Coolify: header comments → `x-blueprint`; `SERVICE_PASSWORD_X`, `SERVICE_URL_X` and `SERVICE_BASE64_n_X` → `generate` and built-ins.
-- [ ] 3.4 Dokploy: `template.toml` → `x-blueprint`; `${password:n}` and `${domain}` → `generate` and built-ins.
-- [ ] 3.5 Batch report: run each converter over its whole catalog and print converted, and refused by reason. This is the measure behind Done when.
-- [ ] 3.6 Curate the first batch from the owner's list. Each file carries `source:` (catalog, path, commit) and its license, and is deployed once before it is committed.
+- [x] 3.1 (`bun run blueprint:convert`, `db/blueprint-convert.js` over `api/src/domain/blueprint/convert/`; default `--out` is a temp dir, never `db/blueprints/`; every file goes `writeBlueprint` then `readBlueprint`, a refusal is a reason in the report; `--batch` is 3.5) The converter's frame per Q7: input file or URL, `--from caprover|coolify|dokploy`, output a `.blueprint.yml` plus a report of what was dropped and what was refused.
+- [x] 3.2 (`convert/caprover.ts`, v5 files and v4 `dockerfileLines`; 120 of 370 converted, fixtures in `api/test/fixtures/blueprint-convert/`) CapRover, per § What a converter maps. Golden fixtures: `plausible`, one with `validRegex`, one with a `FROM`+`CMD` `dockerfileLines`, one refused for `docker.sock`.
+- [x] 3.3 (`convert/coolify.ts`; 97 of 404 converted) Coolify: header comments → `x-blueprint`; `SERVICE_PASSWORD_X`, `SERVICE_URL_X` and `SERVICE_BASE64_n_X` → `generate` and built-ins.
+- [x] 3.4 (`convert/dokploy.ts`; 165 of 701 converted) Dokploy: `template.toml` → `x-blueprint`; `${password:n}` and `${domain}` → `generate` and built-ins.
+- [x] 3.5 Batch report: run each converter over its whole catalog and print converted, and refused by reason. This is the measure behind Done when. **Built 2026-12-11** (`bun run blueprint:convert --batch --from <catalog> <dir>`); the 85% is measured after Phase 2 (owner). Interim, converted of convertible: CapRover v5 120/199 (60%), Coolify 97/127 (76%), Dokploy 165/229 (72%); with the several-volumes refusals counted, 84% / 93% / 86%. **After 2.2 (several volumes read):** CapRover 168/199 (84%), Coolify 117/127 (92%), Dokploy 204/229 (89%); CapRover's last gap was hyphenated `$$cap_` ids, `validRegex` flags and `dockerfileLines`, not volumes. **After hyphenated ids (each run outside `[A-Za-z0-9_]` becomes `_`, a collision refused by name) and `validRegex` with `i` (written out as `[aA]` classes, `foldCase` in `convert/common.ts`, refused when not exact):** CapRover 171/199 (86%), Coolify 117/127 (92%), Dokploy 204/229 (89%), all three at or over the bar. CapRover's catalog moved to `public/v5/apps`, so the plan's 187 was a v4 count. A generated username (Coolify `SERVICE_USER_X`, Dokploy `${username}`) mints `randomAlphanumeric` length 16, not secret (owner).
+- [ ] 3.6 Curate the first batch from the owner's list. Each file keeps the converter's `# source:` and `# license:` header comments, and is deployed once before it is committed.
 
 ### Phase 4 — Several services: one blueprint creates N Apps
 
@@ -313,11 +318,11 @@ Done when: CapRover's `plausible` (app, Postgres, ClickHouse) converts, deploys 
 
 Weeks of work. It touches `App`, `AppServer` and Outpost, and it is where half of every catalog is. Compose already describes this, which is the strongest argument for the file shape.
 
-- [ ] 4.1 A service name resolves as a hostname from its siblings, and `<SERVICE>_HOST` is filled (`FJS-D2016`).
-- [ ] 4.2 Start order from `depends_on`.
-- [ ] 4.3 Placement keeps siblings on one machine or one network.
-- [ ] 4.4 `fromBlueprint` creates N Apps. Whether the group needs a name is decided here (Q3).
-- [ ] 4.5 The converters drop their single-service limit, and 3.5's report runs again.
+- [x] 4.1 (`siblingNetworkOf` in `api/src/domain/release/sibling-network.ts` sends `config.network: { name: 'fjs-g-<groupId12>', alias }`, Outpost joins it with `--network-alias` and drops the network with its last container; a sibling's `BLUEPRINT_HOST`/`URL` are its main's; Outpost 0.1.19 required) A service name resolves as a hostname from its siblings, and `<SERVICE>_HOST` is filled (`FJS-D2016`). The `<SERVICE>_HOST` half is built (`serviceHosts` in `interpolate.ts`, filled by `fromBlueprint` with the service name); the resolver, the group network and `--network-alias` (`FJS-D2530`) are left. **Owner, 2026-12-11:** a sibling's `BLUEPRINT_HOST`/`BLUEPRINT_URL` are its group main's address, filled at release.
+- [x] 4.2 (a release refuses by name while a `dependsOn` sibling has no running placement on the machine; no group-release button yet) Start order from `depends_on`.
+- [x] 4.3 (`placeApp` refuses a grouped App on a machine other than a placed sibling's and names that machine; nothing is placed for the caller) Placement keeps siblings on one machine or one network.
+- [x] 4.4 (`Blueprint.composeService`/`dependsOn`/`siblings`, `App.groupId`/`composeService`/`dependsOn`, migration `blueprint_siblings`; the main App's id is the `groupId`, and an export of any member writes the group) `fromBlueprint` creates N Apps. Whether the group needs a name is decided here (Q3). **Owner, 2026-12-11:** `groupId` is the main App's id (deleting the main leaves the group with no main, and its export is refused by name).
+- [x] 4.5 (`mainOf` and `asSibling` in `convert/common.ts`; CapRover's `$$cap_appname-<x>` is the service `<slug>-<x>`; `service_healthy` refused. Converted of convertible: CapRover 254/332 (77%), Coolify 130/260 (50%), Dokploy 255/411 (62%); the convertible count now takes every service, so the 85% bar is measured on a larger base, and `service_healthy` is most of the gap) The converters drop their single-service limit, and 3.5's report runs again. **Owner, 2026-12-11:** a converter downgrades `condition: service_healthy` to `service_started` and prints the drop (`FJS-D2532`; a hand-written file saying it is still refused), and cuts `notes` over 1,000 characters at a sentence boundary, printing the cut.
 
 ### Phase 5 — Builds: `build:` and the rest of `dockerfileLines`
 
@@ -461,3 +466,37 @@ Done when: one such app deploys on the test camp.
     - **Recommend A** — no live app moves and one mechanism covers every volume.
       Dokku mounts per-app host directories (`/var/lib/dokku/data/storage/<app>`);
       Coolify and CapRover default to named volumes, which is B's second mechanism.
+15. ~~**How siblings find each other**~~ **Answered 2026-12-11 (`FJS-D2530`): A — one Docker network per group, each sibling joined with `--network-alias <service>`.** (4.1). Every App container sits on Docker's default
+    bridge, which resolves no names, so one App reaches another only through a published port.
+    - **A** — one Docker network per group, each sibling joined with `--network-alias <service>`.
+    - **B** — one network per Environment, shared by every App in it.
+    - **C** — the existing `Network`/`AppNetwork` mesh, so siblings may sit on different machines.
+    - **Recommend A** — Coolify (a network per Service), Dokploy's isolated mode, Dokku (a
+      network per link) and Kamal (one network) resolve siblings this way. B lets unrelated
+      Apps reach each other and collides on two groups' `postgres`, which Dokploy warns about.
+16. ~~**Whether siblings share a machine**~~ **Answered 2026-12-11 (`FJS-D2531`): A — the same machine for now, with the mesh kept open: a sibling is always addressed by its compose service name (the file stays plain compose and `<SERVICE>_HOST` is that name); one Basecamp function decides per release how the name resolves (a group network alias now; an Outpost `--add-host <service>:<mesh-ip>` for a sibling on another machine later); and "same machine" is one placement refusal in `placeApp`, never a schema constraint. Lifting it is the mesh phase, which also owns reaching a sibling's port on the mesh address.** (4.3).
+    - **A** — the same machine for now, with the mesh kept open: a sibling is always addressed
+      by its compose service name (the file stays plain compose and `<SERVICE>_HOST` is that
+      name); one Basecamp function decides per release how the name resolves (a group network
+      alias now; an Outpost `--add-host <service>:<mesh-ip>` for a sibling on another machine
+      later); and "same machine" is one placement refusal in `placeApp`, never a schema
+      constraint. Lifting it is the mesh phase, which also owns reaching a sibling's port on
+      the mesh address.
+    - **B** — siblings may span machines now, which needs Q15's C.
+    - **Recommend A** — Coolify, Dokploy and Dokku keep a group on one host; CapRover's swarm
+      overlay and Kamal's per-accessory host are the spanning shape A leaves room for.
+17. ~~**Start order**~~ **Answered 2026-12-11 (`FJS-D2532`): A — release in `depends_on` order, and a running container counts as ready.** (4.2).
+    - **A** — release in `depends_on` order, and a running container counts as ready.
+    - **B** — hold each sibling until its dependency passes a health check.
+    - **Recommend A** — CapRover orders by `depends_on` without a health gate (its Plausible
+      template sleeps 10 s itself). A blueprint's health check is HTTP-only, so a database has
+      nothing for B to wait on.
+18. ~~**What ties a group together**~~ **Answered 2026-12-11 (`FJS-D2533`): A — a nullable `groupId` on App and no new noun: a group is the Apps sharing a `groupId`; stop and delete stay per App, with a warning when deleting what a live sibling depends on.** (4.4, Q3's reopen). The group network needs a stable name,
+    and stop and delete need a set to act on.
+    - **A** — a nullable `groupId` on App and no new noun: a group is the Apps sharing a
+      `groupId`; stop and delete stay per App, with a warning when deleting what a live
+      sibling depends on.
+    - **B** — a named group model with its own screen, stopped and deleted as a whole.
+    - **Recommend A** — `FJS-D2015` held the noun until Phase 4 showed a need; the need shown
+      is an identity, not a concept. Coolify's Service, CapRover's Project and Dokploy's
+      Compose are named, and B reopens when a group action is asked for.

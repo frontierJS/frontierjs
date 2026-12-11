@@ -10,10 +10,12 @@ import { GatePlugin } from '@frontierjs/litestone'
 import { basecampGateLevel } from '../src/core/gate.ts'
 import { buildBasecampApp } from '../src/app.ts'
 import { grantsFor } from '../src/core/capabilities.ts'
+import { convertEntry } from '../src/domain/blueprint/convert/index.ts'
 import { readBlueprint } from '../src/domain/blueprint/blueprint-reader.ts'
 import { writeBlueprint } from '../src/domain/blueprint/blueprint-writer.ts'
 import { readBundled, syncCatalog } from '../src/domain/blueprint/bundled-catalog.ts'
 import { snapshotVariables } from '../src/domain/release/variables.ts'
+import { siblingNetworkOf } from '../src/domain/release/sibling-network.ts'
 
 const SCHEMA     = join(import.meta.dir, '..', '..', 'db', 'schema.lite')
 const MIGRATIONS = join(import.meta.dir, '..', '..', 'db', 'migrations')
@@ -142,6 +144,31 @@ describe('apps.export and blueprints.import are one format', () => {
     expect(await keysOf(copy.id)).toEqual(await keysOf(app.id))
   })
 
+  test('a two-volume blueprint makes an App with both, which exports them back and refuses a bad entry', async () => {
+    const slug = `two-vol-${tag()}`
+    const text = writeBlueprint({
+      slug, name: 'Two', category: 'Test', description: 'Two volumes.', version: '1', image: 'nginx:1.27',
+      icon: null, brandColor: null, appKind: 'container', port: 80, volumePath: '/var/lib/app',
+      extraVolumes: [{ name: 'cache', path: '/var/cache/app' }, { name: 'logs', path: '/var/log/app' }],
+      healthCheck: null, cpuLimit: null, memLimitMb: null, command: [], notes: null, links: [], environment: {}, params: [],
+    })
+    const row = await env.as(sysadmin).service('blueprints').call('import', null, { text }) as any
+    expect(row.extraVolumes).toEqual([{ name: 'cache', path: '/var/cache/app' }, { name: 'logs', path: '/var/log/app' }])
+
+    const app = await make(developer, { blueprintId: row.id, environmentId: environment.id, name: `Two ${tag()}` })
+    expect(app.volumePath).toBe('/var/lib/app')
+    expect(app.extraVolumes).toEqual(row.extraVolumes)
+
+    const back = readBlueprint((await exportOf(app.id)).text)
+    expect([back.volumePath, back.extraVolumes]).toEqual([app.volumePath, app.extraVolumes])
+
+    const patch = (extraVolumes: unknown) => env.as(owner).service('apps').call('patch', app.id, { extraVolumes })
+    await expect(patch([{ name: 'data', path: '/srv' }])).rejects.toThrow(/'data' is the volume at volumePath/)
+    await expect(patch([{ name: 'cache', path: '/var/lib/app/cache' }])).rejects.toThrow(/'cache' at \/var\/lib\/app\/cache is inside 'data'/)
+    const kept = await patch([{ name: 'cache', path: '/srv/cache' }]) as any
+    expect(kept.extraVolumes).toEqual([{ name: 'cache', path: '/srv/cache' }])
+  })
+
   test('a bundled slug, a held slug, and a key the reader refuses are each refused by name', async () => {
     const app = await postgresApp()
     const { text } = await exportOf(app.id)
@@ -159,5 +186,126 @@ describe('apps.export and blueprints.import are one format', () => {
     const sys = env.system as any
     const app = await sys.app.create({ data: { environmentId: environment.id, workspaceId: ws.id, name: 'Static', slug: `st-${tag()}`, kind: 'static' } })
     await expect(exportOf(app.id)).rejects.toThrow(/not an image App|static/)
+  })
+})
+
+describe('a multi-service blueprint makes a group of Apps (FJS-D2533)', () => {
+  const PLAUSIBLE = join(import.meta.dir, 'fixtures', 'blueprint-convert', 'caprover', 'plausible.yml')
+  const VALUES = { MAILER_EMAIL: 'a@x.co', RELAY_USERNAME: 'u', RELAY_PASSWORD: 'relay-pw', TOTP_VAULT_KEY: 'A'.repeat(44) }
+  const importAs = (text: string) => env.as(sysadmin).service('blueprints').call('import', null, { text }) as Promise<any>
+  const groupOf = (groupId: string) => (env.system as any).app.findMany({ where: { groupId }, orderBy: [{ slug: 'asc' }] }) as Promise<any[]>
+  const varsOf = async (appId: string) =>
+    Object.fromEntries(((await (env.system as any).variable.findMany({ where: { appId } })) as any[]).map(v => [v.key, v.isSecret ? '(secret)' : v.value]))
+
+  async function deployPlausible() {
+    const converted = convertEntry('caprover', PLAUSIBLE).converted!.text
+    const row = await importAs(writeBlueprint({ ...readBlueprint(converted), slug: `plausible-${tag()}` }))
+    const main = await make(developer, { blueprintId: row.id, environmentId: environment.id, name: `Stats ${tag()}`, values: VALUES })
+    return { row, main, group: await groupOf(main.id) }
+  }
+
+  test('CapRover plausible becomes three Apps sharing one groupId, the web app main, each with its own Variables', async () => {
+    const { row, main, group } = await deployPlausible()
+    expect(row.composeService).toBe('plausible')
+    expect(row.siblings.map((s: any) => s.composeService)).toEqual(['plausible-postgres', 'plausible-clickhouse'])
+    expect(group.length).toBe(3)
+    expect(main.groupId).toBe(main.id)
+    const byService = Object.fromEntries(group.map(a => [a.composeService, a]))
+    expect(byService.plausible.id).toBe(main.id)
+    expect(byService.plausible.dependsOn).toEqual(['plausible-postgres', 'plausible-clickhouse'])
+    expect(byService.plausible.port).toBe(8000)
+    expect(byService['plausible-postgres'].slug).toBe(`${main.slug}-postgres`)
+    expect(byService['plausible-clickhouse'].slug).toBe(`${main.slug}-clickhouse`)
+    expect([byService['plausible-postgres'].port, byService['plausible-postgres'].volumePath]).toEqual([null, '/var/lib/postgresql/data'])
+
+    const mainVars = await varsOf(main.id)
+    expect(mainVars.CLICKHOUSE_DATABASE_URL).toBe('http://plausible-clickhouse:8123/plausible')
+    expect(mainVars.DATABASE_URL).toBe('(secret)')
+    expect(await varsOf(byService['plausible-postgres'].id)).toEqual({ POSTGRES_USER: 'plausible', POSTGRES_PASSWORD: '(secret)' })
+    expect(await varsOf(byService['plausible-clickhouse'].id)).toEqual({})
+  })
+
+  test('<SERVICE>_HOST is filled with the sibling\'s service name', async () => {
+    const text = `services:
+  web:
+    image: nginx:1.27
+    environment:
+      DB: "\${DB_HOST}:5432"
+    depends_on: [db]
+  db:
+    image: postgres:16
+x-blueprint:
+  slug: hosts-${tag()}
+  name: Hosts
+  category: Test
+  description: Two services.
+  version: "1"
+  main: web
+  port: 80
+`
+    const row = await importAs(text)
+    const main = await make(developer, { blueprintId: row.id, environmentId: environment.id, name: `Hosts ${tag()}` })
+    expect(await varsOf(main.id)).toEqual({ DB: 'db:5432' })
+  })
+
+  test('an export of any member writes the whole group, which imports and deploys again', async () => {
+    const { group } = await deployPlausible()
+    const sibling = group.find(a => a.composeService === 'plausible-postgres')
+    const { filename, text } = (await env.as(owner).service('apps').call('export', sibling.id)) as { filename: string, text: string }
+    expect(text).not.toContain('relay-pw')
+    const bp = readBlueprint(text)
+    const main = group.find(a => a.id === a.groupId)
+    expect(filename).toBe(`${main.slug}.blueprint.yml`)
+    expect([bp.composeService, bp.dependsOn]).toEqual(['plausible', ['plausible-postgres', 'plausible-clickhouse']])
+    expect(bp.siblings.map(s => s.composeService).sort()).toEqual(['plausible-clickhouse', 'plausible-postgres'])
+
+    const again = await importAs(writeBlueprint({ ...bp, slug: `again-${tag()}` }))
+    // An export fills in the plain values, so only the blanked secret is asked again.
+    expect(again.params.map((p: any) => p.key).sort()).toEqual(['POSTGRES_PASSWORD', 'RELAY_PASSWORD', 'SECRET_KEY_BASE'])
+    const copy = await make(developer, { blueprintId: again.id, environmentId: environment.id, name: `Again ${tag()}`, values: { RELAY_PASSWORD: 'relay-pw' } })
+    expect((await groupOf(copy.id)).length).toBe(3)
+  })
+
+  test('each member joins the group network under its service name; an App in no group joins none (FJS-D2530)', async () => {
+    const { group } = await deployPlausible()
+    const nets = group.map(a => siblingNetworkOf(a))
+    expect(new Set(nets.map(n => n!.name)).size).toBe(1)
+    expect(nets[0]!.name).toMatch(/^fjs-g-[a-z0-9]{12}$/)
+    expect(nets.map(n => n!.alias).sort()).toEqual(['plausible', 'plausible-clickhouse', 'plausible-postgres'])
+    expect(siblingNetworkOf({ groupId: null, composeService: null })).toBeNull()
+  })
+
+  test('a sibling\'s BLUEPRINT_HOST is its group main\'s address', async () => {
+    const { group } = await deployPlausible()
+    const main = group.find(a => a.id === a.groupId)
+    const sibling = group.find(a => a.id !== a.groupId)
+    const sys = env.system as any
+    await sys.variable.create({ data: { workspaceId: ws.id, environmentId: environment.id, appId: sibling.id, key: 'BASE', value: '${BLUEPRINT_URL}' } })
+    await sys.domain.create({ data: { workspaceId: ws.id, appId: main.id, hostname: `stats-${tag()}.example.test`, isPrimary: true } })
+    expect((await snapshotVariables(env.system, sibling)).env.BASE).toMatch(/^https:\/\/stats-\w+\.example\.test$/)
+  })
+
+  test('a sibling placed off its group\'s machine is refused by name (FJS-D2531)', async () => {
+    const { group } = await deployPlausible()
+    const sys = env.system as any
+    const t = tag()
+    const [a, b] = [await sys.server.create({ data: { workspaceId: ws.id, name: `box-${t}-a`, slug: `box-${t}-a` } }),
+                    await sys.server.create({ data: { workspaceId: ws.id, name: `box-${t}-b`, slug: `box-${t}-b` } })]
+    const [main, db] = [group.find(x => x.id === x.groupId), group.find(x => x.composeService === 'plausible-postgres')]
+    await env.as(owner).service('apps').call('place', db.id, { serverId: a.id })
+    const err = await env.as(owner).service('apps').call('place', main.id, { serverId: b.id }).catch((e: Error) => e) as Error
+    expect(err.message).toContain(`is in a group with ${db.slug}, which is placed on 'box-${t}-a'`)
+    await env.as(owner).service('apps').call('place', main.id, { serverId: a.id })
+  })
+
+  test('deleting an App a sibling depends on asks for its slug back (FJS-D2533)', async () => {
+    const { group } = await deployPlausible()
+    const [main, db] = [group.find(x => x.id === x.groupId), group.find(x => x.composeService === 'plausible-postgres')]
+    const err = await env.as(owner).service('apps').remove(db.id).catch((e: Error) => e) as Error
+    expect(err.message).toContain(`${main.slug} depends on ${db.slug} (service 'plausible-postgres')`)
+    // Nothing names the main, so it goes without asking, and then no live
+    // sibling names the database.
+    await env.as(owner).service('apps').remove(main.id)
+    await env.as(owner).service('apps').remove(db.id)
   })
 })

@@ -56,7 +56,7 @@ import { BODY_CEILING_BYTES } from '../src/plugins/signed-link.ts'
 import { replicasFor, syncReplicas, syncReplicasOn, hostReplicaFor } from '../src/jobs/replicate-sync.job.ts'
 import { reconcileFound } from '../src/domain/backup/found-replicas.ts'
 import { rescanAppArchives, hashFoundArchives } from '../src/domain/backup/backup-archives.ts'
-import { HOST_SLUG, useHost, behindPin, publicIp, hostServer, hubIds, placeHub } from '../src/domain/host/host-machine.ts'
+import { HOST_SLUG, useHost, behindPin, volumesOutpostProblem, publicIp, hostServer, hubIds, placeHub } from '../src/domain/host/host-machine.ts'
 import { OUTPOST_VERSION } from '../src/providers/compute/enrollment.ts'
 import { startS3Sink }            from '@frontierjs/conduit-s3/sink'
 import { readBundled }            from '../src/domain/blueprint/bundled-catalog.ts'
@@ -6303,6 +6303,7 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
       const keys = async () => ((await fetch(`${sink.url}/_sink/seen`).then(r => r.json())) as { keys: string[] }).keys
       const mint = (who: any, name: string, appId = app.id) =>
         env.as(who).service('appBackups').call('upload', null, { appId, name }) as Promise<{ url: string }>
+      const kept = await sys.app.findFirst({ where: { id: app.id } })
       try {
         const dest = await env.as(owner).service('backupDestinations').create(bucket({ endpoint: sink.url, region: sink.region, secret: sink.credential })) as any
         await expect(mint(owner, 'shop.db')).rejects.toThrow(/names no backup destination/)
@@ -6340,10 +6341,33 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
         // Both keys are what a rescan would mint a row for, and it names them already.
         expect((await keys()).sort()).toEqual([`frontier-basecamp/${sent.body.location}`, `frontier-basecamp/${bare.body.location}`].sort())
         expect(await rescanAppArchives(env.app, app.id)).toEqual({ listed: 2, found: 0 })
+
+        // FJS-D2529: an app with a volume beside data is archived with it under
+        // volumes/<name>/, behind a volumes.json listed first, as Outpost's backup
+        // writes it. Nesting is allowed there and nowhere else.
+        const shopBytes = new Uint8Array(await Bun.file(shop).arrayBuffer())
+        const marked = (name: string, volumes: string[]) => {
+          const root = join(work, `${name}-src`), data = join(root, 'data')
+          mkdirSync(data, { recursive: true }); writeFileSync(join(data, 'shop.db'), shopBytes)
+          for (const v of volumes) { mkdirSync(join(root, 'volumes', v, 'a'), { recursive: true }); writeFileSync(join(root, 'volumes', v, 'a', 'photo.jpg'), 'jpg') }
+          writeFileSync(join(root, 'volumes.json'), JSON.stringify(volumes))
+          Bun.spawnSync(['sh', '-c', `cd "${data}" && tar -czf "${join(work, name)}" ../volumes.json ../volumes .`])
+          return Bun.file(join(work, name))
+        }
+        expect(await put(url, tar('stray.tar.gz', { 'shop.db': shopBytes, 'volumes/uploads/x': 'x' }))).toMatchObject({ status: 422, body: { message: expect.stringMatching(/flat/) } })
+        expect(await put(url, marked('unknown.tar.gz', ['uploads']))).toMatchObject({ status: 422, body: { message: expect.stringMatching(/volume 'uploads', which this app does not have/) } })
+        await sys.app.update({ where: { id: app.id }, data: { volumePath: '/data', extraVolumes: [{ name: 'uploads', path: '/srv/uploads' }] } })
+        expect(await put(url, good)).toMatchObject({ status: 422, body: { message: expect.stringMatching(/keeps volume 'uploads' beside data/) } })
+        expect(await put(url, marked('other.tar.gz', ['media']))).toMatchObject({ status: 422, body: { message: expect.stringMatching(/volume 'media'/) } })
+        const both = await put(url, marked('both.tar.gz', ['uploads']))
+        expect(both.status).toBe(201)
+        expect(both.body.location).toMatch(/\.tar\.gz$/)
+        expect(both.body.location).not.toMatch(/\.db\.tar\.gz$/)
       } finally {
         sink.stop()
         rmSync(work, { recursive: true, force: true })
         await sys.appBackup.deleteMany({ where: { appId: app.id, kind: 'found' } })
+        await sys.app.update({ where: { id: app.id }, data: { volumePath: kept.volumePath, extraVolumes: kept.extraVolumes ?? [] } })
         await env.as(owner).service('apps').patch(app.id, { backupDestinationId: null })
       }
     })
@@ -7212,6 +7236,12 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
       expect(behindPin('0.1.9', '0.1.16')).toBe(true)
       expect(behindPin('0.2.0', '0.1.16')).toBe(false)
       expect(behindPin(null, '0.1.16')).toBe(false)
+      // FJS-D2529: an Outpost that cannot mount a list is refused by name, an
+      // unreported one too, and a release with no volume beside data is not asked.
+      expect(volumesOutpostProblem([], { name: 'yuma', outpostVersion: '0.1.1' })).toBeNull()
+      expect(volumesOutpostProblem([{ name: 'repos', path: '/r' }], { name: 'yuma', outpostVersion: '0.1.18' })).toMatch(/^yuma runs Outpost 0\.1\.18.*0\.1\.19 or later; nothing was stopped$/)
+      expect(volumesOutpostProblem([{ name: 'repos', path: '/r' }], { name: 'yuma', outpostVersion: null })).toMatch(/^yuma has not reported its Outpost version/)
+      expect(volumesOutpostProblem([{ name: 'repos', path: '/r' }], { name: 'yuma', outpostVersion: '0.1.19' })).toBeNull()
 
       // A retired box, or one Basecamp was restored beside, is issued again.
       const again = await useHost(sys, { workspaceId: ws.id, actor: 'test', outpostGone: true })

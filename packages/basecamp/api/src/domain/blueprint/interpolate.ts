@@ -27,12 +27,24 @@ export function interpolate(text: string, where: string, scope: Interpolation): 
       if (!(name in scope.builtins)) throw new BadRequest(`${where} names '${name}', which is not a BLUEPRINT_ built-in this deploy can answer`)
       return scope.builtins[name] || (fallback ?? '')
     }
+    if (name in scope.builtins) return scope.builtins[name] || (fallback ?? '')
     if (!scope.declared.has(name)) throw new BadRequest(`${where} names '\${${name}}', which is not one of this blueprint's params`)
     const p = scope.values.get(name)
     if (p?.value && p.isSecret) isSecret = true
     return p?.value || (fallback ?? '')
   })
   return { value, isSecret }
+}
+
+/** A sibling's built-in (`FJS-D2016`): the service name upper-cased with every
+ *  other character `_`, then `_HOST`. Its value is the service name itself, never
+ *  an address, so the file stays plain compose wherever the sibling runs (`FJS-D2531`). */
+export const serviceHostKey = (service: string) => `${service.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_HOST`
+
+/** The `<SERVICE>_HOST` built-ins of a file with several services; a file with
+ *  one has none, so a single-service param such as `N8N_HOST` is never shadowed. */
+export function serviceHosts(services: string[]): Record<string, string> {
+  return services.length > 1 ? Object.fromEntries(services.map(s => [serviceHostKey(s), s])) : {}
 }
 
 export interface Interpolation {

@@ -23,6 +23,44 @@ export function spawnStream(argv?: any): {
  */
 export function followLines(proc?: any, signal?: any): AsyncGenerator<any, void, unknown>;
 /**
+ * The volumes beside `data` (`FJS-D2529`), refused by the rules Basecamp's
+ * `volumesProblem` holds them to: this process is reached by whatever can sign
+ * a request, and a name that is not one path segment is a bind of some other
+ * directory on the box. Two mounts at one path, or one inside another, start a
+ * container where the later mount hides the earlier one's files.
+ *
+ * @param {unknown} volumes `[{ name, path }]`, or absent
+ * @param {unknown} volumePath where the `data` volume is mounted
+ * @returns {Array<{ name: string, path: string }>}
+ */
+export function checkVolumes(volumes: unknown, volumePath: unknown): Array<{
+    name: string;
+    path: string;
+}>;
+/**
+ * The names of the volumes beside `data` a backup or restore carries
+ * (`FJS-D2529`), from the deploy's own `volumes` key; a `path` is not read,
+ * since neither touches a mount point. Absent is none.
+ *
+ * @param {unknown} volumes `[{ name }]`, or absent
+ * @returns {string[]}
+ */
+export function volumeNames(volumes: unknown): string[];
+/**
+ * The group network an App joins and the name its siblings reach it by
+ * (`FJS-D2530`), or null for an App in no group, which stays on the default
+ * bridge. A key this Outpost does not know is refused rather than ignored: a
+ * sibling Basecamp addresses some other way would start unreachable and
+ * nothing would say so.
+ *
+ * @param {unknown} network `{ name, alias }`, or absent
+ * @returns {{ name: string, alias: string } | null}
+ */
+export function checkNetwork(network: unknown): {
+    name: string;
+    alias: string;
+} | null;
+/**
  * The run config `deploy` would refuse, refused without touching the machine.
  * `/deploy` asks this before it re-points Caddy: a refusal after the route has
  * moved to the new port leaves the old container running behind a route that
@@ -399,8 +437,12 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
      * `perFile` restores a wrapped `.db` (`FJS-D1724`): each top-level `.db`
      * in the archive replaces its own file and that file's `-wal`/`-shm`, and
      * the rest of the directory stays.
+     *
+     * `volumes` names the app's volumes beside `data` (`FJS-D2529`): an
+     * archive's `volumes.json` must list exactly those, and each is put back at
+     * `apps/<app>/volumes/<name>/`. Absent, the archive must list none.
      */
-    restore({ appId, path, url, sha256, overwrite, perFile, runId }: {
+    restore({ appId, path, url, sha256, overwrite, perFile, runId, volumes: wanted }: {
         appId: any;
         path: any;
         url: any;
@@ -408,7 +450,18 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
         overwrite?: boolean;
         perFile?: boolean;
         runId: any;
+        volumes: any;
     }): Promise<{
+        volumes?: any[];
+        data_dir: string;
+        archive: any;
+        files: number;
+        bytes: number;
+        overwrite: boolean;
+        per_file: boolean;
+    } | {
+        sha256: string;
+        volumes?: any[];
         data_dir: string;
         archive: any;
         files: number;
@@ -601,11 +654,24 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
      * The answer then carries `uploaded`, and `upload_error` in the bucket's
      * words when it did not land. The archive stays on disk either way, so a
      * refused upload is a backup that exists and has not left yet.
+     *
+     * `volumes` names the app's volumes beside `data` (`FJS-D2529`); each rides
+     * in the archive as `volumes/<name>/`. Absent, the archive is the data
+     * volume alone, as every archive before them.
      */
-    backup({ appId, uploadUrl }: {
+    backup({ appId, uploadUrl, volumes: wanted }: {
         appId: any;
         uploadUrl: any;
+        volumes: any;
     }): Promise<{
+        volumes: string[];
+        data_dir: string;
+        path: string;
+        bytes: number;
+        files: number;
+        sha256: string;
+    } | {
+        volumes?: undefined;
         data_dir: string;
         path: string;
         bytes: number;
@@ -614,6 +680,7 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
     } | {
         uploaded: boolean;
         upload_error?: undefined;
+        volumes: string[];
         data_dir: string;
         path: string;
         bytes: number;
@@ -622,6 +689,25 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
     } | {
         uploaded: boolean;
         upload_error: any;
+        volumes: string[];
+        data_dir: string;
+        path: string;
+        bytes: number;
+        files: number;
+        sha256: string;
+    } | {
+        uploaded: boolean;
+        upload_error?: undefined;
+        volumes?: undefined;
+        data_dir: string;
+        path: string;
+        bytes: number;
+        files: number;
+        sha256: string;
+    } | {
+        uploaded: boolean;
+        upload_error: any;
+        volumes?: undefined;
         data_dir: string;
         path: string;
         bytes: number;
@@ -916,8 +1002,9 @@ export const DRAIN_MS: 60000;
  *  container. The install's `inet basecamp` table drops every other one. */
 export const EXPOSED_LABEL: "fjs.exposed-port";
 export const RELEASE_LABEL: "fjs.release";
+export const RESTORE_SCRIPT: "set -e\nD=${FRONTIER_DATA:-/data}\nV=${FRONTIER_VOLUME_ROOT:-}\nwant=${FRONTIER_VOLUMES:-}\nhave=\nfirst=$(tar -tf /restore 2>/dev/null | head -n 1)\ncase \"$first\" in\n  volumes.json|./volumes.json)\n    have=$(tar -xOf /restore \"$first\" | tr -d '[]\" \\t\\r\\n' | tr ',' ' ')\n    for n in $have; do\n      case \"$n\" in *[!a-z0-9_-]*|[_-]*) echo \"the archive's volumes.json names '$n', which is not a volume name -- nothing was restored\" >&2; exit 5;; esac\n    done ;;\nesac\nfor n in $have; do\n  case \" $want \" in *\" $n \"*) ;; *) echo \"the archive holds volume '$n', which this app does not have -- nothing was restored\" >&2; exit 5;; esac\ndone\nfor n in $want; do\n  case \" $have \" in *\" $n \"*) ;; *) echo \"the archive holds no volume '$n', so that volume would be left as it is -- nothing was restored\" >&2; exit 5;; esac\ndone\nfull=\n[ -z \"$(ls -A \"$D\")\" ] || full=1\nfor n in $want; do [ -z \"$(ls -A \"$V/$n\" 2>/dev/null)\" ] || full=1; done\nif [ -n \"$full\" ]; then\n  [ \"$FRONTIER_OVERWRITE\" = 1 ] || { echo \"the directory already holds files\" >&2; exit 3; }\n  find \"$D\" -mindepth 1 -maxdepth 1 -exec rm -rf {} +\n  for n in $want; do rm -rf \"$V/$n\"; done\nfi\ntar -xf /restore -C \"$D\"\nif [ -n \"$have\" ]; then\n  mkdir -p \"$V\"\n  for n in $have; do\n    [ -d \"$D/volumes/$n\" ] || mkdir -p \"$D/volumes/$n\"\n    rm -rf \"$V/$n\"\n    mv \"$D/volumes/$n\" \"$V/$n\"\n  done\n  rm -f \"$D/volumes.json\"\n  rmdir \"$D/volumes\" 2>/dev/null || true\nfi\nfind \"$D\" $(for n in $want; do echo \"$V/$n\"; done) -type f -exec stat -c %s {} + | awk '{ n++; b += $1 } END { printf \"%.0f %.0f\\n\", n, b }'";
 export const STUDIO_MOUNT: "/fjs-studio";
 export const STUDIO_SOCKET: "studio.sock";
 export const STUDIO_FLAGS: string[];
-export const BACKUP_SCRIPT: "set -e\numask 077\nstate() { find /data -type f -exec stat -c '%n %s %y' {} + | sort; }\ntries=0\nwhile :; do\n  before=$(state)\n  tar -czf \"/out/$FRONTIER_NAME.partial\" -C /data .\n  [ \"$before\" = \"$(state)\" ] && break\n  tries=$((tries + 1))\n  [ \"$tries\" -lt 5 ] || { rm -f \"/out/$FRONTIER_NAME.partial\"; echo \"the data kept changing under the tar\" >&2; exit 4; }\ndone\nmv \"/out/$FRONTIER_NAME.partial\" \"/out/$FRONTIER_NAME\"\n[ -z \"${FRONTIER_OWNER:-}\" ] || chown \"$FRONTIER_OWNER\" \"/out/$FRONTIER_NAME\"\necho \"$(stat -c %s \"/out/$FRONTIER_NAME\") $(find /data -type f | wc -l) $(sha256sum \"/out/$FRONTIER_NAME\" | cut -d ' ' -f 1)\"";
+export const BACKUP_SCRIPT: "set -e\numask 077\nsrc=/data; more=\nif [ -n \"${FRONTIER_VOLUMES:-}\" ]; then\n  for top in volumes volumes.json; do\n    [ ! -e \"/data/$top\" ] && [ ! -L \"/data/$top\" ] || { echo \"the data volume holds a top-level $top, the name the other volumes ride under in its archive -- move it to back this app up\" >&2; exit 5; }\n  done\n  printf '%s' \"$FRONTIER_VOLUMES_JSON\" > /volumes.json\n  src=\"/data /volumes\"; more=\"volumes.json volumes\"\nfi\nstate() { find $src -type f -exec stat -c '%n %s %y' {} + | sort; }\ntries=0\nwhile :; do\n  before=$(state)\n  if [ -n \"$more\" ]; then\n    (cd /data && tar -czf \"/out/$FRONTIER_NAME.partial\" $(for m in $more; do echo \"../$m\"; done) .)\n  else\n    tar -czf \"/out/$FRONTIER_NAME.partial\" -C /data .\n  fi\n  [ \"$before\" = \"$(state)\" ] && break\n  tries=$((tries + 1))\n  [ \"$tries\" -lt 5 ] || { rm -f \"/out/$FRONTIER_NAME.partial\"; echo \"the data kept changing under the tar\" >&2; exit 4; }\ndone\nmv \"/out/$FRONTIER_NAME.partial\" \"/out/$FRONTIER_NAME\"\n[ -z \"${FRONTIER_OWNER:-}\" ] || chown \"$FRONTIER_OWNER\" \"/out/$FRONTIER_NAME\"\necho \"$(stat -c %s \"/out/$FRONTIER_NAME\") $(find $src -type f | wc -l) $(sha256sum \"/out/$FRONTIER_NAME\" | cut -d ' ' -f 1)\"";
 import { swapFor } from './swap.js';

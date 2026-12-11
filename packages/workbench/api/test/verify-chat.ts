@@ -96,6 +96,9 @@ try {
   const as  = (m: { id: number }) => env.as(sessionContext({ id: String(m.id), isAdmin: true }))
 
   // ── link ──────────────────────────────────────────────────────────────
+  // A save whose post the server no longer lists: Mattermost keeps the preference after the post goes.
+  const stale = 'zz' + 'q'.repeat(24)
+  await sinkCall(`/users/${ids.alice}/preferences`, sink.tokens.alice, { method: 'PUT', body: [{ user_id: ids.alice, category: 'flagged_post', name: stale, value: 'true' }] })
   const refused = await as(ada).service('chat').call('connect', null, { token: 'not-a-token' }).then(() => null, (e: any) => e)
   check((refused?.status ?? refused?.code) === 422, 'a token the server refuses is 422 and is not kept', { ...refused, message: refused?.message, name: refused?.name })
   const linked = await as(ada).service('chat').call('connect', null, { token: sink.tokens.alice })
@@ -111,6 +114,7 @@ try {
   const rooms = (await sys.channel.findMany({ select: { externalId: true } })).map((c: any) => c.externalId).sort()
   check(rooms.includes(ids.open) && rooms.includes(ids.secret), 'the backfill landed the open channel and the private one alice is in', rooms)
   check(await sys.channelMember.findUnique({ where: { externalId: `${ids.secret}:${ids.alice}` } }), 'and alice\'s membership of the private one')
+  check(await sys.savedPost.count({ where: { postExternalId: stale } }) === 0, 'the backfill lands no save the server\'s flagged list leaves out, so the Saved count does not come back after the page clears it')
 
   await as(bo).service('chat').call('connect', null, { token: sink.tokens.bob })
   check(await until(async () => (await sys.member.findUnique({ where: { id: bo.id }, select: { chatSyncedAt: true } }))?.chatSyncedAt), 'a second member links and backfills')

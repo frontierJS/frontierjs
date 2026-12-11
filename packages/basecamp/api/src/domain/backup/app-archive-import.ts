@@ -12,6 +12,12 @@
 // file must open as SQLite. Nothing is keyed to the app's id — an archive of
 // one app restored onto another is the point.
 //
+// An app with volumes beside `data` (`FJS-D2529`) is archived with each as
+// `volumes/<name>/` behind a `volumes.json` that is the archive's first entry.
+// Only under that marker may a path nest, and only when it names exactly the
+// target app's volumes: a restore refuses any other pairing, so a row for one
+// would read as restorable and never be.
+//
 // ─── A bare database is wrapped ───────────────────────────────────────────
 //
 // Into the same flat `tar.gz` under its own name (`FJS-D1719`), keyed
@@ -36,6 +42,9 @@ import type { App }   from '@frontierjs/junction'
 
 /** A database name a bare upload may carry: one path segment, ending `.db`. */
 export const DB_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.db$/
+
+/** A volume name as Outpost's `volumeDir` holds it. */
+const VOLUME_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/
 
 const GZIP   = [0x1f, 0x8b]
 const SQLITE = 'SQLite format 3\0'
@@ -65,7 +74,7 @@ export async function importAppArchive(app: App, opts: {
     const head = new Uint8Array(await Bun.file(upload).slice(0, 16).arrayBuffer())
     let tarball = upload, wrapped = false
     if (head[0] === GZIP[0] && head[1] === GZIP[1]) {
-      const why = await tarRefusal(upload)
+      const why = await tarRefusal(upload, (target.extraVolumes as Array<{ name: string }> | null ?? []).map(v => v.name))
       if (why) return { refused: why, status: 422 }
     } else if (new TextDecoder().decode(head) === SQLITE) {
       if (!DB_NAME.test(opts.name)) return { refused: `A database uploads under its own name ending .db; '${opts.name}' is not one`, status: 422 }
@@ -102,9 +111,10 @@ function scratch(app: App): string {
   return mkdtempSync(join(dir, '.upload-'))
 }
 
-/** Why a tarball is not an app archive, or null. A restore extracts it into
- *  the volume, so a nested path, a `..` or a link is refused by name. */
-async function tarRefusal(tarball: string): Promise<string | null> {
+/** Why a tarball is not an app archive for an app with the volumes `extra`
+ *  beside `data`, or null. A restore extracts it into the volume, so a `..` or
+ *  a link is refused by name, and a nested path outside a marked volume. */
+async function tarRefusal(tarball: string, extra: string[]): Promise<string | null> {
   const list = async (flags: string) => {
     const proc = Bun.spawn(['tar', flags, tarball], { stdout: 'pipe', stderr: 'pipe' })
     const out  = await new Response(proc.stdout).text()
@@ -112,15 +122,39 @@ async function tarRefusal(tarball: string): Promise<string | null> {
   }
   const names = await list('-tzf'), long = await list('-tvzf')
   if (!names || !long || names.length !== long.length) return 'The file is not a readable gzipped tar'
+  const marked = names[0]?.replace(/^\.\//, '') === 'volumes.json' ? await markerOf(tarball, names[0]) : []
+  if (typeof marked === 'string') return marked
+  const missing = extra.filter(n => !marked.includes(n)), unknown = marked.filter(n => !extra.includes(n))
+  if (unknown.length) return `The archive carries volume ${unknown.map(n => `'${n}'`).join(', ')}, which this app does not have`
+  if (missing.length) return `This app keeps volume ${missing.map(n => `'${n}'`).join(', ')} beside data, and the archive carries no copy of it`
   const dbs: string[] = []
   for (const [i, raw] of names.entries()) {
     const name = raw.replace(/^\.\//, '').replace(/\/$/, '')
     if (!name || name === '.') continue
-    if (name.includes('/') || name === '..' || raw.startsWith('/') || long[i][0] === 'd') return `The archive holds ${raw}; an app archive is flat, every file at its top`
+    if (name.split('/').includes('..') || raw.startsWith('/')) return `The archive holds ${raw}, which names a path outside the volume`
+    if (marked.length && (i === 0 || name === 'volumes')) continue
+    const volume = marked.length ? name.match(/^volumes\/([^/]+)(\/|$)/)?.[1] : undefined
+    if (volume && marked.includes(volume)) {
+      if (long[i][0] !== '-' && long[i][0] !== 'd') return `The archive holds ${raw}, which is not a plain file or a directory`
+      continue
+    }
+    if (name.includes('/') || long[i][0] === 'd') return `The archive holds ${raw}; an app archive is flat, every file at its top`
     if (long[i][0] !== '-') return `The archive holds ${raw}, which is not a plain file`
     if (name.endsWith('.db')) dbs.push(name)
   }
   return dbs.length ? null : 'The archive holds no top-level .db file'
+}
+
+/** The volume names a `volumes.json` lists, or why it cannot be read as one. */
+async function markerOf(tarball: string, entry: string): Promise<string[] | string> {
+  const proc = Bun.spawn(['tar', '-xzOf', tarball, entry], { stdout: 'pipe', stderr: 'pipe' })
+  const text = await new Response(proc.stdout).text()
+  if (await proc.exited !== 0) return 'The archive\'s volumes.json cannot be read'
+  let names: unknown
+  try { names = JSON.parse(text) } catch { return 'The archive\'s volumes.json is not JSON' }
+  if (!Array.isArray(names) || !names.length || !names.every(n => typeof n === 'string' && VOLUME_NAME.test(n) && n !== 'data'))
+    return 'The archive\'s volumes.json must list the names of the volumes beside data'
+  return names
 }
 
 function sqliteRefusal(file: string): string | null {

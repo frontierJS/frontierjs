@@ -16,7 +16,7 @@
 
 import { randomUUID }         from 'node:crypto'
 import { BadRequest, Conflict, NotFound } from '@frontierjs/junction'
-import { mintEnrollToken, installCommand, outpostUnpublished, ENROLL_WINDOW_MS, OUTPOST_PORT, OUTPOST_VERSION } from '../../providers/compute/enrollment.ts'
+import { mintEnrollToken, installCommand, outpostUnpublished, ENROLL_WINDOW_MS, OUTPOST_PORT, OUTPOST_VERSION, VOLUMES_OUTPOST_VERSION, GROUPS_OUTPOST_VERSION } from '../../providers/compute/enrollment.ts'
 import { env } from '../../core/env.ts'
 import { cronMatches, parseCron } from '@frontierjs/toolbelt/cron'
 import { encryptionKeyFingerprint } from '../../core/db.ts'
@@ -247,6 +247,34 @@ export function behindPin(version: string | null | undefined, pin = OUTPOST_VERS
   const [a, b] = [parts(version), parts(pin)]
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i]
   return false
+}
+
+/** Why a release with volumes beside `data` must not reach this machine, or
+ *  null. Asked before the old container stops: an older Outpost ignores the
+ *  list and starts the app without those mounts, saying nothing. An unreported
+ *  version is refused here, unlike `behindPin`'s, because the cost of guessing
+ *  wrong is data the app writes and loses. */
+export function volumesOutpostProblem(volumes: unknown, server: { name?: string | null; outpostVersion?: string | null }): string | null {
+  if (!Array.isArray(volumes) || !volumes.length) return null
+  const name = server.name ?? 'this machine'
+  if (!server.outpostVersion || !/^\d+\.\d+\.\d+/.test(server.outpostVersion))
+    return `${name} has not reported its Outpost version, and mounting volumes beside 'data' needs Outpost ${VOLUMES_OUTPOST_VERSION} or later — nothing was stopped`
+  if (behindPin(server.outpostVersion, VOLUMES_OUTPOST_VERSION))
+    return `${name} runs Outpost ${server.outpostVersion}, which would start the app without its ${volumes.length} volume(s) beside 'data' — upgrade it to ${VOLUMES_OUTPOST_VERSION} or later; nothing was stopped`
+  return null
+}
+
+/** Why a grouped App's release must not reach this machine, or null. An
+ *  older Outpost ignores the group network and starts the App where its
+ *  siblings cannot resolve it, with nothing failing. */
+export function groupOutpostProblem(network: unknown, server: { name?: string | null; outpostVersion?: string | null }): string | null {
+  if (network == null) return null
+  const name = server.name ?? 'this machine'
+  if (!server.outpostVersion || !/^\d+\.\d+\.\d+/.test(server.outpostVersion))
+    return `${name} has not reported its Outpost version, and an App in a group needs Outpost ${GROUPS_OUTPOST_VERSION} or later to join its siblings' network — nothing was stopped`
+  if (behindPin(server.outpostVersion, GROUPS_OUTPOST_VERSION))
+    return `${name} runs Outpost ${server.outpostVersion}, which would start the app where its siblings cannot reach it by service name — upgrade it to ${GROUPS_OUTPOST_VERSION} or later; nothing was stopped`
+  return null
 }
 
 export async function useHost(client: any, { workspaceId, actor, ipAddress, name, outpostGone = false }: { workspaceId?: string; actor: string; ipAddress?: string; name?: string; outpostGone?: boolean }) {

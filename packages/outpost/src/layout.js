@@ -45,7 +45,8 @@ export function layout(env = {}) {
     tlsKey:           `${config}/outpost.key`,
     litestreamConfig: `${config}/litestream.yml`,
     firewall:         `${config}/firewall.nft`,
-    /** `apps/<app>/data/` is each app's data, bind-mounted at its volumePath. */
+    /** `apps/<app>/data/` is each app's data, bind-mounted at its volumePath;
+     *  `apps/<app>/volumes/<name>/` each other volume, at its own path (`FJS-D2529`). */
     apps:             `${state}/apps`,
     /** `<slug>-<id8> -> ../apps/<app>`, so a person can find an app's data by
      *  name. Beside `apps/` and not in it: the inspector reads every entry of

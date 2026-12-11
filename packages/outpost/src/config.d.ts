@@ -39,7 +39,8 @@ export function readConfig(env?: NodeJS.ProcessEnv): {
      *  every build, so it is not `apps/`, which holds each app's data. */
     workDir: string;
     /** Each app's data, `<appsDir>/<app_id>/data`, bind-mounted at its
-     *  volumePath (`FJS-D1544`). Litestream's unit may write here and nowhere
+     *  volumePath (`FJS-D1544`), and `<appsDir>/<app_id>/volumes/<name>` for
+     *  each other volume (`FJS-D2529`). Litestream's unit may write here and nowhere
      *  else an app keeps files, so a different directory replicates nothing. */
     appsDir: string;
     /** The one directory `/volume/restore` reads an archive from. Inside the

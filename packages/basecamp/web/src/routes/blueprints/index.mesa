@@ -331,7 +331,8 @@ title: Blueprints
   }
 
   function storage(bp) {
-    return bp.volumePath ?? 'stateless'
+    if (!bp.volumePath) return 'stateless'
+    return bp.extraVolumes?.length ? `${bp.volumePath} + ${bp.extraVolumes.length} more` : bp.volumePath
   }
 </script>
 

@@ -19,7 +19,7 @@ import {
   type CategoryRow, type ChannelMemberRow, type DraftRow, type PostPage, type PostRow, type PreferenceRow, type SocketEvent, type StatusRow, type ThreadRow, type UnreadRow,
 } from '@frontierjs/conduit-mattermost'
 import { notificationChannelName } from '../../core/channels.ts'
-import { asCaller, sysOf } from './index.ts'
+import { asCaller, savedAs, sysOf } from './index.ts'
 import { raiseChatNotice, readChatNotices } from '../../domain/chat/notice.ts'
 
 const ACCESSOR = {
@@ -415,17 +415,18 @@ async function backfillOwn(app: App, profile: string, teams: string[], people: s
   }
   if (draftsWhole) await landDrafts(app, profile, drafts, true)
 
-  for (const category of [PREFERENCE.savedPost, PREFERENCE.favoriteChannel]) {
-    const r = await listPreferences(mm, profile, category)
-    if (!r.rows) { warn(category, r.error?.kind ?? 'no answer'); continue }
-    const set = r.rows.filter(p => p.value === 'true').map(p => p.name)
-    if (category === PREFERENCE.savedPost) {
-      for (const post of set) await landSaved(app, profile, post, true)
-      await drop(app, 'SavedPost', { profileExternalId: profile, postExternalId: { notIn: set } })
-    } else {
-      await table(app, 'ChannelMember').updateMany({ where: { profileExternalId: profile, channelExternalId: { notIn: set } }, data: { isFavorite: false } })
-      await table(app, 'ChannelMember').updateMany({ where: { profileExternalId: profile, channelExternalId: { in: set } }, data: { isFavorite: true } })
-    }
+  // The flagged-posts list, not the savedPost preferences: a preference outlives its post's
+  // deletion or the reader leaving its channel, and the Saved page reads this list, so the
+  // two disagreed and the sidebar's count came back after every visit.
+  const saved = await savedAs(app, profile)
+  if (saved.error) warn('saved posts', saved.error.kind ?? 'no answer')
+
+  const favs = await listPreferences(mm, profile, PREFERENCE.favoriteChannel)
+  if (!favs.rows) warn(PREFERENCE.favoriteChannel, favs.error?.kind ?? 'no answer')
+  else {
+    const set = favs.rows.filter(p => p.value === 'true').map(p => p.name)
+    await table(app, 'ChannelMember').updateMany({ where: { profileExternalId: profile, channelExternalId: { notIn: set } }, data: { isFavorite: false } })
+    await table(app, 'ChannelMember').updateMany({ where: { profileExternalId: profile, channelExternalId: { in: set } }, data: { isFavorite: true } })
   }
 
   for (const team of teams)

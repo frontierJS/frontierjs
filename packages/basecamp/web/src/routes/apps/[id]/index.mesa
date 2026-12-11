@@ -1489,7 +1489,10 @@ title: App
         {#if app.domains?.length}The port is the machine's pick; a hostname is the address.{:else}The port is picked when the app is placed, and with no hostname it is the address.{/if}</p>
       <dl class="facts" id="app-runtime">
         <dt>Port</dt><dd><code>{app.port ?? 'none published'}</code>{#if app.port && app.containerPort && app.containerPort !== app.port} → <code>{app.containerPort}</code> in the container{:else if app.port && !app.containerPort && app.source?.kind === 'git'} → the port the first build reads off the Dockerfile{/if}</dd>
-        <dt>Volume</dt><dd><code>{app.volumePath ?? 'none — stateless'}</code></dd>
+        <dt>Volume</dt><dd><code>{app.volumePath ?? 'none — stateless'}</code>{#if app.volumePath && app.extraVolumes?.length} as <code>data</code>{/if}</dd>
+        {#each app.extraVolumes ?? [] as volume (volume.name)}
+          <dt>Volume <code>{volume.name}</code></dt><dd><code>{volume.path}</code></dd>
+        {/each}
         <dt>Health check</dt><dd><code>{app.healthCheck ?? 'running is healthy'}</code></dd>
         <dt>Command</dt><dd><code>{app.command?.length ? app.command.join(' ') : "the image's own"}</code></dd>
         <dt>CPU</dt><dd>{app.cpuLimit ?? 'no limit'}</dd>

@@ -326,6 +326,18 @@ one recorded when it was taken, or, for a found one, when the hub first read it.
 copied into Outpost's restore directory. Stop the app first, and state
 `isOverwriting: true` if the volume is not empty.
 
+**An app with more than one volume** (`FJS-D2529`). The archive's root is the
+`data` volume, as for every app, and each other volume rides as
+`volumes/<name>/` behind a `volumes.json` listed first; a one-volume app's
+archive has neither. A restore puts each back at `apps/<app>/volumes/<name>/`,
+and refuses before touching anything an archive whose `volumes.json` names a
+volume the App does not have, or that lacks one it does — an archive taken
+before the App gained a volume included. With no `volumes.json`, a `volumes/`
+directory in an archive is the app's own data. A backup refuses a `data`
+volume that already holds a top-level `volumes` or `volumes.json`. The copy a
+release takes before its swap, and the rollback that puts it back, cover
+`data` only. An uploaded archive is held to the same pairing.
+
 ## 8. What it costs
 
 Backblaze B2's first 10 GB stored are free and egress is free up to three times

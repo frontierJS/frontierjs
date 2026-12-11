@@ -387,6 +387,89 @@ try {
   const held  = sh('docker', 'ps', '-a', '--filter', `name=^${container}$`, '--format', '{{.ID}}').stdout.trim().split('\n').filter(Boolean)
   check('a second release replaces the container rather than adding one', again?.status === 'success' && held.length === 1)
 
+  // ── Two volumes: each its own host directory, each mounted (`FJS-D2529`) ──
+  // An extra volume left unmounted writes into the container's layer and is
+  // gone at the next release, so the mounts are read off the daemon.
+  const twoName = `two-vol-${process.pid}`
+  const two = await call('/apps', { ...auth, body: {
+    environmentId: environment?.id, name: twoName, slug: twoName, kind: 'container',
+    source: { kind: 'image', image: IMAGE }, volumePath: '/data',
+    extraVolumes: [{ name: 'repos', path: '/srv/repos' }, { name: 'conf', path: '/etc/conf' }],
+  } })
+  if (two?.id) owned.push(two.id)
+  await call(`/apps/${two?.id}`, { ...auth, serviceMethod: 'place', body: { serverId: first.serverId, replicaIndex: 0 } })
+  const twoRan = await released(two?.id, auth)
+  if (twoRan?.status !== 'success')
+    console.log(`\n${twoRan?.error ?? ''}\n${(twoRan?.steps ?? []).map(s => `    ${s.status.padEnd(8)} ${s.name}  ${s.output ?? ''}`).join('\n')}\n`)
+  const mounts = JSON.parse(sh('docker', 'inspect', '--format', '{{json .Mounts}}', named(two?.id).trim()).stdout || '[]')
+  const bound  = (src, dst) => mounts.some(m => m.Type === 'bind' && m.Source === src && m.Destination === dst)
+  const twoDir = join(OWN, 'apps', String(two?.id))
+  check('a two-volume app releases through the real daemon', twoRan?.status === 'success')
+  check('…with data bound at its volumePath', bound(join(twoDir, 'data'), '/data'))
+  check('…and each other volume bound at its own path from volumes/<name>',
+    bound(join(twoDir, 'volumes', 'repos'), '/srv/repos') && bound(join(twoDir, 'volumes', 'conf'), '/etc/conf'))
+
+  // ── A group: two Apps that reach each other by service name (FJS-D2530) ──
+  // A sibling left on the default bridge starts healthy and resolves nothing,
+  // so the name is resolved on the network itself, and the loose App above is
+  // read off the daemon to still be on the default bridge.
+  const groupSlug = `grp-${process.pid}`
+  const groupBp = await call('/blueprints', { ...auth, serviceMethod: 'import', body: { text: [
+    'services:', '  web:', `    image: ${IMAGE}`, '    depends_on: [echo]', '  echo:', `    image: ${IMAGE}`,
+    'x-blueprint:', `  slug: ${groupSlug}`, '  name: Group', '  category: Test', '  description: Two services.', '  version: "1"', '  main: web', '  port: 80', '',
+  ].join('\n') } })
+  const groupMain = await call('/apps', { ...auth, serviceMethod: 'fromBlueprint', body: { blueprintId: groupBp?.id, environmentId: environment?.id, name: groupSlug } })
+  const groupEcho = (await call(`/apps?groupId=${groupMain?.id}&composeService=echo`, auth))?.data?.[0]
+  for (const a of [groupMain, groupEcho]) if (a?.id) owned.push(a.id)
+  for (const a of [groupEcho, groupMain])
+    await call(`/apps/${a?.id}`, { ...auth, serviceMethod: 'place', body: { serverId: first.serverId, replicaIndex: 0 } })
+  const mainEarly = await released(groupMain?.id, auth)
+  // The refusal is the first step's output; a release refused before it starts keeps no error of its own.
+  check('a sibling released before what it depends on is refused by name (FJS-D2532)',
+    mainEarly?.status === 'failed' && (mainEarly?.steps ?? []).some(s => String(s.output ?? '').includes(`Release ${groupEcho?.slug} first`)))
+  const echoRan = await released(groupEcho?.id, auth)
+  const mainRan = await released(groupMain?.id, auth)
+  if (mainRan?.status !== 'success')
+    console.log(`\n${mainRan?.error ?? ''}\n${(mainRan?.steps ?? []).map(s => `    ${s.status.padEnd(8)} ${s.name}  ${s.output ?? ''}`).join('\n')}\n`)
+  const networksOf = (id) => Object.keys(JSON.parse(sh('docker', 'inspect', '--format', '{{json .NetworkSettings.Networks}}', named(id)?.trim() ?? '').stdout || '{}'))
+  const groupNet = networksOf(groupMain?.id).find(n => n.startsWith('fjs-g-'))
+  check('both siblings release, the main after the one it depends on', echoRan?.status === 'success' && mainRan?.status === 'success')
+  check('…each joined to one group network', !!groupNet && networksOf(groupEcho?.id).includes(groupNet))
+  const reached = groupNet ? sh('docker', 'run', '--rm', '--network', groupNet, 'busybox:1.36', 'wget', '-qO-', '-T', '5', 'http://echo:80/') : { stdout: '' }
+  check('…where the service name echo answers over HTTP', /Hostname: /.test(reached.stdout))
+  check('an App in no group is still on the default bridge only', JSON.stringify(networksOf(two?.id)) === '["bridge"]')
+  for (const a of [groupMain, groupEcho]) for (const n of sh('docker', 'ps', '-aq', '--filter', `label=fjs.app=${a?.id}`).stdout.split('\n').filter(Boolean)) sh('docker', 'rm', '-f', n)
+  if (groupNet) sh('docker', 'network', 'rm', groupNet)
+
+  // Backed up and put back, every volume rides in the one archive: the data at
+  // its root, each other volume under volumes/<name>/ behind a volumes.json
+  // listed first. A volume left out would be data lost with no error.
+  writeFileSync(join(twoDir, 'data', 'app.db'), 'two-volume database')
+  mkdirSync(join(twoDir, 'volumes', 'repos', 'r1'), { recursive: true })
+  writeFileSync(join(twoDir, 'volumes', 'repos', 'r1', 'HEAD'), 'ref: main')
+  writeFileSync(join(twoDir, 'volumes', 'conf', 'app.conf'), 'port=1')
+  const twoTaken = await call('/appBackups', { ...auth, serviceMethod: 'take', body: { appId: two?.id, serverId: first.serverId } })
+  const twoArchive = twoTaken?.location?.split('/').pop()
+  const twoListed  = twoArchive ? sh('docker', 'run', '--rm', '--mount', `type=bind,src=${join(OWN, 'backups')},dst=/out,readonly`, 'busybox:1.36',
+    'tar', '-tzf', `/out/${twoArchive}`).stdout.split('\n') : []
+  check('a two-volume backup archives the data root and each volume behind a volumes.json listed first',
+    twoTaken?.status === 'success' && twoTaken?.fileCount === 3 && twoListed[0] === 'volumes.json'
+      && twoListed.includes('./app.db') && twoListed.includes('volumes/repos/r1/HEAD') && twoListed.includes('volumes/conf/app.conf'))
+  // The restore refuses a directory a container holds, so the drive's own container goes first.
+  sh('docker', 'rm', '-f', named(two?.id).trim())
+  writeFileSync(join(twoDir, 'volumes', 'repos', 'r1', 'HEAD'), 'changed after the backup')
+  rmSync(join(twoDir, 'volumes', 'conf', 'app.conf'))
+  writeFileSync(join(twoDir, 'data', 'app.db'), 'changed after the backup')
+  mkdirSync(join(OWN, 'restore'), { recursive: true })
+  if (twoArchive) writeFileSync(join(OWN, 'restore', 'two.tar.gz'), readFileSync(join(OWN, 'backups', twoArchive)))
+  const twoBack = await call(`/apps/${two?.id}`, { ...auth, serviceMethod: 'restoreVolume', body: { serverId: first.serverId, path: 'two.tar.gz', isOverwriting: true } })
+  const holds = (path, text) => existsSync(path) && readFileSync(path, 'utf8') === text
+  check('…and a restore puts the data and both volumes back where they were',
+    twoBack?.files === 3 && holds(join(twoDir, 'data', 'app.db'), 'two-volume database')
+      && holds(join(twoDir, 'volumes', 'repos', 'r1', 'HEAD'), 'ref: main') && holds(join(twoDir, 'volumes', 'conf', 'app.conf'), 'port=1'))
+  check('…leaving no volumes/ or volumes.json behind in data',
+    !existsSync(join(twoDir, 'data', 'volumes')) && !existsSync(join(twoDir, 'data', 'volumes.json')))
+
   // ── A hostname added with no release reaches the machine's Caddy ──
   // The domain:dns job pushes it; nothing here presses deploy. Its zone is
   // skipped (no edge account), and the route is pushed anyway.

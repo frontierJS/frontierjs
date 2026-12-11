@@ -326,6 +326,34 @@ type NetworkDetach {
   serverId String
 }
 
+/// A volume an App mounts beside its `data` one (`FJS-D2529`). The name is a
+/// host directory, `apps/<app>/volumes/<name>/`, so it is held to one safe path
+/// segment here; the rules that span entries (never `data`, no path inside
+/// another) are `domain/release/runtime.ts`'s `volumesProblem`, which the
+/// reader, `apps` create and patch and `fromBlueprint` all ask.
+type VolumeMount {
+  name String @regex("^[a-z0-9][a-z0-9_-]{0,62}$", "lowercase letters, digits, '-' and '_', starting with a letter or digit")
+  path String @trim @regex("^/[^:,]*$", "an absolute path with no ':' or ','")
+}
+
+/// A blueprint's service beside its main one, which becomes a sibling App
+/// (`FJS-D2533`). The fields are `App`'s runtime columns of the same names, so
+/// `apps.fromBlueprint` copies them as it copies the main service's. No port,
+/// health check or kind: a sibling is reached by its service name on the
+/// group's network (`FJS-D2530`) and never published, and Basecamp's check is
+/// an HTTP path on a published port.
+type BlueprintService {
+  composeService String     @regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$", "a compose service name")
+  image          String
+  command        String[]
+  volumePath     String?
+  extraVolumes   Json?
+  environment    Json?
+  cpuLimit       Float?
+  memLimitMb     Int?
+  dependsOn      String[]
+}
+
 /// What an outpost's `volumes.report` sends: the machine and the whole set of
 /// volumes it holds, each entry read leniently by the method.
 type VolumeReport {
@@ -2032,6 +2060,11 @@ model App {
   // write and not only on the machine, which checks after the old container is
   // already gone.
   volumePath    String?     @trim @regex("^/[^:,]*$", "an absolute path with no ':' or ','")
+  // Every volume but `data`, each bind-mounted from its own host directory
+  // (`FJS-D2529`). Beside `volumePath` rather than replacing it: an Outpost
+  // that predates the list still mounts `data`, where a list that took
+  // `volumePath`'s place would start a live app with no data at all.
+  extraVolumes  Json        @type(VolumeMount[]) @default("[]")
   // A path asked of the published port once the container runs; null means
   // running is healthy. Needing a `port` is `apps.service.ts`'s `checkRuntime`,
   // not a `@@check`: the generic verifier fills this column and leaves an
@@ -2098,6 +2131,16 @@ model App {
   // rather than deletes; a hard delete by the hub loses the pointer, not the app.
   blueprintId   String?     @system @immutable
   blueprint     Blueprint?  @relation(fields: [blueprintId], references: [id], onDelete: SetNull)
+
+  // A group is the Apps one multi-service blueprint made, sharing a `groupId`
+  // and no noun of their own (`FJS-D2533`); the main App's id is the group's,
+  // so the group knows which member a Domain goes on. `composeService` is the
+  // name siblings reach this App by and `<SERVICE>_HOST`'s value (`FJS-D2531`):
+  // a sibling's env already carries it, so it is written once. `dependsOn`
+  // names the siblings a release starts first (`FJS-D2532`).
+  groupId        String?     @system @immutable
+  composeService String?     @system @immutable @regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$", "a compose service name")
+  dependsOn      String[]    @system @default([])
 
   // The app's own archive schedule (`IDEAS/backups.md` 1.6). Null is no
   // schedule, as `Job.cronExpression` reads; the clock follows the row through
@@ -2167,6 +2210,7 @@ model App {
   @@index([projectId])
   @@index([status])
   @@index([blueprintId])
+  @@index([groupId])
   @@index([backupDestinationId])
 }
 
@@ -3745,10 +3789,20 @@ model Blueprint {
   appKind        AppKind    @default(container)
   port           Int?       @gte(1) @lte(65535)
   volumePath     String?    @trim @regex("^/[^:,]*$", "an absolute path with no ':' or ','")
+  extraVolumes   Json       @type(VolumeMount[]) @default("[]")
   healthCheck    String?    @trim @regex("^/[^ ]*$", "a path beginning with '/'")
   cpuLimit       Float?     @gt(0) @lte(256)
   memLimitMb     Int?       @gte(6)
   command        String[]   @default([])
+
+  // The main service's compose name, which its siblings reach it by; null on a
+  // blueprint with one service. Stated rather than defaulted to the slug, since
+  // importing under a new slug would otherwise rename what siblings call it. `dependsOn` names the siblings it starts after (`FJS-D2532`).
+  // `siblings` is every other service in file order: Json for the reason
+  // `links` is — nothing joins or queries one, and each becomes an App.
+  composeService String?    @regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$", "a compose service name")
+  dependsOn      String[]   @default([])
+  siblings       Json       @type(BlueprintService[]) @default("[]")
 
   // Operator-facing prose shown once, on the deploy modal.
   notes          String?    @length(0, 1000)

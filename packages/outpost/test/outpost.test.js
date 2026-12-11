@@ -14,7 +14,7 @@
 import { test, expect, describe } from 'bun:test'
 import { signRequest, generateSigningKeys } from '@frontierjs/toolbelt/signature'
 import { createOutpostServer, MAX_BODY_BYTES } from '../src/server.js'
-import { createDocker, createInspector, containerName, isDigest, BACKUP_SCRIPT, swapFor } from '../src/docker.js'
+import { createDocker, createInspector, containerName, isDigest, BACKUP_SCRIPT, RESTORE_SCRIPT, swapFor, checkVolumes, checkNetwork, volumeNames } from '../src/docker.js'
 import { STREAM_CLOSE_DELAY, HEALTH_CHECK_TIMEOUT_S } from '../src/swap.js'
 import { createReporter }         from '../src/report.js'
 import { createIngress, targetsOf } from '../src/ingress.js'
@@ -386,6 +386,39 @@ describe('what the machine is asked to do', () => {
       expect(argv.indexOf(chown)).toBeGreaterThan(argv.indexOf('docker stop fjs--acme-prod-web-app-1_replaced'))
       expect(app).toContain('--user 400000:400000')
       expect(app).toContain(`--mount type=bind,src=${APPS}/app-1/data,dst=/db`)
+    })
+
+    test('every volume is handed to the uid in the one chown', async () => {
+      const m = machine()
+      expect((await release(m.docker, 'app-1', { port: 3000, volumePath: '/db', volumes: [{ name: 'uploads', path: '/srv/uploads' }] })).status).toBe(200)
+      const [chown, app] = runs(m.fake)
+      expect(chown).toBe(`docker run --rm --user 0:0 --entrypoint chown --mount type=bind,src=${APPS}/app-1/data,dst=/db --mount type=bind,src=${APPS}/app-1/volumes/uploads,dst=/srv/uploads ${DIGEST} -R 400000:400000 /db /srv/uploads`)
+      expect(app).toContain(`--mount type=bind,src=${APPS}/app-1/volumes/uploads,dst=/srv/uploads`)
+    })
+
+    test('an App in a group joins its network under its service name, and one in none stays on the default bridge (FJS-D2530)', async () => {
+      const m = machine()
+      expect((await release(m.docker, 'app-1', { port: 3000, network: { name: 'fjs-g-0a1b2c3d4e5f', alias: 'db' } })).status).toBe(200)
+      expect(runs(m.fake).at(-1)).toContain('--network fjs-g-0a1b2c3d4e5f --network-alias db')
+      const loose = machine()
+      expect((await release(loose.docker, 'app-2', { port: 3000 })).status).toBe(200)
+      expect(runs(loose.fake).at(-1)).not.toContain('--network')
+      expect(loose.fake.calls.some(c => c[1] === 'network')).toBe(false)
+    })
+
+    test('a group network is made on its first sibling\'s release, not internal', async () => {
+      const fake = fakeRunner({ 'docker network inspect': { exitCode: 1, stderr: 'no such network' }, 'docker image inspect': { stdout: DIGEST + '\n' }, 'docker run': { stdout: 'c-1\n' }, user: { stdout: '""\n' } })
+      const docker = createDocker({ appsDir: APPS, health: FAST, run: fake.run, workDir: CONFIG.workDir })
+      await release(docker, 'app-1', { port: 3000, network: { name: 'fjs-g-0a1b2c3d4e5f', alias: 'web' } })
+      expect(fake.calls.find(c => c[2] === 'create')).toEqual(['docker', 'network', 'create', '--label', 'fjs.group=fjs-g-0a1b2c3d4e5f', 'fjs-g-0a1b2c3d4e5f'])
+    })
+
+    test('a network name or alias that is not one, or a key this Outpost cannot honor, is refused before anything runs', () => {
+      expect(checkNetwork(undefined)).toBeNull()
+      expect(checkNetwork({ name: 'fjs-g-abc', alias: 'clickhouse.db' })).toEqual({ name: 'fjs-g-abc', alias: 'clickhouse.db' })
+      expect(() => checkNetwork({ name: 'host', alias: 'db' })).toThrow(/not a group network/)
+      expect(() => checkNetwork({ name: 'fjs-g-abc', alias: '-x' })).toThrow(/not a service name/)
+      expect(() => checkNetwork({ name: 'fjs-g-abc', alias: 'db', hosts: [] })).toThrow(/network\.hosts is not something this Outpost can do/)
     })
 
     test('a uid is recorded once per app and never shared', async () => {
@@ -1159,6 +1192,43 @@ describe('what the machine is asked to do', () => {
     expect(fake.calls.some(c => c.join(' ').startsWith('docker rm'))).toBe(false)
   })
 
+  test('each volume beside data is its own host directory, mounted at its path, and a bad list removes nothing', async () => {
+    // FJS-D2529: a second path with no mount writes into the container's own
+    // layer, and the next release starts it empty with nothing failing.
+    const fake = fakeRunner({ 'docker image inspect': { stdout: DIGEST + '\n' }, 'docker run': { stdout: 'c\n' } })
+    const server = createOutpostServer(CONFIG, {
+      docker: createDocker({ appsDir: APPS, namesDir: mkdtempSync(join(tmpdir(), 'outpost-names-')), health: FAST, run: fake.run }),
+      inspector: createInspector({ run: fake.run }), log: { warn() {}, error() {} },
+    })
+    const ok = await send(server, 'POST', '/deploy', { ...SLUGS, deployment_id: 'dep-v1', app_id: 'gitea', image: 'gitea:1',
+      config: { volumePath: '/data', volumes: [{ name: 'repos', path: '/srv/repos' }, { name: 'config', path: '/etc/gitea/' }] },
+    })
+    expect(ok.status).toBe(200)
+    const run = fake.calls.map(c => c.join(' ')).find(c => c.startsWith('docker run -d'))
+    expect(run).toContain(`--mount type=bind,src=${APPS}/gitea/data,dst=/data`)
+    expect(run).toContain(`--mount type=bind,src=${APPS}/gitea/volumes/repos,dst=/srv/repos`)
+    expect(run).toContain(`--mount type=bind,src=${APPS}/gitea/volumes/config,dst=/etc/gitea`)
+    expect(statSync(join(APPS, 'gitea', 'volumes', 'repos')).isDirectory()).toBe(true)
+    expect(statSync(join(APPS, 'gitea', 'volumes', 'config')).isDirectory()).toBe(true)
+
+    for (const volumes of [
+      [{ name: 'data', path: '/x' }], [{ name: '../etc', path: '/x' }], [{ name: 'a', path: '/x' }, { name: 'a', path: '/y' }],
+      [{ name: 'a', path: 'x' }], [{ name: 'a', path: '/x:/host' }], [{ name: 'a', path: '/x/../etc' }],
+      [{ name: 'a', path: '/data' }], [{ name: 'a', path: '/data/inner' }], [{ name: 'a', path: '/' }],
+      [{ name: 'a', path: '/x' }, { name: 'b', path: '/x/y' }], 'repos',
+    ]) {
+      fake.calls.length = 0
+      const bad = await send(server, 'POST', '/deploy', { ...SLUGS, deployment_id: 'dep-v2', app_id: 'gitea', image: 'gitea:1',
+        config: { volumePath: '/data', volumes } })
+      expect(bad.status).toBe(500)
+      expect(fake.calls.some(c => c.join(' ').startsWith('docker rm') || c.join(' ').startsWith('docker stop'))).toBe(false)
+    }
+    // A list with no `data` volume to stand beside is refused too.
+    expect(() => checkVolumes([{ name: 'a', path: '/x' }], null)).toThrow(/no volumePath/)
+    expect(checkVolumes([], null)).toEqual([])
+    expect(checkVolumes(undefined, '/data')).toEqual([])
+  })
+
   test('limits reach docker run, and a bad one removes nothing', async () => {
     // A blueprint's limits were once copied into the app and applied by
     // nothing, so a container started with none and no one was told.
@@ -1411,6 +1481,24 @@ describe('what the machine is asked to do', () => {
       // -v given a path the daemon cannot see mounts an empty directory and
       // extracts nothing; --mount refuses the missing source.
       expect(argv).toContain(`type=bind,src=${realpathSync(restoreDir)}/ela.tar.gz,dst=/restore,readonly`)
+    })
+
+    test('an app with volumes beside data mounts its directory, so each moves out of data by rename (FJS-D2529)', async () => {
+      const { server, calls } = restoring({ 'docker run --rm': { stdout: '3 9\n' } })
+      const { status, body } = await restore(server, { app_id: 'ela', path: 'ela.tar.gz', volumes: [{ name: 'uploads', path: '/srv/uploads' }] })
+      expect(status).toBe(200)
+      expect(body.volumes).toEqual(['uploads'])
+      const argv = calls.find(a => a[1] === 'run')
+      expect(argv).toEqual(expect.arrayContaining([`type=bind,src=${APPS}/ela,dst=/app`, 'FRONTIER_DATA=/app/data', 'FRONTIER_VOLUME_ROOT=/app/volumes', 'FRONTIER_VOLUMES=uploads']))
+      expect(argv).not.toContain(`type=bind,src=${APPS}/ela/data,dst=/data`)
+    })
+
+    test('a marker the app disagrees with is answered in the script\'s words, and the volume was not touched', async () => {
+      const { server } = restoring({ 'docker run --rm': { exitCode: 5, stderr: "the archive holds no volume 'uploads', so that volume would be left as it is -- nothing was restored" } })
+      const { status, body } = await restore(server, { app_id: 'ela', path: 'ela.tar.gz', volumes: [{ name: 'uploads' }] })
+      expect(status).toBe(500)
+      expect(body.error).toContain("no volume 'uploads'")
+      expect(body.volume_touched).toBeUndefined()
     })
 
     test('an absolute path under the root is the same file', async () => {
@@ -2684,6 +2772,22 @@ describe('what the machine is asked to do', () => {
       expect(argv).toContain(`type=bind,src=${realpathSync(backupDir)},dst=/out`)
     })
 
+    test('each volume beside data rides read-only at /volumes/<name>, and one not on the machine is refused (FJS-D2529)', async () => {
+      mkdirSync(join(APPS, 'ela', 'volumes', 'uploads'), { recursive: true })
+      const { server, calls } = backing({ 'docker run --rm': { stdout: `4096 3 ${'f'.repeat(64)}\n` } })
+      const { status, body } = await backup(server, { app_id: 'ela', volumes: [{ name: 'uploads', path: '/srv/uploads' }] })
+      expect(status).toBe(200)
+      expect(body.volumes).toEqual(['uploads'])
+      const argv = calls.find(a => a[1] === 'run')
+      expect(argv).toEqual(expect.arrayContaining([`type=bind,src=${APPS}/ela/volumes/uploads,dst=/volumes/uploads,readonly`, 'FRONTIER_VOLUMES=uploads', 'FRONTIER_VOLUMES_JSON=["uploads"]']))
+
+      const missing = backing()
+      const refused = await backup(missing.server, { app_id: 'ela', volumes: [{ name: 'media' }] })
+      expect(refused.status).toBe(500)
+      expect(refused.body.error).toContain(`${APPS}/ela/volumes/media does not exist`)
+      expect(missing.calls.some(a => a[1] === 'run')).toBe(false)
+    })
+
     test('an app with no data on this machine is refused before anything is written', async () => {
       const { server, calls } = backing()
       const { status, body } = await backup(server, { app_id: 'gone' })
@@ -2955,6 +3059,127 @@ exec "${realTar}" "$@"
         expect(existsSync(join(out, 'a.tar.gz.partial'))).toBe(false)
       })
     })
+  })
+})
+
+describe('an archive of every volume (FJS-D2529)', () => {
+  // The two scripts run on this host's sh and tar, each path the container
+  // would mount swapped for a directory here.
+  const layout = () => {
+    const root = mkdtempSync(join(tmpdir(), 'outpost-volumes-'))
+    const dirs = { data: join(root, 'data'), volumes: join(root, 'volumes'), out: join(root, 'out') }
+    for (const d of Object.values(dirs)) mkdirSync(d)
+    return { root, ...dirs }
+  }
+  const takeBackup = ({ root }, env = {}) => {
+    const script = BACKUP_SCRIPT.replace(/\/(data|out|volumes)\b/g, (_, d) => join(root, d))
+    return Bun.spawnSync(['sh', '-c', script], { env: { ...process.env, FRONTIER_NAME: 'a.tar.gz', ...env } })
+  }
+  const twoVolumes = { FRONTIER_VOLUMES: 'uploads', FRONTIER_VOLUMES_JSON: '["uploads"]' }
+  const runRestore = (archive, { data, volumes }, env = {}) =>
+    Bun.spawnSync(['sh', '-c', RESTORE_SCRIPT.replace(/\/restore\b/g, archive)], {
+      env: { ...process.env, FRONTIER_DATA: data, FRONTIER_VOLUME_ROOT: volumes, FRONTIER_OVERWRITE: '0', ...env },
+    })
+  const listing = (archive) => Bun.spawnSync(['tar', '-tzf', archive]).stdout.toString().trim().split('\n')
+  const seed = ({ data, volumes }) => {
+    writeFileSync(join(data, 'app.db'), 'db')
+    mkdirSync(join(volumes, 'uploads', 'a'), { recursive: true })
+    writeFileSync(join(volumes, 'uploads', 'a', 'photo.jpg'), 'jpg')
+  }
+
+  test('a two-volume archive is the data root, then volumes/<name>/ behind a volumes.json listed first', () => {
+    const at = layout(); seed(at)
+    const done = takeBackup(at, twoVolumes)
+    expect(done.exitCode).toBe(0)
+    const names = listing(join(at.out, 'a.tar.gz'))
+    expect(names[0]).toBe('volumes.json')
+    expect(names).toEqual(expect.arrayContaining(['volumes/uploads/a/photo.jpg', './app.db']))
+    // The file count covers every volume.
+    expect(done.stdout.toString().trim().split(' ')[1]).toBe('2')
+  })
+
+  test('a one-volume archive is the tar every earlier backup wrote, byte for byte', () => {
+    const at = layout(); seed(at)
+    expect(takeBackup(at).exitCode).toBe(0)
+    const old = join(at.root, 'old.tar.gz')
+    Bun.spawnSync(['sh', '-c', `tar -czf "${old}" -C "${at.data}" .`])
+    const unzip = (f) => Bun.spawnSync(['gzip', '-dc', f]).stdout
+    expect(Buffer.from(unzip(join(at.out, 'a.tar.gz'))).equals(Buffer.from(unzip(old)))).toBe(true)
+    expect(listing(join(at.out, 'a.tar.gz')).some(n => n.includes('volumes'))).toBe(false)
+  })
+
+  test('a data volume already holding a top-level volumes is refused by name, and no archive is left', () => {
+    const at = layout(); seed(at)
+    mkdirSync(join(at.data, 'volumes'))
+    const done = takeBackup(at, twoVolumes)
+    expect(done.exitCode).toBe(5)
+    expect(done.stderr.toString()).toContain('top-level volumes')
+    expect(existsSync(join(at.out, 'a.tar.gz'))).toBe(false)
+  })
+
+  test('a two-volume archive restores each volume to its own directory, and no marker is left in data', () => {
+    const at = layout(); seed(at)
+    expect(takeBackup(at, twoVolumes).exitCode).toBe(0)
+    const to = layout()
+    const done = runRestore(join(at.out, 'a.tar.gz'), to, { FRONTIER_VOLUMES: 'uploads' })
+    expect(done.exitCode).toBe(0)
+    expect(readFileSync(join(to.data, 'app.db'), 'utf8')).toBe('db')
+    expect(readFileSync(join(to.volumes, 'uploads', 'a', 'photo.jpg'), 'utf8')).toBe('jpg')
+    expect(existsSync(join(to.data, 'volumes'))).toBe(false)
+    expect(existsSync(join(to.data, 'volumes.json'))).toBe(false)
+    expect(done.stdout.toString().trim().split(' ')[0]).toBe('2')
+  })
+
+  test('over a volume with files, overwrite empties it first; without, nothing is touched', () => {
+    const at = layout(); seed(at)
+    expect(takeBackup(at, twoVolumes).exitCode).toBe(0)
+    const to = layout()
+    mkdirSync(join(to.volumes, 'uploads'))
+    writeFileSync(join(to.volumes, 'uploads', 'stale.jpg'), 'old')
+    expect(runRestore(join(at.out, 'a.tar.gz'), to, { FRONTIER_VOLUMES: 'uploads' }).exitCode).toBe(3)
+    expect(existsSync(join(to.volumes, 'uploads', 'stale.jpg'))).toBe(true)
+    expect(runRestore(join(at.out, 'a.tar.gz'), to, { FRONTIER_VOLUMES: 'uploads', FRONTIER_OVERWRITE: '1' }).exitCode).toBe(0)
+    expect(existsSync(join(to.volumes, 'uploads', 'stale.jpg'))).toBe(false)
+    expect(existsSync(join(to.volumes, 'uploads', 'a', 'photo.jpg'))).toBe(true)
+  })
+
+  test('a marker and an app that disagree are refused by name before anything is emptied', () => {
+    const at = layout(); seed(at)
+    expect(takeBackup(at, twoVolumes).exitCode).toBe(0)
+    const marked = join(at.out, 'a.tar.gz')
+    for (const [want, says] of [['', "volume 'uploads', which this app does not have"], ['uploads media', "no volume 'media'"]]) {
+      const to = layout()
+      writeFileSync(join(to.data, 'keep.db'), 'live')
+      const done = runRestore(marked, to, { FRONTIER_VOLUMES: want, FRONTIER_OVERWRITE: '1' })
+      expect({ want, exit: done.exitCode }).toEqual({ want, exit: 5 })
+      expect(done.stderr.toString()).toContain(says)
+      expect(readFileSync(join(to.data, 'keep.db'), 'utf8')).toBe('live')
+    }
+    // An app with an extra volume refuses an archive that carries none.
+    const plain = layout(); seed(plain)
+    expect(takeBackup(plain).exitCode).toBe(0)
+    const done = runRestore(join(plain.out, 'a.tar.gz'), layout(), { FRONTIER_VOLUMES: 'uploads' })
+    expect(done.exitCode).toBe(5)
+    expect(done.stderr.toString()).toContain("no volume 'uploads'")
+  })
+
+  test('with no marker, a volumes/ directory in the archive is the app\'s own data and stays there', () => {
+    const at = layout()
+    writeFileSync(join(at.data, 'app.db'), 'db')
+    mkdirSync(join(at.data, 'volumes', 'uploads'), { recursive: true })
+    writeFileSync(join(at.data, 'volumes', 'uploads', 'x'), 'mine')
+    expect(takeBackup(at).exitCode).toBe(0)
+    const to = layout()
+    expect(runRestore(join(at.out, 'a.tar.gz'), to).exitCode).toBe(0)
+    expect(readFileSync(join(to.data, 'volumes', 'uploads', 'x'), 'utf8')).toBe('mine')
+    expect(existsSync(join(to.volumes, 'uploads'))).toBe(false)
+  })
+
+  test('the wire names are held to volume names, and data is not one', () => {
+    expect(volumeNames(undefined)).toEqual([])
+    expect(volumeNames([{ name: 'uploads', path: '/srv' }])).toEqual(['uploads'])
+    for (const bad of [[{ name: 'data' }], [{ name: '../x' }], [{ name: 'a' }, { name: 'a' }], 'uploads'])
+      expect(() => volumeNames(bad)).toThrow()
   })
 })
 

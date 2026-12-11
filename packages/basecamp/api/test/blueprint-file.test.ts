@@ -11,6 +11,7 @@ import { basecampGateLevel } from '../src/core/gate.ts'
 import { buildBasecampApp } from '../src/app.ts'
 import { readBlueprint, PARAM_GENERATORS } from '../src/domain/blueprint/blueprint-reader.ts'
 import { writeBlueprint } from '../src/domain/blueprint/blueprint-writer.ts'
+import { interpolate, serviceHosts } from '../src/domain/blueprint/interpolate.ts'
 import { CATALOG_DIR, readBundled, syncCatalog } from '../src/domain/blueprint/bundled-catalog.ts'
 
 const SCHEMA     = join(import.meta.dir, '..', '..', 'db', 'schema.lite')
@@ -88,7 +89,7 @@ describe('readBlueprint refuses by name', () => {
     ['network_mode',         '    volumes:\n',              '    network_mode: host\n    volumes:\n',            "'network_mode'"],
     ['pid',                  '    volumes:\n',              '    pid: host\n    volumes:\n',                    "'pid'"],
     ['build',                '    volumes:\n',              '    build: .\n    volumes:\n',                    "'build'"],
-    ['depends_on',           '    volumes:\n',              '    depends_on: [db]\n    volumes:\n',            "'depends_on'"],
+    ['depends_on naming no service', '    volumes:\n',      '    depends_on: [db]\n    volumes:\n',            "names 'db', which is not a service"],
     ['an unknown service key', '    volumes:\n',            '    frobnicate: 1\n    volumes:\n',              "'frobnicate'"],
     ['an unknown top-level key', 'volumes:\n  data: {}\n',  'volumes:\n  data: {}\nfrobnicate: 1\n',          "'frobnicate'"],
     ['a second copy of the slug', 'services:\n',            'name: app\nservices:\n',                         "'name'"],
@@ -109,13 +110,13 @@ describe('readBlueprint refuses by name', () => {
     expect(refusal(edit(from, to))).toContain(named)
   })
 
-  test('two services', () => {
+  test('two services with no main', () => {
     const two = BASE.replace('volumes:\n  data: {}\n', '  other:\n    image: redis\nvolumes:\n  data: {}\n')
-    expect(refusal(two)).toContain('2 services')
+    expect(refusal(two)).toContain('x-blueprint.main')
   })
 
-  test('two volumes', () => {
-    expect(refusal(edit('      - data:/var/lib/app\n', '      - data:/var/lib/app\n      - data:/other\n'))).toContain('at most one')
+  test('one volume mounted twice', () => {
+    expect(refusal(edit('      - data:/var/lib/app\n', '      - data:/var/lib/app\n      - data:/other\n'))).toContain("mounts 'data' twice")
   })
 
   test('a mounted file and mount options', () => {
@@ -232,5 +233,146 @@ describe('db:catalog-sync', () => {
     expect(after.description).toBe(readBundled().find(b => b.slug === 'ghost')!.description)
     expect(after.deprecatedAt).toBeTruthy()
     expect(after.id).toBe(row.id)
+  })
+})
+
+// Several volumes (`IDEAS/blueprint-catalog.md` 2.2, `FJS-D2529`): `data` is
+// `volumePath`, every other an `extraVolumes` entry under its compose name.
+describe('several volumes', () => {
+  const two = (mounts: string, declared = '  data: {}\n  cache: {}\n') =>
+    BASE.replace('      - data:/var/lib/app\n', mounts).replace('volumes:\n  data: {}\n', `volumes:\n${declared}`)
+
+  test('a two-volume file reads into volumePath and the list, and round-trips', () => {
+    const text = two('      - data:/var/lib/app\n      - cache:/var/cache/app\n')
+    const bp = readBlueprint(text)
+    expect(bp.volumePath).toBe('/var/lib/app')
+    expect(bp.extraVolumes).toEqual([{ name: 'cache', path: '/var/cache/app' }])
+    const once = writeBlueprint(bp)
+    expect(once).toContain('      - data:/var/lib/app\n      - cache:/var/cache/app\n')
+    expect(once).toContain('volumes:\n  data: {}\n  cache: {}\n')
+    expect(writeBlueprint(readBlueprint(once))).toBe(once)
+  })
+
+  test('data is the one at volumePath wherever the service lists it', () => {
+    const bp = readBlueprint(two('      - cache:/var/cache/app\n      - data:/var/lib/app\n'))
+    expect(bp.volumePath).toBe('/var/lib/app')
+    expect(bp.extraVolumes).toEqual([{ name: 'cache', path: '/var/cache/app' }])
+  })
+
+  test('one volume is volumePath whatever its name', () => {
+    const bp = readBlueprint(two('      - cache:/var/cache/app\n', '  cache: {}\n'))
+    expect([bp.volumePath, bp.extraVolumes]).toEqual(['/var/cache/app', []])
+  })
+
+  test('two volumes with none named data are refused, naming the name it wants', () => {
+    expect(refusal(two('      - logs:/var/log/app\n      - cache:/var/cache/app\n', '  logs: {}\n  cache: {}\n')))
+      .toMatch(/none is named 'data'.*'logs', 'cache'|'logs', 'cache'.*none is named 'data'/)
+  })
+
+  test('a duplicate path, a nested path and a volume declared but not mounted are refused', () => {
+    expect(refusal(two('      - data:/var/lib/app\n      - cache:/var/lib/app\n'))).toContain("where 'data' already does")
+    expect(refusal(two('      - data:/var/lib/app\n      - cache:/var/lib/app/cache\n'))).toContain("is inside 'data'")
+    expect(refusal(two('      - data:/var/lib/app/sub\n      - cache:/var/lib/app\n'))).toContain("holds 'data'")
+    expect(refusal(two('      - data:/var/lib/app\n'))).toContain("'cache' is declared and no service mounts it")
+  })
+
+  test("the list never holds a 'data', and a name must be a host directory's", async () => {
+    const { volumesProblem } = await import('../src/domain/release/runtime.ts')
+    expect(volumesProblem('/a', [{ name: 'data', path: '/b' }])).toContain("'data' is the volume at volumePath")
+    expect(volumesProblem('/a', [{ name: 'Cache.d', path: '/b' }])).toContain("'Cache.d' must be lowercase")
+    expect(volumesProblem('/a', [{ name: 'c', path: '/b' }, { name: 'c', path: '/d' }])).toContain("'c' is named twice")
+    expect(volumesProblem('/a', [{ name: 'c', path: '/b/../a' }])).toContain("'..'")
+    expect(volumesProblem(null, [{ name: 'c', path: '/b' }])).toContain('needs a volumePath')
+    expect(volumesProblem('/a', [{ name: 'c', path: '/ab' }])).toBeNull()
+  })
+})
+
+describe('several services', () => {
+  const THREE = `services:
+  web:
+    image: "ghcr.io/acme/web:1"
+    environment:
+      DATABASE_URL: "postgres://app:\${DB_PASSWORD}@\${DB_HOST}:5432/app"
+      CACHE: "redis://\${CACHE_HOST}:6379"
+      BASE_URL: "https://\${BLUEPRINT_HOST}"
+    volumes:
+      - data:/srv/data
+    depends_on:
+      - db
+      - cache
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: "\${DB_PASSWORD}"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - wal:/wal
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+  cache:
+    image: redis:7
+    depends_on:
+      db:
+        condition: service_started
+volumes:
+  data: {}
+  db-data: {}
+  wal: {}
+x-blueprint:
+  slug: acme
+  name: Acme
+  category: Test
+  description: Three services.
+  version: "1"
+  main: web
+  port: 8080
+  params:
+    - key: DB_PASSWORD
+      label: Database password
+      secret: true
+      generate: randomHex
+      length: 32
+`
+  const swap = (from: string, to: string) => { expect(THREE).toContain(from); return THREE.replace(from, to) }
+  const refused = (text: string) => { try { readBlueprint(text); return '' } catch (e) { return (e as Error).message } }
+
+  test('a three-service file reads as main plus siblings in file order, and round-trips', () => {
+    const bp = readBlueprint(THREE)
+    expect([bp.composeService, bp.dependsOn, bp.volumePath]).toEqual(['web', ['db', 'cache'], '/srv/data'])
+    expect(bp.siblings.map(s => [s.composeService, s.dependsOn])).toEqual([['db', []], ['cache', ['db']]])
+    expect(bp.siblings[0]).toMatchObject({ volumePath: '/var/lib/postgresql/data', extraVolumes: [{ name: 'wal', path: '/wal' }], memLimitMb: 512 })
+    const text = writeBlueprint(bp)
+    expect(readBlueprint(text)).toEqual(bp)
+    expect(writeBlueprint(readBlueprint(text))).toBe(text)
+  })
+
+  test('main is required with several, must name a service, and its name is kept when it is the slug', () => {
+    expect(refused(swap('  main: web\n', ''))).toContain('x-blueprint.main')
+    expect(refused(swap('  main: web\n', '  main: nope\n'))).toContain("x-blueprint.main 'nope'")
+    const bp = readBlueprint(swap('  main: web\n', '  main: web\n').replace('slug: acme', 'slug: web'))
+    expect(bp.composeService).toBe('web')
+    expect(readBlueprint(BASE).composeService).toBeNull()
+  })
+
+  test('depends_on: a missing service, a cycle and a health wait are refused by name', () => {
+    expect(refused(swap('      - cache\n', '      - queue\n'))).toContain("names 'queue', which is not a service")
+    expect(refused(swap('  cache:\n    image: redis:7\n', '  cache:\n    image: redis:7\n    depends_on: [web]\n').replace(/    depends_on:\n      db:\n        condition: service_started\n/, ''))).toContain('loop')
+    expect(refused(swap('condition: service_started', 'condition: service_healthy'))).toContain('service_healthy')
+    expect(refused(swap('condition: service_started', 'condition: service_completed_successfully'))).toContain('service_completed_successfully')
+  })
+
+  test('<SERVICE>_HOST interpolates to the service name, and a param may not take its name', () => {
+    const scope = { declared: new Set<string>(), values: new Map(), builtins: serviceHosts(['web', 'plausible-postgres']) }
+    expect(interpolate('postgres://\${PLAUSIBLE_POSTGRES_HOST}:5432', 'x', scope).value).toBe('postgres://plausible-postgres:5432')
+    expect(serviceHosts(['n8n'])).toEqual({})
+    expect(refused(swap('    - key: DB_PASSWORD\n', '    - key: DB_HOST\n      label: Host\n    - key: DB_PASSWORD\n'))).toContain("'DB_HOST' is the built-in naming service 'db'")
+  })
+
+  test('a sibling may name BLUEPRINT_HOST, its group main\'s address, and may not share a volume or reach another by networks', () => {
+    expect(refused(swap('      POSTGRES_PASSWORD: "\${DB_PASSWORD}"\n', '      POSTGRES_PASSWORD: "\${DB_PASSWORD}"\n      URL: "\${BLUEPRINT_HOST}"\n'))).toBe('')
+    expect(refused(swap('  cache:\n    image: redis:7\n', '  cache:\n    image: redis:7\n    volumes:\n      - wal:/wal\n'))).toContain("'wal' is mounted by services 'db' and 'cache'")
+    expect(refused(swap('  cache:\n    image: redis:7\n', '  cache:\n    image: redis:7\n    links: [db]\n'))).toContain("'links'")
   })
 })

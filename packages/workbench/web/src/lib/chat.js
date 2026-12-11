@@ -611,6 +611,41 @@ export function embedsOf(post) {
     .slice(0, 3)
 }
 
+// Mattermost's three named bar colors; any other value must be a hex color or the bar takes none.
+const ATTACHMENT_TONES = { good: 'success', warning: 'warning', danger: 'danger' }
+const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+
+/**
+ * A webhook's or bot's cards (`props.attachments`, Slack's message attachments) as
+ * `[{ tone, color, pretext, author, title, url, text, fields, image, footer }]`. Every URL is
+ * checked; icons and thumbnails are dropped for the reason `embedsOf` drops its image, and
+ * `actions` are dropped because a button there posts to the sender's integration.
+ */
+export function attachmentsOf(post) {
+  let props = post?.props
+  if (typeof props === 'string') { try { props = JSON.parse(props) } catch { props = null } }
+  const raw = props?.attachments
+  if (!Array.isArray(raw)) return []
+  const str = (v) => typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''
+  return raw.filter(a => a && typeof a === 'object').map(a => {
+    const c = str(a.color)
+    return {
+      tone: ATTACHMENT_TONES[c] ?? null,
+      color: HEX.test(c) ? c : null,
+      pretext: str(a.pretext),
+      author: str(a.author_name) ? { name: str(a.author_name), url: safeUrl(a.author_link) } : null,
+      title: str(a.title),
+      url: safeUrl(a.title_link),
+      text: str(a.text) || (str(a.title) || (Array.isArray(a.fields) && a.fields.length) ? '' : str(a.fallback)),
+      fields: (Array.isArray(a.fields) ? a.fields : [])
+        .filter(f => f && (str(f.title) || str(f.value)))
+        .map(f => ({ title: str(f.title), value: str(f.value), short: !!f.short })),
+      image: safeUrl(a.image_url),
+      footer: str(a.footer),
+    }
+  }).filter(a => a.pretext || a.author || a.title || a.text || a.fields.length || a.image || a.footer)
+}
+
 // ── Favorites and sections ──
 export const setFavorite = (channelExternalId, favorite) => say('favorite', { channelExternalId, favorite })
 export const createSection = (teamExternalId, name, channelExternalIds) => say('createSection', { teamExternalId, name, ...(channelExternalIds?.length ? { channelExternalIds } : {}) })

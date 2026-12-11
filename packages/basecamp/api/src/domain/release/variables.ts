@@ -71,7 +71,8 @@ export async function snapshotVariables(
 
 /**
  * `${BLUEPRINT_HOST}` and `${BLUEPRINT_URL}` answered for this release
- * (`FJS-D2156`): the App's primary Domain, else its ingress name. The Variable
+ * (`FJS-D2156`): the App's primary Domain, else its ingress name; for an App
+ * in a group, its group main's. The Variable
  * keeps the template, so a Domain added later changes the next release and not
  * a rollback's. Read only when a plain value names one; a secret value that
  * names one is refused where the App is made, since the snapshot holds no
@@ -81,6 +82,10 @@ async function fillBlueprintAddress(db: BasecampDb, appId: string, env: Record<s
   const keys = Object.keys(env).filter(k => hasDeferred(env[k]))
   if (!keys.length) return
   const sys     = (db as any).asSystem()
+  // A sibling has no Domain of its own; the address a blueprint means is its
+  // group main's, whose id is the group's.
+  const grouped = await sys.app.findFirst({ where: { id: appId }, select: { groupId: true } }) as { groupId: string | null } | null
+  if (grouped?.groupId) appId = grouped.groupId
   const primary = await sys.domain.findFirst({ where: { appId, isPrimary: true } }) as { hostname: string, port: number | null } | null
   const host    = primary?.hostname ?? (await ingressStateOf(db, appId)).name
   const answers = host ? { BLUEPRINT_HOST: host, BLUEPRINT_URL: `https://${host}${primary?.port && primary.port !== 443 ? `:${primary.port}` : ''}` } : null
