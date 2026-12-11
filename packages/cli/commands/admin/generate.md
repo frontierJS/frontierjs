@@ -163,12 +163,13 @@ ${index}
 
 <script>
   // models comes from <script module> above — same file, module scope.
-  import { isActive } from '@frontierjs/sierra/router'
+  import { page, isActive } from '@frontierjs/sierra/router'
   import { status, session } from '@frontierjs/sierra/resource'
 
-  // Both are plain objects that other modules write through a proxy — naming
-  // the paths here is what subscribes this component to them.
-  $: (status.connected, session.level)
+  // Plain objects that other modules write through a proxy: naming the paths
+  // here is what subscribes this component to them. isActive() reads the route
+  // inside a call, which a template does not follow, so each link leads with it.
+  $: (page.route, status.connected, session.level)
 ${SC}
 
 <header class="topbar">
@@ -176,7 +177,7 @@ ${SC}
 
   <nav class="cluster">
     {#each models as m}
-      <a class="link" href={m.href} aria-current={isActive(m.href) ? 'page' : undefined}>{m.label}</a>
+      <a class="link" href={m.href} aria-current={(page.route, isActive(m.href)) ? 'page' : undefined}>{m.label}</a>
     {/each}
   </nav>
 

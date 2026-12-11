@@ -10,7 +10,6 @@ title: Metrics
   // and the messages runs failed with.
   import { runs } from '../../resources/Run.mesa'
   import { flows } from '../../resources/Flow.mesa'
-  import { session } from '@frontierjs/sierra/resource'
 
   import Alert         from '@frontierjs/ui/components/feedback/Alert.mesa'
   import Bar           from '@frontierjs/ui/components/display/Bar.mesa'
@@ -45,7 +44,6 @@ title: Metrics
   ]
 
   const list = flows.tethered({ directives: { orderBy: 'name' } })
-  $: (session.level)
 
   let windowMs = WINDOWS[1].value
   let flowId   = null

@@ -16,7 +16,6 @@ title: Run
   // A waiting run can be cancelled by its flow's owner or an administrator; a
   // queued or running one is refused by the service (`FJS-1157`).
   import { runs } from '../../resources/Run.mesa'
-  import { session } from '@frontierjs/sierra/resource'
   import { page } from '@frontierjs/sierra/router'
 
   import Alert         from '@frontierjs/ui/components/feedback/Alert.mesa'
@@ -30,8 +29,6 @@ title: Run
   import StatCard      from '@frontierjs/ui/components/display/StatCard.mesa'
   import Table         from '@frontierjs/ui/components/display/Table.mesa'
   import { toasts }    from '@frontierjs/ui/stores/toastStore'
-
-  $: (page.params, session.level)
 
   const TONE = { completed: 'success', failed: 'danger', waiting: 'warning', running: 'info', pending: 'muted', cancelled: 'muted', skipped: 'muted' }
 

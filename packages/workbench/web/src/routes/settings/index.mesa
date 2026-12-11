@@ -32,7 +32,7 @@ title: Settings
   import QuietDialog from '../../components/chat/QuietDialog.mesa'
   import { desktopNotices, LEVELS, setLevel, askPermission, showNotice } from '../../lib/desktop-notices.js'
 
-  $: (theme.value, theme.preference)
+  $: theme.preference
   $: (session.user)
   $: (textSize.value)
 

@@ -28,11 +28,10 @@ siteName: Workbench
   import { pageCommands } from '../lib/commands.js'
   import { inShell, dragFromBar, maximizeFromBar, minimize, maximize, hide } from '../lib/window.js'
 
-  $: (page.pathname, page.title)
   $: (session.user)
   $: commandPalette.open
-  // A standalone read: badgeOf() is called from the template, and a leading read
-  // inside a comma expression does not subscribe to an imported field.
+  // badgeOf() reads the count inside a call, which no template follows: each
+  // call site leads with the path, and this is the watch that read needs.
   $: chat.badge
   // The palette badges the current theme; with no watch here a theme picked
   // in it would leave the old one marked Current.
@@ -143,12 +142,12 @@ siteName: Workbench
                   </Button>
                 {/snippet}
                 {#each g.entries as e}
-                  <DropdownItem href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></DropdownItem>
+                  <DropdownItem href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={(chat.badge, badgeOf(e))} /></DropdownItem>
                 {/each}
               </DropdownMenu>
             {:else}
               {#each g.entries as e}
-                <Button treatment="ghost" size="sm" href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></Button>
+                <Button treatment="ghost" size="sm" href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={(chat.badge, badgeOf(e))} /></Button>
               {/each}
             {/if}
           {/each}
@@ -189,7 +188,7 @@ siteName: Workbench
         {#if g.label}<div class="navlist-label">{g.label}</div>{/if}
         <ul class="navlist">
           {#each g.entries as e}
-            <li><a class="navlink" href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={badgeOf(e)} /></a></li>
+            <li><a class="navlink" href={e.href} title={e.sub} aria-current={current(e, page.pathname) ? 'page' : undefined}>{e.label}<NavBadge badge={(chat.badge, badgeOf(e))} /></a></li>
           {/each}
         </ul>
       {/each}

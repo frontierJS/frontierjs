@@ -9,7 +9,6 @@ title: Node types
   // fields. Read-only: a plugin is registered in code at startup, and nothing
   // here installs, disables or removes one.
   import { flows } from '../../resources/Flow.mesa'
-  import { session } from '@frontierjs/sierra/resource'
 
   import Alert         from '@frontierjs/ui/components/feedback/Alert.mesa'
   import Input         from '@frontierjs/ui/components/forms/Input.mesa'
@@ -23,8 +22,6 @@ title: Node types
     { name: 'description', label: 'What it does' },
     { name: 'config',      label: 'Config', align: 'right' },
   ]
-
-  $: (session.level)
 
   let types  = []
   let error  = null

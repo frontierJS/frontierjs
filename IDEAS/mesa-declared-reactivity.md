@@ -228,6 +228,20 @@ Done when: Phase 0's diff is empty and `fli done` is clear.
     against sierra's router: open stayed `false` on navigating into the group
     before, `true` after). Left: 45 outside basecamp and `example` — workbench
     17, orion 9, sierra 7, ui 7, website 1, haven 2, and 2 in a mesa test fixture.
+  - 2026-12-11: those 45, each file compiled without each path to see which
+    read loses its cover: 38 lines stay. Seven are deleted and three narrowed
+    — orion's five `session.level` lines no expression reads (a tether watches
+    the level itself) and its two `page.params` beside a handler on the param,
+    Toaster's `toasts.items` beside its handler, workbench's `page.title`,
+    `page.route`, `session.user`, `theme.value`, and a `page.pathname` beside
+    its handler. Two stale calls sat under kept lines and now lead with the
+    path: `TypingLine.mesa`'s `typingLine(typingNames(…))` and the layout's
+    `badgeOf(e)` (a scratch mount: the pushed form held its first value after
+    a store write, the leading form drew). `fli admin:generate` and
+    `make:route` wrote `isActive(href)` with no lead and now write one. The
+    probe cannot see a method call on a path or a read in `{@const}`
+    (`FJS-4792`), so `alert.type` and the messages frame's `page.pathname`
+    were kept by hand.
 - [ ] 4.4 Haven's `here.get()` (Booth, Scene) as values in the script — `me`, `them`,
   `alone` — and the other `presence()` callers (workbench `chat-commands.js`,
   sierra `router/signals.js`, two sierra tests)

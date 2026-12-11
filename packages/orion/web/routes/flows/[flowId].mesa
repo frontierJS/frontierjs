@@ -53,7 +53,7 @@ title: Flow
   import EdgeInspector from '../../components/EdgeInspector.mesa'
   import Input         from '@frontierjs/ui/components/forms/Input.mesa'
 
-  $: (page.params, session.level, session.user)
+  $: (session.level, session.user)
 
   const TONE = { draft: 'muted', active: 'success', paused: 'warning', archived: 'muted', completed: 'success', failed: 'danger', waiting: 'warning', running: 'info', pending: 'muted', cancelled: 'muted' }
 

@@ -327,7 +327,7 @@ Graded: **13 of 219**.
 | A `const` read off a getter is a constant, whatever the getter reads. | **none** |
 | A `const` that CALLS something with a `let` in its arguments is made again on every write to that `let`. | **none** |
 | Replacing a value notifies; mutating one does not — and `o = o` is the deliberate exception. | **none** |
-| An import is inert in a component with no `$:` of its own on it, and the default hint level says nothing about that. | **none** |
+| An imported path follows a write only while some mounted component's `$:` covers it, and no watch makes a call follow it. | **none** |
 | A function hides its reads from the compiler's ORDERING. | **none** |
 | A `$:` block is woken by what it reads from outside itself, never by its own writes. | **none** |
 | A derived `const` that writes a signal throws in a dev build and goes through in production | **none** |

@@ -8,7 +8,6 @@
   // not linked their chat account has no profile to grade a read against, so they
   // get the way to link it and nothing else.
   import { page } from '@frontierjs/sierra/router'
-  import { session } from '../../lib/session.js'
   import { openLists } from '../../lib/chat.js'
   import { keptWidth, keepWidth } from '../../lib/resize.js'
   import { resizeHandle } from '@frontierjs/ui/resize'
@@ -16,7 +15,7 @@
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Button from '@frontierjs/ui/components/forms/Button.mesa'
 
-  $: (page.route, page.pathname, page.params.id, session.user)
+  $: (page.pathname, page.params.id)
 
   // Called as a plain statement, not read from a derived const: a derived const
   // is lazy, and nothing in this template reads it, so the lists would never be made.

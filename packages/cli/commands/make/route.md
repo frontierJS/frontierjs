@@ -97,11 +97,15 @@ const makeLayout = (title) => `---
 title: ${frontmatterValue(title)}
 ---
 <script>
-  import { isActive } from '@frontierjs/sierra/router'
+  import { page, isActive } from '@frontierjs/sierra/router'
+
+  // isActive() reads the route inside a call, which a template does not
+  // follow: each link leads with the path, and this is the watch it needs.
+  $: page.route
 ${SC}
 
 <nav class="cluster">
-  <a class="navlink" href="/" aria-current={isActive('/', { exact: true }) ? 'page' : undefined}>Home</a>
+  <a class="navlink" href="/" aria-current={(page.route, isActive('/', { exact: true })) ? 'page' : undefined}>Home</a>
 </nav>
 
 <main><slot /></main>

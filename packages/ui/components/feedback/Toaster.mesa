@@ -39,9 +39,6 @@
   })
   $.onDestroy(() => { live-- })
 
-  // Watch the items array — re-renders when toasts.add() replaces it
-  $: toasts.items
-
   // .toast-stack defaults to bottom-right; only the other corners need
   // inset overrides, and they are inline rather than six utility classes.
   const posMap = {

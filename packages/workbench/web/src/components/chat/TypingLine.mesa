@@ -9,10 +9,10 @@
   export let rootExternalId = null
   export let people = []
 
-  // Standalone reads above the derived line: a leading read inside the expression is not a subscription to an import's field.
+  // typingNames() reads both fields inside a call, which a derivation does not follow: the line leads with them, and these are the watches those reads need.
   $: typing.seen
   $: typing.now
-  $: line = typingLine(typingNames(channelId, rootExternalId, people))
+  $: line = (typing.seen, typing.now, typingLine(typingNames(channelId, rootExternalId, people)))
 </script>
 
 <p class="typing text-xs text-muted" aria-live="polite" data-typing={rootExternalId ? 'reply' : 'post'}>{line}</p>
