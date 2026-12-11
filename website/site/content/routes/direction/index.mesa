@@ -6,9 +6,10 @@ render: static
 <article id="top" class="container doorway">
   <p class="eyebrow">Direction</p>
   <h1>Direction</h1>
-  <p class="lede">Nothing on these pages is a claim about today. The packages pages say what is built; these say where it points.</p>
+  <p class="lede">These pages say where FrontierJS points. The packages pages say what is built, and a page here that names something already working tags it as built.</p>
   <ul class="doors">
     <li><a href="/direction/story/">The story</a><span>A system you can hold in your head: each concern with one home and a small vocabulary.</span></li>
+    <li><a href="/direction/portable/">Taking an app with you</a><span>Another Basecamp, a person's own machine, one file, no server, or another app: what each carries and how far along it is.</span></li>
     <li><a href="/direction/specs/">Specifications</a><span>The questions every framework answers about data, access and the wire, written down host-neutral.</span></li>
   </ul>
 </article>

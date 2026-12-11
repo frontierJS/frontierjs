@@ -26,9 +26,9 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 4975 source file(s) read
+36 package(s) · 4982 source file(s) read
 394 entry point(s), 39 imported by nothing outside their package, 15 emitted
-2017 value export(s), 724 reached by nothing outside, 214 emitted
+2016 value export(s), 723 reached by nothing outside, 214 emitted
 590 type export(s), 414 reached by nothing outside
 ```
 
@@ -37,7 +37,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `litestone` | 41 | 5 | 286 | 137 | 42 | 1 | 1 |
 | `mesa` | 34 | 4 | 375 | 129 | 93 | 0 | 0 |
 | `junction` | 28 | 3 | 288 | 123 | 14 | 282 | 219 |
-| `sierra` | 49 | 5 | 207 | 87 | 22 | 0 | 0 |
+| `sierra` | 49 | 5 | 206 | 86 | 22 | 0 | 0 |
 | `toolbelt` | 94 | 1 | 354 | 44 | 16 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
@@ -365,7 +365,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/sierra`
 
-`packages/sierra` · 49 entry point(s) · 207 value, 0 type export(s)
+`packages/sierra` · 49 entry point(s) · 206 value, 0 type export(s)
 
 **Entries imported by nothing outside (5):** `./fetch` `./components/RouterView` `./components/ChainRenderer` `./check` `./tui`
 
@@ -373,7 +373,7 @@ Every entry is imported and every name reached.
 
 **Entries not source (23, not graded):** `.` `./scanner` `./build` `./router` `./router/internals` `./analytics` `./resource` `./field-rules` `./islands` `./fetch` `./theme` `./postbuild` `./presence` `./devtools` `./widget` `./widget/serve` `./widget-headers` `./mcp` `./site/serve` `./site/compile` `./site/cloudflare` `./check` `./tui`
 
-**Unreached values (87):** `_deepMerge` `_findCatchAll` `_resetInternals` `_resetMcpApp` `_resetPage` `_resetPresenceHolders` `_scrollMemoryHas` `_scrollMemorySize` `affectedPages` `afterNavigate` `allSchemas` `appFailed` `applyHostContext` `buildCommitments` `buildGate` `buildLayoutMap` `buildRelations` `buildTransitions` `buildVersion` `ChainRenderer` `columnList` `commitmentsAt` `COMMITTED_MESSAGE` `COMPATIBILITY_DATE` `configureFetch` `createMemoryHistory` `defaultControlFor` `defaultDisplayFor` `fromFor` `generatedFor` `generateRouteTable` `generateWidgetOrigin` `getComponents` `getDirection` `getLayoutChainForNode` `gitBranch` `hasFileComponent` `hasSchemas` `hmrInvalidate` `isPublicRoute` `isSameDocumentOrigin` `isStaleWrite` `labelFieldInfo` `linkHrefOf` `loadLayoutChain` `mountIsland` `mountView` `normalizeBlanks` `oauthErrorMessage` `offlineStatus` `PAGE_RESERVED` `pathAliases` `pickFilter` `previewAlias` `readFrontmatter` `refusedFor` `registeredDisplays` `registerFileComponent` `registerModule` `renderRouteTable` `resolveHtmlClass` `ResourceHookError` `runPostBuild` `scanAndWrite` `seedDetermined` `setScheme` `sierraFetch` `siteEntry` `STALE_WRITE_MESSAGE` `stampedPage` `stripReadOnly` `submitInPlace` `suggestModel` `toConflict` `toolAnswer` `toolCall` `trackEvent` `transitionsAt` `unregisterDisplay` `updateParams` `whenReady` `WORKER_ENTRY` `workerDeployed` `workerName` `WRANGLER_CONFIG` `writeCloudflare` `zoneOnAccount`
+**Unreached values (86):** `_deepMerge` `_findCatchAll` `_resetInternals` `_resetMcpApp` `_resetPage` `_resetPresenceHolders` `_scrollMemoryHas` `_scrollMemorySize` `affectedPages` `afterNavigate` `allSchemas` `appFailed` `applyHostContext` `buildCommitments` `buildGate` `buildLayoutMap` `buildRelations` `buildTransitions` `buildVersion` `ChainRenderer` `columnList` `commitmentsAt` `COMMITTED_MESSAGE` `COMPATIBILITY_DATE` `configureFetch` `createMemoryHistory` `defaultControlFor` `defaultDisplayFor` `fromFor` `generatedFor` `generateRouteTable` `generateWidgetOrigin` `getComponents` `getLayoutChainForNode` `gitBranch` `hasFileComponent` `hasSchemas` `hmrInvalidate` `isPublicRoute` `isSameDocumentOrigin` `isStaleWrite` `labelFieldInfo` `linkHrefOf` `loadLayoutChain` `mountIsland` `mountView` `normalizeBlanks` `oauthErrorMessage` `offlineStatus` `PAGE_RESERVED` `pathAliases` `pickFilter` `previewAlias` `readFrontmatter` `refusedFor` `registeredDisplays` `registerFileComponent` `registerModule` `renderRouteTable` `resolveHtmlClass` `ResourceHookError` `runPostBuild` `scanAndWrite` `seedDetermined` `setScheme` `sierraFetch` `siteEntry` `STALE_WRITE_MESSAGE` `stampedPage` `stripReadOnly` `submitInPlace` `suggestModel` `toConflict` `toolAnswer` `toolCall` `trackEvent` `transitionsAt` `unregisterDisplay` `updateParams` `whenReady` `WORKER_ENTRY` `workerDeployed` `workerName` `WRANGLER_CONFIG` `writeCloudflare` `zoneOnAccount`
 
 **Emitted (22):** `_setStaticPage` `armHeldWrites` `buildThemeScript` `columnLabel` `configureAnalytics` `configureLocalDb` `CSS_MARK` `generateSchemas` `hmrReload` `hydrateIslands` `initAnalytics` `initRouter` `initTheme` `INTERACTION_TASKS` `mcpApp` `paletteSource` `pendingQueue` `registerSchemas` `remountKey` `resolveChain` `resourceIn` `startView`
 

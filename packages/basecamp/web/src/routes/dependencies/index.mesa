@@ -26,8 +26,6 @@ title: Dependencies
   import Switch     from '@frontierjs/ui/components/forms/Switch.mesa'
   import Table      from '@frontierjs/ui/components/display/Table.mesa'
 
-  $: session.workspaceId
-
   let report    = null
   let projectId = ''
   let error     = null

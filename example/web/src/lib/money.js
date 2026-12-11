@@ -65,10 +65,8 @@ export function currency() {
  * reader chose. Doing them the other way round would apply a dollar's scale to
  * a yen amount.
  *
- * Readers must still declare `$: prefs.currency` — this is a plain function and
- * Mesa decides what an expression depends on from the expression's own text, so
- * a component that only calls `money(row.price)` renders once and never moves
- * when the preference changes.
+ * The currency is read when a screen renders, so a change of preference applies
+ * on the next screen; an amount already drawn keeps the currency it read.
  */
 export function money(cents) {
   if (cents == null || cents === '') return ''

@@ -20,7 +20,6 @@ title: Project
   import VariablesEditor from '../../../components/VariablesEditor.mesa'
   import { offerUndo } from '../../../resources/Trash.mesa'
 
-  $: page.params
   $: page.query.env
 
   let project   = null

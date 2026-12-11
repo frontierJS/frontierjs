@@ -10,6 +10,8 @@
 
 import type { BasecampDb } from '../../core/db.ts'
 import { env as hubEnv }    from '../../core/env.ts'
+import { hasDeferred, fillDeferred } from '../blueprint/interpolate.ts'
+import { ingressStateOf }   from './runtime.ts'
 
 interface VariableRow { id: string; key: string; appId: string | null; isSecret: boolean; value: string | null; revision: number }
 
@@ -63,7 +65,26 @@ export async function snapshotVariables(
     if (row.isSecret) secretEnv[row.key] = { variableId: row.id, revision: row.revision }
     else            env[row.key] = row.value ?? ''
   }
+  await fillBlueprintAddress(db, app.id, env)
   return { env, secretEnv }
+}
+
+/**
+ * `${BLUEPRINT_HOST}` and `${BLUEPRINT_URL}` answered for this release
+ * (`FJS-D2156`): the App's primary Domain, else its ingress name. The Variable
+ * keeps the template, so a Domain added later changes the next release and not
+ * a rollback's. Read only when a plain value names one; a secret value that
+ * names one is refused where the App is made, since the snapshot holds no
+ * secret to fill.
+ */
+async function fillBlueprintAddress(db: BasecampDb, appId: string, env: Record<string, string>): Promise<void> {
+  const keys = Object.keys(env).filter(k => hasDeferred(env[k]))
+  if (!keys.length) return
+  const sys     = (db as any).asSystem()
+  const primary = await sys.domain.findFirst({ where: { appId, isPrimary: true } }) as { hostname: string, port: number | null } | null
+  const host    = primary?.hostname ?? (await ingressStateOf(db, appId)).name
+  const answers = host ? { BLUEPRINT_HOST: host, BLUEPRINT_URL: `https://${host}${primary?.port && primary.port !== 443 ? `:${primary.port}` : ''}` } : null
+  for (const key of keys) env[key] = fillDeferred(env[key], answers, `The variable '${key}'`)
 }
 
 interface Resolved { key: string; ref: string; current: string | null; kept?: { secretValue: string; revokedAt: string | null } | null; revision: number | null; currentRevision: number | null }

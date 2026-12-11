@@ -14,8 +14,6 @@ title: Appliance
   import Card   from '@frontierjs/ui/components/layout/Card.mesa'
   import Pill   from '@frontierjs/ui/components/display/Pill.mesa'
 
-  $: page.params
-
   let entry   = null
   let error   = null
   let loading = true

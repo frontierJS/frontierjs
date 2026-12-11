@@ -60,8 +60,6 @@ title: App
   import { offerUndo } from '../../../resources/Trash.mesa'
   import AppEnvironments from '../../../components/AppEnvironments.mesa'
 
-  $: page.params
-
   let app       = null
   let error     = null
   let loadError = null
@@ -161,7 +159,7 @@ title: App
       // A record view settles on a failed read rather than rejecting, so a
       // read nothing answered would otherwise draw as a record that is gone.
       // A 4xx is an answer and stays NoRecord's plain absence.
-      const failed = appRow.error?.()
+      const failed = appRow.error
       if (failed && (failed.status === 0 || failed.status >= 500))
         throw Object.assign(new Error(`The app could not be read (${failed.code})`), { code: failed.status })
     } catch (e) {
@@ -307,6 +305,26 @@ title: App
       traffic = null
     } finally {
       trafficBusy = false
+    }
+  }
+
+  // ─── Blueprint export ───────────────────────────────────────────────────
+  // The App as a `<slug>.blueprint.yml`, secrets blank. The file is made by the
+  // server and saved through an anchor this component owns.
+  let saver = null
+
+  async function exportBlueprint() {
+    error = null; busy = 'export'
+    try {
+      const { filename, text } = await apps.service.invoke('export', app.id)
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/yaml' }))
+      saver.href = url; saver.download = filename
+      saver.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (e) {
+      error = e.message
+    } finally {
+      busy = null
     }
   }
 
@@ -919,6 +937,8 @@ title: App
       {#if editableIds.has(app.id)}
         <Button treatment="outlined" href={`/sites/${app.id}/`} id="app-edit-site">Edit site</Button>
       {/if}
+      <a bind:this={saver} hidden aria-hidden="true" tabindex="-1">file</a>
+      <Button treatment="outlined" id="app-export" disabled={!!busy} onclick={exportBlueprint}>Download blueprint</Button>
       <Button tone="primary" id="app-deploy" disabled={!!busy} onclick={deploy}
               data-confirm={overBuild} data-confirm-title="Replace the live build?" data-confirm-label="Deploy">
         {busy === 'deploy' ? 'Deploying…' : 'Deploy'}

@@ -23,8 +23,6 @@ title: Environment
   import VariablesEditor from '../../../components/VariablesEditor.mesa'
   import { offerUndo } from '../../../resources/Trash.mesa'
 
-  $: page.params
-
   let environment = null
   let project     = null
   let editing     = false

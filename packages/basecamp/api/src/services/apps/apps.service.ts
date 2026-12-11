@@ -14,6 +14,7 @@
 //   restoreVolume  — an archive on the machine or a backup in a bucket, extracted into the app's data directory
 //   restoreReplica — the app's databases out of its Litestream replica, at an instant
 //   fromBlueprint  — an app made out of a catalog entry and its parameters
+//   export         — the app as a `<slug>.blueprint.yml`, secrets blank (FJS-D2124)
 //   publish        — a static build handed in, sent to the machine and released
 //   mintDeployKey · importDockerfile — the machine's deploy key, and its clone's Dockerfile (FJS-D1555)
 //   enablePushOn — deploy on push turned on, the one mint `enablePush` and `projects.fromRepo` share (FJS-D1558)
@@ -48,6 +49,8 @@ import { db, getScoped, removeScoped, restoreScoped, deriveSlug, narrowPatch, ch
 import { env }      from '../../core/env.ts'
 import { notHub, refuseHubRemoval } from '../../domain/host/host-machine.ts'
 import { mintPush } from '../../plugins/git-push.ts'
+import { exportBlueprint } from '../../domain/blueprint/blueprint-export.ts'
+import { interpolate, DEFERRED_BUILTINS, hasDeferred, type Interpolation } from '../../domain/blueprint/interpolate.ts'
 // The ONE definition of a certificate's condition, imported rather than
 // recomputed: an include returns raw Domain rows, so without this the app
 // detail screen received hostnames with no cert_status at all and every one of
@@ -121,39 +124,6 @@ function drawFrom(alphabet: string, n: number): string {
   while (out.length < n)
     for (const b of randomBytes(n - out.length + 8)) if (b < ceiling && out.length < n) out += alphabet[b % alphabet.length]
   return out
-}
-
-/** Compose's interpolation over one value: `${NAME}`, `${NAME:-default}` and
- *  `$$` for a literal `$`, from the param values and the `BLUEPRINT_` built-ins
- *  (`FJS-D2016`). Every other form compose reads — bare `$NAME`, `${NAME-x}`,
- *  `${NAME:?x}` — is refused, since passing it through as text would put
- *  something in the container the file did not mean. Answers whether a secret
- *  param's value went in. */
-function interpolate(text: string, where: string, scope: Interpolation): { value: string, isSecret: boolean } {
-  if (text.replace(/\$\$|\$\{[^}]*\}/g, '').includes('${')) throw new BadRequest(`${where} has a '\${' that is never closed`)
-  let isSecret = false
-  const value = text.replace(/\$\$|\$\{([^}]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, inner: string | undefined, bare: string | undefined) => {
-    if (whole === '$$') return '$'
-    if (bare) throw new BadRequest(`${where} has '$${bare}'; write \${${bare}}, or $$ for a literal '$'`)
-    const m = /^([A-Za-z_][A-Za-z0-9_]*)(?::-(.*))?$/s.exec(inner!)
-    if (!m) throw new BadRequest(`${where} has '\${${inner}}', which is not \${NAME} or \${NAME:-default}`)
-    const [, name, fallback] = m
-    if (name.startsWith('BLUEPRINT_')) {
-      if (!(name in scope.builtins)) throw new BadRequest(`${where} names '${name}', which is not a BLUEPRINT_ built-in this deploy can answer`)
-      return scope.builtins[name] || (fallback ?? '')
-    }
-    if (!scope.declared.has(name)) throw new BadRequest(`${where} names '\${${name}}', which is not one of this blueprint's params`)
-    const p = scope.values.get(name)
-    if (p?.value && p.isSecret) isSecret = true
-    return p?.value || (fallback ?? '')
-  })
-  return { value, isSecret }
-}
-
-interface Interpolation {
-  declared: Set<string>
-  values:   Map<string, { value: string, isSecret: boolean }>
-  builtins: Record<string, string>
 }
 
 // The detail read. `domains` comes with the app because `App.domain` — one
@@ -690,7 +660,11 @@ function environmentValues(environment: unknown, scope: Interpolation) {
   return Object.entries(environment as Record<string, unknown>).map(([key, raw]) => {
     if (raw != null && typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean')
       throw new BadRequest(`The blueprint's environment value for '${key}' must be text`)
-    return { key, ...interpolate(raw == null ? '' : String(raw), `The environment value for '${key}'`, scope) }
+    const out = { key, ...interpolate(raw == null ? '' : String(raw), `The environment value for '${key}'`, scope) }
+    // A release fills these from plain values only (`snapshotVariables`).
+    if (out.isSecret && hasDeferred(out.value))
+      throw new BadRequest(`The environment value for '${key}' puts a secret beside BLUEPRINT_HOST or BLUEPRINT_URL, and a release cannot fill those inside a secret`)
+    return out
   }).filter(v => v.value !== '')
 }
 
@@ -890,6 +864,8 @@ export default createService({
     // write scope, though it writes no row.
     { method: 'retryLive', gate: LEVELS.USER },
     { method: 'fromBlueprint', input: 'AppFromBlueprint' },
+    // Whoever may read the App may read its file: it carries no secret value.
+    { method: 'export', read: true },
     { method: 'place',   gate: LEVELS.USER, input: 'AppPlace' },
     { method: 'unplace', gate: LEVELS.USER, input: 'AppUnplace' },
     // Replaces what a database holds, so the level that may prune a volume.
@@ -1202,7 +1178,7 @@ export default createService({
       builtins: { BLUEPRINT_SLUG: slug },
     }
     const image = interpolate(bp.image, 'The image', scope).value
-    const variables = environmentValues(bp.environment, scope)
+    const variables = environmentValues(bp.environment, { ...scope, deferred: DEFERRED_BUILTINS })
     // Graded on what the container is handed: NTFY_AUTH_TOKENS is composed
     // from params, so no single param holds it.
     if (bp.slug === 'ntfy') {
@@ -1233,6 +1209,21 @@ export default createService({
     })
 
     return detail(created.id)
+  },
+
+  // ── export — POST /apps/:id  X-Service-Method: export ─────────────
+  //
+  // Variables are read through the caller's client, which answers a secret's
+  // key and never its value; the file is made from nothing else.
+  async export() {
+    const target = await getScoped('app', 'App')
+    const [variables, from] = await Promise.all([
+      db().variable.findMany({ where: { appId: target.id }, select: { key: true, isSecret: true, value: true } }),
+      target.blueprintId
+        ? db().blueprint.findFirst({ where: { id: target.blueprintId }, include: { params: { orderBy: [{ position: 'asc' }, { key: 'asc' }] } } })
+        : null,
+    ])
+    return { filename: `${target.slug}.blueprint.yml`, text: exportBlueprint(target as never, variables, from) }
   },
 
   async place() {

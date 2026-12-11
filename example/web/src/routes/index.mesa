@@ -21,7 +21,7 @@ title: Home
   import Stat          from '@frontierjs/ui/components/display/Stat.mesa'
   import Table         from '@frontierjs/ui/components/display/Table.mesa'
 
-  $: (session.user, session.level, prefs.currency)
+  $: (session.user, session.level)
 
   // ── The shop, summarized ─────────────────────────────────────────────────
   //

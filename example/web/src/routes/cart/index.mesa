@@ -19,7 +19,6 @@ title: Basket
            redeemHandoff, handoffCodeFromHash,
            applyDiscount, removeDiscount, setShipping, loadShippingOptions } from '@/stores/cart.js'
   import { money } from '@/lib/money.js'
-  import { prefs } from '@/stores/prefs.js'
   import { toFieldErrors } from '@frontierjs/sierra/resource'
   import { goto, page } from '@frontierjs/sierra/router'
 
@@ -48,10 +47,8 @@ title: Basket
   // is already a signal; the bare `$:` form is the deep-watch opt-in, and
   // declaring it on a value with no depth switched the variable's own
   // reactivity off — the alert below never appeared, whatever went wrong with
-  // a handoff code (`FJS-505`). `cart` and `prefs` are here because they are
-  // plain objects this component did not declare, which is the case the form
-  // exists for.
-  $: (prefs.currency)
+  // a handoff code (`FJS-505`). `cart` is here because it is a plain object
+  // this component did not declare, which is the case the form exists for.
 
   // ── The hold, counting down ──────────────────────────────────────────────
   //

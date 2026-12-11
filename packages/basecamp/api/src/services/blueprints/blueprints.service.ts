@@ -31,9 +31,12 @@
 // spelling of the same list.
 
 import { createService, BadRequest, Conflict, NotFound, $ } from '@frontierjs/junction'
+import { LEVELS } from '@frontierjs/litestone'
 import { requireSystemAdmin, getPagination } from '../../core/hooks.ts'
 import { db, slugify, callerOrder }          from '../../core/resource.ts'
 import { keyScope } from '../../domain/api-key/scopes.ts'
+import { readBlueprint } from '../../domain/blueprint/blueprint-reader.ts'
+import { bundledSlugs } from '../../domain/blueprint/bundled-catalog.ts'
 
 /**
  * A blueprint always travels with the form it implies, IN ORDER.
@@ -56,7 +59,10 @@ export default createService({
   // this app has, which would broadcast a hub edit into whichever workspace
   // the editor happened to be looking at.
 
-  methods: ['find', 'get', 'create', 'patch', 'remove', 'categories', 'setParams'],
+  // `import` writes the catalog, so it names the hub tier as `create` does
+  // through its model gate; a custom method's floor is the READ gate (1).
+  methods: ['find', 'get', 'create', 'patch', 'remove', 'categories', 'setParams',
+            { method: 'import', gate: LEVELS.SYSADMIN }],
 
   async find() {
     const { limit, offset } = getPagination()
@@ -153,13 +159,39 @@ export default createService({
     })
   },
 
+  /**
+   * A pasted or uploaded `<slug>.blueprint.yml` into the shared catalog
+   * (`FJS-D2017`, `FJS-D2524`). `readBlueprint` is the only judge of the file.
+   * A slug that names a bundled file is refused because `db:catalog-sync`
+   * would overwrite the row from that file; a slug the catalog holds, withdrawn
+   * or not, is refused because `slug` is the key.
+   */
+  async import() {
+    const text = ($.data as Record<string, unknown> | undefined)?.text
+    if (typeof text !== 'string' || !text.trim()) throw new BadRequest('Send the blueprint file as `text`')
+    const { params, ...columns } = readBlueprint(text)
+
+    if (bundledSlugs().includes(columns.slug))
+      throw new Conflict(`'${columns.slug}' names a blueprint this release ships in db/blueprints/, and the next catalog sync would overwrite it — give the file another slug`)
+    if (await db().blueprint.findFirst({ where: { slug: columns.slug } }))
+      throw new Conflict(`The catalog already holds a blueprint with the slug '${columns.slug}'`)
+
+    const created = await db().$transaction(async (tx: any) => {
+      const row = await tx.blueprint.create({ data: columns })
+      await writeParams(row.id, params, tx)
+      return row
+    })
+    return await db().blueprint.findFirst({ where: { id: created.id }, include: WITH_PARAMS })
+  },
+
   /** Replace a blueprint's parameters, in the order given. */
   async setParams() {
     const id = $.id as string
     if (!await db().blueprint.exists({ where: { id } }))
       throw new NotFound(`Blueprint '${id}' not found`)
 
-    await writeParams(id, readParams($.data as Record<string, unknown>))
+    const params = readParams($.data as Record<string, unknown>)
+    await db().$transaction((tx: any) => writeParams(id, params, tx))
     return await db().blueprint.findFirst({ where: { id }, include: WITH_PARAMS })
   },
 
@@ -171,6 +203,7 @@ export default createService({
       patch:     [requireSystemAdmin(), refuseInlineParams],
       remove:    [requireSystemAdmin()],
       setParams: [requireSystemAdmin()],
+      import:    [requireSystemAdmin()],
     },
   },
 })
@@ -221,7 +254,9 @@ function readParams(data: Record<string, unknown>): ParamInput[] {
  * has to decide what to do about a key that moved, and every answer to that is
  * a reorder. The sequence sent IS the sequence, which is what makes it safe.
  */
-async function writeParams(blueprintId: string, params: ParamInput[]): Promise<void> {
+// One transaction with the caller's write, or a refused param leaves a
+// blueprint whose old params are deleted and whose new ones never landed.
+async function writeParams(blueprintId: string, params: ParamInput[], client: any): Promise<void> {
   const seen = new Set<string>()
   for (const p of params) {
     if (!p?.key)        throw new BadRequest('Every param needs a `key`')
@@ -233,10 +268,10 @@ async function writeParams(blueprintId: string, params: ParamInput[]): Promise<v
     }
   }
 
-  await db().blueprintParam.deleteMany({ where: { blueprintId } })
+  await client.blueprintParam.deleteMany({ where: { blueprintId } })
   let position = 0
   for (const p of params) {
-    await db().blueprintParam.create({
+    await client.blueprintParam.create({
       data: {
         blueprintId,
         key:          p.key,

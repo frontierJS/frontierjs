@@ -23,7 +23,7 @@
   //
   // `api` is the origin every pane reads; see `Run.mesa`. `legendAt` is how
   // the terminal draws the legend, in its footer strip, which does not scroll;
-  // absent, the legend is drawn here. Either way it reads one signal, since a
+  // absent, the legend is drawn here. Either way it reads one handle, since a
   // component mounted in another root hears no prop of this one.
 
   import { keymap, bindings } from '@frontierjs/toolbelt/keys'
@@ -47,7 +47,7 @@
 
   export let api      = ''
   export let pane     = 'run'
-  export let legendAt = null   // (read) => void, read: () => { rows, status }
+  export let legendAt = null   // (legend) => void, legend: { value: { rows, status } }
 
   const PANES = ['run', 'check', 'decide', 'ship', 'map', 'live', 'call', 'data', 'ask', 'dns']
 
@@ -79,7 +79,10 @@
   $: maps    = field ? [FIELD[field]] : [filter ? UNFILTER : null, paneMap, CONSOLE].filter(Boolean)
   $: legend  = folded(bindings({ active: maps, mac: false, text: false }))
   $: status  = note || (filter ? `filtered by /${filter}` : '')
-  const [legendNow, setLegend] = createSignal({ rows: [], status: '' })
+  const [legendRead, setLegend] = createSignal({ rows: [], status: '' })
+  // Legend names `legend.value`: a call to the signal in its template would
+  // name nothing, and paint the first legend for good.
+  var legendNow = { get value() { return legendRead() } }
 
   // The digits are one row: a row per pane wrapped the legend past a 160-cell
   // terminal at the eighth, and the strip already says which pane a digit is
@@ -226,7 +229,7 @@
   </Tabs>
 
   {#if !legendAt}
-    <div class="console-legend"><Legend read={legendNow} /></div>
+    <div class="console-legend"><Legend legend={legendNow} /></div>
   {/if}
 </div>
 

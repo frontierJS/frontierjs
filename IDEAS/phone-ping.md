@@ -51,7 +51,7 @@ Web push is the other road and the driver already exists. It loses on the
 phone: iOS needs the PWA installed to the home screen before it hears anything,
 and every app would need a service worker. The ntfy app is installed once,
 subscribes to a topic, and the Basecamp `ntfy` blueprint already stands up the
-server on the operator's own box (`db/blueprints.js`, `NTFY_*` params,
+server on the operator's own box (`db/blueprints/ntfy.blueprint.yml`, `NTFY_*` params,
 including the iOS relay).
 
 ## The design — known topics, an `ntfy()` driver under `push`

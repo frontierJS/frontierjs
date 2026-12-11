@@ -41,8 +41,6 @@ title: Flags
   import { page } from '@frontierjs/sierra/router'
   import { offerUndo } from '../../resources/Trash.mesa'
 
-  $: session.workspaceId
-
   let rows     = []
   let envs     = []
   let projectNames = {}  // projectId → name, so an environment says whose it is

@@ -331,7 +331,7 @@ Graded: **13 of 219**.
 | A function hides its reads from the compiler's ORDERING. | **none** |
 | A `$:` block is woken by what it reads from outside itself, never by its own writes. | **none** |
 | A derived `const` that writes a signal throws in a dev build and goes through in production | **none** |
-| A `$: dep, handler` does not run at mount, and its `prev` is the same object when the change was a mutation. | **none** |
+| A `$: dep, handler` does not run at mount, and its `prev` is the same object when the change was a mutation; a grouped `$: { a, () => …  b, () => … }` runs each handler once at mount. | **none** |
 | A watched object cannot be cloned or spread out of its proxy — `unproxy()` it. | **none** |
 | An unkeyed `{#each}` is keyed by INDEX, so a row's DOM state stays with the position after a reorder. | **none** |
 | `null` renders as nothing, but `false` means three different things depending on where it lands. | **none** |

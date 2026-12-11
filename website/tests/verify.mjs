@@ -1009,7 +1009,7 @@ try {
   // pages each have a grid that floors at its widest code sample.
   await cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   const wide = []
-  for (const path of ['/', '/start/', '/docs/', '/packages/', '/why/', '/journey/', '/pitch/', '/start/tutorial/', '/tour/', '/tour/seams/', '/tour/derived/', '/direction/specs/', '/drafts/', '/packages/litestone/', '/packages/vscode/']) {
+  for (const path of ['/', '/start/', '/docs/', '/packages/', '/why/', '/journey/', '/pitch/', '/start/tutorial/', '/tour/', '/tour/seams/', '/tour/derived/', '/direction/specs/', '/direction/portable/', '/drafts/', '/packages/litestone/', '/packages/vscode/']) {
     await goto(`${ORIGIN}${path}`)
     const sw = await evaluate(`return document.documentElement.scrollWidth`)
     if (sw > 390) wide.push(`${path} ${sw}px`)

@@ -36,8 +36,6 @@ title: Recipes
   import { page } from '@frontierjs/sierra/router'
   import { offerUndo } from '../../resources/Trash.mesa'
 
-  $: session.workspaceId
-
   let rows      = []
   let fleet     = []
   let selected   = null     // the recipe with its runs, as `get` answers it

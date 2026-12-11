@@ -38,8 +38,6 @@ title: Cloud spend
   import Skeleton   from '@frontierjs/ui/components/feedback/Skeleton.mesa'
   import Table      from '@frontierjs/ui/components/display/Table.mesa'
 
-  $: session.workspaceId
-
   let machines = []
   let shape    = []
   let usage   = null

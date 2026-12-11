@@ -336,7 +336,7 @@ the static half composes neither, and an app wanting `Page · Acme` says so in
 
 ```js
 import {
-  goto, back, forward, url, isActive, getDirection,
+  goto, back, forward, url, isActive,
   setParams, updateParams,
   beforeNavigate, afterNavigate,
   prefetch, provideSlot,
@@ -352,7 +352,6 @@ import {
 | `isActive(path, { exact })` | prefix match by default. **Name `page.route` in the expression too** — `aria-current={(page.route, isActive('/leads/')) ? 'page' : null}` — or the call is evaluated once at mount. Mesa reads dependencies out of the expression text, and the route read happens inside `isActive`, where it cannot see it |
 | `setParams(obj)` | replace all query params (`replace: true`, no scroll) |
 | `updateParams(fn)` | merge query params through a function |
-| `getDirection()` | `'next' \| 'prev' \| 'first'` from history indices |
 | `prefetch(path)` | preload a route's chunk and data programmatically |
 
 ### Guards and hooks

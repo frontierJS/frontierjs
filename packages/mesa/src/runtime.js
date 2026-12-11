@@ -90,6 +90,9 @@ function _remove(arr, item) {
 }
 
 let _listener = null
+// Counts forced writes (`x = x`), so a reader can ask whether one of its
+// sources took one since it last ran. See `forcedSince`.
+let _forceClock = 0
 let _owner = null
 let _roots = null   // set by trackOwners(); the ownerless roots still alive
 let _batching = false
@@ -552,6 +555,7 @@ export function createSignal(value, opts) {
     // Per-write, never per-signal: making a signal always-notify would discard
     // the equality optimization for every ordinary write to it.
     if (!force && eq(value, next)) return false
+    if (force) self._forcedAt = ++_forceClock
     value = next
     for (const sub of [...self._subs]) sub._notify()
     return true
@@ -561,6 +565,18 @@ export function createSignal(value, opts) {
   // from the one that actually runs.
   read._src = self
   return [read, write]
+}
+
+/**
+ * Whether a signal `node` has read so far in this run took a forced write
+ * (`x = x`) after `clock`. An {#each} asks it: `list = [...list]; list = list`
+ * in one tick reaches the effect as a new array, and the forced write that
+ * followed says its rows were mutated in place all the same (RULE 43).
+ */
+function forcedSince(node, clock) {
+  if (!node || clock === _forceClock) return false
+  for (const dep of node._deps) if (dep._forcedAt > clock) return true
+  return false
 }
 
 export function createEffect(fn, opts) {
@@ -1133,8 +1149,19 @@ function _probed(site, name, fn) {
   }
 }
 
+// A write beneath a watched path fires every watch above it, so a binding
+// that names `page.params` re-runs when `page.params.id` changes: warning that
+// a helper's read of the child was missed sent people to fix a binding that
+// worked. Only an ancestor on the same store counts; a sibling or a child of
+// the read does not see every write the helper's read does.
+function _namedAbove(s, named) {
+  if (!named) return false
+  for (let n = s._watchNode?.parent; n; n = n.parent) if (n.sig && named.has(n.sig.read._src)) return true
+  return false
+}
+
 function _warnProbe(site, name, reads, named) {
-  const missed = [...reads].filter((s) => !s._arm && !named?.has(s))
+  const missed = [...reads].filter((s) => !s._arm && !named?.has(s) && !_namedAbove(s, named))
   if (!missed.length || _probeWarned.has(site)) return
   _probeWarned.add(site)
   const names = [...new Set(missed.map((s) => __dev._bySrc.get(s)?.name ?? s._watchPath).filter(Boolean))].map((n) => `'${n}'`)
@@ -4131,8 +4158,11 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
   // place (RULE 43), and every row holds the same item, so the test alone left
   // `{#if t.dirty}` reading the old field forever. A list that arrives as the
   // reference it was last time rewrites every row's item past the equality guard.
+  // So does one whose source was assigned to itself since the last run: a
+  // replacement and then `list = list` in one tick arrive as one new array.
   let lastList
   let sameList = false
+  let seenForce = _forceClock
   const _sync = (block, item, index) => {
     if (!sameList && item === block._item && index === block._index) return
     block._item = item
@@ -4184,7 +4214,8 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
 
   createEffect(() => {
     const list   = getArray()
-    sameList     = list === lastList
+    sameList     = list === lastList || forcedSince(_listener, seenForce)
+    seenForce    = _forceClock
     lastList     = list
     const array  = eachItems(list)
     const newLen = array.length
@@ -5969,6 +6000,7 @@ export function watchPath(obj, path, label) {
     const [read, write] = createSignal(undefined, { equals: () => false })
     const fire = _devOn ? __dev._watch(read, write, label ? (path ? `${label}.${path}` : label) : path) : () => write(undefined)
     node.sig = { read, fire, tuple: [read, fire] }
+    if (_devOn) read._src._watchNode = node
     _watchRefreshCover(node)
     node.root.arm?.[1](undefined)
   }

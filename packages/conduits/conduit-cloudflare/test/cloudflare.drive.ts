@@ -8,14 +8,17 @@
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
 import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
-import { startCfSink, EMPTY_TOKEN, BROKEN_ZONE, SINK_ACCOUNT } from '../sink.ts'
-import { cloudflareTarget, bindSend, verify, zones, zone, records, batch, setRecords, deleteRecords, strictOrigin, verifyWorkers, accounts, workers, workerVersions, workerDeployments, CloudflareError, type Send } from '../src/index.ts'
+import { startCfSink, EMPTY_TOKEN, BROKEN_ZONE, ACCOUNT_ID, ACCOUNT_NAME, USER_TOKEN, EXPIRED_TOKEN, NO_READ_TOKEN } from '../sink.ts'
+import { cloudflareTarget, bindSend, verify, account, tokenStatus, checkToken, zones, zone, records, batch, setRecords, deleteRecords, strictOrigin, verifyWorkers, accounts, workers, workerVersions, workerDeployments, CloudflareError, type Send } from '../src/index.ts'
 
 const { got, t } = results()
 const sink = startCfSink()
 const ctl = control(sink.url.replace(/\/client\/v4$/, ''))
-const conduit = createConduit({ credentials: createStaticResolver({ CF: 'cfat_devtoken', CF_EMPTY: EMPTY_TOKEN, CF_BAD: 'nope' }), ...DRIVE_RESILIENCE })
-for (const [accountId, ref] of [['a', 'CF'], ['empty', 'CF_EMPTY'], ['bad', 'CF_BAD']]) await conduit.register(cloudflareTarget({ accountId, ref, address: sink.url }))
+const conduit = createConduit({ credentials: createStaticResolver({ CF: 'cfat_devtoken', CF_EMPTY: EMPTY_TOKEN, CF_BAD: 'nope', CF_USER: USER_TOKEN, CF_EXPIRED: EXPIRED_TOKEN, CF_NOREAD: NO_READ_TOKEN }), ...DRIVE_RESILIENCE })
+for (const [accountId, ref] of [['a', 'CF'], ['empty', 'CF_EMPTY'], ['bad', 'CF_BAD'], ['user', 'CF_USER'], ['expired', 'CF_EXPIRED'], ['noread', 'CF_NOREAD']]) await conduit.register(cloudflareTarget({ accountId, ref, address: sink.url }))
+// Nothing listens here: the connection itself fails.
+await conduit.register(cloudflareTarget({ accountId: 'dead', ref: 'CF', address: 'http://127.0.0.1:1/client/v4' }))
+const as = (accountId: string) => bindSend(conduit, `provider:cloudflare:${accountId}`)
 const send = bindSend(conduit, 'provider:cloudflare:a')
 const seen = () => ctl.seen() as unknown as Promise<{ requests: { method: string; path: string; status: number }[] }>
 const failure = async (fn: () => Promise<unknown>) => { try { await fn(); return null } catch (e) { return e instanceof CloudflareError ? { kind: e.failure.kind, code: e.failure.code, retryable: e.failure.retryable, retryAfterMs: e.failure.retryAfterMs, scope: e.failure.scope } : { threw: String(e) } } }
@@ -23,6 +26,25 @@ const owns = (r: { comment: string | null }) => (r.comment ?? '').startsWith('ap
 
 try {
   t('verify.threeTokens', { good: await verify(send), empty: await verify(bindSend(conduit, 'provider:cloudflare:empty')), bad: await verify(bindSend(conduit, 'provider:cloudflare:bad')) })
+
+  // The token reads. An account-owned token verifies at the account's endpoint,
+  // a user-owned one at the user's, and each endpoint refuses the other kind.
+  t('account.readsIdAndName', await account(send, ACCOUNT_ID))
+  t('account.withoutTheGrantIsAuthFailed', await failure(() => account(as('noread'), ACCOUNT_ID)))
+  t('tokenStatus.eachKindAtItsOwnEndpoint', { account: await tokenStatus(send, ACCOUNT_ID), user: await tokenStatus(as('user')), expired: await tokenStatus(as('expired'), ACCOUNT_ID) })
+  t('tokenStatus.wrongEndpointForTheKindIsNull', { accountTokenAtUser: await tokenStatus(send), userTokenAtAccount: await tokenStatus(as('user'), ACCOUNT_ID), badToken: await tokenStatus(as('bad'), ACCOUNT_ID) })
+
+  // The composed check: a name, or one of three readings, or a throw.
+  const check = (who: string, id = ACCOUNT_ID) => checkToken(as(who), id).then(c => c.ok ? c : { ok: c.ok, reason: c.reason })
+  t('checkToken.eitherKindOfGoodTokenGivesTheName', { account: await check('a'), user: await check('user') })
+  t('checkToken.refusedOutright', await check('bad'))
+  t('checkToken.notActiveIsNotRefused', await check('expired'))
+  t('checkToken.worksButCannotReadTheAccount', { noGrant: await check('noread'), wrongIdOnUserToken: await check('user', 'acct-other') })
+  await ctl.reset(); await ctl.arm({ down: true })
+  t('checkToken.serverErrorThrowsRatherThanMarkingBad', await failure(() => checkToken(send, ACCOUNT_ID)))
+  await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 1 } })
+  t('checkToken.rateLimitIsNotAVerdict', { check: await check('a'), mark: (await seen()).requests.length })
+  t('checkToken.unreachableThrows', (await failure(() => checkToken(as('dead'), ACCOUNT_ID)))?.kind)
 
   await ctl.reset()
   const zs = await zones(send)
@@ -87,10 +109,10 @@ try {
 
   t('workers.verify', { good: await verifyWorkers(send), empty: await verifyWorkers(bindSend(conduit, 'provider:cloudflare:empty')), bad: await verifyWorkers(bindSend(conduit, 'provider:cloudflare:bad')) })
   t('workers.accounts', await accounts(send))
-  t('workers.list', (await workers(send, SINK_ACCOUNT)).map(w => `${w.name}:${w.kind}:${w.lastDeployedFrom}`))
-  t('workers.versions', (await workerVersions(send, SINK_ACCOUNT, 'harbor-edge', 1)).map(v => ({ id: v.id, number: v.number, message: v.message, triggeredBy: v.triggeredBy })))
-  t('workers.deployments', (await workerDeployments(send, SINK_ACCOUNT, 'harbor-edge')).map(d => ({ source: d.source, message: d.message, versions: d.versions })))
-  t('workers.missingIsMissing', await failure(() => workerDeployments(send, SINK_ACCOUNT, 'nope')))
+  t('workers.list', (await workers(send, ACCOUNT_ID)).map(w => `${w.name}:${w.kind}:${w.lastDeployedFrom}`))
+  t('workers.versions', (await workerVersions(send, ACCOUNT_ID, 'harbor-edge', 1)).map(v => ({ id: v.id, number: v.number, message: v.message, triggeredBy: v.triggeredBy })))
+  t('workers.deployments', (await workerDeployments(send, ACCOUNT_ID, 'harbor-edge')).map(d => ({ source: d.source, message: d.message, versions: d.versions })))
+  t('workers.missingIsMissing', await failure(() => workerDeployments(send, ACCOUNT_ID, 'nope')))
 
   await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 1 } })
   const t0 = Date.now(); const z2 = await zones(send)
@@ -103,6 +125,17 @@ try {
 
 process.exit(report(got, {
   'verify.threeTokens':                 { good: true, empty: false, bad: false },
+  'account.readsIdAndName':             { id: ACCOUNT_ID, name: ACCOUNT_NAME },
+  'account.withoutTheGrantIsAuthFailed': { kind: 'auth_failed', code: 9109, retryable: false },
+  'tokenStatus.eachKindAtItsOwnEndpoint': { account: { id: 'tok-1', status: 'active', expiresOn: null, owner: 'account' }, user: { id: 'tok-1', status: 'active', expiresOn: null, owner: 'user' }, expired: { id: 'tok-1', status: 'expired', expiresOn: '2026-01-01T00:00:00Z', owner: 'account' } },
+  'tokenStatus.wrongEndpointForTheKindIsNull': { accountTokenAtUser: null, userTokenAtAccount: null, badToken: null },
+  'checkToken.eitherKindOfGoodTokenGivesTheName': { account: { ok: true, accountName: ACCOUNT_NAME, owner: 'account' }, user: { ok: true, accountName: ACCOUNT_NAME, owner: 'user' } },
+  'checkToken.refusedOutright':         { ok: false, reason: 'refused' },
+  'checkToken.notActiveIsNotRefused':   { ok: false, reason: 'inactive' },
+  'checkToken.worksButCannotReadTheAccount': { noGrant: { ok: false, reason: 'noAccess' }, wrongIdOnUserToken: { ok: false, reason: 'noAccess' } },
+  'checkToken.serverErrorThrowsRatherThanMarkingBad': { kind: 'server_error', code: 10000, retryable: true },
+  'checkToken.rateLimitIsNotAVerdict':  { check: { ok: true, accountName: ACCOUNT_NAME, owner: 'account' }, mark: 3 },
+  'checkToken.unreachableThrows':       'connection_failed',
   'zones.walksPages':                   { count: 4, pagesFetched: 2, names: ['example.test', 'shop.test', 'pending.test', 'broken.test'] },
   'zone.missing':                       { kind: 'missing', code: 7003, retryable: false },
   'records.200ThatIsAFailure':          { kind: 'refused', code: 1000, retryable: false },
@@ -113,14 +146,14 @@ process.exit(report(got, {
   'batch.lostResponseIsIndeterminateAndLanded': { kind: 'timeout', retryable: false, landed: 1, attempts: 1 },
   'batch.duplicateMakesTwo':            { dups: 2 },
   'rateLimited.getIsReplayedAfterWait': { ok: true, waited: true },
-  'zone.carriesItsAccount':             'acct-sink',
+  'zone.carriesItsAccount':             ACCOUNT_ID,
   'records.200ThatIsAFailureWithoutValidate': { kind: 'refused', code: 1000, retryable: false },
   'deleteRecords.ownedGoneForeignRefused': { gone: ['198.51.100.2'], left: 0, refused: 'refused', mxLeft: 1 },
   'deleteRecords.commentedRefIsUnguarded': 1,
   'strictOrigin.createsKeepsAndKeepsLast': { first: true, again: false, sameRule: true, movedLast: true, calls: 'GET PUT GET GET POST GET PATCH' },
   'strictOrigin.403NamesTheGrant':      { kind: 'auth_failed', code: 10000, retryable: false, scope: 'Zone › Config Rules › Edit' },
   'workers.verify':                     { good: true, empty: false, bad: false },
-  'workers.accounts':                   [{ id: 'acct-sink', name: 'Sink' }],
+  'workers.accounts':                   [{ id: ACCOUNT_ID, name: ACCOUNT_NAME }],
   'workers.list':                       ['harbor-edge:worker:wrangler', 'harbor-docs:site:dash'],
   'workers.versions':                   [{ id: 'v-2', number: 2, message: 'harbor-edge two', triggeredBy: 'upload' }],
   'workers.deployments':                [{ source: 'wrangler', message: 'ship v-1', versions: [{ id: 'v-1', percent: 100 }] }],

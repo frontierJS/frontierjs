@@ -57,7 +57,7 @@ import { rescanAppArchives, hashFoundArchives } from '../src/domain/backup/backu
 import { HOST_SLUG, useHost, behindPin, publicIp, hostServer, hubIds, placeHub } from '../src/domain/host/host-machine.ts'
 import { OUTPOST_VERSION } from '../src/providers/compute/enrollment.ts'
 import { startS3Sink }            from '@frontierjs/conduit-s3/sink'
-import { BLUEPRINTS }             from '../../db/blueprints.js'
+import { readBundled }            from '../src/domain/blueprint/bundled-catalog.ts'
 
 // The certificate a machine's command port answers with, which enrollment pins
 // on its Conduit target (FJS-1603). Every enrollment below presents it.
@@ -3366,7 +3366,7 @@ describe('an app made from a blueprint', () => {
     const sys = env.system as any
     const have = await sys.blueprint.findFirst({ where: { slug: 'ntfy' } })
     if (have) return have
-    const { params, ...columns } = BLUEPRINTS.find(b => b.slug === 'ntfy') as any
+    const { params, ...columns } = readBundled().find(b => b.slug === 'ntfy') as any
     const row = await sys.blueprint.create({ data: columns })
     for (const [position, p] of params.entries())
       await sys.blueprintParam.create({ data: { blueprintId: row.id, position, ...p } })

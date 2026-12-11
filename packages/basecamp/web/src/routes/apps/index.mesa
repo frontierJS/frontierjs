@@ -16,8 +16,6 @@ title: Apps
   import FilterBar from '@frontierjs/ui/components/display/FilterBar.mesa'
   import Table     from '@frontierjs/ui/components/display/Table.mesa'
 
-  $: session.workspaceId
-
   const { columns: cols } = apps.columns()
   const columns = [
     { name: '_where', label: 'Project' },

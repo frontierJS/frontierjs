@@ -250,7 +250,7 @@ export async function runTerminalConsole({ api, pane = '', openUrl = () => {} })
       tui.followLinks(renderer, (href) => openUrl(new URL(href, api).href))
       // The console places its own focus; the legend is a footer line, so a
       // long pane never scrolls it away.
-      const legendAt = (read) => tui.mount(Legend, { renderer, parent: tui.footerOf(renderer), props: { read } })
+      const legendAt = (legend) => tui.mount(Legend, { renderer, parent: tui.footerOf(renderer), props: { legend } })
       tui.mount(Console, { renderer, props: pane ? { api, legendAt, pane } : { api, legendAt } })
     }, fail)
   })

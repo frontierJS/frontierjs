@@ -20,7 +20,6 @@ title: Product
   import ProductImageForm    from '@/resources/ProductImage.mesa'
   import { cart, add } from '@/stores/cart.js'
   import { money }     from '@/lib/money.js'
-  import { prefs }     from '@/stores/prefs.js'
   import { page }    from '@frontierjs/sierra/router'
   import { session } from '@frontierjs/sierra/resource'
 
@@ -51,7 +50,6 @@ title: Product
 
   $: (page.params, session.level)
   $: (cart.busy, cart.count, cart.error)
-  $: (prefs.currency)
 
   let product = null
   let error   = null

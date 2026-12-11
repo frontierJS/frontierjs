@@ -12,7 +12,6 @@ title: Job
   import NoRecord from '../../../components/NoRecord.mesa'
   import { offerUndo } from '../../../resources/Trash.mesa'
 
-  $: page.params
   $: session.level
 
   let job       = null

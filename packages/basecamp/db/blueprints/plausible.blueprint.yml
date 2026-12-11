@@ -1,0 +1,53 @@
+services:
+  plausible:
+    image: ghcr.io/plausible/community-edition:v2.1
+    environment:
+      BASE_URL: "${BASE_URL}"
+      SECRET_KEY_BASE: "${SECRET_KEY_BASE}"
+      DATABASE_URL: "${DATABASE_URL}"
+      CLICKHOUSE_DATABASE_URL: "${CLICKHOUSE_DATABASE_URL}"
+      MAILER_EMAIL: "${MAILER_EMAIL}"
+    volumes:
+      - data:/var/lib/plausible
+    deploy:
+      resources:
+        limits:
+          cpus: 0.5
+          memory: 1024M
+volumes:
+  data: {}
+x-blueprint:
+  slug: plausible
+  name: Plausible Analytics
+  category: Analytics
+  description: "Privacy-friendly, lightweight web analytics. No cookies."
+  version: v2.1
+  icon: 📊
+  port: 8000
+  healthCheck: /api/health
+  notes: "Requires a Postgres and ClickHouse database. Deploy those first, then fill in their connection strings here."
+  links:
+    - label: Docs
+      url: https://plausible.io/docs/self-hosting
+  params:
+    - key: BASE_URL
+      label: Public URL
+      hint: https://analytics.acme.com
+      required: true
+    - key: SECRET_KEY_BASE
+      label: Secret key base
+      required: true
+      secret: true
+      generate: randomHex
+      length: 128
+    - key: DATABASE_URL
+      label: Postgres URL
+      hint: postgresql://user:pass@postgres:5432/plausible_db
+      required: true
+      secret: true
+    - key: CLICKHOUSE_DATABASE_URL
+      label: ClickHouse URL
+      default: http://clickhouse:8123/plausible_events_db
+      required: true
+    - key: MAILER_EMAIL
+      label: From email
