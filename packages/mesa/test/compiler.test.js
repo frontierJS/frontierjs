@@ -16,6 +16,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import * as acorn from 'acorn'
+import { types } from 'node:util'
 import {
   rewriteExpr, rewriteAssignments, rewriteTextResult,
   analyzeScript, parseText, compile, scopeCSS, compileSource,
@@ -343,26 +344,41 @@ describe('rewriteAssignments', () => {
     // Regression: outer assignment _interval = setInterval(() => { time = ... })
     // was patching the full range before visiting nested assignments, so the inner
     // `time = ...` was never rewritten.
-    const out = await cx(`
+    const timers = { tick: null, cleared: [] }
+    const imports = { './timers.js': {
+      setInterval: (fn) => { timers.tick = fn; return 'handle-1' },
+      clearInterval: (h) => { timers.cleared.push(h) },
+    } }
+    const src = `
 <script>
+import { setInterval, clearInterval } from './timers.js'
 let time = '00:00'
 let _interval = null
+let n = 0
 $.onMount(() => {
   _interval = setInterval(() => {
-    time = new Date().toLocaleTimeString()
+    time = new Date(Date.UTC(2026, 0, 1, 0, 0, ++n)).toISOString().slice(14, 19)
   }, 1000)
 })
 $.onDestroy(() => {
   clearInterval(_interval)
 })
 </script>
-<p>{time}</p>`)
-    // Outer assignment must be rewritten
-    expect(out).toContain('$$set__interval(setInterval')
-    // Inner assignment must also be rewritten
-    expect(out).toContain('$$set_time(new Date()')
+<p>{time}</p><i>{_interval}</i>`
     // Must NOT produce the invalid `get(...) = ...` pattern
-    expect(out).not.toMatch(/\.get\([^)]+\)\s*=/)
+    expect(await cx(src)).not.toMatch(/\.get\([^)]+\)\s*=/)
+    const app = await run(src, { imports })
+    await settle()
+    // the outer write reached the template, so it went through the setter
+    expect(app.find('i').textContent).toBe('handle-1')
+    expect(app.find('p').textContent).toBe('00:00')
+    // the inner write, nested inside the outer one, did too
+    timers.tick(); rt.flushSync()
+    expect(app.find('p').textContent).toBe('00:01')
+    timers.tick(); rt.flushSync()
+    expect(app.find('p').textContent).toBe('00:02')
+    app.destroy()
+    expect(timers.cleared).toEqual(['handle-1'])
   })
 
 })
@@ -3924,13 +3940,22 @@ describe('end-to-end — external object watch ($: obj)', () => {
   // imported object (below) and silently no-opped for a local one.
   it('self-assignment on a local let forces a notify', async () => {
     const runtime = await import('../src/runtime.js')
-    const out = await cx(`<script>
+    // forced write, not a plain setter call that Object.is would drop: a
+    // handler on the binding hears every self-assignment, once each
+    const { seen, imports } = logger()
+    const app = await run(`<script>
+  import { log } from './log.js'
   let user = { score: 0 }
+  let other = user
+  $: user, () => log(user.score)
   function bump() { user.score += 10; user = user }
-</script><p>{user.score}</p><button onclick={bump}>go</button>`)
-    // forced write, not a plain setter call that Object.is would drop
-    expect(out).toContain('$$runtime.set($$sig_user, $$runtime.get($$sig_user), true)')
-    expect(out).not.toContain('$$set_user(user)')
+</script><p>{user.score}</p><b>{other === user}</b><button onclick={bump}>go</button>`, { imports })
+    app.click(); app.click()
+    expect(seen).toEqual([10, 20])
+    expect(app.find('p').textContent).toBe('20')
+    // the binding still holds the same object, so nothing was copied to force it
+    expect(app.find('b').textContent).toBe('true')
+    app.destroy()
 
     const Comp = await compileAndExec(`<script>
   let user = { score: 0 }
@@ -3983,22 +4008,39 @@ describe('end-to-end — external object watch ($: obj)', () => {
   })
 
   it('self-assignment on watched import (root = root) compiles to fire function', async () => {
-    const src = `
+    // A mutation made outside the component (here, by the test) is invisible to
+    // the watch until the component self-assigns, and the self-assignment
+    // must fire the watch without replacing the imported object.
+    const storeObj = { style: 'dark' }
+    const { seen, imports } = logger()
+    imports['./store.js'] = { themeNew: storeObj }
+    const app = await run(`
 <script>
+  import { log } from './log.js'
   import { themeNew } from './store.js'
   $: themeNew
   function handleToggle() {
     themeNew = themeNew
+    log(themeNew.style)
   }
 </script>
-<p>{themeNew.style}</p>`
-    const { result } = await compile(src, { debug: false, css: false })
-    // Must rewrite to fire function, not a raw assignment
-    expect(result).toContain('$$fire_themeNew()')
-    expect(result).not.toContain('themeNew = themeNew')
-    expect(result).not.toContain('$$proxy_themeNew = $$proxy_themeNew')
-    // Must capture fire fn from watchPath
-    expect(result).toContain('[$$watch_themeNew, $$fire_themeNew]')
+<p>{themeNew.style}</p>
+<button onclick={handleToggle}>toggle</button>
+<button id="set" onclick={() => { themeNew.style = 'set' }}>set</button>`, { imports })
+    expect(app.find('p').textContent).toBe('dark')
+    storeObj.style = 'light'; rt.flushSync()
+    expect(app.find('p').textContent).toBe('dark')
+    app.click()
+    expect(app.find('p').textContent).toBe('light')
+    expect(seen).toEqual(['light'])
+    storeObj.style = 'dim'
+    app.click()
+    expect(app.find('p').textContent).toBe('dim')
+    // the binding still reaches the store's own object after self-assigning
+    app.click('#set')
+    expect(storeObj.style).toBe('set')
+    expect(app.find('p').textContent).toBe('set')
+    app.destroy()
   })
 
   it('self-assignment triggers re-render end-to-end (external mutation pattern)', async () => {
@@ -4069,18 +4111,28 @@ describe('end-to-end — external object watch ($: obj)', () => {
   })
 
   it('$: fn(), handler compiles to a wrapper that fires after each call', async () => {
-    const src = `
+    // The wrapper hands the caller's arguments to the original, runs the
+    // handler AFTER it, once per call, and returns what the original returned.
+    const { seen, imports } = logger()
+    imports['./store.js'] = { themeNew: { style: 'dark' }, toggleTheme: () => {} }
+    const app = await run(`
 <script>
+  import { log } from './log.js'
   import { themeNew, toggleTheme } from './store.js'
   $: themeNew
-  $: handleToggle(), () => { themeNew = themeNew }
-  function handleToggle() { toggleTheme() }
+  $: handleToggle(), () => { log('handler') }
+  function handleToggle(n) { toggleTheme(); log('call ' + n); return n * 2 }
+  let got = 0
 </script>
-<p>{themeNew.style}</p>`
-    const { result } = await compile(src, { debug: false, css: false })
-    expect(result).toContain('__orig_handleToggle')
-    expect(result).toContain('handleToggle = (...__args) =>')
-    expect(result).toContain('$$fire_themeNew()')
+<p>{themeNew.style}</p><b>{got}</b>
+<button onclick={() => { got = handleToggle(1) }}>one</button>
+<button id="two" onclick={() => { got = handleToggle(2) }}>two</button>`, { imports })
+    expect(seen).toEqual([])
+    app.click()
+    app.click('#two')
+    expect(seen).toEqual(['call 1', 'handler', 'call 2', 'handler'])
+    expect(app.find('b').textContent).toBe('4')
+    app.destroy()
   })
 
   it('$: fn(), handler end-to-end: external mutation + self-assignment fires re-render', async () => {
@@ -5267,49 +5319,110 @@ describe('set_attribute reactive inside {#each} — regression', () => {
 
 describe('$.inspect builtin', () => {
   // $.inspect is a dev-only builtin — must compile with debug: true (default)
-  const cxDev = src => compile(src, { debug: true, css: false }).then(c => c.result)
+  const debug = { options: { debug: true } }
+  // What the inspector printed: each entry is the label and the values one run saw.
+  const printed = async (body) => {
+    const seen = [], { log, group, groupEnd } = console
+    let open = null
+    const label = tag => tag.replace('%c[Mesa inspect]%c ', '')
+    console.log = (...a) => {
+      if (open) open.values.push(a[1])
+      else seen.push({ label: label(a[0]), values: [a[3]] })
+    }
+    console.group = (tag) => { open = { label: label(tag), values: [] }; seen.push(open) }
+    console.groupEnd = () => { open = null }
+    try { await body() } finally { Object.assign(console, { log, group, groupEnd }) }
+    return seen
+  }
+  // A runtime that counts how often compiled code reaches for the inspector.
+  const watchingInspect = () => {
+    const runtime = { ...rt }, reads = { n: 0 }
+    Object.defineProperty(runtime, 'inspect', { get() { reads.n++; return rt.inspect } })
+    return { runtime, reads }
+  }
 
   it('injects $.inspect local from runtime', async () => {
-    const out = await cxDev(`<script>let x = 0\n$.inspect(x)</script><p>{x}</p>`)
-    expect(out).toContain('const $inspect   = $$runtime.inspect')
+    const { runtime, reads } = watchingInspect()
+    const seen = await printed(async () => {
+      const app = await run(`<script>let x = 0\n$.inspect(x)</script><p>{x}</p>`, { runtime, ...debug })
+      app.destroy()
+    })
+    expect(reads.n).toBe(1)
+    expect(seen).toEqual([{ label: 'x', values: [0] }])
   })
 
   it('transforms $.inspect(signal) into structured call with getter', async () => {
-    const out = await cxDev(`<script>let count = 0\n$.inspect(count)</script><p>{count}</p>`)
-    expect(out).toContain('$inspect({ label: "count", getters: [() => ($$runtime.get($$sig_count))] })')
+    const seen = await printed(async () => {
+      const app = await run(`<script>let count = 0\n$.inspect(count)</script><p>{count}</p><button onclick={() => count++}>+</button>`, debug)
+      app.click(); app.click()
+      app.destroy()
+    })
+    // the getter tracks the signal, so every change prints again
+    expect(seen).toEqual([0, 1, 2].map(v => ({ label: 'count', values: [v] })))
   })
 
   it('transforms $.inspect(proxy) with proxy accessor', async () => {
-    const out = await cxDev(`<script>
+    const cart = { total: 5 }
+    const seen = await printed(async () => {
+      const app = await run(`<script>
       import { cart } from './store.js'
       $: cart
       $.inspect(cart)
-    </script><p>{cart.total}</p>`)
-    expect(out).toContain('$inspect({ label: "cart", getters: [() => ($$proxy_cart)] })')
+    </script><p>{cart.total}</p>`, { imports: { './store.js': { cart } }, ...debug })
+      app.destroy()
+    })
+    expect(seen).toHaveLength(1)
+    expect(seen[0].label).toBe('cart')
+    // the watched object is shown unwrapped, not as `Proxy {}`
+    expect(seen[0].values[0]).toEqual({ total: 5 })
+    expect(types.isProxy(seen[0].values[0])).toBe(false)
   })
 
   it('handles multiple args with comma-joined label', async () => {
-    const out = await cxDev(`<script>let a = 0\nlet b = ''\n$.inspect(a, b)</script><p>{a}</p>`)
-    expect(out).toContain('"a, b"')
-    expect(out).toContain('$$runtime.get($$sig_a)')
-    expect(out).toContain('$$runtime.get($$sig_b)')
+    const seen = await printed(async () => {
+      const app = await run(`<script>let a = 0\nlet b = ''\n$.inspect(a, b)</script><p>{a}</p><button onclick={() => b = 'set'}>b</button>`, debug)
+      app.click()
+      app.destroy()
+    })
+    expect(seen).toEqual([
+      { label: 'a, b', values: [0, ''] },
+      { label: 'a, b', values: [0, 'set'] },
+    ])
   })
 
   it('transforms $.inspect(x).with(fn) chaining', async () => {
-    const out = await cxDev(`<script>let x = 0\n$.inspect(x).with(console.trace)</script><p>{x}</p>`)
-    expect(out).toContain('.with(console.trace)')
-    expect(out).toContain('"x"')
-    expect(out).toContain('$$runtime.get($$sig_x)')
+    const { seen, imports } = logger()
+    const quiet = await printed(async () => {
+      const app = await run(`<script>import { log } from './log.js'\nlet x = 0\n$.inspect(x).with((label, values, prev) => log([label, values, prev]))</script><p>{x}</p><button onclick={() => x++}>+</button>`, { imports, ...debug })
+      app.click()
+      app.destroy()
+    })
+    expect(seen).toEqual([['x', [1], [0]]])
+    // The mount-time value goes to the default printer, not to `fn`: `.with`
+    // is attached after the first run, though VISION.md says it replaces the default.
+    expect(quiet).toEqual([{ label: 'x', values: [0] }])
   })
 
   it('does not inject $.inspect if not used', async () => {
-    const out = await cx(`<script>let x = 0</script><p>{x}</p>`)
-    expect(out).not.toContain('$inspect')
+    const { runtime, reads } = watchingInspect()
+    const seen = await printed(async () => {
+      const app = await run(`<script>let x = 0</script><p>{x}</p>`, { runtime, ...debug })
+      app.destroy()
+    })
+    expect(reads.n).toBe(0)
+    expect(seen).toEqual([])
   })
 
   it('strips $.inspect in production (debug: false)', async () => {
-    const out = await cx(`<script>let x = 0\n$.inspect(x)</script><p>{x}</p>`)
-    expect(out).not.toContain('$inspect')
+    const { runtime, reads } = watchingInspect()
+    const seen = await printed(async () => {
+      const app = await run(`<script>let x = 0\n$.inspect(x)</script><p>{x}</p><button onclick={() => x++}>+</button>`, { runtime })
+      app.click()
+      expect(app.find('p').textContent).toBe('1')
+      app.destroy()
+    })
+    expect(reads.n).toBe(0)
+    expect(seen).toEqual([])
   })
 })
 
@@ -5511,41 +5624,79 @@ describe('dev instrumentation — runtime', () => {
 })
 
 describe('top-level await in expressions', () => {
+  // A stand-in for fetch the test settles by hand, counting its calls.
+  const api = () => {
+    const d = deferred(), calls = []
+    return { d, calls, imports: { './api.js': { get: (url, opts) => { calls.push(url); return d.promise } } } }
+  }
+
   it('reactive assignment with await wraps in async IIFE', async () => {
-    const out = await cx(`
+    const { d, calls, imports } = api()
+    const src = `
 <script>
+  import { get } from './api.js'
   let data = null
-  data = await fetch('/api').then(r => r.json())
+  data = await get('/api').then(r => r.json())
 </script>
-<div></div>`)
-    // Should be wrapped, not bare top-level await
-    expect(out).toContain('(async () => {')
-    expect(out).toContain('await fetch(')
+<div>{data}</div>`
+    const out = await cx(src)
     // Should NOT have bare top-level await outside IIFE
     const lines = out.split('\n')
     const bareAwait = lines.find(l => /^\s*\$\$set_\w+\(await/.test(l.trim()) && !l.includes('async'))
     expect(bareAwait).toBeUndefined()
+    // the component mounts without waiting, and the write lands when the wait ends
+    const app = await run(src, { imports })
+    expect(calls).toEqual(['/api'])
+    expect(app.find('div').textContent).toBe('')
+    d.resolve({ json: () => 'loaded' })
+    await settle()
+    expect(app.find('div').textContent).toBe('loaded')
+    app.destroy()
   })
 
   it('a const await with no reactive read is one asyncDerived with null deps (FJS-D2062)', async () => {
-    const out = await cx(`
+    const { d, calls, imports } = api()
+    const { runtime, calls: made } = counting(['asyncDerived'])
+    const app = await run(`
 <script>
-  const data = await fetch('/api').then(r => r.json())
+  import { get } from './api.js'
+  const data = await get('/api').then(r => r.json())
+  let n = 0
 </script>
-<div></div>`)
-    expect(out).toContain("$$runtime.asyncDerived(() => $$async_data, async ($$signal) => (fetch('/api').then(r => r.json())), null, $$set_data, 'data')")
-    expect(out).not.toContain('(async () => {')
+<div>{$async.data.error ? 'failed' : $async.data.loading ? 'wait' : data}</div><button onclick={() => n++}>{n}</button>`, { imports, runtime })
+    expect(made.asyncDerived).toBe(1)
+    expect(app.find('div').textContent).toBe('wait')
+    d.resolve({ json: () => 'loaded' })
+    await settle()
+    expect(app.find('div').textContent).toBe('loaded')
+    // nothing it reads is reactive, so no later write asks again
+    app.click(); await settle()
+    expect(calls).toEqual(['/api'])
+    expect(app.find('div').textContent).toBe('loaded')
+    app.destroy()
   })
 
   it('non-await assignment is NOT wrapped', async () => {
-    const out = await cx(`
+    const app = await run(`
 <script>
   let x = 0
   x = 42
 </script>
-<div></div>`)
-    expect(out).not.toContain('async ()')
-    expect(out).toContain('$$set_x(42)')
+<div>{x}</div>`)
+    expect(app.find('div').textContent).toBe('42')
+    app.destroy()
+    // an async wrapper would turn this throw into a rejected promise, and the
+    // component would mount as if nothing had gone wrong
+    const { imports } = logger()
+    imports['./bad.js'] = { boom: () => { throw new Error('boom at setup') } }
+    const fn = await load(`
+<script>
+  import { boom } from './bad.js'
+  let x = 0
+  x = boom()
+</script>
+<div>{x}</div>`, { imports })
+    expect(() => mountLive(fn)).toThrow('boom at setup')
   })
 })
 
