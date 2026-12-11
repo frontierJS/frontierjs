@@ -104,6 +104,23 @@ describe('RULE 47, measured', () => {
     }
   })
 
+  // A read inside a tag is a read like any other. One the compiler does not
+  // count leaves the import with no proxy when nothing else in the file names
+  // it, and the tag then holds its first value whoever watches (`FJS-4792`).
+  it('follows it from inside {@const}, {@html} and a {@render} argument', async () => {
+    const TAGS = {
+      const:  `<script>\n  import { s } from './store.js'\n  let on = true\n</script>\n{#if on}{@const c = s.count}<b class="r">{c}</b>{/if}`,
+      html:   `<script>\n  import { s } from './store.js'\n</script>\n<b class="r">{@html s.count}</b>`,
+      render: `<script>\n  import { s } from './store.js'\n</script>\n{#snippet row(x)}<b class="r">{x}</b>{/snippet}{@render row(s.count)}`,
+    }
+    for (const [tag, reader] of Object.entries(TAGS)) {
+      for (const order of ['watcher-first', 'reader-first']) {
+        document.body.innerHTML = ''
+        expect(await run(reader, order), `${tag} ${order}`).toBe('1')
+      }
+    }
+  })
+
   // Dev only reports: the reader's own source names no watch, so the update
   // has to say whose `$:` it rode on.
   it('names the component whose `$:` armed the path as the cause, in a dev build', async () => {
@@ -168,6 +185,18 @@ describe('imported reads nothing here watches', () => {
       { path: 's.path', where: 'template',    from: './store.js', watchedHere: false },
       { path: 's.name', where: 'const short', from: './store.js', watchedHere: false },
     ])
+  })
+
+  it('lists a read inside {@const}, {@html} and a {@render} argument', async () => {
+    const src = `<script>
+  import { s } from './store.js'
+  let on = true
+</script>
+{#snippet row(x, y)}<i>{x}{y}</i>{/snippet}
+{#if on}{@const { a, b = 1 } = s.pair}{@const t = s.type}<p>{a}{b}{t}</p>{/if}
+<div>{@html s.body}</div>
+{@render row(s.first, s.second)}`
+    expect((await reads(src)).map((r) => r.path)).toEqual(['s.pair', 's.type', 's.body', 's.first', 's.second'])
   })
 
   it('counts a handler dep as a watch, so a covered read is neither listed nor warned', async () => {

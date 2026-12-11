@@ -6928,14 +6928,12 @@ export function constScope(ctx) {
 }
 
 /**
- * `{@const name = expr}` or `{@const { a, b } = expr}`, read once for every
- * target: `{ names, value, code, lines }` with `lines` the statements that
- * declare it, or `{ error }`. A value that reads reactive state is a memo, and
- * each name it binds is then read through the memo; a value that reads none
- * is a plain `const`, and its names shadow an outer accessor as themselves.
- * Either way the names stay registered until the open `constScope` closes.
+ * `{@const name = expr}` or `{@const { a, b } = expr}`, taken apart: the names
+ * it binds, the value's source and, for a pattern, its own source; or
+ * `{ error }`. One owner for the declaration and for whoever lists what a
+ * template reads.
  */
-export function constDeclaration(ctx, tagValue) {
+function parseConstTag(tagValue) {
   const constExpr = tagValue.slice('@const '.length).trim()
   const eqIdx = constExpr.indexOf('=')
   // A pattern is split by the parser: its own defaults hold `=`, so the
@@ -6956,8 +6954,24 @@ export function constDeclaration(ctx, tagValue) {
   if (eqIdx === -1 || (!pattern && /^[[{]/.test(constExpr))) {
     return { error: '{@const}: expected assignment form: {@const name = expr}' }
   }
-  const names = pattern ? pattern.names : [constExpr.slice(0, eqIdx).trim()]
-  const value = pattern ? pattern.value : constExpr.slice(eqIdx + 1).trim()
+  return {
+    pattern,
+    names: pattern ? pattern.names : [constExpr.slice(0, eqIdx).trim()],
+    value: pattern ? pattern.value : constExpr.slice(eqIdx + 1).trim(),
+  }
+}
+
+/**
+ * `{@const name = expr}` or `{@const { a, b } = expr}`, read once for every
+ * target: `{ names, value, code, lines }` with `lines` the statements that
+ * declare it, or `{ error }`. A value that reads reactive state is a memo, and
+ * each name it binds is then read through the memo; a value that reads none
+ * is a plain `const`, and its names shadow an outer accessor as themselves.
+ * Either way the names stay registered until the open `constScope` closes.
+ */
+export function constDeclaration(ctx, tagValue) {
+  const { error, pattern, names, value } = parseConstTag(tagValue)
+  if (error) return { error }
   const verdict = {}
   const code = ctx.accessors ? templateRead(ctx, value, verdict) : value
   const memo = (ruledLive(verdict) ?? code !== value) ? `$$_const_${names.join('_')}` : null
@@ -9011,6 +9025,19 @@ function _domUsesClass(body) {
 // can't tell a signal from a constant.
 
 /**
+ * What a `{@…}` tag reads, as expression sources: a `{@const}`'s value, an
+ * `{@html}`'s expression and each argument a `{@render}` passes. An import
+ * read in one of these and nowhere else in the file is otherwise given no
+ * proxy, and no path read in one is hinted (`FJS-4792`).
+ */
+function _tagExpressions(tag) {
+  if (tag.startsWith('@const '))  return [parseConstTag(tag).value].filter(Boolean)
+  if (tag.startsWith('@html '))   return [tag.slice('@html '.length).trim()].filter(Boolean)
+  if (tag.startsWith('@render ')) return parseRenderTag(tag).args.map((a) => a.replace(/^\s*\.\.\./, '').trim()).filter(Boolean)
+  return []
+}
+
+/**
  * Pull expression source strings out of the template AST. `headers: false`
  * leaves out block headers (`#if`, `#each`, `#key`, `#await`): each is read
  * inside the block's own effect and is never hoisted.
@@ -9027,6 +9054,7 @@ function _collectTemplateExpressions(body, out = [], headers = true) {
         if (inner && !/^[#/:@]/.test(inner)) out.push(inner)
       }
     }
+    if (node.type === 'systag' && typeof node.value === 'string') out.push(..._tagExpressions(node.value))
 
     for (const attr of Array.isArray(node.attributes) ? node.attributes : []) {
       if (!attr || attr.type !== 'exp' || typeof attr.value !== 'string') continue
