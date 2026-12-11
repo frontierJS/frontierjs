@@ -9096,11 +9096,16 @@ function _valueReads(exprSrc) {
       depth = i
     }
 
-    // If the member expression we ended on is itself being called —
-    // `{cfg.fmt('x')}` — this is a method invocation, not a value read.
+    // If the member expression we ended on is itself being called, its last
+    // name is the method and the read is what it is called on:
+    // `page.pathname.startsWith('/x')` reads `page.pathname`. A method on the
+    // root itself, `cfg.fmt('x')`, reads no path.
     if (depth >= 0) {
       const outer = chain[depth - 1]
-      if (outer?.parent?.type === 'CallExpression' && outer.key === 'callee') return null
+      if (outer?.parent?.type === 'CallExpression' && outer.key === 'callee') {
+        const on = path.slice(0, path.lastIndexOf('.'))
+        return on === idNode.name ? null : on
+      }
     }
     return path
   }

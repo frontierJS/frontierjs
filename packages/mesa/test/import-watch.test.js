@@ -156,6 +156,20 @@ describe('imported reads nothing here watches', () => {
       expect(paths.join(' ')).not.toContain(not)
   })
 
+  // `page.pathname.startsWith('/x')` reads `page.pathname`; dropping the path
+  // with its method let a needed watch be deleted with nothing said (`FJS-4792`).
+  it('lists what a method is called on, and nothing for a method on the import itself', async () => {
+    const src = `<script>
+  import { s } from './store.js'
+  const short = s.name.slice(0, 3)
+</script>
+<p>{s.path.startsWith('/a') ? 1 : 2} {s.fmt('x')} {short}</p>`
+    expect(await reads(src)).toEqual([
+      { path: 's.path', where: 'template',    from: './store.js', watchedHere: false },
+      { path: 's.name', where: 'const short', from: './store.js', watchedHere: false },
+    ])
+  })
+
   it('counts a handler dep as a watch, so a covered read is neither listed nor warned', async () => {
     const src = `<script>
   import { s } from './store.js'

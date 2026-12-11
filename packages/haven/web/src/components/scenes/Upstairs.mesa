@@ -170,7 +170,7 @@ iiiiiiiii
   // refused at mount.
   const NOTES_AT = { x: STAGE.x, y: 14 }
   const CHANDELIER = { x: 43, y: 14 }
-  const ring = {
+  var ring = {
     x0: CHANDELIER.x - 1, x1: CHANDELIER.x + Math.max(...chandelier.cells.map((c) => c.dx)) + 1,
     y0: CHANDELIER.y,     y1: CHANDELIER.y + Math.max(...chandelier.cells.map((c) => c.dy)),
   }
