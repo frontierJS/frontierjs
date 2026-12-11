@@ -13,6 +13,11 @@
   // The page shows the words as they are typed, wherever the same stamp drew
   // the same words (a menu link in the header and the footer); words with
   // markup wait for the preview to rebuild (`FJS-D1399`).
+  //
+  // In a component (`isCode`) an element often holds a child beside its words
+  // (`<h3><span>02</span>Tell us about your home</h3>`); the words sent and
+  // swapped are then its one text node's, which is what the file's line holds
+  // between its tags. A refusal goes to `onform`, which offers the code.
   import { clientFor } from './handoff.js'
   import { hideWords, liveWords, plainSwap, words } from './live.js'
   import { LOC } from './pick.js'
@@ -24,14 +29,19 @@
   export let el
   export let onclose
   export let onform
+  /** Whether `path` is a component the server lists as code. */
+  export let isCode = false
 
-  const old  = words(el.textContent)
+  const own  = isCode && el.children.length ? [...el.childNodes].filter((n) => n.nodeType === 3 && words(n.textContent)) : []
+  const old  = own.length === 1 ? words(own[0].textContent) : words(el.textContent)
   const loc  = el.getAttribute(LOC)
   const r    = el.getBoundingClientRect()
   const live = liveWords()
   let box
   let busy = false
   let over = false
+  // What the last show left waiting for the rebuild, handed up with the save.
+  let waiting = 0
 
   // The textarea's words land exactly on the page's, whose own are hidden
   // under it: two copies a pixel apart read as one blurred line.
@@ -60,7 +70,7 @@
   function typed() {
     grow()
     const next = words(box.value)
-    live.show(next && next !== old ? [{ loc, old, next, plain: plainSwap(old, next) }] : [])
+    waiting = live.show(next && next !== old ? [{ loc, old, next, plain: plainSwap(old, next) }] : [])
   }
 
   function done(result) {
@@ -79,7 +89,7 @@
       const saved = await clientFor(site, key).service('drafts').invoke('save', null, {
         appId: site.appId, draft: site.draft, path, text: { line, old, next },
       })
-      done({ saved: next, commit: saved.changed ? saved.commit : null })
+      done({ saved: next, commit: saved.changed ? saved.commit : null, waiting })
     } catch (err) {
       over = true
       live.restore()

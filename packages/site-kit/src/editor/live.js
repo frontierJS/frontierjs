@@ -2,7 +2,8 @@
 //
 // Words only: the preview carries no compiler, so an element changes only when
 // the new words render as plain text the way the old ones did, and only an
-// element that already shows the old words. Anything else waits for the preview
+// element that already shows the old words, as its whole text or as its one
+// text node beside child elements. Anything else waits for the preview
 // to rebuild, and is counted as waiting so the editor can say so rather than
 // show a guess.
 
@@ -39,13 +40,28 @@ export function hideWords(el, on) {
 
 const quoted = (v) => v.replace(/["\\]/g, '\\$&')
 
+/**
+ * Where an element shows `old` as words a swap may replace: the element itself
+ * when it is a leaf showing them, or, when it holds child elements, its one
+ * direct text node showing them (`<h3><span>02</span>Tell us</h3>`), so the
+ * children stay. Null when no text node, or more than one, shows them.
+ * @param {Element} el
+ * @param {string} old
+ * @returns {Element | Text | null}
+ */
+export function wordsIn(el, old) {
+  if (!el.children.length) return words(el.textContent) === old ? el : null
+  const own = [...el.childNodes].filter((n) => n.nodeType === 3 && words(n.textContent) === old)
+  return own.length === 1 ? own[0] : null
+}
+
 // The leaves a change is shown in: stamped by `loc` exactly, or at `path:line`,
 // and showing the old words now. The preview is the draft as of its last
 // build, so a line a save has since moved still lands when one element in the
 // file shows those words.
 function leaves({ loc, path, line, old }) {
   const all = (sel) => [...document.querySelectorAll(sel)]
-    .filter((el) => !el.children.length && !el.closest(OURS) && words(el.textContent) === old)
+    .filter((el) => !el.closest(OURS)).map((el) => wordsIn(el, old)).filter(Boolean)
   if (loc) return all(`[${LOC}="${quoted(loc)}"]`)
   const at = all(`[${LOC}^="${quoted(`${path}:${line}:`)}"]`)
   if (at.length) return at
@@ -61,6 +77,7 @@ function leaves({ loc, path, line, old }) {
 export function liveWords() {
   const was = new Map()
   const restore = () => {
+    // An element or a text node: either takes its words back the same way.
     for (const [el, text] of was) el.textContent = text
     was.clear()
   }

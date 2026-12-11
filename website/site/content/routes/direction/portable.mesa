@@ -37,7 +37,7 @@ render: static
       <dt>Code</dt>
       <dd>A container image on a server, or a folder with the runtime inside it on a person's machine.</dd>
       <dt>Settings</dt>
-      <dd>A blueprint file: the image, the environment, the volume and the values someone is asked for. Secrets are never written into it.</dd>
+      <dd>A blueprint file: the images, the environment, the volumes and the values someone is asked for. Secrets are never written into it.</dd>
       <dt>Data</dt>
       <dd>A backup archive of the app's SQLite databases, or a bare <code>.db</code> file.</dd>
     </dl>
@@ -56,7 +56,7 @@ render: static
           <p>On export, secret values are left blank, and a generated password is written as the rule that makes it rather than the password itself. On import, the file is checked against a stated subset of compose. Anything that reaches the host, like <code>docker.sock</code>, <code>privileged</code> or host networking, is refused by name. An unknown key is refused too, never quietly dropped.</p>
           <p>The data follows as an archive, or as a bare <code>.db</code> that Basecamp wraps into one, restored onto the new machine with the app stopped. An address the app names for itself, <code>$&#123;BLUEPRINT_URL&#125;</code> or <code>$&#123;BLUEPRINT_HOST&#125;</code>, is filled at each release from wherever the app now answers.</p>
           <dl class="carry">
-            <dt>Today</dt><dd>Download blueprint on an App, Import file on the catalog, and archive restore all work for an app with one service and one volume. Several volumes, several services, and converters from the three catalogs are being built.</dd>
+            <dt>Today</dt><dd>Download blueprint on an App, Import file on the catalog, and archive restore all work. An app can carry several volumes, and several services that run together on one machine and reach each other by name. A converter turns CapRover, Coolify and Dokploy templates into blueprint files, about three in four of each catalog. All of it is proven against a local Outpost. None of it has run on a real server yet.</dd>
             <dt>Closest</dt><dd>Coolify and Dokploy templates, CapRover one-click apps, and compose itself</dd>
           </dl>
         </div>

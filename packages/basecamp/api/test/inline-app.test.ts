@@ -108,7 +108,8 @@ describe('what a source may be', () => {
     const files = [{ path: 'index.html', content: PAGE }]
     expect(parseAppSource({ kind: 'inline', files, surface: 'widgets' })).toEqual({ kind: 'inline', files, surface: 'widgets' })
     expect(parseAppSource({ kind: 'inline', files })).toEqual({ kind: 'inline', files })
-    expect(() => parseAppSource({ kind: 'inline', files, surface: 'site' })).toThrow(/source\.surface must be one of web, widgets/)
+    expect(parseAppSource({ kind: 'inline', files, surface: 'site' })).toEqual({ kind: 'inline', files, surface: 'site' })
+    expect(() => parseAppSource({ kind: 'inline', files, surface: 'desktop' })).toThrow(/source\.surface must be one of web, widgets, site/)
     expect(appSurface({ kind: 'inline', files })).toBe('web')
     expect(appSurface({ kind: 'inline', files, surface: 'widgets' })).toBe('widgets')
     expect(appSurface(null)).toBe('web')

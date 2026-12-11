@@ -21,6 +21,10 @@
   // A photo is swapped with an upload and its words are required
   // (`FJS-D1406`–`FJS-D1408`): shrunk here, re-encoded by basecamp, and saved
   // with its key's line as one commit through `drafts.photo`.
+  //
+  // A component (`read` answers `kind: 'code'`, only from a server that lists
+  // components) is the whole file in one monospace box and saved whole, with
+  // a mark saying a mistake there can stop the preview building.
   import { clientFor } from './handoff.js'
   import { changedBlocks, liveWords, plainSwap, words } from './live.js'
   import { shrink } from './photo.js'
@@ -32,8 +36,10 @@
   export let line = null
   export let why = null
   export let onclose
-  /** Called with the commit of each save that changed the draft, so the bar can say when the preview has it. */
+  /** Called with the commit of each save that changed the draft and what it left waiting (`{ waiting, unshown }`), so the bar can say when the preview has it and reload only when the page lacks some of it. */
   export let onsaved = null
+  /** Called with whether the form holds unsaved input, so the editor never reloads under it. */
+  export let ondirty = null
 
   let form    = null
   let body    = ''
@@ -46,8 +52,11 @@
   let text
   let card
 
+  const CODE_NOTE = 'This file is code. It draws this part of your website. A mistake here can stop the preview from building; your live website only changes when you publish.'
+
   const live = liveWords()
   $.onDestroy(() => {
+    ondirty?.(false)
     live.restore()
     for (const p of Object.values(photos)) if (p.url) URL.revokeObjectURL(p.url)
   })
@@ -66,6 +75,7 @@
       body = form.body
       values = {}
       await $.tick()
+      if (form.kind === 'code') return select && line != null && toLine(line)
       const at = select && line != null ? blockAt(form.body, line - form.bodyLine) : null
       // A stamp above the body names a value: its key's input, when the form has one.
       const key = select && !at ? form.keys.find((k) => k.field && k.line === line) : null
@@ -74,6 +84,27 @@
     } catch (err) {
       error = err.message
     }
+  }
+
+  // A component opens at the clicked line: selected, and scrolled to a few lines below the top.
+  function toLine(n) {
+    const lines = form.body.split('\n')
+    if (!text || n < 1 || n > lines.length) return
+    let start = 0
+    for (let i = 0; i < n - 1; i++) start += lines[i].length + 1
+    text.focus()
+    text.setSelectionRange(start, start + lines[n - 1].length)
+    const lh = parseFloat(getComputedStyle(text).lineHeight)
+    if (lh) text.scrollTop = Math.max(0, (n - 4) * lh)
+  }
+
+  // Tab indents in code rather than leaving the box; Escape still closes the form.
+  function codeKey(e) {
+    if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
+    e.preventDefault()
+    text.setRangeText('  ', text.selectionStart, text.selectionEnd, 'end')
+    body = text.value
+    shown()
   }
 
   function setValue(k, v) { values = { ...values, [k]: v }; shown() }
@@ -90,6 +121,8 @@
 
   $: changedKeys = form ? form.keys.filter((k) => k.field && k.key in values && values[k.key] !== k.value).map((k) => k.key) : []
   $: dirty = !!form && (body !== form.body || changedKeys.length > 0)
+  $: dirty, () => ondirty?.(dirty)
+  $: isCode = form?.kind === 'code'
   // The innermost entry the clicked line falls in, which the list marks.
   $: here = form && line != null ? form.entries.filter((e) => e.line <= line && line <= e.end).pop() : null
 
@@ -107,7 +140,7 @@
         : act === 'remove' && !entry ? `Removed ${path} from ${site.draft}.`
         : done.copy ? `Copied as ${done.copy} on ${site.draft}.`
         : `${act === 'copy' ? `Copied ${what}` : act === 'remove' ? `Removed ${what}` : `Moved ${what} ${act}`} on ${site.draft}.`
-      if (done.changed) onsaved?.(done.commit)
+      if (done.changed) onsaved?.(done.commit, { unshown: true })
       if (act === 'remove' && !entry) form = null
       else await load(false)
     } catch (err) {
@@ -141,7 +174,7 @@
       notice = !done.changed ? 'Nothing had changed'
         : done.photo ? `Saved ${done.photo} as ${k.key} on ${site.draft}.`
         : `Saved the words for ${k.key} on ${site.draft}.`
-      if (done.changed) onsaved?.(done.commit)
+      if (done.changed) onsaved?.(done.commit, { unshown: true })
       if (p.url) URL.revokeObjectURL(p.url)
       const { [k.key]: _, ...rest } = photos
       photos = rest
@@ -154,6 +187,8 @@
 
   async function save() {
     busy = true; error = null; notice = null
+    // What the page could not show of these words, read before the reload below clears it.
+    const left = { waiting, unshown: isCode }
     try {
       const sent = { ...args(), blob: form.blob }
       if (body !== form.body) sent.body = body
@@ -162,7 +197,7 @@
       live.keep()
       await load(false)
       notice = saved.changed ? `Saved to ${site.draft}.` : 'Nothing had changed'
-      if (saved.changed) onsaved?.(saved.commit)
+      if (saved.changed) onsaved?.(saved.commit, left)
     } catch (err) {
       error = err.message
     }
@@ -175,7 +210,16 @@
 
 <article bind:this={card} class="card glass theme-basecamp fjs-editor-field" data-fjs-editor-ui aria-label={`Editing ${path}`}>
   <div class="surface-header">
-    <strong>{path}</strong>
+    <span class="fjs-field-title">
+      <strong>{path}</strong>
+      {#if isCode}
+        <span class="fjs-code-info" id="fjs-code-info" tabindex="0" role="img" aria-label={CODE_NOTE} title={CODE_NOTE}>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" />
+          </svg>
+        </span>
+      {/if}
+    </span>
     <button class="btn ghost" aria-label="Close" onclick={() => onclose?.()}>Close</button>
   </div>
   <div class="surface-body stack">
@@ -235,10 +279,18 @@
           {/each}
         </ul>
       {/if}
-      <div class="field-group">
-        <label for="fjs-body">Text</label>
-        <textarea id="fjs-body" rows="14" bind:this={text} value={body} oninput={(e) => { body = e.target.value; shown() }}></textarea>
-      </div>
+      {#if isCode}
+        <div class="field-group">
+          <label for="fjs-body">Code</label>
+          <textarea id="fjs-body" class="fjs-code" rows="20" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off"
+                    bind:this={text} value={body} onkeydown={codeKey} oninput={(e) => { body = e.target.value; shown() }}></textarea>
+        </div>
+      {:else}
+        <div class="field-group">
+          <label for="fjs-body">Text</label>
+          <textarea id="fjs-body" rows="14" bind:this={text} value={body} oninput={(e) => { body = e.target.value; shown() }}></textarea>
+        </div>
+      {/if}
     {/if}
   </div>
   <div class="surface-footer">
@@ -274,6 +326,24 @@
     align-items: center;
     justify-content: space-between;
   }
+  .fjs-field-title {
+    display: flex;
+    gap: 0.35rem;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .fjs-code-info {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--color-muted);
+    cursor: help;
+  }
+  .fjs-code-info:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+    border-radius: var(--pill-radius);
+  }
   .fjs-arrange {
     display: flex;
     gap: 0.25rem;
@@ -307,5 +377,12 @@
     color: var(--ink);
     line-height: 1.5;
     font-family: var(--font-mono, monospace);
+  }
+  /* Code keeps its lines: long ones scroll sideways rather than wrap. */
+  textarea.fjs-code {
+    white-space: pre;
+    overflow-x: auto;
+    resize: vertical;
+    tab-size: 2;
   }
 </style>

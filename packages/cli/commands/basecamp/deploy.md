@@ -1,6 +1,6 @@
 ---
 title: basecamp:deploy
-description: Build the app here — its image, or web/ for a static App — hand it to the machines Basecamp runs the app on, and release that digest
+description: Build the app here — its image, or web/, site/ or widgets/ for a static App — hand it to the machines Basecamp runs the app on, and release that digest
 examples:
   - fli basecamp:deploy --app <app-id>
   - fli basecamp:deploy --dry
@@ -23,7 +23,7 @@ flags:
     defaultValue: ''
   dist:
     type: string
-    description: "A static App's files, already built: this folder is sent as it is, with index.html at its root, and web/ is not built"
+    description: "A static App's files, already built: this folder is sent as it is, with index.html at its root, and the App's surface is not built"
     defaultValue: ''
   force:
     type: boolean
@@ -96,6 +96,9 @@ into `web/dist`, resolving its dependencies through the checkout's
 `node_modules`, with `FRONTIER_PUBLIC_BUILD` set to the commit (`FJS-D1969`) and no API
 origin, since the Domain routes the API back (`FJS-D1547`); where the app has a
 widgets App the build bakes `FRONTIER_PUBLIC_WIDGETS_URL` with its hostname.
+`site/` is built the same way, with `fli site:build`'s command (`--env-file`
+the root `.env`, which a staged tree holds only when it is committed), so the
+prerender writes every page into that directory.
 `widgets/` is built with `sierra widgets` in the staged tree, and bakes
 `FRONTIER_PUBLIC_API_URL` with web's hostname, because a widget runs on a
 stranger's page and has no origin of its own to call; it is built into a folder
@@ -152,7 +155,9 @@ app. A slug never changes, so the static App's is `app`, or `web` where this
 one already holds `app`. The
 Domain goes on that App with the API's prefixes and `/ws` routed back here —
 `fli deploy`'s shape, `FJS-D1040`'s rows (`FJS-D1547`); an app without one
-gets the Domain itself. A Domain on the static App missing a route back is a
+gets the Domain itself. An app with `site/` and no `web/` gets the same static
+App for `site/` (`source.surface: 'site'`), its prerendered pages the front
+door; with both, `web/` is the app and `site/` is released on its own. A Domain on the static App missing a route back is a
 finding whose fix is the route (`FJS-3529`). On an App no release of which
 has succeeded, a finding the plan fixes is printed only as a line of the plan,
 headed *New deployment*, and the preflight's Errors and Warnings keep what the
@@ -336,7 +341,7 @@ function planLines(plan, app, servers) {
   if (settings.length) lines.push(`App '${app.name}': ${settings.join(', ')}`)
   if (plan.variables.length)
     lines.push(`Variables: ${plan.variables.map(v => v.generate ? `${v.key} (a generated secret)` : `${v.key}=${v.value}`).join(', ')}`)
-  if (plan.web) lines.push(`Static App '${WEB_NAME}' for web/${servers.length ? `, placed on ${servers.join(', ')}` : ''}`)
+  if (plan.web) lines.push(`Static App '${WEB_NAME}' for ${plan.front}/${servers.length ? `, placed on ${servers.join(', ')}` : ''}`)
   if (plan.domain)
     lines.push(`Domain ${plan.domain.hostname} on '${plan.domain.on === 'web' ? WEB_NAME : apiName}'` +
       (plan.domain.routes.length ? `, ${plan.domain.routes.join(' and ')} → '${apiName}'` : ''))
@@ -356,7 +361,7 @@ async function applyPlan({ origin, key, app, plan }) {
       environmentId: app.environmentId, appId: app.id, key: v.key, isSecret: !!v.isSecret,
       value: v.generate === 'hex32' ? randomBytes(32).toString('hex') : v.value,
     } })
-  const web     = plan.web ? await makeStatic({ origin, key, app, name: WEB_NAME, altSlug: 'web', surface: 'web' }) : null
+  const web     = plan.web ? await makeStatic({ origin, key, app, name: WEB_NAME, altSlug: plan.front, surface: plan.front }) : null
   const widgets = plan.widgets ? await makeStatic({ origin, key, app, name: WIDGETS_NAME, altSlug: 'widgets-static', surface: 'widgets' }) : null
   if (plan.domain) {
     const owner  = plan.domain.on === 'web' ? (web ?? { id: plan.domain.webId }) : app
@@ -418,7 +423,8 @@ async function staticHostnames({ origin, key, app }) {
     const front = siblings.find(s => s.source?.kind === 'inline' && surfaceOf(s) === surface)
     return domains.find(d => front && d.appId === front.id)?.hostname ?? null
   }
-  return { web: hostOf('web'), widgets: hostOf('widgets') }
+  // In an app with no web/, site/'s static App is the front door (`frontSurface`).
+  return { web: hostOf('web') ?? hostOf('site'), widgets: hostOf('widgets') }
 }
 
 /** The origins one surface's bundle bakes (`FJS-D1969`): web/ the widget
@@ -436,16 +442,19 @@ async function bundleOrigins({ surface, origin, key, app, root }) {
   return { widgetsOrigin: widgets ? originOf(widgets, 'the widgets hostname') : null }
 }
 
-/** web/ built with vite into `out`. The API is reached through this App's own
- *  Domain (`FJS-D1547`), so no API origin is passed (`FJS-D1969`). */
-async function buildWeb({ $, staged, tree, config, out, origins, log }) {
+/** web/ or site/ built with vite into `out`. The API is reached through this
+ *  App's own Domain (`FJS-D1547`), so no API origin is passed (`FJS-D1969`).
+ *  site/'s prerender runs each `load()` against the app's Litestone client,
+ *  which reads the root `.env` (`fli site:build`'s command); a staged tree
+ *  holds only a committed one, and bun skips a missing file. */
+async function buildVite({ $, surface, staged, tree, config, out, origins, log }) {
   const { join, relative } = await import('path')
-  const stagedWeb = join(staged.dir, 'web')
-  log.info(bundleEnvLine(bundleEnvKeys(stagedWeb)))
-  log.info(`Building ${stagedWeb} at ${staged.short}...`)
+  const stagedTree = join(staged.dir, surface)
+  log.info(bundleEnvLine(bundleEnvKeys(stagedTree), surface))
+  log.info(`Building ${stagedTree} at ${staged.short}...`)
   $.exec({
-    command: 'bun --bun vite build', cwd: stagedWeb,
-    args: ['-c', join(stagedWeb, relative(tree, config)), '--outDir', out, '--emptyOutDir'],
+    command: surface === 'site' ? 'bun --bun --env-file=../.env vite build' : 'bun --bun vite build', cwd: stagedTree,
+    args: ['-c', join(stagedTree, relative(tree, config)), '--outDir', out, '--emptyOutDir'],
     env: { ...process.env, NODE_ENV: 'production', ...webBuildEnv({ commit: staged.sha, widgetsOrigin: origins.widgetsOrigin }) },
   })
   return out
@@ -490,7 +499,7 @@ const VITE_CONFIGS = ['config/vite.config.js', 'config/vite.config.ts', 'vite.co
 async function linkNodeModules(root, dir) {
   const { existsSync, symlinkSync } = await import('fs')
   const { join } = await import('path')
-  for (const rel of ['node_modules', 'web/node_modules', 'widgets/node_modules']) {
+  for (const rel of ['node_modules', 'web/node_modules', 'widgets/node_modules', 'site/node_modules']) {
     const from = join(root, rel)
     if (existsSync(from)) symlinkSync(from, join(dir, rel))
   }
@@ -553,17 +562,19 @@ let release, named
 if (inline) {
   // ─── A static App: its files ───────────────────────────────────────────────
   // Each static App builds its own surface (`widgets-deploy`): the row's
-  // source says which, and a row without one is web/'s.
+  // source says which, and a row without one is web/'s. web/ and site/ are
+  // vite builds; widgets/ is `sierra widgets`.
   const surface = surfaceOf(app)
   const tree    = join(root, surface)
-  const config  = flag.dist || surface !== 'web' ? null : VITE_CONFIGS.map(c => join(tree, c)).find(existsSync)
+  const vite    = surface !== 'widgets'
+  const config  = flag.dist || !vite ? null : VITE_CONFIGS.map(c => join(tree, c)).find(existsSync)
   if (!flag.dist && !existsSync(tree))
     throw new Error(`App '${app.name}' releases ${surface}/, and ${tree} does not exist — pass --dist with a folder already built`)
-  if (!flag.dist && surface === 'web' && !config)
+  if (!flag.dist && vite && !config)
     throw new Error(`${tree} has no vite config (looked for ${VITE_CONFIGS.join(', ')}) — pass --dist with a folder already built`)
 
   if (flag.dry) {
-    log.dry(flag.dist ? `Would send ${resolve(flag.dist)} as it is` : surface === 'web' ? `Would build ${tree} with ${config}` : `Would build ${tree} with sierra widgets`)
+    log.dry(flag.dist ? `Would send ${resolve(flag.dist)} as it is` : vite ? `Would build ${tree} with ${config}` : `Would build ${tree} with sierra widgets`)
     log.dry(`Would publish the files to App '${app.name}' on ${origin} and release their digest`)
     return
   }
@@ -579,8 +590,8 @@ if (inline) {
       // committed ones.
       await linkNodeModules(root, staged.dir)
       const origins = await bundleOrigins({ surface, origin, key, app, root })
-      built = surface === 'web'
-        ? await buildWeb({ $, staged, tree, config, out, origins, log })
+      built = vite
+        ? await buildVite({ $, surface, staged, tree, config, out, origins, log })
         : await buildWidgets({ $, staged, out, origins, log })
     }
     const files = await filesUnder(built ?? resolve(flag.dist))

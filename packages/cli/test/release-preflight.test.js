@@ -336,6 +336,42 @@ describe('the plan a never-released App yields (FJS-3525)', () => {
   })
 })
 
+describe('site/ fronts the hostname in an app with no web/ (halofall)', () => {
+  // db/ + api/ + site/: the prerendered site is the front door, as web/ is.
+  const SITE = { id: 's1', name: 'app', source: { kind: 'inline', surface: 'site' }, domains: [{ id: 'd1', hostname: 'orlune.example.com' }] }
+
+  test('the plan makes a static App for site/, puts the Domain on it and routes /api and /ws back', () => {
+    const found = run({ surfaces: ['site'] })
+    expect(found.find(f => f.rule === 'surface-unreleased').fix).toEqual({ web: true, front: 'site' })
+    const plan = releasePlan(found, { hostname: 'orlune.example.com', prefixes: ['/api', '/ws'] })
+    expect(plan.web).toBe(true)
+    expect(plan.front).toBe('site')
+    expect(plan.domain).toEqual({ hostname: 'orlune.example.com', on: 'web', routes: ['/api', '/ws'] })
+  })
+
+  test("site/'s static App answers site/, and a web/ App does not", () => {
+    const open = (siblings) => run({ surfaces: ['site'], siblings }).some(f => f.rule === 'surface-unreleased')
+    expect(open([SITE])).toBe(false)
+    expect(open([{ ...SITE, source: { kind: 'inline' } }])).toBe(true)
+  })
+
+  test("site/'s Domain with no route back is a route-missing finding, and a site/ App with no Domain takes it", () => {
+    const half = (over) => run({ app: { ...SETTLED, domains: [], fronts: [SITE] }, variables: ANSWERED, surfaces: ['site'], siblings: [SITE], routes: [], prefixes: ['/api', '/ws'], ...over })
+    expect(half().find(f => f.rule === 'route-missing').fix).toEqual({ routes: [{ domainId: 'd1', hostname: 'orlune.example.com', prefixes: ['/api', '/ws'] }] })
+    const plan = releasePlan(half({ app: { ...SETTLED, domains: [], fronts: [] }, siblings: [{ ...SITE, domains: [] }] }), { hostname: 'orlune.example.com' })
+    expect(plan.web).toBe(false)
+    expect(plan.domain).toEqual({ hostname: 'orlune.example.com', on: 'web', webId: 's1', routes: ['/api', '/ws'] })
+  })
+
+  test('with web/ beside it, web/ is the front door and site/ is released on its own, as before', () => {
+    const found = run({ surfaces: ['web', 'site'] })
+    const open  = found.filter(f => f.rule === 'surface-unreleased')
+    expect(open.find(f => f.title.startsWith('web/')).fix).toEqual({ web: true })
+    expect(open.find(f => f.title.startsWith('site/')).fix).toBeNull()
+    expect(releasePlan(found, { hostname: 'ela.example.com' }).front).toBe('web')
+  })
+})
+
 describe('a setup that stopped part way is finished by the next run (FJS-3529, FJS-D1599)', () => {
   // NELA after its first run failed at the first route: the App patched, its
   // Variables written, the static App and its Domain made, no route back.

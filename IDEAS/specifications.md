@@ -91,9 +91,12 @@ API → UI half of live data, then Resource (34), which the rest of the UI realm
 sits on. **Conformance from the seed (39) is the meta-entry rather than a
 rung**: it is how every rung gets its vectors.
 
-**The first write-up is Directives (14), and the next can come from off the
-spine.** Directives went first because one kit owns it and its semantics were
-already sharp: `IDEAS/spec-directives.md`. Provider (25) is the smallest entry,
+**Three write-ups stand: Directives (14), the result envelope (12), and the
+error contract (13) as a plan. The next can come from off the spine.**
+Directives went first because one kit owns it and its semantics were already
+sharp: `IDEAS/spec-directives.md`. The envelope followed because Directives'
+answers are its members (`IDEAS/spec-envelope.md`), and the error contract is
+ruled in part and unbuilt (`IDEAS/spec-errors.md`). Provider (25) is the smallest entry,
 with its tables already closed, and Queue (28) is the most novel, with no
 standard to profile. Nothing on the spine depends on either, so either can be
 written while the Model entries wait for the kernel.
@@ -226,6 +229,11 @@ OpenAPI has no field for: who may call, and what a call announces.
 
 #### 12. The result envelope
 
+*Written up: the long form is `IDEAS/spec-envelope.md`, and its cases are
+`packages/junction/test/fixtures/envelope-vectors.json`, read by junction on
+three wires and by sierra (`FJS-D2528`). They also pin the answer-level rules
+of entry 14: the count alone, the cursor path, a cursor not minted here.*
+
 **Would state:** `{ kind, object, data, errors, total, limit, offset }` plus the
 window edge (`endCursor`, `hasMore`). `kind` is the discriminant and is never
 inferred. A list keeps its envelope and a single record unwraps. One function
@@ -234,6 +242,12 @@ wraps and unwraps on both sides of the wire.
 **Neighbor:** JSON:API, and OData's collection responses.
 
 #### 13. The error contract
+
+*Ruled and planned, not built: `IDEAS/spec-errors.md` holds what an app
+answers today, the body as ruled and the plan. The body is a profile of RFC
+9457 (`FJS-D2536`); a field error is `{ pointer, detail }` and a query error
+`{ parameter, detail }`, a refused directive included (`FJS-D2534`,
+`FJS-D2537`); a write of many that wrote nothing is a 422 (`FJS-D2535`).*
 
 **Would state:** how a thrown value becomes a status (the precedence order), the
 error categories, `retryable` (a race to re-read versus a refusal to show), and

@@ -236,9 +236,25 @@ what they mean in any app.
   on the page before the save, words only (`FJS-D1399`): a leaf showing the old
   words of a changed block or value takes the new ones, and new words with
   markup wait for the rebuild; a raw-HTML line whose tags held is compared on
-  the one run of words that changed. After a save the bar polls `drafts.list`
+  the one run of words that changed, and lands in an element holding child
+  elements when exactly one of its direct text nodes shows the old words
+  (`wordsIn`: that node's text is replaced, the children stay). After a save the bar polls `drafts.list`
   until `live.js`'s `rebuildOf` says the preview has built that commit
-  (`FJS-4270`). The form also arranges lists, its entries and
+  (`FJS-4270`). Then, when that save left something waiting (`saveNeedsReload`:
+  `show`'s waiting count from Inline or the form, or a save nothing of which
+  showed: code saved whole, an arrangement, a photo), and when Ask's preview has
+  built past a change this page could not show all of, `reload.js` reloads the page once by itself if the
+  owner is idle (no unsaved form or inline edit, nothing typed in Ask, no ask
+  running), after a second saying so; otherwise the note or Reload button
+  stays. sessionStorage holds `fjs-editor:reloaded` (`<draft>@<commit>`, never
+  removed, so one reload per rebuilt commit) and `fjs-editor:restore` (whether
+  Ask was open and picking was on, removed by the first read).
+  A server whose `drafts.files` answers `code` (Mojo's components, `.mesa`
+  under `content/`) gets them as code: `Field.mesa` shows a `read` of
+  `kind: 'code'` as one unwrapped monospace box saved whole, with an info mark;
+  a refused click-to-edit on one offers "Open the code" at that line; the
+  palette and Ask's diff badge them. Basecamp answers no `code`, and none of
+  this shows there. The form also arranges lists, its entries and
   the file's place in its collection, through `drafts.arrange`, held still
   while words are unsaved. A photo key is a picker and its words, not a text
   box: `photo.js` shrinks the file to 2560 px before `drafts.photo`, which
@@ -291,6 +307,9 @@ what they mean in any app.
   bare, lists a collection and reads a nested menu, through the prerender,
   and ships a preset's `public/` beneath the site's, and serves
   `content/settings/_redirects` beside a route's `redirect:` through serveSite.
+- `test/editor.mjs` — the editor's `.mesa` files compile, `live.js` swaps on a
+  happy-dom page (words beside a child element, two matches waiting), and
+  `reload.js`'s idle and once-per-commit rules. `bun`, for happy-dom.
 - `test/dialect.mjs` — the dialect through Mesa's `compileMd`, and the check
   called by hand. `test/words-build.mjs` runs `site-kit build` on a site it
   writes under `test/`, which is the only proof Sierra calls the check.

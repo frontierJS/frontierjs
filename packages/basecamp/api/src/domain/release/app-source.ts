@@ -33,9 +33,9 @@ export type AppSourceKind = 'git' | 'image' | 'inline'
 /** The app surface a static App's release builds (`FJS-D2032`). A slug is a
  *  label any App may take, so the tree a release builds is stated, never read
  *  off the name: a renamed App would otherwise get the wrong tree, silently. */
-export type AppSurface = 'web' | 'widgets'
+export type AppSurface = 'web' | 'widgets' | 'site'
 
-export const SURFACES: AppSurface[] = ['web', 'widgets']
+export const SURFACES: AppSurface[] = ['web', 'widgets', 'site']
 
 export interface InlineFile {
   path:    string

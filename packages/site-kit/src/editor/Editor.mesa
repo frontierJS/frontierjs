@@ -22,8 +22,9 @@
   import { createSearch } from '../site/search.js'
   import { arrive, begin, clientFor, forget, held, onHeldChange } from './handoff.js'
   import { rebuildOf } from './live.js'
-  import { pagesOf } from './palette.js'
+  import { filesCount, pagesOf } from './palette.js'
   import { LOC, OURS, fieldFor, parseLoc, stampedFrom } from './pick.js'
+  import { REFRESH_MS, isIdle, planReload, saveNeedsReload, takeRestore } from './reload.js'
 
   export let site
   // The palette portals here: overlayHost() is the page's body, outside the
@@ -33,17 +34,32 @@
   const index = createSearch()
   const EDITING = 'data-fjs-editing'
 
+  // A sandboxed page may refuse sessionStorage; without it nothing reloads by itself.
+  const session = () => { try { return sessionStorage } catch { return null } }
+  // Back from an automatic reload: the editor as it was, read once (reload.js).
+  var back = takeRestore(session(), site.draft)
+
   let who   = held()
   let error = null
   let busy  = false
   let files = null
-  let picking = true
+  // The files the server lists as components (code), a subset of `files`; null
+  // from a server that lists none, which then reads exactly as before.
+  let code  = null
+  let picking = back?.picking ?? true
   let over    = null
   let box     = null
   let opened  = null
-  let notice  = null
-  let asking  = false
+  let notice  = back && !back.asking ? 'The preview has the change now.' : null
+  let asking  = !!(back?.asking && who)
   let palette = false
+  // Words a component drew that the server would not swap alone: its reason,
+  // and the one way on, the component opened as code at that line.
+  let refused = null
+  // Whether the person is mid-change, for the automatic reload (reload.js).
+  let fieldDirty = false
+  let askState   = { typed: '', running: false }
+  let refreshing = false
   // A pick on words a developer's file drew: a passing note, and the list of
   // files that may hold them only once the note is clicked. Opened at once, the
   // list covered half the page on every stray click.
@@ -53,13 +69,17 @@
   let rebuild = null
   let rebuildError = null
   var hasSave = null
+  // Whether a save being built left the page short of it, so its rebuild may reload the page.
+  let saveLeft = false
 
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform)
 
   async function check() {
     if (!who) return
     try {
-      files = (await clientFor(site, who.key).service('drafts').invoke('files', null, { appId: site.appId, draft: site.draft })).files
+      const got = await clientFor(site, who.key).service('drafts').invoke('files', null, { appId: site.appId, draft: site.draft })
+      files = got.files
+      code = Array.isArray(got.code) ? got.code : null
     } catch (err) {
       // 401 is a dead key and 404 a grant that is gone; anything else is the
       // draft's trouble, and the person stays signed in to see it fixed.
@@ -83,14 +103,16 @@
   }
 
   function signedOut() {
-    who = null; files = null; opened = null; over = null; box = null; asking = false; palette = false
-    rebuild = null; hasSave = null
+    who = null; files = null; code = null; opened = null; over = null; box = null; asking = false; palette = false
+    rebuild = null; hasSave = null; refused = null; saveLeft = false
   }
 
   // A refresh while the save builds shows the page without it, which reads as
   // a lost change, so the bar says when the preview serves it.
-  function watch(commit) {
+  function watch(commit, left) {
     if (!commit) return
+    // A save built with this one carries what an earlier one still waited for.
+    saveLeft = (rebuild === 'building' && saveLeft) || saveNeedsReload(left)
     hasSave = rebuildOf(commit)
     rebuild = 'building'; rebuildError = null
     rebuilding()
@@ -103,12 +125,36 @@
       const preview = drafts.find((d) => d.name === site.draft)?.preview ?? null
       rebuild = hasSave(preview)
       if (rebuild === 'failed') rebuildError = preview.error ?? 'its build failed'
+      if (rebuild === 'ready' && saveLeft) refresh(preview.built)
     } catch {
       // A missed look is retried on the next tick; the save itself stands.
     }
   }
 
   function signOut() { forget(); signedOut() }
+
+  const idle = () => isIdle({
+    unsaved: !!opened?.inline || (!!opened?.path && fieldDirty),
+    typed: asking ? askState.typed : '',
+    running: asking && askState.running,
+  })
+
+  // The preview has built `commit` and this page lacks some of it: reload once,
+  // by itself, while the person is idle, after a moment saying so. Mid-change,
+  // or for a commit already reloaded for, the button or note stays instead.
+  function refresh(commit) {
+    if (refreshing) return true
+    if (!idle() || !planReload(session(), { draft: site.draft, commit, asking, picking })) return false
+    refreshing = true
+    return true
+  }
+
+  function refreshNow() {
+    if (idle()) return location.reload()
+    // They started a change in that second: keep it, and the button.
+    refreshing = false
+    takeRestore(session(), site.draft)
+  }
 
   // The key is shared by every tab of the preview, so a sign-in or sign-out
   // in one reaches the rest.
@@ -139,6 +185,7 @@
     if (field?.template) return showDrawn(field)
     drawn = null
     notice = null
+    refused = null
     asking = false
     opened = field?.path ? { ...field, inline: el } : field
   }
@@ -160,12 +207,26 @@
   const fileName = (path) => path.split('/').pop()
 
   function inlineClosed(result) {
-    if (result?.saved) { notice = `Saved to ${site.draft}.`; watch(result.commit) }
+    if (result?.saved) { notice = `Saved to ${site.draft}.`; watch(result.commit, { waiting: result.waiting }) }
     opened = null
   }
 
+  const isCode = (path, code) => !!code?.includes(path)
+
   function toForm(why, typed) {
+    // A component's refusal is said as the server wrote it, with the code one click away.
+    if (why && isCode(opened.path, code)) {
+      refused = { path: opened.path, line: opened.line, why }
+      opened = null
+      return
+    }
     opened = { path: opened.path, line: opened.line, why: why && (typed ? `${why}. Your words: “${typed}”` : why) }
+  }
+
+  function openCode() {
+    opened = { path: refused.path, line: refused.line }
+    refused = null
+    asking = false
   }
 
   function leave() { over = null; box = null }
@@ -173,7 +234,8 @@
   // The menu's words name a page before a button's ("Contact Us", not "Get started").
   const rank = (a) => 2 * !!a.closest('nav, header') + !a.classList.contains('btn')
 
-  function commands(files, pickOn) {
+  function commands(files, pickOn, code) {
+    const badge = (f) => code?.includes(f) ? 'code' : undefined
     const links = [...document.querySelectorAll('a[href]')]
       .filter((a) => !a.closest(OURS) && a.origin === location.origin && !a.getAttribute('href').startsWith('#'))
       .sort((a, b) => rank(b) - rank(a))
@@ -186,16 +248,16 @@
       { id: 'ask', group: 'Action', label: 'Ask for a change', run: () => { asking = true; opened = null } },
       { id: 'pick', group: 'Action', label: pickOn ? 'Browse — let clicks follow links' : 'Pick — click words to edit them',
         run: () => { picking = !picking; leave() } },
-      ...pages.map((p) => ({ id: `edit:${p.file}`, group: 'Edit', label: p.label, hint: p.file.replace(/^content\//, ''),
+      ...pages.map((p) => ({ id: `edit:${p.file}`, group: 'Edit', label: p.label, hint: p.file.replace(/^content\//, ''), badge: badge(p.file),
                              run: () => { asking = false; opened = { path: p.file, line: null } } })),
-      ...files.filter((f) => !shown.has(f)).map((f) => ({ id: `edit:${f}`, group: 'Edit', label: f.replace(/^content\//, ''),
+      ...files.filter((f) => !shown.has(f)).map((f) => ({ id: `edit:${f}`, group: 'Edit', label: f.replace(/^content\//, ''), badge: badge(f),
                              run: () => { asking = false; opened = { path: f, line: null } } })),
       { id: 'basecamp', group: 'Action', label: 'Open in basecamp', run: () => location.assign(site.page) },
       { id: 'signout', group: 'Action', label: 'Sign out', run: signOut },
     ]
   }
 
-  const items = (files, pickOn) => commands(files, pickOn).map((c) => ({ id: c.id, group: c.group, label: c.label, sub: c.hint, action: c.run }))
+  const items = (files, pickOn, code) => commands(files, pickOn, code).map((c) => ({ id: c.id, group: c.group, label: c.label, sub: c.hint, badge: c.badge, action: c.run }))
   const results = (q) => index.results(q, (url) => location.assign(url))
 
   // The visitor's Search island hands its key and button to this palette while
@@ -208,7 +270,7 @@
     if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'k' && who && files?.length) {
       e.preventDefault()
       palette = !palette
-    } else if (e.key === 'Escape') { opened = null; asking = false; palette = false; drawn = null }
+    } else if (e.key === 'Escape') { opened = null; asking = false; palette = false; drawn = null; refused = null }
   }
 
   document.addEventListener('pointermove', hover, { capture: true, passive: true })
@@ -225,6 +287,7 @@
     unhear()
   })
   $.every(3000, rebuilding, { when: rebuild === 'building' })
+  $.after(REFRESH_MS, refreshNow, { when: refreshing })
 
   // A panel ends above the bar, which wraps taller on a narrow screen and
   // covered the panel's Save button at a fixed offset.
@@ -238,7 +301,7 @@
 <mesa:window onkeydown={keydown} />
 
 {#if palette}
-  <CommandPalette host={root} items={items(files, picking)} search={results} searchMinLength={2}
+  <CommandPalette host={root} items={items(files, picking, code)} search={results} searchMinLength={2}
                   groupOrder={['Go to', 'Results', 'Action', 'Edit']}
                   placeholder="Go to a page, find words, edit a file…" onclose={() => palette = false} />
 {/if}
@@ -249,10 +312,11 @@
 {/if}
 
 {#if opened?.inline}
-  <Inline {site} key={who.key} path={opened.path} line={opened.line} el={opened.inline}
+  <Inline {site} key={who.key} path={opened.path} line={opened.line} el={opened.inline} isCode={isCode(opened.path, code)}
           onclose={inlineClosed} onform={toForm} />
 {:else if opened?.path}
-  <Field {site} key={who.key} path={opened.path} line={opened.line} why={opened.why} onclose={() => opened = null} onsaved={watch} />
+  <Field {site} key={who.key} path={opened.path} line={opened.line} why={opened.why} onclose={() => opened = null} onsaved={watch}
+         ondirty={(d) => fieldDirty = d} />
 {:else if opened?.template}
   <article class="card glass theme-basecamp fjs-editor-field" data-fjs-editor-ui aria-label="Pick a file">
     <div class="surface-header">
@@ -275,13 +339,19 @@
       <span class="fjs-editor-drawn-more">Find its words in your files</span>
     </button>
   {/if}
+  {#if refused}
+    <div class="card glass theme-basecamp fjs-editor-drawn fjs-editor-refused" id="fjs-refused" data-fjs-editor-ui role="alert">
+      <span>{refused.why}</span>
+      <button class="btn ghost" id="fjs-open-code" onclick={openCode}>Open the code</button>
+    </div>
+  {/if}
   {#if asking}
-    <Ask {site} key={who.key} {files} onclose={() => asking = false} />
+    <Ask {site} key={who.key} {files} {code} {refreshing} onrefresh={refresh} onstate={(s) => askState = s} onclose={() => asking = false} />
   {/if}
   {#if who}
   <article class="card glass theme-basecamp fjs-editor" data-fjs-editor-ui data-fjs-editor-bar>
       <span>Editing <strong>{site.draft}</strong> as <strong>{who.editor?.name}</strong>
-        {#if files?.length} · {files.length} {files.length === 1 ? 'page' : 'pages'}{:else if files} · nothing on this site is editable{/if}</span>
+        {#if files?.length} · {filesCount(files, code)}{:else if files} · nothing on this site is editable{/if}</span>
       {#if files?.length}<button class="btn ghost" id="fjs-ask-open" aria-pressed={asking} onclick={() => { asking = !asking; opened = null }}>Ask</button>{/if}
       <button class="btn ghost" aria-pressed={picking} onclick={() => { picking = !picking; leave() }}>{picking ? 'Browse' : 'Pick'}</button>
       {#if files?.length}<button class="btn ghost" id="fjs-palette-open" title="Go to a page, find words, edit a file" onclick={() => palette = true}>
@@ -289,8 +359,9 @@
       <a class="btn ghost" href={site.page}>Open in basecamp</a>
       <button class="btn ghost" onclick={signOut}>Sign out</button>
     {#if notice}<span role="status">{notice}</span>{/if}
-    {#if rebuild === 'building'}<span role="status" id="fjs-rebuilding">The preview is rebuilding with the change…</span>
-    {:else if rebuild === 'ready'}<span role="status" id="fjs-rebuilt">The preview has the change now; a reload shows it.</span>
+    {#if refreshing}<span role="status" id="fjs-refreshing">The preview has the change. Refreshing the page…</span>
+    {:else if rebuild === 'building'}<span role="status" id="fjs-rebuilding">The preview is rebuilding with the change…</span>
+    {:else if rebuild === 'ready'}<span role="status" id="fjs-rebuilt">The preview has the change now{saveLeft ? '; a reload shows it.' : '.'}</span>
     {:else if rebuild === 'failed'}<span class="text-danger" role="alert" id="fjs-rebuild-failed">The preview did not rebuild: {rebuildError}</span>{/if}
     {#if error}<span class="text-danger" role="alert">{error}</span>{/if}
   </article>
@@ -383,6 +454,10 @@
     text-align: start;
     cursor: pointer;
     box-shadow: var(--shadow-md);
+  }
+  /* The same note, held until acted on: a reason and one button, not a link. */
+  .fjs-editor-refused {
+    cursor: default;
   }
   .fjs-editor-drawn-more {
     color: var(--color-primary);

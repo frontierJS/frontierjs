@@ -7,7 +7,9 @@
   //
   // A run this panel watched end shows its words on the page straight away, as
   // a typed edit does (`FJS-D2121`); what the page cannot show waits for the
-  // rebuild, and the panel says when the preview has it.
+  // rebuild, and the panel says when the preview has it. When it does and the
+  // owner is idle the editor reloads the page by itself (`reload.js`), so this
+  // panel hands up what it holds (typed words, a run) and asks for the reload.
   //
   // It looks like the dev server's Ask panel (`cli/core/vite-ask-client.js`)
   // with that panel's developer controls left out: basecamp holds one ask per
@@ -21,6 +23,14 @@
   export let key
   export let files
   export let onclose
+  /** The files the server lists as components; null from a server that lists none. */
+  export let code = null
+  /** Whether the editor is about to reload the page by itself. */
+  export let refreshing = false
+  /** Asks the editor to reload once for the rebuilt commit; it declines while the owner is mid-change. */
+  export let onrefresh = null
+  /** Hands up `{ typed, running }`, which the editor's idle check reads. */
+  export let onstate = null
 
   const drafts = clientFor(site, key).service('drafts')
   const call   = (method, data) => drafts.invoke(method, null, { appId: site.appId, draft: site.draft, ...data })
@@ -43,6 +53,10 @@
   $: { if (CHANGED.includes(ask?.state) && !rebuilt) stale = true }
   // A page loaded before the rebuild shows only what could be swapped into it.
   $: reload = CHANGED.includes(ask?.state) && rebuilt && stale && (!shown || shown.waiting > 0)
+  // The moment the page lacks what the preview has: one reload, if the owner is idle.
+  $: reload, () => { if (reload) onrefresh?.(preview?.built) }
+  $: request, busy, ask, () => onstate?.({ typed: request, running: busy || RUNNING.includes(ask?.state) })
+  $.onDestroy(() => onstate?.({ typed: '', running: false }))
 
   async function look() {
     const was = ask?.state
@@ -124,7 +138,7 @@
 
   <div class="fjs-ask-log" role="log">
     {#if !ask}
-      <p class="text-muted">Say what should change, in your own words. Claude changes the draft's pages, shows you every line it changed, and Undo puts them back. Nothing reaches the live site until you publish.</p>
+      <p class="text-muted">Say what should change, in your own words. Claude changes the draft's pages{code?.length ? ' and components' : ''}, shows you every line it changed, and Undo puts them back. Nothing reaches the live site until you publish.</p>
     {:else}
       <div class="fjs-ask-you">
         <div class="fjs-ask-who"><strong>You</strong><span class="text-muted">{ago(ask.at)}</span></div>
@@ -143,16 +157,16 @@
         <div class="fjs-ask-run">
           {#if ask.state === 'kept'}
             <span role="status" id="fjs-ask-kept">
-              {#if rebuilt}Changed on {site.draft}. The preview has it now{reload ? '; reload to see all of it here.' : '.'}
+              {#if rebuilt}Changed on {site.draft}. The preview has it now{reload ? (refreshing ? '; refreshing this page…' : '; reload to see all of it here.') : '.'}
               {:else if shown?.waiting}Changed on {site.draft}. {changes(shown.waiting)} once the preview rebuilds…
               {:else if shown}Changed on {site.draft}, shown on this page. The preview is rebuilding…
               {:else}Changed on {site.draft}. The preview is rebuilding…{/if}
             </span>
           {:else}
-            <span class="text-muted" role="status" id="fjs-ask-undone">{rebuilt ? `Undone. The preview has it back${reload ? '; reload to see it here.' : '.'}` : 'Undone. The preview is rebuilding without it…'}</span>
+            <span class="text-muted" role="status" id="fjs-ask-undone">{rebuilt ? `Undone. The preview has it back${reload ? (refreshing ? '; refreshing this page…' : '; reload to see it here.') : '.'}` : 'Undone. The preview is rebuilding without it…'}</span>
           {/if}
           <span class="fjs-ask-acts">
-            {#if reload}<button class="btn ghost" id="fjs-ask-reload" onclick={() => location.reload()}>Reload</button>{/if}
+            {#if reload && !refreshing}<button class="btn ghost" id="fjs-ask-reload" onclick={() => location.reload()}>Reload</button>{/if}
             {#if ask.state === 'kept'}<button class="btn ghost" id="fjs-ask-undo" title="Put back what this ask changed" disabled={busy} onclick={() => act('undo')}>Undo</button>{/if}
           </span>
         </div>
@@ -161,6 +175,7 @@
             <details class="fjs-ask-file" data-path={f.path} open>
               <summary>
                 <span class="fjs-ask-path">{f.path}</span>
+                {#if code?.includes(f.path)}<span class="badge fjs-ask-code">code</span>{/if}
                 <span class="text-muted">+{count(f.hunks, '+')} −{count(f.hunks, '-')}</span>
               </summary>
               <pre>{#each linesOf(f.hunks) as l}<span class={opOf(l)}>{shownAs(l)}</span>{/each}</pre>
@@ -276,6 +291,11 @@
     padding: 0.3rem 0.6rem;
     background: var(--surface-raised);
     font: 0.8rem/1.4 var(--font-mono, ui-monospace, monospace);
+  }
+  /* The palette's tinted badge, small beside a mono path. */
+  .fjs-ask-code {
+    align-self: center;
+    font-size: 0.7rem;
   }
   .fjs-ask-path {
     flex: 1;

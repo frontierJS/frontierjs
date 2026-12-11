@@ -9708,6 +9708,30 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2537"></a>2026-12-11 · `FJS-D2537` — Q4 — Does a directive refusal keep `directives`, or become `errors` entries with `parameter` — One spelling: `errors: [{ parameter: '$limit', detail }]`, with `value`, `max` and `available` beside it, and `FJS-D2526` amended.
+
+Asked in [`IDEAS/spec-errors.md`](IDEAS/spec-errors.md) § Open questions. **A** was picked over **B** (both: `directives` for a name or value the table refuses, `errors` for everything else about the query).
+
+As recommended: Owner picked A on 2026-12-11. FJS-D2526 and FJS-D2534 told one request which parameter was wrong in two spellings, a day apart. A refused directive is an errors entry with parameter like every other wrong query parameter, with value, max and available beside the list. This amends FJS-D2526: its one-shape rule stands and the shape is now the errors list. The Directives vectors and their three readers move with the build.
+
+### <a id="fjs-d2536"></a>2026-12-11 · `FJS-D2536` — Q1 — Is the error body a profile of RFC 9457, or FrontierJS's own shape — Profile RFC 9457: `{ type, title, status, detail, instance? }` as `application/problem+json`, with `kind` (`FJS-D655`), `retryable` and `errors` as extension members. Spring 6 and ASP.NET Core answer this body by default, and `specifications.md` § *Already a standard* lists the RFC under this entry.
+
+Asked in [`IDEAS/spec-errors.md`](IDEAS/spec-errors.md) § Open questions. **A** was picked over **B** (keep today's members and add `kind` beside `retryable`, which is Google AIP-193's shape: `code`, `message`, `details` and a stable `reason`).
+
+As recommended: Owner picked A on 2026-12-11, after asking what it gains and being told it buys no behavior: every defect the probe found is fixed under either option. What it buys is for the specifications goal, a body a framework adopting entry 13 likely already answers (Spring 6, ASP.NET Core), so the entry is a profile and not a format to govern. The rename (code to status, message to detail, name to title, about 220 sites) is paid now because FJS-4798, FJS-4799 and FJS-4801 already open the serializer, the browser client and sierra's reader, and nothing has shipped. kind (FJS-D655), retryable and errors (FJS-D2534) are the extension members; the correlation id is instance.
+
+### <a id="fjs-d2535"></a>2026-12-11 · `FJS-D2535` — Q3 — What does a bulk write answer when every row was refused — 422 carrying the rows, which is what a `transactional:` service already answers when any row fails (`FJS-D11`); some rows written stays 2xx with `errors`. JSON:API forbids `data` beside `errors`, and AIP-193 says not to return partial errors at all.
+
+Asked in [`IDEAS/spec-errors.md`](IDEAS/spec-errors.md) § Open questions. **A** was picked over **B** (stay 2xx whenever the request was processed, as Elasticsearch's bulk does with `errors: true` and a status per item).
+
+As recommended: Owner picked A on 2026-12-11. A bulk create of two refused rows answered 201 with data: [], so a caller reading only the status was told it worked. A transactional: service already answers 422 with the rows when any row fails (FJS-D11); this makes nothing-written the same answer on every service. Some rows written stays 2xx with errors, as Elasticsearch's bulk does. JSON:API forbids data beside errors and AIP-193 advises against partial errors.
+
+### <a id="fjs-d2534"></a>2026-12-11 · `FJS-D2534` — Q2 — How is one field error spelled — `{ pointer: '/title', detail }` for the body and `{ parameter: '$orderBy', detail }` for the query: RFC 9457 § 3's own example, JSON:API's `source.pointer` and `source.parameter`, RFC 6901.
+
+Asked in [`IDEAS/spec-errors.md`](IDEAS/spec-errors.md) § Open questions. **A** was picked over **B** (`{ path: ['title'], message }`, Standard Schema's issue and what litestone throws now), **C** (`{ field: 'a.b', message }`, junction's today).
+
+As recommended: Owner picked A on 2026-12-11. It is the one spelling that tells the query from the body: a bad $orderBy key answered { field: 'nope' }, the same as a body field. RFC 9457 § 3's example and JSON:API's source.pointer / source.parameter are the precedent, and RFC 6901 escapes a key holding a dot where a dotted name cannot. Litestone keeps path in process (Standard Schema's issue) and junction's boundary is the one place a path becomes a pointer.
+
 ### <a id="fjs-d2527"></a>2026-12-11 · `FJS-D2527` — Q3 — Is an empty `$orderBy=` absent — Absent, the default order.
 
 Asked in [`IDEAS/spec-directives.md`](IDEAS/spec-directives.md) § Open questions. **A** was picked over **B** (keep the 400).

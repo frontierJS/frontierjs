@@ -39,7 +39,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node ../../scripts/tmp-run.mjs 'node test/blocks.mjs && node test/preset.mjs && node test/content.mjs && node test/dialect.mjs && bun test/images.mjs && node test/words-build.mjs && node test/content-build.mjs && bun test/check.mjs && bun test/fetch.mjs && bun test/status.mjs && node test/shots.mjs'",
+    "test": "node ../../scripts/tmp-run.mjs 'node test/blocks.mjs && node test/preset.mjs && node test/content.mjs && bun test/editor.mjs && node test/dialect.mjs && bun test/images.mjs && node test/words-build.mjs && node test/content-build.mjs && bun test/check.mjs && bun test/fetch.mjs && bun test/status.mjs && node test/shots.mjs'",
     "typecheck": "node ../../scripts/typecheck.mjs"
   },
   "dependencies": {

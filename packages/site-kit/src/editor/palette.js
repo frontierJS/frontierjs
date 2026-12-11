@@ -44,3 +44,16 @@ export function pagesOf(files, links, pathname) {
     .map((p) => ({ ...p, label: p.address === '/' ? 'Home' : named.get(p.file) ?? p.address, here: p.file === here }))
     .sort((a, b) => (a.address === '/' ? -1 : b.address === '/' ? 1 : a.address.localeCompare(b.address)))
 }
+
+/**
+ * The bar's count of editable files: "3 pages", or "3 pages, 2 components"
+ * when the server lists components (`code`, a subset of `files`).
+ * @param {string[]} files
+ * @param {string[] | null} [code]
+ */
+export function filesCount(files, code) {
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`
+  const comps = code?.length ? files.filter((f) => code.includes(f)).length : 0
+  const pages = n(files.length - comps, 'page', 'pages')
+  return comps ? `${pages}, ${n(comps, 'component', 'components')}` : pages
+}

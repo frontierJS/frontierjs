@@ -18,13 +18,13 @@ Against the four criteria of `specifications.md`:
 | --- | --- |
 | Host-neutral semantics | Stated in § 1–§ 7. § 9 lists where the implementation still answers in its own shapes. |
 | A JSON form | The parsed form of § 4, as prose and an example. No JSON Schema of it exists. |
-| Conformance vectors | The vectors file, read by three implementations of the reader in this tree (§ 8). The answer-level rules of § 6 have none yet. |
+| Conformance vectors | The vectors file, read by three implementations of the reader in this tree (§ 8). The answer-level rules of § 6 are cases of the envelope's file. |
 | A second implementation | None. § 10 names the cheapest. |
 
 ## Ruled
 
 - ~~**Q1 — Is the spec's directive table closed, or a core plus registered rows?**~~ **Answered 2026-12-11 (`FJS-D2525`): A — core plus registered rows.**
-- ~~**Q2 — Does a directive refusal have one machine-readable shape?**~~ **Answered 2026-12-11 (`FJS-D2526`): A — `data.directives` is always the list of wire names refused.**
+- ~~**Q2 — Does a directive refusal have one machine-readable shape?**~~ **Answered 2026-12-11 (`FJS-D2526`): A — `data.directives` is always the list of wire names refused.** *Amended the same day by `FJS-D2537`: the one shape becomes `errors` entries with `parameter`, built with `IDEAS/spec-errors.md` Phase 2. § 5 describes the tree until then.*
 - ~~**Q3 — Is an empty `$orderBy=` absent?**~~ **Answered 2026-12-11 (`FJS-D2527`): A — absent, the default order.**
 - ~~**Q4 — Where do a written entry and its vectors live?**~~ **Answered 2026-12-11 (`FJS-D2528`): A — the four existing tiers, the vectors beside the table's owner.**
 
@@ -160,9 +160,10 @@ count alone.
 
 With `after` present the answer follows the cursor: `offset` is reported as `0`,
 no count is taken and `total` is `null`, and the answer carries `endCursor` and
-`hasMore`. A cursor the host did not mint is refused by name, in the shape
-entry 13 gives a validation failure. A list whose ordering is not total carries
-no `endCursor`. `total: false` skips the count on an ordinary page too.
+`hasMore`. A cursor the host did not mint is refused as a query error naming
+`$after` (`FJS-D2534`). A list whose ordering is not total carries no
+`endCursor`. `total: false` skips the count on an ordinary page too. What each
+member means is `IDEAS/spec-envelope.md` § 4.
 
 ## 7. The write direction
 
@@ -184,9 +185,11 @@ structured directives, and its answer is a split, a refusal or the bag written.
 | junction's bridge, over HTTP and the internal path | every request case | `packages/junction`: `bun test test/audit-directives-vectors.test.ts` |
 | sierra's router | the `surface: url` cases | `packages/sierra`: `npx vitest run test/page-query.test.js` |
 
-Not vectored yet: the answer-level rules of § 6 (count alone, the cursor path,
-a cursor not minted here), which need a dataset in the file, and the registered
-rows, whose cases ship with their entries.
+The answer-level rules of § 6 (the count alone, the cursor path, a cursor not
+minted here, a count over the maximum) are `answers` cases of
+`packages/junction/test/fixtures/envelope-vectors.json`, which carries the
+dataset they need. Not vectored yet: the registered rows, whose cases ship with
+their entries.
 
 ## 9. Where the implementation answers in its own shapes
 
@@ -204,7 +207,8 @@ comparator, the search language and the window constants were not re-run.
   junction's bridge refuses it; sierra's router refuses nothing, so a page reads
   `limit: -1` off a URL.
 - **A cursor this list did not mint answers the Data boundary's validation
-  list**, not `data.directives` (`FJS-D2526` leaves it with entry 13).
+  list**, `[{ path: ['$after'], message }]`, where `FJS-D2534` rules
+  `{ parameter: '$after', detail }` (`FJS-4801`).
 
 Open defects on rows this draft touches: `FJS-4789` (the plus in `$populate`),
 and on registered rows `FJS-4788` (`$recursive` answers 500) and `FJS-4790`

@@ -60,6 +60,13 @@ export const RULES = {
  *  before the field existed is web/'s. */
 export const surfaceOf = (app) => app?.source?.surface ?? 'web'
 
+/** The surface whose static App fronts the hostname and routes the API's
+ *  prefixes back (`FJS-D1547`): web/, else site/ in an app with no web/
+ *  (`db/` + `api/` + `site/` is a whole layout, `core/site-surface.js`). With
+ *  both, web/ is the app and site/ is released on its own. */
+export const frontSurface = (surfaces = []) =>
+  !surfaces.includes('web') && surfaces.includes('site') ? 'site' : 'web'
+
 const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i
 
 // A name that reads as a credential is a secret Variable.
@@ -284,13 +291,14 @@ export function releaseFindings({
   // A setup that stopped after the static App's Domain left no route back, and
   // the hostname served the page for /api (`FJS-3529`).
   // Per surface: a widgets App's Domain routes nothing back (`FJS-D1547`), so
-  // only web/'s static App is the API's front door.
+  // only the front surface's static App is the API's front door.
+  const front      = frontSurface(surfaces)
   const staticApps = (siblings ?? []).filter(s => s.id !== app.id && s.source?.kind === 'inline')
-  const statics    = staticApps.filter(s => surfaceOf(s) === 'web')
+  const statics    = staticApps.filter(s => surfaceOf(s) === front)
   const norm    = (p) => String(p).trim().toLowerCase().replace(/\/+$/, '')
   // Basecamp's answer, on the App's detail (`FJS-D1981`): one entry per Domain that fronts it.
   const fronts  = (app.fronts ?? [])
-    .filter(s => surfaceOf(staticApps.find(a => a.id === s.id)) === 'web')
+    .filter(s => surfaceOf(staticApps.find(a => a.id === s.id)) === front)
     .flatMap(s => (s.domains ?? []).map(d => ({ app: s, domain: d })))
   const fronted = fronts.length > 0
   for (const { app: s, domain: d } of fronts) {
@@ -313,7 +321,7 @@ export function releaseFindings({
     add('unrouted', 'warn', 'nothing routes to the App',
       'It has no Domain and its port is not exposed, so it answers no one outside the machine.',
       'Add a Domain to the App.',
-      // A lone static App with no Domain is web/'s, made by a setup that stopped before its Domain.
+      // A lone front static App with no Domain was made by a setup that stopped before its Domain.
       { domain: true, ...(statics.length === 1 ? { webApp: statics[0].id } : {}) })
 
   // ── what it talks to ──────────────────────────────────────────────────────
@@ -362,14 +370,14 @@ export function releaseFindings({
   if (siblings) {
     const released = (surface) => staticApps.filter(s => surfaceOf(s) === surface)
     for (const surface of surfaces) {
-      if ((surface === 'web' || surface === 'widgets') && released(surface).length) continue
-      const fixable = surface === 'web' || surface === 'widgets'
+      const fixable = surface === front || surface === 'widgets'
+      if (fixable && released(surface).length) continue
       add('surface-unreleased', 'info', `${surface}/ is released by nothing in ${app.environment?.name ?? 'this environment'}`,
         `This App is the API image, and ${surface}/ is not in it.`,
         fixable
           ? 'Create a static App for it and release it with `fli basecamp:deploy --app <its id>`.'
           : `Release ${surface}/ on its own, or ignore this if it is not meant to be live here.`,
-        surface === 'web' ? { web: true } : surface === 'widgets' ? { widgets: true } : null)
+        surface === front ? { web: true, ...(front === 'web' ? {} : { front }) } : surface === 'widgets' ? { widgets: true } : null)
     }
     // A setup that stopped after the widgets App left the widget origin with no hostname.
     const widgets = released('widgets')
@@ -400,7 +408,9 @@ export function releaseFindings({
  *   app        one PATCH /apps/:id
  *   variables  POST /variables rows — `generate: 'hex32'` is minted by the
  *              caller and never printed, `derive: 'origin'` is https://hostname
- *   web        create a static App for web/ (`FJS-D1547`)
+ *   web        create the front static App (`FJS-D1547`), named `app`
+ *   front      the surface it releases: `web`, or `site` in an app with no
+ *              web/ (`frontSurface`)
  *   domain     `{ hostname, on: 'web' | 'api', webId?, routes }` — on the
  *              static App (`webId` when it exists) with the API's prefixes
  *              routed here, or on this App without one
@@ -419,13 +429,14 @@ export function releasePlan(findings, { hostname = '', widgetsHostname = '', pre
   const app  = {}
   const vars = new Map()
   const routes = []
-  let web = false, domain = false, webId = null, widgets = false, widgetsId = null
+  let web = false, domain = false, webId = null, widgets = false, widgetsId = null, front = null
   for (const f of findings) {
     if (!f.fix) continue
     Object.assign(app, f.fix.app ?? {})
     for (const v of f.fix.variables ?? []) if (!vars.has(v.key)) vars.set(v.key, v)
     routes.push(...f.fix.routes ?? [])
     web    ||= !!f.fix.web
+    front  ??= f.fix.front ?? null
     domain ||= !!f.fix.domain
     webId  ??= f.fix.webApp ?? null
     widgets ||= !!f.fix.widgets
@@ -442,7 +453,7 @@ export function releasePlan(findings, { hostname = '', widgetsHostname = '', pre
   })
   const asked = [...vars.values()].filter(v => v.derive === 'origin').map(v => v.key)
   return {
-    app, variables, web, routes,
+    app, variables, web, front: front ?? 'web', routes,
     widgets: widgets && !!widgetsHost,
     widgetsDomain: wantsWidgets && widgetsHost ? { hostname: widgetsHost, ...(widgetsId && !widgets ? { widgetsId } : {}) } : null,
     askedWidgets: wantsWidgets && !widgetsHost,
