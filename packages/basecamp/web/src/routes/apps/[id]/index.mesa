@@ -159,7 +159,7 @@ title: App
       // A record view settles on a failed read rather than rejecting, so a
       // read nothing answered would otherwise draw as a record that is gone.
       // A 4xx is an answer and stays NoRecord's plain absence.
-      const failed = appRow.error?.()
+      const failed = appRow.error
       if (failed && (failed.status === 0 || failed.status >= 500))
         throw Object.assign(new Error(`The app could not be read (${failed.code})`), { code: failed.status })
     } catch (e) {

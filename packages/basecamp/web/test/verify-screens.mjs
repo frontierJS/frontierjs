@@ -2849,6 +2849,10 @@ try {
   await until(`(() => { const li = [...document.querySelectorAll('#app-editors-list li')].find(li => li.textContent.includes('lee@example.com')); return li?.querySelector('select')?.value === 'publish' })()`, v => v, 'a role change did not stick')
   const leeGrant = granted.find(g => g.user?.email === 'lee@example.com')
   check('the role change reached the row', (await apiGet(`/appEditors/${leeGrant.id}`)).body?.role === 'publish')
+  // The row is busy until the role change and its reload settle, and a
+  // disabled button swallows the click: the drive pressed Remove inside that
+  // window and waited for a dialog nothing had been asked to open.
+  await until(`[...document.querySelectorAll('#app-editors-list li')].find(li => li.textContent.includes('lee@example.com'))?.querySelector('[id^=editor-remove-]')?.disabled === false`, v => v, 'the row stayed busy after the role change')
   await evaluate(`[...document.querySelectorAll('#app-editors-list li')].find(li => li.textContent.includes('lee@example.com')).querySelector('[id^=editor-remove-]').click()`)
   await until(`[...document.querySelectorAll('[role=dialog]')].some(d => d.textContent.includes('Remove this editor?'))`, v => v, 'Remove asked nothing first')
   await evaluate(`[...document.querySelectorAll('[role=dialog]')].find(d => d.textContent.includes('Remove this editor?')).querySelector('.cluster button:last-child').click()`)
