@@ -151,6 +151,13 @@ function extSignal(value) {
   return { get: () => rt.get(s), set: v => { rt.set(s, v); rt.flushSync() } }
 }
 
+// A promise the test settles by hand, for a construct that shows a wait.
+const deferred = () => {
+  const d = {}
+  d.promise = new Promise((resolve, reject) => Object.assign(d, { resolve, reject }))
+  return d
+}
+
 const logger = () => {
   const seen = []
   return { seen, imports: { './log.js': { log: (...a) => seen.push(a.length === 1 ? a[0] : a) } } }
@@ -762,12 +769,6 @@ describe('compile() output shape', () => {
   })
 
   describe('async const', () => {
-    const deferred = () => {
-      const d = {}
-      d.promise = new Promise((resolve, reject) => Object.assign(d, { resolve, reject }))
-      return d
-    }
-
     it('a one-shot awaited const is pending until its promise settles', async () => {
       const d = deferred()
       const app = await run(`<script>import { getStates } from './a.js'; const states = await getStates();</script><p>{$async.states.pending}|{$async.states.error}</p><i>{states}</i>`,
@@ -2254,30 +2255,45 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('destructuring expansion', () => {
-    it('expands const {name} = letVar into a derived track(fn)', async () => {
-      const out = await cx(`<script>let user = {name:'A'}; const {name} = user;</script><p>{name}</p>`)
-      expect(out).toContain('track(')
-      expect(out).toContain('$$runtime.get($$sig_user).name')
+    const swap = (decl, body, next) =>
+      run(`<script>let user = {name:'A'}; ${decl}; function go(){ user = ${next} }</script>${body}<button onclick={go}>x</button>`)
+
+    it('a const destructure of a let follows a write to the let', async () => {
+      const app = await swap(`const {name} = user`, `<p>{name}</p>`, `{name:'B'}`)
+      expect(app.find('p').textContent).toBe('A')
+      app.click()
+      expect(app.find('p').textContent).toBe('B')
     })
-    it('expands const {name: alias} = letVar with alias', async () => {
-      const out = await cx(`<script>let user = {name:'A'}; const {name: alias} = user;</script><p>{alias}</p>`)
-      expect(out).toContain('$$runtime.get($$sig_user).name')
-      expect(out).toContain('alias')
+    it('an aliased destructure reads the source key under the alias', async () => {
+      const app = await swap(`const {name: alias} = user`, `<p>{alias}</p>`, `{name:'B'}`)
+      expect(app.find('p').textContent).toBe('A')
+      app.click()
+      expect(app.find('p').textContent).toBe('B')
     })
-    it('expands const {name = "Anon"} with default', async () => {
-      const out = await cx(`<script>let user = {name:'A'}; const {name = 'Anon'} = user;</script><p>{name}</p>`)
-      expect(out).toContain("'Anon'")
-      expect(out).toContain('!== undefined')
+    // The default applies to undefined only, as in JavaScript: an empty
+    // string or a null the source holds is the value, not a reason to fall back.
+    it('a destructure default stands in for undefined only', async () => {
+      const app = await run(`<script>let user = {name:'A'}; const {name = 'Anon'} = user; function miss(){ user = {} } function blank(){ user = {name:''} }</script><p>[{name}]</p><button id="miss" onclick={miss}>m</button><button id="blank" onclick={blank}>b</button>`)
+      expect(app.find('p').textContent).toBe('[A]')
+      app.click('#miss')
+      expect(app.find('p').textContent).toBe('[Anon]')
+      app.click('#blank')
+      expect(app.find('p').textContent).toBe('[]')
     })
-    it('expands const [first, second] = letArr into derived track(fn)', async () => {
-      const out = await cx(`<script>let arr = [1,2]; const [first, second] = arr;</script><p>{first}{second}</p>`)
-      expect(out).toContain('$$runtime.get($$sig_arr)[0]')
-      expect(out).toContain('$$runtime.get($$sig_arr)[1]')
+    it('an array destructure reads each position and follows a write', async () => {
+      const app = await run(`<script>let arr = [1,2]; const [first, second] = arr; function go(){ arr = [3,4] }</script><p>{first}-{second}</p><button onclick={go}>x</button>`)
+      expect(app.find('p').textContent).toBe('1-2')
+      app.click()
+      expect(app.find('p').textContent).toBe('3-4')
     })
-    it('expands let {name} = letVar into a signal', async () => {
-      const out = await cx(`<script>let user = {name:'A'}; let {name} = user;</script><p>{name}</p>`)
-      expect(out).toContain('track(')
-      expect(out).toContain('$$runtime.get($$sig_user).name')
+    // A let is state seeded once, as `let n = user.name` is; only a const follows.
+    it('a let destructure is its own state, seeded from the let and moved only by its own write', async () => {
+      const app = await run(`<script>let user = {name:'A'}; let {name} = user; function go(){ user = {name:'B'} } function own(){ name = 'C' }</script><p>{name}</p><button id="go" onclick={go}>g</button><button id="own" onclick={own}>o</button>`)
+      expect(app.find('p').textContent).toBe('A')
+      app.click('#go')
+      expect(app.find('p').textContent).toBe('A')
+      app.click('#own')
+      expect(app.find('p').textContent).toBe('C')
     })
     it('emits warning for computed destructuring key', async () => {
       const ctx = await compile(
@@ -2301,45 +2317,41 @@ function provide(n, f) { log(n, f); return null }
       expect(ctx.analysis.errors).toHaveLength(0)
     })
   })
-  it('external signal .get() in attribute is wrapped in render()', async () => {
-    const { result } = await compile(
-      `<script>import { theme } from 'sierra/theme'</script>` +
-      `<button title="{theme === 'dark' ? 'light' : 'dark'}">{theme === 'dark' ? 'A' : 'B'}</button>`,
-      { debug: false, css: false, externalSignals: { 'sierra/theme': ['theme'] } }
-    )
-    // Must be reactive — theme.get() changes, button must update
-    expect(result).toContain('$$runtime.render(')
-    expect(result).toContain('theme.get()')
-    // Must NOT be a one-time nodeValue assignment
-    expect(result).not.toMatch(/\$\$el\d+\.nodeValue\s*=.*theme\.get/)
-  })
 
-  it('external signal .get() in text node is wrapped in render()', async () => {
-    const { result } = await compile(
-      `<script>import { theme } from 'sierra/theme'</script><p>{theme}</p>`,
-      { debug: false, css: false, externalSignals: { 'sierra/theme': ['theme'] } }
-    )
-    expect(result).toContain('$$runtime.render(')
-    expect(result).toContain('theme.get()')
-  })
+  describe('external signals in the template', () => {
+    const themed = async (src) => {
+      const theme = extSignal('dark')
+      const app = await run(`<script>import { theme } from 'sierra/theme'${src.script ?? ''}</script>${src.body}`,
+        { imports: { 'sierra/theme': { theme } }, options: { externalSignals: { 'sierra/theme': ['theme'] } } })
+      return { theme, app }
+    }
 
-  it('a const over an external signal is a derived reading .get()', async () => {
-    const { result } = await compile(
-      `<script>import { theme } from 'sierra/theme'\nconst dark = theme === 'dark'</script><p>{dark}</p>`,
-      { debug: false, css: false, externalSignals: { 'sierra/theme': ['theme'] } }
-    )
-    expect(result).toContain(`const dark = $$runtime.trackDerived(() => (theme.get() === 'dark'))`)
-    expect(result).toContain('$$runtime.render(')
-    parseProgram(result)
-  })
-
-  it('a $: block reading an external signal re-runs on it', async () => {
-    const { result } = await compile(
-      `<script>import { theme } from 'sierra/theme'\nlet n = 0\n$: { n = theme.length }</script><p>{n}</p>`,
-      { debug: false, css: false, externalSignals: { 'sierra/theme': ['theme'] } }
-    )
-    expect(result).toMatch(/createEffect\(\(\) => \{ theme\.get\(\)\?\.length; \$\$runtime\.untrack\(/)
-    parseProgram(result)
+    // A one-time nodeValue write would show the first theme forever.
+    it('an external signal in an attribute and its text follows the signal', async () => {
+      const { theme, app } = await themed({ body: `<button title="{theme === 'dark' ? 'light' : 'dark'}">{theme === 'dark' ? 'A' : 'B'}</button>` })
+      const b = app.find('button')
+      expect([b.title, b.textContent]).toEqual(['light', 'A'])
+      theme.set('light')
+      expect([b.title, b.textContent]).toEqual(['dark', 'B'])
+    })
+    it('an external signal in a text node follows the signal', async () => {
+      const { theme, app } = await themed({ body: `<p>{theme}</p>` })
+      expect(app.find('p').textContent).toBe('dark')
+      theme.set('light')
+      expect(app.find('p').textContent).toBe('light')
+    })
+    it('a const over an external signal is a derived that follows it', async () => {
+      const { theme, app } = await themed({ script: `\nconst dark = theme === 'dark'`, body: `<p>{dark}</p>` })
+      expect(app.find('p').textContent).toBe('true')
+      theme.set('light')
+      expect(app.find('p').textContent).toBe('false')
+    })
+    it('a $: block reading an external signal re-runs on it', async () => {
+      const { theme, app } = await themed({ script: `\nlet n = 0\n$: { n = theme.length }`, body: `<p>{n}</p>` })
+      expect(app.find('p').textContent).toBe('4')
+      theme.set('sepia!')
+      expect(app.find('p').textContent).toBe('6')
+    })
   })
 
   it('warns when a specific path watch is redundant due to whole-object watch', async () => {
@@ -2448,28 +2460,43 @@ describe('end-to-end — counter', () => {
 })
 
 describe('$.emit', () => {
-  it('injects makeEmitter when $.emit used in script', async () => {
-    const out = await cx(`<script>export let value=0\nfunction go(){$.emit('change',value)}</script><button onclick={go}>go</button>`)
-    expect(out).toContain('makeEmitter')
-    expect(out).toContain("$.emit('change'")
+  const emitting = async (src, props) => {
+    const got = []
+    const app = await run(src, { props: { ...props, onchange: d => got.push(d) } })
+    return { got, app }
+  }
+
+  // The button's text differs from the portal test's `go`, so FJS-4776's
+  // cache does not hand this one that test's fragment template.
+  it('$.emit in a script function calls the onchange prop with the detail', async () => {
+    const { got, app } = await emitting(`<script>export let value=0\nfunction go(){$.emit('change',value)}</script><button onclick={go}>emit</button>`, { value: 5 })
+    expect(got).toEqual([])
+    app.click()
+    expect(got).toEqual([5])
   })
 
-  it('injects makeEmitter when $.emit used in template onclick (regression)', async () => {
-    // Before fix: $.emit in template event handlers was not detected, makeEmitter was not injected
-    const out = await cx(`<script>export let v=0</script><button onclick={() => $.emit('change', v+1)}>+</button>`)
-    expect(out).toContain('const $$emit = $$runtime.makeEmitter')
-    expect(out).toContain("$.emit('change'")
+  // $.emit in a template handler was not seen, so no emitter was made and the
+  // click threw on an undefined name.
+  it('$.emit in a template onclick calls the onchange prop with the detail (regression)', async () => {
+    const { got, app } = await emitting(`<script>export let v=0</script><button onclick={() => $.emit('change', v+1)}>+</button>`, { v: 2 })
+    app.click()
+    expect(got).toEqual([3])
   })
 
-  it('does not inject makeEmitter when $.emit not used', async () => {
-    const out = await cx(`<script>let x=0</script><p>{x}</p>`)
-    expect(out).not.toContain('makeEmitter')
+  it('a component that never emits makes no emitter', async () => {
+    const { runtime, calls } = counting(['makeEmitter'])
+    const app = mountLive(await load(`<script>let x=0</script><p>{x}</p>`, { runtime }))
+    expect(app.find('p').textContent).toBe('0')
+    expect(calls.makeEmitter).toBe(0)
   })
 
-  it('$.emit calls the matching onX prop on parent', async () => {
-    const out = await cx(`<script>export let v=0</script><button onclick={() => $.emit('change', v)}>x</button>`)
-    // The emitter is wired to $$option.props
-    expect(out).toContain('makeEmitter($$option)')
+  it('$.emit calls the matching onX prop a parent passes', async () => {
+    const Child = await load(`<script>export let v=0</script><button onclick={() => $.emit('change', v)}>x</button>`)
+    const app = await run(`<script>import Child from './Child.mesa'\nlet got = 'none'</script><Child v={7} onchange={(d) => got = d} /><p>{got}</p>`,
+      { imports: { './Child.mesa': { default: Child } } })
+    expect(app.find('p').textContent).toBe('none')
+    app.click()
+    expect(app.find('p').textContent).toBe('7')
   })
 })
 
@@ -2595,60 +2622,85 @@ describe('end-to-end — {#if} + {#each} interaction', () => {
 // ── §7  isStatic detection ───────────────────────────────────────────────────
 
 describe('isStatic detection', () => {
-  const isStaticSrc = (src) =>
-    compile(src, { debug: false, css: false }).then(ctx => {
-      const out = ctx.result
-      return !out.includes('$$runtime.render(') && !out.includes('bindText')
-    })
+  const costs = async (src, names, opts = {}) => {
+    const { runtime, calls } = counting(names)
+    const app = mountLive(await load(src, { ...opts, runtime }), opts.props)
+    return { app, calls }
+  }
+  const Child = () => load(`<script>export let label = ''\nexport let qty = 0</script><span>{label}{qty}</span>`)
 
   it('fully static template — no effects', async () => {
-    expect(await isStaticSrc(`<p>Hello world</p>`)).toBe(true)
+    const { app, calls } = await costs(`<p>Hello world</p>`, ['render', 'createEffect'])
+    expect(app.text()).toBe('Hello world')
+    expect(calls).toEqual({ render: 0, createEffect: 0 })
   })
-  it('reactive template — has render()', async () => {
-    expect(await isStaticSrc(`<script>let x=0</script><p>{x}</p>`)).toBe(false)
+  it('a reactive template follows a write', async () => {
+    const app = await run(`<script>let x=0</script><p>{x}</p><button onclick={() => x++}>+</button>`)
+    app.click()
+    expect(app.find('p').textContent).toBe('1')
   })
-  it('static const in template — no render()', async () => {
-    expect(await isStaticSrc(`<script>const LABEL = 'hi'</script><p>{LABEL}</p>`)).toBe(true)
+  it('a static const in the template renders and costs no render effect', async () => {
+    const { app, calls } = await costs(`<script>const LABEL = 'hi'</script><p>{LABEL}</p>`, ['render'])
+    expect(app.find('p').textContent).toBe('hi')
+    expect(calls.render).toBe(0)
   })
-  it('component with only static string prop — no $push effect', async () => {
-    const out = await cx(`<Child label="hello"/>`)
-    expect(out).not.toContain('createEffect')
-    expect(out).not.toContain('$push')
+  it('component with only static string prop — no effect and no prop push', async () => {
+    const { app, calls } = await costs(`<script>import Child from './Child.mesa'</script><Child label="hello"/>`,
+      ['createEffect', 'pushProps'], { imports: { './Child.mesa': { default: await Child() } } })
+    expect(app.find('span').textContent).toBe('hello0')
+    expect(calls).toEqual({ createEffect: 0, pushProps: 0 })
   })
-  it('component with reactive prop — has pushProps effect', async () => {
-    const out = await cx(`<script>let n = 0</script><Child qty={n}/>`)
-    expect(out).toContain('createEffect')
-    expect(out).toContain('pushProps')
+  it('component with reactive prop — a write is pushed to the child', async () => {
+    const { app, calls } = await costs(`<script>import Child from './Child.mesa'\nlet n = 0</script><Child qty={n}/><button onclick={() => n++}>+</button>`,
+      ['pushProps'], { imports: { './Child.mesa': { default: await Child() } } })
+    app.click()
+    expect(app.find('span').textContent).toBe('1')
+    expect(calls.pushProps).toBeGreaterThan(0)
   })
-  it('mixed static and reactive — only reactive gets render()', async () => {
-    const out = await cx(`<script>let x=0</script><p>static</p><p>{x}</p>`)
-    expect(out).toContain('$$runtime.render(')
-    // The static paragraph should not have a binding
-    expect((out.match(/set_text/g) || []).length).toBe(1)
+  it('mixed static and reactive — only the reactive text gets a render effect', async () => {
+    const { app, calls } = await costs(`<script>let x=0</script><p>static</p><p>{x}</p><button onclick={() => x++}>+</button>`, ['render'])
+    const [still, live] = app.host.querySelectorAll('p')
+    const text = still.firstChild
+    app.click()
+    expect([still.textContent, live.textContent]).toEqual(['static', '1'])
+    expect(still.firstChild).toBe(text)
+    expect(calls.render).toBe(1)
   })
-  it('watch+handler with only static deps — still uses createEffect', async () => {
-    const out = await cx(`<script>let count = 0; $: count, () => save(count)</script><p>{count}</p>`)
-    expect(out).toContain('createEffect')
+  it('watch+handler with only static deps — the handler runs on a write, not at mount', async () => {
+    const { seen, imports } = logger()
+    const app = await run(`<script>import { log } from './log.js'\nlet count = 0; $: count, () => log(count)</script><p>{count}</p><button onclick={() => count++}>+</button>`, { imports })
+    expect(seen).toEqual([])
+    app.click()
+    expect(seen).toEqual([1])
   })
-  it('var sampler — template uses nodeValue directly, no render()', async () => {
-    const out = await cx(`<script>let x=0; var snap=x</script><p>{snap}</p>`)
-    expect(out).toContain('.nodeValue =')
-    expect(out).not.toContain('$$runtime.render(')
+  it('var sampler — the template shows the value at init, never a later write, and costs no render', async () => {
+    const { app, calls } = await costs(`<script>let x=0; var snap=x</script><p>{snap}</p><button onclick={() => x++}>+</button>`, ['render'])
+    app.click()
+    expect(app.find('p').textContent).toBe('0')
+    expect(calls.render).toBe(0)
   })
-  it('export const — a tracked prop, read through get(), never written', async () => {
-    const out = await cx(`<script>export const MAX = 100</script><p>{MAX}</p>`)
-    expect(out).toContain('$$runtime.get($$sig_MAX)')
-    expect(out).not.toContain('$$set_MAX')
+  it('export const — a prop the parent sets and moves, with its initializer as the default', async () => {
+    const Max = await load(`<script>export const MAX = 100</script><p>{MAX}</p>`)
+    expect(mountLive(Max).find('p').textContent).toBe('100')
+    const app = await run(`<script>import Max from './Max.mesa'\nlet n = 5</script><Max MAX={n} /><button onclick={() => n++}>+</button>`,
+      { imports: { './Max.mesa': { default: Max } } })
+    expect(app.find('p').textContent).toBe('5')
+    app.click()
+    expect(app.find('p').textContent).toBe('6')
   })
   it('no effects for fully static component', async () => {
-    const out = await cx(`<h1>Mesa</h1><p>reactive UI language</p>`)
-    expect(out).not.toContain('createEffect')
-    expect(out).not.toContain('render(')
+    const { app, calls } = await costs(`<h1>Mesa</h1><p>reactive UI language</p>`, ['render', 'createEffect'])
+    expect(app.find('h1').textContent).toBe('Mesa')
+    expect(calls).toEqual({ render: 0, createEffect: 0 })
   })
-  it('watch proxy is only effect when only external deps', async () => {
-    const out = await cx(`<script>import {user} from './s.js'; $: user.name</script><p>{user.name}</p>`)
-    expect(out).toContain('createEffect')
-    expect(out).not.toContain('$$sig_')
+  it('a watch proxy over an import is its only effect, and the component tracks no state of its own', async () => {
+    const user = { name: 'Al' }
+    const { app, calls } = await costs(`<script>import {user} from './s.js'; $: user.name\nfunction rename(){ user.name = 'Bo' }</script><p>{user.name}</p><button onclick={rename}>r</button>`,
+      ['createEffect', 'track'], { imports: { './s.js': { user } } })
+    app.click()
+    expect(app.find('p').textContent).toBe('Bo')
+    expect(calls.createEffect).toBeGreaterThan(0)
+    expect(calls.track).toBe(0)
   })
 })
 
@@ -2922,12 +2974,14 @@ describe('end-to-end — $: writable derived', () => {
     app.destroy()
   })
 
-  it('$: assignment emits createWritableSignal', async () => {
-    const ctx = await compile(
-      `<script>let count = 0; $: doubled = count * 2</script><p>{doubled}</p>`,
-      { debug: false, css: false }
-    )
-    expect(ctx.result).toContain('createWritableSignal')
+  it('a $: assignment follows its source and takes a write of its own until the source moves', async () => {
+    const app = await run(`<script>let count = 0; $: doubled = count * 2</script><p>{doubled}</p><button id="inc" onclick={() => count++}>+</button><button id="own" onclick={() => doubled = 7}>o</button>`)
+    app.click('#inc')
+    expect(app.find('p').textContent).toBe('2')
+    app.click('#own')
+    expect(app.find('p').textContent).toBe('7')
+    app.click('#inc')
+    expect(app.find('p').textContent).toBe('4')
   })
 
   it('duplicate declaration is a compiler error', async () => {
@@ -3279,71 +3333,90 @@ describe('mesa:boundary', () => {
     runtime.setRenderEnvironment(true)
   })
 
-  it('compiles with async derived var — emits boundaryBlock', async () => {
-    const out = await cx(`
+  // A deferred per imported loader, so a test settles each await by hand.
+  const loaders = (...names) => {
+    const d = Object.fromEntries(names.map(n => [n, deferred()]))
+    return { d, imports: { './a.js': Object.fromEntries(names.map(n => [n, () => d[n].promise])) } }
+  }
+
+  it('an awaited const behind a boundary shows pending, then the content that reads it', async () => {
+    const { d, imports } = loaders('search')
+    const app = await run(`
 <script>
+import { search } from './a.js'
 let q = ''
 const results = await search(q)
 </script>
 <mesa:boundary>
   {#snippet pending()}<p>Loading</p>{/snippet}
+  {#snippet failed(err)}<p>{err.message}</p>{/snippet}
   <ul>{#each results as r}<li>{r}</li>{/each}</ul>
-</mesa:boundary>`)
-    expect(out).toContain('$$runtime.boundaryBlock')
-    expect(out).toContain('$$async_results')
-    expect(out).toContain('$$snippet_pending')
+</mesa:boundary>`, { imports })
+    expect(app.find('p').textContent).toBe('Loading')
+    expect(app.find('ul')).toBeNull()
+    d.search.resolve(['a', 'b'])
+    await settle()
+    expect(app.find('p')).toBeNull()
+    expect([...app.host.querySelectorAll('li')].map(e => e.textContent)).toEqual(['a', 'b'])
   })
 
-  it('wires co-located pending and failed snippets', async () => {
-    const out = await cx(`
+  // The error is handed over as a getter, like every other snippet argument
+  // (`FJS-D375`), so the failed branch reads the rejection itself.
+  it('a co-located failed snippet shows the rejection, after the co-located pending', async () => {
+    const { d, imports } = loaders('fetchData')
+    const app = await run(`
 <script>
+import { fetchData } from './a.js'
 const data = await fetchData()
 </script>
 <mesa:boundary>
   {#snippet pending()}<p>Loading</p>{/snippet}
   {#snippet failed(err)}<p>{err.message}</p>{/snippet}
   <p>{data}</p>
-</mesa:boundary>`)
-    expect(out).toContain('$$snippet_pending')
-    expect(out).toContain('$$snippet_failed')
-    expect(out).toContain('(__anchor) => $$snippet_pending(__anchor)')
-    // The error and `reset` are handed over as getters, like every other
-    // snippet argument (`FJS-D375`).
-    expect(out).toContain('(__anchor, $$err, $$reset) => $$snippet_failed(__anchor, () => $$err, () => $$reset)')
+</mesa:boundary>`, { imports })
+    expect(app.find('p').textContent).toBe('Loading')
+    d.fetchData.reject(new Error('down'))
+    await settle()
+    expect(app.text().trim()).toBe('down')
   })
 
-  it('uses global snippets when no co-located snippets', async () => {
-    const out = await cx(`
+  it('a boundary with no snippets of its own uses the component\'s pending and failed', async () => {
+    const { d, imports } = loaders('fetchData')
+    const app = await run(`
 <script>
+import { fetchData } from './a.js'
 const data = await fetchData()
 </script>
 <mesa:boundary>
   <p>{data}</p>
 </mesa:boundary>
 {#snippet pending()}<p>Loading</p>{/snippet}
-{#snippet failed(err)}<p>{err.message}</p>{/snippet}`)
-    expect(out).toContain('$$snippet_pending')
-    expect(out).toContain('$$snippet_failed')
-    expect(out).toContain('(__anchor) => $$snippet_pending(__anchor)')
+{#snippet failed(err)}<p>{err.message}</p>{/snippet}`, { imports })
+    expect(app.find('p').textContent).toBe('Loading')
+    d.fetchData.reject(new Error('down'))
+    await settle()
+    expect(app.text().trim()).toBe('down')
   })
 
   it('shows pending while loading, content after resolve', async () => {
-    let _resolveData
-    const dataPromise = new Promise(r => { _resolveData = r })
-    const fn = await compileAndExec(`
+    const { d, imports } = loaders('fetchIt')
+    const app = await run(`
 <script>
+import { fetchIt } from './a.js'
 const data = await fetchIt()
 </script>
 <mesa:boundary>
   {#snippet pending()}<p id="pending">Loading</p>{/snippet}
   {#snippet failed(error, reset)}<p id="failed">{error}</p>{/snippet}
   <p id="content">{data}</p>
-</mesa:boundary>`, runtime, {
-      './fetchIt': { fetchIt: () => dataPromise }
-    })
-    // can't use userImports for top-level await in this context
-    // just verify the compiled output is correct
-    expect(fn).toBeTruthy()
+</mesa:boundary>`, { imports })
+    expect(app.find('#pending')).not.toBeNull()
+    expect(app.find('#content')).toBeNull()
+    d.fetchIt.resolve('ready')
+    await settle()
+    expect(app.find('#pending')).toBeNull()
+    expect(app.find('#content').textContent).toBe('ready')
+    expect(app.find('#failed')).toBeNull()
   })
 
   it('warns when a boundary neither waits nor catches', async () => {
@@ -3372,28 +3445,44 @@ const data = await fetchIt()
 
   const TWO_ASYNC = `
 <script>
+import { getCities, getReports } from './a.js'
+import Table from './Table.mesa'
 let state = 'CA'
 const cities  = await getCities(state)
 const reports = await getReports()
 </script>`
+  // The boundary's body is shown when the `<b>` it starts with is in the DOM.
+  const twoAsync = async (body) => {
+    const { d, imports } = loaders('getCities', 'getReports')
+    imports['./Table.mesa'] = { default: await load(`<script>export let rows = []</script><i>{rows.length}</i>`) }
+    const app = await run(`${TWO_ASYNC}\n${body}\n{#snippet failed(e)}<s>{e.message}</s>{/snippet}`, { imports })
+    return { d, app, shown: () => [...app.host.querySelectorAll('b')].map(e => e.textContent) }
+  }
 
   it('watches only the async values its body reads', async () => {
-    const out = await cx(`${TWO_ASYNC}
+    const { d, app } = await twoAsync(`
 <mesa:boundary>
   {#snippet pending()}<p>Loading cities</p>{/snippet}
   <select>{#each cities as c}<option>{c}</option>{/each}</select>
 </mesa:boundary>`)
-    expect(out).toContain('([$$async_cities])')
-    expect(out).not.toContain('$$async_reports]')
+    expect(app.find('p').textContent).toBe('Loading cities')
+    d.getCities.resolve(['LA'])
+    await settle()
+    expect(app.find('p')).toBeNull()
+    expect(app.find('option').textContent).toBe('LA')
   })
 
   it('two boundaries in one component watch different values', async () => {
-    const out = await cx(`${TWO_ASYNC}
-<mesa:boundary><ul>{#each cities as c}<li>{c}</li>{/each}</ul></mesa:boundary>
-<mesa:boundary><ul>{#each reports as r}<li>{r.title}</li>{/each}</ul></mesa:boundary>`)
-    expect(out).toContain('([$$async_cities])')
-    expect(out).toContain('([$$async_reports])')
-    expect(out).not.toContain('[$$async_cities, $$async_reports]')
+    const { d, shown } = await twoAsync(`
+<mesa:boundary><b>cities</b><ul>{#each cities as c}<li>{c}</li>{/each}</ul></mesa:boundary>
+<mesa:boundary><b>reports</b><ul>{#each reports as r}<li>{r.title}</li>{/each}</ul></mesa:boundary>`)
+    expect(shown()).toEqual([])
+    d.getReports.resolve([{ title: 'q1' }])
+    await settle()
+    expect(shown()).toEqual(['reports'])
+    d.getCities.resolve(['LA'])
+    await settle()
+    expect(shown()).toEqual(['cities', 'reports'])
   })
 
   // A read through an attribute, a block header, an inline text interpolation
@@ -3406,34 +3495,43 @@ const reports = await getReports()
     ['component prop', '<Table rows={reports} />'],
     ['@const',         '{@const first = reports[0]}<p>{first}</p>'],
   ])('sees a read through a %s', async (_label, body) => {
-    const out = await cx(`${TWO_ASYNC}\n<mesa:boundary>${body}</mesa:boundary>`)
-    expect(out).toContain('$$async_reports')
-    expect(out).not.toContain('([$$async_cities])')
+    const { d, shown } = await twoAsync(`<mesa:boundary><b>in</b>${body}</mesa:boundary>`)
+    expect(shown()).toEqual([])
+    d.getReports.resolve(['r'])
+    await settle()
+    expect(shown()).toEqual(['in'])
   })
 
   // A body that reads no async value waits on nothing, so a boundary written
   // to catch a throw is not also a loading gate (`FJS-D378`).
   it('waits on nothing when the body reads no async value', async () => {
-    const out = await cx(`${TWO_ASYNC}
-<mesa:boundary><p>a region that only catches</p></mesa:boundary>`)
-    expect(out).toContain('boundaryBlock($$el0, () => ([])')
+    const { shown } = await twoAsync(`
+<mesa:boundary><b>a region that only catches</b></mesa:boundary>`)
+    expect(shown()).toEqual(['a region that only catches'])
   })
 
   it('waits on nothing when the one async value in the component goes unread', async () => {
-    const out = await cx(`
+    const { imports } = loaders('getReports')
+    const app = await run(`
 <script>
+import { getReports } from './a.js'
 const reports = await getReports()
 </script>
-<mesa:boundary><p>unrelated</p></mesa:boundary>
-<p>{reports.length}</p>`)
-    expect(out).toMatch(/boundaryBlock\(\$\$el\d+, \(\) => \(\[\]\)/)
+<mesa:boundary><b>unrelated</b></mesa:boundary>
+{#if !$async.reports.loading}<p>{reports.length}</p>{/if}<i>{$async.reports.error}</i>`, { imports })
+    expect(app.find('b').textContent).toBe('unrelated')
   })
 
   it('keeps the union when the body renders a snippet defined elsewhere', async () => {
-    const out = await cx(`${TWO_ASYNC}
-<mesa:boundary>{@render row()}</mesa:boundary>
+    const { d, shown } = await twoAsync(`
+<mesa:boundary><b>in</b>{@render row()}</mesa:boundary>
 {#snippet row()}<li>{cities[0]}</li>{/snippet}`)
-    expect(out).toContain('([$$async_cities, $$async_reports])')
+    d.getCities.resolve(['LA'])
+    await settle()
+    expect(shown()).toEqual([])
+    d.getReports.resolve([])
+    await settle()
+    expect(shown()).toEqual(['in'])
   })
 })
 
@@ -3449,95 +3547,95 @@ describe('mesa:mounted', () => {
     runtime.setRenderEnvironment(true)
   })
 
-  it('injects $.mounted builtin when $.mounted() used', async () => {
-    const out = await cx(`
+  // getUser answers a deferred the test settles; `asked` counts the calls.
+  const mounted = async (tail, head = '<mesa:mounted />', extra = {}) => {
+    const d = deferred()
+    const asked = []
+    const app = await run(`
 <script>
+import { getUser } from './a.js'
 let user
 const mounting = $.mounted(async () => { user = await getUser() })
 </script>
-<mesa:mounted />
-<p>{user}</p>`)
-    expect(out).toContain('const $mounted   = $$runtime.onMounted')
+${head}
+<p>{user}</p><button onclick={() => user = 'edited'}>x</button>${tail}`,
+      { imports: { './a.js': { getUser: () => { asked.push(1); return d.promise } } }, ...extra })
+    return { d, asked, app }
+  }
+
+  it('$.mounted runs its function once the component is in the DOM', async () => {
+    const { runtime, calls } = counting(['onMounted'])
+    const { asked } = await mounted('', '<mesa:mounted />', { runtime })
+    expect(calls.onMounted).toBe(1)
+    expect(asked).toHaveLength(1)
   })
 
-  it('mounting var is emitted as plain const (not tracked)', async () => {
-    const out = await cx(`
-<script>
-let user
-const mounting = $.mounted(async () => { user = await getUser() })
-</script>
-<mesa:mounted />
-<p>{user}</p>`)
-    expect(out).not.toContain('$$runtime.track(() => ($mounted')
-    expect(out).toContain('const mounting = $mounted(')
+  // Tracked, the promise would be a derived that a write to `user` could
+  // remake, asking the server again.
+  it('mounting is the one promise: a later write asks nothing again', async () => {
+    const { d, asked, app } = await mounted('')
+    d.resolve('Al')
+    await settle()
+    app.click()
+    await settle()
+    expect(app.find('p').textContent).toBe('edited')
+    expect(asked).toHaveLength(1)
   })
 
-  it('assignment inside $.mounted fn is rewritten to setter', async () => {
-    const out = await cx(`
-<script>
-let user
-const mounting = $.mounted(async () => { user = await getUser() })
-</script>
-<mesa:mounted />
-<p>{user}</p>`)
-    expect(out).toContain('$$set_user(await getUser())')
+  it('an assignment inside the $.mounted function writes the let the template reads', async () => {
+    const { d, app } = await mounted('')
+    d.resolve('Al')
+    await settle()
+    expect(app.find('p').textContent).toBe('Al')
   })
 
-  it('emits mountedBlock with promise ref', async () => {
-    const out = await cx(`
-<script>
-let user
-const mounting = $.mounted(async () => { user = await getUser() })
-</script>
-<mesa:mounted />
-<p>{user}</p>`)
-    expect(out).toContain('$$runtime.mountedBlock')
-    expect(out).toContain('() => mounting')
+  it('the template is held until the mount promise settles', async () => {
+    const { d, app } = await mounted('')
+    expect(app.find('p')).toBeNull()
+    d.resolve('Al')
+    await settle()
+    expect(app.find('p').textContent).toBe('Al')
   })
 
-  it('wires onerror attribute', async () => {
-    const out = await cx(`
+  it('onerror receives the rejection', async () => {
+    const { seen, imports } = logger()
+    const d = deferred()
+    await run(`
 <script>
+import { getUser } from './a.js'
+import { log } from './log.js'
 let user
 const mounting = $.mounted(async () => { user = await getUser() })
 </script>
-<mesa:mounted onerror={(err) => console.error(err)} />
-<p>{user}</p>`)
-    expect(out).toContain('(err) => console.error(err)')
+<mesa:mounted onerror={(err) => log(err.message)} />
+<p>{user}</p>`, { imports: { ...imports, './a.js': { getUser: () => d.promise } } })
+    d.reject(new Error('down'))
+    await settle()
+    expect(seen).toEqual(['down'])
   })
 
-  it('hoists global pending and failed snippets to outer scope', async () => {
-    const out = await cx(`
-<script>
-let user
-const mounting = $.mounted(async () => { user = await getUser() })
-</script>
-<mesa:mounted />
-<p>{user}</p>
-{#snippet pending()}<p>Loading</p>{/snippet}
-{#snippet failed(err)}<p>{err.message}</p>{/snippet}`)
-    // snippets must be defined BEFORE mountedBlock call
-    const pendingIdx  = out.indexOf('$$snippet_pending =')
-    const failedIdx   = out.indexOf('$$snippet_failed =')
-    const mountedIdx  = out.indexOf('mountedBlock(')
-    expect(pendingIdx).toBeGreaterThan(-1)
-    expect(failedIdx).toBeGreaterThan(-1)
-    expect(pendingIdx).toBeLessThan(mountedIdx)
-    expect(failedIdx).toBeLessThan(mountedIdx)
+  it('component-level pending and failed snippets gate the mount', async () => {
+    const { d, app } = await mounted(`
+{#snippet pending()}<i>Loading</i>{/snippet}
+{#snippet failed(err)}<s>{err.message}</s>{/snippet}`)
+    expect(app.find('i').textContent).toBe('Loading')
+    d.reject(new Error('down'))
+    await settle()
+    expect(app.find('i')).toBeNull()
+    expect(app.find('s').textContent).toBe('down')
+    expect(app.find('p')).toBeNull()
   })
 
   it('wrapping form behaves same as self-closing', async () => {
-    const out = await cx(`
-<script>
-let user
-const mounting = $.mounted(async () => { user = await getUser() })
-</script>
-<mesa:mounted>
-  {#snippet pending()}<p>Loading</p>{/snippet}
-</mesa:mounted>
-<p>{user}</p>`)
-    expect(out).toContain('$$runtime.mountedBlock')
-    expect(out).toContain('() => mounting')
+    const { d, app } = await mounted('', `<mesa:mounted>
+  {#snippet pending()}<i>Loading</i>{/snippet}
+</mesa:mounted>`)
+    expect(app.find('i').textContent).toBe('Loading')
+    expect(app.find('p')).toBeNull()
+    d.resolve('Al')
+    await settle()
+    expect(app.find('i')).toBeNull()
+    expect(app.find('p').textContent).toBe('Al')
   })
 
   it('compiler error when $.mounted called more than once', async () => {
@@ -4605,47 +4703,51 @@ describe('{#virtual each}', () => {
   let runtime
   beforeEach(async () => { runtime = await import('../src/runtime.js') })
 
-  it('compiles to $$virtualEach call', async () => {
-    const { result } = await compile(`
-<div>
+  // A list the test reverses with the button, to see which rows keep their node.
+  const twoRows = (head) => run(`
+<script>let list = [{ id: 'a', key: 'a', name: 'A' }, { id: 'b', key: 'b', name: 'B' }]</script>
+<div class="box">
+  {#virtual each ${head}}
+    <div class="row">{line}</div>
+  {/virtual}
+</div><button onclick={() => list = [...list].reverse()}>x</button>`.replace('{line}', head.includes(', i') ? '{i}: {item.name}' : '{item.name}'))
+  const rowEls = app => [...app.host.querySelectorAll('.row')]
+
+  it('a virtual each draws a window of its rows inside its element', async () => {
+    const app = await run(`
+<script>let rows = Array.from({ length: 50 }, (_, i) => ({ id: i + 1 }))</script>
+<div class="box">
   {#virtual each rows as row (row.id)}
-    <div>{row.id}</div>
+    <div class="row">{row.id}</div>
   {/virtual}
 </div>`)
-    expect(result).toContain('$$virtualEach')
-    expect(result).toContain('makeBlock')
+    const rows = app.host.querySelectorAll('.box > .row')
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.length).toBeLessThan(50)
+    expect(rows[0].textContent.trim()).toBe('1')
   })
 
-  it('emits correct key function', async () => {
-    const { result } = await compile(`
-<div>
-  {#virtual each items as item (item.key)}
-    <span>{item.name}</span>
-  {/virtual}
-</div>`)
-    expect(result).toContain('(item) => item.key')
+  it('a keyed row keeps its node when the list reorders', async () => {
+    const app = await twoRows('list as item (item.key)')
+    const [a] = rowEls(app)
+    app.click()
+    expect(rowEls(app).map(e => e.textContent.trim())).toEqual(['B', 'A'])
+    expect(rowEls(app)[1]).toBe(a)
   })
 
   it('supports item and index', async () => {
-    const { result } = await compile(`
-<div>
-  {#virtual each list as item, i (item.id)}
-    <div>{i}: {item.name}</div>
-  {/virtual}
-</div>`)
-    expect(result).toContain('$$virtualEach')
-    expect(result).toContain('(item) => item.id')
+    const app = await twoRows('list as item, i (item.id)')
+    expect(rowEls(app).map(e => e.textContent.trim())).toEqual(['0: A', '1: B'])
+    app.click()
+    expect(rowEls(app).map(e => e.textContent.trim())).toEqual(['0: B', '1: A'])
   })
 
-  it('emits null key function when no key provided', async () => {
-    const { result } = await compile(`
-<div>
-  {#virtual each rows as row}
-    <div>{row.name}</div>
-  {/virtual}
-</div>`)
-    expect(result).toContain('$$virtualEach')
-    expect(result).toContain(', null,')
+  it('an unkeyed row is its position: a reorder rewrites the node in place', async () => {
+    const app = await twoRows('list as item')
+    const [first] = rowEls(app)
+    app.click()
+    expect(rowEls(app)[0]).toBe(first)
+    expect(first.textContent.trim()).toBe('B')
   })
 
   it('renders correct DOM with virtual each', async () => {
@@ -4854,37 +4956,39 @@ describe('{#virtual each}', () => {
   // and every component written from the docs died as "Unexpected identifier
   // 'height'" — naming neither the block nor the option.
   describe('options', () => {
-    it('parses height and viewport, and keeps them out of the binding', async () => {
-      const { result } = await compile(`
-<div>
-  {#virtual each rows as row height=48 viewport="500px"}
-    <div>{row.name}</div>
+    // happy-dom measures every row at 0, so the bottom spacer is the undrawn
+    // rows times the row height the block is using: 40 when none is declared.
+    const sized = async (head, n = 100) => {
+      const app = await run(`
+<script>let rows = Array.from({ length: ${n} }, (_, i) => ({ id: i + 1, name: 'n' + (i + 1) }))</script>
+<div class="box">
+  {#virtual each ${head}}
+    <div class="row">{row.name}</div>
   {/virtual}
 </div>`)
-      expect(result).toContain('{ height: 48, viewport: "500px" }')
-      expect(result).not.toContain('height=48')
+      const box = app.find('.box')
+      const drawn = box.querySelectorAll('.row').length
+      return { box, drawn, rowHeight: parseFloat(box.lastElementChild.style.height) / (n - drawn), first: box.querySelector('.row').textContent.trim() }
+    }
+
+    it('parses height and viewport, and keeps them out of the binding', async () => {
+      const { box, rowHeight, first } = await sized('rows as row height=48 viewport="500px"')
+      expect(box.style.height).toBe('500px')
+      expect(rowHeight).toBe(48)
+      expect(first).toBe('n1')
     })
 
     it('takes a key and options together, in that order', async () => {
-      const { result } = await compile(`
-<div>
-  {#virtual each rows as row (row.id) height=48 viewport=300px}
-    <div>{row.name}</div>
-  {/virtual}
-</div>`)
-      expect(result).toContain('(row) => row.id')
-      expect(result).toContain('{ height: 48, viewport: "300px" }')
+      const { box, rowHeight, first } = await sized('rows as row (row.id) height=48 viewport=300px')
+      expect(box.style.height).toBe('300px')
+      expect(rowHeight).toBe(48)
+      expect(first).toBe('n1')
     })
 
-    it('passes no options object when none are declared', async () => {
-      const { result } = await compile(`
-<div>
-  {#virtual each rows as row}
-    <div>{row.name}</div>
-  {/virtual}
-</div>`)
-      expect(result).toContain('$$virtualEach')
-      expect(result).not.toContain('height:')
+    it('with no options the box keeps its own height and rows take the fallback height', async () => {
+      const { box, rowHeight } = await sized('rows as row')
+      expect(box.style.height).toBe('')
+      expect(rowHeight).toBe(40)
     })
 
     it('refuses an unknown option by name, and says which exist', async () => {
@@ -4949,45 +5053,43 @@ describe('{#virtual each}', () => {
 })
 
 describe('{@const}', () => {
-  it('plain const — non-reactive expression', async () => {
-    const out = await cx(`
+  it('a plain @const computes from the item', async () => {
+    const app = await run(`
 <script>let arr = [{id:1,val:42}]</script>
 {#each arr as item}
   {@const doubled = item.val * 2}
   <p>{doubled}</p>
 {/each}`)
-    // Non-reactive: item.val is an each accessor call, not a signal read
-    // rewriteExpr replaces item.val with item().val, which IS a change
-    // so it becomes a memo. Either way it should be declared.
-    expect(out).toMatch(/const.*doubled/)
+    expect(app.find('p').textContent).toBe('84')
   })
 
-  it('reactive const — expression reads a signal', async () => {
-    const out = await cx(`
+  it('a @const that reads a signal follows a write to it', async () => {
+    const app = await run(`
 <script>let idx = 0
 let arr = [{id:1}]</script>
 {#each arr as item (item.id)}
   {@const isActive = item.id === idx}
   <p class:active={isActive}>{isActive}</p>
-{/each}`)
-    // isActive reads $$sig_idx, so it gets wrapped in createMemo
-    expect(out).toContain('createMemo')
-    expect(out).toContain('$$_const_isActive')
-    expect(out).toContain('$$sig_idx')
+{/each}<button onclick={() => idx = 1}>x</button>`)
+    const p = app.find('p')
+    expect([p.textContent, p.classList.contains('active')]).toEqual(['false', false])
+    app.click()
+    expect([p.textContent, p.classList.contains('active')]).toEqual(['true', true])
   })
 
-  it('chained @const — second references first', async () => {
-    const out = await cx(`
+  it('a chained @const reads the one before it and follows the signal under both', async () => {
+    const app = await run(`
 <script>let items = [{id:1}]
 let sel = 0</script>
 {#each items as item (item.id)}
   {@const gi = item.id}
   {@const active = gi === sel}
-  <p class:active={active}></p>
-{/each}`)
-    expect(out).toContain('const gi')
-    expect(out).toContain('active')
-    expect(out).not.toContain('isActive is not defined')
+  <p class:active={active}>{gi}</p>
+{/each}<button onclick={() => sel = 1}>x</button>`)
+    const p = app.find('p')
+    expect([p.textContent, p.classList.contains('active')]).toEqual(['1', false])
+    app.click()
+    expect(p.classList.contains('active')).toBe(true)
   })
 
   // FJS-2273: the memo's name stayed registered past the block that declared
@@ -5024,58 +5126,77 @@ const x = 'outer'
 })
 
 describe('{#await} — thenBlock/catchBlock value binding', () => {
-  it('thenBlock factory receives value as first param — not $$parentElement', async () => {
-    const out = await cx(`<script>let p = Promise.resolve()</script>
-{#await p}{:then data}<p>{data}</p>{/await}`)
-    // Must NOT have $$parentElement as the leading param — that was the bug
-    expect(out).not.toContain('($$parentElement, data)')
-    // Must have just (data) =>
-    expect(out).toContain('(data) =>')
+  const awaiting = async (body) => {
+    const d = deferred()
+    const app = await run(`<script>import { p } from './a.js'</script>\n${body}`, { imports: { './a.js': { p: d.promise } } })
+    return { d, app }
+  }
+
+  // The value once arrived as the second parameter, after a $$parentElement,
+  // and the branch drew the element where the value belonged.
+  it('the then branch receives the resolved value', async () => {
+    const { d, app } = await awaiting(`{#await p}{:then data}<p>{data}</p>{/await}`)
+    d.resolve('x')
+    await settle()
+    expect(app.find('p').textContent).toBe('x')
   })
 
-  it('catchBlock factory receives error as first param', async () => {
-    const out = await cx(`<script>let p = Promise.resolve()</script>
-{#await p}{:catch err}<p>{err.message}</p>{/await}`)
-    expect(out).not.toContain('($$parentElement, err)')
-    expect(out).toContain('(err) =>')
+  it('the catch branch receives the rejection', async () => {
+    const { d, app } = await awaiting(`{#await p}{:catch err}<p>{err.message}</p>{/await}`)
+    d.reject(new Error('down'))
+    await settle()
+    expect(app.find('p').textContent).toBe('down')
   })
 
-  it('no-value thenBlock emits () =>', async () => {
-    const out = await cx(`<script>let p = Promise.resolve()</script>
-{#await p}<p>loading</p>{:then}<p>done</p>{/await}`)
-    expect(out).toContain('() =>')
+  it('a then branch with no value swaps in for the pending branch', async () => {
+    const { d, app } = await awaiting(`{#await p}<p>loading</p>{:then}<p>done</p>{/await}`)
+    expect(app.find('p').textContent).toBe('loading')
+    d.resolve()
+    await settle()
+    expect(app.find('p').textContent).toBe('done')
   })
 
   it('value is accessible in thenBlock body', async () => {
-    const out = await cx(`<script>let p = Promise.resolve()</script>
-{#await p}{:then result}<p>{result.name}</p>{/await}`)
-    expect(out).toContain('result.name')
-    // Ensure result is referenced inside the makeBlock callback, not as dead outer param
-    expect(out).not.toContain('($$parentElement, result)')
+    const { d, app } = await awaiting(`{#await p}{:then result}<p>{result.name}</p>{/await}`)
+    d.resolve({ name: 'Al' })
+    await settle()
+    expect(app.find('p').textContent).toBe('Al')
   })
 })
 
 describe('bind:value|mask', () => {
-  it('static string pattern — emits bindMask directly', async () => {
-    const out = await cx(`<script>let d = ''</script><input bind:value|mask({"99/99/9999"})={d} />`)
-    expect(out).toContain('bindMask')
-    expect(out).toContain('"99/99/9999"')
-    expect(out).not.toContain('createEffect(() => { $$runtime.bindMask')
+  const type = (app, text) => {
+    const input = app.find('input')
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    rt.flushSync()
+    return input.value
+  }
+
+  it('a static pattern formats typing into the box and the let, and is applied once', async () => {
+    const { runtime, calls } = counting(['bindMask'])
+    const app = mountLive(await load(`<script>let d = ''</script><input bind:value|mask({"99/99/9999"})={d} /><p>{d}</p><button onclick={() => d = '01022030'}>x</button>`, { runtime }))
+    expect(type(app, '12252024')).toBe('12/25/2024')
+    expect(app.find('p').textContent).toBe('12/25/2024')
+    app.click()
+    expect(calls.bindMask).toBe(1)
   })
 
-  it('reactive const pattern — emits bindMask inside createEffect', async () => {
-    const out = await cx(`<script>
+  it('a reactive const pattern re-masks when the pattern changes', async () => {
+    const app = await run(`<script>
       let card = ''
       let t = 'visa'
       const cardMask = t === 'amex' ? '9999 999999 99999' : '9999 9999 9999 9999'
-    </script><input bind:value|mask({cardMask})={card} />`)
-    expect(out).toContain('createEffect(() => { $$runtime.bindMask')
-    expect(out).toContain('$$runtime.get(cardMask)')
+    </script><input bind:value|mask({cardMask})={card} /><button onclick={() => t = 'amex'}>x</button>`)
+    expect(type(app, '378282246310005')).toBe('3782 8224 6310 005')
+    app.click()
+    type(app, '')
+    expect(type(app, '378282246310005')).toBe('3782 822463 10005')
   })
 
   it('phone pattern with parens and dash', async () => {
-    const out = await cx(`<script>let p = ''</script><input bind:value|mask({"(999) 999-9999"})={p} />`)
-    expect(out).toContain('"(999) 999-9999"')
+    const app = await run(`<script>let p = ''</script><input bind:value|mask({"(999) 999-9999"})={p} />`)
+    expect(type(app, '5551234567')).toBe('(555) 123-4567')
   })
 
   // FJS-4297 — VISION and the guide promise this slot; a `*` that took any
@@ -5088,9 +5209,10 @@ describe('bind:value|mask', () => {
     expect(el.value).toBe('abc-1d2')
   })
 
-  it('$money special pattern', async () => {
-    const out = await cx(`<script>let a = ''</script><input bind:value|mask({"$money"})={a} />`)
-    expect(out).toContain('"$money"')
+  it('$money keeps the digits and two decimal places', async () => {
+    const app = await run(`<script>let a = ''</script><input bind:value|mask({"$money"})={a} />`)
+    expect(type(app, '1234')).toBe('1234')
+    expect(type(app, 'x12.345')).toBe('12.34')
   })
 
   it('error — mask without argument', async () => {
