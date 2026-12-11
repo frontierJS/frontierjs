@@ -698,7 +698,7 @@ function admitCall(service: Service, ctx: ServiceContext, method: string, isCust
       throw new BadRequest(
         `$limit ${Number(stated)} is above this service's maximum page of ${max}. ` +
         `Ask for ${max} or fewer and follow $offset (or hasMore) for the rest.`,
-        { directive: '$limit', value: Number(stated), max }
+        { directives: ['$limit'], value: Number(stated), max }
       )
   }
 }

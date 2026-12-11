@@ -283,7 +283,8 @@ in your `row` snippet.
 
   const list = surveys.tethered()
   const picked = createSelection()              // keyed by row.id
-  $: list.rows, (rows) => picked.retain(rows)   // a deleted row stops counting
+  $: rows = list.rows                     // `list.rows` is a getter: a watch on it never fires
+  $: rows, () => picked.retain(rows)      // a deleted row stops counting
   const columns = [{ name: 'pick', label: 'Select', hideLabel: true }, ...surveys.columns().columns]
   const all = picked.stateOf(list.rows)
 

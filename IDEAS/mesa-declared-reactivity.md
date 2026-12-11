@@ -190,6 +190,14 @@ Done when: `bun run test` in `packages/sierra` and `example`'s `verify`.
   2026-11-25. Lands with or after Phase 1 — under today's compiler a property read
   through a `var` handle is written once.
 - [ ] 3.2 Every other handle with a `.get()` or a no-argument live-state method
+  - 2026-12-10: the audit's rows built on `sprint/reactivity`. `getDirection()`
+    and `offlineServices()` are gone (owner ruling; `offlineStatus.services` is
+    the one read). The terminal shell's `Shell.mesa` and `Mode.mesa` and the
+    console's `Legend.mesa` were handed a signal's read function; a scripted
+    terminal mount showed `Mode` and `Legend` painting their first value for
+    good (`Shell`'s `state()` is the same shape). Each now takes a handle read as
+    `.value`, and the same mount follows a write in all three. Workbench's `textSize` is the persisted store,
+    read as `textSize.value`. Nothing the audit listed under this step is left.
 
 ### Phase 4 — Migrate this repo
 
@@ -197,12 +205,38 @@ Goal: every row Phase 0 listed, fixed.
 Done when: Phase 0's diff is empty and `fli done` is clear.
 
 - [ ] 4.1 The 34 arrow wrappers over a handle read
+  - 2026-12-10: stocktake's `variantRows`, the one wrapper the audit found
+    left, is a derived `const`.
 - [ ] 4.2 The ~48 no-argument calls in template braces
 - [ ] 4.3 `FJS-D404`'s formatter sites: pass or lead with the watched path
+  - 2026-12-10: `example`'s currency is navigation-time (owner ruling):
+    `savePrefs` writes the raw object, so no watch hears a currency change, and
+    a drive showed amounts never moving live before or after the compiler
+    change. Its 12 `prefs.currency` watches are deleted and `MoneyCell.mesa`
+    and `lib/money.js` say a change applies on the next screen. Left: the
+    audit's 147 bare `$:` lines outside `example`, a separate run.
+  - 2026-12-10: basecamp's 69 bare lines (regex
+    `^\s*\$:\s*\(?[\w$]+\.[\w$.]+(\s*,\s*[\w$]+\.[\w$.]+)*\)?\s*$`): 39 dead,
+    deleted, each path already watched by a `$: path, () => …` handler in the
+    same file and read nowhere else but imperative code; 30 kept as the watch
+    a direct read needs, since a `$: x = store.y` derivation is no watch and a
+    local `let`'s member write is heard only through one (probed: `{d}` stale
+    without the bare line, live with it); no line was a cover alone. One stale
+    call was found under a kept line: `_module.mesa`'s nav group
+    `open={… group.entries.some(current) …}` passes `current` by value, so it
+    stopped following navigation; it now leads with `page.route` (mounted
+    against sierra's router: open stayed `false` on navigating into the group
+    before, `true` after). Left: 45 outside basecamp and `example` — workbench
+    17, orion 9, sierra 7, ui 7, website 1, haven 2, and 2 in a mesa test fixture.
 - [ ] 4.4 Haven's `here.get()` (Booth, Scene) as values in the script — `me`, `them`,
   `alone` — and the other `presence()` callers (workbench `chat-commands.js`,
   sierra `router/signals.js`, two sierra tests)
 - [ ] 4.5 The ~107 `$: {` blocks against Q2's ruling
+  - 2026-12-10: the one block the audit named, `ClaudeSettingsEditor.mesa`'s
+    `dirty`, already leads with `base`, and `base` is only ever replaced, so
+    the `base.*` paths `patchOf` reads move with it; left as written. A grouped
+    `$: { a, () => …  b, () => … }` runs its handlers once at mount, on purpose,
+    and `ui-hazards` now says so beside the lone `$: dep, handler`.
 - [ ] 4.6 Callbacks that must not re-run under Q5, into a named function or a
   `var`: the 7 `const off = <service>.on('*', …)` in basecamp's routes and the
   23 `{@attach x(() => …)}` getters in 11 files, Haven's `keys` and the dnd zones

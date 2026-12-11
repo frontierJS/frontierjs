@@ -15,7 +15,7 @@
  *     beforeNavigate(fn), afterNavigate(fn)
  *
  *   Utilities:
- *     isActive(path, options?), getDirection()
+ *     isActive(path, options?)
  *     url(path, params?)
  *     followLink(href)              a link's href, followed as a click on it is
  *     createMemoryHistory(initial)  an address for initRouter where there is no window
@@ -621,20 +621,6 @@ export function isActive(path, options = {}) {
 }
 
 /**
- * Get the navigation direction relative to the active route.
- * @returns {'next'|'prev'|'higher'|'lower'|'first'}
- */
-export function getDirection() {
-  // Compare history state indices
-  const currentIndex = _hist().state?.index ?? 0
-  const previousIndex = _previousHistoryIndex ?? 0
-
-  if (currentIndex > previousIndex) return 'next'
-  if (currentIndex < previousIndex) return 'prev'
-  return 'first'
-}
-
-/**
  * Build an absolute URL string from a path and params.
  * @param {string} path
  * @param {Record<string, unknown>} [queryParams={}]
@@ -647,7 +633,6 @@ export function url(path, queryParams = {}) {
 // ─── Internal navigation engine ──────────────────────────────────────────────
 
 let _currentHistoryIndex = 0
-let _previousHistoryIndex = 0
 // ─── the document title ───────────────────────────────────────────────────────
 //
 // The SAME two sources the static target reads, in the same order: `head()` off
@@ -746,8 +731,6 @@ function _abandon() {
  */
 function _writeHistory(href, { replace, isPopstate }) {
   if (!isPopstate) {
-    _previousHistoryIndex = _currentHistoryIndex
-
     if (replace) {
       const idx = _hist().state?.index ?? _currentHistoryIndex
       _hist().replaceState({ index: idx }, '', href)
@@ -756,7 +739,6 @@ function _writeHistory(href, { replace, isPopstate }) {
       _hist().pushState({ index: _currentHistoryIndex }, '', href)
     }
   } else {
-    _previousHistoryIndex = _currentHistoryIndex
     _currentHistoryIndex = _hist().state?.index ?? 0
   }
 }
@@ -1293,7 +1275,6 @@ export function followLink(href) {
     normalized === normalizePath(_loc().pathname, trailingSlash) &&
     url.search === _loc().search
   ) {
-    _previousHistoryIndex = _currentHistoryIndex
     _currentHistoryIndex++
     _hist().pushState(
       { index: _currentHistoryIndex }, '', normalized + url.search + url.hash,

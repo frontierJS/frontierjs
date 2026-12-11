@@ -113,6 +113,23 @@ describe('the real router leaving an [id] screen', () => {
     expect(document.querySelector('#deployments')?.textContent).toBe('dep_9')
   })
 
+  // The same route file with another id keeps its component, so only the
+  // remount key moving makes a fresh screen: without it the page kept the
+  // state it built for the id being left.
+  it('for the same [id] screen with another id remounts it', async () => {
+    await boot()
+    const before = document.querySelector('#apps')
+    expect(before?.textContent).toBe('app_1')
+
+    await goto('/apps/app_2/')
+    await settle()
+
+    const after = document.querySelector('#apps')
+    expect(after?.textContent).toBe('app_2')
+    expect(after).not.toBe(before)
+    expect(before.isConnected).toBe(false)
+  })
+
   it('for a list never asks the old one about no id', async () => {
     await boot()
     seen.length = 0

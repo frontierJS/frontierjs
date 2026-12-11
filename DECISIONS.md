@@ -9672,6 +9672,24 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2527"></a>2026-12-11 · `FJS-D2527` — Q3 — Is an empty `$orderBy=` absent — Absent, the default order.
+
+Asked in [`IDEAS/spec-directives.md`](IDEAS/spec-directives.md) § Open questions. **A** was picked over **B** (keep the 400).
+
+The paper's recommendation, taken as written: one rule for a valued directive: empty is not asked. A flag is the stated exception, where a bare `?$withDeleted` is true.
+
+### <a id="fjs-d2526"></a>2026-12-11 · `FJS-D2526` — Q2 — Does a directive refusal have one machine-readable shape — `data.directives` is always a list of the wire names refused, with `value` and `max` beside it where there is one. Five throw sites in `bridge.ts`, `service.ts` and `litestone.ts` change key, the direction refusal in toolbelt's `/query` gains one, and nothing in the tree reads the singular key. The cursor refusal stays the validation shape entry 13 owns.
+
+Asked in [`IDEAS/spec-directives.md`](IDEAS/spec-directives.md) § Open questions. **A** was picked over **B** (the spec pins the status alone and each host shapes `data`).
+
+The paper's recommendation, taken as written: a vector can then assert one field for every refusal row, which is what makes the negative controls portable.
+
+### <a id="fjs-d2525"></a>2026-12-11 · `FJS-D2525` — Q1 — Is the spec's directive table closed, or a core plus registered rows — Core plus registered rows. This entry states the `$` split, the value grammars (count, flag, text, names, host-defined), the refusal and the core rows: `$limit`, `$offset`, `$after`, `$total`, `$orderBy`, `$select`, `$populate`, `$search`, and the transport pair `$first` and `$wrap`. Every other row is stated by the entry whose feature it exposes, and a host declares the rows it holds; `data.available` is that declared table.
+
+Asked in [`IDEAS/spec-directives.md`](IDEAS/spec-directives.md) § Open questions. **A** was picked over **B** (closed. All nineteen rows and the transport pair are this entry's, and a host without a feature refuses its row by name).
+
+The paper's recommendation, taken as written: the grammar is what two implementations must agree on; the rows are a registry. HTTP splits the same way (RFC 9110 § 5 states a field's grammar, § 16.3.1 the registry of names), OData fixes its system query options in the URL conventions and puts what a service supports in its Capabilities vocabulary, and JSON:API reserves five parameter families and gives an implementation a naming rule for its own.
+
 ### <a id="fjs-d2459"></a>2026-11-29 · `FJS-D2459` — Q23 — The words on an Approve card — A now, B when Paylode's 4.5 needs a cost note.
 
 Asked in [`IDEAS/in-app-agent.md`](IDEAS/in-app-agent.md) § Open questions. **A** was picked as the recommendation qualifies it (*A now, B when Paylode's 4.5 needs a cost note*) over **B** (a method declares its card text beside `ai:`, in the service), **C** (an option, `lackey({ describe(name, args) })`).
@@ -19010,6 +19028,12 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2528"></a>2026-12-11 · `FJS-D2528` — Q4 — Where do a written entry and its vectors live — The four existing tiers. The vectors are one JSON file beside the table's owner, `packages/toolbelt/test/fixtures/directive-vectors.json`, read by toolbelt's spec and by junction's and sierra's tests, the shape `FJS-D653` set for `served-path-vectors.json`. The prose stays here as an assessment and § 3's table goes, since the JSON is the origin.
+
+Asked in [`IDEAS/spec-directives.md`](IDEAS/spec-directives.md) § Open questions. **A** was picked over **B** (a neutral `specs/directives/` at the root now, holding the prose and the vectors, and a fifth tier in § VII).
+
+The paper's recommendation, taken as written: nothing is frozen until a second implementation passes, and moving one JSON file is cheap on the day one needs to clone it alone. test262 and the JSON Schema Test Suite are standalone because they have many implementations; CommonMark keeps its examples in the spec text and extracts the JSON, which is the single-origin half worth taking now.
+
 ### <a id="fjs-d2520"></a>2026-12-10 · `FJS-D2520` — Should the compile check count a reactivity warning as it counts a hint, and walk every `.mesa` a package ships — Both. Shipped means every git-tracked `.mesa` under a package except its test and fixture folders. The walk is built first and adopts the counts that are there; then reactivity warnings are counted under the per-app `check-baseline.json`, from a named compiler list as `reactivityHints` is, never by a warning's wording. A finding kept on purpose is an `allow` entry with its reason.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (The check counts reactivity warnings too, under the per-app `check-baseline.json`), **B** (The check also walks every `.mesa` a package ships), **D** (Neither: warnings stay advisory and a census is run by hand).
@@ -24101,6 +24125,24 @@ the file puts the judgement where judgement lives.
 — `packages/cli/core/checks.js`, `CLAUDE.md` Invariant 17.
 
 ## Dependencies & the ecosystem
+
+### <a id="fjs-d2529"></a>2026-12-11 · `FJS-D2529` — Where a second volume lives on the host — The volume named `data` stays at `apps/<app>/data/`; every other volume is `apps/<app>/volumes/<name>/`, bind-mounted at its path; backup and restore tar all.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (Docker named volumes `<appId>-<name>` for the extras, read by a helper container for backup and restore), **C** (`apps/<app>/data/<name>/` for every volume, moving each live app's data).
+
+The paper's recommendation, taken as written: no live app moves and one mechanism covers every volume. Dokku mounts per-app host directories (`/var/lib/dokku/data/storage/<app>`); Coolify and CapRover default to named volumes, which is B's second mechanism.
+
+### <a id="fjs-d2524"></a>2026-12-11 · `FJS-D2524` — Whether Phase 1 carries an App's export and a file's import — Two steps in Phase 1: `apps.export` writes a running App as a `.blueprint.yml` through 1.5's writer, and `blueprints.import` takes a file through 1.4's reader into the catalog, each with its button.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (Phase 1 as written; export and import wait for a later plan).
+
+The paper's recommendation, taken as written: moving an App between Basecamps is what the one format was ruled for, and both steps are thin over the reader and writer.
+
+### <a id="fjs-d2523"></a>2026-12-11 · `FJS-D2523` — What `db:catalog-sync` does with a slug the hub already holds — Sync upserts by slug: an existing bundled row's columns, params and `environment` are rewritten from its file. Apps made from it keep `blueprintId`.
+
+Asked in [`IDEAS/blueprint-catalog.md`](IDEAS/blueprint-catalog.md) § Open questions. **A** was picked over **B** (the owner deletes the 9 rows and sync stays create-only. Every App made from one loses `blueprintId` (`onDelete: SetNull`), and every later file change needs the same delete).
+
+The paper's recommendation, taken as written: after 1.6 the file is the catalog's origin and the row is derived from it, as Coolify and CapRover re-pull their template catalogs. The cost is that a hand edit to a bundled row on a hub is overwritten by the next sync.
 
 ### <a id="fjs-d2491"></a>2026-12-06 · `FJS-D2491` — Q5 — How does a WindiCSS site move — Extend `ksite port` to read their source.
 

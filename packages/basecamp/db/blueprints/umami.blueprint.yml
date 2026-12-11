@@ -1,0 +1,36 @@
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:postgresql-latest
+    environment:
+      DATABASE_URL: "${DATABASE_URL}"
+      APP_SECRET: "${APP_SECRET}"
+    deploy:
+      resources:
+        limits:
+          cpus: 0.25
+          memory: 256M
+x-blueprint:
+  slug: umami
+  name: Umami
+  category: Analytics
+  description: "Simple, fast, privacy-focused web analytics."
+  version: v2.10
+  icon: 📈
+  port: 3000
+  healthCheck: /api/heartbeat
+  notes: Simpler than Plausible — no ClickHouse required. Just needs a Postgres database.
+  links:
+    - label: Docs
+      url: https://umami.is/docs
+  params:
+    - key: DATABASE_URL
+      label: Postgres URL
+      hint: postgresql://user:pass@postgres:5432/umami
+      required: true
+      secret: true
+    - key: APP_SECRET
+      label: App secret
+      required: true
+      secret: true
+      generate: randomHex
+      length: 64

@@ -3,8 +3,9 @@
   // screen a button per route that lowers and takes no param, a field for a
   // path (how a route that takes one is reached), and one line saying how many
   // do not lower. Mounted once, first, so an open route sits below it. `state`
-  // is a signal's read function rather than an object: a `$:` watch on a
-  // prop is local to this component and would not hear the shell's writes.
+  // is a handle read through `.value` rather than an object: shell.js is no
+  // Mesa parent, so an object passed as the prop is never sent again and the
+  // note it sets later would not paint.
   // Compiled for the terminal by the loader that compiles the app, so it is
   // held to the same table.
   //
@@ -20,7 +21,7 @@
   import { rank } from '@frontierjs/toolbelt/search'
   import { step, chordOf } from '@frontierjs/toolbelt/keys'
 
-  export let state  // () => { app, note, routes, patterns, refused }
+  export let state  // { value: { app, note, routes, patterns, refused } }
   export let paths = []     // every route the list offers, for the jump
   export let onopen = null
   export let onjump = null  // (path) => the route on screen goes there
@@ -160,13 +161,13 @@
 </script>
 
 <mesa:window onkeydown={keydown} onfocusin={focusin} />
-<h1>{state().app}</h1>
-{#if state().note}
-  <p>{state().note}</p>
+<h1>{state.value.app}</h1>
+{#if state.value.note}
+  <p>{state.value.note}</p>
 {/if}
-{#if state().routes}
+{#if state.value.routes}
   <p>Tab or j/k moves, Enter opens{paths.length ? ', Ctrl+P jumps' : ''}, ? lists the keys, Esc goes back, Ctrl+C quits</p>
-  {#each state().routes as r (r.path)}
+  {#each state.value.routes as r (r.path)}
     <button onclick={() => onopen?.(r.path)} onkeydown={arrow}>{r.path}</button>
   {:else}
     <p>No route without a param lowers yet.</p>
@@ -174,11 +175,11 @@
   <form onsubmit|preventDefault={go}>
     <label>Path <input name="path" placeholder="/orders/7/" oninput={(e) => path = e.target.value} /></label>
   </form>
-  {#if state().patterns.length}
-    <p>By path: {state().patterns.join('  ')}</p>
+  {#if state.value.patterns.length}
+    <p>By path: {state.value.patterns.join('  ')}</p>
   {/if}
-  {#if state().refused}
-    <p>{state().refused} more do not lower yet: fli dev:tui --list names the first blocker of each.</p>
+  {#if state.value.refused}
+    <p>{state.value.refused} more do not lower yet: fli dev:tui --list names the first blocker of each.</p>
   {/if}
 {/if}
 <dialog class="glass" bind:this={jumper} onclose={() => set('normal')}>

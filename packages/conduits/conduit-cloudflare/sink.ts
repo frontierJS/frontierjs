@@ -7,13 +7,27 @@
 // answers 200 with `success: false` — the envelope failure a status check
 // reads as an empty zone. A batch applies whole or not at all.
 //
-// Chaos: `{ lost }`, `{ rateLimit: { retryAfter } }`, `{ failNext }`,
+// Tokens: the default (`opts.token`) is account-owned, active, and reads
+// `ACCOUNT_ID`. `USER_TOKEN` is user-owned: only `/user/tokens/verify` knows
+// it, and it reads `ACCOUNT_ID` too. `EXPIRED_TOKEN` verifies as `expired`.
+// `NO_READ_TOKEN` is active but lacks Account Settings Read. Any other bearer
+// is refused. The wrong verify endpoint for a token's kind answers 401 here:
+// Cloudflare documents `/user/tokens/verify` as user tokens only and says
+// nothing of what the other kind gets, so the sink models a refusal.
+//
+// Chaos: `{ lost }`, `{ rateLimit: { retryAfter } }`, `{ failNext }`, `{ down }` answers 500 to everything until reset (a GET
+// replays past one `failNext`, so only this proves a 5xx throws),
 // `{ lyingPages }` makes `total_pages` one more than there are, forever.
 
 export interface CfSinkOptions { port?: number; token?: string }
 
 export const EMPTY_TOKEN = 'cfat_nozones'
 export const BROKEN_ZONE = 'zone-broken'
+export const ACCOUNT_ID = 'acct-example'
+export const ACCOUNT_NAME = 'Example Co'
+export const USER_TOKEN = 'cfut_usertoken'
+export const EXPIRED_TOKEN = 'cfat_expired'
+export const NO_READ_TOKEN = 'cfat_noread'
 const PAGE_CAP = 2
 
 const ZONES = [
@@ -65,8 +79,10 @@ export function startCfSink(opts: CfSinkOptions = {}) {
   let made = 0
   const nextId = () => `rec-${++made}`
   const seen: { method: string; path: string; status: number }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, lyingPages: false }
+  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, lyingPages: false, down: false }
   const hanging: Array<() => void> = []
+
+  const verified = (status: string) => json({ success: true, errors: [], messages: [{ code: 10000, message: 'This API Token is valid and active' }], result: { id: 'tok-1', status, ...(status === 'expired' ? { expires_on: '2026-01-01T00:00:00Z' } : {}) } })
 
   const ok = (all: unknown[], url: URL) => {
     const page = Math.max(1, Number(url.searchParams.get('page') ?? 1)), per = Math.min(PAGE_CAP, Math.max(1, Number(url.searchParams.get('per_page') ?? 20)))
@@ -80,17 +96,35 @@ export function startCfSink(opts: CfSinkOptions = {}) {
     async fetch(req) {
       const url = new URL(req.url)
       if (url.pathname === '/_sink/seen')  return json({ requests: seen, records: zoneRecords })
-      if (url.pathname === '/_sink/reset') { seen.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, lyingPages: false }); return json({ ok: true }) }
+      if (url.pathname === '/_sink/reset') { seen.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, lyingPages: false, down: false }); return json({ ok: true }) }
       if (url.pathname === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
       const path = url.pathname.replace(/^\/client\/v4/, '')
       const entry = { method: req.method, path, status: 0 }; seen.push(entry)
       const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
 
       const auth = req.headers.get('authorization') ?? ''
-      if (auth !== `Bearer ${TOKEN}` && auth !== `Bearer ${EMPTY_TOKEN}`) return record(fail(10000, 'Authentication error', 403))
+      const bearer = auth.replace(/^Bearer /, '')
+      const who = bearer === USER_TOKEN ? { owner: 'user', status: 'active', reads: true }
+        : bearer === EXPIRED_TOKEN ? { owner: 'account', status: 'expired', reads: true }
+        : bearer === NO_READ_TOKEN ? { owner: 'account', status: 'active', reads: false }
+        : bearer === TOKEN || bearer === EMPTY_TOKEN ? { owner: 'account', status: 'active', reads: true } : null
+      if (!who || !auth.startsWith('Bearer ')) return record(fail(10000, 'Authentication error', 403))
       if (armed.rateLimit) { const { retryAfter } = armed.rateLimit; armed.rateLimit = null; return record(fail(10000, 'Rate limited', 429, { 'retry-after': String(retryAfter) })) }
+      if (armed.down) return record(fail(10000, 'Internal error', 500))
       if (armed.failNext) { armed.failNext = false; return record(fail(10000, 'Internal error', 500)) }
-      const zones = auth === `Bearer ${EMPTY_TOKEN}` ? [] : ZONES
+      const zones = bearer === EMPTY_TOKEN ? [] : ZONES
+
+      if (path === '/user/tokens/verify') return record(who.owner === 'user' ? verified(who.status) : fail(1000, 'Invalid API Token', 401))
+      const acct = path.match(/^\/accounts\/([^/]+)(\/tokens\/verify)?$/)
+      if (acct) {
+        const id = decodeURIComponent(acct[1])
+        if (acct[2]) {
+          if (who.owner === 'user') return record(fail(1000, 'Invalid API Token', 401))
+          return record(id === ACCOUNT_ID ? verified(who.status) : fail(9109, 'Unauthorized to access requested resource', 403))
+        }
+        if (id !== ACCOUNT_ID || !who.reads) return record(fail(9109, 'Unauthorized to access requested resource', 403))
+        return record(json({ success: true, errors: [], messages: [], result: { id: ACCOUNT_ID, name: ACCOUNT_NAME, type: 'standard' } }))
+      }
 
       if (path === '/zones') return record(ok(zones, url))
       const one = path.match(/^\/zones\/([^/]+)$/)

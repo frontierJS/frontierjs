@@ -11,7 +11,6 @@ title: Jobs
   import Table  from '@frontierjs/ui/components/display/Table.mesa'
   import { page } from '@frontierjs/sierra/router'
 
-  $: session.workspaceId
   // Run now asks the job's machine at this level, so a level that lands after
   // the first render would leave every button as it was drawn.
   $: session.level

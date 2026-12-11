@@ -68,7 +68,7 @@ title: Invoices
   // than none.
   const { filters, search } = invoices.filters()
 
-  $: (session.level, prefs.dense, prefs.currency)
+  $: (session.level, prefs.dense)
 
   // ── The URL is the state ─────────────────────────────────────────────────
   //

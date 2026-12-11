@@ -26,8 +26,6 @@ title: Alerts
   import { toasts } from '@frontierjs/ui/stores/toastStore'
   import { page } from '@frontierjs/sierra/router'
 
-  $: session.workspaceId
-
   let rows     = []
   let events   = {}      // ruleId → recent events
   let delivery = {}      // ruleId → attached channel rows

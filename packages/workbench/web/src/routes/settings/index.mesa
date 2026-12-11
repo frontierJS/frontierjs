@@ -34,7 +34,7 @@ title: Settings
 
   $: (theme.value, theme.preference)
   $: (session.user)
-  $: (textSize())
+  $: (textSize.value)
 
   // Global environment: values arrive masked and are never asked for again.
   let envKeys   = []
@@ -255,7 +255,7 @@ title: Settings
                onchange={setTheme} />
   <Slider id="settings-text-size" label="Font size"
           {min} {max} {step}
-          value={textSize()} format={(v) => `${v}px`} onchange={setTextSize} />
+          value={textSize.value} format={(v) => `${v}px`} onchange={setTextSize} />
   <div>
     <Button size="xs" treatment="outlined" onclick={resetTextSize}>Reset to {fallback}px</Button>
   </div>

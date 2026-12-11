@@ -670,7 +670,7 @@ Done when: somebody other than this project's owner runs one side in production.
   - **Recommend A** — names the one need with no grammar. Reopen to C when an
     App needs a second TCP port.
 - ~~**Q18 — What the "one fli command" for Headscale is.**~~ **Answered 2026-11-23 (`FJS-D2343`): A — a `headscale` Blueprint row plus a generic `fli basecamp:blueprint <slug>` that calls `fromBlueprint` (params as flags), then `place` on `--server` and `deployments.create`, as the Blueprints page does. Its `--domain` uses the Domain helper, which moves out of `deploy.md` into `core/basecamp.js`. One new verb, and every catalog entry gets it.** Blocks 3.4. Third-party
-  Apps are `Blueprint` rows in `packages/basecamp/db/blueprints.js` (ntfy is the
+  Apps are `Blueprint` rows in `packages/basecamp/db/blueprints/` (ntfy is the
   sibling, `FJS-D2274`), made into an App by `apps.fromBlueprint`. That path is
   reached only from Basecamp's Blueprints page, and no fli command calls it.
   - **A** — a `headscale` Blueprint row plus a generic `fli basecamp:blueprint

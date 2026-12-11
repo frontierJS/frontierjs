@@ -622,7 +622,7 @@ function refuseUnservableWindow(directives: QueryDirectives): void {
     if (Number.isFinite(n) && n < 0) {
       throw new BadRequest(
         `$${name} must be zero or greater (got ${n}).`,
-        { directive: `$${name}`, value: n }
+        { directives: [`$${name}`], value: n }
       )
     }
     // A count is whole. SQLite refuses `LIMIT 1.5` at prepare, so a fraction
@@ -630,7 +630,7 @@ function refuseUnservableWindow(directives: QueryDirectives): void {
     if (Number.isFinite(n) && !Number.isInteger(n)) {
       throw new BadRequest(
         `$${name} must be a whole number (got ${n}).`,
-        { directive: `$${name}`, value: n }
+        { directives: [`$${name}`], value: n }
       )
     }
   }

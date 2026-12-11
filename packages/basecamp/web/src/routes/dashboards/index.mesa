@@ -30,8 +30,6 @@ title: Dashboards
   import { toasts } from '@frontierjs/ui/stores/toastStore'
   import { offerUndo } from '../../resources/Trash.mesa'
 
-  $: session.workspaceId
-
   let rows     = []
   let error    = null
   let loading  = true

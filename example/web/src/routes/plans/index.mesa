@@ -38,7 +38,7 @@ title: Plans
   ]
 
   const list = plans.tethered({ directives: { orderBy: 'code' } })
-  $: (session.level, prefs.dense, prefs.currency)
+  $: (session.level, prefs.dense)
 
   let error   = null
   let editing = null      // the plan being created, or null

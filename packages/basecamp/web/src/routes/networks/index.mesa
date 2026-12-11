@@ -22,8 +22,6 @@ title: Networking
   import { page } from '@frontierjs/sierra/router'
   import { offerUndo } from '../../resources/Trash.mesa'
 
-  $: session.workspaceId
-
   let rows      = []
   let members   = {}       // networkId → join rows
   let fleet     = []

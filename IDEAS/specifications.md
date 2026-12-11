@@ -91,8 +91,10 @@ API → UI half of live data, then Resource (34), which the rest of the UI realm
 sits on. **Conformance from the seed (39) is the meta-entry rather than a
 rung**: it is how every rung gets its vectors.
 
-**The first write-ups come from off the spine.** Provider (25) is the smallest
-entry, with its tables already closed, and Queue (28) is the most novel, with no
+**The first write-up is Directives (14), and the next can come from off the
+spine.** Directives went first because one kit owns it and its semantics were
+already sharp: `IDEAS/spec-directives.md`. Provider (25) is the smallest entry,
+with its tables already closed, and Queue (28) is the most novel, with no
 standard to profile. Nothing on the spine depends on either, so either can be
 written while the Model entries wait for the kernel.
 
@@ -244,13 +246,18 @@ profile.
 
 #### 14. Directives and query values
 
-*Long-form draft with 64 conformance vectors and the leak table: `IDEAS/spec-directives.md` (audit run 4.2, 2026-10-10).*
+*The first entry written up: the long form is `IDEAS/spec-directives.md`, and its
+cases are `packages/toolbelt/test/fixtures/directive-vectors.json`, read by
+toolbelt, junction and sierra (`FJS-D2528`).*
 
-**Would state:** the directive table (`$limit`, `$offset`, `$orderBy`,
-`$select`, `$after`). No prefixed key survives the boundary, and an unknown one
-is refused on a request and dropped on a URL. What a query-string value means:
-number only if it round-trips, `true`/`false`/`null`, bracket notation for
-structure, quotes as the escape.
+**Would state:** the split of one bag into filters, combinators, directives and
+transport parameters; five value grammars; one refusal shape (`FJS-D2526`); and
+the core rows (`$limit`, `$offset`, `$after`, `$total`, `$orderBy`, `$select`,
+`$populate`, `$search`). **Every other row is stated by the entry whose feature
+it exposes, and a host declares the rows it holds** (`FJS-D2525`): entries 1, 3
+and 6 each owe theirs. An unknown name is refused on a request and dropped on a
+URL. What a query-string value means: number only if it round-trips,
+`true`/`false`/`null`, bracket notation for structure, quotes as the escape.
 **Held today:** `@frontierjs/toolbelt/directives` · `@frontierjs/toolbelt/query` ·
 Invariant 10 (`FJS-D125`, `FJS-D237`).
 **Neighbor:** OData system query options, PostgREST and FIQL.
@@ -539,8 +546,10 @@ rulings, which a spec would *propose* rather than impose.
   nothing is frozen until a second implementation passes the vectors.
 - **Not vocabulary-neutral** (`PHILOSOPHY.md` § VI). A committee needs words
   others will adopt. Gate, Target, Queue and Resource go in as proposals.
-- **§ VII has no document tier for a normative spec.** Adding one is a
-  `decision-rules` act and a ruling, taken when the first entry is written up.
+- **§ VII has no document tier for a normative spec, and the first entry was
+  written up without one** (`FJS-D2528`): its prose is an assessment in `IDEAS/`
+  and its vectors are a fixture beside the owning package. A tier is a ruling
+  for the day a second implementation needs to clone an entry alone.
 
 ---
 
@@ -588,8 +597,9 @@ the rest of the tree.
 
 ## Questions for when FrontierJS settles
 
-- Where do vector files live: beside the owning package, or in one neutral
-  directory a second implementation can clone alone?
+- Where do vector files live once a second implementation exists? Until then
+  each sits beside the owning package, one JSON file every reader in the tree
+  is graded against (`FJS-D2528`).
 - Is entry 1's JSON form a JSON Schema vocabulary, or its own document that
   JSON Schema is projected from?
 - What is the cheapest credible second implementation per entry? For example: a

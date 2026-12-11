@@ -1,0 +1,36 @@
+services:
+  redis:
+    image: redis:7.2-alpine
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD}"
+      MAXMEMORY: "${MAXMEMORY}"
+      MAXMEMORY_POLICY: "${MAXMEMORY_POLICY}"
+    deploy:
+      resources:
+        limits:
+          cpus: 0.25
+          memory: 256M
+x-blueprint:
+  slug: redis
+  name: Redis
+  category: Cache
+  description: "In-memory data structure store. Cache, queue, pub/sub."
+  version: "7.2"
+  icon: 💾
+  port: 6379
+  notes: "For production, always set a password. Use allkeys-lru as the eviction policy for a general-purpose cache."
+  links:
+    - label: Docs
+      url: https://redis.io/docs
+  params:
+    - key: REDIS_PASSWORD
+      label: Password (optional)
+      hint: Leave blank for no auth (not recommended for production)
+      secret: true
+    - key: MAXMEMORY
+      label: Max memory
+      hint: "e.g. 256mb, 1gb"
+      default: 256mb
+    - key: MAXMEMORY_POLICY
+      label: Eviction policy
+      default: allkeys-lru

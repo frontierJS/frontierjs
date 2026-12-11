@@ -34,8 +34,6 @@ title: Site
   import Pill       from '@frontierjs/ui/components/display/Pill.mesa'
   import Textarea   from '@frontierjs/ui/components/forms/Textarea.mesa'
 
-  $: page.params
-
   let site    = null
   let list    = null
   let published = null

@@ -537,9 +537,13 @@ export async function runTerminalShell({ root, apiUrl, list = false, frame = nul
     })
   }
 
-  roots.push(tui.mount(Mode, { renderer, parent: tui.footerOf(renderer), props: { mode, zoom } }))
+  // A template re-runs on what it names, never on a signal a call reads inside
+  // it, and the shell is no Mesa parent to send a new prop: a handle's `value`
+  // is the read Mode.mesa and Shell.mesa can name.
+  const live = (read) => ({ get value() { return read() } })
+  roots.push(tui.mount(Mode, { renderer, parent: tui.footerOf(renderer), props: { mode: live(mode), zoom: live(zoom) } }))
   roots.push(tui.mount(Shell, { renderer, props: {
-    state,
+    state:  live(state),
     paths:  jumps ? listed.routes.map((r) => r.path) : [],
     onopen: openPath,
     onjump: jump,
