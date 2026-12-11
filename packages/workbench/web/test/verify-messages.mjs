@@ -21,7 +21,7 @@
 export const holds = []
 
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -114,8 +114,10 @@ process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_err
 chmodSync(FAKE_CLAUDE, 0o755)
 const recapCalls = () => existsSync(FAKE_CALLS) ? readFileSync(FAKE_CALLS, 'utf8').split('\n').filter(Boolean).length : 0
 
+// DRIVE_API_LOG=<file> keeps what the API printed: a refusal on screen names the breaker, and only this names the calls that opened it.
+const apiLog = process.env.DRIVE_API_LOG ? openSync(process.env.DRIVE_API_LOG, 'w') : null
 children.push(spawn('bun', ['api/index.ts'], {
-  cwd: PKG, stdio: 'ignore', detached: true,
+  cwd: PKG, stdio: apiLog ? ['ignore', apiLog, apiLog] : 'ignore', detached: true,
   env: { ...env, DATABASE_URL: join(SCRATCH, 'workbench.db'), CHAT_DATABASE_URL: join(SCRATCH, 'chat.db'),
          JOBS_DATABASE_URL: join(SCRATCH, 'jobs.db'), AUDIT_PATH: join(SCRATCH, 'audit.db'),
          XDG_CONFIG_HOME: SCRATCH, WORKBENCH_DIR: join(SCRATCH, 'workbench'), CLAUDE_BIN: FAKE_CLAUDE,
@@ -1600,13 +1602,17 @@ try {
   bad('the drive threw', err.message)
   // What the page itself holds, so a miss is told from a missing element.
   try { console.log('    page:', await evaluate(`location.pathname + location.search + ' | pane: ' + (document.querySelector('[data-thread-pane]')?.innerText.replace(/\\s+/g, ' ').slice(0, 400) ?? 'none') + ' | room: ' + (document.querySelector('[data-channel-page]')?.className ?? 'none') + ' | editor: ' + (document.querySelector('[data-post-editor]')?.innerText.replace(/\\s+/g, ' ') ?? 'none') + ' | post errors: ' + [...document.querySelectorAll('[data-post-error]')].map(e => e.textContent.trim()).join(';') + ' | search: ' + (document.querySelector('[data-search]')?.innerText.replace(/\\s+/g, ' ').slice(0, 300) ?? 'none') + ' | menu: ' + [...document.querySelectorAll('[role=menuitem]')].map(b => b.textContent.trim()).join(',') + ' | box: ' + JSON.stringify(document.querySelector('[data-composer="post"] textarea')?.value ?? null) + ' | error: ' + (document.querySelector('[data-composer-error]')?.textContent.trim() ?? 'none') + ' | answer: ' + (document.querySelector('[data-composer-answer]')?.textContent.trim() ?? 'none') + ' | sidebar: ' + [...document.querySelectorAll('[data-chat-sidebar] [data-channel]')].map(e => e.dataset.channel.slice(0, 8)).join(',')`)) } catch {}
+  // The nav's badge against the store it is drawn from, so a count that stayed is told from a nav that did not follow.
+  try { console.log('    nav:', await evaluate(`(async () => { const { chat } = await import('/src/lib/chat.js'); return JSON.stringify({ badge: chat.badge, held: Object.keys(chat.held), active: chat.activeChannelId, drawn: [...document.querySelectorAll('[data-nav-badge]')].map(e => e.dataset.navBadge + ':' + e.textContent.trim()), pills: [...document.querySelectorAll('[data-chat-sidebar] [data-pill]')].map(e => e.closest('[data-channel]')?.dataset.channel.slice(0, 8) + ':' + e.textContent.trim()), focus: document.hasFocus() }) })()`)) } catch (e) { console.log('    (could not read the nav:', e.message, ')') }
+  // The room's own error, and what a read asked for by hand answers: a view that was refused is told from one never sent.
+  try { console.log('    room:', await evaluate(`(async () => { const c = await import('/src/lib/chat.js'); const id = location.pathname.split('/')[2]; const shown = [...document.querySelectorAll('[data-channel-page] [role=alert], [data-channel-page] .alert')].map(e => e.textContent.trim()).join(';'); let read = 'ok'; try { await c.markRead(id) } catch (e) { read = 'threw ' + e.message } await new Promise(r => setTimeout(r, 3000)); return JSON.stringify({ shown, read, badgeAfter: c.chat.badge }) })()`)) } catch (e) { console.log('    (could not read the room:', e.message, ')') }
   // What the API itself holds for the member, so a miss on screen is told from a miss in the sync.
   try {
     const login = await (await fetch(`${API}/door/login`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ key: KEY }) })).json()
     const get = async (path) => (await (await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${login.token}`, accept: 'application/json' } })).json())
     const cs = await get('/channels'), ms = await get('/channelMembers')
     if (rootId) { const r = await get(`/posts?externalId=${rootId}`); const d = (r.data ?? r)[0] ?? {}; console.log("    API root:", JSON.stringify({ replyCount: d.replyCount, lastReplyAt: d.lastReplyAt })) }
-    console.log('    API channels:', JSON.stringify((cs.data ?? cs).map?.(c => [c.name, c.type])), 'members:', JSON.stringify((ms.data ?? ms).map?.(m => [m.channelExternalId?.slice(0, 8), m.profileExternalId?.slice(0, 8)])))
+    console.log('    API channels:', JSON.stringify((cs.data ?? cs).map?.(c => [c.name, c.type])), 'members:', JSON.stringify((ms.data ?? ms).map?.(m => [m.channelExternalId?.slice(0, 8), m.profileExternalId?.slice(0, 8), m.mentionCount, m.mentionCountRoot, m.messageCountRoot])))
   } catch (e) { console.log('    (could not read the API:', e.message, ')') }
 }
 
