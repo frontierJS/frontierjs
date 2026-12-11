@@ -114,7 +114,7 @@ function mountLive(fn, props = {}) {
   const label = document.createComment('')
   host.appendChild(label)
   document.body.appendChild(host)
-  rt.mount(label, fn, { props })
+  const app = rt.mount(label, fn, { props })
   rt.flushSync()
   return {
     host,
@@ -124,6 +124,7 @@ function mountLive(fn, props = {}) {
       host.querySelector(sel).dispatchEvent(new MouseEvent('click', { bubbles: true }))
       rt.flushSync()
     },
+    destroy() { app.destroy(); host.remove() },
   }
 }
 
@@ -1367,38 +1368,57 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('component instantiation', () => {
-    it('calls child component directly with anchor', async () => {
-      const out = await cx(`<script>let n = 0;</script><Child qty={n}/>`)
-      expect(out).not.toContain('callComponent')
-      // new pattern: Child(anchorVar, props)
-      expect(out).toMatch(/Child\([\w$]+,/)
+    const Qty = () => load(`<script>export let qty = 0</script><b>{qty}</b>`)
+    const ClassChild = () => load(`<span {class}>x</span>`)
+
+    it('a child renders at its own place among the parent\'s nodes', async () => {
+      const app = await run(
+        `<script>import Child from './Child.mesa'\nlet n = 0;</script><p>a</p><Child qty={n}/><p>z</p>`,
+        { imports: { './Child.mesa': { default: await Qty() } } })
+      expect([...app.host.children].map(e => e.outerHTML).join('')).toBe('<p>a</p><b>0</b><p>z</p>')
     })
-    it('emits pushProps effect for reactive prop', async () => {
-      const out = await cx(`<script>let n = 0;</script><Child qty={n}/>`)
-      expect(out).toContain('pushProps')
-      expect(out).toContain('createEffect')
+    it('a reactive prop carries the parent\'s write into the child', async () => {
+      const app = await run(
+        `<script>import Child from './Child.mesa'\nlet n = 0;</script><Child qty={n}/><button onclick={() => n++}>+</button>`,
+        { imports: { './Child.mesa': { default: await Qty() } } })
+      expect(app.find('b').textContent).toBe('0')
+      app.click()
+      app.click()
+      expect(app.find('b').textContent).toBe('2')
     })
-    it('does NOT emit pushProps for static prop', async () => {
-      const out = await cx(`<Child label="hello"/>`)
-      expect(out).not.toContain('pushProps')
+    it('a static prop reaches the child and costs no prop push', async () => {
+      const { runtime, calls } = counting(['pushProps'])
+      const Child = await load(`<script>export let label = ''</script><b>{label}</b>`, { runtime })
+      const app = mountLive(await load(`<script>import Child from './Child.mesa'</script><Child label="hello"/>`,
+        { runtime, imports: { './Child.mesa': { default: Child } } }))
+      expect(app.find('b').textContent).toBe('hello')
+      expect(calls.pushProps).toBe(0)
     })
-    it('onclick as plain prop passes through', async () => {
-      const out = await cx(`<script>function fn(){}</script><Child onclick={fn}/>`)
-      expect(out).toContain('onclick:')
+    it('onclick as plain prop reaches the child as a callable', async () => {
+      const Child = await load(`<script>export let onclick = null</script><button onclick={onclick}>x</button>`)
+      const app = await run(
+        `<script>import Child from './Child.mesa'\nlet n = 0\nfunction fn(){ n++ }</script><Child onclick={fn}/><p>{n}</p>`,
+        { imports: { './Child.mesa': { default: Child } } })
+      app.click()
+      expect(app.find('p').textContent).toBe('1')
     })
-    it('class prop on component remapped to $class', async () => {
-      const out = await cx(`<Btn class="active" />`)
-      expect(out).toContain('$class:')
-      expect(out).not.toContain('{class:')
+    it('class prop on component arrives as the child\'s {class}', async () => {
+      const app = await run(`<script>import Btn from './Btn.mesa'</script><Btn class="active" />`,
+        { imports: { './Btn.mesa': { default: await ClassChild() } } })
+      expect(app.find('span').className).toBe('active')
     })
-    it('dynamic class prop on component remapped to $class', async () => {
-      const out = await cx(`<script>let cls = 'active'</script><Btn class={cls} />`)
-      expect(out).toContain('$class:')
-      expect(out).toContain('pushProps')
+    it('dynamic class prop on component follows the parent\'s write', async () => {
+      const app = await run(
+        `<script>import Btn from './Btn.mesa'\nlet cls = 'active'</script><Btn class={cls} /><button onclick={() => cls = 'idle'}>x</button>`,
+        { imports: { './Btn.mesa': { default: await ClassChild() } } })
+      expect(app.find('span').className).toBe('active')
+      app.click()
+      expect(app.find('span').className).toBe('idle')
     })
-    it('{class} shorthand in child auto-wires $class', async () => {
-      const out = await cx(`<input {class} />`)
-      expect(out).toContain('$$sig_$class')
+    it('{class} shorthand in child takes the $class a parent hands it', async () => {
+      const fn = await ClassChild()
+      expect(mountLive(fn, { $class: 'given' }).find('span').className).toBe('given')
+      expect(mountLive(fn).find('span').className).toBe('')
     })
     // Was: `bind:class` auto-wires $class, asserted by the presence of
     // `bindInput`. That WAS the defect — `bindInput`'s generic branch is
@@ -1408,12 +1428,11 @@ function provide(n, f) { log(n, f); return null }
     it('refuses bind:class on an element', async () => {
       await expect(cx(`<input bind:class />`)).rejects.toThrow(/is not a DOM property/)
     })
-    it('class on HTML elements is NOT remapped', async () => {
-      const out = await cx(`<script>let cls='a'</script><div class={cls}>x</div>`)
-      expect(out).not.toContain('className')
-      // Every dynamic class goes through the merging binder, not
-      // bindAttribute/set_attribute — see the scope-class test below.
-      expect(out).toContain('bindClassPassthrough')
+    it('class on HTML elements is the element\'s own attribute and follows a write', async () => {
+      const app = await run(`<script>let cls='a'</script><div class={cls}>x</div><button onclick={() => cls = 'b'}>x</button>`)
+      expect(app.find('div').getAttribute('class')).toBe('a')
+      app.click()
+      expect(app.find('div').getAttribute('class')).toBe('b')
     })
 
     // A dynamic class attribute used to be emitted as
@@ -1425,17 +1444,22 @@ function provide(n, f) { log(n, f); return null }
     it('a dynamic class keeps the component scope class', async () => {
       const ctx = await compile(
         `<script>let theme='blue'</script><div class="card {theme}">x</div>` +
+        `<button onclick={() => theme = 'red'}>x</button>` +
         `<style>.card { color: red } .blue { background: blue }</style>`,
         // css:false hands the scoped CSS back on ctx.css.result instead of
         // emitting an addStyles call — the same option the REPL uses.
         { debug: false, css: false })
       const id = ctx.css.id
       expect(id).toBeTruthy()
-      // The template carries the scope class...
-      expect(ctx.result).toContain(`class="${id}"`)
-      // ...and the binder merges rather than replaces, so it survives.
-      expect(ctx.result).toContain('bindClassPassthrough')
-      expect(ctx.result).not.toMatch(/set_attribute\([^,]+, ?'class'/)
+      parseProgram(ctx.result)
+      const app = mountLive(execCompiled(ctx.result, rt))
+      const div = app.find('div')
+      expect(div.matches(`.card.${id}`) && div.matches(`.blue.${id}`)).toBe(true)
+      // A write re-runs the binder, and the scope class must outlive it.
+      app.click()
+      expect(div.matches(`.card.${id}`)).toBe(true)
+      expect(div.classList.contains('red')).toBe(true)
+      expect(div.classList.contains('blue')).toBe(false)
       // The CSS is scoped onto the selector's subject, so it only matches if
       // the element still carries the class after the binder has run.
       expect(ctx.css.result).toContain(`.card.${id}`)
@@ -1540,42 +1564,91 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('event modifiers', () => {
-    it('preventDefault — wraps handler with guard', async () => {
-      const out = await cx(`<form onsubmit|preventDefault={fn}><button>go</button></form>`)
-      expect(out).toContain('$$e.preventDefault()')
-      // submit is delegated — either addEvent or __submit property
-      expect(out).toMatch(/addEvent|__submit/)
+    const counter = `let n = 0\nfunction fn(e){ n++ }`
+    const fire = (el, type, init = {}) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true, ...init })
+      el.dispatchEvent(ev)
+      rt.flushSync()
+      return ev
+    }
+    // A debounce or throttle waits on the runtime clock; a virtual one moves
+    // only when the test says so.
+    const withClock = async (start, body) => {
+      const v = rt.virtualClock(start)
+      rt.clock.use(v)
+      try { await body(async ms => { await v.advance(ms); rt.flushSync() }) } finally { rt.clock.use(null) }
+    }
+
+    it('preventDefault — the default is cancelled and the handler runs', async () => {
+      const app = await run(`<script>${counter}</script><form onsubmit|preventDefault={fn}><button>go</button></form><p>{n}</p>`)
+      const ev = fire(app.find('form'), 'submit')
+      expect(ev.defaultPrevented).toBe(true)
+      expect(app.find('p').textContent).toBe('1')
     })
-    it('stopPropagation — wraps handler', async () => {
-      const out = await cx(`<div onclick|stopPropagation={fn}>x</div>`)
-      expect(out).toContain('$$e.stopPropagation()')
+    it('stopPropagation — an outer handler never hears the event', async () => {
+      const app = await run(
+        `<script>let outer = 0\nlet inner = 0</script>` +
+        `<section onclick={() => outer++}><div onclick|stopPropagation={() => inner++}>x</div></section><p>{inner}/{outer}</p>`)
+      fire(app.find('div'), 'click')
+      expect(app.find('p').textContent).toBe('1/0')
     })
-    it('self — wraps handler with target guard', async () => {
-      const out = await cx(`<div onclick|self={fn}>x</div>`)
-      expect(out).toContain('$$e.target !== $$e.currentTarget')
+    it('self — a click on a child does not run it, a click on the element does', async () => {
+      const app = await run(`<script>${counter}</script><div onclick|self={fn}><span>in</span></div><p>{n}</p>`)
+      fire(app.find('span'), 'click')
+      expect(app.find('p').textContent).toBe('0')
+      fire(app.find('div'), 'click')
+      expect(app.find('p').textContent).toBe('1')
     })
-    it('once — passes addEventListener option', async () => {
-      const out = await cx(`<button onclick|once={fn}>x</button>`)
-      expect(out).toContain('{ once: true }')
-      expect(out).not.toContain('$$e.')
+    it('once — the handler runs on the first event only', async () => {
+      const app = await run(`<script>${counter}</script><button onclick|once={fn}>x</button><p>{n}</p>`)
+      app.click()
+      app.click()
+      expect(app.find('p').textContent).toBe('1')
     })
-    it('passive + capture — combined options', async () => {
-      const out = await cx(`<div onscroll|passive|capture={fn}>x</div>`)
-      expect(out).toContain('passive: true')
-      expect(out).toContain('capture: true')
+    it('passive + capture — heard on the way down, and cannot cancel', async () => {
+      const app = await run(
+        `<script>let n = 0\nfunction fn(e){ n++; e.preventDefault() }</script>` +
+        `<div onscroll|passive|capture={fn}><span>x</span></div><p>{n}</p>`)
+      // scroll does not bubble, so only a capturing listener on the div hears
+      // one dispatched at the span.
+      const ev = fire(app.find('span'), 'scroll', { bubbles: false })
+      expect(app.find('p').textContent).toBe('1')
+      expect(ev.defaultPrevented).toBe(false)
     })
-    it('debounce — wraps handler', async () => {
-      const out = await cx(`<input oninput|debounce(300)={fn}/>`)
-      expect(out).toContain('$$runtime.debounce(fn, 300)')
+    it('debounce — a burst runs the handler once, after the quiet period', async () => {
+      await withClock(0, async advance => {
+        const app = await run(`<script>${counter}</script><input oninput|debounce(300)={fn}/><p>{n}</p>`)
+        for (let i = 0; i < 3; i++) fire(app.find('input'), 'input')
+        await advance(299)
+        expect(app.find('p').textContent).toBe('0')
+        await advance(1)
+        expect(app.find('p').textContent).toBe('1')
+      })
     })
-    it('throttle — wraps handler', async () => {
-      const out = await cx(`<div onscroll|throttle(100)={fn}>x</div>`)
-      expect(out).toContain('$$runtime.throttle(fn, 100)')
+    it('throttle — a burst runs the handler once per window', async () => {
+      await withClock(1000, async advance => {
+        const app = await run(`<script>${counter}</script><div onscroll|throttle(100)={fn}>x</div><p>{n}</p>`)
+        for (let i = 0; i < 3; i++) fire(app.find('div'), 'scroll')
+        expect(app.find('p').textContent).toBe('1')
+        await advance(100)
+        fire(app.find('div'), 'scroll')
+        expect(app.find('p').textContent).toBe('2')
+      })
     })
-    it('debounce with reactive arg — passes getter', async () => {
-      const out = await cx(`<script>let delay = 300</script><input oninput|debounce({delay})={fn}/>`)
-      expect(out).toContain('() => ($$runtime.get($$sig_delay))')
-      expect(out).toContain('$$runtime.debounce(fn,')
+    it('debounce with reactive arg — the delay is read at each event', async () => {
+      await withClock(0, async advance => {
+        const app = await run(
+          `<script>let delay = 300\n${counter}</script>` +
+          `<input oninput|debounce({delay})={fn}/><button onclick={() => delay = 50}>x</button><p>{n}</p>`)
+        fire(app.find('input'), 'input')
+        await advance(50)
+        expect(app.find('p').textContent).toBe('0')
+        await advance(250)
+        app.click()
+        fire(app.find('input'), 'input')
+        await advance(50)
+        expect(app.find('p').textContent).toBe('2')
+      })
     })
     it('multiple modifiers — guards then wrapped', async () => {
       const out = await cx(`<form onsubmit|preventDefault|debounce(200)={fn}><b>x</b></form>`)
@@ -1586,14 +1659,20 @@ function provide(n, f) { log(n, f); return null }
       const ctx = await compile(`<div onclick|magic={fn}>x</div>`, { debug: false, css: false })
       expect(ctx.analysis.errors.some(e => e.includes('magic'))).toBe(true)
     })
-    it('delegated click — uses __click property', async () => {
-      const out = await cx(`<script>function fn(){}</script><button onclick={fn}>x</button>`)
-      expect(out).toContain('.__click = fn')
+    it('delegated click — answered through a delegation root, not by the button', async () => {
+      const fn = await load(`<script>${counter}</script><button onclick={fn}>x</button><p>{n}</p>`)
+      // Called directly, the component registers no root, so nothing answers.
+      const bare = mount(fn, rt)
+      fire(bare.find('button'), 'click')
+      expect(bare.find('p').textContent).toBe('0')
+      const app = mountLive(fn)
+      app.click()
+      expect(app.find('p').textContent).toBe('1')
     })
-    it('focus — uses addEvent (not delegation)', async () => {
-      const out = await cx(`<script>function fn(){}</script><input onfocus={fn}/>`)
-      expect(out).toContain("$$runtime.addEvent(")
-      expect(out).not.toContain('__focus')
+    it('focus — a listener on the element hears an event that does not bubble', async () => {
+      const app = await run(`<script>${counter}</script><input onfocus={fn}/><p>{n}</p>`)
+      fire(app.find('input'), 'focus', { bubbles: false })
+      expect(app.find('p').textContent).toBe('1')
     })
     // Delegating one of these registers the handler on a root the event never
     // reaches: the element renders, the browser does its half, and the
@@ -1603,48 +1682,59 @@ function provide(n, f) { log(n, f); return null }
     // Bubbling is measured in a real browser by
     // `@frontierjs/ui`'s `test/browser/specs/events.spec.mjs`.
     it.each(['close', 'cancel', 'toggle', 'beforetoggle', 'invalid'])(
-      '%s does not bubble — uses addEvent, not delegation',
+      '%s does not bubble — its handler hears it on the element',
       async (event) => {
-        const out = await cx(`<script>function fn(){}</script><dialog on${event}={fn}>x</dialog>`)
-        expect(out).toContain('$$runtime.addEvent(')
-        expect(out).not.toContain(`__${event}`)
+        const app = await run(`<script>${counter}</script><dialog on${event}={fn}>x</dialog><p>{n}</p>`)
+        fire(app.find('dialog'), event, { bubbles: false })
+        expect(app.find('p').textContent).toBe('1')
       }
     )
   })
 
   describe('$.context', () => {
-    it('provide — signal: emits $$ctxProvide', async () => {
-      const out = await cx(`<script>let dark=false\n$.context.theme=dark</script><div></div>`)
-      expect(out).toContain("$$ctxProvide('theme',")
-      expect(out).toContain('$$sig_dark')
+    // A provider with a button that writes `v`, and a child reading the
+    // context through the declaration `decl`.
+    const family = async (decl, provide, write) => {
+      const Child = await load(`<script>${decl}</script><b>{theme}</b>`)
+      return run(
+        `<script>import Child from './Child.mesa'\n${provide}</script><button onclick={() => ${write}}>+</button><Child />`,
+        { imports: { './Child.mesa': { default: Child } } })
+    }
+
+    it('provide — a signal reaches the child and follows the provider', async () => {
+      const app = await family(`const theme = $.context.theme`, `let dark=false\n$.context.theme=dark`, `dark = !dark`)
+      expect(app.find('b').textContent).toBe('false')
+      app.click()
+      expect(app.find('b').textContent).toBe('true')
     })
-    it('provide — derived expr: wraps in memo', async () => {
-      const out = await cx(`<script>let h=220\n$.context.color='hsl('+h+')'</script><div></div>`)
-      expect(out).toContain('$$ctxMemo_color')
-      expect(out).toContain("$$ctxProvide('color', $$ctxMemo_color)")
+    it('provide — derived expr: the child reads the expression\'s current value', async () => {
+      const app = await family(`const theme = $.context.color`, `let h=220\n$.context.color='hsl('+h+')'`, `h++`)
+      expect(app.find('b').textContent).toBe('hsl(220)')
+      app.click()
+      expect(app.find('b').textContent).toBe('hsl(221)')
     })
-    it('const consume — creates a memo from context', async () => {
-      const out = await cx(`<script>const theme=$.context.theme</script><p>{theme}</p>`)
-      expect(out).toContain("$$ctxRead('theme')")
+    it('const consume — the child renders the provided value', async () => {
+      const app = await family(`const theme=$.context.theme`, `let t='dark'\n$.context.theme=t`, `t = 'light'`)
+      expect(app.find('b').textContent).toBe('dark')
+      app.click()
+      expect(app.find('b').textContent).toBe('light')
     })
     it('let consume — creates reactive signal from context', async () => {
       const out = await cx(`<script>let theme=$.context.theme</script><p>{theme}</p>`)
       expect(out).toContain("$$ctxRead('theme')")
       expect(out).toContain('$$sig_theme')
     })
-    it('var consume — snapshots context via untrack', async () => {
-      const out = await cx(`<script>var theme=$.context.theme</script><p>{theme}</p>`)
-      expect(out).toContain("$$ctxRead('theme')")
-      expect(out).toContain('untrack')
+    it('var consume — snapshots the provided value at mount', async () => {
+      const app = await family(`var theme=$.context.theme`, `let t='dark'\n$.context.theme=t`, `t = 'light'`)
+      expect(app.find('b').textContent).toBe('dark')
+      app.click()
+      expect(app.find('b').textContent).toBe('dark')
     })
-    it('const consume — no duplicate declaration (regression)', async () => {
-      const out = await cx(`<script>const theme=$.context.theme</script><p>{theme}</p>`)
-      // Should have exactly ONE declaration of theme — the generated track() version.
-      // Before the fix, the original `const theme = $.context.theme` was also emitted,
-      // overwriting the signal with undefined.
-      const matches = out.match(/\bconst\s+theme\s*=/g) ?? []
-      expect(matches).toHaveLength(1)
-      expect(out).not.toContain('$context.theme')  // original must be stripped
+    // The original `const theme = $.context.theme` was once emitted beside the
+    // generated one and overwrote it with undefined.
+    it('const consume — the read is not overwritten by the source declaration (regression)', async () => {
+      const app = await family(`const theme=$.context.theme`, `$.context.theme='dark'`, `0`)
+      expect(app.find('b').textContent).toBe('dark')
     })
     // Every other test in this block asserts on emitted TEXT, and that is
     // precisely why this survived: $.context reads worked on the first render
@@ -1717,14 +1807,18 @@ function provide(n, f) { log(n, f); return null }
       expect(vals()).toEqual(['2', '1'])
     })
 
-    it('injects $$ctxProvide and $$ctxRead locals', async () => {
-      const out = await cx(`<script>let x=1\n$.context.x=x</script><div></div>`)
-      expect(out).toContain('const $$ctxProvide = $$runtime.contextProvide')
-      expect(out).toContain('const $$ctxRead    = $$runtime.contextRead')
+    it('a provider and its reader reach the runtime\'s context stack once each', async () => {
+      const { runtime, calls } = counting(['contextProvide', 'contextRead'])
+      const Child = await load(`<script>const x = $.context.x</script><b>{x}</b>`, { runtime })
+      const app = mountLive(await load(`<script>import Child from './Child.mesa'\nlet x=1\n$.context.x=x</script><Child />`,
+        { runtime, imports: { './Child.mesa': { default: Child } } }), runtime)
+      expect(app.querySelector('b').textContent).toBe('1')
+      expect(calls).toEqual({ contextProvide: 1, contextRead: 1 })
     })
-    it('does not inject context locals when unused', async () => {
-      const out = await cx(`<script>let count=0</script><p>{count}</p>`)
-      expect(out).not.toContain('$$ctxProvide')
+    it('a component that never names $.context costs no context call', async () => {
+      const { runtime, calls } = counting(['contextProvide', 'contextRead'])
+      mountLive(await load(`<script>let count=0</script><p>{count}</p>`, { runtime }), runtime)
+      expect(calls).toEqual({ contextProvide: 0, contextRead: 0 })
     })
     it('error — $.context provide inside a function', async () => {
       const ctx = await compile(
@@ -1736,10 +1830,9 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('bind:this', () => {
-    it('emits setter call for bind:this', async () => {
-      const out = await cx(`<script>let el = null</script><div bind:this={el}></div>`)
-      expect(out).toContain('$$set_el')
-      expect(out).toContain('$$sig_el')
+    it('bind:this writes the element into the let', async () => {
+      const app = await run(`<script>let el = null</script><div bind:this={el}></div><p>{el ? el.tagName : 'none'}</p>`)
+      expect(app.find('p').textContent).toBe('DIV')
     })
     it('error on non-let', async () => {
       const ctx = await compile(`<script>const el = null</script><div bind:this={el}></div>`, { debug: false, css: false })
@@ -1747,14 +1840,33 @@ function provide(n, f) { log(n, f); return null }
     })
   })
 
+  // A global target outlives the component, so each test removes what it mounted.
+  // The count sits in an <output> because a `<p> </p>` template another test
+  // parsed as a lone element comes back from the runtime's template cache for
+  // this fragment, and the mount reads past its end.
+  const counted = target => `<script>let n = 0\nfunction fn(){ n++ }</script><mesa:${target} onclick={fn} /><output>{n}</output>`
+
   describe('mesa:window', () => {
-    it('emits addGlobalEvent for onevent', async () => {
-      const out = await cx(`<mesa:window onresize={fn} />`)
-      expect(out).toContain("addGlobalEvent('window', 'resize', fn)")
+    it('onevent — a window event runs the handler', async () => {
+      const app = await run(`<script>let n = 0\nfunction fn(){ n++ }</script><mesa:window onresize={fn} /><output>{n}</output>`)
+      window.dispatchEvent(new Event('resize'))
+      rt.flushSync()
+      expect(app.find('output').textContent).toBe('1')
+      app.destroy()
     })
-    it('emits bindWindow for bind:prop', async () => {
-      const out = await cx(`<script>let w=0</script><mesa:window bind:innerWidth={w} /><p>{w}</p>`)
-      expect(out).toContain("bindWindow('innerWidth'")
+    it('bind:prop — the let reads the window property and follows its event', async () => {
+      const was = window.innerWidth
+      const app = await run(`<script>let w=0</script><mesa:window bind:innerWidth={w} /><output>{w}</output>`)
+      try {
+        expect(app.find('output').textContent).toBe(String(was))
+        Object.defineProperty(window, 'innerWidth', { value: was + 123, configurable: true, writable: true })
+        window.dispatchEvent(new Event('resize'))
+        rt.flushSync()
+        expect(app.find('output').textContent).toBe(String(was + 123))
+      } finally {
+        app.destroy()
+        delete window.innerWidth
+      }
     })
     it('error — children in mesa:window', async () => {
       const ctx = await compile(
@@ -1780,16 +1892,23 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('mesa:head', () => {
-    it('emits addToHead call', async () => {
-      const out = await cx(`<mesa:head><title>hi</title></mesa:head><p>x</p>`)
-      expect(out).toContain('addToHead(')
+    it('its children land in document.head and leave with the component', async () => {
+      const app = await run(`<mesa:head><title>mesa-head-probe</title></mesa:head><p>x</p>`)
+      const probe = () => [...document.head.querySelectorAll('title')].filter(t => t.textContent === 'mesa-head-probe')
+      expect(probe()).toHaveLength(1)
+      expect(app.find('title')).toBe(null)
+      app.destroy()
+      expect(probe()).toHaveLength(0)
     })
   })
 
   describe('mesa:document', () => {
-    it('emits addGlobalEvent for onevent', async () => {
-      const out = await cx(`<mesa:document onclick={fn} /><p>x</p>`)
-      expect(out).toContain("addGlobalEvent('document', 'click', fn)")
+    it('onevent — a document event runs the handler', async () => {
+      const app = await run(counted('document'))
+      document.dispatchEvent(new Event('click'))
+      rt.flushSync()
+      expect(app.find('output').textContent).toBe('1')
+      app.destroy()
     })
     it('error — children in mesa:document', async () => {
       const ctx = await compile(
@@ -1801,9 +1920,12 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('mesa:body', () => {
-    it('emits addGlobalEvent for onevent', async () => {
-      const out = await cx(`<mesa:body onclick={fn} /><p>x</p>`)
-      expect(out).toContain("addGlobalEvent('body', 'click', fn)")
+    it('onevent — a body event runs the handler', async () => {
+      const app = await run(counted('body'))
+      document.body.dispatchEvent(new Event('click'))
+      rt.flushSync()
+      expect(app.find('output').textContent).toBe('1')
+      app.destroy()
     })
     it('error — children in mesa:body', async () => {
       const ctx = await compile(
@@ -1815,38 +1937,76 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('mesa:portal', () => {
-    it('emits portal() call', async () => {
-      const out = await cx(`<mesa:portal to={document.body}><div>hello</div></mesa:portal><p>x</p>`)
-      expect(out).toContain('portal(')
-      expect(out).toContain('document.body')
+    it('its content renders in the target, not in place', async () => {
+      const app = await run(`<mesa:portal to={document.body}><div class="portal-probe-a">hello</div></mesa:portal><p>x</p>`)
+      const moved = document.querySelectorAll('.portal-probe-a')
+      expect(moved).toHaveLength(1)
+      expect(moved[0].parentNode).toBe(document.body)
+      expect(app.find('.portal-probe-a')).toBe(null)
+      app.destroy()
+      expect(document.querySelector('.portal-probe-a')).toBe(null)
     })
-    it('reactive to expression', async () => {
-      const out = await cx(`<script>let target = null</script><mesa:portal to={target}><div>x</div></mesa:portal><p>y</p>`)
-      expect(out).toContain('$$runtime.get($$sig_target)')
+    it('reactive to expression — content waits for a target and moves when it arrives', async () => {
+      const dest = document.createElement('section')
+      document.body.appendChild(dest)
+      const imports = { './dest.js': { dest } }
+      const app = await run(
+        `<script>import { dest } from './dest.js'\nlet target = null</script>` +
+        `<mesa:portal to={target}><div class="portal-probe-b">x</div></mesa:portal><button onclick={() => target = dest}>go</button>`,
+        { imports })
+      expect(document.querySelector('.portal-probe-b')).toBe(null)
+      app.click()
+      expect(dest.querySelector('.portal-probe-b')).not.toBe(null)
+      app.destroy()
+      dest.remove()
     })
-    it('static content uses makeBlock', async () => {
-      const out = await cx(`<mesa:portal to={document.body}><div>static</div></mesa:portal><p>x</p>`)
-      expect(out).toContain('makeBlock(')
+    it('static content lands in the target once', async () => {
+      const app = await run(`<mesa:portal to={document.body}><div class="portal-probe-c">static</div></mesa:portal><p>x</p>`)
+      expect(document.querySelectorAll('.portal-probe-c')).toHaveLength(1)
+      app.destroy()
     })
   })
 
   describe('bind:group', () => {
-    it('checkbox — emits bindGroup', async () => {
-      const out = await cx(`<script>let s=[]</script><input type="checkbox" bind:group={s} value="a">`)
-      expect(out).toContain('bindGroup($$el0,')
-      expect(out).toContain('$$sig_s')
-      expect(out).toContain('$$set_s')
+    const change = (app, sel) => {
+      const el = app.find(sel)
+      el.checked = !el.checked
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      rt.flushSync()
+    }
+
+    it('checkbox — a tick adds its value, an untick removes it, a write ticks the box', async () => {
+      const app = await run(
+        `<script>let s=[]</script><input type="checkbox" bind:group={s} value="a"><p>{s.join(',')}</p>` +
+        `<button onclick={() => s = ['a']}>x</button>`)
+      change(app, 'input')
+      expect(app.find('p').textContent).toBe('a')
+      change(app, 'input')
+      expect(app.find('p').textContent).toBe('')
+      app.click()
+      expect(app.find('input').checked).toBe(true)
     })
-    it('radio — emits bindGroup', async () => {
-      const out = await cx(`<script>let size='M'</script><input type="radio" bind:group={size} value="S">`)
-      expect(out).toContain('bindGroup($$el0,')
-      expect(out).toContain('$$sig_size')
+    it('radio — the chosen box writes its value, a write chooses the box', async () => {
+      const app = await run(
+        `<script>let size='M'</script><input type="radio" bind:group={size} value="S"><input type="radio" bind:group={size} value="M">` +
+        `<p>{size}</p><button onclick={() => size = 'S'}>x</button>`)
+      const [s, m] = app.host.querySelectorAll('input')
+      expect([s.checked, m.checked]).toEqual([false, true])
+      app.click()
+      expect([s.checked, m.checked]).toEqual([true, false])
+      m.checked = true
+      m.dispatchEvent(new Event('change', { bubbles: true }))
+      rt.flushSync()
+      expect(app.find('p').textContent).toBe('M')
     })
-    it('multiple checkboxes — each gets bindGroup', async () => {
-      const out = await cx(
-        `<script>let s=[]</script><input type="checkbox" bind:group={s} value="a"><input type="checkbox" bind:group={s} value="b">`
-      )
-      expect((out.match(/bindGroup/g) || []).length).toBe(2)
+    it('multiple checkboxes — each box drives its own value in the one array', async () => {
+      const app = await run(
+        `<script>let s=[]</script><input type="checkbox" bind:group={s} value="a"><input type="checkbox" bind:group={s} value="b"><p>{s.join(',')}</p>`)
+      change(app, 'input[value="b"]')
+      change(app, 'input[value="a"]')
+      expect(app.find('p').textContent).toBe('b,a')
+      change(app, 'input[value="b"]')
+      expect(app.find('p').textContent).toBe('a')
     })
     it('error on non-let', async () => {
       const ctx = await compile(
@@ -1858,13 +2018,20 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('$.transition and $.entrance', () => {
-    it('$.transition in script — injects $ namespace', async () => {
-      const out = await cx(
-        `<script>let show = true\nfunction toggle() { $.transition(() => show = !show) }</script><button onclick={toggle}>x</button>`
-      )
+    it('$.transition in script — runs the update it wraps, from a module-scope $', async () => {
+      const src = `<script>let show = true\nfunction toggle() { $.transition(() => show = !show) }</script>` +
+        `<button onclick={toggle}>x</button>{#if show}<p>on</p>{/if}`
+      const app = await run(src)
+      expect(app.find('p')).not.toBe(null)
+      app.click()
+      await settle()
+      expect(app.find('p')).toBe(null)
+
+      const out = await cx(src)
       // The five animation helpers are instance-independent, so they live on a
       // module-scope object the per-instance `$` inherits — mounting allocates
-      // one object and copies nothing (FJS-D132).
+      // one object and copies nothing (FJS-D132). No run-time read tells one
+      // object from a copy, so the allocation claim stays on the output.
       expect(out).toContain('const $$shared = {')
       expect(out).toContain('transition: $$runtime.transition')
       expect(out).toContain('const $ = Object.create($$shared);')
@@ -1878,28 +2045,45 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('{@attach}', () => {
-    it('DOM element — emits attach() call', async () => {
-      const out = await cx(`<script>import {tooltip} from './t.js'; let c = 'hi'</script><div {@attach tooltip(c)}>x</div>`)
-      expect(out).toContain('$$runtime.attach(')
-      expect(out).toContain('$$runtime.get($$sig_c)')
+    // An attachment that stamps its argument on the element and records its cleanup.
+    const tooltipImports = () => {
+      const cleaned = []
+      return {
+        cleaned,
+        imports: { './t.js': { tooltip: c => el => { el.dataset.tip = c; return () => cleaned.push(c) } } },
+      }
+    }
+
+    it('DOM element — the attachment receives the element and re-runs on its argument', async () => {
+      const { cleaned, imports } = tooltipImports()
+      const app = await run(
+        `<script>import {tooltip} from './t.js'; let c = 'hi'</script><div {@attach tooltip(c)}>x</div><button onclick={() => c = 'yo'}>x</button>`,
+        { imports })
+      expect(app.find('div').dataset.tip).toBe('hi')
+      app.click()
+      expect(app.find('div').dataset.tip).toBe('yo')
+      expect(cleaned).toEqual(['hi'])
     })
-    it('DOM element — inline arrow function', async () => {
-      const out = await cx(`<div {@attach (el) => el.focus()}>x</div>`)
-      expect(out).toContain('$$runtime.attach(')
-      expect(out).toContain('(el) => el.focus()')
+    it('DOM element — inline arrow function runs on the element', async () => {
+      const app = await run(`<div {@attach (el) => el.setAttribute('data-on', 'yes')}>x</div>`)
+      expect(app.find('div').getAttribute('data-on')).toBe('yes')
     })
-    it('DOM element — multiple on same element', async () => {
-      const out = await cx(`<div {@attach foo} {@attach bar}>x</div>`)
-      expect((out.match(/\$\$runtime\.attach\(/g) || []).length).toBe(2)
+    it('DOM element — multiple on same element each run', async () => {
+      const app = await run(
+        `<script>function foo(el){ el.dataset.a = '1' }\nfunction bar(el){ el.dataset.b = '2' }</script><div {@attach foo} {@attach bar}>x</div>`)
+      expect({ ...app.find('div').dataset }).toEqual({ a: '1', b: '2' })
     })
-    it('component — emits attachments with component call', async () => {
-      const out = await cx(`<script>let c = 'hi'</script><Btn {@attach tooltip(c)} />`)
-      expect(out).toMatch(/Btn\(/)
-      expect(out).not.toContain('$$runtime.attach(')
+    // The test names once said a component took attachments; the compiler
+    // refuses them, since a component has no element of its own to hand one.
+    it('component — an attachment on a component is refused', async () => {
+      const ctx = await compile(`<script>import Btn from './Btn.mesa'\nlet c = 'hi'</script><Btn {@attach tooltip(c)} />`,
+        { debug: false, css: false })
+      expect(ctx.analysis.errors.join(' ')).toMatch(/\{@attach\} is not valid on <Btn>/)
     })
-    it('component — multiple attachments compile without error', async () => {
-      const out = await cx(`<Btn {@attach foo} {@attach bar} />`)
-      expect(out).toMatch(/Btn\(/)
+    it('component — each of multiple attachments is refused', async () => {
+      const ctx = await compile(`<script>import Btn from './Btn.mesa'</script><Btn {@attach foo} {@attach bar} />`,
+        { debug: false, css: false })
+      expect(ctx.analysis.errors.filter(e => /\{@attach\} is not valid on <Btn>/.test(e))).toHaveLength(2)
     })
     it('{@attach} in text content is a compiler error', async () => {
       const ctx = await compile('<h2>{@attach fn} title</h2>', { css: false })
@@ -1908,16 +2092,18 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('{@html}', () => {
-    it('emits setInnerHTML effect for reactive expression', async () => {
-      const out = await cx(`<script>let h = '<b>hi</b>'</script>{@html h}`)
-      expect(out).toContain('$$runtime.setInnerHTML(')
-      expect(out).toContain('$$runtime.get($$sig_h)')
-      expect(out).toContain('createEffect')
+    it('reactive expression — the markup is parsed in place and replaced on a write', async () => {
+      const app = await run(
+        `<script>let h = '<b>hi</b>'</script><i>a</i>{@html h}<i>z</i><button onclick={() => h = '<em>yo</em><s>!</s>'}>x</button>`)
+      const between = () => app.host.innerHTML.match(/<i>a<\/i>(.*)<i>z<\/i>/)[1].replace(/<!--.*?-->/g, '')
+      expect(between()).toBe('<b>hi</b>')
+      app.click()
+      expect(between()).toBe('<em>yo</em><s>!</s>')
+      expect(app.find('b')).toBe(null)
     })
-    it('emits setInnerHTML for static string', async () => {
-      const out = await cx(`{@html '<em>hello</em>'}`)
-      expect(out).toContain("setInnerHTML")
-      expect(out).toContain("'<em>hello</em>'")
+    it('static string — the markup is parsed, not escaped', async () => {
+      const app = await run(`{@html '<em>hello</em>'}`)
+      expect(app.find('em').textContent).toBe('hello')
     })
   })
 
@@ -1946,94 +2132,124 @@ function provide(n, f) { log(n, f); return null }
   })
 
   describe('#if', () => {
-    it('emits ifBlock with get() in condition', async () => {
-      const out = await cx(`<script>let show = true;</script>{#if show}<p>yes</p>{/if}`)
-      expect(out).toContain('ifBlock')
-      expect(out).toContain('$$runtime.get($$sig_show)')
+    it('the branch follows its condition', async () => {
+      const app = await run(`<script>let show = true;</script>{#if show}<p>yes</p>{/if}<button onclick={() => show = !show}>x</button>`)
+      expect(app.find('p').textContent).toBe('yes')
+      app.click()
+      expect(app.find('p')).toBe(null)
+      app.click()
+      expect(app.find('p').textContent).toBe('yes')
     })
   })
 
   describe('#each', () => {
-    it('emits $$eachBlock with get() for array', async () => {
-      const out = await cx(`<script>let items = [];</script>{#each items as item}<li>{item}</li>{/each}`)
-      expect(out).toContain('$$eachBlock')
-      expect(out).toContain('$$runtime.get($$sig_items)')
+    const texts = (app, sel) => app.host.querySelectorAll(sel).length
+      ? [...app.host.querySelectorAll(sel)].map(e => e.textContent) : []
+
+    it('a row per item, following a write to the array', async () => {
+      const app = await run(
+        `<script>let items = [];</script>{#each items as item}<li>{item}</li>{/each}<button onclick={() => items = [...items, items.length]}>x</button>`)
+      expect(texts(app, 'li')).toEqual([])
+      app.click()
+      app.click()
+      expect(texts(app, 'li')).toEqual(['0', '1'])
     })
-    it('array destructure in as clause', async () => {
-      const out = await cx(`{#each pairs as [k, v] (k)}<dt>{k}</dt>{/each}`)
-      expect(out).toContain('const [k, v] = $$item()')
-      expect(out).toContain('{ const [k, v] = $$item; return k; }')
+    it('array destructure in as clause — the parts render and the key keeps a row\'s node', async () => {
+      const app = await run(
+        `<script>let pairs = [['a', 1], ['b', 2]]</script>{#each pairs as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}` +
+        `<button onclick={() => pairs = [['b', 3], ['a', 1]]}>x</button>`)
+      expect(texts(app, 'dd')).toEqual(['1', '2'])
+      const a = app.find('dt')
+      app.click()
+      expect(texts(app, 'dt')).toEqual(['b', 'a'])
+      expect(texts(app, 'dd')).toEqual(['3', '1'])
+      expect(app.host.querySelectorAll('dt')[1]).toBe(a)
     })
     it('object destructure in as clause', async () => {
       const out = await cx(`{#each users as {name, id} (id)}<li>{name}</li>{/each}`)
       expect(out).toContain('const {name, id} = $$item()')
       expect(out).toContain('{ const {name, id} = $$item; return id; }')
     })
-    it('destructure with index', async () => {
-      const out = await cx(`{#each items as {name}, i}<p>{i}: {name}</p>{/each}`)
-      expect(out).toContain('$$item, i')
-      expect(out).toContain('const {name} = $$item()')
+    it('destructure with index — each row reads its position', async () => {
+      const app = await run(
+        `<script>let items = [{ name: 'a' }, { name: 'b' }]</script>{#each items as {name}, i}<p>{i}: {name}</p>{/each}` +
+        `<button onclick={() => items = items.slice(1)}>x</button>`)
+      expect(texts(app, 'p')).toEqual(['0: a', '1: b'])
+      app.click()
+      expect(texts(app, 'p')).toEqual(['0: b'])
     })
   })
 
   describe('#key', () => {
-    it('emits keyBlock with get() for key expression', async () => {
-      const out = await cx(`<script>let id = 1</script>{#key id}<p>{id}</p>{/key}`)
-      expect(out).toContain('$$runtime.keyBlock(')
-      expect(out).toContain('$$runtime.get($$sig_id)')
+    it('a key change remounts the block with the new value', async () => {
+      const app = await run(`<script>let id = 1</script>{#key id}<p>{id}</p>{/key}<button onclick={() => id++}>x</button>`)
+      const first = app.find('p')
+      app.click()
+      expect(app.find('p').textContent).toBe('2')
+      expect(app.find('p')).not.toBe(first)
     })
-    it('key expression is tracked reactively', async () => {
-      const out = await cx(`<script>let id = 1</script>{#key id}<p>hi</p>{/key}`)
-      expect(out).toContain('() => ($$runtime.get($$sig_id))')
+    it('key expression is tracked — static content is rebuilt on a key change', async () => {
+      const app = await run(`<script>let id = 1</script>{#key id}<p>hi</p>{/key}<button onclick={() => id++}>x</button>`)
+      const first = app.find('p')
+      app.click()
+      expect(app.find('p')).not.toBe(first)
+      expect(app.host.querySelectorAll('p')).toHaveLength(1)
     })
-    it('inner block uses makeBlock', async () => {
-      const out = await cx(`<script>let id = 1</script>{#key id}<p>{id}</p>{/key}`)
-      expect(out).toContain('$$runtime.makeBlock(')
+    it('the inner block mounts in the key\'s place among its siblings', async () => {
+      const app = await run(`<script>let id = 1</script><i>a</i>{#key id}<p>{id}</p>{/key}<i>z</i><button onclick={() => id++}>x</button>`)
+      app.click()
+      expect([...app.host.children].map(e => e.textContent).slice(0, 3)).toEqual(['a', '2', 'z'])
     })
-    it('works with component inside', async () => {
-      const out = await cx(`<script>let userId = 1</script>{#key userId}<UserForm id={userId} />{/key}`)
-      expect(out).toContain('$$runtime.keyBlock(')
-      expect(out).toContain('$$runtime.get($$sig_userId)')
+    it('a component inside is a fresh instance, its own state reset, on a key change', async () => {
+      const UserForm = await load(
+        `<script>export let id = 0\nlet edits = 0</script><span>{id}:{edits}</span><i onclick={() => edits++}>e</i>`)
+      const app = await run(
+        `<script>import UserForm from './UserForm.mesa'\nlet userId = 1</script>{#key userId}<UserForm id={userId} />{/key}<button onclick={() => userId++}>x</button>`,
+        { imports: { './UserForm.mesa': { default: UserForm } } })
+      app.click('i')
+      expect(app.find('span').textContent).toBe('1:1')
+      app.click()
+      expect(app.find('span').textContent).toBe('2:0')
     })
   })
 
   describe('#snippet + @render', () => {
-    it('emits $$snippet_ function for {#snippet}', async () => {
-      const out = await cx(`{#snippet tip()}<p>hi</p>{/snippet}{@render tip()}`)
-      expect(out).toContain('$$snippet_tip')
-      expect(out).toContain('const $$snippet_tip = (__anchor')
+    it('{#snippet} defines markup that {@render} draws', async () => {
+      const app = await run(`{#snippet tip()}<p>hi</p>{/snippet}{@render tip()}`)
+      expect(app.find('p').textContent).toBe('hi')
     })
-    it('snippet args become function parameters', async () => {
-      const out = await cx(`{#snippet row(item, idx)}<li></li>{/snippet}{@render row(x, 0)}`)
-      expect(out).toContain('__anchor, item, idx')
+    it('snippet args reach the body in order', async () => {
+      const app = await run(`{#snippet row(item, idx)}<li>{idx}:{item}</li>{/snippet}<ul>{@render row('x', 0)}{@render row('y', 1)}</ul>`)
+      expect([...app.host.querySelectorAll('li')].map(e => e.textContent)).toEqual(['0:x', '1:y'])
     })
-    it('{@render} calls snippet with anchor and args, each arg as a getter', async () => {
-      // An argument is passed as `() => value`, not as the value: the snippet's
-      // DOM is built once, so a value read at build time is frozen there and
-      // the caller's next value never reaches the markup.
-      const out = await cx(`{#snippet chip(x)}<span>{x}</span>{/snippet}{@render chip('a')}`)
-      expect(out).toMatch(/\$\$snippet_chip\([\w$]+, \(\) => \('a'\)\)/)
-      // …and the body reads it back through the getter.
-      expect(out).toContain('x()')
+    // An argument is passed as `() => value`, not as the value: the snippet's
+    // DOM is built once, so a value read at build time is frozen there and
+    // the caller's next value never reaches the markup.
+    it('{@render} hands each arg as a live value, so the caller\'s write reaches the markup', async () => {
+      const app = await run(
+        `<script>let c = 'a'</script>{#snippet chip(x)}<span>{x}</span>{/snippet}{@render chip(c)}<button onclick={() => c = 'b'}>x</button>`)
+      expect(app.find('span').textContent).toBe('a')
+      app.click()
+      expect(app.find('span').textContent).toBe('b')
     })
-    it('snippet body uses makeBlock for DOM cloning', async () => {
-      const out = await cx(`{#snippet row(x)}<p>{x}</p>{/snippet}{@render row('a')}`)
-      expect(out).toContain('$$runtime.makeBlock(')
-      expect(out).toContain('$$frag')
+    it('each render of a snippet is its own copy of the DOM', async () => {
+      const app = await run(`{#snippet row(x)}<p>{x}</p>{/snippet}{@render row('a')}{@render row('b')}`)
+      const [a, b] = app.host.querySelectorAll('p')
+      expect([a.textContent, b.textContent]).toEqual(['a', 'b'])
+      expect(a).not.toBe(b)
     })
     it('snippet closes over outer reactive let', async () => {
-      const out = await cx(`<script>let count = 0</script>{#snippet box()}<p>{count}</p>{/snippet}{@render box()}`)
-      expect(out).toContain('$$runtime.get($$sig_count)')
-      expect(out).toContain('$$snippet_box')
+      const app = await run(`<script>let count = 0</script>{#snippet box()}<p>{count}</p>{/snippet}{@render box()}<button onclick={() => count++}>+</button>`)
+      app.click()
+      expect(app.find('p').textContent).toBe('1')
     })
     it('multiple {#snippet} definitions coexist', async () => {
-      const out = await cx(`{#snippet a()}<p>a</p>{/snippet}{#snippet b()}<p>b</p>{/snippet}{@render a()}{@render b()}`)
-      expect(out).toContain('$$snippet_a')
-      expect(out).toContain('$$snippet_b')
+      const app = await run(`{#snippet a()}<p>a</p>{/snippet}{#snippet b()}<p>b</p>{/snippet}{@render b()}{@render a()}`)
+      expect([...app.host.querySelectorAll('p')].map(e => e.textContent)).toEqual(['b', 'a'])
     })
-    it('{@render} in template produces comment anchor in template', async () => {
-      const out = await cx(`{#snippet tip()}<p>hi</p>{/snippet}<div>{@render tip()}</div>`)
-      expect(out).toContain('$$snippet_tip(')
+    it('{@render} inside an element draws at its place there', async () => {
+      const app = await run(`{#snippet tip()}<p>hi</p>{/snippet}<div><i>a</i>{@render tip()}<i>z</i></div>`)
+      expect([...app.find('div').children].map(e => e.textContent)).toEqual(['a', 'hi', 'z'])
     })
   })
 
