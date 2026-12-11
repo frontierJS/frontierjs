@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-58 services · 56 routes · 24 plugins · prefix (none)
+58 services · 59 routes · 25 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -383,9 +383,10 @@ name when it declares none.
 
 ### `apps` · model `App`
 
-- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`, `restore`, `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`
-- **custom methods** — `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`
+- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`, `restore`, `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`, `openStudio`, `closeStudio`
+- **custom methods** — `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`, `openStudio`, `closeStudio`
 - **input** — `fromBlueprint` takes `AppFromBlueprint`
+- **input** — `openStudio` takes `AppStudioOpen`
 - **input** — `place` takes `AppPlace`
 - **input** — `publish` takes `AppPublish`
 - **input** — `readRepoDockerfile` takes `AppRepoDockerfile`
@@ -415,6 +416,8 @@ name when it declares none.
   - `dockerfileTemplate` — standing 4 or above — declared `gate: 4`
   - `preview` — standing 4 or above — declared `gate: 4`
   - `seedOwner` — standing 5 or above — declared `gate: 5`
+  - `openStudio` — standing 5 or above — declared `gate: 5`
+  - `closeStudio` — standing 5 or above — declared `gate: 5`
 - **broadcasts on** — `(computed)`
 
 | Phase | Method | Chain |
@@ -434,6 +437,7 @@ name when it declares none.
 | before | `restoreReplica` | `validateInput` |
 | before | `publish` | `validateInput` |
 | before | `readRepoDockerfile` | `validateInput` |
+| before | `openStudio` | `validateInput` |
 
 ### `auditEvents` · model `AuditEvent`
 
@@ -1586,6 +1590,9 @@ once; everything else was registered by hand or by a plugin.
 | GET | `/setup/probe` | raw |
 | POST | `/setup/restore` | raw |
 | POST | `/setup/restore/archives` | raw |
+| GET | `/studio/{session}/*` | raw |
+| OPTIONS | `/studio/{session}/*` | raw |
+| POST | `/studio/{session}/*` | raw |
 
 ## Plugins
 
@@ -1608,10 +1615,11 @@ In configure order, which is what `requires:` is checked against.
 15. `appArchiveUploadRoute`
 16. `appCrashRoute`
 17. `appArchivePullRoute`
-18. `staticRoutes`
-19. `basecamp-cloud-accounts`
-20. `basecamp-backup-destinations`
-21. `basecamp-push`
-22. `basecamp-dns-follows-fleet`
-23. `basecamp-cleanup`
-24. `corsPlugin`
+18. `studioRelayRoute`
+19. `staticRoutes`
+20. `basecamp-cloud-accounts`
+21. `basecamp-backup-destinations`
+22. `basecamp-push`
+23. `basecamp-dns-follows-fleet`
+24. `basecamp-cleanup`
+25. `corsPlugin`
