@@ -525,7 +525,7 @@ function directionOf(field, dir) {
   if (word === -1 || word === 'desc') return 'desc'
   throw Object.assign(
     new RangeError(`$orderBy direction for '${field}' must be asc, desc, 1 or -1, got: ${dir}`),
-    { status: 400 },
+    { status: 400, data: { directives: ['$orderBy'], value: dir } },
   )
 }
 

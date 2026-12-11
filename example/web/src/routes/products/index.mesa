@@ -39,7 +39,7 @@ title: Products
   // one. The price and stock columns arrive on the product row.
   const imageList = productImages.tethered({ state: 'local', all: true })
 
-  $: (session.level, prefs.perPage, prefs.dense, prefs.currency)
+  $: (session.level, prefs.perPage, prefs.dense)
 
   let error   = null
   let loading = true

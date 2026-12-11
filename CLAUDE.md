@@ -115,7 +115,7 @@ Match the file you are in first. The code rules load from `.claude/rules/code-st
 | conduit-esri | API / D4 | Aerial tile imagery: Esri World Imagery under a per-account key, USGS NAIP keyless, one z/x/y call each | Prototyped, sink-only. 20 drive rows green from this tree. | conduits |
 | conduit-anthropic | API / D4 | Anthropic Messages API: messages, token counting, a tool loop, SSE streaming | Prototyped. 22 drive rows green from this tree. | conduits |
 | conduit-apns | API / D4 | Apple Push Notification service: a minted ES256 provider token, the send, the unregistered-device reading | Prototyped. 14 drive rows green from this tree. | conduits |
-| conduit-cloudflare | API / D4 | Cloudflare DNS: zones, records, one all-or-nothing batch | Prototyped. 12 drive rows green from this tree. | conduits |
+| conduit-cloudflare | API / D4 | Cloudflare: DNS zones, records, one all-or-nothing batch; a token checked against one account | Prototyped. 23 drive rows green from this tree. | conduits |
 | conduit-dataforseo | API / D4 | DataForSEO: HTTP Basic per account, a task array per post, the standard queue and live endpoints, cost in micros | Stub from two callers. 12 drive rows green from this tree. | conduits |
 | conduit-github | API / D4 | GitHub REST: the bearer target, deploy keys, push hooks, file reads, a 403 split into rate limit or missing grant, the push signature | Extracted, sink-only. 57 drive rows green from this tree. | conduits |
 | conduit-digitalocean | API / D4 | DigitalOcean compute: catalog, droplets, money as minor units | Prototyped. 13 drive rows green from this tree. | conduits |

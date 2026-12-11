@@ -28,9 +28,6 @@ title: Volumes
   import Select     from '@frontierjs/ui/components/forms/Select.mesa'
   import { toasts } from '@frontierjs/ui/stores/toastStore'
 
-  $: session.workspaceId
-  $: page.query
-
   let rows    = []
   let usage   = null
   let error   = null

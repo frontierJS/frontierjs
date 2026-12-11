@@ -69,7 +69,11 @@ title: Home
     }
   }
   loadSummary()
-  $: session.workspaceId, srvList.rows, depList.rows, () => { summaryAsked++ }
+  // A tether's `rows` is a getter nothing writes, so a watch naming
+  // `srvList.rows` never fired and the counts stayed what the first read said.
+  // A value derived from the lists moves when either of them does.
+  $: fleetRows = [srvList.rows, depList.rows]
+  $: session.workspaceId, fleetRows, () => { summaryAsked++ }
   $.after(500, loadSummary, { key: summaryAsked, when: summaryAsked > 0 })
 
   const n = (m, k) => m?.[k] ?? 0

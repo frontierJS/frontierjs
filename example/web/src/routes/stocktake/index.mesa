@@ -49,7 +49,7 @@ title: Stocktake
   // Every variant, not a page — a count against a SKU past the server's page
   // max would have no stock to compare with.
   const variantList = productVariants.tethered({ state: 'local', all: true, directives: { orderBy: 'sku' } })
-  const variantRows = () => variantList.rows
+  const variantRows = variantList.rows
 
   let sheet   = null      // the open sheet, or null
   let lines   = []        // the counts on it, newest last
@@ -58,7 +58,7 @@ title: Stocktake
   let pending = 0         // writes this device is holding
 
   $: variantOptions = variantList.rows.map(v => ({ value: v.id, label: v.sku }))
-  $: stockOf = (id) => variantRows().find(v => v.id === Number(id))?.stock ?? 0
+  $: stockOf = (id) => variantRows.find(v => v.id === Number(id))?.stock ?? 0
 
   // A write the network could not carry throws with `queued` on it. That is a
   // deliberate refusal to resolve — resolving would claim the server has a row
@@ -150,7 +150,7 @@ title: Stocktake
     }
   }
 
-  const skuOf = (id) => variantRows().find(v => v.id === Number(id))?.sku ?? `#${id}`
+  const skuOf = (id) => variantRows.find(v => v.id === Number(id))?.sku ?? `#${id}`
 
   let note     = ''
   let cVariant = null

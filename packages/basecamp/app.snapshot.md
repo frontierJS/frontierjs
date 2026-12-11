@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-58 services · 59 routes · 25 plugins · prefix (none)
+58 services · 56 routes · 24 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -73,7 +73,7 @@ and what it does.
 | `notificationPreferences.save` | **any signed-in caller** — floor, read gate 1; standing not graded |
 | `notificationPreferences.reset` | **any signed-in caller** — floor, read gate 1; standing not graded |
 
-### A service hook runs in front of the body (90)
+### A service hook runs in front of the body (91)
 
 Whether a hook grades the caller is in its source, which this file does not
 read. A named hook says what it is; `anonymous` is a function the app did not
@@ -94,6 +94,7 @@ name, and is as unread as the body.
 | `apps.analytics` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `apps.liveCheck` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `apps.fromBlueprint` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
+| `apps.export` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `backupDestinations.restore` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
 | `blueprints.setParams` | **any signed-in caller** — floor, read gate 1; standing not graded | `requireSystemAdmin` |
 | `dashboards.restore` | **any signed-in caller** — floor, read gate 2; standing not graded | `sessionScope` |
@@ -382,10 +383,9 @@ name when it declares none.
 
 ### `apps` · model `App`
 
-- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`, `restore`, `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`, `openStudio`, `closeStudio`
-- **custom methods** — `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`, `openStudio`, `closeStudio`
+- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`, `restore`, `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`
+- **custom methods** — `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`
 - **input** — `fromBlueprint` takes `AppFromBlueprint`
-- **input** — `openStudio` takes `AppStudioOpen`
 - **input** — `place` takes `AppPlace`
 - **input** — `publish` takes `AppPublish`
 - **input** — `readRepoDockerfile` takes `AppRepoDockerfile`
@@ -399,6 +399,7 @@ name when it declares none.
   - `liveCheck` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
   - `retryLive` — standing 4 or above — declared `gate: 4`
   - `fromBlueprint` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
+  - `export` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
   - `place` — standing 4 or above — declared `gate: 4`
   - `unplace` — standing 4 or above — declared `gate: 4`; body writes as the app
   - `restoreVolume` — standing 5 or above — declared `gate: 5`
@@ -414,8 +415,6 @@ name when it declares none.
   - `dockerfileTemplate` — standing 4 or above — declared `gate: 4`
   - `preview` — standing 4 or above — declared `gate: 4`
   - `seedOwner` — standing 5 or above — declared `gate: 5`
-  - `openStudio` — standing 5 or above — declared `gate: 5`
-  - `closeStudio` — standing 5 or above — declared `gate: 5`
 - **broadcasts on** — `(computed)`
 
 | Phase | Method | Chain |
@@ -435,7 +434,6 @@ name when it declares none.
 | before | `restoreReplica` | `validateInput` |
 | before | `publish` | `validateInput` |
 | before | `readRepoDockerfile` | `validateInput` |
-| before | `openStudio` | `validateInput` |
 
 ### `auditEvents` · model `AuditEvent`
 
@@ -475,11 +473,12 @@ name when it declares none.
 
 ### `blueprints` · model `Blueprint`
 
-- **methods** — `find`, `get`, `create`, `patch`, `remove`, `categories`, `setParams`
-- **custom methods** — `categories`, `setParams`
+- **methods** — `find`, `get`, `create`, `patch`, `remove`, `categories`, `setParams`, `import`
+- **custom methods** — `categories`, `setParams`, `import`
 - **who may call** —
   - `categories` — **any signed-in caller** — floor, read gate 1; standing not graded
   - `setParams` — **any signed-in caller** — floor, read gate 1; standing not graded; then `requireSystemAdmin`
+  - `import` — standing 7 or above — declared `gate: 7`
 
 | Phase | Method | Chain |
 | --- | --- | --- |
@@ -488,6 +487,7 @@ name when it declares none.
 | before | `patch` | `requireSystemAdmin` → `refuseInlineParams` → `autoValidate` |
 | before | `remove` | `requireSystemAdmin` |
 | before | `setParams` | `requireSystemAdmin` |
+| before | `import` | `requireSystemAdmin` |
 | before | `find` | `autoFilter` → `autoSort` |
 | before | `get` | `autoFilter` |
 | before | `aggregate` | `autoFilter` |
@@ -1586,9 +1586,6 @@ once; everything else was registered by hand or by a plugin.
 | GET | `/setup/probe` | raw |
 | POST | `/setup/restore` | raw |
 | POST | `/setup/restore/archives` | raw |
-| GET | `/studio/{session}/*` | raw |
-| OPTIONS | `/studio/{session}/*` | raw |
-| POST | `/studio/{session}/*` | raw |
 
 ## Plugins
 
@@ -1611,11 +1608,10 @@ In configure order, which is what `requires:` is checked against.
 15. `appArchiveUploadRoute`
 16. `appCrashRoute`
 17. `appArchivePullRoute`
-18. `studioRelayRoute`
-19. `staticRoutes`
-20. `basecamp-cloud-accounts`
-21. `basecamp-backup-destinations`
-22. `basecamp-push`
-23. `basecamp-dns-follows-fleet`
-24. `basecamp-cleanup`
-25. `corsPlugin`
+18. `staticRoutes`
+19. `basecamp-cloud-accounts`
+20. `basecamp-backup-destinations`
+21. `basecamp-push`
+22. `basecamp-dns-follows-fleet`
+23. `basecamp-cleanup`
+24. `corsPlugin`

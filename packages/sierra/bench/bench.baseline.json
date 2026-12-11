@@ -3,9 +3,9 @@
   "metrics": {
     "spa.files": 7,
     "spa.firstLoadCssBrotli": 84,
-    "spa.firstLoadJsBrotli": 16977,
+    "spa.firstLoadJsBrotli": 16931,
     "spa.firstLoadRequests": 3,
-    "spa.totalBrotli": 17775,
+    "spa.totalBrotli": 17738,
     "static.files": 8,
     "static.firstLoadCssBrotli": 84,
     "static.firstLoadJsBrotli": 0,

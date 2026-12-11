@@ -13,7 +13,7 @@
 
 import type { ConduitRequest, ConduitResult, TargetDescriptor } from '@frontierjs/conduit'
 import { envelope, translate, type CfFailure } from './errors.ts'
-import type { CfEnvelope, CfZone, CfRecord, CfRecordInput, CfBatchOps, CfBatchResult } from './types.ts'
+import type { CfEnvelope, CfAccount, CfTokenStatus, CfTokenCheck, CfZone, CfRecord, CfRecordInput, CfBatchOps, CfBatchResult } from './types.ts'
 
 export * from './types.ts'
 export * from './errors.ts'
@@ -88,6 +88,60 @@ export async function verify(send: Send): Promise<boolean> {
   const r = await send<CfEnvelope<Row[]>>({ method: 'GET', path: '/zones?per_page=5', validate: envelope })
   if (r.error) { if (r.meta.status && r.meta.status < 500) return false; throw new CloudflareError(translate(r.error, r.meta.status)) }
   return Array.isArray(r.data.result) && r.data.result.length > 0
+}
+
+/** Cloudflare saying no to THIS token. A 408 or 429 is not a no — it is not
+ *  knowing, and a throttled check must not read as a bad credential. */
+const isNo = (status?: number) => status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429
+
+/** One GET: `null` when Cloudflare says no to this token, a throw for anything else. */
+async function ask<T>(send: Send, path: string): Promise<{ result: T } | null> {
+  const r = await send<CfEnvelope<T>>({ method: 'GET', path, validate: envelope })
+  if (!r.error) return { result: r.data.result }
+  if (isNo(r.meta.status)) return null
+  throw new CloudflareError(translate(r.error, r.meta.status))
+}
+
+/** The account's id and name; needs Account Settings Read (or any other account read). Throws on any failure. */
+export async function account(send: Send, accountId: string): Promise<CfAccount> {
+  const { result } = await call<Row>(send, { method: 'GET', path: `/accounts/${encodeURIComponent(accountId)}` })
+  return { id: str(result?.id), name: str(result?.name) }
+}
+
+/**
+ * Is this token live? An account-owned token is read at
+ * `/accounts/{accountId}/tokens/verify`, a user-owned one at
+ * `/user/tokens/verify`, which Cloudflare documents as user tokens only: pass
+ * `accountId` for the first, none for the second. `null` is the endpoint
+ * refusing the token — the wrong kind for it is a refusal too — and anything
+ * but a 4xx throws.
+ */
+export async function tokenStatus(send: Send, accountId?: string): Promise<CfTokenStatus | null> {
+  const owner = accountId === undefined ? 'user' : 'account'
+  const got = await ask<Row>(send, owner === 'user' ? '/user/tokens/verify' : `/accounts/${encodeURIComponent(accountId!)}/tokens/verify`)
+  if (!got) return null
+  return { id: str(got.result?.id), status: str(got.result?.status), expiresOn: str(got.result?.expires_on) || null, owner }
+}
+
+/**
+ * Check a pasted token against ONE account: its name, or why not. The token
+ * may be either kind and the caller does not know which, so the account's
+ * verify endpoint is tried first and the user's after it. Only a 4xx marks a
+ * token bad; a 5xx, a 429 or a dropped connection throws, so a working token
+ * is never reported broken because Cloudflare was down.
+ *
+ * Limit: an account-owned token for a DIFFERENT account is refused by both
+ * verify endpoints, so it reads `refused`, not `noAccess`. The message says so.
+ */
+export async function checkToken(send: Send, accountId: string): Promise<CfTokenCheck> {
+  const status = await tokenStatus(send, accountId) ?? await tokenStatus(send)
+  if (!status) return { ok: false, reason: 'refused', message: 'Cloudflare does not accept this token for this account. Check that the token is right and the account id is the one it was made in.' }
+  if (status.status !== 'active') return { ok: false, reason: 'inactive', message: `This token is ${status.status || 'not active'}. Make a new one in Cloudflare.` }
+  const got = await ask<Row>(send, `/accounts/${encodeURIComponent(accountId)}`)
+  if (!got) return { ok: false, reason: 'noAccess', message: 'This token works but cannot read this account. Check the account id, and that the token has Account Settings Read.' }
+  const name = str(got.result?.name)
+  if (!name) throw new CloudflareError({ kind: 'refused', message: `/accounts/${accountId} answered without a name`, retryable: false })
+  return { ok: true, accountName: name, owner: status.owner }
 }
 
 export const zones   = async (send: Send): Promise<CfZone[]> => (await walk(send, `/zones?per_page=${ZONES_PER_PAGE}`)).map(toZone).filter(z => z.id)

@@ -33,7 +33,7 @@ import { slug as slugify } from '@frontierjs/toolbelt/inflect'
 
 import { createBasecampDb } from '../api/src/core/db.ts'
 import { openSqlite }       from '../api/src/core/sqlite.ts'
-import { BLUEPRINTS }        from './blueprints.js'
+import { readBundled, syncCatalog } from '../api/src/domain/blueprint/bundled-catalog.ts'
 import { env } from '../api/src/core/env.ts'
 import { grantsFor } from '../api/src/core/capabilities.ts'
 import { placeHub, HOST_SLUG } from '../api/src/domain/host/host-machine.ts'
@@ -956,30 +956,8 @@ export class BasecampSeeder extends Seeder {
  */
 async function seedInstallation(sys, owner, users) {
   // ── The catalog ───────────────────────────────────────────────────
-  // Written blueprint-then-params, which is the same two calls the service
-  // makes a caller do and for the same reason: the create schema is closed and
-  // `params` is a relation, so a single payload carrying both is refused.
-  for (const bp of BLUEPRINTS) {
-    const { params, ...columns } = bp
-    const row = await sys.blueprint.create({ data: columns })
-    for (const [position, p] of params.entries()) {
-      await sys.blueprintParam.create({
-        data: {
-          blueprintId:  row.id,
-          key:          p.key,
-          label:        p.label,
-          hint:         p.hint ?? null,
-          defaultValue: p.defaultValue ?? null,
-          isRequired:   p.isRequired === true,
-          isSecret:     p.isSecret   === true,
-          generate:       p.generate ?? null,
-          generateLength: p.generateLength ?? null,
-          validRegex:     p.validRegex ?? null,
-          position,
-        },
-      })
-    }
-  }
+  // The bundled files, written the way `db:catalog-sync` writes them.
+  await syncCatalog(sys, readBundled())
 
   // One withdrawn entry, because *deprecated* is a state the list has to hide
   // and the detail page has to still resolve — and a catalog where every row

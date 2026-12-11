@@ -35,8 +35,6 @@ title: Infrastructure graph
   import Pill       from '@frontierjs/ui/components/display/Pill.mesa'
   import Skeleton   from '@frontierjs/ui/components/feedback/Skeleton.mesa'
 
-  $: session.workspaceId
-
   let graph    = null
   let error    = null
   let loading  = true

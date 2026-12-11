@@ -40,7 +40,7 @@ vi.mock('@frontierjs/sierra/resource', () => ({
 const { generateSchemas }  = await import('../src/build/schema-plugin.js')
 const { registerSchemas }  = await import('../src/resource/schema-registry.js')
 const { createResource, tetherOf }   = await import('../src/resource/resource.js')
-const { warmOffline, offlineServices, offlineStatus, declareOffline, _resetOffline } = await import('../src/resource/offline.js')
+const { warmOffline, offlineStatus, declareOffline, _resetOffline } = await import('../src/resource/offline.js')
 const { listCache, listKey, _resetListCache } = await import('../src/resource/list-cache.js')
 
 // `Sheet` declares `@@sync`, `Plain` does not — which is the whole permission
@@ -123,11 +123,11 @@ const sheets = (opts = {}) => createResource('sheets', { model: 'Sheet', ...opts
 describe('a resource says what it must hold', () => {
   test('declaring it registers the service; declaring nothing registers nothing', () => {
     sheets({ offlineQuery: OPEN })
-    expect(offlineServices()).toEqual(['sheets'])
+    expect(offlineStatus.services).toEqual(['sheets'])
 
     _resetOffline()
     sheets()
-    expect(offlineServices()).toEqual([])
+    expect(offlineStatus.services).toEqual([])
   })
 
   // The contradiction, and the reason it cannot be silent: nothing is written
@@ -135,7 +135,7 @@ describe('a resource says what it must hold', () => {
   // nothing — and the outage is where that would otherwise be discovered.
   test('on a model with no @@sync it is refused by name, and nothing is registered', () => {
     createResource('plains', { model: 'Plain', offlineQuery: OPEN })
-    expect(offlineServices()).toEqual([])
+    expect(offlineStatus.services).toEqual([])
     expect(warned.join('\n')).toMatch(/offlineQuery needs @@sync on model Plain/)
   })
 })
@@ -146,7 +146,7 @@ describe('a resource says what it must hold', () => {
 describe('a model held with @@sync(read) may be warmed', () => {
   test('it is registered, with no refusal, and answers offline', async () => {
     const r = createResource('rosters', { model: 'Roster', offlineQuery: {} })
-    expect(offlineServices()).toEqual(['rosters'])
+    expect(offlineStatus.services).toEqual(['rosters'])
     expect(warned.join('\n')).not.toMatch(/offlineQuery needs @@sync/)
 
     await warmOffline()
@@ -273,7 +273,7 @@ describe('armed like the queue', () => {
   test('a declaration made before the client exists arms when one arrives', async () => {
     _client = null
     declareOffline({ service: 'early', find: () => Promise.resolve([{ id: 'E1' }]) })
-    expect(offlineServices()).toEqual(['early'])
+    expect(offlineStatus.services).toEqual(['early'])
     expect(await listCache().recall(listKey('early', {}, null))).toBeNull()
 
     _client = makeClient()

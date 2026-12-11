@@ -59,4 +59,3 @@ export namespace offlineStatus {
     let services: any[];
     function subscribe(fn?: any): () => boolean;
 }
-export function offlineServices(): any[];

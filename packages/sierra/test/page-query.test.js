@@ -18,6 +18,8 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { initRouter, goto, setParams, page, _resetPage } from '../src/router/index.js'
 import { PAGE_RESERVED } from '../src/router/page-fields.js'
 import { RESERVED_PARAMS } from '@frontierjs/toolbelt/directives'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 
@@ -263,4 +265,31 @@ describe('the fragment is on page', () => {
     _resetPage()
     expect(page.hash).toBe('')
   })
+})
+
+// ─── The shared vectors ──────────────────────────────────────────────────
+
+// `packages/toolbelt/test/fixtures/directive-vectors.json` is one set of cases
+// for every reader of the `$` convention (`FJS-D2528`). The router is asked the
+// `surface: url` ones: a navigation has no channel to refuse on, so where a
+// request is refused the page keeps what it can read (`FJS-D237`).
+const vectors = JSON.parse(readFileSync(
+  fileURLToPath(new URL('../../toolbelt/test/fixtures/directive-vectors.json', import.meta.url)), 'utf8'))
+const navigations = vectors.cases.filter(c => c.surface === 'url')
+
+describe('the shared directive vectors, on a navigation', () => {
+  test('the file holds the cases it names, and some are navigations', () => {
+    expect(vectors.cases.length).toBe(vectors.count)
+    expect(navigations.length).toBeGreaterThanOrEqual(3)
+  })
+
+  for (const c of navigations) {
+    test(`${c.id}: ${c.input}`, async () => {
+      installWindowMock('/orders/' + c.input)
+      initRouter(TREE, components(), {}, { trailingSlash: 'always' })
+      await settle()
+
+      expect([page.query, page.directives], c.why).toEqual([c.split.query, c.split.directives])
+    })
+  }
 })

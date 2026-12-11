@@ -22,8 +22,6 @@ title: Server
   import { serverPostures }  from '../../../resources/ServerPosture.mesa'
   import { maintenanceRuns } from '../../../resources/MaintenanceRun.mesa'
 
-  $: page.params
-
   let server    = null
   let events    = []
   let error     = null

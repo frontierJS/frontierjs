@@ -103,7 +103,7 @@ export function declareOffline({ service, model, find, query, directives, idFiel
     service, model: model ?? null, find, idField: idField ?? null,
     query: query ?? {}, directives: directives ?? null,
   })
-  _w().services = offlineServices()
+  _w().services = [..._declared.keys()]
   _armWarm()
 }
 
@@ -222,9 +222,6 @@ function _warnOnce(service, err) {
   _warned.add(service)
   console.warn(`[Sierra] the offline warm kept nothing of '${service}' on the device, so its declared read is answered from the list cache: ${err?.message ?? err}`)
 }
-
-/** What a screen needs to say how much is held — service names, in declaration order. */
-export const offlineServices = () => [..._declared.keys()]
 
 let _armed = false
 

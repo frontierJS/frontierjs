@@ -165,11 +165,6 @@ export function isActive(path: string, options?: {
     exact?: boolean;
 }): boolean;
 /**
- * Get the navigation direction relative to the active route.
- * @returns {'next'|'prev'|'higher'|'lower'|'first'}
- */
-export function getDirection(): "next" | "prev" | "higher" | "lower" | "first";
-/**
  * Build an absolute URL string from a path and params.
  * @param {string} path
  * @param {Record<string, unknown>} [queryParams={}]

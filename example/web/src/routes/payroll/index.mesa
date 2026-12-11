@@ -56,7 +56,7 @@ title: Payroll
   ]
 
   const list = payRuns.tethered({ directives: { orderBy: '-periodEnd' } })
-  $: (session.level, prefs.dense, prefs.currency)
+  $: (session.level, prefs.dense)
 
   let error  = null
   let busy   = null

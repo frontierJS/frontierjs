@@ -31,8 +31,6 @@ title: DNS & edge
   import Skeleton   from '@frontierjs/ui/components/feedback/Skeleton.mesa'
   import Table      from '@frontierjs/ui/components/display/Table.mesa'
 
-  $: session.workspaceId
-
   let rows     = []
   let appById  = new Map()
   let adapter  = null

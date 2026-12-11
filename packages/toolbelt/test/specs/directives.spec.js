@@ -14,7 +14,10 @@ import {
   orderByPair, orderByValue,
 } from '../../src/directives/directives.js'
 import * as directivesKit from '../../src/directives/directives.js'
-import { parseQueryString } from '../../src/query/query.js'
+import { parseQueryString, encodeQueryString, normalizeOrderBy, normalizeSelect, parsePopulate } from '../../src/query/query.js'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 /* ── The table ─────────────────────────────────────────────────────── */
 
@@ -538,3 +541,102 @@ test('directives: a bag with no { $auth } comes back as itself', function () {
   assert.equal(out.query, q)
   assert.equal(out.found, false)
 })
+
+/* ── The vectors ───────────────────────────────────────────────────── */
+/*
+ * `fixtures/directive-vectors.json` holds the cases every reader of the `$`
+ * convention is graded against (`FJS-D2528`); junction's bridge reads the same
+ * file. This is the kit's half: the split, the value grammars, and the reports
+ * a boundary refuses on. A `needs: window` case is a refusal only a host that
+ * declared a page size can make, so the kit is asked the opposite — that it
+ * passes the value on and reports nothing.
+ */
+
+const VECTORS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'directive-vectors.json'), 'utf8'))
+
+// Key order is not part of the answer: a bag is a map.
+const canon = (v) =>
+  Array.isArray(v) ? v.map(canon)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]))
+  : v
+
+// The vectors' populate list → the include tree this kit's reader answers.
+// Written out rather than run through `parsePopulate`, which is what is graded.
+const includeOf = (list) => {
+  const tree = {}
+  for (const { relation, select } of list) {
+    const path = relation.split('.')
+    let level = tree
+    path.slice(0, -1).forEach((hop) => { level = (level[hop] ??= {}).include ??= {} })
+    level[path.at(-1)] = select ? { select: Object.fromEntries(select.map((f) => [f, true])) } : true
+  }
+  return tree
+}
+
+// The three shapes the table carries untouched, in the vectors' list forms.
+const listForms = (d) => ({
+  ...d,
+  ...('orderBy' in d  && { orderBy:  normalizeOrderBy(d.orderBy) }),
+  ...('select' in d   && { select:   Object.keys(normalizeSelect(d.select)) }),
+  ...('populate' in d && { populate: parsePopulate(d.populate) }),
+})
+
+const expected = (split) => canon({
+  query:      split.query,
+  directives: { ...split.directives, ...(split.directives.populate && { populate: includeOf(split.directives.populate) }) },
+  flags:      split.flags ?? {},
+})
+
+// What the kit answers for one case: the split, or the names a request
+// boundary refuses — a list, then a malformed value, then an unknown name,
+// which is the order junction's bridge asks in.
+function answerOf(c) {
+  const s = splitParams(c.bag ?? parseQueryString(c.input))
+  if (c.surface !== 'url') {
+    const refused = [s.listed, s.invalid, s.unknown].find((names) => names.length)
+    if (refused) return { refuse: [...refused] }
+  }
+  try {
+    return { split: canon({ query: s.query, directives: listForms(s.directives), flags: s.flags }) }
+  } catch (e) {
+    if (e?.data?.directives) return { refuse: e.data.directives }
+    throw e
+  }
+}
+
+test('directive vectors: the file says how many cases it holds, and each is one kind', function () {
+  assert.equal(VECTORS.cases.length, VECTORS.count, 'a vector file that loads fewer cases than it names passes')
+  assert.equal(new Set(VECTORS.cases.map((c) => c.id)).size, VECTORS.count, 'ids are unique')
+  for (const c of VECTORS.cases) {
+    assert.equal(['split', 'refuse', 'params'].filter((k) => k in c).length, 1, c.id + ' answers one way')
+    assert.equal(['input', 'bag', 'write'].filter((k) => k in c).length, 1, c.id + ' asks one way')
+  }
+  const refusals = VECTORS.cases.filter((c) => c.refuse)
+  assert.ok(refusals.length >= 30, 'the negative controls are what make a passing run mean anything')
+})
+
+test('directive vectors: this table holds every core row, and the combinators are the vectors\' three', function () {
+  for (const name of [...VECTORS.core, ...VECTORS.transport]) assert.ok(RESERVED_PARAMS.has(name), name + ' is declared')
+  assert.deepEqual([...COMBINATORS].sort(), VECTORS.combinators)
+})
+
+for (const c of VECTORS.cases) {
+  test('directive vector: ' + c.id, function () {
+    if (c.write) {
+      const params = directiveParams(c.write)
+      assert.deepEqual(canon(params), canon(c.params), c.why)
+      // The write direction is the read direction's inverse over a real URL.
+      const back = listForms(parseDirectives(parseQueryString(encodeQueryString(params))))
+      const asked = Object.fromEntries(Object.entries(c.write).filter(([, v]) => v !== null))
+      assert.deepEqual(canon(back), canon(asked), c.id + ' round-trips')
+      return
+    }
+    const got = answerOf(c)
+    if (c.needs === 'window') {
+      assert.ok(got.split, c.id + ': the kit has no window, so it reports nothing and passes the value on')
+      return
+    }
+    if (c.refuse) assert.deepEqual(got.refuse, c.refuse, c.why)
+    else assert.deepEqual(got.split, expected(c.split), c.why)
+  })
+}

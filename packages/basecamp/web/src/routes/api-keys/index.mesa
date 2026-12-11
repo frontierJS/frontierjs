@@ -38,8 +38,6 @@ title: API keys
   import Table from '@frontierjs/ui/components/display/Table.mesa'
   import { page } from '@frontierjs/sierra/router'
 
-  $: session.workspaceId
-
   let rows     = []
   let scopes   = []
   let expiries = []

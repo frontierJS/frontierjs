@@ -21,6 +21,7 @@ async function show(head) {
   let tabs = [{ name: 'a', dirty: false }, { name: 'b', dirty: false }]
   globalThis.__mark = (i) => { tabs[i].dirty = true; tabs = tabs }
   globalThis.__copy = (i) => { tabs[i].dirty = true; tabs = [...tabs] }
+  globalThis.__both = (i) => { tabs[i].dirty = true; tabs = [...tabs]; tabs = tabs }
 </script>
 ${head}
   <p class="tab" data-dirty={t.dirty ? 'yes' : 'no'}>{t.name}{#if t.dirty}<b>*</b>{/if}</p>
@@ -59,5 +60,26 @@ describe.each([
     // a new array is not a self-assignment, so its rows keep the equality guard
     expect(rows()).toEqual(['no:a', 'no:b'])
     expect(document.querySelectorAll('.tab')[1]).toBe(before)
+  })
+
+  // Lathe's pinTab: `tabs = repin(tabs, tab)` and then `touch()`, in one tick. The
+  // effect sees one new array holding the same items, and the forced write still counts.
+  it('re-reads a field when the list is replaced and then assigned to itself in one tick', async () => {
+    await show(head)
+    globalThis.__both(1)
+    flushSync()
+    expect(rows()).toEqual(['no:a', 'yes:b*'])
+  })
+
+  it('a forced write is spent by the run that saw it', async () => {
+    await show(head)
+    globalThis.__both(1)
+    flushSync()
+    const before = document.querySelectorAll('.tab')[0]
+    globalThis.__copy(0)
+    flushSync()
+    // the earlier `tabs = tabs` does not carry over to this plain replacement
+    expect(rows()).toEqual(['no:a', 'yes:b*'])
+    expect(document.querySelectorAll('.tab')[0]).toBe(before)
   })
 })

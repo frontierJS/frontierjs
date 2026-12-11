@@ -19,7 +19,6 @@ export {
   nodes,
   router,
   isActive,
-  getDirection,
   url,
   setParams,
   updateParams,

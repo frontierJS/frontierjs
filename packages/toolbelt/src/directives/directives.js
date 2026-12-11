@@ -58,8 +58,14 @@ const countOf = (v) => {
 
 const asCount = (v) => (v === undefined || v === null || v === '' ? undefined : countOf(v))
 
-// A shape this module deliberately does not fix: `-createdAt`, `{name:'asc'}`
-// and `[{…}]` are all legal orderBys, and only the query builder can say which.
+// A shape this module does not fix: `-createdAt`, `{name:'asc'}` and `[{…}]`
+// are all legal orderBys, and only the query builder can say which. Empty text
+// is not asked, as it is for a count: passed on, `?$orderBy=` was a sort by a
+// field named '' and a 400 where `?$limit=` is the default page (`FJS-D2527`).
+const asShape = (v) => (v === '' ? undefined : v)
+
+// `$recursive` alone travels untouched: it is a flag or a structure, and a
+// bare flag is empty text.
 const asIs = (v) => v
 
 // A text directive is text the wire may have typed: `?$search=603` and
@@ -160,9 +166,9 @@ const DIRECTIVES = Object.freeze([
   // `false` skips the page's COUNT(*), which scales with the rows the filter
   // matches and not the page (`FJS-D1713`). Unstated counts.
   { param: '$total',         name: 'total',         read: asBool,  schema: FLAG   },
-  { param: '$orderBy',       name: 'orderBy',       read: asIs,    schema: OPAQUE },
-  { param: '$select',        name: 'select',        read: asIs,    schema: OPAQUE, write: asCsv },
-  { param: '$populate',      name: 'populate',      read: asIs,    schema: OPAQUE, write: asCsv },
+  { param: '$orderBy',       name: 'orderBy',       read: asShape, schema: OPAQUE },
+  { param: '$select',        name: 'select',        read: asShape, schema: OPAQUE, write: asCsv },
+  { param: '$populate',      name: 'populate',      read: asShape, schema: OPAQUE, write: asCsv },
   { param: '$count',         name: 'count',         read: asCounts, schema: COUNTS, write: asCountsParam },
   { param: '$search',        name: 'search',        read: asText,  schema: TEXT   },
   { param: '$withDeleted',   name: 'withDeleted',   read: asBool,  schema: FLAG   },
@@ -295,7 +301,7 @@ export function listedDirectives(params) {
 }
 
 const SINGLE_VALUED_PARAMS = Object.freeze([
-  ...DIRECTIVES.filter(({ read }) => read !== asIs && read !== asNames && read !== asCounts).map(({ param }) => param),
+  ...DIRECTIVES.filter(({ read }) => read !== asIs && read !== asShape && read !== asNames && read !== asCounts).map(({ param }) => param),
   ...TRANSPORT_PARAMS,
 ])
 
