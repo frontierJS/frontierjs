@@ -19,7 +19,6 @@ In a component, `goto('/leads/', { status: 'open' })` navigates there and resolv
 - `reload(path?, query?)` starts the whole app again at a path
 - `isActive('/leads/', { exact })` is a prefix match for a nav highlight; name `page.route` in the same expression, as in `aria-current={(page.route, isActive('/leads/')) ? 'page' : null}`
 - `setParams(obj)` replaces the query and `updateParams(fn)` merges it through a function
-- `getDirection()` answers `'next'`, `'prev'` or `'first'`
 - `prefetch(path)` preloads a route's chunk and data
 - A link with the `prefetch` attribute prefetches at once, `prefetch="hover"` on mouseenter, and `prefetch="visible"` when it scrolls into view
 - A prefetched payload is dropped on any change of identity, so a sign-out cannot serve the last person's data

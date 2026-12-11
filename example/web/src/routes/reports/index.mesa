@@ -40,7 +40,7 @@ title: Reports
   ]
 
   const list = revenue.tethered({ state: 'local', directives: { orderBy: 'status' } })
-  $: (session.level, prefs.dense, prefs.currency)
+  $: (session.level, prefs.dense)
 
   // A gate refusal is not an error this screen reports, it is the state most
   // of the people here are in.

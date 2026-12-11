@@ -37,7 +37,7 @@ title: Orders
     { name: 'actions',    label: 'Actions' },
   ]
 
-  $: (session.level, prefs.dense, prefs.quickView, prefs.currency)
+  $: (session.level, prefs.dense, prefs.quickView)
 
   let error = null
 

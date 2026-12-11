@@ -1,11 +1,12 @@
 <script>
   // Mode.mesa — the shell's mode line, mounted in the footer under the page so
-  // a long page does not scroll it away. `mode` and `zoom` are signal reads, as
-  // Shell.mesa's `state` is.
+  // a long page does not scroll it away. `mode` and `zoom` are handles read
+  // through `.value`, as Shell.mesa's `state` is: shell.js is no Mesa parent, so
+  // a value passed as the prop would be the one painted forever.
   // In the side pane its keys are the pane's own, so the line names the way out.
   // A page zoomed over an open side hides it, so the line names the way there.
-  export let mode  // () => { mode: 'normal' | 'insert' | 'side' | 'bottom', field }
-  export let zoom  // () => boolean
+  export let mode  // { value: { mode: 'normal' | 'insert' | 'side' | 'bottom', field } }
+  export let zoom  // { value: boolean }
 
   const LINE = {
     side:   () => '-- SIDE --  Ctrl+O next pane, Ctrl+\\ hides',
@@ -16,4 +17,4 @@
   const line = (m, z) => m.mode !== 'side' && m.mode !== 'bottom' && z ? `${LINE[m.mode](m)}  · Ctrl+O the side` : LINE[m.mode](m)
 </script>
 
-<p>{line(mode(), zoom())}</p>
+<p>{line(mode.value, zoom.value)}</p>

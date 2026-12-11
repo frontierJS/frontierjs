@@ -42,7 +42,7 @@ title: Subscriptions
   ]
 
   const list = subscriptions.tethered({ directives: { orderBy: '-createdAt' } })
-  $: (session.level, prefs.dense, prefs.currency)
+  $: (session.level, prefs.dense)
 
   let error   = null
   let busy    = null

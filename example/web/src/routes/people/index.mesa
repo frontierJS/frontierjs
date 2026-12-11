@@ -51,7 +51,7 @@ title: People
   ]
 
   const list = employees.tethered({ directives: { orderBy: 'reference' } })
-  $: (session.level, prefs.dense, prefs.currency)
+  $: (session.level, prefs.dense)
 
   let error = null
   let open  = new Map()     // employeeId → the window with no end on it

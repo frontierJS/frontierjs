@@ -8,7 +8,8 @@ import { persisted } from '@frontierjs/mesa/browser'
 
 export const TEXT_SIZE = { min: 12, max: 22, step: 1, fallback: 16 }
 
-const stored = persisted('text-size', TEXT_SIZE.fallback, {
+/** The size in px, tracked through `.value`. */
+export const textSize = persisted('text-size', TEXT_SIZE.fallback, {
   parse: (raw) => {
     const n = Number(raw)
     return n >= TEXT_SIZE.min && n <= TEXT_SIZE.max ? n : TEXT_SIZE.fallback
@@ -16,23 +17,20 @@ const stored = persisted('text-size', TEXT_SIZE.fallback, {
   format: String,
 })
 
-/** The size in px, tracked. */
-export const textSize = () => stored.value
-
 /** Put the stored size on <html>. Boot calls it once; `setTextSize` calls it after. */
 export function applyTextSize() {
-  document.documentElement.style.fontSize = `${stored.value}px`
+  document.documentElement.style.fontSize = `${textSize.value}px`
 }
 
 export function setTextSize(px) {
-  stored.value = px
+  textSize.value = px
   applyTextSize()
 }
 
 export function resetTextSize() {
-  stored.reset()
+  textSize.reset()
   applyTextSize()
 }
 
 /** A px size that is a fixed number elsewhere (xterm's), scaled with the root. */
-export const scaled = (px) => Math.round(px * stored.value / TEXT_SIZE.fallback)
+export const scaled = (px) => Math.round(px * textSize.value / TEXT_SIZE.fallback)
