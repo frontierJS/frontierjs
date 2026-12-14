@@ -551,9 +551,9 @@ try {
   check('…a plain file on the host holding the bytes the archive did',
     existsSync(join(dataDir, 'app.db')) && readFileSync(join(dataDir, 'app.db'), 'utf8') === 'the adopted database')
   const again2 = await restore({ path: 'adopt.tar.gz' })
-  check('a second restore into a directory with files is refused in the machine\'s words', /overwrite: true/.test(again2?.message ?? ''))
+  check('a second restore into a directory with files is refused in the machine\'s words', /overwrite: true/.test(again2?.detail ?? ''))
   const off = await restore({ path: '/etc/passwd' })
-  check('…and a path off the restore directory is refused', /under/.test(off?.message ?? ''))
+  check('…and a path off the restore directory is refused', /under/.test(off?.detail ?? ''))
 
   // ── Backing it up: the data tarred on the machine, the path recorded (`FJS-1782`) ──
   const taken = await call('/appBackups', { ...auth, serviceMethod: 'take', body: { appId: adopt?.id, serverId: first.serverId } })

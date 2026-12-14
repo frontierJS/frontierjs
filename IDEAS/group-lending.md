@@ -330,27 +330,38 @@ Each option names who does it that way. The recommendation is first.
   - **C** — Charge the deposit and refund it at return (Lend Engine). The group
     pays Stripe's fee on money it hands back.
 - **Q5. Queue, dates or both?**
-  - **A** — **Recommend.** Both, chosen per Item: a queue for books and games,
-    dates for tents and rooms. Circulate queues; myTurn reserves by calendar.
+  - **A** — Both, chosen per Item: a queue for books and games, dates for
+    tents and rooms. Circulate queues; myTurn reserves by calendar.
   - **B** — Queue only; Phase 3 is dropped.
+  - **Recommend A** — the two products each cover one half and a group's
+    shelf holds both kinds of thing, so one choice would fail one kind of
+    Item. Confidence 2.
 - **Q6. Reviews of borrowers and lenders?**
-  - **A** — **Recommend.** None. No library-of-things tool has them, and in a
-    group people know each other. 6.3's reports and blocks carry the weight.
+  - **A** — None. No library-of-things tool has them, and in a group people
+    know each other. 6.3's reports and blocks carry the weight.
   - **B** — Two-sided double-blind reviews after each loan (Sharetribe, Airbnb).
+  - **Recommend A** — the sibling products in the same domain (Circulate, Lend
+    Engine, myTurn) ship none, and B is a marketplace feature for strangers.
+    Reopen B if a group asks for it. Confidence 2.
 - **Q7. A deposit on a loan that outlasts the card authorization?** Under
   `FJS-D2422` a deposit is a card authorization, which Stripe releases after 7
   days for an online card ([place a hold](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)).
   Extended authorization reaches 30 days only for eligible cards, so it cannot be
   promised. A dated booking authorizes at pickup, not when it is booked.
-  - **A** — **Recommend.** A deposit is offered only where the loan is due within
-    6 days of checkout. A longer policy carries no deposit, and 4.4's
-    replacement-cost link covers a loss. Chicago Tool Library's 7-day loan
-    would need a 6-day loan to take one.
+  - **A** — A deposit is offered only where the loan is due within 6 days of
+    checkout. A longer policy carries no deposit, and 4.4's replacement-cost
+    link covers a loss. Chicago Tool Library's 7-day loan would need a 6-day
+    loan to take one.
   - **B** — Re-authorize off-session before the 7 days run out, which needs a
     saved card and a merchant-initiated charge. A re-authorization can be
     declined mid-loan, and the lender is then unprotected without being told.
   - **C** — Ask for extended authorization, and fall back to A when the card is
     not eligible.
+  - **Recommend A** — it is the only option that never promises protection the
+    card network may not give: B can fail mid-loan without the lender being
+    told, and C's coverage depends on an eligibility the group cannot see.
+    Reopen C once a real group's loans show the 6-day cap costs them.
+    Confidence 2.
 
 ## Research (2026-11-27)
 

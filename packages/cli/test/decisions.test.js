@@ -143,6 +143,25 @@ describe('the read', () => {
     } finally { cleanup() }
   })
 
+  test('a confidence in the bold grades the advice and is no qualifier (FJS-4808)', () => {
+    const asked = bold => [`- **Q ${bold}?** Prose.`, '  - **A** — this', '  - **B** — that', `  - **${bold}** — why`]
+    const paper = [
+      '---', 'id: graded', 'status: proposed', '---', '', '## Open questions', '',
+      ...asked('Recommend A (confidence 2)'),
+      ...asked('Recommend B (confidence 2, precedent splits)'),
+      ...asked('Recommend A, low confidence.'),
+      ...asked('Recommend B if Phase 0 holds, else A, confidence 1.'),
+      '',
+    ].join('\n')
+    const { root, cleanup } = fixture({ paper })
+    try {
+      const recs = readDecisions(root).filter(q => q.paper?.id === 'graded').map(q => q.recommend)
+      expect(recs.map(r => [r.letter, r.qualifier])).toEqual([
+        ['A', null], ['B', null], ['A', null], ['B', 'B if Phase 0 holds, else A'],
+      ])
+    } finally { cleanup() }
+  })
+
   test('a recommendation line naming no option is an error, not text on the option above it', () => {
     const paper = [
       '---', 'id: views', 'status: proposed', '---', '', '## Open questions', '',

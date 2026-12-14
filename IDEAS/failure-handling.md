@@ -33,7 +33,7 @@ what building it has to settle: the nouns, and what each layer does with a fault
 | webhooks terminal state | `plugins/webhooks/index.ts:86` | `'pending' \| 'delivered' \| 'failed' \| 'dead'`, plus "retry a specific dead delivery" (`:482`) |
 | outbox terminal state | `core/outbox.ts:494–527` | `dead` is a *count* (`attempts ≥ maxTry`), not a status |
 | user-facing errors | `sierra/src/resource/field-rules.js:1704` (`retryable` read), `:1778` `toFieldErrors` | the client distinguishes *re-read and retry* from a domain refusal |
-| `toolbelt/fault` | — | **absent**: no `src/fault/`, no export in `toolbelt/package.json` *(ran: `ls`)* |
+| `toolbelt/fault` | `toolbelt/src/fault/fault.js` | built 2026-12-12 with the error contract (`FJS-D2539`, `FJS-D2540`): 23 kinds, each `{ retryable, tripsBreaker, audience }`, and `fault()` / `faultOf()`. Litestone's classes name a kind and junction's error body states it. Conduit's fifteen are a subset by test (`conduit.test.ts`: each kind is in the list, and its retry and breaker answers agree with the table). **Not yet reading it:** conduit's own code, whose `CONDUIT_ERROR_KINDS` and `TARGET_FAULTS` are still its lists, and caravan, which reads `retryable` and `fault.retryAfterMs` by hand |
 
 **Three words for "gave up": caravan `failed`, webhooks `dead`, outbox `dead`
 (computed).** Three ladders: conduit `retry_limit` (in-process, ms), caravan

@@ -21,6 +21,7 @@ import { spawn }                                                    from 'node:c
 import { lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { join, extname, basename, dirname }                         from 'node:path'
 import { pathToFileURL }                                            from 'node:url'
+import { NotFound, Unauthorized }                                      from '@frontierjs/junction'
 import type { App, RouteHandler }                                   from '@frontierjs/junction'
 import { captureConfig }                                            from './config.ts'
 
@@ -262,9 +263,9 @@ export function byteRange(header: string, size: number): { start: number, end: n
  * `Range` is answered, so a player or a plain `curl -r` can seek.
  */
 export const captureFileRoute = (_app: App, where: Where = {}): RouteHandler => async (ctx: any) => {
-  if (!ctx.user) return ctx.json({ message: 'Sign in first' }, 401)
+  if (!ctx.user) throw new Unauthorized('Sign in first')
   const one = resolveCaptureFile(String(ctx.route.name ?? ''), where)
-  if ('refused' in one) return ctx.json({ message: 'Not found' }, 404)
+  if ('refused' in one) throw new NotFound('Not found')
 
   const headers: Record<string, string> = {
     'content-type':           one.mime,

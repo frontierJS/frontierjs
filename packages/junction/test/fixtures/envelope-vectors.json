@@ -1,9 +1,10 @@
 {
   "about": "Conformance cases for the result envelope (IDEAS/spec-envelope.md, spine entry 7) and for the answer-level rules of Directives (IDEAS/spec-directives.md § 6). The origin of these cases; the prose states the rules and does not restate them. Read by junction's envelope-vectors.test.ts (the owner's functions, then a real app over HTTP, the browser client and the socket) and by sierra's envelope-vectors.test.js (FJS-D2528).",
-  "count": 69,
+  "count": 73,
   "members": {
     "always": ["kind", "object", "data", "errors"],
-    "list":   ["total", "limit", "offset", "endCursor", "hasMore"]
+    "list":   ["total", "limit", "offset", "endCursor", "hasMore"],
+    "many":   ["total"]
   },
   "fields": {
     "shape":   "value is any JSON value; envelope says whether it is an envelope.",
@@ -89,7 +90,8 @@
       { "id": 4, "title": "four",  "rank": 0 },
       { "id": 5, "title": "five",  "rank": 1 }
     ],
-    "window": { "default": 2, "max": 3 }
+    "window": { "default": 2, "max": 3 },
+    "many":   "the service takes a write of many: a create whose body is a list of records"
   },
 
   "answers": [
@@ -179,6 +181,19 @@
       "why": "a write of one answers the record as written" },
     { "id": "created-in-its-envelope", "create": { "body": { "title": "six" }, "search": "?$wrap=true" }, "status": 201,
       "body": { "kind": "single", "object": "posts", "data": { "id": "<any>", "title": "six", "rank": null }, "errors": [] },
-      "why": "the same record in its envelope" }
+      "why": "the same record in its envelope" },
+    { "id": "many-written",          "create": { "body": [{ "title": "six" }, { "title": "seven" }] }, "status": 201,
+      "body": { "kind": "list", "object": "posts", "data": [{ "id": "<any>", "title": "six", "rank": null }, { "id": "<any>", "title": "seven", "rank": null }], "errors": [], "total": 2 },
+      "why": "a write of many answers a list of the rows written, and total counts them" },
+    { "id": "many-some-refused",     "create": { "body": [{ "title": "six" }, { "rank": 1 }] }, "status": 201,
+      "body": { "kind": "list", "object": "posts", "data": [{ "id": "<any>", "title": "six", "rank": null }], "errors": [{ "data": { "rank": 1 }, "error": { "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "<any>", "kind": "invalid_request", "retryable": false, "errors": [{ "pointer": "/title", "detail": "<any>" }] } }], "total": 1 },
+      "why": "a refused row is the row as sent beside the error body any refusal answers (error-vectors.json)" },
+    { "id": "many-some-refused-kept-in-its-envelope", "create": { "body": [{ "title": "six" }, { "rank": 1 }], "search": "?$wrap=false" }, "status": 201,
+      "body": { "kind": "list", "object": "posts", "data": [{ "id": "<any>", "title": "six", "rank": null }], "errors": [{ "data": { "rank": 1 }, "error": { "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "<any>", "kind": "invalid_request", "retryable": false, "errors": [{ "pointer": "/title", "detail": "<any>" }] } }], "total": 1 },
+      "why": "refused rows live nowhere but the envelope, so $wrap=false does not take this list out of it" },
+    { "id": "many-none-written",     "create": { "body": [{ "rank": 1 }, { "rank": 2 }] }, "status": 422,
+      "body": { "type": "about:blank", "title": "Unprocessable Content", "status": 422, "detail": "<any>", "kind": "invalid_request", "retryable": false, "instance": "<any>",
+                "data": { "errors": [{ "data": { "rank": 1 }, "error": { "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "<any>", "kind": "invalid_request", "retryable": false, "errors": [{ "pointer": "/title", "detail": "<any>" }] } }, { "data": { "rank": 2 }, "error": { "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "<any>", "kind": "invalid_request", "retryable": false, "errors": [{ "pointer": "/title", "detail": "<any>" }] } }] } },
+      "why": "a write that wrote no row is a refusal carrying the rows, never a success holding an empty list" }
   ]
 }

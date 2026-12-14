@@ -40,8 +40,8 @@ describe('one limiter under both tiers', () => {
       l.check({ ip: 'a' })
       throw new Error('should have refused')
     } catch (err) {
-      const e = err as { code?: number; data?: { retryAfter?: number } }
-      expect(e.code).toBe(429)
+      const e = err as { status?: number; data?: { retryAfter?: number } }
+      expect(e.status).toBe(429)
       expect(e.data?.retryAfter).toBeGreaterThan(0)
     }
     l.dispose()

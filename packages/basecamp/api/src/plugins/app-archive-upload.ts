@@ -16,6 +16,7 @@
 import { importAppArchive } from '../domain/backup/app-archive-import.ts'
 import { mint, check }      from './signed-link.ts'
 import { MAX_UPLOAD_BYTES } from '../jobs/backup-run.job.ts'
+import { Forbidden, fromStatusCode } from '@frontierjs/junction'
 import type { App }         from '@frontierjs/junction'
 
 /** The link one upload is sent to, good for five minutes. */
@@ -32,10 +33,10 @@ export function appArchiveUpload(app: App) {
   app.put('/app-archive-upload/{appId}', async (ctx) => {
     const appId = ctx.route.appId
     // One answer for a bad, an expired and a forged link: the remedy is the same.
-    if (!signed(appId, ctx.query)) return ctx.json({ message: 'This upload link has expired. Choose the file again.' }, 403)
+    if (!signed(appId, ctx.query)) throw new Forbidden('This upload link has expired. Choose the file again.')
     const by   = String(ctx.query.by)
     const done = await importAppArchive(app, { appId, name: String(ctx.query.name), by, body: ctx.body as ReadableStream<Uint8Array> | null })
-    if ('refused' in done) return ctx.json({ message: done.refused }, done.status)
+    if ('refused' in done) throw fromStatusCode(done.status, done.refused)
     app.logger.info('app archive uploaded', { backupId: done.row.id, appId, by })
     return ctx.json(done.row, 201)
   }, { body: 'stream', maxBodySize: MAX_UPLOAD_BYTES })

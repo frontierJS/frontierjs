@@ -48,13 +48,13 @@ describe('registered mappers', () => {
     const fe = toFrameworkError(new StripeCardError('card declined'), mapped)
 
     expect(fe).toBeInstanceOf(PaymentRequired)
-    expect(fe.code).toBe(402)
+    expect(fe.status).toBe(402)
     expect(fe.message).toBe('card declined')
   })
 
   it('returning null declines and lets the next rule apply', () => {
     useMapper(() => null)
-    expect(toFrameworkError(new StripeCardError('x'), mapped).code).toBe(500)
+    expect(toFrameworkError(new StripeCardError('x'), mapped).status).toBe(500)
   })
 
   it('the most recently registered mapper wins, so an app can override a library', () => {
@@ -74,16 +74,16 @@ describe('registered mappers', () => {
 
     const fe = toFrameworkError(new StripeCardError('original'), mapped)
 
-    expect(fe.code).toBe(500)
+    expect(fe.status).toBe(500)
     expect(fe.message).toBe('original')
   })
 
   it('unregistering stops it applying', () => {
     const off = useMapper(e => e instanceof StripeCardError ? new PaymentRequired('x') : null)
-    expect(toFrameworkError(new StripeCardError('x'), mapped).code).toBe(402)
+    expect(toFrameworkError(new StripeCardError('x'), mapped).status).toBe(402)
 
     off()
-    expect(toFrameworkError(new StripeCardError('x'), mapped).code).toBe(500)
+    expect(toFrameworkError(new StripeCardError('x'), mapped).status).toBe(500)
   })
 })
 
@@ -93,11 +93,11 @@ describe('a numeric HTTP status carried on the error', () => {
   const withProp = (key: string, value: unknown) =>
     Object.assign(new Error('nope'), { [key]: value })
 
-  it('is honored from status, statusCode, or code', () => {
-    expect(toFrameworkError(withProp('status', 401)).code).toBe(401)
-    expect(toFrameworkError(withProp('statusCode', 404)).code).toBe(404)
-    // `code` is FrameworkError's own field name for status — caravan used it.
-    expect(toFrameworkError(withProp('code', 409)).code).toBe(409)
+  it('is honored from status or statusCode, and a numeric code is not a status', () => {
+    expect(toFrameworkError(withProp('status', 401)).status).toBe(401)
+    expect(toFrameworkError(withProp('statusCode', 404)).status).toBe(404)
+    // bun:sqlite and node put their own `code` on an error, so it answers 500.
+    expect(toFrameworkError(withProp('code', 409)).status).toBe(500)
   })
 
   it('produces the matching error class, not a generic one', () => {
@@ -107,19 +107,19 @@ describe('a numeric HTTP status carried on the error', () => {
 
   // The band is deliberately narrow so non-HTTP numeric codes stay out.
   it('ignores numbers outside 400–599', () => {
-    expect(toFrameworkError(withProp('code', 200)).code).toBe(500)
-    expect(toFrameworkError(withProp('code', 1032)).code).toBe(500)   // sqlite errno shape
-    expect(toFrameworkError(withProp('status', 0)).code).toBe(500)
+    expect(toFrameworkError(withProp('code', 200)).status).toBe(500)
+    expect(toFrameworkError(withProp('code', 1032)).status).toBe(500)   // sqlite errno shape
+    expect(toFrameworkError(withProp('status', 0)).status).toBe(500)
   })
 
   // bun:sqlite throws `code: 'SQLITE_CONSTRAINT_DATATYPE'`, Node `code: 'ENOENT'`.
   it('ignores string codes', () => {
-    expect(toFrameworkError(withProp('code', 'SQLITE_CONSTRAINT_DATATYPE')).code).toBe(500)
-    expect(toFrameworkError(withProp('code', 'ENOENT')).code).toBe(500)
+    expect(toFrameworkError(withProp('code', 'SQLITE_CONSTRAINT_DATATYPE')).status).toBe(500)
+    expect(toFrameworkError(withProp('code', 'ENOENT')).status).toBe(500)
   })
 
   it('ignores a non-integer status', () => {
-    expect(toFrameworkError(withProp('status', 404.5)).code).toBe(500)
+    expect(toFrameworkError(withProp('status', 404.5)).status).toBe(500)
   })
 })
 
@@ -130,9 +130,9 @@ describe('recognition by err.name', () => {
     Object.assign(new Error(message), { name })
 
   it('maps a name matching an error class', () => {
-    expect(toFrameworkError(named('NotFound')).code).toBe(404)
-    expect(toFrameworkError(named('Unauthorized')).code).toBe(401)
-    expect(toFrameworkError(named('Conflict')).code).toBe(409)
+    expect(toFrameworkError(named('NotFound')).status).toBe(404)
+    expect(toFrameworkError(named('Unauthorized')).status).toBe(401)
+    expect(toFrameworkError(named('Conflict')).status).toBe(409)
   })
 
   // Litestone crosses a package boundary, so instanceof cannot see it.
@@ -158,11 +158,11 @@ describe('recognition by err.name', () => {
 
 describe('fallback and preserved context', () => {
   it('a bare Error is a 500', () => {
-    expect(toFrameworkError(new Error('boom')).code).toBe(500)
+    expect(toFrameworkError(new Error('boom')).status).toBe(500)
   })
 
   it('a non-Error thrown value is a 500 carrying its string form', () => {
-    expect(toFrameworkError('just a string').code).toBe(500)
+    expect(toFrameworkError('just a string').status).toBe(500)
     expect(toFrameworkError('just a string').message).toBe('just a string')
   })
 
@@ -196,7 +196,7 @@ describe('the boundary applies to service calls, not just routes', () => {
     const res = await request(app).post('/things').send({})
 
     expect(res.status).toBe(409)
-    expect((res.body as { message: string }).message).toBe('already exists')
+    expect((res.body as { detail: string }).detail).toBe('already exists')
   })
 
   it('a registered mapper also applies over the wire', async () => {
@@ -243,12 +243,12 @@ describe('retryable survives the boundary and the wire', () => {
     expect(toFrameworkError(refuse).retryable).toBe(false)
   })
 
-  it('is serialized only when the error declared one', () => {
+  it('is on the wire whether or not the error declared one, read from the kind when it did not', () => {
     const race  = toFrameworkError(Object.assign(new Error('row moved'), { status: 409, retryable: true }))
     const plain = toFrameworkError(Object.assign(new Error('nope'), { status: 409 }))
 
-    expect(race.toJSON()).toMatchObject({ code: 409, retryable: true })
-    expect('retryable' in plain.toJSON()).toBe(false)
+    expect(race.toJSON()).toMatchObject({ status: 409, kind: 'contended', retryable: true })
+    expect(plain.toJSON()).toMatchObject({ status: 409, kind: 'refused', retryable: false })
   })
 
   it('reaches the response body', async () => {
@@ -329,14 +329,14 @@ describe('a declared `data` payload', () => {
     })
     expect(toFrameworkError(err).data).toEqual({ model: 'Order', field: 'version', expected: 3, actual: 4 })
     expect(toFrameworkError(err).toJSON()).toMatchObject({
-      code: 409, retryable: true,
+      status: 409, retryable: true,
       data: { expected: 3, actual: 4 },
     })
   })
 
   it('does not overwrite a payload the FrameworkError already has', () => {
-    const err = Object.assign(new Error('bad'), { status: 400, errors: [{ field: 'a', message: 'x' }], data: { other: 1 } })
-    expect(toFrameworkError(err).data).toEqual([{ field: 'a', message: 'x' }])
+    const err = Object.assign(new Error('bad'), { status: 400, errors: [{ code: 'a', message: 'x' }], data: { other: 1 } })
+    expect(toFrameworkError(err).data).toEqual([{ code: 'a', message: 'x' }])
   })
 
   // A class instance on `data` is a handle to something — a client, a socket, a
@@ -377,7 +377,7 @@ describe('an error the boundary does not own', () => {
     it(`${label} is a GeneralError 500`, () => {
       const fe = toFrameworkError(err, mapped)
       expect(fe).toBeInstanceOf(GeneralError)
-      expect(fe.code).toBe(500)
+      expect(fe.status).toBe(500)
     })
   }
 

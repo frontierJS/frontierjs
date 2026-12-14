@@ -52,7 +52,7 @@ describe('Custom methods (top-level, no wrapper key)', () => {
     const ctx = bridge.internal('servers', 'find', null)
     ctx.method = 'nope'
 
-    await expect(callService(svc, ctx)).rejects.toMatchObject({ code: 404 })
+    await expect(callService(svc, ctx)).rejects.toMatchObject({ status: 404 })
   })
 
   it('custom method runs through the full hook pipeline', async () => {
@@ -188,7 +188,7 @@ describe('get(query) → findFirst', () => {
       async get(ctx) {
         if (ctx.id) {
           const r = store.get(String(ctx.id))
-          if (!r) throw Object.assign(new Error('Not found'), { code: 404 })
+          if (!r) throw Object.assign(new Error('Not found'), { status: 404 })
           return r
         }
         const where = ctx.query as Record<string, unknown>
@@ -196,7 +196,7 @@ describe('get(query) → findFirst', () => {
           if (Object.entries(where).every(([k, v]) => (rec as Record<string, unknown>)[k] === v))
             return rec
         }
-        throw Object.assign(new Error('Not found'), { code: 404 })
+        throw Object.assign(new Error('Not found'), { status: 404 })
       },
     })
 
@@ -217,7 +217,7 @@ describe('get(query) → findFirst', () => {
       async get(ctx) {
         if (ctx.id) {
           const r = store.get(String(ctx.id))
-          if (!r) throw Object.assign(new Error('Not found'), { code: 404 })
+          if (!r) throw Object.assign(new Error('Not found'), { status: 404 })
           return r
         }
         const where = ctx.query as Record<string, unknown>
@@ -225,7 +225,7 @@ describe('get(query) → findFirst', () => {
           if (Object.entries(where).every(([k, v]) => (rec as Record<string, unknown>)[k] === v))
             return rec
         }
-        throw Object.assign(new Error('Not found'), { code: 404 })
+        throw Object.assign(new Error('Not found'), { status: 404 })
       },
     })
 
@@ -555,7 +555,7 @@ describe('ctx.app.service() — internal calls from hooks', () => {
 
     await expect(
       app.service('nonexistent').find()
-    ).rejects.toMatchObject({ code: 404 })
+    ).rejects.toMatchObject({ status: 404 })
   })
 })
 

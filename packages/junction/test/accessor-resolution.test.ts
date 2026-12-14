@@ -312,7 +312,7 @@ describe('autoFilter — unknown filter keys', () => {
 
   const get = async (app: any, path: string) => {
     const res = await app.http.fetch(new Request('http://localhost' + path))
-    return { status: res.status, body: await res.json() as { message?: string, data?: unknown[] } }
+    return { status: res.status, body: await res.json() as { detail?: string, data?: unknown[] } }
   }
 
   test('a known column still filters', async () => {
@@ -327,8 +327,8 @@ describe('autoFilter — unknown filter keys', () => {
     const { app, db } = await appWithProducts()
     const res = await get(app, '/products?bogusColumn=7')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("'bogusColumn'")
-    expect((res.body as { message: string }).message).toContain('id, name, price')
+    expect((res.body as { detail: string }).detail).toContain("'bogusColumn'")
+    expect((res.body as { detail: string }).detail).toContain('id, name, price')
     db.$close(); await app.stop()
   })
 
@@ -336,7 +336,7 @@ describe('autoFilter — unknown filter keys', () => {
     const { app, db } = await appWithProducts()
     const res = await get(app, '/products?nme=a')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("did you mean 'name'")
+    expect((res.body as { detail: string }).detail).toContain("did you mean 'name'")
     db.$close(); await app.stop()
   })
 
@@ -346,15 +346,15 @@ describe('autoFilter — unknown filter keys', () => {
     const { app, db } = await appWithProducts()
     const res = await get(app, '/products?limit=100')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain('$limit')
+    expect((res.body as { detail: string }).detail).toContain('$limit')
     db.$close(); await app.stop()
   })
 
   test('every bad key is named, not just the first', async () => {
     const { app, db } = await appWithProducts()
-    const msg = (await get(app, '/products?nope=1&alsoNope=2')).body as { message: string }
-    expect(msg.message).toContain("'nope'")
-    expect(msg.message).toContain("'alsoNope'")
+    const msg = (await get(app, '/products?nope=1&alsoNope=2')).body as { detail: string }
+    expect(msg.detail).toContain("'nope'")
+    expect(msg.detail).toContain("'alsoNope'")
     db.$close(); await app.stop()
   })
 
@@ -475,8 +475,8 @@ describe('autoFilter — unknown filter keys', () => {
     const { app, db } = await appWithSortables()
     const res = await get(app, '/products?$orderBy=-bogusColumn')
     expect(res.status).toBe(400)
-    expect(res.body.message).toContain("'bogusColumn'")
-    expect(res.body.message).toContain('Sortable fields')
+    expect(res.body.detail).toContain("'bogusColumn'")
+    expect(res.body.detail).toContain('Sortable fields')
     db.$close(); await app.stop()
   })
 
@@ -484,7 +484,7 @@ describe('autoFilter — unknown filter keys', () => {
     const { app, db } = await appWithSortables()
     const res = await get(app, '/products?$orderBy=nme')
     expect(res.status).toBe(400)
-    expect(res.body.message).toContain("did you mean 'name'")
+    expect(res.body.detail).toContain("did you mean 'name'")
     db.$close(); await app.stop()
   })
 
@@ -494,7 +494,7 @@ describe('autoFilter — unknown filter keys', () => {
     const { app, db } = await appWithSortables()
     const res = await get(app, '/products?$orderBy=shoutName')
     expect(res.status).toBe(400)
-    expect(res.body.message).toContain('computed')
+    expect(res.body.detail).toContain('computed')
     db.$close(); await app.stop()
   })
 
@@ -565,7 +565,7 @@ describe('a service that declares no model: — the accessor is plural', () => {
 
   const get = async (app: any, path: string) => {
     const res = await app.http.fetch(new Request('http://localhost' + path))
-    return { status: res.status, body: await res.json() as { message?: string; data?: unknown[] } }
+    return { status: res.status, body: await res.json() as { detail?: string; data?: unknown[] } }
   }
 
   test('a known column still filters', async () => {
@@ -580,8 +580,8 @@ describe('a service that declares no model: — the accessor is plural', () => {
     const { app, db } = await products()
     const res = await get(app, '/products?bogusColumn=7')
     expect(res.status).toBe(400)
-    expect(res.body.message).toContain("'bogusColumn'")
-    expect(res.body.message).toContain('id, name, price')
+    expect(res.body.detail).toContain("'bogusColumn'")
+    expect(res.body.detail).toContain('id, name, price')
     db.$close(); await app.stop()
   })
 
@@ -589,7 +589,7 @@ describe('a service that declares no model: — the accessor is plural', () => {
     const { app, db } = await products()
     const res = await get(app, '/products?$orderBy=-bogusColumn')
     expect(res.status).toBe(400)
-    expect(res.body.message).toContain("'bogusColumn'")
+    expect(res.body.detail).toContain("'bogusColumn'")
     db.$close(); await app.stop()
   })
 

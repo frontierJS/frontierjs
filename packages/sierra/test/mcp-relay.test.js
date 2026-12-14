@@ -102,23 +102,29 @@ describe('toolAnswer — what forward() would have resolved', () => {
   })
 })
 
-// What the plugin answers a refusal with: junction's `errorBody()`, the body
+// What the plugin answers a refusal with: junction's problem body, the body
 // HTTP and the socket send, as `structuredContent`. `test/plugin.test.ts` in
 // packages/mcp asserts the two are one body for one call.
 describe('toolAnswer — a refusal throws what HTTP and the socket throw', () => {
-  const refusal = (body, text = body.message) =>
+  const refusal = (body, text = body.detail) =>
     ({ content: [{ type: 'text', text }], structuredContent: body, isError: true })
   const thrown = (result) => { try { toolAnswer(result) } catch (e) { return e } }
 
-  test('code is the status and data the whole body, so the field list is two datas deep', () => {
+  test('the body\'s members are the error\'s, so the field list is one `errors` deep', () => {
     const body = {
-      name: 'BadRequest', message: 'reference: must be at least 3 characters', code: 400,
-      data: [{ field: 'reference', message: 'must be at least 3 characters' }],
+      type: 'about:blank', title: 'Bad Request', status: 400,
+      detail: 'reference: must be at least 3 characters',
+      kind: 'invalid_request', retryable: false,
+      errors: [{ pointer: '/reference', detail: 'must be at least 3 characters' }],
     }
     const err = thrown(refusal(body))
-    expect(err.message).toBe(body.message)
-    expect(err.code).toBe(400)
-    expect(err.data).toEqual(body)
+    expect(err.message).toBe(body.detail)
+    expect(err.status).toBe(400)
+    expect(err.kind).toBe('invalid_request')
+    expect(err.retryable).toBe(false)
+    expect(err.errors).toEqual(body.errors)
+    expect(err.code).toBeUndefined()
+    expect(err.detail).toBeUndefined()
     expect(toFieldErrors(err)).toEqual({
       fields: { reference: 'must be at least 3 characters' }, message: '', committed: false,
     })
@@ -126,10 +132,12 @@ describe('toolAnswer — a refusal throws what HTTP and the socket throw', () =>
 
   test('a retryable 409 reads as a stale write, which the status alone cannot say', () => {
     const err = thrown(refusal({
-      name: 'Conflict', message: 'Version conflict on Order', code: 409, retryable: true,
+      type: 'about:blank', title: 'Conflict', status: 409, detail: 'Version conflict on Order',
+      kind: 'contended', retryable: true,
       data: { model: 'Order', field: 'version', expected: 3, actual: 4 },
     }))
     expect(isStaleWrite(err)).toBe(true)
+    expect(err.data).toEqual({ model: 'Order', field: 'version', expected: 3, actual: 4 })
     expect(toFieldErrors(err).message).toBe(STALE_WRITE_MESSAGE)
   })
 
@@ -415,7 +423,9 @@ describe('startView — initialize, the row, the mount', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     const view = await opened({
       content: [{ type: 'text', text: 'Order not found' }], isError: true,
-      structuredContent: { name: 'NotFound', message: 'Order not found', code: 404 },
+      structuredContent: {
+        type: 'about:blank', title: 'Not Found', status: 404, detail: 'Order not found', kind: 'not_found', retryable: false,
+      },
     })
     expect(view).toBe(null)
     expect(document.getElementById('view')).toBe(null)

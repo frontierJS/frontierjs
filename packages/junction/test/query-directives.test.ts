@@ -78,7 +78,7 @@ describe('the bridge splits the query string in two', () => {
     const app = await createTestApp({ services: [echoService()] })
     const res = await request(app).get('/things?$limit=banana')
     expect(res.status).toBe(400)
-    expect(String((res.body as { message?: string }).message)).toContain('$limit')
+    expect(String((res.body as { detail?: string }).detail)).toContain('$limit')
   })
 
   // FJS-2333: the wire types a bare `603` as a number, and a search for it was
@@ -147,7 +147,7 @@ describe('an in-process caller is refused an unknown `$` key too (FJS-D609)', ()
   test('app.service().find refuses `$raw` by name, as the bridge does', async () => {
     const app = await createTestApp({ services: [echoService()] })
     const call = app.service('things').find({ $raw: '1=1', status: 'open' })
-    await expect(call).rejects.toMatchObject({ code: 400 })
+    await expect(call).rejects.toMatchObject({ status: 400 })
     await expect(call).rejects.toThrow(/\$raw is not a directive/)
   })
 
@@ -223,7 +223,7 @@ describe('a $limit past paginate.max is refused, not clamped', () => {
     const app = await createTestApp({ services: [capped({ default: 10, max: 50 })] })
     const res = await request(app).get('/things?$limit=51')
     expect(res.status).toBe(400)
-    const message = String((res.body as { message?: string }).message)
+    const message = String((res.body as { detail?: string }).detail)
     expect(message).toContain('$limit')
     expect(message).toContain('50')
   })
@@ -332,7 +332,7 @@ describe('a filter past the depth limit is refused over the socket as over REST'
       ws.close()
       expect(frame.type).toBe('service_error')
       expect(frame.error?.code ?? frame.error?.status).toBe(400)
-      expect(frame.error?.message).toMatch(/depth limit of 5/)
+      expect(frame.error?.detail).toMatch(/depth limit of 5/)
     } finally {
       await app.stop()
     }

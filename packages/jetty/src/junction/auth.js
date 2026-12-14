@@ -134,7 +134,7 @@ export function makeAuthFlow({ adapter, storage, pages, tokenKey = 'jetty_token'
         // standing here is a box in the popup that refuses every code it is ever
         // given — the broadcast is the only way the page learns to ask for the
         // password again. A retryable refusal leaves the attempt where it was.
-        if (err?.data?.retryable === false || err?.retryable === false) {
+        if (err?.retryable === false) {
           session = { user: null, authenticated: false, expiresAt: null }
           pages.broadcast('session', session)
         }

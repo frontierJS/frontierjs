@@ -125,12 +125,12 @@ describe('an Idempotency-Key executes a mutation once', () => {
       create: async () => { await gate; return { id: '1' } },
     })
 
-    type HttpError = Error & { code: number, retryable: boolean }
+    type HttpError = Error & { status: number, retryable: boolean }
     const first = callWithKey(app, svc, 'create', 'k1')
     const err   = await callWithKey(app, svc, 'create', 'k1')
       .then(() => null, (e: unknown) => e as HttpError)
 
-    expect(err?.code).toBe(409)
+    expect(err?.status).toBe(409)
     // Retryable: the first call may yet succeed, and then the same request is
     // answerable. A domain refusal would not be.
     expect(err?.retryable).toBe(true)
@@ -267,9 +267,9 @@ describe('the same key with a different payload is refused', () => {
 
     await callWithKey(app, svc, 'create', 'k1', { data: { title: 'first' } })
     const err = await callWithKey(app, svc, 'create', 'k1', { data: { title: 'second' } })
-      .then(() => null, (e: unknown) => e as Error & { code: number, retryable: boolean })
+      .then(() => null, (e: unknown) => e as Error & { status: number, retryable: boolean })
 
-    expect(err?.code).toBe(422)
+    expect(err?.status).toBe(422)
     expect(err?.retryable).toBe(false)
     expect(calls.create).toBe(1)
   })

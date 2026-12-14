@@ -161,7 +161,7 @@ title: Your settings
     sudoCode = ''
     return fn()
   }
-  const refusal = e => e?.data?.data?.reason === 'reauthentication_required'
+  const refusal = e => e?.data?.reason === 'reauthentication_required'
     ? 'Type your password to confirm it is you — it has been more than an hour.'
     : e.message
 

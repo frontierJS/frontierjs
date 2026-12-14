@@ -1873,15 +1873,12 @@ export function buildVersion(schema) {
  * opposite words: `VersionConflictError` / `TransitionConflictError` are races
  * (`retryable: true` — re-read and try again), while `TransitionViolationError`
  * is a domain refusal (`retryable: false` — "you cannot ship a cancelled
- * order"), whose own message is the right thing to show. Junction carries
- * `retryable` on the wire for exactly this, and both transports land it at
- * `err.data.retryable`.
+ * order"), whose own message is the right thing to show. The error body
+ * states `retryable` for exactly this, and the client throws it flat.
  */
 export function isStaleWrite(err) {
   if (!err || typeof err !== 'object') return false
-  const code = err.code ?? err.status ?? err.data?.code
-  if (code !== 409) return false
-  return err.retryable === true || err.data?.retryable === true
+  return err.status === 409 && err.retryable === true
 }
 
 /** The sentence a form shows for a stale write. Exported so an app can match or replace it. */
@@ -1904,16 +1901,15 @@ export const COMMITTED_MESSAGE =
  *
  * `STALE_WRITE_MESSAGE` is what a form shows; this is what a screen offering
  * *reload* or *overwrite* needs, and it is the half a status cannot express.
- * Litestone's `VersionConflictError` builds the payload, junction's error
- * boundary carries it, and it lands two `data`s deep for the same reason a
- * server 400's field list does — each hop wraps once.
+ * Litestone's `VersionConflictError` builds the payload and the error body
+ * carries it whole as `data`.
  *
  * @param {unknown} err
  * @returns {{ model: string|null, field: string|null, expected: unknown, actual: unknown }|null}
  */
 export function toConflict(err) {
   if (!isStaleWrite(err)) return null
-  const payload = err?.data?.data ?? err?.data ?? null
+  const payload = err?.data ?? null
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
   const { model, field, expected, actual } = payload
   // Both halves or neither: one number alone cannot say what moved.
@@ -1924,20 +1920,20 @@ export function toConflict(err) {
 // ── Thrown value → per-field messages ─────────────────────────────────────────
 
 /**
- * Pull the `{ field, message }[]` out of whatever was thrown.
+ * Pull the per-field messages out of whatever was thrown.
  *
- * There are three shapes and they are all the same list wearing a different
- * number of wrappers, because each hop adds one:
+ * The list is `err.errors`, and an entry names its place one of three ways,
+ * by who wrote it:
  *
- *   err.errors        ResourceValidationError — the browser said no, no request
- *                     was made, and the list is the property it was built with.
- *   err.data.data     A server 400. Junction's validator throws
- *                     `BadRequest(joined, list)`; `toJSON()` puts the list on
- *                     `data`; the browser client assigns the whole parsed body
- *                     to `.data` on the Error it throws. So the list is two
- *                     `data`s deep, and it looks like a typo. It is not.
- *   err.data          The same list one wrapper shallower — a FrameworkError
- *                     caught in-process, or a transport that unwrapped once.
+ *   { field, message }     this file's own validator: the browser said no and
+ *                          no request was made (`ResourceValidationError`).
+ *   { pointer, detail }    the server's error body, as the client throws it.
+ *                          A pointer is RFC 6901: `/title`, `/address/zip`.
+ *   { path, message }      the same entry before a wire, from a service or a
+ *                          Data client called in process.
+ *
+ * A `{ parameter, detail }` entry is about the query, which no control
+ * renders, so it is said as the form-level message.
  *
  * Anything else is a failure with no field information: a 500, a dropped
  * socket, a thrown string. That is not an empty result, it is a form-level
@@ -1971,12 +1967,11 @@ export function toFieldErrors(err) {
 
   for (const e of _errorList(err)) {
     const field = typeof e === 'object' && e !== null ? _fieldOf(e) : null
-    const text  = (typeof e === 'object' && e !== null ? e.message : e) ?? ''
+    const text  = (typeof e === 'object' && e !== null ? (e.detail ?? e.message) : e) ?? ''
     if (!text) continue
 
-    // '_' is what Junction's validator reports for "Expected an object" — a
-    // failure of the whole payload, which no field can render.
-    if (!field || field === '_') {
+    // No field is a failure of the whole payload, or of the query.
+    if (!field) {
       if (!message) message = String(text)
       continue
     }
@@ -1997,26 +1992,24 @@ export function toFieldErrors(err) {
   return { fields, message, committed }
 }
 
-// Two boundaries name the offending field differently and both reach a form.
-// Junction's validator says `field`; litestone's `ValidationError` says
-// `path: ['color']`, and it is the one that carries every rule a browser
-// cannot pre-check — a value set, a transition, a soft-deleted unique. Reading
-// only `field` sent all of those to the form-level message, where they render
-// away from the control they are about and `<Form>` cannot mark it invalid.
+// A form field name is flat, so a nested place is joined with dots: it matches
+// no control and falls to the message, which is where it would have gone.
 function _fieldOf(e) {
-  if (e.field) return e.field
-  // A nested path is joined rather than dropped: a form field name is flat, so
-  // a dotted name matches nothing and falls to the message — which is the same
-  // place it would have gone, said truthfully.
-  return Array.isArray(e.path) ? e.path.join('.') || null : (e.path ?? null)
+  if (typeof e.field === 'string') return e.field || null
+  if (typeof e.pointer === 'string') return _keysOf(e.pointer).join('.') || null
+  return Array.isArray(e.path) ? e.path.join('.') || null : null
+}
+
+// RFC 6901: segments after each `/`, with `~1` a slash and `~0` a tilde, in
+// that order, so `~01` reads as `~1` and not as a slash.
+function _keysOf(pointer) {
+  if (!pointer.startsWith('/')) return []
+  return pointer.slice(1).split('/').map(seg => seg.replace(/~1/g, '/').replace(/~0/g, '~'))
 }
 
 function _errorList(err) {
   if (!err || typeof err !== 'object') return []
-  if (Array.isArray(err.errors))    return err.errors
-  if (Array.isArray(err.data))      return err.data
-  if (Array.isArray(err.data?.data)) return err.data.data
-  return []
+  return Array.isArray(err.errors) ? err.errors : []
 }
 
 // ── Coercion ──────────────────────────────────────────────────────────────────

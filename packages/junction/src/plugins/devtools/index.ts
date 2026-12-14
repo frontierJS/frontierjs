@@ -249,7 +249,7 @@ export function devtools(opts: DevtoolsOptions = {}) {
           durationMs:    e.durationMs,
           status:        e.status,
           errorMsg:      e.error?.message,
-          errorCode:     e.error?.code,
+          errorCode:     e.error?.status,
           query:         {},   // not in TelemetryEvent — subscribe ctx hooks if needed
           data:          null,
           resultSummary: '',

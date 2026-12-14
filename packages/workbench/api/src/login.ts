@@ -5,6 +5,7 @@
 // about which half was wrong.
 
 import { timingSafeEqual } from 'node:crypto'
+import { BadRequest, Unauthorized } from '@frontierjs/junction'
 import type { TransportContext } from '@frontierjs/junction'
 
 import type { WorkbenchAuth } from './auth.ts'
@@ -28,8 +29,8 @@ const DOOR_MEMBER = { id: true, nick: true, profileExternalId: true } as const
 export function loginRoute (db: Db, auth: WorkbenchAuth, opts: { key: string }) {
   return async (ctx: TransportContext): Promise<Response> => {
     const body = (ctx.body ?? {}) as { key?: unknown }
-    if (typeof body.key !== 'string' || !body.key) return ctx.json({ message: 'A login is { key }, the pass-phrase in WORKBENCH_KEY.' }, 400)
-    if (!same(body.key, opts.key)) return ctx.json({ message: 'That is not this machine\'s key.' }, 401)
+    if (typeof body.key !== 'string' || !body.key) throw new BadRequest('A login is { key }, the pass-phrase in WORKBENCH_KEY.')
+    if (!same(body.key, opts.key)) throw new Unauthorized('That is not this machine\'s key.')
 
     const sys = db.asSystem()
     const member = await sys.member.findFirst({ where: { nick: OWNER }, select: DOOR_MEMBER })
@@ -46,9 +47,10 @@ export const LOGOUT_PATH = '/door/logout'
 /** GET /door/me -- who the bearer is, or 401. The page's restore on a reload. */
 export function meRoute (db: Db) {
   return async (ctx: TransportContext): Promise<Response> => {
-    if (!ctx.user) return ctx.json({ message: 'Not signed in.' }, 401)
+    if (!ctx.user) throw new Unauthorized('Not signed in.')
     const member = await db.asSystem().member.findFirst({ where: { id: Number(ctx.user.id) }, select: DOOR_MEMBER })
-    return member ? ctx.json(member, 200) : ctx.json({ message: 'Not signed in.' }, 401)
+    if (!member) throw new Unauthorized('Not signed in.')
+    return ctx.json(member, 200)
   }
 }
 

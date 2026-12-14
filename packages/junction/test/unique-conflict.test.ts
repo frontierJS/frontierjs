@@ -53,11 +53,11 @@ describe('a taken @unique value, from the browser (FJS-441)', () => {
   test('names the field, so a form can mark the control', async () => {
     const { app, db } = await appWithVariants()
     const res  = await request(app).post('/variants').send({ sku: 'FJS-TEE', name: 'Other' })
-    const body = res.body as { data?: Array<{ path?: string[], message?: string }> }
+    const body = res.body as { errors?: Array<{ pointer?: string, detail?: string }> }
     // The `errors` channel, the one shape sierra's toFieldErrors already reads.
-    expect(Array.isArray(body.data)).toBe(true)
-    expect(body.data?.[0]?.path).toEqual(['sku'])
-    expect(body.data?.[0]?.message).toContain('already taken')
+    expect(Array.isArray(body.errors)).toBe(true)
+    expect(body.errors?.[0]?.pointer).toBe('/sku')
+    expect(body.errors?.[0]?.detail).toContain('already taken')
     db.$close()
   })
 
@@ -82,7 +82,7 @@ describe('a taken @unique value, from the browser (FJS-441)', () => {
     const row = await db.variant.create({ data: { sku: 'FJS-CAP', name: 'Cap' } })
     const res = await request(app).patch(`/variants/${row.id}`).send({ sku: 'FJS-TEE' })
     expect(res.status).toBe(409)
-    expect((res.body as { data?: Array<{ path?: string[] }> }).data?.[0]?.path).toEqual(['sku'])
+    expect((res.body as { errors?: Array<{ pointer?: string }> }).errors?.[0]?.pointer).toBe('/sku')
     db.$close()
   })
 })

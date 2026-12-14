@@ -198,9 +198,9 @@ describe('transactional: makes a bulk write all or nothing (FJS-2149)', () => {
 
     const err = await callService(events({ transactional: ['create'] }),
       ctx(db, { service: 'events', data: [{ key: 'a' }, { key: 'dup' }, { key: 'b' }] }))
-      .then(() => null, (e: unknown) => e) as { code: number; data: { errors: { data: unknown }[] } } | null
+      .then(() => null, (e: unknown) => e) as { status: number; data: { errors: { data: unknown }[] } } | null
 
-    expect(err?.code).toBe(422)
+    expect(err?.status).toBe(422)
     expect(err!.data.errors.map(e => e.data)).toEqual([{ key: 'dup' }])
     expect(await db.asSystem().event.count()).toBe(1)
   })
@@ -213,7 +213,7 @@ describe('transactional: makes a bulk write all or nothing (FJS-2149)', () => {
     // Every row targeted takes the same key, so the second write breaks @unique.
     await expect(callService(events({ transactional: true }),
       ctx(db, { service: 'events', method: 'patch', data: { key: 'same' }, query: { key: { in: ['a', 'b'] } }, directives: {} })))
-      .rejects.toMatchObject({ code: 422 })
+      .rejects.toMatchObject({ status: 422 })
     const keys = (await db.asSystem().event.findMany({ orderBy: { id: 'asc' } })).map((r: { key: string }) => r.key)
     expect(keys).toEqual(['a', 'b'])
   })

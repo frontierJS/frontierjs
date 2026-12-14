@@ -108,7 +108,7 @@ describe('junction.call.start + junction.call.end lifecycle', () => {
 
     const svc = buildService({
       name: 'items',
-      find: async () => { throw Object.assign(new Error('Boom'), { code: 500, name: 'InternalError' }) },
+      find: async () => { throw Object.assign(new Error('Boom'), { status: 500, name: 'InternalError' }) },
     })
 
     const ctx = bridge.internal('items', 'find', null)
@@ -117,7 +117,7 @@ describe('junction.call.start + junction.call.end lifecycle', () => {
     const end = captured.find(e => e.name === 'junction.call.end')!.data as TelemetryEvent
     expect(end.status).toBe('error')
     expect(end.error?.message).toBe('Boom')
-    expect(end.error?.code).toBe(500)
+    expect(end.error?.status).toBe(500)
   })
 
   // An AROUND hook wraps runCore, and runCore is where hooks.ts assigns
@@ -139,7 +139,7 @@ describe('junction.call.start + junction.call.end lifecycle', () => {
         create: [async (ctx, next) => {
           void ctx
           void next
-          throw Object.assign(new Error('Authentication required'), { code: 401, name: 'Unauthorized' })
+          throw Object.assign(new Error('Authentication required'), { status: 401, name: 'Unauthorized' })
         }],
       },
     })
@@ -156,7 +156,7 @@ describe('junction.call.start + junction.call.end lifecycle', () => {
     expect(allowed.status).toBe('ok')
     expect(allowed.error).toBeUndefined()
     expect(refused.status).toBe('error')
-    expect(refused.error?.code).toBe(401)
+    expect(refused.error?.status).toBe(401)
     expect(refused.error?.message).toBe('Authentication required')
   })
 

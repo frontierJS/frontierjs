@@ -27,8 +27,9 @@ the error, is the version that is impossible to reason about afterwards.
 The note itself is a different question, and the answer is on the response:
 
 ```text
-{ "name": "GeneralError", "code": 500,
-  "message": "Notification \"NoteAdded\" declares transport \"sms\" ...",
+{ "type": "about:blank", "title": "Internal Server Error", "status": 500,
+  "detail": "Notification \"NoteAdded\" declares transport \"sms\" ...",
+  "kind": "internal", "retryable": false,
   "data": { "committed": true } }
 ```
 
@@ -105,8 +106,8 @@ const refused = await probe.httpJson({
   method:   'POST',
   headers:  { 'content-type': 'application/json', authorization: `Bearer ${$.config.userToken}` },
   body:     JSON.stringify({ title: 'sms please', body: 'written over HTTP', isDone: false }),
-  expect:   (j) => j.code === 500
-                && /does not implement toSms/.test(String(j.message))
+  expect:   (j) => j.status === 500
+                && /does not implement toSms/.test(String(j.detail))
                 && j.data?.committed === true,
   describe: 'a refusal naming the missing formatter, and committed: true',
   name:     'the send was refused, and the note it was about is still committed',

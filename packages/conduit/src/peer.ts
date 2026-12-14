@@ -29,9 +29,9 @@ export class PeerRefusal extends Error {
 }
 
 function sentenceOf (raw: unknown, fallback: string): string {
-  let a: { message?: unknown, error?: { message?: unknown } } | null = null
+  let a: { detail?: unknown } | null = null
   try { a = typeof raw === 'string' ? JSON.parse(raw) : raw as typeof a } catch { /* a non-JSON answer keeps the fallback */ }
-  const m = a?.message ?? a?.error?.message
+  const m = a?.detail
   return typeof m === 'string' && m.trim() ? m.trim() : fallback
 }
 

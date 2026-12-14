@@ -92,7 +92,7 @@ export function hostChannel({ target, source, win, timeout = 30_000 } = {}) {
         // that hangs in a frame with no console looks like a slow network.
         const timer = setTimeout(() => {
           pending.delete(id)
-          reject(Object.assign(new Error(`[sierra/mcp] the host did not answer ${method} within ${timeout} ms`), { code: 408 }))
+          reject(Object.assign(new Error(`[sierra/mcp] the host did not answer ${method} within ${timeout} ms`), { status: 408 }))
         }, timeout)
         pending.set(id, { resolve, reject, timer, method })
         target.postMessage({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) }, '*')

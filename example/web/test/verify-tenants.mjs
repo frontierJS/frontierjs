@@ -152,7 +152,7 @@ const homeToken = (await atHome.json()).token
 const away = await login(HOST, FLAGSHIP_STAFF)
 check('…and is nobody at the other shop', away.status, 401)
 check('…refused as a credential, not as a permission',
-      /invalid credentials/i.test((await away.json()).message ?? ''), true)
+      /invalid credentials/i.test((await away.json()).detail ?? ''), true)
 
 const local     = await login(HOST, LOCAL)
 const localBody = await local.json()

@@ -1,0 +1,81 @@
+Field Series plate 06 — Taking an app with you
+Poster for https://frontierjs.com/direction/portable/ (website/site/content/routes/direction/portable.mesa)
+Layout: plate 05's (a 2-by-3 grid of tiles, no right column). brand/IMAGERY.md § 9.
+
+─── Brief ─────────────────────────────────────────────────────────────────
+
+1. Claim     — An app is three parts, code, settings and data, and there are five places it can go, each at its own stage.
+2. Reader    — A developer who knows FrontierJS builds apps and wants to know if one can leave the server it was built on.
+3. Question  — What: where can an app go, and how far along is each place.
+4. Kind      — Poster, image model, painted and lettered.
+5. Viewpoint — The app as a whole, one level; no realm in particular; how each move works is the page's, not the plate's.
+6. Parts     — Five destinations and what every option keeps (the six tiles); code, settings, data and one measured size (the four stats).
+7. Difference — The status word on each tile: BUILT, PROTOTYPED, NOT YET, DIRECTION.
+8. Metaphor  — Expedition kit: each destination is a piece of gear for carrying the app. Hides how each one works.
+9. Encoding  — Status words in small caps, one per tile; BUILT in forest green, PROTOTYPED in amber, NOT YET and DIRECTION in slate. Icons all parchment-on-slate, each used once.
+10. Cut      — The blueprint format, the converters, the 84 MB binary measurement, Tauri: they are on the page beside the plate.
+11. Check    — brand/IMAGERY.md § 9's list, at the width it ships.
+
+─── Source of each claim ──────────────────────────────────────────────────
+
+01 BUILT       IDEAS/blueprint-catalog.md; proven against a local Outpost (basecamp verify:outpost), not yet on a real server
+02 PROTOTYPED  IDEAS/portable-install.md (FJS-D1842, D1843, D1844, D1815)
+03 NOT YET     IDEAS/single-binary.md: compiles, does not start
+04 DIRECTION   IDEAS/no-port-app.md, IDEAS/homestead.md: Litestone over SQLite WASM works; the app is not built
+05 BUILT       @frontierjs/auth/schema.lite imported by path
+55 MB          IDEAS/portable-install.md § Size: the 41-service app compiled with Bun, no Chromium, zip -9
+
+─── Prompt ────────────────────────────────────────────────────────────────
+
+A landscape 3:2 informational poster in the style of a vintage expedition
+field-guide plate. Aged parchment ground with fine paper grain, engraved
+linework borders, heritage serif display type, small-caps labels, and
+dark-slate icon tiles with parchment line icons. Earthy palette: sandstone,
+burnt sienna, rust, amber, deep forest green, muted slate blue, warm charcoal
+ink. Painted vignettes in the tradition of Bierstadt and Moran, golden hour,
+amber rim light, atmospheric haze. Restrained ornament, strong hierarchy,
+generous margins. Every word below is spelled exactly as written, and no
+other text appears.
+
+HEADER BAND: a compass-rose mark, the wordmark "FrontierJS", and "BUILT FOR
+THE WILD" between two thin rules. At the top right in small caps: "EXPLORE /
+BUILD / SHIP / TOGETHER". Behind the right half, a painted panorama of a
+winding trail leaving a valley camp toward distant snowcapped ridges.
+
+LEFT COLUMN: small-caps kicker "DIRECTION". A two-line heavy-serif headline:
+"Three parts." / "Five places to go." Beneath it, one sentence: "An app is
+portable when its code, settings and data each have one place to live."
+
+CENTER PANEL: an engraved frame titled "FRONTIERJS FIELD SERIES" with "No. 06"
+at its right. Inside, a 2-by-3 grid of six dark-slate tiles. Each tile has a
+parchment line icon, a small-caps heading, a small status word, and one line
+of body:
+Tile 1: icon of two canvas tents joined by a dotted trail. "01 · ANOTHER
+BASECAMP", status "BUILT" in forest green, body "One blueprint file. Plain
+compose."
+Tile 2: icon of a leather rucksack. "02 · A PERSON'S MACHINE", status
+"PROTOTYPED" in amber, body "A folder. The data lives apart."
+Tile 3: icon of a sealed brass canteen. "03 · ONE EXECUTABLE FILE", status
+"NOT YET" in slate, body "It compiles. It does not start yet."
+Tile 4: icon of an open field journal. "04 · NO SERVER AT ALL", status
+"DIRECTION" in slate, body "The database runs in the browser."
+Tile 5: icon of a grafted branch. "05 · INTO ANOTHER APP", status "BUILT" in
+forest green, body "A piece of schema, imported."
+Tile 6: icon of a padlocked strongbox. "WHAT EVERY OPTION KEEPS", no status,
+body "Data stays apart. Secrets are never shared."
+
+BOTTOM BAND: four stat cells, each a big serif word or number, a small-caps
+label, and one line beneath:
+"CODE" / "PART ONE" / "An image, or a folder"
+"SETTINGS" / "PART TWO" / "One blueprint file, no secrets"
+"DATA" / "PART THREE" / "SQLite files, kept apart"
+"55 MB" / "ONE FOLDER" / "A real app, zipped, runtime inside"
+
+─── Negative prompt ───────────────────────────────────────────────────────
+
+generic startup branding, corporate stock photography, sterile minimalism,
+neon colors, saturated electric blue, hacker green, pure white background,
+pure black background, cyberpunk, steampunk, western caricature, cowboy hat,
+glossy plastic surfaces, futuristic interface, glossy UI, 3D render, isometric,
+oversaturated HDR, cartoon landscape, cluttered composition, generic AI
+fantasy art, misspelled words, invented words, extra text, watermark

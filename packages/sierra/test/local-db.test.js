@@ -441,7 +441,7 @@ describe('a load that cannot reach the server', () => {
   test('a REFUSAL is never answered from the device', async () => {
     const r = sheets()
     useDevice(makeDevice({ rows: [{ id: 'FROM-SQL' }] }))
-    _proxy.find = () => Promise.reject(Object.assign(new Error('Forbidden'), { code: 403 }))
+    _proxy.find = () => Promise.reject(Object.assign(new Error('Forbidden'), { status: 403 }))
 
     await expect(tetherOf(r).load({})).rejects.toThrow(/Forbidden/)
   })
@@ -623,7 +623,7 @@ describe('a row the server no longer answers leaves the device', () => {
 // node for the answer to land in.
 
 describe('record(id) with no network', () => {
-  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': body?.type === 'about:blank' ? 'application/problem+json' : 'application/json' } })
 
   beforeEach(() => {
     _client = createJunctionClient({ url: 'http://localhost:3000' })
@@ -643,7 +643,7 @@ describe('record(id) with no network', () => {
     useDevice(makeDevice({ rows: [{ id: 'S2', name: 'other' }] }))
     const row = sheets().record('S1')
     expect(await row.ready).toBeNull()
-    expect(row.error).toEqual({ status: 0, code: 'TypeError' })
+    expect(row.error).toEqual({ status: 0, kind: 'connection_failed' })
     row.release()
   })
 
@@ -652,7 +652,7 @@ describe('record(id) with no network', () => {
   test('a refusal is never answered from the device', async () => {
     const d = makeDevice({ rows: [{ id: 'S1', name: 'held' }] })
     useDevice(d)
-    vi.stubGlobal('fetch', () => Promise.resolve(json({ name: 'Forbidden', message: 'no', code: 403 }, 403)))
+    vi.stubGlobal('fetch', () => Promise.resolve(json({ type: 'about:blank', title: 'Forbidden', status: 403, detail: 'no', kind: 'forbidden', retryable: false }, 403)))
     const row = sheets().record('S1')
     expect(await row.ready).toBeNull()
     expect(row.error.status).toBe(403)

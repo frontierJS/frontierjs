@@ -82,7 +82,7 @@ describe('FJS-403 — the gate leads the chain', () => {
             const found = await ($.db as never as Record<string, {
               findUnique(a: unknown): Promise<unknown>
             }>).customer!.findUnique({ where: { id: (ctx.data as { customerId: number }).customerId } })
-            if (!found) throw Object.assign(new Error('no such customer'), { code: 400 })
+            if (!found) throw Object.assign(new Error('no such customer'), { status: 400 })
           }],
         },
       },
@@ -94,7 +94,7 @@ describe('FJS-403 — the gate leads the chain', () => {
       svc, anonCtx(db, 'create', { id: 1, customerId: 999, total: 12.5 })
     ).then(() => null, (e: { code?: number }) => e)
 
-    expect((err as { code?: number })?.code).toBe(401)
+    expect((err as { status?: number })?.status).toBe(401)
     expect(ran).toEqual([])
   })
 
@@ -140,7 +140,7 @@ describe('FJS-403 — the gate leads the chain', () => {
             const found = await ($.db as never as Record<string, {
               findUnique(a: unknown): Promise<unknown>
             }>).customer!.findUnique({ where: { id: (ctx.data as { customerId: number }).customerId } })
-            if (!found) throw Object.assign(new Error('no such customer'), { code: 400 })
+            if (!found) throw Object.assign(new Error('no such customer'), { status: 400 })
           }],
         },
       },
@@ -148,7 +148,7 @@ describe('FJS-403 — the gate leads the chain', () => {
 
     const status = async (customerId: number) => await callService(
       svc, anonCtx(db, 'create', { id: 1, customerId, total: 12.5 })
-    ).then(() => 200, (e: { code?: number }) => e.code)
+    ).then(() => 200, (e: { status?: number }) => e.status)
 
     expect(await status(1)).toBe(await status(999))
     expect(await status(1)).toBe(401)

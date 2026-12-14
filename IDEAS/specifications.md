@@ -91,12 +91,13 @@ API → UI half of live data, then Resource (34), which the rest of the UI realm
 sits on. **Conformance from the seed (39) is the meta-entry rather than a
 rung**: it is how every rung gets its vectors.
 
-**Three write-ups stand: Directives (14), the result envelope (12), and the
-error contract (13) as a plan. The next can come from off the spine.**
+**Three write-ups stand, each built and pinned by vectors: Directives (14),
+the result envelope (12) and the error contract (13). The next can come from
+off the spine.**
 Directives went first because one kit owns it and its semantics were already
 sharp: `IDEAS/spec-directives.md`. The envelope followed because Directives'
-answers are its members (`IDEAS/spec-envelope.md`), and the error contract is
-ruled in part and unbuilt (`IDEAS/spec-errors.md`). Provider (25) is the smallest entry,
+answers are its members (`IDEAS/spec-envelope.md`), and the error contract
+is the body a refusal answers beside it (`IDEAS/spec-errors.md`). Provider (25) is the smallest entry,
 with its tables already closed, and Queue (28) is the most novel, with no
 standard to profile. Nothing on the spine depends on either, so either can be
 written while the Model entries wait for the kernel.
@@ -243,11 +244,13 @@ wraps and unwraps on both sides of the wire.
 
 #### 13. The error contract
 
-*Ruled and planned, not built: `IDEAS/spec-errors.md` holds what an app
-answers today, the body as ruled and the plan. The body is a profile of RFC
-9457 (`FJS-D2536`); a field error is `{ pointer, detail }` and a query error
+*Written up and built: `IDEAS/spec-errors.md` § 2 is the body, and
+`packages/junction/test/fixtures/error-vectors.json` its cases. The body is a
+profile of RFC 9457 (`FJS-D2536`) stating one of twenty-three fault kinds
+(`FJS-D2540`); a field error is `{ pointer, detail }` and a query error
 `{ parameter, detail }`, a refused directive included (`FJS-D2534`,
-`FJS-D2537`); a write of many that wrote nothing is a 422 (`FJS-D2535`).*
+`FJS-D2537`); a class's payload sits whole under `data` (`FJS-D2538`); a write
+of many that wrote nothing is a 422 (`FJS-D2535`).*
 
 **Would state:** how a thrown value becomes a status (the precedence order), the
 error categories, `retryable` (a race to re-read versus a refusal to show), and

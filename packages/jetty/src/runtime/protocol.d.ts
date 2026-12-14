@@ -6,4 +6,5 @@ export function parsePortName(name?: any): {
     version: number;
 };
 export const PROTOCOL_VERSION: 1;
+export const REFUSAL_MEMBERS: string[];
 export const PORT_NAME_PATTERN: RegExp;

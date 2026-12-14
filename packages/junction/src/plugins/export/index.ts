@@ -41,6 +41,7 @@
 // survives, which is the audit trail `runExport` writes.
 
 import type { App } from '../../core/app.ts'
+import { BadRequest, NotFound, TooManyRequests, Unauthorized } from '../../core/errors.ts'
 
 /** Options for `exporter()`. */
 export interface ExportPluginOptions {
@@ -191,7 +192,7 @@ export function exporter(opts: ExportPluginOptions = {}) {
 
       // ── What may leave ───────────────────────────────────────────────
       app.get(path, async (ctx) => {
-        if (!(ctx as any).user) return ctx.json({ error: 'Unauthorized' }, 401)
+        if (!(ctx as any).user) throw new Unauthorized()
         const { reserved } = splitQuery(((ctx as any).query ?? {}) as Record<string, unknown>)
         const { client } = await resolveCaller(ctx, reserved, {})
         return ctx.json(datasets(client).map(d => ({
@@ -208,15 +209,14 @@ export function exporter(opts: ExportPluginOptions = {}) {
       app.get(`${path}/{dataset}`, async (ctx) => {
         // No session, no standing, and there is no default caller to be. The
         // system path is not reachable from here at all.
-        if (!(ctx as any).user) return ctx.json({ error: 'Unauthorized' }, 401)
+        if (!(ctx as any).user) throw new Unauthorized()
 
         const q = ((ctx as any).query ?? {}) as Record<string, unknown>
         const { dollar, filter, reserved } = splitQuery(q)
         if (dollar.length)
-          return ctx.json({
-            error: `${dollar.join(', ')} ${dollar.length > 1 ? 'are' : 'is'} not something an extract takes. ` +
-                   `A '$' name is a page or sort directive; an extract is the whole filtered set in a fixed order.`,
-          }, 400)
+          throw new BadRequest(
+            `${dollar.join(', ')} ${dollar.length > 1 ? 'are' : 'is'} not something an extract takes. ` +
+            `A '$' name is a page or sort directive; an extract is the whole filtered set in a fixed order.`)
 
         const { client, principal } = await resolveCaller(ctx, reserved, filter)
 
@@ -224,21 +224,16 @@ export function exporter(opts: ExportPluginOptions = {}) {
         const set  = datasets(client).find(d => d.name === name || d.accessor === name)
         if (!set) {
           const known = datasets(client).map(d => d.name)
-          return ctx.json({
-            error: `'${name}' declares no @@export.`,
-            datasets: known,
-          }, 404)
+          throw new NotFound(`'${name}' declares no @@export.`, { datasets: known })
         }
 
         const since  = q.since != null ? String(q.since) : null
         const format = q.format != null ? String(q.format) : set.export.format
 
         if (format !== 'ndjson' && format !== 'csv')
-          return ctx.json({ error: `Format '${format}' is not one this can write — ndjson or csv.` }, 400)
+          throw new BadRequest(`Format '${format}' is not one this can write — ndjson or csv.`)
         if (since && !set.export.since)
-          return ctx.json({
-            error: `'${set.name}' declares no @@export(since:), so there is no cursor to resume from.`,
-          }, 400)
+          throw new BadRequest(`'${set.name}' declares no @@export(since:), so there is no cursor to resume from.`)
 
         // Graded by the owner a service's `find` uses, so an unknown key is a
         // 400 naming it. Ignored, it would hand over the whole dataset to a
@@ -246,19 +241,13 @@ export function exporter(opts: ExportPluginOptions = {}) {
         const hasFilter = Object.keys(filter).length > 0
         if (hasFilter) {
           const { autoFilter } = await import('../../core/litestone.ts')
-          try { autoFilter(set.accessor)({ locals: { db: client }, query: filter, service: set.accessor } as any) }
-          catch (err) {
-            const { toFrameworkError } = await import('../../core/errors.ts')
-            const fe = toFrameworkError(err, app)
-            return ctx.json({ error: fe.message }, fe.code ?? 500)
-          }
+          autoFilter(set.accessor)({ locals: { db: client }, query: filter, service: set.accessor } as any)
         }
 
         if (inFlight >= maxConcurrent)
-          return ctx.json({
-            error: `This app is already streaming ${inFlight} extract(s). Try again shortly.`,
-            retryable: true,
-          }, 429)
+          throw Object.assign(
+            new TooManyRequests(`This app is already streaming ${inFlight} extract(s). Try again shortly.`),
+            { retryable: true })
 
         const { runExport, exportableDatasets, columnPlan } = await import('@frontierjs/litestone/export')
 
@@ -357,18 +346,8 @@ export function exporter(opts: ExportPluginOptions = {}) {
 
         try { await opened } catch (err) {
           await pump.catch(() => {})
-          // `toFrameworkError` is the one owner of *thrown value → HTTP status*
-          // (Invariant 4), and it already knows litestone's vocabulary. A regex
-          // over the message here would be a second answer to that question,
-          // drifting from the first the day a refusal is reworded.
-          const { toFrameworkError } = await import('../../core/errors.ts')
-          const fe = toFrameworkError(err, app)
-          // `code` IS the status on a FrameworkError — one number, not a status
-          // and a string beside it.
-          return ctx.json({
-            error: fe.message,
-            ...(typeof fe.retryable === 'boolean' ? { retryable: fe.retryable } : {}),
-          }, fe.code ?? 500)
+          // Thrown, so the transport's one serializer answers it (Invariant 4).
+          throw err
         }
 
         const stream = new ReadableStream({

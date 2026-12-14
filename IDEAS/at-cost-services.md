@@ -98,16 +98,23 @@ Why storage ranks low:
 
 Leans are the report's, not rulings.
 
-- **Q1 — Minors, or adult organizers only?**
+- ~~**Q1 — Minors, or adult organizers only?**~~ **Answered 2026-12-14 (`FJS-D2552`): A — Adult organizers only: parents register children, no accounts under 13, no child photos or messaging. Report lean for the first release.**
   - **A** — Adult organizers only: parents register children, no accounts under 13, no child photos or messaging. Report lean for the first release.
   - **B** — Admit minors through organizations or schools. Needs verifiable parental consent, Safe Sport duties, volunteer screening and legal review.
   - **C** — Serve minors directly. No source supports it.
   - Group kit takes A in its scope calls (`IDEAS/group-kit.md`).
+  - **Recommend A** — it is the answer the sibling paper already built on,
+    and B and C each add legal duties (parental consent, Safe Sport,
+    screening) no source here prices. Reopen B with counsel. Confidence 3.
 
-- **Q2 — Per-maker tools, or a shared marketplace?**
+- ~~**Q2 — Per-maker tools, or a shared marketplace?**~~ **Answered 2026-12-14 (`FJS-D2553`): A — Each maker on their own Stripe account, with their own tax and 1099-K treatment. Report lean.**
   - **A** — Each maker on their own Stripe account, with their own tax and 1099-K treatment. Report lean.
   - **B** — Operate a marketplace and take on facilitator collection and 1099-K reporting.
   - **C** — Per-maker tools plus an optional directory that never touches money.
+  - **Recommend A** — it keeps the operator out of the money path, which is
+    what the funding model's no-markup pass-through already assumes; B takes
+    on facilitator collection and 1099-K reporting. C is A plus a later
+    addition. Confidence 2.
 
 - **Q3 — What storage redundancy to promise?**
   - **A** — One Hetzner copy at about EUR 2 per TB, labeled not a backup, with an open file layout.
@@ -115,11 +122,18 @@ Leans are the report's, not rulings.
   - **C** — Three copies above $5, sold on ownership.
   - **D** — Skip hosting; offer a backup-and-handover guide.
   - Report lean: limited replication stated plainly plus an exportable layout.
+  - **Recommend A** — it is the report's lean (a limited copy stated plainly,
+    with an open layout so a group can leave), and it promises nothing the
+    price does not buy; B is the reopen path once a group pays for it.
+    Confidence 2.
 
 - **Q4 — Build a time bank, given hOurworld exists?**
   - **A** — Standalone ledger against a free incumbent with 27,541 members in 303 communities ([hOurworld](https://www.hourworld.org/index.htm)), down from 44,000 in 2019 ([Salon](https://www.salon.com/2019/04/06/time-really-is-money-with-increasingly-popular-cooperative-time-banks_partner/)).
   - **B** — Skip it and point groups to hOurworld.
   - **C** — Offer hours as a feature of matching and lending. Report lean.
+  - **Recommend C** — a standalone ledger competes with a free incumbent that
+    is shrinking, and hours as a unit inside matching and lending reuse the
+    ledger this kit already has rather than adding a second one. Confidence 2.
 
 ## Funding model
 

@@ -1,4 +1,4 @@
-import { createService, $ }             from '@frontierjs/junction'
+import { createService, fieldError, $ } from '@frontierjs/junction'
 import { compileSegment }                  from '../domain/shop/custom-fields.ts'
 import type { CustomField, SegmentTerm }   from '../domain/shop/custom-fields.ts'
 
@@ -63,9 +63,9 @@ export default createService({
     const { where, unindexed, unknown } = compileSegment(terms ?? [], await declared())
 
     if (unknown.length) {
-      throw Object.assign(
-        new Error(`No custom field named ${unknown.map(k => `'${k}'`).join(', ')}`),
-        { status: 400, errors: unknown.map(key => ({ field: 'terms', message: `unknown field '${key}'` })) },
+      throw fieldError(
+        unknown.map(key => ({ path: ['terms'], message: `unknown field '${key}'` })),
+        `No custom field named ${unknown.map(k => `'${k}'`).join(', ')}`,
       )
     }
 

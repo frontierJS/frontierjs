@@ -187,7 +187,7 @@ describe('credentials: a refused credential', () => {
     }))
     expect(res.status).toBe(401)
     expect(res.headers.get('www-authenticate')).toBe('Basic realm="git.test"')
-    expect((await res.json()).name).toBe('Unauthorized')
+    expect((await res.json()).title).toBe('Unauthorized')
     await app.stop()
   })
 

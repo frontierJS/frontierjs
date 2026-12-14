@@ -3,15 +3,15 @@
   "metrics": {
     "spa.files": 7,
     "spa.firstLoadCssBrotli": 84,
-    "spa.firstLoadJsBrotli": 16931,
+    "spa.firstLoadJsBrotli": 16997,
     "spa.firstLoadRequests": 3,
-    "spa.totalBrotli": 17738,
+    "spa.totalBrotli": 17801,
     "static.files": 8,
     "static.firstLoadCssBrotli": 84,
     "static.firstLoadJsBrotli": 0,
     "static.firstLoadRequests": 2,
-    "static.totalBrotli": 10319,
+    "static.totalBrotli": 10340,
     "widget.files": 1,
-    "widget.totalBrotli": 6678
+    "widget.totalBrotli": 6694
   }
 }

@@ -120,8 +120,8 @@ describe('drafts', () => {
     const mine = await drafts(editor).call('sites', undefined, {})
     expect(mine.sites.map((s: any) => [s.id, s.role])).toEqual([[site.id, 'edit']])
     expect((await drafts(admin).call('sites', undefined, {})).sites).toEqual([])
-    expect((await refusal(drafts(stranger).call('list', undefined, { appId: site.id }))).code).toBe(404)
-    expect((await refusal(drafts(admin).call('list', undefined, { appId: site.id }))).code).toBe(404)
+    expect((await refusal(drafts(stranger).call('list', undefined, { appId: site.id }))).status).toBe(404)
+    expect((await refusal(drafts(admin).call('list', undefined, { appId: site.id }))).status).toBe(404)
   })
 
   test('a draft is a branch on the remote, and a save is one commit pushed to it in the editor\'s name', async () => {
@@ -159,16 +159,16 @@ describe('drafts', () => {
       appId: site.id, draft: 'spring-hours', path: 'content/routes/index.md', blob: form.blob, ...extra }))
 
     const devFile = await refusal(drafts(editor).call('read', undefined, { appId: site.id, draft: 'spring-hours', path: 'content/settings/site.js' }))
-    expect([devFile.code, devFile.message]).toEqual([400, expect.stringMatching(/developer's/)])
+    expect([devFile.status, devFile.message]).toEqual([400, expect.stringMatching(/developer's/)])
     expect((await save({ values: { tone: 'danger' } })).message).toMatch(/tone decides what the block is/)
-    expect((await save({ blob: '0'.repeat(40), body: 'x' })).code).toBe(409)
+    expect((await save({ blob: '0'.repeat(40), body: 'x' })).status).toBe(409)
     expect((await save({ body: 'We open at nine.\n<script>fetch("/x")</script>\n' })).message).toMatch(/<script>.*developer's/)
     expect(head()).toBe(before)
 
     // Someone else saved since this form was read.
     await drafts(editor).call('save', undefined, {
       appId: site.id, draft: 'spring-hours', path: 'content/routes/index.md', blob: form.blob, body: 'Closed Mondays.\n' })
-    expect((await save({ body: 'Open Sundays.\n' })).code).toBe(409)
+    expect((await save({ body: 'Open Sundays.\n' })).status).toBe(409)
     expect(git(remote, 'show', 'draft/spring-hours:site/content/routes/index.md')).toMatch(/Closed Mondays\.$/)
   })
 
@@ -189,7 +189,7 @@ describe('drafts', () => {
     expect((await refusal(call({ text: { line: second, old: 'Open late, Sundays.', next: 'x' } }))).message).toMatch(/cannot be changed on their own/)
     expect((await refusal(call({ text: { line: second, old: 'Open late.', next: '*late*' } }))).message).toMatch(/markup/)
     expect((await refusal(call({ text: { line: second, old: 'Open late.', next: 'x' }, body: 'y' }))).message).toMatch(/not both/)
-    expect((await refusal(call({ text: { line: 'two', old: 'Open late.', next: 'x' } }))).code).toBe(400)
+    expect((await refusal(call({ text: { line: 'two', old: 'Open late.', next: 'x' } }))).status).toBe(400)
     expect(git(remote, 'rev-parse', 'draft/spring-hours')).toBe(head)
   })
 
@@ -237,7 +237,7 @@ describe('drafts', () => {
     expect(moved.changed).toBe(true)
     expect(show('content/menus/main.md')).toBe('---\nitems:\n-\n  name: Hours\n  link: /hours/\n-\n  name: Home\n  link: /\n---')
     expect(git(remote, 'log', '-1', '--format=%an|%s', 'draft/lists')).toBe("Owner|Move 'Hours' earlier in content/menus/main.md")
-    expect((await refusal(arrange('content/menus/main.md', { blob: menu.blob, line: 3, act: 'copy' }))).code).toBe(409)
+    expect((await refusal(arrange('content/menus/main.md', { blob: menu.blob, line: 3, act: 'copy' }))).status).toBe(409)
 
     const item = await read('content/collections/reviews/1-ann.md')
     expect(item.collection).toEqual({ folder: 'content/collections/reviews', index: 0, count: 3 })
@@ -263,8 +263,8 @@ describe('drafts', () => {
     const cy = await read('content/collections/reviews/3-cy.md')
     expect((await refusal(arrange('content/collections/reviews/3-cy.md', { blob: cy.blob, act: 'later' }))).message).toMatch(/already last/)
     expect((await refusal(arrange('content/routes/index.md', { blob: cy.blob, act: 'later' }))).message).toMatch(/not an item of a collection/)
-    expect((await refusal(arrange('content/collections/reviews/3-cy.md', { blob: cy.blob, act: 'shuffle' }))).code).toBe(400)
-    expect((await refusal(drafts(stranger).call('arrange', undefined, { ...args, path: 'content/collections/reviews/3-cy.md', blob: cy.blob, act: 'earlier' }))).code).toBe(404)
+    expect((await refusal(arrange('content/collections/reviews/3-cy.md', { blob: cy.blob, act: 'shuffle' }))).status).toBe(400)
+    expect((await refusal(drafts(stranger).call('arrange', undefined, { ...args, path: 'content/collections/reviews/3-cy.md', blob: cy.blob, act: 'earlier' }))).status).toBe(404)
     expect(head()).toBe(last)
   })
 
@@ -320,8 +320,8 @@ describe('drafts', () => {
     expect(second.photo).toBe('content/media/images/porch-2.jpg')
 
     const last = git(remote, 'rev-parse', 'draft/photos')
-    expect((await refusal(photo({ blob: form.blob, key: 'hero_image', alt: 'Stale' }))).code).toBe(409)
-    expect((await refusal(drafts(stranger).call('photo', undefined, { ...args, blob: third.blob, key: 'hero_image', alt: 'x' }))).code).toBe(404)
+    expect((await refusal(photo({ blob: form.blob, key: 'hero_image', alt: 'Stale' }))).status).toBe(409)
+    expect((await refusal(drafts(stranger).call('photo', undefined, { ...args, blob: third.blob, key: 'hero_image', alt: 'x' }))).status).toBe(404)
     expect(git(remote, 'rev-parse', 'draft/photos')).toBe(last)
   })
 })
@@ -376,7 +376,7 @@ describe('a draft\'s preview', () => {
   })
 
   test('preview builds again on request, and only for an editor of the site', async () => {
-    expect((await refusal(drafts(admin).call('preview', undefined, { appId: site.id, draft: 'no-account' }))).code).toBe(404)
+    expect((await refusal(drafts(admin).call('preview', undefined, { appId: site.id, draft: 'no-account' }))).status).toBe(404)
     const again = await drafts(editor).call('preview', undefined, { appId: site.id, draft: 'no-account' })
     expect(again.preview.state).toMatch(/queued|building|failed/)
   })
@@ -457,7 +457,7 @@ describe('asking a model for a change', () => {
 
     const draft = (await drafts(editor).call('open', undefined, { appId: site.id, name: 'Asked' })).name
     const err = await refusal(drafts(editor).call('ask', undefined, { appId: site.id, draft, request: 'Change the hours' }))
-    expect([err.code, err.message]).toEqual([400, NO_KEY])
+    expect([err.status, err.message]).toEqual([400, NO_KEY])
     expect(NO_KEY).toContain('/secrets/')
     expect(askStatuses(site.id)[draft]).toBeUndefined()
   })
@@ -478,11 +478,11 @@ describe('asking a model for a change', () => {
   test('a run edits a copy of the draft\'s content, and a pass is one commit on the draft by the asker', async () => {
     await anthropicSecret(site.workspaceId, 'sk-ant-test')
     ;(appEnv as Record<string, unknown>).CLAUDE_BIN = fake
-    expect((await refusal(drafts(admin).call('ask', undefined, { appId: site.id, draft: 'asked', request: 'x' }))).code).toBe(404)
-    expect((await refusal(drafts(editor).call('ask', undefined, { appId: site.id, draft: 'asked', request: '  ' }))).code).toBe(400)
+    expect((await refusal(drafts(admin).call('ask', undefined, { appId: site.id, draft: 'asked', request: 'x' }))).status).toBe(404)
+    expect((await refusal(drafts(editor).call('ask', undefined, { appId: site.id, draft: 'asked', request: '  ' }))).status).toBe(400)
 
     const head = git(remote, 'rev-parse', 'draft/asked')
-    expect((await refusal(drafts(editor).call('ask', undefined, { appId: site.id, draft: 'asked', request: 'x', page: { path: '/', files: ['content/../db/schema.lite'] } }))).code).toBe(400)
+    expect((await refusal(drafts(editor).call('ask', undefined, { appId: site.id, draft: 'asked', request: 'x', page: { path: '/', files: ['content/../db/schema.lite'] } }))).status).toBe(400)
     // The page an ask is typed on goes into the prompt as its files' text, read off the draft, not the editor.
     const page = { path: '/', files: ['content/routes/index.md', 'content/routes/gone.md'] }
     const queued = await drafts(editor).call('ask', undefined, { appId: site.id, draft: 'asked', request: 'Change the hours on every page', page })
@@ -596,10 +596,10 @@ describe('asking a model for a change', () => {
     expect(shown.diff[0].hunks).toContain('+Open at eight.')
     expect(shown.diff[1].hunks).toMatch(/^-.*nine.*\n\+.*eight/m)
 
-    expect((await refusal(drafts(admin).call('undo', undefined, { appId: site.id, draft }))).code).toBe(404)
+    expect((await refusal(drafts(admin).call('undo', undefined, { appId: site.id, draft }))).status).toBe(404)
     expect((await refusal(drafts(editor).call('discard', undefined, { appId: site.id, draft }))).message)
       .toBe(`the ask on ${draft} is kept`)
-    expect((await refusal(drafts(editor).call('keep', undefined, { appId: site.id, draft }))).code).toBe(405)
+    expect((await refusal(drafts(editor).call('keep', undefined, { appId: site.id, draft }))).status).toBe(405)
 
     const undone = await drafts(editor).call('undo', undefined, { appId: site.id, draft })
     expect(git(remote, 'rev-parse', `${undone.commit}^`)).toBe(kept)
@@ -691,7 +691,7 @@ describe('publishing a draft', () => {
 
   test('an editor without the publish grant is refused, and nothing is queued', async () => {
     const e = await refusal(drafts(editor).call('publish', undefined, { appId: site.id, draft: 'spring-hours' }))
-    expect(e.code).toBe(403)
+    expect(e.status).toBe(403)
     expect((await drafts(editor).call('list', undefined, { appId: site.id })).published).toBeNull()
   })
 
@@ -760,9 +760,9 @@ describe('publishing a draft', () => {
     expect(releases[0]).toMatchObject({ id: row.id, draft: 'hours', by: 'Kim', files: ['content/routes/index.md'], authors: ['Owner'], revertable: true })
     expect(releases[1]).toMatchObject({ trigger: 'button', revertable: false })
 
-    expect((await refusal(drafts(admin).call('revert', undefined, { appId: site.id, release: row.id }))).code).toBe(404)
+    expect((await refusal(drafts(admin).call('revert', undefined, { appId: site.id, release: row.id }))).status).toBe(404)
     const manual = await refusal(drafts(editor).call('revert', undefined, { appId: site.id, release: releases[1].id }))
-    expect([manual.code, manual.message]).toEqual([400, expect.stringMatching(/developer's deploy/)])
+    expect([manual.status, manual.message]).toEqual([400, expect.stringMatching(/developer's deploy/)])
 
     // The edit grant suffices: a revert only opens a draft, and main stays.
     const undone = await drafts(editor).call('revert', undefined, { appId: site.id, release: row.id })
@@ -849,9 +849,9 @@ describe('appEditors.create', () => {
       workspaceId: site.workspaceId, userId: dev.id, role: 'developer', capabilities: grantsFor('developer'), acceptedAt: new Date().toISOString() } })
     const developer = sessionContext({ id: dev.id, workspaceId: site.workspaceId })
     const refused = await refusal(editors(developer).create({ appId: site.id, userId: dev.id }))
-    expect(refused.code).toBe(403)
+    expect(refused.status).toBe(403)
     expect(await sys.appEditor.findFirst({ where: { appId: site.id, userId: dev.id } })).toBeNull()
-    expect((await refusal(editors(admin).create({ appId: site.id, userId: 'no-such-user' }))).code).toBe(404)
+    expect((await refusal(editors(admin).create({ appId: site.id, userId: 'no-such-user' }))).status).toBe(404)
   })
 
   test('an admin adds a person by email, in any case; an address with no account is 404 and a developer cannot probe', async () => {
@@ -864,12 +864,12 @@ describe('appEditors.create', () => {
     expect(made.role).toBe('publish')
     await sys.appEditor.delete({ where: { id: made.id } })
     const none = await refusal(editors(admin).create({ appId: site.id, email: `nobody-${uniq()}@x.co` }))
-    expect(none.code).toBe(404)
+    expect(none.status).toBe(404)
     expect(none.message).toMatch(/No account has the address/)
     const dev = await sys.user.findFirst({ where: { email: { startsWith: 'dev-' } } })
     const developer = sessionContext({ id: dev.id, workspaceId: site.workspaceId })
-    expect((await refusal(editors(developer).create({ appId: site.id, email: `nobody-${uniq()}@x.co` }))).code).toBe(403)
-    expect((await refusal(editors(admin).create({ appId: site.id }))).code).toBe(400)
+    expect((await refusal(editors(developer).create({ appId: site.id, email: `nobody-${uniq()}@x.co` }))).status).toBe(403)
+    expect((await refusal(editors(admin).create({ appId: site.id }))).status).toBe(400)
   })
 
   test('find by app returns each grant with its person, and only the narrow set', async () => {
@@ -987,8 +987,8 @@ describe('a preview signs in', () => {
 
   test('a handoff returns only to a recorded preview of this site, and only for an editor', async () => {
     const elsewhere = await refusal(drafts(editor).call('handoff', undefined, { appId: site.id, returnTo: 'https://evil.example.com/', challenge }))
-    expect([elsewhere.code, elsewhere.message]).toEqual([400, expect.stringContaining('https://evil.example.com is not a preview of this site')])
-    expect((await refusal(drafts(stranger).call('handoff', undefined, { appId: site.id, returnTo: PREVIEW, challenge }))).code).toBe(404)
+    expect([elsewhere.status, elsewhere.message]).toEqual([400, expect.stringContaining('https://evil.example.com is not a preview of this site')])
+    expect((await refusal(drafts(stranger).call('handoff', undefined, { appId: site.id, returnTo: PREVIEW, challenge }))).status).toBe(404)
     const back = await drafts(editor).call('handoff', undefined, { appId: site.id, returnTo: `${PREVIEW}/hours/`, challenge })
     expect(back.redirect).toMatch(/^https:\/\/spring-hours-spa\.acct\.workers\.dev\/hours\/#fjs-edit=/)
   })

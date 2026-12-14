@@ -482,11 +482,10 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       // transport), NOT nested under ctx.route — route is path captures only.
       //
       // Throwing an error that CARRIES its status. Junction's error boundary
-      // reads a numeric `status`/`statusCode`/`code` off any thrown value, so
-      // this maps to a real 401 without Caravan importing anything from
-      // Junction. (It used to return a hand-built Response, because the
-      // boundary only understood Junction's own error classes and a thrown
-      // `{ code: 401 }` surfaced as a 500.)
+      // reads a numeric `status` or `statusCode` off any thrown value, so this
+      // maps to a real 401 without Caravan importing anything from Junction.
+      // It must be `status`: a numeric `code` is not read as one and surfaces
+      // as a 500.
       const deny = (status: number, message: string): never => {
         throw Object.assign(new Error(message), { status })
       }

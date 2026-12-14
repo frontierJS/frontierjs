@@ -134,7 +134,7 @@ an untrusted client* already argued, and this paper defers to it.
 
 ## Open questions
 
-- **Is Junction's Bun-only stance also a stance about Workers?** A yes closes
+- ~~**Is Junction's Bun-only stance also a stance about Workers?**~~ **Answered 2026-12-14 (`FJS-D2551`): A — yes: the vendor-hosted Worker kind is closed, this paper states it beside the two kinds it adds, and `runtime-targets.md` stays the only place a non-Bun runtime is argued (`CLAUDE.md` Packages: *Bun-only and no version of it is not* — `Bun.serve`, `Bun.file`, `bun:sqlite`).** A yes closes
   the vendor-hosted kind for good and this paper says so plainly. A *not yet*
   reopens `runtime-targets.md`, which this paper does not re-argue.
   - **A** — yes: the vendor-hosted Worker kind is closed, this paper states it

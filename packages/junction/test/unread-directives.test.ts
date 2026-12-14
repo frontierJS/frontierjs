@@ -61,17 +61,17 @@ const pagesOnly = {
 describe('a hand-written find must read every directive the caller sent', () => {
   test('an $orderBy the body never read is refused by name', async () => {
     const res  = await request(await appWith(pagesOnly)).get('/posts?$orderBy=title')
-    const body = res.body as { message: string, data: { field: string }[] }
+    const body = res.body as { detail: string, errors: { parameter: string }[] }
 
     expect(res.status).toBe(400)
-    expect(body.message).toContain("posts.find does not apply '$orderBy'")
-    expect(body.data.map(e => e.field)).toEqual(['$orderBy'])
+    expect(body.detail).toContain("posts.find does not apply '$orderBy'")
+    expect(body.errors.map(e => e.parameter)).toEqual(['$orderBy'])
   })
 
   test('every unread directive is named in one answer', async () => {
     const res = await request(await appWith(pagesOnly)).get('/posts?$orderBy=title&$select=id')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("'$orderBy', '$select'")
+    expect((res.body as { detail: string }).detail).toContain("'$orderBy', '$select'")
   })
 
   test('an internal caller is refused the same way', async () => {
@@ -114,7 +114,7 @@ describe('a hand-written find must read every directive the caller sent', () => 
     })
     const res = await request(app).get('/posts?$orderBy=title')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("does not apply '$orderBy'")
+    expect((res.body as { detail: string }).detail).toContain("does not apply '$orderBy'")
   })
 
   test('a directive a hook took off before the body ran was the hook\'s to apply', async () => {
@@ -131,7 +131,7 @@ describe('a hand-written find must read every directive the caller sent', () => 
     })
     const res = await request(app).get('/posts/2?$select=id')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("posts.get does not apply '$select'")
+    expect((res.body as { detail: string }).detail).toContain("posts.get does not apply '$select'")
   })
 
   test('the base get is not refused', async () => {

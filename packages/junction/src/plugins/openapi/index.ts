@@ -32,6 +32,7 @@ import type { App, Plugin }      from '../../core/app.ts'
 import type { CompiledSchema, Schema, FieldDef } from '../../core/schema.ts'
 import { isMethodAllowed } from '../../core/service.ts'
 import { appJsonSchema }                  from '../../core/litestone.ts'
+import { FAULT_KINDS }                       from '@frontierjs/toolbelt/fault'
 
 // ─── Options ──────────────────────────────────────────────────────────────
 
@@ -196,7 +197,7 @@ interface OAPathItem {
 
 interface OAResponse {
   description: string
-  content?:    { 'application/json'?: { schema: OASchema }; 'text/event-stream'?: { schema: OASchema } }
+  content?:    { 'application/json'?: { schema: OASchema }; 'application/problem+json'?: { schema: OASchema }; 'text/event-stream'?: { schema: OASchema } }
 }
 
 interface OAOperation {
@@ -367,25 +368,38 @@ const _METHOD_HTTP: Record<string, string> = {
 
 // ─── The error a caller actually receives ─────────────────────────────────
 // Every operation listed 401/404/422 with a `description` and no shape, so a
-// generated client had no error type at all. The shape here is what
-// `toFrameworkError` puts on the wire — the same three fields `errors.snapshot.md`
-// records — plus the `errors` array a validation failure carries, which is what
-// a form renders (`FJS-902`).
+// generated client had no error type at all. The shape here is the body
+// `FrameworkError.toJSON()` writes, an RFC 9457 problem (`FJS-D2536`),
+// including the `errors` list a validation failure carries, which is what a
+// form renders (`FJS-902`).
 const ERROR_SCHEMA: OASchema = {
   type: 'object',
-  required: ['name', 'message', 'code'],
+  required: ['type', 'title', 'status', 'detail', 'kind', 'retryable'],
   properties: {
-    name:    { type: 'string',  description: 'The error class — see errors.snapshot.md' },
-    message: { type: 'string' },
-    code:    { type: 'integer', description: 'HTTP status' },
-    errors:  {
+    type:      { type: 'string',  description: 'Always about:blank; `kind` is what a client branches on' },
+    title:     { type: 'string',  description: 'The RFC 9110 phrase of the status' },
+    status:    { type: 'integer', description: 'HTTP status' },
+    detail:    { type: 'string' },
+    kind:      { type: 'string',  enum: [...FAULT_KINDS], description: 'What went wrong, as a class of fault' },
+    retryable: { type: 'boolean', description: 'Whether repeating the request could succeed' },
+    instance:  { type: 'string',  description: 'The correlation id of the request' },
+    errors:    {
       type: 'array',
-      description: 'Field-level failures, present on a validation error',
+      description: 'What is wrong with the request, by place; present on a validation error',
       items: {
         type: 'object',
-        properties: { field: { type: 'string' }, message: { type: 'string' } },
+        required: ['detail'],
+        properties: {
+          pointer:   { type: 'string', description: 'RFC 6901 pointer into the body; empty is the whole payload' },
+          parameter: { type: 'string', description: 'The query key at fault' },
+          detail:    { type: 'string' },
+        },
       },
     },
+    value:     { description: 'The refused count of a $-directive' },
+    max:       { type: 'integer' },
+    available: { type: 'array', items: { type: 'string' } },
+    data:      { description: 'The payload the refusal declares, whole' },
   },
 }
 
@@ -403,7 +417,7 @@ function errorResponses(...codes: string[]): Record<string, OAResponse> {
   }
   return Object.fromEntries(codes.map(c => [c, {
     description: known[c] ?? 'Error',
-    content: { 'application/json': { schema: ERROR_REF } },
+    content: { 'application/problem+json': { schema: ERROR_REF } },
   }]))
 }
 

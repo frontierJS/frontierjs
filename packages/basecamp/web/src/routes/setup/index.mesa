@@ -30,7 +30,7 @@ title: First run
     } catch (err) {
       // 409 means someone else finished setup between the probe and this
       // submit — a second operator, or a tab left open across a db reset.
-      error = err.code === 409
+      error = err.status === 409
         ? 'Basecamp is already set up — sign in instead.'
         : err.message
     } finally {
@@ -99,7 +99,7 @@ title: First run
       restoring = r.restore
       takenAt   = r.taken_at
     } catch (err) {
-      error   = err.code === 413 ? 'Too large to upload; restore it from the bucket instead.' : err.message
+      error   = err.status === 413 ? 'Too large to upload; restore it from the bucket instead.' : err.message
       reasons = err.data?.reasons?.slice(1) ?? []
     } finally { busy = false }
   }

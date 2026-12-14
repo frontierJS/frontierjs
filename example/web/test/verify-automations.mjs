@@ -584,7 +584,7 @@ try {
   const readsNothing = () => evaluate(`
     const { flows } = await import(${JSON.stringify(FLOW_MODULE)});
     const { runs }  = await import(${JSON.stringify(RUN_MODULE)});
-    const status = async (p) => { try { await p; return 200 } catch (e) { return e?.code ?? e?.status ?? String(e) } };
+    const status = async (p) => { try { await p; return 200 } catch (e) { return e?.status ?? String(e) } };
     return {
       flowListed: (await flows.service.find({}, { limit: 100 })).data.some(f => f.id === ${JSON.stringify(flowId)}),
       flow:       await status(flows.service.get(${JSON.stringify(flowId)})),
@@ -625,7 +625,7 @@ try {
   t('shopper.andDraftingAFlowIsRefused', await evaluate(`
     const { flows } = await import(${JSON.stringify(FLOW_MODULE)});
     try { await flows.service.create({ name: ${JSON.stringify(`${PREFIX} ${RUN_ID} shopper`)} }); return 'created' }
-    catch (e) { return e?.code ?? e?.status ?? String(e) }
+    catch (e) { return e?.status ?? String(e) }
   `), 403)
 
   // ─── an administrator watches somebody else's run ─────────────────────────

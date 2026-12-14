@@ -223,9 +223,23 @@ connected calendars per host. Apple iCloud (CalDAV, no OAuth).
     invite at all. B's live updates come from A too, since the `.ics` keeps its
     UID and bumps SEQUENCE on a move. Calendly's habit argues for C, not B, so
     C is the reopen path if a real host asks for Google-native invites.
-- **Q5 — Whose Google Cloud project.** A new one for scheduling, or an existing
-  client's (ELA's already holds a Gmail OAuth client). Owner's call; it decides
-  whose name the consent screen shows and whose verification it rides.
+- **Q5 — Whose Google Cloud project.** It decides whose name the consent
+  screen shows and whose verification the calendar scopes ride. Phase 0.2 only
+  needs a project in Testing status, but moving later means a new OAuth client.
+  - **A** — a new project for scheduling, owned by the owner, with its own
+    consent screen named for the scheduling product.
+  - **B** — an existing client's project. ELA's already holds a Gmail OAuth
+    client.
+  - **Recommend A** — Google's consent screen shows the project's app name and
+    logo, and its verification of sensitive scopes is tied to the project's
+    contact and verified domains. Under B a host would see ELA's name on a
+    calendar grant, and ELA's contact and domain would carry a product that
+    is not ELA's. A also keeps the calendar grant apart from ELA's Gmail
+    client, which holds a restricted scope (`gmail.modify`). While the project
+    stays in Testing it holds at most 100 test users and its refresh tokens
+    expire after 7 days, so a first host or two fits and the verification
+    work waits for the first real host. Reopen B only if scheduling ships
+    under that client's brand. Confidence 2.
 - **Q6 — A grant provider in a bearer-session app.** `auth({ oauth })` throws
   at boot unless `cookieAuth: true` (`packages/auth/plugin.ts`, tested in
   `test/oauth-routes.test.ts`), because a sign-in callback can only hand back a

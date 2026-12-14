@@ -31,13 +31,15 @@
     calls = [...calls, kind]
     if (failNext) {
       failNext = false
-      // The shape a 400 arrives in through the browser client — the double
-      // `data` is real, and `toFieldErrors` is what unwraps it.
-      const err = new Error('Request failed')
-      err.data = { data: [
-        { field: 'reference', message: 'That reference is taken' },
-        { field: '_',         message: 'Could not save the order' },
-      ] }
+      // The shape a 400 arrives in through the browser client, which
+      // `toFieldErrors` reads: a pointer names the field and '' the payload.
+      const err = Object.assign(new Error('Request failed'), {
+        status: 400, kind: 'invalid_request', retryable: false,
+        errors: [
+          { pointer: '/reference', detail: 'That reference is taken' },
+          { pointer: '',           detail: 'Could not save the order' },
+        ],
+      })
       return Promise.reject(err)
     }
     return Promise.resolve({ ok: true, kind })

@@ -441,11 +441,11 @@ describe('a change of caller empties the entries', () => {
 // resolving `null` for both left a detail screen one vague sentence (`FJS-1063`,
 // `FJS-D695`). The reason rides the view beside `get()`; `ready` keeps resolving.
 describe('resource().record(id).error()', () => {
-  const refuse = (status: number, name: string) => {
+  const refuse = (status: number, title: string, kind: string) => {
     const original = globalThis.fetch
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ name, message: name, code: status }), {
-        status, headers: { 'Content-Type': 'application/json' },
+      new Response(JSON.stringify({ type: 'about:blank', title, status, detail: title, kind, retryable: false }), {
+        status, headers: { 'Content-Type': 'application/problem+json' },
       })) as unknown as typeof fetch
     return { restore: () => { globalThis.fetch = original } }
   }
@@ -454,16 +454,16 @@ describe('resource().record(id).error()', () => {
     const c = client()
     const r = c.resource('orders', { model: 'Order' })
 
-    let m = refuse(403, 'Forbidden')
+    let m = refuse(403, 'Forbidden', 'forbidden')
     const denied = r.record(1)
     expect(await denied.ready).toBeNull()
-    expect(denied.error()).toEqual({ status: 403, code: 'Forbidden' })
+    expect(denied.error()).toEqual({ status: 403, kind: 'forbidden' })
     m.restore()
 
-    m = refuse(404, 'NotFound')
+    m = refuse(404, 'Not Found', 'not_found')
     const missing = r.record(2)
     expect(await missing.ready).toBeNull()
-    expect(missing.error()).toEqual({ status: 404, code: 'NotFound' })
+    expect(missing.error()).toEqual({ status: 404, kind: 'not_found' })
     m.restore()
   })
 
@@ -474,14 +474,14 @@ describe('resource().record(id).error()', () => {
     const r = c.resource('orders', { model: 'Order' })
     const row = r.record(1)
     expect(await row.ready).toBeNull()
-    expect(row.error()?.status).toBe(0)
+    expect(row.error()).toEqual({ status: 0, kind: 'connection_failed' })
     globalThis.fetch = original
   })
 
   it('is null when the row was read, and clears when a later read succeeds', async () => {
     const c = client()
     const r = c.resource('orders', { model: 'Order' })
-    let m = refuse(500, 'InternalServerError')
+    let m = refuse(500, 'Internal Server Error', 'internal')
     const row = r.record(1)
     await row.ready
     expect(row.error()?.status).toBe(500)
@@ -504,7 +504,7 @@ describe('resource().record(id).error()', () => {
 
     const seen: unknown[] = []
     row.subscribe(() => seen.push(row.error()?.status ?? null))
-    const m = refuse(403, 'Forbidden')
+    const m = refuse(403, 'Forbidden', 'forbidden')
     await row.refresh()
     m.restore()
     expect(seen).toEqual([null, 403])
@@ -519,16 +519,16 @@ describe('resource().record(id).error()', () => {
     await row.ready
     ok.restore()
     r.service._receive('removed', { id: 1 })
-    expect(row.error()).toEqual({ status: 404, code: 'NotFound' })
+    expect(row.error()).toEqual({ status: 404, kind: 'not_found' })
   })
 
   it('reports the reason on a composed view too', async () => {
     const c = client()
     const r = c.resource('apps', { model: 'App' })
-    const m = refuse(403, 'Forbidden')
+    const m = refuse(403, 'Forbidden', 'forbidden')
     const row = r.record(1, { composed: true })
     expect(await row.ready).toBeNull()
-    expect(row.error()).toEqual({ status: 403, code: 'Forbidden' })
+    expect(row.error()).toEqual({ status: 403, kind: 'forbidden' })
     m.restore()
   })
 })
@@ -547,7 +547,7 @@ describe('resource().record(id) after the row stops being readable', () => {
       })) as unknown as typeof fetch
     return { restore: () => { globalThis.fetch = original } }
   }
-  const notFound = () => answer(404, { name: 'NotFound', message: 'NotFound', code: 404 })
+  const notFound = () => answer(404, { type: 'about:blank', title: 'Not Found', status: 404, detail: 'Not Found', kind: 'not_found', retryable: false })
 
   for (const composed of [false, true]) {
     it(`a re-read the server answers 404 empties the view (composed: ${composed})`, async () => {
@@ -566,7 +566,7 @@ describe('resource().record(id) after the row stops being readable', () => {
       m.restore()
 
       expect(row.get()).toBeNull()
-      expect(row.error()).toEqual({ status: 404, code: 'NotFound' })
+      expect(row.error()).toEqual({ status: 404, kind: 'not_found' })
       expect(seen.at(-1)).toBeNull()
     })
   }
@@ -593,7 +593,7 @@ describe('resource().record(id) after the row stops being readable', () => {
       m.restore()
     }
     expect(row.get()).toBeNull()
-    expect(row.error()).toEqual({ status: 404, code: 'NotFound' })
+    expect(row.error()).toEqual({ status: 404, kind: 'not_found' })
   })
 
   it('a released view does not re-read on a reconnect', async () => {

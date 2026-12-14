@@ -418,7 +418,7 @@ export function requestLogger(opts: RequestLoggerOptions = {}) {
       try {
         await next()
       } catch (err) {
-        thrown = toFrameworkError(err, app).code
+        thrown = toFrameworkError(err, app).status
         throw err
       } finally {
         const ms     = Date.now() - start
@@ -478,7 +478,7 @@ export function bodyLimit(maxBytes: number) {
   const middleware: MiddlewareFn = async (ctx, next) => {
     const contentLength = parseInt(ctx.headers['content-length'] ?? '0', 10)
     if (contentLength > maxBytes)
-      throw Object.assign(new Error('Payload Too Large'), { code: 413, name: 'PayloadTooLarge' })
+      throw Object.assign(new Error('Payload Too Large'), { status: 413, name: 'PayloadTooLarge' })
     await next()
   }
 

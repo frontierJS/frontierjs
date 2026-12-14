@@ -16,16 +16,16 @@ describe("a flow refusal has one status, wherever it is thrown", () => {
 
   test("control: the owner honors a numeric status on any error class", () => {
     class Owned extends Error { status = 429 }
-    expect(toFrameworkError(new Owned("x")).code).toBe(429)
+    expect(toFrameworkError(new Owned("x")).status).toBe(429)
   })
 
   test("FlowRateLimitedError is 429 through toFrameworkError", () => {
     const fe = toFrameworkError(new FlowRateLimitedError("flow-1", 5))
-    expect(fe.code).toBe(429)
+    expect(fe.status).toBe(429)
   })
 
   test("FlowNotRunnableError is 409 through toFrameworkError", () => {
     const fe = toFrameworkError(new FlowNotRunnableError("flow-1", "disabled"))
-    expect(fe.code).toBe(409)
+    expect(fe.status).toBe(409)
   })
 })

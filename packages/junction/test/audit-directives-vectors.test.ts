@@ -60,7 +60,7 @@ async function appWith() {
 }
 
 const ids  = (body: unknown) => ((body as { data: Row[] }).data).map(r => r.id)
-const text = (body: unknown) => String((body as { message?: string })?.message ?? '')
+const text = (body: unknown) => String((body as { detail?: string })?.detail ?? '')
 
 describe('a directive VALUE the grammar does not admit is refused by name, as an unknown NAME is', () => {
 
@@ -68,7 +68,7 @@ describe('a directive VALUE the grammar does not admit is refused by name, as an
     const res = await request(await appWith()).get('/posts?$limit=5&$nope=1')
     expect(res.status).toBe(400)
     expect(text(res.body)).toContain('$nope')
-    expect((res.body as { data: { directives: string[] } }).data.directives).toEqual(['$nope'])
+    expect((res.body as { errors: { parameter: string }[] }).errors.map(e => e.parameter)).toEqual(['$nope'])
   })
 
   test('control: an unknown $-name is refused by name on the internal path', () => {
@@ -182,7 +182,7 @@ describe('a directive VALUE the grammar does not admit is refused by name, as an
 // `packages/toolbelt/test/fixtures/directive-vectors.json` is one set of cases
 // for every reader of the `$` convention (`FJS-D2528`). Toolbelt's spec grades
 // the kit against it; this grades the request boundary, which is where a
-// refusal is a status and a `data.directives`, and where the window the kit
+// refusal is a status and `errors` naming each `parameter`, and where the window the kit
 // does not have is declared. A text case goes over HTTP and a typed bag down
 // the internal path, so both doors are asked.
 //
@@ -197,7 +197,7 @@ interface Vector {
   write?:   Record<string, unknown>
   surface?: 'url'
   needs?:   'window'
-  refuse?:  string[]
+  refuse?:  { errors: { parameter: string }[], value?: unknown, max?: number }
   split?:   { query: Record<string, unknown>, directives: Record<string, unknown>, flags?: Record<string, boolean> }
 }
 
@@ -265,32 +265,33 @@ describe('the shared directive vectors, at the request boundary', () => {
   })
 
   for (const c of asked) {
-    test(`${c.id}: ${c.input ?? JSON.stringify(c.bag)} → ${c.refuse ? `refuse ${c.refuse}` : 'split'}`, async () => {
+    test(`${c.id}: ${c.input ?? JSON.stringify(c.bag)} → ${c.refuse ? `refuse ${c.refuse.errors.map(e => e.parameter)}` : 'split'}`, async () => {
       seen = null
-      let refused: { status: number, data: { directives?: string[], available?: string[] } | null } | null = null
+      let refused: { status: number, body: { errors?: { parameter: string }[], value?: unknown, max?: number, available?: string[] } | null } | null = null
 
       if (c.bag) {
         try {
           const ctx = bridge.internal('echo', 'find', null, { query: c.bag }) as unknown as ServiceContext
           seen = { query: ctx.query, directives: { ...(ctx.directives ?? {}) } }
         } catch (e) {
-          const err = e as { code?: number, data?: never }
-          refused = { status: err.code ?? 0, data: err.data ?? null }
+          refused = { status: (e as { status?: number }).status ?? 0, body: (e as { toJSON?: () => never }).toJSON?.() ?? null }
         }
       } else {
         // The default find for a refusal, since a bad direction is refused
         // where the ordering is read; the echo for a split.
         const res = await request(app).get(`/${c.refuse ? 'posts' : 'echo'}${c.input}`)
-        if (res.status === 400) refused = { status: 400, data: (res.body as { data: never }).data }
+        if (res.status === 400) refused = { status: 400, body: res.body as never }
       }
 
       if (c.refuse) {
         expect(refused?.status, c.why).toBe(400)
-        expect(refused?.data?.directives, c.why).toEqual(c.refuse)
+        expect(refused?.body?.errors?.map(e => e.parameter), c.why).toEqual(c.refuse.errors.map(e => e.parameter))
+        if (c.refuse.value !== undefined) expect(refused?.body?.value, c.why).toEqual(c.refuse.value)
+        if (c.refuse.max !== undefined) expect(refused?.body?.max, c.why).toEqual(c.refuse.max)
         // An unknown name answers the host's whole declared table, sorted.
-        if (refused?.data?.available) {
-          expect(refused.data.available).toEqual([...refused.data.available].sort())
-          expect(refused.data.available).toEqual(expect.arrayContaining([...vectors.core, ...vectors.transport]))
+        if (refused?.body?.available) {
+          expect(refused.body.available).toEqual([...refused.body.available].sort())
+          expect(refused.body.available).toEqual(expect.arrayContaining([...vectors.core, ...vectors.transport]))
         }
         return
       }

@@ -59,7 +59,7 @@ title: Local repositories
       remember(root)
     } catch (err) {
       // 404 is *not on this machine*; anything else is about the folder.
-      if (err.code === 404) offered = false
+      if (err.status === 404) offered = false
       error = err.message
       answer = null
     } finally {

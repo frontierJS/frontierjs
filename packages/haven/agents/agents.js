@@ -452,7 +452,7 @@ export async function startAgents (opts) {
     const answer = await call(agent, 'messages', 'create', {
       data: { roomId: agent.roomId, body: text, ...(line.toId != null && { toId: line.memberId }) },
     })
-    if (answer.type === 'service_error') log(`${agent.name}: the line was refused — ${answer.error?.message ?? 'no reason'}`)
+    if (answer.type === 'service_error') log(`${agent.name}: the line was refused — ${answer.error?.detail ?? 'no reason'}`)
     else log(`${agent.name} → ${speaker}: ${text}`)
   }
 
@@ -621,7 +621,7 @@ export async function startAgents (opts) {
   async function throwFor (agent, dice) {
     try {
       const answer = await call(agent, 'dice', 'roll', { data: { roomId: agent.roomId, dice } })
-      if (answer.type === 'service_error') log(`${agent.name}: the dice were refused — ${answer.error?.message ?? 'no reason'}`)
+      if (answer.type === 'service_error') log(`${agent.name}: the dice were refused — ${answer.error?.detail ?? 'no reason'}`)
       else log(`${agent.name} rolled: ${answer.result?.body}`)
     } catch (e) { log(`${agent.name}: ${e.message}`) }
   }

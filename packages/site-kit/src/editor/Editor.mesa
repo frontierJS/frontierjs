@@ -83,7 +83,7 @@
     } catch (err) {
       // 401 is a dead key and 404 a grant that is gone; anything else is the
       // draft's trouble, and the person stays signed in to see it fixed.
-      if (err.code === 401 || err.code === 404) { forget(); who = null }
+      if (err.status === 401 || err.status === 404) { forget(); who = null }
       error = err.message
     }
   }

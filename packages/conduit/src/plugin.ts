@@ -15,7 +15,7 @@
 // ============================================================
 
 import type { App, Plugin } from '@frontierjs/junction'
-import { NotFound, createService, requestMeta, warnEffectInDrain } from '@frontierjs/junction'
+import { NotFound, createService, errorResponse, fromStatusCode, requestMeta, warnEffectInDrain } from '@frontierjs/junction'
 import { createConduit }    from './conduit.ts'
 import { createTraceContext, parseTraceparent, traceIdFrom } from './trace.ts'
 import type { ConduitOptions, IConduit } from './types.ts'
@@ -181,6 +181,12 @@ export function conduit(opts: ConduitOptions = {}): Plugin {
             const line = `[conduit] ${receiver.provider} ${receiver.path} ${received.result} — ${received.reason}`
             if (received.result === 'failed') app.logger.error(line)
             else if (received.result === 'refused') app.logger.warn(line)
+          }
+          // A refusal leaves through junction's one serializer, as any route's
+          // does; the sentence is still the only thing said of why.
+          if (received.status >= 400) {
+            const sentence = (received.body as { error?: unknown } | null)?.error
+            return errorResponse(fromStatusCode(received.status, typeof sentence === 'string' ? sentence : undefined), undefined, app)
           }
           return ctx.json(received.body, received.status)
         })

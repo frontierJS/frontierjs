@@ -125,18 +125,18 @@ address mail is sent FROM. That comment should say `Reply-To` as well.
    (`charles`/`reza`). `knight.works` receives mail at Proton
    (`mail.protonmail.ch`, `mailsec.protonmail.ch`). `frontierjs.com` has no
    MX.
-   - **A**: a subdomain of `knight.works` (`mail.knight.works`). Proton keeps
+   - **A** — a subdomain of `knight.works` (`mail.knight.works`). Proton keeps
      the root. `FJS-D1696` refuses the root of a zone that already has an MX,
      so the root is not an option there.
-   - **B**: a subdomain of `frontierjs.com`.
-   - **C**: the root of `frontierjs.com`.
-   - **Recommend A, unless the owner wants clients to see the framework's
-     name**, in which case B. Either way it is a subdomain: that leaves the
-     root free for a real mailbox later, and keeps its MX and SPF records
-     separate from anything sent from the root. Under B, client mail is
-     addressed to the framework's public name rather than the contractor's.
-     C uses up the root for a catch-all. Whether routing on a subdomain leaves
-     a root MX untouched is probe 0.1.
+   - **B** — a subdomain of `frontierjs.com`.
+   - **C** — the root of `frontierjs.com`.
+   - **Recommend A** — unless the owner wants clients to see the framework's
+     name, in which case B. Either way it is a subdomain: that leaves the root
+     free for a real mailbox later, and keeps its MX and SPF records separate
+     from anything sent from the root. Under B, client mail is addressed to
+     the framework's public name rather than the contractor's. C uses up the
+     root for a catch-all. Whether routing on a subdomain leaves a root MX
+     untouched is probe 0.1. Confidence 2.
 2. **Where does the Worker live, and what deploys it?** `cloudflare-email.md`
    ships its forwarder as fixed source in `conduit-cloudflare`, and
    `edge.sync` deploys it per app Domain (`FJS-D1695`). The mailroom is one

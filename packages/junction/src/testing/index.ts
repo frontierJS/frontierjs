@@ -95,7 +95,7 @@ export function createStubAuth(opts: { users?: StubUser[] } = {}): IAuth & {
 
     async login(email: string): Promise<{ token: string; user: SessionContext }> {
       const user = [...users.values()].find(u => u.id === email)
-      if (!user) throw Object.assign(new Error('Invalid credentials'), { code: 401 })
+      if (!user) throw Object.assign(new Error('Invalid credentials'), { status: 401 })
       const token = `test-token-${user.id}`
       return { token, user: toSession(user) }
     },

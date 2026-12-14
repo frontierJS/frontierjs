@@ -239,7 +239,7 @@ describe('client.fetch, a raw route with this client\'s credentials', () => {
   it('throws what a call throws: the server\'s message, with the status as code', async () => {
     answer(403, '{"message":"Customers cannot export this report"}', 'application/json')
     const c = createJunctionClient({ url: 'http://localhost:3000', token: 'tok' })
-    await expect(c.fetch('/reports/Revenue/csv')).rejects.toMatchObject({ code: 403, message: 'Customers cannot export this report' })
+    await expect(c.fetch('/reports/Revenue/csv')).rejects.toMatchObject({ status: 403, message: 'Customers cannot export this report' })
   })
 
   it('tells the app a 401 is a session gone, as a call does', async () => {
@@ -247,7 +247,7 @@ describe('client.fetch, a raw route with this client\'s credentials', () => {
     const c = createJunctionClient({ url: 'http://localhost:3000', token: 'tok' })
     let heard = 0
     c.on('unauthorized', () => { heard++ })
-    await expect(c.fetch('/reports/Revenue/pdf')).rejects.toMatchObject({ code: 401 })
+    await expect(c.fetch('/reports/Revenue/pdf')).rejects.toMatchObject({ status: 401 })
     expect(heard).toBe(1)
   })
 })

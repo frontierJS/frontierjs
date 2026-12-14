@@ -192,7 +192,7 @@ work (`IDEAS/map-packages.md`).
     A's third branch, and the data map prints which branch each model takes, so a
     derivation the owner did not intend is visible in the artifact rather than in
     an audit.
-- **Is `@pii` a category or a boolean?** A category (contact, identifier, financial,
+- ~~**Is `@pii` a category or a boolean?**~~ **Answered 2026-12-14 (`FJS-D657`): FJS-D657 ruled the attribute as @personal with an optional category from a closed list, and the parser reads it; this bullet predates that ruling.** A category (contact, identifier, financial,
   special) is what a data map needs, and a boolean is what people will actually
   write. Probably accept both.
   - **A** — category required: `@pii(contact)`, and a bare `@pii` is a parse error

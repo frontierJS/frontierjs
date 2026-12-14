@@ -165,6 +165,8 @@ describe('bytes', () => {
 
   const route = captureFileRoute({} as any, where)
   const ask = (name: string, extra: object = {}) => route({ user: { id: '1' }, route: { name }, headers: {}, json: (b: unknown, s: number) => Response.json(b, { status: s }), ...extra } as any) as Promise<Response>
+  // A refusal is thrown for the transport's serializer to write; reached here without the transport, it is the error itself.
+  const refusal = (p: Promise<unknown>) => p.then(() => { throw new Error('the route answered where it should have refused') }, (e: { status: number }) => e)
 
   test('the route answers the bytes, a slice for a Range, 401 to a stranger and 404 to a bad name', async () => {
     put('v.mp4', '0123456789')
@@ -179,9 +181,9 @@ describe('bytes', () => {
     expect(await part.text()).toBe('234')
 
     expect((await ask('v.mp4', { headers: { range: 'bytes=20-' } })).status).toBe(416)
-    expect((await ask('v.mp4', { user: null })).status).toBe(401)
-    expect((await ask('../x.png')).status).toBe(404)
-    expect((await ask('missing.png')).status).toBe(404)
+    expect((await refusal(ask('v.mp4', { user: null }))).status).toBe(401)
+    expect((await refusal(ask('../x.png'))).status).toBe(404)
+    expect((await refusal(ask('missing.png'))).status).toBe(404)
   })
 })
 

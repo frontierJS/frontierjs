@@ -55,6 +55,9 @@
               <li><a class="navlink" href="/drafts/">All drafts</a></li>
               <li><a class="navlink" href="/pitch/">The pitch</a></li>
             </ul>
+            <ul class="navlist">
+              <li><a class="navlink" href="/sitemap/">Every page</a></li>
+            </ul>
           </div>
         </details>
         <a href="https://github.com/frontierjs/frontierjs">GitHub</a>
@@ -75,6 +78,7 @@
 <footer class="site-footer">
   <div class="container split">
     <span>FrontierJS — MIT licensed. Built with Bun and SQLite.</span>
+    <a href="/sitemap/">Sitemap</a>
   </div>
 </footer>
 
@@ -231,4 +235,5 @@
   }
 
   .site-footer { border-top: 1px solid var(--rule); padding: 2.5rem 0 3.5rem; color: var(--ink-mute); font-size: .875rem; }
+  .site-footer a { color: inherit; }
 </style>

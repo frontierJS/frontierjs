@@ -33,6 +33,7 @@ import { BULK_FAILURES, partitionBulk, wrapResult, type BulkFailure } from '../s
 import { createClient }        from '../../litestone/src/index.js'
 import type { ServiceContext } from '../src/core/context.ts'
 import { setCallDb } from '../src/core/context.ts'
+import { Conflict } from '../src/core/errors.ts'
 
 describe('an array body survives the bridge', () => {
 
@@ -68,7 +69,7 @@ describe('validation partitions instead of throwing', () => {
     const parked = ctx.locals[BULK_FAILURES] as BulkFailure[]
     expect(parked).toHaveLength(1)
     expect(parked[0]!.data).toEqual({ title: '' })
-    expect(parked[0]!.error.message).toContain('title')
+    expect((parked[0]!.error as Error).message).toContain('title')
   })
 
   test('failures accumulate rather than clobbering', () => {
@@ -107,7 +108,7 @@ describe('the service reports both halves', () => {
           const data: unknown[] = []
           const errors: BulkFailure[] = []
           for (const r of rows) {
-            if (r.title === 'bad') errors.push({ data: r, error: { name: 'Conflict', message: 'duplicate' } })
+            if (r.title === 'bad') errors.push({ data: r, error: new Conflict('duplicate') })
             else data.push({ ...r, id: data.length + 1 })
           }
           return { data, total: data.length, errors }
@@ -124,7 +125,7 @@ describe('the service reports both halves', () => {
     expect(body.data).toHaveLength(2)
     expect(body.errors).toHaveLength(1)
     expect(body.errors[0]!.data).toEqual({ title: 'bad' })
-    expect(body.errors[0]!.error.message).toBe('duplicate')
+    expect((body.errors[0]!.error as { detail: string }).detail).toBe('duplicate')
   })
 
   test('a fully successful bulk create reports no errors', async () => {

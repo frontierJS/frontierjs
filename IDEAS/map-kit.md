@@ -501,8 +501,21 @@ Stages 2 and 3 are planned after Phase 4, from what Stage 1 taught.
   - **Recommend A** — every surveyed framework keeps a provider
     registry apart from display, and conduit already is that registry. The kit
     ships the address field, and the app's property row holds the location.
-- **Q5 — What V1 is.** Stage 1 covers the embed, the property view and a
-  read-only tracker. The measure map (ELA 24.9a) waits for Stage 3.
+- **Q5 — What V1 is.** Stage 1 is built through Phase 3 in `packages/map-kit`
+  (`StaticMap.mesa`, `projection.js`, `draw.js`).
+  - **A** — Stage 1 as stated: the embed, the property view and a read-only
+    tracker, all static and drawn on the server. The measure map (ELA 24.9a)
+    waits for Stage 3.
+  - **B** — Add the measure map to V1. It needs pan and zoom (Stage 2) and
+    terra-draw (Stage 3), and the interactive renderer is not chosen (Q2 is
+    graded after Stage 1 exists), so V1 would ship before its own prerequisite
+    is decided.
+  - **Recommend A** — A matches the built code and the rulings so far: Stage 1
+    is static with no script and no map library, Q9 chose the estimator widget's
+    static map as the first consumer, and the tracker's route and visit pins are
+    shapes the app supplies, which a static map draws. Neither legacy view draws
+    a lot outline, so only the measure map needs drawing tools. B stays the
+    reopen path once Q2 is ruled and Stage 2 exists. Confidence 3.
 - **Q6 — Is live crew position part of this?**
   - **A** — no.
   - **B** — yes, in this kit.

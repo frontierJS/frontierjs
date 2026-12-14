@@ -8,6 +8,7 @@
 // decides, and a row they may not read is a 404 like one that does not exist)
 // and then asks the server with the caller's own token.
 
+import { BadGateway, NotFound, Unauthorized } from '@frontierjs/junction'
 import type { App, RouteHandler } from '@frontierjs/junction'
 import { profileImageOf } from '../../providers/chat/index.ts'
 
@@ -16,18 +17,17 @@ export const PROFILE_IMAGE_PATH = '/profiles/{id}/image'
 type Person = { externalId: string, deletedAt: string | null }
 
 export const profileImageRoute = (app: App): RouteHandler => async (ctx: any) => {
-  if (!ctx.user) return ctx.json({ message: 'Sign in first' }, 401)
+  if (!ctx.user) throw new Unauthorized('Sign in first')
   const id = String(ctx.route.id)
 
   const page = await (app as any).service('profiles').find({ externalId: id }, { directives: { limit: 1 } }) as { data?: Person[] }
   const person = page.data?.[0]
-  if (!person || person.deletedAt) return ctx.json({ message: 'Not found' }, 404)
+  if (!person || person.deletedAt) throw new NotFound('Not found')
 
   const { bytes, type, error } = await profileImageOf(app, person.externalId)
   if (!bytes) {
-    return error?.kind === 'gone' || error?.kind === 'forbidden'
-      ? ctx.json({ message: 'Not found' }, 404)
-      : ctx.json({ message: `The chat server did not answer the picture (${error?.kind ?? 'no answer'})` }, 502)
+    if (error?.kind === 'gone' || error?.kind === 'forbidden') throw new NotFound('Not found')
+    throw new BadGateway(`The chat server did not answer the picture (${error?.kind ?? 'no answer'})`)
   }
 
   // A picture changes rarely and the URL carries no version, so an hour is how stale one may draw.

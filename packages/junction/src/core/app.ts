@@ -1259,7 +1259,7 @@ export function createApp(opts: AppOptions = {}): App {
       // The transport announces every throw before errorResponse maps it, so
       // a 404/409/429 a raw route means would log beside a real 500 with a
       // stack. A refusal is the caller's answer; only a 5xx is the app's error.
-      if ((toFrameworkError(err, app).code ?? 500) < 500) return
+      if ((toFrameworkError(err, app).status) < 500) return
       // Through the app's logger, not console: in production the logger is
       // JSON and this was the one thing in the stream that was not, so the
       // errors were the lines a log query could not reach.
@@ -2824,7 +2824,7 @@ export function registerServiceRoutes(app: App): void {
     const service = app.services.get(ctx.route.service)
 
     if (!service)
-      return ctx.json({ name: 'NotFound', message: `Service '${ctx.route.service}' not found`, code: 404 }, 404)
+      return errorResponse(new NotFound(`Service '${ctx.route.service}' not found`), undefined, app)
 
     // The CANONICAL name, not the one in the URL. A service reached through an
     // older spelling of its name (`FJS-570`) must still announce, resolve its

@@ -121,7 +121,17 @@ the workaround*, if echo stays a second road.
   - **Recommend A**: a shipped command that breaks on a missing peer is a broken
     command. Lazy import keeps the read-only path at its current cost.
 - Whether echo stays.
-  - **A** — both, with a view for layout-heavy commands.
-  - **B** — views only, migrated command by command.
-  - No recommendation until a second command is ported. `ps` alone does not
-    say whether the 210ms and the no-script rule are worth it everywhere.
+  - **A** — Both roads. `echo` with `chalk` stays the default, and a view is for
+    the few commands whose output is a table or an aligned block, where `padEnd`
+    per column is most of the body.
+  - **B** — Views only, migrated command by command. One road, but the 210ms
+    render cost lands on every command, and a view is a Mesa file with no
+    script.
+  - **Recommend A** — A moves no command. 167 command files print through `echo`
+    (about 1,290 calls), and only 55 use `padEnd` at all, so B would rewrite
+    three times as many commands as could gain from a table. `README.md` §
+    Printing a line already gives `echo` a styled-line form (one `chalk` tag),
+    which took most of the pain the view was for. This paper asked for a second ported command before
+    recommending; none exists, so this rests on the counts. B stays the reopen
+    path if a second and third ported command show the view clearly shorter
+    and the cost acceptable. Confidence 2.

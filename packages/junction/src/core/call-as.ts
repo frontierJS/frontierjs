@@ -129,7 +129,7 @@ export async function callAs(
     return { ok: true, standing, result }
   } catch (err) {
     const e = toFrameworkError(err, app)
-    return { ok: false, standing, status: e.code, name: e.name, message: e.message, ...(e.data ? { data: e.data } : {}) }
+    return { ok: false, standing, status: e.status, name: e.name, message: e.message, ...(e.data ? { data: e.data } : {}) }
   }
 }
 
@@ -153,7 +153,7 @@ async function standingOf(app: App, req: { as?: string; tenant?: string }): Prom
     }))
   } catch (err) {
     const e = toFrameworkError(err, app)
-    return { status: e.code, message: `as ${who}: ${e.message}` }
+    return { status: e.status, message: `as ${who}: ${e.message}` }
   }
   if (!found.model)
     return { status: 400, message: `as ${who}: the schema marks no @@auth model and has no User. Name one: Customer:${who}` }
@@ -225,7 +225,7 @@ export async function readable(app: App, tenant?: string): Promise<{ models: str
     return { models: await app.runAs(null, tenant ? { tenant } : {}, () => app.withDb(async (db: unknown) => namesOf(db))) }
   } catch (err) {
     const e = toFrameworkError(err, app)
-    return { status: e.code, message: e.message }
+    return { status: e.status, message: e.message }
   }
 }
 
@@ -248,6 +248,6 @@ export async function rowsAs(app: App, req: RowsRequest): Promise<RowsOutcome> {
     }))
   } catch (err) {
     const e = toFrameworkError(err, app)
-    return { ok: false, standing, status: e.code, name: e.name, message: e.message }
+    return { ok: false, standing, status: e.status, name: e.name, message: e.message }
   }
 }

@@ -64,7 +64,7 @@ export function liveRecord(view) {
       get value()  { return value() },
       /** The first read has FINISHED, whatever it found. Tracked. */
       get loaded() { return loaded() },
-      /** `{ status, code }` of the read that failed, or `null`. Tracked. */
+      /** `{ status, kind }` of the read that failed, or `null`. Tracked. */
       get error() { return failure(), view.error() },
       // A read that succeeds over an unchanged row moves no entry, so nothing
       // emits and a cleared failure would otherwise stay on screen.

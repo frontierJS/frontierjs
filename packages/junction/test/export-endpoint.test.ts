@@ -193,7 +193,7 @@ describe('an extract is taken as the caller, or not at all', () => {
 
       const undeclared = await get(port, '/exports/Secret', 'tok-staff')
       expect(undeclared.status).toBe(404)
-      expect((await undeclared.json() as any).datasets.sort()).toEqual(['Ledger', 'Order', 'Report'])
+      expect((await undeclared.json() as any).data.datasets.sort()).toEqual(['Ledger', 'Order', 'Report'])
     } finally { await app.stop() }
   })
 })
@@ -349,7 +349,7 @@ describe('a caller resumes on the column the schema named', () => {
     try {
       const res = await get(port, '/exports/Ledger?since=2020-01-01', 'tok-staff')
       expect(res.status).toBe(400)
-      expect((await res.json() as any).error).toContain('no @@export(since:)')
+      expect((await res.json() as any).detail).toContain('no @@export(since:)')
     } finally { await app.stop() }
   })
 })

@@ -720,7 +720,7 @@ describe('the host row on /hub/security/', () => {
     expect(health.breakdown.rows.map((r: any) => r.group)).toEqual(['apps', 'kernel'])
 
     // A workspace owner reaches the row through `latest`, never the hub's view.
-    expect((await env.as(owner).service('hub').call('hostPosture', undefined, {}).catch((e: any) => e)).code ?? 404).toBe(403)
+    expect((await env.as(owner).service('hub').call('hostPosture', undefined, {}).catch((e: any) => e)).status ?? 404).toBe(403)
     await sys.hubConfig.update({ where: { id: 'hub' }, data: { appId: null } })
     ;({ machine, KEY } = drifted)
   })

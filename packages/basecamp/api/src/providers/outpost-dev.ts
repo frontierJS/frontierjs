@@ -168,7 +168,7 @@ async function enroll(): Promise<Machine> {
     body:    JSON.stringify({ token: issued.token, cert: tls.cert, publicKey: keys.publicKey }),
   })
   const exchanged: any = await res.json().catch(() => null)
-  if (!res.ok) fail(`the enrollment was refused: ${exchanged?.message ?? `HTTP ${res.status}`}`)
+  if (!res.ok) fail(`the enrollment was refused: ${exchanged?.detail ?? `HTTP ${res.status}`}`)
 
   const machine = { api: API, workspaceId: workspace.id, serverId: server.id,
                     signingKey: keys.privateKey, hubKey: exchanged.hubKey, cert: tls.cert }

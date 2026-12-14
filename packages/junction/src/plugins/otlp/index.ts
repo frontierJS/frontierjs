@@ -153,7 +153,7 @@ export function otlp(opts: OtlpOptions) {
         ['junction.service',   e.service],
         ['junction.method',    e.method],
         ['junction.transport', e.transport],
-        ['junction.error.code', e.error?.code],
+        ['junction.error.status', e.error?.status],
       ]),
       ...(e.status === 'error' ? { status: { code: STATUS_ERROR, message: e.error?.message } } : {}),
     }

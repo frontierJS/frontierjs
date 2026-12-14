@@ -118,7 +118,7 @@ describe('a streaming method over the socket', () => {
     let failure: any
     try { for await (const f of overSocket.service('ticks').invoke('refused')) frames.push(f) }
     catch (err) { failure = err }
-    expect(failure?.code).toBe(403)
+    expect(failure?.status).toBe(403)
     expect(frames).toEqual([])
     expect(refusedStarted).toBe(false)
   })

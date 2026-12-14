@@ -185,7 +185,7 @@ describe('a key that names nothing is refused', () => {
     await expect(call(app, 'start', null, { ...start, property: { zip: '1', city: 'c', turfSqft: 9 } }))
       .rejects.toThrow(/property\.turfSqft: is not a field of type Address/)
     await expect(call(app, 'start', null, { ...start, stops: [{ zip: '1', city: 'c' }, { zip: '2', city: 'c', x: 1 }] }))
-      .rejects.toThrow(/stops\[1\]\.x: is not a field of type Address/)
+      .rejects.toThrow(/stops\.1\.x: is not a field of type Address/)
   })
 
   test('a dotted key is graded against the nested type it reaches into', async () => {
@@ -353,9 +353,9 @@ describe('@scoped / @edge — the namespace is the field the client sends', () =
   test('a write of the namespace with no viewer is a 401, not a 500 (FJS-3641)', async () => {
     const { app } = await edgeApp()
     const note = await app.service('notes').call('create', null, { body: 'x' } as never) as { id: number }
-    const err = await call2(app, note.id, { mine: { readAt: '2026-01-01T00:00:00.000Z' } }, undefined).catch((e: unknown) => e) as { code?: number }
+    const err = await call2(app, note.id, { mine: { readAt: '2026-01-01T00:00:00.000Z' } }, undefined).catch((e: unknown) => e) as { status?: number }
     expect(err).toBeInstanceOf(Error)
-    expect(err.code).toBe(401)
+    expect(err.status).toBe(401)
   })
 
   const call2 = (app: any, id: number, data: unknown, as: unknown) =>

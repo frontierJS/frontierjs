@@ -235,10 +235,10 @@ export interface ParsedQuery {
  */
 function refuseRecursive(recursive: unknown, beside: string, ctx: ServiceContext): void {
   if (recursiveOf(recursive) === undefined) return
-  throw new BadRequest(
+  throw fieldError(
+    [{ parameter: '$recursive', message: `does not combine with ${beside}` }],
     `$recursive does not combine with ${beside}${ctx.method === 'find' ? '' : ` on ${ctx.service}.${ctx.method}`}: ` +
     `only a list read walks a tree. Read the length of the tree read, or page the flat result.`,
-    { directives: ['$recursive'], beside }
   )
 }
 
@@ -252,11 +252,11 @@ function recursiveOf(v: unknown): ParsedQuery['recursive'] {
   if (v === undefined || v === null || v === false || v === 'false' || v === 0 || v === '0') return undefined
   if (v === true || v === 'true' || v === 1 || v === '1' || v === '') return true
   if (typeof v === 'object' && !Array.isArray(v)) return v as ParsedQuery['recursive']
-  throw new BadRequest(
+  throw Object.assign(fieldError(
+    [{ parameter: '$recursive', message: 'is true, or a structure' }],
     `$recursive is true, or a structure: $recursive[direction]=ancestors, $recursive[maxDepth]=3 ` +
     `(also nested, via). Got ${JSON.stringify(v)}.`,
-    { directives: ['$recursive'], value: v }
-  )
+  ), { extra: { value: v } })
 }
 
 const WHERE_COMBINATORS = new Set<string>(COMBINATORS)
@@ -285,10 +285,10 @@ export function parseListQuery(
   const stray = Object.keys(query).filter(k => k.startsWith('$') && !WHERE_COMBINATORS.has(k))
   if (stray.length) {
     const named = stray.map(k => `'${k}'`).join(', ')
-    throw new BadRequest(
+    throw fieldError(
+      stray.map(k => ({ parameter: k, message: `'${k}' is not a filter` })),
       `${named} reached the query builder as a filter. A $ key is transport syntax the bridge ` +
       `parses into ctx.directives (Invariant 10) — a hook or in-process caller sets ctx.directives, never a $ key on ctx.query.`,
-      stray.map(k => ({ field: k, message: `'${k}' is not a filter` })),
     )
   }
 
@@ -481,10 +481,10 @@ function translateOps(ops: Record<string, unknown>): Record<string, unknown> {
     }
     // Put on ctx.query after the claims hook resolved it, or by a service with
     // no Data boundary: Litestone would call it an unknown operator.
-    if (op === CALLER_TOKEN) throw new BadRequest(
+    if (op === CALLER_TOKEN) throw fieldError(
+      [{ parameter: CALLER_TOKEN, message: 'unresolved caller token' }],
       `${CALLER_TOKEN} reached the query builder unresolved. It is replaced from the caller's claims when the ` +
       `call is scoped to them; a hook that adds a filter after that sets the value.`,
-      [{ field: CALLER_TOKEN, message: 'unresolved caller token' }],
     )
     const litestoneOp = OPS[op]
     if (!litestoneOp) { result[op] = val; continue }
@@ -516,9 +516,9 @@ type PopulateParam = string | string[]
 function withCounts(tree: IncludeTree | undefined, raw: QueryDirectives['count']): IncludeTree | undefined {
   if (raw == null) return tree
   const counts = parseDirectives({ $count: raw }).count as Record<string, true | { where: Record<string, unknown> }> | undefined
-  if (!counts) throw new BadRequest(
+  if (!counts) throw fieldError(
+    [{ parameter: '$count', message: 'not a relation count' }],
     `'$count' takes relation names ('surveys,notes') or { relation: true | { where } }.`,
-    [{ field: '$count', message: 'not a relation count' }],
   )
   const select = Object.fromEntries(Object.entries(counts).map(([rel, spec]) =>
     [rel, spec === true ? true : { where: parseWhere(spec.where) }]))
@@ -2286,7 +2286,7 @@ export function checkUnknownKeys(
   if (bad.length) tellAuthor(ctx, what, escape)
   throw fieldError([
     ...bad.map(field => ({
-      field,
+      path:    [field],
       message: `is not a field of ${what}.`,
     })),
     // The strip is for a column a client echoes back from a read. A @guarded
@@ -2296,7 +2296,7 @@ export function checkUnknownKeys(
     // "leave it out" sends it to drop a value it was right to supply. The
     // client's schema has no such key until validation is over.
     ...locked.map(field => ({
-      field,
+      path:    [field],
       message: ctx.system?.has(field)
         ? `is @guarded on ${what}, a system-context column the client schema omits, so a before hook cannot add it. Add it in a \`validated:\` hook, which runs after this check.`
         : `is @guarded on ${what}, a system-context column no caller writes. Leave it out of the payload.`,
@@ -2307,10 +2307,11 @@ export function checkUnknownKeys(
 /** A create body missing a required column, said to the author with the way out. */
 function tellMissing(ctx: ServiceContext, row: unknown, err: unknown, what: string): void {
   const src    = row && typeof row === 'object' && !Array.isArray(row) ? row as Record<string, unknown> : null
-  const errors = (err as { data?: unknown })?.data
+  const errors = (err as { errors?: unknown })?.errors
   if (!src || !Array.isArray(errors)) return
   const missing = errors
-    .map(e => (e as { field?: unknown })?.field)
+    .map(e => (e as { path?: unknown[] })?.path)
+    .map(p => Array.isArray(p) && p.length === 1 ? p[0] : null)
     .filter((f): f is string => typeof f === 'string' && src[f] == null)
   if (!missing.length) return
   tellAuthor(ctx, what,
@@ -2638,45 +2639,46 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 
 /**
  * Every key below the top level of `row` that its nested type does not
- * declare, as the path a field error names — `property.turfSqft`,
- * `stops[1].x`. A top-level key is checkUnknownKeys' to answer, except a
- * dotted one, which is followed into the type it names.
+ * declare, as the path a field error names: `['property', 'turfSqft']`,
+ * `['stops', 1, 'x']`. A top-level key is checkUnknownKeys' to answer, except
+ * a dotted one, which is followed into the type it names and reported as the
+ * member the body holds.
  */
 function undeclaredNestedKeys(
   row:  unknown,
   top:  ClosedTypeDef | undefined,
   defs: LitestoneJsonSchema['$defs'],
-): { field: string; type: string }[] {
-  const out: { field: string; type: string }[] = []
+): { path: (string | number)[]; type: string }[] {
+  const out: { path: (string | number)[]; type: string }[] = []
   if (!isPlainObject(row) || !top) return out
 
-  const walk = (value: unknown, prop: LiJsonProp | undefined, path: string): void => {
+  const walk = (value: unknown, prop: LiJsonProp | undefined, path: (string | number)[]): void => {
     const held = closedTypeOf(prop, defs)
     if (!held) return
     if (held.list) {
-      if (Array.isArray(value)) value.forEach((v, i) => inside(v, held.name, held.def, `${path}[${i}]`))
+      if (Array.isArray(value)) value.forEach((v, i) => inside(v, held.name, held.def, [...path, i]))
     } else {
       inside(value, held.name, held.def, path)
     }
   }
-  const inside = (value: unknown, name: string, def: ClosedTypeDef, path: string): void => {
+  const inside = (value: unknown, name: string, def: ClosedTypeDef, path: (string | number)[]): void => {
     if (!isPlainObject(value)) return
     for (const [key, v] of Object.entries(value)) {
       const prop = def.properties?.[key]
-      if (!prop) out.push({ field: `${path}.${key}`, type: name })
-      else walk(v, prop, `${path}.${key}`)
+      if (!prop) out.push({ path: [...path, key], type: name })
+      else walk(v, prop, [...path, key])
     }
   }
 
   for (const [key, v] of Object.entries(row)) {
-    if (!key.includes('.')) { walk(v, top.properties?.[key], key); continue }
+    if (!key.includes('.')) { walk(v, top.properties?.[key], [key]); continue }
     const segs = key.split('.')
     let def  = top
     let name = ''
     for (let i = 0; i < segs.length; i++) {
       const prop = def.properties?.[segs[i]]
       if (!prop) {
-        if (i > 0) out.push({ field: segs.slice(0, i + 1).join('.'), type: name })
+        if (i > 0) out.push({ path: [key], type: name })
         break
       }
       const held = i < segs.length - 1 ? closedTypeOf(prop, defs) : null
@@ -2748,8 +2750,8 @@ export function validateInput(defsKey: string, serviceName: string, method: stri
         for (const type of new Set(nested.map(n => n.type))) {
           tellAuthor(ctx, `type ${type}`, `Add it to \`type ${type}\` in db/schema.lite if this method should accept it.`)
         }
-        throw fieldError(nested.map(({ field, type }) => ({
-          field,
+        throw fieldError(nested.map(({ path, type }) => ({
+          path,
           message: `is not a field of type ${type}.`,
         })))
       }
@@ -3160,9 +3162,9 @@ export function autoFilter(accessorOpt: string | undefined) {
     // throwing it away and re-deriving a worse one.
     const explained = problems.filter(p => p.reason && p.reason !== 'unknown')
     if (explained.length) {
-      throw new BadRequest(
+      throw fieldError(
+        explained.map(p => ({ parameter: where(p), message: named(p) })),
         explained.map(p => `${where(p)}: ${named(p)}`).join(' · '),
-        explained.map(p => ({ field: where(p), message: named(p) })),
       )
     }
 
@@ -3171,11 +3173,11 @@ export function autoFilter(accessorOpt: string | undefined) {
     const first = problems[0]
     const on    = first.model && first.model !== accessor ? first.model : accessor
     const valid = first.allowed.join(', ')
-    throw new BadRequest(
+    throw fieldError(
+      problems.map(p => ({ parameter: where(p), message: `Unknown filter key '${where(p)}'` })),
       `Unknown filter ${problems.length > 1 ? 'keys' : 'key'} ${detail}. ` +
       `Filterable fields on ${on}: ${valid}. ` +
       `Paging and sorting are directives, not filters — use $limit, $offset, $orderBy, $select.`,
-      problems.map(p => ({ field: where(p), message: `Unknown filter key '${where(p)}'` })),
     )
   }
 }
@@ -3227,11 +3229,11 @@ export function watchFilterReads(ctx: ServiceContext): (() => void) | undefined 
     const keys  = [...pending]
     const named = keys.map(k => `'${k}'`).join(', ')
     const verb  = `${ctx.service}.${ctx.method}`
-    throw new BadRequest(
+    throw fieldError(
+      keys.map(k => ({ parameter: k, message: `${verb} does not filter on '${k}'` })),
       `${verb} does not filter on ${named} — ${keys.length > 1 ? 'each is a column' : 'it is a column'} ` +
       `on ${admitted.model}, but the method never read ${keys.length > 1 ? 'them' : 'it'} off the query, ` +
       `so every row would have matched. A hand-written ${ctx.method} spreads parseWhere($.query) into its where.`,
-      keys.map(k => ({ field: k, message: `${verb} does not filter on '${k}'` })),
     )
   }
 }
@@ -3364,10 +3366,10 @@ export function autoSort(accessorOpt: string | undefined) {
     const detail = problems.map(p =>
       `'${p.key}'${UNSORTABLE[p.reason] ?? ''}` +
       `${p.suggestion ? ` — did you mean '${p.suggestion}'?` : ''}`).join(', ')
-    throw new BadRequest(
+    throw fieldError(
+      problems.map(p => ({ parameter: '$orderBy', message: p.message })),
       `Unknown or unsortable $orderBy ${problems.length > 1 ? 'keys' : 'key'} ${detail}. ` +
       `Sortable fields on ${accessor}: ${problems[0].sortable.join(', ')}.`,
-      problems.map(p => ({ field: p.key, message: p.message })),
     )
   }
 }
@@ -3632,14 +3634,14 @@ export function isCrudGatedMethod(method: string): boolean {
  * only sees what is NOT already a FrameworkError, and an app that answers with
  * a ROLE has to read `required` and `got` to find one. Matched by name, as
  * litestone's is: junction cannot import the class (optional peer), and
- * `BY_NAME` turns it into a 403 when no mapper claims it. `code` is the 403 a
- * `Forbidden` carried, because an in-process caller never meets the bridge and
- * reads the status off the thrown value.
+ * `BY_NAME` turns it into a 403 when no mapper claims it. `status` is stated
+ * because an in-process caller never meets the bridge and reads it off the
+ * thrown value.
  */
 function methodRefusal(service: string, method: string, required: number, got: number): Error {
   const err = new Error(`'${service}.${method}' requires level ${required}, caller has level ${got}`) as Error & Record<string, unknown>
   err.name      = 'AccessDeniedError'
-  err.code      = 403
+  err.status    = 403
   err.model     = service
   err.operation = method
   err.required  = required
@@ -4346,19 +4348,19 @@ function resolveCallerFilter(ctx: ServiceContext): void {
   const claims = ctx.user ? toDataPrincipal(ctx.user) as Record<string, unknown> : heldClaims(ctx)
   const out = resolveCallerTokens({ query, where: body?.where, count }, claims)
   if (!out.found) return
-  if (out.malformed.length) throw new BadRequest(
+  if (out.malformed.length) throw fieldError(
+    out.malformed.map(v => ({ parameter: CALLER_TOKEN, message: `not one claim name: ${v}` })),
     `${CALLER_TOKEN} names one claim: { ${CALLER_TOKEN}: 'employeeId' }, or ${CALLER_TOKEN}=employeeId on the wire. ` +
     `Got ${out.malformed.join(', ')}.`,
-    out.malformed.map(v => ({ field: CALLER_TOKEN, message: `not one claim name: ${v}` })),
   )
-  if (!ctx.user && !Object.keys(claims).length) throw new BadRequest(
+  if (!ctx.user && !Object.keys(claims).length) throw fieldError(
+    [{ parameter: CALLER_TOKEN, message: 'no caller to name' }],
     `A filter names the caller with ${CALLER_TOKEN}, and this request has no principal.`,
-    [{ field: CALLER_TOKEN, message: 'no caller to name' }],
   )
-  if (out.unknown.length) throw new BadRequest(
+  if (out.unknown.length) throw fieldError(
+    out.unknown.map(n => ({ parameter: CALLER_TOKEN, message: `'${n}' is not a claim this caller holds` })),
     `${out.unknown.map(n => `'${n}'`).join(', ')}: the caller holds no such claim, so ${CALLER_TOKEN} has no value ` +
     `to stand for. A claim with no value (no row behind 'claim … from') is refused rather than matched against NULL.`,
-    out.unknown.map(n => ({ field: CALLER_TOKEN, message: `'${n}' is not a claim this caller holds` })),
   )
   const resolved = out.query as { query?: Record<string, unknown>; where?: unknown; count?: QueryDirectives['count'] }
   if (query) ctx.query = resolved.query!

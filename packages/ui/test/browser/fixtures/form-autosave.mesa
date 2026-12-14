@@ -31,8 +31,10 @@
     calls = [...calls, kind]
     if (failNext) {
       failNext = false
-      const err = new Error('Request failed')
-      err.data = { data: [{ field: 'reference', message: 'That reference is taken' }] }
+      const err = Object.assign(new Error('Request failed'), {
+        status: 400, kind: 'invalid_request', retryable: false,
+        errors: [{ pointer: '/reference', detail: 'That reference is taken' }],
+      })
       return Promise.reject(err)
     }
     // What a real patch answers: the row, at the revision this write minted.

@@ -214,7 +214,7 @@ async function tryMint(fields) {
   // Cleaned up on the way out: an accepted one is a row this drive made, and
   // `code` is @unique, so leaving it makes the next run's mint collide.
   if (r.ok && body?.id) await asStaff(`/discounts/${body.id}`, { method: 'DELETE' })
-  return { status: r.status, message: (body?.data ?? [])[0]?.message ?? body?.message ?? null }
+  return { status: r.status, message: (body?.errors ?? [])[0]?.detail ?? body?.detail ?? null }
 }
 
 const overHundred = await tryMint({ value: scaled(150) })
@@ -445,7 +445,7 @@ check('choosing nothing is a choice',     undecided.shippingLabel, null)
 
 const refused = await on(plain, 'setShipping', { shippingMethodId: 999999 })
 check('a method the shop does not offer is refused by name',
-      /no longer available/.test(refused.message ?? ''), true)
+      /no longer available/.test(refused.detail ?? ''), true)
 
 // ─── Codes, and the four ways one is worth nothing ────────────────────────
 
@@ -463,18 +463,18 @@ await on(plain, 'setShipping', { shippingMethodId: STANDARD.id })
 
 const nosuch = await on(plain, 'applyDiscount', { code: 'NOSUCHCODE' })
 check('a code the shop never issued',
-      /not one this shop issued/.test(nosuch.message ?? ''), true)
+      /not one this shop issued/.test(nosuch.detail ?? ''), true)
 check('…and it is a 400, not a 404 — the basket is fine, the code is not',
-      nosuch.code, 400)
+      nosuch.status, 400)
 
 check('a code that has ended',
-      /has expired/.test((await on(plain, 'applyDiscount', { code: expired.code })).message ?? ''), true)
+      /has expired/.test((await on(plain, 'applyDiscount', { code: expired.code })).detail ?? ''), true)
 check('a code that has not started',
-      /not valid yet/.test((await on(plain, 'applyDiscount', { code: future.code })).message ?? ''), true)
+      /not valid yet/.test((await on(plain, 'applyDiscount', { code: future.code })).detail ?? ''), true)
 check('a code that was switched off',
-      /no longer available/.test((await on(plain, 'applyDiscount', { code: off.code })).message ?? ''), true)
+      /no longer available/.test((await on(plain, 'applyDiscount', { code: off.code })).detail ?? ''), true)
 check('a code below its minimum spend',
-      /at least/.test((await on(plain, 'applyDiscount', { code: fiver.code })).message ?? ''), true)
+      /at least/.test((await on(plain, 'applyDiscount', { code: fiver.code })).detail ?? ''), true)
 
 // A refused code leaves the basket exactly as it was. Four rejections in a row
 // and the money must not have moved — the alternative is a basket that prices
@@ -541,7 +541,7 @@ const won  = settled.filter(r => r.reference)
 const lost = settled.filter(r => !r.reference)
 check('exactly one of them gets the discount', won.length, 1)
 check('…and the other is refused by name',
-      /maximum number of times/.test(lost[0]?.message ?? ''), true)
+      /maximum number of times/.test(lost[0]?.detail ?? ''), true)
 check('…the winner was charged for it', won[0]?.discountCode, once.code)
 
 const spent = await (await asStaff(`/discounts/${once.id}`)).json()

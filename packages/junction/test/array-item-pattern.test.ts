@@ -17,7 +17,7 @@ describe('pattern on array items', () => {
   test('a non-matching item is a field error naming its index', () => {
     const r = schema().validate({ colors: ['#aabbcc', 'red'] })
     expect(r.valid).toBe(false)
-    expect(r.errors[0].field).toBe('colors[1]')
+    expect(r.errors[0].path).toEqual(['colors', 1])
   })
 
   test('items of items compile too', () => {

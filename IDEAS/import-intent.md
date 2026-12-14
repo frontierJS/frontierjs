@@ -59,20 +59,93 @@ guess changes what the app does, not only what the schema says:
 
 ## Open questions
 
-- **Q1** — Generate by default, or behind a flag on `litestone import`? Owner leans
-  generate; a lean, not a ruling. **Recommend:** generate by default for the
-  annotate-only words (Phase 2), and keep `@@softDelete`, `@hashed` and tenancy
-  report-only as `noted` until Phase 0 measures them. Precedent is
-  `polymorphic-candidate`. A flag adds a convention and records nothing. Rule this
-  after Phase 0.
-- **Q2** — The grade of an inferred attribute in `gaps.json`: a new grade (`inferred`)
-  or `changed`? **Recommend `inferred`** in `src/import/tiers.js`: a generated line
-  graded `changed` or `noted` cannot be told from a stated one in the summary count.
-  Rule before Phase 2.
-- **Q3** — What counts as evidence per pattern: the name alone, or name plus shape
-  (`deleted_at` plus a partial unique on it; `email` plus `@unique`)?
-- **Q4** — Is `@hashed` safe over a column already holding bcrypt digests?
-- **Q5** — Tenancy: generate `@@scope`, or report only?
+- **Q1 — Does `litestone import` generate litestone's words by default, or
+  behind a flag?** Owner leans generate (2026-11-28); a lean, not a ruling.
+  Rule this after Phase 0.
+  - **A** — generate by default for the words that only annotate or validate
+    (Phase 2: `@email`, `@secret`, enums from `CHECK … IN`), and keep
+    `@@softDelete`, `@hashed` and tenancy report-only, graded `noted`, until
+    Phase 0 measures them. Every generated line keeps its `gaps.json` row.
+  - **B** — generate only behind a flag on `litestone import`. Cost: a flag is
+    a convention, and it records nothing the `gaps.json` row does not.
+  - **C** — report only: every pattern graded `noted`, as
+    `polymorphic-candidate` is, and nothing generated. Cost: the `.lite` stays
+    a plain ORM and a poor example, the gap this paper exists for.
+  - **Recommend A** — it is the owner's lean, and it follows
+    `polymorphic-candidate` (`src/import/polymorphic.js`) for exactly the
+    words whose wrong guess changes behavior; a flag adds a convention and
+    records nothing. Confidence 2.
+- **Q2 — What grade does an inferred attribute take in `gaps.json`: a new
+  `inferred` grade, or `changed`?** Rule before Phase 2.
+  - **A** — a new grade, `inferred`, in `src/import/tiers.js`, beside
+    `changed`, `lost` and `noted`.
+  - **B** — `changed`: the output says something the source does not, which is
+    that grade's definition (`tiers.js:16`). Cost: `--strict` fails on
+    `changed` alone (`tiers.js:23`), so every import that generates a word
+    fails it.
+  - **C** — `noted`. Cost: a generated line reads as "nothing lost and nothing
+    changed", which it is not.
+  - **Recommend A** — a generated line graded `changed` or `noted` cannot be
+    told from a stated one in the summary count, and `--strict` keeps meaning
+    what it means now. Confidence 2.
+- **Q3 — What counts as evidence for a pattern: the name alone, or the name
+  plus a shape the source states (`deleted_at` plus a partial unique on it;
+  `email` plus `@unique`)?**
+  - **A** — the name alone, as the table above counts.
+  - **B** — the name plus a shape the source states, per pattern: `deleted_at`
+    a nullable timestamp with a partial unique or index `WHERE deleted_at IS
+    NULL`; `email` a `String`; an enum a `CHECK (status IN (…))`. A name with
+    no shape is reported `noted` as a candidate and generates nothing.
+  - **C** — B, with Phase 0's measured false-positive rate setting a bar each
+    pattern must clear before it generates. Cost: a number to keep current per
+    pattern as the corpus grows.
+  - **Recommend B** — it is how `polymorphic.js` already reads: a `*Type`
+    name counts only paired with an id column holding no foreign key
+    (`polymorphic.js:39`, `:87`), and the paper's one strong case is a shape,
+    Mastodon's 43 partial uniques. Phase 0 still measures B; C is the reopen
+    path if it shows a shape is not enough. Confidence 2.
+- **Q4 — What does the importer write for a column already holding bcrypt
+  digests, given `@hashed` is not safe over one?** Probed 2026-12-13 on a
+  temp SQLite file: `@hashed` is a keyed HMAC-SHA256 stored as
+  `v2h.<kid>.<digest>` (`src/core/encryption.js:263`) and recognizes no
+  bcrypt prefix. A row holding `$2b$…` is left as it is by an unrelated update
+  and never read back; a `where` on the plaintext finds no legacy row, so
+  every existing user stops matching at sign-in; and writing the digest itself
+  stores an HMAC of the digest (`src/core/write-data.js:497-520`).
+  `@frontierjs/auth` keeps its own bcrypt (`auth/crypto.ts:14`) in a plain
+  `String` behind `@@gate(8)` (`auth/db/auth.lite:73`).
+  - **A** — never generate `@hashed` on a password digest: report it `noted`,
+    naming the column, the digest prefix and that verification stays in app
+    code, as auth's `Credential.value` does.
+  - **B** — generate `@secret` instead, keeping the digest out of reads and
+    the audit trail while the app keeps verifying with bcrypt. Cost: a change
+    on reads the sign-in code must route around; not measured.
+  - **C** — generate `@hashed` and a `changed` row saying every password must
+    be reset. Cost: every existing user is locked out on the day of the port.
+  - **D** — teach `@hashed` to verify a bcrypt digest. Cost: bcrypt salts each
+    row, so the equality lookup `@hashed` promises cannot exist for one.
+  - **Recommend A** — the probe shows `@hashed` breaks every existing sign-in,
+    and the tree's own password column, auth's, is a plain gated `String`, so
+    the importer has nothing truer to write. Confidence 3.
+- **Q5 — Tenancy: does the importer generate a `tenancy { strategy row }`
+  block, or report the candidate only?** The question first said `@@scope`,
+  which is a named filter (`packages/litestone/docs/spec.snapshot.md:190`);
+  tenancy is the `tenancy { }` block and `@@tenant` (`:370`). The block denies
+  every read on a model carrying the column to a caller without the claim,
+  stamps the column on create, and prepends it to every `@unique` on that
+  model (`docs/multi-tenancy.md:228`, `:405`).
+  - **A** — report only: a `noted` candidate naming the column, the model it
+    references and the models carrying it, with the block a person would
+    write. Nothing is emitted.
+  - **B** — generate the block where one tenant-style column references one
+    model and most models carry it. Cost: every read and every `@unique` on
+    those models changes, the `claim` is a name the source never stated, and
+    a source with both `accountId` and `teamId` must have one picked for it.
+  - **C** — emit the block commented out in the `.lite`. Cost: a new
+    convention, an inactive declaration in generated output.
+  - **Recommend A** — the claim is the one thing the source cannot supply, as
+    this paper says, and `polymorphic.js` refuses to emit an `@@arc` for the
+    same reason: a guess invents integrity the source lacks. Confidence 2.
 
 ## Plan
 

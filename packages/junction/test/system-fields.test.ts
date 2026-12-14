@@ -156,10 +156,11 @@ describe('ctx.system — a hook naming the column it derived', () => {
 
     const res = await request(app).post('/silent').send([{ title: 'b3' }, { title: 'b4' }])
 
-    const body = res.body as { data: unknown[]; errors: unknown[] }
-    expect(body.data).toHaveLength(0)
-    expect(body.errors).toHaveLength(2)
-    expect(JSON.stringify(body.errors)).toMatch(/slug/)
+    // A bulk write that wrote no row is refused whole, and the pairs ride on `data`.
+    expect(res.status).toBe(422)
+    const body = res.body as { data: { errors: unknown[] } }
+    expect(body.data.errors).toHaveLength(2)
+    expect(JSON.stringify(body.data.errors)).toMatch(/slug/)
   })
 
   test('a caller sending the column is STILL refused on the service that names it', async () => {

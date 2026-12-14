@@ -17,7 +17,8 @@
 
 import { verifyRequest } from '@frontierjs/toolbelt/signature'
 import { readChain, readRow, rowBindsChain } from '@frontierjs/toolbelt/frontier'
-import type { TransportContext } from '@frontierjs/junction'
+import { BadRequest, Conflict, Unauthorized, Unavailable } from '@frontierjs/junction'
+import type { FrameworkError, TransportContext } from '@frontierjs/junction'
 
 import type { HavenAuth } from './auth.ts'
 import { isVoice } from './keyless.ts'
@@ -77,6 +78,9 @@ export function loginRoute (db: Db, auth: HavenAuth, opts: LoginOptions = {}) {
 
   type Found = { member: Member } | { refused: string, status: number }
 
+  const refusalOf = (status: number, message: string): FrameworkError =>
+    status === 409 ? new Conflict(message) : status === 503 ? new Unavailable(message) : new Unauthorized(message)
+
   /**
    * A Frontier member: the chain verifies and holds the key that signed, the
    * row is the post's, no older than ROW_AGE (`FJS-D1445`), and names this
@@ -131,7 +135,7 @@ export function loginRoute (db: Db, auth: HavenAuth, opts: LoginOptions = {}) {
   return async (ctx: TransportContext): Promise<Response> => {
     const body = (ctx.body ?? {}) as { publicKey?: unknown, links?: unknown, row?: unknown }
     const publicKey = typeof body.publicKey === 'string' && body.publicKey ? body.publicKey : null
-    if (!publicKey) return ctx.json({ message: 'A login is { publicKey, links, row }, signed with that key.' }, 400)
+    if (!publicKey) throw new BadRequest('A login is { publicKey, links, row }, signed with that key.')
 
     // The key in the body is the key that must have signed it, so a login
     // naming somebody else's key verifies under nothing it holds. No query is
@@ -140,14 +144,14 @@ export function loginRoute (db: Db, auth: HavenAuth, opts: LoginOptions = {}) {
       publicKey, method: ctx.method, path: ctx.path, body: ctx.rawBody ?? '',
       headers: ctx.headers, toleranceSeconds: WINDOW, now: now(), seenNonce: seenNonce(publicKey),
     })
-    if (!verdict.ok) return ctx.json({ message: `The login signature does not verify: ${verdict.reason}.` }, 401)
+    if (!verdict.ok) throw new Unauthorized(`The login signature does not verify: ${verdict.reason}.`)
 
     const agent = body.links === undefined ? agentOf.get(publicKey) : undefined
-    if (body.links === undefined && !agent) return ctx.json({ message: 'This key is in no Frontier chain, and a haven takes only a member\'s machine: run `fli frontier:stake` or `fli frontier:link` on it.' }, 401)
+    if (body.links === undefined && !agent) throw new Unauthorized('This key is in no Frontier chain, and a haven takes only a member\'s machine: run `fli frontier:stake` or `fli frontier:link` on it.')
 
     const sys = db.asSystem()
     const found = agent ? await agentMember(sys, agent) : await chainMember(sys, publicKey, body.links, body.row)
-    if ('refused' in found) return ctx.json({ message: found.refused }, found.status)
+    if ('refused' in found) throw refusalOf(found.status, found.refused)
     const member = found.member
 
     // The standing is the list's, applied on every login so a nick struck from

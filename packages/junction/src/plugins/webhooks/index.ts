@@ -60,7 +60,7 @@ import { assertPublicUrl, gradePublicUrl, pinTo } from '../../core/public-url.ts
 import type { PublicUrlOptions } from '../../core/public-url.ts'
 import { shapeForSubscriber, sayUnowned } from './payload.ts'
 import type { ShapeResult }    from './payload.ts'
-import { isDevelopmentEnv } from '../../core/errors.ts'
+import { isDevelopmentEnv, BadRequest, Forbidden, GeneralError, NotFound, Unauthorized } from '../../core/errors.ts'
 
 // ─── Retry schedule ────────────────────────────────────────────────────────
 // Delays in ms after each failed attempt.
@@ -1024,15 +1024,15 @@ export function webhooks(opts: WebhookOptions): Plugin {
       // subscribe to `*` (`FJS-681`) — measured, 201 with the secret in the
       // body. The level is the app's own ladder, read with the same function
       // the Data boundary grades a caller by.
-      const guard = (ctx: RouteCtx): ReturnType<RouteCtx['json']> | null => {
+      const guard = (ctx: RouteCtx): void => {
         if (ctx.user) {
-          if (sessionGateLevel(ctx.user) >= manageLevel) return null
+          if (sessionGateLevel(ctx.user) >= manageLevel) return
           // 403 rather than 404: the route exists and this caller may not use
           // it, which is a different thing from a route that is not there.
-          return ctx.json({ error: 'Forbidden' }, 403)
+          throw new Forbidden()
         }
-        if (!('auth' in app) && isDevelopmentEnv()) return null                       // dev convenience only
-        return ctx.json({ error: 'Unauthorized' }, 401)
+        if (!('auth' in app) && isDevelopmentEnv()) return                       // dev convenience only
+        throw new Unauthorized()
       }
 
       // The HMAC secret is shown exactly once — in the POST /webhooks
@@ -1043,16 +1043,16 @@ export function webhooks(opts: WebhookOptions): Plugin {
 
       // Registration
       app.get(`/webhooks`, async (ctx) => {
-        const denied = guard(ctx); if (denied) return denied
+        guard(ctx)
         const hooks = await store.list()
         return ctx.json(hooks.map(redact))
       })
 
       app.post(`/webhooks`, async (ctx) => {
-        const denied = guard(ctx); if (denied) return denied
+        guard(ctx)
         const body = ctx.body as { url?: string; events?: string[]; secret?: string }
-        if (!body?.url)           return ctx.json({ error: 'url required' }, 400)
-        if (!body?.events?.length) return ctx.json({ error: 'events required' }, 400)
+        if (!body?.url)           throw new BadRequest('url required')
+        if (!body?.events?.length) throw new BadRequest('events required')
         // Through the manager, which owns the target check AND reads the
         // subscriber off the principal in scope. Registering through the store
         // here instead is how the route came to be the one registration path
@@ -1062,25 +1062,25 @@ export function webhooks(opts: WebhookOptions): Plugin {
       })
 
       app.get(`/webhooks/{id}`, async (ctx) => {
-        const denied = guard(ctx); if (denied) return denied
+        guard(ctx)
         const hook = await store.getRegistration(ctx.route.id)
-        if (!hook) return ctx.json({ error: 'Not found' }, 404)
+        if (!hook) throw new NotFound()
         return ctx.json(redact(hook))
       })
 
       app.delete(`/webhooks/{id}`, async (ctx) => {
-        const denied = guard(ctx); if (denied) return denied
+        guard(ctx)
         const hook = await store.getRegistration(ctx.route.id)
-        if (!hook) return ctx.json({ error: 'Not found' }, 404)
+        if (!hook) throw new NotFound()
         await store.unregister(ctx.route.id)
         return ctx.empty()
       })
 
       // Test ping
       app.post(`/webhooks/{id}/test`, async (ctx) => {
-        const denied = guard(ctx); if (denied) return denied
+        guard(ctx)
         const hook = await store.getRegistration(ctx.route.id)
-        if (!hook) return ctx.json({ error: 'Not found' }, 404)
+        if (!hook) throw new NotFound()
         const delivery = await store.createDelivery(hook.id, 'webhook:test', { test: true, ts: Date.now() })
         const result   = await attemptDelivery(hook, delivery, targets)
         // A test ping is one-shot and never enters the retry pipeline, so a
@@ -1099,7 +1099,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
 
       // Delivery history
       app.get(`/webhook-deliveries`, async (ctx) => {
-        const denied = guard(ctx); if (denied) return denied
+        guard(ctx)
         // A raw route reads the parsed query (`FJS-D125`), so a numeric-looking
         // id arrives as a number and a limit arrives as one already. Both are
         // named rather than assumed: an id is text whatever it looks like.
@@ -1111,17 +1111,17 @@ export function webhooks(opts: WebhookOptions): Plugin {
       })
 
       app.get(`/webhook-deliveries/{id}`, async (ctx) => {
-        const denied = guard(ctx); if (denied) return denied
+        guard(ctx)
         const d = await store.getDelivery(ctx.route.id)
-        if (!d) return ctx.json({ error: 'Not found' }, 404)
+        if (!d) throw new NotFound()
         return ctx.json(d)
       })
 
       // Manual retry
       app.post(`/webhook-deliveries/{id}/retry`, async (ctx) => {
-        const denied = guard(ctx); if (denied) return denied
+        guard(ctx)
         const result = await manager.retry(ctx.route.id)
-        if (!result) return ctx.json({ error: 'Not found' }, 404)
+        if (!result) throw new NotFound()
         return ctx.json(result)
       })
 
@@ -1137,7 +1137,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
         const seen = nonceMemory()
         const refused = (ctx: RouteCtx, reason: string) => {
           app.logger.warn(`[webhooks] ${ctx.path} refused — ${reason}`)
-          return ctx.json({ error: 'not verified' }, 401)
+          throw new Unauthorized('not verified')
         }
 
         app.post(SUBSCRIPTION_PATH, async (ctx) => {
@@ -1185,7 +1185,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
           } catch (err) {
             // The receipt stays unapplied, so the sender's retry gets a clean run.
             app.logger.error(`[webhooks] ${ctx.path} ${ev.event} ${ev.id} failed to apply, the sender will retry — ${(err as Error)?.message ?? String(err)}`)
-            return ctx.json({ error: 'not applied' }, 500)
+            throw new GeneralError('not applied')
           }
           if (outcome !== 'parked') await store.markApplied(sub.id, ev.id, Date.now())
           return ctx.json({ received: true, outcome })

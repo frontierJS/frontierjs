@@ -30,7 +30,7 @@ interface AnswerCase {
 
 const vectors = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'envelope-vectors.json'), 'utf8')) as {
   count: number
-  members: { always: string[], list: string[] }
+  members: { always: string[], list: string[], many: string[] }
   shape: ShapeCase[], wrap: WrapCase[], unwrap: UnwrapCase[], answers: AnswerCase[]
   dataset: { service: string, rows: Record<string, unknown>[], window: { default: number, max: number } }
 }
@@ -76,10 +76,12 @@ describe('the envelope vectors file', () => {
   test('every list body holds the members the file names, and a single none of the paging ones', () => {
     for (const c of vectors.answers) {
       const b = c.body as Record<string, unknown> | null
-      if (!b || typeof b !== 'object' || Array.isArray(b) || !('kind' in b)) continue
+      if (!b || typeof b !== 'object' || Array.isArray(b) || !('kind' in b) || c.status >= 400) continue
       const paging = vectors.members.list.filter((k) => k in b)
       expect([c.id, vectors.members.always.every((k) => k in b)]).toEqual([c.id, true])
-      expect([c.id, paging]).toEqual([c.id, b.kind === 'list' ? vectors.members.list : []])
+      // A write of many pages nothing: its list counts what it wrote.
+      const expected = b.kind !== 'list' ? [] : Array.isArray(c.create?.body) ? vectors.members.many : vectors.members.list
+      expect([c.id, paging]).toEqual([c.id, expected])
     }
   })
 })
@@ -144,7 +146,7 @@ async function standUp(): Promise<Stand> {
     db: db as never,
     config: { port: 0, http: { ...defaultConfig.http, drainTimeout: 250 }, paginate: vectors.dataset.window },
   } as never) as any
-  app.services.register(createService({ name: SERVICE, model: 'Post' } as never))
+  app.services.register(createService({ name: SERVICE, model: 'Post', allowBulk: true } as never))
   app.configure(channels() as never)
   await app.start()
 
@@ -235,7 +237,7 @@ describe('the envelope vectors, answered by a real app', () => {
       try {
         const f = await overSocket(s, c, vectors.answers)
         if (c.status >= 400) {
-          expect([f.type, f.error?.code]).toEqual(['service_error', c.status])
+          expect([f.type, f.error?.status]).toEqual(['service_error', c.status])
           return
         }
         expect([f.type, graded(c.body, f.result)]).toEqual(['service_result', 'agrees'])

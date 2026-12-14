@@ -1,45 +1,148 @@
 // core/errors.ts
-// Named HTTP error classes — throw these anywhere in the stack,
-// the transport layer serializes them correctly automatically.
+// Named HTTP error classes, and the one body a refusal answers with
+// (`FJS-D2536`). Throw a class anywhere in the stack; the transport writes it.
 
 import { redactBy } from '@frontierjs/toolbelt/redact'
+import { FAULTS, faultOf, type FaultKind } from '@frontierjs/toolbelt/fault'
+
+/**
+ * One thing wrong with the request, as code writes it: a place in the body by
+ * `path`, or a query key by `parameter`. Litestone throws the first shape.
+ */
+export type Issue =
+  | { path: readonly (string | number)[], message: string }
+  | { parameter: string, message: string }
+
+/** An `Issue` as the body states it: `path` is an RFC 6901 pointer (`FJS-D2534`). */
+export type ProblemEntry =
+  | { pointer: string, detail: string }
+  | { parameter: string, detail: string }
+
+/** What a refusal answers, as `application/problem+json` (RFC 9457). */
+export interface ProblemBody {
+  type:       string
+  title:      string
+  status:     number
+  detail:     string
+  kind:       FaultKind
+  retryable:  boolean
+  /** The correlation id of the request, where it had one. */
+  instance?:  string
+  errors?:    ProblemEntry[]
+  /** Beside `errors`, for a refused count or an unknown `$` name (`FJS-D2537`). */
+  value?:     unknown
+  max?:       number
+  available?: readonly string[]
+  /** The payload the thrown class declared, whole (`FJS-D2538`). */
+  data?:      unknown
+}
+
+export const PROBLEM_MEDIA_TYPE = 'application/problem+json'
+
+// RFC 9110's phrases. A status with none is titled by its class, since a
+// title a client cannot look up says less than `Client Error`.
+const TITLES: Record<number, string> = {
+  400: 'Bad Request',           401: 'Unauthorized',          402: 'Payment Required',
+  403: 'Forbidden',             404: 'Not Found',             405: 'Method Not Allowed',
+  406: 'Not Acceptable',        408: 'Request Timeout',       409: 'Conflict',
+  410: 'Gone',                  411: 'Length Required',       412: 'Precondition Failed',
+  413: 'Content Too Large',     414: 'URI Too Long',          415: 'Unsupported Media Type',
+  416: 'Range Not Satisfiable', 417: 'Expectation Failed',    421: 'Misdirected Request',
+  422: 'Unprocessable Content', 423: 'Locked',                424: 'Failed Dependency',
+  425: 'Too Early',             426: 'Upgrade Required',      428: 'Precondition Required',
+  429: 'Too Many Requests',     431: 'Request Header Fields Too Large',
+  451: 'Unavailable For Legal Reasons',
+  500: 'Internal Server Error', 501: 'Not Implemented',       502: 'Bad Gateway',
+  503: 'Service Unavailable',   504: 'Gateway Timeout',
+}
+
+/** The `title` of a status. */
+export function titleOf(status: number): string {
+  return TITLES[status] ?? (status >= 500 ? 'Server Error' : 'Client Error')
+}
+
+const KIND_BY_STATUS: Record<number, FaultKind> = {
+  400: 'invalid_request', 401: 'unauthenticated', 402: 'refused',         403: 'forbidden',
+  404: 'not_found',       405: 'not_implemented', 408: 'timeout',         410: 'not_found',
+  422: 'invalid_request', 429: 'rate_limited',    500: 'internal',        501: 'not_implemented',
+  502: 'server_error',    503: 'unavailable',     504: 'timeout',
+}
+
+/**
+ * The kind a status says when the thrower named none. A 409 is the one status
+ * that cannot answer alone: retryable is a race, and anything else a refusal.
+ * A taken unique value is `duplicate` only where its thrower says so.
+ */
+export function kindOf(status: number, retryable?: boolean): FaultKind {
+  if (status === 409) return retryable === true ? 'contended' : 'refused'
+  return KIND_BY_STATUS[status] ?? (status >= 500 ? 'internal' : 'invalid_request')
+}
+
+/** A path as an RFC 6901 pointer. The empty path is the whole payload. */
+export function pointerOf(path: readonly (string | number)[]): string {
+  return path.map((seg) => '/' + String(seg).replace(/~/g, '~0').replace(/\//g, '~1')).join('')
+}
+
+function isIssue(v: unknown): v is Issue {
+  if (v == null || typeof v !== 'object') return false
+  const e = v as { path?: unknown, parameter?: unknown, message?: unknown }
+  if (typeof e.message !== 'string') return false
+  return typeof e.parameter === 'string'
+    || (Array.isArray(e.path) && e.path.every((s) => typeof s === 'string' || typeof s === 'number'))
+}
+
+function entryOf(issue: Issue): ProblemEntry {
+  return 'parameter' in issue
+    ? { parameter: issue.parameter, detail: issue.message }
+    : { pointer: pointerOf(issue.path), detail: issue.message }
+}
 
 export class FrameworkError extends Error {
-  code:  number
-  data:  unknown
-  cause: unknown
+  status: number
+  /** The payload this refusal declares for its caller, answered as `data`. */
+  data:   unknown
+  cause:  unknown
+  /** Everything wrong with the request, by place. Answered as `errors`. */
+  errors: Issue[] = []
+  /** Named by the thrower, or read from the status when it names none. */
+  kind?:  FaultKind
   /**
-   * Whether repeating the request could succeed. Adopted from the originating
-   * error when it declares one — litestone's `VersionConflictError` and
-   * `TransitionConflictError` both do.
-   *
-   * It is on the wire because the status alone cannot carry it: a 409 that is
-   * retryable means *the row moved under you, re-read and re-apply*, and a 409
-   * that is not means *what you asked for is not a legal move*. A client that
-   * cannot tell them apart has to phrase both as the weaker of the two.
+   * Whether repeating the request could succeed. A status cannot carry it: a
+   * 409 that is retryable means the row moved, re-read and re-apply, and one
+   * that is not means the move is not legal.
    */
   retryable?: boolean
+  /** Members a refused count or an unknown `$` name states beside `errors`. */
+  extra?: { value?: unknown, max?: number, available?: readonly string[] }
+  /** Set at the boundary: the correlation id the caller quotes in a report. */
+  instance?: string
 
   constructor(message: string, data?: unknown, cause?: unknown) {
     super(message)
-    this.name  = this.constructor.name
-    this.code  = 500
-    this.data  = data  ?? null
-    this.cause = cause ?? null
+    this.name   = this.constructor.name
+    this.status = 500
+    this.data   = data  ?? null
+    this.cause  = cause ?? null
   }
 
-  toJSON() {
+  toJSON(): ProblemBody {
+    const kind = this.kind ?? kindOf(this.status, this.retryable)
     return {
-      name:    this.name,
-      message: this.message,
-      code:    this.code,
-      data:    this.data,
-      ...(typeof this.retryable === 'boolean' ? { retryable: this.retryable } : {})
+      type:      'about:blank',
+      title:     titleOf(this.status),
+      status:    this.status,
+      detail:    this.message,
+      kind,
+      retryable: typeof this.retryable === 'boolean' ? this.retryable : FAULTS[kind].retryable,
+      ...(this.instance      ? { instance: this.instance } : {}),
+      ...(this.errors.length ? { errors: this.errors.map(entryOf) } : {}),
+      ...(this.extra ?? {}),
+      ...(this.data != null  ? { data: this.data } : {}),
     }
   }
 }
 
-export class BadRequest       extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Bad Request',                d, c); this.code = 400 } }
+export class BadRequest       extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Bad Request',                d, c); this.status = 400 } }
 /**
  * A 401. `challenge` is the auth-params of the `WWW-Authenticate` every 401
  * carries (RFC 9110 § 11.6.1): an MCP client starts a sign-in only from
@@ -53,23 +156,34 @@ export class Unauthorized extends FrameworkError {
   scheme: string = 'Bearer'
   constructor(m?: string, d?: unknown, c?: unknown, challenge?: Record<string, string>) {
     super(m ?? 'Unauthorized', d, c)
-    this.code = 401
+    this.status = 401
     if (challenge) this.challenge = Object.freeze(checkedChallenge(challenge))
   }
 }
-export class PaymentRequired  extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Payment Required',           d, c); this.code = 402 } }
-export class Forbidden        extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Forbidden',                  d, c); this.code = 403 } }
-export class NotFound         extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Not Found',                  d, c); this.code = 404 } }
-export class MethodNotAllowed extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Method Not Allowed',         d, c); this.code = 405 } }
-export class Conflict         extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Conflict',                   d, c); this.code = 409 } }
-export class Gone             extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Gone',                       d, c); this.code = 410 } }
-export class Unprocessable    extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Unprocessable Entity',       d, c); this.code = 422 } }
-export class TooManyRequests  extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Too Many Requests',          d, c); this.code = 429 } }
-export class GeneralError     extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Internal Server Error',      d, c); this.code = 500 } }
-export class NotImplemented   extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Not Implemented',            d, c); this.code = 501 } }
-export class BadGateway       extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Bad Gateway',                d, c); this.code = 502 } }
-export class Unavailable      extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Service Unavailable',        d, c); this.code = 503 } }
-export class Timeout          extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Gateway Timeout',            d, c); this.code = 504 } }
+export class PaymentRequired  extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Payment Required',           d, c); this.status = 402 } }
+export class Forbidden        extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Forbidden',                  d, c); this.status = 403 } }
+export class NotFound         extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Not Found',                  d, c); this.status = 404 } }
+/**
+ * A 405. `allow` is the `Allow` header RFC 9110 § 15.5.6 requires: the verbs
+ * the target does take. Header-only, as `Unauthorized`'s `challenge` is.
+ */
+export class MethodNotAllowed extends FrameworkError {
+  allow?: readonly string[]
+  constructor(m?: string, d?: unknown, c?: unknown, allow?: readonly string[]) {
+    super(m ?? 'Method Not Allowed', d, c)
+    this.status = 405
+    if (allow?.length) this.allow = Object.freeze([...allow])
+  }
+}
+export class Conflict         extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Conflict',                   d, c); this.status = 409 } }
+export class Gone             extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Gone',                       d, c); this.status = 410 } }
+export class Unprocessable    extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Unprocessable Content',       d, c); this.status = 422 } }
+export class TooManyRequests  extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Too Many Requests',          d, c); this.status = 429 } }
+export class GeneralError     extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Internal Server Error',      d, c); this.status = 500 } }
+export class NotImplemented   extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Not Implemented',            d, c); this.status = 501 } }
+export class BadGateway       extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Bad Gateway',                d, c); this.status = 502 } }
+export class Unavailable      extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Service Unavailable',        d, c); this.status = 503 } }
+export class Timeout          extends FrameworkError { constructor(m?: string, d?: unknown, c?: unknown) { super(m ?? 'Gateway Timeout',            d, c); this.status = 504 } }
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
@@ -124,7 +238,7 @@ export function refusedCredential(authorization: string | undefined, host: strin
 //
 //   1. instanceof FrameworkError        — already precise, use it
 //   2. an app's declared ErrorMapper     — for errors you cannot modify
-//   3. a numeric HTTP status on the error — status / statusCode / code
+//   3. a numeric HTTP status on the error — status / statusCode
 //   4. err.name matching an error class — 'NotFound', 'ValidationError', …
 //   5. otherwise GeneralError (500)
 //
@@ -157,17 +271,13 @@ const BY_NAME: Record<string, new (m?: string) => FrameworkError> = {
 /**
  * A numeric HTTP status carried on the error, or null.
  *
- * Only integers in 400–599 count, and only from `status` / `statusCode` /
- * `code`. Restricting to that band keeps non-HTTP codes out: bun:sqlite throws
- * `code: 'SQLITE_CONSTRAINT_DATATYPE'` and Node throws `code: 'ENOENT'` —
- * strings, ignored — while `errno` is never consulted at all.
- *
- * `code` is included because it is FrameworkError's own field name for status,
- * so it is the convention already in use here.
+ * Only integers in 400–599 count, and only from `status` / `statusCode`.
+ * `code` is not read: bun:sqlite throws `code: 'SQLITE_CONSTRAINT_DATATYPE'`,
+ * Node throws `code: 'ENOENT'`, and a vendor's numeric `code` is its own.
  */
 function httpStatusOf(err: Error): number | null {
-  const e = err as Error & { status?: unknown; statusCode?: unknown; code?: unknown }
-  for (const value of [e.status, e.statusCode, e.code]) {
+  const e = err as Error & { status?: unknown; statusCode?: unknown }
+  for (const value of [e.status, e.statusCode]) {
     if (typeof value === 'number' && Number.isInteger(value) && value >= 400 && value <= 599) {
       return value
     }
@@ -186,22 +296,62 @@ function isPayload(v: unknown): boolean {
   return proto === Object.prototype || proto === null
 }
 
+// Litestone places an issue with a call's argument under that argument's name:
+// `['select', 'nope']`, `['where', 'status']`, `['$after']`. Those are the
+// caller's query, so each is answered as the key the wire spells it with, and
+// a filter as its own key. A column named for an argument reads as one.
+const QUERY_ARGUMENTS = new Set([
+  'where', 'select', 'include', 'orderBy', 'recursive', 'window', 'having', 'groupBy', 'distinct', 'limit', 'offset',
+])
+
+function asQueryIssue(issue: Issue): Issue {
+  if ('parameter' in issue) return issue
+  const [head, next] = issue.path
+  if (typeof head !== 'string') return issue
+  if (head.startsWith('$')) return { parameter: head, message: issue.message }
+  if (!QUERY_ARGUMENTS.has(head)) return issue
+  const parameter = head === 'where' ? (next === undefined ? head : String(next)) : `$${head}`
+  return { parameter, message: issue.message }
+}
+
 /** Carry the original error's context onto the FrameworkError replacing it. */
-function adopt(fe: FrameworkError, original: unknown): FrameworkError {
+function adopt(fe: FrameworkError, original: unknown, mapped = false): FrameworkError {
   if (original instanceof Error) {
-    if (fe.data == null && 'errors' in original) {
-      fe.data = (original as Error & { errors?: unknown }).errors ?? null
+    // A list of issues is what is wrong with the request, by place. A list of
+    // anything else is a payload, and is answered whole.
+    const listed = (original as Error & { errors?: unknown }).errors
+    if (Array.isArray(listed) && listed.length && listed.every(isIssue)) {
+      if (!fe.errors.length) fe.errors = original.name === 'ValidationError' ? listed.map(asQueryIssue) : [...listed]
+    } else if (fe.data == null && listed != null) {
+      fe.data = listed
     }
-    // An error class that sets `data` is declaring a payload for the client —
-    // the same meaning FrameworkError's own `data` already has, which is why it
-    // is not a second field name. Litestone's `VersionConflictError` is the
-    // first: the two revisions behind a race, which the status cannot carry and
-    // a browser needs to offer *reload* against *overwrite*. Plain objects and
-    // arrays only, so an Error carrying an unrelated `data` handle does not
-    // serialize itself onto the wire.
+    // An error class that sets `data` declares a payload for the client:
+    // litestone's `VersionConflictError` carries the two revisions behind a
+    // race, which a browser needs to offer reload against overwrite. Plain
+    // objects and arrays only, so an Error holding an unrelated `data` handle
+    // does not serialize itself onto the wire.
     if (fe.data == null && isPayload((original as Error & { data?: unknown }).data)) {
       fe.data = (original as Error & { data?: unknown }).data
     }
+    // What a refused count or name states beside its list, from a thrower that
+    // cannot import this class: toolbelt's `$orderBy` direction is one.
+    const beside = (original as Error & { extra?: unknown }).extra
+    if (fe.extra === undefined && isPayload(beside) && !Array.isArray(beside)) {
+      const { value, max, available } = beside as NonNullable<FrameworkError['extra']>
+      fe.extra = {
+        ...(value !== undefined ? { value } : {}),
+        ...(typeof max === 'number' ? { max } : {}),
+        ...(Array.isArray(available) ? { available } : {}),
+      }
+    }
+    // A mapper restated what the failure is, so the kind is the mapper's to
+    // name: one that answers a denial as 404 must not have it read `forbidden`.
+    const carried = faultOf(original)
+    if (carried) {
+      if (!mapped && fe.kind === undefined) fe.kind = carried.kind
+      fe.retryable = carried.retryable
+    }
+    // A flat `retryable` is the thrower speaking of this request, so it wins.
     if (typeof (original as Error & { retryable?: unknown }).retryable === 'boolean') {
       fe.retryable = (original as Error & { retryable?: boolean }).retryable
     }
@@ -227,7 +377,7 @@ export function toFrameworkError(err: unknown, app?: ErrorMapperHost | null): Fr
     } catch {
       continue                       // a broken mapper declines, it does not throw
     }
-    if (mapped) return adopt(mapped, err)
+    if (mapped) return adopt(mapped, err, true)
   }
 
   if (err instanceof Error) {
@@ -241,8 +391,8 @@ export function toFrameworkError(err: unknown, app?: ErrorMapperHost | null): Fr
   return new GeneralError(String(err))
 }
 
-// Maps an HTTP status code to the right error class
-export function fromStatusCode(code: number, message?: string): FrameworkError {
+// Maps an HTTP status to the right error class
+export function fromStatusCode(status: number, message?: string): FrameworkError {
   const map: Record<number, new (m?: string) => FrameworkError> = {
     400: BadRequest,
     401: Unauthorized,
@@ -259,7 +409,7 @@ export function fromStatusCode(code: number, message?: string): FrameworkError {
     503: Unavailable,
     504: Timeout,
   }
-  const Cls = map[code]
+  const Cls = map[status]
   if (Cls) return new Cls(message)
 
   // No class for this status. Keep the STATUS anyway when it is one: a thrown
@@ -268,7 +418,7 @@ export function fromStatusCode(code: number, message?: string): FrameworkError {
   // someone. Only the class is unknown, and the class is the part nothing on
   // the wire reads.
   const err = new GeneralError(message)
-  if (Number.isInteger(code) && code >= 400 && code <= 599) err.code = code
+  if (Number.isInteger(status) && status >= 400 && status <= 599) err.status = status
   return err
 }
 
@@ -351,8 +501,8 @@ export function sanitizeError(fe: FrameworkError, opts: SanitizeOptions = {}): F
     fe.data = redactProtected(fe.data, fields)
   }
 
-  const status = fe.code ?? 500
-  if (status < 500) return fe
+  if (opts.correlationId) fe.instance = opts.correlationId
+  if (fe.status < 500) return fe
 
   // The original has to reach the operator, in development too, where the
   // caller sees the message but a defect is read in the terminal (`FJS-D2131`).

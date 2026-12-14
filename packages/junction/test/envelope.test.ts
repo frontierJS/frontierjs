@@ -231,15 +231,15 @@ describe('partial-failure envelope', () => {
   test('toBulkFailure pairs the input with why it failed', () => {
     // The pairing is the whole point: which of fifty rows, and why — not
     // "some subset broke".
-    const f = toBulkFailure({ title: '' }, Object.assign(new Error('title is required'), {
-      name: 'BadRequest', code: 400,
-    }))
+    const thrown = Object.assign(new Error('title is required'), { name: 'BadRequest', status: 400 })
+    const f = toBulkFailure({ title: '' }, thrown)
     expect(f.data).toEqual({ title: '' })
-    expect(f.error).toEqual({ name: 'BadRequest', message: 'title is required', code: 400 })
+    // In process the error is the thrown value itself; the wire states it as a problem body.
+    expect(f.error).toBe(thrown)
   })
 
   test('a non-Error still yields a usable shape', () => {
-    expect(toBulkFailure({ x: 1 }, 'boom').error.message).toBe('boom')
+    expect(toBulkFailure({ x: 1 }, 'boom').error).toBe('boom')
   })
 
   test('wrapResult carries errors through on a partial bulk write', () => {
@@ -480,6 +480,6 @@ describe('a socket call is shaped by $first and $wrap as an HTTP one is (FJS-375
     ws.close()
     await app.stop()
     expect(frame.type).toBe('service_error')
-    expect(frame.error.code).toBe(400)
+    expect(frame.error.status).toBe(400)
   })
 })

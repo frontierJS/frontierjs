@@ -210,46 +210,84 @@ infinite scroll is a near-bottom trigger with no windowing.
 
 ## Open questions
 
-- **Q1 — Who owns the iOS back swipe?** **A** — WebKit's flag through a small
-  Tauri plugin: free and system-feeling, but it slides a snapshot,
-  double-animates, and gives the native host nothing to share. **B** — a JS
-  edge swipe over a kept-alive stack with the flag off: more code, but one
-  model the native host reuses, and what Ionic, React Navigation and Nav3 do.
-  **Recommend B** (confidence 2; 3 once 0.1 measures the double animation).
-  A stays the reopen path if 0.1 finds WebKit's swipe good enough. It is not
-  built as a stopgap, because that would be a second implementation thrown
-  away.
-- **Q2 — Does a stacked route keep its page alive?** Sierra re-renders today.
-  **A** — keep stacked pages mounted and frozen, with a depth cap. **B** —
-  re-render and restore every scroller's position, not just the window's.
-  **Recommend A** for routes pushed on a stack. A live earlier screen is what
-  a finger-driven back reveals, and B shows a blank frame mid-swipe.
-  *Frozen* (a page's effects suspended) is a **mesa** runtime primitive, so
-  it is a mesa ask, not a Sierra one. Mesa's bench gate counts live owner
-  nodes after create/clear cycles, so it must learn the depth cap.
-- **Q3 — Where does the stack live?** In the Sierra router, which already
-  holds the popstate listener: one stack per tab. History is derived from
-  the stack one way, and a `popstate` (Android Back) arrives as an event that
-  pops it. Two origins pass only in that shape. The Navigation API cannot
-  reorder entries. *Stacks versus replaces root* is declared by the **route
-  table**, as `FJS-D689` step 2 already says, not by a link attribute.
-- **Q4 — Which package owns the gesture controller?** **Recommend
-  `packages/ui`**: it owns `drag.js` (the gesture and nothing else), `nav.js`
-  (the Shell contract) and `Drawer.mesa`. Mesa is a leaf and holding gestures
-  there would pre-empt `FJS-D692`. Sierra has no `@frontierjs/ui` dependency.
-  The controller is an arbiter above `drag.js`, and `runtime-native.js` runs
-  it on the native host unchanged. Sierra exposes the stack and a ui outlet
-  animates it, which is a new seam that needs a `bridge-index` entry.
+- **Q1 — Who owns the iOS back swipe?** WebKit can walk Sierra's `pushState`
+  entries itself, or the app can.
+  - **A** — WebKit's own swipe, through a small Tauri plugin that turns on
+    `allowsBackForwardNavigationGestures`. It is free and feels like the system,
+    but it slides a snapshot of the earlier page, double-animates with the
+    author's own transition, and gives the native host nothing to share.
+  - **B** — A JS edge swipe over a kept-alive stack, with WebKit's flag off. It
+    is more code, but it is one model the native host reuses, and it is what
+    Ionic, React Navigation and Navigation 3 do.
+  - **Recommend B** — B is the end state: the native host cannot use WebKit's
+    swipe, and building A first would be a second implementation thrown away. A
+    stays the reopen path if step 0.1 finds WebKit's swipe good enough, and that
+    measurement of the double animation would raise this to 3. Confidence 2.
+- **Q2 — Does a stacked route keep its page alive?** Sierra re-renders on back
+  today.
+  - **A** — Keep stacked pages mounted and frozen, with a depth cap. A page is
+    frozen when its effects are suspended, which is a mesa runtime primitive.
+  - **B** — Re-render the earlier page on back and restore every scroller's
+    position, not just the window's.
+  - **Recommend A** — A for routes pushed on a stack: a live earlier screen is
+    what a finger-driven back reveals, and B shows a blank frame mid-swipe.
+    Ionic keeps earlier pages mounted in its outlet, and React Navigation keeps
+    them mounted on push. Freezing is a mesa ask, not a Sierra one, and mesa's
+    bench gate counts live owner nodes after create/clear cycles, so it must
+    learn the depth cap. Replace-root routes keep nothing. Confidence 2.
+- **Q3 — Where does the stack live?** There is one stack per tab. History is
+  derived from the stack one way, and a `popstate` (Android Back) arrives as an
+  event that pops it. The Navigation API cannot reorder entries, so history is a
+  mirror, never the owner. Whether a link stacks or replaces the root is
+  declared by the route table, as `FJS-D689` step 2 already says, not by a link
+  attribute.
+  - **A** — In the Sierra router, which already holds the popstate listener
+    (`packages/sierra/src/router/index.js:390`).
+  - **B** — In `packages/ui`, beside the gesture controller, with Sierra only
+    navigating. Sierra would still hold the popstate listener, so two modules
+    would own one location, and `ui` cannot import Sierra (`packages/ui/nav.js`
+    header).
+  - **C** — In the app, as Jetpack Navigation 3 does with a list of keys the app
+    owns. Every app would then restate the push-or-replace rule its route table
+    already knows.
+  - **Recommend A** — one owner for the location, in the module that already
+    receives `popstate` and already reads the route table. Q4's outlet then
+    reads the stack from Sierra instead of keeping a second copy. Confidence 2.
+- **Q4 — Which package owns the gesture controller?** The controller is an
+  arbiter above `drag.js`, and `runtime-native.js` runs it on the native host
+  unchanged. Sierra would expose the stack and an outlet in the owning package
+  would animate it, which is a new seam and needs a `bridge-index` entry.
+  - **A** — `packages/ui`. It owns `drag.js` (the gesture and nothing else),
+    `nav.js` (the Shell contract) and `Drawer.mesa`.
+  - **B** — `packages/mesa`, beside `$.transition`. Mesa is a leaf, and holding
+    gestures there would pre-empt `FJS-D692`, which cuts the gesture set only
+    after the terminal's and the phone's tables both exist.
+  - **C** — `packages/sierra`, beside the stack. Sierra has no `@frontierjs/ui`
+    dependency, so it would reimplement `drag.js` or take on one.
+  - **Recommend A** — the gesture code already lives there, and the
+    dependency direction already runs the right way, since `ui` reads what
+    Sierra hands it and never imports Sierra. Confidence 2.
 - **Q5 — The phone's gesture table for `FJS-D692`.** Candidates read so
   far: tap, long-press (gea 800ms), swipe ×4 (gea 60px/250ms; use-gesture
   50px, 0.5 px/ms), edge-back, and drag with axis lock. The set is cut only
   once the native host's table is read.
-- **Q6 — Tab bar or drawer below md for top-level navigation?** Both
-  platforms now prefer a bar. Phases 0–2 do not need this answered. The
-  default that moves fewest callers leaves `frame.css`'s drawer alone and
-  offers a tab bar as the mobile surface's presentation of the same `nav.js`
-  destinations, derived rather than restated. HIG's 2–5 item cap means an
-  app with more destinations needs a *More* tab.
+- **Q6 — Tab bar or drawer below md for top-level navigation?** Both platforms
+  now prefer a bar: HIG uses 2–5 items, and Material 3 Expressive no longer
+  recommends the navigation drawer (secondary sources). Phases 0–2 do not need
+  this answered.
+  - **A** — Leave `frame.css`'s drawer alone and offer a tab bar as the mobile
+    surface's presentation of the same `nav.js` destinations, derived from
+    `groups` rather than restated. An app with more than five destinations needs
+    a More tab.
+  - **B** — Replace the drawer with a tab bar below md everywhere, on the web as
+    well as in the wrapped app. It matches both platforms, but it moves every
+    app's shell and drops the drawer's room for long lists.
+  - **C** — Keep the drawer and add no tab bar. Nothing moves, but a wrapped app
+    then uses the pattern both platforms are leaving.
+  - **Recommend A** — A moves the fewest callers and adds no second list, since
+    the bar reads the destinations `nav.js` already holds (and `show` already
+    hides what a person may not see). B stays the reopen path once a phone app
+    has been used with the bar. Confidence 2.
 
 ---
 

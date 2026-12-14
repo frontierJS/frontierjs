@@ -143,7 +143,7 @@ describe('checkers across a booth', () => {
     const started = await call(s, 'games', 'start', { data: { roomId: booth.id } })
     expect(started.result).toMatchObject({ redId: sam.id, blackId: ana.id, board: START, turn: 'r', winnerId: null })
 
-    expect((await call(a, 'games', 'move', { data: { roomId: booth.id, path: ['b6', 'a5'] } })).error?.message ?? '').toContain('Not your move')
+    expect((await call(a, 'games', 'move', { data: { roomId: booth.id, path: ['b6', 'a5'] } })).error?.detail ?? '').toContain('Not your move')
     const first = await call(s, 'games', 'move', { data: { roomId: booth.id, path: ['a3', 'b4'] } })
     expect(first.result).toMatchObject({ turn: 'b', last: 'a3-b4' })
     expect(first.result.board[(8 - 4) * 8 + 1]).toBe('r')

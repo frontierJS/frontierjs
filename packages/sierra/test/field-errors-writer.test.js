@@ -17,18 +17,27 @@
  * Direction is fine: sierra may import junction (Invariant 1).
  */
 
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, vi, afterEach } from 'vitest'
 // The leaf module by relative path, not the package entry: junction is
 // Bun-only (`bun:sqlite` in its cache) and this suite is vitest on node, and an
 // in-repo test reads workspace source directly anyway — `bun install` resolves
 // `workspace:*` to a COPY, so the entry point would be yesterday's bytes.
 // `field-errors.ts` imports `errors.ts` and nothing else.
-import { fieldErrors, validateFields } from '../../junction/src/core/field-errors.ts'
+import { fieldError, fieldErrors, validateFields } from '../../junction/src/core/field-errors.ts'
+import { createJunctionClient } from '../../junction/src/client/index.ts'
 import { toFieldErrors } from '../src/resource/field-rules.js'
 
-/** What a thrown value looks like after Junction's HTTP boundary and the
- *  browser client have each wrapped it once — the `err.data.data` shape. */
-const overTheWire = err => ({ data: { data: err.data, message: err.message }, message: err.message })
+/** What the browser client throws for a refusal: the real problem body, read by
+ *  the real client. */
+const overTheWire = async (err) => {
+  const body = err.toJSON()
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify(body), {
+    status: body.status, headers: { 'Content-Type': 'application/problem+json' },
+  })))
+  const client = createJunctionClient({ url: 'http://localhost:3000' })
+  return thrown(() => client.service('orders').create({}))
+}
+afterEach(() => vi.unstubAllGlobals())
 
 const thrown = async fn => { try { await fn(); return null } catch (e) { return e } }
 
@@ -46,9 +55,9 @@ describe('a hand-written rule renders like a declared one', () => {
     })
   })
 
-  test('the same, after the two wrappings a real request adds', async () => {
+  test('the same, after the wire a real request crosses', async () => {
     const err = await thrown(() => validateFields(e => e.invalid('items', 'Out of stock')))
-    expect(toFieldErrors(overTheWire(err)).fields).toEqual({ items: 'Out of stock' })
+    expect(toFieldErrors(await overTheWire(err)).fields).toEqual({ items: 'Out of stock' })
   })
 
   test('payload() lands on the form message, not on a control', async () => {
@@ -108,9 +117,9 @@ describe('litestone speaks `path`, and it is the half a browser cannot pre-check
     expect(toFieldErrors(err).fields).toEqual({ color: 'Ochre is not offered by ProductColor' })
   })
 
-  test('…through the two wrappings a hop adds', () => {
+  test('…through the wire a hop crosses', async () => {
     const err = new ValidationError([{ path: ['status'], message: 'pending → shipped is not a declared move' }])
-    const wire = overTheWire({ data: err.errors, message: err.message })
+    const wire = await overTheWire(fieldError(err.errors, err.message))
     expect(toFieldErrors(wire).fields).toEqual({ status: 'pending → shipped is not a declared move' })
   })
 

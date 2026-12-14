@@ -173,7 +173,7 @@ describe('dispatch', () => {
     ;(svc as unknown as Record<string, unknown>).late = noop
 
     const err = await callService(svc, ctx({ service: 'things', method: 'late' })).catch(e => e)
-    expect((err as { code?: number }).code).toBe(404)
+    expect((err as { status?: number }).status).toBe(404)
     expect((err as Error).message).toContain("'late'")
   })
 
@@ -185,7 +185,7 @@ describe('dispatch', () => {
     const svc = buildService({ name: 'things', model: 'thing', reboot: noop })
     for (const method of ['_create', '_find', 'describe', 'pipelines', 'hooks', 'constructor', 'toString', '__proto__']) {
       const err = await callService(svc, ctx({ service: 'things', method })).catch(e => e)
-      expect([404, 405]).toContain((err as { code?: number }).code ?? 0)
+      expect([404, 405]).toContain((err as { status?: number }).status ?? 0)
       expect((err as Error).message).toContain(method)
     }
   })

@@ -12,7 +12,7 @@
 // onConnect listener at top of SW file before any await boundary.
 
 import { makeStorage }                           from '../runtime/storage.js'
-import { parsePortName, PROTOCOL_VERSION }       from '../runtime/protocol.js'
+import { parsePortName, PROTOCOL_VERSION, REFUSAL_MEMBERS } from '../runtime/protocol.js'
 import { makeHarborRegistry, makePagesApi }      from '../runtime/harbor-registry.js'
 import { makeChannelRegistry, makeChannelsApi }  from '../runtime/channel-registry.js'
 import { registerAllIslands, registerIsland, isGestureIsland,
@@ -391,11 +391,9 @@ async function handleServiceCall(port, msg, ctx) {
  * 400. The page rebuilds the error in `PagePort.request`.
  */
 function errorPayload(e) {
-  return {
-    _error: e?.message ?? String(e),
-    ...(e?.code != null      ? { _code: e.code } : {}),
-    ...(e?.data !== undefined ? { _data: e.data } : {}),
-  }
+  const out = { _error: e?.message ?? String(e) }
+  for (const key of REFUSAL_MEMBERS) if (e?.[key] !== undefined) out[`_${key}`] = e[key]
+  return out
 }
 
 function respond(port, originalMsg, payload) {

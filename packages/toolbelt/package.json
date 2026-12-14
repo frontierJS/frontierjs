@@ -46,6 +46,10 @@
       "types": "./src/fill/fill.d.ts",
       "default": "./src/fill/fill.js"
     },
+    "./fault": {
+      "types": "./src/fault/fault.d.ts",
+      "default": "./src/fault/fault.js"
+    },
     "./gate": {
       "types": "./src/gate/gate.d.ts",
       "default": "./src/gate/gate.js"

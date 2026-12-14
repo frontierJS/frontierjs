@@ -104,23 +104,30 @@ worth it where a missed defect costs more than the dog's run.
 
 ## Open questions
 
-- **Q1** — Is the app-time pair a framework feature or a recipe?
-  **A** — a recipe section in `agent-surface.md`, built on the existing gate and
-  hold. **B** — a framework seam: a typed handoff that carries the hawk's
-  findings into the dog's tool call as values. **Recommend A** — B is a second
-  owner beside `@frontierjs/mcp` (Invariant 4) before one app has needed it;
-  revisit when the first app hits an injected instruction.
-- **Q2** — Build time: what is the dog?
-  **A** — a cold mode of `fli done` that a fresh agent runs against the diff and
-  spec. **B** — a standing `.claude/agents/` definition. **Recommend A** — the
-  evidence values the cold context and the drives, both of which `fli done`
-  already owns; an agent definition adds a noun for neither.
+- **Q1 — Is the app-time pair a framework feature or a recipe?**
+  - **A** — a recipe section in `agent-surface.md`, built on the existing gate
+    and hold.
+  - **B** — a framework seam: a typed handoff that carries the hawk's findings
+    into the dog's tool call as values.
+  - **Recommend A** — B is a second owner beside `@frontierjs/mcp`
+    (Invariant 4) before one app has needed it; revisit when the first app
+    hits an injected instruction. Confidence 2.
+- **Q2 — At build time, what is the dog?**
+  - **A** — a cold mode of `fli done` that a fresh agent runs against the diff
+    and spec.
+  - **B** — a standing `.claude/agents/` definition.
+  - **Recommend A** — the evidence values the cold context and the drives,
+    both of which `fli done` already owns; an agent definition adds a noun for
+    neither. Confidence 2.
 - **Q3** — Does rule 2 get enforcement? Waits on Q1: under A, **no** — it is
   documented; under B, the typed handoff is the enforcement.
-- **Q4** — Names. **A** — Theo (theodolite) and Gunter (Gunter's chain), both
-  surveying instruments. **B** — Meridian and Plumb. **C** — Vesper and Ember.
-  **Recommend A** — personal names keep the mascots from reading as package
-  nouns, and `FJS-D29` gives AI personified nouns.
+- **Q4 — What are the hawk and the dog named?**
+  - **A** — Theo (theodolite) and Gunter (Gunter's chain), both surveying
+    instruments.
+  - **B** — Meridian and Plumb.
+  - **C** — Vesper and Ember.
+  - **Recommend A** — personal names keep the mascots from reading as package
+    nouns, and `FJS-D29` gives AI personified nouns. Confidence 1.
 
 ## Sources
 

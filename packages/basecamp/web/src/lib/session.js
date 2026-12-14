@@ -44,7 +44,7 @@ const _w = watchProxy(session)
 
 // ─── The three raw routes ─────────────────────────────────────────────────────
 // `client.fetch` owns the bearer, origin, call headers and the error a failed
-// call throws (`code` is the status). Explicit Accept: application/json is
+// call throws (`status` is the HTTP status). Explicit Accept: application/json is
 // load-bearing: the dev proxy routes on it — a request without it is treated as
 // a page navigation and answered with the SPA shell, because a service path and
 // a page path are the same URL (see web/config/vite.config.js).
@@ -86,7 +86,7 @@ async function restore() {
     try {
       await loadWorkspace()
     } catch (err) {
-      if (err.code === 401) await signOut()
+      if (err.status === 401) await signOut()
     }
   }
 }

@@ -247,7 +247,7 @@
       files = []
       await load()
     } catch (e) {
-      error = e.code === 413 ? `${file.name} is over ${UPLOAD_MB} MB; put it in the bucket and Rescan instead.` : e.message
+      error = e.status === 413 ? `${file.name} is over ${UPLOAD_MB} MB; put it in the bucket and Rescan instead.` : e.message
     } finally {
       busy = null
     }

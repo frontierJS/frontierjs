@@ -88,6 +88,11 @@ src/aria/            what a css VOCAB term OWES the accessibility tree — the
                      origin `vocabulary.js` ANATOMY blocks and `Tab.mesa`
                      each restated by hand (`FJS-D837`, `FJS-D806`). `owes`
                      flattens a term to rows a drive walks
+src/fault/           the KINDS of failure — `FAULT_KINDS`, and per kind whether it is
+                     retryable, trips a breaker, and who acts (`FJS-D201`,
+                     `FJS-D2540`). Classification stays with whoever saw the
+                     failure; `fault()` and `faultOf()` write and read the
+                     `fault` a thrown value carries
 src/gate/            the access LADDER — the 0-9 scale, `levelPasses` (8 and 9
                      are SENTINELS, so it is not `>=`), and `gradeStanding`,
                      the session shape -> level. Four hand copies across three

@@ -16,6 +16,7 @@ import { StubTransport }      from './src/transports/stub.ts'
 import { HttpTransport }      from './src/transports/http.ts'
 import { encodeBody }         from './src/transports/encode.ts'
 import { verifyRequest }      from '@frontierjs/toolbelt/signature'
+import { FAULTS, FAULT_KINDS } from '@frontierjs/toolbelt/fault'
 import { WebSocketTransport } from './src/transports/websocket.ts'
 import { UnixTransport }      from './src/transports/unix.ts'
 import { CONDUIT_FRAMING }    from './src/transports/broker.ts'
@@ -5202,33 +5203,46 @@ describe('retryable (FJS-739)', () => {
   // for reads exactly like one that was decided, which is how three of them
   // came to be wrong at once. Walked off `CONDUIT_ERROR_KINDS`, which the type
   // derives from, so the list cannot drift from the union.
+  const ANSWER: Record<string, 'transient' | 'permanent' | 'depends'> = {
+    // Nothing was dispatched, and the condition clears on its own.
+    circuit_open:      'transient',
+    overloaded:        'transient',
+    rate_limited:      'transient',
+    // The target is unwell. Retryable in itself; false on a request conduit
+    // will not replay, which is what `depends` means here.
+    server_error:      'depends',
+    timeout:           'depends',
+    connection_failed: 'depends',
+    aborted:           'depends',
+    // The same request gets the same answer, forever.
+    target_not_found:  'permanent',
+    auth_failed:       'permanent',
+    not_implemented:   'permanent',
+    client_error:      'permanent',
+    invalid_response:  'permanent',
+    invalid_request:   'permanent',
+    redirected:        'permanent',
+    stream_error:      'permanent',
+  }
+
   it('every kind in the taxonomy has a stated answer', () => {
-    const ANSWER: Record<string, 'transient' | 'permanent' | 'depends'> = {
-      // Nothing was dispatched, and the condition clears on its own.
-      circuit_open:      'transient',
-      overloaded:        'transient',
-      rate_limited:      'transient',
-      // The target is unwell. Retryable in itself; false on a request conduit
-      // will not replay, which is what `depends` means here.
-      server_error:      'depends',
-      timeout:           'depends',
-      connection_failed: 'depends',
-      aborted:           'depends',
-      // The same request gets the same answer, forever.
-      target_not_found:  'permanent',
-      auth_failed:       'permanent',
-      not_implemented:   'permanent',
-      client_error:      'permanent',
-      invalid_response:  'permanent',
-      invalid_request:   'permanent',
-      redirected:        'permanent',
-      stream_error:      'permanent',
-    }
     const missing = CONDUIT_ERROR_KINDS.filter(k => !(k in ANSWER))
     expect(missing).toEqual([])
     // And nothing here names a kind that no longer exists.
     const stale = Object.keys(ANSWER).filter(k => !(CONDUIT_ERROR_KINDS as readonly string[]).includes(k))
     expect(stale).toEqual([])
+  })
+
+  // Conduit's kinds are a subset of the fault vocabulary every layer reads
+  // (`FJS-D655`): a kind conduit retries or counts against a breaker must
+  // mean what the shared table says it means.
+  it('every kind answers as the shared fault vocabulary does', () => {
+    const outside = CONDUIT_ERROR_KINDS.filter(k => !(FAULT_KINDS as readonly string[]).includes(k))
+    expect(outside).toEqual([])
+    for (const kind of CONDUIT_ERROR_KINDS) {
+      expect({ kind, retryable: ANSWER[kind] !== 'permanent' }).toEqual({ kind, retryable: FAULTS[kind].retryable })
+      expect({ kind, tripsBreaker: countsAsTargetFault(kind) }).toEqual({ kind, tripsBreaker: FAULTS[kind].tripsBreaker })
+    }
   })
 })
 

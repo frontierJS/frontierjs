@@ -2152,7 +2152,7 @@ check('a scope it does not hold is refused by name',
       accept: 'application/json',
       authorization: 'Bearer ' + ${JSON.stringify(minted)},
       'x-workspace-id': ${JSON.stringify(secondWs.id)},
-    }}).then(r => r.json()).then(j => j.message)`),
+    }}).then(r => r.json()).then(j => j.detail)`),
   t => typeof t === 'string' && t.includes("'secrets:read' scope"))
 check('read does not imply write', await asKey('/servers', 'POST'), 403)
 check('a key cannot manage keys', await asKey('/apiKeys'), 403)

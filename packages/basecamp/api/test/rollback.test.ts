@@ -395,7 +395,7 @@ describe('what a rollback may put back', () => {
     const queued: any = await roll(admin, current.id)
     expect(queued.status).toBe('pending')
     await expect(env.as(admin).service('deployments').create({ appId: app.id, workspaceId: ws.id, toImage: 'x:1' }))
-      .rejects.toMatchObject({ code: 409 })
+      .rejects.toMatchObject({ status: 409 })
   })
 })
 

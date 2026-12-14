@@ -13,6 +13,7 @@
 // The upload reads its body as a stream: the API's parse bound is 256 KB and a
 // screenshot is more, so it is registered with `{ body: 'stream' }`.
 
+import { BadGateway, BadRequest, Forbidden, NotFound, Unauthorized, Unprocessable, fromStatusCode } from '@frontierjs/junction'
 import type { App, RouteHandler } from '@frontierjs/junction'
 import { isInlineSafe } from '@frontierjs/toolbelt/mime'
 import { fileOf, land, uploadAs } from '../../providers/chat/index.ts'
@@ -33,21 +34,20 @@ type Room = { externalId: string, deletedAt: string | null }
 const serviceAs = (app: App, ctx: any, name: string) => (app as any).service(name)
 
 export const fileRoute = (app: App): RouteHandler => async (ctx: any) => {
-  if (!ctx.user) return ctx.json({ message: 'Sign in first' }, 401)
+  if (!ctx.user) throw new Unauthorized('Sign in first')
   const id = String(ctx.route.id)
   const asked = String(ctx.query.size ?? 'full') as Size
-  if (!SIZES.has(asked)) return ctx.json({ message: 'size is full, preview or thumbnail' }, 400)
+  if (!SIZES.has(asked)) throw new BadRequest('size is full, preview or thumbnail')
 
   const page = await serviceAs(app, ctx, 'fileInfos').find({ externalId: id }, { directives: { limit: 1 } }) as { data?: Info[] }
   const info = page.data?.[0]
-  if (!info || info.deletedAt) return ctx.json({ message: 'Not found' }, 404)
+  if (!info || info.deletedAt) throw new NotFound('Not found')
 
   const size = info.hasPreviewImage ? asked : 'full'
   const { bytes, type, error } = await fileOf(app, info.externalId, size)
   if (!bytes) {
-    return error?.kind === 'gone' || error?.kind === 'forbidden'
-      ? ctx.json({ message: 'Not found' }, 404)
-      : ctx.json({ message: `The chat server did not answer the file (${error?.kind ?? 'no answer'})` }, 502)
+    if (error?.kind === 'gone' || error?.kind === 'forbidden') throw new NotFound('Not found')
+    throw new BadGateway(`The chat server did not answer the file (${error?.kind ?? 'no answer'})`)
   }
 
   // A preview and a thumbnail are the server's JPEGs; the file whole is what was uploaded.
@@ -88,29 +88,29 @@ async function readAtMost(stream: ReadableStream<Uint8Array> | null, max: number
 }
 
 export const uploadRoute = (app: App): RouteHandler => async (ctx: any) => {
-  if (!ctx.user) return ctx.json({ message: 'Sign in first' }, 401)
+  if (!ctx.user) throw new Unauthorized('Sign in first')
   const channel = String(ctx.query.channel ?? '')
   const name = String(ctx.query.name ?? '').trim()
-  if (!channel || !name) return ctx.json({ message: 'POST /files takes ?channel=<the room\'s externalId>&name=<the file\'s name>' }, 400)
+  if (!channel || !name) throw new BadRequest('POST /files takes ?channel=<the room\'s externalId>&name=<the file\'s name>')
 
   const declared = Number(ctx.headers['content-length'])
-  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) return ctx.json({ message: `A file is at most ${MAX_UPLOAD_BYTES / 1_048_576} MB` }, 413)
+  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) throw fromStatusCode(413, `A file is at most ${MAX_UPLOAD_BYTES / 1_048_576} MB`)
 
   const page = await serviceAs(app, ctx, 'channels').find({ externalId: channel }, { directives: { limit: 1 } }) as { data?: Room[] }
   const room = page.data?.[0]
-  if (!room || room.deletedAt) return ctx.json({ message: 'Not found' }, 404)
+  if (!room || room.deletedAt) throw new NotFound('Not found')
 
   const bytes = await readAtMost(ctx.body as ReadableStream<Uint8Array> | null, MAX_UPLOAD_BYTES)
-  if (!bytes) return ctx.json({ message: `A file is at most ${MAX_UPLOAD_BYTES / 1_048_576} MB` }, 413)
-  if (!bytes.byteLength) return ctx.json({ message: 'The body is the file\'s bytes, and it was empty' }, 400)
+  if (!bytes) throw fromStatusCode(413, `A file is at most ${MAX_UPLOAD_BYTES / 1_048_576} MB`)
+  if (!bytes.byteLength) throw new BadRequest('The body is the file\'s bytes, and it was empty')
 
   const mimeType = (ctx.headers['content-type'] ?? '').split(';')[0]!.trim() || 'application/octet-stream'
   const { row, error } = await uploadAs(app, { channelExternalId: room.externalId, name, bytes, mimeType })
   if (!row) {
-    if (error?.kind === 'auth_failed') return ctx.json({ message: 'Link your chat account first (Computer → Chat)' }, 403)
-    if (error?.kind === 'forbidden')   return ctx.json({ message: 'The chat server will not take a file into that room from you' }, 403)
-    if (error?.kind === 'refused')     return ctx.json({ message: `The chat server refused the file: ${error.message}` }, 422)
-    return ctx.json({ message: `The chat server did not take the file (${error?.kind ?? 'no answer'})` }, 502)
+    if (error?.kind === 'auth_failed') throw new Forbidden('Link your chat account first (Computer → Chat)')
+    if (error?.kind === 'forbidden')   throw new Forbidden('The chat server will not take a file into that room from you')
+    if (error?.kind === 'refused')     throw new Unprocessable(`The chat server refused the file: ${error.message}`)
+    throw new BadGateway(`The chat server did not take the file (${error?.kind ?? 'no answer'})`)
   }
 
   await land(app, 'FileInfo', [row])

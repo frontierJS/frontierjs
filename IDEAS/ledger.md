@@ -356,7 +356,7 @@ behavior, when built, to `packages/litestone/docs/schema.md`.
     `lock_version` (`credits/applied_prepaid_credits_service.rb:23-42`), which is
     spelling (a) plus a lock.
 
-- **FJS-D1299 — Q2 — How is a direct write to the balance refused?** Held `FJS-3025`: ci-runner's `StepRun.bytes <= 10 MiB` is a `@@check` over a copy the writer keeps, and a chunk created any other way lands past the cap; the build of `@balance` (`FJS-D935`) waits on this guard.
+- ~~**FJS-D1299 — Q2 — How is a direct write to the balance refused?**~~ **Answered 2026-12-14 (`FJS-D1299`): A — the narrow guard: an engine-owned `_posted` column on the source and a partial index over the unposted rows. It holds against every writer.** Held `FJS-3025`: ci-runner's `StepRun.bytes <= 10 MiB` is a `@@check` over a copy the writer keeps, and a chunk created any other way lands past the cap; the build of `@balance` (`FJS-D935`) waits on this guard.
   The literal guard (re-sum the tape) is linear and measured at 774 µs a post at
   20k rows. The narrow guard is flat at about 20 µs and needs a hidden column.
   - **A** — the narrow guard: an engine-owned `_posted` column on the source and

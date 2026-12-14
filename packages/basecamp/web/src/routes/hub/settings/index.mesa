@@ -107,7 +107,7 @@ title: Hub settings
       adopt(await hubConfig.service.invoke('current', null))
       unset  = false
     } catch (e) {
-      if (e?.data?.code === 404 || /no settings yet/.test(e.message ?? '')) {
+      if (e?.status === 404 || /no settings yet/.test(e.message ?? '')) {
         unset  = true
         config = null
         base   = {}

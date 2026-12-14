@@ -62,14 +62,14 @@ const namesStatus = {
 describe('a hand-written find must read every filter autoFilter admitted', () => {
   test('a filter the body never read is refused by name', async () => {
     const res  = await request(await appWith(namesStatus)).get('/posts?status=live&title=kept')
-    const body = res.body as { message: string, data: { field: string }[] }
+    const body = res.body as { detail: string, errors: { parameter: string }[] }
 
     expect(res.status).toBe(400)
-    expect(body.message).toContain("posts.find does not filter on 'title'")
-    expect(body.message).toContain('a column on post')
+    expect(body.detail).toContain("posts.find does not filter on 'title'")
+    expect(body.detail).toContain('a column on post')
     // The key it DID read is not named — the refusal points at the one to fix.
-    expect(body.message).not.toContain("'status'")
-    expect(body.data.map(e => e.field)).toEqual(['title'])
+    expect(body.detail).not.toContain("'status'")
+    expect(body.errors.map(e => e.parameter)).toEqual(['title'])
   })
 
   test('an internal caller is refused the same way', async () => {
@@ -81,7 +81,7 @@ describe('a hand-written find must read every filter autoFilter admitted', () =>
   test('every unread filter is named in one answer', async () => {
     const res = await request(await appWith({ async find() { return [] } })).get('/posts?status=live&title=kept')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("'status', 'title'")
+    expect((res.body as { detail: string }).detail).toContain("'status', 'title'")
   })
 
   test('the filters it names still answer when those are all the caller sent', async () => {
@@ -128,7 +128,7 @@ describe('a hand-written find must read every filter autoFilter admitted', () =>
     })
     const res = await request(app).get('/posts?status=live&title=kept')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("does not filter on 'title'")
+    expect((res.body as { detail: string }).detail).toContain("does not filter on 'title'")
   })
 
   test('a key a hook took off the query before the body ran was the hook\'s to apply', async () => {
@@ -151,7 +151,7 @@ describe('a hand-written find must read every filter autoFilter admitted', () =>
     const res = await request(await appWith({ async find() { ran = true; return [] } })).get('/posts?bogus=1')
 
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("Unknown filter key 'bogus'")
+    expect((res.body as { detail: string }).detail).toContain("Unknown filter key 'bogus'")
     expect(ran).toBe(false)
   })
 
@@ -162,7 +162,7 @@ describe('a hand-written find must read every filter autoFilter admitted', () =>
     })
     const res = await request(app).get('/posts/2?status=draft')
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain("posts.get does not filter on 'status'")
+    expect((res.body as { detail: string }).detail).toContain("posts.get does not filter on 'status'")
   })
 
   test('the base get and aggregate are not refused', async () => {

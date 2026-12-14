@@ -313,7 +313,7 @@ const notAnImage = new TextEncoder().encode('not a photograph, just words')
 const wrong = await upload('notes.txt', 'text/plain', 'not a photograph', notAnImage)
 check('a file the column does not accept is refused', wrong.status, 400)
 check('…naming the type and the list',
-      (await wrong.json()).message, m => /text\/plain/.test(m) && /image\/png/.test(m))
+      (await wrong.json()).detail, m => /text\/plain/.test(m) && /image\/png/.test(m))
 
 // The photograph, misnamed. A phone that writes `.txt`, a browser that sends
 // `application/octet-stream`, a file somebody renamed — the bytes are a PNG and

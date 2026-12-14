@@ -114,8 +114,9 @@ export interface ValidationResult<T = Record<string, unknown>> {
   errors:  ValidationError[]
 }
 
+/** One thing wrong with a value, by its place in it. The empty path is the value itself. */
 export interface ValidationError {
-  field:   string
+  path:    (string | number)[]
   message: string
 }
 
@@ -184,7 +185,7 @@ function buildCompiledSchema(schema: Schema, opts: SchemaOptions = {}): Compiled
       const data:   Record<string, unknown> = {}
 
       if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-        return { valid: false, data: {}, errors: [{ field: '_', message: 'Expected an object' }] }
+        return { valid: false, data: {}, errors: [{ path: [], message: 'Expected an object' }] }
       }
 
       const input = raw as Record<string, unknown>
@@ -220,14 +221,14 @@ function buildCompiledSchema(schema: Schema, opts: SchemaOptions = {}): Compiled
         // i.e. optional fields were mandatory.
         if (value === undefined) {
           if (def.required) {
-            errors.push({ field, message: _say(def, 'required', `${_label(field, def)} is required`) })
+            errors.push({ path: [field], message: _say(def, 'required', `${_label(field, def)} is required`) })
           }
           continue
         }
 
         // Explicit null on a field that does not accept it.
         if (value === null && !def.nullable && def.required) {
-          errors.push({ field, message: _say(def, 'required', `${_label(field, def)} is required`) })
+          errors.push({ path: [field], message: _say(def, 'required', `${_label(field, def)} is required`) })
           continue
         }
 
@@ -250,7 +251,7 @@ function buildCompiledSchema(schema: Schema, opts: SchemaOptions = {}): Compiled
         if (def.validate) {
           const msg = def.validate(value)
           if (msg) {
-            errors.push({ field, message: msg })
+            errors.push({ path: [field], message: msg })
             continue
           }
         }
@@ -386,7 +387,7 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
 
     case 'string': {
       if (typeof v !== 'string') {
-        errors.push({ field, message: _say(def, 'type', `${_label(field, def)} must be a string`) })
+        errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a string`) })
         break
       }
       if (def.trim)      v = (v as string).trim()
@@ -394,22 +395,22 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
       if (def.uppercase) v = (v as string).toUpperCase()
 
       if (def.minLength !== undefined && (v as string).length < def.minLength)
-        errors.push({ field, message: _say(def, 'minLength', `${_label(field, def)} must be at least ${def.minLength} character${def.minLength === 1 ? '' : 's'}`) })
+        errors.push({ path: [field], message: _say(def, 'minLength', `${_label(field, def)} must be at least ${def.minLength} character${def.minLength === 1 ? '' : 's'}`) })
 
       if (def.maxLength !== undefined && (v as string).length > def.maxLength)
-        errors.push({ field, message: _say(def, 'maxLength', `${_label(field, def)} must be at most ${def.maxLength} characters`) })
+        errors.push({ path: [field], message: _say(def, 'maxLength', `${_label(field, def)} must be at most ${def.maxLength} characters`) })
 
       if (def.pattern) {
         // def.pattern is always a RegExp — pre-compiled in buildCompiledSchema
         if (!(def.pattern as RegExp).test(v as string))
-          errors.push({ field, message: _say(def, 'pattern', `${_label(field, def)} format is invalid`) })
+          errors.push({ path: [field], message: _say(def, 'pattern', `${_label(field, def)} format is invalid`) })
       }
       break
     }
 
     case 'email': {
       if (typeof v !== 'string' || !EMAIL_RE.test(v as string))
-        errors.push({ field, message: _say(def, 'format', `${_label(field, def)} must be a valid email address`) })
+        errors.push({ path: [field], message: _say(def, 'format', `${_label(field, def)} must be a valid email address`) })
       else
         v = (v as string).toLowerCase().trim()
       break
@@ -419,40 +420,40 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
       try {
         new URL(v as string)
       } catch {
-        errors.push({ field, message: _say(def, 'format', `${_label(field, def)} must be a valid URL`) })
+        errors.push({ path: [field], message: _say(def, 'format', `${_label(field, def)} must be a valid URL`) })
       }
       break
     }
 
     case 'uuid': {
       if (!UUID_RE.test(v as string))
-        errors.push({ field, message: `${field} must be a valid UUID` })
+        errors.push({ path: [field], message: `${field} must be a valid UUID` })
       break
     }
 
     case 'number': {
       if (typeof v !== 'number' || Number.isNaN(v as number))
-        errors.push({ field, message: _say(def, 'type', `${_label(field, def)} must be a number`) })
+        errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a number`) })
       else {
         if (def.integer && !Number.isInteger(v))
-          errors.push({ field, message: _say(def, 'type', `${_label(field, def)} must be an integer`) })
-        if (def.min         !== undefined && (v as number) <  def.min)         errors.push({ field, message: _say(def, 'minimum', `${_label(field, def)} must be at least ${def.min}`) })
-        if (def.max         !== undefined && (v as number) >  def.max)         errors.push({ field, message: _say(def, 'maximum', `${_label(field, def)} must be at most ${def.max}`) })
-        if (def.exclusiveMin !== undefined && (v as number) <= def.exclusiveMin) errors.push({ field, message: _say(def, 'exclusiveMinimum', `${_label(field, def)} must be greater than ${def.exclusiveMin}`) })
-        if (def.exclusiveMax !== undefined && (v as number) >= def.exclusiveMax) errors.push({ field, message: _say(def, 'exclusiveMaximum', `${_label(field, def)} must be less than ${def.exclusiveMax}`) })
+          errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be an integer`) })
+        if (def.min         !== undefined && (v as number) <  def.min)         errors.push({ path: [field], message: _say(def, 'minimum', `${_label(field, def)} must be at least ${def.min}`) })
+        if (def.max         !== undefined && (v as number) >  def.max)         errors.push({ path: [field], message: _say(def, 'maximum', `${_label(field, def)} must be at most ${def.max}`) })
+        if (def.exclusiveMin !== undefined && (v as number) <= def.exclusiveMin) errors.push({ path: [field], message: _say(def, 'exclusiveMinimum', `${_label(field, def)} must be greater than ${def.exclusiveMin}`) })
+        if (def.exclusiveMax !== undefined && (v as number) >= def.exclusiveMax) errors.push({ path: [field], message: _say(def, 'exclusiveMaximum', `${_label(field, def)} must be less than ${def.exclusiveMax}`) })
       }
       break
     }
 
     case 'boolean': {
       if (typeof v !== 'boolean')
-        errors.push({ field, message: _say(def, 'type', `${_label(field, def)} must be a boolean`) })
+        errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a boolean`) })
       break
     }
 
     case 'instant': {
       if (!(v instanceof Date) || Number.isNaN((v as Date).getTime()))
-        errors.push({ field, message: _say(def, 'type', `${_label(field, def)} must be a valid date and time`) })
+        errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a valid date and time`) })
       break
     }
 
@@ -461,25 +462,26 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
       // and formatting it back is how `2025-08-15` reaches a column as an
       // instant at UTC midnight, which is a different day west of Greenwich.
       if (typeof v !== 'string' || !PLAIN_DATE_RE.test(v))
-        errors.push({ field, message: _say(def, 'type', `${_label(field, def)} must be a date, as YYYY-MM-DD`) })
+        errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a date, as YYYY-MM-DD`) })
       break
     }
 
     case 'array': {
       if (!Array.isArray(v)) {
-        errors.push({ field, message: _say(def, 'type', `${_label(field, def)} must be an array`) })
+        errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be an array`) })
         break
       }
       if (def.minItems !== undefined && (v as unknown[]).length < def.minItems)
-        errors.push({ field, message: _say(def, 'minItems', `${_label(field, def)} must have at least ${def.minItems} item${def.minItems === 1 ? '' : 's'}.`) })
+        errors.push({ path: [field], message: _say(def, 'minItems', `${_label(field, def)} must have at least ${def.minItems} item${def.minItems === 1 ? '' : 's'}.`) })
       if (def.maxItems !== undefined && (v as unknown[]).length > def.maxItems)
-        errors.push({ field, message: _say(def, 'maxItems', `${_label(field, def)} must have at most ${def.maxItems} item${def.maxItems === 1 ? '' : 's'}.`) })
+        errors.push({ path: [field], message: _say(def, 'maxItems', `${_label(field, def)} must have at most ${def.maxItems} item${def.maxItems === 1 ? '' : 's'}.`) })
       if (def.items) {
         const itemErrors: ValidationError[] = []
         const validated: unknown[] = []
         ;(v as unknown[]).forEach((item, idx) => {
           const r = validateField(`${field}[${idx}]`, item, def.items!)
-          if (r.errors.length) itemErrors.push(...r.errors)
+          // The item is validated under a display name, `colors[1]`; its place is `colors`, then 1.
+          if (r.errors.length) itemErrors.push(...r.errors.map(e => ({ ...e, path: [field, idx, ...e.path.slice(1)] })))
           else validated.push(r.value)
         })
         if (itemErrors.length) errors.push(...itemErrors)
@@ -490,13 +492,13 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
 
     case 'object': {
       if (typeof v !== 'object' || v === null || Array.isArray(v)) {
-        errors.push({ field, message: `${field} must be an object` })
+        errors.push({ path: [field], message: `${field} must be an object` })
         break
       }
       if (def.schema) {
         const nested = compileNested(def.schema).validate(v)
         if (!nested.valid) {
-          errors.push(...nested.errors.map(e => ({ field: `${field}.${e.field}`, message: e.message })))
+          errors.push(...nested.errors.map(e => ({ path: [field, ...e.path], message: e.message })))
         } else {
           v = nested.data
         }
@@ -509,7 +511,7 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
 
   // Enum check (after coercion)
   if (!errors.length && def.enum && !def.enum.includes(v)) {
-    errors.push({ field, message: _say(def, 'enum', `${_label(field, def)} must be one of: ${def.enum.join(', ')}`) })
+    errors.push({ path: [field], message: _say(def, 'enum', `${_label(field, def)} must be one of: ${def.enum.join(', ')}`) })
   }
 
   return { value: v, errors }

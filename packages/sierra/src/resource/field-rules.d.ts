@@ -1065,9 +1065,8 @@ export function buildVersion(schema?: any): string;
  * opposite words: `VersionConflictError` / `TransitionConflictError` are races
  * (`retryable: true` — re-read and try again), while `TransitionViolationError`
  * is a domain refusal (`retryable: false` — "you cannot ship a cancelled
- * order"), whose own message is the right thing to show. Junction carries
- * `retryable` on the wire for exactly this, and both transports land it at
- * `err.data.retryable`.
+ * order"), whose own message is the right thing to show. The error body
+ * states `retryable` for exactly this, and the client throws it flat.
  */
 export function isStaleWrite(err?: any): boolean;
 /**
@@ -1077,9 +1076,8 @@ export function isStaleWrite(err?: any): boolean;
  *
  * `STALE_WRITE_MESSAGE` is what a form shows; this is what a screen offering
  * *reload* or *overwrite* needs, and it is the half a status cannot express.
- * Litestone's `VersionConflictError` builds the payload, junction's error
- * boundary carries it, and it lands two `data`s deep for the same reason a
- * server 400's field list does — each hop wraps once.
+ * Litestone's `VersionConflictError` builds the payload and the error body
+ * carries it whole as `data`.
  *
  * @param {unknown} err
  * @returns {{ model: string|null, field: string|null, expected: unknown, actual: unknown }|null}
@@ -1091,20 +1089,20 @@ export function toConflict(err: unknown): {
     actual: unknown;
 } | null;
 /**
- * Pull the `{ field, message }[]` out of whatever was thrown.
+ * Pull the per-field messages out of whatever was thrown.
  *
- * There are three shapes and they are all the same list wearing a different
- * number of wrappers, because each hop adds one:
+ * The list is `err.errors`, and an entry names its place one of three ways,
+ * by who wrote it:
  *
- *   err.errors        ResourceValidationError — the browser said no, no request
- *                     was made, and the list is the property it was built with.
- *   err.data.data     A server 400. Junction's validator throws
- *                     `BadRequest(joined, list)`; `toJSON()` puts the list on
- *                     `data`; the browser client assigns the whole parsed body
- *                     to `.data` on the Error it throws. So the list is two
- *                     `data`s deep, and it looks like a typo. It is not.
- *   err.data          The same list one wrapper shallower — a FrameworkError
- *                     caught in-process, or a transport that unwrapped once.
+ *   { field, message }     this file's own validator: the browser said no and
+ *                          no request was made (`ResourceValidationError`).
+ *   { pointer, detail }    the server's error body, as the client throws it.
+ *                          A pointer is RFC 6901: `/title`, `/address/zip`.
+ *   { path, message }      the same entry before a wire, from a service or a
+ *                          Data client called in process.
+ *
+ * A `{ parameter, detail }` entry is about the query, which no control
+ * renders, so it is said as the form-level message.
  *
  * Anything else is a failure with no field information: a 500, a dropped
  * socket, a thrown string. That is not an empty result, it is a form-level

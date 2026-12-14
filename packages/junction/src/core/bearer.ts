@@ -472,7 +472,7 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
     const name = opts.from.cookieName as string
     return async (ctx: RedeemContext): Promise<Response> => {
       const token = (ctx.body as { token?: unknown } | null)?.token
-      if (typeof token !== 'string' || !token) return ctx.json({ message: 'A link token is required' }, 400)
+      if (typeof token !== 'string' || !token) throw new BadRequest('A link token is required')
 
       const table = systemTable(db)
       if (typeof table?.findFirst !== 'function') throw new Error(
@@ -487,7 +487,7 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
       const row   = await table.findFirst({ where: { ...factor, [opts.column]: await fingerprint(token, { key, purpose: linkPurpose }) } }) as Record<string, unknown> | null
       // One sentence for forged, expired, revoked and already redeemed, the
       // resolver's own (`FJS-D696`).
-      if (!row || !isLive(row, clock)) return ctx.json({ message: 'This link does not work. It may have expired or been withdrawn.' }, 401)
+      if (!row || !isLive(row, clock)) throw new Unauthorized('This link does not work. It may have expired or been withdrawn.')
 
       const fresh = mintToken()
       await table.update({

@@ -48,7 +48,7 @@ const FULL = { reference: 'ORD-1', email: 'a@b.co', total: 1, plain: 1, status: 
 
 const messageFor = (data: Record<string, unknown>, field: string) => {
   const result = schema().validate({ ...data })
-  return result.errors.find(e => e.field === field)?.message
+  return result.errors.find(e => e.path[0] === field)?.message
 }
 
 describe('authored messages win over the generated sentence', () => {
@@ -82,7 +82,7 @@ describe('the generated sentence, when nothing is authored', () => {
     delete (noMsg.$defs.Order.properties.customerId as Record<string, unknown>)['x-messages']
     const result = createSchema(jsonSchemaToJunctionSchema('Order', noMsg as never))
       .validate({ ...FULL, customerId: undefined })
-    expect(result.errors.find(e => e.field === 'customerId')?.message).toBe('Customer is required')
+    expect(result.errors.find(e => e.path[0] === 'customerId')?.message).toBe('Customer is required')
   })
 
   it('is unchanged for a field with neither label nor message', () => {
@@ -102,8 +102,8 @@ describe('the label never comes from a $ref target', () => {
 describe('the error still keys on the real field name', () => {
   it('so a form can find the control, whatever the field is called', () => {
     const result = schema().validate({ ...FULL, customerId: undefined })
-    expect(result.errors.map(e => e.field)).toContain('customerId')
-    expect(result.errors.map(e => e.field)).not.toContain('Customer')
+    expect(result.errors.map(e => e.path[0])).toContain('customerId')
+    expect(result.errors.map(e => e.path[0])).not.toContain('Customer')
   })
 })
 
@@ -114,7 +114,7 @@ describe('a minimum length of one', () => {
 
   it('says "1 character", not "1 characters"', () => {
     const result = named().validate({ name: '   ' })
-    expect(result.errors.find(e => e.field === 'name')?.message).toBe('name must be at least 1 character')
+    expect(result.errors.find(e => e.path[0] === 'name')?.message).toBe('name must be at least 1 character')
   })
 
   it('keeps the plural above one', () => {
@@ -150,6 +150,6 @@ describe('a declared transform runs before the format it sits beside', () => {
 
   it('a padded address with no @trim is still refused', () => {
     const result = padded({ format: 'email' }).validate({ v: ' a@b.co ' })
-    expect(result.errors.map(e => e.field)).toEqual(['v'])
+    expect(result.errors.map(e => e.path[0])).toEqual(['v'])
   })
 })

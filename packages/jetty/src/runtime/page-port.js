@@ -19,7 +19,7 @@
 // the actual tabs.reload — until then it's location.reload, which is wrong
 // for Islands but inert in non-island contexts).
 
-import { makePortName } from './protocol.js'
+import { makePortName, REFUSAL_MEMBERS } from './protocol.js'
 
 export class PagePort {
   constructor({ type, id, runtime = defaultRuntime() }) {
@@ -143,11 +143,10 @@ export class PagePort {
         clearTimeout(timer)
         unsubscribe()
         if (responsePayload?._error) {
-          // `code` and `data` as Junction's client sets them, so a screen reads
-          // a refusal relayed through Harbor the way it reads one from a socket.
+          // The members Junction's client sets, so a screen reads a refusal
+          // relayed through Harbor the way it reads one from a socket.
           const err = new Error(responsePayload._error)
-          if (responsePayload._code != null)      err.code = responsePayload._code
-          if (responsePayload._data !== undefined) err.data = responsePayload._data
+          for (const key of REFUSAL_MEMBERS) if (responsePayload[`_${key}`] !== undefined) err[key] = responsePayload[`_${key}`]
           reject(err)
         } else {
           resolve(responsePayload?.value ?? responsePayload)

@@ -37,7 +37,7 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
-import { BadRequest, CALL_OPTIONS_AT, LEVELS, NotFound, Unauthorized, errorBody, isMethodAllowed, normalizePrefix,principalGateLevel, scopeRefusal, toDataPrincipal, withholdProtected, setCallDb, TOOL_CLASSES } from '@frontierjs/junction'
+import { BadRequest, CALL_OPTIONS_AT, Forbidden, LEVELS, NotFound, Unauthorized, Unavailable, errorBody, errorResponse, isMethodAllowed, normalizePrefix,principalGateLevel, scopeRefusal, toDataPrincipal, withholdProtected, setCallDb, TOOL_CLASSES } from '@frontierjs/junction'
 import type { App, Plugin, ToolClass } from '@frontierjs/junction'
 import { rateLimitHook } from '@frontierjs/junction/hooks'
 import { AWAIT_META, JOBS_META, awaitJobs, describeOutcome, type JobsReader } from './await.ts'
@@ -170,7 +170,7 @@ export function mcp(opts: McpOptions = {}): Plugin {
 
     register(app: App) {
       const handler = async (ctx: RouteCtx<typeof app>) => {
-        if (!views) return ctx.json({ error: 'The MCP surface is not ready yet.' }, 503)
+        if (!views) throw new Unavailable('The MCP surface is not ready yet.')
         // A connector starts a sign-in only on a 401, and refreshes an expired
         // token only on one, so a Bearer that did not verify is answered the
         // same as none (`FJS-D1924`).
@@ -190,7 +190,7 @@ export function mcp(opts: McpOptions = {}): Plugin {
       // is read off a clone and the transport reads the original.
       if (typeof app.own === 'function') app.own('mcp', {
         async answer(request: Request, user: unknown, how: AnswerOptions = {}): Promise<Response> {
-          if (!views) return Response.json({ error: 'The MCP surface is not ready yet.' }, { status: 503 })
+          if (!views) return errorResponse(new Unavailable('The MCP surface is not ready yet.'))
           const rawBody = await request.clone().text()
           const via     = typeof how.via === 'string' && how.via ? how.via.slice(0, 40) : null
           return answer(app, request, rawBody, user, views, shapes, opts, trail, documents, { via, accept: acceptOf(how.accept), narrow: narrowOf(how.narrow) })
@@ -205,7 +205,7 @@ export function mcp(opts: McpOptions = {}): Plugin {
       app.delete(path, handler)
 
       app.get(`${path}/levels`, async (ctx: RouteCtx<typeof app>) => {
-        if (!views) return ctx.json({ error: 'The MCP surface is not ready yet.' }, 503)
+        if (!views) throw new Unavailable('The MCP surface is not ready yet.')
         return levels(app, ctx, views, shapes)
       })
 
@@ -455,7 +455,7 @@ async function answer(
 async function levels(app: App, ctx: RouteCtx<App>, views: SchemaViews, shapes: ServiceShape[]): Promise<Response> {
   const standing = await standingOf(app, ctx.user ?? null)
   if (standing < LEVELS.ADMINISTRATOR) {
-    return ctx.json({ error: 'Only an administrator can see what every level is offered.' }, 403)
+    throw new Forbidden('Only an administrator can see what every level is offered.')
   }
 
   const out: Projection[] = []
@@ -479,7 +479,7 @@ async function levels(app: App, ctx: RouteCtx<App>, views: SchemaViews, shapes: 
 async function calls(app: App, ctx: RouteCtx<App>, trail: string | null): Promise<Response> {
   const standing = await standingOf(app, ctx.user ?? null)
   if (standing < LEVELS.ADMINISTRATOR) {
-    return ctx.json({ error: 'Only an administrator can see what every agent did.' }, 403)
+    throw new Forbidden('Only an administrator can see what every agent did.')
   }
   const limit = Math.min(Math.max(Number(ctx.query.limit) || 100, 1), 500)
   if (!trail) return ctx.json({ recorded: false, calls: [] })
@@ -822,15 +822,15 @@ async function run(app: App, tool: Tool, args: unknown, user: unknown, call: Cal
     return await held(app, call, since, ctx, answer)
   } catch (err) {
     const body = await refusalBody(app, tool, err)
-    const code = body.code ?? 500
+    const status = body.status
     await recordCall(app, call, tool, a, user, {
-      outcome: code === 401 || code === 403 ? 'refused' : code < 500 ? 'rejected' : 'failed',
-      code, ...(code < 500 ? { message: body.message } : {}),
+      outcome: status === 401 || status === 403 ? 'refused' : status < 500 ? 'rejected' : 'failed',
+      status, ...(status < 500 ? { message: body.detail } : {}),
     })
     // The text is for an agent and the object for a view: the view rebuilds
-    // `code` and `data` from it as the client does from an HTTP body, and a
-    // validation refusal with no `data` lands nothing under its field.
-    return { content: [{ type: 'text', text: body.message }], structuredContent: body, isError: true }
+    // `status`, `errors` and `data` from it as the client does from an HTTP
+    // body, and a validation refusal with no `errors` lands nothing under its field.
+    return { content: [{ type: 'text', text: body.detail }], structuredContent: body as unknown as Record<string, unknown>, isError: true }
   }
 }
 
@@ -851,7 +851,8 @@ async function refusalBody(app: App, tool: Tool, err: unknown): Promise<ReturnTy
   try {
     return await app.withDb((db: unknown) => errorBody(err, ctx(db)))
   } catch {
-    return { ...errorBody(err, ctx(null)), data: null }
+    const { data: _held, ...rest } = errorBody(err, ctx(null))
+    return rest
   }
 }
 
@@ -906,7 +907,7 @@ async function recordCall(
   tool:  Tool,
   a:     Record<string, unknown>,
   user:  unknown,
-  how:   { outcome: Outcome; result?: unknown; code?: number; message?: string; withheld?: WithheldBy },
+  how:   { outcome: Outcome; result?: unknown; status?: number; message?: string; withheld?: WithheldBy },
 ): Promise<void> {
   if (!trail) return
   const data    = tool.method === 'create' ? a : (a.data && typeof a.data === 'object' ? a.data as Record<string, unknown> : {})
@@ -929,7 +930,7 @@ async function recordCall(
           tool: tool.name, kind: tool.kind, method: tool.method, outcome: how.outcome,
           ...(fields.length ? { fields } : {}),
           ...(list ? { count: list.length } : {}),
-          ...(how.code ? { code: how.code } : {}),
+          ...(how.status ? { status: how.status } : {}),
           ...(how.message ? { message: how.message } : {}),
           ...(how.withheld ? { withheld: how.withheld } : {}),
           ...(key ? { key } : {}),

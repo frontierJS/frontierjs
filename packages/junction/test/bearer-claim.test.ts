@@ -155,9 +155,9 @@ describe('bearerClaim', () => {
     const { app } = await appWith(db)
 
     for (const token of ['revoked', 'expired', 'never-minted']) {
-      await expect(holding(token, () => app.service('answers').find({}))).rejects.toMatchObject({ code: 401 })
+      await expect(holding(token, () => app.service('answers').find({}))).rejects.toMatchObject({ status: 401 })
       await expect(holding(token, () => app.service('answers').create({ clientId: 1, answer: 'x' })))
-        .rejects.toMatchObject({ code: 401 })
+        .rejects.toMatchObject({ status: 401 })
     }
 
     // The pair: the same schema, the same service, a grant that is live.
@@ -171,7 +171,7 @@ describe('bearerClaim', () => {
     })
     const { app } = await appWith(db)
     // Live by the wall clock, dead by the database's.
-    await expect(holding('soon', () => app.service('answers').find({}))).rejects.toMatchObject({ code: 401 })
+    await expect(holding('soon', () => app.service('answers').find({}))).rejects.toMatchObject({ status: 401 })
   })
 
   test('a caller carrying no token at all reaches nothing', async () => {
@@ -277,7 +277,7 @@ describe('a claim column may name a relation path', () => {
     // A token that resolves to nothing reads no claim through the relation either.
     const none = setCallDb({ locals: {}, headers: { 'x-share-link': 'nope' }, caller: { headers: { 'x-share-link': 'nope' } } }, db)
     await expect(enterRequest({ origin: 'http', headers: none.headers, caller: none.caller } as never,
-      () => (nested as any)(none, null))).rejects.toMatchObject({ code: 401 })
+      () => (nested as any)(none, null))).rejects.toMatchObject({ status: 401 })
   })
 })
 
@@ -384,7 +384,7 @@ describe('a grant presented as Authorization: Bearer', () => {
       // a machine holding a key reads nothing about a link it never had (`FJS-2161`).
       const dead = await get('Bearer never-minted')
       expect(dead.status).toBe(401)
-      expect(((await dead.json()) as any).message).toBe('This key does not work. It may have expired or been revoked.')
+      expect(((await dead.json()) as any).detail).toBe('This key does not work. It may have expired or been revoked.')
     } finally { await stopAll() }
   })
 
@@ -551,10 +551,10 @@ describe('a grant is minted by the caller and a link redeemed for the cookie', (
     expect((await db.asSystem().portalLink.findUnique({ where: { id: row.id } })).lastUsedAt).not.toBeNull()
 
     // A clicked link forwarded on answers as one that never existed (FJS-D696's one sentence).
-    const again = await redeem(routeCtx({ token }).ctx as never)
+    const again = await redeem(routeCtx({ token }).ctx as never).then(() => null, (e: any) => e)
     expect(again.status).toBe(401)
-    expect(((await again.json()) as any).message).toBe('This link does not work. It may have expired or been withdrawn.')
-    expect((await redeem(routeCtx({}).ctx as never)).status).toBe(400)
+    expect(again.message).toBe('This link does not work. It may have expired or been withdrawn.')
+    expect(await redeem(routeCtx({}).ctx as never).then(() => null, (e: any) => e.status)).toBe(400)
   })
 
   test('redeem() is refused on a bearer that reads no cookie', () => {
@@ -638,11 +638,11 @@ describe('a session beside a grant', () => {
     const { app, seen } = await appWith(db)
 
     await expect(holding('live-one', () => app.service('answers').find({}, SESSION)))
-      .rejects.toMatchObject({ code: 400 })
+      .rejects.toMatchObject({ status: 400 })
     // A dead token beside a session is the same 400: the refusal is about the
     // request's shape and says nothing about whether the token works.
     await expect(holding('never-minted', () => app.service('answers').find({}, SESSION)))
-      .rejects.toMatchObject({ code: 400 })
+      .rejects.toMatchObject({ status: 400 })
     expect(seen.grant).toBeUndefined()
 
     // The pair: the same token with no session resolves.
@@ -675,7 +675,7 @@ describe('a session beside a grant', () => {
     expect((seen.grant as any).subject).toBe(1)
     // A dead token is still a dead token under merge.
     await expect(holding('revoked', () => app.service('answers').find({}, SESSION)))
-      .rejects.toMatchObject({ code: 401 })
+      .rejects.toMatchObject({ status: 401 })
   })
 
   test('describe() states which, so the snapshot shows a merge where a reviewer reads it', () => {
@@ -790,7 +790,7 @@ describe('bearerClaim.spend', () => {
     expect(out.filter(o => o.status === 'fulfilled')).toHaveLength(3)
     const refused = out.filter((o): o is PromiseRejectedResult => o.status === 'rejected')
     expect(refused).toHaveLength(3)
-    expect(refused.every(r => r.reason?.code === 401)).toBe(true)
+    expect(refused.every(r => r.reason?.status === 401)).toBe(true)
     expect(await count()).toBe(3)
   })
 
@@ -906,7 +906,15 @@ describe('redeem({ where }) holds a second factor in the one lookup', () => {
     }
     return { ctx, cookies }
   }
-  const answer = async (res: Response) => ({ status: res.status, body: await res.json() as any })
+  // A refused redeem is thrown, as every raw route's refusal is, and the transport writes its body.
+  const answer = async (pending: Promise<Response>) => {
+    try {
+      const res = await pending
+      return { status: res.status, body: await res.json() as any }
+    } catch (e) {
+      return { status: (e as { status: number }).status, body: (e as { toJSON(): any }).toJSON() }
+    }
+  }
 
   test('a link with a password redeems on the right one and refuses every other with the one sentence', async () => {
     const { db, token } = await opened('open-sesame')
@@ -914,28 +922,28 @@ describe('redeem({ where }) holds a second factor in the one lookup', () => {
 
     for (const password of [undefined, 'wrong', { not: null }, ['open-sesame']]) {
       const { ctx, cookies } = routeCtx({ token, password })
-      const r = await answer(await redeem(ctx as never))
+      const r = await answer(redeem(ctx as never))
       expect(r.status).toBe(401)
-      expect(r.body.message).toBe(DEAD)
+      expect(r.body.detail).toBe(DEAD)
       expect(cookies).toEqual([])
     }
 
     // The refusals left the link unspent.
     const { ctx, cookies } = routeCtx({ token, password: 'open-sesame' })
-    const ok = await answer(await redeem(ctx as never))
+    const ok = await answer(redeem(ctx as never))
     expect(ok).toEqual({ status: 200, body: { subject: 3 } })
     expect(cookies).toHaveLength(1)
-    expect((await answer(await redeem(routeCtx({ token, password: 'open-sesame' }).ctx as never))).status).toBe(401)
+    expect((await answer(redeem(routeCtx({ token, password: 'open-sesame' }).ctx as never))).status).toBe(401)
   })
 
   test('a link with no password redeems on a body with none, and the callback cannot drop the token', async () => {
     const { db, token } = await opened(null)
     const redeem = share.redeem(db, { where: byPassword })
-    expect((await answer(await redeem(routeCtx({ token: 'forged' }).ctx as never))).status).toBe(401)
+    expect((await answer(redeem(routeCtx({ token: 'forged' }).ctx as never))).status).toBe(401)
     // A callback naming the token column cannot widen the lookup past the token's own digest.
     const greedy = share.redeem(db, { where: () => ({ tokenHash: { not: null } }) })
-    expect((await answer(await greedy(routeCtx({ token: 'forged' }).ctx as never))).status).toBe(401)
-    expect((await answer(await redeem(routeCtx({ token }).ctx as never))).status).toBe(200)
+    expect((await answer(greedy(routeCtx({ token: 'forged' }).ctx as never))).status).toBe(401)
+    expect((await answer(redeem(routeCtx({ token }).ctx as never))).status).toBe(200)
   })
 })
 
@@ -996,7 +1004,7 @@ describe('a raw route asks for its caller with app.principalFor(ctx)', () => {
     try {
       const dead = await put('Bearer never-minted')
       expect(dead.status).toBe(401)
-      expect(((await dead.json()) as any).message).toBe('This key does not work. It may have expired or been revoked.')
+      expect(((await dead.json()) as any).detail).toBe('This key does not work. It may have expired or been revoked.')
 
       const none = await put()
       expect(none.status).toBe(200)

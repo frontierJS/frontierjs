@@ -48,7 +48,7 @@
       if (body.down) { up = false; down = body.error; return }
       up = true
       down = ''
-      if (!res.ok) { tools = []; lines = [...lines, { kind: 'error', text: body.message ?? body.error ?? `answered ${res.status}` }]; return }
+      if (!res.ok) { tools = []; lines = [...lines, { kind: 'error', text: body.detail ?? body.message ?? body.error ?? `answered ${res.status}` }]; return }
       tools = body.tools ?? []
     } catch (e) {
       up = false

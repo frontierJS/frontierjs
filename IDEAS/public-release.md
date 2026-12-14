@@ -53,7 +53,7 @@ not a piece of this plan.
 
 ## Open questions
 
-- **Q1 — What is "release"?**
+- ~~**Q1 — What is "release"?**~~ **Answered 2026-12-14 (`FJS-D2555`): C — 1.0: announced, with a stability promise.**
   - **A** — an invited beta: a handful of named testers, no announcement.
   - **B** — a public alpha: announced, anyone may try, nothing promised.
   - **C** — 1.0: announced, with a stability promise.
@@ -79,7 +79,7 @@ not a piece of this plan.
     written for agents. B is the way back in once the docs outgrow the site.
   - Whichever is picked, the agent-facing docs (`CLAUDE.md`, hazards,
     registers) are not the user docs. That split is the work of Phase 2.
-- **Q4 — Must the Basecamp/Oracle renames land before the announcement?**
+- ~~**Q4 — Must the Basecamp/Oracle renames land before the announcement?**~~ **Answered 2026-12-14 (`FJS-D2556`): B — no: announce under the current names and rename later.**
   - **A** — yes: the renames land before Phase 7's announcement.
   - **B** — no: announce under the current names and rename later.
   - **Recommend A** — a public page that ships a package called Basecamp

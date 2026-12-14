@@ -100,7 +100,7 @@ try {
   const stale = 'zz' + 'q'.repeat(24)
   await sinkCall(`/users/${ids.alice}/preferences`, sink.tokens.alice, { method: 'PUT', body: [{ user_id: ids.alice, category: 'flagged_post', name: stale, value: 'true' }] })
   const refused = await as(ada).service('chat').call('connect', null, { token: 'not-a-token' }).then(() => null, (e: any) => e)
-  check((refused?.status ?? refused?.code) === 422, 'a token the server refuses is 422 and is not kept', { ...refused, message: refused?.message, name: refused?.name })
+  check(refused?.status === 422, 'a token the server refuses is 422 and is not kept', { ...refused, message: refused?.message, name: refused?.name })
   const linked = await as(ada).service('chat').call('connect', null, { token: sink.tokens.alice })
   check(linked?.profileExternalId === ids.alice, 'chat.connect links the member to the token\'s profile', linked)
   const row = await sys.member.findUnique({ where: { id: ada.id }, select: { profileExternalId: true } })
@@ -141,13 +141,13 @@ try {
   const boMembers = (await as(bo).service('channelMembers').find({ channelExternalId: ids.secret }) as any).data
   check(boMembers.length === 0, 'nor its members', boMembers)
   const boCall = await as(bo).service('chat').call('callLink', null, { channelExternalId: ids.secret }).catch((e: any) => e)
-  check((boCall?.status ?? boCall?.code) === 404, 'nor its call link: the same 404 as a channel that is not here', { status: boCall?.status, url: boCall?.url })
+  check(boCall?.status === 404, 'nor its call link: the same 404 as a channel that is not here', { status: boCall?.status, url: boCall?.url })
   const boThreads = (await as(bo).service('threads').find({}) as any).data
   check(boThreads.every((t: any) => t.profileExternalId === ids.bob), 'nor anyone\'s threads but his own', boThreads)
   const adaPosts = (await as(ada).service('posts').find({ channelExternalId: ids.secret }) as any).data
   check(adaPosts.some((p: any) => p.externalId === mine?.externalId), 'alice reads her own private channel', adaPosts.length)
   const boWrite = await as(bo).service('posts').create({ channelExternalId: ids.secret, message: 'let me in' }).then(() => null, (e: any) => e)
-  check(boWrite && (boWrite.status ?? boWrite.code) >= 400, 'bo cannot post into it either', { ...boWrite, message: boWrite?.message })
+  check(boWrite && boWrite.status >= 400, 'bo cannot post into it either', { ...boWrite, message: boWrite?.message })
   const spoof = await as(bo).service('profiles').find({ externalId: ids.alice }) as any
   check(spoof.data[0] && spoof.data[0].email == null, 'bo reads alice\'s profile without her address', spoof.data[0])
 
@@ -180,7 +180,7 @@ try {
   await sinkCall(`/posts/${pinTarget.id}/unpin`, sink.tokens.bob, { method: 'POST' })
   check(await until(async () => (await sys.post.findUnique({ where: { externalId: pinTarget.id } }))?.isPinned === false), 'and his unpin does too')
   const pinRefused = await call(cy, 'pin', { postExternalId: await (async () => (await say(sink.tokens.alice, ids.secret, 'private')).id)(), pinned: true })
-  check((pinRefused?.status ?? pinRefused?.code) === 403, 'a member outside the room is refused a pin by the server (403)', { ...pinRefused, message: pinRefused?.message })
+  check(pinRefused?.status === 403, 'a member outside the room is refused a pin by the server (403)', { ...pinRefused, message: pinRefused?.message })
 
   // mark unread: the counts move BACK
   const u1 = await say(sink.tokens.bob, ids.open, 'unread one @alice')
@@ -307,7 +307,7 @@ try {
   check(await until(async () => (await listed(ada)).includes(dmFromElsewhere?.id)), 'a direct channel the bot opens with alice lands through direct_added and her backfill', dmFromElsewhere)
   check((await mirrorMember(dmFromElsewhere?.id, ids.alice)) && !(await listed(bo)).includes(dmFromElsewhere?.id), 'with her membership, and bob cannot read it')
   const bad = await call(ada, 'openDirect', { profileExternalIds: [ids.alice] })
-  check((bad?.status ?? bad?.code) === 400, 'a direct channel with oneself is a 400', { ...bad, message: bad?.message })
+  check(bad?.status === 400, 'a direct channel with oneself is a 400', { ...bad, message: bad?.message })
 
   // join and leave an open room, by the mirrored model's own verbs
   const lounge = (await sinkCall('/channels', sink.tokens.bob, { method: 'POST', body: { team_id: ids.team, name: 'lounge', display_name: 'Lounge', type: 'O' } })).json
@@ -419,7 +419,7 @@ try {
   await call(ada, 'setCustomStatus', {})
   check(!((await sinkCall('/users/me', sink.tokens.alice)).json?.props?.customStatus) && (await alice())?.customText == null, 'and an empty one clears it on both')
   const badStatus = await call(ada, 'setStatus', { status: 'asleep' })
-  check((badStatus?.status ?? badStatus?.code) === 400, 'a status the server has no name for is a 400', { ...badStatus, message: badStatus?.message })
+  check(badStatus?.status === 400, 'a status the server has no name for is a 400', { ...badStatus, message: badStatus?.message })
 
   // search and activity
   const found = await call(ada, 'search', { terms: 'unread' })
@@ -474,7 +474,7 @@ try {
     && (await sections()).some((c: any) => c.kind === 'channels' && c.channelExternalIds.includes(ids.open)), 'chat.deleteSection deletes it on both and its rooms go back', unmade)
   const sysSection = (await sections()).find((c: any) => c.kind === 'favorites')
   const sysDelete = await call(ada, 'deleteSection', { sectionExternalId: sysSection?.externalId })
-  check((sysDelete?.status ?? sysDelete?.code) === 400 && await sys.chatSection.findUnique({ where: { externalId: sysSection?.externalId } }), 'a system section\'s delete is the server\'s 400, and it stays', { ...sysDelete, message: sysDelete?.message })
+  check(sysDelete?.status === 400 && await sys.chatSection.findUnique({ where: { externalId: sysSection?.externalId } }), 'a system section\'s delete is the server\'s 400, and it stays', { ...sysDelete, message: sysDelete?.message })
 
   // edit history
   const edited = await say(sink.tokens.alice, ids.open, 'version one')
@@ -483,7 +483,7 @@ try {
   const hist = await call(ada, 'editHistory', { postExternalId: edited.id })
   check(hist?.versions?.map((v: any) => v.message).join() === 'version two,version one' && hist.versions.every((v: any) => v.editedAt), 'chat.editHistory answers the earlier versions newest first, each stamped', hist)
   const notHers = await call(ada, 'editHistory', { postExternalId: u1.id })
-  check((notHers?.status ?? notHers?.code) === 404, 'another person\'s post is the server\'s 404, not a 500', { ...notHers, message: notHers?.message })
+  check(notHers?.status === 404, 'another person\'s post is the server\'s 404, not a 500', { ...notHers, message: notHers?.message })
 
   // link previews
   const linkPost = await say(sink.tokens.bob, ids.open, 'look at https://example.com/launch today')
@@ -498,7 +498,7 @@ try {
   const remindWire = ((await (await fetch(`${sink.url}/_sink/seen`)).json()) as any).reminders.at(-1)
   check(reminded?.postExternalId === u1.id && remindWire?.post_id === u1.id && remindWire?.user_id === ids.alice && remindWire?.target_time === Math.floor(remindAt.getTime() / 1000), 'chat.remind sets the reminder on the server in whole seconds', { reminded, remindWire })
   const pastRemind = await call(ada, 'remind', { postExternalId: u1.id, at: new Date(Date.now() - 1000).toISOString() })
-  check((pastRemind?.status ?? pastRemind?.code) === 400, 'a reminder in the past is a 400', { ...pastRemind, message: pastRemind?.message })
+  check(pastRemind?.status === 400, 'a reminder in the past is a 400', { ...pastRemind, message: pastRemind?.message })
 
   // typing reaches the room's members' tabs, and no one else's
   const typingToken = await (env.app as any).auth.mint(ada.id), cyTyping = await (env.app as any).auth.mint(cy.id)
@@ -521,7 +521,7 @@ try {
   // ── scheduled posts (local) ───────────────────────────────────────────
   const { sendDue } = await import('../src/domain/chat/scheduled.ts')
   const errOf = (p: Promise<unknown>) => p.then(() => null, (e: any) => e)
-  const codeOf = (e: any) => e?.status ?? e?.code
+  const codeOf = (e: any) => e?.status
   const shown_ = (e: any) => e && { ...e, message: e.message }
   const sched = (m: { id: number }) => as(m).service('scheduledPosts')
   const later = () => new Date(Date.now() + 3_600_000).toISOString()

@@ -240,7 +240,7 @@ describe('footprints (7.4)', () => {
 
   test('a room the caller cannot read hands back no traces', async () => {
     const a = await enter(ana)
-    expect(await call(a, 'rooms', 'traces', { meta: { id: 99999 } })).toMatchObject({ type: 'service_error', error: { code: 404 } })
+    expect(await call(a, 'rooms', 'traces', { meta: { id: 99999 } })).toMatchObject({ type: 'service_error', error: { status: 404 } })
   })
 })
 
@@ -319,7 +319,7 @@ describe('the rate limit', () => {
     for (let i = 0; i < 6; i++) answers.push(await say(s, square.id, `line ${i}`))
 
     expect(answers.slice(0, 5).every(r => r.type === 'service_result')).toBe(true)
-    expect(answers[5]).toMatchObject({ type: 'service_error', error: { code: 429 } })
+    expect(answers[5]).toMatchObject({ type: 'service_error', error: { status: 429 } })
     expect((await say(a, square.id, 'my turn')).type).toBe('service_result')
   })
 })

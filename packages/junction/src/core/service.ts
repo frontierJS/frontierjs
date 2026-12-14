@@ -21,6 +21,7 @@ import {
   type ResolvedPipeline
 } from './hooks.ts'
 import { NotFound, BadRequest, Forbidden, MethodNotAllowed, Unprocessable, toFrameworkError } from './errors.ts'
+import { fieldError } from './field-errors.ts'
 import { createMemoryCache, type ICache }         from '../cache/index.ts'
 import { wrapResult, isServiceResult, resultData, refuseStream, describeStream, describeShape, ResultShapeError, type ServiceResult } from './envelope.ts'
 import { isFrameHook } from './hooks-builtin.ts'
@@ -504,7 +505,7 @@ export interface TelemetryEvent {
   id:           string | number | null
   durationMs:   number
   status:       'ok' | 'error'
-  error?:       { name: string; message: string; code: number }
+  error?:       { name: string; message: string; status: number }
 }
 
 export interface HookTelemetryEvent {
@@ -625,11 +626,11 @@ function watchDirectiveReads(ctx: ServiceContext, sent: string[]): (() => void) 
     const keys  = [...pending].map(k => `$${k}`)
     const named = keys.map(k => `'${k}'`).join(', ')
     const verb  = `${ctx.service}.${ctx.method}`
-    throw new BadRequest(
+    throw fieldError(
+      keys.map(k => ({ parameter: k, message: `${verb} does not apply '${k}'` })),
       `${verb} does not apply ${named} — the caller sent ${keys.length > 1 ? 'them' : 'it'}, ` +
       `but the method never read ${keys.length > 1 ? 'them' : 'it'} off $.directives, so the answer ` +
       `would ignore ${keys.length > 1 ? 'them' : 'it'}. A hand-written ${ctx.method} reads each directive it honors.`,
-      keys.map(k => ({ field: k, message: `${verb} does not apply '${k}'` })),
     )
   }
 }
@@ -664,7 +665,8 @@ function admitCall(service: Service, ctx: ServiceContext, method: string, isCust
     throw new MethodNotAllowed(over && isMethodAllowed(service, method as string)
       ? `Service '${service.name}' offers '${method}' over ${over.join(', ')} only, and this call came over ${transport}`
       : `Service '${service.name}' does not offer '${method}' ` +
-        `(allowed: ${allowedMethodNames(service, transport).join(', ') || 'none'})`
+        `(allowed: ${allowedMethodNames(service, transport).join(', ') || 'none'})`,
+      undefined, undefined, httpVerbsOf(service, ctx.id != null),
     )
   }
 
@@ -695,11 +697,11 @@ function admitCall(service: Service, ctx: ServiceContext, method: string, isCust
       && stated != null) {
     const { max } = pageBounds(service.paginate, ctx.app?.config?.paginate)
     if (Number(stated) > max)
-      throw new BadRequest(
+      throw Object.assign(fieldError(
+        [{ parameter: '$limit', message: `is above the maximum page of ${max}` }],
         `$limit ${Number(stated)} is above this service's maximum page of ${max}. ` +
         `Ask for ${max} or fewer and follow $offset (or hasMore) for the rest.`,
-        { directives: ['$limit'], value: Number(stated), max }
-      )
+      ), { extra: { value: Number(stated), max } })
   }
 }
 
@@ -741,7 +743,7 @@ function emitCallEnd(
       error: {
         name:    failed.name,
         message: failed.message,
-        code:    failed.code,
+        status:  failed.status,
       }
     } : {}),
   }
@@ -773,6 +775,17 @@ function settleResult(ctx: ServiceContext, service: Service, raw: unknown): void
     // what decides list vs single — see wrapResult.
     ctx.result = wrapResult(raw, service.name, ctx.method)
   }
+}
+
+// A write of many that wrote no row is a refusal carrying the rows, on every
+// service (`FJS-D2535`): answered 2xx with `data: []`, a caller reading the
+// status alone was told it worked.
+function nothingWritten(ctx: ServiceContext, service: Service): Unprocessable | null {
+  const result = ctx.result as ServiceResult | null
+  if (!result || result.kind !== 'list' || !result.errors.length || (result.data as unknown[]).length) return null
+  return new Unprocessable(
+    `${service.name}.${String(ctx.method)}: none of the ${result.errors.length} row(s) could be written.`,
+    { errors: result.errors })
 }
 
 /*
@@ -914,6 +927,9 @@ async function _callService(
       // looked unnecessary.
       openScope = commitScope()
       settleResult(ctx, service, raw)
+      // No row is there, so this throw is not one after a write that stands.
+      const none = nothingWritten(ctx, service)
+      if (none) { methodSucceeded = false; throw none }
     }, t))   // gated: undefined when no telemetry subscribers → per-hook fast path
     // Only the METHOD's answer went through wrapResult. A hook that assigned a
     // Response would leave over HTTP as itself, past every after hook that
@@ -2384,6 +2400,22 @@ export interface ServiceOffer {
  */
 export function serviceOffers(services: { values(): Service[] }): ServiceOffer[] {
   return services.values().map(svc => ({ name: svc.describe().name, methods: offeredMethods(svc) }))
+}
+
+/**
+ * The HTTP verbs a service takes at its collection or at one record, for the
+ * `Allow` a 405 owes. A method of the service's own is reached by POST.
+ */
+export function httpVerbsOf(svc: object, atRecord: boolean): string[] {
+  const names = allowedMethodNames(svc, 'http')
+  const has   = (m: string) => names.includes(m)
+  const verbs: string[] = []
+  if (has(atRecord ? 'get' : 'find')) verbs.push('GET', 'HEAD')
+  if ((!atRecord && has('create')) || names.some(m => !(CRUD_METHODS as readonly string[]).includes(m))) verbs.push('POST')
+  if (atRecord && has('update')) verbs.push('PUT')
+  if (has('patch'))  verbs.push('PATCH')
+  if (has('remove')) verbs.push('DELETE')
+  return verbs
 }
 
 /** The callable method names, policy applied. Ordered as CRUD then custom. */

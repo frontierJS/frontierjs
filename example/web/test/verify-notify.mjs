@@ -208,7 +208,7 @@ try {
     method: 'POST', headers: admin,
     body: JSON.stringify({ userId: 'x', type: 'Forged', data: {} }),
   })
-  t('service.refusesCreate', { status: forged.status, message: (await forged.json()).message })
+  t('service.refusesCreate', { status: forged.status, message: (await forged.json()).detail })
 
   // ── 5. marking one read, and only one's own ────────────────────────────
   const mine = adminRows[0]

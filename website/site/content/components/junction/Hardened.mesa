@@ -23,9 +23,10 @@ HTTP/1.1 201 Created
 {"id":"ch_1","amount":4200,"run":1}
 
 # the same key, a different amount
-HTTP/1.1 422 Unprocessable Entity
-{"name":"Unprocessable","message":"Idempotency key reused with a different
-payload (charges.create). A key names one request; use a new one.", … "retryable":false}
+HTTP/1.1 422 Unprocessable Content
+{"type":"about:blank","title":"Unprocessable Content","status":422,
+"detail":"Idempotency key reused with a different payload (charges.create).
+A key names one request; use a new one.","kind":"invalid_request","retryable":false}
 
 # a new key
 HTTP/1.1 201 Created
@@ -36,9 +37,9 @@ HTTP/1.1 201 Created
 [handler] charges.create ran (run #2)`
 
   const BREAKER = `$ curl localhost:8461/rates     # five times, upstream down, threshold 3
-{"name":"GeneralError","message":"ECONNREFUSED: …","code":500,"data":null}     ×3
-{"name":"Unavailable","message":"Circuit open for rates.find — too many recent failures","code":503,"data":null}
-{"name":"Unavailable","message":"Circuit open for rates.find — …","code":503,"data":null}
+{"type":"about:blank","title":"Internal Server Error","status":500,"detail":"ECONNREFUSED: …","kind":"internal","retryable":false}     ×3
+{"type":"about:blank","title":"Service Unavailable","status":503,"detail":"Circuit open for rates.find — too many recent failures","kind":"circuit_open","retryable":true}
+{"type":"about:blank","title":"Service Unavailable","status":503,"detail":"Circuit open for rates.find — …","kind":"circuit_open","retryable":true}
 
 # the server's log: three calls reached the upstream, not five
 [handler] rates.find reached the upstream     ×3`

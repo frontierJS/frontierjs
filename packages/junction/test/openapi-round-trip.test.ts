@@ -137,13 +137,13 @@ describe('an error response carries a shape', () => {
 
   it('components.schemas is not empty and holds Error', () => {
     expect(Object.keys(spec.components.schemas)).toContain('Error')
-    expect(spec.components.schemas.Error.required).toEqual(['name', 'message', 'code'])
+    expect(spec.components.schemas.Error.required).toEqual(['type', 'title', 'status', 'detail', 'kind', 'retryable'])
   })
 
   it('every error response references it rather than carrying prose alone', () => {
     for (const code of ['401', '403', '404', '422']) {
       const res = spec.paths['/orders'].get.responses[code]
-      expect(res.content['application/json'].schema.$ref).toBe('#/components/schemas/Error')
+      expect(res.content['application/problem+json'].schema.$ref).toBe('#/components/schemas/Error')
     }
   })
 

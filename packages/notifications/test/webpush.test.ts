@@ -382,7 +382,7 @@ describe('the push-subscriptions service', () => {
   const at = (path: string) => device(`https://8.8.8.8/${path}`)
   const toJSON = (d: ReturnType<typeof device>) => ({ endpoint: d.sub.endpoint, expirationTime: null, keys: { p256dh: d.sub.p256dh, auth: d.sub.auth } })
   const rows = () => h.db.asSystem().pushSubscription
-  const status = async (p: Promise<unknown>) => { try { await p; return 200 } catch (err) { return (err as { status?: number, code?: number }).status ?? (err as { code?: number }).code } }
+  const status = async (p: Promise<unknown>) => { try { await p; return 200 } catch (err) { return (err as { status?: number }).status } }
 
   beforeAll(async () => { h = await makeApp({ push: true }) })
 

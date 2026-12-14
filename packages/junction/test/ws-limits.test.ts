@@ -159,8 +159,8 @@ describe('a frame that is too big (FJS-705)', () => {
     try {
       const beside = jc.service('slow').find().catch((e: any) => e)
       const big    = await jc.service('sink').create({ pad: 'x'.repeat(4096) }).catch((e: any) => e)
-      expect(big.code).toBe(413)
-      expect(big.data.data.code).toBe('frame_too_large')
+      expect(big.status).toBe(413)
+      expect(big.data.code).toBe('frame_too_large')
       expect(big.message).toContain('2048')
       const other = await beside
       expect(other.message).toContain('frame_too_large')
@@ -363,7 +363,7 @@ describe('a refused call is answered by its id (FJS-1882)', () => {
     expect(await c.wait(() => c.frames.some(f => f?.type === 'service_error' && f.id === 'c2'), 1000)).toBe(true)
     const refused = c.frames.filter(f => f?.type === 'service_error')
     expect(refused.map(f => f.id).sort()).toEqual(['c2', 'c3'])
-    expect(refused[0].error.code).toBe(429)
+    expect(refused[0].error.status).toBe(429)
     expect(refused[0].error.data.code).toBe('too_many_in_flight')
     c.close()
   })

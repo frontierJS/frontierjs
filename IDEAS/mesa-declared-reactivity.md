@@ -282,6 +282,24 @@ Goal: no app takes the new Mesa with a stale row on it.
 Done when: each app's drive passes on the new Mesa.
 
 - [ ] 6.1 The prototype repos, from 0.2's list
+  - 2026-12-12: swept, not driven (the owner held the drives), so the box
+    stays open. Under strict the repos outside ELA held 981 hints; 81 are left
+    in 61 files and none is a stale read (`FJS-4804`). Two codemods did the
+    mechanical part: 233 generated pages took the generator's present forms
+    (`movesOf(rec, level)` called with `session.level`, a derived `name`, a
+    derived `token`), and in 122 files a template call leads with what its
+    helper reads, each file recompiled and kept only with no error and no new
+    hint. Three agents read the 150 that were left: a real input is named, a
+    constant and a helper's own write are not. Beyond naming a read: darkroom's
+    seven `drag(() => …)` consts and vellum's thumbnail loaders are `var`, and
+    five `dndzone` getters are named functions (darkroom, eventmark, vellum,
+    serpgrid), each of which was rebuilding its attachment mid-drag by the
+    hint's own account; none was dragged in a browser. Four forks the owner
+    ruled to change: eventmark's seven `editable(() => …)` sites pass a named
+    getter (a re-attach dropped an open edit unsaved), charter's chat calls
+    `toEnd()` in `send()`, dragonfly's pinned edges key on name and width, and
+    its command palette follows its reads while open. Every edit is
+    uncommitted in its own repo. ELA is 6.2 and was not touched.
 - [ ] 6.2 ELA, then TPM, one at a time, each proved by its drive before deploy
 
 ## Open questions

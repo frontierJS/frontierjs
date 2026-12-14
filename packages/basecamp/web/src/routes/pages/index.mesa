@@ -42,7 +42,7 @@ title: Pages
       error = null
       for (const r of rows) if (output[r.id]) refreshOutput(r.id)
     } catch (err) {
-      if (err.code === 404) offered = false
+      if (err.status === 404) offered = false
       error = err.message
     } finally {
       loaded = true

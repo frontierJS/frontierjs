@@ -41,7 +41,7 @@ export async function signIn(api, { keys, links, row }) {
     throw new Error(`No haven answers at ${api} (${e.code ?? e.cause?.code ?? e.message})`)
   }
   const json = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(json?.message ?? `${api} answered the login ${res.status}.`)
+  if (!res.ok) throw new Error(json?.detail ?? `${api} answered the login ${res.status}.`)
   return { token: json.token, member: json.member }
 }
 

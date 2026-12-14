@@ -365,7 +365,7 @@ app.hooks({
   error: {
     all: [async (ctx: ServiceContext) => {
       log.error(`${ctx.service}.${ctx.method}`, {
-        code: ctx.error?.code,
+        code: ctx.error?.status,
         msg:  ctx.error?.message,
       })
     }],

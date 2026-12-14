@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join }   from 'node:path'
 import { verifyRequest } from '@frontierjs/toolbelt/signature'
 import { wrapResult } from '@frontierjs/junction/envelope'
+import { BadRequest, Unauthorized } from '@frontierjs/junction'
 
 import { peerKeys, type PeerKeys } from '../src/peer.ts'
 import { createBasecamp } from '../src/domain/peer/basecamp.ts'
@@ -27,6 +28,9 @@ let server: ReturnType<typeof Bun.serve>
 const seen: Array<{ headers: Record<string, string>, nonce: string }> = []
 let refuseNext: { status: number, message: string } | null = null
 
+const problem = (e: Unauthorized | BadRequest) =>
+  new Response(JSON.stringify(e.toJSON()), { status: e.status, headers: { 'content-type': 'application/problem+json' } })
+
 beforeAll(async () => {
   keys = await peerKeys(join(scratch, 'peer.json'))
   const nonces = new Set<string>()
@@ -41,11 +45,11 @@ beforeAll(async () => {
         body, headers, toleranceSeconds: 300, now: Math.floor(Date.now() / 1000),
         seenNonce: (n: string) => { if (nonces.has(n)) return true; nonces.add(n); return false },
       })
-      if (!verdict.ok) return Response.json({ name: 'NotAuthenticated', message: `signature refused: ${verdict.reason}` }, { status: 401 })
+      if (!verdict.ok) return problem(new Unauthorized(`signature refused: ${verdict.reason}`))
       seen.push({ headers, nonce: headers['x-frontier-nonce'] })
       if (refuseNext) {
         const r = refuseNext; refuseNext = null
-        return Response.json({ name: 'BadRequest', message: r.message, code: r.status }, { status: r.status })
+        return problem(new BadRequest(r.message))
       }
       if (req.method === 'GET') return Response.json(wrapResult([{ query: url.search }], 'apps', 'find'))
       const sent = JSON.parse(body)

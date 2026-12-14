@@ -55,6 +55,9 @@ const OPTION      =/^\s+[-*]\s+\*\*([A-Z])\*\*\s*[—–:-]\s*(.+)$/
 // what a pick is compared against; the qualifier is what the ruling must keep.
 const RECOMMEND   = /^\s+[-*]\s+\*\*Recommend(?:ed)?\b:?\s*(.*?)\*\*\s*(?:[—–:-]\s*)?(.*)$/
 const REC_LETTER  = /^([A-Z])(?![A-Za-z])/
+// `A (confidence 2)` and `A, low confidence` grade the advice, not the pick;
+// kept in the bold, a pick of A ruled as `A (confidence 2).` with A's words lost (`FJS-4808`).
+const CONFIDENCE  = /(?:\s*\(\s*(?:(?:low|medium|high)\s+)?confidence\b[^)]*\)|,\s*(?:(?:low|medium|high)\s+)?confidence(?:\s+\d+)?)$/i
 export const QUESTION_ID = /\b[A-Z][A-Z0-9]*-D\d+\b/g
 // A paper that rules by hand writes `Ruled \`FJS-D…\`` right after the lead,
 // struck or not; read later in the prose it is a citation, not a ruling.
@@ -214,7 +217,7 @@ export function paperQuestions(text, { paper, rel = paper.file } = {}) {
 
     const rec = line.match(RECOMMEND)
     if (rec) {
-      const bold   = rec[1].trim().replace(/[.,;:]+$/, '')
+      const bold   = rec[1].trim().replace(/[.,;:]+$/, '').replace(CONFIDENCE, '').replace(/[.,;:]+$/, '')
       const letter = bold.match(REC_LETTER)?.[1]
       // Its wrapped lines go nowhere: on the option above, they are that option's words.
       if (!letter) { current.unread.push({ line: i + 1, text: line.trim() }); current.last = { why: '' }; return }

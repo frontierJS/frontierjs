@@ -196,7 +196,7 @@ export function createPendingQueue({ now = () => Date.now() } = {}) {
       await write({
         ...entry,
         state:     'rejected',
-        lastError: { message: String(error?.message ?? error), code: error?.code ?? null },
+        lastError: { message: String(error?.message ?? error), status: error?.status ?? null },
       })
     },
 
@@ -207,7 +207,7 @@ export function createPendingQueue({ now = () => Date.now() } = {}) {
       await write({
         ...entry,
         attempts:  entry.attempts + 1,
-        lastError: { message: String(error?.message ?? error), code: error?.code ?? null },
+        lastError: { message: String(error?.message ?? error), status: error?.status ?? null },
       })
     },
 
@@ -260,8 +260,8 @@ export function createPendingQueue({ now = () => Date.now() } = {}) {
 /**
  * Did this failure mean *the server never heard it*?
  *
- * The client attaches `code` when the server ANSWERED — a status for HTTP, and
- * 408 where either transport timed out. No `code` at all is a request that never
+ * The client attaches `status` when the server ANSWERED — the HTTP status, and
+ * 408 where either transport timed out. No `status` at all is a request that never
  * got a reply: a fetch that threw, a socket that is gone.
  *
  * **408 is deliberately on the unreachable side.** A timeout is the one answer
@@ -274,8 +274,8 @@ export function createPendingQueue({ now = () => Date.now() } = {}) {
  * sharing a word would eventually share a branch.
  */
 export function unreachable(err) {
-  const code = err?.code
-  return code === undefined || code === null || code === 408
+  const status = err?.status
+  return status === undefined || status === null || status === 408
 }
 
 /* ─── the app's queue ──────────────────────────────────────────────────────── */

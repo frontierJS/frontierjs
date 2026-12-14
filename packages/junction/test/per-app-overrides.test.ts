@@ -21,9 +21,9 @@ describe('an error mapper is the declaring app\'s', () => {
     const a = createApp({ errorMappers: [card] })
     const b = createApp()
 
-    expect(toFrameworkError(new CardError('x'), a).code).toBe(402)
-    expect(toFrameworkError(new CardError('x'), b).code).toBe(500)
-    expect(toFrameworkError(new CardError('x')).code).toBe(500)
+    expect(toFrameworkError(new CardError('x'), a).status).toBe(402)
+    expect(toFrameworkError(new CardError('x'), b).status).toBe(500)
+    expect(toFrameworkError(new CardError('x')).status).toBe(500)
   })
 
   it('app.errorMapper(fn) registers, the most recent wins, and it unregisters', () => {

@@ -81,17 +81,17 @@ title: Sign in
   }
 
   function mapCodeErrors(err) {
-    const status = err.code ?? err.status
+    const status = err.status
     return { fields: {}, message: status === 401 ? 'That code was not accepted.' : err.message }
   }
 
   const lapses = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
   // 401 from /auth/login is a wrong password, not a broken app. The client
-  // carries the status on `code`; anything else keeps the server's own
+  // carries the status on `status`; anything else keeps the server's own
   // message — including "API not reachable".
   function mapErrors(err) {
-    const status = err.code ?? err.status
+    const status = err.status
     return { fields: {}, message: status === 401 ? 'Wrong email or password.' : err.message }
   }
 </script>

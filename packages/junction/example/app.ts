@@ -117,7 +117,7 @@ const auth: IAuth = {
   async verifySession(token) { return verifyDemoToken(token) },
   async login(email) {
     const sess = verifyDemoToken(email)
-    if (!sess) throw Object.assign(new Error('User not found'), { code: 401 })
+    if (!sess) throw Object.assign(new Error('User not found'), { status: 401 })
     return { token: email, user: sess }
   },
   async logout()         { return },
@@ -244,7 +244,7 @@ app.hooks({
   },
   error: {
     all: [async (ctx) => {
-      log.error(`${ctx.service}.${ctx.method} error`, { code: ctx.error?.code, msg: ctx.error?.message })
+      log.error(`${ctx.service}.${ctx.method} error`, { code: ctx.error?.status, msg: ctx.error?.message })
     }],
   },
 })

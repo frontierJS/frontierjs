@@ -39,32 +39,39 @@ const rel = (p: string) => relative(process.cwd(), p) || basename(p)
 
 // ─── running a value through the boundary ─────────────────────────────────────
 
-interface Outcome { cls: string; status: number; retryable: string; payload: string }
+interface Outcome { cls: string; status: number; kind: string; retryable: string; payload: string }
 
 function outcomeOf(value: unknown): Outcome {
   const out = toFrameworkError(value)
   return {
     cls:       out.constructor.name,
-    status:    out.code,
-    retryable: typeof out.retryable === 'boolean' ? String(out.retryable) : '—',
+    status:    out.status,
+    // The kind and retryable the BODY answers, which a thrower that names
+    // neither gets from its status.
+    kind:      `\`${out.toJSON().kind}\``,
+    retryable: String(out.toJSON().retryable),
     // What survived onto `data` — the keys, not the values, since a probe's
     // values are arbitrary and the question is whether the payload crossed at
     // all. `VersionConflictError` is the first class to depend on this: the two
     // revisions are the half neither the status nor `retryable` can carry, and
     // if adopt() stops copying them a browser can no longer tell a person what
     // moved, with nothing here failing.
-    payload:   payloadOf(out.data),
+    payload:   payloadOf(out),
   }
 }
 
-function payloadOf(data: unknown): string {
-  if (data == null) return '—'
-  if (Array.isArray(data)) return `list(${data.length})`
-  if (typeof data === 'object') {
-    const keys = Object.keys(data as object)
-    return keys.length ? `\`${keys.join('`, `')}\`` : '{}'
+function payloadOf(fe: FrameworkError): string {
+  const parts: string[] = []
+  if (fe.errors.length) parts.push(`errors(${fe.errors.length})`)
+  const data = fe.data
+  if (data != null) {
+    if (Array.isArray(data)) parts.push(`data: list(${data.length})`)
+    else if (typeof data === 'object') {
+      const keys = Object.keys(data as object)
+      parts.push(keys.length ? `data: \`${keys.join('`, `')}\`` : 'data: {}')
+    } else parts.push(`data: ${typeof data}`)
   }
-  return typeof data
+  return parts.length ? parts.join(' · ') : '—'
 }
 
 const named = (name: string, message = 'probe') =>
@@ -83,7 +90,7 @@ const PROBES: { label: string; make: () => unknown }[] = [
   { label: 'an `Error` whose `name` is unknown',            make: () => named('SomethingNobodyDeclared') },
   { label: 'a numeric `status`',                            make: () => Object.assign(new Error('x'), { status: 404 }) },
   { label: 'a numeric `statusCode`',                        make: () => Object.assign(new Error('x'), { statusCode: 429 }) },
-  { label: 'a numeric `code`',                              make: () => Object.assign(new Error('x'), { code: 403 }) },
+  { label: 'a numeric `code` (not read as a status)',        make: () => Object.assign(new Error('x'), { code: 403 }) },
   { label: 'a status with no class of its own',             make: () => Object.assign(new Error('x'), { status: 423 }) },
   { label: 'a status outside 400–599',                      make: () => Object.assign(new Error('x'), { status: 200 }) },
   { label: 'a string `code` (an error code, not a status)', make: () => Object.assign(new Error('x'), { code: 'ACCESS_DENIED' }) },
@@ -171,8 +178,8 @@ export async function renderErrorsSnapshot(): Promise<string> {
   out.push('a `status` stops being a 500 and nothing fails, and one that never had a status')
   out.push('is a 500 while its message says otherwise.')
   out.push('')
-  out.push('**Payload** is what reached `data` — the keys, since that is the part a client')
-  out.push('can depend on. A class that sets `data` is declaring one for the browser, which')
+  out.push('**Payload** is what reached `errors` (a count) and `data` (the keys), since those')
+  out.push('are the parts a client can depend on. A class that sets `data` is declaring one for the browser, which')
   out.push('is how the two revisions behind a version conflict get there; the status can')
   out.push('carry neither of them.')
   out.push('')
@@ -201,12 +208,12 @@ export async function renderErrorsSnapshot(): Promise<string> {
   out.push('Throw one of these anywhere and the transport serializes it. Status is set in')
   out.push('the constructor, so a class is its status.')
   out.push('')
-  out.push('| Class | Status | Default message |')
-  out.push('| --- | --- | --- |')
+  out.push('| Class | Status | Kind | Default message |')
+  out.push('| --- | --- | --- | --- |')
   for (const name of classes) {
     const Cls = (errors as Record<string, unknown>)[name] as new () => FrameworkError
     const e   = new Cls()
-    out.push(`| \`${name}\` | ${e.code} | ${e.message} |`)
+    out.push(`| \`${name}\` | ${e.status} | \`${e.toJSON().kind}\` | ${e.message} |`)
   }
   out.push('')
 
@@ -214,16 +221,16 @@ export async function renderErrorsSnapshot(): Promise<string> {
   out.push('## What a thrown value becomes')
   out.push('')
   out.push('In the order `toFrameworkError` tries them: already a `FrameworkError` →')
-  out.push('a registered mapper → a numeric `status`/`statusCode`/`code` in 400–599 →')
+  out.push('a registered mapper → a numeric `status`/`statusCode` in 400–599 →')
   out.push('the thrown `name` → `GeneralError`. Registered mappers are an app\'s own and')
   out.push('are not part of this file; **most-recently-registered wins**, so an app can')
   out.push('override any row below.')
   out.push('')
-  out.push('| Thrown | Class | Status | Retryable | Payload |')
-  out.push('| --- | --- | --- | --- | --- |')
+  out.push('| Thrown | Class | Status | Kind | Retryable | Payload |')
+  out.push('| --- | --- | --- | --- | --- | --- |')
   for (const probe of PROBES) {
     const o = outcomeOf(probe.make())
-    out.push(`| ${probe.label} | \`${o.cls}\` | ${o.status} | ${o.retryable} | ${o.payload} |`)
+    out.push(`| ${probe.label} | \`${o.cls}\` | ${o.status} | ${o.kind} | ${o.retryable} | ${o.payload} |`)
   }
   out.push('')
 
@@ -238,7 +245,7 @@ export async function renderErrorsSnapshot(): Promise<string> {
   out.push('| --- | --- | --- |')
   for (const status of STATUSES) {
     const e = fromStatusCode(status)
-    out.push(`| ${status} | \`${e.constructor.name}\` | ${e.code} |`)
+    out.push(`| ${status} | \`${e.constructor.name}\` | ${e.status} |`)
   }
   out.push('')
 
@@ -255,11 +262,11 @@ export async function renderErrorsSnapshot(): Promise<string> {
     out.push('Litestone is not resolvable from here, so this section is empty rather than')
     out.push('assumed. That is itself worth seeing in a diff.')
   } else {
-    out.push('| Litestone class | Declares | Becomes | Status | Retryable | Payload |')
-    out.push('| --- | --- | --- | --- | --- | --- |')
+    out.push('| Litestone class | Declares | Becomes | Status | Kind | Retryable | Payload |')
+    out.push('| --- | --- | --- | --- | --- | --- | --- |')
     for (const r of rows) {
       const o = r.outcome!
-      out.push(`| \`${r.name}\` | ${r.declared} | \`${o.cls}\` | ${o.status} | ${o.retryable} | ${o.payload} |`)
+      out.push(`| \`${r.name}\` | ${r.declared} | \`${o.cls}\` | ${o.status} | ${o.kind} | ${o.retryable} | ${o.payload} |`)
     }
   }
   out.push('')

@@ -60,7 +60,7 @@ export const dropThread = (threads, id) => threads.filter(t => t.id !== id)
 /** A turn's end or error is when the rows changed under the panel; `get` is read again then. */
 export const owesRead = (e) => e?.type === 'turn.finished' || e?.type === 'turn.error'
 
-export const isConflict = (e) => e?.code === 409 || e?.status === 409 || e?.name === 'Conflict'
+export const isConflict = (e) => e?.status === 409
 
 /**
  * Wraps a read so only the newest call's answer lands. A thread switch, or a

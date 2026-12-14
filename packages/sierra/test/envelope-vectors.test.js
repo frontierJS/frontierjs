@@ -25,8 +25,8 @@ const vectors = JSON.parse(readFileSync(join(HERE, '../../junction/test/fixtures
 const asked = vectors.answers.filter((c) => typeof c.whole === 'boolean')
 
 describe('the shared envelope vectors, as a list a device holds', () => {
-  test('the file asks the question of every list it answers in an envelope', () => {
-    const lists = vectors.answers.filter((c) => c.body?.kind === 'list')
+  test('the file asks the question of every find it answers in a list envelope', () => {
+    const lists = vectors.answers.filter((c) => c.find !== undefined && c.body?.kind === 'list')
     expect(asked.map((c) => c.id)).toEqual(lists.map((c) => c.id))
     expect(asked.some((c) => c.whole)).toBe(true)
     expect(asked.some((c) => !c.whole)).toBe(true)

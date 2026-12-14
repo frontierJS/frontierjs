@@ -523,11 +523,11 @@ describe('@version survives autoValidate — the patch schema is the UPDATE sche
     const thrown = await svc.patch(stale).then(() => null, (e: unknown) => e)
     const fe     = toFrameworkError(thrown)
 
-    expect(fe.code).toBe(409)
+    expect(fe.status).toBe(409)
     expect(fe.retryable).toBe(true)
     expect(fe.data).toEqual({ model: 'Doc', field: 'ver', expected: 1, actual: 2 })
     // And on the wire, not merely on the instance.
-    expect(fe.toJSON()).toMatchObject({ code: 409, data: { expected: 1, actual: 2 } })
+    expect(fe.toJSON()).toMatchObject({ status: 409, data: { expected: 1, actual: 2 } })
   })
 
   test('create still omits it — a caller does not choose the first version', async () => {
@@ -644,7 +644,7 @@ describe('$withDeleted on a write', () => {
     const err = await svc().create(ctx(db, {
       service: 'docs', method: 'create', data: { id: 2, code: 'X' },
     })).catch((e: Error) => e) as Error
-    expect(toFrameworkError(err).code).toBe(409)
+    expect(toFrameworkError(err).status).toBe(409)
   })
 
   test('a patch by id cannot reach it without the directive', async () => {
@@ -652,7 +652,7 @@ describe('$withDeleted on a write', () => {
     const err = await svc().patch(ctx(db, {
       service: 'docs', method: 'patch', id: 1, data: { title: 'nope' },
     })).catch((e: Error) => e) as Error
-    expect(toFrameworkError(err).code).toBe(404)
+    expect(toFrameworkError(err).status).toBe(404)
   })
 
   test('…and does with it, which is what frees the value', async () => {
@@ -706,7 +706,7 @@ describe('$withDeleted on a write', () => {
     const blind = await over.patch(ctx(db, {
       service: 'docs', method: 'patch', id: 1, data: { title: 'nope' },
     })).catch((e: Error) => e) as Error
-    expect(toFrameworkError(blind).code).toBe(404)
+    expect(toFrameworkError(blind).status).toBe(404)
 
     const row = await over.patch(ctx(db, {
       service: 'docs', method: 'patch', id: 1,
@@ -724,7 +724,7 @@ describe('$withDeleted on a write', () => {
       service: 'docs', method: 'remove', id: 1, directives: { withDeleted: true },
     })).catch((e: Error) => e) as Error
 
-    expect(toFrameworkError(err).code).toBe(400)
+    expect(toFrameworkError(err).status).toBe(400)
     expect(err.message).toContain('$withDeleted is not honored on remove')
     // The way out is named, or the refusal is a dead end.
     expect(err.message).toContain('PATCH')
@@ -740,7 +740,7 @@ describe('$withDeleted on a write', () => {
     const err = await svc().remove(ctx(db, {
       service: 'docs', method: 'remove', id: 1, directives: { withDeleted: true },
     })).catch((e: Error) => e) as Error
-    expect(toFrameworkError(err).code).toBe(400)
+    expect(toFrameworkError(err).status).toBe(400)
 
     // …and the row is untouched: a refusal that half-wrote would be worse.
     const out = await svc().find(ctx(db, { service: 'docs' })) as { data: unknown[] }
@@ -753,7 +753,7 @@ describe('$withDeleted on a write', () => {
     const err  = await bulk.remove(ctx(db, {
       service: 'docs', method: 'remove', query: { code: 'X' }, directives: { withDeleted: true },
     })).catch((e: Error) => e) as Error
-    expect(toFrameworkError(err).code).toBe(400)
+    expect(toFrameworkError(err).status).toBe(400)
     expect(err.message).toContain('$withDeleted is not honored on remove')
   })
 
@@ -803,7 +803,7 @@ describe('restore by id', () => {
       .asSystem().doc!.create({ data: { id: 1, code: 'X' } })
     for (const id of [1, 99]) {
       const err = await svc().restore!(ctx(db, { service: 'docs', method: 'restore', id })).catch((e: Error) => e) as Error
-      expect(toFrameworkError(err).code).toBe(404)
+      expect(toFrameworkError(err).status).toBe(404)
     }
   })
 })
@@ -871,10 +871,10 @@ describe('a dot-path write key crosses autoValidate and is refused by the Data b
     // through the error boundary, which adopts the class's own `errors` array
     // ahead of its `data`, so the sentence arrives under the field.
     const mapped: any = toFrameworkError(err)
-    expect(mapped.code).toBe(400)
+    expect(mapped.status).toBe(400)
     // The class's own `errors` array is adopted as the payload, so the sentence
     // arrives keyed by the field and lands under the box rather than in a banner.
-    expect(mapped.data?.[0]?.path).toEqual(['settings.commute'])
+    expect(mapped.errors?.[0]?.path).toEqual(['settings.commute'])
   })
 
   // The control. A key with nothing behind it must not be CARRIED — a fix that
@@ -955,11 +955,11 @@ describe('a $merge payload reaches the Data boundary and is graded there', () =>
       .then(() => null, (e: Error) => e)
 
     const mapped: any = toFrameworkError(err)
-    expect(mapped.code).toBe(400)
+    expect(mapped.status).toBe(400)
     // The path points at the SUB-KEY, not the column — which is what a form
     // needs to mark the right box once a typed column renders as a fieldset.
-    expect(mapped.data?.[0]?.path).toEqual(['typ', 'theme'])
-    expect(mapped.data?.[0]?.message).toMatch(/null would delete 'theme'/)
+    expect(mapped.errors?.[0]?.path).toEqual(['typ', 'theme'])
+    expect(mapped.errors?.[0]?.message).toMatch(/null would delete 'theme'/)
   })
 })
 

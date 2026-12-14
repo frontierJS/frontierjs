@@ -500,7 +500,7 @@ Done when: somebody other than this project's owner runs one side in production.
     receiving door, so the real pair is not debugged in front of an outside
     owner, and the real pair needs one outside person's agreement. Both skip
     matching, the hardest problem in `one-origin-across-owners.md` § Prior art.
-- **Q6 — What an asker may keep.**
+- ~~**Q6 — What an asker may keep.**~~ **Answered 2026-12-14 (`FJS-D2548`): A — the signed answer, as dated evidence (X-Road).**
   - **A** — the signed answer, as dated evidence (X-Road).
   - **B** — nothing beyond a log line that a read happened.
   - **C** — a cached value with an expiry, used for current reads.
@@ -517,7 +517,7 @@ Done when: somebody other than this project's owner runs one side in production.
   - **B** — numbered releases that askers migrate between (FHIR).
   - **Recommend A** — FHIR shows what migration between releases costs an
     ecosystem, and A needs no coordination between owners.
-- **Q9 — How two owners agree on who a person is.**
+- ~~**Q9 — How two owners agree on who a person is.**~~ **Answered 2026-12-14 (`FJS-D2549`): C — the person presents a signed consent at each door (Account Aggregator's shape), so the person does the joining.**
   - **A** — an identifier a registrar peer issues (Estonia's personal code, which
     needs a state).
   - **B** — demographic matching (Carequality), which is probabilistic.
@@ -687,7 +687,7 @@ Done when: somebody other than this project's owner runs one side in production.
     Headscale needs a step `fromBlueprint` cannot express, such as bootstrapping
     a key after first boot.
 
-- **FJS-D2471 — Q19 — Does a peer call that crosses the overlay still run TLS inside the tunnel?**
+- ~~**FJS-D2471 — Q19 — Does a peer call that crosses the overlay still run TLS inside the tunnel?**~~ **Answered 2026-12-14 (`FJS-D2471`): A — HTTPS always: a peer call runs TLS inside the tunnel as it does between public hosts, and the overlay is only reachability. The certificate is pinned as Basecamp pins Outpost's (`FJS-D557`), since no public CA certifies a `100.64.x` address, and a peer target with an `http:` scheme or no pin is refused as no peer. A classical signature on the pin is no weakness here: only the key exchange can be harvested, and TLS 1.3 is where `X25519MLKEM768` is negotiated.**
   WireGuard's handshake is Curve25519 alone, and Tailscale (so Headscale) sets
   no preshared key, so traffic on the overlay can be recorded now and decrypted
   once a quantum computer can break X25519. Bun's own TLS 1.3 already negotiates

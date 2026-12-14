@@ -49,7 +49,7 @@ describe('a duplicate under a @@unique is a 409 in the app\'s words', () => {
     const secrets = () => env.as(owner).service('secrets')
     await secrets().create({ name: 'token', kind: 'generic', data: 'a' })
     const err = await refusal(secrets().create({ name: 'token', kind: 'generic', data: 'b' }))
-    expect(err.code ?? err.status).toBe(409)
+    expect(err.status).toBe(409)
     expect(err.message).toBe("Secret name 'token' already exists in this workspace")
   })
 
@@ -57,7 +57,7 @@ describe('a duplicate under a @@unique is a 409 in the app\'s words', () => {
     const projects = () => env.as(owner).service('projects')
     await projects().create({ name: 'Site', slug: 'site' })
     const err = await refusal(projects().create({ name: 'Site again', slug: 'site' }))
-    expect(err.code ?? err.status).toBe(409)
+    expect(err.status).toBe(409)
     expect(err.message).toBe("Project slug 'site' already exists in this workspace")
   })
 
@@ -66,9 +66,9 @@ describe('a duplicate under a @@unique is a 409 in the app\'s words', () => {
     const envs    = () => env.as(owner).service('environments')
     await envs().create({ projectId: project.id, name: 'Prod', slug: 'prod', tier: 'production' })
     const err = await refusal(envs().create({ projectId: project.id, name: 'Prod 2', slug: 'prod', tier: 'production' }))
-    expect(err.code ?? err.status).toBe(409)
+    expect(err.status).toBe(409)
     expect(err.message).toBe("Environment slug 'prod' already exists in this project")
-    expect(err.data.map((f: any) => f.path[0])).toEqual(['projectId', 'slug'])
+    expect(err.errors.map((f: any) => f.path[0])).toEqual(['projectId', 'slug'])
   })
 })
 

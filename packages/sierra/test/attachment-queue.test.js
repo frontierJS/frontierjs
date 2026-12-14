@@ -48,10 +48,10 @@ model Keyed  { id Int    @id                   name String  damage File?  @@gate
 model Note   { id String @id @default(uuid())  name String  damage File?  version Int @version  @@gate(0.0.0.0)  @@sync(field) }
 `
 
-/** A failure the client attaches no code to — a request that never got a reply. */
+/** A failure the client attaches no status to — a request that never got a reply. */
 const offline = () => Promise.reject(new TypeError('Failed to fetch'))
 /** A failure the server ANSWERED with. */
-const refused = () => Promise.reject(Object.assign(new Error('no'), { code: 422 }))
+const refused = () => Promise.reject(Object.assign(new Error('no'), { status: 422 }))
 
 const blob = () => new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' })
 
@@ -226,7 +226,7 @@ describe('draining the bytes onto a @version row', () => {
     let first = true
     _proxy.patch = (id, d) => {
       _calls.push(['patch', id, d])
-      if (first) { first = false; at = 5; return Promise.reject(Object.assign(new Error('stale'), { code: 409, retryable: true })) }
+      if (first) { first = false; at = 5; return Promise.reject(Object.assign(new Error('stale'), { status: 409, retryable: true })) }
       return Promise.resolve(d)
     }
 

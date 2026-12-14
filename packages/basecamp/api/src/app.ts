@@ -14,6 +14,9 @@ import {
   Forbidden,
   Conflict,
   BadRequest,
+  BadGateway,
+  Unauthorized,
+  Unprocessable,
 } from '@frontierjs/junction'
 import { metrics } from '@frontierjs/junction/metrics'
 import { devtools } from '@frontierjs/junction/devtools'
@@ -629,7 +632,7 @@ export async function buildBasecampApp(
         // they buried the 500s that had (`FJS-1018`).
         //
         // The status is READ rather than re-derived — junction sets
-        // `ctx.error` to a FrameworkError before this runs, and `code` is the
+        // `ctx.error` to a FrameworkError before this runs, and `status` is the
         // HTTP status it decided. Restating that mapping here would be a second
         // answer to a question junction already owns.
         //
@@ -637,8 +640,8 @@ export async function buildBasecampApp(
         // look) or REFUSED (4xx, and it worked). A ladder finer than that is a
         // judgement about which refusals matter, which belongs on the screen
         // reading the log rather than in the line being written.
-        const err    = ctx.error as (Error & { code?: number }) | null
-        const status = err?.code ?? 500
+        const err    = ctx.error as (Error & { status?: number }) | null
+        const status = err?.status ?? 500
         const what   = `${ctx.service}.${ctx.method} failed`
         if (status >= 500) logger.error(what, err ?? undefined)
         else               logger.warn(what, { status, message: err?.message })
@@ -754,7 +757,7 @@ export async function buildBasecampApp(
     // The workspace the UI should select after login. Not part of auth's
     // /auth/login response, so it is its own call.
     a.get('/auth/workspace', async (ctx) => {
-      if (!ctx.user) return ctx.json({ message: 'Not authenticated' }, 401)
+      if (!ctx.user) throw new Unauthorized('Not authenticated')
       const member = await sys.workspaceMember.findFirst({
         where:   { userId: (ctx.user as { id: string }).id },
         orderBy: { createdAt: 'asc' },
@@ -793,11 +796,11 @@ export async function buildBasecampApp(
 
     // POST /setup/restore/archives — the hub archives in a bucket the form names.
     a.post('/setup/restore/archives', async (ctx) => {
-      if (await claimed()) return ctx.json({ message: 'Basecamp already set up — use /auth/login' }, 409)
+      if (await claimed()) throw new Conflict('Basecamp already set up — use /auth/login')
       const bucket = readBucket((ctx.body ?? {}) as Record<string, unknown>)
-      if ('error' in bucket) return ctx.json({ message: bucket.error }, 400)
+      if ('error' in bucket) throw new BadRequest(bucket.error)
       const listed = await listHubArchives(bucket)
-      if ('error' in listed) return ctx.json({ message: listed.error }, 502)
+      if ('error' in listed) throw new BadGateway(listed.error)
       return ctx.json(listed)
     })
 
@@ -805,8 +808,8 @@ export async function buildBasecampApp(
     // from the bucket; an `application/gzip` body is the archive itself.
     // Either is checked against its manifest and staged; nothing live moves.
     a.post('/setup/restore', async (ctx) => {
-      if (await claimed()) return ctx.json({ message: 'Basecamp already set up — use /auth/login' }, 409)
-      if (staging) return ctx.json({ message: 'An archive is being staged already' }, 409)
+      if (await claimed()) throw new Conflict('Basecamp already set up — use /auth/login')
+      if (staging) throw new Conflict('An archive is being staged already')
       staging = true
       const tarball = scratchTarball(dbPath)
       try {
@@ -814,17 +817,17 @@ export async function buildBasecampApp(
         if (type.startsWith('application/json')) {
           const body   = await new Response(ctx.body as ReadableStream | null).json().catch(() => ({})) as Record<string, unknown>
           const bucket = readBucket(body)
-          if ('error' in bucket) return ctx.json({ message: bucket.error }, 400)
-          if (typeof body.archive !== 'string' || !body.archive) return ctx.json({ message: 'archive is the key of the one to restore' }, 400)
+          if ('error' in bucket) throw new BadRequest(bucket.error)
+          if (typeof body.archive !== 'string' || !body.archive) throw new BadRequest('archive is the key of the one to restore')
           const failed = await fetchHubArchive(bucket, body.archive, tarball)
-          if (failed) return ctx.json({ message: failed.error }, 502)
+          if (failed) throw new BadGateway(failed.error)
         } else {
           const failed = await receiveUpload(ctx.body as ReadableStream<Uint8Array> | null, tarball)
-          if (failed) return ctx.json({ message: failed.error }, 400)
+          if (failed) throw new BadRequest(failed.error)
         }
         const staged = await stageHubArchive(tarball, dbPath, { migrationsRoot })
         if ('refused' in staged)
-          return ctx.json({ message: staged.refused[0], reasons: staged.refused }, 422)
+          throw new Unprocessable(staged.refused[0], { reasons: staged.refused })
         logger.warn('hub archive staged; restart to restore it', { takenAt: staged.takenAt })
         return ctx.json({ restore: 'staged', taken_at: staged.takenAt }, 202)
       } finally {
@@ -838,13 +841,13 @@ export async function buildBasecampApp(
       const { workspace_name, name, email, password } =
         (ctx.body ?? {}) as { workspace_name?: string; name?: string; email?: string; password?: string }
 
-      if (!workspace_name?.trim()) return ctx.json({ message: 'workspace_name required' }, 400)
-      if (!name?.trim())           return ctx.json({ message: 'name required' }, 400)
-      if (!email?.trim())          return ctx.json({ message: 'email required' }, 400)
-      if (!password)               return ctx.json({ message: 'password required' }, 400)
+      if (!workspace_name?.trim()) throw new BadRequest('workspace_name required')
+      if (!name?.trim())           throw new BadRequest('name required')
+      if (!email?.trim())          throw new BadRequest('email required')
+      if (!password)               throw new BadRequest('password required')
 
       if (await sys.user.count({ where: { status: 'active' } }) > 0)
-        return ctx.json({ message: 'Basecamp already set up — use /auth/login' }, 409)
+        throw new Conflict('Basecamp already set up — use /auth/login')
 
       const wsName = workspace_name.trim()
       const slug   = slugify(wsName)
@@ -903,14 +906,14 @@ export async function buildBasecampApp(
     // DELETE /setup — dev-only reset
     a.delete('/setup', async (ctx) => {
       if (env.NODE_ENV === 'production')
-        return ctx.json({ message: 'Reset not available in production' }, 403)
+        throw new Forbidden('Reset not available in production')
       // Outside production this still wipes every account, and it was open to
       // anyone who could reach the port (`FJS-3860`): only a signed-in hub
       // administrator may, and a key is not a sign-in.
       const resetBy = ctx.user as { isSystemAdmin?: boolean; sessionId?: string } | undefined
-      if (!resetBy) return ctx.json({ message: 'Not authenticated' }, 401)
+      if (!resetBy) throw new Unauthorized('Not authenticated')
       if (resetBy.isSystemAdmin !== true || !resetBy.sessionId)
-        return ctx.json({ message: 'Only a signed-in system administrator may reset setup' }, 403)
+        throw new Forbidden('Only a signed-in system administrator may reset setup')
 
       // Order matters: children before parents, since FKs are ON.
       // Indexed by name: the accessors are known, the LOOP is what makes this
@@ -957,11 +960,11 @@ export async function buildBasecampApp(
       // the lookup so the answer says nothing about which ids are real, and
       // before the burn so a malformed one does not spend the token.
       if (!isCertificate(cert))
-        return ctx.json({ error: 'enrollment needs the command port certificate, as PEM, in `cert`' }, 400)
+        throw new BadRequest('enrollment needs the command port certificate, as PEM, in `cert`')
       // The public half of the pair the machine made, which every report it
       // signs is verified against (`FJS-D1604`).
       if (!isSigningPublicKey(publicKey))
-        return ctx.json({ error: 'enrollment needs the machine\'s Ed25519 public key, base64url, in `publicKey`' }, 400)
+        throw new BadRequest('enrollment needs the machine\'s Ed25519 public key, base64url, in `publicKey`')
 
       // asSystem(): there is no principal — the caller is a machine that has
       // never authenticated and is asking for the credential that would let it.
@@ -971,10 +974,10 @@ export async function buildBasecampApp(
       // ONE answer for every failure: a wrong token, an expired window, a
       // machine that already enrolled, an id that does not exist. Telling them
       // apart tells an unauthenticated caller which server ids are real.
-      const refuse = () => ctx.json({ error: 'enrollment refused' }, 401)
+      const refuse = () => new Unauthorized('enrollment refused')
 
       if (!server || !enrollTokenMatches(token, server.enrollTokenHash, server.enrollExpiresAt))
-        return refuse()
+        throw refuse()
 
       // The BURN is the claim. A conditional update on the hash column: two
       // requests carrying the same token race here and exactly one matches,
@@ -985,7 +988,7 @@ export async function buildBasecampApp(
         where: { id, enrollTokenHash: server.enrollTokenHash },
         data:  { enrollTokenHash: null, enrollExpiresAt: null },
       })
-      if (!claimed?.count) return refuse()
+      if (!claimed?.count) throw refuse()
 
       // A machine enrolling AGAIN, reinstalled or its key lost, replaces the
       // key it had: the burned token is the proof of authority, and whoever

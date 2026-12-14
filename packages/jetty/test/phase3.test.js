@@ -222,9 +222,9 @@ group('a Resource over Harbor, against a real Junction app')
     await orders.service.patch(2, { note: 'refuse' })
     bad('a refused patch resolved')
   } catch (e) {
-    if (e.code === 409) ok('a refusal keeps its status across the port')
-    else bad('status lost across the port', JSON.stringify({ code: e.code, message: e.message }))
-    if (e.data?.data?.reason === 'raced') ok('…and its data, where a form reads the reason')
+    if (e.status === 409) ok('a refusal keeps its status across the port')
+    else bad('status lost across the port', JSON.stringify({ status: e.status, message: e.message }))
+    if (e.data?.reason === 'raced') ok('…and its data, where a form reads the reason')
     else bad('data lost across the port', JSON.stringify(e.data))
   }
 

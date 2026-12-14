@@ -374,7 +374,8 @@ describe('the plugin mounts the route', () => {
 
     const forged = await post(await delivery({ id: 'evt_10', type: 'paid' }, { timestamp: now, secret: 'wrong' }))
     expect(forged.status).toBe(401)
-    expect(await forged.json()).toEqual({ error: 'not verified' })
+    expect(await forged.json()).toMatchObject({ status: 401, title: 'Unauthorized', detail: 'not verified', kind: 'unauthenticated', retryable: false })
+    expect(forged.headers.get('content-type')).toBe('application/problem+json')
     expect(warned.some(w => w.includes(`acme ${PATH} refused — signature does not match`))).toBe(true)
 
     expect(applied).toEqual(['evt_9'])

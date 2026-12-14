@@ -234,7 +234,7 @@ around is worse than the current honest raw one.
     without anything saying so. C is A plus the helpful failure § IV's
     *familiarity vs. precision* asks for, and needs no statement parse because the
     SQLite error already names the table.
-- **Do writes ever arrive?** `INSTEAD OF` triggers could auto-inject the scope
+- ~~**Do writes ever arrive?**~~ **Answered 2026-12-14 (`FJS-D2546`): A — never: scoped SQL is `SELECT` only, and a write goes through the ORM or `asSystem().sql`.** `INSTEAD OF` triggers could auto-inject the scope
   dimension the way Agent-Native auto-injects `owner_email` on INSERT. Attractive, and
   a much larger surface. Read-only first.
   - **A** — never: scoped SQL is `SELECT` only, and a write goes through the ORM or

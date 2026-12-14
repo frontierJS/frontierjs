@@ -18,6 +18,7 @@ export class TransitionViolationError extends Error {
     to: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class TransitionConflictError extends Error {
     /**
@@ -35,6 +36,7 @@ export class TransitionConflictError extends Error {
     to: any;
     status: number;
     retryable: boolean;
+    fault: any;
     data: {
         model: any;
         field: any;
@@ -51,6 +53,7 @@ export class VersionRequiredError extends Error {
     hint: string;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class VersionConflictError extends Error {
     constructor(model?: any, field?: any, expected?: any, actual?: any);
@@ -66,6 +69,7 @@ export class VersionConflictError extends Error {
     };
     status: number;
     retryable: boolean;
+    fault: any;
 }
 /**
  * A `@monotonic` column was written the wrong way (`FJS-D1291`): a resume
@@ -85,6 +89,7 @@ export class MonotonicError extends Error {
     };
     status: number;
     retryable: boolean;
+    fault: any;
 }
 /**
  * Two writers moved the same column, and only a person can say which wins.
@@ -113,6 +118,7 @@ export class SyncConflictError extends Error {
     };
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class TransitionGateError extends Error {
     constructor(model?: any, field?: any, transitionName?: any, required?: any, got?: any, { allow }?: {
@@ -126,6 +132,7 @@ export class TransitionGateError extends Error {
     allow: boolean;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 /**
  * A move whose `while:` guard fails, or whose `unless:` guard holds, on the
@@ -142,6 +149,7 @@ export class TransitionGuardError extends Error {
     transition: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 /**
  * A move declared `@system` — the application makes it, and this caller did not
@@ -161,6 +169,7 @@ export class TransitionSystemError extends Error {
     transition: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 /**
  * A bulk write named a transitions-typed column.
@@ -189,6 +198,7 @@ export class BulkTransitionError extends Error {
     field: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class TransitionNotFoundError extends Error {
     constructor(model?: any, transitionName?: any, available?: any);
@@ -196,6 +206,7 @@ export class TransitionNotFoundError extends Error {
     transition: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class SoftDeletedUniqueError extends Error {
     constructor(model?: any, fields?: any, values?: any, id?: any, idField?: string);
@@ -205,6 +216,7 @@ export class SoftDeletedUniqueError extends Error {
     id: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 /**
  * An update-family write named `@@softDelete`'s column.
@@ -223,6 +235,7 @@ export class SoftDeleteWriteError extends Error {
     verb: string;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class SealedDocumentError extends Error {
     constructor(model?: any, { parent, parentId, state, relation, operation, fields, idField }?: {
@@ -237,6 +250,7 @@ export class SealedDocumentError extends Error {
     fields: any;
     status: number;
     retryable: boolean;
+    fault: any;
     data: {
         model: any;
         parent: any;
@@ -253,6 +267,7 @@ export class UniqueConflictError extends Error {
     errors: any;
     status: number;
     retryable: boolean;
+    fault: any;
     constraint: any;
 }
 export class ForeignKeyError extends Error {
@@ -272,6 +287,7 @@ export class ForeignKeyError extends Error {
     }[];
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class OverlapConflictError extends Error {
     constructor(model?: any, message?: any, { id, scope, key, field, with: other }?: {
@@ -292,6 +308,7 @@ export class OverlapConflictError extends Error {
     }[];
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class FoldedSpanError extends Error {
     constructor(model?: any, { into, day, key }?: {
@@ -303,6 +320,7 @@ export class FoldedSpanError extends Error {
     key: {};
     status: number;
     retryable: boolean;
+    fault: any;
     data: {
         model: any;
         into: any;
@@ -331,6 +349,7 @@ export class RateLimitError extends Error {
     }[];
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class CapabilityNotDeclaredError extends Error {
     constructor(model?: any, asked?: any, requires?: any, hint?: string);
@@ -339,6 +358,7 @@ export class CapabilityNotDeclaredError extends Error {
     requires: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class LockNotAcquiredError extends Error {
     constructor(key?: any, currentOwner?: any, expiresAt?: any);
@@ -347,6 +367,7 @@ export class LockNotAcquiredError extends Error {
     expiresAt: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class LockReleasedByOtherError extends Error {
     constructor(key?: any, owner?: any);
@@ -354,6 +375,7 @@ export class LockReleasedByOtherError extends Error {
     owner: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class LockExpiredError extends Error {
     constructor(key?: any, owner?: any);
@@ -361,10 +383,12 @@ export class LockExpiredError extends Error {
     owner: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }
 export class ClientClosedError extends Error {
     constructor(where?: any, hint?: string);
     where: any;
     status: number;
     retryable: boolean;
+    fault: any;
 }

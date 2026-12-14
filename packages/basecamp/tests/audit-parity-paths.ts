@@ -10,7 +10,7 @@ export type Who2 = Who | 'sysadmin-nows'
 export const WHO2: Who2[] = [...LEVELS_ORDER, 'sysadmin-nows']
 
 export interface Out { ok: boolean; status: number | string; body: any }
-const errOf = (e: any): Out => ({ ok: false, status: e?.status ?? e?.statusCode ?? e?.code ?? 'throw', body: String(e?.message ?? e).slice(0, 160) })
+const errOf = (e: any): Out => ({ ok: false, status: e?.status ?? e?.statusCode ?? 'throw', body: String(e?.message ?? e).slice(0, 160) })
 
 const ACCESSOR: Record<string, string> = { secrets: 'secret', servers: 'server', variables: 'variable', auditEvents: 'auditEvent', users: 'user' }
 
@@ -110,7 +110,7 @@ export class Driver {
 
 export const SENTINELS = ['PLAINTEXT-SECRET-DATA', 'HASH-OF-ENROLL-TOKEN', 'SECRET-VAR-PLAINTEXT', 'OTHER-PLAINTEXT']
 export function summarize(out: Out) {
-  if (!out.ok) return { ok: false as const, status: out.status, why: typeof out.body === 'string' ? out.body : (out.body?.message ?? '') }
+  if (!out.ok) return { ok: false as const, status: out.status, why: typeof out.body === 'string' ? out.body : (out.body?.detail ?? '') }
   const rows = rowsOf(out.body)
   const fields = [...new Set(rows.flatMap((r: any) => Object.keys(r)))].sort()
   const raw = JSON.stringify(out.body)

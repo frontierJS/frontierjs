@@ -32,12 +32,17 @@ export default createService({ paginate: { default: 3, max: 50 } })`
   const RUN = `POST /api/tasks  {"title":"  Ship the docs  "}      (signed in)
   201  {"id":1,"title":"Ship the docs","done":false,"createdAt":"…"}
 POST /api/tasks  {"title":""}
-  400  {"message":"title: title must be at least 1 character",
-        "data":[{"field":"title", …}]}
+  400  {"type":"about:blank","title":"Bad Request","status":400,
+        "detail":"title: title must be at least 1 character",
+        "kind":"invalid_request","retryable":false,
+        "errors":[{"pointer":"/title","detail":"title must be at least 1 character"}]}
 POST /api/tasks  {"title":"anon"}                          (no token)
-  401  {"message":"Authentication required"}
+  401  {"type":"about:blank","title":"Unauthorized","status":401,
+        "detail":"Authentication required","kind":"unauthenticated","retryable":false}
 DELETE /api/tasks/1                                        (signed in)
-  403  {"message":"\\"Task.delete\\" requires level 5, user has level 4"}
+  403  {"type":"about:blank","title":"Forbidden","status":403,
+        "detail":"\\"Task.delete\\" requires level 5, user has level 4",
+        "kind":"forbidden","retryable":false}
 
 GET /api/tasks
   200  {"data":[{"id":1, …},{"id":2, …},{"id":3, …}],
@@ -46,10 +51,17 @@ GET /api/tasks?$limit=2&$offset=1&$orderBy=-id
   200  {"data":[{"id":5, …},{"id":4, …}],
         "total":6,"limit":2,"offset":1,"hasMore":true}
 GET /api/tasks?$limit=500
-  400  {"message":"$limit 500 is above this service's maximum page of 50. …"}
+  400  {"type":"about:blank","title":"Bad Request","status":400,
+        "detail":"$limit 500 is above this service's maximum page of 50. …",
+        "kind":"invalid_request","retryable":false,
+        "errors":[{"parameter":"$limit","detail":"…"}],"value":500,"max":50}
 GET /api/tasks?nope=1
-  400  {"message":"Unknown filter key 'nope' — did you mean 'done'?. Filterable
-        fields on Task: createdAt, done, id, title. …"}
+  400  {"type":"about:blank","title":"Bad Request","status":400,
+        "detail":"Unknown filter key 'nope' — did you mean 'done'?. Filterable
+        fields on Task: createdAt, done, id, title. …",
+        "kind":"invalid_request","retryable":false,
+        "errors":[{"parameter":"nope","detail":"…"}],
+        "available":["createdAt","done","id","title"]}
 
 GET /api/openapi.json
   openapi 3.1.0

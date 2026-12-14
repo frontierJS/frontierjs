@@ -21,7 +21,7 @@ let FAILING = new Set()
 vi.mock('@frontierjs/sierra/resource', () => ({
   getClient: () => ({
     fetch: async (path) => {
-      if (path !== '/_services' || OFFERS === undefined) throw Object.assign(new Error('Not Found'), { code: 404 })
+      if (path !== '/_services' || OFFERS === undefined) throw Object.assign(new Error('Not Found'), { status: 404 })
       return { json: async () => OFFERS }
     },
     service: (name) => ({

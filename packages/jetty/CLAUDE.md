@@ -86,8 +86,9 @@ It is the only place that scheme is written down.
   file, a filtered bulk write, a findFirst) is refused by the client by name.
   Sign-in is `signIn()` / `completeSignIn()` / `signOut()` through Harbor, the
   client's verbs (`FJS-D1315`), because Harbor owns the token.
-- **A refusal crosses the port as `_error`, `_code` and `_data`**, and
-  `PagePort.request` rebuilds `err.code` and `err.data`. A chrome port carries
+- **A refusal crosses the port as `_error` and one `_<member>` per
+  `REFUSAL_MEMBERS` entry** (`status`, `kind`, `retryable`, `title`, `instance`,
+  `errors`, `data`), and `PagePort.request` rebuilds them on the error. A chrome port carries
   JSON, so an Error arrives as `{}`, and the message alone left a page unable to
   tell a 409 from a 400 or to put a field's message under its box.
 - **The build installs sierra's `localDbPlugin` on pages and islands** whenever

@@ -172,7 +172,7 @@ async function asStaff(path) {
       body:    JSON.stringify({ email: 'alex@shop.test', password: 'correct-horse-battery' }),
     })
     const body = await res.json().catch(() => null)
-    if (!body?.token) throw new Error(`staff login for alex@shop.test answered ${res.status}: ${body?.message ?? 'no token'}`)
+    if (!body?.token) throw new Error(`staff login for alex@shop.test answered ${res.status}: ${body?.detail ?? 'no token'}`)
     staffToken = body.token
   }
   return fetch(`${API}/api${path}`, { headers: { authorization: `Bearer ${staffToken}` } })
@@ -397,7 +397,7 @@ check('nobody can add a line to an order', forged.status, 405)
 // The basket is closed, and it says so rather than quietly accepting more.
 const closed = await (await call('addLine', shopper.id, { variantId: 2 }, shopper.token)).json()
 check('a checked-out basket refuses another line',
-      /already been checked out/.test(closed.message ?? ''), true)
+      /already been checked out/.test(closed.detail ?? ''), true)
 
 console.log(`\n  ${pass} passed, ${fail} failed\n`)
 stopAll()

@@ -11,6 +11,8 @@
 // through to the name branch, finds no entry and answers GeneralError — a caller
 // told the server had broken about a lock somebody else was holding (FJS-255).
 
+import { fault } from '@frontierjs/toolbelt/fault'
+
 // ─── Transition error types ──────────────────────────────────────────────────
 
 export class TransitionViolationError extends Error {
@@ -31,6 +33,7 @@ export class TransitionViolationError extends Error {
     // GeneralError, telling a caller to retry something that will never work.
     this.status     = 409
     this.retryable  = false
+    this.fault      = fault('refused', { retryable: this.retryable })
   }
 }
 
@@ -64,6 +67,7 @@ export class TransitionConflictError extends Error {
     // Stated rather than derived from a comparison of two undefineds: an
     // unknown `actual` is the historical contract and stays retryable.
     this.retryable = actual === undefined ? true : actual !== to
+    this.fault     = fault('contended', { retryable: this.retryable })
     // The same declared payload `VersionConflictError` carries, for the same
     // reason and read by the same function: instance properties do not cross
     // junction's error boundary and `data` does, so without this `actual` — the
@@ -96,6 +100,7 @@ export class VersionRequiredError extends Error {
     // and retrying the identical request will fail the identical way.
     this.status    = 400
     this.retryable = false
+    this.fault     = fault('invalid_request', { retryable: this.retryable })
   }
 }
 
@@ -116,6 +121,7 @@ export class VersionConflictError extends Error {
     // is a real strategy here, which is what tells a caller to do it.
     this.status    = 409
     this.retryable = true
+    this.fault     = fault('contended', { retryable: this.retryable })
   }
 }
 
@@ -137,6 +143,7 @@ export class MonotonicError extends Error {
     this.data      = { model, field, direction }
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('refused', { retryable: this.retryable })
   }
 }
 
@@ -173,6 +180,7 @@ export class SyncConflictError extends Error {
     // failure: see the class comment.
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('refused', { retryable: this.retryable })
   }
 }
 
@@ -195,6 +203,7 @@ export class TransitionGateError extends Error {
     this.allow      = allow
     this.status     = 403   // own the mapping — junction reads err.status, no registration needed
     this.retryable  = false
+    this.fault      = fault('forbidden', { retryable: this.retryable })
   }
 }
 
@@ -216,6 +225,7 @@ export class TransitionGuardError extends Error {
     this.transition = transitionName
     this.status     = 409
     this.retryable  = false
+    this.fault      = fault('refused', { retryable: this.retryable })
   }
 }
 
@@ -244,6 +254,7 @@ export class TransitionSystemError extends Error {
     this.transition = transitionName
     this.status     = 403
     this.retryable  = false
+    this.fault      = fault('forbidden', { retryable: this.retryable })
   }
 }
 
@@ -287,6 +298,7 @@ export class BulkTransitionError extends Error {
     this.field     = field
     this.status    = 400
     this.retryable = false
+    this.fault     = fault('invalid_request', { retryable: this.retryable })
   }
 }
 
@@ -300,6 +312,7 @@ export class TransitionNotFoundError extends Error {
     // a malformed request, not a state conflict.
     this.status         = 400
     this.retryable      = false
+    this.fault          = fault('invalid_request', { retryable: this.retryable })
   }
 }
 
@@ -343,6 +356,7 @@ export class SoftDeletedUniqueError extends Error {
     // which is a decision the caller has to make.
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('duplicate', { retryable: this.retryable })
   }
 }
 
@@ -370,6 +384,7 @@ export class SoftDeleteWriteError extends Error {
     this.verb      = verb
     this.status    = 400
     this.retryable = false
+    this.fault     = fault('invalid_request', { retryable: this.retryable })
   }
 }
 
@@ -408,6 +423,7 @@ export class SealedDocumentError extends Error {
     // it is refused, and retrying changes nothing.
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('refused', { retryable: this.retryable })
     this.data      = { model, parent: this.parent, parentId: this.parentId, state: this.state, relation: this.relation }
   }
 }
@@ -471,6 +487,7 @@ export class UniqueConflictError extends Error {
     // the same value at the same row and fails the same way.
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('duplicate', { retryable: this.retryable })
     if (opts.constraint) this.constraint = opts.constraint
   }
 }
@@ -519,6 +536,7 @@ export class ForeignKeyError extends Error {
     // The identical request fails identically until the caller changes it.
     this.status    = 422
     this.retryable = false
+    this.fault     = fault('invalid_request', { retryable: this.retryable })
   }
 }
 
@@ -545,6 +563,7 @@ export class OverlapConflictError extends Error {
     this.errors    = [{ path: field ? [field] : [], message }]
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('duplicate', { retryable: this.retryable })
   }
 }
 
@@ -564,6 +583,7 @@ export class FoldedSpanError extends Error {
     this.key       = key
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('refused', { retryable: this.retryable })
     this.data      = { model, into: this.into, day: this.day, key }
   }
 }
@@ -589,6 +609,7 @@ export class RateLimitError extends Error {
     this.errors     = [{ path: Object.keys(key), message }]
     this.status     = 409
     this.retryable  = false
+    this.fault      = fault('refused', { retryable: this.retryable })
   }
 }
 
@@ -666,6 +687,7 @@ export class CapabilityNotDeclaredError extends Error {
     // identical way until the schema changes.
     this.status     = 400
     this.retryable  = false
+    this.fault      = fault('invalid_request', { retryable: this.retryable })
   }
 }
 
@@ -691,6 +713,7 @@ export class LockNotAcquiredError extends Error {
     // this key, and `expiresAt` says for how long.
     this.status       = 409
     this.retryable    = true
+    this.fault        = fault('contended', { retryable: this.retryable })
   }
 }
 
@@ -704,6 +727,7 @@ export class LockReleasedByOtherError extends Error {
     // Repeating the release cannot make it true again.
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('refused', { retryable: this.retryable })
   }
 }
 
@@ -715,6 +739,7 @@ export class LockExpiredError extends Error {
     this.owner     = owner
     this.status    = 409
     this.retryable = false
+    this.fault     = fault('refused', { retryable: this.retryable })
   }
 }
 
@@ -739,6 +764,7 @@ export class ClientClosedError extends Error {
     this.where     = where
     this.status    = 500
     this.retryable = false
+    this.fault     = fault('internal', { retryable: this.retryable })
   }
 }
 

@@ -65,7 +65,7 @@ Sources: [frontierJS/frontierjs](https://github.com/frontierJS/frontierjs) ·
 
 ## Open questions
 
-- **Q1 — What is filed: FRONTIERJS, or FRONTIER with a logo?**
+- ~~**Q1 — What is filed: FRONTIERJS, or FRONTIER with a logo?**~~ **Answered 2026-12-14 (`FJS-D2550`): A — FRONTIERJS as a word mark.**
   - **A** — FRONTIERJS as a word mark.
   - **B** — FRONTIER with a logo (a design mark).
   - **Recommend A** — FRONTIERJS is the name in every package and URL, and the
@@ -86,11 +86,24 @@ Sources: [frontierJS/frontierjs](https://github.com/frontierJS/frontierjs) ·
     ship as *Basecamp*. Nobody depends on either name, since both packages are
     `"private": true`. Oracle is not part of what Frontier Cloud sells, so it
     can trail Basecamp. Fall back to B if 0.2 drags on.
-- **Q4 — Who holds the mark?** The holder has to be the one that controls the
-  name's use.
+  - **Owner, 2026-12-14** — left open on purpose: Basecamp and Oracle are
+    sub-items of the framework, not complete products, and the rename is not
+    being scheduled now. `FJS-D2556` ruled that the announcement does not wait
+    on it.
+- ~~**Q4 — Who holds the mark?**~~ **Answered 2026-12-14 (`FJS-D2554`): A — the owner personally.** The holder has to be the one that controls the
+  name's use. The USPTO treats the applicant as the owner of the mark, and for
+  goods used through a related company the owner is the party that controls
+  the nature and quality of the goods.
   - **A** — the owner personally.
   - **B** — Kobami.
   - **C** — a new entity.
+  - **Recommend B** — if Kobami is the entity that will sell and run Frontier
+    Cloud and set the framework's release standards. If the owner personally
+    does those things, A. The point is to file as the party that controls the
+    goods on the filing date: an application filed in the name of a party that
+    did not own the mark is void and cannot be fixed by amendment or by
+    assignment. C only if the product is to be spun out before it is sold.
+    Counsel confirms the owner before 2.1 files. Confidence 1.
 - **Q5 — Are sub-brands registered?**
   - **A** — no: register the umbrella only, and keep Sierra, Junction,
     Litestone and the rest as package names under it, cleared but not filed.

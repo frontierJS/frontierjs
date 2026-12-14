@@ -16,6 +16,7 @@
 // window (`FJS-D2186`), with room for a lost window file.
 
 import { CRASH_JOB, type CrashReport } from '../jobs/app-crashed.job.ts'
+import { BadRequest, NotFound, TooManyRequests, Unavailable } from '@frontierjs/junction'
 import type { App } from '@frontierjs/junction'
 
 export const CRASH_PATH = '/hooks/crash/{appId}'
@@ -60,20 +61,18 @@ export function appCrash(app: App) {
 
   app.post(CRASH_PATH, async (ctx) => {
     const report = parseCrash(ctx.body)
-    if (typeof report === 'string') return ctx.json({ message: report }, 400)
+    if (typeof report === 'string') throw new BadRequest(report)
 
     // asSystem(): the caller is an app's container, which holds no principal.
     const row = await (app.db as any).asSystem().app.findFirst({
       where:  { id: ctx.route.appId, deletedAt: null },
       select: { id: true, workspaceId: true, isCrashAlerted: true },
     })
-    if (!row) return ctx.json({ message: 'no such app' }, 404)
+    if (!row) throw new NotFound('no such app')
 
     const retryAfter = overLimit(row.id)
     if (retryAfter != null) {
-      const res = ctx.json({ message: `more than ${CRASH_LIMIT} crash reports this hour; the next is accepted in ${retryAfter}s` }, 429)
-      res.headers.set('retry-after', String(retryAfter))
-      return res
+      throw new TooManyRequests(`more than ${CRASH_LIMIT} crash reports this hour; the next is accepted in ${retryAfter}s`, { retryAfter })
     }
 
     if (!row.isCrashAlerted) return ctx.json({ queued: false, reason: 'crash alerts are off for this app' }, 202)
@@ -83,7 +82,7 @@ export function appCrash(app: App) {
         { actor: null, tenant: row.workspaceId })
     } catch (err) {
       app.logger.error('crash report not queued', { appId: row.id, error: (err as Error).message })
-      return ctx.json({ message: 'the crash could not be queued' }, 503)
+      throw new Unavailable('the crash could not be queued')
     }
     app.logger.warn('app crashed', { appId: row.id, host: report.host, missed: report.missed })
     return ctx.json({ queued: true }, 202)

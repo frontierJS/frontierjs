@@ -175,6 +175,8 @@ function toolArguments({ service, method, id, data, query, opts }) {
   return { name, arguments: { ...(id != null ? { id } : {}), ...(data != null ? { data } : {}) } }
 }
 
+const PROBLEM_MEMBERS = ['type', 'title', 'kind', 'retryable', 'instance', 'errors', 'value', 'max', 'available', 'data']
+
 /**
  * A `CallToolResult` → what `forward()` would have resolved.
  *
@@ -182,12 +184,12 @@ function toolArguments({ service, method, id, data, query, opts }) {
  * `structuredContent` when it is an object and as the first text block's JSON
  * when it is not.
  *
- * `isError` throws what the HTTP and socket paths throw: the message, `code`
- * the status, and `data` the refusal body the plugin sent as
- * `structuredContent` — so `err.data.data` is a validation failure's field
- * list on every transport, and `toFieldErrors(err)` lands it under its field.
- * A refusal with no body (a host's own, or the SDK refusing the arguments
- * before the app saw them) throws the text alone, with no `code` to misread.
+ * `isError` throws what the HTTP and socket paths throw: the body's `detail`
+ * as the message, and its `status`, `kind`, `retryable`, `errors` and `data`
+ * as members — so `toFieldErrors(err)` lands a validation failure under its
+ * field on every transport. A refusal with no problem body (a host's own, or
+ * the SDK refusing the arguments before the app saw them) throws the text
+ * alone, with no `status` to misread.
  *
  * @param {{ content?: Array<{ type: string, text?: string }>, structuredContent?: object, isError?: boolean }} result
  */
@@ -195,8 +197,13 @@ export function toolAnswer(result) {
   const text = result?.content?.find(c => c?.type === 'text')?.text
   if (result?.isError) {
     const body = result.structuredContent
-    if (!body || typeof body !== 'object') throw new Error(text ?? '[sierra/mcp] the tool refused the call and said nothing')
-    throw Object.assign(new Error(String(body.message ?? text ?? 'Service error')), { code: body.code, data: body })
+    if (!body || typeof body !== 'object' || typeof body.status !== 'number' || typeof body.title !== 'string') {
+      throw new Error(text ?? '[sierra/mcp] the tool refused the call and said nothing')
+    }
+    const err = new Error(String(body.detail ?? text ?? body.title))
+    for (const key of PROBLEM_MEMBERS) if (body[key] !== undefined) err[key] = body[key]
+    err.status = body.status
+    throw err
   }
   if (result?.structuredContent !== undefined) return result.structuredContent
   if (text === undefined) throw new Error('[sierra/mcp] the tool answered with no content')

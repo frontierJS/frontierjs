@@ -92,7 +92,7 @@ describe('the wrong verb', () => {
       expect(res.allow).toContain('HEAD')
       expect(res.allow).toContain('OPTIONS')
       expect(res.allow).not.toContain('DELETE')
-      expect(JSON.parse(res.body).code).toBe(405)
+      expect(JSON.parse(res.body).status).toBe(405)
     } finally { await t.stop(100) }
   })
 

@@ -265,7 +265,7 @@ const total = 250_000, note = ''
 await validateFields(e => {
   if (total >= 100_000 && !note) e.invalid('note', 'An order this large needs a note')
 })
-// → 400 with data: [{ field: 'note', message: '…' }], rendered under the control
+// → 400 with errors: [{ pointer: '/note', detail: '…' }], rendered under the control
 ```
 
 ---
@@ -307,16 +307,16 @@ partial-write protocol `{ data, errors }` is a list on any other method.
 Never hedge with `answer?.data ?? …`: against an array answer, `?.data ?? []`
 is an empty screen and no error.
 
-**A refusal's payload is two `data`s deep in the browser.** A method that throws
+**A refusal's payload is `err.data` in the browser and in process alike.** A method that throws
 `new Conflict('Needs a notice', { residentNotice: 'required' })` puts the payload
-on the error's `data`, and `toJSON()` sends `{ name, message, code, data }`. The
-client then assigns that whole parsed body to `.data` on the `Error` it throws, so
-the caller reads `err.data.data` — `err.data` is the envelope, `err.data.code` its
-status. HTTP and WebSocket shape it alike, so one unwrapper serves both. In-process
-(`app.service(…).call`) there is no wire: the `FrameworkError` itself is thrown
-and the payload is `err.data`. Do not hedge with `err.data.data ?? err.data`;
-`toFieldErrors` in Sierra is the one reader that must handle both, and a page
-reads field errors through it.
+on the error's `data`, and `toJSON()` sends an RFC 9457 body,
+`{ type, title, status, detail, kind, retryable, data }`. The client throws a
+`CallError` with `status`, `kind`, `retryable`, `title`, `message` (the body's `detail`),
+`errors` (`[{ pointer, detail }]` or `[{ parameter, detail }]`) and `data` (the payload,
+whole). A body that is not a problem (a raw route's own JSON) is kept whole under
+`err.data`. HTTP and WebSocket shape it alike, so one unwrapper serves both.
+In-process (`app.service(…).call`) the `FrameworkError` itself is thrown, with
+`status`, `kind`, `errors` (`[{ path, message }]`) and `data`.
 
 ---
 

@@ -46,7 +46,7 @@ async function restore() {
   } catch (err) {
     // 401 is a token that expired or came from a database since reset: not an
     // error to show anybody. Anything else is the API not answering.
-    if ((err?.code ?? err?.status) === 401) getClient().setToken(null)
+    if (err?.status === 401) getClient().setToken(null)
     else _w.error = err?.message ?? String(err)
   }
   _w.checked = true

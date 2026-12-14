@@ -171,7 +171,7 @@
       // unreachable, the address is taken, too many attempts) has to say what it
       // is: rewriting them all as *wrong password* is how a CORS failure spends
       // an afternoon being debugged as a bad password.
-      error = e?.code === 401 || e?.data?.status === 401
+      error = e?.status === 401
         ? 'That email and password do not match an account here.'
         : (e?.message ?? 'That did not work')
       state = 'out'
@@ -190,11 +190,11 @@
       // `retryable: false` is an attempt that is over — spent, lapsed, or
       // refused five times — and every further code would be refused too, so the
       // shopper goes back to the password. Anything else is a code to retype.
-      if (e?.data?.retryable === false) {
+      if (e?.retryable === false) {
         error = 'That sign-in attempt has ended. Enter your password again.'
         state = 'out'
       } else {
-        error = e?.code === 401 ? 'That code did not match. Try the current one.' : (e?.message ?? 'That did not work')
+        error = e?.status === 401 ? 'That code did not match. Try the current one.' : (e?.message ?? 'That did not work')
       }
     } finally { checking = false }
   }

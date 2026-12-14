@@ -341,7 +341,7 @@ try {
     JSON.stringify(await zone('zone-shop')) === JSON.stringify(before))
   const conflict = await edge('sync', {}, theirs?.id)
   check('…and sync by hand is refused as a conflict, naming the record',
-    conflict.status === 409 && String(conflict.body?.message).includes('192.0.2.10'), JSON.stringify(conflict.body))
+    conflict.status === 409 && String(conflict.body?.detail).includes('192.0.2.10'), JSON.stringify(conflict.body))
   const named = await edge('records', { providerSecretId: secret?.id, zoneId: 'zone-shop' })
   check('…and drift names it', (named.body?.conflicts ?? []).some(d => d.hostname === 'www.shop.test'))
 

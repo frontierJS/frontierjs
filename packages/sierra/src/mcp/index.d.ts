@@ -87,12 +87,12 @@ export function toolCall(call: {
  * `structuredContent` when it is an object and as the first text block's JSON
  * when it is not.
  *
- * `isError` throws what the HTTP and socket paths throw: the message, `code`
- * the status, and `data` the refusal body the plugin sent as
- * `structuredContent` — so `err.data.data` is a validation failure's field
- * list on every transport, and `toFieldErrors(err)` lands it under its field.
- * A refusal with no body (a host's own, or the SDK refusing the arguments
- * before the app saw them) throws the text alone, with no `code` to misread.
+ * `isError` throws what the HTTP and socket paths throw: the body's `detail`
+ * as the message, and its `status`, `kind`, `retryable`, `errors` and `data`
+ * as members — so `toFieldErrors(err)` lands a validation failure under its
+ * field on every transport. A refusal with no problem body (a host's own, or
+ * the SDK refusing the arguments before the app saw them) throws the text
+ * alone, with no `status` to misread.
  *
  * @param {{ content?: Array<{ type: string, text?: string }>, structuredContent?: object, isError?: boolean }} result
  */

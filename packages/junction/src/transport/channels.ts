@@ -1909,7 +1909,7 @@ export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Pl
           //   { type: 'service_frame', id: '1', frame: { ... } }
           //
           // Error response:
-          //   { type: 'service_error', id: '1', error: { code: 401, message: '...' } }
+          //   { type: 'service_error', id: '1', error: { status: 401, title, detail, kind, ... } }
           //
           // The full hook pipeline runs — auth, before, after, error — same as HTTP.
           // ctx.transport = 'websocket' so hooks can distinguish if needed.
@@ -1966,7 +1966,7 @@ export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Pl
               const svc = app.services.get(serviceName as string)
               if (!svc) {
                 ctx.send({ type: 'service_error', id: callId,
-                           error: { code: 404, message: `Service '${serviceName}' not found` } })
+                           error: _errorBody(_toErr(Object.assign(new Error(`Service '${serviceName}' not found`), { status: 404 }), app)) })
                 return
               }
 
@@ -2071,7 +2071,7 @@ export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Pl
                 ctx.send({ type: 'service_result', id: callId, result: _bridge2.toFrame(call) })
               } catch (err: unknown) {
                 const fe = _toErr(err, app)
-                status = fe.code
+                status = fe.status
                 ctx.send({ type: 'service_error', id: callId, error: _errorBody(fe, svcCtx) })
               } finally {
                 logSocketCall(app, {

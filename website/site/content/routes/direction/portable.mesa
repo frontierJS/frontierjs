@@ -66,7 +66,7 @@ render: static
         <div>
           <h3>A person's own machine <span class="tag">prototyped</span></h3>
           <p>The app ships as a folder: a launcher with Bun and every FrontierJS package compiled in, and the app's own files on disk beside it. The data lives apart, in <code>~/.local/share/&lt;app&gt;</code>, so an upgrade replaces the program and never touches the data. Installing needs no sudo, and uninstalling keeps the data unless it is asked to delete it.</p>
-          <p>A real app with 41 services, PDF printing and a report sandbox has been installed this way and run in a clean Ubuntu 24.04 and 20.04, with no Bun, Node or Chrome installed beforehand. With Bun inside it zips to about 52&nbsp;MB, nearly all of it the runtime. Without Bun inside it is 2.6&nbsp;MB.</p>
+          <p>A real app with 41 services, PDF printing and a report sandbox has been installed this way and run in a clean Ubuntu 24.04 and 20.04, with no Bun, Node or Chrome installed beforehand. With Bun inside it zips to about 55&nbsp;MB, nearly all of it the runtime. Without Bun inside it is 2.6&nbsp;MB.</p>
           <p>For a desktop app, the same launcher runs as a Tauri sidecar. The window starts it on a free local port, restarts it if it dies, and stops it on Quit.</p>
           <dl class="carry">
             <dt>Today</dt><dd>A prototype outside <code>fli</code>. The fixes it works around go into the packages first, then <code>fli release:portable</code>.</dd>

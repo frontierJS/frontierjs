@@ -104,13 +104,19 @@ export function capResult(text: string, max: number): string {
   return `${text.slice(0, max)}\n…[truncated: ${text.length - max} more characters not shown. Narrow the query (filters, $limit, $select) to see the rest.]`
 }
 
-/** A refusal's message, plus the fields it named: the model corrects a call by them. */
+/** An RFC 6901 pointer as the dotted name a model reads; the empty pointer names the whole payload. */
+const placeOf = (pointer: string) => pointer.split('/').slice(1).map(s => s.replaceAll('~1', '/').replaceAll('~0', '~')).join('.')
+
+/** A refusal's detail, plus the places it named: the model corrects a call by them. */
 export function errorText(r: McpResult): string {
   let msg = textOf(r) || 'The call failed.'
-  const data = r.structuredContent?.data
-  if (Array.isArray(data) && data.length) {
-    const fields = data.map((d: { field?: string; message?: string }) => d?.field ? `${d.field}: ${d.message ?? ''}` : d?.message ?? '').filter(Boolean)
-    if (fields.length) msg += ` ${fields.join('; ')}`
+  const errors = r.structuredContent?.errors
+  if (Array.isArray(errors) && errors.length) {
+    const places = errors.map((e: { pointer?: string; parameter?: string; detail?: string }) => {
+      const place = typeof e?.pointer === 'string' ? placeOf(e.pointer) : e?.parameter
+      return place ? `${place}: ${e.detail ?? ''}` : e?.detail ?? ''
+    }).filter(Boolean)
+    if (places.length) msg += ` ${places.join('; ')}`
   }
   return msg.slice(0, 2_000)
 }

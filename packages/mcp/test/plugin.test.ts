@@ -461,8 +461,8 @@ describe('the answer is structured: the object a view reads is the text an agent
     expect(r.structuredContent).toEqual(JSON.parse(r.content![0].text))
   })
 
-  test('a refusal carries the body HTTP answers the same call with, so a view rebuilds code and data', async () => {
-    // A unique collision: the Data boundary's refusal, with the column in `data`.
+  test('a refusal carries the body HTTP answers the same call with, so a view rebuilds status and errors', async () => {
+    // A unique collision: the Data boundary's refusal, with the column in `errors`.
     const row  = { reference: 'ORD-51', total: 100 }
     const http = await fetch(base.replace(/\/mcp$/, '/orders'), {
       method:  'POST',
@@ -472,11 +472,16 @@ describe('the answer is structured: the object a view reads is the text an agent
     const wire = await http.json() as Record<string, unknown>
     const r    = (await callTool('orders_create', row, 'staff')).body as { result?: { isError?: boolean; content?: Array<{ text: string }>; structuredContent?: Record<string, unknown> } }
     expect(r.result?.isError).toBe(true)
-    expect(r.result?.structuredContent).toEqual(wire)
-    expect(r.result?.structuredContent?.code).toBe(http.status)
-    expect(r.result?.content?.[0].text).toBe(wire.message as string)
+    // `instance` names one request, so two requests never share it.
+    const { instance: wireInstance, ...wireRest } = wire
+    const { instance: viewInstance, ...viewRest } = r.result!.structuredContent!
+    expect(viewRest).toEqual(wireRest)
+    expect(typeof wireInstance).toBe('string')
+    expect(typeof viewInstance).toBe('string')
+    expect(r.result?.structuredContent?.status).toBe(http.status)
+    expect(r.result?.content?.[0].text).toBe(wire.detail as string)
     // The half `toFieldErrors` reads: without it the message lands on the form, not under the field.
-    expect(r.result?.structuredContent?.data).toEqual([expect.objectContaining({ path: ['reference'] })])
+    expect(r.result?.structuredContent?.errors).toEqual([expect.objectContaining({ pointer: '/reference' })])
   })
 
   test('a scalar answer rides in the text alone, and nothing fails', async () => {

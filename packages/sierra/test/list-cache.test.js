@@ -67,7 +67,7 @@ model Plain { id Int    @id                   name String  @@gate(0.0.0.0) }
 `
 
 const offline = () => Promise.reject(new TypeError('Failed to fetch'))
-const forbidden = () => Promise.reject(Object.assign(new Error('nope'), { code: 403 }))
+const forbidden = () => Promise.reject(Object.assign(new Error('nope'), { status: 403 }))
 
 beforeEach(async () => {
   _resetListCache()
@@ -189,7 +189,7 @@ describe('a composed list', () => {
     finding = forbidden
     const list = sheets.tethered({ state: 'local', composed: true })
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0))
-    expect(list.error?.code).toBe(403)
+    expect(list.error?.status).toBe(403)
     expect(list.rows).toEqual([])
   })
 })

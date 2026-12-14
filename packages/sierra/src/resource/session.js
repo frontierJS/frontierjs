@@ -227,7 +227,7 @@ export async function refresh() {
   } catch (err) {
     // 401 is the ordinary answer to a token that expired or was issued by a
     // database that has since been reset — not an error to show anybody.
-    if (err?.code === 401 || err?.status === 401) {
+    if (err?.status === 401) {
       clear()
       return null
     }
@@ -240,8 +240,8 @@ export async function refresh() {
     // Read as an answer, it signed the person out, the guard sent them to
     // sign-in, and the restore a reload later found the session still good
     // (FJS-3704).
-    const code = err?.code ?? err?.status
-    if (code === undefined || code === null || SILENT.has(code)) {
+    const status = err?.status
+    if (status === undefined || status === null || SILENT.has(status)) {
       const kept = recallSession()
       if (kept?.me) {
         _w.user  = kept.me
@@ -389,7 +389,7 @@ async function _attempt(run) {
     // ticket was spent, lapsed, or never existed. Closing the box is what sends
     // the person back to the password instead of typing into something that will
     // refuse every code.
-    if (err?.data?.retryable === false || err?.retryable === false) _w.awaitingCode = null
+    if (err?.retryable === false) _w.awaitingCode = null
     // The message is the server's — junction's client keeps the body of a 401
     // now, so this is "Invalid credentials" rather than "Unauthorized".
     _w.error = err?.message ?? String(err)

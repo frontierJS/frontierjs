@@ -225,7 +225,7 @@ describe('approvals', () => {
     expect((await decide('alice', 'decline', approvals[0].id)).status).toBe(200)
     const again = await decide('alice', 'approve', approvals[0].id)
     expect(again.status).toBe(409)
-    expect(again.body.message ?? JSON.stringify(again.body)).toContain('declined')
+    expect(again.body.detail ?? JSON.stringify(again.body)).toContain('declined')
 
     const stale = await park([{ name: 'drafts_stamp' }])
     stateOf(app).limits.approvalTtlMs = -1

@@ -68,7 +68,7 @@ describe('POST /auth/register', () => {
       .send({ email: email('r-dupe'), password: 'pw-1' })
 
     expect(res.status).toBe(409)
-    expect((res.body as any).name).toBe('Conflict')
+    expect((res.body as any).title).toBe('Conflict')
   })
 })
 
@@ -232,7 +232,7 @@ describe('POST /auth/login', () => {
       .send({ email: email('l-user'), password: 'wrong' })
 
     expect(res.status).toBe(401)
-    expect((res.body as any).name).toBe('Unauthorized')
+    expect((res.body as any).title).toBe('Unauthorized')
   })
 
   test('an unknown email is 401 and indistinguishable from a wrong password', async () => {
@@ -242,7 +242,7 @@ describe('POST /auth/login', () => {
       .send({ email: email('l-user'), password: 'wrong' })
 
     expect(unknown.status).toBe(401)
-    expect((unknown.body as any).message).toBe((wrong.body as any).message)
+    expect((unknown.body as any).detail).toBe((wrong.body as any).detail)
   })
 
   test('no 5xx is produced by any ordinary credential failure', async () => {
@@ -271,7 +271,7 @@ describe('POST /auth/login', () => {
       .send({ email: { contains: '@' }, password: 'pw-1' })
 
     expect(res.status).toBe(400)
-    expect((res.body as any).message).toBe('email must be a string')
+    expect((res.body as any).detail).toBe('email must be a string')
   })
 
   // The same input used to reach SQLite and come back as a 500 carrying
@@ -293,7 +293,7 @@ describe('POST /auth/login', () => {
     for (const [payload, message] of cases) {
       const res = await request(app).post('/auth/login').send(payload)
       expect(res.status).toBe(400)
-      expect((res.body as any).message).toBe(message)
+      expect((res.body as any).detail).toBe(message)
     }
   })
 
@@ -360,7 +360,7 @@ describe('password reset routes', () => {
       .send({ token: 'garbage', password: 'pw-x' })
 
     expect(res.status).toBe(400)
-    expect((res.body as any).name).toBe('BadRequest')
+    expect((res.body as any).title).toBe('Bad Request')
   })
 
   test('a missing token or password is 400', async () => {
@@ -393,7 +393,7 @@ describe('email verification routes', () => {
 
     const bad = await request(app).post('/auth/email/verify').send({ token: 'garbage' })
     expect(bad.status).toBe(400)
-    expect((bad.body as any).name).toBe('BadRequest')
+    expect((bad.body as any).title).toBe('Bad Request')
   })
 })
 
@@ -659,7 +659,7 @@ describe('POST /auth/email/verify', () => {
     for (const token of [{ gt: '' }, { not: 'zzz' }, { gte: '' }, { contains: '' }]) {
       const res = await request(app).post('/auth/email/verify').send({ token })
       expect(res.status).toBe(400)
-      expect((res.body as any).message).toMatch(/token must be a string/)
+      expect((res.body as any).detail).toMatch(/token must be a string/)
     }
 
     // The row is UNTOUCHED and the account is still unverified. Asserting the

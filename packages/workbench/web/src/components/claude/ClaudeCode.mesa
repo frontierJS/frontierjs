@@ -133,7 +133,7 @@
       cfg   = await claude.service.invoke('config', null)
       error = null
     } catch (err) {
-      if (err.code === 404) offered = false
+      if (err.status === 404) offered = false
       error = err.message
     }
   }

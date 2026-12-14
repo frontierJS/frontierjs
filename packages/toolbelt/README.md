@@ -16,6 +16,7 @@ import { glow } from '@frontierjs/toolbelt/glow'
 | `/datetime` | an instant read as a place's wall clock, formatted, and written back | shipping |
 | `/inflect` | how a name is spelled — number and shape | shipping |
 | `/directives` | the `$` convention — filters vs directives | shipping |
+| `/fault` | the kinds of failure, and whether each is retryable, trips a breaker, and whose it is | shipping |
 | `/gate` | the access ladder — levels, `levelPasses`, `gradeStanding`, `canAtLevel` | shipping |
 | `/aria` | what a css VOCAB term owes the accessibility tree — role, required relationships, tracked state | shipping |
 | `/history` | the key naming one occurrence of change | shipping |

@@ -59,9 +59,9 @@ export function circuitBreaker(opts: CircuitBreakerOptions = {}): AroundHook {
     // ── OPEN — fail fast unless timeout has elapsed ──────────────
     if (state === 'OPEN') {
       if (Date.now() - openedAt < timeout) {
-        throw new Unavailable(
+        throw Object.assign(new Unavailable(
           `Circuit open for ${ctx.service}.${ctx.method} — too many recent failures`
-        )
+        ), { kind: 'circuit_open' as const })
       }
       // Timeout elapsed — allow one probe through
       state = 'HALF_OPEN'

@@ -562,16 +562,17 @@ describe('toFieldErrors — a thrown value becomes a form\'s error map', () => {
   })
 
   test('unwraps a server 400 as the browser client throws it', () => {
-    // Junction's validator throws BadRequest(joined, list); toJSON() puts the
-    // list on `data`; the client assigns the whole parsed body to `.data`.
-    // Two `data`s deep, and it has to stay that way for both transports.
+    // The client puts the body's members on the error, flat: `status` and
+    // `kind` say what happened and `errors` is the list, one entry per place.
     const body = {
-      name: 'BadRequest',
-      message: 'email: Email must be a valid email address',
-      code: 400,
-      data: [{ field: 'email', message: 'Email must be a valid email address' }],
+      type: 'about:blank', title: 'Bad Request', status: 400,
+      detail: 'email: Email must be a valid email address',
+      kind: 'invalid_request', retryable: false,
+      errors: [{ pointer: '/email', detail: 'Email must be a valid email address' }],
     }
-    const err = Object.assign(new Error(body.message), { code: 400, data: body })
+    const err = Object.assign(new Error(body.detail), {
+      status: body.status, kind: body.kind, retryable: body.retryable, errors: body.errors,
+    })
 
     expect(toFieldErrors(err)).toEqual({
       fields: { email: 'Email must be a valid email address' },
@@ -580,37 +581,43 @@ describe('toFieldErrors — a thrown value becomes a form\'s error map', () => {
     })
   })
 
-  test('when a thrown value carries more than one wrapping, `errors` wins, then `data`, then `data.data`', () => {
-    // A hand-copied reader in an app took data.data first and disagreed with
-    // this one whenever two shapes were present at once.
+  test('`errors` is the only list read: the declared payload in `data` is not a field list', () => {
+    // A reader that also took `data` or `data.data` would disagree with this
+    // one whenever two shapes were present, and a refusal's `data` is
+    // whatever the service declared, not a list of places.
     const err = Object.assign(new Error('x'), {
       errors: [{ field: 'a', message: 'from errors' }],
-      data:   { data: [{ field: 'a', message: 'from data.data' }] },
+      data:   [{ field: 'a', message: 'from data' }],
     })
     expect(toFieldErrors(err).fields).toEqual({ a: 'from errors' })
 
-    const shallower = Object.assign(new Error('x'), {
-      data: [{ field: 'a', message: 'from data' }],
-    })
-    shallower.data.data = [{ field: 'a', message: 'from data.data' }]
-    expect(toFieldErrors(shallower).fields).toEqual({ a: 'from data' })
-  })
-
-  test('unwraps the list one wrapper shallower', () => {
-    const err = Object.assign(new Error('nope'), {
+    const onlyData = Object.assign(new Error('nope'), {
       data: [{ field: 'plan', message: 'Plan is required' }],
     })
-    expect(toFieldErrors(err).fields).toEqual({ plan: 'Plan is required' })
+    expect(toFieldErrors(onlyData)).toEqual({ fields: {}, message: 'nope', committed: false })
+  })
+
+  test('a server entry names its place by an RFC 6901 pointer, and a query key is form-level', () => {
+    const err = Object.assign(new Error('refused'), {
+      status: 400,
+      errors: [
+        { pointer: '/plan', detail: 'Plan is required' },
+        { parameter: '$limit', detail: '$limit must be a number' },
+      ],
+    })
+    expect(toFieldErrors(err)).toEqual({
+      fields: { plan: 'Plan is required' }, message: '$limit must be a number', committed: false,
+    })
   })
 
   test('a failure with no field information becomes a form-level message', () => {
-    const err = Object.assign(new Error('Service Unavailable'), { code: 503 })
+    const err = Object.assign(new Error('Service Unavailable'), { status: 503 })
     expect(toFieldErrors(err)).toEqual({ fields: {}, message: 'Service Unavailable', committed: false })
   })
 
   test("the validator's whole-payload failure is form-level, not a field called _", () => {
     const err = Object.assign(new Error('bad'), {
-      data: { data: [{ field: '_', message: 'Expected an object' }] },
+      errors: [{ pointer: '', detail: 'Expected an object' }],
     })
     expect(toFieldErrors(err)).toEqual({ fields: {}, message: 'Expected an object', committed: false })
   })

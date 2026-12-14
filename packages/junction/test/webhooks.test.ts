@@ -589,7 +589,7 @@ describe('receiving', () => {
       await sender.webhooks.deliver('e', {})
       let [delivery] = await sender.webhooks.deliveries(hook.id)
       expect(delivery.status).toBe('failed')
-      expect(r.answers.at(-1)).toEqual({ status: 500, body: { error: 'not applied' } })
+      expect(r.answers.at(-1)).toEqual({ status: 500, body: { type: 'about:blank', title: 'Internal Server Error', status: 500, detail: 'not applied', kind: 'internal', retryable: false } })
 
       await sender.webhooks.retry(delivery.id)
       ;[delivery] = await sender.webhooks.deliveries(hook.id)
@@ -629,19 +629,19 @@ describe('receiving', () => {
       const sub = await r.app.webhooks.subscribe({ to: 'sender' })
 
       const forged = await postSigned(r.app, sub.path, 'not-the-secret', envelope('d1'))
-      expect(forged).toEqual({ status: 401, body: { error: 'not verified' } })
+      expect(forged).toEqual({ status: 401, body: { type: 'about:blank', title: 'Unauthorized', status: 401, detail: 'not verified', kind: 'unauthenticated', retryable: false } })
 
       const unknown = await postSigned(r.app, sub.path.replace(sub.id, 'nobody'), sub.secrets[0], envelope('d1'))
-      expect(unknown).toEqual({ status: 401, body: { error: 'not verified' } })
+      expect(unknown).toEqual({ status: 401, body: { type: 'about:blank', title: 'Unauthorized', status: 401, detail: 'not verified', kind: 'unauthenticated', retryable: false } })
 
       const stale = await postSigned(r.app, sub.path, sub.secrets[0], envelope('d1'), { timestamp: Math.floor(Date.now() / 1000) - 3600 })
-      expect(stale).toEqual({ status: 401, body: { error: 'not verified' } })
+      expect(stale).toEqual({ status: 401, body: { type: 'about:blank', title: 'Unauthorized', status: 401, detail: 'not verified', kind: 'unauthenticated', retryable: false } })
 
       const nonce = crypto.randomUUID()
       const first  = await postSigned(r.app, sub.path, sub.secrets[0], envelope('d1'), { nonce })
       const replay = await postSigned(r.app, sub.path, sub.secrets[0], envelope('d1'), { nonce })
       expect(first.status).toBe(200)
-      expect(replay).toEqual({ status: 401, body: { error: 'not verified' } })
+      expect(replay).toEqual({ status: 401, body: { type: 'about:blank', title: 'Unauthorized', status: 401, detail: 'not verified', kind: 'unauthenticated', retryable: false } })
 
       expect(calls).toBe(1)
     } finally { r.stop() }

@@ -475,19 +475,19 @@ describe('Schema validation', () => {
   it('rejects missing required fields', () => {
     const result = UserSchema.validate({ name: 'Alice' })
     expect(result.valid).toBe(false)
-    expect(result.errors.some(e => e.field === 'email')).toBe(true)
+    expect(result.errors.some(e => e.path[0] === 'email')).toBe(true)
   })
 
   it('rejects invalid email', () => {
     const result = UserSchema.validate({ name: 'Alice', email: 'not-an-email' })
     expect(result.valid).toBe(false)
-    expect(result.errors.some(e => e.field === 'email')).toBe(true)
+    expect(result.errors.some(e => e.path[0] === 'email')).toBe(true)
   })
 
   it('rejects invalid enum value', () => {
     const result = UserSchema.validate({ name: 'Alice', email: 'a@b.com', role: 'superuser' })
     expect(result.valid).toBe(false)
-    expect(result.errors.some(e => e.field === 'role')).toBe(true)
+    expect(result.errors.some(e => e.path[0] === 'role')).toBe(true)
   })
 
   it('coerces string numbers', () => {
@@ -1449,22 +1449,24 @@ import {
 describe('Errors', () => {
 
   it('has correct status codes', () => {
-    expect(new BadRequest().code).toBe(400)
-    expect(new Unauthorized().code).toBe(401)
-    expect(new NotFound().code).toBe(404)
+    expect(new BadRequest().status).toBe(400)
+    expect(new Unauthorized().status).toBe(401)
+    expect(new NotFound().status).toBe(404)
   })
 
   it('toJSON() serializes correctly', () => {
     const err = new BadRequest('Invalid input', { field: 'email' })
     const json = err.toJSON()
-    expect(json.code).toBe(400)
-    expect(json.message).toBe('Invalid input')
+    expect(json.status).toBe(400)
+    expect(json.detail).toBe('Invalid input')
+    expect(json.title).toBe('Bad Request')
+    expect(json.kind).toBe('invalid_request')
     expect(json.data).toEqual({ field: 'email' })
   })
 
   it('toFrameworkError wraps native Error', () => {
     const fe = toFrameworkError(new Error('boom'))
-    expect(fe.code).toBe(500)
+    expect(fe.status).toBe(500)
     expect(fe.message).toBe('boom')
   })
 
@@ -1474,9 +1476,9 @@ describe('Errors', () => {
   })
 
   it('fromStatusCode maps correctly', () => {
-    expect(fromStatusCode(404).code).toBe(404)
-    expect(fromStatusCode(401).code).toBe(401)
-    expect(fromStatusCode(999).code).toBe(500)   // unknown → GeneralError
+    expect(fromStatusCode(404).status).toBe(404)
+    expect(fromStatusCode(401).status).toBe(401)
+    expect(fromStatusCode(999).status).toBe(500)   // unknown → GeneralError
   })
 })
 
@@ -1655,7 +1657,7 @@ describe('Service custom methods', () => {
     const ctx = bridge.internal('servers', 'create', null)
     ctx.method = 'nope'
 
-    await expect(callService(svc, ctx)).rejects.toMatchObject({ code: 404 })
+    await expect(callService(svc, ctx)).rejects.toMatchObject({ status: 404 })
   })
 
   it('runs before hooks for custom methods', async () => {
@@ -2482,7 +2484,7 @@ describe('Auto-events', () => {
     const app = await createTestApp({
       services: [buildService({
         name:   'notes',
-        create: async () => { throw Object.assign(new Error('fail'), { code: 400, name: 'BadRequest' }) },
+        create: async () => { throw Object.assign(new Error('fail'), { status: 400, name: 'BadRequest' }) },
       })]
     })
 
@@ -2601,7 +2603,7 @@ describe('authenticate hook', () => {
     try { authenticate(ctx) } catch (e) { thrown = e }
 
     expect(thrown).toBeInstanceOf(Unauthorized)
-    expect((thrown as Unauthorized).code).toBe(401)
+    expect((thrown as Unauthorized).status).toBe(401)
   })
 
   it('passes when user is present', () => {
@@ -2621,7 +2623,7 @@ describe('requireRole hook', () => {
     try { requireRole('admin')(ctx) } catch (e) { thrown = e }
 
     expect(thrown).toBeInstanceOf(Forbidden)
-    expect((thrown as Forbidden).code).toBe(403)
+    expect((thrown as Forbidden).status).toBe(403)
   })
 
   it('throws Forbidden when no user at all', () => {
@@ -2857,7 +2859,10 @@ describe('circuitBreaker', () => {
 
     // 4th call — circuit is now OPEN, should fail fast with Unavailable
     const ctx = testCtx('ext', 'find')
-    await expect(callService(svc, ctx)).rejects.toBeInstanceOf(Unavailable)
+    const shed = await callService(svc, ctx).catch((e: unknown) => e)
+    expect(shed).toBeInstanceOf(Unavailable)
+    // Named apart from a defect, so a caller waits instead of reporting one.
+    expect((shed as Unavailable).toJSON()).toMatchObject({ status: 503, kind: 'circuit_open', retryable: true })
   })
 
   it('transitions OPEN → HALF_OPEN → CLOSED after timeout', async () => {
@@ -3430,8 +3435,8 @@ describe('csrf middleware', () => {
       .send({})
     expect(res.status).toBe(403)
     const body = res.body as Record<string, unknown>
-    expect(body.name).toBe('Forbidden')
-    expect(typeof body.message).toBe('string')
+    expect(body.title).toBe('Forbidden')
+    expect(typeof body.detail).toBe('string')
   })
 })
 

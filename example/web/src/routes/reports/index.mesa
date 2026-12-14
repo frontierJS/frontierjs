@@ -48,7 +48,7 @@ title: Reports
   let error   = null
   $: {
     const e = list.error
-    refused = e?.code === 403 || e?.status === 403
+    refused = e?.status === 403
     error   = e && !refused ? e.message : null
   }
 

@@ -285,12 +285,12 @@ describe('a window over HTTP', () => {
     ] as const) {
       const { code, body } = await status(after)
       expect(`${name}: ${code}`).toBe(`${name}: 400`)
-      expect(body.message).toMatch(/\$after/)
+      expect(body.detail).toMatch(/\$after/)
       // Not an empty LIST wearing a 200, which is what each of these was. The
-      // body is an error — `data` on a 400 is the field-error list junction
-      // hands `<Form>`, so it names the parameter rather than holding rows.
-      expect(body.kind).toBeUndefined()
-      expect(body.data).toEqual([{ path: ['$after'], message: expect.any(String) }])
+      // body is an error — `errors` on a 400 is the list junction hands
+      // `<Form>`, so it names the parameter rather than holding rows.
+      expect(body.kind).toBe('invalid_request')
+      expect(body.errors).toEqual([{ parameter: '$after', detail: expect.any(String) }])
     }
 
     // Paired: the edge this list actually minted still pages, over the same
@@ -428,20 +428,20 @@ describe('an unrecognized $ directive', () => {
     const res = await request(await app()).get('/things?$limitt=10&status=paid')
 
     expect(res.status).toBe(400)
-    expect((res.body as any).message).toContain('$limitt')
+    expect((res.body as any).detail).toContain('$limitt')
     // Derived from RESERVED_PARAMS, so a directive added later is listed for
     // free — a hand-written list here would be the second table the kit exists
     // to prevent.
     for (const name of RESERVED_PARAMS) {
-      expect((res.body as any).message).toContain(name)
+      expect((res.body as any).detail).toContain(name)
     }
   })
 
   test('every unknown name in one bag is named, not just the first', async () => {
     const res = await request(await app()).get('/things?$limitt=1&$offest=2')
     expect(res.status).toBe(400)
-    expect((res.body as any).message).toContain('$limitt')
-    expect((res.body as any).message).toContain('$offest')
+    expect((res.body as any).detail).toContain('$limitt')
+    expect((res.body as any).detail).toContain('$offest')
   })
 
   test('a known directive and a known transport param still pass', async () => {

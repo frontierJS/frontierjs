@@ -190,7 +190,7 @@ export function createAttachmentQueue({ now = () => Date.now() } = {}) {
       await write({
         ...entry,
         state:     'rejected',
-        lastError: { message: String(error?.message ?? error), code: error?.code ?? null },
+        lastError: { message: String(error?.message ?? error), status: error?.status ?? null },
       })
     },
 
@@ -215,7 +215,7 @@ export function createAttachmentQueue({ now = () => Date.now() } = {}) {
       await write({
         ...entry,
         attempts:  entry.attempts + 1,
-        lastError: { message: String(error?.message ?? error), code: error?.code ?? null },
+        lastError: { message: String(error?.message ?? error), status: error?.status ?? null },
       })
     },
 

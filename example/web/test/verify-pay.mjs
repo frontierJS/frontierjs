@@ -310,11 +310,11 @@ try {
     status:        anonById.status,
     // Nothing about the order came back with the refusal.
     leaksAmount:   JSON.stringify(anonBody ?? {}).includes('4250'),
-    leaksStatus:   /pending|paid|shipped|cancelled/.test(anonBody?.message ?? ''),
+    leaksStatus:   /pending|paid|shipped|cancelled/.test(anonBody?.detail ?? ''),
     wrongCode:     wrongCode.status,
     // A real order and an imaginary one are indistinguishable from outside.
     sameAsMissing: anonById.status === anonMissing.status
-                   && (anonBody?.message ?? null) === (missingBody?.message ?? null),
+                   && (anonBody?.detail ?? null) === (missingBody?.detail ?? null),
   })
 
   // Staff need no code: they can read the order, so the policy already answers.
@@ -573,7 +573,7 @@ try {
   const outageBody = await json(outage)
   t('start.reportsAProviderOutage', {
     status:    outage.status,
-    retryable: outageBody?.retryable ?? outageBody?.data?.retryable,
+    retryable: outageBody?.retryable,
     // Nothing was written. A row claiming a payment exists at a provider that
     // refused the request is worse than no row at all.
     rows: ((await json(await fetch(`${API}/api/payments?orderId=${order3}`, { headers: auth })))?.data ?? []).length,

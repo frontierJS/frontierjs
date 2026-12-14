@@ -50,7 +50,7 @@ title: Reset password
   // since the only fix is another link.
   function mapResetErrors(err) {
     if (err.fields) return { fields: err.fields, message: err.message }
-    const status = err.code ?? err.status
+    const status = err.status
     return { fields: {}, message: status === 400 || status === 401
       ? 'This link has expired or was already used. Ask for a new one below.'
       : err.message }

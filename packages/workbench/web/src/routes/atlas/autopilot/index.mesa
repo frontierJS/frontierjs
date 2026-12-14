@@ -58,7 +58,7 @@ title: Autopilot
     try {
       next = await atlas.service.invoke('autopilot', null)
     } catch (err) {
-      if (err.code === 404) offered = false
+      if (err.status === 404) offered = false
       error = err.message
       return
     }

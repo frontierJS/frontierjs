@@ -61,7 +61,7 @@ const domainDns = defineJob<{ domainId: string }>({
       if (out.skipped) log.info('not pushed', { id: ctx.data.domainId, hostname: out.hostname, reason: out.skipped })
       else             log.info('pushed', { id: ctx.data.domainId, hostname: out.hostname })
     } catch (err) {
-      const code = Number((err as { code?: unknown }).code)
+      const code = Number((err as { status?: unknown }).status)
       if (code >= 400 && code < 500) (err as { retryable?: boolean }).retryable = false
       log.error('push failed', { id: ctx.data.domainId, error: (err as Error).message, retried: code >= 500 || !code })
       dns = err
@@ -72,8 +72,8 @@ const domainDns = defineJob<{ domainId: string }>({
     // The last Domain gone from an App that does not publish its ingress name
     // leaves a record nothing CNAMEs to; `ingressStep` removes it, and keeps
     // it otherwise. An App deleted with its Domains is 404 here, and `unpush`'s.
-    if (gone && routes.appId) await app.service('edge').call('ingressStep', routes.appId).catch((err: Error & { code?: number }) => {
-      if (err.code !== 404) log.warn('ingress record not settled after the Domain went', { appId: routes.appId, error: err.message })
+    if (gone && routes.appId) await app.service('edge').call('ingressStep', routes.appId).catch((err: Error & { status?: number }) => {
+      if (err.status !== 404) log.warn('ingress record not settled after the Domain went', { appId: routes.appId, error: err.message })
     })
     if (routes.failed.length)
       log.error('route push failed', { id: ctx.data.domainId, failed: routes.failed })
@@ -115,7 +115,7 @@ export async function rebindStale(app: App, mode: string, log: ReturnType<App['l
     else log.info('bind stale, released to move it', { appId: routes.appId, deployment: out.id ?? null, rebind: stale.map(r => r.rebind) })
     return null
   } catch (err) {
-    const code = Number((err as { code?: unknown }).code)
+    const code = Number((err as { status?: unknown }).status)
     if (code >= 400 && code < 500) (err as { retryable?: boolean }).retryable = false
     log.error('bind stale, and the release to move it was refused', { appId: routes.appId, error: (err as Error).message })
     return err

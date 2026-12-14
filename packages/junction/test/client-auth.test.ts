@@ -585,7 +585,7 @@ describe('a 401 keeps the server\'s own sentence', () => {
     const c = createJunctionClient({ url: 'http://x' })
 
     const err = await c.auth.signIn('a@b.c', 'nope').catch(e => e)
-    expect(err.code).toBe(401)
+    expect(err.status).toBe(401)
   })
 })
 

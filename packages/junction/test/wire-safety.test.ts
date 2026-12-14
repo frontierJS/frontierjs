@@ -128,7 +128,7 @@ describe('a window that cannot be served (FJS-683)', () => {
     const res = await http(app, 'GET', '/notes?$limit=-1')
 
     expect(res.status).toBe(400)
-    expect(res.body.message).toContain('$limit')
+    expect(res.body.detail).toContain('$limit')
     // The measured failure: LIMIT -1 is unbounded, so this used to be every
     // row in the table from an endpoint capped at 25.
     expect(res.text).not.toContain('note 150')
@@ -139,7 +139,7 @@ describe('a window that cannot be served (FJS-683)', () => {
     const app = await mkApp()
     const res = await http(app, 'GET', '/notes?$offset=-5')
     expect(res.status).toBe(400)
-    expect(res.body.message).toContain('$offset')
+    expect(res.body.detail).toContain('$offset')
     await app.stop()
   })
 
@@ -182,7 +182,7 @@ describe('what a failure may say (FJS-686)', () => {
     }
 
     expect(res.status).toBe(500)
-    expect(res.body.message).toBe('Internal Server Error (correlation id: corr-1)')
+    expect(res.body.detail).toBe('Internal Server Error (correlation id: corr-1)')
     // Nothing about the database on the wire…
     expect(res.text).not.toContain('no_such_table')
     expect(res.text).not.toContain('SQLITE')

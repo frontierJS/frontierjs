@@ -268,7 +268,7 @@ group('auth flow')
     const { broadcasts, auth } = setup({
       'auth.signIn':         async () => ({ awaitingCode: true, expiresAt: '2030-01-01T00:00:00.000Z' }),
       'auth.completeSignIn': async () => {
-        throw Object.assign(new Error('Invalid code'), { data: { retryable: !spent } })
+        throw Object.assign(new Error('Invalid code'), { retryable: !spent })
       },
     })
     await auth.signIn({})

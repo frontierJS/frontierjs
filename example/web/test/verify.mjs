@@ -567,7 +567,7 @@ try {
       body: '{}',
     });
     const body = await res.json();
-    return { status: res.status, name: body.name };
+    return { status: res.status, title: body.title, kind: body.kind, retryable: body.retryable };
   `))
 
   t('orders.deleteEnabledAdmin', await evaluate(`
@@ -1549,8 +1549,9 @@ const expected = {
     after:  ['ship', 'refund', 'cancel'],
     status: 'paid',
   },
-  // Was a 500 GeneralError until the Litestone error classes carried a status.
-  'moves.illegalStatus': { status: 409, name: 'Conflict' },
+  // A refusal and not a race: the same request never works, so nothing offers
+  // to retry it. Litestone's class names the kind, which a 409 alone cannot.
+  'moves.illegalStatus': { status: 409, title: 'Conflict', kind: 'refused', retryable: false },
   // Two lines, in the order they were written. Every cell is a COPY taken at
   // the moment of sale — editing the catalog does not move them.
   'order.items': [

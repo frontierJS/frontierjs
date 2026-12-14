@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { workbenchDir } from './core/env.ts'
 import { generateSigningKeys } from '@frontierjs/toolbelt/signature'
+import { Unauthorized } from '@frontierjs/junction'
 import type { TransportContext } from '@frontierjs/junction'
 
 export interface PeerKeys {
@@ -46,7 +47,7 @@ export const PEER_PATH = '/door/peer'
 /** GET /door/peer -- the public key, the Basecamp it is for, and whether it is enrolled. */
 export function peerRoute (opts: { basecampUrl: string, keyId: string | null }) {
   return async (ctx: TransportContext): Promise<Response> => {
-    if (!ctx.user) return ctx.json({ message: 'Not signed in.' }, 401)
+    if (!ctx.user) throw new Unauthorized('Not signed in.')
     const { publicKey } = await peerKeys()
     return ctx.json({ publicKey, basecampUrl: opts.basecampUrl, keyId: opts.keyId }, 200)
   }

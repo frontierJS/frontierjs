@@ -19,7 +19,7 @@
 // app's services, and a model that could call this one could start its own
 // turns or read the threads another surface keeps.
 
-import { $, BadRequest, Conflict, NotFound, Unauthorized, Unavailable, createService } from '@frontierjs/junction'
+import { $, Conflict, NotFound, Unauthorized, Unavailable, createService, fieldError } from '@frontierjs/junction'
 import type { App, ServiceContext, ServiceDefinition } from '@frontierjs/junction'
 import { LackeyError } from './errors.ts'
 import { emitEvent, isBusy, settled, startTurn, stop } from './loop.ts'
@@ -50,7 +50,7 @@ function refusal(e: unknown): unknown {
   switch (e.kind) {
     case 'busy':
     case 'conflict':       return new Conflict(e.message)
-    case 'bad_request':    return new BadRequest(e.message, [{ field: 'text', message: e.message }])
+    case 'bad_request':    return fieldError([{ path: ['text'], message: e.message }], e.message)
     case 'not_configured': return new Unavailable(e.message)
     default:               return e
   }
@@ -68,7 +68,7 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
 
   const idOf = (raw: unknown, field = 'id'): number => {
     const n = Number(raw)
-    if (!Number.isInteger(n) || n < 1) throw new BadRequest(`Name the conversation by its ${field}.`, [{ field, message: 'A positive integer' }])
+    if (!Number.isInteger(n) || n < 1) throw fieldError([{ path: [field], message: 'A positive integer' }], `Name the conversation by its ${field}.`)
     return n
   }
 
@@ -85,7 +85,7 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
     const user = me(ctx)
     const body = (ctx.data ?? {}) as Record<string, unknown>
     const id   = Number(body.approvalId)
-    if (!Number.isInteger(id) || id < 1) throw new BadRequest('Name the approval by its approvalId.', [{ field: 'approvalId', message: 'A positive integer' }])
+    if (!Number.isInteger(id) || id < 1) throw fieldError([{ path: ['approvalId'], message: 'A positive integer' }], 'Name the approval by its approvalId.')
     // The caller's client: the row policy makes another person's approval not found.
     const found = await mine(ctx).lackeyApproval.findFirst({ where: { id } }) as ApprovalRow | null
     if (!found) throw new NotFound('That approval was not found.')
@@ -137,16 +137,16 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
       const id   = idOf(ctx.id)
       const body = (ctx.data ?? {}) as Record<string, unknown>
       const unknown = Object.keys(body).filter(k => !(PATCHABLE as readonly string[]).includes(k))
-      if (unknown.length) throw new BadRequest(`A conversation changes only ${PATCHABLE.join(', ')}.`, unknown.map(field => ({ field, message: 'Not a field a person can change' })))
+      if (unknown.length) throw fieldError(unknown.map(field => ({ path: [field], message: 'Not a field a person can change' })), `A conversation changes only ${PATCHABLE.join(', ')}.`)
       await ownThread(ctx, id)
       const data: Record<string, unknown> = {}
       // Key presence, not `??`: an explicit null clears (Invariant 9).
       if ('title' in body) {
-        if (body.title !== null && typeof body.title !== 'string') throw new BadRequest('A title is text.', [{ field: 'title', message: 'Text or null' }])
+        if (body.title !== null && typeof body.title !== 'string') throw fieldError([{ path: ['title'], message: 'Text or null' }], 'A title is text.')
         data.title = body.title === null ? '' : clean(body.title, 200)
       }
       if ('isPinned' in body) {
-        if (body.isPinned !== null && typeof body.isPinned !== 'boolean') throw new BadRequest('isPinned is true or false.', [{ field: 'isPinned', message: 'A boolean or null' }])
+        if (body.isPinned !== null && typeof body.isPinned !== 'boolean') throw fieldError([{ path: ['isPinned'], message: 'A boolean or null' }], 'isPinned is true or false.')
         data.isPinned = body.isPinned === true
       }
       // The server's clock: any non-null value archives now.

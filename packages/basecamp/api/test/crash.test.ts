@@ -106,7 +106,7 @@ describe('the crash route answers at once', () => {
     const app = await anApp()
     const res = await report(app.id, { stack: 'no message' })
     expect(res.status).toBe(400)
-    expect(res.body.message).toMatch(/needs `message`/)
+    expect(res.body.detail).toMatch(/needs `message`/)
     expect(queued(app.id)).toHaveLength(0)
   })
 

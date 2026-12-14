@@ -7,7 +7,7 @@
  *   bun test/fixtures/event-stream-server.ts [port]
  */
 
-import { createApp } from '../../../junction/index.ts'
+import { createApp, Unauthorized } from '../../../junction/index.ts'
 
 const port = Number(process.argv[2] ?? 7925)
 
@@ -25,9 +25,7 @@ app.get('/ping', (ctx: any) => ctx.json({ ok: true }))
 // A stream that finishes: a named event, a bare payload, and the end.
 app.get('/stream', (ctx: any) => {
   if (ctx.headers.authorization !== 'Bearer good') {
-    return new Response(JSON.stringify({ message: 'Sign in to read this stream' }), {
-      status: 401, headers: { 'content-type': 'application/json' },
-    })
+    throw new Unauthorized('Sign in to read this stream')
   }
   const { response, send, close } = ctx.sse()
   queueMicrotask(() => {

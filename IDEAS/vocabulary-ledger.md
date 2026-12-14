@@ -113,16 +113,34 @@ packages/litestone/docs` shows only mentions of the drivers as parked.
     four, and the group column is the one that would drift.
     `catalog.test.ts` can then check that each question sits under one axis.
 - **Q6 — The noun for the second level under an axis.**
-  - **A** — question.
+  - **A** — question. Q5 already words the groups as "the question an author
+    arrives with", and the audit's draft tree is called questions.
   - **B** — facet.
   - **C** — concern.
-- **Q7 — How a schema-declared function is called.** `slug(text)` is called as
+  - **Recommend A** — it is the word the catalog's own rows already use, so no
+    noun is coined; B and C are new words, and *concern* also carries the
+    general "separation of concerns" sense. Confidence 2. Ruling Q5 B (keep
+    the groups) leaves this moot.
+- ~~**Q7 — How a schema-declared function is called.**~~ **Answered 2026-12-14 (`FJS-D2544`): D — leave the namespace shared and refuse at parse a declared function whose name is a built-in attribute (`function slug` beside `@slug`), naming the clash, so a built-in that arrives later in a new release stops the schema loudly instead of changing what `@slug(name)` means.** `slug(text)` is called as
   `@slug(name)`, and the built-in cleaner is bare `@slug`; a new built-in can
   change what an app's existing attribute means. `function` has one real use.
   - **A** — a namespaced attribute: `@fn.slug(name)`.
   - **B** — a value expression: `= slug(name)`.
   - **C** — leave the namespace shared.
-- **Q8 — Revisit `FJS-D1095`: what `scope` means.** Five senses: the top-level
+  - **D** — leave the namespace shared and refuse at parse a declared function
+    whose name is a built-in attribute (`function slug` beside `@slug`), naming
+    the clash, so a built-in that arrives later in a new release stops the
+    schema loudly instead of changing what `@slug(name)` means.
+  - **Recommend D** — it moves no caller and adds no syntax, and it turns the
+    silent failure (question 9: nothing says it changed) into a refusal. A
+    moves the one real use and adds a prefix every reader must learn; B adds an
+    expression sublanguage for one use. Reopen A if a second use appears.
+    Confidence 2. Measured 2026-12-13: a built-in's name wins, and
+    `function lower` beside `@lower(name)` fails with `Unexpected token '('`,
+    which names neither word. `slug` is the one name the parser lets through
+    as a call (`parser.js:1362`), and `schema.md` § functions teaches
+    `function slug`, so D exempts `slug` or renames that example.
+- ~~**Q8 — Revisit `FJS-D1095`: what `scope` means.**~~ **Answered 2026-12-14 (`FJS-D2545`): B — keep D1095.** Five senses: the top-level
   serialization key, `@@scope` (a named filter), `@scoped` (a per-viewer
   edge), `scope:` (a partition argument on `@sequence`, `@rank`, valueset,
   `@@extensible`) and the label on `@@capabilities`. D1095 kept the collision.
@@ -130,20 +148,39 @@ packages/litestone/docs` shows only mentions of the drivers as parked.
     projection, the named filter (`@@filter` or `@@named`) and the per-viewer
     edge their own nouns.
   - **B** — keep D1095.
+  - **Recommend B** — `FJS-D1095` ruled this on Rails, Laravel and Sequelize
+    precedent: both senses live there, told apart by position, and the rename
+    costs 167 hits across 54 files. The new senses (`@scoped`, the
+    `@@capabilities` label) are a reason to write the senses down in the
+    catalog, not to move a word. Reopen A when a reader is shown to misread
+    one for another. Confidence 2.
 - **Q9 — One word for a time anchor.** `from` is a validity start
   (`@@effective`), a retention origin (`@@retention`), a transition's
   from-state and the `@from()` derivation.
   - **A** — `from:` in both `@@effective` and `@@retention`.
   - **B** — `since:` in both.
   - **C** — leave each as it is.
+  - **Recommend A** — `@@effective` already spells its window `from:`/`to:`,
+    and `@@retention` already spells its origin `from:`, so A is what both say
+    today and costs no caller; B would break `from:`/`to:` into
+    `since:`/`to:`. The remaining senses (a transition's from-state,
+    `@from()`) are told apart by position and stay. Confidence 2.
 - **Q10 — Six ways to compute a value.** `@computed`, `@transient`,
   `@derived`, `@generated`, `@from` and a function call; the audit reads the
   real split as computed on read or stored on write. Waits on Q5 and Q7.
-- **Q11 — Where a validation rule is enforced.** `@gt(0)` is checked by the
+- ~~**Q11 — Where a validation rule is enforced.**~~ **Answered 2026-12-14 (`FJS-D2541`): B — print each word's reach in the catalog and add no word.** `@gt(0)` is checked by the
   client only, `@check("x > 0")` by the database only, `@validate` in code,
   `@required(where:)` in both.
   - **A** — one option or model default meaning "back this with a CHECK".
   - **B** — print each word's reach in the catalog and add no word.
+  - **Recommend B** — `FJS-D506` already ruled the case this question leads
+    with: `@gt`, `@gte`, `@lt` and `@lte` each emit a CHECK, the way `@scale`
+    and `@money` do. It is not built (`FJS-4806`, measured 2026-12-13:
+    `price Int @gt(0)` emits no CHECK). Building it closes that gap with no
+    new word, so A would restate a ruling as an option. B then prints what is
+    left, such as `@validate`, which runs in code and cannot be a CHECK.
+    Reopen A when the reach column shows a gap that has bitten an app.
+    Confidence 2.
 - **Q12 — Two comparison pages.** "This row goes away" (soft delete, expiry,
   retention, commitment — where `@@lifetime` is decided) and "what happened"
   (the trail, `$audit`, events, history, `onQuery`). Uses Q9's word.
@@ -151,6 +188,11 @@ packages/litestone/docs` shows only mentions of the drivers as parked.
   `@@refreshOn` parse and have no row.
   - **A** — each becomes a catalog word.
   - **B** — they are named as an escape hatch outside the catalog.
+  - **Recommend A** — they parse and are documented as a model kind, so a row
+    is the derivable answer, and B keeps a second list of what the parser
+    accepts that the catalog does not, which is the silent gap Q14 exists to
+    close. Confidence 2. Unproved: whether `catalog.test.ts` already fails on
+    a parsed word with no row.
 - **Q14 — A Combinations table printed from the parser's refusals**, listing
   every contradiction the parser accepts silently today. Built after Q5–Q13,
   from the settled words.

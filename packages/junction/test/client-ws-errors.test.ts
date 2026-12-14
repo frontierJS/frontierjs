@@ -22,13 +22,16 @@ afterEach(() => {
   globalThis.WebSocket = originalWS
 })
 
-// What Junction's validator produces for a rejected create, verbatim: BadRequest
-// with the joined sentence as the message and the list on `data`.
+// What Junction's validator produces for a rejected create, verbatim: a problem
+// body whose `detail` is the joined sentence and whose `errors` is the list.
 const ERROR_BODY = {
-  name:    'BadRequest',
-  message: 'email: Email must be a valid email address',
-  code:    400,
-  data:    [{ field: 'email', message: 'Email must be a valid email address' }],
+  type:      'about:blank',
+  title:     'Bad Request',
+  status:    400,
+  detail:    'email: Email must be a valid email address',
+  kind:      'invalid_request',
+  retryable: false,
+  errors:    [{ pointer: '/email', detail: 'Email must be a valid email address' }],
 }
 
 type Frame = Record<string, unknown>
@@ -90,16 +93,15 @@ describe('a service_error frame', () => {
 
     const err = await pending.then(() => null, (e: unknown) => e) as Record<string, unknown>
     expect(err).toBeInstanceOf(Error)
-    expect(err.code).toBe(400)
-    // Two `data`s deep — the same depth the HTTP path produces, see below.
-    expect((err.data as Record<string, unknown>).data)
-      .toEqual([{ field: 'email', message: 'Email must be a valid email address' }])
+    expect(err.status).toBe(400)
+    expect(err.kind).toBe('invalid_request')
+    expect(err.errors).toEqual([{ pointer: '/email', detail: 'Email must be a valid email address' }])
   })
 
   it('produces the same shape the HTTP path does', async () => {
-    // HTTP: the client assigns the whole parsed body to `.data`.
+    // HTTP: the client reads the problem body into the error it throws.
     globalThis.fetch = (async () => new Response(JSON.stringify(ERROR_BODY), {
-      status: 400, headers: { 'content-type': 'application/json' },
+      status: 400, headers: { 'content-type': 'application/problem+json' },
     })) as never
 
     const httpErr = await createJunctionClient({ url: 'http://localhost:3000' })
@@ -112,8 +114,9 @@ describe('a service_error frame', () => {
     fail(ERROR_BODY)
     const wsErr = await pending.then(() => null, (e: unknown) => e) as Record<string, unknown>
 
-    expect(wsErr.data).toEqual(httpErr.data as never)
-    expect(wsErr.code).toBe(httpErr.code as never)
+    expect(wsErr.errors).toEqual(httpErr.errors as never)
+    expect(wsErr.kind).toBe(httpErr.kind as never)
+    expect(wsErr.status).toBe(httpErr.status as never)
     expect((wsErr as { message: string }).message).toBe((httpErr as { message: string }).message)
   })
 
@@ -121,10 +124,10 @@ describe('a service_error frame', () => {
     const { c, fail } = withRealHandler()
     const pending = c.service('leads').create({} as never)
     await Promise.resolve()
-    fail({ message: 'Service Unavailable', code: 503 })
+    fail({ type: 'about:blank', title: 'Service Unavailable', status: 503, detail: 'Service Unavailable', kind: 'unavailable', retryable: true })
 
     const err = await pending.then(() => null, (e: unknown) => e) as Record<string, unknown>
     expect((err as { message: string }).message).toBe('Service Unavailable')
-    expect(err.code).toBe(503)
+    expect(err.status).toBe(503)
   })
 })

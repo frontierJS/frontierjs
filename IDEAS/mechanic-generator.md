@@ -422,36 +422,43 @@ pages, ResearchGate, ACM), the claim comes from search summaries and says so.
 
 Q10–Q13 come from Phase 4, opened 2026-11-29. All four are open.
 
-- **Q10 — How a rule says what it reads.** **A**: a `reads` list beside each
-  rule's `when` function, held to it by a test. **B**: the list *is* the
-  condition. Each rule names the signals it needs on (`all`) and off (`none`),
-  and `when` is built from that. **Recommend B.** A list kept beside code is a
-  second copy of the condition, and it drifts the first time a rule changes.
-  `risks.js` already retires an id whenever its condition changes, so a second
-  copy is one more place to forget. All seven rules fit B today, because each
-  is some signals on and some off. A future rule that does not fit needs a new
-  signal, and that signal is what the bench will draw.
-- **Q11 — Where the view lives.** **A**: a "because" line under each flag on
-  /draw/, and nothing more. **B**: a /bench/ screen that holds a set of
-  mechanics built by hand, with /draw/ linking to it and using the same panel.
-  **Recommend B.** Reviewing a game that already exists, as halofall was
-  reviewed, means a set nobody would draw. /draw/ can lock and reroll, but it
-  cannot put in a mechanic by name.
-- **Q12 — Whether a bench set is kept.** **A**: in the URL only, as a link.
-  **B**: a `Design` model, named and owned, so a game that did not come from a
-  draw can carry prompts and playtests. **Recommend A.** `Playtest` hangs off
-  `Prompt`, which only the model writes, so B reopens that chain. Reopen B when
-  the owner wants to log playtests of an outside game; halofall's 2.8 would be
-  the first.
+- **Q10 — How a rule says what it reads.**
+  - **A** — a `reads` list beside each rule's `when` function, held to it by a
+    test.
+  - **B** — the list *is* the condition. Each rule names the signals it needs
+    on (`all`) and off (`none`), and `when` is built from that.
+  - **Recommend B** — a list kept beside code is a second copy of the
+    condition, and it drifts the first time a rule changes. `risks.js` already
+    retires an id whenever its condition changes, so a second copy is one more
+    place to forget. All seven rules fit B today, because each is some signals
+    on and some off. A future rule that does not fit needs a new signal, and
+    that signal is what the bench will draw. Confidence 2.
+- **Q11 — Where the view lives.**
+  - **A** — a "because" line under each flag on /draw/, and nothing more.
+  - **B** — a /bench/ screen that holds a set of mechanics built by hand, with
+    /draw/ linking to it and using the same panel.
+  - **Recommend B** — reviewing a game that already exists, as halofall was
+    reviewed, means a set nobody would draw. /draw/ can lock and reroll, but
+    it cannot put in a mechanic by name. Confidence 2.
+- **Q12 — Whether a bench set is kept.**
+  - **A** — in the URL only, as a link.
+  - **B** — a `Design` model, named and owned, so a game that did not come
+    from a draw can carry prompts and playtests.
+  - **Recommend A** — `Playtest` hangs off `Prompt`, which only the model
+    writes, so B reopens that chain. Reopen B when the owner wants to log
+    playtests of an outside game; halofall's 2.8 would be the first.
+    Confidence 2.
 - **Q13 — Analysis paralysis in a real-time game.** The halofall review found
-  that `analysisParalysis` fires on two attack mechanics even with Real-Time in
-  play, while `downtime` holds back on Real-Time. **A**: leave it alone, let
-  the bench show the gap on every real-time set, and let the log grade it.
-  **B**: retire the id and add a successor that holds back on Real-Time, under
-  the id rule in `risks.js`. **Recommend A until a real-time playtest is
-  logged.** The source is about turns stalling, and a real-time game may
-  stall in another way (too much to manage at once), which only a table can
-  show.
+  that `analysisParalysis` fires on two attack mechanics even with Real-Time
+  in play, while `downtime` holds back on Real-Time.
+  - **A** — leave it alone, let the bench show the gap on every real-time set,
+    and let the log grade it.
+  - **B** — retire the id and add a successor that holds back on Real-Time,
+    under the id rule in `risks.js`.
+  - **Recommend A** — until a real-time playtest is logged. The source is
+    about turns stalling, and a real-time game may stall in another way (too
+    much to manage at once), which only a table can show. Reopen B once a
+    logged real-time playtest shows the flag is wrong. Confidence 2.
 
 ---
 

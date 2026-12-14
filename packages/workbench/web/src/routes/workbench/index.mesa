@@ -155,7 +155,7 @@ title: Workbench
       settle()
       error = null
     } catch (err) {
-      if (err.code === 404) offered = false
+      if (err.status === 404) offered = false
       error = err.message
     } finally {
       loaded = true
@@ -877,7 +877,7 @@ title: Workbench
   const plural     = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
   // A parent's total is what it and its branches spent.
-  const totalOf = (p, pins, status) => [p, ...branchesOf(p)].reduce((n, x) => n + (status[x.id]?.spent?.total ?? 0), 0)
+  const totalOf = (p, pins, status) => [p, ...branchesOf(p, pins)].reduce((n, x) => n + (status[x.id]?.spent?.total ?? 0), 0)
 
   async function fork(p) {
     const slug = prompt(`Fork ${p.name} into a branch of its own. Name it (wb/…), or leave blank for the next free one.`, '')
@@ -906,8 +906,8 @@ title: Workbench
     let out
     try { out = await workbench.service.invoke('archive', p.id) }
     catch (err) {
-      // The refusal's body is on err.data; the count it carries is err.data.data.
-      if (err.code !== 409 || !err.data?.data?.pending) { error = `${p.name}: ${err.message}`; return }
+      // The refusal declares its payload on err.data; the count is err.data.pending.
+      if (err.status !== 409 || !err.data?.pending) { error = `${p.name}: ${err.message}`; return }
       if (!confirm(`${err.message}. Archive anyway? The worktree goes; ${p.branch} keeps only what was committed there.`)) return
       out = await act('archive', p, { discard: true })
       if (!out) return

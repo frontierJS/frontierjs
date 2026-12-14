@@ -59,7 +59,7 @@ title: Account
     error = null
     busy  = true
     try { await fn() } catch (e) {
-      error = e?.data?.data?.reason === 'reauthentication_required'
+      error = e?.data?.reason === 'reauthentication_required'
         ? 'Type your password to confirm it is you — it has been more than an hour.'
         : e?.message ?? String(e)
     } finally { busy = false }

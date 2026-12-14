@@ -73,7 +73,7 @@ async function callTool(name: string, args: unknown, token: string) {
 
 type Call = {
   at: string; actorId: string | null; recordId: string | null; tool: string; outcome: string
-  fields?: string[]; count?: number; code?: number; message?: string
+  fields?: string[]; count?: number; status?: number; message?: string
 }
 
 async function calls(token?: string) {
@@ -97,7 +97,7 @@ describe('GET /mcp/calls — what each agent did, for an operator', () => {
     const [refund, patch, find] = body.calls
     expect(refund).toMatchObject({ tool: 'orders_refund', actorId: 'staff', recordId: '1' })
     expect(refund!.outcome).not.toBe('done')
-    expect(refund!.code).toBeGreaterThanOrEqual(400)
+    expect(refund!.status).toBeGreaterThanOrEqual(400)
     expect(refund!.message).toBeTruthy()
 
     expect(patch).toMatchObject({ tool: 'orders_patch', actorId: 'shopper', recordId: '1', outcome: 'done', fields: ['reference'] })

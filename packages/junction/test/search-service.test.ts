@@ -94,7 +94,7 @@ describe('searchService', () => {
   test('a model outside the mount is refused by name, though the index holds it', async () => {
     const res = await search({ q: 'quasar', models: 'issue,secret' })
     expect(res.status).toBe(400)
-    const msg = (res.body as { message: string }).message
+    const msg = (res.body as { detail: string }).detail
     expect(msg).toContain(`'secret' is not in this search`)
     expect(msg).toContain('issue, comment')
   })
@@ -102,7 +102,7 @@ describe('searchService', () => {
   test('a key that is neither q nor models is refused rather than ignored', async () => {
     const res = await search({ q: 'quasar', model: 'comment' })
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain(`'model' is not a search key`)
+    expect((res.body as { detail: string }).detail).toContain(`'model' is not a search key`)
   })
 
   test('an empty box answers nothing', async () => {
@@ -126,8 +126,8 @@ describe('searchService', () => {
   test('an internal call takes the same keys and the same refusal', async () => {
     const got = await app.runAs('bo', () => app.service('search').find({ q: 'quasar', models: ['issue'] }))
     expect(hits(got).map(h => h.id)).toEqual(['bo-i'])
-    const err = await app.runAs('bo', () => app.service('search').find({ q: 'quasar', models: ['secret'] })).catch((e: Error) => e) as Error & { code?: number }
-    expect(err.code).toBe(400)
+    const err = await app.runAs('bo', () => app.service('search').find({ q: 'quasar', models: ['secret'] })).catch((e: Error) => e) as Error & { status?: number }
+    expect(err.status).toBe(400)
   })
 
   test('a mount that names nothing is refused at construction', () => {
@@ -142,6 +142,6 @@ describe('searchService', () => {
     })
     const res = await request(bad).get('/search').auth('test-token-ana').query({ q: 'quasar' })
     expect(res.status).toBe(400)
-    expect((res.body as { message: string }).message).toContain('@@fts')
+    expect((res.body as { detail: string }).detail).toContain('@@fts')
   })
 })

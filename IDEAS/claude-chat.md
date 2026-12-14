@@ -82,20 +82,60 @@ long-lived one), its own controls, and where its rows are stored.
 
 ## Open questions
 
-- **Q1 — Where does the drawing layer live?** **A** — `@frontierjs/ui`
-  components, beside `Markdown` and `Composer`. **B** — a small
-  `@frontierjs/claude-kit` package holding the fold and the components, so the
-  kit does not grow Claude-specific parts. Leaning A: every host already
-  imports `@frontierjs/ui`, and the fold lives in `cli/core` either way.
+- **Q1 — Where does the drawing layer live?** The fold (layers 1 and 2) lands in
+  `@frontierjs/claude`, not `cli/core`, per `FJS-D2321`; the question is only
+  the components.
+  - **A** — `@frontierjs/ui` components, beside `Markdown` and `Composer`. Every
+    host already imports `@frontierjs/ui`.
+  - **B** — A small `@frontierjs/claude-kit` package holding the components, so
+    the kit does not grow Claude-specific parts.
+  - **Recommend A** — A matches what is already there:
+    `packages/ui/components/display` holds `Message`, `ToolCalls`, `Transcript`,
+    `Composer`, `Terminal` and `Markdown`, so the chat is half drawn in `ui`
+    already and B would split it across two packages. `ClaudeChat` takes rows as
+    props and imports nothing from `claude`, so `ui` stays free of that
+    dependency. Confidence 2.
 - **Q2 — What does the dev server's Ask panel (#1) do?** It is injected into an
   arbitrary app's page with no build of its own, which is why it is plain DOM.
-  **A** — compile `ClaudeChat` into a self-contained module `vite-ask.js`
-  serves. **B** — keep its DOM code, but draw from the shared fold (layer 2)
-  and the same CSS tokens, so it matches without sharing components.
-- **Q3 — Markdown in every reply?** #4 renders replies with `Markdown`; #1
-  draws plain text. One answer for all six.
-- **Q4 — One control protocol?** Lift #6's `claude-protocol.ts` into
-  `cli/core` and move #5 onto it, now or after this lands.
+  It is also more than a chat: picks, chips, per-run Undo and text edit sit in
+  the same 1,120 lines.
+  - **A** — Compile `ClaudeChat` into a self-contained module that `vite-ask.js`
+    serves, so the panel shares the components.
+  - **B** — Keep its DOM code, but draw from the shared fold (layer 2) and the
+    same CSS tokens, so it matches without sharing components.
+  - **Recommend B** — the panel has to work with no build on the page, and
+    its rule that every server string is set as text, never as HTML, would have
+    to be rebuilt around a compiled component. The fold is pure and has no
+    `node:` import (`packages/claude/src/events.ts` has no imports), so the
+    panel can share the part that drifted. A stays the reopen path if the
+    drawing drifts again after the fold is shared. Confidence 2.
+- **Q3 — Markdown in every reply?** #4 renders replies with `Markdown`; #1 draws
+  plain text. One answer for all six.
+  - **A** — Yes. A DOM host draws a reply through `markdown()` from
+    `@frontierjs/toolbelt/markdown`, the same function `Markdown.mesa` wraps, so
+    plain-DOM #1 can set it as markup safely. A terminal host reads the same
+    text down to what a row can carry, as Haven's `rows.js` already does for
+    headings.
+  - **B** — No, plain text in every host. One rule and no renderer, but lists,
+    code fences and links read badly, and #4 would lose what it has.
+  - **C** — Each host chooses. Nothing moves, but the same reply then looks
+    different on every screen, which is the problem this paper exists to end.
+  - **Recommend A** — the renderer is already a pure string function that
+    escapes every slice and writes only its own tags, so it needs no component
+    and is safe to set as markup in #1's panel. Models write Markdown, and #4
+    already draws it. Confidence 2.
+- **Q4 — One control protocol?** #5 and #6 once each held their own
+  control-protocol code. It now lives in `@frontierjs/claude`
+  (`src/protocol.ts`, `src/permission.ts`, `src/session.ts`), and Haven's
+  `session.js` and Lathe import it (`IDEAS/claude-calls.md` step 3.1 is ticked).
+  - **A** — Treat it as done: the one protocol is `@frontierjs/claude`, and this
+    paper drops its "written twice" lines and its Q4.
+  - **B** — Still lift it into `cli/core` and move #5 onto it, as the question
+    was first written. `cli` depends on `claude`, and `claude` may not import
+    `cli`, so this puts the protocol on the wrong side of that cycle.
+  - **Recommend A** — the work is built and sits in the package `FJS-D2321`
+    ruled for it. The fold in layer 2 does not wait on anything here. Confidence
+    3.
 
 ## Phase 1 — The fold
 

@@ -46,10 +46,8 @@ let loadDelay = 0
 function conflictError(actual, expected = 3) {
   return Object.assign(
     new Error(`Version conflict on Order: expected version ${expected}, row is at ${actual}`),
-    { code: 409, data: {
-        name: 'Conflict', code: 409, retryable: true,
-        data: { model: 'Order', field: 'version', expected, actual },
-    } })
+    { status: 409, kind: 'contended', retryable: true,
+      data: { model: 'Order', field: 'version', expected, actual } })
 }
 
 vi.mock('@frontierjs/sierra/resource', () => ({
@@ -280,12 +278,12 @@ describe('a stale write says something a person can act on', () => {
   // `retryable` on the wire.
   const conflict = () => conflictError(4, 3)
   const violation = () => Object.assign(new Error("Cannot transition order.status from 'shipped' to 'pending'"),
-    { code: 409, data: { name: 'Conflict', code: 409, retryable: false } })
+    { status: 409, kind: 'refused', retryable: false })
 
   test('isStaleWrite is true only for the retryable 409', () => {
     expect(isStaleWrite(conflict())).toBe(true)
     expect(isStaleWrite(violation())).toBe(false)
-    expect(isStaleWrite(Object.assign(new Error('nope'), { code: 400 }))).toBe(false)
+    expect(isStaleWrite(Object.assign(new Error('nope'), { status: 400 }))).toBe(false)
     expect(isStaleWrite(new Error('plain'))).toBe(false)
     expect(isStaleWrite(null)).toBe(false)
   })
@@ -320,7 +318,7 @@ describe('a stale write says something a person can act on', () => {
 
   test('a race whose error carried no numbers answers null, not half of one', () => {
     const bare = Object.assign(new Error('Version conflict on Order'),
-      { code: 409, data: { name: 'Conflict', code: 409, retryable: true } })
+      { status: 409, kind: 'contended', retryable: true })
     expect(isStaleWrite(bare)).toBe(true)
     expect(toConflict(bare)).toBeNull()
   })
@@ -337,7 +335,7 @@ describe('a stale write says something a person can act on', () => {
 
   test('a per-field 400 is unaffected', () => {
     const err = Object.assign(new Error('Bad Request'),
-      { code: 400, data: { data: [{ field: 'note', message: 'Too short' }] } })
+      { status: 400, kind: 'invalid_request', retryable: false, errors: [{ pointer: '/note', detail: 'Too short' }] })
     expect(toFieldErrors(err)).toEqual({ fields: { note: 'Too short' }, message: '', committed: false })
   })
 })

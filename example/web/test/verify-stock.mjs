@@ -215,13 +215,13 @@ const rest = start0.available - half
 const tooMuch = await cart('addLine', B.id, { variantId: V, quantity: rest + 1 }, B.token)
 const refusal = await tooMuch.json()
 check('a second shopper is refused past what is left', tooMuch.status, 409)
-check('the refusal names the SKU and the number', refusal.message, `Only ${rest} of ${SKU} left`)
+check('the refusal names the SKU and the number', refusal.detail, `Only ${rest} of ${SKU} left`)
 // 409 and `retryable`, not 400. The request was well formed and was true when
 // the shopper was shown it — what changed is the world, and a browser holding a
 // stale count should re-read rather than show the shopper their own input as an
 // error. `retryable` is the one thing a status cannot carry.
 check('and says it is worth re-reading rather than worth correcting',
-      refusal.data?.retryable ?? refusal.retryable, true)
+      refusal.retryable, true)
 
 const exact = await cart('addLine', B.id, { variantId: V, quantity: rest }, B.token)
 check('but may take exactly what is left', exact.status, 200)
@@ -336,7 +336,7 @@ check('a breakage takes one off the shelf', damaged.after, start0.onHand + 2)
 const noReason = await post('inventoryMovements', 'adjust', null,
   { variantId: V, quantity: -1, kind: 'damaged' }, admin)
 check("an adjustment with no reason is refused in the seed's own words",
-      (await noReason.json()).data?.[0]?.message ?? (await noReason.status),
+      (await noReason.json()).errors?.[0]?.detail ?? (await noReason.status),
       'An adjustment with no reason is a number nobody can audit')
 
 // Append-only, from the outside: the service names no verb that edits a row,

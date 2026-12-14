@@ -1290,7 +1290,7 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
     // stored so the screen shows the number to confirm again.
     await sys.server.update({ where: { id: row.id }, data: { backupReading: { enabled: true, taken: [] } } })
     const stale = await servers.call('setBackups', row.id, { choice: 'off', deletes: 0 }).catch((e: any) => e)
-    expect(stale.code).toBe(409)
+    expect(stale.status).toBe(409)
     expect(stale.message).toMatch(/DigitalOcean now holds 1 backup of backed-up, not 0/)
     let after = await sys.server.findFirst({ where: { id: row.id } })
     expect(after.backupReading.taken).toHaveLength(1)
@@ -1390,7 +1390,7 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
     sink.refuseScope('droplet:update')
     try {
       const err = await servers.call('setBackups', row.id, { choice: 'on', plan: 'daily', hour: 20 }).catch((e: any) => e)
-      expect(err.code).toBe(502)
+      expect(err.status).toBe(502)
       expect(err.message).toMatch(/DigitalOcean: auth_failed \(forbidden\) — .*; the token needs the droplet:update scope/)
     } finally { sink.refuseScope(null) }
     expect((await sys.server.findFirst({ where: { id: row.id } })).backupPolicy).toBeNull()
@@ -1575,7 +1575,7 @@ describe('adopt links an imported row to a machine, and Basecamp never destroys 
       providerSecretId: account.id, providerServerId: fresh.providerServerId,
       shown: { ...shown, name: 'something-else' },
     }).catch((e: any) => e)
-    expect(err.code).toBe(409)
+    expect(err.status).toBe(409)
     expect(err.message).toMatch(/now shows this machine as name 'renamed'/)
     expect((await sys().server.findFirst({ where: { id: other.id } })).registerMethod).not.toBe('adopted')
   })

@@ -149,7 +149,7 @@ describe('a declared read is handed a client that refuses writes', () => {
     const { db, out } = await run([{ method: 'search', read: true }], d => d.pass.create({ data: { label: 'x' } }))
     expect(out).toBeInstanceOf(Error)
     expect((out as Error).message).toMatch(/passes\.search.*read: true.*pass\.create/s)
-    expect((out as { code?: number }).code).toBe(500)
+    expect((out as { status?: number }).status).toBe(500)
     expect(await db.asSystem().pass.count()).toBe(0)
   })
 

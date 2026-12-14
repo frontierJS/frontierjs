@@ -201,12 +201,12 @@ describe('the lackey service', () => {
     const id = await blockedTurn()
     const busy = await send('alice', { threadId: id, text: 'are you there?' })
     expect(busy.status).toBe(409)
-    expect(busy.body.message).toContain('still working')
+    expect(busy.body.detail).toContain('still working')
     stateOf(app).limits.messageChars = 20
     try {
       const long = await send('alice', { text: 'x'.repeat(30) })
       expect(long.status).toBe(400)
-      expect(long.body.message).toContain('under 20 characters')
+      expect(long.body.detail).toContain('under 20 characters')
     } finally { stateOf(app).limits.messageChars = 8_000 }
     await call('alice', 'POST', '/lackey', { threadId: id }, 'stop')
     await idle(app)

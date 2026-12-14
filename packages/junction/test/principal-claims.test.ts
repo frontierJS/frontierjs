@@ -129,7 +129,7 @@ describe('createApp({ principal })', () => {
     const { app } = await appWith(db, async () => ({}))
 
     const err: any = await app.service('docs').find({}, AS_U1).then(() => null, (e: unknown) => e)
-    expect(err.code).toBe(403)
+    expect(err.status).toBe(403)
   })
 
   test('with NO resolver at all the sentence is the app\'s, not the caller\'s', async () => {
@@ -313,7 +313,7 @@ describe('membershipClaim()', () => {
 
     const err: any = await app.service('docs').find({}, AS_U1).then(() => null, (e: unknown) => e)
     expect(err.message).toMatch(/names no 'workspaceId'/)
-    expect(err.code).toBe(400)
+    expect(err.status).toBe(400)
   })
 
   test('…and it quotes how one IS named, which only the resolver knows', async () => {

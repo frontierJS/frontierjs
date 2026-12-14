@@ -269,7 +269,7 @@ export async function thawPreview(app: App, settings: PreviewSettings, opened: O
  * port, which Archive then gives back for another branch to claim.
  */
 export async function retirePreview(app: App, opened: Opened): Promise<{ machine: MachineAnswer }> {
-  const gone    = (e: { code?: number }) => { if (e?.code !== 404) throw e; return null }
+  const gone    = (e: { status?: number }) => { if (e?.status !== 404) throw e; return null }
   const removed = await (app.service('environments') as any).remove(opened.environmentId).catch(gone) as { apps: { id: string, machine: MachineAnswer }[] } | null
   return { machine: removed?.apps.find(a => a.id === opened.appId)?.machine ?? { ok: true } }
 }

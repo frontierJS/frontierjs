@@ -3,7 +3,7 @@
 // An app's own rules report per field, like the declared ones do.
 //
 // The shape had a reader and no writer. Sierra's `toFieldErrors` knows how to
-// pull `[{ field, message }]` off a thrown value through the three wrappings
+// pull `[{ pointer, detail }]` off a thrown value through the three wrappings
 // each hop adds, and `<Form>` renders each message under its own control — but
 // the only thing producing that shape was junction's own validator. So a
 // DECLARED rule reported every field at once and rendered in place, while a
@@ -32,10 +32,10 @@ describe('the builder', () => {
       e.invalid('card',  'This card has expired')
       e.throwIfAny()
     })
-    expect(err.code).toBe(400)
-    expect(err.data).toEqual([
-      { field: 'items', message: 'Out of stock' },
-      { field: 'card',  message: 'This card has expired' },
+    expect(err.status).toBe(400)
+    expect(err.errors).toEqual([
+      { path: ['items'], message: 'Out of stock' },
+      { path: ['card'],  message: 'This card has expired' },
     ])
     // A caller that is not a form still has to be told something true.
     expect(err.message).toBe('items: Out of stock, card: This card has expired')
@@ -51,9 +51,10 @@ describe('the builder', () => {
       e.payload('An order needs at least one line')
       e.throwIfAny()
     })
-    // '_' is the slot junction's own validator uses for "Expected an object",
-    // and what sierra renders as a form's one overall message.
-    expect(err.data).toEqual([{ field: '_', message: 'An order needs at least one line' }])
+    // The empty path is the slot junction's own validator uses for "Expected an
+    // object", and what sierra renders as a form's one overall message.
+    expect(err.errors).toEqual([{ path: [], message: 'An order needs at least one line' }])
+    expect(err.toJSON().errors).toEqual([{ pointer: '', detail: 'An order needs at least one line' }])
   })
 
   test('it chains, and answers what it holds', () => {
@@ -61,9 +62,9 @@ describe('the builder', () => {
     expect(e.any).toBe(false)
     e.invalid('a', 'x').invalid('b', 'y').payload('z')
     expect(e.any).toBe(true)
-    expect(e.list().map(f => f.field)).toEqual(['a', 'b', '_'])
+    expect(e.list().map(f => 'path' in f ? f.path : f.parameter)).toEqual([['a'], ['b'], []])
     // A copy — a caller cannot reach in and edit what was recorded.
-    e.list().push({ field: 'c', message: 'no' })
+    e.list().push({ path: ['c'], message: 'no' })
     expect(e.list()).toHaveLength(3)
   })
 
@@ -81,7 +82,7 @@ describe('the builder', () => {
       e.throwIfAny('This order cannot be placed')
     })
     expect(err.message).toBe('This order cannot be placed')
-    expect(err.data).toHaveLength(1)
+    expect(err.errors).toHaveLength(1)
   })
 })
 
@@ -92,7 +93,7 @@ describe('validateFields — the form that cannot be forgotten', () => {
       e.invalid('items', 'Out of stock')
       e.invalid('card',  'This card has expired')
     }))
-    expect(err.data).toHaveLength(2)
+    expect(err.errors).toHaveLength(2)
   })
 
   test('clean checks throw nothing', async () => {
@@ -104,7 +105,7 @@ describe('validateFields — the form that cannot be forgotten', () => {
     const err = await caught(() => validateFields(async e => {
       if (await stock(1) === 0) e.invalid('items', 'Out of stock')
     }))
-    expect(err.data).toEqual([{ field: 'items', message: 'Out of stock' }])
+    expect(err.errors).toEqual([{ path: ['items'], message: 'Out of stock' }])
   })
 
   test('a throw from inside the checks is not swallowed by the accumulator', async () => {
@@ -131,16 +132,17 @@ describe('one owner for the shape', () => {
     // downstream keys off. `parse()` throws through fieldError() too, so this
     // cannot drift without both sides moving.
     const shapeOf = (err: any) => ({
-      code:   err.code,
-      keys:   Object.keys(err.data[0]).sort(),
-      fields: err.data.map((d: any) => d.field),
+      status: err.status,
+      keys:   Object.keys(err.errors[0]).sort(),
+      paths:  err.errors.map((d: any) => d.path),
     })
     expect(shapeOf(declared)).toEqual(shapeOf(written))
   })
 
   test('fieldError can carry a different status for an app that wants the distinction', () => {
-    const err = fieldError([{ field: 'a', message: 'x' }], undefined, 422)
-    expect(err.code).toBe(422)
-    expect(err.data).toEqual([{ field: 'a', message: 'x' }])
+    const err = fieldError([{ path: ['a'], message: 'x' }], undefined, 422)
+    expect(err.status).toBe(422)
+    expect(err.errors).toEqual([{ path: ['a'], message: 'x' }])
+    expect(err.toJSON().errors).toEqual([{ pointer: '/a', detail: 'x' }])
   })
 })

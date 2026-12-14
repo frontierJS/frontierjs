@@ -8,10 +8,10 @@
   // move, and telling them apart is not something seven screens should each
   // decide (`FJS-968`).
   //
-  // **The reason comes off `error.code` and nowhere else.** Junction's client
+  // **The reason comes off `error.status` and nowhere else.** Junction's client
   // puts the status there on the HTTP path and on the WS path alike, so it is
   // the one property both transports set. A rejected fetch carries none, which
-  // is what makes *no code* mean *the request never got an answer* rather than
+  // is what makes *no status* mean *the request never got an answer* rather than
   // an unknown status.
   //
   // Three failures this replaces, and only the first was filed:
@@ -48,7 +48,7 @@
   export let onretry   = null      // a snippet-free callback; omitted → no retry button
 
   $: lower = noun.toLowerCase()
-  $: code  = error?.code ?? error?.status ?? null
+  $: code  = error?.status ?? null
 
   // Absent with no error is the same answer as 404: the read succeeded and
   // there is no such row for this caller. A row policy filtering it out lands

@@ -218,8 +218,8 @@ describe('a nested type is graded by its own rules', () => {
     let err: any
     try { await app.service('orders').call('start', null, body as never) } catch (e) { err = e }
     expect(err).toBeDefined()
-    expect(err.code ?? err.status ?? err.statusCode).toBe(400)
-    return JSON.stringify(err.data ?? err.errors ?? err.message)
+    expect(err.status).toBe(400)
+    return JSON.stringify(err.errors?.map((e: any) => ({ ...e, path: e.path?.join('.') })) ?? err.data ?? err.message)
   }
 
   test('a nested value that breaks its type is a 400 naming its path', async () => {
@@ -227,7 +227,7 @@ describe('a nested type is graded by its own rules', () => {
     expect(await refusal(app, { ...start, contact: { email: 'nope', first: 'a' } })).toMatch(/contact\.email/)
     expect(await refusal(app, { ...start, property: { zip: 'abc', city: 'c' } })).toMatch(/property\.zip/)
     expect(await refusal(app, { ...start, stops: [{ zip: '12345', city: 'c' }, { zip: 'abc', city: 'c' }] }))
-      .toMatch(/stops\[1\]\.zip/)
+      .toMatch(/stops\.1\.zip/)
   })
 
   test('a nested required key that is absent is refused', async () => {
@@ -247,7 +247,7 @@ describe('a nested type is graded by its own rules', () => {
     let err: any
     const body = { label: 'a', children: [{ label: 'b', children: [{ label: 'too long' }] }] }
     try { await app.service('orders').call('tree', null, body as never) } catch (e) { err = e }
-    expect(JSON.stringify(err?.data ?? err?.message)).toMatch(/children\[0\]\.children\[0\]\.label/)
+    expect(JSON.stringify(err?.errors)).toMatch(/"path":\["children",0,"children",0,"label"\]/)
   })
 })
 

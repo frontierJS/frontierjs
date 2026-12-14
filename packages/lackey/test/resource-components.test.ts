@@ -231,7 +231,7 @@ describe('thread.js: a scripted turn', () => {
   })
 
   test('a Conflict is told apart from any other refusal', () => {
-    expect(T.isConflict(Object.assign(new Error('already approved'), { code: 409 }))).toBe(true)
-    expect(T.isConflict(Object.assign(new Error('nope'), { code: 403 }))).toBe(false)
+    expect(T.isConflict(Object.assign(new Error('already approved'), { status: 409 }))).toBe(true)
+    expect(T.isConflict(Object.assign(new Error('nope'), { status: 403 }))).toBe(false)
   })
 })

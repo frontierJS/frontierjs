@@ -20,7 +20,7 @@ const appCopyDns = defineJob<{ appId: string }>({
       else if (out.removed) log.info('removed', { appId, name: out.name, records: out.removed.length })
       else                  log.info('pushed', { appId, name: out.name })
     } catch (err) {
-      const code = Number((err as { code?: unknown }).code)
+      const code = Number((err as { status?: unknown }).status)
       if (code >= 400 && code < 500) (err as { retryable?: boolean }).retryable = false
       log.error('push failed', { appId, error: (err as Error).message, retried: code >= 500 || !code })
       throw err

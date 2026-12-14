@@ -24,7 +24,7 @@ Against the four criteria of `specifications.md`:
 ## Ruled
 
 - ~~**Q1 — Is the spec's directive table closed, or a core plus registered rows?**~~ **Answered 2026-12-11 (`FJS-D2525`): A — core plus registered rows.**
-- ~~**Q2 — Does a directive refusal have one machine-readable shape?**~~ **Answered 2026-12-11 (`FJS-D2526`): A — `data.directives` is always the list of wire names refused.** *Amended the same day by `FJS-D2537`: the one shape becomes `errors` entries with `parameter`, built with `IDEAS/spec-errors.md` Phase 2. § 5 describes the tree until then.*
+- ~~**Q2 — Does a directive refusal have one machine-readable shape?**~~ **Answered 2026-12-11 (`FJS-D2526`): A — `data.directives` is always the list of wire names refused.** *Amended the same day by `FJS-D2537`: the one shape becomes `errors` entries with `parameter`, built with `IDEAS/spec-errors.md` Phase 2.*
 - ~~**Q3 — Is an empty `$orderBy=` absent?**~~ **Answered 2026-12-11 (`FJS-D2527`): A — absent, the default order.**
 - ~~**Q4 — Where do a written entry and its vectors live?**~~ **Answered 2026-12-11 (`FJS-D2528`): A — the four existing tiers, the vectors beside the table's owner.**
 
@@ -141,10 +141,12 @@ done. No key of `directives` or `flags` begins with `$`.
 
 A request is refused when the bag holds a single-valued directive given a list,
 a value its grammar does not admit, or a `$` name the host does not declare,
-asked in that order. **Every refusal is status 400 with `data.directives`, the
-wire names refused in arrival order.** An unknown name adds `data.available`,
-the host's whole declared table, sorted. A count adds `value`, and `max` when
-the count is above the maximum. The sentence in `message` is the host's.
+asked in that order. **Every refusal is status 400 whose `errors` holds one
+`{ parameter, detail }` entry a refused wire name, in arrival order**
+(`FJS-D2537`), in the body `IDEAS/spec-errors.md` § 2 states. An unknown name
+adds `available` beside the list, the host's whole declared table, sorted. A
+count adds `value`, and `max` when the count is above the maximum. The
+sentences are the host's.
 
 **A navigation drops where a request refuses** (`FJS-D237`): a URL has no
 channel to refuse on, so the page keeps every name and value it can read and

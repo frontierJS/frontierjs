@@ -45,7 +45,7 @@ describe('an object in the id slot (FJS-3769)', () => {
     const t0 = Date.now()
     const err: any = await client.service('claude').invoke('file', { path: 'a' }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(Error)
-    expect(err.code).toBe(400)
+    expect(err.status).toBe(400)
     expect(err.message).toContain('claude.file')
     expect(Date.now() - t0).toBeLessThan(1_000)
     expect(ran).toBe(0)
@@ -55,7 +55,7 @@ describe('an object in the id slot (FJS-3769)', () => {
   test('over HTTP: the same refusal, before any request', async () => {
     const client = createJunctionClient({ url: URL_, timeout: 1_500 }) as any
     const err: any = await client.service('claude').invoke('file', { path: 'a' }).catch((e: unknown) => e)
-    expect(err.code).toBe(400)
+    expect(err.status).toBe(400)
     expect(err.message).toContain('claude.file')
     expect(ran).toBe(0)
   })
@@ -78,7 +78,7 @@ describe('an object in the id slot (FJS-3769)', () => {
       type: 'service_call', id: '900', service: 'claude', method: 'file', meta: { id: { a: 1 } },
     }))
     const err = await settled
-    expect(err.code).toBe(400)
+    expect(err.status).toBe(400)
     expect(err.message).toContain('meta.id')
     client.disconnect()
   })

@@ -26,7 +26,7 @@ describe('a throw before the context exists', () => {
       const many = Array.from({ length: 1100 }, (_, i) => `k${i}=1`).join('&')
       const bad  = await fetch(`http://localhost:${t.port}/things?${many}`)
       expect(bad.status).toBe(400)
-      expect(bad.headers.get('content-type')).toContain('application/json')
+      expect(bad.headers.get('content-type')).toContain('application/problem+json')
 
       const ok = await fetch(`http://localhost:${t.port}/things?k=1`)
       expect(ok.status).toBe(200)
@@ -38,11 +38,11 @@ describe('a throw before the context exists', () => {
     const t = await serve({ onError: (err) => { seen.push(err) } })
     try {
       ;(t as unknown as { _buildContext: () => never })._buildContext = () => {
-        throw Object.assign(new FrameworkError('nope'), { code: 403 })
+        throw Object.assign(new FrameworkError('nope'), { status: 403 })
       }
       const res = await fetch(`http://localhost:${t.port}/things`)
       expect(res.status).toBe(403)
-      expect(res.headers.get('content-type')).toContain('application/json')
+      expect(res.headers.get('content-type')).toContain('application/problem+json')
       expect(seen).toHaveLength(1)
     } finally { t.stop?.() }
   })

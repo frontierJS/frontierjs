@@ -147,7 +147,7 @@ describe('a bolt', () => {
     expect((await fire(s, tavern.id)).type).toBe('service_result')
     const again = await fire(s, tavern.id)
     expect(again.type).toBe('service_error')
-    expect(again.error?.message ?? again.message).toMatch(/not ready/)
+    expect(again.error?.detail ?? again.message).toMatch(/not ready/)
     expect(BOLT_MS).toBeGreaterThan(1000)
   })
 
@@ -192,7 +192,7 @@ describe('a bolt', () => {
     expect(traces.filter((t: any) => t.kind === 'struck')).toMatchObject([{ kind: 'struck', id: stop.id }])
     expect(traces[0].until).toBeGreaterThan(traces[0].at)
     expect(await call(late, 'rooms', 'traces', { meta: { id: tavern.id } })).toMatchObject({ result: [] })
-    expect(await call(late, 'rooms', 'traces', { meta: { id: 99999 } })).toMatchObject({ type: 'service_error', error: { code: 404 } })
+    expect(await call(late, 'rooms', 'traces', { meta: { id: 99999 } })).toMatchObject({ type: 'service_error', error: { status: 404 } })
   })
 
   test('dd flies all four ways at once, and keeps the longer wait', async () => {

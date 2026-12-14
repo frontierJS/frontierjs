@@ -155,7 +155,7 @@ const recordTracking = defineMethod('TrackingUpdate', async ctx => {
  * Written through `validateFields` rather than by throwing, for two reasons.
  * Both rules report at once — a caller who has broken both should be told both,
  * not told one, fix it, and be told the other. And the shape is the VALIDATOR's
- * shape (`[{ field, message }]`), so these land under their own controls exactly
+ * shape (`errors: [{ pointer, detail }]` on the wire), so these land under their own controls exactly
  * as `@gte(0)` does; a bare `throw new BadRequest('…')` is a banner, or nothing,
  * depending on what renders it.
  *

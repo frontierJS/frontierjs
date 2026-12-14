@@ -25,6 +25,7 @@ import { tmpdir }                       from 'node:os'
 import { dirname, join }                from 'node:path'
 import { Readable }                     from 'node:stream'
 import { BODY_CEILING_BYTES, check, mint } from './signed-link.ts'
+import { BadRequest, Forbidden, fromStatusCode } from '@frontierjs/junction'
 import type { App }                     from '@frontierjs/junction'
 
 /** Longer than a pull can take (the PUT is bounded by the link's five minutes). */
@@ -76,10 +77,10 @@ export function appArchivePull(app: App) {
     const id = ctx.route.id
     // One answer for a bad, an expired and a forged link: the remedy is the same.
     if (!ID.test(id) || !check('app-archive-pull-put', [id], ctx.query.expires, ctx.query.sig))
-      return ctx.json({ message: EXPIRED }, 403)
+      throw new Forbidden(EXPIRED)
     sweepPulls(app)
     const body = ctx.body as ReadableStream<Uint8Array> | null
-    if (!body) return ctx.json({ message: 'The archive is empty' }, 400)
+    if (!body) throw new BadRequest('The archive is empty')
 
     const dir = pullDir(app)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -100,7 +101,7 @@ export function appArchivePull(app: App) {
     if (failed) { rmSync(partial, { force: true }); throw failed }
     if (over || !bytes) {
       rmSync(partial, { force: true })
-      return ctx.json({ message: over ? `The archive is over ${BODY_CEILING_BYTES} bytes` : 'The archive is empty' }, over ? 413 : 400)
+      throw over ? fromStatusCode(413, `The archive is over ${BODY_CEILING_BYTES} bytes`) : new BadRequest('The archive is empty')
     }
     renameSync(partial, path)
     return ctx.json({ bytes }, 201)

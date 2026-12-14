@@ -355,7 +355,11 @@ export function wrapResult(raw: unknown, object: string, method = ''): ServiceRe
  */
 export interface BulkFailure {
   data:  unknown
-  error: { name: string; message: string; code?: number }
+  /**
+   * In process, the value the row's write threw. Over a wire, the error body
+   * the boundary gives that value, so a row's refusal reads as any other.
+   */
+  error: unknown
 }
 
 /**
@@ -394,15 +398,7 @@ export function partitionBulk<TIn, TOut = TIn>(
 }
 
 export function toBulkFailure(data: unknown, err: unknown): BulkFailure {
-  const e = err as { name?: string; message?: string; code?: number }
-  return {
-    data,
-    error: {
-      name:    e?.name    ?? 'Error',
-      message: e?.message ?? String(err),
-      ...(typeof e?.code === 'number' ? { code: e.code } : {}),
-    },
-  }
+  return { data, error: err }
 }
 
 // ─── Unwrap ───────────────────────────────────────────────────────────────

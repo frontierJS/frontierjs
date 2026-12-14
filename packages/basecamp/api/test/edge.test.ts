@@ -277,7 +277,7 @@ describe('the edge service', () => {
     const { accounts } = await edge(reader).call('zones', null, {}, wire) as any
     expect(accounts.map((a: any) => a.name)).toContain('cf-a-good')
     await expect(edge(reader).call('records', null, { providerSecretId: good.id, zoneId: 'zone-example' }, wire)).resolves.toBeDefined()
-    await expect(edge(reader).call('sync', 'no-such-domain', {}, wire)).rejects.toMatchObject({ code: 403 })
+    await expect(edge(reader).call('sync', 'no-such-domain', {}, wire)).rejects.toMatchObject({ status: 403 })
   })
 
   test('a refused account carries its error and no zones, and does not blank the other', async () => {
@@ -305,12 +305,12 @@ describe('the edge service', () => {
 
   test('a vendor refusal is a 502 with the vendor\'s message', async () => {
     await expect(edge(developer).call('records', null, { providerSecretId: good.id, zoneId: BROKEN_ZONE }))
-      .rejects.toMatchObject({ code: 502, message: expect.stringContaining('Invalid zone configuration') })
+      .rejects.toMatchObject({ status: 502, message: expect.stringContaining('Invalid zone configuration') })
   })
 
   test('another workspace\'s account is not found, before any vendor is asked', async () => {
     await expect(edge(developer).call('records', null, { providerSecretId: stranger.id, zoneId: 'zone-example' }))
-      .rejects.toMatchObject({ code: 404 })
+      .rejects.toMatchObject({ status: 404 })
   })
 
   test('the portal reports the accounts: configured, named, and degraded by the revoked one', async () => {
@@ -507,7 +507,7 @@ describe('sync', () => {
 
   test('with no ingress zone it refuses, and says what to set', async () => {
     await expect(edge(admin).call('sync', api.id, {}))
-      .rejects.toMatchObject({ code: 409, message: expect.stringContaining('no ingress zone') })
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('no ingress zone') })
   })
 
   test('…and the job SKIPS it, because a workspace with no edge writes Domains too', async () => {
@@ -533,7 +533,7 @@ describe('sync', () => {
     // A zone the account does not open: refused with the vendor's words, row unchanged.
     const was = await stored()
     await expect(workspaces.patch(site.id, { ingressSecretId: good.id, ingressZoneId: 'zone-nowhere', version: was.version }))
-      .rejects.toMatchObject({ code: 409, message: expect.stringContaining('zone-nowhere') })
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('zone-nowhere') })
     expect(await stored()).toMatchObject({ ingressZoneId: 'zone-shop', ingressZone: 'shop.test', version: was.version })
 
     // `ingressZone` is the app's: a client naming it alone is refused.
@@ -607,7 +607,7 @@ describe('sync', () => {
   test('a hostname holding a record basecamp did not write is refused, nothing written, and named in drift', async () => {
     const before = (await shopRecords()).records.length
     await expect(edge(admin).call('sync', taken.id, {}))
-      .rejects.toMatchObject({ code: 409, message: expect.stringContaining('A 192.0.2.10') })
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('A 192.0.2.10') })
     const after = await shopRecords()
     expect(after.records.length).toBe(before)
     expect(after.conflicts.map((d: any) => d.hostname)).toEqual(['www.shop.test'])
@@ -624,11 +624,11 @@ describe('sync', () => {
   test('an app running nowhere, and a developer, are each refused', async () => {
     const quiet = await (env.system as any).domain.create({ data: { workspaceId: site.id, appId: idle.id, hostname: 'idle.example.test' } })
     await expect(edge(admin).call('sync', quiet.id, {}))
-      .rejects.toMatchObject({ code: 409, message: expect.stringContaining('no release has landed on') })
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('no release has landed on') })
     const { missing } = await edge(developer).call('records', null, { providerSecretId: good.id, zoneId: 'zone-example' }) as any
     expect(missing.find((d: any) => d.id === quiet.id)).toMatchObject({ why: 'no-machine', detail: expect.stringContaining('no release has landed on') })
 
-    await expect(edge(developer).call('sync', api.id, {})).rejects.toMatchObject({ code: 403 })
+    await expect(edge(developer).call('sync', api.id, {})).rejects.toMatchObject({ status: 403 })
   })
 
   // ─── the job ─────────────────────────────────────────────────────────
@@ -665,14 +665,14 @@ describe('sync', () => {
   test('a hostname is fixed once added, and the same one resent is not a change', async () => {
     const fresh = await (env.system as any).domain.findFirst({ where: { id: made.id } })
     await expect(env.as(admin).service('domains').patch(made.id, { hostname: 'moved.example.test', version: fresh.version }))
-      .rejects.toMatchObject({ code: 400, message: expect.stringContaining('fixed once added') })
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('fixed once added') })
     await env.as(admin).service('domains').patch(made.id, { hostname: 'shop.example.test', port: 8443, version: fresh.version })
   })
 
   test('a PUT runs the same refusal and the same push as a patch (FJS-3989)', async () => {
     const fresh = await (env.system as any).domain.findFirst({ where: { id: made.id } })
     await expect(env.as(admin).service('domains').update(made.id, { hostname: 'moved.example.test', version: fresh.version }))
-      .rejects.toMatchObject({ code: 400, message: expect.stringContaining('fixed once added') })
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('fixed once added') })
     await env.as(admin).service('domains').update(made.id, { isProxied: false, version: fresh.version })
     expect(await until(() => cnameAt('shop.example.test'), (r: any) => r?.proxied === false))
       .toMatchObject({ proxied: false })
@@ -709,7 +709,7 @@ describe('sync', () => {
 
   test('a job refused by a record somebody else made is a 409, not a skip', async () => {
     await expect(edge(admin).call('syncStep', taken.id))
-      .rejects.toMatchObject({ code: 409, message: expect.stringContaining('A 192.0.2.10') })
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('A 192.0.2.10') })
   })
 
   test('a record marked for a Domain that does not exist is an orphan', async () => {

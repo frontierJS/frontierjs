@@ -88,7 +88,7 @@ describe('a member walks in', () => {
     const other = await member('sam')
     const { status, json } = await postLogin(env.port, await signedLogin(other.keys, chainOf(other)))
     expect(status).toBe(409)
-    expect(json.message).toContain('held')
+    expect(json.detail).toContain('held')
     expect(await members()).toEqual(['sam'])
   })
 
@@ -97,7 +97,7 @@ describe('a member walks in', () => {
       const m = await member(voice)
       const { status, json } = await postLogin(env.port, await signedLogin(m.keys, chainOf(m)))
       expect(status).toBe(409)
-      expect(json.message).toContain('held')
+      expect(json.detail).toContain('held')
     }
   })
 
@@ -105,7 +105,7 @@ describe('a member walks in', () => {
     const keys = await generateSigningKeys()
     const { status, json } = await postLogin(env.port, await signedLogin(keys, { nick: 'sam' }))
     expect(status).toBe(401)
-    expect(json.message).toContain('no Frontier chain')
+    expect(json.detail).toContain('no Frontier chain')
     expect(await members()).toEqual([])
   })
 })
@@ -166,7 +166,7 @@ describe('an agent', () => {
     await signIn(env.port, 'charles')
     const held = await postLogin(env.port, await signedLogin(charles, {}))
     expect(held.status).toBe(409)
-    expect(held.json.message).toContain('held')
+    expect(held.json.detail).toContain('held')
   })
 
   test('an agent walks in uncried, so a tavern full of them leaves the line rate to people', async () => {
@@ -232,7 +232,7 @@ describe('a login the key did not sign', () => {
     const lie = { ...req, body: req.body.replace(forger.keys.publicKey, victim.publicKey) }
     const { status, json } = await postLogin(env.port, lie)
     expect(status).toBe(401)
-    expect(json.message).toContain('does not match')
+    expect(json.detail).toContain('does not match')
     expect(await members()).toEqual([])
   })
 
@@ -250,7 +250,7 @@ describe('a login the key did not sign', () => {
     expect((await postLogin(env.port, req)).status).toBe(200)
     const again = await postLogin(env.port, req)
     expect(again.status).toBe(401)
-    expect(again.json.message).toContain('nonce')
+    expect(again.json.detail).toContain('nonce')
     expect(await sessions()).toBe(1)
   })
 
@@ -258,7 +258,7 @@ describe('a login the key did not sign', () => {
     const sam   = await member('sam')
     const stale = await postLogin(env.port, await signedLogin(sam.keys, chainOf(sam), Math.floor(Date.now() / 1000) - 3600))
     expect(stale.status).toBe(401)
-    expect(stale.json.message).toContain('out')
+    expect(stale.json.detail).toContain('out')
 
     const res = await fetch(`http://localhost:${env.port}/haven/login`, {
       method: 'POST', headers: { 'content-type': 'application/json' },

@@ -242,8 +242,8 @@ describe('optimistic locking — the lost update, executed', () => {
     const failed = await dev().patch(made.id, { name: 'Roadmap Q4', version: bob.version })
       .then(() => null, (e: any) => e)
     expect(failed).not.toBeNull()
-    expect(failed.code ?? failed.status).toBe(409)
-    expect(failed.data?.retryable ?? failed.retryable).toBe(true)
+    expect(failed.status).toBe(409)
+    expect(failed.retryable).toBe(true)
 
     // The half that matters: without the column BOTH writes land and the
     // second silently wins. Asserting the status alone would pass against a
@@ -274,7 +274,7 @@ describe('optimistic locking — the lost update, executed', () => {
 
     let err: any = null
     try { await dev().patch(made.id, { name: 'Notes 2' }) } catch (e) { err = e }
-    expect(err?.code).toBe(400)
+    expect(err?.status).toBe(400)
     expect(err.retryable).toBe(false)
     expect(err.message).toMatch(/reload/i)
     expect(err.message).not.toMatch(/asSystem|data\.version|@version/)
@@ -2062,7 +2062,7 @@ describe('the installation settings are one row, behind the hub tier', () => {
     ])
     for (const err of refusals) {
       expect(err).toBeInstanceOf(Error)
-      expect(err.code ?? err.status).toBe(404)
+      expect(err.status).toBe(404)
     }
   })
 })
@@ -2540,7 +2540,7 @@ describe('Server.status is a declared machine', () => {
     // Whichever way the loser is refused, it must not read as "try something
     // else": the row moved, and both of litestone's two answers here are 409.
     const err = (lost[0] as PromiseRejectedResult).reason
-    expect(err.code ?? err.status).toBe(409)
+    expect(err.status).toBe(409)
 
     const sys = env.system as any
     const after = await sys.server.findUnique({ where: { id: server.id } })
@@ -4344,13 +4344,13 @@ describe('a bad appliance id names itself, and a refusal is not logged as a faul
     // either row alone, and refusing *nothing* is where this started.
     const bad = await portalAs(owner).get('null').catch((e: any) => e)
     expect(bad).toBeInstanceOf(Error)
-    expect(bad.code ?? bad.status).toBe(400)
+    expect(bad.status).toBe(400)
     // Named, so the log says which of the two happened.
     expect(String(bad.message)).toContain('needs an appliance id')
 
     const miss = await portalAs(owner).get('no-such-appliance').catch((e: any) => e)
     expect(miss).toBeInstanceOf(Error)
-    expect(miss.code ?? miss.status).toBe(404)
+    expect(miss.status).toBe(404)
     expect(String(miss.message)).toContain('not found')
   })
 
@@ -4359,7 +4359,7 @@ describe('a bad appliance id names itself, and a refusal is not logged as a faul
     // them is falsy — which is why the tile's own guard had to widen too.
     for (const id of ['undefined', '']) {
       const e = await portalAs(owner).get(id).catch((err: any) => err)
-      expect(e.code ?? e.status).toBe(400)
+      expect(e.status).toBe(400)
     }
   })
 
@@ -6317,10 +6317,10 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
         expect((await put(url.replace(/by=[^&]+/, 'by=someone-else'), 'x')).status).toBe(403)
         expect((await put(mintUploadUrl(app.id, 'archive.tar.gz', by, Date.now() - 6 * 60_000), 'x')).status).toBe(403)
 
-        expect(await put(url, 'not an archive')).toMatchObject({ status: 422, body: { message: expect.stringMatching(/neither a gzipped tar nor a SQLite/) } })
-        expect(await put(url, tar('nested.tar.gz', { 'db/shop.db': 'x' }))).toMatchObject({ status: 422, body: { message: expect.stringMatching(/flat/) } })
-        expect(await put(url, tar('nodb.tar.gz', { 'notes.txt': 'x' }))).toMatchObject({ status: 422, body: { message: expect.stringMatching(/no top-level \.db/) } })
-        expect((await put((await mint(owner, 'shop.sqlite')).url, Bun.file(shop))).body.message).toMatch(/ending \.db/)
+        expect(await put(url, 'not an archive')).toMatchObject({ status: 422, body: { detail: expect.stringMatching(/neither a gzipped tar nor a SQLite/) } })
+        expect(await put(url, tar('nested.tar.gz', { 'db/shop.db': 'x' }))).toMatchObject({ status: 422, body: { detail: expect.stringMatching(/flat/) } })
+        expect(await put(url, tar('nodb.tar.gz', { 'notes.txt': 'x' }))).toMatchObject({ status: 422, body: { detail: expect.stringMatching(/no top-level \.db/) } })
+        expect((await put((await mint(owner, 'shop.sqlite')).url, Bun.file(shop))).body.detail).toMatch(/ending \.db/)
         expect(await keys()).toEqual([])
         expect(await sys.appBackup.count({ where: { appId: app.id, kind: 'found' } })).toBe(0)
 
@@ -6354,11 +6354,11 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
           Bun.spawnSync(['sh', '-c', `cd "${data}" && tar -czf "${join(work, name)}" ../volumes.json ../volumes .`])
           return Bun.file(join(work, name))
         }
-        expect(await put(url, tar('stray.tar.gz', { 'shop.db': shopBytes, 'volumes/uploads/x': 'x' }))).toMatchObject({ status: 422, body: { message: expect.stringMatching(/flat/) } })
-        expect(await put(url, marked('unknown.tar.gz', ['uploads']))).toMatchObject({ status: 422, body: { message: expect.stringMatching(/volume 'uploads', which this app does not have/) } })
+        expect(await put(url, tar('stray.tar.gz', { 'shop.db': shopBytes, 'volumes/uploads/x': 'x' }))).toMatchObject({ status: 422, body: { detail: expect.stringMatching(/flat/) } })
+        expect(await put(url, marked('unknown.tar.gz', ['uploads']))).toMatchObject({ status: 422, body: { detail: expect.stringMatching(/volume 'uploads', which this app does not have/) } })
         await sys.app.update({ where: { id: app.id }, data: { volumePath: '/data', extraVolumes: [{ name: 'uploads', path: '/srv/uploads' }] } })
-        expect(await put(url, good)).toMatchObject({ status: 422, body: { message: expect.stringMatching(/keeps volume 'uploads' beside data/) } })
-        expect(await put(url, marked('other.tar.gz', ['media']))).toMatchObject({ status: 422, body: { message: expect.stringMatching(/volume 'media'/) } })
+        expect(await put(url, good)).toMatchObject({ status: 422, body: { detail: expect.stringMatching(/keeps volume 'uploads' beside data/) } })
+        expect(await put(url, marked('other.tar.gz', ['media']))).toMatchObject({ status: 422, body: { detail: expect.stringMatching(/volume 'media'/) } })
         const both = await put(url, marked('both.tar.gz', ['uploads']))
         expect(both.status).toBe(201)
         expect(both.body.location).toMatch(/\.tar\.gz$/)
@@ -7185,7 +7185,7 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
       await sys.server.findFirst({ where: { slug: HOST_SLUG, workspaceId: ws.id } })
         ?? await sys.server.create({ data: { workspaceId: ws.id, name: 'mine', slug: HOST_SLUG, status: 'pending' } })
       expect(await env.as(owner).service('servers').call('host', null, {})).toBeNull()
-      await expect(env.as(owner).service('servers').call('useHost', null, {})).rejects.toMatchObject({ code: 403 })
+      await expect(env.as(owner).service('servers').call('useHost', null, {})).rejects.toMatchObject({ status: 403 })
 
       // The person /setup makes: the workspace's owner and the hub tier at once.
       await sys.user.update({ where: { id: owner.id }, data: { isSystemAdmin: true } })

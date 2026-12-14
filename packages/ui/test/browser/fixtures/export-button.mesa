@@ -14,7 +14,7 @@
     },
   }
   const refusing = {
-    fetch: async () => { throw Object.assign(new Error('Unknown column "colour"'), { code: 400 }) },
+    fetch: async () => { throw Object.assign(new Error('Unknown column "colour"'), { status: 400 }) },
   }
 
   const query = { status: 'open', $orderBy: '-createdAt', $limit: 25, $offset: 50 }

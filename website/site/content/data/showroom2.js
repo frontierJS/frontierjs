@@ -216,13 +216,17 @@ DELETE /api/leads/:id      remove
 
 → 400 Bad Request
 {
-  "name": "BadRequest",
-  "code": 400,
-  "data": {
-    "name":  "must be between 1 and 200 characters",
-    "email": "must be a valid email address",
-    "value": "must be >= 0"
-  }
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "name: must be between 1 and 200 characters, email: must be a valid email address, value: must be >= 0",
+  "kind": "invalid_request",
+  "retryable": false,
+  "errors": [
+    { "pointer": "/name",  "detail": "must be between 1 and 200 characters" },
+    { "pointer": "/email", "detail": "must be a valid email address" },
+    { "pointer": "/value", "detail": "must be >= 0" }
+  ]
 }` },
 
   { act:'API', title:'The gate became 401s and 403s',

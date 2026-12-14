@@ -184,7 +184,7 @@ describe('variables.reveal', () => {
   test('an Idempotency-Key is refused, and nothing is kept to replay', async () => {
     const call = () => withTestMeta({ idempotencyKey: `reveal-${uniq()}` },
       () => env.as(admin).service('variables').call('reveal', keyVar.id))
-    await expect(call()).rejects.toMatchObject({ code: 400, message: expect.stringContaining('Idempotency-Key') })
+    await expect(call()).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Idempotency-Key') })
   })
 })
 

@@ -44,12 +44,12 @@ describe('junction errors — the snapshot', () => {
     // set in the constructor, so a row built from a name alone would report
     // every one of these as a 500 with no retryable — which is what the first
     // draft did for the two classes whose constructors take arguments.
-    expect(body).toContain('| `TransitionViolationError` | status 409 · retryable false | `Conflict` | 409 | false |')
+    expect(body).toContain('| `TransitionViolationError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false |')
     // The payload column is asserted whole for this one, because it is the only
     // class whose useful answer is neither the status nor `retryable`: a screen
     // offering *reload* against *overwrite* needs the two revisions, and if
     // adopt() stops carrying them nothing else here would notice.
-    expect(body).toContain('| `VersionConflictError` | status 409 · retryable true | `Conflict` | 409 | true | `model`, `field`, `expected`, `actual` |')
+    expect(body).toContain('| `VersionConflictError` | status 409 · retryable true | `Conflict` | 409 | `contended` | true | data: `model`, `field`, `expected`, `actual` |')
 
     // The lock family, which is where this file found FJS-255: all three
     // declared `retryable` and no `status`, so each reached a caller as a 500
@@ -57,9 +57,9 @@ describe('junction errors — the snapshot', () => {
     // halves are asserted together — a status says what happened, `retryable`
     // says whether doing it again is a strategy, and a lock that is held is the
     // one of the three where it is.
-    expect(body).toContain('| `LockNotAcquiredError` | status 409 · retryable true | `Conflict` | 409 | true |')
-    expect(body).toContain('| `LockExpiredError` | status 409 · retryable false | `Conflict` | 409 | false |')
-    expect(body).toContain('| `LockReleasedByOtherError` | status 409 · retryable false | `Conflict` | 409 | false |')
+    expect(body).toContain('| `LockNotAcquiredError` | status 409 · retryable true | `Conflict` | 409 | `contended` | true |')
+    expect(body).toContain('| `LockExpiredError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false |')
+    expect(body).toContain('| `LockReleasedByOtherError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false |')
 
     // Nothing in Litestone's list may land on 500: every class there is one this
     // repo owns, so a 500 means a status was never set. The row that reaches a

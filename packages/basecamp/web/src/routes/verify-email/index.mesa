@@ -28,7 +28,7 @@ title: Verify email
       if (session.awaitingCode) return goto('/login/')
       state = 'done'
     } catch (e) {
-      const status = e.code ?? e.status
+      const status = e.status
       error = status === 400 || status === 401
         ? 'This link has expired or was already used. Send a new one from Your settings.'
         : e.message

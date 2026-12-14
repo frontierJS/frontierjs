@@ -219,7 +219,7 @@ app.services.register(
 app.hooks({
   error: {
     all: [async (ctx) => {
-      log.error(`${ctx.service}.${ctx.method}`, { code: ctx.error?.code, msg: ctx.error?.message })
+      log.error(`${ctx.service}.${ctx.method}`, { code: ctx.error?.status, msg: ctx.error?.message })
     }],
   },
 })

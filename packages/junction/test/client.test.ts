@@ -183,7 +183,7 @@ describe('_request', () => {
     c.on('unauthorized', () => { emitted = true })
     await expect(
       (c as unknown as { _request: Function })._request('GET', '/api/secret')
-    ).rejects.toMatchObject({ code: 401 })
+    ).rejects.toMatchObject({ status: 401 })
     expect(emitted).toBe(true)
     restore()
   })
@@ -193,7 +193,7 @@ describe('_request', () => {
     const c = makeClient()
     await expect(
       (c as unknown as { _request: Function })._request('GET', '/api/missing')
-    ).rejects.toMatchObject({ code: 404 })
+    ).rejects.toMatchObject({ status: 404 })
     restore()
   })
 

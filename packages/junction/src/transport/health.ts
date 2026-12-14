@@ -25,7 +25,7 @@
 
 import type { App }              from '../core/app.ts'
 import type { TransportContext } from './types.ts'
-import { isDevelopmentEnv }     from '../core/errors.ts'
+import { isDevelopmentEnv, Unauthorized } from '../core/errors.ts'
 
 // ─── Options ──────────────────────────────────────────────────────────────
 
@@ -433,8 +433,7 @@ export function health(opts: HealthPluginOptions = {}) {
       // than moving the one that exists.
 
       const answer = async (ctx: TransportContext, mode: HealthMode) => {
-        if (!await isAuthorized(ctx))
-          return ctx.json({ error: 'Unauthorized' }, 401)
+        if (!await isAuthorized(ctx)) throw new Unauthorized()
 
         const body = await collectHealth(app, startedAt, { mode, checkTimeout })
         if (body.status === 'ok') return ctx.json(body, 200)
@@ -475,8 +474,7 @@ export function health(opts: HealthPluginOptions = {}) {
       }
 
       app.get(`${prefix}/metrics`, async (ctx: TransportContext) => {
-        if (!await isAuthorized(ctx))
-          return ctx.json({ error: 'Unauthorized' }, 401)
+        if (!await isAuthorized(ctx)) throw new Unauthorized()
 
         const body = collectMetrics(app, startedAt)
         if (!wantsPrometheus(ctx.headers['accept'])) return ctx.json(body, 200)

@@ -7,7 +7,7 @@ framework import, no mutation of its arguments. The rule is the package's
 license, not its style: `FJS-D26` admits toolbelt as substrate *below* the
 dependency graph on the strength of it, so breaking purity costs the standing.
 
-**One kit per subpath.** `/aria`, `/ask`, `/bearer`, `/cells`, `/cron`, `/datetime`, `/devline`, `/docfences`, `/env`, `/frontier`, `/frontmatter`, `/gate`, `/geo`, `/glow`, `/grammars`,
+**One kit per subpath.** `/aria`, `/ask`, `/bearer`, `/cells`, `/cron`, `/datetime`, `/devline`, `/docfences`, `/env`, `/fault`, `/frontier`, `/frontmatter`, `/gate`, `/geo`, `/glow`, `/grammars`,
 `/fill`, `/ids`, `/inflect`, `/directives`, `/history`, `/hooks`, `/json`, `/jsonschema`, `/keys`, `/mailbox`, `/markdown`, `/match`, `/mime`,
 `/predicate`, `/qr`, `/query`, `/rank`, `/redact`, `/seal`, `/search`, `/share`, `/signature`, `/sigv4`, `/sse`, `/sugar`, `/textbox`, `/textedit`, `/trace`, `/transforms`, `/tty`, `/typo` and `/units` today; a caller
 importing one gets nothing else. There is no root `.` entry.
@@ -62,6 +62,7 @@ touching datetime, json, units, sigv4, inflect or glow.
 | `inflect` | `packages/litestone`: `bun run test` (table names), `packages/junction` and `packages/sierra`: `bun run test` (model resolution). A rule changed here renames tables — read the DDL snapshot diff before believing a green run |
 | `datetime` | `packages/toolbelt`: `bun run test` AND `node test/run.js datetime` — the zone table is each runtime's own. A change to the inverse is graded by the vectors; regenerate them only when the ZONES or the window change, never to make a row pass |
 | `units` | `packages/toolbelt`: `bun run test`, then `example`: `verify` and `verify:site` — the prices on a live screen and in a PRERENDERED file, which is the one place the formatter runs in node with no browser under it |
+| `fault` | `packages/junction`: `bun run test` — `error-vectors.test.ts` asserts every `kind` the error body states is one of the list. Then `packages/conduit`: `bun run test`, whose kinds are a subset of it |
 | `gate` | `packages/litestone`: `bun run test` (the boundary that enforces it) · `packages/junction`: `bun run test` — `session-gate-level.test.ts` asserts the export IS the kit's binding, which is the assertion four hand copies could not make · `packages/sierra`: `bun run test` (the screen's verdict). The kit's own spec walks the whole 216-case grid and the whole 0-9 square, because the drift was one branch and asking one grader about one caller is what hid it |
 | `geo` | `packages/toolbelt`: `bun run test` — the spec compares `boundingBox`+`distance` against a BRUTE-FORCE scan at the equator, at a pole and across ±180, which is the only assertion that can see a prefilter dropping a row. Then `packages/litestone`: `bun test test/point.test.ts`, whose own gate is the same comparison in SQL: the two halves of a live list call `isNear` and the same haversine, so a change here moves the server's answer too |
 | `match` | `packages/toolbelt`: `bun run test`, then `packages/sierra`: `bun run test` (the tether that reads it) and `packages/jetty`: `bun run test` (the other one, which may not import sierra). A `near` change is graded against litestone as well — `false` here REMOVES a row from a live list, so the two halves have to agree about a row on the circle's edge |

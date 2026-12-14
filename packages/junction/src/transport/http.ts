@@ -21,7 +21,7 @@ import { REFUSE, resolvePrincipal, resolveCaller, bearerPrincipal, type Credenti
 import type { StaticOptions }             from './static.ts'
 import { BAKED_CACHE_CONTROL, errorResponse, own, isOwned, ownedText } from './bridge.ts'
 import { enterRequest }                  from '../core/context.ts'
-import { BadRequest, TooManyRequests, isDevelopmentEnv, refusedCredential, type ErrorMapper } from '../core/errors.ts'
+import { BadRequest, NotFound, MethodNotAllowed, TooManyRequests, Unavailable, fromStatusCode, isDevelopmentEnv, refusedCredential, type ErrorMapper } from '../core/errors.ts'
 import { createStats, SESSION_SOCKET }    from './types.ts'
 import { wsSend, flushSendQueue, dropSendQueue, setMaxQueuedBytes } from './send-queue.ts'
 import type { TransportStats }            from './types.ts'
@@ -801,13 +801,8 @@ export class HttpTransport {
     const cap = this._opts.maxConcurrentRequests
     if (cap && this._inFlight >= cap && req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       this.stats.response.error++
-      return new Response(
-        JSON.stringify({
-          name: 'ServerBusy', code: 503, retryable: true,
-          message: `This server is handling ${cap} requests already. Try again shortly.`,
-        }),
-        { status: 503, headers: { 'content-type': 'application/json', 'retry-after': '1' } }
-      )
+      return this._errorResponse(Object.assign(new Unavailable(
+        `This server is handling ${cap} requests already. Try again shortly.`, { retryAfter: 1 }), { kind: 'overloaded' as const }))
     }
     this._inFlight++
     try {
@@ -855,13 +850,10 @@ export class HttpTransport {
       timer = setTimeout(() => {
         timedOut = true
         this.stats.response.error++
-        resolve(new Response(
-          JSON.stringify({
-            name: 'RequestTimeout', code: 503, retryable: true,
-            message: `This request took longer than ${ms}ms and was not answered.`,
-          }),
-          { status: 503, headers: { 'content-type': 'application/json', connection: 'close' } }
-        ))
+        const late = this._errorResponse(Object.assign(
+          new Unavailable(`This request took longer than ${ms}ms and was not answered.`), { kind: 'timeout' as const }))
+        late.headers.set('connection', 'close')
+        resolve(late)
       }, ms)
     })
 
@@ -1090,7 +1082,7 @@ export class HttpTransport {
     } catch (err) {
       this._opts.onError?.(err, ctx)
       // Run error response through finalize so correlation ID still appears
-      return await this._finalizeWithHeaders(this._errorResponse(err), ctx, '')
+      return await this._finalizeWithHeaders(this._errorResponse(err, ctx), ctx, '')
     }
   }
 
@@ -1752,7 +1744,7 @@ export class HttpTransport {
         const text   = `Frame is ${size} bytes; this app accepts ${lim.maxFrameBytes}`
         const callId = typeof message === 'string' ? this._wsCallId(message) : undefined
         wsSend(ws, JSON.stringify(callId !== undefined
-          ? { type: 'service_error', id: callId, error: { name: 'PayloadTooLarge', message: text, code: 413, data: { code: 'frame_too_large' } } }
+          ? { type: 'service_error', id: callId, error: Object.assign(fromStatusCode(413, text), { data: { code: 'frame_too_large' } }).toJSON() }
           : { type: 'error', error: { code: 'frame_too_large', message: text } }))
       }
       ws.close(1009, 'frame_too_large')
@@ -1938,10 +1930,7 @@ export class HttpTransport {
 
   private _notFound(path: string): Response {
     this.stats.response.error++
-    return new Response(JSON.stringify({ name: 'NotFound', message: `${path} not found`, code: 404 }), {
-      status:  404,
-      headers: { 'content-type': 'application/json' }
-    })
+    return this._errorResponse(new NotFound(`${path} not found`))
   }
 
   /**
@@ -1958,22 +1947,22 @@ export class HttpTransport {
     const set = new Set(allowed)
     if (set.has('GET')) set.add('HEAD')
     set.add('OPTIONS')
-    const allow = [...set].sort().join(', ')
+    const allow = [...set].sort()
 
     if (method === 'OPTIONS') {
       this.stats.response.empty++
-      return new Response(null, { status: 204, headers: { allow } })
+      return new Response(null, { status: 204, headers: { allow: allow.join(', ') } })
     }
 
     this.stats.response.error++
-    return new Response(
-      JSON.stringify({ name: 'MethodNotAllowed', message: `${method} is not allowed here`, code: 405, allow }),
-      { status: 405, headers: { 'content-type': 'application/json', allow } }
-    )
+    return this._errorResponse(new MethodNotAllowed(`${method} is not allowed here`, undefined, undefined, allow))
   }
 
-  private _errorResponse(err: unknown): Response {
-    return errorResponse(err, undefined, { errorMappers: this._opts.errorMappers })
+  // `ctx` is the request a raw route or a middleware threw in: its id is the
+  // body's `instance`, which the request store no longer holds by this point.
+  private _errorResponse(err: unknown, ctx?: TransportContext): Response {
+    return errorResponse(err, undefined, { errorMappers: this._opts.errorMappers },
+      (ctx as { requestId?: string } | undefined)?.requestId)
   }
 
   private _warn(message: string, meta: Record<string, unknown>): void {

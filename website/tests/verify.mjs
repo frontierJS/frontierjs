@@ -358,6 +358,14 @@ t('pkg.hasDescription', /<meta name="description" content="[^"]{10}/.test(pkgHtm
 const sitemap = readFileSync(join(DIST, 'sitemap.xml'), 'utf8')
 t('pkg.inSitemap', PKGS.every((p) => sitemap.includes(`<loc>${settings.siteUrl}/packages/${p.slug}/</loc>`)))
 
+// The /sitemap/ page is read from the route files, the docs guides and the
+// package list. A page none of those reach would be missing from it silently.
+const sitemapPage  = readFileSync(join(DIST, 'sitemap', 'index.html'), 'utf8')
+const sitemapLinks = new Set([...sitemapPage.matchAll(/href="([^"#]+)"/g)].map((m) => m[1]))
+t('sitemapPage.unlisted', [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)]
+  .map((m) => m[1].slice(settings.siteUrl.length))
+  .filter((p) => p !== '/sitemap/' && !sitemapLinks.has(p)), (v) => v.length === 0)
+
 // ─── every page ───────────────────────────────────────────────────────────
 // The set is asked of the route tree rather than written here: a build that
 // emitted half of them would otherwise pass every check below by never running
@@ -846,6 +854,10 @@ try {
 
   await goto(`${ORIGIN}/tour/derived/`)
   t('demo.showroom', await evaluate(`
+    // A click before the island mounts lands on prerendered markup and moves
+    // nothing, and the first and last panels light the same seven lines, so it
+    // reads as a dead listener. The island's first select marks the seed.
+    await waitFor(() => document.querySelector('[data-schema].focused'));
     const chips = [...document.querySelectorAll('[data-chips] .btn')];
     const before = document.querySelector('.panel.is-shown')?.dataset.id;
     chips.at(-1).click(); await sleep(120);

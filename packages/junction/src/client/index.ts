@@ -338,6 +338,44 @@ const _madeAtHeaders = (opts?: CallOptions): Record<string, string> => {
  */
 export type FramedCall<T> = Promise<T> & AsyncIterable<T>
 
+/**
+ * The error a refused call throws: the body's members, flat (`FJS-D2536`).
+ * `status`, `kind` and `retryable` say what happened, `errors` is the list a
+ * form renders, and `data` is the payload the refusal declared.
+ */
+export interface CallError extends Error {
+  status:     number
+  kind?:      string
+  retryable?: boolean
+  title?:     string
+  type?:      string
+  instance?:  string
+  errors?:    ({ pointer: string, detail: string } | { parameter: string, detail: string })[]
+  value?:     unknown
+  max?:       number
+  available?: string[]
+  data?:      unknown
+}
+
+const PROBLEM_MEMBERS = ['type', 'title', 'kind', 'retryable', 'instance', 'errors', 'value', 'max', 'available', 'data'] as const
+
+// One reader for every wire, so a form sees the same error over HTTP, a socket
+// frame and a stream. A body that is not this API's (a raw route's own JSON, a
+// proxy's page) is kept whole under `data`, and its sentence is still said.
+function refusal(body: unknown, status: number, fallback: string): CallError {
+  const b       = body !== null && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null
+  const problem = b !== null && typeof b.status === 'number' && typeof b.title === 'string'
+  const said    = b?.detail ?? b?.message ?? b?.error
+  const err     = new Error(typeof said === 'string' && said ? said : fallback) as CallError
+  err.status = status
+  if (!problem) {
+    if (body !== null && body !== undefined && body !== '') err.data = body
+    return err
+  }
+  for (const key of PROBLEM_MEMBERS) if (b![key] !== undefined) (err as unknown as Record<string, unknown>)[key] = b![key]
+  return err
+}
+
 /** A stream's `frame` events to `onFrame`; its `result` is the answer and its `error` throws. */
 async function _readFrames(body: ReadableStream<Uint8Array>, onFrame: (frame: unknown) => void): Promise<unknown> {
   const reader  = body.getReader()
@@ -352,13 +390,13 @@ async function _readFrames(body: ReadableStream<Uint8Array>, onFrame: (frame: un
       if (e.event === 'frame') onFrame(e.data)
       else if (e.event === 'result') { reader.cancel().catch(() => {}); return e.data }
       else if (e.event === 'error') {
-        const err = e.data as Record<string, unknown> | null
+        const body = e.data as Record<string, unknown> | null
         reader.cancel().catch(() => {})
-        throw Object.assign(new Error(String(err?.message ?? 'Service error')), { code: err?.code, data: err })
+        throw refusal(body, typeof body?.status === 'number' ? body.status : 500, 'Service error')
       }
     }
   }
-  throw Object.assign(new Error('The stream ended before the call answered'), { code: 502 })
+  throw Object.assign(new Error('The stream ended before the call answered'), { status: 502 })
 }
 
 function _framed<T>(start: (onFrame: (frame: unknown) => void) => Promise<T>): FramedCall<T> {
@@ -501,7 +539,7 @@ export class ServiceProxy<
     if (id == null || typeof id === 'string' || typeof id === 'number') return
     throw Object.assign(
       new TypeError(`${this.name}.${method}: id must be a string or a number, got ${Array.isArray(id) ? 'an array' : typeof id}; the id comes before the data`),
-      { code: 400 }
+      { status: 400 }
     )
   }
 
@@ -2170,7 +2208,7 @@ export class JunctionClient extends EventEmitter {
     let retries = 0
     let retry: ReturnType<typeof setTimeout> | null = null
     const unanswered = (e: unknown): boolean => {
-      const status = (e as { code?: unknown } | null)?.code
+      const status = (e as { status?: unknown } | null)?.status
       return typeof status !== 'number' || status === 408 || status === 429 || status >= 500
     }
     // `extent` is how many rows the answer must reach before it replaces the
@@ -2323,10 +2361,10 @@ export class JunctionClient extends EventEmitter {
       // first read: a refresh or a `changed` re-read can be refused later.
       let failure: RecordError | null = null
       const reasonOf = (e: unknown): RecordError => {
-        const err = e as { code?: unknown; status?: unknown; name?: unknown; data?: { name?: unknown } } | null
-        const status = [err?.status, err?.code].find((n): n is number => typeof n === 'number')
-        const code = err?.data?.name ?? err?.name
-        return { status: status ?? 0, code: typeof code === 'string' ? code : 'Error' }
+        const err    = e as { status?: unknown; kind?: unknown } | null
+        const status = typeof err?.status === 'number' ? err.status : 0
+        const kind   = typeof err?.kind === 'string' ? err.kind : status ? 'internal' : 'connection_failed'
+        return { status, kind }
       }
       const fail = (e: unknown): void => { failure = reasonOf(e) }
 
@@ -2381,7 +2419,7 @@ export class JunctionClient extends EventEmitter {
         // number.
         if (entryKey(unwrap(raw)?.[key]) !== entryKey(id)) return
         gone = true
-        failure = { status: 404, code: 'NotFound' }
+        failure = { status: 404, kind: 'not_found' }
         emit(null)
       })
 
@@ -2630,27 +2668,18 @@ export class JunctionClient extends EventEmitter {
         // so its 401 is about what was typed, and emitting would close a code box
         // whose ticket is still good (FJS-1088).
         if (!opts.skipAuth) this.emit('unauthorized')
-        // The server's own sentence, not the word "Unauthorized". This threw
-        // before reading the body at all, so every app that wanted to tell a
-        // person "wrong email or password" had to re-map the status itself —
-        // which is most of what a hand-written sign-in page was.
-        const msg = (data as Record<string, unknown>)?.message ?? 'Unauthorized'
-        throw Object.assign(new Error(String(msg)), { code: 401, data })
+        // The server's own sentence, so a sign-in page can say "wrong email or
+        // password" without re-mapping the status.
+        throw refusal(data, 401, 'Unauthorized')
       }
 
-      if (!res.ok) {
-        const msg =
-          (data as Record<string, unknown>)?.message ??
-          (data as Record<string, unknown>)?.error ??
-          `HTTP ${res.status}`
-        throw Object.assign(new Error(String(msg)), { code: res.status, data })
-      }
+      if (!res.ok) throw refusal(data, res.status, `HTTP ${res.status}`)
 
       return data
     } catch (err: unknown) {
       clearTimeout(timer)
       if ((err as Error).name === 'AbortError') {
-        throw Object.assign(new Error(`Request timed out: ${method} ${path}`), { code: 408 })
+        throw Object.assign(new Error(`Request timed out: ${method} ${path}`), { status: 408 })
       }
       throw err
     }
@@ -2668,8 +2697,8 @@ export class JunctionClient extends EventEmitter {
    *
    * `path` is the route as the server registered it, so the api prefix is
    * added here: `client.fetch('/exports/orders')` for `app.get('/exports/…')`.
-   * A failure throws what a call throws — the server's message, `code` the
-   * status — so a caller reads a body only from a response that is a file.
+   * A failure throws what a call throws, so a caller reads a body only from
+   * a response that is a file.
    */
   async fetch(path: string, init: RequestInit = {}): Promise<Response> {
     if (this._relay) {
@@ -2688,11 +2717,7 @@ export class JunctionClient extends EventEmitter {
     let data: unknown
     try { data = text ? JSON.parse(text) : null } catch { data = text }
     if (res.status === 401) this.emit('unauthorized')
-    const msg =
-      (data as Record<string, unknown>)?.message ??
-      (data as Record<string, unknown>)?.error ??
-      `HTTP ${res.status}`
-    throw Object.assign(new Error(String(msg)), { code: res.status, data })
+    throw refusal(data, res.status, `HTTP ${res.status}`)
   }
 
   // ── WebSocket ────────────────────────────────────────────────────────
@@ -2855,7 +2880,7 @@ export class JunctionClient extends EventEmitter {
           this._wsCallMap.delete(String(msg.id))
           const err = msg.error as Record<string, unknown> | undefined
           pending.reject(
-            Object.assign(new Error(String(err?.message ?? 'Frame refused')), { code: 400, data: err })
+            Object.assign(new Error(String(err?.message ?? 'Frame refused')), { status: 400, data: err })
           )
         }
         return
@@ -2875,24 +2900,10 @@ export class JunctionClient extends EventEmitter {
           if (type === 'service_result') {
             pending.resolve(msg.result)
           } else {
-            // `msg.error` is FrameworkError.toJSON() — { name, message, code,
-            // data } — and `data` is where a validation failure's per-field
-            // list lives. Taking only message + code dropped it, so the same
-            // 400 carried field errors over HTTP and nothing but a joined
-            // sentence over the socket. WebSocket is the DEFAULT transport, so
-            // that is the shape a form sees in production while the HTTP
-            // fallback it was built against looked fine.
-            //
-            // Shaped to match the HTTP path exactly (see _request): the parsed
-            // error body goes on `.data`, so `err.data.data` is the list in
-            // both, and one unwrapper serves both transports.
-            const err = msg.error as Record<string, unknown>
-            pending.reject(
-              Object.assign(new Error(String(err?.message ?? 'Service error')), {
-                code: err?.code,
-                data: err
-              })
-            )
+            // The socket is the default transport, so the error a form sees
+            // in production is this one: read by the reader HTTP uses.
+            const body = msg.error as Record<string, unknown> | null
+            pending.reject(refusal(body, typeof body?.status === 'number' ? body.status : 500, 'Service error'))
           }
         }
         return
@@ -2936,7 +2947,7 @@ export class JunctionClient extends EventEmitter {
       const expire = () => {
         this._wsCallMap.delete(callId)
         reject(
-          Object.assign(new Error(`WS call timed out: ${service}.${method}`), { code: 408 })
+          Object.assign(new Error(`WS call timed out: ${service}.${method}`), { status: 408 })
         )
       }
       let timer = setTimeout(expire, this._timeout)
@@ -3587,7 +3598,8 @@ export interface RecordOptions<T extends Record<string, unknown> = Record<string
 export interface RecordError {
   /** The HTTP status the read was answered with; `0` when nothing answered. */
   status: number
-  code:   string
+  /** The refusal's fault kind; `connection_failed` when nothing answered. */
+  kind:   string
 }
 
 export interface RecordResult<T extends Record<string, unknown> = Record<string, unknown>>

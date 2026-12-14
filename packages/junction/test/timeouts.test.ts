@@ -83,7 +83,7 @@ describe('http.requestTimeout', () => {
       const ms = Date.now() - at
       expect(r.status).toBe(503)
       const body = await r.json() as Record<string, unknown>
-      expect(body.name).toBe('RequestTimeout')
+      expect(body.kind).toBe('timeout')
       // Retryable, because the deadline says nothing about the request being
       // wrong — a domain refusal would not be.
       expect(body.retryable).toBe(true)
@@ -127,7 +127,7 @@ describe('http.requestTimeout', () => {
     try {
       const r = await fetch(url('/slow'))
       expect(r.status).toBe(503)
-      expect((await r.json() as Record<string, unknown>).name).toBe('RequestTimeout')
+      expect((await r.json() as Record<string, unknown>).kind).toBe('timeout')
     } finally { await t.stop(100) }
   }, 30_000)
 })
@@ -151,7 +151,7 @@ describe('http.maxConcurrentRequests', () => {
       expect(refused.headers.get('retry-after')).toBe('1')
       const body = await refused.json() as Record<string, unknown>
       expect(body.retryable).toBe(true)
-      expect(body.code).toBe(503)
+      expect([body.status, body.kind]).toEqual([503, 'overloaded'])
       expect(t.stats.response.error).toBe(1)
     } finally { await t.stop(100) }
   })

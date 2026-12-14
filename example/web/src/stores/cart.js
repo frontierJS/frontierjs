@@ -285,7 +285,7 @@ export async function refresh() {
       // whose token belongs to a database that has since been reseeded. Both
       // mean the same thing to a shopper — there is no basket — and neither is
       // an error worth showing.
-      if (err?.code === 404) { clear(); return null }
+      if (err?.status === 404) { clear(); return null }
       throw err
     }
   })

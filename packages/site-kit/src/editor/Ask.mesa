@@ -65,7 +65,7 @@
       ask = got.ask; diff = got.diff; preview = got.preview ?? null
     } catch (err) {
       ask = null; diff = null
-      if (err.code !== 404) error = err.message
+      if (err.status !== 404) error = err.message
     }
     if (RUNNING.includes(was) && ask?.state === 'kept') show(false)
   }

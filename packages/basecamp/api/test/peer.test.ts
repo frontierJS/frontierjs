@@ -130,7 +130,7 @@ describe('the peer door', () => {
     for (const [k, v] of Object.entries(await signed({ path: '/apps', method: 'GET' }))) req.set(k, v)
     const res = await req
     expect(res.status).toBe(403)
-    expect(res.body.message).toContain("needs the 'apps:read' scope")
+    expect(res.body.detail).toContain("needs the 'apps:read' scope")
   })
 
   test('a signature by another key is refused', async () => {

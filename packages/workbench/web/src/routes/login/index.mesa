@@ -30,7 +30,7 @@ title: Sign in
   // 401 is a wrong key, not a broken app; anything else keeps the server's own
   // message, "API not reachable" included.
   function mapErrors(err) {
-    const status = err.code ?? err.status
+    const status = err.status
     return { fields: {}, message: status === 401 ? 'That is not this machine\'s key.' : err.message }
   }
 </script>

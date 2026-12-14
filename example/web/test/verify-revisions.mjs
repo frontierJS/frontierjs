@@ -133,7 +133,7 @@ const retaken = await post('/customers', {
 })
 const retakenBody = await body(retaken)
 ok('re-using a removed customer’s email is refused', retaken.status, 409)
-ok('…by name, so a form can say what to do', retakenBody.name, 'Conflict')
+ok('…by kind, so a form can say what to do', retakenBody.kind, 'duplicate')
 ok('…naming the column', /email/i.test(JSON.stringify(retakenBody)), true)
 
 section('the way back')
@@ -165,9 +165,8 @@ ok('…and the revision moves', (await body(first)).version, read1.version + 1)
 const second = await patch(`/customers/${made.id}`, { notes: 'second writer', version: read2.version })
 const conflict = await body(second)
 ok('the second save is refused', second.status, 409)
-// `retryable` is a sibling of `data` on the wire and lands at `err.data.retryable`
-// in the browser, because the client assigns the whole parsed body to `.data`.
-// Same list-two-`data`s-deep shape `toFieldErrors` documents.
+// `retryable` is a member of the error body, and the browser client throws it
+// flat as `err.retryable` with the two revisions under `err.data`.
 ok('…as a race rather than a rule', conflict.retryable, true)
 ok('…naming both revisions', { expected: conflict.data?.expected, actual: conflict.data?.actual },
                              { expected: read2.version, actual: read1.version + 1 })

@@ -1081,7 +1081,7 @@ createService({
 
 ```json
 { "kind": "list", "data": [ { "id": 1, "status": "shipped" } ], "total": 1,
-  "errors": [ { "data": { "id": 2 }, "error": { "name": "TransitionViolationError", "message": "…" } } ] }
+  "errors": [ { "data": { "id": 2 }, "error": { "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "…", "kind": "invalid_request", "retryable": false } } ] }
 ```
 
 Row by row rather than one `UPDATE` because that is what applies the schema. Litestone's `updateMany` refuses a `@@transitions` column outright (`BulkTransitionError`, a 400: a bulk write reads no from-state to grade), and bumps `@version` without requiring it. A loop of single-row updates grades each row's move and checks each row's version. A compare-and-set claim on a status column is not an `updateMany` filtered on the status. It is `db.<model>.transition(id, '<move>')`, whose from-state sits in the `UPDATE`'s `WHERE`, so a second claimer gets a `TransitionConflictError`. What follows from the loop:
@@ -1260,8 +1260,8 @@ the route makes outside a table method with `$checkWrite`, which grades
 app.post('/{owner}/{repo}.git/git-receive-pack', async (ctx) => {
   const { db } = await ctx.app.principalFor(ctx)
   const repo = await db.repository.findFirst({ where: { slug: ctx.route.repo } })
-  if (!repo) return ctx.json({ message: 'Not Found' }, 404)
-  if (!(await db.$checkWrite('repository', 'update', repo)).ok) return ctx.json({ message: 'Forbidden' }, 403)
+  if (!repo) throw new NotFound()
+  if (!(await db.$checkWrite('repository', 'update', repo)).ok) throw new Forbidden()
   // ...the push
 })
 ```
@@ -1962,7 +1962,7 @@ curl -X PATCH https://api.example.com/users/1 \
 ```typescript
 app.patch('/users/{id}/avatar', async ctx => {
   const upload = ctx.files.find(f => f.name === 'avatar')
-  if (!upload) return ctx.json({ message: 'avatar file required' }, 400)
+  if (!upload) throw new BadRequest('avatar file required')
 
   const file = new File([upload.data], upload.filename, { type: upload.type })
   // pass file to your storage layer

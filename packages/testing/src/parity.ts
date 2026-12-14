@@ -73,7 +73,7 @@ export interface ParityMismatch {
   principal: string
   /**
    * `verdict` — one transport answered and the other refused. The loudest.
-   * `status`  — both refused, with different codes.
+   * `status`  — both refused, with different statuses.
    * `shape`   — the answers have different keys.
    * `value`   — same keys, different values at a path measured to be stable.
    * `error`   — not graded: the runner could not put the question to both.
@@ -256,8 +256,8 @@ async function attempt(client: ReturnType<typeof createJunctionClient>, call: Pa
     const result = await invoke(svc, call)
     return { ok: true, result }
   } catch (err) {
-    const e = err as { code?: number; message?: string }
-    return { ok: false, status: typeof e?.code === 'number' ? e.code : null, message: String(e?.message ?? err) }
+    const e = err as { status?: number; message?: string }
+    return { ok: false, status: typeof e?.status === 'number' ? e.status : null, message: String(e?.message ?? err) }
   }
 }
 

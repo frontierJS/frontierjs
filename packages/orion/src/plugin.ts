@@ -33,7 +33,7 @@ import { generateJsonSchema } from "@frontierjs/litestone/jsonschema"
 import { createConduit, type ConduitOptions } from "@frontierjs/conduit"
 import { redactSecrets } from "@frontierjs/toolbelt/redact"
 import { camel } from "@frontierjs/toolbelt/inflect"
-import { toDataPrincipal } from "@frontierjs/junction"
+import { NotFound, Timeout, Unauthorized, toDataPrincipal } from "@frontierjs/junction"
 import type { App, Plugin, SessionContext, TransportContext } from "@frontierjs/junction"
 // `app.ai` is typed by the AI battery augmenting its slot (FJS-D640), so the
 // slot is empty unless its subpath is in the program.
@@ -324,21 +324,21 @@ function mountRoutes(app: App, runner: Runner, prefix: string, options: OrionOpt
 
   app.post(`${prefix}/hooks/{path}`, async (ctx: TransportContext) => {
     const hook = runner.webhook(ctx.route.path ?? "")
-    if (!hook) return ctx.json({ error: "No active flow answers this webhook" }, 404)
+    if (!hook) throw new NotFound("No active flow answers this webhook")
     // A path names one flow across the host. Where the request itself names a
     // tenant — a shop's subdomain — it must be the flow's, or one tenant's host
     // would start another tenant's flow.
     const resolved = tenantOfRequest(app, ctx)
     if (resolved !== undefined && resolved !== hook.tenant) {
-      return ctx.json({ error: "No active flow answers this webhook" }, 404)
+      throw new NotFound("No active flow answers this webhook")
     }
 
     if (options.verifyWebhook) {
       if (!(await options.verifyWebhook(ctx, { flowId: hook.flowId, path: ctx.route.path! }))) {
-        return ctx.json({ error: "Webhook refused" }, 401)
+        throw new Unauthorized("Webhook refused")
       }
     } else if (production) {
-      return ctx.json({ error: "Webhooks are refused in production until orion({ verifyWebhook }) is configured" }, 401)
+      throw new Unauthorized("Webhooks are refused in production until orion({ verifyWebhook }) is configured")
     }
 
     // The trigger is stored on the run, so a credential a caller sent in a
@@ -362,16 +362,15 @@ function mountRoutes(app: App, runner: Runner, prefix: string, options: OrionOpt
         headers: { "content-type": "application/json", ...headers },
       })
     }
-    if ("timedOut" in out) return ctx.json({ runId: out.runId, error: "The flow did not answer in time" }, 504)
+    if ("timedOut" in out) throw new Timeout("The flow did not answer in time", { runId: out.runId })
     return ctx.json({ runId: out.runId, status: out.record.status }, out.record.status === "failed" ? 500 : 200)
   })
 
   // The key is the credential: 32 random bytes, single use.
   app.post(`${prefix}/wait/{key}`, async (ctx: TransportContext) => {
     const resumed = await runner.resume(ctx.route.key ?? "", ctx.body ?? null)
-    return resumed
-      ? ctx.json({ resumed: true }, 202)
-      : ctx.json({ error: "No run is waiting on this key" }, 404)
+    if (!resumed) throw new NotFound("No run is waiting on this key")
+    return ctx.json({ resumed: true }, 202)
   })
 }
 

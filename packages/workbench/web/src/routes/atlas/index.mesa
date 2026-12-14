@@ -73,7 +73,7 @@ title: Atlas
       data  = await atlas.service.invoke('overview', null)
       error = null
     } catch (err) {
-      if (err.code === 404) offered = false
+      if (err.status === 404) offered = false
       error = err.message
       return
     }

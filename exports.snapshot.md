@@ -663,6 +663,8 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./directives (default)` | `src/directives/directives.js` | yes |
 | exports | `./fill (types)` | `src/fill/fill.d.ts` | yes |
 | exports | `./fill (default)` | `src/fill/fill.js` | yes |
+| exports | `./fault (types)` | `src/fault/fault.d.ts` | yes |
+| exports | `./fault (default)` | `src/fault/fault.js` | yes |
 | exports | `./gate (types)` | `src/gate/gate.d.ts` | yes |
 | exports | `./gate (default)` | `src/gate/gate.js` | yes |
 | exports | `./frontier (types)` | `src/frontier/frontier.d.ts` | yes |

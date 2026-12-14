@@ -80,8 +80,8 @@ export function createPendingQueue({ now }?: {
 /**
  * Did this failure mean *the server never heard it*?
  *
- * The client attaches `code` when the server ANSWERED — a status for HTTP, and
- * 408 where either transport timed out. No `code` at all is a request that never
+ * The client attaches `status` when the server ANSWERED — the HTTP status, and
+ * 408 where either transport timed out. No `status` at all is a request that never
  * got a reply: a fetch that threw, a socket that is gone.
  *
  * **408 is deliberately on the unreachable side.** A timeout is the one answer

@@ -10,8 +10,8 @@ result, which is what makes a change here invisible: an error class that gains
 a `status` stops being a 500 and nothing fails, and one that never had a status
 is a 500 while its message says otherwise.
 
-**Payload** is what reached `data` — the keys, since that is the part a client
-can depend on. A class that sets `data` is declaring one for the browser, which
+**Payload** is what reached `errors` (a count) and `data` (the keys), since those
+are the parts a client can depend on. A class that sets `data` is declaring one for the browser, which
 is how the two revisions behind a version conflict get there; the status can
 carry neither of them.
 
@@ -30,48 +30,48 @@ the body (`FJS-D1936`); an MCP client starts a sign-in only from
 Throw one of these anywhere and the transport serializes it. Status is set in
 the constructor, so a class is its status.
 
-| Class | Status | Default message |
-| --- | --- | --- |
-| `BadGateway` | 502 | Bad Gateway |
-| `BadRequest` | 400 | Bad Request |
-| `Conflict` | 409 | Conflict |
-| `Forbidden` | 403 | Forbidden |
-| `GeneralError` | 500 | Internal Server Error |
-| `Gone` | 410 | Gone |
-| `MethodNotAllowed` | 405 | Method Not Allowed |
-| `NotFound` | 404 | Not Found |
-| `NotImplemented` | 501 | Not Implemented |
-| `PaymentRequired` | 402 | Payment Required |
-| `Timeout` | 504 | Gateway Timeout |
-| `TooManyRequests` | 429 | Too Many Requests |
-| `Unauthorized` | 401 | Unauthorized |
-| `Unavailable` | 503 | Service Unavailable |
-| `Unprocessable` | 422 | Unprocessable Entity |
+| Class | Status | Kind | Default message |
+| --- | --- | --- | --- |
+| `BadGateway` | 502 | `server_error` | Bad Gateway |
+| `BadRequest` | 400 | `invalid_request` | Bad Request |
+| `Conflict` | 409 | `refused` | Conflict |
+| `Forbidden` | 403 | `forbidden` | Forbidden |
+| `GeneralError` | 500 | `internal` | Internal Server Error |
+| `Gone` | 410 | `not_found` | Gone |
+| `MethodNotAllowed` | 405 | `not_implemented` | Method Not Allowed |
+| `NotFound` | 404 | `not_found` | Not Found |
+| `NotImplemented` | 501 | `not_implemented` | Not Implemented |
+| `PaymentRequired` | 402 | `refused` | Payment Required |
+| `Timeout` | 504 | `timeout` | Gateway Timeout |
+| `TooManyRequests` | 429 | `rate_limited` | Too Many Requests |
+| `Unauthorized` | 401 | `unauthenticated` | Unauthorized |
+| `Unavailable` | 503 | `unavailable` | Service Unavailable |
+| `Unprocessable` | 422 | `invalid_request` | Unprocessable Content |
 
 ## What a thrown value becomes
 
 In the order `toFrameworkError` tries them: already a `FrameworkError` →
-a registered mapper → a numeric `status`/`statusCode`/`code` in 400–599 →
+a registered mapper → a numeric `status`/`statusCode` in 400–599 →
 the thrown `name` → `GeneralError`. Registered mappers are an app's own and
 are not part of this file; **most-recently-registered wins**, so an app can
 override any row below.
 
-| Thrown | Class | Status | Retryable | Payload |
-| --- | --- | --- | --- | --- |
-| a `FrameworkError` (passes through unchanged) | `NotFound` | 404 | — | — |
-| a plain `Error` | `GeneralError` | 500 | — | — |
-| an `Error` whose `name` is a class name | `Forbidden` | 403 | — | — |
-| an `Error` whose `name` is mapped by name | `BadRequest` | 400 | — | — |
-| an `Error` whose `name` is unknown | `GeneralError` | 500 | — | — |
-| a numeric `status` | `NotFound` | 404 | — | — |
-| a numeric `statusCode` | `TooManyRequests` | 429 | — | — |
-| a numeric `code` | `Forbidden` | 403 | — | — |
-| a status with no class of its own | `GeneralError` | 423 | — | — |
-| a status outside 400–599 | `GeneralError` | 500 | — | — |
-| a string `code` (an error code, not a status) | `GeneralError` | 500 | — | — |
-| a thrown string | `GeneralError` | 500 | — | — |
-| a thrown object | `GeneralError` | 500 | — | — |
-| a thrown `null` | `GeneralError` | 500 | — | — |
+| Thrown | Class | Status | Kind | Retryable | Payload |
+| --- | --- | --- | --- | --- | --- |
+| a `FrameworkError` (passes through unchanged) | `NotFound` | 404 | `not_found` | false | — |
+| a plain `Error` | `GeneralError` | 500 | `internal` | false | — |
+| an `Error` whose `name` is a class name | `Forbidden` | 403 | `forbidden` | false | — |
+| an `Error` whose `name` is mapped by name | `BadRequest` | 400 | `invalid_request` | false | — |
+| an `Error` whose `name` is unknown | `GeneralError` | 500 | `internal` | false | — |
+| a numeric `status` | `NotFound` | 404 | `not_found` | false | — |
+| a numeric `statusCode` | `TooManyRequests` | 429 | `rate_limited` | true | — |
+| a numeric `code` (not read as a status) | `GeneralError` | 500 | `internal` | false | — |
+| a status with no class of its own | `GeneralError` | 423 | `invalid_request` | false | — |
+| a status outside 400–599 | `GeneralError` | 500 | `internal` | false | — |
+| a string `code` (an error code, not a status) | `GeneralError` | 500 | `internal` | false | — |
+| a thrown string | `GeneralError` | 500 | `internal` | false | — |
+| a thrown object | `GeneralError` | 500 | `internal` | false | — |
+| a thrown `null` | `GeneralError` | 500 | `internal` | false | — |
 
 ## Status → class
 
@@ -107,30 +107,30 @@ give it a `status`** — `app.errorMapper()` is for errors you cannot modify.
 A row landing on 500 with a message about a conflict is a client told to retry
 something that will never work, or not to retry something that would.
 
-| Litestone class | Declares | Becomes | Status | Retryable | Payload |
-| --- | --- | --- | --- | --- | --- |
-| `AccessDeniedError` | code `ACCESS_DENIED` | `Forbidden` | 403 | — | — |
-| `BulkTransitionError` | status 400 · retryable false | `BadRequest` | 400 | false | — |
-| `CapabilityNotDeclaredError` | status 400 · retryable false | `BadRequest` | 400 | false | — |
-| `FoldedSpanError` | status 409 · retryable false | `Conflict` | 409 | false | `model`, `into`, `day`, `key` |
-| `ForeignKeyError` | status 422 · retryable false | `Unprocessable` | 422 | false | list(1) |
-| `LockExpiredError` | status 409 · retryable false | `Conflict` | 409 | false | — |
-| `LockNotAcquiredError` | status 409 · retryable true | `Conflict` | 409 | true | — |
-| `LockReleasedByOtherError` | status 409 · retryable false | `Conflict` | 409 | false | — |
-| `MonotonicError` | status 409 · retryable false | `Conflict` | 409 | false | `model`, `field`, `direction` |
-| `OverlapConflictError` | status 409 · retryable false | `Conflict` | 409 | false | list(1) |
-| `RateLimitError` | status 409 · retryable false | `Conflict` | 409 | false | list(1) |
-| `SealedDocumentError` | status 409 · retryable false | `Conflict` | 409 | false | `model`, `parent`, `parentId`, `state`, `relation` |
-| `SoftDeleteWriteError` | status 400 · retryable false | `BadRequest` | 400 | false | — |
-| `SoftDeletedUniqueError` | status 409 · retryable false | `Conflict` | 409 | false | — |
-| `TransitionConflictError` | status 409 · retryable true | `Conflict` | 409 | true | `model`, `field`, `expected`, `actual`, `move`, `to` |
-| `TransitionGateError` | status 403 · retryable false | `Forbidden` | 403 | false | — |
-| `TransitionGuardError` | status 409 · retryable false | `Conflict` | 409 | false | — |
-| `TransitionNotFoundError` | status 400 · retryable false | `BadRequest` | 400 | false | — |
-| `TransitionSystemError` | status 403 · retryable false | `Forbidden` | 403 | false | — |
-| `TransitionViolationError` | status 409 · retryable false | `Conflict` | 409 | false | — |
-| `UniqueConflictError` | status 409 · retryable false | `Conflict` | 409 | false | list(0) |
-| `ValidationError` | nothing | `BadRequest` | 400 | — | list(1) |
-| `ValueSetExtendError` | status 400 · retryable false | `BadRequest` | 400 | false | `set`, `model`, `field`, `value` |
-| `VersionConflictError` | status 409 · retryable true | `Conflict` | 409 | true | `model`, `field`, `expected`, `actual` |
-| `VersionRequiredError` | status 400 · retryable false | `BadRequest` | 400 | false | — |
+| Litestone class | Declares | Becomes | Status | Kind | Retryable | Payload |
+| --- | --- | --- | --- | --- | --- | --- |
+| `AccessDeniedError` | code `ACCESS_DENIED` | `Forbidden` | 403 | `forbidden` | false | — |
+| `BulkTransitionError` | status 400 · retryable false | `BadRequest` | 400 | `invalid_request` | false | — |
+| `CapabilityNotDeclaredError` | status 400 · retryable false | `BadRequest` | 400 | `invalid_request` | false | — |
+| `FoldedSpanError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false | data: `model`, `into`, `day`, `key` |
+| `ForeignKeyError` | status 422 · retryable false | `Unprocessable` | 422 | `invalid_request` | false | errors(1) |
+| `LockExpiredError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false | — |
+| `LockNotAcquiredError` | status 409 · retryable true | `Conflict` | 409 | `contended` | true | — |
+| `LockReleasedByOtherError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false | — |
+| `MonotonicError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false | data: `model`, `field`, `direction` |
+| `OverlapConflictError` | status 409 · retryable false | `Conflict` | 409 | `duplicate` | false | data: list(1) |
+| `RateLimitError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false | errors(1) |
+| `SealedDocumentError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false | data: `model`, `parent`, `parentId`, `state`, `relation` |
+| `SoftDeleteWriteError` | status 400 · retryable false | `BadRequest` | 400 | `invalid_request` | false | — |
+| `SoftDeletedUniqueError` | status 409 · retryable false | `Conflict` | 409 | `duplicate` | false | — |
+| `TransitionConflictError` | status 409 · retryable true | `Conflict` | 409 | `contended` | true | data: `model`, `field`, `expected`, `actual`, `move`, `to` |
+| `TransitionGateError` | status 403 · retryable false | `Forbidden` | 403 | `forbidden` | false | — |
+| `TransitionGuardError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false | — |
+| `TransitionNotFoundError` | status 400 · retryable false | `BadRequest` | 400 | `invalid_request` | false | — |
+| `TransitionSystemError` | status 403 · retryable false | `Forbidden` | 403 | `forbidden` | false | — |
+| `TransitionViolationError` | status 409 · retryable false | `Conflict` | 409 | `refused` | false | — |
+| `UniqueConflictError` | status 409 · retryable false | `Conflict` | 409 | `duplicate` | false | data: list(0) |
+| `ValidationError` | nothing | `BadRequest` | 400 | `invalid_request` | false | errors(1) |
+| `ValueSetExtendError` | status 400 · retryable false | `BadRequest` | 400 | `invalid_request` | false | data: `set`, `model`, `field`, `value` |
+| `VersionConflictError` | status 409 · retryable true | `Conflict` | 409 | `contended` | true | data: `model`, `field`, `expected`, `actual` |
+| `VersionRequiredError` | status 400 · retryable false | `BadRequest` | 400 | `invalid_request` | false | — |

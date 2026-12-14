@@ -30,15 +30,15 @@ export {
   NotFound, MethodNotAllowed, Conflict, Gone, Unprocessable,
   TooManyRequests, GeneralError, NotImplemented, BadGateway,
   Unavailable, Timeout,
-  toFrameworkError, fromStatusCode
+  toFrameworkError, fromStatusCode, PROBLEM_MEDIA_TYPE
 } from './src/core/errors.ts'
-export type { ErrorMapper } from './src/core/errors.ts'
+export type { ErrorMapper, Issue, ProblemBody, ProblemEntry } from './src/core/errors.ts'
 
 // Per-field errors an app's OWN rules can raise — the writer for the shape
 // sierra's toFieldErrors already reads, so a hand-written business rule
 // reports like a declared one.
 export { fieldErrors, validateFields, fieldError } from './src/core/field-errors.ts'
-export type { FieldError, FieldErrorBuilder }      from './src/core/field-errors.ts'
+export type { FieldErrorBuilder }                  from './src/core/field-errors.ts'
 
 // ─── Services ─────────────────────────────────────────────────────────────
 export { createService, ServiceRegistry, callService,

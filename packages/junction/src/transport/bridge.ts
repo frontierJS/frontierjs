@@ -4,7 +4,8 @@
 // Nothing below the bridge touches the service layer.
 
 import type { TransportContext } from './types.ts'
-import { toFrameworkError, FrameworkError, BadRequest, MethodNotAllowed, sanitizeError, challengeOf, type ErrorMapperHost } from '../core/errors.ts'
+import { toFrameworkError, FrameworkError, BadRequest, MethodNotAllowed, sanitizeError, challengeOf, PROBLEM_MEDIA_TYPE, type ErrorMapperHost, type ProblemBody } from '../core/errors.ts'
+import { fieldError } from '../core/field-errors.ts'
 import { accessorCandidates } from '../core/litestone.ts'
 import { omitBy } from '@frontierjs/toolbelt/redact'
 import { hookContext } from '@frontierjs/toolbelt/hooks'
@@ -13,7 +14,7 @@ import {
   type ServiceContext, type ServiceMethod, type AnyMethod,
   type CallOptions, type QueryDirectives,
 } from '../core/context.ts'
-import { isServiceResult, unwrapResult, type ServiceResult } from '../core/envelope.ts'
+import { isServiceResult, unwrapResult, type BulkFailure, type ServiceResult } from '../core/envelope.ts'
 import { splitParams } from '@frontierjs/toolbelt/directives'
 import { encodePairs } from '@frontierjs/toolbelt/query'
 
@@ -96,7 +97,8 @@ export const bridge = {
     if (rawHeaderMethod && serviceMethod === 'find')
       throw new MethodNotAllowed(
         `X-Service-Method addresses a method by POST (or PUT for restore), not ${httpMethod}: ` +
-        `a ${httpMethod} is treated as a read and must not run '${rawHeaderMethod}'.`)
+        `a ${httpMethod} is treated as a read and must not run '${rawHeaderMethod}'.`,
+        undefined, undefined, ['POST', 'PUT'])
 
     if (rawHeaderMethod && !CRUD_METHOD_BLOCK.has(headerLower)) {
       serviceMethod = HEADER_BUILTINS.has(headerLower) ? headerLower : rawHeaderMethod
@@ -396,9 +398,12 @@ function callContext(parts: CallParts): ServiceContext {
 // singles serialize.
 function resultBody(ctx: ServiceContext, result: ServiceResult | null = ctx.result as ServiceResult | null): unknown {
   const rawWrap = WRAP.get(ctx)
-  return withholdProtected(unwrapResult(result, {
+  // Refused rows live nowhere but the envelope, so `$wrap=false` does not take
+  // a list out of one that holds any (`FJS-4798`).
+  const refused = result?.kind === 'list' && result.errors.length > 0
+  return withholdProtected(unwrapResult(refused ? refusedRows(result, ctx) : result, {
     single: rawWrap === true  ? 'envelope' : 'data',
-    list:   rawWrap === false ? 'data'     : 'envelope',
+    list:   rawWrap === false && !refused ? 'data' : 'envelope',
   }), ctx)
 }
 
@@ -478,8 +483,39 @@ const _withheldWarned = new Set<string>()
 export function resetWithheldWarnings(): void { _withheldWarned.clear() }
 
 /** The body `errorResponse` writes -- for a wire that is not a `Response`. */
-export function errorBody(err: unknown, ctx?: ServiceContext): ReturnType<FrameworkError['toJSON']> {
-  return sanitizeError(toFrameworkError(err, ctx?.app), boundaryOptions(ctx)).toJSON()
+export function errorBody(err: unknown, ctx?: ServiceContext, host?: ErrorMapperHost): ReturnType<FrameworkError['toJSON']> {
+  return bodyOf(problemOf(err, ctx, host), ctx)
+}
+
+// The one path a thrown value takes to a wire (Invariant 4).
+function problemOf(err: unknown, ctx?: ServiceContext, host?: ErrorMapperHost, correlationId?: string): FrameworkError {
+  const opts = boundaryOptions(ctx)
+  return sanitizeError(toFrameworkError(err, host ?? ctx?.app), correlationId ? { ...opts, correlationId } : opts)
+}
+
+// A write of many that wrote nothing carries its rows in `data.errors`, each
+// still the value its write threw, so each is answered as any other refusal
+// is. The thrown value is left as it was: an in-process caller reads it too.
+function bodyOf(fe: FrameworkError, ctx?: ServiceContext): ProblemBody {
+  const body = fe.toJSON()
+  const rows = (body.data as { errors?: unknown } | undefined)?.errors
+  if (Array.isArray(rows) && rows.length && rows.every(isBulkFailure)) {
+    body.data = { ...(body.data as object), errors: rows.map(row => rowBody(row, ctx)) }
+  }
+  return body
+}
+
+const isBulkFailure = (v: unknown): v is BulkFailure =>
+  v != null && typeof v === 'object' && 'data' in v && 'error' in v
+
+// The request's `instance` is said once, on the answer that carries the rows.
+const rowBody = (row: BulkFailure, ctx?: ServiceContext): BulkFailure => {
+  const { instance: _, ...error } = errorBody(row.error, ctx)
+  return { data: row.data, error }
+}
+
+function refusedRows(result: ServiceResult, ctx: ServiceContext): ServiceResult {
+  return { ...result, errors: result.errors.map(row => isBulkFailure(row) ? rowBody(row, ctx) : row) }
 }
 
 // A schema fact, fixed for the client's life: every flavor of a client answers
@@ -567,12 +603,12 @@ function refuseSplit(params: unknown, split: ReturnType<typeof splitParams>): vo
 
   const available = [...RESERVED_PARAMS].sort()
   const plural = unknown.length > 1
-  throw new BadRequest(
+  throw refusedParameters(unknown, 'is not a directive this API knows',
     `${unknown.join(', ')} ${plural ? 'are not directives' : 'is not a directive'} this API knows. ` +
     `A '$' name is transport syntax, so it cannot fall through and be read as a filter either — ` +
     `the call is refused rather than answered as if it had been applied. ` +
     `Case matters: ${available.join(', ')}.`,
-    { directives: unknown, available }
+    { available }
   )
 }
 
@@ -582,10 +618,9 @@ function refuseSplit(params: unknown, split: ReturnType<typeof splitParams>): vo
  */
 function refuseListedDirectives(listed: readonly string[]): void {
   if (!listed.length) return
-  throw new BadRequest(
+  throw refusedParameters(listed, 'takes one value, and was given a list',
     `${listed.join(', ')} ${listed.length > 1 ? 'take' : 'takes'} one value, and was given a list. ` +
     `Send the key once.`,
-    { directives: listed }
   )
 }
 
@@ -597,11 +632,25 @@ function refuseListedDirectives(listed: readonly string[]): void {
  */
 function refuseFlagValues(bag: Record<string, unknown>, invalid: readonly string[]): void {
   if (!invalid.length) return
-  throw new BadRequest(
+  throw refusedParameters(invalid, 'was given a value it does not take',
     `${invalid.map(k => `${k}=${String(bag[k])}`).join(', ')} is not a value ${invalid.length > 1 ? 'they take' : 'it takes'}. ` +
     `A flag is true, 1, false or 0 (or written bare, which is true); a count is decimal digits.`,
-    { directives: invalid }
   )
+}
+
+/**
+ * The one refusal of a query key by name (`FJS-D2537`): each key an `errors`
+ * entry, and what the caller needs to send a better one beside the list.
+ */
+export function refusedParameters(
+  names:   readonly string[],
+  each:    string,
+  message: string,
+  extra?:  FrameworkError['extra'],
+): FrameworkError {
+  const err = fieldError(names.map(parameter => ({ parameter, message: each })), message)
+  if (extra) err.extra = extra
+  return err
 }
 
 // `$wrap` is how the caller wants the answer shaped, so it is read where the
@@ -620,17 +669,17 @@ function refuseUnservableWindow(directives: QueryDirectives): void {
     if (value === undefined || value === null) continue
     const n = Number(value)
     if (Number.isFinite(n) && n < 0) {
-      throw new BadRequest(
+      throw refusedParameters([`$${name}`], 'must be zero or greater',
         `$${name} must be zero or greater (got ${n}).`,
-        { directives: [`$${name}`], value: n }
+        { value: n }
       )
     }
     // A count is whole. SQLite refuses `LIMIT 1.5` at prepare, so a fraction
     // otherwise surfaces as a 500 datatype mismatch.
     if (Number.isFinite(n) && !Number.isInteger(n)) {
-      throw new BadRequest(
+      throw refusedParameters([`$${name}`], 'must be a whole number',
         `$${name} must be a whole number (got ${n}).`,
-        { directives: [`$${name}`], value: n }
+        { value: n }
       )
     }
   }
@@ -671,17 +720,27 @@ export function jsonResponse(data: unknown, status = 200): Response {
 
 // `host` is for a failure before any service context exists (a bad query, a raw
 // route's throw), where the transport holds the app's mappers and no app.
-export function errorResponse(err: unknown, ctx?: ServiceContext, host?: ErrorMapperHost): Response {
-  const fe     = sanitizeError(toFrameworkError(err, host ?? ctx?.app), boundaryOptions(ctx))
-  const status = fe.code ?? 500
+export function errorResponse(err: unknown, ctx?: ServiceContext, host?: ErrorMapperHost, correlationId?: string): Response {
+  const fe     = problemOf(err, ctx, host, correlationId)
+  const status = fe.status
 
-  const text   = JSON.stringify(fe.toJSON())
-  // Fresh headers: JSON_HEADERS is shared by every answer.
+  const text    = JSON.stringify(bodyOf(fe, ctx))
   const wait    = retryAfterOf(fe)
-  const headers = status === 401 ? { ...JSON_HEADERS, 'www-authenticate': challengeOf(fe) }
-    : wait ? { ...JSON_HEADERS, 'retry-after': wait }
-    : JSON_HEADERS
+  const allow   = status === 405 ? allowOf(fe) : null
+  const headers = {
+    ...PROBLEM_HEADERS,
+    ...(status === 401 ? { 'www-authenticate': challengeOf(fe) } : {}),
+    ...(wait  ? { 'retry-after': wait } : {}),
+    ...(allow ? { allow } : {}),
+  }
   return own(new Response(text, { status, headers }), text)
+}
+
+const PROBLEM_HEADERS = { ...JSON_HEADERS, 'content-type': PROBLEM_MEDIA_TYPE }
+
+function allowOf(fe: FrameworkError): string | null {
+  const list = (fe as MethodNotAllowed).allow
+  return list?.length ? list.join(', ') : null
 }
 
 // Every limiter throws its wait as `data.retryAfter` in seconds; a client reads

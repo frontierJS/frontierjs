@@ -599,7 +599,7 @@ function answerOf(c) {
   try {
     return { split: canon({ query: s.query, directives: listForms(s.directives), flags: s.flags }) }
   } catch (e) {
-    if (e?.data?.directives) return { refuse: e.data.directives }
+    if (Array.isArray(e?.errors)) return { refuse: e.errors.map((issue) => issue.parameter) }
     throw e
   }
 }
@@ -636,7 +636,7 @@ for (const c of VECTORS.cases) {
       assert.ok(got.split, c.id + ': the kit has no window, so it reports nothing and passes the value on')
       return
     }
-    if (c.refuse) assert.deepEqual(got.refuse, c.refuse, c.why)
+    if (c.refuse) assert.deepEqual(got.refuse, c.refuse.errors.map((e) => e.parameter), c.why)
     else assert.deepEqual(got.split, expected(c.split), c.why)
   })
 }

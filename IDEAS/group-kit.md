@@ -260,9 +260,17 @@ outside the pilots arrive.
 
 - **Q1 — The public name.** The codename is grouppi (owner, 2026-11-15), so
   the repo, package and ports can be scaffolded now. The public name is still
-  open. The shortlist from the 2026-11-15 search: Corrally (corrally.app),
-  Hivvi (hivvi.app), Covykit (covykit.com), Bunchkin (bunchkin.app). Each one
-  still needs a USPTO search in classes 9 and 42 and an app-store check.
+  open. The shortlist is from the 2026-11-15 search; each one still needs a
+  USPTO search in classes 9 and 42 and an app-store check, and the paper
+  records no conflict for any of them yet.
+  - **A** — Corrally (corrally.app).
+  - **B** — Hivvi (hivvi.app).
+  - **C** — Covykit (covykit.com).
+  - **D** — Bunchkin (bunchkin.app).
+  - **Recommend C** — the paper records no conflict for any name, so nothing
+    separates them on that. Covykit is the only one whose recorded domain is a
+    .com. A lean, not a finding: the name is the owner's to pick, after the
+    USPTO and app-store checks. Confidence 1.
 - ~~**Q2 — Stripe account model.**~~ **Answered 2026-11-16 (`FJS-D2200`): C — controller properties / Accounts v2, set to behave like Standard.**
   - **A** — legacy Standard.
   - **B** — Express: Stripe-hosted onboarding, platform carries liability,

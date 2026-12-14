@@ -159,13 +159,17 @@ GET /api/leads?$limit=20&$offset=40&$orderBy=-createdAt` },
 
 → 400 Bad Request
 {
-  "name": "BadRequest",
-  "code": 400,
-  "data": {
-    "name":  "must be between 1 and 200 characters",
-    "email": "must be a valid email address",
-    "value": "must be >= 0"
-  }
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "name: must be between 1 and 200 characters, email: must be a valid email address, value: must be >= 0",
+  "kind": "invalid_request",
+  "retryable": false,
+  "errors": [
+    { "pointer": "/name",  "detail": "must be between 1 and 200 characters" },
+    { "pointer": "/email", "detail": "must be a valid email address" },
+    { "pointer": "/value", "detail": "must be >= 0" }
+  ]
 }` },
 
   { id:'auth', lang:'js', realm:'API', label:'Authorization', lines:[9,10],

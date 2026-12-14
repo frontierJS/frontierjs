@@ -67,7 +67,7 @@ export function createShop({ api }) {
       // The shop's own sentence. `carts` throws with a status and junction's
       // error boundary carries the message through, so "Only 2 of FJS-TEE-CLY-L
       // left" arrives intact and this widget renders it without a code table.
-      const err = new Error(data?.message ?? `The shop answered ${res.status}`)
+      const err = new Error(data?.detail ?? `The shop answered ${res.status}`)
       err.status = res.status
       throw err
     }

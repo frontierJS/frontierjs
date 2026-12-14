@@ -230,7 +230,7 @@ describe('an OAuth refusal on the URL', () => {
     // 401, `clear()` runs, and the box closes before the page renders it.
     atUrl('https://shop.test/sign-in?oauth_error=code_required&oauth_expires=2030-01-01T00%3A00%3A00.000Z')
     const s = await freshSession()
-    const client = fakeClient({ cookieAuth: true, fail: Object.assign(new Error('Unauthorized'), { code: 401 }) })
+    const client = fakeClient({ cookieAuth: true, fail: Object.assign(new Error('Unauthorized'), { status: 401 }) })
 
     s.initSession(client)
     await s.ready
@@ -300,7 +300,7 @@ describe('the boot restore', () => {
 
   test('a token the server no longer honors leaves no session, and ready still resolves', async () => {
     const s = await freshSession()
-    const client = fakeClient({ token: 'stale', fail: Object.assign(new Error('Unauthorized'), { code: 401 }) })
+    const client = fakeClient({ token: 'stale', fail: Object.assign(new Error('Unauthorized'), { status: 401 }) })
 
     s.initSession(client)
     await s.ready
@@ -340,7 +340,7 @@ describe('the boot restore', () => {
         await first.ready
 
         const s = await freshSession()
-        const client = fakeClient({ token: 't', fail: Object.assign(new Error('Bad Gateway'), { code }) })
+        const client = fakeClient({ token: 't', fail: Object.assign(new Error('Bad Gateway'), { status: code }) })
         s.initSession(client)
         await s.ready
 
@@ -367,7 +367,7 @@ describe('the boot restore', () => {
       await first.ready
 
       const s = await freshSession()
-      s.initSession(fakeClient({ token: 't', fail: Object.assign(new Error('Forbidden'), { code: 403 }) }))
+      s.initSession(fakeClient({ token: 't', fail: Object.assign(new Error('Forbidden'), { status: 403 }) }))
       await s.ready
 
       expect(s.session.user).toBeNull()
@@ -395,7 +395,7 @@ describe('signing in', () => {
 
   test('a refusal lands on session.error AND throws', async () => {
     const s = await freshSession()
-    const client = fakeClient({ fail: Object.assign(new Error('Invalid credentials'), { code: 401 }) })
+    const client = fakeClient({ fail: Object.assign(new Error('Invalid credentials'), { status: 401 }) })
     s.initSession(client)
     await s.ready
 
@@ -466,7 +466,7 @@ describe('signing in with a second factor', () => {
     const s = await freshSession()
     const client = fakeClient({
       challenge: 'token',
-      codeFail:  Object.assign(new Error('Invalid code'), { code: 401, data: { retryable: true } }),
+      codeFail:  Object.assign(new Error('Invalid code'), { status: 401, retryable: true }),
     })
     client.auth._c = client
     s.initSession(client)
@@ -481,7 +481,7 @@ describe('signing in with a second factor', () => {
     const spent = await freshSession()
     const c2 = fakeClient({
       challenge: 'token',
-      codeFail:  Object.assign(new Error('Invalid code'), { code: 401, data: { retryable: false } }),
+      codeFail:  Object.assign(new Error('Invalid code'), { status: 401, retryable: false }),
     })
     c2.auth._c = c2
     spent.initSession(c2)

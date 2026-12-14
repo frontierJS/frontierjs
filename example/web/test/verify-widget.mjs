@@ -185,7 +185,7 @@ check('a SKU the merchant typed in lower case still finds the product',
 
 const missing = await post('productVariants', 'embed', null, { sku: 'NO-SUCH-SKU' })
 check('a SKU the shop never issued is a 404 in the shop\'s words',
-      [missing.status, (await missing.json()).message], [404, 'No product with SKU NO-SUCH-SKU'])
+      [missing.status, (await missing.json()).detail], [404, 'No product with SKU NO-SUCH-SKU'])
 
 // ─── CORS, which nothing else here needs ───────────────────────────────────
 //

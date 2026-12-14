@@ -24,7 +24,7 @@ import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { lackey, stateOf } from '../src/index.ts'
 import { startTurn } from '../src/loop.ts'
-import { mcpTools } from '../src/tools.ts'
+import { errorText, mcpTools } from '../src/tools.ts'
 
 const FRAGMENT = readFileSync(join(import.meta.dir, '../db/lackey.lite'), 'utf8')
 const APP_MODELS = `
@@ -292,5 +292,18 @@ describe('tools through app.mcp.answer, as the person', () => {
 
   test('12. a narrow that is no function refuses the plugin', () => {
     expect(() => lackey({ db, narrow: ['notes_find'] as never })).toThrow(/narrow is a function/)
+  })
+})
+
+describe('errorText', () => {
+  const refused = (errors: unknown) => ({ isError: true, content: [{ type: 'text', text: 'Bad Request' }], structuredContent: { status: 400, errors } })
+
+  test('names each place the refusal pointed at, a pointer as its dotted path', () => {
+    const text = errorText(refused([
+      { pointer: '/lines/0/qty', detail: 'Must be positive' },
+      { pointer: '', detail: 'An order needs a line' },
+      { parameter: 'limit', detail: 'Not a number' },
+    ]))
+    expect(text).toBe('Bad Request lines.0.qty: Must be positive; An order needs a line; limit: Not a number')
   })
 })

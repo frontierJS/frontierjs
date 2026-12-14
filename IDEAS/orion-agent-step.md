@@ -68,7 +68,7 @@ Zapier's [AI by Zapier](https://zapier.com/blog/zapier-agents-is-now-ai-by-zapie
     `ai` stays the one-shot. n8n ships AI Agent and Basic LLM Chain as separate
     nodes, with iterations only on the agent. Zapier went the other way and folded
     agents into one AI step, which is the reopen path. Confidence 2.
-- **Q2 — Where the tool list comes from.** mcp's derived list, Orion's
+- ~~**Q2 — Where the tool list comes from.**~~ **Answered 2026-12-14 (`FJS-D2547`): C — both, narrowing: the step declares its tools, checked at compile time against the catalog as `service.call` is, and at run time the list offered is that set intersected with mcp's for the principal. Cost: two sets to intersect, both already built.** mcp's derived list, Orion's
   `service.call` catalog, or one list both read. Two lists would be two answers
   to *what may this principal call*.
   - **A** — mcp's derived list, through a new port the host fills from mcp's
@@ -86,7 +86,7 @@ Zapier's [AI by Zapier](https://zapier.com/blog/zapier-agents-is-now-ai-by-zapie
     has, and the step only narrows. Zapier and n8n both have the author pick each
     tool. Reopen B alone if the mcp dependency is too heavy for a first build.
     Confidence 2.
-- **Q3 — Standing.** The flow's owner, as every other node runs, or a narrowed
+- ~~**Q3 — Standing.**~~ **Answered 2026-12-14 (`FJS-D2542`): A — the flow's owner, through `app.runAs` as every node runs, narrowed only by Q2's declared tools. Cost: a prompt injected through a tool result reaches whatever those tools reach at the owner's level.** The flow's owner, as every other node runs, or a narrowed
   principal the step declares (`narrow` only removes).
   - **A** — the flow's owner, through `app.runAs` as every node runs, narrowed only
     by Q2's declared tools. Cost: a prompt injected through a tool result reaches

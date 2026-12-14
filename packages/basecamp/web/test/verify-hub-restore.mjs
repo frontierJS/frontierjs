@@ -324,7 +324,7 @@ try {
   const discarded = await call(`/hubBackups/${older?.id}`, { serviceMethod: 'discard', body: {} })
   const stillThere = (await fetch(`${S3}/${LOCKED}?versions=&prefix=${encodeURIComponent(older?.location ?? '')}`).then(r => r.text()))
   check('a fresh archive\'s delete comes back kept as locked, its row and its version both still there',
-    discarded.status === 409 && /kept: locked:/.test(discarded.body?.message ?? '')
+    discarded.status === 409 && /kept: locked:/.test(discarded.body?.detail ?? '')
       && (await call(`/hubBackups/${older?.id}`)).body?.id === older?.id
       && stillThere.includes(`<Key>${older?.location}</Key>`) && !stillThere.includes('<DeleteMarker>'),
     JSON.stringify({ discarded, stillThere: stillThere.slice(0, 600) }))

@@ -175,7 +175,7 @@ export async function sierraFetch(input, init = {}) {
 export async function* readEvents(response) {
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    const err = new Error(body?.message ?? `[Sierra] readEvents: the stream answered ${response.status}`)
+    const err = new Error(body?.detail ?? `[Sierra] readEvents: the stream answered ${response.status}`)
     err.status = response.status
     err.body = body
     throw err

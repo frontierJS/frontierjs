@@ -70,7 +70,7 @@ test('the socket is refused with a 405', async () => {
 
 test('an agent tool call is refused, since mcp is not internal (FJS-D609)', async () => {
   await expect(app.service('repositories').call('pushed', 3, {}, { transport: 'mcp' }))
-    .rejects.toMatchObject({ code: 405 })
+    .rejects.toMatchObject({ status: 405 })
 })
 
 test('the manifest and OpenAPI do not advertise it, and describe() names the declaration', async () => {

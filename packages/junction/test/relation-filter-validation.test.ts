@@ -94,34 +94,34 @@ describe('a filter through a relation is graded', () => {
 
   test('the message names the PATH and the model that owns the columns', async () => {
     const { body } = await get('customer[is][nope]=1')
-    expect(body.message).toContain('customer.is.nope')
+    expect(body.detail).toContain('customer.is.nope')
     // `allowed` is Customer's columns, so the sentence must say Customer.
-    expect(body.message).toContain('Customer')
-    expect(body.message).toContain('tier')
+    expect(body.detail).toContain('Customer')
+    expect(body.detail).toContain('tier')
     // The suggestion still works at depth.
-    expect(body.message).toContain('name')
+    expect(body.detail).toContain('name')
   })
 
   test('a bad relation OPERATOR is 400 too — the compiler threw a bare Error', async () => {
     const { status, body } = await get('customer[nope][id]=1')
     expect(status).toBe(400)
-    expect(body.message).toContain('customer.nope')
+    expect(body.detail).toContain('customer.nope')
     // It lists the operators, which is the answer, not Customer's columns.
     for (const mode of ['is', 'isNot', 'some', 'every', 'none'])
-      expect(body.message).toContain(mode)
+      expect(body.detail).toContain(mode)
   })
 
   test('every bad key in one request, not one per round trip', async () => {
     const { body } = await get('customer[is][nope]=1&customer[is][alsoNope]=2')
-    expect(body.message).toContain('nope')
-    expect(body.message).toContain('alsoNope')
+    expect(body.detail).toContain('nope')
+    expect(body.detail).toContain('alsoNope')
   })
 
   test('a top-level typo is unchanged — the fix did not move the existing case', async () => {
     const { status, body } = await get('nope=1')
     expect(status).toBe(400)
-    expect(body.message).toContain('nope')
-    expect(body.message).toContain('reference')
+    expect(body.detail).toContain('nope')
+    expect(body.detail).toContain('reference')
   })
 
   test('$populate naming nothing is 400 too', async () => {
@@ -130,8 +130,8 @@ describe('a filter through a relation is graded', () => {
     // name the caller supplied.
     const { status, body } = await get('$populate=nope')
     expect(status).toBe(400)
-    expect(body.message).toContain('nope')
-    expect(body.message).toContain('customer')   // …and says what IS a relation
+    expect(body.detail).toContain('nope')
+    expect(body.detail).toContain('customer')   // …and says what IS a relation
 
     // The pair: a real one still populates.
     const ok = await get('$populate=customer')
