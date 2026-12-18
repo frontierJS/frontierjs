@@ -25,6 +25,15 @@ export interface StripeFailure {
   type?:     string
   /** How long the vendor asked us to wait, where it said. */
   retryAfterMs?: number
+  /**
+   * True when the card needs its owner present — `authentication_required`.
+   * The kind stays `declined`, so a caller that treats `declined` as the
+   * customer's problem still stops; one that bills off-session reads this to
+   * send the customer back instead of marking the card bad.
+   */
+  requiresAction?: true
+  /** The intent a failed confirm left behind, where Stripe named it; read it back for its `last_payment_error`. */
+  paymentIntentId?: string
 }
 
 export function translate(error: ConduitError): StripeFailure {
@@ -52,5 +61,7 @@ export function translate(error: ConduitError): StripeFailure {
     ...(e.code         ? { code: e.code } : {}),
     ...(e.decline_code ? { code: e.decline_code } : {}),
     ...(e.type         ? { type: e.type } : {}),
+    ...((e.code === 'authentication_required' || e.decline_code === 'authentication_required') ? { requiresAction: true as const } : {}),
+    ...(e.payment_intent?.id ? { paymentIntentId: e.payment_intent.id } : {}),
   }
 }

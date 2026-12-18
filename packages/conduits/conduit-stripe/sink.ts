@@ -60,9 +60,22 @@
 // on the account the charge was made on. The fees are the sink's: a card 2.9%
 // + 30, a bank debit 0.8% capped at 500.
 //
-// It does NOT pretend to be Stripe's semantics: no card tokens, no 3DS, no
-// payouts, no refund's own balance transaction. A reserved amount of 4242 is
-// the decline.
+// Card on file: customers, SetupIntents and saved cards. `/_sink/setup/<seti>/confirm`
+// stands in for the browser collecting the card (`?last4=`, default 4242): the
+// SetupIntent succeeds, the card attaches to its customer and
+// `setup_intent.succeeded` is sent. The last four is the test card, as at Stripe:
+// `0341` attaches and then DECLINES every charge (`card_declined`), `3155`
+// needs its owner (`authentication_required` off-session, `requires_action`
+// on-session). A `POST /v1/payment_intents` carrying `customer`, `payment_method`
+// and `confirm=true` charges that card; a decline or an authentication
+// answers 402 `card_error` carrying the intent it left, under the key as
+// any answer is. `expand` inlines `latest_charge` and `payment_method` on an
+// intent and `payment_method` on a SetupIntent. Detaching twice is
+// `payment_method_unexpected_state`.
+//
+// It does NOT pretend to be Stripe's semantics: no card tokens, no real 3DS
+// flow, no payouts, no refund's own balance transaction. A reserved amount of
+// 4242 is the decline.
 
 import { createHmac } from 'node:crypto'
 
@@ -88,6 +101,8 @@ interface Intent {
   account: string | null; latest_charge?: string | null
   capture_method: 'automatic' | 'manual'; amount_capturable: number; amount_received: number
   canceled_at?: number | null; cancellation_reason?: string | null
+  customer?: string | null; payment_method?: string | null
+  last_payment_error?: { type: string; code: string; decline_code: string; message: string } | null
 }
 
 const CANCELABLE = ['requires_payment_method', 'requires_capture', 'requires_confirmation', 'requires_action', 'processing']
@@ -141,6 +156,9 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
   const events: { id: string; type: string; status: number | null }[] = []
   const armed = { failNext: false, lost: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }
   const hanging: Array<() => void> = []
+  const customers = new Map<string, Record<string, any>>()
+  const setups    = new Map<string, Record<string, any>>()
+  const methods   = new Map<string, Record<string, any>>()
 
   async function deliver(type: string, data: unknown, account: string | null = null) {
     const evt = { id: id('evt'), type, status: null as number | null, account }
@@ -160,10 +178,11 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
   }
 
   // An authorized charge has no balance transaction yet: money enters the balance at capture, and only what was captured.
-  function charge(intent: Intent, method: string) {
+  function charge(intent: Intent, method: string, card?: Record<string, any>) {
     const held = intent.capture_method === 'manual'
     const ch: Record<string, any> = { id: id('ch'), object: 'charge', amount: intent.amount, amount_refunded: 0, currency: intent.currency, payment_intent: intent.id, refunded: false,
-      captured: !held, amount_captured: held ? 0 : intent.amount, disputed: false, balance_transaction: null, metadata: intent.metadata, _method: method }
+      captured: !held, amount_captured: held ? 0 : intent.amount, disputed: false, balance_transaction: null, metadata: intent.metadata, _method: method,
+      ...(card ? { payment_method_details: { type: 'card', card } } : {}) }
     charges.set(intent.id, ch)
     intent.latest_charge = ch.id
     if (held) Object.assign(intent, { status: 'requires_capture', amount_capturable: intent.amount })
@@ -184,6 +203,16 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
   const shownCharge = (ch: Record<string, any>) => { const { _method, ...shown } = ch; return shown }
   const newIntent = (fields: Pick<Intent, 'amount' | 'currency' | 'status' | 'metadata' | 'account'> & { capture_method?: 'automatic' | 'manual' }): Intent =>
     ({ id: id('pi'), object: 'payment_intent', client_secret: id('pi') + '_secret', refunded: 0, capture_method: 'automatic', amount_capturable: 0, amount_received: 0, ...fields })
+
+  // `expand[0]=latest_charge` arrives in a POST's form or a GET's query.
+  const expandOf = (f: Record<string, any>): string[] => Object.values(f.expand ?? {}) as string[]
+  const shownIntent = (intent: Intent, expand: string[]) => ({ ...intent,
+    ...(expand.includes('latest_charge') && intent.latest_charge ? { latest_charge: shownCharge(charges.get(intent.id)!) } : {}),
+    ...(expand.includes('payment_method') && intent.payment_method ? { payment_method: methods.get(intent.payment_method) } : {}) })
+  const notFound = (what: string, wanted: string) => stripeError('invalid_request_error', `No such ${what}: '${wanted}'`, 404, { code: 'resource_missing' })
+  // A customer, a card or a setup belongs to the account it was made on.
+  const mine = <T extends Record<string, any>>(o: T | undefined, acting: string | null): T | undefined => o && (o._account ?? null) === acting ? o : undefined
+  const shown = (o: Record<string, any>) => { const { _account, _last4, ...rest } = o; return rest }
 
   // A paid charge's dispute: Stripe withdraws the disputed amount the moment it opens, and returns it only on a win.
   async function disputeStep(path: string, url: URL): Promise<Response | null> {
@@ -268,6 +297,20 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
         return json(shown)
       }
 
+      const setting = path.match(/^\/_sink\/setup\/([^/]+)\/confirm$/)
+      if (setting) {
+        const si = setups.get(setting[1])
+        if (!si) return json({ error: 'no such setup intent' }, 404)
+        if (si.status !== 'requires_payment_method') return json({ error: `the setup intent is already ${si.status}` }, 409)
+        const last4 = url.searchParams.get('last4') ?? '4242'
+        const m = { id: id('pm'), object: 'payment_method', type: 'card', customer: si.customer, created: Math.floor(Date.now() / 1000), metadata: {},
+          card: { brand: 'visa', last4, exp_month: 12, exp_year: new Date().getFullYear() + 3, funding: 'credit', country: 'US' }, _account: si._account, _last4: last4 }
+        methods.set(m.id, m)
+        Object.assign(si, { status: 'succeeded', payment_method: m.id })
+        await deliver('setup_intent.succeeded', shown(si), si._account)
+        return json(shown(si))
+      }
+
       const text = req.method === 'POST' ? await req.text() : ''
       seen.push({ method: req.method, path, headers: Object.fromEntries(req.headers), body: text, at: Date.now() })
 
@@ -304,9 +347,35 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
         if (!Number.isInteger(amount) || amount <= 0) answer = stripeError('invalid_request_error', 'Invalid integer: amount', 400, { code: 'parameter_invalid_integer' })
         else if (amount === 4242) answer = stripeError('card_error', 'Your card was declined.', 402, { code: 'card_declined', decline_code: 'generic_decline' })
         else {
-          const intent = newIntent({ amount, currency: String(form.currency ?? 'usd'), status: 'requires_payment_method', metadata: (form.metadata ?? {}) as Record<string, string>, account: acting, capture_method: form.capture_method === 'manual' ? 'manual' : 'automatic' })
-          intents.set(intent.id, intent)
-          answer = remember(200, intent)
+          const customer = form.customer === undefined ? undefined : mine(customers.get(String(form.customer)), acting)
+          const pm = form.payment_method === undefined ? undefined : mine(methods.get(String(form.payment_method)), acting)
+          if (form.customer !== undefined && !customer) answer = notFound('customer', String(form.customer))
+          else if (form.payment_method !== undefined && (!pm || !customer || pm.customer !== customer.id))
+            answer = stripeError('invalid_request_error', pm ? `The provided PaymentMethod was not attached to the customer '${form.customer}'.` : `No such PaymentMethod: '${form.payment_method}'`, 400, { code: 'resource_missing' })
+          else {
+            const intent = newIntent({ amount, currency: String(form.currency ?? 'usd'), status: 'requires_payment_method', metadata: (form.metadata ?? {}) as Record<string, string>, account: acting, capture_method: form.capture_method === 'manual' ? 'manual' : 'automatic' })
+            if (customer) intent.customer = customer.id
+            intents.set(intent.id, intent)
+            const expand = expandOf(form)
+            if (form.confirm !== 'true' || !pm) { if (pm) intent.payment_method = pm.id; answer = remember(200, shownIntent(intent, expand)) }
+            else if (pm._last4 === '3155' && form.off_session !== 'true') {
+              Object.assign(intent, { status: 'requires_action', payment_method: pm.id })
+              answer = remember(200, shownIntent(intent, expand))
+            } else if (pm._last4 === '0341' || pm._last4 === '3155') {
+              // The confirm fails but the intent stays, and the 402 carries it: Stripe names the attempt a decline left behind.
+              const needs = pm._last4 === '3155'
+              intent.last_payment_error = needs
+                ? { type: 'card_error', code: 'authentication_required', decline_code: 'authentication_required', message: 'This payment required an authentication step.' }
+                : { type: 'card_error', code: 'card_declined', decline_code: 'generic_decline', message: 'Your card was declined.' }
+              answer = remember(402, { error: { ...intent.last_payment_error, payment_intent: shownIntent(intent, []) } })
+            } else {
+              intent.payment_method = pm.id
+              const ch = charge(intent, 'card', pm.card)
+              await deliver(intent.status === 'requires_capture' ? 'payment_intent.amount_capturable_updated' : 'payment_intent.succeeded', intent, intent.account)
+              await deliver('charge.succeeded', ch, intent.account)
+              answer = remember(200, shownIntent(intent, expand))
+            }
+          }
         }
       }
 
@@ -359,7 +428,7 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
       if (oneIntent && req.method === 'GET') {
         // A direct charge's intent lives on the connected account: asked for from anywhere else it does not exist.
         const intent = intents.get(oneIntent[1])
-        answer = intent && intent.account === acting ? json(intent) : stripeError('invalid_request_error', `No such payment_intent: '${oneIntent[1]}'`, 404, { code: 'resource_missing' })
+        answer = intent && intent.account === acting ? json(shownIntent(intent, expandOf(parseForm(url.search.slice(1))))) : stripeError('invalid_request_error', `No such payment_intent: '${oneIntent[1]}'`, 404, { code: 'resource_missing' })
       }
 
       if (path === '/v1/refunds' && req.method === 'POST') {
@@ -435,6 +504,78 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
           sessions.set(cs.id, cs)
           const { _account: _a, _piMetadata: _m, _captureMethod: _c, ...shown } = cs
           answer = remember(200, shown)
+        }
+      }
+
+      if (path === '/v1/customers' && req.method === 'POST') {
+        const f = form as Record<string, any>
+        const c = { id: id('cus'), object: 'customer', name: f.name ?? null, email: f.email ?? null, metadata: f.metadata ?? {}, invoice_settings: { default_payment_method: null }, created: Math.floor(Date.now() / 1000), _account: acting }
+        customers.set(c.id, c)
+        answer = remember(200, shown(c))
+      }
+
+      const oneCustomer = path.match(/^\/v1\/customers\/([^/]+)$/)
+      if (oneCustomer) {
+        const c = mine(customers.get(oneCustomer[1]), acting)
+        if (!c) answer = notFound('customer', oneCustomer[1])
+        else if (req.method === 'GET') answer = json(shown(c))
+        else if (req.method === 'POST') {
+          const f = form as Record<string, any>
+          const dpm = f.invoice_settings?.default_payment_method
+          if (dpm && methods.get(dpm)?.customer !== c.id) answer = stripeError('invalid_request_error', `The customer does not have a payment method with the ID ${dpm}. The payment method must be attached to the customer.`, 400, { code: 'resource_missing' })
+          else {
+            for (const k of ['name', 'email']) if (k in f) c[k] = f[k] === '' ? null : f[k]
+            // An empty value deletes a metadata key, as at Stripe.
+            for (const [k, v] of Object.entries((f.metadata ?? {}) as Record<string, string>)) { if (v === '') delete c.metadata[k]; else c.metadata[k] = v }
+            if (f.invoice_settings && 'default_payment_method' in f.invoice_settings) c.invoice_settings = { default_payment_method: dpm || null }
+            answer = remember(200, shown(c))
+          }
+        }
+      }
+
+      if (path === '/v1/setup_intents' && req.method === 'POST') {
+        const f = form as Record<string, any>
+        const c = f.customer === undefined ? undefined : mine(customers.get(String(f.customer)), acting)
+        if (f.customer !== undefined && !c) answer = notFound('customer', String(f.customer))
+        else {
+          const si = { id: id('seti'), object: 'setup_intent', status: 'requires_payment_method', client_secret: id('seti') + '_secret', customer: c?.id ?? null, usage: f.usage ?? 'off_session',
+            payment_method: null, metadata: f.metadata ?? {}, payment_method_types: Object.values(f.payment_method_types ?? { 0: 'card' }), _account: acting }
+          setups.set(si.id, si)
+          answer = remember(200, shown(si))
+        }
+      }
+
+      const oneSetup = path.match(/^\/v1\/setup_intents\/([^/]+)$/)
+      if (oneSetup && req.method === 'GET') {
+        const si = mine(setups.get(oneSetup[1]), acting)
+        const expand = expandOf(parseForm(url.search.slice(1)))
+        answer = si ? json({ ...shown(si), ...(expand.includes('payment_method') && si.payment_method ? { payment_method: shown(methods.get(si.payment_method)!) } : {}) }) : notFound('setup_intent', oneSetup[1])
+      }
+
+      if (path === '/v1/payment_methods' && req.method === 'GET') {
+        const q = parseForm(url.search.slice(1)) as Record<string, string>
+        if (!q.type) answer = stripeError('invalid_request_error', 'Missing required param: type.', 400, { code: 'parameter_missing' })
+        else if (!mine(customers.get(String(q.customer ?? '')), acting)) answer = notFound('customer', String(q.customer))
+        else {
+          const all = [...methods.values()].filter(m => m.customer === q.customer && m.type === q.type).reverse()
+          const limit = Number(q.limit ?? 10)
+          answer = json({ object: 'list', url: '/v1/payment_methods', data: all.slice(0, limit).map(shown), has_more: all.length > limit })
+        }
+      }
+
+      const onePm = path.match(/^\/v1\/payment_methods\/([^/]+)(\/detach)?$/)
+      if (onePm) {
+        const m = mine(methods.get(onePm[1]), acting)
+        if (!m) answer = notFound('PaymentMethod', onePm[1])
+        else if (!onePm[2] && req.method === 'GET') answer = json(shown(m))
+        else if (onePm[2] && req.method === 'POST') {
+          if (!m.customer) answer = stripeError('invalid_request_error', 'The payment method you provided is not attached to a customer so detachment is impossible.', 400, { code: 'payment_method_unexpected_state' })
+          else {
+            m.customer = null
+            for (const c of customers.values()) if (c.invoice_settings.default_payment_method === m.id) c.invoice_settings = { default_payment_method: null }
+            await deliver('payment_method.detached', shown(m), m._account)
+            answer = remember(200, shown(m))
+          }
         }
       }
 

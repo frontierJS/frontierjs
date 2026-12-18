@@ -13,6 +13,7 @@ import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
 import { startStripeSink, parseForm } from '../sink.ts'
 import { stripeTarget, bindSend, createPaymentIntent, createRefund, verifyStripeSignature, stripeDialect, stripeObject, tax,
   createConnectedAccount, createAccountLink, retrieveAccountStatus, accountStatus, createCheckoutSession, retrieveBalanceTransaction, retrievePaymentIntent, capturePaymentIntent, cancelPaymentIntent,
+  createCustomer, retrieveCustomer, updateCustomer, createSetupIntent, retrieveSetupIntent, retrievePaymentMethod, listPaymentMethods, detachPaymentMethod, chargeOffSession, cardOf, chargeCardOf, idOf,
   type StripeAccountStatus, type StripeCharge, type StripeDispute } from '../src/index.ts'
 
 const { got, t } = results()
@@ -407,6 +408,132 @@ try {
   await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 1 } })
   const taxT0 = Date.now(); const rl = await tax.createCalculation(send, { currency: 'USD', lineItems: lines, customer: us })
   t('tax.rateLimited.calculationReplayedAfterWait', { ok: !rl.error, waited: Date.now() - taxT0 >= 1000, attempts: (await taxSeen()).requests.length })
+
+  // ── Card on file: customer, SetupIntent, saved card, off-session charge ─
+  {
+  await ctl.reset()
+  const wireOf = async (path: string) => (await seenNow()).requests.filter(r => r.path === path)
+  const decoded = (r: { body: string }) => decodeURIComponent(r.body.replace(/\+/g, ' '))
+  const cust = await createCustomer(send, { name: 'Pat Lee', email: 'pat@home.test', metadata: { clientId: '7', note: 'gate code' }, key: 'client:7:customer' })
+  const custAgain = await createCustomer(send, { name: 'Pat Lee', email: 'pat@home.test', metadata: { clientId: '7', note: 'gate code' }, key: 'client:7:customer' })
+  const custConflict = await createCustomer(send, { name: 'Someone Else', key: 'client:7:customer' })
+  const cusId = cust.customer!.id
+  const custWire = (await wireOf('/v1/customers'))[0]
+  const custUpdated = await updateCustomer(send, { id: cusId, name: 'Patricia Lee', metadata: { note: null as never, tier: 'gold' } })
+  const custRead = await retrieveCustomer(send, { id: cusId })
+  const custMissing = await retrieveCustomer(send, { id: 'cus_nosuch' })
+  const custKeyless = await createCustomer(send, { name: 'x', key: '' }).then(() => false, e => /idempotency key/.test(e.message))
+  const custBadId = await retrieveCustomer(send, { id: '../accounts/acct_x' }).then(() => false, e => e instanceof TypeError)
+  t('card.customer.createsReadsUpdates', { created: [cust.customer?.object, cust.customer?.name, cust.customer?.email, cust.customer?.metadata], sameOnReplay: custAgain.customer?.id === cusId,
+    conflict: custConflict.error?.kind, wire: [custWire.body.includes('metadata%5BclientId%5D=7'), custWire.headers['idempotency-key']],
+    updated: [custUpdated.customer?.name, custUpdated.customer?.metadata], read: custRead.customer?.name, missing: [custMissing.error?.kind, custMissing.error?.code], keylessThrows: custKeyless, badIdThrows: custBadId })
+
+  const setup = await createSetupIntent(send, { customerId: cusId, metadata: { clientId: '7' } })
+  const setupWire = (await wireOf('/v1/setup_intents'))[0]
+  const setupBefore = await retrieveSetupIntent(send, { id: setup.setupIntent!.id })
+  const earlyList = await listPaymentMethods(send, { customerId: cusId })
+  const confirmed = await sinkPost(`/_sink/setup/${setup.setupIntent!.id}/confirm`)
+  const confirmedTwice = await sinkPost(`/_sink/setup/${setup.setupIntent!.id}/confirm`)
+  const setupPlain = await retrieveSetupIntent(send, { id: setup.setupIntent!.id })
+  const setupFull = await retrieveSetupIntent(send, { id: setup.setupIntent!.id, expand: ['payment_method'] })
+  const pmId = idOf(setupPlain.setupIntent!.payment_method)!
+  const pmRead = await retrievePaymentMethod(send, { id: pmId })
+  const wireExpand = (await wireOf(`/v1/setup_intents/${setup.setupIntent!.id}`)).length
+  t('card.setup.savesTheCardForOffSession', { wire: [decoded(setupWire).includes('usage=off_session'), decoded(setupWire).includes('customer=' + cusId), decoded(setupWire).includes('payment_method_types[0]=card')],
+    before: [setupBefore.setupIntent?.status, setupBefore.setupIntent?.payment_method, !!setup.setupIntent?.client_secret], noCardsYet: earlyList.paymentMethods?.length,
+    confirmed: [confirmed.status, confirmedTwice.status], told: received.some(r => r.startsWith('setup_intent.succeeded:')),
+    plain: [setupPlain.setupIntent?.status, typeof setupPlain.setupIntent?.payment_method, cardOf(setupPlain.setupIntent?.payment_method)],
+    expanded: [typeof setupFull.setupIntent?.payment_method, { ...cardOf(setupFull.setupIntent?.payment_method), expYear: cardOf(setupFull.setupIntent?.payment_method)!.expYear > new Date().getFullYear() }], pm: [pmRead.paymentMethod?.type, pmRead.paymentMethod?.customer === cusId], reads: wireExpand })
+
+  const strayCard = await sinkPost(`/_sink/setup/${(await createSetupIntent(send, { customerId: cusId })).setupIntent!.id}/confirm?last4=0341`)
+  const declinePm = String(strayCard.body.payment_method)
+  const authSetup = await sinkPost(`/_sink/setup/${(await createSetupIntent(send, { customerId: cusId })).setupIntent!.id}/confirm?last4=3155`)
+  const authPm = String(authSetup.body.payment_method)
+  const listed = await listPaymentMethods(send, { customerId: cusId })
+  const listedOne = await listPaymentMethods(send, { customerId: cusId, limit: 1 })
+  const noCustomer = await listPaymentMethods(send, { customerId: 'cus_nosuch' })
+  const badLimit = await listPaymentMethods(send, { customerId: cusId, limit: 0 }).then(() => false, e => e instanceof TypeError)
+  const defaulted = await updateCustomer(send, { id: cusId, defaultPaymentMethod: pmId })
+  const strange = await createCustomer(send, { name: 'Other', key: 'client:8:customer' })
+  const foreign = await updateCustomer(send, { id: strange.customer!.id, defaultPaymentMethod: pmId })
+  const cleared = await updateCustomer(send, { id: cusId, defaultPaymentMethod: null })
+  t('card.list.defaultCardAndItsRefusals', { listed: listed.paymentMethods?.map(m => cardOf(m)?.last4), hasMore: [listed.hasMore, listedOne.hasMore, listedOne.paymentMethods?.length],
+    noCustomer: [noCustomer.error?.kind, noCustomer.error?.code], badLimitThrows: badLimit, default: defaulted.customer?.invoice_settings?.default_payment_method === pmId,
+    foreignCardRefused: [foreign.error?.kind, foreign.error?.code], cleared: cleared.customer?.invoice_settings?.default_payment_method })
+
+  // The charge: succeeds, and the same key answers the same intent.
+  const intentsBefore = (await seenNow()).intents.length
+  const charged = await chargeOffSession(send, { customerId: cusId, paymentMethodId: pmId, amountMinor: 8500, currency: 'USD', reference: 'INV-7', metadata: { clientId: '7' }, expand: ['latest_charge'], key: 'INV-7:charge' })
+  const chargedAgain = await chargeOffSession(send, { customerId: cusId, paymentMethodId: pmId, amountMinor: 8500, currency: 'USD', reference: 'INV-7', metadata: { clientId: '7' }, expand: ['latest_charge'], key: 'INV-7:charge' })
+  const chargeWire = (await wireOf('/v1/payment_intents')).filter(r => r.headers['idempotency-key'] === 'INV-7:charge')[0]
+  const chargeConflict = await chargeOffSession(send, { customerId: cusId, paymentMethodId: pmId, amountMinor: 8600, currency: 'usd', reference: 'INV-7', key: 'INV-7:charge' })
+  const chargedRead = await retrievePaymentIntent(send, { id: charged.intent!.id, expand: ['latest_charge'] })
+  const chargedPlain = await retrievePaymentIntent(send, { id: charged.intent!.id })
+  t('card.charge.offSessionSucceedsAndReplays', { wire: ['off_session=true', 'confirm=true', 'customer=' + cusId, 'payment_method=' + pmId, 'currency=usd', 'metadata[order_reference]=INV-7', 'expand[0]=latest_charge'].map(f => decoded(chargeWire).includes(f)),
+    intent: [charged.intent?.status, charged.intent?.amount, charged.intent?.customer === cusId, charged.intent?.payment_method === pmId], card: { ...chargeCardOf(charged.intent!), expYear: chargeCardOf(charged.intent!)!.expYear > new Date().getFullYear() },
+    sameOnReplay: chargedAgain.intent?.id === charged.intent?.id, oneIntent: (await seenNow()).intents.length - intentsBefore, conflict: [chargeConflict.error?.kind],
+    readExpanded: chargeCardOf(chargedRead.intent!)?.last4, readPlain: [typeof chargedPlain.intent?.latest_charge, chargeCardOf(chargedPlain.intent!)] })
+
+  // A decline and an authentication are answers, surfaced by translate(), and a replay gets the first one.
+  const declinedCharge = await chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 5000, currency: 'usd', reference: 'INV-8', key: 'INV-8:charge' })
+  const declinedAgain = await chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 5000, currency: 'usd', reference: 'INV-8', key: 'INV-8:charge' })
+  const declinedIntents = (await seenNow()).intents.filter(i => i.id === declinedCharge.error?.paymentIntentId)
+  const declinedRead = await retrievePaymentIntent(send, { id: declinedCharge.error!.paymentIntentId! })
+  const declinedFresh = await chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 5000, currency: 'usd', reference: 'INV-8', key: 'INV-8:charge:2' })
+  t('card.charge.declineIsDomainAnswer', { kind: declinedCharge.error?.kind, code: declinedCharge.error?.code, type: declinedCharge.error?.type, requiresAction: declinedCharge.error?.requiresAction ?? false, retryable: declinedCharge.error?.retryable,
+    names: !!declinedCharge.error?.paymentIntentId, replaySame: [declinedAgain.error?.paymentIntentId === declinedCharge.error?.paymentIntentId, declinedAgain.error?.code], oneIntentLeft: declinedIntents.length,
+    intentKept: [declinedRead.intent?.status, declinedRead.intent?.last_payment_error?.decline_code], freshKeyFreshAttempt: declinedFresh.error?.paymentIntentId !== declinedCharge.error?.paymentIntentId })
+
+  const authCharge = await chargeOffSession(send, { customerId: cusId, paymentMethodId: authPm, amountMinor: 5000, currency: 'usd', reference: 'INV-9', key: 'INV-9:charge' })
+  const authAgain = await chargeOffSession(send, { customerId: cusId, paymentMethodId: authPm, amountMinor: 5000, currency: 'usd', reference: 'INV-9', key: 'INV-9:charge' })
+  const authRead = await retrievePaymentIntent(send, { id: authCharge.error!.paymentIntentId! })
+  t('card.charge.requiresActionIsAnswer', { kind: authCharge.error?.kind, code: authCharge.error?.code, requiresAction: authCharge.error?.requiresAction, retryable: authCharge.error?.retryable,
+    named: !!authCharge.error?.paymentIntentId, replaySame: authAgain.error?.paymentIntentId === authCharge.error?.paymentIntentId, intentKept: authRead.intent?.last_payment_error?.code })
+
+  // A lost response on a keyed charge is replayed by conduit under the key: one charge, not two.
+  await ctl.reset()
+  const beforeLost = (await seenNow()).intents.length
+  await ctl.arm({ lost: true })
+  const lostCharge = await chargeOffSession(send, { customerId: cusId, paymentMethodId: pmId, amountMinor: 1200, currency: 'usd', reference: 'INV-10', key: 'INV-10:charge' })
+  const lostSeen = await seenNow()
+  t('card.charge.lostResponseReplayedUnderKey', { ok: !lostCharge.error, attempts: lostSeen.requests.length, oneIntent: lostSeen.intents.length - beforeLost })
+
+  // The hold: the same call with captureMethod manual, then released and never captured.
+  const held = await chargeOffSession(send, { customerId: cusId, paymentMethodId: pmId, amountMinor: 2000, currency: 'usd', reference: 'HOLD-1', captureMethod: 'manual', expand: ['latest_charge'], key: 'HOLD-1:hold' })
+  const heldWire = (await wireOf('/v1/payment_intents')).filter(r => r.headers['idempotency-key'] === 'HOLD-1:hold')[0]
+  const released = await cancelPaymentIntent(send, { id: held.intent!.id, key: 'HOLD-1:release' })
+  const heldDeclined = await chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 2000, currency: 'usd', reference: 'HOLD-2', captureMethod: 'manual', key: 'HOLD-2:hold' })
+  const held3 = await chargeOffSession(send, { customerId: cusId, paymentMethodId: pmId, amountMinor: 1500, currency: 'usd', reference: 'HOLD-3', captureMethod: 'manual', key: 'HOLD-3:hold' })
+  const taken = await capturePaymentIntent(send, { id: held3.intent!.id, amountMinor: 1000, key: 'HOLD-3:capture' })
+  t('card.hold.manualCaptureFromTheCardOnFile', { wire: decoded(heldWire).includes('capture_method=manual'), held: [held.intent?.status, held.intent?.amount_capturable, held.intent?.capture_method, chargeCardOf(held.intent!)?.last4],
+    released: [released.intent?.status, released.intent?.amount_capturable], declined: [heldDeclined.error?.kind, heldDeclined.error?.code], capturedInPart: [taken.intent?.status, taken.intent?.amount_received] })
+
+  // Detach: keyed, so a replay answers the first detach.
+  const det = await detachPaymentMethod(send, { id: pmId, key: 'pm:1:detach' })
+  const detAgain = await detachPaymentMethod(send, { id: pmId, key: 'pm:1:detach' })
+  const detTwice = await detachPaymentMethod(send, { id: pmId, key: 'pm:1:detach:2' })
+  const detGone = await detachPaymentMethod(send, { id: 'pm_nosuch', key: 'pm:x:detach' })
+  const afterDetach = await listPaymentMethods(send, { customerId: cusId })
+  const detRead = await retrievePaymentMethod(send, { id: pmId })
+  const chargeDetached = await chargeOffSession(send, { customerId: cusId, paymentMethodId: pmId, amountMinor: 100, currency: 'usd', reference: 'INV-11', key: 'INV-11:charge' })
+  const detKeyless = await detachPaymentMethod(send, { id: pmId, key: '' }).then(() => false, e => /idempotency key/.test(e.message))
+  t('card.detach.takesTheCardOffTheCustomer', { detached: [det.paymentMethod?.id === pmId, det.paymentMethod?.customer], replaySame: detAgain.paymentMethod?.id === pmId && !detAgain.error,
+    twice: [detTwice.error?.kind, detTwice.error?.code], unknown: [detGone.error?.kind, detGone.error?.code], listAfter: afterDetach.paymentMethods?.map(m => cardOf(m)?.last4), stillReadable: detRead.paymentMethod?.customer,
+    chargeAfter: [chargeDetached.error?.kind, chargeDetached.error?.code], told: received.some(r => r.startsWith('payment_method.detached:')), keylessThrows: detKeyless })
+
+  // Refused before sending: a platform fee, a major-unit amount, a keyless charge, an id that walks.
+  const sentBeforeRefusals = (await seenNow()).requests.length
+  const refusals = await Promise.all([
+    chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 100, currency: 'usd', reference: 'x', key: 'k', application_fee_amount: 10 } as never).then(() => 'sent', e => /FJS-D2200/.test(e.message) ? 'fee' : 'other'),
+    chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 100, currency: 'usd', reference: 'x', key: 'k', transfer_data: { destination: 'acct_x' } } as never).then(() => 'sent', e => /FJS-D2200/.test(e.message) ? 'fee' : 'other'),
+    chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 1.5, currency: 'usd', reference: 'x', key: 'k' }).then(() => 'sent', e => /minor units/.test(e.message) ? 'units' : 'other'),
+    chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 100, currency: 'usd', reference: 'x', key: '' }).then(() => 'sent', e => /idempotency key/.test(e.message) ? 'key' : 'other'),
+    chargeOffSession(send, { customerId: cusId, paymentMethodId: '../x', amountMinor: 100, currency: 'usd', reference: 'x', key: 'k' }).then(() => 'sent', e => e instanceof TypeError ? 'id' : 'other'),
+    chargeOffSession(send, { customerId: cusId, paymentMethodId: declinePm, amountMinor: 100, currency: 'usd', reference: 'x', key: 'k', expand: ['customer'] as never }).then(() => 'sent', e => /cannot expand/.test(e.message) ? 'expand' : 'other'),
+    createCustomer(send, { name: 'x', key: 'k', application_fee_amount: 1 } as never).then(() => 'sent', e => /FJS-D2200/.test(e.message) ? 'fee' : 'other'),
+  ])
+  t('card.refusedBeforeSending', { refusals, sent: (await seenNow()).requests.length - sentBeforeRefusals })
+  }
 } catch (e) {
   console.error('\nThe drive taxThrew:', (e as Error).stack)
   got.__threw = String((e as Error).message)
@@ -462,6 +589,22 @@ process.exit(report(got, {
   'dispute.lifecycleOnTheClubsAccount':     { opened: ['dispute', 'needs_response', 'product_not_received', 1200, true, true], account: true,
     lost: [['created:needs_response', 'funds_withdrawn:needs_response', 'updated:under_review', 'closed:lost'], 'lost'],
     won: ['created:needs_response', 'funds_withdrawn:needs_response', 'closed:won', 'funds_reinstated:won'], wonAmount: 2500, refused: [409, 409, 409], chargeMarked: true },
+  'card.customer.createsReadsUpdates':     { created: ['customer', 'Pat Lee', 'pat@home.test', { clientId: '7', note: 'gate code' }], sameOnReplay: true, conflict: 'idempotency_conflict', wire: [true, 'client:7:customer'],
+    updated: ['Patricia Lee', { clientId: '7', tier: 'gold' }], read: 'Patricia Lee', missing: ['refused', 'resource_missing'], keylessThrows: true, badIdThrows: true },
+  'card.setup.savesTheCardForOffSession':  { wire: [true, true, true], before: ['requires_payment_method', null, true], noCardsYet: 0, confirmed: [200, 409], told: true,
+    plain: ['succeeded', 'string', null], expanded: ['object', { brand: 'visa', last4: '4242', expMonth: 12, expYear: true }], pm: ['card', true], reads: 3 },
+  'card.list.defaultCardAndItsRefusals':   { listed: ['3155', '0341', '4242'], hasMore: [false, true, 1], noCustomer: ['refused', 'resource_missing'], badLimitThrows: true, default: true,
+    foreignCardRefused: ['refused', 'resource_missing'], cleared: null },
+  'card.charge.offSessionSucceedsAndReplays': { wire: [true, true, true, true, true, true, true], intent: ['succeeded', 8500, true, true], card: { brand: 'visa', last4: '4242', expMonth: 12, expYear: true },
+    sameOnReplay: true, oneIntent: 1, conflict: ['idempotency_conflict'], readExpanded: '4242', readPlain: ['string', null] },
+  'card.charge.declineIsDomainAnswer':     { kind: 'declined', code: 'generic_decline', type: 'card_error', requiresAction: false, retryable: false, names: true, replaySame: [true, 'generic_decline'],
+    oneIntentLeft: 1, intentKept: ['requires_payment_method', 'generic_decline'], freshKeyFreshAttempt: true },
+  'card.charge.requiresActionIsAnswer':    { kind: 'declined', code: 'authentication_required', requiresAction: true, retryable: false, named: true, replaySame: true, intentKept: 'authentication_required' },
+  'card.charge.lostResponseReplayedUnderKey': { ok: true, attempts: 2, oneIntent: 1 },
+  'card.hold.manualCaptureFromTheCardOnFile': { wire: true, held: ['requires_capture', 2000, 'manual', '4242'], released: ['canceled', 0], declined: ['declined', 'generic_decline'], capturedInPart: ['succeeded', 1000] },
+  'card.detach.takesTheCardOffTheCustomer': { detached: [true, null], replaySame: true, twice: ['refused', 'payment_method_unexpected_state'], unknown: ['refused', 'resource_missing'], listAfter: ['3155', '0341'],
+    stillReadable: null, chargeAfter: ['refused', 'resource_missing'], told: true, keylessThrows: true },
+  'card.refusedBeforeSending':             { refusals: ['fee', 'fee', 'units', 'key', 'id', 'expand', 'fee'], sent: 0 },
   'tax.calculation.statesTheTaxAndRecordsIt':      { ok: true, total: 16_588, tax: 1_088, rate: '7.25', lines: [725, 363], expiresSoon: true, notYet: false },
   'tax.transaction.keyCollapsesAndConflicts':      { sameId: true, conflict: 'idempotency_conflict', filed: 1 },
   'tax.transaction.lostResponseReplayedUnderKey':  { ok: true, attempts: 2, filed: 2 },

@@ -12,7 +12,7 @@
 
 import type { ConduitRequest, ConduitResult, TargetDescriptor } from '@frontierjs/conduit'
 import { translate, type StripeFailure } from './errors.ts'
-import type { PaymentIntent, StripeRefund, StripeAccount, StripeAccountLink, StripeAccountStatus, StripeCheckoutSession, StripeBalanceTransaction } from './types.ts'
+import type { PaymentIntent, StripeCustomer, StripePaymentMethod, StripeSetupIntent, StripeCharge, StripeRefund, StripeAccount, StripeAccountLink, StripeAccountStatus, StripeCheckoutSession, StripeBalanceTransaction } from './types.ts'
 
 export * from './types.ts'
 export * from './errors.ts'
@@ -148,22 +148,39 @@ export async function createPaymentIntent(send: Send, req: {
   return { intent: result.data }
 }
 
+/** What a read or a charge may ask Stripe to inline: the latest charge carries the card's brand and last four. */
+export type IntentExpand = 'latest_charge' | 'payment_method'
+
+// Stripe reads `expand[0]=…` in a GET's query as it does in a form body.
+function expandQuery(expand: readonly string[] | undefined, allowed: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  ;(expand ?? []).forEach((e, i) => {
+    if (!allowed.includes(e)) throw new TypeError(`stripe: cannot expand '${e}' here; allowed: ${allowed.join(', ')}`)
+    out[`expand[${i}]`] = e
+  })
+  return out
+}
+
 /**
  * Read one PaymentIntent back. A second press of Pay finds the pending
  * payment row, and the browser needs that intent's `client_secret` again, which
  * the app never stored. A direct charge's intent lives on the connected
  * account, so `account` is required to find it there; without it the read
- * looks on the platform and answers not found.
+ * looks on the platform and answers not found. `expand: ['latest_charge']`
+ * puts the charge's card brand and last four on the answer.
  */
 export async function retrievePaymentIntent(send: Send, req: {
   id:       string
   account?: string
+  expand?:  readonly IntentExpand[]
 }): Promise<{ intent?: PaymentIntent; error?: StripeFailure }> {
   assertIntentId(req.id)
-  const result = await send<PaymentIntent>({ method: 'GET', path: `/v1/payment_intents/${req.id}`, ...onAccount(req.account) })
+  const result = await send<PaymentIntent>({ method: 'GET', path: `/v1/payment_intents/${req.id}`, query: expandQuery(req.expand, INTENT_EXPAND), ...onAccount(req.account) })
   if (result.error) return { error: translate(result.error) }
   return { intent: result.data }
 }
+
+const INTENT_EXPAND: readonly IntentExpand[] = ['latest_charge', 'payment_method']
 
 /**
  * Refund, in whole or in part. The one call where a retry costs real money,
@@ -432,4 +449,256 @@ export async function createCheckoutSession(send: Send, req: {
   })
   if (result.error) return { error: translate(result.error) }
   return { session: result.data }
+}
+
+// ─── Card on file: customers, SetupIntents, saved cards, off-session charges ───
+//
+// The sequence an app runs: `createCustomer`, `createSetupIntent` and hand the
+// `client_secret` to the browser, which collects the card and the owner's
+// consent; read the result with `retrieveSetupIntent(..., expand: ['payment_method'])`;
+// keep the payment method id; later `chargeOffSession` with it. A card that
+// declines or needs its owner answers as a failure (see `StripeFailure`), and
+// `detachPaymentMethod` takes the card off the customer.
+
+function assertId(prefix: string, what: string, id: string): void {
+  if (typeof id !== 'string' || !new RegExp(`^${prefix}_[A-Za-z0-9_]+$`).test(id))
+    throw new TypeError(`stripe: a ${what} id is ${prefix}_…, got ${JSON.stringify(id)}`)
+}
+
+/** The id of a field Stripe returns either as an id or, when expanded, as the object. */
+export function idOf(ref: string | { id: string } | null | undefined): string | null {
+  return ref == null ? null : typeof ref === 'string' ? ref : ref.id
+}
+
+/** A payment method's card, or null for anything else or an unexpanded id. */
+export function cardOf(pm: string | StripePaymentMethod | null | undefined): { brand: string; last4: string; expMonth: number; expYear: number } | null {
+  const c = pm && typeof pm === 'object' ? pm.card : undefined
+  return c ? { brand: c.brand, last4: c.last4, expMonth: c.exp_month, expYear: c.exp_year } : null
+}
+
+/** The card an intent was charged with, read off its expanded `latest_charge`; null where it was not expanded. */
+export function chargeCardOf(intent: PaymentIntent): { brand: string; last4: string; expMonth: number; expYear: number } | null {
+  const ch = intent.latest_charge
+  const c = ch && typeof ch === 'object' ? (ch as StripeCharge).payment_method_details?.card : undefined
+  return c ? { brand: c.brand, last4: c.last4, expMonth: c.exp_month, expYear: c.exp_year } : null
+}
+
+/**
+ * Create a customer. The key is REQUIRED: an unkeyed retry after a lost
+ * response is a second customer, and the card the browser saves lands on the
+ * one the app did not keep.
+ */
+export async function createCustomer(send: Send, req: {
+  name?:     string
+  email?:    string
+  metadata?: Record<string, string>
+  account?:  string
+  key:       string
+}): Promise<{ customer?: StripeCustomer; error?: StripeFailure }> {
+  if (!req.key) throw new TypeError('stripe: creating a customer needs an idempotency key')
+  refusePlatformFee('createCustomer', req)
+  const result = await send<StripeCustomer>({
+    method: 'POST',
+    path:   '/v1/customers',
+    body:   {
+      ...(req.name     ? { name: req.name } : {}),
+      ...(req.email    ? { email: req.email } : {}),
+      ...(req.metadata ? { metadata: req.metadata } : {}),
+    },
+    ...onAccount(req.account),
+    idempotency_key: req.key,
+  })
+  if (result.error) return { error: translate(result.error) }
+  return { customer: result.data }
+}
+
+/** Read a customer. A deleted one answers with `deleted: true` and no other fields rather than an error; the caller decides what that means. */
+export async function retrieveCustomer(send: Send, req: { id: string; account?: string }): Promise<{ customer?: StripeCustomer; error?: StripeFailure }> {
+  assertId('cus', 'customer', req.id)
+  const result = await send<StripeCustomer>({ method: 'GET', path: `/v1/customers/${req.id}`, ...onAccount(req.account) })
+  if (result.error) return { error: translate(result.error) }
+  return { customer: result.data }
+}
+
+/**
+ * Update a customer. Only the fields given are sent. `defaultPaymentMethod`
+ * becomes `invoice_settings[default_payment_method]`, and a card that is not
+ * attached to this customer is `refused`. `null` for `name`, `email` or the
+ * default clears it; a `metadata` value of `null` deletes that key. Repeating
+ * the same update changes nothing, so the key is optional and an unkeyed update
+ * is replayable.
+ */
+export async function updateCustomer(send: Send, req: {
+  id:                   string
+  name?:                string | null
+  email?:               string | null
+  metadata?:            Record<string, string | null>
+  defaultPaymentMethod?: string | null
+  account?:             string
+  key?:                 string
+}): Promise<{ customer?: StripeCustomer; error?: StripeFailure }> {
+  assertId('cus', 'customer', req.id)
+  if (typeof req.defaultPaymentMethod === 'string') assertId('pm', 'payment method', req.defaultPaymentMethod)
+  refusePlatformFee('updateCustomer', req)
+  const result = await send<StripeCustomer>({
+    method: 'POST',
+    path:   `/v1/customers/${req.id}`,
+    body:   {
+      ...(req.name     !== undefined ? { name: req.name } : {}),
+      ...(req.email    !== undefined ? { email: req.email } : {}),
+      ...(req.metadata !== undefined ? { metadata: req.metadata } : {}),
+      ...(req.defaultPaymentMethod !== undefined ? { invoice_settings: { default_payment_method: req.defaultPaymentMethod } } : {}),
+    },
+    ...onAccount(req.account),
+    ...(req.key ? { idempotency_key: req.key } : { replayable: true }),
+  })
+  if (result.error) return { error: translate(result.error) }
+  return { customer: result.data }
+}
+
+/**
+ * Start saving a card: a SetupIntent for `customerId` with `usage:
+ * 'off_session'`, which is what makes the saved card chargeable without the
+ * customer present. The browser confirms it with `client_secret`; the owner's
+ * consent is the app's to record, and `metadata` is where its reference rides.
+ * Cards only unless `paymentMethodTypes` says otherwise: the pinned API
+ * version needs the list, and a bank debit saved here would be charged the
+ * same off-session way. Unkeyed and replayable: it moves no money, and an
+ * unused SetupIntent lapses.
+ */
+export async function createSetupIntent(send: Send, req: {
+  customerId:          string
+  metadata?:           Record<string, string>
+  paymentMethodTypes?: string[]
+  account?:            string
+  key?:                string
+}): Promise<{ setupIntent?: StripeSetupIntent; error?: StripeFailure }> {
+  assertId('cus', 'customer', req.customerId)
+  refusePlatformFee('createSetupIntent', req)
+  const result = await send<StripeSetupIntent>({
+    method: 'POST',
+    path:   '/v1/setup_intents',
+    body:   {
+      customer:             req.customerId,
+      usage:                'off_session',
+      payment_method_types: req.paymentMethodTypes ?? ['card'],
+      ...(req.metadata ? { metadata: req.metadata } : {}),
+    },
+    ...onAccount(req.account),
+    ...(req.key ? { idempotency_key: req.key } : { replayable: true }),
+  })
+  if (result.error) return { error: translate(result.error) }
+  return { setupIntent: result.data }
+}
+
+/**
+ * Read a SetupIntent back. `expand: ['payment_method']` inlines the saved
+ * card, so one read answers `succeeded` and which card (`cardOf`).
+ */
+export async function retrieveSetupIntent(send: Send, req: {
+  id:       string
+  expand?:  readonly 'payment_method'[]
+  account?: string
+}): Promise<{ setupIntent?: StripeSetupIntent; error?: StripeFailure }> {
+  assertId('seti', 'setup intent', req.id)
+  const result = await send<StripeSetupIntent>({ method: 'GET', path: `/v1/setup_intents/${req.id}`, query: expandQuery(req.expand, ['payment_method']), ...onAccount(req.account) })
+  if (result.error) return { error: translate(result.error) }
+  return { setupIntent: result.data }
+}
+
+/** Read one saved payment method. Detached, it still reads, with `customer: null`. */
+export async function retrievePaymentMethod(send: Send, req: { id: string; account?: string }): Promise<{ paymentMethod?: StripePaymentMethod; error?: StripeFailure }> {
+  assertId('pm', 'payment method', req.id)
+  const result = await send<StripePaymentMethod>({ method: 'GET', path: `/v1/payment_methods/${req.id}`, ...onAccount(req.account) })
+  if (result.error) return { error: translate(result.error) }
+  return { paymentMethod: result.data }
+}
+
+/** The cards attached to a customer, newest first. `limit` is 1 to 100 and defaults to Stripe's 10; `hasMore` says there are more. */
+export async function listPaymentMethods(send: Send, req: {
+  customerId: string
+  type?:      string
+  limit?:     number
+  account?:   string
+}): Promise<{ paymentMethods?: StripePaymentMethod[]; hasMore?: boolean; error?: StripeFailure }> {
+  assertId('cus', 'customer', req.customerId)
+  if (req.limit !== undefined && !(Number.isInteger(req.limit) && req.limit >= 1 && req.limit <= 100))
+    throw new TypeError(`stripe: limit is an integer from 1 to 100, got ${req.limit}`)
+  const result = await send<{ data: StripePaymentMethod[]; has_more: boolean }>({
+    method: 'GET',
+    path:   '/v1/payment_methods',
+    query:  { customer: req.customerId, type: req.type ?? 'card', limit: req.limit },
+    ...onAccount(req.account),
+  })
+  if (result.error) return { error: translate(result.error) }
+  return { paymentMethods: result.data!.data, hasMore: result.data!.has_more }
+}
+
+/**
+ * Take a saved card off its customer. A second detach answers
+ * `payment_method_unexpected_state`, so a replay after a lost response would
+ * read as a failure of a step that worked: the key is REQUIRED.
+ */
+export async function detachPaymentMethod(send: Send, req: {
+  id:       string
+  account?: string
+  key:      string
+}): Promise<{ paymentMethod?: StripePaymentMethod; error?: StripeFailure }> {
+  assertId('pm', 'payment method', req.id)
+  if (!req.key) throw new TypeError('stripe: detaching a payment method needs an idempotency key')
+  const result = await send<StripePaymentMethod>({ method: 'POST', path: `/v1/payment_methods/${req.id}/detach`, body: {}, ...onAccount(req.account), idempotency_key: req.key })
+  if (result.error) return { error: translate(result.error) }
+  return { paymentMethod: result.data }
+}
+
+/**
+ * Charge a saved card with its owner absent: a PaymentIntent for `customerId`
+ * and `paymentMethodId`, `off_session` and confirmed in the same request.
+ * `captureMethod: 'manual'` makes it a hold on the card (`requires_capture`),
+ * which `capturePaymentIntent` takes or `cancelPaymentIntent` releases.
+ *
+ * Money moves, so the key is REQUIRED, as a refund's is: a replay under it
+ * hands back the first answer, including the first decline. A card that is
+ * declined, or needs its owner (`authentication_required`), is `error` with
+ * `kind: 'declined'`, `requiresAction: true` for the second, and
+ * `paymentIntentId` naming the intent the attempt left; neither is retried
+ * with the same key, and a fresh attempt takes a fresh key. `expand:
+ * ['latest_charge']` puts the card's brand and last four on the answer.
+ */
+export async function chargeOffSession(send: Send, req: {
+  customerId:      string
+  paymentMethodId: string
+  amountMinor:     number
+  currency:        string
+  reference:       string
+  description?:    string
+  metadata?:       Record<string, string>
+  captureMethod?:  CaptureMethod
+  expand?:         readonly IntentExpand[]
+  account?:        string
+  key:             string
+}): Promise<{ intent?: PaymentIntent; error?: StripeFailure }> {
+  assertId('cus', 'customer', req.customerId)
+  assertId('pm', 'payment method', req.paymentMethodId)
+  assertMinor(req.amountMinor, 'amountMinor')
+  if (!req.key) throw new TypeError('stripe: an off-session charge needs an idempotency key')
+  expandQuery(req.expand, INTENT_EXPAND)
+  refusePlatformFee('chargeOffSession', req)
+  const body = {
+    amount:         req.amountMinor,
+    currency:       req.currency.toLowerCase(),
+    customer:       req.customerId,
+    payment_method: req.paymentMethodId,
+    off_session:    true,
+    confirm:        true,
+    automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
+    metadata:       { ...req.metadata, order_reference: req.reference },
+    ...(req.description   ? { description: req.description } : {}),
+    ...(req.captureMethod ? { capture_method: req.captureMethod } : {}),
+    ...(req.expand?.length ? { expand: [...req.expand] } : {}),
+  }
+  refusePlatformFee('chargeOffSession', body)
+  const result = await send<PaymentIntent>({ method: 'POST', path: '/v1/payment_intents', body, ...onAccount(req.account), idempotency_key: req.key })
+  if (result.error) return { error: translate(result.error) }
+  return { intent: result.data }
 }

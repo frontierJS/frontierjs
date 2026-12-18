@@ -14,9 +14,54 @@ export interface PaymentIntent {
   amount_capturable?:  number
   /** What was captured: less than `amount` after a partial capture, whose remainder is released. */
   amount_received?:    number
-  latest_charge?:      string | null
+  /** An id, or the charge itself when the request expanded `latest_charge`. */
+  latest_charge?:      string | StripeCharge | null
   canceled_at?:        number | null
   cancellation_reason?: string | null
+  customer?:           string | null
+  /** An id, or the payment method itself when the request expanded `payment_method`. Null after a failed attempt. */
+  payment_method?:     string | StripePaymentMethod | null
+  /** Why the last attempt on this intent failed; the 402's `error.code` and `decline_code`, kept on the intent. */
+  last_payment_error?: { code?: string; decline_code?: string; message?: string; type?: string } | null
+}
+
+/** A customer. `invoice_settings.default_payment_method` is the card an app charges when it names none. */
+export interface StripeCustomer {
+  id:          string
+  object:      'customer'
+  name:        string | null
+  email:       string | null
+  metadata:    Record<string, string>
+  invoice_settings?: { default_payment_method: string | StripePaymentMethod | null }
+  created?:    number
+}
+
+/** A saved payment method. `customer` is null once detached. */
+export interface StripePaymentMethod {
+  id:       string
+  object:   'payment_method'
+  type:     string
+  customer: string | null
+  created?: number
+  card?:    { brand: string; last4: string; exp_month: number; exp_year: number; funding?: string; country?: string | null }
+  metadata?: Record<string, string>
+}
+
+/**
+ * Consent to charge a card later, collected in the browser with `client_secret`.
+ * `usage: 'off_session'` is what lets the card be charged without the customer.
+ */
+export interface StripeSetupIntent {
+  id:             string
+  object:         'setup_intent'
+  status:         'requires_payment_method' | 'requires_confirmation' | 'requires_action' | 'processing' | 'canceled' | 'succeeded'
+  client_secret?: string
+  customer:       string | null
+  usage:          'off_session' | 'on_session'
+  /** An id, or the payment method itself when the request expanded `payment_method`. */
+  payment_method: string | StripePaymentMethod | null
+  metadata:       Record<string, string>
+  last_setup_error?: { code?: string; message?: string; type?: string } | null
 }
 
 export interface StripeRefund {
@@ -97,6 +142,8 @@ export interface StripeCharge {
    */
   balance_transaction?: string | StripeBalanceTransaction | null
   metadata?:       Record<string, string>
+  /** The card's brand and last four, where the charge was made with one. */
+  payment_method_details?: { type: string; card?: { brand: string; last4: string; exp_month: number; exp_year: number; capture_before?: number } }
 }
 
 /**
@@ -208,9 +255,15 @@ export interface StripeEventObjects {
   'charge.dispute.closed':      StripeDispute
   'charge.dispute.funds_withdrawn':  StripeDispute
   'charge.dispute.funds_reinstated': StripeDispute
+  'setup_intent.succeeded':     StripeSetupIntent
+  'payment_method.detached':    StripePaymentMethod
 }
 
 /** Stripe's error body. `type` is the category, `code` the machine-readable reason. */
 export interface StripeErrorBody {
-  error?: { type?: string; code?: string; decline_code?: string; message?: string }
+  error?: {
+    type?: string; code?: string; decline_code?: string; message?: string
+    /** A confirm that fails on an intent carries the intent, so the app can find the attempt it made. */
+    payment_intent?: { id?: string }
+  }
 }

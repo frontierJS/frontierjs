@@ -12,14 +12,15 @@ signature. Extracted from `frontierjs/example/api/src/providers/stripe/`
 | --- | --- |
 | target builder | `stripeTarget({ ref?, address? })` — bearer, `encoding: 'form'`, `Stripe-Version` and `Idempotency-Key` on the target |
 | calls | `createPaymentIntent(send, …)` (replayable, unkeyed unless asked; `captureMethod: 'manual'` holds the amount), `retrievePaymentIntent(send, { id, account? })` (read one back, for the `client_secret` an app never stores; `id` must be `pi_…`), `createRefund(send, …)` (key required), `createCheckoutSession(send, …)` (replayable, unkeyed unless asked; `captureMethod: 'manual'` holds it), `capturePaymentIntent(send, { id, amountMinor?, account?, key })` (key required), `cancelPaymentIntent(send, { id, account?, key })` (key required), `retrieveBalanceTransaction(send, { id, account? })` (Stripe's fee on a charge: the `txn_…` its `balance_transaction` names) — each takes `account` for a direct charge |
+| card on file | `createCustomer` (key required), `retrieveCustomer`, `updateCustomer` (incl. `defaultPaymentMethod`), `createSetupIntent` (`usage: 'off_session'`, cards unless told), `retrieveSetupIntent` (`expand: ['payment_method']`), `retrievePaymentMethod`, `listPaymentMethods`, `detachPaymentMethod` (key required), `chargeOffSession` (key required; `captureMethod: 'manual'` makes it a hold), `cardOf`, `chargeCardOf`, `idOf` — below |
 | connect | `createConnectedAccount` (key required), `createAccountLink`, `retrieveAccountStatus`, `accountStatus(account)`, `STANDARD_LIKE_CONTROLLER`, `PLATFORM_FEE_KEYS` — below |
-| payload types | `PaymentIntent`, `StripeRefund`, `StripeCharge`, `StripeDispute`, `CaptureMethod`, `StripeBalanceTransaction`, `StripeEvent`, `StripeCheckoutSession`, `StripeInvoice`, `StripeAccount`, `StripeAccountLink`, `StripeAccountStatus`, `StripeErrorBody` |
+| payload types | `StripeCustomer`, `StripeSetupIntent`, `StripePaymentMethod`, `IntentExpand`, `PaymentIntent`, `StripeRefund`, `StripeCharge`, `StripeDispute`, `CaptureMethod`, `StripeBalanceTransaction`, `StripeEvent`, `StripeCheckoutSession`, `StripeInvoice`, `StripeAccount`, `StripeAccountLink`, `StripeAccountStatus`, `StripeErrorBody` |
 | error mapping | `translate(ConduitError) → StripeFailure` — the table below |
 | verifier | `verifyStripeSignature({ rawBody, header, secret, now })` — pure; `{ ok, event, account }` |
 | dialect | `stripeDialect` for `app.conduit.receive()`; `ev.account` names the connected account; `stripeObject(ev, 'invoice.paid')` narrows the event's object by type |
 | sink | `sink.ts`, `startStripeSink()` on `port: 0` |
 | tax | `tax` namespace (`src/tax.ts`) — Stripe Tax, below |
-| drive | `bun run drive` — 48 rows (20 stripe, 12 `connect.*`, 5 `auth.*`, 1 `dispute.*`, 10 `tax.*`), sink only; no conforming Stripe exists |
+| drive | `bun run drive` — 58 rows (20 stripe, 12 `connect.*`, 5 `auth.*`, 1 `dispute.*`, 10 `card.*`, 10 `tax.*`), sink only; no conforming Stripe exists |
 
 `send` is `bindSend(conduit)`: the connector never holds an app.
 
@@ -142,6 +143,45 @@ await cancelPaymentIntent(send, { id: s.payment_intent!, account: ev.account!, k
   intent. Capture sends `charge.captured` then `payment_intent.succeeded`;
   cancel sends `payment_intent.canceled`.
 
+## Card on file
+
+Save a card once with its owner present, charge it later without them.
+
+```ts fragment
+import { createCustomer, createSetupIntent, retrieveSetupIntent, updateCustomer, chargeOffSession, cardOf, idOf } from '@frontierjs/conduit-stripe'
+
+const { customer } = await createCustomer(send, { name, email, metadata: { clientId }, key: `client:${clientId}:customer` })
+const { setupIntent } = await createSetupIntent(send, { customerId: customer!.id, metadata: { clientId } })
+// hand setupIntent.client_secret to the browser (Stripe.js collects the card and the owner's consent), then:
+const done = await retrieveSetupIntent(send, { id: setupIntent!.id, expand: ['payment_method'] })
+const pm = idOf(done.setupIntent!.payment_method), card = cardOf(done.setupIntent!.payment_method)   // keep both
+await updateCustomer(send, { id: customer!.id, defaultPaymentMethod: pm })
+
+const r = await chargeOffSession(send, { customerId: customer!.id, paymentMethodId: pm!, amountMinor: 8500, currency: 'usd', reference: `inv:${inv.id}`, expand: ['latest_charge'], key: `inv:${inv.id}:charge` })
+if (r.error?.requiresAction) { /* send the owner a link to authenticate; r.error.paymentIntentId is the attempt */ }
+else if (r.error) { /* r.error.kind === 'declined': r.error.code is the decline_code */ }
+else chargeCardOf(r.intent!)   // { brand, last4, expMonth, expYear }, read off the expanded latest_charge
+```
+
+- **A decline and an authentication are both `declined`.** Stripe answers 402
+  `card_error` either way; `authentication_required` also sets
+  `StripeFailure.requiresAction`, and both carry `paymentIntentId`, the intent
+  the failed confirm left (read it back for its `last_payment_error`). Neither
+  retries.
+- **The charge key is the caller's and the replay answers the first outcome**,
+  a decline included. A new attempt takes a new key.
+- **A hold is the same call** with `captureMethod: 'manual'`; release it with
+  `cancelPaymentIntent`, take it with `capturePaymentIntent`. A card hold lasts
+  7 days at Stripe.
+- **Detach takes a key**: a second detach answers `payment_method_unexpected_state`.
+- **`expand`** is checked before sending: `latest_charge` and `payment_method`
+  on an intent, `payment_method` on a SetupIntent.
+- **No platform fee** on any of these either (`PLATFORM_FEE_KEYS`).
+- **The sink's cards** are Stripe's test numbers by last four, chosen when the
+  SetupIntent is confirmed: `4242` charges, `0341` attaches and then declines
+  (`card_declined`), `3155` needs its owner (`authentication_required` off
+  session). Consent is the app's to record.
+
 ## Disputes
 
 A chargeback on a direct charge is the connected account's, so its events
@@ -165,7 +205,7 @@ if (du) { await markDisputed(ev.account, du.payment_intent, du.status); return '
 
 | vendor | HTTP | conduit kind | `StripeFailure.kind` | retryable |
 | --- | --- | --- | --- | --- |
-| `card_error` | 402 | `client_error` | `declined` (+ `decline_code`) | no |
+| `card_error` | 402 | `client_error` | `declined` (+ `decline_code`; `requiresAction` on `authentication_required`; `paymentIntentId`) | no |
 | `invalid_request_error` | 400/404 | `client_error` | `refused` | no |
 | `idempotency_error` | 400 | `client_error` | `idempotency_conflict` | no |
 | `api_key_invalid` | 401 | `auth_failed` | `auth_failed` | no |
@@ -183,6 +223,7 @@ refused by name (the drive's negative control).
 | `POST /_sink/onboard/<acct>` | the owner finishing hosted onboarding | `account.updated` |
 | `POST /_sink/checkout/<cs>/complete[?method=]` | the buyer paying a session | `payment_intent.succeeded` (`.amount_capturable_updated` when held), `charge.succeeded`, `checkout.session.completed` |
 | `POST /_sink/checkout/<cs>/settle` · `/fail` | the bank answering a debit | `checkout.session.async_payment_succeeded` · `_failed`, with the intent's event |
+| `POST /_sink/setup/<seti>/confirm[?last4=]` | the browser saving the card (`4242` default, `0341` declines, `3155` needs its owner) | `setup_intent.succeeded` |
 | `POST /_sink/charge/<pi>/dispute[?reason=&amount=]` | the cardholder disputing a captured charge | `charge.dispute.created`, `charge.dispute.funds_withdrawn` |
 | `POST /_sink/dispute/<du>/respond` | evidence submitted | `charge.dispute.updated` (`under_review`) |
 | `POST /_sink/dispute/<du>/won` · `/lost` | the bank's ruling | `charge.dispute.closed`, and `charge.dispute.funds_reinstated` after a win |
