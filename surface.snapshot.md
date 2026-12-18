@@ -26,7 +26,7 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5003 source file(s) read
+36 package(s) · 5007 source file(s) read
 396 entry point(s), 39 imported by nothing outside their package, 15 emitted
 2029 value export(s), 726 reached by nothing outside, 216 emitted
 593 type export(s), 416 reached by nothing outside

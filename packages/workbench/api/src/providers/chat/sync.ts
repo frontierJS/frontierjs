@@ -155,6 +155,27 @@ async function countFor(app: App, profile: string, post: PostRow, mentions: stri
 }
 
 /**
+ * A reply by someone else is one more unread in the socket person's followed thread. The
+ * server's `thread_updated` is not sent to everyone who follows it, so without this the
+ * Threads pill stayed dark while Catch-up listed the reply. A thread whose lastReplyAt has
+ * reached the reply already counts it, from that frame or a backfill; the condition and the
+ * increment are one statement, so the reply is counted once.
+ */
+async function countReply(app: App, profile: string, post: PostRow, mentions: string[]): Promise<void> {
+  if (!post.rootExternalId || !post.createdAt || post.profileExternalId === profile) return
+  await table(app, 'Thread').updateMany({
+    where: {
+      externalId: threadKey(profile, post.rootExternalId), isFollowing: true, missingSince: null,
+      OR: [{ lastReplyAt: null }, { lastReplyAt: { lt: post.createdAt } }],
+    },
+    data: {
+      unreadReplies: { increment: 1 }, lastReplyAt: post.createdAt, replyCount: { increment: 1 },
+      ...(mentions.includes(profile) ? { unreadMentions: { increment: 1 } } : {}),
+    },
+  })
+}
+
+/**
  * A person read a room at `at`, here or anywhere: what they have seen reaches
  * the room's totals and nothing mentions them. A read older than the room's
  * newest post is a late one and would wipe a post they have not seen, so it
@@ -556,6 +577,7 @@ export async function applyFrame(app: App, memberId: string, profile: string, ev
     case 'posted':
       await countPost(app, ev.payload.post)
       await countFor(app, profile, ev.payload.post, ev.payload.mentions)
+      await countReply(app, profile, ev.payload.post, ev.payload.mentions)
       await land(app, 'Post', [ev.payload.post])
       await land(app, 'FileInfo', ev.payload.files ?? [])
       return raiseChatNotice(app, sysOf(app), memberId, profile, ev.payload.post)

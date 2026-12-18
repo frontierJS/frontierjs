@@ -1371,12 +1371,23 @@ try {
   check('the summary says it is not saved', /Not saved/.test(await evaluate(`document.querySelector('${groupSel} [data-catchup-summary]').textContent`)))
 
   await sinkPost(tokens.bob, ids.open, `catch-up arrives later ${catchTag}`)
-  await until(`!!document.querySelector('[data-catchup-fresh]')`, v => v, 'a post arriving never offered a refresh', 20_000)
-  ok('a post arriving while Catch-up is open offers a refresh and does not move the page')
+  await until(`document.querySelectorAll('${groupSel}').length`, n => n === 2, 'a post arriving never came in live as a group after the read one', 20_000)
+  const liveShape = await evaluate(`(() => {
+    const [read, later] = document.querySelectorAll('${groupSel}')
+    return { readPosts: read.querySelectorAll('[data-post]').length, readSummary: !!read.querySelector('[data-catchup-summary]'), readMark: read.hasAttribute('data-passed'),
+      laterPosts: later.querySelectorAll('[data-post]').length, laterText: later.textContent.includes('catch-up arrives later ${catchTag}'), laterLast: later === [...document.querySelectorAll('[data-catchup-group]')].at(-1) }
+  })()`)
+  check('a post arriving while Catch-up is open comes in live: the read group stays as it was, and the new post is a group of its own at the end', liveShape.readPosts >= 24 && liveShape.readSummary && liveShape.readMark && liveShape.laterPosts === 1 && liveShape.laterText && liveShape.laterLast && recapCalls() === 1, liveShape)
+  await evaluate(`(() => {
+    const boxes = [document.scrollingElement]
+    for (let e = document.querySelector('${groupSel}'); e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) boxes.push(e)
+    for (const s of boxes) { s.scrollTop = s.scrollHeight; s.dispatchEvent(new Event('scroll')) }
+  })()`)
+  await until(`[...document.querySelectorAll('${groupSel}')].at(-1)?.hasAttribute('data-passed')`, v => v === true, 'the live group was never passed', 20_000)
+  await sleep(1500)
   await click('[data-catchup-refresh]')
-  await until(`document.querySelectorAll('${groupSel} [data-post]').length`, n => n === 1, 'Refresh never narrowed the group to the new post', 25_000)
-  check('Refresh asks again: the read posts are gone and only the new one is left, unsummarized', !(await exists(`${groupSel} [data-catchup-summary]`)) && recapCalls() === 1, recapCalls())
-  await until(`!!document.querySelector('${groupSel}[data-passed]')`, v => v, 'the refreshed group, short enough to be seen whole, was never passed', 20_000)
+  await until(`document.querySelectorAll('${groupSel}').length`, n => n === 0, 'Refresh never dropped the read groups', 25_000)
+  check('Refresh in the header asks again: both groups read, the room is gone, and nothing more went to Claude', recapCalls() === 1, recapCalls())
   await goto('/messages/catch-up/')
   await sleep(3000)
   check('a reload lists nothing for the room, the one new post having been read where it stood, and sends nothing to Claude', !(await exists(groupSel)) && recapCalls() === 1, recapCalls())

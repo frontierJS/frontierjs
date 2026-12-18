@@ -4,10 +4,13 @@ title: Catch-up
 <script>
   // /messages/catch-up/ -- everything unread across the reader's rooms and followed threads, a
   // group each, oldest first. `chat.catchUp` answers the groups from the mirror; passing one marks
-  // it read through the room screen's own doors (`chat.view`, `chat.readThread`). A group stays on
-  // the screen, marked Read, until Refresh asks again, so reading never moves the page under the
-  // reader. A burst of new posts only offers the refresh.
+  // it read through the room screen's own doors (`chat.view`, `chat.readThread`).
+  //
+  // Live without moving the page under the reader: a post arriving asks again, and the answer is
+  // merged, never swapped in. A group not yet read takes its new posts in place; one marked Read
+  // stays as it is, and what came after it is a new group at the end. Refresh starts over.
   import { posts } from '../../../resources/Post.mesa'
+  import { threads } from '../../../resources/Thread.mesa'
   import { getLists, channelLabel, loadCatchUp, markRead, readThread, me } from '../../../lib/chat.js'
   import CatchUpGroup from '../../../components/chat/CatchUpGroup.mesa'
   import Icon from '../../../components/Icon.mesa'
@@ -19,58 +22,92 @@ title: Catch-up
   let groups = []
   let ready = false
   let error = null
-  let fresh = false
-  let round = 0
+  let serial = 0
+  // Instance ids, since one room can be on the screen twice: read, then new since.
+  const shown = (g) => ({ ...g, id: `${g.key}#${++serial}` })
+  const read = new Set()
 
   async function load() {
     try {
-      const g = await loadCatchUp()
-      groups = g
-      round++
-      fresh = false
+      groups = (await loadCatchUp()).map(shown)
+      read.clear()
       error = null
     } catch (e) { error = e.message } finally { ready = true }
   }
+
+  function merge(fresh) {
+    const next = groups.slice()
+    for (const f of fresh) {
+      const open = next.findIndex(g => g.key === f.key && !read.has(g.id))
+      if (open >= 0) {
+        const have = next[open].postExternalIds
+        const added = f.postExternalIds.filter(id => !have.includes(id))
+        if (added.length) next[open] = { ...next[open], postExternalIds: [...have, ...added], more: f.more }
+        continue
+      }
+      // A group just marked read can still be answered unread until its read lands.
+      const seen = new Set(next.filter(g => g.key === f.key).flatMap(g => g.postExternalIds))
+      const ids = f.postExternalIds.filter(id => !seen.has(id))
+      if (ids.length) next.push(shown({ ...f, postExternalIds: ids }))
+    }
+    groups = next
+  }
+
+  // A burst of posts is one ask; one landing during an ask asks again after it.
+  let timer = null
+  let asking = false
+  let again = false
+  function soon() {
+    if (!ready) return
+    clearTimeout(timer)
+    timer = setTimeout(live, 500)
+  }
+  async function live() {
+    if (asking) { again = true; return }
+    asking = true
+    try { merge(await loadCatchUp()); error = null } catch (e) { error = e.message } finally { asking = false }
+    if (again) { again = false; soon() }
+  }
+
   let offs = []
   $.onMount(() => {
-    offs = [posts.service.on('created', () => { if (ready) fresh = true })]
+    // A reply to a thread followed for the first time is listed once its Thread row lands.
+    offs = [posts.service.on('created', soon), threads.service.on('created', soon), threads.service.on('patched', soon)]
     load()
   })
-  $.onDestroy(() => offs.forEach(off => off?.()))
+  $.onDestroy(() => { clearTimeout(timer); offs.forEach(off => off?.()) })
 
   async function passed(g) {
+    read.add(g.id)
     try { g.rootExternalId ? await readThread(g.rootExternalId) : await markRead(g.channelExternalId) } catch (e) { error = e.message }
   }
   const labelOf = (g, channels, people) => channelLabel(channels.find(c => c.externalId === g.channelExternalId), people, me()) || '…'
 </script>
 
-<header class="catchup-head">
-  <h1 class="h4 cluster gap-xs"><Icon name="check" /> Catch-up</h1>
-  <p class="text-sm text-muted">Everything unread, a room at a time, oldest first.</p>
+<header class="catchup-head cluster gap-sm">
+  <div class="stack gap-2xs">
+    <h1 class="h4 cluster gap-xs"><Icon name="check" /> Catch-up</h1>
+    <p class="text-sm text-muted">Everything unread, a room at a time, oldest first.</p>
+  </div>
+  <button type="button" class="btn ghost sm catchup-refresh" data-catchup-refresh onclick={load}>Refresh</button>
 </header>
 
 <div class="catchup stack gap-lg" data-catchup>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
-  <div class="cluster gap-sm catchup-bar">
-    <button type="button" class="btn ghost sm" data-catchup-refresh onclick={load}>Refresh</button>
-    {#if fresh}<span class="text-sm text-muted" data-catchup-fresh>New posts have arrived.</span>{/if}
-  </div>
 
-  {#key round}
-    {#each groups as g (g.key)}
-      <CatchUpGroup group={g} label={labelOf(g, lists.channels.rows, people)} {people} onpassed={passed} />
-    {:else}
-      {#if ready}<p class="text-sm text-muted" data-catchup-empty>You are all caught up.</p>{/if}
-    {/each}
-  {/key}
+  {#each groups as g (g.id)}
+    <CatchUpGroup group={g} label={labelOf(g, lists.channels.rows, people)} {people} onpassed={passed} />
+  {:else}
+    {#if ready}<p class="text-sm text-muted" data-catchup-empty>You are all caught up.</p>{/if}
+  {/each}
 
   {#if !ready}<p class="text-muted center">…</p>{/if}
 </div>
 
 <style>
-  .catchup-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
+  .catchup-head { align-items: center; padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
   .catchup-head h1, .catchup-head p { margin: 0; }
   .catchup-head h1 { align-items: center; }
+  .catchup-refresh { margin-inline-start: auto; }
   .catchup { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); }
-  .catchup-bar { padding-inline: var(--space-lg); align-items: center; }
 </style>

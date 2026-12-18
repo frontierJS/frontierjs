@@ -1,0 +1,9 @@
+<script module>
+  // src/resources/Scratchpad.mesa — the Resource layer for the scratchpad
+  // (api services/scratchpad).
+  //
+  // No model, like Capture: the notes are one Markdown file on this machine.
+  import { createResource } from '@frontierjs/sierra/resource'
+
+  export const scratchpad = createResource('scratchpad', { model: null })
+</script>

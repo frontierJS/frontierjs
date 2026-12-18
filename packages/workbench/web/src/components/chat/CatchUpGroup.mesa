@@ -13,7 +13,16 @@
   export let people = []
   export let onpassed = undefined   // (group) => void
 
+  // The screen grows a group in place while it is unread, so its posts are asked again when the ids change.
   let list = postsById(group.postExternalIds)
+  let ids = group.postExternalIds.join()
+  $: group, () => {
+    const next = group.postExternalIds.join()
+    if (next === ids) return
+    ids = next
+    list?.destroy()
+    list = postsById(group.postExternalIds)
+  }
   $.onDestroy(() => list?.destroy())
   $: rows = (list ? list.rows : []).filter(p => !p.deletedAt).slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
 

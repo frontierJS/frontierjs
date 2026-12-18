@@ -83,6 +83,7 @@ than started.
 | 51 | **Courier** (codename, provisional) — an email client: IMAP accounts synced into Litestone, threaded conversations, full-text search, a reader that renders hostile HTML safely, and compose and send through the account's own submission server | a message with no stable key, addressed by `(folder, UIDVALIDITY, UID)` and moved by the server under the client (the first mail to test `FJS-D2071`'s mirror keyed on the row's own `id`); a poller and a held connection in a plugin's `work()` that must survive a restart and a `UIDVALIDITY` change; write-back queued and replayed against message identity, never a stale UID; threads joined and merged by Message-ID rather than by a subject; sender-controlled HTML shown with no script, no network and no second pass over the sanitizer's output; attachments past a 256 KB request body; a JMAP door the gates read, so the run is graded black-box | `mail-client.md` · `packages/junction/src/mail/smtp.ts` · `conduit-gmail` · `conduit-microsoft` · `HtmlFrame.mesa` · `inbound-email.md` · `client-mailroom.md` · #23 · #40 · #43 |
 | 52 | **Keepfall** (codename, provisional) — a daily tower defense the public internet plays: one field and one list of waves a day, the same for everyone, played alone with no account until the keep falls, then a percentile among the day's players and a line to paste | one pure rules module the browser plays and the server re-runs to grade, in two JavaScript engines that must agree bit for bit; a score that is a write the server takes on nobody's word, whose validity costs CPU to decide; a principal with no account allowed one official write a day, declared on the model; a read allowed only to a reader who has written, or once the day is past; a prerendered `site/` island that still plays with its own `api/` stopped; a canvas in Mesa redrawn by a loop a headless drive gets no frames from | `crowd-tower-defense.md` · `bearer-access.md` · `example/api/src/domain/shop/cart-grant.ts` · #38 · #46 · #28 |
 | 53 | **Halofall** (named by the owner; trademark check owed) — an original flow-strategy game of orbiting worlds: every world you hold builds ships that wheel around it as a halo, you win by sending fleets and setting standing streams between worlds while the map turns, solo against bots first and two to four people from an invite link later | one integer rules module stepped in lockstep in three JavaScript engines, where Keepfall only re-runs it once; thousands of ships drawn every frame on a phone from a Mesa island; orders relayed over junction's live layer stamped a tick ahead and never simulated on the server; a desync detected by hash and named; a dropped peer rejoining by replaying the order log | `flow-strategy.md` · #52 · #46 · #38 |
+| 54 | **Fishfall** (named by the owner 2026-12-15) — a slow strategy game that teaches the commons: five to seven fishing nations share one sea, each sets its catch in secret before a daily deadline, the orders resolve together, and the fish regrow on a curve that collapses when fished too low; treaties, monitoring and sanctions are moves, after Ostrom | a row a player may read only while another of their rows makes it visible, the fog of war declared as a policy and widened by a row the player buys; an order nobody may read, its author's allies included, until a deadline passes, and everybody may after; one caravan job that resolves a turn exactly once, retried or not, with a bot standing in for a seat that sent nothing; a game alive for weeks across deploys and a migration; a turn's mail that is the product, and an order submitted by replying to it | `shipped/permission-sets.md` · `bearer-access.md` · `inbound-email.md` · `time-and-recurrence.md` · #52 · #53 · #15 · #5 |
 
 **#29–#40 are Phase 2** — a gap scan, none started, in § Phase 2 below the
 entries.
@@ -1949,6 +1950,69 @@ Firefox. 3,000 ships draw inside a frame. The bots rank in skill order, and no
 opening wins more than 40% of the time. Four headless peers finish a match over
 the API with equal hashes every 30 ticks, one drops and rejoins, and a forced
 desync is caught and named.
+
+### 54. Fishfall — a read the game itself decides
+
+*Added 2026-12-15 at the owner's request: a third game, chosen for the seams
+#52 and #53 leave untouched, and meant to teach a real-world mechanic in a
+simplified way. The owner chose the simultaneous-order form (Diplomacy's,
+copying nothing of it) and the commons as its theme. No research file or plan
+yet. The owner named it Fishfall.*
+
+**The product.** Five to seven fishing nations share one sea of a few fishing
+grounds. Each day every nation secretly sets how many boats it sends to each
+ground, and at the deadline every order resolves at once. A ground's fish
+regrow on a logistic curve: fastest near half full, slowly when low, and below
+a tipping point the ground collapses and takes many turns to come back, if it
+does. A nation scores its own wealth, but a collapsed sea leaves every nation
+poor. Nations talk in private messages, sign treaties and can pay for
+monitoring (patrols, observers) that shows them what the others caught. A game
+runs two to four weeks.
+
+**What it teaches.** The tragedy of the commons, felt rather than told. The
+maximum sustainable yield, found by watching the curve. That a quota is worth
+only as much as its verification. And Elinor Ostrom's finding (economics Nobel,
+2009) that a commons holds when its users set their own rules, monitor each
+other and sanction in graduated steps. Each of those is a move, so a table can
+arrive at her answer on its own.
+
+**Why it is not #52 or #53.** In Keepfall the browser plays and the server
+grades; in Halofall the peers simulate and the server only relays. Here only
+the server runs the rules, every player has an account for weeks, and the
+schema's read policies are the game's own rules. What breaks first:
+
+- **Fog of war as a read policy.** A ground's catch is readable by a nation
+  only while it has boats there or a monitoring row that covers it. The policy
+  reads other rows, and buying monitoring is a write that widens a read:
+  access as a game move, declared on the model and never in a hook.
+- **A sealed write.** An order is readable by its author alone until the
+  turn's deadline, its treaty partners included, and by every player after.
+  Neither a role nor an owner answers that; a time does.
+- **One resolution, exactly once.** A caravan job at the deadline resolves the
+  turn. Retried, it gives the same result and writes it once; a nation that
+  sent nothing gets a bot's orders; a late order is refused by name.
+- **A message with a read set.** A message is readable by the nations it
+  names, and by everyone once the game ends. The betrayal read afterwards is
+  the moment people share.
+- **A game that outlives its code.** Forty games in mid-season across a deploy
+  and a schema migration, with no state thrown away.
+- **Mail as the product.** The morning report and *orders close in two hours*
+  through junction `/mail`, and an order submitted by replying to the report.
+
+**Ideas taken from the others**: #52's pure rules module in `shared/`, with
+bots tuning the curve before a screen exists, and its integer-only math, so a
+finished game replays to the same hash anywhere; #15's transition that fires at
+a future instant; #5's received mail.
+
+**Gradable**: A second player's API client, querying every model it can reach,
+gets no row its fog hides and no order before the deadline, and a nation
+outside a message's read set never reads it. A turn resolved twice, or killed
+halfway and resumed, leaves one result equal to an offline replay. Over 200
+seeded bot seasons the stock collapses under all-greedy bots and holds under
+bots that keep a monitored quota, and a greedy bot out-earns a quota bot only
+while nobody monitors. A live game survives a migration that adds a column to
+orders. A reply to the turn mail lands as an order for the right nation and
+turn, and a forged reply is refused.
 
 ## Phase 2 — the gap scan
 

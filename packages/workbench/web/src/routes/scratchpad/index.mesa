@@ -1,0 +1,148 @@
+---
+title: Scratchpad
+---
+<script>
+  // One Markdown file of notes (api services/scratchpad), saved a moment after
+  // typing stops, on leaving the box, and on Ctrl+S.
+  //
+  // A save names the version it was typed against; a 409 means the file changed
+  // in another tab or an editor since. The page then shows both choices and saves
+  // nothing on its own, so neither copy is lost.
+  import { scratchpad } from '../../resources/Scratchpad.mesa'
+  import Markdown       from '@frontierjs/ui/components/display/Markdown.mesa'
+
+  const QUIET_MS = 800
+
+  let text      = ''
+  let base      = null      // the updatedAt `text` was typed against
+  let path      = ''
+  let loaded    = false
+  let loadErr   = null
+  let saveErr   = null
+  let dirty     = false
+  let saving    = false
+  let savedAt   = null
+  let theirs    = null      // the file's other version after a 409
+  let preview   = false
+  let timer     = null
+
+  async function load() {
+    try {
+      const pad = await scratchpad.service.invoke('read')
+      text = pad.text; base = pad.updatedAt; path = pad.path
+      dirty = false; theirs = null; loadErr = null; loaded = true
+    } catch (err) {
+      loadErr = err.message
+    }
+  }
+
+  function typed() {
+    dirty = true
+    clearTimeout(timer)
+    timer = setTimeout(save, QUIET_MS)
+  }
+
+  async function save() {
+    clearTimeout(timer)
+    if (!dirty || saving || theirs) return
+    saving = true
+    const sent = text
+    try {
+      const pad = await scratchpad.service.invoke('save', null, { text: sent, base })
+      base = pad.updatedAt; savedAt = new Date(); saveErr = null
+      dirty = text !== sent
+    } catch (err) {
+      if (err.status === 409) theirs = err.data ?? { text: '', updatedAt: null }
+      else saveErr = err.message
+    } finally {
+      saving = false
+    }
+    if (dirty && !theirs && !saveErr) typed()
+  }
+
+  function takeTheirs() {
+    text = theirs.text; base = theirs.updatedAt; theirs = null; dirty = false
+  }
+
+  function keepMine() {
+    base = theirs.updatedAt; theirs = null; dirty = true
+    save()
+  }
+
+  function onKey(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save() }
+  }
+
+  // A tab closed inside the quiet window would drop the last words typed.
+  function onLeave(e) {
+    if (dirty) e.preventDefault()
+  }
+
+  window.addEventListener('keydown', onKey)
+  window.addEventListener('beforeunload', onLeave)
+  $.onDestroy(() => {
+    window.removeEventListener('keydown', onKey)
+    window.removeEventListener('beforeunload', onLeave)
+    save()
+  })
+
+  $: status = theirs ? 'Not saved' : saving ? 'Saving…' : saveErr ? 'Not saved' : dirty ? 'Edited' : savedAt ? `Saved ${savedAt.toLocaleTimeString()}` : ''
+
+  load()
+</script>
+
+<header class="cluster pad-head">
+  <h1 class="h3">Scratchpad</h1>
+  <span class="text-sm text-muted" data-testid="status" aria-live="polite">{status}</span>
+  <span class="grow"></span>
+  <div class="cluster" role="group" aria-label="View">
+    <button type="button" class="btn sm outlined" aria-pressed={!preview} onclick={() => (preview = false)} data-testid="edit">Edit</button>
+    <button type="button" class="btn sm outlined" aria-pressed={preview} onclick={() => { save(); preview = true }} data-testid="preview">Preview</button>
+  </div>
+</header>
+
+{#if loadErr}
+  <div class="alert danger" role="alert"><div class="alert-content">{loadErr}</div></div>
+{:else if !loaded}
+  <p class="text-muted">…</p>
+{:else}
+  {#if theirs}
+    <div class="alert warning" role="alert" data-testid="conflict">
+      <div class="alert-content">
+        The scratchpad changed somewhere else since this page loaded it, and what you typed here is not saved.
+        <span class="cluster">
+          <button type="button" class="btn sm" onclick={keepMine} data-testid="keep-mine">Keep mine</button>
+          <button type="button" class="btn sm outlined" onclick={takeTheirs} data-testid="take-theirs">Load the other version</button>
+        </span>
+      </div>
+    </div>
+  {/if}
+  {#if saveErr}
+    <div class="alert danger" role="alert"><div class="alert-content">{saveErr}</div></div>
+  {/if}
+
+  {#if preview}
+    <article class="pad-preview" data-testid="rendered">
+      {#if text.trim()}<Markdown {text} headingBase={2} />{:else}<p class="text-muted">Nothing written yet.</p>{/if}
+    </article>
+  {:else}
+    <textarea class="field pad-text" bind:value={text} oninput={typed} onblur={save}
+              placeholder="Notes, in Markdown." spellcheck="true" aria-label="Scratchpad" data-testid="pad"></textarea>
+  {/if}
+  <p class="text-sm text-muted">Saved to <code>{path}</code></p>
+{/if}
+
+<style>
+  h1, p { margin: 0 }
+  .pad-head { align-items: center; margin-bottom: var(--space-md) }
+  .grow { flex: 1 }
+  .pad-text {
+    width: 100%;
+    min-height: 70vh;
+    resize: vertical;
+    font-family: var(--font-mono);
+    line-height: 1.5;
+  }
+  .pad-preview { min-height: 70vh }
+  .alert-content .cluster { margin-top: var(--space-sm) }
+</style>
