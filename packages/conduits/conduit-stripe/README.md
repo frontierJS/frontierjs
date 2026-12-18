@@ -12,6 +12,7 @@ signature. Extracted from `frontierjs/example/api/src/providers/stripe/`
 | --- | --- |
 | target builder | `stripeTarget({ ref?, address? })` — bearer, `encoding: 'form'`, `Stripe-Version` and `Idempotency-Key` on the target |
 | calls | `createPaymentIntent(send, …)` (replayable, unkeyed unless asked; `captureMethod: 'manual'` holds the amount), `retrievePaymentIntent(send, { id, account? })` (read one back, for the `client_secret` an app never stores; `id` must be `pi_…`), `createRefund(send, …)` (key required), `createCheckoutSession(send, …)` (replayable, unkeyed unless asked; `captureMethod: 'manual'` holds it), `capturePaymentIntent(send, { id, amountMinor?, account?, key })` (key required), `cancelPaymentIntent(send, { id, account?, key })` (key required), `retrieveBalanceTransaction(send, { id, account? })` (Stripe's fee on a charge: the `txn_…` its `balance_transaction` names) — each takes `account` for a direct charge |
+| key check | `checkApiKey(send)` → `{ key?: { valid, restricted, livemode }, error? }` — `GET /v1/balance`; a restricted key's 403 is `valid: true, restricted: true, livemode: null`; a 401 is `error` (`code: 'api_key_invalid'`) |
 | card on file | `createCustomer` (key required), `retrieveCustomer`, `updateCustomer` (incl. `defaultPaymentMethod`), `createSetupIntent` (`usage: 'off_session'`, cards unless told), `retrieveSetupIntent` (`expand: ['payment_method']`), `retrievePaymentMethod`, `listPaymentMethods`, `detachPaymentMethod` (key required), `chargeOffSession` (key required; `captureMethod: 'manual'` makes it a hold), `cardOf`, `chargeCardOf`, `idOf` — below |
 | connect | `createConnectedAccount` (key required), `createAccountLink`, `retrieveAccountStatus`, `accountStatus(account)`, `STANDARD_LIKE_CONTROLLER`, `PLATFORM_FEE_KEYS` — below |
 | payload types | `StripeCustomer`, `StripeSetupIntent`, `StripePaymentMethod`, `IntentExpand`, `PaymentIntent`, `StripeRefund`, `StripeCharge`, `StripeDispute`, `CaptureMethod`, `StripeBalanceTransaction`, `StripeEvent`, `StripeCheckoutSession`, `StripeInvoice`, `StripeAccount`, `StripeAccountLink`, `StripeAccountStatus`, `StripeErrorBody` |
@@ -20,7 +21,7 @@ signature. Extracted from `frontierjs/example/api/src/providers/stripe/`
 | dialect | `stripeDialect` for `app.conduit.receive()`; `ev.account` names the connected account; `stripeObject(ev, 'invoice.paid')` narrows the event's object by type |
 | sink | `sink.ts`, `startStripeSink()` on `port: 0` |
 | tax | `tax` namespace (`src/tax.ts`) — Stripe Tax, below |
-| drive | `bun run drive` — 58 rows (20 stripe, 12 `connect.*`, 5 `auth.*`, 1 `dispute.*`, 10 `card.*`, 10 `tax.*`), sink only; no conforming Stripe exists |
+| drive | `bun run drive` — 62 rows (20 stripe, 12 `connect.*`, 5 `auth.*`, 1 `dispute.*`, 10 `card.*`, 4 `key.*`, 10 `tax.*`), sink only; no conforming Stripe exists |
 
 `send` is `bindSend(conduit)`: the connector never holds an app.
 
@@ -208,7 +209,7 @@ if (du) { await markDisputed(ev.account, du.payment_intent, du.status); return '
 | `card_error` | 402 | `client_error` | `declined` (+ `decline_code`; `requiresAction` on `authentication_required`; `paymentIntentId`) | no |
 | `invalid_request_error` | 400/404 | `client_error` | `refused` | no |
 | `idempotency_error` | 400 | `client_error` | `idempotency_conflict` | no |
-| `api_key_invalid` | 401 | `auth_failed` | `auth_failed` | no |
+| `api_key_invalid` | 401 | `auth_failed` | `refused` (`code: 'api_key_invalid'`: Stripe's body says `invalid_request_error`) | no |
 | `rate_limit_error` | 429 | `rate_limited` | `rate_limited`, `retryAfterMs` | yes |
 | `api_error` | 500 | `server_error` | `server_error` | yes |
 
@@ -220,6 +221,7 @@ refused by name (the drive's negative control).
 
 | sink route | stands in for | sends |
 | --- | --- | --- |
+| `GET /v1/balance` | the key check: `sk_live_…` reports `livemode`; `restrictedKey` (default `rk_test_dev`) is 403 on every route | |
 | `POST /_sink/onboard/<acct>` | the owner finishing hosted onboarding | `account.updated` |
 | `POST /_sink/checkout/<cs>/complete[?method=]` | the buyer paying a session | `payment_intent.succeeded` (`.amount_capturable_updated` when held), `charge.succeeded`, `checkout.session.completed` |
 | `POST /_sink/checkout/<cs>/settle` · `/fail` | the bank answering a debit | `checkout.session.async_payment_succeeded` · `_failed`, with the intent's event |

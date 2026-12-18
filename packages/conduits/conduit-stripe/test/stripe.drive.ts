@@ -13,7 +13,7 @@ import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
 import { startStripeSink, parseForm } from '../sink.ts'
 import { stripeTarget, bindSend, createPaymentIntent, createRefund, verifyStripeSignature, stripeDialect, stripeObject, tax,
   createConnectedAccount, createAccountLink, retrieveAccountStatus, accountStatus, createCheckoutSession, retrieveBalanceTransaction, retrievePaymentIntent, capturePaymentIntent, cancelPaymentIntent,
-  createCustomer, retrieveCustomer, updateCustomer, createSetupIntent, retrieveSetupIntent, retrievePaymentMethod, listPaymentMethods, detachPaymentMethod, chargeOffSession, cardOf, chargeCardOf, idOf,
+  createCustomer, retrieveCustomer, updateCustomer, createSetupIntent, retrieveSetupIntent, retrievePaymentMethod, listPaymentMethods, detachPaymentMethod, chargeOffSession, checkApiKey, cardOf, chargeCardOf, idOf,
   type StripeAccountStatus, type StripeCharge, type StripeDispute } from '../src/index.ts'
 
 const { got, t } = results()
@@ -534,6 +534,25 @@ try {
   ])
   t('card.refusedBeforeSending', { refusals, sent: (await seenNow()).requests.length - sentBeforeRefusals })
   }
+
+  // ── Key validation: a form takes a key from its owner and asks whether it works ─
+  {
+    const liveSink = startStripeSink({ key: 'sk_live_dev' })
+    const asKey = async (key: string, address: string) => {
+      const c = createConduit({ credentials: createStaticResolver({ STRIPE_SECRET_KEY: key }), ...DRIVE_RESILIENCE })
+      await c.register(stripeTarget({ address }))
+      return { s: bindSend(c), c }
+    }
+    const good = await asKey(KEY, sink.url), live = await asKey('sk_live_dev', liveSink.url), bad = await asKey('sk_test_wrong', sink.url), restricted = await asKey('rk_test_dev', sink.url)
+    const [rGood, rLive, rBad, rRestricted] = [await checkApiKey(good.s), await checkApiKey(live.s), await checkApiKey(bad.s), await checkApiKey(restricted.s)]
+    const sinkRefusals = (await seenNow()).requests.filter(r => r.path === '/v1/balance').length
+    t('key.goodTestKeyIsValidAndNotLive', { key: rGood.key, error: rGood.error ?? null })
+    t('key.liveKeyReportsLivemode', { key: rLive.key })
+    t('key.badKeyIsRefusedThroughTranslate', { key: rBad.key ?? null, kind: rBad.error?.kind, code: rBad.error?.code, retryable: rBad.error?.retryable })
+    t('key.restrictedKeyIsValidButRestricted', { key: rRestricted.key, error: rRestricted.error ?? null, askedOncePerKey: sinkRefusals === 3 })
+    for (const x of [good, live, bad, restricted]) await x.c.destroy()
+    liveSink.stop()
+  }
 } catch (e) {
   console.error('\nThe drive taxThrew:', (e as Error).stack)
   got.__threw = String((e as Error).message)
@@ -605,6 +624,10 @@ process.exit(report(got, {
   'card.detach.takesTheCardOffTheCustomer': { detached: [true, null], replaySame: true, twice: ['refused', 'payment_method_unexpected_state'], unknown: ['refused', 'resource_missing'], listAfter: ['3155', '0341'],
     stillReadable: null, chargeAfter: ['refused', 'resource_missing'], told: true, keylessThrows: true },
   'card.refusedBeforeSending':             { refusals: ['fee', 'fee', 'units', 'key', 'id', 'expand', 'fee'], sent: 0 },
+  'key.goodTestKeyIsValidAndNotLive':      { key: { valid: true, restricted: false, livemode: false }, error: null },
+  'key.liveKeyReportsLivemode':            { key: { valid: true, restricted: false, livemode: true } },
+  'key.badKeyIsRefusedThroughTranslate':   { key: null, kind: 'refused', code: 'api_key_invalid', retryable: false },
+  'key.restrictedKeyIsValidButRestricted': { key: { valid: true, restricted: true, livemode: null }, error: null, askedOncePerKey: true },
   'tax.calculation.statesTheTaxAndRecordsIt':      { ok: true, total: 16_588, tax: 1_088, rate: '7.25', lines: [725, 363], expiresSoon: true, notYet: false },
   'tax.transaction.keyCollapsesAndConflicts':      { sameId: true, conflict: 'idempotency_conflict', filed: 1 },
   'tax.transaction.lostResponseReplayedUnderKey':  { ok: true, attempts: 2, filed: 2 },

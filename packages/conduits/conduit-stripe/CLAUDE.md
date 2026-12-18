@@ -20,8 +20,9 @@ reader of `error.raw`) · `src/verify.ts` (pure verifier and `stripeDialect`) ·
 - **Customer create, detach and `chargeOffSession` require the caller's key**: a retry makes a second customer, reads as a failure of a detach that worked, or charges twice. A SetupIntent and a customer update are replayable unkeyed.
 - **An expanded field is an object, not an id.** `latest_charge`, `payment_method` and a SetupIntent's `payment_method` are `string | object`; `idOf`, `cardOf` and `chargeCardOf` read either. `expand` is checked against an allow-list before it is sent.
 - **The sink's saved cards are the sink's.** The last four chosen at `/_sink/setup/<seti>/confirm` is the test card (`0341` declines, `3155` needs its owner); a charge with a card not attached to the customer is `refused`.
+- **A restricted key's 403 is a valid key.** `checkApiKey` reads the status from the result's `meta`, not `error.raw` (conduit gives 401 and 403 the same kind, `auth_failed`); the 403 says nothing of the mode, so `livemode` is `null` there. A 401 is `refused` with `code: 'api_key_invalid'` after `translate()`, since Stripe's body type is `invalid_request_error`.
 - **The rates in the sink's tax paths are the sink's**, not any jurisdiction's. `tax.isExpired` takes the clock; `taxExpiresInSeconds: 1` is how the drive reaches the 90-minute case.
 
 ## Proving a change
 
-`bun run drive`. Green means 58 rows; there is no fixture.
+`bun run drive`. Green means 62 rows; there is no fixture.

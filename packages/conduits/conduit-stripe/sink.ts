@@ -73,6 +73,9 @@
 // intent and `payment_method` on a SetupIntent. Detaching twice is
 // `payment_method_unexpected_state`.
 //
+// Keys: `GET /v1/balance` answers for the key (`livemode` from an `sk_live_` prefix); the
+// `restrictedKey` (default `rk_test_dev`) is 403 on every route; any other key is 401 `api_key_invalid`.
+//
 // It does NOT pretend to be Stripe's semantics: no card tokens, no real 3DS
 // flow, no payouts, no refund's own balance transaction. A reserved amount of
 // 4242 is the decline.
@@ -83,6 +86,8 @@ export interface StripeSinkOptions {
   port?:         number
   /** What this stand-in accepts as a secret key. */
   key?:          string
+  /** A restricted key without permission on anything: it authenticates and every route answers 403, as a restricted key does where it holds no grant. */
+  restrictedKey?: string
   /** What it signs events with. */
   webhookSecret?: string
   /** Where it POSTs events; none means events are recorded and not sent. */
@@ -140,6 +145,7 @@ const stripeError = (type: string, message: string, status: number, extra: Recor
 
 export function startStripeSink(opts: StripeSinkOptions = {}) {
   const KEY     = opts.key ?? 'sk_test_dev'
+  const RESTRICTED = opts.restrictedKey ?? 'rk_test_dev'
   const SECRET  = opts.webhookSecret ?? 'whsec_dev'
   const CONNECT_SECRET = opts.connectWebhookSecret ?? 'whsec_connect_dev'
   const intents = new Map<string, Intent>()
@@ -314,7 +320,10 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
       const text = req.method === 'POST' ? await req.text() : ''
       seen.push({ method: req.method, path, headers: Object.fromEntries(req.headers), body: text, at: Date.now() })
 
-      if (req.headers.get('authorization') !== `Bearer ${KEY}`)
+      const bearer = req.headers.get('authorization')
+      if (bearer === `Bearer ${RESTRICTED}`)
+        return stripeError('invalid_request_error', `The provided key '${RESTRICTED.slice(0, 8)}***' does not have the required permissions for this endpoint on account 'acct_sink'.`, 403, { code: 'permission_denied' })
+      if (bearer !== `Bearer ${KEY}`)
         return stripeError('invalid_request_error', 'Invalid API Key provided', 401, { code: 'api_key_invalid' })
 
       // A body that exists under the wrong content-type is refused by name: this
@@ -506,6 +515,9 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
           answer = remember(200, shown)
         }
       }
+
+      if (path === '/v1/balance' && req.method === 'GET')
+        answer = json({ object: 'balance', livemode: KEY.startsWith('sk_live_'), available: [{ amount: 0, currency: 'usd' }], pending: [{ amount: 0, currency: 'usd' }] })
 
       if (path === '/v1/customers' && req.method === 'POST') {
         const f = form as Record<string, any>

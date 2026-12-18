@@ -702,3 +702,20 @@ export async function chargeOffSession(send: Send, req: {
   if (result.error) return { error: translate(result.error) }
   return { intent: result.data }
 }
+
+/**
+ * Does this key work? One `GET /v1/balance`, the cheapest read every secret
+ * key may make, for a form that takes a key from its owner. `valid: true`
+ * with `livemode` is a key that read the balance. A RESTRICTED key without
+ * balance permission is answered 403, and that is a valid key that cannot
+ * read this: `valid: true, restricted: true, livemode: null`, since the 403
+ * says nothing of the mode. A 401 is `error` through `translate()`
+ * (`code: 'api_key_invalid'`), and so is anything else; neither says valid.
+ * Reads the status from the result's meta, never from `error.raw`.
+ */
+export async function checkApiKey(send: Send): Promise<{ key?: { valid: true; restricted: boolean; livemode: boolean | null }; error?: StripeFailure }> {
+  const result = await send<{ livemode?: boolean }>({ method: 'GET', path: '/v1/balance' })
+  if (!result.error) return { key: { valid: true, restricted: false, livemode: !!result.data?.livemode } }
+  if (result.error.kind === 'auth_failed' && result.meta?.status === 403) return { key: { valid: true, restricted: true, livemode: null } }
+  return { error: translate(result.error) }
+}
