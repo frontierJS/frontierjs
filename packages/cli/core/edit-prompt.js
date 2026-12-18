@@ -30,7 +30,7 @@ export const EDIT_RULES = [
 // not the model, and the panel's effort chip overrides it.
 // For a caller who is not shown the diff (`ASK_DIFF_LEVEL`, vite-ask.js): the
 // reply is the one thing they are told of the run.
-export const PLAIN_REPLY = 'Reply with one plain sentence, in words a person who does not code can read, saying what you changed on the page. Name no file, path, class or code in it.'
+export const PLAIN_REPLY = 'Reply in words a person who does not code can read. When you changed the page, say what you changed in one plain sentence. When you were asked a question, answer it in full, in a few short paragraphs at most. Name no file, path, class or code in it.'
 
 export const EDIT_KINDS = {
   text:     { says: 'the words only. Leave markup, classes and script alone.', guides: [], effort: 'low' },

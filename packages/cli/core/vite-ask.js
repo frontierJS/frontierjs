@@ -20,7 +20,7 @@
 // is not shown what a run changed (`FJS-D2480`). The stream and every reply leave
 // out the diff, the tool lines, the running commentary and the file names — the
 // server does, since a panel that hides them is an affordance only — and carry
-// instead the run's last reply, asked of Claude as one plain sentence, as a
+// instead the run's last reply, asked of Claude in plain words, as a
 // `summary`. Undo still works and answers with an outcome, not paths. Such a
 // caller gets no plan, no handoff, and no Vite `/__open-in-editor` (the server
 // refuses it for everyone while a rule is in force).
@@ -159,14 +159,18 @@ const outside = (root, file) => { const rel = relative(root, file); return rel.s
 const look = file => { try { return readFileSync(file, 'utf8') } catch { return null } }
 
 // What a caller who is not shown the diff is told of a run: Claude's last
-// reply, asked for as one plain sentence (`editPrompt({ plain })`). The prompt
-// is a request and this is the check: anything that reads as code or a source
-// path is cut, and a reply left with nothing says what is certain.
+// reply, in plain words (`editPrompt({ plain })`) — a sentence for a change, the
+// whole answer for a question. The prompt is a request and this is the check:
+// anything that reads as code or a source path is cut, paragraph by paragraph,
+// and a reply left with nothing says what is certain. The cap is long enough for
+// an answer; the 280 it replaced cut a question's answer mid-word.
 const PATHY = /[\w@./-]*[\w-]\.(?:mesa|md|js|ts|css|json|svelte|html)\b(?::\d+)*/gi
+export const PLAIN_MAX = 2000
 export function plainSummary(text, edits = 0) {
   const clean = String(text ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`]*`/g, ' ').replace(PATHY, ' ')
-    .split(/\n\s*\n/)[0].replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim()
-  const one = clean.length > 280 ? clean.slice(0, 279).trimEnd() + '…' : clean
+    .split(/\n\s*\n/).map(p => p.replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim()).filter(p => p.length > 1).join('\n\n')
+  const cut = clean.slice(0, PLAIN_MAX - 1).replace(/\s+\S*$/, '').trimEnd()
+  const one = clean.length > PLAIN_MAX ? cut + '…' : clean
   return one.length > 3 ? one : edits ? 'The page was changed.' : ''
 }
 
@@ -519,7 +523,7 @@ export function askPlugin({ bin = 'claude', gh = 'gh', tokenKey = 'junction_toke
         if (e.type === 'landed' || e.type === 'refused') return ledger.result(e)
         // Below the diff level the stream carries no tool line, no thinking and
         // no running commentary — each names files — only the last reply, whole,
-        // as the one sentence the run ends on.
+        // as the plain reply the run ends on.
         if (!sees) {
           if (e.type === 'text') { last = e.text; return }
           if (e.type === 'delta' || e.type === 'tool' || e.type === 'thinking') return

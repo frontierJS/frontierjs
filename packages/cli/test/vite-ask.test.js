@@ -18,7 +18,7 @@ import { EDIT_KINDS, EDIT_RULES, EDIT_SCOPES, PANEL_EFFORTS, editPrompt } from '
 
 const SESSION = '5acea7bb-3850-44cf-81dc-97688510acda'
 import { markerPath } from '../core/preview.js'
-import { admitCaller, askPlugin, createLedger, dirtyPaths, lineDiff, panelConfig, plainSummary, readAdmit, sameOrigin, seesDiff, submission, undoEdits } from '../core/vite-ask.js'
+import { admitCaller, askPlugin, createLedger, dirtyPaths, lineDiff, panelConfig, PLAIN_MAX, plainSummary, readAdmit, sameOrigin, seesDiff, submission, undoEdits } from '../core/vite-ask.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'fli-vite-ask-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -770,16 +770,28 @@ say({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.5 }
 
 describe('plainSummary', () => {
 
-  test('one plain sentence: code, paths and a second paragraph are cut, and an empty reply says what is certain', () => {
+  test('plain words: code and paths are cut, paragraphs kept, and an empty reply says what is certain', () => {
     expect(plainSummary('I made the heading say Hello.')).toBe('I made the heading say Hello.')
-    expect(plainSummary('Changed `<h1>` in web/src/Page.mesa:1:1 to say Hello .\n\nMore detail here.')).toBe('Changed in to say Hello.')
+    expect(plainSummary('Changed `<h1>` in web/src/Page.mesa:1:1 to say Hello .\n\nMore detail here.')).toBe('Changed in to say Hello.\n\nMore detail here.')
+    expect(plainSummary('First.\n\n```js\nx\n```\n\nLast.')).toBe('First.\n\nLast.')
     expect(plainSummary('```js\nx\n```', 1)).toBe('The page was changed.')
     expect(plainSummary('', 0)).toBe('')
+  })
+
+  test("a question's answer comes through whole; only one past PLAIN_MAX is cut, at a word", () => {
+    const answer = "I didn't change anything, because the honest answer is no: the lead search already finds what you type anywhere in a name, company, email or phone number, and it treats a percent sign as an ordinary character, so typing one won't mean \"starts with\" or \"ends with\" and will probably find nothing at all. Typing ohn Smith finds John Smith already."
+    expect(answer.length).toBeGreaterThan(280)
+    expect(plainSummary(answer)).toBe(answer)
+    const long = 'word '.repeat(PLAIN_MAX)
+    const out = plainSummary(long)
+    expect(out.length).toBeLessThanOrEqual(PLAIN_MAX)
+    expect(out.endsWith('word…')).toBe(true)
   })
 
   test('the plain reply asks for one sentence and replaces file:line, on a follow-up too', () => {
     const plain = editPrompt({ instruction: 'x', plain: true })
     expect(plain).toContain('one plain sentence')
+    expect(plain).toContain('answer it in full')
     expect(plain).not.toContain('file:line')
     expect(editPrompt({ instruction: 'x', followUp: true, plain: true })).toContain('one plain sentence')
     expect(editPrompt({ instruction: 'x' })).toContain('file:line')
