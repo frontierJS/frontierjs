@@ -21,12 +21,13 @@
 // with no config drops every MCP tool the account would otherwise lend it.
 //
 // EDIT is the one widening, and it is a path, not a mode: `Edit` and `Write`
-// scoped to one directory or one file, every settings source dropped so no
-// allow rule in a settings file reaches past it, and `dontAsk` so a call
-// outside it is denied rather than accepted by whatever mode the account
-// defaults to. An `Edit` rule covers Write too — measured, for each tool the
+// scoped to a directory or a file, or a list of them (Clerk's ingest writes
+// `journal/`, `wiki/` and `index.md`, never the rules file beside them), every
+// settings source dropped so no allow rule in a settings file reaches past it,
+// and `dontAsk` so a call outside it is denied rather than accepted by whatever
+// mode the account defaults to. An `Edit` rule covers Write too — measured, for each tool the
 // call inside the scope landed and the one beside it came back as a denial.
-// The path gets two rules, `Edit(<path>)` and `Edit(<path>/**)`, so it may name
+// Each path gets two rules, `Edit(<path>)` and `Edit(<path>/**)`, so it may name
 // a file the session has yet to write (the workbench's Build plan) as well as a
 // directory; whichever of the two does not apply grants nothing. Measured with
 // a file path: a Write to it landed and a Write beside it was denied.
@@ -106,7 +107,7 @@ export type Work  = {
 
 export type AskProfile = {
   session?: string | null
-  edit?:    string | null
+  edit?:    string | readonly string[] | null
   reads?:   readonly string[]
   work?:    Work | null
   agent?:   Agent | null
@@ -301,7 +302,8 @@ function askFlags({ session, edit, reads = [], work, agent, draw, answer, bash, 
     return argv
   }
   if (edit) {
-    const scope = String(edit).replace(/\/+$/, '')
+    const scopes = [edit].flat().map(p => String(p).replace(/\/+$/, ''))
+    if (!scopes.length || scopes.some(p => !p)) throw new Error('askArgv: edit names no path')
     const argv = [
       '-p',
       '--output-format', 'stream-json',
@@ -314,7 +316,7 @@ function askFlags({ session, edit, reads = [], work, agent, draw, answer, bash, 
       // A file outside the working directory is not readable by default, and
       // Edit refuses a file it has not read: the plan the ask panel writes
       // at the app root, beside a Vite root that is the working directory.
-      '--allowedTools',    `Edit(/${scope})`, `Edit(/${scope}/**)`, `Read(/${scope})`, `Read(/${scope}/**)`, ...reads.map(d => `Read(/${String(d).replace(/\/+$/, '')}/**)`),
+      '--allowedTools',    ...scopes.flatMap(s => [`Edit(/${s})`, `Edit(/${s}/**)`, `Read(/${s})`, `Read(/${s}/**)`]), ...reads.map(d => `Read(/${String(d).replace(/\/+$/, '')}/**)`),
       '--max-budget-usd',  String(ASK_BUDGET_USD),
     ]
     // The reply streams as it is written, and a block's start says what the

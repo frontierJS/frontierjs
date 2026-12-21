@@ -116,9 +116,9 @@ siteName: Workbench
   }
 </script>
 
-<!-- Messages scroll inside themselves (the channel list, the post list), so the
+<!-- Messages and Clerk scroll inside themselves (a list, a chat), so the
      shell is one viewport tall there; every other page scrolls the document. -->
-<div class="shell" class:viewport={page.pathname.startsWith('/messages')}>
+<div class="shell" class:viewport={page.pathname.startsWith('/messages') || page.pathname.startsWith('/clerk')}>
   <header class="topbar" onmousedown={dragFromBar} ondblclick={maximizeFromBar}>
     <span class="cluster wb-head">
       {#if session.user}

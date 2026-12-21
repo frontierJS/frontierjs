@@ -14,7 +14,7 @@ model. Doc comments (`description`) are omitted: they are prose, they are long,
 and no reader branches on them.
 
 ```
-29 definitions · 22 models · 7 enums · 0 other
+34 definitions · 24 models · 10 enums · 0 other
 ```
 
 ## Definitions
@@ -32,6 +32,8 @@ disappears from here is a reference that resolves to nothing in a browser.
 | `ClaudeWrite` | model |
 | `Notification` | model |
 | `ProviderAccount` | model |
+| `ActionItem` | model |
+| `ActionCheck` | model |
 | `Team` | model |
 | `Profile` | model |
 | `Channel` | model |
@@ -47,6 +49,9 @@ disappears from here is a reference that resolves to nothing in a browser.
 | `FollowUp` | model |
 | `ChatGroup` | model |
 | `QuietSchedule` | model |
+| `ActionSource` | enum |
+| `ActionKind` | enum |
+| `ActionStatus` | enum |
 | `ComputeProvider` | enum |
 | `TeamType` | enum |
 | `ChannelType` | enum |
@@ -60,6 +65,9 @@ disappears from here is a reference that resolves to nothing in a browser.
 A value removed here is a row already in the database that no longer
 validates, and a select that silently drops an option.
 
+- `ActionSource` — `messages`, `basecamp`
+- `ActionKind` — `asked`, `promised`, `todo`
+- `ActionStatus` — `open`, `done`, `dismissed`
 - `ComputeProvider` — `hetzner`, `digitalocean`
 - `TeamType` — `open`, `invite`
 - `ChannelType` — `open`, `private`, `direct`, `group`
@@ -199,6 +207,49 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | `provider` | `ComputeProvider` | yes | — | — | — |
 
 **On create**: required — `label`, `provider` · not accepted — `id`
+
+### `ActionItem`
+
+- gate `read:5 create:8 update:8 delete:8` · closed (`additionalProperties: false`)
+
+| Field | Type | Required | Label | Rules | Messages |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `integer` | — | — | — | — |
+| `source` | `ActionSource` | yes | — | — | — |
+| `kind` | `ActionKind` | yes | — | — | — |
+| `status` | `ActionStatus` = `"open"` | — | — | — | — |
+| `key` | `string` | yes | — | — | — |
+| `person` | `string` | yes | — | — | — |
+| `title` | `string` | yes | — | — | — |
+| `quote` | `string` | yes | — | — | — |
+| `place` | `string` | yes | — | — | — |
+| `url` | `string`? | — | — | — | — |
+| `projectId` | `integer`? | — | — | — | — |
+| `saidAt` | `string` | yes | — | `format: "date-time"` | — |
+| `dueOn` | `string`? | — | — | — | — |
+| `settledUrl` | `string`? | — | — | — | — |
+| `settledAt` | `string`? | — | — | `format: "date-time"` | — |
+| `todoUrl` | `string`? | — | — | — | — |
+| `journaledAt` | `string`? | — | — | `format: "date-time"` | — |
+
+**On create**: required — `source`, `kind`, `key`, `person`, `title`, `quote`, `place`, `saidAt` · not accepted — `id`
+
+### `ActionCheck`
+
+- gate `read:5 create:8 update:8 delete:8` · closed (`additionalProperties: false`)
+
+| Field | Type | Required | Label | Rules | Messages |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `integer` | — | — | — | — |
+| `source` | `ActionSource` | yes | — | — | — |
+| `readTo` | `string` | yes | — | `format: "date-time"` | — |
+| `readToId` | `integer`? | — | — | — | — |
+| `finishedAt` | `string` | yes | — | `format: "date-time"` | — |
+| `posts` | `integer` | yes | — | — | — |
+| `found` | `integer` | yes | — | — | — |
+| `more` | `boolean` = `false` | — | — | — | — |
+
+**On create**: required — `source`, `readTo`, `finishedAt`, `posts`, `found` · not accepted — `id`
 
 ### `Team`
 

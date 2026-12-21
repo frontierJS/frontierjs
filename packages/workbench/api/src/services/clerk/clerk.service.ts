@@ -1,0 +1,132 @@
+// src/services/clerk/clerk.service.ts
+// Clerk's repo (`domain/clerk/clerk.ts`): a private git repo of markdown at
+// CLERK_DIR. Nothing is copied into the database; every read reads the files
+// again. The reads write nothing. The proposal methods (`domain/clerk/ingest.ts`)
+// are the only writers: `ingest` saves a fetched page under `sources/` and
+// starts a Claude run that may edit `journal/`, `wiki/` and `index.md` and never
+// commits; `keep` starts the same kind of run over a chat answer, with no
+// source; `accept` makes the one commit, `discard` leaves a clean tree. The chat
+// (`domain/clerk/chat.ts`) is read-only: a question starts a run that cannot edit.
+//
+// Gated at ADMINISTRATOR like the scratchpad: it is the owner's own files, and
+// a path or a URL comes from the browser.
+//
+//   GET /clerk  overview   the repo's dir, whether it is there, today, the days that have a journal, the index text
+//   GET /clerk  today      today's journal -> { date, path, exists, text }; no file is exists: false
+//   GET /clerk  day        { date } one journal day, the same shape
+//   GET /clerk  page       { path } one .md file by repo-relative path -> { path, kind, text, body, meta, title }; 400 outside the repo, 404 when absent
+//   GET /clerk  search     { query } ripgrep, fixed strings -> { query, hits: [{ path, line, snippet }], truncated }
+//   GET /clerk  neighbors  { path } a wiki page's up, down and same, each { name, path, title, type, missing }
+//   POST /clerk ingest     { url } fetch the page into sources/ and start the run, answering at once -> { state, source, ... }; 400 for a bad URL, a dirty tree or an ingest already open
+//   GET /clerk  ingestStatus  the open proposal, an ingest or a keep -> { state: idle | fetching | running | done | failed, kind: ingest | ask, url, title, source, elapsedMs, error, reply }
+//   GET /clerk  review     the finished proposal's changed files, each { path, status, diff, content, truncated, stray }, beside its reply
+//   POST /clerk accept     one commit of the changed paths and the source -> { commit, files }; 400 on a stray path or a refused commit (the hook's output); the subject is `ingest: <title>` or `ask: <question>`
+//   POST /clerk discard    restore tracked changes, delete the proposal's new files -> { clean, left }
+//   POST /clerk ask        { question } ask the repo, answering at once; the first question starts the thread and a follow-up resumes it -> the chat; 400 for an empty question or an answer still being written
+//   GET /clerk  chat       the open thread -> { running, turns: [{ id, question, state: running | done | failed | interrupted, answer, error, steps, elapsedMs }] }; read from logs/clerk-chat.ndjson, so it survives a restart
+//   POST /clerk newChat    end the thread (stopping an answer in progress) and start empty -> the chat
+//   POST /clerk keep       { turn } file that turn's answer: a run resuming its session proposes a journal line and maybe a wiki page -> the open proposal; reviewed and Accepted as an ingest; 400 for a dirty tree or a proposal already open
+//   GET /clerk  actions    the open action items, the last check of each source, the running check, and `me`, the caller's name -> { items, checks, status, me }; people's words, drawn as plain text
+//   POST /clerk checkActions  { source: messages | basecamp } start a check and answer at once -> { state, source, elapsedMs, ... }; 400 while one runs, 502 is a failure read from `actions.status`
+//   POST /clerk settleAction  { id, to: done | dismissed | open } close or undo an item; a to-do of the owner's is dismissed, never done here
+//   POST /clerk actionToJournal  { id } one `## Open` line in today's journal as its own commit -> { commit, path }; 400 for a dirty tree, an open proposal or an item already added
+//   GET /clerk  actionTodoPlaces  Basecamp's projects -> { projects: [{ id, name }] }
+//   GET /clerk  actionTodoLists   { projectId } -> { lists: [{ id, name }] }
+//   POST /clerk actionTodo   { id, projectId, listId, title } one Basecamp to-do holding the link; made once per item -> { appUrl }
+
+import { createService, BadRequest, NotFound, $ } from '@frontierjs/junction'
+import { LEVELS }                                  from '@frontierjs/litestone'
+import { neighbors, overview, readDay, readPage, readToday, search } from '../../domain/clerk/clerk.ts'
+import { createChat }                                                   from '../../domain/clerk/chat.ts'
+import { createIngest }                                                from '../../domain/clerk/ingest.ts'
+import { createActions, personName }                                    from '../../domain/clerk/actions.ts'
+import { permalinkOf }                                                  from '../../providers/chat/index.ts'
+
+// A GET carries its arguments as data or as reserved query keys, as the git service reads them.
+const arg = (key: string) => (($.data ?? {}) as Record<string, unknown>)[key] ?? ($.reserved as Record<string, unknown> | undefined)?.[key]
+
+const answer = <T extends object>(out: T | { refused: string } | { missing: string }): T => {
+  if ('refused' in out) throw new BadRequest(out.refused)
+  if ('missing' in out) throw new NotFound(out.missing)
+  return out
+}
+
+/** The Basecamp program's failures say what to run; they reach the page as a refusal, not a crash. */
+const viaProgram = <T>(p: Promise<T>): Promise<T> => p.catch((e: any) => { throw new BadRequest(e?.message ?? String(e)) })
+
+const READ  = { read: true, gate: LEVELS.ADMINISTRATOR } as const
+const WRITE = { gate: LEVELS.ADMINISTRATOR } as const
+
+const ingest = createIngest()
+const chat   = createChat({ keep: input => ingest.keep(input) })
+const actions = createActions({ journal: line => ingest.journalLine(line) })
+
+const db = (): any => $.db
+
+/** The caller's name as the checks show a person, so the page can put their own group first. */
+async function me (): Promise<string> {
+  const member = await db().asSystem().member.findUnique({ where: { id: Number($.user?.id ?? 0) }, select: { nick: true, profileExternalId: true } }).catch(() => null)
+  const profile = member?.profileExternalId ? await db().profile.findFirst({ where: { externalId: member.profileExternalId } }).catch(() => null) : null
+  return profile ? personName(profile) : (member?.nick ?? '')
+}
+
+/** The mirror's address of a message item: its post id is in its key, its room in its path. */
+async function linkOf (row: { key: string, url: string | null }): Promise<string | null> {
+  const externalId = row.key.split(':')[1], channelExternalId = row.url?.split('/')[2]
+  return externalId && channelExternalId ? permalinkOf($.app, { externalId, channelExternalId }) : null
+}
+
+export default createService({
+  name: 'clerk',
+
+  methods: [
+    { method: 'overview',  ...READ },
+    { method: 'today',     ...READ },
+    { method: 'day',       ...READ },
+    { method: 'page',      ...READ },
+    { method: 'search',    ...READ },
+    { method: 'neighbors', ...READ },
+    { method: 'ingest',       ...WRITE },
+    { method: 'ingestStatus', ...READ },
+    { method: 'review',       ...READ },
+    { method: 'accept',       ...WRITE },
+    { method: 'discard',      ...WRITE },
+    { method: 'ask',          ...WRITE },
+    { method: 'chat',         ...READ },
+    { method: 'newChat',      ...WRITE },
+    { method: 'keep',         ...WRITE },
+    { method: 'actions',          ...READ },
+    { method: 'checkActions',      ...WRITE },
+    { method: 'settleAction',      ...WRITE },
+    { method: 'actionToJournal',   ...WRITE },
+    { method: 'actionTodoPlaces',  ...READ },
+    { method: 'actionTodoLists',   ...READ },
+    { method: 'actionTodo',        ...WRITE },
+  ],
+
+  async overview ()  { return overview() },
+  async today ()     { return readToday() },
+  async day ()       { return answer(readDay(arg('date'))) },
+  async page ()      { return answer(readPage(arg('path'))) },
+  async search ()    { return answer(await search(arg('query'))) },
+  async neighbors () { return answer(neighbors(arg('path'))) },
+
+  async ingest ()       { return answer(await ingest.start(arg('url'))) },
+  async ingestStatus () { return ingest.status() },
+  async review ()       { return answer(await ingest.review()) },
+  async accept ()       { return answer(await ingest.accept()) },
+  async discard ()      { return answer(await ingest.discard()) },
+
+  async ask ()     { return answer(await chat.ask(arg('question'))) },
+  async chat ()    { return chat.status() },
+  async newChat () { return chat.reset() },
+  async keep ()    { return answer(await chat.keep(arg('turn')) as object) },
+
+  async actions ()         { return { ...(await actions.list(db())), me: await me() } },
+  async checkActions ()    { return answer(await actions.check(arg('source'), db())) },
+  async settleAction ()    { return answer(await actions.settle(db(), arg('id'), arg('to'))) },
+  async actionToJournal () { return answer(await actions.toJournal(db(), arg('id'))) },
+  async actionTodoPlaces () { return { projects: await viaProgram(actions.todoPlaces()) } },
+  async actionTodoLists ()  { return { lists: await viaProgram(actions.todoLists(arg('projectId'))) } },
+  async actionTodo ()       { return answer(await actions.makeTodo(db(), arg('id'), { projectId: arg('projectId'), listId: arg('listId'), title: arg('title') }, linkOf)) },
+})

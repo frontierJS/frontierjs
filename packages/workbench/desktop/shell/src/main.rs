@@ -35,9 +35,14 @@
 // `--go`. A debug shell on FRONTIER_DESKTOP_URL or FRONTIER_DESKTOP_PROBE is
 // left out, so a dev window or a drive runs beside the installed app instead
 // of raising it and exiting.
+//
+// On Linux the pid a launcher started is the keeper and the shell is its child
+// (keeper.rs), so a WebKit helper that does not exit with the shell is killed.
 
 mod frame;
 mod go;
+#[cfg(target_os = "linux")]
+mod keeper;
 mod notice;
 mod tray;
 
@@ -101,6 +106,9 @@ fn open_in_browser(url: &tauri::Url) {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    keeper::keep();
+
     let probe = probe_script();
     let dev = dev_url();
     let single = probe.is_none() && dev.is_none();

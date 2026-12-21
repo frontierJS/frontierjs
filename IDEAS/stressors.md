@@ -84,6 +84,7 @@ than started.
 | 52 | **Keepfall** (codename, provisional) — a daily tower defense the public internet plays: one field and one list of waves a day, the same for everyone, played alone with no account until the keep falls, then a percentile among the day's players and a line to paste | one pure rules module the browser plays and the server re-runs to grade, in two JavaScript engines that must agree bit for bit; a score that is a write the server takes on nobody's word, whose validity costs CPU to decide; a principal with no account allowed one official write a day, declared on the model; a read allowed only to a reader who has written, or once the day is past; a prerendered `site/` island that still plays with its own `api/` stopped; a canvas in Mesa redrawn by a loop a headless drive gets no frames from | `crowd-tower-defense.md` · `bearer-access.md` · `example/api/src/domain/shop/cart-grant.ts` · #38 · #46 · #28 |
 | 53 | **Halofall** (named by the owner; trademark check owed) — an original flow-strategy game of orbiting worlds: every world you hold builds ships that wheel around it as a halo, you win by sending fleets and setting standing streams between worlds while the map turns, solo against bots first and two to four people from an invite link later | one integer rules module stepped in lockstep in three JavaScript engines, where Keepfall only re-runs it once; thousands of ships drawn every frame on a phone from a Mesa island; orders relayed over junction's live layer stamped a tick ahead and never simulated on the server; a desync detected by hash and named; a dropped peer rejoining by replaying the order log | `flow-strategy.md` · #52 · #46 · #38 |
 | 54 | **Fishfall** (named by the owner 2026-12-15) — a slow strategy game that teaches the commons: five to seven fishing nations share one sea, each sets its catch in secret before a daily deadline, the orders resolve together, and the fish regrow on a curve that collapses when fished too low; treaties, monitoring and sanctions are moves, after Ostrom | a row a player may read only while another of their rows makes it visible, the fog of war declared as a policy and widened by a row the player buys; an order nobody may read, its author's allies included, until a deadline passes, and everybody may after; one caravan job that resolves a turn exactly once, retried or not, with a bot standing in for a seat that sent nothing; a game alive for weeks across deploys and a migration; a turn's mail that is the product, and an order submitted by replying to it | `shipped/permission-sets.md` · `bearer-access.md` · `inbound-email.md` · `time-and-recurrence.md` · #52 · #53 · #15 · #5 |
+| 55 | **Dueday** (named by the owner 2026-12-18) — FreshBooks-shaped invoicing for a freelancer, no time tracking: clients, estimates a client accepts from a link, invoices paid by card from a link that needs no account, recurring retainers, reminders that stop when the money arrives | a balance derived from allocations that agrees to the cent across editor, API, PDF and Stripe; a bearer grant per invoice that reads that invoice and nothing else, expires, recovers and dies on void; a number given once inside the send move under concurrent sends; a recurring schedule that catches up after downtime and bills no period twice; mail sent once after the commit | `invoicing.md` · `bearer-access.md` · `time-and-recurrence.md` · thod · #7 · #24 · #35 |
 
 **#29–#40 are Phase 2** — a gap scan, none started, in § Phase 2 below the
 entries.
@@ -2013,6 +2014,74 @@ bots that keep a monitored quota, and a greedy bot out-earns a quota bot only
 while nobody monitors. A live game survives a migration that adds a column to
 orders. A reply to the turn mail lands as an order for the right nation and
 turn, and a forged reply is refused.
+
+### 55. Dueday — money a stranger pays from a link
+
+*Added 2026-12-18 at the owner's request: "an invoice app like FreshBooks",
+with no time tracking. No prototype was one. Thod's invoices need an order
+and have no portal; lago bills usage. The research is `invoicing.md`; the plan
+is `fjs-prototypes/dueday/PLAN.md`. The owner named it Dueday, kept a sent
+invoice editable as FreshBooks does, and ruled that Kobami bills from it after
+the run, which is the plan's Phase 9.*
+
+**The product.** One owner bills clients. An estimate is accepted from an
+emailed link and becomes an invoice. The invoice goes out as a PDF with a
+link the client opens without an account, to read, download and pay by card.
+Checks are recorded by hand, and one payment can cover several invoices. A
+retainer bills itself every month, and reminders stop once the balance is
+zero.
+
+**Why it is not thod, #7 or #24.** Each of those bills, but nobody outside
+signs in to pay, and nothing bills on a schedule. What breaks first:
+
+- **Money that adds up.** One rounding rule from editor to Stripe, a currency
+  on each invoice (`@money(field:)`), and a balance that is an `@from` sum of
+  allocations, sortable and never stored.
+- **A client with no account.** The bearer portal `bearer-access.md` leaves
+  unbuilt: a grant per invoice, redeemed by POST so a mail scanner's GET
+  stamps nothing, expiring after the due date with a recovery page, and
+  revoked on void.
+- **A number given once.** Numbered inside the `send` transition, with fifty
+  concurrent sends taking fifty consecutive numbers.
+- **A schedule by the date, not the minute.** A daily tick over
+  `nextRunOn <= today`, unique on (schedule, period). Month-end days and
+  downtime are where InvoiceShelf skipped periods.
+- **Mail once.** An outbox written in the send transaction, delivered after
+  the commit, so a mail outage delays a send and never undoes it.
+
+**Ideas taken from the others**: thod's `NumberSequence` and its
+quote transitions; ELA's payment applications; lago's per-row currency;
+maidtech's `PortalLink`; #35's bearer grades.
+
+**Gradable**: 10,000 seeded invoices total to the cent against an
+independent decimal recompute in USD, EUR and JPY. A client's cookie reads no
+other invoice. A voided invoice's link offers no payment. A Stripe webhook
+replayed three times makes one payment. Twenty sends during a mail outage
+each arrive once. The API stopped across three periods catches up exactly the
+missed invoices, and a tick run twice makes one invoice per period.
+
+**What the run found.** Phases 0 to 7 are built and every grade above
+held: the tests, a walk over the real HTTP surface, and a browser story on a
+fresh database. The schema carried the money: balance, paid, partial and
+overdue are `@from` and `@derived` columns, sortable and never stored, and a
+unique key was the last line of defense four times (the number, the period,
+the reminder, the expense). Where it ran thin, in order:
+
+- **The bearer seam.** A link's redeem, its audit actor, and an undeclared
+  custom method taking the read gate as a presence-only floor (`FJS-D436`,
+  as ruled): opening a model's read to a link-holder opened every such method
+  until each declared its own gate.
+- **Time.** A `@derived` day comparison is read in UTC, and `@@commitment`
+  cannot say a reminder (a list of offsets held as data, moving no status),
+  so one hourly tick over a unique row holds recurring and reminders both.
+- **The dev loop.** A test run's jobs landing in the running dev server's
+  queue, an API half that stays down after one failed watch restart, sinks
+  bound to every interface.
+
+About half of what builders reported as gaps were not, so nothing was filed
+before a second agent reproduced it. The rows are `fli find dueday`; the
+ledger, with each verdict, is `fjs-prototypes/dueday/docs/plan-done.md`
+§ Finding ledger. Phase 9, Kobami billing from it, is the owner's.
 
 ## Phase 2 — the gap scan
 

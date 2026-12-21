@@ -73,6 +73,9 @@ const PRINCIPALS = [
   // `auth().level` is graded rather than read, so it needs a principal the
   // shipped resolver grades above the others.
   { label: 'standing', p: { id: 'u2', isAdmin: true, teamIds: [] } },
+  // A Bearer: claims and no id. `auth() != null` asks for the id (`FJS-D2560`),
+  // so the half that read the object let it create a row it could not read.
+  { label: 'bearer',   p: { role: 'member', teamIds: ['u1', 'u2'] } },
 ]
 
 // One row per expression FORM the policy language can produce. Adding a form to

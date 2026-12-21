@@ -25,6 +25,7 @@
     "db:reset": "bun run stop; rm -rf db/workbench.db db/workbench.db-shm db/workbench.db-wal db/workbench-jobs.db db/workbench-jobs.db-shm db/workbench-jobs.db-wal",
     "verify:atlas": "bun web/test/verify-atlas.mjs",
     "verify:capture": "bun web/test/verify-capture.mjs",
+    "verify:clerk": "bun web/test/verify-clerk.mjs",
     "verify:prototypes": "bun web/test/verify-prototypes.mjs",
     "verify:messages": "bun web/test/verify-messages.mjs",
     "verify:desktop": "bun desktop/test/verify.mjs",
@@ -51,7 +52,9 @@
     "@modelcontextprotocol/client": "^2.3.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-web-links": "0.12.0",
-    "@xterm/xterm": "6.0.0"
+    "@xterm/xterm": "6.0.0",
+    "linkedom": "^0.18.13",
+    "turndown": "^7.2.4"
   },
   "devDependencies": {
     "@frontierjs/cli": "workspace:*",

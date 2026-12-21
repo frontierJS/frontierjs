@@ -1,0 +1,10 @@
+<script module>
+  // src/resources/Clerk.mesa — the Resource layer for Clerk's repo
+  // (api services/clerk).
+  //
+  // No model, like Scratchpad: the journal, sources and wiki are markdown files
+  // on this machine, read each time and never copied into the database.
+  import { createResource } from '@frontierjs/sierra/resource'
+
+  export const clerk = createResource('clerk', { model: null })
+</script>

@@ -398,6 +398,15 @@ export interface CheckoutLineItem {
  * `capturePaymentIntent` or `cancelPaymentIntent`. Stripe holds cards and
  * not bank debits, so a held session that offers `us_bank_account` is refused.
  * Unkeyed and replayable: a session moves no money until somebody pays it.
+ *
+ * `customerId` with `saveCard` keeps the card the buyer pays with on that
+ * customer (`payment_intent_data[setup_future_usage]=off_session`): the paid
+ * session's intent names it in `payment_method`, and `chargeOffSession` takes
+ * it from there. This is the door for an app that already sends its buyer to
+ * the hosted page; `createSetupIntent` is the one for a card collected with
+ * no payment. A card is saved FOR somebody, so `saveCard` with no customer
+ * throws, and so does `customerId` beside `customerEmail`, which Stripe
+ * refuses with a bare 400.
  */
 export async function createCheckoutSession(send: Send, req: {
   currency:            string
@@ -407,6 +416,10 @@ export async function createCheckoutSession(send: Send, req: {
   account?:            string
   clientReferenceId?:  string
   customerEmail?:      string
+  /** The customer paying. Their address is the customer's own, so not beside `customerEmail`. */
+  customerId?:         string
+  /** Keep the card on `customerId` for `chargeOffSession`. */
+  saveCard?:           boolean
   metadata?:           Record<string, string>
   paymentMethodTypes?: string[]
   /** When the hosted page stops taking payment. Stripe allows 30 minutes to 24 hours from now, and 24 hours when unset. */
@@ -417,6 +430,9 @@ export async function createCheckoutSession(send: Send, req: {
   if (!req.lineItems?.length) throw new TypeError('stripe: a checkout session needs at least one line item')
   for (const li of req.lineItems) assertMinor(li.amountMinor, `lineItems[${li.name}].amountMinor`)
   refusePlatformFee('createCheckoutSession', req)
+  if (req.customerId !== undefined) assertId('cus', 'customer', req.customerId)
+  if (req.customerId && req.customerEmail) throw new TypeError('stripe: a checkout session takes customerId or customerEmail, not both')
+  if (req.saveCard && !req.customerId) throw new TypeError('stripe: saveCard keeps the card on a customer, so it needs customerId')
   // Stripe answers a bare 400 for a window outside its bounds, and a caller holding
   // stock against this moment needs to know before the buyer is sent away.
   const life = req.expiresAt ? req.expiresAt.getTime() - Date.now() : null
@@ -426,6 +442,7 @@ export async function createCheckoutSession(send: Send, req: {
   const intentData = {
     ...(req.metadata      ? { metadata: req.metadata } : {}),
     ...(req.captureMethod ? { capture_method: req.captureMethod } : {}),
+    ...(req.saveCard      ? { setup_future_usage: 'off_session' } : {}),
   }
   const body = {
     mode:        'payment',
@@ -434,6 +451,7 @@ export async function createCheckoutSession(send: Send, req: {
     ...(req.cancelUrl          ? { cancel_url: req.cancelUrl } : {}),
     ...(req.clientReferenceId  ? { client_reference_id: req.clientReferenceId } : {}),
     ...(req.customerEmail      ? { customer_email: req.customerEmail } : {}),
+    ...(req.customerId         ? { customer: req.customerId } : {}),
     ...(req.paymentMethodTypes ? { payment_method_types: req.paymentMethodTypes } : {}),
     ...(req.expiresAt          ? { expires_at: Math.floor(req.expiresAt.getTime() / 1000) } : {}),
     ...(req.metadata           ? { metadata: req.metadata } : {}),

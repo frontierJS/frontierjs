@@ -393,7 +393,7 @@ has no model in scope, so the default belongs at the caller that has one.
 ### The expression language
 
 ```
-auth()                    — current auth object (null if unauthenticated)
+auth()                    — the caller's id, the same value as auth().id
 auth().field              — field on auth object
 auth().level              — the level the gate grades the caller at for THIS
                             model — `getLevel(auth, model)`, carried by no
@@ -402,7 +402,8 @@ auth().level              — the level the gate grades the caller at for THIS
                             terms, in a query and a broadcast alike (FJS-D296).
                             A schema naming it installs the gate; an @@auth
                             column named `level` beside it is refused
-auth() != null            — authenticated check
+auth() != null            — the caller has an id; a principal holding claims
+                            and no id is null here, in both halves (FJS-D2560)
 now()                     — current UTC timestamp
 check(field)              — delegates to the related model's ROW POLICY and to
                             nothing else. A parent held only by a @@gate or a

@@ -27,6 +27,11 @@
 // sends `account.updated`). A request carrying `Stripe-Account` acts on that
 // account: its intents, refunds and idempotency keys are that account's, and
 // its events carry `account` and are signed with the Connect secret.
+// A session carrying `customer` and `payment_intent_data[setup_future_usage]`
+// saves the card it is paid with: completing it attaches a card to that
+// customer (`?last4=` picks the test card, as at `/_sink/setup`) and names it
+// on the intent. `customer` beside `customer_email`, an unknown customer, and
+// a saved card with no customer are refused.
 // `/_sink/checkout/<cs>/complete` stands in for a customer paying a session,
 // by the session's first payment method or `?method=`; it makes the session's
 // PaymentIntent on the session's account, so a paid session refunds through
@@ -284,6 +289,14 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
           if (cs.status === 'complete') return json({ error: 'the session is already complete' }, 409)
           const ach = method === 'us_bank_account'
           const intent = newIntent({ amount: cs.amount_total, currency: String(cs.currency ?? 'usd'), status: ach ? 'processing' : 'succeeded', metadata: cs._piMetadata, account: cs._account, capture_method: cs._captureMethod })
+          if (cs.customer) intent.customer = cs.customer
+          if (cs._saveCard && method === 'card') {
+            const last4 = url.searchParams.get('last4') ?? '4242'
+            const m = { id: id('pm'), object: 'payment_method', type: 'card', customer: cs.customer, created: Math.floor(Date.now() / 1000), metadata: {},
+              card: { brand: 'visa', last4, exp_month: 12, exp_year: new Date().getFullYear() + 3, funding: 'credit', country: 'US' }, _account: cs._account, _last4: last4 }
+            methods.set(m.id, m)
+            intent.payment_method = m.id
+          }
           intents.set(intent.id, intent)
           if (!ach) paidBy = charge(intent, method)
           Object.assign(cs, { status: 'complete', payment_status: ach ? 'unpaid' : 'paid', url: null, payment_intent: intent.id, _method: method })
@@ -293,7 +306,7 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
           if (step === 'settle') { cs.payment_status = 'paid'; paidBy = charge(intent, 'us_bank_account') }
           else { cs._method = null; intent.status = 'requires_payment_method' }
         }
-        const { _account, _method, _piMetadata, _captureMethod, ...shown } = cs
+        const { _account, _method, _piMetadata, _captureMethod, _saveCard, ...shown } = cs
         const sessionIntent = intents.get(cs.payment_intent)!
         const held = sessionIntent.status === 'requires_capture'
         if (paidBy) await deliver(held ? 'payment_intent.amount_capturable_updated' : 'payment_intent.succeeded', sessionIntent, _account)
@@ -500,18 +513,23 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
         const items = Object.values(f.line_items ?? {}) as Record<string, any>[]
         const held = f.payment_intent_data?.capture_method === 'manual'
         const methods = Object.values(f.payment_method_types ?? { 0: 'card' }) as string[]
+        const saving = f.payment_intent_data?.setup_future_usage !== undefined
+        const payer = f.customer === undefined ? undefined : mine(customers.get(String(f.customer)), acting)
         if (f.mode !== 'payment') answer = stripeError('invalid_request_error', 'The sink speaks mode=payment only', 400)
+        else if (f.customer !== undefined && f.customer_email !== undefined) answer = stripeError('invalid_request_error', 'You may only specify one of these parameters: customer, customer_email.', 400)
+        else if (f.customer !== undefined && !payer) answer = notFound('customer', String(f.customer))
+        else if (saving && !payer) answer = stripeError('invalid_request_error', 'The sink saves a card for a customer the session names; it does not make one', 400)
         else if (held && methods.includes('us_bank_account')) answer = stripeError('invalid_request_error', 'The payment method `us_bank_account` does not support manual capture', 400)
         else if (!items.length || !f.success_url) answer = stripeError('invalid_request_error', 'Missing required param: line_items or success_url', 400, { code: 'parameter_missing' })
         else {
           const total = items.reduce((t, li) => t + Number(li.price_data?.unit_amount) * Number(li.quantity ?? 1), 0)
           const cs = { id: id('cs_test'), object: 'checkout.session', mode: 'payment', status: 'open', payment_status: 'unpaid', amount_total: total, currency: items[0].price_data?.currency ?? null,
-            customer: null, customer_email: f.customer_email ?? null, client_reference_id: f.client_reference_id ?? null, payment_intent: null,
+            customer: payer?.id ?? null as string | null, customer_email: f.customer_email ?? null, client_reference_id: f.client_reference_id ?? null, payment_intent: null,
             payment_method_types: methods, metadata: f.metadata ?? {}, expires_at: Number(f.expires_at ?? Math.floor(Date.now() / 1000) + 86_400), url: '', _account: acting, _piMetadata: f.payment_intent_data?.metadata ?? {},
-            _captureMethod: held ? 'manual' as const : 'automatic' as const }
+            _captureMethod: held ? 'manual' as const : 'automatic' as const, _saveCard: saving }
           cs.url = `https://checkout.stripe.com/c/pay/${cs.id}`
           sessions.set(cs.id, cs)
-          const { _account: _a, _piMetadata: _m, _captureMethod: _c, ...shown } = cs
+          const { _account: _a, _piMetadata: _m, _captureMethod: _c, _saveCard: _s, ...shown } = cs
           answer = remember(200, shown)
         }
       }

@@ -47,13 +47,15 @@ Rules:
 ### Policy expressions
 
 ```
-auth()                — current auth object (null if unauthenticated)
+auth()                — the caller's id: `ownerId == auth()` is `ownerId == auth().id`
 auth().field          — field on auth object (e.g. auth().id, auth().role)
 auth().level          — the gate's grade for THIS model, getLevel(auth, model); on no principal
 auth().userType       — the caller's KIND: 'user' · 'bot' · 'peer' · 'service'. The gate grades a
                         machine like a person, so `auth().userType == 'user'` is how a rule says
                         "people only" (FJS-D2228); a principal stating no kind reads it as null
-auth() != null        — authenticated check
+auth() != null        — the caller has an id. A caller holding claims and no id (a `bearer`
+                        claim's holder) is null here and is named by its claim instead:
+                        `auth().contactId != null` (FJS-D2560)
 now()                 — current UTC timestamp, ONE instant per evaluation
 check(field)          — delegates to the related model's policy for THIS rule's operation
 check(field, 'read')  — delegates to the related model's read policy, whatever the rule's operation

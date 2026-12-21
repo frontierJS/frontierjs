@@ -53,7 +53,12 @@
   </div>
 
   {#if action}
-    <div class="cluster" style:flex-shrink="0">
+    <!--
+      It keeps its width beside the title, and when it is wider than the whole
+      header (four buttons on a phone) it wraps inside it: without the cap a
+      row that cannot shrink widens the page, and a phone zooms out to fit.
+    -->
+    <div class="cluster" style:flex-shrink="0" style:max-inline-size="100%">
       {@render action?.()}
     </div>
   {/if}

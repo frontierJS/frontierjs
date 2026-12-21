@@ -19,6 +19,7 @@ export const groups = [
     { href: '/messages/',          label: 'Messages',        icon: 'workbench',     sub: 'the team\'s Mattermost: channels, direct messages and what is unread', badge: () => chat.badge },
     { href: '/terminal/',           label: 'Terminal',        icon: 'workbench',     sub: 'a shell in your home folder that outlives the tab' },
     { href: '/scratchpad/',         label: 'Scratchpad',      icon: 'workbench',     sub: 'one Markdown file of notes, saved as you type' },
+    { href: '/clerk/',              label: 'Clerk',           icon: 'workbench',     sub: 'the memory repo: today\'s journal, the wiki and its sources, searched and read' },
   ] },
   { label: 'Atlas', show: member, entries: [
     { href: '/atlas/',              label: 'Atlas',           icon: 'atlas',         sub: 'issues, open questions and rulings — and Claude to talk one through', exact: true },

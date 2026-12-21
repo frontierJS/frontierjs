@@ -498,6 +498,29 @@ try {
   const lostSeen = await seenNow()
   t('card.charge.lostResponseReplayedUnderKey', { ok: !lostCharge.error, attempts: lostSeen.requests.length, oneIntent: lostSeen.intents.length - beforeLost })
 
+  // The other door: the card is saved on the hosted page while its owner pays, with no SetupIntent.
+  const payer = (await createCustomer(send, { name: 'Sam Roe', email: 'sam@home.test', key: 'client:11:customer' })).customer!.id
+  const saving = await createCheckoutSession(send, { currency: 'usd', lineItems: [{ name: 'Retainer', amountMinor: 9000 }], successUrl: 'https://x.test/ok', customerId: payer, saveCard: true })
+  const savingWire = (await wireOf('/v1/checkout/sessions')).at(-1)!
+  const savingPaid = await sinkPost(`/_sink/checkout/${saving.session!.id}/complete`)
+  const savingIntent = await retrievePaymentIntent(send, { id: String(savingPaid.body.payment_intent) })
+  const savedPm = idOf(savingIntent.intent?.payment_method)
+  const savedCharge = savedPm ? await chargeOffSession(send, { customerId: payer, paymentMethodId: savedPm, amountMinor: 9000, currency: 'usd', reference: 'INV-SAVED', key: 'INV-SAVED:charge' }) : null
+  const plainPaid = await createCheckoutSession(send, { currency: 'usd', lineItems: [{ name: 'One off', amountMinor: 500 }], successUrl: 'https://x.test/ok', customerId: payer })
+  const plainIntent = await retrievePaymentIntent(send, { id: String((await sinkPost(`/_sink/checkout/${plainPaid.session!.id}/complete`)).body.payment_intent) })
+  const threw = (f: () => Promise<unknown>) => f().then(() => false, e => e instanceof TypeError)
+  t('card.checkout.savesForOffSession', {
+    wire: ['customer=' + payer, 'payment_intent_data[setup_future_usage]=off_session'].map(f => decoded(savingWire).includes(f)),
+    session: [saving.session?.customer === payer, savingPaid.body.payment_status],
+    intent: [savingIntent.intent?.customer === payer, typeof savedPm],
+    attached: savedPm ? (await retrievePaymentMethod(send, { id: savedPm })).paymentMethod?.customer === payer : false,
+    charged: [savedCharge?.intent?.status, savedCharge?.intent?.amount],
+    notSavedUnasked: [plainIntent.intent?.customer === payer, plainIntent.intent?.payment_method ?? null],
+    unknownCustomer: await createCheckoutSession(send, { currency: 'usd', lineItems: [{ name: 'x', amountMinor: 100 }], successUrl: 'https://x.test', customerId: 'cus_nobody', saveCard: true }).then(r => [r.error?.kind, r.error?.code]),
+    saveWithNoCustomerThrows: await threw(() => createCheckoutSession(send, { currency: 'usd', lineItems: [{ name: 'x', amountMinor: 100 }], successUrl: 'https://x.test', saveCard: true })),
+    bothThrows: await threw(() => createCheckoutSession(send, { currency: 'usd', lineItems: [{ name: 'x', amountMinor: 100 }], successUrl: 'https://x.test', customerId: payer, customerEmail: 'sam@home.test' })),
+  })
+
   // The hold: the same call with captureMethod manual, then released and never captured.
   const held = await chargeOffSession(send, { customerId: cusId, paymentMethodId: pmId, amountMinor: 2000, currency: 'usd', reference: 'HOLD-1', captureMethod: 'manual', expand: ['latest_charge'], key: 'HOLD-1:hold' })
   const heldWire = (await wireOf('/v1/payment_intents')).filter(r => r.headers['idempotency-key'] === 'HOLD-1:hold')[0]
@@ -620,6 +643,8 @@ process.exit(report(got, {
     oneIntentLeft: 1, intentKept: ['requires_payment_method', 'generic_decline'], freshKeyFreshAttempt: true },
   'card.charge.requiresActionIsAnswer':    { kind: 'declined', code: 'authentication_required', requiresAction: true, retryable: false, named: true, replaySame: true, intentKept: 'authentication_required' },
   'card.charge.lostResponseReplayedUnderKey': { ok: true, attempts: 2, oneIntent: 1 },
+  'card.checkout.savesForOffSession':      { wire: [true, true], session: [true, 'paid'], intent: [true, 'string'], attached: true, charged: ['succeeded', 9000], notSavedUnasked: [true, null],
+    unknownCustomer: ['refused', 'resource_missing'], saveWithNoCustomerThrows: true, bothThrows: true },
   'card.hold.manualCaptureFromTheCardOnFile': { wire: true, held: ['requires_capture', 2000, 'manual', '4242'], released: ['canceled', 0], declined: ['declined', 'generic_decline'], capturedInPart: ['succeeded', 1000] },
   'card.detach.takesTheCardOffTheCustomer': { detached: [true, null], replaySame: true, twice: ['refused', 'payment_method_unexpected_state'], unknown: ['refused', 'resource_missing'], listAfter: ['3155', '0341'],
     stillReadable: null, chargeAfter: ['refused', 'resource_missing'], told: true, keylessThrows: true },

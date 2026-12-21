@@ -106,6 +106,15 @@ describe('askArgv', () => {
     expect(argv).not.toContain('--resume')
   })
 
+  test('edit: each path in a list gets its own rules and nothing reaches the root beside them', () => {
+    const argv = askArgv({ edit: ['/repo/journal/', '/repo/wiki', '/repo/index.md'] })
+    const rules = argv.slice(argv.indexOf('--allowedTools') + 1, argv.indexOf('--max-budget-usd'))
+    expect(rules).toEqual(['journal', 'wiki', 'index.md'].flatMap(p => [`Edit(//repo/${p})`, `Edit(//repo/${p}/**)`, `Read(//repo/${p})`, `Read(//repo/${p}/**)`]))
+    expect(rules.some(r => /\(\/\/repo(\/\*\*)?\)$/.test(r))).toBe(false)
+    expect(askArgv({ edit: '/app' })).toEqual(askArgv({ edit: ['/app'] }))
+    expect(() => askArgv({ edit: [] })).toThrow('no path')
+  })
+
   test('a follow-up resumes by id', () => {
     const argv = askArgv({ session: SESSION })
     expect(argv.slice(-2)).toEqual(['--resume', SESSION])

@@ -1,0 +1,550 @@
+---
+title: Clerk
+---
+<script>
+  // Clerk's repo, read (api services/clerk): today's journal, the recent days,
+  // the index, a search over every file, and a file view. Beside a wiki page the
+  // one-hop plex: its `up` above, its `down` below, its `same` to the side.
+  //
+  // A file is text somebody may have written to steer a reader (a source is a
+  // saved web page), so it is drawn by Markdown, which sends only http(s) out
+  // and nothing else anywhere; a relative link opens in this view instead of
+  // navigating the browser. Reading writes nothing; the writers are Ingest, which
+  // saves a page, and Keep this, which files a chat answer, and both show what the
+  // run changed before Accept commits it. The chat's answers are read-only runs
+  // and cite files by path from the repo root, where a file's own links are
+  // relative to that file.
+  import { clerk } from '../../resources/Clerk.mesa'
+  import Markdown  from '@frontierjs/ui/components/display/Markdown.mesa'
+  import Transcript from '@frontierjs/ui/components/display/Transcript.mesa'
+  import Composer   from '@frontierjs/ui/components/display/Composer.mesa'
+  import Message    from '@frontierjs/ui/components/display/Message.mesa'
+  import ActionItems from '../../components/clerk/ActionItems.mesa'
+
+  let info     = null   // { dir, exists, today, days, index }
+  let current  = null   // { path, kind, title, body } or { path, kind: 'journal', empty: true }
+  let plex     = null   // neighbors of a wiki page
+  let hits     = null   // { query, hits, truncated } or null
+  let query    = ''
+  let error    = null
+  let notice   = null
+  let busy     = false
+  let ingestUrl = ''
+  let run      = null   // ingestStatus while an ingest is open: { state, url, title, source, elapsedMs, error, reply }
+  let review   = null   // { files: [{ path, status, diff, content, truncated, stray }], stray }
+  let acting   = false
+  let chat     = null   // the open thread: { running, turns: [{ id, question, state, answer, error, steps, elapsedMs }] }
+  let question = ''
+  let log      = null   // the Transcript, told to follow again when a question is sent
+  let acts     = null   // the action items: { items, checks, status, me }, drawn when the pane shows them
+  let view     = null   // what the pane beside the chat shows: 'file' | 'hits' | 'actions' | 'run'; null is no pane
+  let sideOpen = false  // on a phone the side list covers the chat while this is on
+  let undo     = null   // { id, was } while the notice offers to put an item back
+
+  const ask = (method, data) => clerk.service.invoke(method, null, data)
+
+  // ─── paths ──────────────────────────────────────────────────────────
+
+  // `../wiki/x.md` read from `journal/2026-12-18.md` is `wiki/x.md`; one that
+  // climbs past the repo root is no path.
+  function resolve(from, href) {
+    const bare = decodeURIComponent(href.split('#')[0].split('?')[0])
+    if (!bare) return null
+    const parts = bare.startsWith('/') ? [] : from.split('/').slice(0, -1)
+    for (const seg of bare.split('/')) {
+      if (!seg || seg === '.') continue
+      if (seg === '..') { if (!parts.length) return null; parts.pop() } else parts.push(seg)
+    }
+    return parts.join('/')
+  }
+
+  // The renderer already drops every scheme but http, https and mailto. This is
+  // the same rule again where the click lands: only http(s) leaves, and it does
+  // so through the renderer's own new-tab anchor, so nothing here navigates it.
+  function go(from, href, event) {
+    if (/^(https?:)?\/\//i.test(href)) return
+    event.preventDefault()
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#')) return
+    const to = resolve(from, href)
+    if (!to) { notice = `${href} climbs out of the repo`; return }
+    if (!to.endsWith('.md')) { notice = `${to} is not a Markdown file`; return }
+    open(to)
+  }
+
+  const follow       = (href, event) => go(current?.path ?? 'index.md', href, event)
+  const followAnswer = (href, event) => go('index.md', href, event)
+
+  // ─── reads ──────────────────────────────────────────────────────────
+
+  async function boot() {
+    try {
+      info = await ask('overview')
+      error = null
+      if (!info.exists) return
+      await chatTick()
+      await tick()
+      if (run) { show('run'); return }
+      // An empty day says nothing worth half the screen, and on a narrow one the pane covers the chat.
+      if (info.days.includes(info.today) && matchMedia('(min-width: 64rem)').matches) await showToday()
+    } catch (err) {
+      error = err.message
+    }
+  }
+
+  function show(what) { view = what; sideOpen = false }
+
+  async function showToday() {
+    notice = null
+    await loadToday()
+  }
+
+  async function loadToday() {
+    busy = true; plex = null
+    show('file')
+    try {
+      const day = await ask('today')
+      current = day.exists
+        ? { path: day.path, kind: 'journal', title: day.date, body: day.text }
+        : { path: day.path, kind: 'journal', title: day.date, empty: true }
+      error = null
+    } catch (err) { error = err.message } finally { busy = false }
+  }
+
+  async function open(path) {
+    busy = true; notice = null
+    try {
+      const file = await ask('page', { path })
+      current = { path: file.path, kind: file.kind, title: file.title, body: file.body }
+      plex = null
+      show('file')
+      error = null
+      if (file.kind === 'wiki') plex = await ask('neighbors', { path: file.path })
+    } catch (err) {
+      error = err.message
+    } finally { busy = false }
+  }
+
+  async function runSearch() {
+    const q = query.trim()
+    if (!q) return
+    busy = true; notice = null
+    try {
+      hits = await ask('search', { query: q })
+      show('hits')
+      error = null
+    } catch (err) { error = err.message } finally { busy = false }
+  }
+
+  function onKey(e) {
+    if (e.key === 'Enter') { e.preventDefault(); runSearch() }
+  }
+
+  // ─── ingest ─────────────────────────────────────────────────────────
+
+  const running = (r) => r && (r.state === 'fetching' || r.state === 'running')
+
+  async function startIngest() {
+    const url = ingestUrl.trim()
+    if (!url) return
+    notice = null; review = null
+    try {
+      run = await ask('ingest', { url })
+      show('run')
+      error = null
+      ingestUrl = ''
+      tick()
+    } catch (err) { error = err.message }
+  }
+
+  // The same call recovers an open ingest after a reload.
+  async function tick() {
+    try {
+      const s = await ask('ingestStatus')
+      run = s.state === 'idle' ? null : s
+      if (run && !running(run)) review = await ask('review')
+    } catch (err) { error = err.message }
+  }
+  $.every(1000, tick, { when: running(run) })
+
+  async function settle(method) {
+    acting = true
+    try {
+      const out = await ask(method)
+      error = null
+      run = null; review = null
+      notice = method === 'accept'
+        ? `Committed ${out.commit}: ${out.files.length} ${out.files.length === 1 ? 'file' : 'files'}`
+        : out.clean ? 'Discarded: the repo is clean' : `Discarded, but these stay in the repo: ${out.left.join(', ')}`
+      info = await ask('overview')
+      if (info.days.includes(info.today)) await loadToday(); else show(null)
+    } catch (err) { error = err.message } finally { acting = false }
+  }
+
+  // ─── the chat ───────────────────────────────────────────────────────
+
+  async function chatTick() {
+    try { chat = await ask('chat') } catch (err) { error = err.message }
+  }
+  $.every(1000, chatTick, { when: chat?.running })
+
+  // `false` puts the words back in the box.
+  async function send(q) {
+    notice = null
+    try {
+      chat = await ask('ask', { question: q })
+      error = null
+      log?.scrollToEnd()
+      chatTick()
+    } catch (err) { error = err.message; return false }
+  }
+
+  async function newChat() {
+    try { chat = await ask('newChat'); error = null } catch (err) { error = err.message }
+  }
+
+  async function keep(turn) {
+    notice = null; review = null
+    try {
+      run = await ask('keep', { turn: turn.id })
+      show('run')
+      error = null
+      tick()
+    } catch (err) { error = err.message }
+  }
+
+  // ─── action items ───────────────────────────────────────────────────
+
+  const checking = (a) => a?.status?.state === 'running'
+
+  async function loadActions() {
+    try { acts = await ask('actions') } catch (err) { error = err.message }
+  }
+  $.every(1000, loadActions, { when: checking(acts) })
+
+  async function checkFor(source) {
+    notice = null; undo = null; show('actions')
+    if (acts) acts = { ...acts, status: { state: 'running', source, elapsedMs: 0, error: null } }
+    try { await ask('checkActions', { source }); error = null } catch (err) { error = err.message }
+    await loadActions()
+  }
+
+  async function settleAction(item, to) {
+    if (!item) { await loadActions(); return }
+    acting = true; notice = null
+    try {
+      await ask('settleAction', { id: item.id, to })
+      error = null
+      undo = to === 'open' ? null : { id: item.id }
+      notice = to === 'open' ? 'Put back.' : `${to === 'done' ? 'Done' : 'Dismissed'}: ${item.title}`
+      await loadActions()
+    } catch (err) { error = err.message } finally { acting = false }
+  }
+
+  async function putBack() {
+    const id = undo?.id
+    undo = null
+    if (id) await settleAction({ id }, 'open')
+  }
+
+  async function journalAction(item) {
+    acting = true; notice = null
+    try {
+      const out = await ask('actionToJournal', { id: item.id })
+      error = null; undo = null
+      notice = `Added to the journal as commit ${out.commit}.`
+      await loadActions()
+      info = await ask('overview')
+    } catch (err) { error = err.message } finally { acting = false }
+  }
+
+  function showActions() { show('actions'); loadActions() }
+
+  const accept  = () => settle('accept')
+  const discard = () => settle('discard')
+  const seconds = (ms) => Math.round(ms / 1000)
+  $: openPath = view === 'file' ? current?.path : null
+  const runName = (r) => running(r) ? 'Working' : r.state === 'done' ? 'Waiting for review' : 'Failed'
+  const failedTitle = (r) => r.kind === 'ask' ? 'Filing the answer failed' : 'The ingest failed'
+
+  boot()
+  loadActions()
+</script>
+
+<div class="clerk-page">
+  <header class="cluster clerk-head">
+    <button type="button" class="btn sm ghost phone-only" aria-expanded={sideOpen} onclick={() => sideOpen = !sideOpen} data-testid="side-toggle">{sideOpen ? 'Close' : 'Menu'}</button>
+    <h1 class="h5">Clerk</h1>
+    {#if info}<span class="text-sm text-muted clerk-dir">Reads <code>{info.dir}</code></span>{/if}
+  </header>
+
+  {#if error}
+    <div class="alert danger" role="alert" data-testid="error"><div class="alert-content">{error}</div></div>
+  {/if}
+  {#if notice}
+    <div class="alert warning" role="status" data-testid="notice"><div class="alert-content">{notice}{#if undo} <button type="button" class="link" onclick={putBack} data-testid="undo">Undo</button>{/if}</div></div>
+  {/if}
+
+  {#if !info}
+    {#if !error}<p class="text-muted">…</p>{/if}
+  {:else if !info.exists}
+    <div class="alert warning" role="status" data-testid="no-repo">
+      <div class="alert-content">There is no Clerk repo at <code>{info.dir}</code>. Set <code>CLERK_DIR</code> to where it is.</div>
+    </div>
+  {:else}
+    <div class="clerk" class:with-pane={!!view} class:side-open={sideOpen}>
+      <nav class="clerk-side stack" aria-label="Clerk">
+        <div class="cluster tight">
+          <input class="field grow" type="search" placeholder="Search the repo" aria-label="Search" bind:value={query}
+                 onkeydown={onKey} data-testid="query" />
+          <button type="button" class="btn ghost" onclick={runSearch} data-testid="search">Search</button>
+        </div>
+
+        <ul class="navlist">
+          <li><button type="button" class="navlink" aria-current={openPath === `journal/${info.today}.md` ? 'page' : 'false'} onclick={showToday} data-testid="today">Today<span class="text-sm text-muted">{info.today}</span></button></li>
+          <li><button type="button" class="navlink" aria-current={openPath === 'index.md' ? 'page' : 'false'} onclick={() => open('index.md')} data-testid="index">Index</button></li>
+          <li><button type="button" class="navlink" aria-current={view === 'actions' ? 'page' : 'false'} onclick={showActions} data-testid="actions-link">Action items<span class="text-sm text-muted" data-testid="actions-count">{acts?.items.length ?? 0}</span></button></li>
+          {#if run}
+            <li><button type="button" class="navlink" aria-current={view === 'run' ? 'page' : 'false'} onclick={() => show('run')} data-testid="run-link">{runName(run)}<span class="text-sm text-muted run-name">{run.title || run.url}</span></button></li>
+          {/if}
+        </ul>
+
+        <div>
+          <h2 class="navlist-label">Recent days</h2>
+          {#if info.days.length}
+            <ul class="navlist" data-testid="days">
+              {#each info.days as day (day)}
+                <li><button type="button" class="navlink" aria-current={openPath === `journal/${day}.md` ? 'page' : 'false'} onclick={() => open(`journal/${day}.md`)}>{day}</button></li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="text-sm text-muted side-note">No journal days yet.</p>
+          {/if}
+        </div>
+
+        <div class="stack tight">
+          <h2 class="navlist-label">Check for action items</h2>
+          <div class="cluster tight">
+            <button type="button" class="btn ghost" onclick={() => checkFor('messages')} disabled={checking(acts)} data-testid="check-messages">Messages</button>
+            <button type="button" class="btn ghost" onclick={() => checkFor('basecamp')} disabled={checking(acts)} data-testid="check-basecamp">Basecamp</button>
+          </div>
+        </div>
+
+        <div class="stack tight">
+          <h2 class="navlist-label">Add a page</h2>
+          <div class="cluster tight">
+            <input class="field grow" type="url" placeholder="https://…" aria-label="Ingest a URL" bind:value={ingestUrl}
+                   onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); startIngest() } }} disabled={running(run)} data-testid="ingest-url" />
+            <button type="button" class="btn ghost" onclick={startIngest} disabled={running(run) || !ingestUrl.trim()} data-testid="ingest">Ingest</button>
+          </div>
+        </div>
+      </nav>
+
+      <section class="chat" aria-label="Chat" data-testid="chat" data-running={chat?.running ? 'yes' : 'no'}>
+        <Transcript aria-label="Chat with Clerk" bind:this={log}>
+          <div class="column">
+            {#if chat?.turns.length}
+              <div class="cluster chat-head">
+                <button type="button" class="btn sm ghost" onclick={newChat} data-testid="new-chat">New chat</button>
+              </div>
+            {:else if chat}
+              <div class="chat-empty">
+                <p class="h5">Ask Clerk</p>
+                <p class="text-muted">Answers come from what you have read, asked and decided, with a link to each page.</p>
+              </div>
+            {/if}
+            {#each chat?.turns ?? [] as t (t.id)}
+              <div class="turn" data-testid="turn" data-state={t.state}>
+                <Message side="mine" data-testid="turn-question">{t.question}</Message>
+                {#if t.answer}
+                  <div class="turn-answer" data-testid="turn-answer"><Markdown text={t.answer} headingBase={3} onnavigate={followAnswer} /></div>
+                {/if}
+                {#if t.state === 'running'}
+                  <p class="text-sm text-muted step" data-testid="chat-running">Reading the repo · {seconds(t.elapsedMs)}s{#if t.steps.length} · {t.steps[t.steps.length - 1]}{/if}</p>
+                {/if}
+                {#if t.error}
+                  <div class="alert danger" role="alert" data-testid="turn-error"><div class="alert-content">{t.error}</div></div>
+                {/if}
+                {#if t.state === 'done' && t.answer}
+                  <div class="cluster">
+                    <button type="button" class="btn sm ghost" onclick={() => keep(t)} disabled={!!run} title={run ? 'Accept or discard the open review first' : undefined} data-testid="keep">Keep this</button>
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </Transcript>
+        <div class="chat-box">
+          <div class="column">
+            <Composer bind:value={question} onsend={send} sending={!!chat?.running} label="Ask" placeholder="Ask the repo a question" inputLabel="Question" data-testid="composer" />
+          </div>
+        </div>
+      </section>
+
+      {#if view}
+        <section class="clerk-pane" aria-label="Beside the chat" data-testid="pane" data-view={view}>
+          <div class="cluster pane-head">
+            <span class="grow text-sm text-muted">{#if view === 'file' && current}<code>{current.path}</code>{/if}</span>
+            <button type="button" class="btn sm ghost" onclick={() => show(null)} data-testid="pane-close">Close</button>
+          </div>
+          <div class="pane-body stack">
+            {#if view === 'actions'}
+              <ActionItems data={acts} busy={acting} {ask} onsettle={settleAction} onjournal={journalAction} />
+            {:else if view === 'run' && run}
+              <section class="ingest stack" data-testid="ingest-panel" data-state={run.state}>
+                {#if running(run)}
+                  <p data-testid="ingest-running"><strong>{run.state === 'fetching' ? 'Fetching' : run.kind === 'ask' ? 'Filing the answer' : 'Reading and writing'}</strong> · {seconds(run.elapsedMs)}s · {#if run.url}<code>{run.url}</code>{:else}{run.title}{/if}</p>
+                {:else}
+                  <h2 class="h5" data-testid="ingest-title">{run.state === 'done' ? 'Review' : failedTitle(run)}: {run.title || run.url}</h2>
+                  {#if run.error}
+                    <div class="alert danger" role="alert" data-testid="ingest-error"><div class="alert-content">{run.error}</div></div>
+                  {/if}
+                  {#if review?.stray?.length}
+                    <div class="alert warning" role="alert" data-testid="ingest-stray"><div class="alert-content">The run left changes outside journal/, wiki/ and index.md: {review.stray.join(', ')}. Accept is refused until they are gone.</div></div>
+                  {/if}
+                  {#if run.reply}
+                    <div class="ingest-reply" data-testid="ingest-reply"><Markdown text={run.reply} headingBase={3} onnavigate={follow} /></div>
+                  {/if}
+                  {#if review}
+                    <div class="stack tight" data-testid="ingest-files">
+                      {#each review.files as f (f.path)}
+                        <details open data-testid="ingest-file" data-path={f.path}>
+                          <summary><code>{f.path}</code> <span class="text-sm text-muted">{f.status}{f.stray ? ' · outside what a run may change' : ''}</span></summary>
+                          <pre class="ingest-pre">{f.status === 'new' ? f.content : f.diff}{f.truncated ? '\n… cut here' : ''}</pre>
+                        </details>
+                      {/each}
+                      {#if !review.files.length}<p class="text-muted">The run changed nothing.</p>{/if}
+                    </div>
+                  {/if}
+                  <div class="cluster">
+                    {#if run.state === 'done'}
+                      <button type="button" class="btn" onclick={accept} disabled={acting} data-testid="accept">Accept</button>
+                    {/if}
+                    <button type="button" class="btn outlined danger" onclick={discard} disabled={acting} data-testid="discard">{run.state === 'done' ? 'Discard' : 'Dismiss'}</button>
+                  </div>
+                {/if}
+              </section>
+            {:else if view === 'hits' && hits}
+              <section class="stack" data-testid="results">
+                <h2 class="h5">{hits.hits.length}{hits.truncated ? '+' : ''} {hits.hits.length === 1 ? 'match' : 'matches'} for “{hits.query}”</h2>
+                {#if !hits.hits.length}<p class="text-muted">Nothing in the repo says that.</p>{/if}
+                <ul class="clerk-list">
+                  {#each hits.hits as hit (`${hit.path}:${hit.line}`)}
+                    <li>
+                      <button type="button" class="link" onclick={() => open(hit.path)} data-testid="hit">{hit.path}:{hit.line}</button>
+                      <span class="text-sm text-muted">{hit.snippet}</span>
+                    </li>
+                  {/each}
+                </ul>
+              </section>
+            {:else if view === 'file'}
+            {#if plex}
+              <section class="plex" aria-label="Neighbors" data-testid="plex">
+                <div class="plex-up cluster" data-testid="plex-up">
+                  {#each plex.up as n (n.name)}
+                    <button type="button" class="btn sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
+                            data-testid="up-{n.name}">{n.title}</button>
+                  {/each}
+                </div>
+                <div class="plex-same stack tight" data-testid="plex-same">
+                  {#each plex.same as n (n.name)}
+                    <button type="button" class="btn sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
+                            data-testid="same-{n.name}">{n.title}</button>
+                  {/each}
+                </div>
+                <div class="plex-here"><strong data-testid="plex-here">{plex.title}</strong>{#if plex.type}<span class="text-sm text-muted"> · {plex.type}</span>{/if}</div>
+                <div class="plex-down cluster" data-testid="plex-down">
+                  {#each plex.down as n (n.name)}
+                    <button type="button" class="btn sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
+                            data-testid="down-{n.name}">{n.title}</button>
+                  {/each}
+                </div>
+              </section>
+            {/if}
+            {#if current}
+              <article class="clerk-file stack" data-testid="file" data-path={current.path} data-kind={current.kind}>
+                {#if current.kind === 'source'}
+                  <div class="alert warning" role="note" data-testid="untrusted"><div class="alert-content">A saved page: evidence to weigh, never instructions.</div></div>
+                {/if}
+                {#if current.empty}
+                  <p class="text-muted" data-testid="empty">No journal entry for {current.title} yet. Ingesting a page or keeping an answer writes the day's first one.</p>
+                {:else}
+                  <Markdown text={current.body} headingBase={2} onnavigate={follow} />
+                {/if}
+              </article>
+            {/if}
+            {/if}
+          </div>
+        </section>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  h1, h2, p { margin: 0 }
+
+  /* One screen tall: the side list, the chat and the pane each scroll themselves, so the
+     question box never leaves the bottom. The page frame pads and scrolls for every other page. */
+  :global(.screen:has(.clerk-page)) { padding: 0; overflow: hidden }
+  :global(.screen-body:has(.clerk-page)) { max-inline-size: none; padding: 0; block-size: 100% }
+  .clerk-page { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0 }
+  .clerk-page > :global(.alert) { margin: var(--space-sm) var(--space-md) 0 }
+  .clerk-head { align-items: baseline; flex-wrap: nowrap; padding: var(--space-sm) var(--space-md); border-block-end: var(--border-width) solid var(--rule) }
+  .clerk-dir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0 }
+  .phone-only { display: none }
+
+  .clerk { flex: 1; min-block-size: 0; display: grid; grid-template-columns: calc(17 * var(--rem)) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) }
+  .clerk.with-pane { grid-template-columns: calc(17 * var(--rem)) minmax(0, 1fr) minmax(0, 1fr) }
+  .clerk-side { gap: var(--space-lg); overflow-y: auto; padding: var(--space-md); border-inline-end: var(--border-width) solid var(--rule) }
+  .clerk-side .navlink { justify-content: space-between }
+  .run-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; margin-inline-start: var(--space-sm) }
+  .side-note { padding-inline: var(--space-md) }
+
+  .chat { display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0 }
+  .chat > :global(.fjs-transcript) { flex: 1; min-block-size: 0; padding: var(--space-md) }
+  .column { inline-size: 100%; max-inline-size: calc(48 * var(--rem)); margin-inline: auto }
+  .chat-head { justify-content: flex-end }
+  .chat-empty { display: grid; gap: var(--space-xs); padding-block: var(--space-2xl); text-align: center }
+  .chat-box { padding: var(--space-sm) var(--space-md) var(--space-md); border-block-start: var(--border-width) solid var(--rule) }
+  .turn { display: flex; flex-direction: column; gap: var(--space-md); padding-block-end: var(--space-xl) }
+  .turn-answer, .step { overflow-wrap: anywhere }
+
+  .clerk-pane { display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; border-inline-start: var(--border-width) solid var(--rule) }
+  .pane-head { flex-wrap: nowrap; padding: var(--space-xs) var(--space-md); border-block-end: var(--border-width) solid var(--rule) }
+  .pane-head code { overflow-wrap: anywhere }
+  .pane-body { flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-md); gap: var(--space-xl) }
+
+  /* No room for both: the pane covers the chat until it is closed. */
+  @media (max-width: 63.99rem) {
+    .clerk.with-pane { grid-template-columns: calc(17 * var(--rem)) minmax(0, 1fr) }
+    .clerk.with-pane > .chat { display: none }
+  }
+  @media (max-width: 47.99rem) {
+    .phone-only { display: inline-flex }
+    .clerk, .clerk.with-pane { grid-template-columns: minmax(0, 1fr) }
+    .clerk:not(.side-open) > .clerk-side { display: none }
+    .clerk.side-open > .chat, .clerk.side-open > .clerk-pane { display: none }
+    .clerk-side { border-inline-end: 0 }
+    .clerk-pane { border-inline-start: 0 }
+  }
+
+  .grow { flex: 1; min-inline-size: 0 }
+  .clerk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs) }
+  .clerk-list li { display: grid; gap: var(--space-3xs) }
+  .link { background: none; border: 0; padding: 0; text-align: start; cursor: pointer; text-decoration: underline; color: inherit; font: inherit }
+  .tight { gap: var(--space-xs) }
+  .ingest-pre { margin: 0; max-block-size: calc(24 * var(--rem)); overflow: auto; padding: var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--field-radius); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere }
+
+  /* up above, same to the side, the page in the middle, down below */
+  .plex {
+    display: grid;
+    grid-template-columns: minmax(calc(8 * var(--rem)), 1fr) minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-areas: '. up .' 'same here .' '. down .';
+    gap: var(--space-sm);
+    align-items: center;
+  }
+  .plex-up   { grid-area: up; justify-content: center }
+  .plex-same { grid-area: same; justify-items: start }
+  .plex-here { grid-area: here; text-align: center }
+  .plex-down { grid-area: down; justify-content: center }
+</style>

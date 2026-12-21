@@ -209,6 +209,16 @@ test('predicate: auth() and auth().field', function () {
   assert.equal(evaluate(cmp({ type: 'auth', field: null }, '!=', lit(null)), env), true)
 })
 
+test('predicate: a principal with claims and no id is null to bare `auth()` (FJS-D2560)', function () {
+  const env  = { record: { ownerId: 7 }, auth: { role: 'member' } }
+  const bare = { type: 'auth', field: null }
+  assert.equal(evaluate(cmp(bare, '!=', lit(null)), env), false)
+  assert.equal(evaluate(cmp(lit(null), '==', bare), env), true)
+  assert.equal(evaluate(cmp(fld('ownerId'), '==', bare), env), null)
+  // the claim it does hold is how such a caller is named
+  assert.equal(evaluate(cmp({ type: 'auth', field: 'role' }, '!=', lit(null)), env), true)
+})
+
 test('predicate: with NO principal, a claim is absent and `== null` says so', function () {
   const env = { record: { ownerId: 7 } }
   assert.equal(evaluate(cmp(fld('ownerId'), '==', { type: 'auth', field: null }), env), null)

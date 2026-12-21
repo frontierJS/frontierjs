@@ -21,7 +21,7 @@ signature. Extracted from `frontierjs/example/api/src/providers/stripe/`
 | dialect | `stripeDialect` for `app.conduit.receive()`; `ev.account` names the connected account; `stripeObject(ev, 'invoice.paid')` narrows the event's object by type |
 | sink | `sink.ts`, `startStripeSink()` on `port: 0` |
 | tax | `tax` namespace (`src/tax.ts`) — Stripe Tax, below |
-| drive | `bun run drive` — 62 rows (20 stripe, 12 `connect.*`, 5 `auth.*`, 1 `dispute.*`, 10 `card.*`, 4 `key.*`, 10 `tax.*`), sink only; no conforming Stripe exists |
+| drive | `bun run drive` — 63 rows (20 stripe, 12 `connect.*`, 5 `auth.*`, 1 `dispute.*`, 11 `card.*`, 4 `key.*`, 10 `tax.*`), sink only; no conforming Stripe exists |
 
 `send` is `bindSend(conduit)`: the connector never holds an app.
 
@@ -164,6 +164,14 @@ else if (r.error) { /* r.error.kind === 'declined': r.error.code is the decline_
 else chargeCardOf(r.intent!)   // { brand, last4, expMonth, expYear }, read off the expanded latest_charge
 ```
 
+- **Two doors save a card, and the app's payment page picks.** An app with its
+  own card form uses `createSetupIntent`, above. An app that already sends its
+  buyer to the hosted page passes `customerId` and `saveCard: true` to
+  `createCheckoutSession`: the card the session is paid with stays on that
+  customer, the paid session's intent names it in `payment_method`
+  (`retrievePaymentIntent`, then `idOf`), and no Stripe.js, publishable key or
+  CSP origin is needed. That door saves a card only while something is paid.
+  The app still keeps its own record of the consent: the session id and when.
 - **A decline and an authentication are both `declined`.** Stripe answers 402
   `card_error` either way; `authentication_required` also sets
   `StripeFailure.requiresAction`, and both carry `paymentIntentId`, the intent

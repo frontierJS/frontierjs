@@ -17,7 +17,9 @@
 //   • the link to the local repos screen must route inside the page rather
 //     than reload it, on a scheme that is not http(s);
 //   • the scan reads THIS machine's checkouts (a fake ~/code here) and its
-//     answer never carries the token in a remote.
+//     answer never carries the token in a remote;
+//   • the page runs in WebKit's helper processes, which the shell must not
+//     leave running when it ends.
 //
 // ─── Traps ────────────────────────────────────────────────────────────────
 //
@@ -33,6 +35,10 @@
 // data — their session included — is never touched. The jobs queue is the one
 // thing shared: caravan opens db/workbench-jobs.db beside the schema, as the
 // test suite does.
+//
+// A WebKit helper exits by itself when the shell's socket closes, so a shell
+// that kills what it leaves and one that does not end the same way. The last
+// run stops the web process first (SIGSTOP), so it cannot leave by itself.
 
 // No port is held. The build writes desktop/dist, so two runs of this drive
 // at once would build over each other.
@@ -112,6 +118,7 @@ const api = spawn('bun', ['api/index.ts'], {
 
 let stoppedEarly = null
 let exitCode     = null
+let stuck        = null
 const rows       = {}
 const trayLabels = []
 
@@ -173,6 +180,40 @@ try {
     const timer = setTimeout(() => { try { process.kill(LINUX ? -child.pid : child.pid, 'SIGKILL') } catch {} }, 120_000)
     child.on('exit', (code) => { clearTimeout(timer); done(code) })
   })
+
+  // ── a helper that will not leave ────────────────────────────────────────
+  // The keeper (shell/src/keeper.rs) is Linux's alone.
+  if (LINUX) {
+    const idle = join(scratch, 'idle.js')
+    writeFileSync(idle, '')
+    const child = spawn(cmd, args, { env: { ...env, FRONTIER_DESKTOP_PROBE: idle }, stdio: 'ignore', detached: true })
+    // Detached, so the wrapper's pid is the group everything it starts is in,
+    // and the group outlives the wrapper while any of it is left.
+    const inGroup  = (name) => spawnSync('pgrep', ['-g', String(child.pid), name], { encoding: 'utf8' })
+      .stdout.split('\n').filter(Boolean).map(Number)
+    const parentOf = (pid) => Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).stdout)
+    try {
+      let web = []
+      for (let i = 0; i < 150 && !web.length; i++) {
+        web = inGroup('^WebKitWebProces')
+        if (!web.length) await sleep(100)
+      }
+      // The pid a launcher holds is the keeper's, the shell's parent, so that
+      // is the one signaled.
+      const keeper = web.length ? parentOf(parentOf(web[0])) : 0
+      if (keeper > 1) {
+        process.kill(web[0], 'SIGSTOP')
+        process.kill(keeper, 'SIGTERM')
+        let left = inGroup('^WebKit')
+        for (let i = 0; i < 80 && left.length; i++) { await sleep(100); left = inGroup('^WebKit') }
+        stuck = { stopped: web[0], left }
+      } else {
+        stuck = { web, keeper }
+      }
+    } finally {
+      try { process.kill(-child.pid, 'SIGKILL') } catch {}
+    }
+  }
 } catch (e) {
   stoppedEarly = e
   console.error(e)
@@ -211,6 +252,7 @@ if (!stoppedEarly) {
     rows.frame?.controls === 3 && rows.frame?.maximize?.every(r => r === true), rows.frame)
   check('the shell shows a desktop notification', Number.isInteger(rows.notice?.id), rows.notice)
   check('a hidden window leaves the shell running', rows.hidden?.hidden === true, rows.hidden)
+  if (LINUX) check('a web process that will not leave is killed when the shell is', stuck?.left?.length === 0, stuck)
   check('no page errors', Array.isArray(rows.errors) && rows.errors.length === 0, rows.errors)
 }
 

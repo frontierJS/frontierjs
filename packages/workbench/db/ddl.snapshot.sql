@@ -8,7 +8,7 @@
 -- binds to exactly these names and nothing else in an app can see one move.
 -- Fragments an app merges at runtime are not in this file.
 --
--- 22 models · 2 databases
+-- 24 models · 2 databases
 
 -- ─── database main · sqlite ──────────────────────────────────────────────
 PRAGMA foreign_keys = ON;
@@ -88,6 +88,43 @@ CREATE TABLE IF NOT EXISTS "provider_account" (
   "token" TEXT NOT NULL,
   "createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   CHECK ("provider" IN ('hetzner', 'digitalocean'))
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS "action_item" (
+  "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "source" TEXT NOT NULL,
+  "kind" TEXT NOT NULL,
+  "status" TEXT NOT NULL DEFAULT 'open',
+  "key" TEXT NOT NULL UNIQUE,
+  "person" TEXT NOT NULL,
+  "title" TEXT NOT NULL,
+  "quote" TEXT NOT NULL,
+  "place" TEXT NOT NULL,
+  "url" TEXT,
+  "projectId" INTEGER,
+  "saidAt" TEXT NOT NULL,
+  "dueOn" TEXT,
+  "settledUrl" TEXT,
+  "settledAt" TEXT,
+  "todoUrl" TEXT,
+  "journaledAt" TEXT,
+  "createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK ("source" IN ('messages', 'basecamp')),
+  CHECK ("kind" IN ('asked', 'promised', 'todo')),
+  CHECK ("status" IN ('open', 'done', 'dismissed'))
+) STRICT;
+CREATE INDEX IF NOT EXISTS "idx_action_item_source_status" ON "action_item" ("source", "status");
+
+CREATE TABLE IF NOT EXISTS "action_check" (
+  "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "source" TEXT NOT NULL UNIQUE,
+  "readTo" TEXT NOT NULL,
+  "readToId" INTEGER,
+  "finishedAt" TEXT NOT NULL,
+  "posts" INTEGER NOT NULL,
+  "found" INTEGER NOT NULL,
+  "more" INTEGER NOT NULL DEFAULT 0,
+  CHECK ("source" IN ('messages', 'basecamp'))
 ) STRICT;
 
 -- What the login mints (`api/src/login.ts`), and what `verifySession` reads a

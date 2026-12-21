@@ -1,0 +1,94 @@
+<script>
+  // components/clerk/ActionTodoDialog.mesa -- an action item as a Basecamp to-do: a
+  // project, a list and the title the owner edits. Only these and the link go to
+  // Basecamp; the quote and the person do not, because a to-do in a client-visible
+  // project cannot be taken back. The last place is the chat dialog's memory.
+  import { lastTodoPlace, rememberTodoPlace } from '../../lib/chat.js'
+  import Modal  from '@frontierjs/ui/components/overlay/Modal.mesa'
+  import Button from '@frontierjs/ui/components/forms/Button.mesa'
+
+  export let open = false
+  export let item = null
+  export let ask
+  export let onmade = () => {}
+
+  let projects = []
+  let lists    = []
+  let project  = ''
+  let list     = ''
+  let title    = item?.title ?? ''
+  let error    = null
+  let loading  = true
+  let saving   = false
+  let created  = null
+
+  const last = lastTodoPlace()
+  const pick = (rows, id) => String((rows.find(r => r.id === id) ?? rows[0])?.id ?? '')
+  const fail = (e) => { error = e.message; loading = false }
+
+  async function loadLists(listId) {
+    lists = []; list = ''
+    if (!project) return
+    try {
+      lists = (await ask('actionTodoLists', { projectId: Number(project) })).lists
+      list = pick(lists, listId)
+      error = lists.length ? null : 'That project has no to-do list.'
+    } catch (e) { error = e.message }
+  }
+
+  ask('actionTodoPlaces').then(({ projects: found }) => {
+    projects = found; loading = false
+    project = pick(found, item?.projectId ?? last?.projectId)
+    return loadLists(Number(project) === last?.projectId ? last.listId : undefined)
+  }).catch(fail)
+
+  async function save() {
+    if (!project || !list) { error = 'Pick a project and a list.'; return }
+    if (!title.trim()) { error = 'A to-do needs a title.'; return }
+    saving = true; error = null
+    try {
+      created = await ask('actionTodo', { id: item.id, projectId: Number(project), listId: Number(list), title: title.trim() })
+      rememberTodoPlace(Number(project), Number(list))
+      onmade(created)
+    }
+    catch (e) { error = e.message } finally { saving = false }
+  }
+</script>
+
+<Modal bind:open title="Make a Basecamp to-do" size="sm">
+  {#if created}
+    <div class="stack gap-md" data-todo-done>
+      <p class="todo-line">Made it: <a href={created.appUrl} target="_blank" rel="noopener" data-todo-link>{created.appUrl}</a></p>
+      <div class="cluster gap-sm"><Button onclick={() => open = false}>Close</Button></div>
+    </div>
+  {:else}
+    <form class="stack gap-md" novalidate onsubmit|preventDefault={save} data-todo-dialog>
+      <label class="stack gap-2xs">
+        <span class="text-sm">Project</span>
+        <select class="field" aria-label="Project" bind:value={project} onchange={() => loadLists()} disabled={loading} data-todo-project>
+          {#each projects as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+        </select>
+      </label>
+      <label class="stack gap-2xs">
+        <span class="text-sm">To-do list</span>
+        <select class="field" aria-label="To-do list" bind:value={list} disabled={loading || !lists.length} data-todo-list>
+          {#each lists as l (l.id)}<option value={String(l.id)}>{l.name}</option>{/each}
+        </select>
+      </label>
+      <label class="stack gap-2xs">
+        <span class="text-sm">Title</span>
+        <input class="field" aria-label="Title" maxlength="255" bind:value={title} data-todo-title />
+      </label>
+      <p class="text-sm text-muted todo-line">Only the title and a link to the original go to Basecamp.</p>
+      {#if error}<p class="text-sm text-danger todo-line" role="alert" data-todo-error>{error}</p>{/if}
+      <div class="cluster gap-sm">
+        <Button type="submit" loading={saving} disabled={loading} data-todo-save>Make to-do</Button>
+        <Button treatment="ghost" onclick={() => open = false}>Cancel</Button>
+      </div>
+    </form>
+  {/if}
+</Modal>
+
+<style>
+  .todo-line { margin: 0; overflow-wrap: anywhere; }
+</style>

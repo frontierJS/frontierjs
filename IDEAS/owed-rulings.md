@@ -18,6 +18,29 @@ not here.
 
 ## Open questions
 
+- ~~**FJS-D2560 — In a row policy, does `auth() != null` mean the principal has an `id`, or that a principal exists?**~~ **Answered 2026-12-18 (`FJS-D2560`): A — the principal has an `id`. The evaluator moves to match `compileSql`, so no read widens: a Bearer loses create and field-level access on these rules and spells its own as `auth().<claim> != null`. `auth() == null` becomes true for a Bearer. Bare `auth()` then means the id beside a field and beside `null` alike.**
+  Found fixing `FJS-4817`. `compileSql` binds the presence of
+  `claimValue(ctx, null)`, which is `auth.id`
+  (`packages/litestone/src/core/policy.js`), and the evaluator reads the
+  principal object (`packages/toolbelt/src/predicate/predicate.js`). The two
+  differ only for a principal with claims and no `id`, a Bearer: it passes on
+  create, field `@allow` and broadcast grading, and reads 0 rows. 12 rules in 4
+  schemas use the form. Precedent: `FJS-D515` grades a principal with no `id`
+  STRANGER at the gate; ZenStack 3.10.0's policy plugin compiles
+  `auth() == null` to `!this.auth`, the object, and has no claims-only caller.
+  - **A** — the principal has an `id`. The evaluator moves to match
+    `compileSql`, so no read widens: a Bearer loses create and field-level
+    access on these rules and spells its own as `auth().<claim> != null`.
+    `auth() == null` becomes true for a Bearer. Bare `auth()` then means the id
+    beside a field and beside `null` alike.
+  - **B** — a principal exists. `compileSql` moves to match the evaluator, a
+    smaller change that leaves the shared evaluator alone. Every
+    `auth() != null` read rule starts admitting a caller with no `id`, any
+    object included, to rows that answer nothing today.
+  - **Recommend A** — it can only refuse what was allowed, where B opens reads,
+    and it is `FJS-D515`'s rule (no `id` is a stranger at the Data boundary)
+    applied to the row policy.
+
 - **FJS-D2543 — Under `FJS-D1659`, what does a bulk write thread to the gate branch outside row tenancy, where a count-only frame names no row?**
   Left open by `FJS-D1659` (ruled 2026-12-13): outside row tenancy a gate-mode
   recipient is admitted only when `$readAs` reads the written row's before- or

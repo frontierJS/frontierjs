@@ -219,7 +219,7 @@ const own = (o, k) => (o != null && Object.hasOwn(o, k) ? o[k] : undefined)
  * @param {object} node  the AST a `.lite` predicate parsed to
  * @param {object} env
  *   `record`        the row, keyed by COLUMN (see `columnOf`)
- *   `auth`          the principal, or null
+ *   `auth`          the principal, or null. Bare `auth()` reads its `id`
  *   `now`           the instant, as ISO text — ONE per evaluation, never per node
  *   `columnOf`      field name → the key to read on the record. Litestone passes
  *                   the relation map's foreign key here, because `ownerId ==
@@ -293,8 +293,11 @@ export function evaluate(node, env = {}) {
       return v === null ? null : roundHalfAway(v)
     }
 
+    // The bare principal is its id, in every position the SQL half binds it.
+    // Answering the object makes a caller holding claims and no id somebody to
+    // `auth() != null` on create and nobody on read (`FJS-D2560`).
     case 'auth':
-      return node.field ? claimOf(node.field) : auth
+      return node.field ? claimOf(node.field) : (auth?.id ?? null)
 
     // The other half of the same sentence. `create` has no WHERE to put a CASE
     // in, so a ternary landing only in the SQL compiler would be decided one
@@ -307,9 +310,7 @@ export function evaluate(node, env = {}) {
       if (op === 'in') {
         const listOf = (n) => {
           if (n.type === 'list') return n.items
-          const v = n.type === 'auth'  ? (n.field ? claimOf(n.field) : auth?.id)
-                  : n.type === 'field' ? read(n.name)
-                  : ev(n)
+          const v = ev(n)
           // A claim is a list only when it IS an array. A scalar there is a
           // principal built wrong, and SQL refuses it the same way.
           if (n.type === 'auth') return Array.isArray(v) ? v : []
@@ -350,19 +351,10 @@ export function evaluate(node, env = {}) {
         other.type === 'literal' && other.value === null ? probe : null
       const probe = nullTest(left, right) ?? nullTest(right, left)
       if (probe) {
-        const v = probe.type === 'auth'  ? (probe.field ? claimOf(probe.field) : auth)
-                : probe.type === 'field' ? read(probe.name)
-                : ev(probe)
+        const v = ev(probe)
         const absent = v === null || v === undefined
         return op === '==' ? absent : !absent
       }
-
-      // field == auth() — the bare principal is its id, and on a `belongsTo`
-      // the field names the relation while the value is on the foreign key.
-      if (left.type === 'field' && right.type === 'auth' && right.field === null)
-        return compare(read(left.name), op, auth?.id ?? null, affinityOf(left), null)
-      if (right.type === 'field' && left.type === 'auth' && left.field === null)
-        return compare(auth?.id ?? null, op, read(right.name), null, affinityOf(right))
 
       return compare(ev(left), op, ev(right), affinityOf(left), affinityOf(right))
     }

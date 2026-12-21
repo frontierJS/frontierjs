@@ -10,14 +10,14 @@ left out. The latest version and any advisory are NOT here: they change with
 no commit, so they live in Basecamp, which `fli ws:deps --push` feeds.
 
 ```
-55 package(s) · 24 runtime · 31 dev only · 154 declaration(s) · 66 member(s) · 0 finding(s)
+56 package(s) · 25 runtime · 31 dev only · 156 declaration(s) · 66 member(s) · 0 finding(s)
 ```
 
 ## Findings
 
 None — one installed copy and one range per package, and every declaration installed.
 
-## Runtime (24)
+## Runtime (25)
 
 Installed by anyone who installs the declaring package — a dependency, a
 required peer or an optionalDependency. A package also declared as dev or as
@@ -38,13 +38,14 @@ others.
 | `acorn` | `8.18.0` | @frontierjs/map-kit (dev) `^8.0.0`<br>@frontierjs/mesa `^8.0.0`<br>@frontierjs/site-kit (dev) `^8.0.0`<br>@frontierjs/ui (dev) `^8.0.0` |
 | `css-tree` | `2.3.1` | @frontierjs/email-kit (dev) `^2.0.0`<br>@frontierjs/email-kit (peer) `^2.0.0`<br>@frontierjs/mesa (dev) `^2.0.0`<br>@frontierjs/mesa (optional peer) `^2.0.0` |
 | `happy-dom` | `21.0.4` | @frontierjs/email-kit (dev) `^21.0.4`<br>@frontierjs/email-kit (peer) `^21.0.4`<br>@frontierjs/jetty (dev) `^21.0.4`<br>@frontierjs/mesa (dev) `^21.0.4`<br>@frontierjs/mesa (optional peer) `^21.0.4`<br>@frontierjs/sierra (dev) `^21.0.4`<br>@frontierjs/site-kit `^21.0.4` |
+| `linkedom` | `0.18.15` | @frontierjs/workbench `^0.18.13` |
 | `postal-mime` | `4.0.11` | @frontierjs/conduit-mailgun `4.0.11` |
 | `rehype-slug` | `6.0.0` | @frontierjs/mesa (dev) `^6.0.0`<br>@frontierjs/mesa (optional peer) `^6.0.0`<br>@frontierjs/site-kit `^6.0.0` |
 | `rehype-stringify` | `10.0.1` | @frontierjs/mesa (dev) `^10.0.1`<br>@frontierjs/mesa (optional peer) `^10.0.1`<br>@frontierjs/site-kit `^10.0.1` |
 | `remark-gfm` | `4.0.1` | @frontierjs/mesa (dev) `^4.0.1`<br>@frontierjs/mesa (optional peer) `^4.0.1`<br>@frontierjs/site-kit `^4.0.1` |
 | `remark-parse` | `11.0.0` | @frontierjs/mesa (dev) `^11.0.0`<br>@frontierjs/mesa (optional peer) `^11.0.0`<br>@frontierjs/site-kit `^11.0.0` |
 | `remark-rehype` | `11.1.2` | @frontierjs/mesa (dev) `^11.1.2`<br>@frontierjs/mesa (optional peer) `^11.1.2`<br>@frontierjs/site-kit `^11.1.2` |
-| `turndown` | `7.2.4` | @frontierjs/site-kit `^7.2.4` |
+| `turndown` | `7.2.4` | @frontierjs/site-kit `^7.2.4`<br>@frontierjs/workbench `^7.2.4` |
 | `unified` | `11.0.5` | @frontierjs/mesa (dev) `^11.0.5`<br>@frontierjs/mesa (optional peer) `^11.0.5`<br>@frontierjs/site-kit `^11.0.5` |
 | `vite` | `8.3.2` | @frontierjs/basecamp (dev) `^8.3.2`<br>@frontierjs/example (dev) `^8.3.2`<br>@frontierjs/haven (dev) `^8.3.2`<br>@frontierjs/jetty (dev) `^8.3.2`<br>@frontierjs/jetty (optional peer) `^8.3.2`<br>@frontierjs/mesa (dev) `^8.3.2`<br>@frontierjs/mesa (optional peer) `^8.3.2`<br>@frontierjs/sierra (dev) `^8.3.2`<br>@frontierjs/sierra (optional peer) `^8.3.2`<br>@frontierjs/sierra-example (dev) `^8.3.2`<br>@frontierjs/site-kit (peer) `^8.3.2`<br>@frontierjs/website (dev) `^8.3.2`<br>@frontierjs/workbench (dev) `^8.3.2` |
 | `vscode-languageclient` | `9.0.1` | vscode-frontierjs `^9.0.1` |

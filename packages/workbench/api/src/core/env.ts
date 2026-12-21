@@ -36,6 +36,11 @@ export const spec = {
   WORKBENCH_DIR: {},
   CLAUDE_BIN:    { default: 'claude' },
 
+  // The Basecamp command-line program Clerk's action-item check reads through
+  // and a to-do is made with. Named TODOS, not BASECAMP: that key is the
+  // FrontierJS Basecamp. A drive points it at a stand-in.
+  TODOS_BIN:     { default: 'basecamp' },
+
   // Where a phone ping leaves from (\`push.ts\`). Absent, the ping goes through
   // public ntfy.sh on a topic whose random suffix is the only secret.
   NTFY_BASE_URL: {},
@@ -80,6 +85,11 @@ export const spec = {
   BC3_API_ORIGIN:   {},
   BC3_TOKEN_ORIGIN: {},
 
+  // Clerk's repo: the owner's private git repo of markdown (journal, sources,
+  // wiki) that /clerk/ reads. Absent, `clerkDir()` takes ~/vision/clerk. A drive
+  // points it at a scratch repo, so the real one is never touched.
+  CLERK_DIR: {},
+
   // The job queue's own file. Absent, db/workbench-jobs.db beside the main one,
   // so a drive over a temp database does not queue into the owner's.
   JOBS_DATABASE_URL: {},
@@ -102,3 +112,14 @@ export const workbenchDir = () =>
  * module loaded is heard.
  */
 export const codeDir = () => process.env.CODE_DIR || join(homedir(), 'code')
+
+/**
+ * Clerk's repo. `CLERK_DIR` (a leading `~` expands), else `~/vision/clerk`.
+ * Read per call, like `workbenchDir()`, so a test that sets it is heard.
+ */
+export const clerkDir = () => {
+  const set = process.env.CLERK_DIR
+  if (!set) return join(homedir(), 'vision', 'clerk')
+  if (set === '~') return homedir()
+  return set.startsWith('~/') ? join(homedir(), set.slice(2)) : set
+}

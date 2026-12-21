@@ -12,8 +12,9 @@ its benchmarks are the author's own. Every *Measured* line below was run on
 this tree the same day (Bun 1.4.5, Linux, one laptop) with throwaway probes
 that are not in the tree; re-probe before planning from a number.
 
-**Not planned.** One item looks worth building and one worth a spike; three are
-not recommended, each with the reason and what would make it worth another look.
+**Not planned.** One item looks worth building. One was spiked and is not
+recommended, though the spike filed three defects. Three more are not
+recommended, each with the reason and what would make it worth another look.
 
 sqlive (MIT, a TypeScript prototype, tested on macOS only) turns a SQLite
 `SELECT` into a subscription: the current rows, then `added`/`changed`/`removed`
@@ -26,7 +27,7 @@ rows.
 | # | Idea | Reading |
 | - | ---- | ------- |
 | 1 | A random test of the live matcher against a full rerun | **Worth building.** The first run found three defects. |
-| 2 | Let SQLite grade a row that is in hand | **Worth a spike.** The only item that would remove code from Litestone. |
+| 2 | Let SQLite grade a row that is in hand | **Spiked, not worth building.** It works and removes no code; the comparison found three defects. |
 | 3 | Capture changes with triggers | **Not worth it here.** Same cost, and it loses four things announcements carry today. |
 | 4 | A changed-column mask | **Not worth it here.** Junction has the idea already and it needs no trigger. |
 | 5 | Prune the log to the slowest reader | **Not worth it here.** One schema in about 65 uses the log. |
@@ -76,54 +77,78 @@ sqlive decides whether a changed row affects a query by running the query over
 a stand-in for the table that holds only that row, so SQLite's own types,
 affinity and collation give the answer.
 
+**Spiked 2026-12-17: it works, and it is not recommended.** `policyVerdict`
+(`packages/litestone/src/core/policy.js`) can answer from the SQL half over a
+one-row source with no change to the compiler. It removes no code, and the
+comparison that proved it is worth more than the replacement: it found three
+defects, one of them in the SQL half.
+
 **This does not replace `match.js`.** The matcher runs in the browser, which
-has no SQLite, and the server holds no subscriber's query. What it could
-replace is the JS half of a row policy. `policyVerdict`
-(`packages/litestone/src/core/policy.js`) evaluates `@@allow`/`@@deny` in
-JavaScript wherever there is a row and no query: `$readAs` grading a broadcast
-per recipient, the create check, the post-update check, and the verdict a
-screen's buttons read. The rule *a row policy compiles twice and both halves
-agree* exists because of it, and `FJS-668`, `FJS-713` and `FJS-719` are what
-the two halves disagreeing has cost.
+has no SQLite, and the server holds no subscriber's query. The server-side
+analogue is the JS half of a row policy, which answers wherever there is a row
+and no query: the create check, the post-update check, `$readAs` grading a
+broadcast per recipient, and the verdict a screen's buttons read.
 
-*Measured* (one row, an owner rule and a one-hop rule, prepared statements):
+*The form:* the row becomes a derived table aliased with the model's own table
+name, each stored column `CAST(? AS <type>)` with its `COLLATE`, and each rule
+one selected column (`(deny) IS NOT FALSE`, `(allow) IS TRUE`). A bare column
+and a `"table"."column"` correlation both resolve to the alias, and a
+subquery's own `FROM "table"` still reads the real table. `withAggregates` in
+`policy.js` already builds this source for an `@from` a rule reads.
 
-| Grading one row | Own-column rule | One-hop rule |
-| --- | --- | --- |
-| `$readAs`, the JS half today | 3.6 µs | 7.1 µs |
-| SQL over a one-row source | 0.8 µs | 2.0 µs |
-| SQL against the real table by id | 0.9 µs | 1.3 µs |
+*Measured:* three answers per row — the `WHERE` a query runs, `policyVerdict`
+today, and the SQL half over the row in hand.
 
-- **Affinity and collation hold only with a cast per column.** A source built
-  as `SELECT CAST(?1 AS INTEGER), CAST(?2 AS TEXT) COLLATE NOCASE` answered as
-  the real table did for a text `'5'` at an integer column and for `'ABC'` at a
-  `NOCASE` column. Bare `VALUES (?, ?)` got both wrong.
-- **It grades a row that is not in the table**, which the real-table form
-  cannot: a create before its insert, a removal, and the before-image that
-  `FJS-1425` grades to tell a reader a row was taken from them.
-- **Many principals grade in one statement.** 50 principals passed as a JSON
-  array took 12.7 µs for the write, 0.25 µs each.
-- **The subquery's spelling decides the cost.** The hop written as `EXISTS`
-  took 23.7 µs; written as the scalar subquery Litestone already compiles
-  (`FJS-499`) it took 2.0 µs.
+- **The in-hand SQL agrees with the real `WHERE`.** Over the 56 schemas in this
+  tree and `fjs-prototypes` that declare a row policy and build (726 models,
+  6,293 factory rows, 16 principals drawn from the values the rules compare a
+  claim with): 232,080 read, update and delete cells, 51,526 of them admitted,
+  and no difference. Over the 44 forms of `test/policy-interpreters.test.ts`
+  and 38 rules that cross a relation, a `@map`, a `@collate` or a
+  self-relation: 2,150 cells, no difference.
+- **The suite passes on it.** Swapped into `policyVerdict` in a private copy,
+  the package's 8,166 tests gave one new failure that belongs to the idea: an
+  encoded column, where the row in hand is plaintext and the compiled operand
+  is encoded. The hidden-parent rule (`FJS-1704`, `FJS-1712`)
+  took three branches in `compileSql`, so it has a SQL spelling.
+- **The cost depends on a kept statement.** On five real schemas, compiled per
+  call over every stored column, it took 1.2 to 3 times as long as the JS half
+  (10–34 µs against 5–23 µs where the rules read the row's own columns). With
+  the statement kept per principal and model and a source of only the columns
+  the rules read, it took 2–4 µs there, and 6–64 µs against 7–130 µs where the
+  rules cross a relation. The 0.8 µs first measured for this item was a
+  two-column table.
 
-*What it would change:* Litestone compiles its own SQL, so it needs none of
-sqlive's name shadowing. The policy would compile against a one-row source
-under any name, and the row in hand would be turned back into column values (a
-JSON array as text, a boolean as 0 or 1, a `@map` name). `evalJs`, `evalPath`,
-`evalCheck`, `evalSome` and `affinityOf` would have no caller. A `check()` over
-a to-many relation, which the JS half throws on and a broadcast therefore
-refuses, would become decidable.
+*What it does not remove:* `evalJs` has callers that never reach
+`policyVerdict` — a field's `@allow(read)` per row (`field-policy.js`), a
+field's write predicate (`write-data.js`), `inCallerTenant` and the oracle in
+`testing.js` — and the evaluator is `@frontierjs/toolbelt/predicate`, which the
+browser runs for Sierra's field rules and for Orion. The rule *a row policy
+compiles twice and both halves agree* stands either way.
 
-*What stands in the way:* the hidden-parent rule (`FJS-1704`, `FJS-1712`) is
-JS-only and has no SQL spelling yet; `testing.js` evaluates a policy with no
-client open; the gate and an app's `getLevel` stay in JavaScript whatever
-happens here; and the row a broadcast carries has computed and `@from` fields a
-column list does not hold.
+*What the comparison found,* each reproduced through a real client and filed:
 
-*Worth revisiting when:* the two halves next disagree, or a new policy form makes the JS
-half the expensive one to write. It changes a rule in
-`packages/litestone/CLAUDE.md`, so it starts at `decision-rules`.
+- `FJS-4816`: the JS half ignores `@collate(nocase)`. A row a caller reads is
+  refused on create and graded out of its own broadcast.
+- `FJS-4817`: `auth() != null` asks for an `id` in the SQL half and for a
+  principal in the JS half, so a bearer with no `id` creates a row it cannot
+  read. This is the only one a real schema met: 21 create cells in
+  `fjs-prototypes/portal` and 190 read cells in `litestone/example`.
+- `FJS-4818`: a one-hop path across a self-relation compares the related table
+  with itself in the SQL half, so a read admits nothing. The JS half is right.
+  The in-hand SQL inherits the wrong answer and agrees with it; today the JS
+  half is the only thing that disagrees.
+
+*Reading:* fix the three where they are, and give
+`test/policy-interpreters.test.ts` the rows it lacks: a `@collate` column, a
+path across a self-relation, and a principal with no `id`. That file already
+compares a read with a create over one rule, which is this comparison; it
+found none of the three because it holds none of the shapes.
+
+*Worth revisiting when:* `$readAs` shows up in a profile of a busy channel. The
+build then needs `FJS-4818` fixed first, the kept statement, the encoded
+columns of the source encoded, and a ruling, because the create check and the
+broadcast would stop being a second opinion on the SQL half.
 
 ## 3. Capture changes with triggers
 

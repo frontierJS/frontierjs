@@ -10,7 +10,7 @@ and read the diff: it names exactly which access moved. A line that changed
 without a schema change you meant to make is a shipped security bug.
 
 ```
-22 models · 22 gated · 0 unrestricted
+24 models · 24 gated · 0 unrestricted
 17 with row policies · 19 with protected fields · 0 declared moves · 0 @system · 0 @seals
 ```
 
@@ -21,6 +21,8 @@ Minimum level per operation. `SYSTEM` is reachable only through `asSystem()`;
 
 | Model | Read | Create | Update | Delete |
 | --- | --- | --- | --- | --- |
+| `ActionCheck` | 5 ADMINISTRATOR | 8 SYSTEM | 8 SYSTEM | 8 SYSTEM |
+| `ActionItem` | 5 ADMINISTRATOR | 8 SYSTEM | 8 SYSTEM | 8 SYSTEM |
 | `Channel` | 3 CREATOR | 3 CREATOR | 3 CREATOR | 3 CREATOR |
 | `ChannelMember` | 3 CREATOR | 3 CREATOR | 8 SYSTEM | 3 CREATOR |
 | `ChatGroup` | 3 CREATOR | 3 CREATOR | 3 CREATOR | 3 CREATOR |

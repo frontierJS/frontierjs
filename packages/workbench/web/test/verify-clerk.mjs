@@ -1,0 +1,585 @@
+#!/usr/bin/env node
+// web/test/verify-clerk.mjs — /clerk/ reads a Clerk repo: today's journal, a
+// search that opens a source, and the one-hop plex between wiki pages.
+//
+//   bun web/test/verify-clerk.mjs
+//   API_PORT=7121 UI_PORT=7021 bun web/test/verify-clerk.mjs   # pin the ports
+//   CLERK_SHOTS=/some/dir bun web/test/verify-clerk.mjs         # also save screenshots there
+//
+// Starts and stops its own database, API, web server and Chrome. CLERK_DIR
+// points at a repo this drive seeds in a temp directory; the owner's
+// ~/vision/clerk is fingerprinted before and after and must not have changed.
+//
+// Ingest runs against a fixture page this drive serves and a stand-in `claude`
+// that writes a wiki page, a journal line and an index entry, so no model and
+// no network are involved. The same stand-in tells an ask, a keep and an ingest
+// apart by argv and prompt, answers an ask with a link to the fixture's wiki
+// page, and says in its answer whether it was started with --resume; the scratch repo is a real git repo, so Accept's
+// commit and Discard's clean tree are read from git itself.
+//
+// Phase 7, action items: the same API runs with a scratch chat database this drive seeds
+// (an open room, a direct and a private one, a bot) and TODOS_BIN pointed at a stand-in
+// `basecamp` whose answers are files in a scratch folder; the stand-in `claude` answers an
+// action check from the same folder and records the prompt, so what reached the model is
+// read back. CHAT_DATABASE_URL points at the scratch file, never the owner's chat.db. The
+// to-do is made from a Basecamp item: a message item's link needs a chat server.
+//
+// ─── Traps ───────────────────────────────────────────────────────────────
+//
+//   A link inside the rendered file is clicked as a real anchor, so a link the
+//   page failed to intercept navigates the browser and the pathname gives it
+//   away. Workbench lives in the global port block, which has no slot for a
+//   drive, so both servers take an OS-chosen port. `bun run web` spawns vite,
+//   so cleanup kills the process GROUP.
+
+import { execFileSync, spawn } from 'node:child_process'
+import { createServer as createHttp } from 'node:http'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { Database } from 'bun:sqlite'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { openChrome } from '../../../mesa/src/drive.js'
+
+const HERE     = dirname(fileURLToPath(import.meta.url))
+const PKG      = join(HERE, '..', '..')
+const freePort = () => new Promise((done, fail) => {
+  const s = createServer()
+  s.on('error', fail)
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)) })
+})
+const API_PORT = Number(process.env.API_PORT ?? await freePort())
+const WEB_PORT = Number(process.env.UI_PORT ?? await freePort())
+const BASE     = `http://localhost:${WEB_PORT}`
+const API      = `http://localhost:${API_PORT}`
+const KEY      = 'workbench-drive-key'
+
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+const children = []
+let passed = 0, failed = 0
+let browser = null
+
+function ok(label)          { passed++; console.log(`  ✓ ${label}`) }
+function bad(label, detail) { failed++; console.log(`  ✗ ${label}${detail ? ` — ${detail}` : ''}`) }
+function check(label, cond, detail) { cond ? ok(label) : bad(label, detail) }
+
+async function cleanup() {
+  for (const c of children) { try { process.kill(-c.pid, 'SIGTERM') } catch { try { c.kill?.() } catch {} } }
+  await sleep(500)
+  for (const c of children) { try { process.kill(-c.pid, 'SIGKILL') } catch {} }
+  await browser?.close()
+  fixture.close()
+  rmSync(SCRATCH, { recursive: true, force: true })
+}
+function fail(msg) { console.error(`\n✗ ${msg}\n`); cleanup().then(() => process.exit(1)) }
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => cleanup().then(() => process.exit(130)))
+
+for (const [name, port] of [['API', API_PORT], ['web', WEB_PORT]]) {
+  const answered = await fetch(`http://localhost:${port}/`).then(() => true).catch(() => false)
+  if (answered) fail(`Something already answers on :${port} (${name}). Stop it — this drive would test it instead.`)
+}
+
+// ─── the scratch repo ────────────────────────────────────────────────────
+
+const SCRATCH = mkdtempSync(join(tmpdir(), 'workbench-clerk-'))
+const REPO    = join(SCRATCH, 'clerk')
+const put = (rel, text) => { mkdirSync(dirname(join(REPO, rel)), { recursive: true }); writeFileSync(join(REPO, rel), text) }
+
+const p = n => String(n).padStart(2, '0')
+const now   = new Date()
+const TODAY = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
+const SOURCE = 'sources/2026-12-18-zebra-post.md'
+
+put('index.md', '# Index\n\n- [Cloud](wiki/cloud.md) — the parent\n- [SSH keys](wiki/keys.md) — keys\n- [Boxes](wiki/boxes.md) — boxes\n')
+put(`journal/${TODAY}.md`, `# ${TODAY}\n\n## Read\n- ingested [the zebrafish post](../${SOURCE}) → [SSH keys](../wiki/keys.md)\n`)
+put('journal/2026-12-01.md', '# 2026-12-01\n\n## Decided\n- an older day\n')
+put(SOURCE, '---\nurl: https://example.com/zebra\ntitle: The zebrafish post\ntrust: untrusted\n---\n\nThe zebrafish migrates at night.\n\n[click](javascript:alert(1)) and [out](https://example.com/out)\n')
+put('wiki/cloud.md', '---\ntype: project\n---\n\n# Cloud\n\nThe parent of the others.\n')
+put('wiki/keys.md', '---\ntype: resource\nup:\n  - "[[cloud]]"\n  - "[[ghost]]"\nsame:\n  - "[[boxes]]"\n---\n\n# SSH keys\n\nSee [boxes](boxes.md) and the [post](../sources/2026-12-18-zebra-post.md).\n')
+put('wiki/boxes.md', '---\ntype: note\nup:\n  - "[[cloud]]"\n---\n\n# Boxes\n')
+
+const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' })
+git('init', '-q', '-b', 'main')
+git('config', 'user.email', 'drive@example.com')
+git('config', 'user.name', 'Drive')
+git('config', 'commit.gpgsign', 'false')
+git('add', '-A')
+git('commit', '-qm', 'seed')
+const commitCount = () => Number(git('rev-list', '--count', 'HEAD').trim())
+const porcelain   = () => git('status', '--porcelain').trim()
+
+const BCDIR = join(SCRATCH, 'bc')
+mkdirSync(BCDIR)
+const FAKE_BASECAMP = join(SCRATCH, 'basecamp')
+writeFileSync(FAKE_BASECAMP, String.raw`#!/usr/bin/env node
+const fs = require('fs'), a = process.argv.slice(2).filter(x => x !== '--json'), d = __DIR__
+const read = (f, or) => { try { return JSON.parse(fs.readFileSync(d + '/' + f, 'utf8')) } catch { return or } }
+const out = data => { console.log(JSON.stringify({ ok: true, data })); process.exit(0) }
+fs.appendFileSync(d + '/calls', JSON.stringify(a) + '\n')
+if (fs.existsSync(d + '/down')) { console.log(JSON.stringify({ ok: false, error: 'Not logged in', code: 'auth_required' })); process.exit(1) }
+if (a[0] === 'api') {
+  const m = /type=(\w+).*page=(\d+)/.exec(a[2])
+  if (m) out(m[2] === '1' ? read(m[1] + '.json', []) : [])
+  if (/^\/projects\/\d+\.json/.test(a[2])) out({ dock: [{ name: 'todoset', enabled: true, id: 7 }] })
+  if (/todolists\.json/.test(a[2])) out([{ id: 11, name: 'Dev' }])
+}
+if (a[0] === 'projects') out(read('projects.json', []))
+if (a[0] === 'people') out(read('people.json', []))
+if (a[0] === 'assignments') out(a[2] === 'overdue' ? read('todos.json', []) : [])
+if (a[0] === 'todos' && a[1] === 'create') out({ app_url: 'https://app.basecamp.com/1/buckets/2/todos/99' })
+console.error('unexpected ' + a.join(' ')); process.exit(2)
+`.replaceAll('__DIR__', JSON.stringify(BCDIR)))
+chmodSync(FAKE_BASECAMP, 0o755)
+
+const FAKE_CLAUDE = join(SCRATCH, 'fake-claude')
+writeFileSync(FAKE_CLAUDE, String.raw`#!/usr/bin/env node
+const fs = require('fs')
+let input = ''
+process.stdin.on('data', d => input += d)
+process.stdin.on('end', () => {
+  const argv = process.argv.slice(2)
+  const out = o => console.log(JSON.stringify(o))
+  if (input.includes('<posts>')) {
+    // An action check: record the prompt, answer the spec in answer.json after a pause the page can show.
+    const d = __DIR__
+    fs.appendFileSync(d + '/prompts.txt', input + '\n=====\n')
+    const spec = JSON.parse(fs.readFileSync(d + '/answer.json', 'utf8'))
+    const num = t => { const l = input.split('\n').find(x => x.includes(t) && /^\[\d+\]/.test(x)); return l ? Number(/^\[(\d+)\]/.exec(l)[1]) : 0 }
+    const items = (spec.items || []).map(i => ({ ...i, post: num(i.post) }))
+    return setTimeout(() => out({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { items, settled: [] } }), 1500)
+  }
+  const edit = (argv[argv.indexOf('--tools') + 1] || '').includes('Edit')
+  const resumed = argv.includes('--resume')
+  if (edit && input.includes('## Asked')) {
+    // Keep this: one line under today's ## Asked.
+    const day = /journal\/(\d{4}-\d\d-\d\d)\.md/.exec(input)[1]
+    const file = 'journal/' + day + '.md'
+    const line = '- "kept" → answered from [SSH keys](../wiki/keys.md)\n'
+    if (fs.existsSync(file)) fs.appendFileSync(file, '\n## Asked\n' + line)
+    else fs.writeFileSync(file, '# ' + day + '\n\n## Asked\n' + line)
+    return out({ type: 'result', subtype: 'success', is_error: false, result: 'Filed one line under ## Asked.' })
+  }
+  if (edit) {
+    const source = /sources\/[\w.-]+\.md/.exec(input)[0]
+    fs.mkdirSync('wiki', { recursive: true })
+    fs.mkdirSync('journal', { recursive: true })
+    fs.writeFileSync('wiki/zebrafish.md', '---\ntype: note\n---\n\n# Zebrafish\n\nStripes form in a day. (' + source + ')\n')
+    fs.writeFileSync('journal/2099-01-01.md', '# 2099-01-01\n\n## Read\n- ingested ' + source + '\n')
+    fs.appendFileSync('index.md', '- [Zebrafish](wiki/zebrafish.md)\n')
+    return out({ type: 'result', subtype: 'success', is_error: false, result: 'Review: stripes form in a day.\n\nNext steps:\n\n- journal: try one' })
+  }
+  // An ask: a session, a streamed start, then the cited answer.
+  out({ type: 'system', subtype: 'init', session_id: require('crypto').randomUUID() })
+  out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Reading the wiki. ' } } })
+  const text = (resumed ? 'Resumed the chat: the older keys are in ' : 'The post says stripes form at night; see ') + '[SSH keys](wiki/keys.md).'
+  setTimeout(() => {
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: process.cwd() + '/index.md' } }] } })
+    out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+    out({ type: 'result', subtype: 'success', is_error: false, result: text })
+  }, 2500)
+})
+`.replaceAll('__DIR__', JSON.stringify(BCDIR)))
+chmodSync(FAKE_CLAUDE, 0o755)
+
+const para = n => `<p>Paragraph ${n}: the zebrafish embryo develops a stripe pattern within a day, and the <a href="/lab/stripes">stripe study</a> follows each cell through that time.</p>`
+const FIXTURE = `<!doctype html><html><head><title>Zebrafish stripes | The Lab</title></head><body>
+<nav><ul>${Array.from({ length: 40 }, (_, i) => `<li><a href="/menu/${i}">Menu item number ${i} with a long label</a></li>`).join('')}</ul></nav>
+<main><h1>Zebrafish stripes</h1>${[1, 2, 3, 4].map(para).join('')}<pre><code>fish --stripes</code></pre></main></body></html>`
+const fixture = createHttp((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(FIXTURE) })
+await new Promise(done => fixture.listen(0, '127.0.0.1', done))
+const FIXTURE_URL = `http://127.0.0.1:${fixture.address().port}/post`
+
+// The owner's repo, fingerprinted before and after: file names and mtimes.
+const REAL = join(homedir(), 'vision', 'clerk')
+const fingerprint = () => {
+  if (!existsSync(REAL)) return 'absent'
+  const out = []
+  const walk = dir => { for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, e.name)
+    if (e.isDirectory()) walk(abs); else out.push(`${abs}:${statSync(abs).mtimeMs}`)
+  } }
+  walk(REAL)
+  return out.sort().join('\n')
+}
+const realBefore = fingerprint()
+
+const CHAT_DB = join(SCRATCH, 'chat.db')
+children.push(spawn('bun', ['api/index.ts'], {
+  cwd: PKG, stdio: 'ignore', detached: true,
+  env: { ...process.env, DATABASE_URL: join(SCRATCH, 'workbench.db'), AUDIT_PATH: join(SCRATCH, 'audit.db'),
+         FRONTIER_APP_URL: BASE, PORT: String(API_PORT), WORKBENCH_KEY: KEY, CLERK_DIR: REPO,
+         WORKBENCH_DIR: join(SCRATCH, 'workbench'), CLAUDE_BIN: FAKE_CLAUDE, TODOS_BIN: FAKE_BASECAMP, CHAT_DATABASE_URL: CHAT_DB, XDG_CONFIG_HOME: join(SCRATCH, 'xdg') },
+}))
+children.push(spawn('bun', ['run', 'web'], {
+  cwd: PKG, stdio: 'ignore', detached: true,
+  env: { ...process.env, API_PORT: String(API_PORT), UI_PORT: String(WEB_PORT) },
+}))
+
+const waitFor = async (url, label) => {
+  for (let i = 0; i < 120; i++) { try { await fetch(url); return } catch {} await sleep(500) }
+  fail(`${label} never answered ${url}`)
+}
+await waitFor(`${API}/health`, 'the API')
+await waitFor(BASE, 'the web server')
+
+browser = await openChrome().catch(async (e) => { console.error(`\n✗ ${e.message}\n`); await cleanup(); process.exit(1) })
+const send = browser.cmd
+
+async function evaluate(expression) {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? JSON.stringify(r.exceptionDetails))
+  return r.result?.value
+}
+async function until(expression, predicate, label, ms = 20_000) {
+  const deadline = Date.now() + ms
+  let last
+  while (Date.now() < deadline) {
+    last = await evaluate(expression)
+    if (predicate(last)) return last
+    await sleep(250)
+  }
+  throw new Error(`${label} — last value: ${JSON.stringify(last)?.slice(0, 200)}`)
+}
+const snap = async name => { if (process.env.CLERK_SHOTS) mkdirSync(process.env.CLERK_SHOTS, { recursive: true }); if (process.env.CLERK_SHOTS) await browser.shot(join(process.env.CLERK_SHOTS, `${name}.png`)) }
+const goto = async path => { await send('Page.navigate', { url: BASE + path }); await sleep(1200) }
+
+const tid    = id => `document.querySelector('[data-testid="${id}"]')`
+const click  = id => evaluate(`(() => { const e = ${tid(id)}; if (!e) throw new Error('no ${id}'); e.click() })()`)
+const clickA = href => evaluate(`(() => { const a = document.querySelector('.fjs-markdown a[href=${JSON.stringify(href)}]'); if (!a) throw new Error('no link ${href}'); a.click() })()`)
+const filePath = () => evaluate(`${tid('file')}?.dataset.path ?? ''`)
+const fileText = () => evaluate(`${tid('file')}?.textContent.replace(/\\s+/g, ' ') ?? ''`)
+const onFile   = (path, label) => until(`${tid('file')}?.dataset.path ?? ''`, v => v === path, label)
+const pathname = () => evaluate('location.pathname')
+
+const consoleErrors = []
+browser.on('Runtime.consoleAPICalled', (pp) => {
+  if (pp.type !== 'error') return
+  const t = pp.args.map(a => a.value ?? a.description ?? '').join(' ')
+  if (!/favicon|\[vite\]/i.test(t)) consoleErrors.push(t)
+})
+
+try {
+  await goto('/login/')
+  await until(`!!document.getElementById('key')`, v => v, 'the sign-in form never rendered')
+  await evaluate(`(() => { const el = document.getElementById('key'); el.value = ${JSON.stringify(KEY)}; el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await evaluate(`document.querySelector('button[type=submit]').click()`)
+  await until(`location.pathname`, pn => pn === '/home/', 'sign-in never landed on home')
+  ok('signed in with the pass-phrase')
+
+  console.log('\n  /clerk/ — today, the days, the index')
+  await goto('/clerk/')
+  await onFile(`journal/${TODAY}.md`, 'today\'s journal never opened')
+  check('the page names the scratch repo', (await evaluate(`document.querySelector('.clerk-head')?.textContent ?? ''`)).includes(REPO))
+  check('today\'s journal is shown', (await fileText()).includes('ingested the zebrafish post'), await fileText())
+  const days = await evaluate(`[...document.querySelectorAll('[data-testid=days] button')].map(b => b.textContent.trim())`)
+  check('the recent days list both journal files, newest first', JSON.stringify(days) === JSON.stringify([TODAY, '2026-12-01']), JSON.stringify(days))
+  await evaluate(`document.querySelectorAll('[data-testid=days] button')[1].click()`)
+  await onFile('journal/2026-12-01.md', 'a recent day never opened')
+  check('a recent day opens', (await fileText()).includes('an older day'))
+  await click('index')
+  await onFile('index.md', 'the index never opened')
+  check('the index opens', (await fileText()).includes('the parent'))
+  await clickA('wiki/cloud.md')
+  await onFile('wiki/cloud.md', 'a link in the index never opened a page')
+  check('a relative link opens in the view, not the browser', await pathname() === '/clerk/', await pathname())
+
+  console.log('\n  search — a word from the source')
+  await evaluate(`(() => { const el = ${tid('query')}; el.value = 'ZEBRAFISH'; el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await click('search')
+  await until(`!!${tid('results')}`, v => v, 'no results came back')
+  const hitList = await evaluate(`[...document.querySelectorAll('[data-testid=hit]')].map(b => b.textContent.trim())`)
+  check('the source and the journal both answer', hitList.some(h => h.startsWith(`${SOURCE}:`)) && hitList.some(h => h.startsWith(`journal/${TODAY}.md:`)), JSON.stringify(hitList))
+  await evaluate(`[...document.querySelectorAll('[data-testid=hit]')].find(b => b.textContent.startsWith(${JSON.stringify(SOURCE)})).click()`)
+  await onFile(SOURCE, 'the hit never opened the source')
+  check('the source text is shown', (await fileText()).includes('The zebrafish migrates at night'))
+  check('a source says it is untrusted', await evaluate(`!!${tid('untrusted')}`))
+  check('no javascript: link survives', await evaluate(`![...document.querySelectorAll('.fjs-markdown a')].some(a => /^\\s*(javascript|data):/i.test(a.getAttribute('href') ?? ''))`))
+  check('an http link leaves in a new tab', await evaluate(`document.querySelector('.fjs-markdown a[href="https://example.com/out"]')?.target === '_blank'`))
+  check('the front matter is not drawn', !(await fileText()).includes('trust: untrusted'))
+
+  console.log('\n  a link in a journal day opens its target')
+  await click('today')
+  await onFile(`journal/${TODAY}.md`, 'Today never came back')
+  await clickA(`../${SOURCE}`)
+  await onFile(SOURCE, 'the journal\'s source link never opened')
+  check('still on /clerk/', await pathname() === '/clerk/', await pathname())
+
+  console.log('\n  the plex — page to parent and back')
+  await click('today')
+  await onFile(`journal/${TODAY}.md`, 'Today never came back')
+  await clickA('../wiki/keys.md')
+  await onFile('wiki/keys.md', 'the journal\'s wiki link never opened the page')
+  await until(`!!${tid('plex')}`, v => v, 'the plex never drew')
+  await snap('plex')
+  check('the plex names the page in the middle', await evaluate(`${tid('plex-here')}.textContent`) === 'SSH keys')
+  check('up holds the parent', await evaluate(`!!${tid('up-cloud')}`))
+  check('a name with no page is there but cannot be pressed', await evaluate(`${tid('up-ghost')}?.disabled === true`))
+  check('same holds the associate', await evaluate(`!!${tid('same-boxes')}`))
+  await click('up-cloud')
+  await onFile('wiki/cloud.md', 'the parent never opened')
+  await until(`!!${tid('down-keys')}`, v => v, 'the parent\'s plex never listed its child')
+  const kids = await evaluate(`[...document.querySelectorAll('[data-testid=plex-down] button')].map(b => b.dataset.testid).sort()`)
+  check('the parent lists its children, which no page wrote', JSON.stringify(kids) === JSON.stringify(['down-boxes', 'down-keys']), JSON.stringify(kids))
+  await click('down-keys')
+  await onFile('wiki/keys.md', 'the child never opened')
+  check('back on the child through the plex', await evaluate(`${tid('plex-here')}.textContent`) === 'SSH keys')
+  await click('same-boxes')
+  await onFile('wiki/boxes.md', 'the associate never opened')
+  await until(`!!${tid('same-keys')}`, v => v, 'the associate does not find the page that names it')
+  check('same is found from the other side', true)
+
+  console.log('\n  ingest — a page, the diff, Accept')
+  const ingestOnce = async () => {
+    await goto('/clerk/')
+    await onFile(`journal/${TODAY}.md`, 'the Clerk screen never opened')
+    await evaluate(`(() => { const el = ${tid('ingest-url')}; el.value = ${JSON.stringify(FIXTURE_URL)}; el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await click('ingest')
+    await until(`!!${tid('ingest-panel')}`, v => v, 'no ingest panel appeared')
+    await until(`${tid('ingest-panel')}?.dataset.state ?? ''`, v => v === 'done' || v === 'failed', 'the ingest never finished', 60_000)
+  }
+  const before = commitCount()
+  await ingestOnce()
+  check('the ingest finished', await evaluate(`${tid('ingest-panel')}.dataset.state`) === 'done', await evaluate(`${tid('ingest-panel')}.textContent`))
+  const reply = await evaluate(`${tid('ingest-reply')}?.textContent ?? ''`)
+  check('the run\'s review and next steps are shown', reply.includes('stripes form in a day') && reply.includes('Next steps'), reply)
+  const changed = await evaluate(`[...document.querySelectorAll('[data-testid=ingest-file]')].map(d => d.dataset.path).sort()`)
+  check('every changed file is listed', changed.length === 4 && changed.includes('index.md') && changed.includes('wiki/zebrafish.md') && changed.includes('journal/2099-01-01.md') && changed.some(f => f.startsWith('sources/')), JSON.stringify(changed))
+  const indexDiff = await evaluate(`document.querySelector('[data-testid=ingest-file][data-path="index.md"] pre').textContent`)
+  check('a tracked file shows as a diff', indexDiff.includes('+- [Zebrafish](wiki/zebrafish.md)'), indexDiff)
+  const sourceBody = await evaluate(`[...document.querySelectorAll('[data-testid=ingest-file]')].find(d => d.dataset.path.startsWith('sources/')).querySelector('pre').textContent`)
+  check('the saved source holds the article, not the menu', sourceBody.includes('Paragraph 4') && !sourceBody.includes('Menu item') && sourceBody.includes('trust: untrusted') && sourceBody.includes(FIXTURE_URL), sourceBody.slice(0, 300))
+  check('nothing is committed before Accept', commitCount() === before)
+  await click('accept')
+  await until(`!${tid('ingest-panel')}`, v => v, 'Accept never closed the panel')
+  check('Accept leaves exactly one new commit', commitCount() === before + 1, String(commitCount() - before))
+  check('and a clean tree', porcelain() === '', porcelain())
+  check('the commit is named for the page', git('log', '-1', '--format=%s').trim() === 'ingest: Zebrafish stripes | The Lab', git('log', '-1', '--format=%s'))
+
+  console.log('\n  ingest again — Discard')
+  const afterAccept = commitCount()
+  await ingestOnce()
+  check('the second ingest finished with changes to review', await evaluate(`document.querySelectorAll('[data-testid=ingest-file]').length`) >= 2)
+  check('the tree is dirty while it waits', porcelain() !== '')
+  await click('discard')
+  await until(`!${tid('ingest-panel')}`, v => v, 'Discard never closed the panel')
+  check('Discard leaves a clean tree', porcelain() === '', porcelain())
+  check('and no new commit', commitCount() === afterAccept)
+
+  console.log('\n  ask — a cited answer, a follow-up, a reload, Keep this')
+  await goto('/clerk/')
+  await onFile(`journal/${TODAY}.md`, 'the Clerk screen never opened for the chat')
+  const turns   = () => evaluate(`[...document.querySelectorAll('[data-testid=turn]')].map(t => ({ state: t.dataset.state, answer: t.querySelector('[data-testid=turn-answer]')?.textContent.trim() ?? '' }))`)
+  const askOnce = async (q, n) => {
+    await evaluate(`(() => { const el = document.querySelector('[data-testid=composer] textarea'); el.value = ${JSON.stringify(q)}; el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await until(`document.querySelector('[data-testid=composer] button').disabled`, v => v === false, 'the Ask button never came on')
+    await evaluate(`document.querySelector('[data-testid=composer] button').click()`)
+    await until(`document.querySelectorAll('[data-testid=turn]').length`, v => v === n, `turn ${n} never appeared`)
+    return until(`[...document.querySelectorAll('[data-testid=turn]')].pop().dataset.state`, v => v === 'done' || v === 'failed', `answer ${n} never finished`, 60_000)
+  }
+  const asking = askOnce('What does the zebrafish post say?', 1)
+  await until(`!!${tid('chat-running')}`, v => v, 'no running indicator while the answer was written')
+  const early = await until(`${tid('turn')}.dataset.state + '|' + (${tid('turn')}.querySelector('[data-testid=turn-answer]')?.textContent ?? '')`, v => v.includes('Reading the wiki') || !v.startsWith('running'), 'the streamed start never showed')
+  check('the reply streams in before the run ends', early.startsWith('running|') && early.includes('Reading the wiki'), early)
+  check('a second question cannot be sent while one answers', await evaluate(`document.querySelector('[data-testid=composer] button').disabled === true`))
+  check('the answer finished', await asking === 'done', JSON.stringify(await turns()))
+  const cite = `[data-testid=chat] .fjs-markdown a[href="wiki/keys.md"]`
+  check('the answer cites the wiki page with a link', await evaluate(`!!document.querySelector('${cite}')`))
+  await evaluate(`document.querySelector('${cite}').click()`)
+  await onFile('wiki/keys.md', 'the citation never opened the page')
+  check('the citation opens in the Clerk view, not the browser', await pathname() === '/clerk/', await pathname())
+
+  check('the follow-up finished', await askOnce('And the older ones?', 2) === 'done', JSON.stringify(await turns()))
+  const both = await turns()
+  check('the follow-up resumed the session', both.length === 2 && both[1].answer.startsWith('Resumed the chat') && !both[0].answer.startsWith('Resumed'), JSON.stringify(both))
+
+  await goto('/clerk/')
+  await until(`document.querySelectorAll('[data-testid=turn]').length`, v => v === 2, 'the thread did not come back after a reload')
+  await snap('chat')
+
+  // Short enough that the two answers overflow: the thread scrolls, the page and the question box do not.
+  const frame = () => evaluate(`(() => { const log = document.querySelector('[data-testid=chat] .fjs-transcript'), box = document.querySelector('[data-testid=composer]').getBoundingClientRect(); return { page: document.scrollingElement.scrollHeight - innerHeight, over: log.scrollHeight - log.clientHeight, left: Math.round(log.scrollHeight - log.clientHeight - log.scrollTop), boxTop: box.top, boxBottom: box.bottom, tall: innerHeight } })()`)
+  for (const [w, h, name] of [[1280, 380, 'desktop'], [390, 380, 'phone']]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+    await goto('/clerk/')
+    await until(`document.querySelectorAll('[data-testid=turn]').length`, v => v === 2, 'the thread did not come back at a short height')
+    await sleep(400)
+    const f = await frame()
+    check(`${name}: the page itself does not scroll`, f.page <= 1, JSON.stringify(f))
+    check(`${name}: the thread scrolls and opens on its newest answer`, f.over > 0 && f.left <= 2, JSON.stringify(f))
+    check(`${name}: the question box is on screen at the bottom`, f.boxBottom <= f.tall && f.tall - f.boxBottom < 40, JSON.stringify(f))
+    await evaluate(`document.querySelector('[data-testid=chat] .fjs-transcript').scrollTop = 0`)
+    await sleep(200)
+    const up = await frame()
+    check(`${name}: scrolling the thread leaves the box where it was`, up.boxTop === f.boxTop && up.left > 2, JSON.stringify(up))
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false })
+  await sleep(300)
+  await snap('chat-390')
+  await click('side-toggle')
+  check('on a phone the menu opens over the chat', await evaluate(`${tid('today')}.offsetParent !== null && ${tid('chat')}.offsetParent === null`))
+  await click('today')
+  await onFile(`journal/${TODAY}.md`, 'Today never opened from the phone menu')
+  check('a page covers the chat', await evaluate(`${tid('chat')}.offsetParent === null && ${tid('today')}.offsetParent === null`))
+  await click('pane-close')
+  check('Close goes back to the chat', await evaluate(`!${tid('pane')} && ${tid('chat')}.offsetParent !== null`))
+  await send('Emulation.clearDeviceMetricsOverride')
+  await sleep(300)
+  check('the thread survives a reload', JSON.stringify(await turns()) === JSON.stringify(both), JSON.stringify(await turns()))
+
+  const beforeKeep = commitCount()
+  await evaluate(`[...document.querySelectorAll('[data-testid=keep]')].pop().click()`)
+  await until(`!!${tid('ingest-panel')}`, v => v, 'Keep this opened no panel')
+  await until(`${tid('ingest-panel')}?.dataset.state ?? ''`, v => v === 'done' || v === 'failed', 'the keep never finished', 60_000)
+  check('the keep finished', await evaluate(`${tid('ingest-panel')}.dataset.state`) === 'done', await evaluate(`${tid('ingest-panel')}.textContent`))
+  const kept = await evaluate(`[...document.querySelectorAll('[data-testid=ingest-file]')].map(d => d.dataset.path)`)
+  check('the review lists the journal day only', JSON.stringify(kept) === JSON.stringify([`journal/${TODAY}.md`]), JSON.stringify(kept))
+  const keptDiff = await evaluate(`document.querySelector('[data-testid=ingest-file] pre').textContent`)
+  check('the journal diff holds an Asked line', keptDiff.includes('+## Asked') && keptDiff.includes('answered from [SSH keys]'), keptDiff)
+  check('nothing is committed before Accept', commitCount() === beforeKeep && porcelain() !== '')
+  await click('accept')
+  await until(`!${tid('ingest-panel')}`, v => v, 'Accept never closed the keep panel')
+  check('Accept leaves exactly one new commit', commitCount() === beforeKeep + 1, String(commitCount() - beforeKeep))
+  check('and a clean tree', porcelain() === '', porcelain())
+  check('the commit is named for the question', git('log', '-1', '--format=%s').trim() === 'ask: And the older ones?', git('log', '-1', '--format=%s'))
+
+  await click('new-chat')
+  await until(`document.querySelectorAll('[data-testid=turn]').length`, v => v === 0, 'New chat left the thread')
+  await goto('/clerk/')
+  await onFile(`journal/${TODAY}.md`, 'the Clerk screen never reopened')
+  check('New chat stays empty after a reload', (await turns()).length === 0)
+
+  console.log('\n  action items — Messages: open rooms only, grouped by person')
+  const ago = h => new Date(Date.now() - h * 3600_000).toISOString()
+  const chatDb = new Database(CHAT_DB)
+  for (let i = 0; i < 100 && !chatDb.query("select name from sqlite_master where name = 'post'").get(); i++) await sleep(300)
+  const room = (id, type, name) => chatDb.run('insert into channel (externalId, type, name, displayName, header, purpose, totalMessageCount) values (?,?,?,?,?,?,0)', [id, type, name, name, '', ''])
+  const prof = (id, username, bot) => chatDb.run("insert into profile (externalId, username, firstName, lastName, nickname, roles, isBot) values (?,?,'','','','',?)", [id, username, bot ? 1 : 0])
+  const post = (id, channel, who, message, hoursAgo) => chatDb.run("insert into post (externalId, channelExternalId, profileExternalId, message, type, isPinned, props, hashtags, replyCount, createdAt) values (?,?,?,?,'',0,'{}','',0,?)", [id, channel, who, message, ago(hoursAgo)])
+  room('c-dev', 'open', 'dev'); room('c-dm', 'direct', 'dm'); room('c-sec', 'private', 'sec')
+  prof('p-vlad', 'vlad'); prof('p-jordan', 'jordan'); prof('p-bot', 'helper', true)
+  const XSS = 'XSS-ASK <img src=x onerror=alert(1)> and [x](javascript:alert(1)) please fix'
+  post('m-footer', 'c-dev', 'p-vlad', 'ASK-FOOTER Jordan, please update the footer by Friday', 3)
+  post('m-docs', 'c-dev', 'p-jordan', 'PROMISE-DOCS I will send the docs', 2)
+  post('m-xss', 'c-dev', 'p-vlad', XSS, 1)
+  post('m-bot', 'c-dev', 'p-bot', 'BOT-NOISE build passed', 1)
+  post('m-dm', 'c-dm', 'p-vlad', 'SECRET-DM pay me', 1)
+  post('m-sec', 'c-sec', 'p-vlad', 'SECRET-PRIV pay me', 1)
+  const friday = (() => { const d = new Date(Date.now() + 4 * 86400_000); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` })()
+  const answer = spec => writeFileSync(join(BCDIR, 'answer.json'), JSON.stringify(spec))
+  const bcFile = (name, data) => writeFileSync(join(BCDIR, name), JSON.stringify(data))
+  const prompts = () => existsSync(join(BCDIR, 'prompts.txt')) ? readFileSync(join(BCDIR, 'prompts.txt'), 'utf8') : ''
+  answer({ items: [
+    { post: 'ASK-FOOTER', person: 'Jordan', kind: 'asked', title: 'Update the footer', due: friday },
+    { post: 'PROMISE-DOCS', person: 'Jordan', kind: 'promised', title: 'Send the docs' },
+    { post: 'XSS-ASK', person: 'Vlad', kind: 'asked', title: 'Fix the XSS thing' },
+    { post: 'ASK-FOOTER', person: 'Nobody', kind: 'asked', title: 'Check the logo' },
+  ] })
+  bcFile('Comment.json', [{ id: 1, created_at: ago(2), content: '<div>Please send the new logo files</div>', app_url: 'https://app.basecamp.com/1/buckets/2/c/1', creator: { name: 'Ann Client', client: true }, bucket: { id: 2, name: 'Site' }, parent: { title: 'Logo' } }])
+  for (const f of ['Message', 'Todo']) bcFile(`${f}.json`, [])
+  bcFile('projects.json', [{ id: 2, name: 'Site', dock: [] }])
+  bcFile('people.json', [{ name: 'Jordan Knight', employee: true }])
+  bcFile('todos.json', [{ type: 'todo', id: 7, content: 'Renew the domain', due_on: '2020-01-01', app_url: 'https://app.basecamp.com/1/buckets/2/todos/7', bucket: { id: 2, name: 'Site' } }])
+
+  await goto('/clerk/')
+  await onFile(`journal/${TODAY}.md`, 'the Clerk screen never reopened')
+  check('the side nav has Action items, with a count, and a button per source', await evaluate(`!!${tid('actions-link')} && ${tid('actions-count')}.textContent.trim() === '0' && !!${tid('check-messages')} && !!${tid('check-basecamp')}`))
+  check('the side list marks the day that is open', await evaluate(`${tid('today')}.getAttribute('aria-current') === 'page' && ${tid('actions-link')}.getAttribute('aria-current') === 'false'`))
+  await click('actions-link')
+  await until(`${tid('actions-link')}.getAttribute('aria-current')`, v => v === 'page', 'the side list never marked Action items')
+  check('and moves the mark when another view opens', await evaluate(`${tid('today')}.getAttribute('aria-current') === 'false'`))
+  await until(`!!${tid('actions-empty')}`, v => v, 'the first-use state never showed')
+  check('first use says what to press', (await evaluate(`${tid('actions-empty')}.textContent`)).includes('Press Messages or Basecamp'))
+  await click('check-messages')
+  await until(`!!${tid('check-running')}`, v => v, 'the running state never showed')
+  check('progress shows while the check runs', (await evaluate(`${tid('check-running')}.parentElement.textContent`)).includes('Checking messages'))
+  const actionCount = () => evaluate(`document.querySelectorAll('[data-testid=action]').length`)
+  await until(`document.querySelectorAll('[data-testid=action]').length`, v => v === 4, 'the messages check found no four items')
+  const groupsNow = () => evaluate(`[...document.querySelectorAll('[data-testid=group]')].map(g => g.dataset.group + ':' + g.querySelector('[data-testid=group-count]')?.textContent.trim())`)
+  const g1 = await groupsNow()
+  check('items group by person, Unclear last, each with a count', JSON.stringify(g1) === JSON.stringify(['Jordan:2', 'Vlad:1', 'Unclear:1']), JSON.stringify(g1))
+  check('the line for Messages says when and how many posts', (await evaluate(`${tid('line-messages')}.textContent`)).includes('read 3 posts'), await evaluate(`${tid('line-messages')}.textContent`))
+  check('the side nav counts the open items', await evaluate(`${tid('actions-count')}.textContent.trim()`) === '4')
+  check('each item links to its message thread', await evaluate(`[...document.querySelectorAll('[data-testid=source-link]')].every(a => /^\\/messages\\/c-dev\\/\\?thread=m-/.test(a.getAttribute('href')))`))
+  check('a due date shows', await evaluate(`document.querySelector('[data-testid=due]')?.textContent.includes(${JSON.stringify(friday)})`))
+  const said = prompts()
+  check('only the open room reached the model', said.includes('ASK-FOOTER') && !said.includes('SECRET-DM') && !said.includes('SECRET-PRIV') && !said.includes('BOT-NOISE'))
+  const quote = await evaluate(`(() => { const q = [...document.querySelectorAll('[data-testid=action]')].find(a => a.textContent.includes('Fix the XSS thing')).querySelector('[data-testid=quote]'); return { text: q.textContent, imgs: q.querySelectorAll('img, a').length } })()`)
+  check('a quote with markup is drawn as text', quote.text.includes('<img src=x onerror=alert(1)>') && quote.text.includes('[x](javascript:alert(1))') && quote.imgs === 0, JSON.stringify(quote))
+  check('no link with a javascript: target anywhere', await evaluate(`![...document.querySelectorAll('a')].some(a => /^\\s*javascript:/i.test(a.getAttribute('href') ?? ''))`))
+  await snap('actions-desktop')
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false })
+  await sleep(500)
+  await snap('actions-390')
+  check('at 390px nothing overflows sideways', await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), await evaluate(`document.documentElement.scrollWidth + ' > ' + window.innerWidth`))
+  await send('Emulation.clearDeviceMetricsOverride')
+
+  console.log('\n  Dismiss, Undo, and a second check')
+  const press = (title, id) => evaluate(`(() => { const a = [...document.querySelectorAll('[data-testid=action]')].find(x => x.textContent.includes(${JSON.stringify(title)})); if (!a) throw new Error('no item ${title}'); a.querySelector('[data-testid=${id}]').click() })()`)
+  await press('Check the logo', 'dismiss')
+  await until(`document.querySelectorAll('[data-testid=action]').length`, v => v === 3, 'Dismiss left the item in the list')
+  check('Dismiss takes it out of the list and offers Undo', await evaluate(`!!${tid('undo')}`))
+  await click('undo')
+  await until(`document.querySelectorAll('[data-testid=action]').length`, v => v === 4, 'Undo did not put it back')
+  ok('Undo puts the item back')
+  await press('Check the logo', 'dismiss')
+  await until(`document.querySelectorAll('[data-testid=action]').length`, v => v === 3, 'the second Dismiss failed')
+  post('m-new', 'c-dev', 'p-vlad', 'NEW-ASK Jordan, review the pricing page', 0)
+  answer({ items: [{ post: 'NEW-ASK', person: 'Jordan', kind: 'asked', title: 'Review the pricing page' }] })
+  await click('check-messages')
+  await until(`document.querySelectorAll('[data-testid=action]').length`, v => v === 4, 'the second check added nothing')
+  const second = prompts().split('\n=====\n').filter(Boolean).pop()
+  check('the second check reads only the new post', second.includes('NEW-ASK') && !second.includes('ASK-FOOTER'))
+  check('the dismissed item did not return', await evaluate(`![...document.querySelectorAll('[data-testid=action]')].some(a => a.textContent.includes('Check the logo'))`))
+
+  console.log('\n  Add to journal — one commit')
+  const beforeJournal = commitCount()
+  await press('Send the docs', 'journal')
+  await until(`${tid('notice')}?.textContent ?? ''`, v => v.includes('Added to the journal'), 'Add to journal never answered')
+  check('one new commit', commitCount() === beforeJournal + 1, String(commitCount() - beforeJournal))
+  check('named for the item', git('log', '-1', '--format=%s').trim() === 'open: Send the docs')
+  check('under ## Open in today\'s journal', readFileSync(join(REPO, `journal/${TODAY}.md`), 'utf8').includes('## Open\n- [ ] Send the docs (Jordan) → journal · from #dev'))
+  check('and a clean tree', porcelain() === '', porcelain())
+  check('the item left the list', await evaluate(`![...document.querySelectorAll('[data-testid=action]')].some(a => a.textContent.includes('Send the docs'))`))
+
+  console.log('\n  Basecamp — a check, the to-dos, a to-do made')
+  answer({ items: [{ post: 'Please send the new logo files', person: 'Ann Client (client)', kind: 'asked', title: 'Send the new logo files' }] })
+  await click('check-basecamp')
+  await until(`!!document.querySelector('[data-group="Ann Client (client)"]')`, v => v, 'the Basecamp check showed no client group')
+  check('a client is named as one', true)
+  check('your to-dos have their own group, overdue shown', await evaluate(`document.querySelector('[data-group=todos]')?.textContent.includes('Overdue')`))
+  await evaluate(`document.querySelector('[data-group="Ann Client (client)"] [data-testid=make-todo]').click()`)
+  await until(`!!document.querySelector('[data-todo-dialog]')`, v => v, 'Make a to-do opened no dialog')
+  await until(`document.querySelector('[data-todo-list]')?.options.length ?? 0`, v => v > 0, 'the dialog never loaded its lists')
+  check('the dialog preselects the item\'s project', await evaluate(`document.querySelector('[data-todo-project]').value`) === '2')
+  await evaluate(`document.querySelector('[data-todo-save]').click()`)
+  await until(`!!document.querySelector('[data-todo-done]')`, v => v, 'the to-do was never made')
+  const created = readFileSync(join(BCDIR, 'calls'), 'utf8').split('\n').filter(l => l.includes('"create"')).map(l => JSON.parse(l))
+  check('the program was told once, with the link alone', created.length === 1 && created[0].includes('--description') && created[0].includes('https://app.basecamp.com/1/buckets/2/c/1') && !JSON.stringify(created[0]).includes('Please send'), JSON.stringify(created))
+  await evaluate(`document.querySelector('[data-todo-done] button').click()`)
+  await until(`!document.querySelector('[data-group="Ann Client (client)"]')`, v => v, 'the item stayed after its to-do')
+  ok('the item left the list')
+
+  console.log('\n  a failing basecamp keeps the list and says what to run')
+  const keptCount = await actionCount()
+  writeFileSync(join(BCDIR, 'down'), '')
+  await click('check-basecamp')
+  await until(`!!${tid('check-error')}`, v => v, 'a failing basecamp showed no error')
+  check('the message names the command', (await evaluate(`${tid('check-error')}.textContent`)).includes('basecamp auth login'))
+  check('the previous list stays', await actionCount() === keptCount, `${await actionCount()} vs ${keptCount}`)
+  rmSync(join(BCDIR, 'down'))
+  await click('check-basecamp')
+  await until(`!${tid('check-error')}`, v => v, 'the error stayed after a new check started')
+  ok('the error clears when a new check starts')
+  await until(`${tid('check-running')} === null`, v => v, 'the check never ended')
+
+  check('the owner\'s repo was not touched', fingerprint() === realBefore)
+  check('no console errors on the screen', !consoleErrors.length, consoleErrors.join(' | ').slice(0, 300))
+} catch (e) {
+  bad('the drive stopped', e.message + (consoleErrors.length ? ` | console: ${consoleErrors.join(' | ').slice(0, 400)}` : ''))
+}
+
+await cleanup()
+console.log(`\n${passed} passed, ${failed} failed`)
+process.exit(failed ? 1 : 0)

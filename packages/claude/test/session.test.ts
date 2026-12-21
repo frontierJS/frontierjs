@@ -52,6 +52,14 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg-3', model: 'claude-haiku', usage: { input_tokens: 30, output_tokens: 4 }, content: [{ type: 'text', text: 'Two open invoices.' }] } })
     return out({ type: 'result', subtype: 'success', is_error: false, num_turns: 2 })
   }
+  if (text.includes('BGEND')) {
+    out({ type: 'system', subtype: 'task_notification', task_id: 'b1', tool_use_id: 'toolu-sh', status: 'completed', summary: 'done' })
+    out({ type: 'system', subtype: 'task_updated', task_id: 'a1', patch: { status: 'killed' } })
+  } else if (text.includes('BG')) {
+    out({ type: 'system', subtype: 'task_started', task_id: 'b1', tool_use_id: 'toolu-sh', description: 'a background command', task_type: 'local_bash' })
+    out({ type: 'system', subtype: 'task_started', task_id: 'a1', tool_use_id: 'toolu-ag', description: 'a background agent', task_type: 'local_agent', is_backgrounded: true })
+    out({ type: 'system', subtype: 'task_updated', task_id: 'a1', patch: { status: 'running' } })
+  }
   if (!text.includes('ASK')) return out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1 })
   out({ type: 'control_request', request_id: 'p1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: 't1', permission_suggestions: [{ type: 'addRules' }] } })
   answers.set('p1', (d) => {
@@ -131,6 +139,19 @@ describe('a session', () => {
     s.send('THINK')
     await until('end')
     expect(events.filter(e => e.type === 'thinking' || e.type === 'tool')).toEqual([{ type: 'thinking', text: 'mull it' }, { type: 'tool', id: 't9', text: 'Bash pwd' }])
+    s.end()
+  })
+
+  test('tasks: a command or an agent left running after the result counts until its notification or a final status', async () => {
+    const { s, until } = open()
+    expect(s.tasks).toBe(0)
+    s.send('BG')
+    await until('end')
+    expect(s.running).toBe(false)
+    expect(s.tasks).toBe(2)
+    s.send('BGEND')
+    await until('end', 2)
+    expect(s.tasks).toBe(0)
     s.end()
   })
 

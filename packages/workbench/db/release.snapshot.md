@@ -10,7 +10,7 @@ classifies: a change N-1 survives is an **expand** and the deploy can be taken
 back; a change it does not is a **contract**, and that deploy is the pivot.
 
 ```
-22 model(s) · 7 enum(s) · 2 database(s)
+24 model(s) · 10 enum(s) · 2 database(s)
 chat → sqlite · main → sqlite
 ```
 
@@ -20,6 +20,9 @@ A member is a CHECK constraint. Removing one refuses every write of it.
 
 | Enum | Members |
 | --- | --- |
+| `ActionKind` | `asked` · `promised` · `todo` |
+| `ActionSource` | `basecamp` · `messages` |
+| `ActionStatus` | `dismissed` · `done` · `open` |
 | `ChannelType` | `direct` · `group` · `open` · `private` |
 | `ComputeProvider` | `digitalocean` · `hetzner` |
 | `FollowUpStatus` | `cancelled` · `cleared` · `pending` · `raised` |
@@ -29,6 +32,50 @@ A member is a CHECK constraint. Removing one refuses every write of it.
 | `TeamType` | `invite` · `open` |
 
 ## Models
+
+### `ActionCheck`
+
+table `action_check` · db `main` · gate `5.8`
+
+| Field | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `finishedAt` | `DateTime` | no | — | **required on write** |
+| `found` | `Int` | no | — | **required on write** |
+| `id` | `Int` | no | — | id |
+| `more` | `Boolean` | no | `0` | — |
+| `posts` | `Int` | no | — | **required on write** |
+| `readTo` | `DateTime` | no | — | **required on write** |
+| `readToId` | `Int` | yes | — | — |
+| `source` | `ActionSource` | no | — | unique · **required on write** |
+
+### `ActionItem`
+
+table `action_item` · db `main` · gate `5.8`
+
+| Field | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `createdAt` | `DateTime` | no | `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | — |
+| `dueOn` | `String` | yes | — | — |
+| `id` | `Int` | no | — | id |
+| `journaledAt` | `DateTime` | yes | — | — |
+| `key` | `String` | no | — | unique · **required on write** |
+| `kind` | `ActionKind` | no | — | **required on write** |
+| `person` | `String` | no | — | **required on write** |
+| `place` | `String` | no | — | **required on write** |
+| `projectId` | `Int` | yes | — | — |
+| `quote` | `String` | no | — | **required on write** |
+| `saidAt` | `DateTime` | no | — | **required on write** |
+| `settledAt` | `DateTime` | yes | — | — |
+| `settledUrl` | `String` | yes | — | — |
+| `source` | `ActionSource` | no | — | **required on write** |
+| `status` | `ActionStatus` | no | `'open'` | — |
+| `title` | `String` | no | — | **required on write** |
+| `todoUrl` | `String` | yes | — | — |
+| `url` | `String` | yes | — | — |
+
+```
+@@index(source, status)
+```
 
 ### `Channel`
 

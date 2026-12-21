@@ -11,7 +11,7 @@ export function compare(L?: any, op?: any, R?: any, affL?: any, affR?: any): boo
  * @param {object} node  the AST a `.lite` predicate parsed to
  * @param {object} env
  *   `record`        the row, keyed by COLUMN (see `columnOf`)
- *   `auth`          the principal, or null
+ *   `auth`          the principal, or null. Bare `auth()` reads its `id`
  *   `now`           the instant, as ISO text — ONE per evaluation, never per node
  *   `columnOf`      field name → the key to read on the record. Litestone passes
  *                   the relation map's foreign key here, because `ownerId ==

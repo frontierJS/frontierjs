@@ -243,6 +243,67 @@ model ProviderAccount {
   @@gate(5.8)
 }
 
+// ── Action items — what people were asked to do or said they would do ───────
+//
+// Found by a check over the open channels of the chat mirror or over Basecamp
+// (`domain/clerk/actions.ts`, `IDEAS/workbench-memory.md` Phase 7). The
+// model proposes a row and code validates it; the owner settles it. Text here
+// comes from other people's posts and is drawn as plain text, never Markdown.
+//
+// @@gate(5.8): the Workbench's ADMINISTRATOR reads; the domain writes through
+// `asSystem()` and the check's mark moves in the transaction that saves its items.
+// `key` is `<source>:<post ref>:<index>`, or `todo:<id>` for the owner's own
+// Basecamp to-dos, so a second check meets a row it already has and a dismissed
+// one stays dismissed.
+enum ActionSource { messages basecamp }
+enum ActionKind   { asked promised todo }
+enum ActionStatus { open done dismissed }
+
+model ActionItem {
+  id         Int          @id
+  source     ActionSource
+  kind       ActionKind
+  status     ActionStatus @default(open)
+  key        String       @unique
+  person     String
+  title      String
+  // Cut by code from the real post, never written by the model.
+  quote      String
+  place      String
+  // An in-app path for a message, the app_url for Basecamp.
+  url        String?
+  projectId  Int?
+  saidAt     DateTime
+  dueOn      String?
+  // A later post that looks like it settles the item; the owner closes it.
+  settledUrl String?
+  settledAt  DateTime?
+  todoUrl    String?
+  journaledAt DateTime?
+  createdAt  DateTime     @default(now())
+
+  @@gate(5.8)
+  @@index([source, status])
+}
+
+model ActionCheck {
+  id         Int          @id
+  source     ActionSource @unique
+  // The newest post read. Basecamp's next check starts after it; Messages uses it
+  // only for the floor of how far back a read looks.
+  readTo     DateTime
+  // Messages only: the highest local Post id scanned. The mirror lands rows out
+  // of time order (a backfill walks rooms one by one), so a time mark would skip
+  // a room that had not landed yet; an id only grows.
+  readToId   Int?
+  finishedAt DateTime
+  posts      Int
+  found      Int
+  more       Boolean      @default(false)
+
+  @@gate(5.8)
+}
+
 // The vendors that sell machines — Basecamp's name for the same set
 // (`FJS-D1607`), without its `custom`: a custom machine has no list endpoint,
 // and an ssh host is how the screen shows one.

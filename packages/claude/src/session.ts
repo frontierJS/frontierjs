@@ -115,6 +115,8 @@ export class Session {
   private commands: string | null = null
   /** The tool_use ids of this process's Agent calls: the `task_*` frames of anything else (a background command) are not an agent's. */
   private agents = new Set<string>()
+  /** The task ids started and not yet ended: an agent or a command, foreground or background, kept past the turn's result. */
+  private open = new Set<string>()
 
   private o: SessionOptions
   /** The agent's config directory, removed with the process. */
@@ -205,6 +207,16 @@ export class Session {
   /** Whether the process waits on a permission answer. */
   get asking(): boolean {
     return this.proto.asks.size > 0
+  }
+
+  /**
+   * How many tasks the process started that have not ended: a subagent or a
+   * command, background ones included, which go on after the turn's `result`.
+   * A host that ends idle processes leaves one with any open, as `end()` takes
+   * the whole group with it. A task whose end never comes keeps the count up.
+   */
+  get tasks(): number {
+    return this.open.size
   }
 
   /** Whether `request` is a prompt this process waits on. */
@@ -368,6 +380,17 @@ export class Session {
     }
   }
 
+  /** A task's start and end, whoever's it is: `task_notification` ends it, or a `task_updated` to a status that is not running. */
+  private track(f: Frame) {
+    if (f.type !== 'system' || typeof f.task_id !== 'string') return
+    if (f.subtype === 'task_started') this.open.add(f.task_id)
+    else if (f.subtype === 'task_notification') this.open.delete(f.task_id)
+    else if (f.subtype === 'task_updated') {
+      const status = (f.patch as { status?: unknown } | undefined)?.status
+      if (typeof status === 'string' && status !== 'running' && status !== 'pending') this.open.delete(f.task_id)
+    }
+  }
+
   private frame(f: Frame) {
     const o = this.o
     const got = this.proto.receive(f)
@@ -405,6 +428,7 @@ export class Session {
       return
     }
     this.observe(f)
+    this.track(f)
     this.read(f)
     if (f.type !== 'result') return
     this.readUsage()

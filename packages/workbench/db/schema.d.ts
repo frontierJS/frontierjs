@@ -26,6 +26,12 @@ export interface WhereBase {
 
 // ── Enums ────────────────────────────────────────────────────────────────────
 
+export type ActionSource = 'messages' | 'basecamp'
+
+export type ActionKind = 'asked' | 'promised' | 'todo'
+
+export type ActionStatus = 'open' | 'done' | 'dismissed'
+
 export type ComputeProvider = 'hetzner' | 'digitalocean'
 
 export type TeamType = 'open' | 'invite'
@@ -533,6 +539,156 @@ export type ProviderAccountOrderBy =
   | Array<{ [K in keyof Omit<ProviderAccount, never>]?: OrderDir }>
 
 export interface ProviderAccountRelations {
+}
+
+// ─── ActionItem ──────────────────────────────────────────────────
+
+export interface ActionItem {
+  id: number
+  source: ActionSource
+  kind: ActionKind
+  status: ActionStatus
+  key: string
+  person: string
+  title: string
+  quote: string
+  place: string
+  url?: string | null
+  projectId?: number | null
+  saidAt: string
+  dueOn?: string | null
+  settledUrl?: string | null
+  settledAt?: string | null
+  todoUrl?: string | null
+  journaledAt?: string | null
+  createdAt: string
+}
+
+export interface ActionItemCreate {
+  id?: number
+  source: ActionSource
+  kind: ActionKind
+  status?: ActionStatus
+  key: string
+  person: string
+  title: string
+  quote: string
+  place: string
+  url?: string | null
+  projectId?: number | null
+  saidAt: string | Date
+  dueOn?: string | null
+  settledUrl?: string | null
+  settledAt?: string | Date | null
+  todoUrl?: string | null
+  journaledAt?: string | Date | null
+}
+
+export interface ActionItemUpdate {
+  id?: number
+  source?: ActionSource
+  kind?: ActionKind
+  status?: ActionStatus
+  key?: string
+  person?: string
+  title?: string
+  quote?: string
+  place?: string
+  url?: string | null
+  projectId?: number | null
+  saidAt?: string | Date
+  dueOn?: string | null
+  settledUrl?: string | null
+  settledAt?: string | Date | null
+  todoUrl?: string | null
+  journaledAt?: string | Date | null
+}
+
+export interface ActionItemWhere extends WhereBase {
+  id?: number | WhereOp<number> | null
+  source?: ActionSource | WhereOp<ActionSource> | null
+  kind?: ActionKind | WhereOp<ActionKind> | null
+  status?: ActionStatus | WhereOp<ActionStatus> | null
+  key?: string | WhereOp<string> | null
+  person?: string | WhereOp<string> | null
+  title?: string | WhereOp<string> | null
+  quote?: string | WhereOp<string> | null
+  place?: string | WhereOp<string> | null
+  url?: string | WhereOp<string> | null
+  projectId?: number | WhereOp<number> | null
+  saidAt?: string | Date | WhereOp<string | Date> | null
+  dueOn?: string | WhereOp<string> | null
+  settledUrl?: string | WhereOp<string> | null
+  settledAt?: string | Date | WhereOp<string | Date> | null
+  todoUrl?: string | WhereOp<string> | null
+  journaledAt?: string | Date | WhereOp<string | Date> | null
+  createdAt?: string | Date | WhereOp<string | Date> | null
+  AND?: ActionItemWhere[]
+  OR?:  ActionItemWhere[]
+  NOT?: ActionItemWhere
+}
+
+export type ActionItemOrderBy =
+  | { [K in keyof Omit<ActionItem, never>]?: OrderDir }
+  | Array<{ [K in keyof Omit<ActionItem, never>]?: OrderDir }>
+
+export interface ActionItemRelations {
+}
+
+// ─── ActionCheck ─────────────────────────────────────────────────
+
+export interface ActionCheck {
+  id: number
+  source: ActionSource
+  readTo: string
+  readToId?: number | null
+  finishedAt: string
+  posts: number
+  found: number
+  more: boolean
+}
+
+export interface ActionCheckCreate {
+  id?: number
+  source: ActionSource
+  readTo: string | Date
+  readToId?: number | null
+  finishedAt: string | Date
+  posts: number
+  found: number
+  more?: boolean
+}
+
+export interface ActionCheckUpdate {
+  id?: number
+  source?: ActionSource
+  readTo?: string | Date
+  readToId?: number | null
+  finishedAt?: string | Date
+  posts?: number
+  found?: number
+  more?: boolean
+}
+
+export interface ActionCheckWhere extends WhereBase {
+  id?: number | WhereOp<number> | null
+  source?: ActionSource | WhereOp<ActionSource> | null
+  readTo?: string | Date | WhereOp<string | Date> | null
+  readToId?: number | WhereOp<number> | null
+  finishedAt?: string | Date | WhereOp<string | Date> | null
+  posts?: number | WhereOp<number> | null
+  found?: number | WhereOp<number> | null
+  more?: boolean | WhereOp<boolean> | null
+  AND?: ActionCheckWhere[]
+  OR?:  ActionCheckWhere[]
+  NOT?: ActionCheckWhere
+}
+
+export type ActionCheckOrderBy =
+  | { [K in keyof Omit<ActionCheck, never>]?: OrderDir }
+  | Array<{ [K in keyof Omit<ActionCheck, never>]?: OrderDir }>
+
+export interface ActionCheckRelations {
 }
 
 // ─── Team ────────────────────────────────────────────────────────
@@ -1604,6 +1760,8 @@ export interface ServiceTypes {
   claudeWrites: ClaudeWrite
   notifications: Notification
   providerAccounts: ProviderAccount
+  actionItems: ActionItem
+  actionChecks: ActionCheck
   teams: Team
   profiles: Profile
   channels: Channel
@@ -1669,6 +1827,8 @@ export interface __Models {
   ClaudeWrite: { rel: ClaudeWriteRelations; hop: {  } }
   Notification: { rel: NotificationRelations; hop: { member: 'Member' } }
   ProviderAccount: { rel: ProviderAccountRelations; hop: {  } }
+  ActionItem: { rel: ActionItemRelations; hop: {  } }
+  ActionCheck: { rel: ActionCheckRelations; hop: {  } }
   Team: { rel: TeamRelations; hop: { channels: 'Channel' } }
   Profile: { rel: ProfileRelations; hop: { memberships: 'ChannelMember'; posts: 'Post'; threads: 'Thread'; reactions: 'Reaction'; files: 'FileInfo' } }
   Channel: { rel: ChannelRelations; hop: { team: 'Team'; members: 'ChannelMember'; posts: 'Post'; reactions: 'Reaction'; files: 'FileInfo' } }
@@ -1819,7 +1979,7 @@ type __PackageLitestoneClient = import('@frontierjs/litestone').LitestoneClient
 type __NamedKeys<T> = keyof { [K in keyof T as string extends K ? never : number extends K ? never : K]: unknown }
 
 export interface LitestoneClient extends Pick<__PackageLitestoneClient, Exclude<__NamedKeys<__PackageLitestoneClient>,
-  'member' | 'session' | 'claudeTranscript' | 'claudeMessage' | 'claudeWrite' | 'notification' | 'providerAccount' | 'team' | 'profile' | 'channel' | 'channelMember' | 'post' | 'thread' | 'reaction' | 'fileInfo' | 'draft' | 'savedPost' | 'chatSection' | 'scheduledPost' | 'followUp' | 'chatGroup' | 'quietSchedule' | 'asSystem' | '$setAuth' | '$scopedBy' | '$checkWhere' | '$checkOrderBy' | '$protectedFields' | '$trailMarks' | '$transaction' | 'sql' | '$tapQuery' | '$tapEvents' | '$backup' | '$attach' | '$detach' | '$rotateKey' | '$close' | '$schema' | '$databases' | '$softDelete' | '$commitments' | '$enums' | '$cacheSize' | '$attached' | '$rawDbs' | '$walStatus' | '$backupStamp' | '$clearBackupStamp' | '$ping' | '$schemaGaps' | '$inTransaction' | '$now'>> {
+  'member' | 'session' | 'claudeTranscript' | 'claudeMessage' | 'claudeWrite' | 'notification' | 'providerAccount' | 'actionItem' | 'actionCheck' | 'team' | 'profile' | 'channel' | 'channelMember' | 'post' | 'thread' | 'reaction' | 'fileInfo' | 'draft' | 'savedPost' | 'chatSection' | 'scheduledPost' | 'followUp' | 'chatGroup' | 'quietSchedule' | 'asSystem' | '$setAuth' | '$scopedBy' | '$checkWhere' | '$checkOrderBy' | '$protectedFields' | '$trailMarks' | '$transaction' | 'sql' | '$tapQuery' | '$tapEvents' | '$backup' | '$attach' | '$detach' | '$rotateKey' | '$close' | '$schema' | '$databases' | '$softDelete' | '$commitments' | '$enums' | '$cacheSize' | '$attached' | '$rawDbs' | '$walStatus' | '$backupStamp' | '$clearBackupStamp' | '$ping' | '$schemaGaps' | '$inTransaction' | '$now'>> {
   readonly member: TableClient<Member, MemberCreate, MemberUpdate, MemberWhere, MemberRelations, never, 'chatToken' | 'profileExternalId' | 'chatSyncedAt' | '@@gate', MemberSystem, {}, 'Member'>
   readonly session: TableClient<Session, SessionCreate, SessionUpdate, SessionWhere, SessionRelations, never, 'tokenHash' | 'lastUsedAt' | '@@gate', SessionSystem, {}, 'Session'>
   readonly claudeTranscript: TableClient<ClaudeTranscript, ClaudeTranscriptCreate, ClaudeTranscriptUpdate, ClaudeTranscriptWhere, ClaudeTranscriptRelations, never, '@@gate', {}, {}, 'ClaudeTranscript'>
@@ -1827,6 +1987,8 @@ export interface LitestoneClient extends Pick<__PackageLitestoneClient, Exclude<
   readonly claudeWrite: TableClient<ClaudeWrite, ClaudeWriteCreate, ClaudeWriteUpdate, ClaudeWriteWhere, ClaudeWriteRelations, never, '@@gate', {}, {}, 'ClaudeWrite'>
   readonly notification: TableClient<Notification, NotificationCreate, NotificationUpdate, NotificationWhere, NotificationRelations, never, '@@gate', {}, {}, 'Notification'>
   readonly providerAccount: TableClient<ProviderAccount, ProviderAccountCreate, ProviderAccountUpdate, ProviderAccountWhere, ProviderAccountRelations, never, 'token' | '@@gate', {}, {}, 'ProviderAccount'>
+  readonly actionItem: TableClient<ActionItem, ActionItemCreate, ActionItemUpdate, ActionItemWhere, ActionItemRelations, never, '@@gate', {}, {}, 'ActionItem'>
+  readonly actionCheck: TableClient<ActionCheck, ActionCheckCreate, ActionCheckUpdate, ActionCheckWhere, ActionCheckRelations, never, '@@gate', {}, {}, 'ActionCheck'>
   readonly team: TableClient<Team, TeamCreate, TeamUpdate, TeamWhere, TeamRelations, never, 'externalId' | 'name' | 'displayName' | 'description' | 'type' | 'allowOpenInvite' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'missingSince' | '@@gate', TeamSystem, {}, 'Team'>
   readonly profile: TableClient<Profile, ProfileCreate, ProfileUpdate, ProfileWhere, ProfileRelations, never, 'externalId' | 'username' | 'firstName' | 'lastName' | 'nickname' | 'email' | 'roles' | 'locale' | 'isBot' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'status' | 'statusManual' | 'lastActivityAt' | 'dndEndAt' | 'customEmoji' | 'customText' | 'customExpiresAt' | 'missingSince' | '@@gate', ProfileSystem, {}, 'Profile'>
   readonly channel: TableClient<Channel, ChannelCreate, ChannelUpdate, ChannelWhere, ChannelRelations, never, 'externalId' | 'teamExternalId' | 'creatorExternalId' | 'type' | 'name' | 'displayName' | 'header' | 'purpose' | 'lastPostAt' | 'totalMessageCount' | 'totalMessageCountRoot' | 'lastRootPostAt' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'missingSince' | '@@gate', ChannelSystem, {}, 'Channel'>

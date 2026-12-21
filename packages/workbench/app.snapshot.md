@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-29 services · 26 routes · 9 plugins · prefix (none)
+30 services · 26 routes · 9 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -275,6 +275,44 @@ name when it declares none.
   - `permissions` — standing 5 or above — declared `gate: 5`
   - `save` — standing 5 or above — declared `gate: 5`
   - `trash` — standing 5 or above — declared `gate: 5`
+
+| Phase | Method | Chain |
+| --- | --- | --- |
+| around | `all` | `gateAuth` |
+| before | `find` | `autoFilter` → `autoSort` |
+| before | `get` | `autoFilter` |
+| before | `aggregate` | `autoFilter` |
+| before | `create` | `autoValidate` |
+| before | `patch` | `autoValidate` |
+| before | `update` | `autoValidate` |
+
+### `clerk` · model `clerk`
+
+- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `keep`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
+- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `keep`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
+- **who may call** —
+  - `overview` — standing 5 or above — declared `gate: 5`
+  - `today` — standing 5 or above — declared `gate: 5`
+  - `day` — standing 5 or above — declared `gate: 5`
+  - `page` — standing 5 or above — declared `gate: 5`
+  - `search` — standing 5 or above — declared `gate: 5`
+  - `neighbors` — standing 5 or above — declared `gate: 5`
+  - `ingest` — standing 5 or above — declared `gate: 5`
+  - `ingestStatus` — standing 5 or above — declared `gate: 5`
+  - `review` — standing 5 or above — declared `gate: 5`
+  - `accept` — standing 5 or above — declared `gate: 5`
+  - `discard` — standing 5 or above — declared `gate: 5`
+  - `ask` — standing 5 or above — declared `gate: 5`
+  - `chat` — standing 5 or above — declared `gate: 5`
+  - `newChat` — standing 5 or above — declared `gate: 5`
+  - `keep` — standing 5 or above — declared `gate: 5`
+  - `actions` — standing 5 or above — declared `gate: 5`
+  - `checkActions` — standing 5 or above — declared `gate: 5`
+  - `settleAction` — standing 5 or above — declared `gate: 5`
+  - `actionToJournal` — standing 5 or above — declared `gate: 5`
+  - `actionTodoPlaces` — standing 5 or above — declared `gate: 5`
+  - `actionTodoLists` — standing 5 or above — declared `gate: 5`
+  - `actionTodo` — standing 5 or above — declared `gate: 5`
 
 | Phase | Method | Chain |
 | --- | --- | --- |

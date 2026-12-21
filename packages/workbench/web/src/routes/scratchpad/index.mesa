@@ -24,7 +24,7 @@ title: Scratchpad
   let savedAt   = null
   let theirs    = null      // the file's other version after a 409
   let preview   = false
-  let timer     = null
+  let strokes   = 0
 
   async function load() {
     try {
@@ -38,12 +38,11 @@ title: Scratchpad
 
   function typed() {
     dirty = true
-    clearTimeout(timer)
-    timer = setTimeout(save, QUIET_MS)
+    strokes++
   }
+  $.after(QUIET_MS, save, { key: strokes, when: dirty })
 
   async function save() {
-    clearTimeout(timer)
     if (!dirty || saving || theirs) return
     saving = true
     const sent = text

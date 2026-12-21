@@ -2009,6 +2009,12 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2560"></a>2026-12-18 · `FJS-D2560` — In a row policy, does `auth() != null` mean the principal has an `id`, or that a principal exists — The principal has an `id`. The evaluator moves to match `compileSql`, so no read widens: a Bearer loses create and field-level access on these rules and spells its own as `auth().<claim> != null`. `auth() == null` becomes true for a Bearer. Bare `auth()` then means the id beside a field and beside `null` alike.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (a principal exists. `compileSql` moves to match the evaluator, a smaller change that leaves the shared evaluator alone. Every `auth() != null` read rule starts admitting a caller with no `id`, any object included, to rows that answer nothing today).
+
+The paper's recommendation, taken as written: it can only refuse what was allowed, where B opens reads, and it is `FJS-D515`'s rule (no `id` is a stranger at the Data boundary) applied to the row policy.
+
 ### <a id="fjs-d2557"></a>2026-12-14 · `FJS-D2557` — How coarse may a scope be — B, plus a named `@@scope` block a method can cite.
 
 Asked in [`IDEAS/declared-method-contract.md`](IDEAS/declared-method-contract.md) § Open questions. **C** was picked over **A** (`self` and a relation path from `self` only; anything wider is a declared `asSystem`), **B** (A, plus a whole model, read as the caller).
@@ -24359,6 +24365,18 @@ the file puts the judgement where judgement lives.
 — `packages/cli/core/checks.js`, `CLAUDE.md` Invariant 17.
 
 ## Dependencies & the ecosystem
+
+### <a id="fjs-d2562"></a>2026-12-18 · `FJS-D2562` — Q6 — Where self-service for outsiders lives — A separate FJS app (a stressor in `fjs-prototypes`) that uses `conduit-incus` (and `conduit-powerdns`, `conduit-s3`) directly.
+
+Asked in [`IDEAS/incus-provider.md`](IDEAS/incus-provider.md) § Open questions. **B** was picked over **A** (Amend vision.md so that Basecamp becomes a hosting platform), **C** (`frontier-cloud.md` step 8, where Workspace = customer and the product is hosted apps, not raw machines).
+
+As recommended: a stressor app for now, as recommended; the owner may bring it into Basecamp later, which would reopen vision.md's 'not a hosting platform' as A.
+
+### <a id="fjs-d2561"></a>2026-12-18 · `FJS-D2561` — Q1 — Which host runs Incus — A machine in the office.
+
+Asked in [`IDEAS/incus-provider.md`](IDEAS/incus-provider.md) § Open questions. **C** was picked over **A** (A Hetzner dedicated server (bare metal, KVM, a routed IPv6 /64)), **B** (A Hetzner Cloud or DigitalOcean VM running system containers only, if 0.1 finds no nested virtualization).
+
+Against the recommendation (**A**): the owner has a machine in the office to probe on, so Phase 0 costs nothing; 0.1 still checks it has KVM, and Basecamp on yuma reaches it through NAT or the tailnet from the start, so Q2 is the first thing 0.4 measures.
 
 ### <a id="fjs-d2556"></a>2026-12-14 · `FJS-D2556` — Q4 — Must the Basecamp/Oracle renames land before the announcement — No: announce under the current names and rename later.
 
