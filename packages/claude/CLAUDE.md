@@ -36,7 +36,10 @@ caller (cli, Workbench, Basecamp, Haven's study, the loop scripts) and Lathe imp
 - **A subcommand's environment is the host's.** `runClaude` and `claudeAuthStatus` take `{ bin, env }`;
   Workbench passes `childEnv(env)` so its own keys never reach the child.
 - **Relative imports carry `.ts`.** Vite dev servers load `cli/core/vite-ask.js`
-  under Node, which strips types but resolves no missing extension.
+  under Node, which strips types but resolves no missing extension. For the same reason
+  **`@frontierjs/conduit` and its connectors are never a static value import here**: conduit loads
+  junction, which imports `bun:sqlite`. `import type` is fine; the value is imported inside the
+  function that needs it. `cli/test/vite-ask.test.js` loads the panel under Node.
 
 ## Which drive proves a change
 

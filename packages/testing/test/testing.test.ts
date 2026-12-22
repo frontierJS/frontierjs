@@ -6,10 +6,13 @@
 // between the two realms is real: SessionContext → toDataPrincipal → the scoped
 // client the service actually queries through.
 
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir }                 from 'node:os'
 import { join }                   from 'node:path'
 import { createApp, createService } from '@frontierjs/junction'
 import { GatePlugin }             from '@frontierjs/litestone'
+import { caravan }                from '../../caravan/src/index.ts'
 import { createTestEnv, sessionContext } from '../src/index.ts'
 
 const SCHEMA = join(import.meta.dir, 'fixtures', 'schema.lite')
@@ -262,6 +265,61 @@ describe('createTestEnv — the API tier', () => {
     })
     await new Promise(r => setTimeout(r, 60))
     expect(ran).toBe(0)
+    await e.close()
+  })
+})
+
+// The scaffold names its queue from DATABASE_URL, which a test handed its
+// database never sets, so the path is the running dev server's own queue: its
+// worker claimed a suite's jobs and ran them against the dev database.
+describe('the queue an env opens is its own (FJS-4654)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'testing-queue-'))
+  const devQueue = join(root, 'app-jobs.db')
+  mkdirSync(join(root, 'src'))
+  mkdirSync(join(root, 'config'))
+  writeFileSync(join(root, 'config', 'junction.config.js'),
+    `export default { caravan: { db: ${JSON.stringify(devQueue)}, queues: { mail: { concurrency: 1 } } } }\n`)
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+  const queued = async (appOpts: Record<string, unknown>, queueOpts: Record<string, unknown> = {}) => {
+    let dir = ''
+    const e = await env({
+      api: (tools: any) => {
+        dir = tools.dir
+        const app = createApp({ db: tools.db, ...appOpts })
+        app.configure(caravan(queueOpts))
+        return app
+      },
+    })
+    const ran: unknown[] = []
+    e.app.jobs.handle('greet', async ({ data }: any) => { ran.push(data) })
+    await e.app.jobs.dispatch('greet', { to: 'ada' })
+    return { e, dir, ran }
+  }
+
+  test("a path junction.config.js names is not opened, and the section's other keys hold", async () => {
+    const { e, dir, ran } = await queued({ root: join(root, 'src') })
+    expect(existsSync(devQueue)).toBe(false)
+    expect(existsSync(join(dir, 'jobs.db'))).toBe(true)
+    expect(e.app.config._junction.caravan.queues).toEqual({ mail: { concurrency: 1 } })
+
+    await e.app.jobs.start()
+    for (let i = 0; i < 100 && !ran.length; i++) await new Promise(r => setTimeout(r, 20))
+    expect(ran).toEqual([{ to: 'ada' }])
+    await e.close()
+  })
+
+  test('an app that names no path does not fall through to ./db/jobs.db', async () => {
+    const { e, dir } = await queued({})
+    expect(existsSync(join(dir, 'jobs.db'))).toBe(true)
+    await e.close()
+  })
+
+  test('a path stated in code is the test\'s own and is kept', async () => {
+    const stated = join(root, 'stated.db')
+    const { e, dir } = await queued({ root: join(root, 'src') }, { db: stated })
+    expect(existsSync(stated)).toBe(true)
+    expect(existsSync(join(dir, 'jobs.db'))).toBe(false)
     await e.close()
   })
 })

@@ -207,7 +207,21 @@ describe('how an island reaches the API (FJS-1233)', () => {
     const api = readFileSync(join(root, 'site', 'src', 'api.js'), 'utf8')
     expect(api).toContain('import.meta.env?.FRONTIER_PUBLIC_API_URL')
     expect(api).toContain('http://localhost:8110')
-    expect(api).toMatch(/apiPrefix:\s*'\/api'/)
+  })
+
+  // FJS-4716: a literal '/api' made every call a 404 in an app whose API mounts
+  // at the root, which is what `fli new --no-web --site` writes.
+  test('the client\'s apiPrefix is the one the API states, and empty when it states none', () => {
+    const prefixIn = (name, files) => {
+      const root = appRoot(name, files)
+      scaffoldSiteSurface({ root })
+      return readFileSync(join(root, 'site', 'src', 'api.js'), 'utf8').match(/apiPrefix: '([^']*)' }/)?.[1]
+    }
+    const config = (app) => ({ 'api/config/junction.config.js': `export default { app: { ${app} } }\n` })
+
+    expect(prefixIn('prefix-none', config("name: 'shop'"))).toBe('')
+    expect(prefixIn('prefix-api',  config("apiPrefix: '/api'"))).toBe('/api')
+    expect(prefixIn('prefix-v1',   config("apiPrefix: '/v1'"))).toBe('/v1')
   })
 })
 

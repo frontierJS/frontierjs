@@ -781,6 +781,60 @@ describe('a machine claims its own credential', () => {
     expect(script).toContain('$OUTPOST_PORT')
   })
 
+  // FJS-4830: a key this sshd skips is not a way in, so turning passwords off
+  // for it shuts the box. OpenSSH 10.4 knows ssh-mldsa44-ed25519 and leaves it
+  // off, so only `sshd -T` answers. The step runs in a real shell, its paths
+  // moved under a temp directory and its sshd answering a fixed list.
+  test('password ssh is closed only for a key the machine\'s own sshd accepts', async () => {
+    const { installScript } = await import('../src/providers/compute/enrollment.ts')
+    const { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+    const step = installScript().match(/^# posture: ssh\.root-key-only\n([\s\S]*?^fi$)/m)?.[1] ?? ''
+    expect(step).toContain('10-basecamp.conf')
+
+    const OLD  = 'pubkeyacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256'
+    const NEW  = `${OLD},ssh-mldsa44-ed25519`
+    const V8_2 = OLD.replace('pubkeyacceptedalgorithms', 'pubkeyacceptedkeytypes')
+    const closes = (root: string, sshd = OLD, user = '') => {
+      const dir = mkdtempSync(join(tmpdir(), 'enroll-ssh-'))
+      try {
+        for (const d of ['root/.ssh', 'home/sam/.ssh', 'etc']) mkdirSync(join(dir, d), { recursive: true })
+        if (root) writeFileSync(join(dir, 'root/.ssh/authorized_keys'), root)
+        if (user) writeFileSync(join(dir, 'home/sam/.ssh/authorized_keys'), user)
+        const moved = step
+          .replaceAll('/root/.ssh', `${dir}/root/.ssh`)
+          .replaceAll('/home/*', `${dir}/home/*`)
+          .replaceAll('/etc/ssh/sshd_config.d', `${dir}/etc`)
+          .replaceAll('/run/sshd', `${dir}/run`)
+        const stubs = `set -euo pipefail\nsystemctl() { :; }\nsshd() { [ "$1" = -t ] || printf '%s\\n' 'port 22' '${sshd}'; }\n`
+        const ran = Bun.spawnSync(['bash', '-c', stubs + moved])
+        expect(ran.exitCode).toBe(0)
+        const closed = existsSync(join(dir, 'etc/10-basecamp.conf'))
+        expect(ran.stderr.toString().includes('password login is left on')).toBe(!closed)
+        return closed
+      } finally { rmSync(dir, { recursive: true, force: true }) }
+    }
+
+    const ED = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA me@laptop\n'
+    const PQ = 'ssh-mldsa44-ed25519 AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTk me@laptop\n'
+    expect(closes(PQ)).toBe(false)
+    expect(closes('mldsa44-ed25519 AAAAD21sZHNhNDQtZWQyNTUxOQ me@laptop\n')).toBe(false)
+    expect(closes('ssh-dss AAAAB3NzaC1kc3MAAACBAP me@laptop\n')).toBe(false)
+    expect(closes(PQ, NEW)).toBe(true)
+    expect(closes(PQ + ED)).toBe(true)
+    expect(closes(PQ, OLD, ED)).toBe(true)
+    expect(closes(ED)).toBe(true)
+    expect(closes(ED, V8_2)).toBe(true)
+    // sshd names an RSA key by its signatures and authorized_keys by its type.
+    expect(closes('ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB me@laptop\n')).toBe(true)
+    expect(closes('no-pty,command="echo hi there" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA\n')).toBe(true)
+    expect(closes(`# ${ED}`)).toBe(false)
+    expect(closes('')).toBe(false)
+    // An sshd that answers nothing is not evidence of a way in.
+    expect(closes(ED, '')).toBe(false)
+  })
+
   // FJS-2772: a published port is DNAT'd and forwarded, never input, so the
   // inbound policy does not reach it. The forward chain drops every DNAT'd
   // connection whose host port is not in the set the Outpost fills on /deploy.

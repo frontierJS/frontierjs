@@ -652,6 +652,17 @@ export function validateJsonPatch(patch, typeName, typeMap, strict, path, rootMo
 // The rules about an array column's list rather than its elements.
 export const ITEM_COUNT_RULES = new Set(['minItems', 'maxItems', 'uniqueItems'])
 
+/**
+ * What a broken `@gt`/`@gte`/`@lt`/`@lte` says, here and where its CHECK refuses.
+ */
+export function boundMessage(attr, attributes) {
+  if (attr.message) return attr.message
+  // The bound compares the stored integer, and the message is the one place a
+  // reader of the error learns which side of the point it is on.
+  const scaled = attributes.some(a => a.kind === 'scale' || a.kind === 'money')
+  return DEFAULT_MESSAGES[attr.kind](attr.value) + (scaled ? ' minor units' : '')
+}
+
 export function validateField(fieldName, value, attributes) {
   const errors = []
 
@@ -759,10 +770,7 @@ export function validateField(fieldName, value, attributes) {
       case 'gt':
       case 'gte':
         pass       = VALIDATORS[kind](value, attr.value)
-        defaultMsg = DEFAULT_MESSAGES[kind](attr.value)
-        // The bound compares the stored integer, and the message is the one
-        // place a reader of the error learns which side of the point it is on.
-        if (attributes.some(a => a.kind === 'scale' || a.kind === 'money')) defaultMsg += ' minor units'
+        defaultMsg = boundMessage(attr, attributes)
         break
 
       case 'minItems':

@@ -213,8 +213,7 @@ comparator, the search language and the window constants were not re-run.
   `{ parameter: '$after', detail }` (`FJS-4801`).
 
 Open defects on rows this draft touches: `FJS-4789` (the plus in `$populate`),
-and on registered rows `FJS-4788` (`$recursive` answers 500) and `FJS-4790`
-(`$asOf` unread on a model with no window).
+and on a registered row `FJS-4790` (`$asOf` unread on a model with no window).
 
 ## 10. Neighbors and a second implementation
 

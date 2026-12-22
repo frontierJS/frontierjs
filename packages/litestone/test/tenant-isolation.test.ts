@@ -393,6 +393,40 @@ describe('the tenant values satisfy the schema, not the first model declared', (
     expect(of(rows, 'Note').some(r => r.got === 'graded')).toBe(true)
     expect(leaks(rows)).toEqual([])
   })
+
+  // FJS-4753: tenant B's id was a string, so validation refused the create
+  // before tenancy was asked.
+  test('an Int @createdBy does not leave the create ungraded', async () => {
+    const env = await createTestEnv({ schema: `
+      tenancy { strategy row  column workspaceId  claim workspaceId }
+
+      model Workspace {
+        id    Int    @id @default(autoincrement())
+        name  String
+        notes Note[]
+        @@tenant(none)
+      }
+
+      model User {
+        id   Int    @id @default(autoincrement())
+        name String
+        @@tenant(none)
+        @@auth
+      }
+
+      model Note {
+        id          Int       @id @default(autoincrement())
+        workspaceId Int
+        workspace   Workspace @relation(fields: [workspaceId], references: [id])
+        byId        Int       @createdBy
+      }
+    ` })
+    const rows = await env.verifyTenantIsolation()
+
+    expect(rows.filter(r => r.got === 'error').map(r => r.message)).toEqual([])
+    expect(of(rows, 'Note').some(r => r.got === 'graded')).toBe(true)
+    env.close()
+  })
 })
 
 /**

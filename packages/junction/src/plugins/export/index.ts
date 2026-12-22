@@ -40,6 +40,7 @@
 // row it received, which it already has. The evidence half goes where it
 // survives, which is the audit trail `runExport` writes.
 
+import { splitParams } from '@frontierjs/toolbelt/directives'
 import type { App } from '../../core/app.ts'
 import { BadRequest, NotFound, TooManyRequests, Unauthorized } from '../../core/errors.ts'
 
@@ -90,17 +91,19 @@ export function exporter(opts: ExportPluginOptions = {}) {
   /**
    * The URL's search, split three ways. A filter is what a service's `find`
    * would read off the same URL, so a screen's query string transplants onto
-   * the export and the file is the rows on screen. A `$` key is refused: an
-   * extract has a fixed order and no page, and a directive ignored is a file
-   * that does not match the screen (Invariant 10).
+   * the export and the file is the rows on screen. That includes `$or`, `$and`
+   * and `$not`, which the directives table keeps as filters (`FJS-D910`). Every
+   * other `$` key is refused: an extract has a fixed order and no page, and a
+   * directive ignored is a file that does not match the screen (Invariant 10).
    */
   const splitQuery = (query: Record<string, unknown>) => {
-    const dollar = Object.keys(query).filter(k => k.startsWith('$'))
+    const { query: filters } = splitParams(query)
+    const dollar = Object.keys(query).filter(k => k.startsWith('$') && !Object.hasOwn(filters, k))
     const filter: Record<string, unknown> = {}
     const reserved: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(query)) {
+    for (const [k, v] of Object.entries(filters)) {
       if (appKeys.has(k)) reserved[k] = v
-      else if (!ownKeys.has(k) && !k.startsWith('$')) filter[k] = v
+      else if (!ownKeys.has(k)) filter[k] = v
     }
     return { dollar, filter, reserved }
   }
@@ -238,10 +241,11 @@ export function exporter(opts: ExportPluginOptions = {}) {
         // Graded by the owner a service's `find` uses, so an unknown key is a
         // 400 naming it. Ignored, it would hand over the whole dataset to a
         // caller who believes they asked for a subset.
-        const hasFilter = Object.keys(filter).length > 0
-        if (hasFilter) {
-          const { autoFilter } = await import('../../core/litestone.ts')
+        let where: Record<string, unknown> | null = null
+        if (Object.keys(filter).length > 0) {
+          const { autoFilter, parseWhere } = await import('../../core/litestone.ts')
           autoFilter(set.accessor)({ locals: { db: client }, query: filter, service: set.accessor } as any)
+          where = parseWhere(filter)
         }
 
         if (inFlight >= maxConcurrent)
@@ -320,7 +324,7 @@ export function exporter(opts: ExportPluginOptions = {}) {
               // The RESOLVED principal, never `ctx.user` — see resolveCaller.
               as:    principal,
               since, format, batch,
-              where: hasFilter ? filter : null,
+              where,
               // The two that belong to the CLI. Restated here rather than left
               // to the default, because the default is the thing a later edit
               // changes.

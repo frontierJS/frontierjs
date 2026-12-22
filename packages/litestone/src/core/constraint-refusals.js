@@ -8,9 +8,9 @@
 // takes back the functions its verbs call. Every translator runs on the
 // failing path only.
 
-import { modelToAccessor, fieldToColumnName, arcCheckExpr, arcDefaultMessage, mapExprCols, pointDefaultMessage } from './ddl.js'
+import { modelToAccessor, fieldToColumnName, arcCheckExpr, arcDefaultMessage, mapExprCols, pointDefaultMessage, boundChecks } from './ddl.js'
 import { keyIn, tuplesOf } from './query.js'
-import { ValidationError } from './validate.js'
+import { ValidationError, boundMessage } from './validate.js'
 import { AccessDeniedError } from './plugin.js'
 import { requireGrantSubset } from '../plugins/capability.js'
 import { checkCreatePolicy, inCallerTenant, createChains, chainKey } from './policy.js'
@@ -147,6 +147,17 @@ export function makeConstraintRefusals(shape, ctx, deps) {
       const out = new ValidationError([
         { path: [field.name], message: declared?.message ?? 'is not valid' },
       ])
+      out.model      = modelName
+      out.constraint = expr
+      return out
+    }
+
+    // A numeric bound, reached by a writer the validator never saw, answers with
+    // the validator's own sentence on the same box.
+    for (const f of model?.fields ?? []) {
+      const bound = boundChecks(f).find(b => norm(b.expr) === want)
+      if (!bound) continue
+      const out = new ValidationError([{ path: [f.name], message: boundMessage(bound.attr, f.attributes) }])
       out.model      = modelName
       out.constraint = expr
       return out

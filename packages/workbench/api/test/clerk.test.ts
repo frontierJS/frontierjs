@@ -304,6 +304,7 @@ function scratchRepo () {
 
 const page = () => new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })
 const ingestOver = (repo: string, extra: Record<string, string> = {}) => createIngest({
+  file: () => `${repo}.proposal.json`,
   root: () => repo, bin: () => fakeBin, fetcher: async () => page(), environ: () => ({ ...process.env, ...extra }),
 })
 async function settle (i: ReturnType<typeof createIngest>) {
@@ -406,7 +407,7 @@ describe('an ingest over a scratch repo', () => {
 
   test('a page that cannot be read fails the ingest and writes nothing', async () => {
     const repo = scratchRepo()
-    const i = createIngest({ root: () => repo, bin: () => fakeBin, fetcher: async () => new Response('<html><body><p>Hi</p></body></html>', { headers: { 'content-type': 'text/html' } }) })
+    const i = createIngest({ root: () => repo, file: () => `${repo}.proposal.json`, bin: () => fakeBin, fetcher: async () => new Response('<html><body><p>Hi</p></body></html>', { headers: { 'content-type': 'text/html' } }) })
     await i.start('https://lab.example/thin')
     const s = await settle(i)
     expect(s.state).toBe('failed')
@@ -462,6 +463,34 @@ async function answered (c: ReturnType<typeof createChat>, n: number) {
   }
   throw new Error('the answer never settled')
 }
+
+describe('an open proposal and a restart', () => {
+  test('a review waiting for the owner is still there, and Accept commits it', async () => {
+    const repo = scratchRepo()
+    const first = ingestOver(repo)
+    expect(await first.start('https://lab.example/posts/stripes')).not.toHaveProperty('refused')
+    expect((await settle(first)).state).toBe('done')
+    const reply = (first.status() as any).reply
+    const again = ingestOver(repo)
+    expect(again.status()).toMatchObject({ state: 'done', kind: 'ingest', reply })
+    expect(await again.start('https://lab.example/other')).toHaveProperty('refused')
+    expect((await again.review() as any).files.length).toBeGreaterThan(1)
+    expect(await again.accept()).toHaveProperty('commit')
+    expect(ingestOver(repo).status()).toEqual({ state: 'idle' })
+  })
+
+  test('a run cut off by the restart reads back as failed, and Discard clears it', async () => {
+    const repo = scratchRepo()
+    const first = ingestOver(repo)
+    await first.start('https://lab.example/posts/stripes')
+    for (let n = 0; n < 200 && (first.status() as any).state === 'fetching'; n++) await new Promise(r => setTimeout(r, 1))
+    const again = ingestOver(repo)
+    expect(again.status()).toMatchObject({ state: 'failed', error: 'Workbench restarted while this was running' })
+    await settle(first)
+    expect(await again.discard()).toMatchObject({ clean: true })
+    expect(ingestOver(repo).status()).toEqual({ state: 'idle' })
+  })
+})
 
 describe('the chat', () => {
   test('a question starts a read-only run in the repo; a follow-up resumes the session the answer ended in', async () => {
@@ -533,7 +562,7 @@ describe('the chat', () => {
   test('Keep resumes the answer\'s session in the edit profile; Accept leaves one ask: commit', async () => {
     const repo = scratchRepo(), file = chatLog(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
     const env = () => ({ ...process.env, FAKE_LOG: log })
-    const i = createIngest({ root: () => repo, bin: () => chatBin, environ: env })
+    const i = createIngest({ root: () => repo, file: () => `${repo}.proposal.json`, bin: () => chatBin, environ: env })
     const c = chatOver(repo, file, log, {}, input => i.keep(input as any))
     await c.ask('where are the keys?')
     const t = (await answered(c, 1)).turns[0]
@@ -562,7 +591,7 @@ describe('the chat', () => {
 
   test('Keep refuses a dirty tree, an unknown turn, a running answer and a second open proposal', async () => {
     const repo = scratchRepo(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
-    const i = createIngest({ root: () => repo, bin: () => chatBin, fetcher: async () => page(), environ: () => ({ ...process.env, FAKE_LOG: log }) })
+    const i = createIngest({ root: () => repo, file: () => `${repo}.proposal.json`, bin: () => chatBin, fetcher: async () => page(), environ: () => ({ ...process.env, FAKE_LOG: log }) })
     const c = chatOver(repo, chatLog(), log, { FAKE_SLEEP: '200' }, input => i.keep(input as any))
     expect(await c.keep('nope')).toHaveProperty('refused')
     await c.ask('q')
@@ -821,7 +850,7 @@ describe('action items', () => {
     const { sys, db, actions } = await boot()
     fixture('Comment.json', [
       { id: 1, created_at: iso(3), content: '<div>Please <b>update</b> the logo &amp; footer</div>', app_url: 'https://app.basecamp.com/1/c/1', creator: { name: 'Ann Client', client: true }, bucket: { id: 2, name: 'Site' }, parent: { title: 'Logo' } },
-      { id: 2, created_at: iso(4), content: '<div><strong>Daily check — Mon, Dec 21</strong> lots</div>', app_url: 'x', creator: { name: 'Jordan Knight' }, bucket: { id: 2, name: 'Site' }, parent: { title: 'Chat' } }])
+      { id: 2, created_at: iso(4), content: '<div>Vlad Jordan cc Colin <strong>Daily check — Mon, Dec 21</strong> lots</div>', app_url: 'x', creator: { name: 'Jordan Knight' }, bucket: { id: 2, name: 'Site' }, parent: { title: 'Chat' } }])
     fixture('Message.json', []); fixture('Todo.json', [{ id: 5, created_at: iso(3), title: 'Already a to-do' }]); fixture('projects.json', []); fixture('todos.json', [])
     answerWith({ items: [{ post: 'Please update the logo & footer', person: 'Ann Client (client)', kind: 'asked', title: 'Update the logo and footer' }] })
     expect((await runCheck(actions, 'basecamp', db)).state).toBe('done')

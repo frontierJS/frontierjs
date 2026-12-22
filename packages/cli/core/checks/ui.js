@@ -2085,7 +2085,9 @@ function compileMesa(root) {
       continue
     }
     looked += files.length
-    for (const f of verdict.failed) if (!seen.has(f.file)) { seen.add(f.file); failed.push(f) }
+    // The app's installed sierra can predate the `reactivity` list; that copy
+    // puts its hints in `errors`, so mesa-compiles still reports them.
+    for (const f of verdict.failed) if (!seen.has(f.file)) { seen.add(f.file); failed.push({ reactivity: [], ...f }) }
   }
   if (!looked) return { skipped: ungraded.length
     ? `no Sierra resolves to grade a .mesa from ${ungraded.map(u => `${relative(root, u.dir) || '.'} (${u.why})`).join(', ')}`

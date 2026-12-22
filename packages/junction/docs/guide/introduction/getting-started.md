@@ -29,7 +29,7 @@ await app.stop()
 
 - `fli new my-app` scaffolds the whole layout; Junction has no scaffolder of its own
 - `port` is `3000` unless `FRONTIER_PORT_BE`, `PORT` or the config says otherwise, and `0` takes a free one
-- `apiPrefix` moves every route the app registers
+- `apiPrefix` moves every route the app registers; the `channels()` socket stays at `/ws`
 - `createApp({ db })` takes a Litestone client, and a service named for a model then needs no methods written
 - `createApp({ root: import.meta.url })` loads `services/` and `routes/` beside the file
 - `app.configure(health())` adds `GET /health` and `GET /metrics`

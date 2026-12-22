@@ -33,7 +33,7 @@ export function createDefaultJunctionAdapter() {
 
   const pending       = new Map() // id → { resolve, reject }
   const subscriptions = new Map() // channel → handler  (one handler per channel; jetty layer fans out)
-  const lifecycle     = { connect: new Set(), disconnect: new Set(), reconnect: new Set(), error: new Set() }
+  const lifecycle     = { connect: new Set(), disconnect: new Set(), reconnected: new Set(), error: new Set() }
   let nextId          = 1
 
   function emit(eventName, ...args) {
@@ -95,7 +95,7 @@ export function createDefaultJunctionAdapter() {
           // Schedule reconnect.
           setTimeout(() => {
             if (explicitClose) return
-            openSocket().then(() => emit('reconnect')).catch(() => {})
+            openSocket().then(() => emit('reconnected')).catch(() => {})
             backoffMs = Math.min(backoffMs * 2, BACKOFF_MAX)
           }, backoffMs)
         }

@@ -28,6 +28,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parse } from '../src/core/parser.js'
 import { deriveAccess } from '../src/access.js'
+import { createClient } from '../src/core/client.js'
 import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, lookup, seeAlsoRow, typed, grouped, GROUPS,
          POSITIONS, POSITION_RULES, positionsOf, probeFor, DOCS, UNDOCUMENTED, docFor,
          SYNONYMS, synonymsFor, bySynonym, TIERS, tierFor, AXES, axisFor } from '../src/core/catalog.js'
@@ -551,6 +552,24 @@ describe('synonyms', () => {
     expect(bySynonym('rollup')!.word).toBe('from')
     expect(direct('aggregate')).toEqual([])
     expect(direct('sum').map(r => r.word)).toContain('from')
+  })
+
+  test('a password goes to a word its digest can live under (FJS-4807)', async () => {
+    // bcrypt and argon2 salt each row, so sign-in reads the stored digest back
+    // and verifies it. @hashed is a keyed HMAC that answers neither half.
+    const digest = await Bun.password.hash('open-sesame', { algorithm: 'bcrypt', cost: 4 })
+    for (const sy of ['password', 'bcrypt', 'argon']) {
+      const { word } = bySynonym(sy)!
+      const db = await createClient({
+        schema: `model User { id Int @id  digest String? @${word} }`, db: ':memory:', encryptionKey: 'a'.repeat(64),
+      })
+      const sys = db.asSystem()
+      await sys.user.create({ data: { id: 1, digest } })
+      const row = await sys.user.findUnique({ where: { id: 1 } })
+      expect([sy, word, await Bun.password.verify('open-sesame', row.digest ?? '').catch(() => false)])
+        .toEqual([sy, word, true])
+      db.$close()
+    }
   })
 
   test('synonymsFor answers per row, and empty for a row with none', () => {

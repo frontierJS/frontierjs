@@ -156,7 +156,7 @@ attribute, which is what that file exists to make visible.
   declares
 - **It also matches the word you would have used.** Typing `aggregate` or
   `rollup` finds `@from`, `workflow` finds `@@transitions`, `password` finds
-  `@hashed` — and the box says *“aggregate” is this word*, because a silent hit
+  `@guarded` — and the box says *“aggregate” is this word*, because a silent hit
   answers the question and teaches nothing. The list is `SYNONYMS` in
   `src/core/catalog.js`, one owner per term, and `litestone explain aggregate`
   reads the same table; every word's own synonyms are on its page in

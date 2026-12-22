@@ -20,11 +20,10 @@ import { openDatabase } from './engine.js'
 import {
   introspect, buildPristineForDatabase, diffSchemas,
   generateMigrationSQL, summarizeDiff, checksum, splitStatements, normalizeTableDdl, normalizeDdl,
-  rescaleUpdate,
 } from './migrate.js'
 import { quoteIdent } from './query.js'
 import { derivedOnce } from './schema-maps.js'
-import { resolveOperations, checkAgainstHistory, renameStatements, carryStatements, describeOperation, guessRenames } from './operations.js'
+import { resolveOperations, checkAgainstHistory, renameStatements, carryStatements, describeOperation, guessRenames, trailOperations } from './operations.js'
 import { generateDDLForDatabase, schemaForDatabase, detectM2MPairs, generateJoinTableDDL, planEdgeStorage, generateEdgeSideTableDDL } from './ddl.js'
 
 // The copy an app's boot takes before it calls apply().
@@ -463,7 +462,8 @@ function planAgainstHistory(parseResult, dbName, dir, { pluralize = false, opera
   }
 
   const diffResult = diffSchemas(pristineSchema, shadow.schema, parseResult, dbName, { pluralize })
-  return { blocked: false, diffResult, ops, files: shadow.files }
+  const trail = trailOperations(diffResult, parseResult, dbName, { pluralize, ops })
+  return { blocked: false, diffResult, ops: [...ops, ...trail], files: shadow.files }
 }
 
 /**
@@ -475,7 +475,7 @@ function planAgainstHistory(parseResult, dbName, dir, { pluralize = false, opera
 export function renameCandidates(parseResult, dir = './migrations', { dbName = 'main', pluralize = false, operations = [] } = {}) {
   const planned = planAgainstHistory(parseResult, dbName, dir, { pluralize, operations })
   if (planned.blocked) return []
-  return guessRenames(planned.diffResult.tableDiffs, parseResult, { pluralize })
+  return guessRenames(planned.diffResult.tableDiffs, parseResult, { pluralize, ops: planned.ops })
 }
 
 // The body both create() and createForDatabase() run.
@@ -523,7 +523,7 @@ function createAgainstHistory(parseResult, dbName, label, dir, { pluralize = fal
   // is what a deploy replays, so a flag on any command could not carry it there.
   const loss   = carriedOff(describeDataLoss(diffResult), ops)
   const rename = loss.find(l => l.renameTo)
-  const guess  = guessRenames(diffResult.tableDiffs, parseResult, { pluralize })[0]
+  const guess  = guessRenames(diffResult.tableDiffs, parseResult, { pluralize, ops })[0]
   const banner = loss.length ? [
     `-- ╔${'═'.repeat(74)}╗`,
     `-- ║ DESTRUCTIVE — applying this deletes the values in these columns and the rows of these tables:`,
@@ -1170,10 +1170,14 @@ function describeDataLoss({ tableDiffs, droppedTables = [] }) {
   return out
 }
 
-// A column a split copies out before the rebuild drops it is not lost, and a box
-// over it would ask the reviewer to accept a loss the file does not cause.
+// A column a split copies out before the rebuild drops it is not lost, and
+// neither is a trail's id array; a box over either would ask the reviewer to
+// accept a loss the file does not cause.
 function carriedOff(loss, ops) {
-  const split = new Set(ops.filter(o => o.op === 'split').map(o => `${o.table}.${o.column}`))
+  const split = new Set([
+    ...ops.filter(o => o.op === 'split').map(o => `${o.table}.${o.column}`),
+    ...ops.filter(o => o.entries).map(o => `${o.table}.${o.from}`),
+  ])
   return loss
     .map(l => ({ ...l, columns: l.columns.filter(c => !split.has(`${l.table}.${c}`)) }))
     .filter(l => l.wholeTable || l.columns.length)
@@ -1388,25 +1392,6 @@ export function autoMigrate(db, parseResultOrSchema, { pluralize = false, force 
       continue
     }
 
-    // A rescale over rows: the rebuild would copy every stored integer as it
-    // is, so each would mean 10^k times more or less (`FJS-2140`). Here the
-    // table can be read, so an empty one goes on to rebuild and a full one
-    // is refused naming the statement. The statement is written in a file
-    // migration above the rebuild; run alone, the rows are still there and
-    // this refuses again.
-    const rescaled = diffResult.tableDiffs.filter(d => d.rescales?.length &&
-      rawDb.query(`SELECT 1 FROM ${quoteIdent(d.name)} LIMIT 1`).get())
-    if (rescaled.length) {
-      const updates = rescaled.flatMap(d => d.rescales.map(r => rescaleUpdate(d.name, r)))
-      const reason  = `changes @scale on a table with rows: ` +
-        rescaled.flatMap(d => d.rescales.map(r => `${d.name}.${r.column} @scale(${r.from}) → @scale(${r.to})`)).join(', ') +
-        ` — every stored value is minor units at the old scale. Write a file migration ` +
-        `(litestone migrate create) and put ${updates.join(' ')} above its rebuild`
-      console.warn(`[litestone] Migration BLOCKED for database ${quoteIdent(dbName)} — ${reason}. Nothing was applied.`)
-      results[dbName] = { state: 'blocked', reason }
-      continue
-    }
-
     // The third blocked rule, and the one with the worst consequence: a
     // column leaving the schema takes its values with it, and nothing said so.
     // `acceptDataLoss: true` is the caller stating it — Prisma's `db push`
@@ -1424,7 +1409,8 @@ export function autoMigrate(db, parseResultOrSchema, { pluralize = false, force 
     // column the newer build is writing to. `only` is the tell and is stated
     // rather than left to be noticed: a diff that ADDS nothing is not a
     // schema being edited, it is a schema that is behind.
-    const dataLoss = describeDataLoss(diffResult)
+    const trail    = trailOperations(diffResult, parseResult, dbName, { pluralize })
+    const dataLoss = carriedOff(describeDataLoss(diffResult), trail)
     if (dataLoss.length && !acceptDataLoss) {
       const rename = dataLoss.find(l => l.renameTo)
       const only   = onlyDrops(diffResult)
@@ -1449,7 +1435,7 @@ export function autoMigrate(db, parseResultOrSchema, { pluralize = false, force 
       continue
     }
 
-    const sql   = generateMigrationSQL(diffResult, parseResult, { pluralize })
+    const sql   = generateMigrationSQL(diffResult, parseResult, { pluralize, backfills: trail, carry: carryStatements(trail) })
     const stmts = executableStatements(splitStatements(sql))
 
     // A rebuild copies every surviving value through `INSERT … SELECT`, and

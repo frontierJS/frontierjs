@@ -97,6 +97,15 @@ about each probable rename instead (`[y/N]`, default no).
   and every other required field of it needs a SQL default. The dropped column
   gets no DESTRUCTIVE box.
 
+**An audit trail's old `records` column is split without being asked**
+(`FJS-D1744`). A trail that named its rows as a JSON id array and now declares
+`recordId` looks like a rename, and a rename would file every entry under
+`["id"]`. Litestone owns that table, so `migrate create`, `migrate dry-run` and
+`autoMigrate` write the split themselves: the first id stays on its entry, each
+further id becomes an entry of its own, and there is no DESTRUCTIVE box.
+`--rename AuditTrail.records=recordId` is refused. It applies to the model a
+`database` block names as its `model`, and to no other.
+
 ### A rebuild SQLite refuses is graded, not thrown
 
 A rebuild copies surviving values through `INSERT … SELECT`, and a STRICT table

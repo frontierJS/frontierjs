@@ -753,6 +753,13 @@ function isTypedJsonPath(val) {
   return false
 }
 
+// An operator that excludes nothing — `notIn: []`, `not: []`, `hasEvery: []`,
+// `hasNone: []`. Pushed as a clause, never skipped: skipping one drops its
+// branch from an OR and turns `NOT` into no WHERE at all, so a `deleteMany`
+// reached every row (FJS-4813). Spelled without spaces because search and the
+// vector paths compare the whole where to '1=1' to know it filters nothing.
+const ALWAYS = '1=1'
+
 // One value-or-operator block compared against a JSON value. `at()` returns
 // the SQL expression for the value and pushes any bind it carries, so it is
 // called in the order its text lands: a bound path precedes the operand beside
@@ -816,11 +823,11 @@ function jsonLeafClauses(at, val, params, label) {
         clauses.push(operand?.length ? membership(operand, false) : '0 = 1')
         break
       case 'notIn':
-        if (operand?.length) clauses.push(membership(operand, true))
+        clauses.push(operand?.length ? membership(operand, true) : ALWAYS)
         break
       case 'not': {
         if (operand === null) { clauses.push(`${at()} IS NOT NULL`); break }
-        if (Array.isArray(operand)) { if (operand.length) clauses.push(membership(operand, true)); break }
+        if (Array.isArray(operand)) { clauses.push(operand.length ? membership(operand, true) : ALWAYS); break }
         const c = at()
         params.push(coerce(operand))
         clauses.push(`(${c} != ? OR ${at()} IS NULL)`)
@@ -1352,7 +1359,7 @@ export function buildWhere(where, params, fromExprMap = null, tableAlias = null,
           break
         }
         case 'notIn': {
-          if (!operand?.length) break
+          if (!operand?.length) { clauses.push(ALWAYS); break }
           if (!isArrayCol) { clauses.push(membership(operand, true)); break }
           // The array form negates an EXISTS, so its inner list stays an IN.
           const long = longList(operand)
@@ -1367,7 +1374,7 @@ export function buildWhere(where, params, fromExprMap = null, tableAlias = null,
           break
         case 'hasEvery':
           // all elements present
-          if (!operand?.length) break
+          if (!operand?.length) { clauses.push(ALWAYS); break }
           for (const v of operand) {
             push(v)
             clauses.push(`EXISTS (SELECT 1 FROM json_each(${col}) WHERE value = ?)`)
@@ -1383,7 +1390,7 @@ export function buildWhere(where, params, fromExprMap = null, tableAlias = null,
           break
         case 'hasNone':
           // none of these elements present
-          if (!operand?.length) break
+          if (!operand?.length) { clauses.push(ALWAYS); break }
           clauses.push(`NOT EXISTS (SELECT 1 FROM json_each(${col}) WHERE ${
             inList('value', operand.map((/** @type {any} */ v) => checkBindable(coerceOperand(v, key, fieldKinds), key)), params, { affinity: false })})`)
           break
@@ -1410,7 +1417,7 @@ export function buildWhere(where, params, fromExprMap = null, tableAlias = null,
               push(JSON.stringify(operand))
               clauses.push(`json(${col}) != json(?)`)
             } else {
-              if (!operand.length) break
+              if (!operand.length) { clauses.push(ALWAYS); break }
               const long = longList(operand, true)
               if (!long) operand.forEach(v => push(v))
               clauses.push(`(${long ?? `${col} NOT IN (${operand.map(() => '?').join(', ')})`} OR ${col} IS NULL)`)

@@ -43,6 +43,7 @@ touching deploy, snapshots, the atlas or a check rule.
 - **A narrower command source overrides a wider one in SILENCE** (project over package), and two commands claiming one alias is a bug the registry warns on.
 - **`core/checks.js` and `core/typecheck.js` each have two callers and one is `scripts/ci.mjs`.** A change there needs `node scripts/ci.mjs --fast` too.
 - **A rule belongs in `fli check` only if it is SILENT when broken, grades a claim with an AUTHORITY in the tree, and does not OVER-fire** — a false positive costs more than a missing rule. A rule proposed off a hazard paragraph is a lead, measure before writing.
+- **`core/ports.js` and every core file it imports carry a generated `.d.ts`** — `bun run types` after editing one, or `test` fails on the drift. `./*` in `exports` keeps every other file importable but untyped: a module an app's `.ts` is told to import needs its own `exports` entry.
 - **`test` in `package.json` is an explicit file list**, so a new test file runs nowhere until named; `test-files-run` is the rule that catches it.
 - **`fli deploy`: a step stops the pipeline two ways** (abort vs stop, different verdicts); `serving` is the last transition that SUCCEEDED; only `/db` survives a container swap; `revert` and `rollback` stay two commands.
 - **`.dockerignore` without `**` protects the context ROOT only.**

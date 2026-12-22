@@ -39,10 +39,11 @@
  * `5 === '5'` does not. `@frontierjs/toolbelt/jsonschema`'s `fieldShapes` builds
  * the minimum from a model definition.
  *
- * `{}` is legal and degrades exactly one way: a string operand against a
- * numeric column answers `false` where the server would answer true. That is
- * the same degradation sierra has always had on a schema-registry miss, and it
- * is why a caller with a schema should pass one.
+ * `{}` is legal and degrades one way: an operand of the other type is compared
+ * as JavaScript does, so `'5'` misses a numeric 5 and `100` misses the text
+ * `'100'`, where the server matches both. That is the same degradation sierra
+ * has always had on a schema-registry miss, and it is why a caller with a
+ * schema should pass one.
  */
 
 import { DIRECTIVE_PARAMS, CALLER_TOKEN } from '../directives/directives.js'
@@ -99,9 +100,17 @@ function _not(v) {
  * built from a URL or a form control sends `'5'` for an Int — and SQLite's type
  * affinity converts on comparison, so `WHERE id = '5'` matches row 5 and a
  * client matcher comparing `5 === '5'` would not.
+ *
+ * It converts the other way too: a String column turns a number to text, so
+ * `name = 100` matches `'100'` and `'5' < 100` is false (`FJS-4811`). A
+ * `@big` column is typed `string` and stored as an integer, so its operand
+ * stays as it came.
+ *
+ * Compared through `_against`, which answers for `_UNSURE`.
  */
 function _operand(rule, v) {
   if (v instanceof Date) return v.toISOString()
+  if (rule?.type === 'string' && !rule['x-big']) return _text(v)
   if (typeof v !== 'string' || v === '') return v
   if (rule?.type === 'integer') return /^[+-]?\d+$/.test(v.trim()) ? Number(v) : v
   if (rule?.type === 'number')  { const n = Number(v); return Number.isFinite(n) ? n : v }
@@ -112,10 +121,30 @@ function _operand(rule, v) {
   return v
 }
 
+const _UNSURE = Symbol('unsure')
+
+// A number as SQLite writes it, where that is what JavaScript writes. Past these
+// bounds they part (`1e21` is `1.0e+21`, 2^53 is `9007199254740992.0`) and the
+// digits of a long fraction depend on the engine, so the server is asked.
+function _text(v) {
+  if (typeof v === 'boolean') return v ? '1' : '0'
+  if (typeof v === 'bigint' || Number.isSafeInteger(v)) return String(v)
+  if (typeof v !== 'number') return v
+  const exact = Number.isFinite(v) && !Number.isInteger(v) && Math.abs(v) >= 1e-4 && Number(v.toPrecision(15)) === v
+  return exact ? String(v) : _UNSURE
+}
+
+/** The stored value tested against a scalar operand, folded once. */
+function _against(rule, operand, test) {
+  const want = _operand(rule, operand)
+  return want === _UNSURE ? () => null : actual => test(actual, want)
+}
+
 /** `IN (…)` for a scalar column, `hasSome` for an array one — as the bare-array shorthand compiles. */
 function _inList(rule, list) {
   if (!Array.isArray(list)) return () => null
   const wanted = list.map(v => _operand(rule, v))
+  if (wanted.includes(_UNSURE)) return () => null
   return actual => Array.isArray(actual) ? actual.some(v => wanted.includes(v)) : wanted.includes(actual)
 }
 
@@ -153,10 +182,10 @@ function _compileOp(rule, op, operand) {
       const inList = _inList(rule, operand)
       return actual => _not(inList(actual))
     }
-    case 'gt':  { const w = _operand(rule, operand); return actual => actual == null ? false : actual >  w }
-    case 'gte': { const w = _operand(rule, operand); return actual => actual == null ? false : actual >= w }
-    case 'lt':  { const w = _operand(rule, operand); return actual => actual == null ? false : actual <  w }
-    case 'lte': { const w = _operand(rule, operand); return actual => actual == null ? false : actual <= w }
+    case 'gt':  return _against(rule, operand, (a, w) => a == null ? false : a >  w)
+    case 'gte': return _against(rule, operand, (a, w) => a == null ? false : a >= w)
+    case 'lt':  return _against(rule, operand, (a, w) => a == null ? false : a <  w)
+    case 'lte': return _against(rule, operand, (a, w) => a == null ? false : a <= w)
     case 'contains':   return _like(operand, (a, b) => a.includes(b))
     case 'startsWith': return _like(operand, (a, b) => a.startsWith(b))
     case 'endsWith':   return _like(operand, (a, b) => a.endsWith(b))
@@ -167,8 +196,7 @@ function _compileOp(rule, op, operand) {
         return actual => !Array.isArray(actual) ? null
           : actual.length === operand.length && actual.every((v, i) => v === operand[i])
       }
-      const w = _operand(rule, operand)
-      return actual => actual === w
+      return _against(rule, operand, (a, w) => a === w)
     }
     case 'not': {
       if (operand === null) return actual => actual != null
@@ -178,8 +206,7 @@ function _compileOp(rule, op, operand) {
         return actual => _not(inList(actual))
       }
       // Litestone ORs `IS NULL` back in, as it does for `notIn`.
-      const w = _operand(rule, operand)
-      return actual => actual == null ? true : actual !== w
+      return _against(rule, operand, (a, w) => a == null ? true : a !== w)
     }
     case 'has':      return actual => Array.isArray(actual) ? actual.includes(operand) : null
     case 'hasEvery': return actual => Array.isArray(actual) && Array.isArray(operand) ? operand.every(v => actual.includes(v)) : null
@@ -253,8 +280,7 @@ function _compileField(rule, expected) {
     return expected.length ? _inList(rule, expected) : () => false
   }
   if (typeof expected !== 'object') {
-    const want = _operand(rule, expected)
-    return actual => actual === want
+    return _against(rule, expected, (a, w) => a === w)
   }
 
   if ('$null' in expected) {

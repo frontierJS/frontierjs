@@ -27,7 +27,7 @@ This page has no running example: a sign-in needs a browser and a server that is
 
 - `cookieAuth` is declared on the server as `auth(auth, { cookieAuth: true })` and here, and the two must agree
 - A trailing `*` in `publicRoutes` covers the path and everything under it, so `/blog/*` leaves `/blogadmin` guarded
-- `redirectTo` is where an unauthorized page goes, and `returnPath: true` brings it back after sign-in
+- `redirectTo` is where an unauthorized page goes, and `returnPath: true` saves the page it was sent from. The sign-in page goes back to it with `goto(router.consumeReturnPath() ?? '/')`, which the pages `fli new` writes do
 - The guard checks that a credential is present, and the server decides whether it is valid
 - `session.level` feeds `resource.can(op, level)`, and the server grades every call regardless
 

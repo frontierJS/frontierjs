@@ -418,6 +418,12 @@ every writer that does not pass through a service. The cost of that reach is
 that it cannot be evaluated in a browser, so it arrives as a refusal rather than
 as an affordance.
 
+**`@gt` `@gte` `@lt` `@lte` are both** (`FJS-D506`). A form reads them as its
+`min` and `max`, and each is also a CHECK on its `Int` or `Float` column, so
+`stock Int @gte(0)` needs no `@check` beside it. Adding or changing one rebuilds
+the table, and a stored row outside the bound stops that migration. An array, a
+`@generated` column and an encrypted one get no CHECK.
+
 **`@@check` is the half that spans columns**, which nothing else can say: a
 validator sees one field, `@@unique` is about rows in a table rather than values
 in a row, `@@allow` is who rather than what is valid, and `@@transitions` is one

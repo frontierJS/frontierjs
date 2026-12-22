@@ -1,0 +1,204 @@
+---
+title: "What an app stands on — FrontierJS"
+description: "The services every business app needs that no framework writes: a database, sign-in, backups, security, email, payments, hosting, monitoring and a way out. For each, the default FrontierJS recommends, how to leave it, and how far along it is."
+render: static
+---
+
+<!--
+  Every row and every tag is a claim about the tree, and IDEAS/default-providers.md
+  is their origin: its table's Default Provider, The exit and Today columns. The
+  vendor defaults are FJS-D2573 (mail), FJS-D2571 (host) and FJS-D2572 (bucket).
+  Move a tag only when that table moves.
+-->
+<section id="top" class="hero">
+  <div class="container">
+    <p class="eyebrow">Direction</p>
+    <h1>What an app stands on.</h1>
+    <p class="lede">
+      Writing a business app is the part that is getting cheap. It still needs a
+      database that survives a bad disk, sign-in, backups, mail that arrives,
+      payments that settle, a server, someone told when it goes down, and a way
+      to leave. FrontierJS does not run those services for you. It names one
+      answer for each, wires it the same way every time, and says how to swap it.
+    </p>
+    <p class="status">
+      Each need is tagged with how far along its answer is. <em>Built</em> works
+      today. <em>Being built</em> means the pieces exist but a new app does not
+      get them set up yet. <em>Not yet</em> means nothing ships.
+    </p>
+  </div>
+</section>
+
+<section class="block">
+  <div class="container">
+    <h2 class="section">Three kinds of answer</h2>
+    <dl class="pairs">
+      <dt>In the app</dt>
+      <dd>The database, sign-in and the access rules live in your app and your database. No vendor holds them.</dd>
+      <dt>A default service</dt>
+      <dd>Email, payments, backups and hosting come from an outside service. FrontierJS picks one as the default and keeps the others a setting away.</dd>
+      <dt>Still a gap</dt>
+      <dd>Parts of monitoring and taking your data out have no answer yet. They are listed here rather than left out.</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="chapters">
+  <div class="container">
+    <h2 class="section">The nine needs</h2>
+    <ol class="arc">
+      <li>
+        <span class="n">01</span>
+        <div>
+          <h3>A reliable database <span class="tag">built</span></h3>
+          <p>SQLite, on the app's own disk, through Litestone. It runs in WAL mode with strict tables and foreign keys on, and takes a snapshot before every migration. Litestream can stream every change to a bucket as it happens.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd>SQLite. No database server and no vendor.</dd>
+            <dt>The exit</dt><dd>The database is one file you can copy.</dd>
+            <dt>Today</dt><dd>Built. Copies to a bucket lag slightly behind, so recovery is to a recent moment, not an instant switch to a standby.</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">02</span>
+        <div>
+          <h3>Authentication <span class="tag">built</span></h3>
+          <p>Sign-in is a package your app imports, and its accounts and sessions are rows in your own database: passwords, magic links, a second factor with recovery codes, sign-in with another provider, and API keys. <code>fli new</code> asks whether you want it.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd><code>@frontierjs/auth</code>, in your database.</dd>
+            <dt>The exit</dt><dd>No vendor holds your users, so there is nothing to migrate away from.</dd>
+            <dt>Today</dt><dd>Built. Passkeys are not. A new app prints its reset and verification links to the log until email is wired (need 05).</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">03</span>
+        <div>
+          <h3>Backups <span class="tag">being built</span></h3>
+          <p>Basecamp archives every database and volume an app has and sends the archive to a bucket off the server, alongside Litestream's continuous copy. A restore is a button, and so is a restore drill.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd>Cloudflare R2.</dd>
+            <dt>The exit</dt><dd>Any S3-compatible bucket. Backblaze B2 was the first one used.</dd>
+            <dt>Today</dt><dd>Archives reach a bucket. R2 has not run live yet, and no restore has been rehearsed on a real server.</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">04</span>
+        <div>
+          <h3>Security <span class="tag">built</span></h3>
+          <p>Who may read and write what is declared in the schema and enforced where the data is, not in route handlers. Encrypted and protected fields are hidden from the audit trail. The server refuses cross-site writes and sends a content security policy by default, and <code>fli deploy:doctor</code> checks a release before it goes out.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd>Built into the framework, with Cloudflare in front of the domain.</dd>
+            <dt>Today</dt><dd>Built for the app. Hardening the server itself (firewall, unattended upgrades) is not built yet.</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">05</span>
+        <div>
+          <h3>Email delivery <span class="tag">being built</span></h3>
+          <p>The server ships a mail sender with one interface, so the code that sends a message does not change when the service behind it does. Email templates are written in Mesa like any other page.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd>Resend.</dd>
+            <dt>The exit</dt><dd>Plain SMTP, or the Postmark, Mailgun or SendGrid connectors.</dd>
+            <dt>Today</dt><dd>The sender is built. A new app does not have it wired yet, and nothing checks a domain's mail records.</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">06</span>
+        <div>
+          <h3>Payment processing <span class="tag">being built</span></h3>
+          <p>For an app that takes money, a Stripe connector covers payments, Checkout, refunds, saved cards and signed webhooks. Card details stay with Stripe. Your app keeps a reference to each payment, not a copy of it.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd>Stripe.</dd>
+            <dt>Today</dt><dd>The connector is built. Subscriptions and billing work in the example app but are not yet a package a new app can add.</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">07</span>
+        <div>
+          <h3>Hosting <span class="tag">being built</span></h3>
+          <p>A server you rent, run by Basecamp and the Outpost agent on it. A release ships one tested image, swaps it in behind Caddy with automatic HTTPS, and rolls back if it fails a health check. Static sites go to Cloudflare.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd>A DigitalOcean server, with DNS on Cloudflare.</dd>
+            <dt>The exit</dt><dd>Any server you can SSH into, through <code>fli deploy</code>. An app's settings export as a plain compose file (<a href="/direction/portable/">Taking an app with you</a>).</dd>
+            <dt>Today</dt><dd>Built and run on servers we own. Going from a new DigitalOcean account to a live app has not been done end to end yet.</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">08</span>
+        <div>
+          <h3>Monitoring <span class="tag">being built</span></h3>
+          <p>A crash can send a push to your phone. Basecamp watches every server's disk, memory and health and alerts on rules you set, and every app answers a health check.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd>Built in, with phone pushes through ntfy.</dd>
+            <dt>Today</dt><dd>There is no uptime check from outside yet, an error short of a crash only reaches the log, and logs stay on the server.</dd>
+          </dl>
+        </div>
+      </li>
+      <li>
+        <span class="n">09</span>
+        <div>
+          <h3>Data portability <span class="tag">being built</span></h3>
+          <p>The data is SQLite files that belong to you, apart from the program. A dataset can be exported, a database downloaded, and a whole app moved to another Basecamp with its data.</p>
+          <dl class="carry">
+            <dt>Default</dt><dd>Your own files. No vendor.</dd>
+            <dt>Today</dt><dd>Export and moving an app work from the command line and Basecamp. Downloading an app's archive from a screen is not built yet.</dd>
+          </dl>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="block last">
+  <div class="container">
+    <h2 class="section">What every answer keeps</h2>
+    <p class="body">Your data stays in files you own. A service is chosen once and named in one place, so swapping it changes a setting rather than the code. And a need with no answer yet is written on this page rather than discovered after launch.</p>
+    <p class="takeaway">FrontierJS writes the app. For everything under it, it names who does.</p>
+    <p class="see">See: <a href="/direction/portable/">Taking an app with you</a> · <a href="/packages/backbone/">The backbone</a> · <a href="/basecamp/">Basecamp</a></p>
+  </div>
+</section>
+
+<style>
+  .hero { padding: 4.5rem 0 1.5rem; }
+  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.03em; margin: .3em 0; }
+  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: 60ch; line-height: 1.6; }
+  .status { max-width: 60ch; margin: 1rem 0 0; padding: .6rem .9rem; border-left: 2px solid var(--color-primary); font-size: .95rem; line-height: 1.55; color: var(--ink); }
+
+  .block { padding: 1.5rem 0; }
+  .block.last { padding-bottom: 5rem; }
+  .section { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); font-weight: 600; margin: 0 0 .9rem; }
+  .body { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
+  .body + .takeaway, .takeaway + .see { margin-top: .6rem; }
+
+  .chapters { padding: 1.5rem 0; }
+  .arc { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+  .arc li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1.4rem 0; border-top: 1px solid var(--rule); }
+  .arc .n { font-size: .78rem; letter-spacing: .14em; color: var(--ink-mute); padding-top: .3rem; }
+  .arc h3 { font-size: 1.15rem; letter-spacing: -.01em; margin: 0 0 .4rem; }
+  .arc p { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
+  .arc p + p { margin-top: .45rem; }
+  .tag { font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; color: var(--ink-mute); border: 1px solid var(--rule); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; vertical-align: middle; }
+
+  .carry { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; max-width: 64ch; margin: .7rem 0 0; padding: .55rem .9rem; border-left: 2px solid var(--rule); font-size: .9rem; line-height: 1.5; }
+  .carry dt { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-mute); padding-top: .15rem; }
+  /* A package path is one unbreakable token wider than a phone. */
+  .carry dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+  .pairs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .6rem 1.4rem; max-width: 64ch; margin: 0; line-height: 1.55; }
+  .pairs dt { font-weight: 600; color: var(--ink); }
+  .pairs dd { margin: 0; color: var(--ink-soft); }
+  @media (max-width: 560px) {
+    .pairs { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
+    .pairs dd + dt { margin-top: .6rem; }
+  }
+
+  .takeaway { color: var(--ink); font-weight: 600; margin: 0; }
+  .see { font-size: .82rem; color: var(--ink-mute); margin: 0; }
+</style>

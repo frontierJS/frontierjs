@@ -63,12 +63,14 @@ export const OPPORTUNITIES = [
     word:       '@secret',
     title:      'a column that looks like a credential, stored as text',
     blurb:      'A column named for a password, a token or a key, stored as text. @hashed is ' +
-                'one-way and right for a password; @encrypted is readable again and right for a ' +
-                'token the application must present; @secret is both plus a system-context lock. ' +
-                '**@guarded is not one of them** and the distinction is the whole finding: it ' +
-                'decides who may ASK, and the value is still plaintext in a file that gets backed ' +
-                'up, replicated and copied to a laptop. A guarded column is graded lower here ' +
-                'rather than cleared, because the author has plainly thought about the column.',
+                'one-way and right for a token matched by equality; @encrypted is readable again ' +
+                'and right for a token the application must present; @secret is @encrypted plus a ' +
+                'system-context lock. **@guarded protects nothing at rest**: it decides who may ' +
+                'ASK, and the value is in a file that gets backed up, replicated and copied to a ' +
+                'laptop. That is right for one value, a password the application has already ' +
+                'turned into a bcrypt or argon2 digest, which @hashed would hash again and ' +
+                'never give back to verify. A schema cannot say which of the two a guarded ' +
+                'column holds, so it is graded lower here rather than cleared.',
     run(schema) {
       const NAMES = /^(password|passwd|pwd|secret|token|apiKey|accessToken|refreshToken|privateKey|clientSecret)$/i
       const out = []
@@ -85,10 +87,12 @@ export const OPPORTUNITIES = [
           out.push({ model: model.name, field: f.name,
             confidence: guarded ? 'possible' : 'likely',
             message: guarded
-              ? `${model.name}.${f.name} is @guarded, so no caller reads it — and it is still ` +
-                `plaintext at rest. @encrypted adds the other half; the two together are @secret.`
+              ? `${model.name}.${f.name} is @guarded, so no caller reads it. A bcrypt or argon2 ` +
+                `digest needs nothing more; any other value is plaintext at rest, and @encrypted ` +
+                `adds the other half — the two together are @secret.`
               : `${model.name}.${f.name} is a String and nothing protects it, in either sense. A ` +
-                `password wants @hashed; a token the application presents again wants @encrypted.` })
+                `password wants a bcrypt or argon2 digest in a @guarded column; a token matched by ` +
+                `equality wants @hashed; one the application presents again wants @encrypted.` })
         }
       return out
     },

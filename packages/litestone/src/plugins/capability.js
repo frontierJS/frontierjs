@@ -105,16 +105,16 @@ export class CapabilityPlugin extends LitestonePlugin {
     // transition is, and is neither graded nor charged to `update` here.
     // Otherwise a grant of `Server.reboot` alone could not reboot anything.
     // A column the call names in `system: [...]` is written by the application,
-    // not edited by the caller, so no grant of the caller's is charged for it.
-    // The client has already refused an entry that is not a @system or @guarded
-    // column or a move field.
+    // not edited by the caller, so no grant is charged for it, alone or beside
+    // other keys (FJS-D1263): a commitment's fire stamps its row as a principal
+    // holding no grants. The client has already refused an entry that is not a
+    // @system or @guarded column or a move field.
     const named    = new Set(Array.isArray(args?.system) ? args.system : args?.system ? [args.system] : [])
     const graded   = keys.filter(k => decl.columns.has(k))
-    const machineKeys = keys.filter(k => decl.transitionFields.has(k) && !decl.columns.has(k))
     const ungraded = keys.filter(k => !decl.columns.has(k) && !decl.transitionFields.has(k) && !named.has(k))
 
     for (const k of graded) requireCapability(model, k, ctx)
-    if (ungraded.length || (!graded.length && !machineKeys.length)) requireCapability(model, 'update', ctx)
+    if (ungraded.length || !keys.length) requireCapability(model, 'update', ctx)
   }
 
   async onBeforeRead(/** @type {any} */ model, /** @type {any} */ args, /** @type {any} */ ctx) {

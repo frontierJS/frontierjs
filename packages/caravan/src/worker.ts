@@ -391,16 +391,24 @@ export class QueueWorker {
           now:    failedAt,
           owner:  this._owner,
         }))
-        if (changes > 0) this._telemetry?.emit('caravan.job.failed', {
-          id:         record.id,
-          queue:      record.queue,
-          name:       record.name,
-          error,
-          attempts:   attempt,
-          status:     'pending',
-          retryAt:    runAt,
-          durationMs: failedAt - startMs,
-        })
+        if (changes > 0) {
+          // The default ladder is over six minutes long, so waiting for the
+          // dead line leaves a job refused on every attempt looking healthy.
+          console.warn(
+            `[Caravan] job '${record.name}' (${record.id}) on queue '${record.queue}' ` +
+            `failed attempt ${attempt} of ${max}, retrying at ${new Date(runAt).toISOString()}: ${error}`
+          )
+          this._telemetry?.emit('caravan.job.failed', {
+            id:         record.id,
+            queue:      record.queue,
+            name:       record.name,
+            error,
+            attempts:   attempt,
+            status:     'pending',
+            retryAt:    runAt,
+            durationMs: failedAt - startMs,
+          })
+        }
       }
     } finally {
       this._running.delete(record.id)

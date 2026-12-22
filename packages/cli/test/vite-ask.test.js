@@ -6,7 +6,7 @@
 // The scope itself was measured against the real CLI when it was written.
 
 import { describe, test, expect, afterAll, beforeAll } from 'bun:test'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -965,4 +965,18 @@ say({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.1 }
     git(work, 'checkout', '-q', 'wb/devmode')
   })
 
+})
+
+// Vite runs an app's config under Node, which strips types and refuses any
+// syntax that needs emitting. This suite runs under Bun, which emits it, so one
+// parameter property in a package the panel imports turned the panel off in
+// every app while every test here passed (`FJS-4755`).
+test('Node loads the panel, and everything it imports', () => {
+  const url = new URL('../core/vite-ask.js', import.meta.url).href
+  const r = spawnSync('node', ['--input-type=module', '-e', `
+    const { askPlugin } = await import(${JSON.stringify(url)})
+    console.log(askPlugin().name)
+  `], { encoding: 'utf8' })
+  expect(r.stderr).not.toContain('Error')
+  expect(r.stdout.trim()).toBe('fli:ask')
 })

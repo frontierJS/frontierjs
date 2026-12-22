@@ -69,9 +69,13 @@ shipped beside the shell, which:
 - puts the dialog plugin on `window.__TAURI__` and grants the page
   `dialog:allow-open` and nothing else.
 
-The packages compiled in are derived from the API's own `@frontierjs/*` imports
-under `api/src` and `api/config`, again on every build, into
-`desktop/sidecar/bundled.ts`. Other dependencies ship whole beside the app's
+The packages compiled in are derived from the `@frontierjs/*` imports of the
+files the API loads, again on every build, into `desktop/sidecar/bundled.ts`.
+Those files are `api/src`, `api/config` and whatever they import from `shared/`
+and `db/`; the rest of both roots stays out of the bundle. The staged copies
+name each `#shared/` and `#db/` import by relative path, since a compiled
+binary reads no `imports` map from `package.json`, and a `#` import that leads
+to no file of the app stops the build. Other dependencies ship whole beside the app's
 files (`FJS-3959`). `bun run build:desktop -- --release --target bun-windows-x64`
 cross-compiles the sidecar as `<app>-api-x86_64-pc-windows-msvc.exe`, where
 the Tauri bundle expects it; the shell itself still compiles on Windows.

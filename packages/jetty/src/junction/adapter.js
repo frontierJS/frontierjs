@@ -45,7 +45,9 @@
 //     subscribe(channel, handler): Promise<unsubscribe>
 //
 //     // OPTIONAL — Lifecycle observability.
-//     on(event, fn): unsubscribe       // events: connect, disconnect, reconnect, error
+//     // The names are the ones Junction's own client emits, so the real adapter
+//     // passes them through; `reconnected` is every connect after the first.
+//     on(event, fn): unsubscribe       // events: connect, disconnect, reconnected, error
 //
 //     // OPTIONAL — Schema introspection. Returns null if not supported.
 //     fetchSchema(): Promise<{ version, schema } | null>

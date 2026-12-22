@@ -155,7 +155,15 @@ const ARITH = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b
 // SQLite's round(): half away from zero, by adding a half and truncating.
 const roundHalfAway = (v) => (v < 0 ? -Math.trunc(-v + 0.5) : Math.trunc(v + 0.5))
 
-export function compare(L, op, R, affL = null, affR = null) {
+// SQLite's NOCASE folds ASCII only and RTRIM drops trailing spaces only; there
+// is no ICU on bun, so `É` and `é` stay two letters on both halves.
+const collated = (s, collation) =>
+  collation === 'nocase' ? s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32))
+  : collation === 'rtrim' ? s.replace(/ +$/, '')
+  : s
+
+/** `collation` is the pair's — `nocase`, `rtrim`, or anything else for BINARY — and applies to text against text only. */
+export function compare(L, op, R, affL = null, affR = null, collation = null) {
   // Every comparison with an absent operand is UNKNOWN, `IS NULL` included —
   // the presence test is a branch of its own above, and this is a comparison.
   if (L === null || L === undefined || R === null || R === undefined) return null
@@ -196,6 +204,8 @@ export function compare(L, op, R, affL = null, affR = null) {
   // NULL < INTEGER/REAL < TEXT < BLOB, and within a class by value. Text is
   // compared with JS `<`, which is UTF-16 code-unit order where SQLite's BINARY
   // collation is UTF-8 byte order — the two agree below U+10000 and not above.
+  // A collated column folds both sides first, as the WHERE does (`FJS-4816`).
+  if (rl === 2 && rr === 2 && collation) { L = collated(L, collation); R = collated(R, collation) }
   const c = rl !== rr ? (rl < rr ? -1 : 1) : L < R ? -1 : L > R ? 1 : 0
   switch (op) {
     case '==': return c === 0
@@ -226,7 +236,11 @@ const own = (o, k) => (o != null && Object.hasOwn(o, k) ? o[k] : undefined)
  *                   auth().id` on a `belongsTo` names the relation and reads the
  *                   column. Identity is the right answer where there is no map.
  *   `affinityOf`    (node) → 'NUMERIC' | 'TEXT' | 'BLOB' | null
- *   `resolvePath`   (node) → value, for a one-hop read. Default null.
+ *   `collationOf`   (left, right) → the collation the pair compares under,
+ *                   `nocase` | `rtrim` | null; `right` is null for an `in`,
+ *                   which compares under its left operand's. Which side wins
+ *                   is SQLite's rule, so the host that compiles the SQL answers.
+ *   `resolvePath`  (node) → value, for a one-hop read. Default null.
  *   `resolveCheck`  (node) → boolean, for `check(field)`. Default true.
  *   `resolveSome`   (node) → boolean, for `rel.some(…)`, and for `rel.every(…)`
  *                   and `rel.none(…)`, which carry `node.quantifier`. Default null.
@@ -259,6 +273,7 @@ export function evaluate(node, env = {}) {
     now    = null,
     columnOf     = (n) => n,
     affinityOf   = () => null,
+    collationOf  = () => null,
     resolvePath  = () => null,
     resolveCheck = () => true,
     resolveSome  = () => null,
@@ -329,9 +344,10 @@ export function evaluate(node, env = {}) {
         // left operand's, applied to each element. A NULL in the list is
         // UNKNOWN rather than a miss, for the same reason an absent operand is.
         const affNeedle = affinityOf(left)
+        const collation = collationOf(left, null)
         let unknown = false
         for (const item of listOf(right)) {
-          const hit = compare(needle, '==', item, affNeedle, null)
+          const hit = compare(needle, '==', item, affNeedle, null, collation)
           if (hit === true) return true
           if (hit === null) unknown = true
         }
@@ -356,7 +372,7 @@ export function evaluate(node, env = {}) {
         return op === '==' ? absent : !absent
       }
 
-      return compare(ev(left), op, ev(right), affinityOf(left), affinityOf(right))
+      return compare(ev(left), op, ev(right), affinityOf(left), affinityOf(right), collationOf(left, right))
     }
 
     // The SQL compiler throws on a node it does not know; answering `true` here

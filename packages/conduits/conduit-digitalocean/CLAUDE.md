@@ -14,4 +14,4 @@
 
 ## Proving a change
 
-`bun run drive`: 25 rows. A change basecamp reaches also runs basecamp's `api/test/compute.test.ts` and workbench's suite, which import this.
+`bun run drive`: 26 rows. A change basecamp reaches also runs basecamp's `api/test/compute.test.ts` and workbench's suite, which import this.

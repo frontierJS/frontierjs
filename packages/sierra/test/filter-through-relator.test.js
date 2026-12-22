@@ -44,6 +44,8 @@ const DEFS = {
     'x-relations': [
       { field: 'tags',  model: 'ContactTag',  type: 'hasMany', fields: [], references: [] },
       { field: 'notes', model: 'ContactNote', type: 'hasMany', fields: [], references: [] },
+      { field: 'invoices', model: 'Invoice', type: 'hasMany', fields: [], references: [] },
+      { field: 'badges', model: 'Badge', type: 'hasMany', fields: [], references: [] },
     ],
   },
   Tag: {
@@ -71,7 +73,20 @@ const DEFS = {
   },
 }
 
-registerSchemas(DEFS, ['Contact', 'Tag', 'ContactTag', 'ContactNote'])
+// Two belongsTo each, one of them optional: a row that stands without the
+// other end is a record of its own, whichever end that is.
+const pair = (title, contactOptional, tagOptional) => ({
+  type: 'object', title,
+  properties: { id: int, contactId: int, tagId: int },
+  'x-relations': [
+    { field: 'contact', model: 'Contact', type: 'belongsTo', fields: ['contactId'], references: ['id'], optional: contactOptional },
+    { field: 'tag',     model: 'Tag',     type: 'belongsTo', fields: ['tagId'],     references: ['id'], optional: tagOptional },
+  ],
+})
+DEFS.Invoice = pair('Invoice', false, true)
+DEFS.Badge   = pair('Badge', true, false)
+
+registerSchemas(DEFS, ['Contact', 'Tag', 'ContactTag', 'ContactNote', 'Invoice', 'Badge'])
 
 describe('filters() through a to-many', () => {
   test('offers the join\'s other end as a set filter named for the relation', () => {
@@ -91,6 +106,14 @@ describe('filters() through a to-many', () => {
     const names = contacts.filters({ limit: 99 }).filters.map(x => x.name)
 
     expect(names).not.toContain('notes')
+  })
+
+  test('offers nothing for a child whose link to either end is optional', () => {
+    const contacts = createResource('contacts', { model: 'Contact' })
+    const names = contacts.filters({ limit: 99 }).filters.map(x => x.name)
+
+    expect(names).not.toContain('invoices')
+    expect(names).not.toContain('badges')
   })
 
   test('options() answers the other end\'s declared set', async () => {

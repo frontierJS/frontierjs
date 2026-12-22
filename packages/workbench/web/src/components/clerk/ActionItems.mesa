@@ -6,6 +6,7 @@
   // own path. Items group by person, the owner's own group first and "Unclear"
   // last; the owner's own Basecamp to-dos are their own group, overdue first.
   import ActionTodoDialog from './ActionTodoDialog.mesa'
+  import { toasts } from '@frontierjs/ui/stores/toastStore'
 
   export let data = null        // { items, checks, status, me }
   export let busy = false
@@ -40,15 +41,59 @@
     return [...by.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
   }
 
+  // A person's color is who they are, not how the panel looks (FJS-D2432). It
+  // follows the group's place in the list, not a hash of the name: a hash put
+  // four of five real names within 70 degrees of each other, so two groups
+  // side by side could not be told apart. Eight hues, each far from the last.
+  const HUES = [40, 220, 130, 310, 85, 265, 175, 355]
+  const personColor = (n) => `oklch(0.72 0.13 ${HUES[n % HUES.length]})`
+  const initial = (name) => [...name.trim()][0]?.toUpperCase() ?? '?'
+
   const todos = (d) => (d?.items ?? []).filter(i => i.kind === 'todo').sort((a, b) => (a.dueOn ?? '9').localeCompare(b.dueOn ?? '9'))
   const checkOf = (d, source) => (d?.checks ?? []).find(c => c.source === source)
   const late = (i) => i.dueOn && i.dueOn < today()
 
   function makeTodo(item) { todoFor = item; todoOpen = true }
+
+  // The copy leaves this app for a page that renders Markdown, so another
+  // person's words are escaped there as they are drawn as text here: a quoted
+  // `<img onerror>` or `[x](javascript:)` must arrive as words, not markup.
+  // A relative age would be wrong by the time it is read, so the copy dates.
+  const md = (s) => String(s ?? '').replace(/[\\`*_[\]<>]/g, '\\$&')
+  const dayOf = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const linkOut = (url) => { const u = safe(url); return !u ? null : u.startsWith('/') ? location.origin + u : u }
+  const mdLink = (label, url) => linkOut(url) ? ` · [${label}](${linkOut(url)})` : ''
+
+  function markdown(d) {
+    const out = [`# Action items, ${today()}`]
+    if (todos(d).length) {
+      out.push('', '## Your to-dos', '')
+      for (const i of todos(d)) out.push(`- [ ] ${md(i.title)}${i.dueOn ? ` (${late(i) ? 'overdue, ' : ''}due ${i.dueOn})` : ''} · ${md(i.place)}${mdLink('Basecamp', i.url)}`)
+    }
+    for (const g of groups(d)) {
+      out.push('', `## ${md(g.name)}`, '')
+      for (const i of g.items) {
+        out.push(`- [ ] ${md(i.title)}${i.dueOn ? ` (due ${i.dueOn})` : ''} — ${i.kind === 'promised' ? 'Promised' : 'Asked'} · ${md(i.place)} · ${dayOf(i.saidAt)}${mdLink('message', i.url)}${i.settledAt ? ' · looks done' : ''}`)
+        if (i.quote) for (const line of String(i.quote).split('\n')) out.push(`  > ${md(line)}`)
+      }
+    }
+    return out.join('\n') + '\n'
+  }
+
+  let copied = false
+  async function copyMarkdown() {
+    try { await navigator.clipboard.writeText(markdown(data)); copied = true; await $.sleep(2000); copied = false }
+    catch { toasts.error('The window would not copy the list') }
+  }
 </script>
 
 <section class="actions stack" data-testid="actions" aria-label="Action items">
-  <h2 class="h5">Action items</h2>
+  <div class="cluster">
+    <h2 class="h5 grow">Action items</h2>
+    {#if data?.items?.length}
+      <button type="button" class="btn sm ghost" class:success={copied} onclick={copyMarkdown} data-testid="copy-markdown">{copied ? 'Copied' : 'Copy as Markdown'}</button>
+    {/if}
+  </div>
 
   {#each SOURCES as [source, label] (source)}
     <p class="text-sm text-muted" data-testid="line-{source}">
@@ -93,9 +138,16 @@
     </div>
   {/if}
 
-  {#each groups(data) as g (g.name)}
-    <div class="stack tight" data-testid="group" data-group={g.name}>
-      <h3 class="h6">{g.name} <span class="text-sm text-muted" data-testid="group-count">{g.items.length}</span></h3>
+  {#each groups(data) as g, n (g.name)}
+    <div class="stack tight person" data-testid="group" data-group={g.name} style={g.unclear ? '' : `--person: ${personColor(n)}`}>
+      <h3 class="h6 cluster person-head">
+        {#if g.unclear}
+          <span class="avatar" aria-hidden="true">?</span>
+        {:else}
+          <span class="avatar" aria-hidden="true" style={`--data-accent: ${personColor(n)}`}>{initial(g.name)}</span>
+        {/if}
+        <span>{g.name}</span> <span class="text-sm text-muted" data-testid="group-count">{g.items.length}</span>
+      </h3>
       <ul class="rows">
         {#each g.items as i (i.id)}
           <li class="row stack tight" data-testid="action" data-kind={i.kind} data-id={i.id}>
@@ -128,4 +180,7 @@
   .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md) }
   .row { padding: var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--card-radius) }
   .quote { overflow-wrap: anywhere }
+  .person-head { gap: var(--space-xs); align-items: center; --avatar-size: calc(1.5 * var(--rem)) }
+  .person .row { border-inline-start: calc(3 * var(--border-width)) solid var(--person, var(--rule-strong)) }
+  .person + .person { margin-block-start: var(--space-md) }
 </style>

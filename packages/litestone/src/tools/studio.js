@@ -250,6 +250,12 @@ export async function cmdStudio(cfg, { copy = null } = {}) {
   const { status: migStatus, apply: migApply, autoMigrate: migAuto,
           create: migCreate, createForDatabase: migCreateForDb } = await import('../core/migrations.js')
   const { diffSchemas, generateMigrationSQL, summarizeDiff } = await import('../core/migrate.js')
+  const { trailOperations, carryStatements } = await import('../core/operations.js')
+  // The SQL autoMigrate would run, a trail's split included.
+  const previewSQL = (diffResult, parsed, dbName) => {
+    const trail = trailOperations(diffResult, parsed, dbName, { pluralize: cfg.pluralize })
+    return generateMigrationSQL(diffResult, parsed, { pluralize: cfg.pluralize, backfills: trail, carry: carryStatements(trail) })
+  }
   const { columnPlan }    = await import('../export.js')
 
   // 5502 is slot 2 of global tooling in the framework's port scheme —
@@ -1213,7 +1219,7 @@ export async function cmdStudio(cfg, { copy = null } = {}) {
               const diffResult = await diffAgainstSchema(dbName, handle)
               diffs[dbName] = {
                 diff: summarizeDiff(diffResult),
-                sql:  diffResult.hasChanges ? generateMigrationSQL(diffResult, parseResult, { pluralize: cfg.pluralize }) : null,
+                sql:  diffResult.hasChanges ? previewSQL(diffResult, parseResult, dbName) : null,
               }
             } catch (e) { diffs[dbName] = { diff: e.message, sql: null } }
           }
@@ -1674,7 +1680,7 @@ export async function cmdStudio(cfg, { copy = null } = {}) {
               diffs[dbName] = {
                 hasChanges: diffResult.hasChanges,
                 summary:    diffResult.hasChanges ? summarizeDiff(diffResult) : null,
-                sql:        diffResult.hasChanges ? generateMigrationSQL(diffResult, parsed, { pluralize: cfg.pluralize }) : null,
+                sql:        diffResult.hasChanges ? previewSQL(diffResult, parsed, dbName) : null,
               }
             } catch (e) { diffs[dbName] = { error: e.message } }
           }

@@ -221,8 +221,9 @@ export async function buildBasecampApp(
     // already in `loadedConfig`.
     host:     env.HOST,
     // env.ts defaults it for dev, where junction's own FRONTIER_API_URL read
-    // finds nothing set. A provider sign-in's callback is built on it, so in
-    // dev, where the SPA is another port, it ends on the API's port.
+    // finds nothing set. A provider sign-in's callback is built on it, so at
+    // that default it ends on the API's port, which has no screen to land on:
+    // trying a provider in dev takes FRONTIER_API_URL set to the SPA's address.
     publicUrl: env.FRONTIER_API_URL,
   }
 

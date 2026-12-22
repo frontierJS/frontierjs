@@ -17,13 +17,16 @@ export function staticPath(n?: any): {
  * A scope: what each name the component binds IS, and the import paths its
  * `$:` forms watch. `kinds` maps a name to `let`, `prop`, `derived`, `const`,
  * `var`, `function` or `import`; a free name absent from it is a template
- * binding unless it is a global.
+ * binding unless it is a global. `bound` is asked first: a row's `{ name }`
+ * shadows a script `const` and a `window.name` alike, and which globals exist
+ * depends on the host the compiler runs in.
  */
-export function makeScope({ kinds, watched, readable, handles, functions, initOf, fallback }?: {
+export function makeScope({ kinds, watched, readable, handles, resources, functions, initOf, fallback }?: {
     kinds: any;
     watched?: any[];
     readable?: Set<any>;
     handles?: Set<any>;
+    resources?: Set<any>;
     functions?: Map<any, any>;
     initOf?: (v: any) => any;
     fallback?: string;
@@ -33,18 +36,11 @@ export function makeScope({ kinds, watched, readable, handles, functions, initOf
     watched: any[];
     readable: Set<any>;
     handles: Set<any>;
+    resources: Set<any>;
     functions: Map<any, any>;
+    bound: () => boolean;
     kindOf(name: any): any;
-    inScript(): {
-        kinds: any;
-        initOf: (v: any) => any;
-        watched: any[];
-        readable: Set<any>;
-        handles: Set<any>;
-        functions: Map<any, any>;
-        kindOf(name: any): any;
-        inScript(): /*elided*/ any;
-    };
+    inScript(): /*elided*/ any;
 };
 /**
  * The rule's triggers for one expression or function body.
@@ -64,9 +60,13 @@ export function makeScope({ kinds, watched, readable, handles, functions, initOf
  *   nowRefs   the same, less those read only in a function held as data,
  *             which runs later and reads fresh
  *   writes    Set of every assignment target's root name
+ *   assigned  Set of every name assigned whole, which is the write a `let`
+ *             notifies on; a member write is in `writes` alone
  *
  * `opts.argumentFunctionsOnly` skips a function literal that is not a call's
- * argument (today's estimate: only a callback something calls is read now).
+ * argument (today's estimate: only a callback something calls is read now),
+ * and drops what follows an `await` on every path: the caller has returned by
+ * then, so the read is as fresh as a callback's, and a call there is `later`.
  * `opts.targetsRead` counts the read half of `+=` and `++` (what an
  * auto-tracked block subscribes to today); the rule never does (`Q7`).
  * `opts.renderTag` treats the outermost call as `{@render s(x)}`: not a call,
@@ -83,6 +83,7 @@ export function triggersOf(node?: any, scope?: any, opts?: {}): {
     refs: Set<any>;
     nowRefs: Set<any>;
     writes: Set<any>;
+    assigned: Set<any>;
     value: boolean;
 };
 /**
@@ -97,6 +98,23 @@ export function triggersOf(node?: any, scope?: any, opts?: {}): {
  * @returns {Map<string, string>}
  */
 export function helperReads(name: string, scope: any, seen?: Set<string>, keep?: (trigger: any) => boolean): Map<string, string>;
+/**
+ * Every name a local helper assigns whole, through every local helper it
+ * calls, after an `await` or not. A `$:` calling it is never woken by its own
+ * writes, and one naming state the helper fills after an `await` reloads
+ * forever, so such a name is no miss there.
+ */
+export function helperAssigns(name?: any, scope?: any, seen?: Set<any>): Set<any>;
+/**
+ * Whether a trigger reads what cannot change: a resource's own constant
+ * (`leads.service`), a `.mesa` import read whole or by key (`TONES[k]`), or a
+ * `const` computed from nothing else (`const idField = leads.context.idField`).
+ */
+export function constantRead({ path, root, via }?: {
+    path: any;
+    root: any;
+    via: any;
+}, scope?: any, vars?: {}, seen?: Set<any>): any;
 /**
  * The names template syntax binds — an `{#each}` item and index, a snippet's
  * parameters, an `{@const}`, an `{#await}` value or error, a `let:` — read
@@ -118,7 +136,9 @@ export function ruleScope(ast?: any, vars?: any, watched?: any, importedNames?: 
     watched: any[];
     readable: Set<any>;
     handles: Set<any>;
+    resources: Set<any>;
     functions: Map<any, any>;
+    bound: () => boolean;
     kindOf(name: any): any;
     inScript(): /*elided*/ any;
 };

@@ -10,7 +10,7 @@ import jettyConfig      from '../../config/jetty.config.js'
 function createMockAdapter() {
   let connected = false
   let token = null
-  const events = { connect: new Set(), disconnect: new Set(), reconnect: new Set(), error: new Set() }
+  const events = { connect: new Set(), disconnect: new Set(), reconnected: new Set(), error: new Set() }
   const users = {
     'demo@example.com':  { id: 1, email: 'demo@example.com',  name: 'Demo User' },
     'admin@example.com': { id: 2, email: 'admin@example.com', name: 'Admin'    },

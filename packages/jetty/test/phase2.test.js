@@ -67,7 +67,7 @@ function mockAdapter({ schemaVersion = null, schema = null, services = {}, autoC
   let token = null
   let _url = null
   const subs   = new Map()
-  const events = { connect: new Set(), disconnect: new Set(), reconnect: new Set(), error: new Set() }
+  const events = { connect: new Set(), disconnect: new Set(), reconnected: new Set(), error: new Set() }
   const calls  = []
   return {
     async connect(opts = {}) { connected = true; _url = opts.url; token = opts.token ?? null; for (const fn of events.connect) fn() },
@@ -417,22 +417,41 @@ group('message routing')
     else bad('expected _error response', JSON.stringify(port._messages()))
   }
 
-  // Service:call before boot completes → not-ready error
+  // A worker that cannot boot says so to the page that is waiting on it.
   {
     const registry = makeHarborRegistry()
     const port = mockPort(`dock:dock:v${PROTOCOL_VERSION}`)
-    // getBootContext returns null = boot not done
-    handleConnect(port, registry, () => null)
-    port._messages().length = 0
-
+    let failBoot
+    const booting = new Promise((_, reject) => { failBoot = reject })
+    handleConnect(port, registry, () => booting)
     port._emitMessage({
       type: 'service:call',
       payload: { service: 'x', method: 'y', _requestId: 'req3' },
     })
     await new Promise((r) => setTimeout(r, 10))
+    const early = port._messages().find((m) => m.type === 'response:req3')
+    failBoot(new Error('Harbor failed to boot: no adapter'))
+    await new Promise((r) => setTimeout(r, 10))
     const response = port._messages().find((m) => m.type === 'response:req3')
-    if (response?.payload?._error?.includes('booting')) ok('service:call before boot returns booting error')
-    else bad('expected booting error', JSON.stringify(port._messages()))
+    if (!early && /failed to boot: no adapter/.test(response?.payload?._error)) ok('a call waits for boot, and a failed boot refuses it by name')
+    else bad('expected one refusal after the boot failed', JSON.stringify(port._messages()))
+  }
+
+  // A popup opened and closed before the worker is up must not be subscribed
+  // afterward: its disconnect has already run, so nothing would remove it.
+  {
+    const { makeChannelRegistry } = await im('runtime/channel-registry.js')
+    const channelRegistry = makeChannelRegistry({ adapter: mockAdapter() })
+    const port = mockPort(`dock:dock:v${PROTOCOL_VERSION}`)
+    let up
+    const booting = new Promise((resolve) => { up = resolve })
+    handleConnect(port, makeHarborRegistry(), () => booting)
+    port._emitMessage({ type: 'channel:subscribe', payload: { channel: 'orders' } })
+    port._emitDisconnect()
+    up({ channelRegistry })
+    await new Promise((r) => setTimeout(r, 10))
+    if (channelRegistry.countSubscribers('orders') === 0) ok('a popup closed during boot leaves no subscription behind')
+    else bad('a closed port was subscribed')
   }
 
   // Auth login special-cased

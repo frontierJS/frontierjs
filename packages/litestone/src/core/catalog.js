@@ -625,9 +625,9 @@ const FIELD = [
     'field',
     'protect',
     '',
-    'One-way hashed on write. There is no read back — the comparison happens at the boundary. Beside @secret it is the credential a server verifies: the digest replaces the @encrypted half, and the lock and the audit trail stay.',
-    'passwordHash String @hashed',
-    { seeAlso: ['encrypted', 'secret'] }
+    'One-way hashed on write: a keyed HMAC, matched by equality in a where and never read back. For a random token, not a password — a bcrypt or argon2 digest is salted per row, so the application reads it back to verify it, and it lives in a @guarded column. Beside @secret it is the credential a server verifies: the digest replaces the @encrypted half, and the lock and the audit trail stay.',
+    'loginToken String @hashed',
+    { seeAlso: ['encrypted', 'secret', 'guarded'] }
   ),
   t(
     'opaque',
@@ -2209,7 +2209,9 @@ export const SYNONYMS = {
   'field:version':     ['etag'],
   'field:trail':       ['audit'],
   'field:immutable':   ['write-once', 'append-only'],
-  'field:hashed':      ['password', 'bcrypt', 'argon'],
+  // Not @hashed: sign-in reads a salted digest back to verify it, and @hashed
+  // stores an HMAC of that digest and never reads back.
+  'field:guarded':     ['password', 'bcrypt', 'argon'],
   'field:encrypted':   ['at-rest'],
   'field:personal':    ['pii', 'gdpr', 'personal data'],
   'field:opaque':      ['e2ee', 'client-sealed', 'end-to-end'],

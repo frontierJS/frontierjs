@@ -86,6 +86,10 @@ It is the only place that scheme is written down.
   file, a filtered bulk write, a findFirst) is refused by the client by name.
   Sign-in is `signIn()` / `completeSignIn()` / `signOut()` through Harbor, the
   client's verbs (`FJS-D1315`), because Harbor owns the token.
+- **A page's first messages arrive before Harbor has booted**, because opening it
+  is what woke the worker. `handleConnect` awaits the boot context before it
+  routes anything, so nothing on the port may be dropped or answered "not yet":
+  a lost `channel:subscribe` is never sent again and the page goes quiet.
 - **A refusal crosses the port as `_error` and one `_<member>` per
   `REFUSAL_MEMBERS` entry** (`status`, `kind`, `retryable`, `title`, `instance`,
   `errors`, `data`), and `PagePort.request` rebuilds them on the error. A chrome port carries

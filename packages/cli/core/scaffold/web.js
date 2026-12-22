@@ -599,7 +599,7 @@ export function makeRouteLogin() {
 title: Sign in
 ---
 <script>
-  import { goto }                                    from '@frontierjs/sierra/router'
+  import { goto, router }                            from '@frontierjs/sierra/router'
   import { session, signIn, completeSignIn, signOut } from '@frontierjs/sierra/resource'
   import Code                                        from '@frontierjs/ui/components/display/Code.mesa'
 
@@ -616,6 +616,11 @@ title: Sign in
   // second factor to / signed out, with nothing on screen saying why.
   $: session.awaitingCode
 
+  // The page the guard turned this visitor away from, which it saves when
+  // sierra.config.js says \`auth.returnPath: true\`. Reading it clears it, so it
+  // is read once somebody is signed in and not before.
+  const enter = () => goto(router.consumeReturnPath() ?? '/')
+
   async function handleSubmit() {
     loading = true
     error   = ''
@@ -626,7 +631,7 @@ title: Sign in
       // — so \`session.user\` is there on the next line, unless a code is owed.
       await signIn(email, password)
       password = ''
-      if (session.user) goto('/')
+      if (session.user) enter()
     } catch (e) {
       error = e.message
     } finally {
@@ -643,7 +648,7 @@ title: Sign in
       // form back.
       await completeSignIn(code.trim())
       code = ''
-      goto('/')
+      enter()
     } catch (e) {
       error = e.message
     } finally {
@@ -823,7 +828,7 @@ title: Verify your email
   // loads the session and the page moves on. An account with two-step sign-in
   // owes its code first, which the sign-in page asks for. A link that confirms
   // an address an account already has signs nobody in.
-  import { page, goto }          from '@frontierjs/sierra/router'
+  import { page, goto, router }   from '@frontierjs/sierra/router'
   import { session, verifyEmail } from '@frontierjs/sierra/resource'
 
   $: page.hash
@@ -840,7 +845,7 @@ title: Verify your email
     error = ''
     try {
       await verifyEmail(token)
-      if (session.user)         return goto('/')
+      if (session.user)         return goto(router.consumeReturnPath() ?? '/')
       if (session.awaitingCode) return goto('/login/')
       done = true
     } catch (e) {
@@ -1034,8 +1039,8 @@ export function makeRouteRegister() {
 title: Create an account
 ---
 <script>
-  import { goto }   from '@frontierjs/sierra/router'
-  import { signUp } from '@frontierjs/sierra/resource'
+  import { goto, router } from '@frontierjs/sierra/router'
+  import { signUp }       from '@frontierjs/sierra/resource'
 
   let email    = ''
   let password = ''
@@ -1060,7 +1065,7 @@ title: Create an account
       // account is made when the mailed link is clicked; without one signUp
       // signs the new account IN and there is no second trip through /login/.
       const result = await signUp({ email, password, name })
-      if (result.user) goto('/')
+      if (result.user) goto(router.consumeReturnPath() ?? '/')
       else sent = true
     } catch (e) {
       error = e.message

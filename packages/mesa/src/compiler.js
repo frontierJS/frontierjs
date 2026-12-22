@@ -17,7 +17,7 @@
 
 import * as acorn from 'acorn'
 import { lower } from './ir.js'
-import { triggersOf, helperReads, ruleScope, parseExpression, pathSites, watchedImportPaths, declaredIn, staticPath } from './triggers.js'
+import { triggersOf, helperReads, helperAssigns, constantRead, ruleScope, parseExpression, pathSites, watchedImportPaths, declaredIn, staticPath } from './triggers.js'
 import { htmlEntitiesToText } from './entities.js'
 import { buildHost, hostRefusal } from './host/emit.js'
 import { TARGETS } from './host/targets.js'
@@ -423,19 +423,6 @@ export function applyEventModifiers(ctx, modifiers, event, handler) {
     }
   }
 
-  // Compile-time guards: ($$e) => { guards...; handler($$e) }
-  if (guardMods.length) {
-    const guards = guardMods.map((g) => {
-      if (g === 'preventDefault')  return '$$e.preventDefault();'
-      if (g === 'stopPropagation') return '$$e.stopPropagation();'
-      if (g === 'self')    return 'if ($$e.target !== $$e.currentTarget) return;'
-      if (g === 'trusted') return 'if (!$$e.isTrusted) return;'
-      return ''
-    }).join(' ')
-    handler = `($$e) => { ${guards} (${handler})($$e); }`
-  }
-
-  // Runtime wrappers (debounce, throttle)
   for (const mod of wrapMods) {
     let msArg
     if (!mod.arg) {
@@ -452,6 +439,21 @@ export function applyEventModifiers(ctx, modifiers, event, handler) {
       msArg = mod.arg
     }
     handler = `$$runtime.${mod.name}(${handler}, ${msArg})`
+  }
+
+  // The guards wrap the timers, never the reverse: preventDefault after a
+  // debounce runs once the form has submitted, and currentTarget is null by
+  // then, so self would drop every event and a filtered one would restart
+  // the wait.
+  if (guardMods.length) {
+    const guards = guardMods.map((g) => {
+      if (g === 'preventDefault')  return '$$e.preventDefault();'
+      if (g === 'stopPropagation') return '$$e.stopPropagation();'
+      if (g === 'self')    return 'if ($$e.target !== $$e.currentTarget) return;'
+      if (g === 'trusted') return 'if (!$$e.isTrusted) return;'
+      return ''
+    }).join(' ')
+    handler = `($$e) => { ${guards} (${handler})($$e); }`
   }
 
   const hasListenerOpts = Object.keys(listenerOpts).length > 0
@@ -4740,7 +4742,7 @@ function deriveByRule(ast, st, rawRefs, reactiveSet, importedNameSet, signals) {
     if (v.initNode && (v.declaredAs ?? 'const') === 'const') {
       const { triggers, calls } = triggersOf(v.initNode, scope.script ??= scope.inScript())
       const shown = `'const ${v.written ?? v.name} = ${v.initRaw ?? '…'}'`
-      warnHelperReads(st, shown, scope, triggers, calls, `; if it is read once on purpose, declare it with \`var\``)
+      warnHelperReads(st, shown, scope, triggers, calls, { once: `; if it is read once on purpose, declare it with \`var\`` })
       warnArrowOnlyTriggers(st, `'const ${v.written ?? v.name} = ${shortRaw(v.initRaw)}'`, v.initNode, triggers, true)
     }
     if (derived) reactiveSet.add(v.name)
@@ -4753,7 +4755,7 @@ function deriveByRule(ast, st, rawRefs, reactiveSet, importedNameSet, signals) {
   for (const ef of st.effects) {
     if (!ef.node) continue
     const { triggers, calls } = triggersOf(ef.node, scope.script ??= scope.inScript())
-    warnHelperReads(st, `'$: ${shortRaw(ef.raw)}'`, scope, triggers, calls)
+    warnHelperReads(st, `'$: ${shortRaw(ef.raw)}'`, scope, triggers, calls, { effect: true })
   }
   for (const v of Object.values(vars)) {
     if (!v.isWritableDerived || !v.initNode) continue
@@ -6594,11 +6596,6 @@ export function buildBlock(data, option = {}) {
           }
           w.indent++
           w.add(n.innerBlock)
-          if (n.each?.rebind) {
-            w.write(true, 'return ')
-            w.add(n.each.rebind)
-            w.write(';', true)
-          }
           w.indent--
           w.write(true, '}')
         }
@@ -7228,63 +7225,69 @@ function eachListOwner(ctx, name) {
   return { refusal: `'${row}' is a row of \`${name}\`, which is not a top-level \`let\`, so the write has no list to notify. Bind on a row of the \`let\` it comes from, or write the change in a handler that reassigns it.` }
 }
 
+/**
+ * The key function a row block hands its runtime, or null when the header has
+ * no key. It takes the raw item, so a destructured key applies the pattern first.
+ */
+function eachKeyFunction(ctx, header) {
+  const { itemName, indexName, keyName, isDestructure, destructurePattern, patNames } = header
+  if (!keyName) return null
+  if (!isDestructure && keyName === itemName) return xNode('key-function', (w) => w.write('$$runtime.noop'))
+  const keyLink = isDestructure ? {} : { [itemName]: '$$item' }
+  if (indexName) keyLink[indexName] = '$index'
+  const keyExp = replaceKeyword(keyName, (n) => keyLink[n] ?? n)
+  // The arrow binds `$$item` and the pattern's names itself: an enclosing
+  // destructured row's `$$item` getter would turn the first into `$$item()`,
+  // and a `let` of a pattern name would key every row by that one value.
+  const keyAccessors = { ...ctx.accessors }
+  for (const n of ['$$item', ...patNames]) delete keyAccessors[n]
+  const exp = ctx.accessors ? templateRead(ctx, keyExp, null, (src) => rewriteExpr(src, keyAccessors)) : keyExp
+  return xNode('key-function', { exp, pat: destructurePattern }, (w, n) => {
+    w.write(n.pat
+      ? `($$item, $index) => { const ${n.pat} = $$item; return ${n.exp}; }`
+      : `($$item, $index) => ${n.exp}`)
+  })
+}
+
+/**
+ * `buildBlock`'s `each` option for a row under `eachFrame`.
+ *
+ * A destructured item is read THROUGH the item signal. A row is rebound in
+ * place when its position gets a new item, so a `const` pattern taken once at
+ * the top of the row would keep the first item's values for the row's life.
+ */
+function eachRowOptions(header, patFn) {
+  const { itemName, indexName, isDestructure, destructurePattern, patNames } = header
+  if (!isDestructure) return { itemName, indexName }
+  return {
+    itemName, indexName,
+    blockPrefix: xNode('destruct-prefix', { pat: destructurePattern, fn: patFn, names: patNames }, (w, n) => {
+      w.writeLine(`const ${n.fn} = () => { const ${n.pat} = $$item(); return { ${n.names.join(', ')} }; };`)
+    }),
+  }
+}
+
+/** The `$$selN` a row's lifted equalities read, declared beside its block. */
+function writeEachLifts(w, lifts) {
+  for (const [outer, name] of lifts) w.writeLine(`const ${name} = $$runtime.createKeyedEquals(() => ${outer});`)
+}
+
 export function makeEachBlock(data, option) {
   hydrationSite(this, 'block', data.start)
   this.require('rootCD')
 
   const header = parseEachHeader(data.value)
-  const { arrayName, itemName, indexName, keyName, isDestructure, destructurePattern, patNames } = header
-  let keyFunction = null
-
-  if (keyName) {
-    if (!isDestructure && keyName === itemName) {
-      keyFunction = 'noop'
-    } else {
-      // For destructure: key expression runs after the pattern is applied.
-      // We emit: ($$item, $index) => { const [a,b]=$$item; return keyExpr }
-      const keyLink = isDestructure ? {} : { [itemName]: '$$item' }
-      if (indexName) keyLink[indexName] = '$index'
-      const keyExp0 = replaceKeyword(keyName, (n) => keyLink[n] ?? n)
-      // The key arrow takes the raw item as its own `$$item`; an enclosing
-      // destructured row's `$$item` getter would turn it into `$$item()`.
-      const { $$item: _outerItem, ...keyAccessors } = this.accessors ?? {}
-      const keyExp = this.accessors ? templateRead(this, keyExp0, null, (src) => rewriteExpr(src, keyAccessors)) : keyExp0
-      if (isDestructure) {
-        keyFunction = xNode('key-function', { exp: keyExp, pat: destructurePattern }, (w, n) => {
-          w.write(`($$item, $index) => { const ${n.pat} = $$item; return ${n.exp}; }`)
-        })
-      } else {
-        keyFunction = xNode('key-function', { exp: keyExp }, (w, n) => {
-          w.write(`($$item, $index) => ${n.exp}`)
-        })
-      }
-    }
-  }
-
-  // A destructured item is read THROUGH the item signal. An unkeyed row is
-  // rebound in place when its position gets a new item, and a `const` pattern
-  // taken once at the top of the row kept the first item's values for the life
-  // of the row — `{#each moves as [name, label]}` went on drawing the move it
-  // was built with. Each pattern name is a read of `$$patN()`, which
-  // destructures the current item, so every expression that names one tracks it.
-  const rebind = null
+  const { arrayName } = header
+  const keyFunction = eachKeyFunction(this, header)
 
   const frame = eachFrame(this, header, templateSource(data.mainBlock))
   const { patFn, lift } = frame
-
-  const blockEachOpts = isDestructure
-    ? { rebind, itemName: '$$item', indexName,
-        blockPrefix: xNode('destruct-prefix', { pat: destructurePattern, fn: patFn, names: patNames }, (w, n) => {
-          w.writeLine(`const ${n.fn} = () => { const ${n.pat} = $$item(); return { ${n.names.join(', ')} }; };`)
-        })
-      }
-    : { rebind, itemName, indexName }
 
   const nodeItems = trimEmptyNodes(data.mainBlock)
 
   const block = this.buildBlock(
     { body: nodeItems.length ? nodeItems : [data.mainBlock[0]] },
-    { allowSingleBlock: !false, each: blockEachOpts }
+    { allowSingleBlock: true, each: eachRowOptions(header, patFn) }
   )
 
   frame.restore()
@@ -7315,12 +7318,11 @@ export function makeEachBlock(data, option) {
       // mode=0: anchor is a comment node (insert before it)
       // onlyChild: the each IS the only child of an element passed directly
       const mode = n.onlyChild ? 1 : !n.label.node ? 1 : 0
-      for (const [outer, name] of n.lifts) w.writeLine(`const ${name} = $$runtime.createKeyedEquals(() => ${outer});`)
+      writeEachLifts(w, n.lifts)
       w.writeLine(`$$runtime.$$eachBlock(${el}, ${mode}, () => (${n.arrayExpr}),`)
       w.indent++
       w.write(true)
-      if (n.keyFunction === 'noop') w.write('$$runtime.noop')
-      else if (n.keyFunction) w.add(n.keyFunction)
+      if (n.keyFunction) w.add(n.keyFunction)
       else w.write('$$runtime.eachDefaultKey')
       w.write(',')
       w.add(n.block)
@@ -7338,62 +7340,33 @@ export function makeEachBlock(data, option) {
 }
 
 export function makeVirtualEachBlock(data, option) {
-  // {#virtual each arr as item (key) height=48 viewport="500px"} — same as
-  // makeEachBlock but emits $$virtualEach, plus the trailing options.
-  const ctx = this
+  // {#virtual each arr as item (key) height=48 viewport="500px"} — an {#each}
+  // header and row, with trailing options, drawn by $$virtualEach.
   const rx = data.value.match(/^#each\s+(.+)\s+as\s+(.+)$/s)
   assert(rx, `Wrong #virtual each expression '${data.value}'`)
-  const arrayName = rx[1].trim()
+  const { optionsExpr, rest } = parseVirtualOptions(rx[2].trim(), data.value)
+  const header = parseEachHeader(`#each ${rx[1]} as ${rest}`)
+  const keyFunction = eachKeyFunction(this, header)
 
-  // Parse asStr: strip trailing options, then (key), then split item/index
-  let right = rx[2].trim()
-  const { optionsExpr, rest } = parseVirtualOptions(right, data.value)
-  right = rest
-  let keyFunctionStr = 'null'
-  const keyRx = right.match(/^(.*?)\s*\((.+)\)\s*$/s)
-  if (keyRx) {
-    const candidate = keyRx[2]
-    let depth = 0; let valid = true
-    for (const ch of candidate) {
-      if (ch === '(') depth++
-      if (ch === ')') { depth--; if (depth < 0) { valid = false; break } }
-    }
-    if (valid && depth === 0) right = keyRx[1].trim()
-  }
-  const parts   = right.split(/\s*,\s*/)
-  const itemName  = parts[0].trim()
-  const indexName = parts[1]?.trim() || null
-
-  if (keyRx) {
-    const keyExp = ctx.accessors ? templateRead(ctx, keyRx[2]) : keyRx[2]
-    keyFunctionStr = `(${itemName}) => ${keyExp}`
-  }
-
-  const prevSources = enterEachSources(ctx, [itemName], arrayName)
-  const prevAccessors = ctx.accessors ? { ...ctx.accessors } : null
-  // Register item (and optional index) as getter-style accessors — same as makeEachBlock
-  if (ctx.accessors) {
-    ctx.accessors[itemName] = `${itemName}()`
-    if (indexName) ctx.accessors[indexName] = `${indexName}()`
-  }
-
+  const frame = eachFrame(this, header, templateSource(data.mainBlock))
   const nodeItems = trimEmptyNodes(data.mainBlock)
-  const block = ctx.buildBlock(
+  const block = this.buildBlock(
     { body: nodeItems.length ? nodeItems : data.mainBlock },
-    { allowSingleBlock: true, each: { itemName, indexName } }
+    { allowSingleBlock: true, each: eachRowOptions(header, frame.patFn) }
   )
+  frame.restore()
 
-  ctx._eachSources = prevSources
-  if (prevAccessors) ctx.accessors = prevAccessors
-
-  const arrayExpr = ctx.accessors ? templateRead(ctx, arrayName) : arrayName
-  ctx.detectDependency(arrayName)
+  const arrayExpr = this.accessors ? templateRead(this, header.arrayName) : header.arrayName
+  this.detectDependency(header.arrayName)
 
   return xNode('virtual-each',
-    { label: option.label, arrayExpr, keyFunctionStr, optionsExpr, block: block.block },
+    { label: option.label, arrayExpr, keyFunction, optionsExpr, block: block.block, lifts: frame.lift ? [...frame.lift.names] : [] },
     (w, n) => {
+      writeEachLifts(w, n.lifts)
       w.write(true, `$$runtime.$$virtualEach(${n.label.name}, () => (${n.arrayExpr}), `)
-      w.write(`${n.keyFunctionStr},`)
+      if (n.keyFunction) w.add(n.keyFunction)
+      else w.write('null')
+      w.write(',')
       w.add(n.block)
       if (n.optionsExpr) w.write(`, ${n.optionsExpr}`)
       w.writeLine(');')
@@ -9865,13 +9838,17 @@ function emitWatchHandlers(ctx, requireWatchSig) {
           // directly threw "$$watch_o_a is not a function" on mount for every
           // local-let path watch — get() already reads both shapes.
           //
-          // The value is read untracked: through a `let`'s proxy memo it would
-          // subscribe the memo as well, and a reassignment, which also fires
-          // the path signal, ran the handler twice.
+          // A `let`'s or prop's proxy memo is read untracked: subscribed, a
+          // reassignment, which also fires the path signal, ran the handler
+          // twice. The path past it stays tracked, since a getter over a
+          // signal there — a handle passed as a prop — is written by nothing
+          // the path signal hears (`FJS-4770`).
           const declared = requireWatchSig(sigVar, dep)
-          const value = rewriteExpr(dep, ctx.accessors)
+          const value = acc.endsWith('()')
+            ? `$$runtime.untrack(${acc.slice(0, -2)})${dep.slice(root.length)}`
+            : rewriteExpr(dep, ctx.accessors)
           return declared
-            ? { subscribe: `$$runtime.get(${declared})`, value: acc.endsWith('()') ? `$$runtime.untrack(() => ${value})` : value }
+            ? { subscribe: `$$runtime.get(${declared})`, value }
             : { subscribe: null, value }
         }
         if (acc) return { subscribe: acc, value: acc }
@@ -11146,6 +11123,7 @@ export function emitScript(ctx) {
   emitInstanceApi(ctx)
 
   // The template is compiled after this, against the same map.
+  ctx.scriptAccessors = { ...ctx.accessors }
 }
 
 /**
@@ -11436,8 +11414,20 @@ function templateScope(ctx) {
   // getter. Read off the source instead, `$async` and an {@const} the IR lowers
   // apart were globals, and a pending button never re-enabled.
   const scope = ruleScope(ctx.script.ast, vars, watchedImportPaths(analysis, importedNames), importedNames, moduleNames, null, signals, readableImports(analysis.imports ?? []))
+  scope.bound = (name) => templateBinds(ctx, name)
   RULE_SCOPES.set(analysis, scope)
   return scope
+}
+
+/**
+ * Whether the block being compiled binds `name`: each block writes its names'
+ * reads over `ctx.accessors` and puts them back, so a read other than the one
+ * the script left is a template binding.
+ */
+function templateBinds(ctx, name) {
+  const script = ctx.scriptAccessors
+  if (!script || !Object.hasOwn(ctx.accessors, name)) return false
+  return !Object.hasOwn(script, name) || ctx.accessors[name] !== script[name]
 }
 
 /** The rule's scope as the script reads it: a name nobody declared is a global. */
@@ -11665,14 +11655,21 @@ export function ruleBinding(ctx, raw, rewrite, opts = {}) {
  * for a function literal that is the whole expression (`FJS-D2388`), and a
  * helper called inside an arrow handed to a callee off EAGER_CALLBACK_METHODS
  * (triggers.js) is a call made later (`FJS-D2392`).
+ *
+ * A read that cannot change is no miss, nor, in an `effect` (a `$:` that shows
+ * no value), is state the helper assigns itself: a loader's `loadedFor` or the
+ * rows it fills. A binding or a `const` calling the same helper shows what it
+ * returned, so there the read is still named.
  */
-function warnHelperReads(analysis, shown, scope, triggers, calls, once = '') {
+function warnHelperReads(analysis, shown, scope, triggers, calls, { once = '', effect = false } = {}) {
   const named = [...triggers.keys()]
   const missed = new Map()
-  const watchedRoots = new Set(scope.watched.map((w) => w.split(/[.?[]/)[0]))
+  const armed = armedHere(new Set(scope.watched.map((w) => w.split(/[.?[]/)[0])))
   for (const c of calls) {
     if (c.kind !== 'local' || c.later) continue
-    for (const [read, via] of helperReads(c.name, scope, new Set(), armedHere(watchedRoots))) {
+    const own = effect ? helperAssigns(c.name, scope) : new Set()
+    const keep = (t) => armed(t) && !own.has(t.root) && !constantRead(t, scope, analysis.vars)
+    for (const [read, via] of helperReads(c.name, scope, new Set(), keep)) {
       if (named.some((t) => read === t || read.startsWith(t + '.'))) continue
       const byCall = missed.get(c.name) ?? new Map()
       if (!byCall.has(read)) byCall.set(read, via)
@@ -12699,6 +12696,7 @@ function createCompileContext(source, config) {
     // ctx.accessors / ctx.setters are populated by emitScript().
     accessors: null,
     setters: null,
+    scriptAccessors: null, // the accessors as the script left them (templateBinds)
 
     module: {
       top: xNode.block(),

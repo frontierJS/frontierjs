@@ -28,7 +28,7 @@
 
 import { AccessDeniedError }   from './plugin.js'
 import { tenantAdmission }     from './tenancy.js'
-import { modelToTableName, sqlType, columnMapFor, isStoredField } from './ddl.js'
+import { modelToTableName, sqlType, columnMapFor, isStoredField, columnCollation } from './ddl.js'
 import { sqlFragment, inList, pairsOn, quoteIdent } from './query.js'
 import { comparisonEncoderFor } from './encryption.js'
 import { ValidationError }     from './validate.js'
@@ -936,6 +936,14 @@ export function evalDerived(model, node, record, now) {
     const t = sqlType(f.type)
     return t === 'INTEGER' || t === 'REAL' ? 'NUMERIC' : t === 'BLOB' ? 'BLOB' : 'TEXT'
   }
+  // The left column's collation, else the right's — an @from is a subquery and has none.
+  const collation = (l, r) => {
+    const of = (n) => {
+      const f = n?.type === 'field' && fieldOf(n.name)
+      return f && !f.attributes?.some(a => a.kind === 'from') ? { name: columnCollation(f) } : null
+    }
+    return (of(l) ?? of(r))?.name ?? null
+  }
   const lit = (value) => ({ type: 'literal', value })
   const isNull = (n) => n?.type === 'literal' && n.value === null
   const asTruth = (n) => truth(n?.type === 'field' ? (walk(n) ?? 0) : walk(n))
@@ -961,15 +969,16 @@ export function evalDerived(model, node, record, now) {
           if (L == null) return false
           let items = n.right.type === 'list' ? n.right.items : walk(n.right)
           if (typeof items === 'string') { try { items = JSON.parse(items) } catch { items = [] } }
-          return (Array.isArray(items) ? items : []).some(v => compare(L, '==', v, affinity(n.left), null) === true)
+          return (Array.isArray(items) ? items : []).some(v => compare(L, '==', v, affinity(n.left), null, collation(n.left, null)) === true)
         }
         const R = walk(n.right)
+        const coll = collation(n.left, n.right)
         if (n.op === '==' || n.op === '!=') {
           const same = L == null || R == null ? L == null && R == null
-            : compare(L, '==', R, affinity(n.left), affinity(n.right)) === true
+            : compare(L, '==', R, affinity(n.left), affinity(n.right), coll) === true
           return n.op === '==' ? same : !same
         }
-        return compare(L, n.op, R, affinity(n.left), affinity(n.right)) === true
+        return compare(L, n.op, R, affinity(n.left), affinity(n.right), coll) === true
       }
       default: throw new Error(`${model.name}: @derived cannot answer a '${n.type}' node in JS`)
     }
@@ -2041,35 +2050,20 @@ function aggregateSql(entry, ctx, modelName) {
 // SQL's NULL, which an @@allow fails closed on and a @@deny fires on. Nothing
 // extra is written to get that: a scalar subquery over no row IS NULL.
 //
-// The correlation names TABLES on both sides. A model name is not a table name
+// The correlation names the outer TABLE. A model name is not a table name
 // (`model LogLine` is `log_line`), and the column is `@map`'s, since an unknown
 // quoted identifier is a STRING CONSTANT to SQLite rather than an error
-// (`FJS-761`).
+// (`FJS-761`). One hop is a chain of one, so its table is aliased too: on a
+// self-relation the outer name would otherwise resolve to the parent.
 function pathSql(node, ctx, modelName, bound = false) {
-  const schema = ctx.schema
-  if (node.via) {
-    const hops = chainHops(ctx, modelName, [...node.via, node.rel], node)
-    const last = hops.at(-1)
-    const { from, where } = chainSql(ctx, modelName, hops, bound)
-    return `(SELECT ${quoteIdent(last.alias)}.${quoteIdent(policyColumn(schema, last.rel.targetModel, node.name))} FROM ${from} WHERE ${where})`
-  }
-  const rel = relationsOf(ctx, modelName)[node.rel]
-  // Startup refuses both of these by name; a throw here means a predicate
-  // reached the compiler some other way.
-  if (!rel) throw new Error(`${modelName}: '${node.rel}' is not a relation on this model`)
-  if (rel.kind !== 'belongsTo')
-    throw new Error(`${modelName}.${node.rel}.${node.name}: a policy path crosses a to-one (belongsTo) relation`)
-
-  const selfDef     = schema?.models?.find(m => m.name === modelName)
-  const targetDef   = schema?.models?.find(m => m.name === rel.targetModel)
-  const selfTable   = selfDef   ? modelToTableName(selfDef, false)   : modelName
-  const targetTable = targetDef ? modelToTableName(targetDef, false) : rel.targetModel
-  const col         = policyColumn(schema, rel.targetModel, node.name)
-  // Every pair of the key: joined on the first alone, a composite relation
-  // reads whichever row shares it (`FJS-2790`).
-  return `(SELECT "${targetTable}"."${col}" FROM "${targetTable}" ` +
-         `WHERE ${pairsOn(rel.referencedKeys, `"${targetTable}".`, rel.foreignKeys, `"${selfTable}".`,
-           r => policyColumn(schema, rel.targetModel, r), f => policyColumn(schema, modelName, f))})`
+  const hops = chainHops(ctx, modelName, [...(node.via ?? []), node.rel], node)
+  const last = hops.at(-1)
+  const { from, where } = chainSql(ctx, modelName, hops, bound)
+  const sql = `(SELECT ${quoteIdent(last.alias)}.${quoteIdent(policyColumn(ctx.schema, last.rel.targetModel, node.name))} FROM ${from} WHERE ${where})`
+  // A subquery drops the column's collation, so `team.name == ?` over a
+  // `@collate(nocase)` name compared in BINARY.
+  const collation = pathCollation(node, ctx, modelName)
+  return collation ? `(${sql} COLLATE ${collation.toUpperCase()})` : sql
 }
 
 // Does ANY row of a to-many relation satisfy the condition (`FJS-D566`) — a
@@ -2110,7 +2104,7 @@ function someSql(node, params, ctx, modelName, op, visited, bound = null) {
 
 // ─── Chains (`FJS-D1027`) ──────────────────────────────────────────────────────
 //
-// Two to-one hops, then a column or a `.some(…)`. Every hop's table is aliased,
+// One or two to-one hops, then a column or a `.some(…)`. Every hop's table is aliased,
 // so a chain that passes back through the table the rule is declared on cannot
 // capture the outer row's name; the joins are on the relations' keys, every
 // pair of a composite one (`FJS-2790`), so each hop is a primary-key or
@@ -2688,6 +2682,7 @@ export function evalJs(node, ctx, data, modelName, op = null) {
     // litestone has to say about how to read its own rows.
     columnOf: (name) => relationColumn(relationsOf(ctx, modelName)[name], name, modelName),
     affinityOf:   (n) => affinityOf(n, ctx, modelName),
+    collationOf:  (l, r) => collationOf(l, r, ctx, modelName),
     // The three nodes that read ANOTHER MODEL. Each opens a database, which is
     // why none could move and why all three are injected here.
     resolvePath:  (n) => evalPath(n, ctx, data, modelName),
@@ -2737,6 +2732,46 @@ function affinityOf(node, ctx, modelName) {
   if (!f?.type) return null
   const t = sqlType(f.type)
   return t === 'INTEGER' || t === 'REAL' ? 'NUMERIC' : t === 'BLOB' ? 'BLOB' : 'TEXT'
+}
+
+// ─── Collation ────────────────────────────────────────────────────────────────
+//
+// The WHERE compares under SQLite's choice of collation, so the JS half asks
+// the same question (`FJS-4816`): an explicit `COLLATE` wins over a column's
+// own, the left operand wins over the right, and an operand that is not a
+// column has none. A path is a scalar subquery, which carries no column
+// collation, so `pathSql` writes the target's as an explicit `COLLATE` and it
+// is explicit here too. A `@collate(binary)` path writes nothing.
+function collationOfColumn(ctx, modelName, col) {
+  const mapped = shapeOf(ctx, modelName).collation
+  if (mapped) return mapped[col] ?? null
+  return columnCollation(ctx?.schema?.models?.find(m => m.name === modelName)?.fields?.find(x => x.name === col))
+}
+
+function pathCollation(node, ctx, modelName) {
+  const home = homeOf((m) => relationsOf(ctx, m), modelName, node)
+  const rel  = home && relationsOf(ctx, home)[node.rel]
+  if (rel?.kind !== 'belongsTo') return null
+  const c = collationOfColumn(ctx, rel.targetModel, node.name)
+  return c && c !== 'binary' ? c : null
+}
+
+function operandCollation(node, ctx, modelName) {
+  if (node?.type === 'path') {
+    const name = pathCollation(node, ctx, modelName)
+    return name ? { name, explicit: true } : null
+  }
+  if (node?.type !== 'field') return null
+  const col = relationColumn(relationsOf(ctx, modelName)[node.name], node.name, modelName)
+  return { name: collationOfColumn(ctx, modelName, col), explicit: false }
+}
+
+function collationOf(left, right, ctx, modelName) {
+  const l = operandCollation(left, ctx, modelName)
+  const r = right && operandCollation(right, ctx, modelName)
+  if (l?.explicit) return l.name
+  if (r?.explicit) return r.name
+  return (l ?? r)?.name ?? null
 }
 
 

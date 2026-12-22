@@ -284,8 +284,8 @@ CREATE TABLE IF NOT EXISTS "quiet_schedule" (
   "profileExternalId" TEXT NOT NULL UNIQUE,
   "isEnabled" INTEGER NOT NULL DEFAULT 1,
   "days" TEXT NOT NULL DEFAULT '[0,1,2,3,4,5,6]',
-  "fromMinute" INTEGER NOT NULL,
-  "toMinute" INTEGER NOT NULL,
+  "fromMinute" INTEGER NOT NULL CHECK (("fromMinute") >= 0) CHECK (("fromMinute") <= 1439),
+  "toMinute" INTEGER NOT NULL CHECK (("toMinute") >= 0) CHECK (("toMinute") <= 1439),
   "timezone" TEXT NOT NULL
 ) STRICT;
 

@@ -222,7 +222,10 @@ is the generated, checkable list of which model is which.
   is a redirect, so the desktop shell on `tauri://localhost` can no longer
   password-sign-in. The web build reads the same variables (`vite.config.js`),
   so they are set for `bun run web` and the image build too, and the callback
-  URL to register with the provider is `FRONTIER_APP_URL` + `/auth/oauth/<name>/callback`.
+  URL to register with the provider is `FRONTIER_API_URL` + `/auth/oauth/<name>/callback`
+  (`FJS-D1935`). An install sets that to the address people open; in dev it
+  defaults to the API's port, which has no screens, so trying a provider there
+  takes `FRONTIER_API_URL=http://localhost:8020`.
 - **Every provider is a stub.** Eight appliances until their env vars are set —
   Infisical, Unleash, Typesense, Zot, Forgejo, Grafana/Loki, NetBird, Nango — plus
   two hosted services reached with a token, `edge` and `cloudSpend`. Four screens

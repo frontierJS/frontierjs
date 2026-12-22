@@ -383,9 +383,9 @@ describe('@money places — digits past the currency\'s minor unit', () => {
 //
 // @scale(9) and @scale(6) emitted the same CHECK, so the differ saw nothing, and
 // a rebuild for any other reason copied every stored integer verbatim — worth
-// 1000x after the move (FJS-2140). The scale is in the constraint's NAME now
-// (FJS-D1335); a table with rows is refused naming the UPDATE, an empty one
-// rebuilds.
+// 1000x after the move (FJS-2140). The scale is in the constraint's NAME
+// (FJS-D1335), so the rebuild's copy rescales, and refuses only a row the new
+// scale cannot hold (FJS-D1041).
 describe('a @scale change', () => {
   const fee = (n: number) => `model Fee { id Int @id @default(autoincrement())  units Int @scale(${n}) }`
   const fs  = require('node:fs') as typeof import('node:fs')
@@ -407,6 +407,7 @@ describe('a @scale change', () => {
     expect((await migrations.apply(p.db, p.dirM)).error).toBeUndefined()
     return p
   }
+  const units = (db: any) => db.query(`SELECT units FROM "fee" ORDER BY id`).all().map((r: any) => r.units)
   const ddl = (db: any) => db.query(`SELECT sql FROM sqlite_master WHERE name = 'fee'`).get().sql as string
 
   test('the scale is named into the CHECK', () => {
@@ -419,18 +420,67 @@ describe('a @scale change', () => {
     const r = migrations.create(null, parse(fee(6)), 'rescale', p.dirM)
     expect(r.created).toBe(true)
     expect(r.summary).toContain('@scale(9) → @scale(6)')
-    expect(r.sql).toContain('UPDATE "fee" SET "units" = "units" / 1000;')
+    expect(r.summary).toContain('every row / 1000')
+    expect(r.sql).toContain('SELECT "id", "units" / 1000 FROM "fee";')
     p.done()
   })
 
-  test('a table with rows is refused, naming the UPDATE, and keeps its rows as they were', async () => {
+  test('a narrowing divides every row, in the file and in autoMigrate', async () => {
     const p = await at9()
-    p.db.run(`INSERT INTO "fee" (units) VALUES (5000000000)`)
+    p.db.run(`INSERT INTO "fee" (units) VALUES (5000000000), (-7000), (0)`)
+    migrations.create(null, parse(fee(6)), 'rescale', p.dirM)
+    expect((await migrations.apply(p.db, p.dirM)).error).toBeUndefined()
+    expect(units(p.db)).toEqual([5000000, -7, 0])
+    expect(ddl(p.db)).toContain('units_scale_6')
+    expect(migrations.create(null, parse(fee(6)), 'again', p.dirM).created).toBe(false)
+
+    expect(migrations.autoMigrate({ $db: p.db }, parse(fee(9))).main.state).toBe('migrated')
+    expect(units(p.db)).toEqual([5000000000, -7000, 0])
+    p.done()
+  })
+
+  test('a narrowing that would drop a digit is refused, and keeps every row', async () => {
+    const p = await at9()
+    p.db.run(`INSERT INTO "fee" (units) VALUES (5000), (5001)`)
     migrations.create(null, parse(fee(6)), 'rescale', p.dirM)
     const r = await migrations.apply(p.db, p.dirM)
-    expect(r.error).toContain('write UPDATE fee SET units = units / 1000 above this guard')
-    expect(p.db.query(`SELECT units FROM "fee"`).get().units).toBe(5000000000)
+    expect(r.error).toContain('fee.units @scale(9) to @scale(6) would drop digits')
+    expect(r.error).toContain('units % 1000 <> 0')
+    expect(units(p.db)).toEqual([5000, 5001])
     expect(ddl(p.db)).toContain('units_scale_9')
+
+    const auto = migrations.autoMigrate({ $db: p.db }, parse(fee(6))).main
+    expect(auto.state).toBe('failed')
+    expect(auto.reason).toContain('would drop digits')
+    expect(units(p.db)).toEqual([5000, 5001])
+    p.done()
+  })
+
+  test('a widening is refused past 2^53 and lands on the last value that fits', () => {
+    const p   = project()
+    const top = 9007199254740 // * 1000 is within 2^53 - 1; one more is not
+    migrations.autoMigrate({ $db: p.db }, parse(fee(6)))
+    p.db.run(`INSERT INTO "fee" (units) VALUES (${top}), (-${top + 1})`)
+    const r = migrations.autoMigrate({ $db: p.db }, parse(fee(9))).main
+    expect(r.state).toBe('failed')
+    expect(r.reason).toContain('fee.units @scale(6) to @scale(9) would pass 2^53')
+    expect(units(p.db)).toEqual([top, -(top + 1)])
+    p.db.run(`DELETE FROM "fee" WHERE units < 0`)
+    expect(migrations.autoMigrate({ $db: p.db }, parse(fee(9))).main.state).toBe('migrated')
+    expect(units(p.db)).toEqual([top * 1000])
+    p.done()
+  })
+
+  // What an UPDATE of the old table would trip over: its own bound, and a
+  // unique value that collides with a row not yet rescaled.
+  test('the old bound and a unique column do not refuse a rescale', () => {
+    const p      = project()
+    const schema = (n: number, max: number) => parse(
+      `model Fee { id Int @id @default(autoincrement())  units Int? @scale(${n}) @lte(${max}) @unique }`)
+    migrations.autoMigrate({ $db: p.db }, schema(2, 100))
+    p.db.run(`INSERT INTO "fee" (units) VALUES (1), (10), (100), (NULL)`)
+    expect(migrations.autoMigrate({ $db: p.db }, schema(3, 1000)).main.state).toBe('migrated')
+    expect(units(p.db)).toEqual([10, 100, 1000, null])
     p.done()
   })
 
@@ -443,15 +493,34 @@ describe('a @scale change', () => {
     p.done()
   })
 
-  test('a widening multiplies, and autoMigrate refuses rows by the same statement', async () => {
+  // RENAME COLUMN rewrites the CHECK's expression and not its name, so a differ
+  // reading the column off the name sees two unrelated columns and no rescale.
+  test('a rename in the same migration still rescales, and a rename alone settles', async () => {
+    const p      = await at9()
+    const named  = (n: number) => parse(fee(n).replace('units', 'amount'))
+    const rename = { operations: [{ op: 'rename', model: 'Fee', from: 'units', to: 'amount' }] }
+    p.db.run(`INSERT INTO "fee" (units) VALUES (5000)`)
+    migrations.create(null, named(6), 'both', p.dirM, rename)
+    expect((await migrations.apply(p.db, p.dirM)).error).toBeUndefined()
+    expect(p.db.query(`SELECT amount FROM "fee"`).get().amount).toBe(5)
+    p.done()
+
+    const q = await at9()
+    q.db.run(`INSERT INTO "fee" (units) VALUES (5000)`)
+    migrations.create(null, named(9), 'alone', q.dirM, rename)
+    expect((await migrations.apply(q.db, q.dirM)).error).toBeUndefined()
+    expect(q.db.query(`SELECT amount FROM "fee"`).get().amount).toBe(5000)
+    expect(migrations.create(null, named(9), 'again', q.dirM).created).toBe(false)
+    q.done()
+  })
+
+  // The commented-out copy is advice to uncomment as-is, so it rescales too.
+  test('a BLOCKED rebuild carries the rescale in the copy it offers', async () => {
     const p = await at9()
-    p.db.run(`INSERT INTO "fee" (units) VALUES (5)`)
-    const r = migrations.autoMigrate({ $db: p.db }, parse(fee(12)))
-    expect(r.main.state).toBe('blocked')
-    expect(r.main.reason).toContain('UPDATE "fee" SET "units" = "units" * 1000;')
-    p.db.run(`DELETE FROM "fee"`)
-    expect(migrations.autoMigrate({ $db: p.db }, parse(fee(12))).main.state).toBe('migrated')
-    expect(migrations.autoMigrate({ $db: p.db }, parse(fee(12)), { force: true }).main.state).toBe('in-sync')
+    const r = migrations.create(null, parse(fee(6).replace(' }', '  payer String }')), 'blocked', p.dirM)
+    expect(r.sql).toContain('rebuild BLOCKED')
+    expect(r.sql).toContain('"units" / 1000')
+    expect(r.sql).toContain('would drop digits')
     p.done()
   })
 

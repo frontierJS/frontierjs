@@ -72,7 +72,7 @@ const db = await createClient({
   // schema: `model t { id Int @id }`, // inline schema string
 
   db:            './app.db',       // path for MAIN — overrides a declared `database main`
-  encryptionKey: process.env.ENC_KEY,  // 64-char hex = 32 bytes (required for @encrypted/@secret)
+  encryptionKey: process.env.ENC_KEY,  // 64-char hex = 32 bytes (required for @encrypted/@secret/@hashed)
   computed:      './db/computed.js',   // app-layer computed fields
 
   plugins: [

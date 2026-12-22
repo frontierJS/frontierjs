@@ -47,8 +47,8 @@ export function plain (html: unknown): string {
     .replace(/\s+/g, ' ').trim()
 }
 
-/** The daily check's own post and the "Up next" digests after it restate to-dos, so reading them would list every to-do twice. */
-export const isDigest = (text: string) => /^Daily check\s+[—–-]/.test(text) || /^Up next for\b/.test(text)
+/** The daily check's own post and the "Up next" digests after it restate to-dos, so reading them would list every to-do twice. The post opens with the names it mentions, so the heading is looked for near the start, with its weekday. */
+export const isDigest = (text: string) => /\bDaily check(\s+[—–-]\s+(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b| didn't run\b)/.test(text.slice(0, 160)) || /^Up next for\b/.test(text)
 
 export type Post = {
   ref: string, at: Date, place: string, thread: string, author: string, text: string, url: string,

@@ -77,7 +77,8 @@ beforeAll(async () => {
   })()
   raw.close()
 
-  proc = Bun.spawn(['bun', CLI, 'studio', '--port=0', '--no-open'], { cwd: dir, stdout: 'pipe', stderr: 'pipe' })
+  proc = Bun.spawn(['bun', CLI, 'studio', '--port=0', '--no-open'],
+    { cwd: dir, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ENCRYPTION_KEY: 'a'.repeat(64) } })
   const reader = proc.stdout.getReader()
   const dec = new TextDecoder()
   let buf = ''

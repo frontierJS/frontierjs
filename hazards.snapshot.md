@@ -10,9 +10,9 @@ are the source of the list; a `fli check` rule declares the hazard it grades wit
 **`none` is an answer.** A hazard no rule grades reads exactly like one that is
 graded, and lives only in prose — so every new session re-learns it by failing.
 
-Graded: **13 of 219**.
+Graded: **13 of 222**.
 
-## data — 3 of 80
+## data — 3 of 82
 
 ### Schema and parse
 
@@ -32,6 +32,7 @@ Graded: **13 of 219**.
 | Hazard | Graded by |
 | --- | --- |
 | A drive that cleans up through the API cannot free a `@unique` on a soft-deleting model, so a fixed fixture key makes it single-use | **none** |
+| `@email @unique` without `@lower` holds `Pat@x.test` and `pat@x.test` as two rows, through a service as well | **none** |
 | A soft-deleted row keeps its `@unique` values, and `restore()` is why. | **none** |
 | A soft-deleted parent's children have THREE fates and each has a spelling. | **none** |
 | A per-call flag the model cannot SATISFY is refused by name, and so is a method. | **none** |
@@ -53,6 +54,7 @@ Graded: **13 of 219**.
 | A `CHECK` fails only on FALSE, so a NULL passes it | **none** |
 | A bare `check(rel)` over an optional parent is TRUE for a row naming no parent — beside another scope, that row is the other scope's | **none** |
 | `asSystem()` does not bypass a `@check`, a `@@check` or an `@@arc`, and it bypasses everything else. | **none** |
+| `@gt` `@gte` `@lt` `@lte` are column CHECKs as well as validators, so adding one is a rebuild a stored row can stop | **none** |
 | Raw SQL requires `asSystem()` once a schema declares access rules. | **none** |
 | The ops writes (`$backup`, `$rotateKey`, `$attach`, `$detach`, `$retain`) run on `asSystem()` alone, root included, and root `$db` follows raw SQL's rule | **none** |
 | A field `@allow` is a PREDICATE and it is compiled into SQL, both ways | **none** |
@@ -144,7 +146,7 @@ Graded: **13 of 219**.
 | ↳ A sort key carries WHERE ITS NULLS SIT, and a cursor compares against that | **none** |
 | ↳ `buildCursorWhere` never answers `''` when it was given a cursor. | **none** |
 
-## api — 6 of 78
+## api — 6 of 79
 
 ### `ctx` and the call
 
@@ -174,6 +176,7 @@ Graded: **13 of 219**.
 | ↳ A custom method is a write until it declares `read: true` | **none** |
 | An irreversible effect belongs in `ctx.afterCommit(fn)`, not in an `after` hook. | **none** |
 | Under `transactional:`, a result carrying a non-empty `errors` is a 422 and a rollback | **none** |
+| Under `transactional:`, a commit-time refusal runs the `error` hooks of the OUTERMOST transactional service, after the rollback | **none** |
 | A `mailer.send()` that answers `sent` sends everything the message declared — including `cc`, `bcc`, `attachments` and `headers` | **none** |
 | A reply tag proves the holder RECEIVED our mail, not who is holding it; attribution also needs `from` to be the address the mail went to | **none** |
 | A recurring `app.scheduler` job does not overlap itself, and the tick it dropped is COUNTED | **none** |
@@ -190,7 +193,7 @@ Graded: **13 of 219**.
 | --- | --- |
 | A query string is PARSED, and the schema still wins. | **none** |
 | Raw routes (`app.get`/`app.post`) take `{id}`, not `:id` | `raw-route-param` |
-| `apiPrefix` moves EVERY route the app registers | **none** |
+| `apiPrefix` moves EVERY route the app registers, and never the `channels()` socket, which stays at the origin's `/ws` | **none** |
 | Every READ carries `$withDeleted`; on a WRITE only `update`/`patch` by id do. | **none** |
 | A wire `$limit` above the service's `paginate.max` is a 400, not a clamp. | **none** |
 | `hasRoute()` is a matching question, not an existence one | **none** |

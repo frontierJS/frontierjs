@@ -9,11 +9,12 @@
  */
 
 import { describe, expect, test, beforeEach, afterEach } from 'bun:test'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync } from 'fs'
-import { execFileSync } from 'child_process'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync, cpSync } from 'fs'
+import { execFileSync, spawnSync } from 'child_process'
 import { tmpdir } from 'os'
 import { join, basename } from 'path'
 import { pathToFileURL } from 'url'
+import { findTsc } from '../core/typecheck.js'
 import { appPorts, devPorts, scriptsRunBy, projectIdFor, toolingAppFor, PROJECTS, port, ENV, CAT,
          GLOBAL, GLOBAL_RANGE, isGlobalPort, isReservedToolingPort, guiPort, studioPort,
          apiContainerName, claimSession, getSessionStatus, releaseSession,
@@ -855,4 +856,30 @@ describe('a scaffolded app\'s gui takes its slot', () => {
       expect(guiPort(b, { lockFile })).toBe(8520)
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
+})
+
+describe('the types an installed app reads', () => {
+  test('a .ts caller of portFor typechecks against the package as it installs', () => {
+    // A copy, not a link: tsc follows a link out of node_modules and reads the
+    // JS as source, so a linked app never sees the missing declaration.
+    const cli = join(import.meta.dir, '..')
+    const app = mkdtempSync(join(tmpdir(), 'ports-types-'))
+    const pkg = join(app, 'node_modules', '@frontierjs', 'cli')
+    try {
+      mkdirSync(pkg, { recursive: true })
+      for (const part of ['package.json', 'core']) cpSync(join(cli, part), join(pkg, part), { recursive: true })
+      writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }))
+      writeFileSync(join(app, 'standin.ts'), [
+        "import { portFor } from '@frontierjs/cli/core/ports.js'",
+        "export const be: number = await portFor(import.meta.url, 'be', { service: 3 })",
+        '// @ts-expect-error a port is a number, so an any-typed module fails here',
+        "export const no: string = await portFor(import.meta.url, 'be')",
+        '',
+      ].join('\n'))
+      const tsc = spawnSync(findTsc(cli), ['--noEmit', '--strict', '--pretty', 'false', '--target', 'esnext',
+        '--module', 'preserve', '--moduleResolution', 'bundler', 'standin.ts'], { cwd: app, encoding: 'utf8' })
+      expect(tsc.stdout).toBe('')
+      expect(tsc.status).toBe(0)
+    } finally { rmSync(app, { recursive: true, force: true }) }
+  }, 30_000)
 })

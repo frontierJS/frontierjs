@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server'
 import { EXTENSION_ID, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
-import { createClient }  from '@frontierjs/litestone'
+import { createClient, schemaDeclaresAccessRules } from '@frontierjs/litestone'
 import { parse } from '@frontierjs/litestone/parser'
 import { generateJsonSchema } from '@frontierjs/litestone/jsonschema'
 import { createApp, createService, $ } from '@frontierjs/junction'
@@ -819,7 +819,7 @@ describe('every fixture standing is offered the views of exactly the one-row too
   // Read off what the plugin reads — the app's services and its parsed schema —
   // so the expected set is the projection's answer, not a list written here.
   const parsed = parse(SCHEMA)
-  const views  = schemaViews(parsed.schema, generateJsonSchema as never)
+  const views  = schemaViews(parsed.schema, generateJsonSchema as never, schemaDeclaresAccessRules as never)
   const shapes = () => {
     const services = (app as unknown as { services: { list(): string[]; get(n: string): { describe(): ServiceShape } } }).services
     return services.list().map(n => services.get(n).describe())
@@ -945,7 +945,7 @@ describe('searchService is not reported as graded by nothing', () => {
     const services = (own as unknown as { services: { list(): string[]; get(n: string): { describe(): ServiceShape } } }).services
     const shapes = services.list().map(n => services.get(n).describe())
     const parsed = parse(SCHEMA)
-    const p = projectTools(shapes, schemaViews(parsed.schema, generateJsonSchema as never), 8)
+    const p = projectTools(shapes, schemaViews(parsed.schema, generateJsonSchema as never, schemaDeclaresAccessRules as never), 8)
     expect(p.tools.filter(t => t.name === 'search_find' && t.model === null && t.verdict === 'ungraded')).toEqual([])
     expect(p.tools.map(t => t.name)).toContain('search_find')
   })

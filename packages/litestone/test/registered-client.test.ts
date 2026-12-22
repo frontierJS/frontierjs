@@ -653,3 +653,63 @@ describe('a select list is typed as the object it stands for (FJS-D2332)', () =>
     expect(ok).toBe(true)
   })
 })
+
+// FJS-4668 -- `recursive` was on the package's own TableClient and not on the
+// generated one, so a tree read was a type error in an app that ran db:types.
+const TREE = `
+  model Task {
+    id       Int @id
+    title    String
+    parentId Int?
+    parent   Task? @relation(fields: [parentId], references: [id])
+  }
+`
+
+const TREE_READS = `
+  import { createClient } from '@frontierjs/litestone'
+
+  export async function run(how: boolean) {
+    const db  = await createClient({ schema: 'model X { id Int @id }', db: ':memory:' })
+    const sys = db.asSystem()
+
+    // a row of the walk carries its distance from the anchor
+    const below = await sys.task.findMany({ where: { id: 1 }, recursive: true, orderBy: { _depth: 'asc' } })
+    const depth: number = below[0]._depth
+    const title: string = below[0].title
+    const up = await sys.task.findMany({ where: { id: 7 }, recursive: { direction: 'ancestors', maxDepth: 3, via: 'parent' }, select: { id: true } })
+    const upDepth: number = up[0]._depth + up[0].id
+    // @ts-expect-error -- never fetched
+    up[0].title
+    // @ts-expect-error -- a flat walk builds no children
+    up[0].children
+
+    // nested: every level is the same node
+    const tree = await sys.task.findMany({ where: { parentId: null }, recursive: { nested: true } })
+    const leaf: string = tree[0].children[0].children[0].title
+
+    // an ordinary read has no distance, nor does one that may not walk
+    const flat = await sys.task.findMany({ where: { id: 1 } })
+    // @ts-expect-error -- not a tree read
+    flat[0]._depth
+    const maybe = await sys.task.findMany({ recursive: how })
+    // @ts-expect-error -- not known to be a tree read
+    maybe[0]._depth
+
+    // @ts-expect-error -- a direction the client refuses
+    await sys.task.findMany({ recursive: { direction: 'down' } })
+    // @ts-expect-error -- a key the client refuses
+    await sys.task.findMany({ recursive: { maxdepth: 3 } })
+    // @ts-expect-error -- only findMany walks a tree
+    await sys.task.findFirst({ recursive: true })
+
+    return { depth, title, upDepth, leaf }
+  }
+`
+
+describe('a tree read is typed on the generated client (FJS-4668)', () => {
+  test('findMany takes recursive, and its rows carry _depth and, nested, children', () => {
+    const { ok, out } = compile('system', TREE, TREE_READS)
+    expect(out).toBe('')
+    expect(ok).toBe(true)
+  })
+})

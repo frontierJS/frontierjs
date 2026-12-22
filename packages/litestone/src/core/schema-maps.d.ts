@@ -176,6 +176,7 @@ export function rangePointKind(field?: any): "number" | "instant" | "day" | "clo
 export function buildComputedSet(schema?: any): {};
 export function buildBigMap(schema?: any): {};
 export function buildAffinityMap(schema?: any): {};
+export function buildCollationMap(schema?: any): {};
 export function buildBoolMap(schema?: any): {};
 export function buildFilterKindMap(schema?: any): {};
 export function buildTransitionMap(schema?: any): {};

@@ -290,7 +290,7 @@ export interface CreateClientOptions {
    * declared database keeps its own path — `databases: ':memory:'` moves them all.
    */
   db?:            string
-  /** 64-char hex — required for @encrypted / @secret fields */
+  /** 64-char hex — required for @encrypted / @secret / @hashed fields */
   encryptionKey?: string
   /**
    * Permissive nested-write co-FK propagation.
@@ -1148,6 +1148,8 @@ export declare function authModelOf<M extends { name: string; attributes?: { kin
 export declare function findPrincipal(sys: unknown, schema: unknown, spec: string): Promise<{ row: Record<string, unknown> | null; model: string | null; needle: string; tried: string[] }>
 /** The client accessor a model is reached by — `ServiceAgreement` → `db.serviceAgreement`. The one answer (Invariant 2); a caller never derives its own. */
 export declare function modelToAccessor(modelName: string): string
+/** Whether a schema declares any access rule, which is what closes whatever declares none (`FJS-D1212`). `db.$declaresAccessRules()` for a caller holding a schema and no client. */
+export declare function schemaDeclaresAccessRules(schema: LitestoneSchema): boolean
 
 // ─── Schema diffing ───────────────────────────────────────────────────────────
 

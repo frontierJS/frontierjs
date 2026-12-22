@@ -115,6 +115,15 @@ describe('fli make:resource', () => {
     expect(ctx.result).not.toMatch(/resource: \$\$runtime\.get\(\$\$sig_actions\)/)
   })
 
+  test('the picker read it suggests is one a default service serves', async () => {
+    // Junction answers a limit past the service's max with a 400, so an example
+    // over the default is a picker that fails the moment it is uncommented.
+    const { DEFAULT_PAGE_BOUNDS } = await import('../../junction/src/core/directives.ts')
+    const limits = [...readFileSync(file(), 'utf8').matchAll(/\blimit: (\d+)/g)].map(m => Number(m[1]))
+    expect(limits.length).toBeGreaterThan(0)
+    expect(Math.max(...limits)).toBeLessThanOrEqual(DEFAULT_PAGE_BOUNDS.max)
+  })
+
   // The service name is also the route directory `fli scaffold` writes, and
   // sierra's palette links a search hit there through `serviceNameFor` — both
   // must be toolbelt's plural, irregulars included (`FJS-2841`).

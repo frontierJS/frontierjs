@@ -14,6 +14,7 @@ import { describe, test, expect } from 'bun:test'
 import { createClient }   from '../../litestone/src/index.js'
 import { callService, resolveTransactional, buildService } from '../src/core/service.ts'
 import { withLitestoneDb } from '../src/core/litestone.ts'
+import { Conflict } from '../src/core/errors.ts'
 import type { ServiceContext } from '../src/core/context.ts'
 import { $, setCallDb, withCallEffects } from '../src/core/context.ts'
 
@@ -307,5 +308,111 @@ describe('ctx.hold: an effect outside the database settles with the transaction'
   test('a call whose client cannot hold is refused by name', () => {
     const c = withCallEffects(ctx({ post: {} }))
     expect(() => c.hold({ commit: () => {} })).toThrow(/ctx\.hold.*\$hold/)
+  })
+})
+
+// `@@exclude` and relation counts are graded at the outermost COMMIT, after the
+// pipeline inside the transaction has returned, so the refusal is raised past
+// every hook the runner had left to run.
+describe('a refusal raised by the transaction itself reaches the error hooks (FJS-4718)', () => {
+  const BOOKED = `
+    scope room(roomId)
+    model Booking {
+      id Int @id @default(autoincrement())
+      roomId Int
+      startsAt DateTime
+      endsAt DateTime
+      @@exclude(room, range: [startsAt, endsAt])
+    }`
+  const day   = (n: number) => `2030-01-0${n}T00:00:00.000Z`
+  const taken = { roomId: 1, startsAt: day(1), endsAt: day(3) }
+
+  const bookings = async (error: (c: any) => void, over: Record<string, unknown> = {}) => {
+    const db = await createClient({ db: ':memory:', schema: BOOKED }) as any
+    await db.booking.create({ data: taken })
+    const svc = buildService({
+      name: 'bookings', model: 'Booking', transactional: ['create'], hooks: { error: { create: [error] } }, ...over,
+    } as never)
+    const call = ctx(db, { service: 'bookings', data: { roomId: 1, startsAt: day(2), endsAt: day(4) } })
+    return { db, svc, call }
+  }
+
+  test('the hook runs once, and its rewrite is what the caller is told', async () => {
+    const seen: string[] = []
+    const { db, svc, call } = await bookings(c => {
+      seen.push(c.error.message)
+      c.error = new Conflict('Those dates are taken.')
+    })
+
+    await expect(callService(svc, call)).rejects.toThrow('Those dates are taken.')
+    expect(seen).toEqual([expect.stringMatching(/Booking 2 overlaps Booking 1/)])
+    expect(await db.asSystem().booking.count()).toBe(1)
+  })
+
+  test('it reads the request\'s own client and no result: the row it answered is gone', async () => {
+    let inside: unknown, result: unknown = 'unread'
+    const { svc, call } = await bookings(c => { inside = ($.db as any).$inTransaction; result = c.result })
+    await expect(callService(svc, call)).rejects.toThrow(/overlaps/)
+    expect(inside).toBe(false)
+    expect(result).toBeNull()
+  })
+
+  test('a hook that recovers answers for the call, and the rolled-back write runs no effect', async () => {
+    const effects: string[] = []
+    const { db, svc, call } = await bookings(() => {}, {
+      hooks: {
+        after: { create: [(c: ServiceContext) => c.afterCommit(() => { effects.push('mailed') })] },
+        error: { create: [(c: any) => { c.error = null; c.result = { waitlisted: true } }] },
+      },
+    })
+    await callService(svc, call)
+    expect(call.result as unknown).toEqual({ waitlisted: true })
+    expect(effects).toEqual([])
+    expect(await db.asSystem().booking.count()).toBe(1)
+  })
+
+  test('a bulk write rolled back for its failed rows reaches them too', async () => {
+    const seen: number[] = []
+    const { db, svc, call } = await bookings(c => { seen.push(c.error.status) }, { allowBulk: true })
+    call.data = [{ roomId: 2, startsAt: day(1), endsAt: day(2) }, { roomId: 3, startsAt: 'never', endsAt: day(2) }] as never
+    await expect(callService(svc, call)).rejects.toMatchObject({ status: 422 })
+    expect(seen).toEqual([422])
+    expect(await db.asSystem().booking.count()).toBe(1)
+  })
+
+  test('a nested call that was refused and recovered announces no row when its caller commits', async () => {
+    const { db, svc } = await bookings(() => {}, {
+      allowBulk: true,
+      hooks: { error: { create: [(c: any) => { c.error = null; c.result = { waitlisted: true } }] } },
+    })
+    const heard: string[] = []
+    const events = { emit: (name: string) => { heard.push(name) } }
+    const outer = buildService({
+      name: 'trips',
+      transactional: true,
+      async create() {
+        await callService(svc, ctx($.db, { service: 'bookings', data: [
+          { roomId: 2, startsAt: day(1), endsAt: day(2) }, { roomId: 3, startsAt: 'never', endsAt: day(2) },
+        ] }), undefined, events as never)
+        return { id: 9 }
+      },
+      async find() { return [] },
+    } as never)
+
+    await callService(outer, ctx(db, { service: 'trips' }), undefined, events as never)
+    expect(heard).toEqual(['trips:created'])
+    expect(await db.asSystem().booking.count()).toBe(1)
+  })
+
+  test('a throw the pipeline already handed to the error hooks is not handed over twice', async () => {
+    const seen: string[] = []
+    const { svc, call } = await bookings(() => {}, {
+      hooks: {
+        after: { create: [function boom() { throw new Error('late') }] },
+        error: { create: [(c: any) => { seen.push(c.error.message) }] },
+      },
+    })
+    await expect(callService(svc, call)).rejects.toThrow(/late/)
+    expect(seen).toEqual(['late'])
   })
 })

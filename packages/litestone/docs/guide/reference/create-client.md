@@ -25,7 +25,7 @@ if (await db.note.count() !== 1) throw new Error('expected one note')
 - `access` sets each database to `'readwrite'`, `'readonly'` or `false`, and `readOnly` is the shorthand for all
 - `placeModels` puts a named model in a named database for this client only
 - `busyTimeout` is the milliseconds to wait for another process's write lock
-- `encryptionKey` is the 64-character hex key for `@encrypted` and `@secret`, and `previousEncryptionKeys` are keys it may still read with
+- `encryptionKey` is the 64-character hex key for `@encrypted`, `@secret` and `@hashed`, and `previousEncryptionKeys` are keys it may still read with
 - `plugins` takes `GatePlugin`, `FileStorage` and custom plugins
 - `claims` declares the principal's per-request claim names beyond the `@@auth` columns
 - `untrusted` builds schema text the app did not write, refusing anything that could name a file

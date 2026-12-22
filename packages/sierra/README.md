@@ -581,7 +581,7 @@ verbs, the reads it is asked for, and its default form. Four of those are worth 
 ```js fragment
 export const leads = createResource('leads', {
   detailQuery:  { directives: { populate: ['company'] } },   // what get(id) asks for
-  optionsQuery: { directives: { orderBy: 'name', limit: 500 } },  // what a picker asks for
+  optionsQuery: { directives: { orderBy: 'name', limit: 100 } },  // what a picker asks for; past the service's paginate.max (default 100) is a 400
   tetheredQuery: { directives: { orderBy: '-createdAt' } },      // what tethered() starts on
 })
 
@@ -934,6 +934,10 @@ junction: {
 The guard awaits the boot restore and then checks credential *presence*, not validity —
 validity is the server's job. A trailing `*` is a **segment boundary**: `'/blog/*'` covers
 `/blog/` and everything under it and does not cover `/blogadmin`.
+
+`returnPath: true` saves the page the guard turned away, and the page that signs somebody in
+goes back to it: `goto(router.consumeReturnPath() ?? '/')`, with `router` from
+`@frontierjs/sierra/router`. The auth pages `fli new` writes do this. Reading the path clears it.
 
 **`cookieAuth` must match the server.** `auth(auth, { cookieAuth: true })` on
 the API has a twin here, because the browser cannot see the server's source and there is

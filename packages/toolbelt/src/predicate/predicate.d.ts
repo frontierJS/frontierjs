@@ -4,7 +4,8 @@ export function shiftInstant(iso?: any, { sign, value, unit }?: {
     value: any;
     unit: any;
 }): string;
-export function compare(L?: any, op?: any, R?: any, affL?: any, affR?: any): boolean;
+/** `collation` is the pair's — `nocase`, `rtrim`, or anything else for BINARY — and applies to text against text only. */
+export function compare(L?: any, op?: any, R?: any, affL?: any, affR?: any, collation?: any): boolean;
 /**
  * Evaluate a parsed policy expression against one record.
  *
@@ -18,7 +19,11 @@ export function compare(L?: any, op?: any, R?: any, affL?: any, affR?: any): boo
  *                   auth().id` on a `belongsTo` names the relation and reads the
  *                   column. Identity is the right answer where there is no map.
  *   `affinityOf`    (node) → 'NUMERIC' | 'TEXT' | 'BLOB' | null
- *   `resolvePath`   (node) → value, for a one-hop read. Default null.
+ *   `collationOf`   (left, right) → the collation the pair compares under,
+ *                   `nocase` | `rtrim` | null; `right` is null for an `in`,
+ *                   which compares under its left operand's. Which side wins
+ *                   is SQLite's rule, so the host that compiles the SQL answers.
+ *   `resolvePath`  (node) → value, for a one-hop read. Default null.
  *   `resolveCheck`  (node) → boolean, for `check(field)`. Default true.
  *   `resolveSome`   (node) → boolean, for `rel.some(…)`, and for `rel.every(…)`
  *                   and `rel.none(…)`, which carry `node.quantifier`. Default null.

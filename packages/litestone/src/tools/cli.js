@@ -28,7 +28,7 @@ import { create, apply, migrationStatus, verify,
          baseline, accept, historyGap, driftAgainstLive,
          unacceptedLoss, unresolvedBlocks, renameCandidates } from '../core/migrations.js'
 import { parseRenameFlag, readOperations, askRenames, resolveOperations,
-         checkAgainstHistory, renameStatements, carryStatements, describeOperation } from '../core/operations.js'
+         checkAgainstHistory, renameStatements, carryStatements, describeOperation, trailOperations } from '../core/operations.js'
 import { backupSqliteTo, writeBackupStamp }            from '../core/backup.js'
 import { schemaAnchor, noteMintedDirectory }          from '../core/db-path.js'
 import { resolveTenancy, placedTrails, isUrl }         from '../core/tenancy.js'
@@ -693,8 +693,9 @@ async function cmdDryRun(label, cfg) {
         : buildPristine(pristineDb, parseResult)
       pristineDb.close()
 
-      const { live, ops } = liveAfterOperations(rawDb, parseResult, name, cfg, given)
-      const diffResult    = diffSchemas(pristine, live, parseResult, name, { pluralize: cfg.pluralize })
+      const { live, ops: stated } = liveAfterOperations(rawDb, parseResult, name, cfg, given)
+      const diffResult = diffSchemas(pristine, live, parseResult, name, { pluralize: cfg.pluralize })
+      const ops        = [...stated, ...trailOperations(diffResult, parseResult, name, { pluralize: cfg.pluralize, ops: stated })]
 
       if (!diffResult.hasChanges && !ops.length) {
         console.log(`  ${green('✓')}  ${multi ? name + ': ' : ''}schema is in sync — no migration needed`)
@@ -3331,13 +3332,13 @@ async function cmdDoctor() {
           for (const w of result.warnings ?? [])
             warn('SCHEMA', 'Schema warning', w)
 
-          // Check for @encrypted without key hint
-          const hasEncrypted = result.schema.models.some(m =>
-            m.fields.some(f => f.attributes.find(a => a.kind === 'encrypted'))
+          // Check for @encrypted / @hashed without key hint — createClient refuses either
+          const needsKey = result.schema.models.some(m =>
+            m.fields.some(f => f.attributes.find(a => a.kind === 'encrypted' || a.kind === 'hashed'))
           )
-          if (hasEncrypted && !process.env.LITESTONE_KEY && !process.env.ENCRYPTION_KEY) {
-            warn('ENCRYPT', '@encrypted fields detected', 'Set encryptionKey: process.env.ENCRYPTION_KEY in createClient()')
-          } else if (hasEncrypted) {
+          if (needsKey && !process.env.LITESTONE_KEY && !process.env.ENCRYPTION_KEY) {
+            warn('ENCRYPT', '@encrypted or @hashed fields detected', 'Set encryptionKey: process.env.ENCRYPTION_KEY in createClient()')
+          } else if (needsKey) {
             pass('ENCRYPT', 'Encryption key env var present')
           }
 

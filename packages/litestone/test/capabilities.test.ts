@@ -1154,12 +1154,22 @@ describe('a @system column the application names is not the caller\'s edit', () 
     await db.$close()
   })
 
-  it('a stamp alone is still an update the caller must be granted', async () => {
-    // The caller edited nothing the grid covers, so no finer grant stands in.
+  it('a stamp alone is charged to no grant', async () => {
+    // FJS-3123, FJS-D1263. A commitment's fire runs as the app principal, which
+    // holds no grants, and a hook that stamps the move writes exactly this.
     const db: any = await open()
     const { id } = await db.asSystem().doc.create({ data: {} })
-    await expect(as(db, 'Doc.ask').doc.update({
-      where: { id }, data: { respondedAt: at }, system: ['respondedAt'] })).rejects.toThrow(/Doc\.update/)
+    const row = await as(db).doc.update({
+      where: { id }, data: { respondedAt: at }, system: ['respondedAt'] })
+    expect(row.respondedAt).toBeTruthy()
+    await db.$close()
+  })
+
+  it('naming a column in system: without writing it does not excuse a bare touch', async () => {
+    const db: any = await open()
+    const { id } = await db.asSystem().doc.create({ data: {} })
+    await expect(as(db).doc.update({ where: { id }, data: {}, system: ['respondedAt'] }))
+      .rejects.toThrow(/Doc\.update/)
     await db.$close()
   })
 

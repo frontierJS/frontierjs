@@ -33,7 +33,7 @@ if (annSees.length !== 1 || bobSees.length !== 0 || system.length !== 1) throw n
 
 - Schema source: `path`, `schema` (inline text) or `parsed` (from `parseFile`)
 - `db` sets the database file; `:memory:` is a throwaway
-- `encryptionKey` for `@encrypted` fields
+- `encryptionKey` for `@encrypted` and `@hashed` fields
 - `computed` supplies the functions behind `@computed` fields
 - `plugins`, `hooks`, `onEvent` and `onQuery` hook into the client
 - `filters` applies a default `where` to every read of a model

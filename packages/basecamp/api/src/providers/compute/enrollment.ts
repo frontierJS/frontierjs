@@ -369,24 +369,28 @@ timeout 1800 bash -c 'while [ "$(systemctl show -P ActiveState apt-daily-upgrade
 # sshd takes the first value it reads and the drop-ins are read in name order,
 # so 10- wins over the 50-cloud-init.conf that turns passwords back on. A box
 # no key can reach keeps its password rather than locking its owner out, and
-# its posture says so.
+# its posture says so. This sshd says which key types it takes, since it skips
+# a line of any other type without a word (ssh-mldsa44-ed25519 before 10.6,
+# ssh-dss since 7.0), and ssh-keygen reads types sshd leaves off. An RSA key is
+# listed there by its signatures and in authorized_keys as ssh-rsa.
 # posture: ssh.password-off
 # posture: ssh.root-key-only
-if { cat /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys 2>/dev/null || true; } | grep -q '^[^#[:space:]]'; then
-  cat > /etc/ssh/sshd_config.d/10-basecamp.conf <<'SSHEOF'
+# Where ssh is socket-activated, a security pass that upgraded openssh leaves
+# ssh.service stopped until the next login, and its /run/sshd with it, so
+# sshd -t and sshd -T refuse a config that is fine.
+install -d -m 0755 /run/sshd
+SSH_KEY_TYPES=$(sshd -T 2>/dev/null | awk '$1 ~ /^pubkeyaccepted(algorithms|keytypes)$/ { gsub(/rsa-sha2-(256|512)/, "ssh-rsa", $2); gsub(/,/, "|", $2); print $2 }') || true
+if [ -n "$SSH_KEY_TYPES" ] && grep -qsE "^[[:space:]]*([^#[:space:]].*[[:space:]])?($SSH_KEY_TYPES)[[:space:]]+AAAA" /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; then
+  cat >/etc/ssh/sshd_config.d/10-basecamp.conf <<'SSHEOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
 MaxAuthTries 3
 SSHEOF
-  # Where ssh is socket-activated, a security pass that upgraded openssh leaves
-  # ssh.service stopped until the next login, and its /run/sshd with it, so
-  # sshd -t and sshd -T refuse a config that is fine.
-  install -d -m 0755 /run/sshd
   sshd -t
   systemctl try-reload-or-restart ssh.service
 else
-  echo "no authorized ssh key on this machine: password login is left on" >&2
+  echo "no authorized ssh key this machine's sshd accepts: password login is left on" >&2
 fi
 
 # Inbound is dropped unless it is ssh, the web, or the Outpost's two ports. Its

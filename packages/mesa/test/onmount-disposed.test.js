@@ -10,7 +10,7 @@
 // goes through `pop_component`, a component handed to `mount()` through
 // `makeComponent` — and each needed the check.
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { compileSource } from '../src/compiler.js'
 import * as runtime from '../src/runtime.js'
 
@@ -90,6 +90,90 @@ describe('onMount for a component destroyed before it mounted', () => {
 <script>
   export let log, destroy
   $.onMount(() => { destroy(); return () => log.push('cleanup') })
+</script>
+<p>x</p>`)
+    let inst
+    inst = runtime.mount(anchor(), Comp, { props: { log, destroy: () => inst.destroy() } })
+    await tick()
+    expect(log).toEqual(['cleanup'])
+  })
+})
+
+// The lifecycle guide's first example registers its teardown from inside the
+// mount callback, which ran with no owner: the teardown was dropped with a
+// warning and the observer it opened outlived the component (`FJS-4697`).
+describe('a mount callback is owned by its component', () => {
+  let warn
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => warn.mockRestore())
+
+  const nested = () => compileComp(`
+<script>
+  export let log
+  $.onMount(() => { log.push('mount'); $.onDestroy(() => log.push('cleanup')) })
+</script>
+<p>child</p>`, {}, '/Nested.mesa')
+
+  it('runs a $.onDestroy registered inside $.onMount', async () => {
+    const inst = runtime.mount(anchor(), await nested(), { props: { log } })
+    await tick()
+    expect(log).toEqual(['mount'])
+    inst.destroy()
+    expect(log).toEqual(['mount', 'cleanup'])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('runs it for a child whose {#if} closes, and not before', async () => {
+    const Nested = await nested()
+    const Parent = await compileComp(`
+<script>
+  import Nested from './Nested.mesa'
+  export let api, log
+  let show = true
+  api.close = () => show = false
+</script>
+{#if show}<Nested {log} />{/if}`, { Nested })
+    const api = {}
+    runtime.mount(anchor(), Parent, { props: { api, log } })
+    await tick()
+    expect(log).toEqual(['mount'])
+    api.close()
+    await tick()
+    expect(log).toEqual(['mount', 'cleanup'])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('runs it through makeComponent, which mounts by its own path', async () => {
+    const make = runtime.makeComponent(() => {
+      runtime.onMount(() => { runtime.onDestroy(() => log.push('cleanup')) })
+      return document.createElement('p')
+    })
+    const inst = make()
+    await tick()
+    inst.destroy()
+    expect(log).toEqual(['cleanup'])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('disposes an effect the callback created', async () => {
+    const [get, set] = runtime.createSignal(0)
+    const make = runtime.makeComponent(() => {
+      runtime.onMount(() => { runtime.createEffect(() => { log.push(get()) }) })
+      return document.createElement('p')
+    })
+    const inst = make()
+    await tick()
+    inst.destroy()
+    set(1)
+    await tick()
+    expect(log).toEqual([0])
+  })
+
+  it('runs what the callback registered after destroying its own component', async () => {
+    const Comp = await compileComp(`
+<script>
+  export let log, destroy
+  $.onMount(() => { destroy(); $.onDestroy(() => log.push('cleanup')) })
 </script>
 <p>x</p>`)
     let inst

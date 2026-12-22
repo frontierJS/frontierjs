@@ -54,9 +54,11 @@ export function defineHarbor(config = {}) {
 
   // --- SYNCHRONOUS: onConnect listener ---
   // Boot context is shared between SYNC listener and ASYNC boot via closure.
-  // The listener references state that boot() populates; before boot completes,
-  // the router uses fallback behavior (queue or no-op as appropriate).
-  let bootContext = null
+  // Opening a popup is what wakes a stopped worker, so its first messages arrive
+  // before boot() has built anything; they wait on this promise.
+  let resolveContext, rejectContext
+  const bootContext = new Promise((resolve, reject) => { resolveContext = resolve; rejectContext = reject })
+  bootContext.catch(() => {}) // boot() reports the failure; a worker with no page waiting has nobody to refuse
 
   if (isExtensionContext) {
     const runtime = globalThis.chrome?.runtime ?? globalThis.browser?.runtime
@@ -116,7 +118,7 @@ export function defineHarbor(config = {}) {
     }
 
     // 7. Listen for Junction reconnect events to re-broadcast session.
-    safeOn(adapter, 'reconnect', () => {
+    safeOn(adapter, 'reconnected', () => {
       console.log('[harbor] junction reconnected')
       pages.broadcast('session', buildSessionPayload(authFlow))
     })
@@ -126,7 +128,7 @@ export function defineHarbor(config = {}) {
 
     // 8. Set boot context — the message router can now use real components.
     const channelRegistry = makeChannelRegistry({ adapter })
-    bootContext = { storage, pages, adapter, schemaCache, authFlow, channelRegistry, islandsConfig }
+    resolveContext({ storage, pages, adapter, schemaCache, authFlow, channelRegistry, islandsConfig })
 
     // 9. Register islands. Idempotent across SW wakes (upsert-safe).
     if (Object.keys(islandsConfig).length > 0) {
@@ -150,9 +152,8 @@ export function defineHarbor(config = {}) {
     }
     if (typeof run === 'function') await run(runCtx)
 
-    // After run() completes, deliver session (and schema) to any ports that
-    // connected during boot. Their `init` requests, if sent before boot
-    // finished, were no-op'd; this catches them up.
+    // A page's calls are answered from step 8 on, before run() has finished, so
+    // one refused for something run() sets (a token) hears here that it can ask again.
     pages.broadcast('session', buildSessionPayload(authFlow))
     if (schemaCache.current) {
       pages.broadcast('schema', schemaCache.current)
@@ -165,6 +166,7 @@ export function defineHarbor(config = {}) {
   if (isExtensionContext) {
     bootPromise = Promise.resolve().then(boot).catch((e) => {
       console.error('[harbor] boot failed:', e)
+      rejectContext(new Error(`Harbor failed to boot: ${e.message}`))
       throw e
     })
   }
@@ -228,19 +230,28 @@ export function handleConnect(port, registry, getBootContext = () => null, lifec
     }
   }
 
+  let closed = false
   port.onDisconnect.addListener(async () => {
     console.log('[harbor] port disconnected:', port.name)
+    closed = true
     registry.remove(port, parsed)
     // Cleanup channel subscriptions for this port.
-    const ctx = getBootContext()
-    if (ctx?.channelRegistry) {
-      try { await ctx.channelRegistry.unsubscribeAllForPort(port) }
-      catch (e) { console.warn('[harbor] channel cleanup on disconnect threw:', e.message) }
-    }
+    try {
+      const ctx = await getBootContext()
+      await ctx?.channelRegistry?.unsubscribeAllForPort(port)
+    } catch (e) { console.warn('[harbor] channel cleanup on disconnect threw:', e.message) }
   })
 
+  const route = async (msg) => {
+    const ctx = await getBootContext()
+    // The port's cleanup has already run, so a subscription made now would
+    // never be released. A call still goes: the person asked for it.
+    if (closed && msg?.type === 'channel:subscribe') return
+    await routeMessage(port, parsed, msg, ctx)
+  }
+
   port.onMessage.addListener((msg) => {
-    routeMessage(port, parsed, msg, getBootContext()).catch((e) => {
+    route(msg).catch((e) => {
       console.error('[harbor] message routing error:', e)
       if (msg?.payload?._requestId) {
         try {
@@ -261,19 +272,6 @@ export function handleConnect(port, registry, getBootContext = () => null, lifec
 
 async function routeMessage(port, parsed, msg, ctx) {
   if (!msg || typeof msg !== 'object' || !msg.type) return
-
-  // If boot hasn't finished, defer messages that need the boot context.
-  // Phase 2 simplification: just respond with not-ready error for service:call.
-  // Phase 3+ will add a queue.
-  if (!ctx) {
-    if (msg.payload?._requestId) {
-      port.postMessage({
-        type: `response:${msg.payload._requestId}`,
-        payload: { _error: 'Harbor still booting; retry shortly' },
-      })
-    }
-    return
-  }
 
   switch (msg.type) {
     case 'init':

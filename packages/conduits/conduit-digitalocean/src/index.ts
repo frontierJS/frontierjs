@@ -174,11 +174,14 @@ export async function addTags(send: Send, providerServerId: string, tags: string
 /** `type base64`, without the comment: one key under two comments is one key. */
 const keyBody = (publicKey: string) => publicKey.trim().split(/\s+/).slice(0, 2).join(' ')
 
-/** The fingerprint of the account key with this body, adding it where none has it. */
+/** The fingerprint of the account key with this body, adding it where none has
+ *  it. A DSA key is refused before the account is read: DO refuses a new one
+ *  and still lists old ones, so a match would be a box its owner cannot open. */
 export async function sshKey(send: Send, key: { name: string; publicKey: string }): Promise<string> {
+  const want = keyBody(key.publicKey)
+  if (want.startsWith('ssh-dss ')) throw new DigitalOceanError({ kind: 'refused', message: 'an ssh-dss (DSA) key opens no current machine: OpenSSH has it off since 7.0 and gone in 10.0. Make one with ssh-keygen -t ed25519', retryable: false })
   const listed = await send<Row>({ method: 'GET', path: `/v2/account/keys?per_page=${PER_PAGE}` })
   if (listed.error) fail(listed as never)
-  const want = keyBody(key.publicKey)
   const have = rows(listed.data, 'ssh_keys').find(k => keyBody(str(k.public_key)) === want)
   if (have) return str(have.fingerprint)
   const made = await send<Row>({ method: 'POST', path: '/v2/account/keys', body: { name: key.name, public_key: key.publicKey.trim() } })

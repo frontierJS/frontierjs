@@ -691,10 +691,16 @@ rather than guessed at, including:
 - `divide: 0`, which SQLite answers as `NULL` with no error
 - two operators on one column, or an operator mixed with anything else
 - an enum array pushed a member the enum does not declare
-- **a column carrying `@lt` `@lte` `@gt` `@gte` `@maxItems` `@uniqueItems`** —
-  the new value is computed inside SQLite where no validator can see it, and a
-  validator that quietly stops applying is worse than one that says it cannot.
-  Read the row, change it and write it back; that path validates.
+- **an array carrying `@maxItems` or `@uniqueItems`** — the new value is computed
+  inside SQLite where no validator can see it, and a validator that quietly
+  stops applying is worse than one that says it cannot. State a count as
+  `@check("json_array_length(tags) <= 5")`, which SQLite holds; a list that must
+  stay unique is written whole.
+
+A numeric column carrying `@lt` `@lte` `@gt` `@gte` takes an operator: each bound
+is a CHECK in the table, so a result past it is refused with the validator's own
+message. An `@@external` table has no CHECK from litestone, so there the operator
+is refused.
 
 #### `$merge` — changing one key of a document
 

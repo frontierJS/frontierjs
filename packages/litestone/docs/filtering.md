@@ -221,6 +221,10 @@ for (const where of wheres) await db.post.findMany({ where })
 column they compare its one value, on an array column its several. That is what
 makes the bare-array shorthand below exactly `in`, in both places.
 
+An empty list is a condition, not a missing one. `in: []` and `hasSome: []` match
+no row; `notIn: []`, `hasNone: []` and `hasEvery: []` match every row, so
+`NOT: { id: { notIn: [] } }` matches none.
+
 ### A bare array
 
 The shorthand means the same thing on both kinds of column — **the column's
@@ -445,6 +449,7 @@ the model's ACCESSOR (`post`, `user` — singular):
 const db = await createClient({
   path:    './schema.lite',
   db:      ':memory:',
+  encryptionKey: 'a'.repeat(64),   // this schema has @hashed and @encrypted fields
   filters: {
     post: { published: true },
     user: (ctx) => ({ accountId: ctx.auth?.accountId }),

@@ -37,9 +37,9 @@ export interface FieldDef {
   required?:   boolean
   default?:    unknown
   nullable?:   boolean
-  trim?:       boolean         // string: trim whitespace
-  lowercase?:  boolean         // string: to lower
-  uppercase?:  boolean         // string: to upper
+  trim?:       boolean         // any text type: trim whitespace
+  lowercase?:  boolean         // any text type: to lower
+  uppercase?:  boolean         // any text type: to upper
   /**
    * Litestone's `@trim`/`@lower`/`@upper`/`@slug` in declaration order, from
    * `x-transforms`. They run BEFORE the checks below, the order the Data
@@ -380,8 +380,15 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
 
   // Declared transforms come before every check below, whatever the type: an
   // `@email @trim` column is typed 'email', and checking the raw value refuses
-  // the padded address its own transform would have cleaned (FJS-4680).
-  if (def.transforms && typeof v === 'string') v = transform(def.transforms, v) as string
+  // the padded address its own transform would have cleaned (FJS-4680). Nothing
+  // undeclared is applied: a value cleaned here and not at the Data boundary is
+  // stored one way through a service and another through `db` (FJS-4684).
+  if (typeof v === 'string') {
+    if (def.transforms) v = transform(def.transforms, v) as string
+    if (def.trim)       v = (v as string).trim()
+    if (def.lowercase)  v = (v as string).toLowerCase()
+    if (def.uppercase)  v = (v as string).toUpperCase()
+  }
 
   switch (def.type) {
 
@@ -390,9 +397,6 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
         errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a string`) })
         break
       }
-      if (def.trim)      v = (v as string).trim()
-      if (def.lowercase) v = (v as string).toLowerCase()
-      if (def.uppercase) v = (v as string).toUpperCase()
 
       if (def.minLength !== undefined && (v as string).length < def.minLength)
         errors.push({ path: [field], message: _say(def, 'minLength', `${_label(field, def)} must be at least ${def.minLength} character${def.minLength === 1 ? '' : 's'}`) })
@@ -411,8 +415,6 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
     case 'email': {
       if (typeof v !== 'string' || !EMAIL_RE.test(v as string))
         errors.push({ path: [field], message: _say(def, 'format', `${_label(field, def)} must be a valid email address`) })
-      else
-        v = (v as string).toLowerCase().trim()
       break
     }
 

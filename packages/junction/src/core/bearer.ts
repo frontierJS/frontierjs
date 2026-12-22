@@ -301,12 +301,20 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
       `Mint inside a service method, or pass the key as a string.`)
     return opts.key(ctx)
   }
-  const systemTable = (db: unknown) => {
+  // `$setAuth(null)` first: `$setAuth(u).asSystem()` keeps `u` (`FJS-519`),
+  // and under row tenancy `u`'s tenant claim still filters the lookup — so a
+  // signed-in member of account B holding account A's link read no grant at
+  // all, where the same token signed out did. Who ELSE the holder is must not
+  // decide whether the grant is found (`FJS-2091`).
+  // `in` before the read: a system client carries no `$setAuth`, and a
+  // Litestone client throws on a name it does not carry.
+  const systemClient = (db: unknown) => {
     const client = db as LitestoneClient | undefined
-    const bare = typeof client?.$setAuth === 'function' ? client.$setAuth(null) : client
-    const sys  = typeof bare?.asSystem === 'function' ? bare.asSystem() : bare
-    return sys?.[opts.model] as Record<string, (a: Record<string, unknown>) => Promise<unknown>> | undefined
+    const bare = client && '$setAuth' in client && typeof client.$setAuth === 'function' ? client.$setAuth(null) : client
+    return typeof bare?.asSystem === 'function' ? bare.asSystem() : bare
   }
+  const systemTable = (db: unknown) =>
+    systemClient(db)?.[opts.model] as Record<string, (a: Record<string, unknown>) => Promise<unknown>> | undefined
 
   const resolver = async function bearerClaim(ctx: ServiceContext, user: ServiceContext['user'] | null): Promise<PrincipalClaims> {
     // A token this request does not carry is not a refusal to report: most
@@ -328,13 +336,7 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
     )
 
     const db  = callDb(ctx) as LitestoneClient | undefined
-    // `$setAuth(null)` first: `$setAuth(u).asSystem()` keeps `u` (`FJS-519`),
-    // and under row tenancy `u`'s tenant claim still filters the lookup — so a
-    // signed-in member of account B holding account A's link read no grant at
-    // all, where the same token signed out did. Who ELSE the holder is must not
-    // decide whether the grant is found (`FJS-2091`).
-    const bare = typeof db?.$setAuth === 'function' ? db.$setAuth(null) : db
-    const sys  = typeof bare?.asSystem === 'function' ? bare.asSystem() : bare
+    const sys = systemClient(db)
 
     // asSystem(), for `membershipClaim`'s reason one step further: a grant is
     // what DECIDES this caller's access, and the caller holding it has no

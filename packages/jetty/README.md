@@ -201,6 +201,20 @@ HTTP can carry (a file upload, a filtered bulk write, a findFirst) is refused by
 name. Sign-in is `signIn(email, password)` / `completeSignIn(code)` / `signOut()` from the same import,
 because Harbor holds the token.
 
+`harborApp()` answers `{ client, registry, user }`, the handle a Resource takes. A
+service with no Resource over it is reached through its client:
+
+```js fragment
+const garden = harborApp().client.service('garden')
+const { plant } = await garden.invoke('current')
+garden.on('water', reload)
+```
+
+Opening a popup may be what wakes the worker. A call or a subscription made while
+Harbor is still booting waits for it, so a page asks once and needs no retry; a boot
+that fails refuses the call with the reason. A call made at module top, before
+the page mounts, is refused, because the page has no port yet.
+
 ### What an `app` is
 
 A function `app` is **always** a compiled Mesa component, and Mesa mounts it with

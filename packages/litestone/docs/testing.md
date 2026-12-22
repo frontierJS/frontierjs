@@ -372,6 +372,9 @@ a deny and never the reverse — an `allow` where the schema said `deny` is the 
 letting something through and no policy explains it. Skipping both directions
 stops a lowered gate on a policied model being graded at all.
 
+**A `@@require` is lifted for the ladder.** It grades the row and not the caller,
+so the fixture does not have to meet it and a clean ladder says nothing about it.
+
 ### verifyFieldProtection
 
 ```js

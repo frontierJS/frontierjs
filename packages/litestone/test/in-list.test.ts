@@ -198,3 +198,117 @@ describe('a null member is the IS NULL test', () => {
     })
   }
 })
+
+// An operator over an empty list that excludes nothing is TRUE, not absent. As
+// the only clause it reads the same either way; dropped from an OR it took its
+// branch with it, and dropped from a NOT it left the query with no WHERE, so
+// `deleteMany` reached every row (`FJS-4813`).
+describe('an empty list that excludes nothing is true wherever it sits', () => {
+  const ROWS = [
+    { n: 1, body: 'a',  tags: ['x'] },
+    { n: 2, body: 'b',  tags: [] },
+    { n: 3, body: null, tags: ['y'] },
+  ]
+  const ids = (rows: any[]) => rows.map((r: any) => r.n).sort().join()
+
+  async function stores() {
+    const dir = mkdtempSync(join(tmpdir(), 'lite-empty-list-'))
+    const db: any = await createClient({ schema: `
+      database main { path ":memory:" }
+      database logs { path "${join(dir, 'logs')}"  driver jsonl }
+      type Box { body String? }
+      model Note { n Int @id  body String?  tags String[]  box Json @type(Box) }
+      model Line { n Int  body String?  @@db(logs) }
+    ` })
+    const sys = db.asSystem()
+    await sys.note.createMany({ data: ROWS.map(r => ({ ...r, box: { body: r.body } })) })
+    for (const { n, body } of ROWS) await sys.line.create({ data: { n, body } })
+    return { sys, close: () => { db.$close(); rmSync(dir, { recursive: true, force: true }) } }
+  }
+
+  const wheres = (leaf: unknown) => ({
+    alone:  leaf,
+    or:     { OR: [leaf, { n: 1 }] },
+    // A scalar beside the OR is written into each branch, by its own code path.
+    beside: { n: 2, OR: [leaf, { n: 1 }] },
+    not:    { NOT: leaf },
+  })
+  const WANT = { alone: '1,2,3', or: '1,2,3', beside: '2', not: '' }
+
+  const LEAVES: [string, unknown][] = [
+    ['notIn on a column',        { body: { notIn: [] } }],
+    ['not on a column',          { body: { not: [] } }],
+    ['notIn on a typed path',    { box: { body: { notIn: [] } } }],
+    ['not on a typed path',      { box: { body: { not: [] } } }],
+    ['notIn on an array',        { tags: { notIn: [] } }],
+    ['hasEvery on an array',     { tags: { hasEvery: [] } }],
+    ['hasNone on an array',      { tags: { hasNone: [] } }],
+  ]
+  for (const [name, leaf] of LEAVES) {
+    test(name, async () => {
+      const { sys, close } = await stores()
+      const got: Record<string, string> = {}
+      for (const [at, where] of Object.entries(wheres(leaf))) got[at] = ids(await sys.note.findMany({ where }))
+      expect(got).toEqual(WANT)
+      close()
+    })
+  }
+
+  test('a jsonl file and the live-list matcher answer the same', async () => {
+    const { sys, close } = await stores()
+    for (const op of ['notIn', 'not']) {
+      const jsonl: Record<string, string> = {}
+      const live:  Record<string, string> = {}
+      for (const [at, where] of Object.entries(wheres({ body: { [op]: [] } }))) {
+        jsonl[at] = ids(await sys.line.findMany({ where }))
+        // The matcher reads a filter as it travels, where a combinator is `$or`.
+        const wire = Object.fromEntries(Object.entries(where as any).map(([k, v]) => [k === 'OR' ? '$or' : k === 'NOT' ? '$not' : k, v]))
+        live[at]  = ids(ROWS.filter(r => matchesQuery({}, r, wire)))
+      }
+      expect({ op, jsonl, live }).toEqual({ op, jsonl: WANT, live: WANT })
+    }
+    close()
+  })
+
+  test('deleteMany under NOT reaches no row', async () => {
+    const { sys, close } = await stores()
+    await sys.note.deleteMany({ where: { NOT: { body: { notIn: [] } } } })
+    expect(await sys.note.count()).toBe(3)
+    close()
+  })
+})
+
+// A String column turns a number operand to text before comparing, and the
+// live-list matcher compared it as JavaScript does: it dropped a row the server
+// returns and kept one it does not (`FJS-4811`). SQLite answers here, never a
+// hand-written list. `null` is the matcher asking the server, which cannot be
+// wrong but must stay rare, so the operands it may answer that for are named.
+describe('the live-list matcher agrees with SQLite on a number at a String column', () => {
+  const NAMES    = ['100', '100.0', '5', '-3', '0', '1', '2.5', '0.0001', '1e+21', 'Abc', '', ' 7', null]
+  const DECIDED  = [100, 5, -3, 0, 2.5, 0.1, 0.0001, 1e10, 2147483648, Number.MAX_SAFE_INTEGER, 123456789.125, true, false]
+  const DEFERRED = [2 ** 53, 1e21, 1.5e300, 1e-7, 0.00001, 1 / 3]
+  const FIELDS   = { name: { type: 'string' } }
+
+  test('every operator, both directions', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: 'model Row { id Int @id  name String? }' })
+    const sys = db.asSystem()
+    const rows = NAMES.map((name, i) => ({ id: i + 1, name }))
+    await sys.row.createMany({ data: rows })
+
+    const wheres = (v: unknown) => [
+      v, [v], { equals: v }, { not: v }, { not: [v] }, { in: [v, 'Abc'] }, { notIn: [v] },
+      { in: [v, 'q', 'w', 'e', 'r'] }, { gt: v }, { gte: v }, { lt: v }, { lte: v },
+    ]
+    const wrong: string[] = []
+    for (const v of [...DECIDED, ...DEFERRED]) for (const name of wheres(v)) {
+      const server = new Set((await sys.row.findMany({ where: { name } })).map((r: any) => r.id))
+      for (const r of rows) {
+        const live = matchesQuery(FIELDS, r, { name })
+        if (live === null ? DECIDED.includes(v) : live !== server.has(r.id))
+          wrong.push(`${JSON.stringify(name)} over ${JSON.stringify(r.name)}: server ${server.has(r.id)}, matcher ${live}`)
+      }
+    }
+    expect(wrong).toEqual([])
+    db.$close()
+  })
+})

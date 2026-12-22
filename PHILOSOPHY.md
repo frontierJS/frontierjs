@@ -171,6 +171,15 @@ seam, removable without surgery on the core. A battery that grows tendrils
 into the core has become the core, and must be admitted as such or cut
 back.
 
+The same holds below the app. A business app stands on services no
+framework writes: a disk that survives, mail that arrives, money that
+settles, a machine that answers, a person told when it stops. FrontierJS
+writes none of them and leaves none of them unnamed. Each need has one
+default Provider, one way it is wired and one way out, so the paved road
+runs all the way down. The app keeps its data and the choice; the Provider
+keeps the service. A need with no answer is a gap written down where it can
+be checked, never a silence a business finds in production.
+
 **Familiarity vs. precision.** Steal proven shapes from the ecosystem;
 reject their words when the words half-fit. When ecosystem muscle memory
 collides with a deliberate difference, fail the muscle memory *loudly and

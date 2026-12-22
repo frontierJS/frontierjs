@@ -1096,7 +1096,7 @@ model User {
   @@auth
 }
 
-model Credential   { id Int @id  userId Int  hash  String @hashed  @@gate(8) }   // the password hash, the API key HMAC
+model Credential   { id Int @id  userId Int  hash  String @guarded @@gate(8) }   // the bcrypt digest, read back to verify it
 model Session      { id Int @id  userId Int  token String @hashed  @@gate(8) }   // the bearer token
 model Verification { id Int @id  userId Int  token String @hashed  @@gate(8) }   // the reset token
 ```
@@ -1182,7 +1182,10 @@ and `.note`.
   spellings of a move agree, since `update({ data: { status: 'void' } })` and
   `transition(id, 'void')` are one move — they part company at one row state, the one
   the move was taking it to, where the first is a no-op and the second is a conflict
-  (`FJS-611`); and a bare update with no keys is an ordinary update. **CREATE keeps both**: `Model.create` is the grant for the row existing at
+  (`FJS-611`); and a bare update with no keys is an ordinary update. A column the call
+  names in `system: [...]` is charged to no grant, even when it is the whole payload
+  (`FJS-D1263`), so who may reach a service method that stamps one is that method's to
+  decide. **CREATE keeps both**: `Model.create` is the grant for the row existing at
   all, which is not what a column grant withholds.
 - **The gate still applies, ANDed.** A model that opts in usually wants its gate flat
   at the read floor, or a billing clerk at READER(2) is refused by the ladder before

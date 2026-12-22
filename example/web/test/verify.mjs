@@ -1326,11 +1326,11 @@ try {
       numbers: [...document.querySelectorAll('tbody tr[data-invoice]')].map(tr => tr.dataset.number),
     }))()`
 
-  t('invoicesList.defaultOrder', await evaluate(`
+  const startOrder = await evaluate(`
     await settled('tbody tr[data-invoice]');
-    const o = ${invoiceOrder};
-    return { url: o.url, sorted: o.sorted };
-  `))
+    return ${invoiceOrder};
+  `)
+  t('invoicesList.defaultOrder', { url: startOrder.url, sorted: startOrder.sorted })
 
   // The waits below REPORT rather than throw: a thrown wait halts the drive and
   // every assertion under it goes unrun, which reads as one failure (FJS-1082).
@@ -1348,11 +1348,16 @@ try {
     };
   `))
 
+  // The header follows the URL and the rows follow the answer, so on a slow
+  // load the header is back while the table still holds the Number order. The
+  // wait is on the rows, or a list that never reloaded passes.
   t('invoicesList.backRestores', await evaluate(`
+    const start    = ${JSON.stringify(startOrder.numbers)}.join();
+    const restored = () => ${invoiceOrder}.numbers.join() === start;
     history.back();
-    await waitFor(() => !location.search.includes('orderBy') && ${invoiceOrder}.sorted[0] === 'Issued At:descending', 4000).catch(() => null);
+    await waitFor(() => !location.search.includes('orderBy') && ${invoiceOrder}.sorted[0] === 'Issued At:descending' && restored(), 4000).catch(() => null);
     const o = ${invoiceOrder};
-    return { url: o.url, sorted: o.sorted };
+    return { url: o.url, sorted: o.sorted, restored: restored() };
   `))
 
   // The reader's chosen currency, which is the whole reason this app registers
@@ -1362,8 +1367,9 @@ try {
   // cents do not — because a cell that simply re-rendered would satisfy half of
   // it and a cell that changed nothing would satisfy the other.
   const wasUSD = await evaluate(`
-    const td = document.querySelector('tbody tr[data-invoice] td[data-col=total]');
-    return { cents: td.dataset.value, shown: td.textContent.trim() };
+    const tr = document.querySelector('tbody tr[data-invoice]');
+    const td = tr.querySelector('td[data-col=total]');
+    return { id: tr.dataset.invoice, cents: td.dataset.value, shown: td.textContent.trim() };
   `)
   await evaluate(`
     const p = JSON.parse(localStorage.getItem('shop_prefs') ?? '{}');
@@ -1372,8 +1378,7 @@ try {
   `)
   await goto('/invoices/')
   t('invoicesList.currency', await evaluate(`
-    await waitFor(() => document.querySelectorAll('tbody tr[data-invoice]').length);
-    const td = document.querySelector('tbody tr[data-invoice] td[data-col=total]');
+    const td = await waitFor(() => document.querySelector('tbody tr[data-invoice="${wasUSD.id}"] td[data-col=total]'));
     return {
       sameCents: td.dataset.value === ${JSON.stringify(wasUSD.cents)},
       moved:     td.textContent.trim() !== ${JSON.stringify(wasUSD.shown)},
@@ -1673,7 +1678,7 @@ const expected = {
   // the default is the resource file's.
   'invoicesList.defaultOrder':  { url: '', sorted: ['Issued At:descending'] },
   'invoicesList.sortNavigates': { navigated: true, sorted: ['Number:ascending'], ascending: true, moved: true },
-  'invoicesList.backRestores':  { url: '', sorted: ['Issued At:descending'] },
+  'invoicesList.backRestores':  { url: '', sorted: ['Issued At:descending'], restored: true },
 
   'a11y':                    [],
   'signOut.ledgerGoes':      true,

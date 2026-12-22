@@ -205,7 +205,7 @@ console.log('\nthe two flags that belong to the CLI')
   check('an undeclared model is a 404 that names what IS exportable',
         await (async () => {
           const res = await take('/exports/Product', staffToken)
-          return [res.status, (await res.json()).datasets]
+          return [res.status, (await res.json()).data?.datasets]
         })(),
         [404, ['Order', 'revenueByStatus']])
 }

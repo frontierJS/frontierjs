@@ -25,7 +25,9 @@ export function parseChecks(sql?: any): any[];
 /**
  * `{ column: places }` for every `@scale(n)` CHECK in a CREATE TABLE, read off
  * the constraint's NAME (`ddl.js` § Scale constraints). The expression is the
- * same at every scale, so the name is the only place a change shows.
+ * same at every scale, so the name is the only place a change shows. The COLUMN
+ * comes from the expression: RENAME COLUMN rewrites that and leaves the name, so
+ * a rename beside a scale change would otherwise copy its rows unscaled.
  */
 export function parseScales(sql?: any): {};
 export function introspect(db?: any): {
@@ -159,11 +161,6 @@ export function diffSchemas(pristine?: any, live?: any, parseResult?: any, dbNam
     dbName: string;
     hasChanges: boolean;
 };
-export function rescaleUpdate(tableName?: any, { column, from, to }?: {
-    column: any;
-    from: any;
-    to: any;
-}): string;
 export function generateMigrationSQL(diffResult?: any, parseResult?: any, { pluralize, first, backfills, carry }?: {
     pluralize?: boolean;
     first?: any[];

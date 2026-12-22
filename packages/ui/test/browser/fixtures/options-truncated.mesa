@@ -53,6 +53,7 @@
       // Resolved on a later turn: the count arrives after mount, which is the
       // whole reason the control's latch is a watch rather than a statement.
       return $.sleep(20).then(() => (
+        search === 'down' ? { options: [], total: null, truncated: null, error: 'search is down' } :
         search ? { options: FOUND, total: FOUND.length, truncated: false }
                : { options: PAGE,  total, truncated: total > PAGE.length }
       ))

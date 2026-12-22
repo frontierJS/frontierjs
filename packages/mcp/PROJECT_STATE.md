@@ -21,7 +21,7 @@ inside the API that is already running; `projectTools()` is what it serves.
 - **Four inputs**, matching what the boundary reads: the method selection, the
   model's `@@gate`, a declared transition's `gate`, and `describe().methodGates`
   through Junction's own `customMethodGrade`.
-- `schemaViews(schema, generate)` owns the audience. There is no way through this
+- `schemaViews(schema, generate, declaresAccessRules)` owns the audience. There is no way through this
   module to generate a `system`-audience schema.
 - **A one-row tool's model is a view** (`mcp({ ui: { root } })`,
   `FJS-D955`): `<root>/<Model>.html` is served at `ui://<server>/<Model>` and
@@ -83,29 +83,17 @@ four-model `example` and reported a fixture as a regression (`FJS-773`).
    Data boundary, so the agent path is stricter than the HTTP one. It fails safe
    and self-corrects, but *one owner per translation* says a pass-through
    validator and let the boundary answer. Not changed without a decision.
-4. **What a stranger is OFFERED, where nothing grades the service.** Over
-   `example` the 21 ungraded tools include `account_changePassword`,
-   `account_disableTotp` and `account_regenerateRecoveryCodes` — every one of
-   them refused with *Authentication required* when called, so this is an
-   affordance failure and not an escalation. The cause is upstream: those
-   services resolve to no model and declare no method gate, so
-   `customMethodGrade` answers `unchecked` and the API boundary checks nothing
-   either. The fix belongs in the packages that ship those services, not here —
-   but a surface that advertises password changes to an anonymous agent is worth
-   a row of its own.
-5. **A read-only mode and a dry-run mode.** Not derivable — an explicit choice.
-6. **The size question.** 236 schemas is roughly 48K tokens of tool list before a
+4. **A read-only mode and a dry-run mode.** Not derivable — an explicit choice.
+5. **The size question.** 236 schemas is roughly 48K tokens of tool list before a
    description is written. The options are a declared allowlist (a new config
    option, so it needs a ruling), the client's own tool search, or leaving it.
-7. **The hold** — a protected call becomes a proposal a human approves by name.
+6. **The hold** — a protected call becomes a proposal a human approves by name.
    Depends on the durable-workflow noun rather than defining one here.
 
-## The 21
+## What is ungraded
 
-`example` leaves 21 methods ungraded, and they are no longer *every custom
-method*: what is left is the five services whose `model` names no definition at
-all — `shopfront`, `account`, `api-keys`, `connections`, `account-recovery` —
-which is a real category rather than a resolution failure. `customMethodGrade`
-calls that `unchecked`: no model, so no floor to derive, so nothing is checked at
-the API boundary either. Whether those services should declare a gate is a
-question for the apps, not for this package.
+Over no model, a custom method that declares no `gate:` is `system` and withheld
+from every caller where the schema declares any access rule, as junction refuses
+it (`FJS-D1206`). `ungraded` is what is left: a CRUD verb over no model that
+declares no level, a custom method on a model with no `@@gate`, and everything
+over no model in a schema with no access rule (`FJS-D1212`).

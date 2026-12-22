@@ -20,6 +20,7 @@ import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { parse } from '@frontierjs/litestone/parser'
 import { generateJsonSchema } from '@frontierjs/litestone/jsonschema'
+import { schemaDeclaresAccessRules } from '@frontierjs/litestone'
 import { projectTools, schemaViews } from '../src/projection.ts'
 import { toolName } from '@frontierjs/toolbelt/inflect'
 import type { ServiceShape } from '../src/projection.ts'
@@ -33,7 +34,9 @@ import type { ServiceShape } from '../src/projection.ts'
 const parsed = parse(readFileSync(new URL('./fixtures/shop.lite', import.meta.url), 'utf8'))
 if (parsed.errors?.length) throw new Error(`fixture does not parse: ${JSON.stringify(parsed.errors)}`)
 
-const VIEWS = schemaViews(parsed.schema, generateJsonSchema as never)
+const viewsOf = (src: string) => schemaViews(parse(src).schema, generateJsonSchema as never, schemaDeclaresAccessRules as never)
+
+const VIEWS = schemaViews(parsed.schema, generateJsonSchema as never, schemaDeclaresAccessRules as never)
 const DEFS  = VIEWS.full
 
 const SERVICES: ServiceShape[] = [
@@ -264,6 +267,26 @@ describe('what the seed does not say is labelled, not guessed', () => {
     const undeclared = [{ name: 'reports', model: 'Cart', methods: ['summarize'] }]
     expect(projectTools(undeclared, VIEWS, 0).tools.some(t => t.name === 'reports_summarize')).toBe(true)
   })
+
+  test('an undeclared custom method over no model is SYSTEM-only where the schema declares access rules', () => {
+    // junction's `methodGateBasis` (`FJS-D1206`). A stated name that resolves
+    // to no definition is the same case, since junction finds no model either.
+    const over = (model: string | null, methodGates = {}) => [{ name: 'reports', model, methods: ['summarize'], methodGates }]
+    for (const model of [null, 'reports']) {
+      const p = projectTools(over(model), VIEWS, 7)
+      expect(p.tools).toEqual([])
+      expect(p.withheld[0]).toMatchObject({ name: 'reports_summarize', verdict: 'system', needs: 8 })
+    }
+    // `gate: 0` is how it says open.
+    expect(projectTools(over(null, { summarize: 0 }), VIEWS, 0).tools[0]).toMatchObject({ verdict: 'method-gate', needs: 0 })
+
+    // The control: a schema with no access rule at all leaves it open (`FJS-D1212`).
+    const plain = viewsOf('model Cart {\n  id Int @id\n}')
+    expect(projectTools(over(null), plain, 0).tools[0]).toMatchObject({ verdict: 'ungraded', needs: null })
+    // And a rule no `$def` shows still closes it.
+    const guarded = viewsOf('model Cart {\n  id Int @id\n  cost Int? @guarded\n}')
+    expect(projectTools(over(null), guarded, 7).tools).toEqual([])
+  })
 })
 
 // ─── the controls ─────────────────────────────────────────────────────────────
@@ -442,7 +465,7 @@ describe('a tool says what to send, or says nothing', () => {
     // `x-filterable` is a REFUSAL — absent is permitted — so the control is the
     // plain column beside the two refused ones.
     const src    = `model Note {\n  id    Int    @id\n  title String\n  body  String @encrypted\n  slug  String @computed\n  @@gate(1.1.1.1)\n}`
-    const views  = schemaViews(parse(src).schema, generateJsonSchema as never)
+    const views  = viewsOf(src)
     const find   = projectTools([{ name: 'notes', model: 'Note', methods: ['find'] }], views, 8).tools[0]
     const cols   = Object.keys(((find?.input.schema?.properties ?? {}) as Record<string, any>).query.properties)
     expect(cols).toEqual(['id', 'title'])
@@ -527,7 +550,7 @@ describe('a protected column never reaches a tool description', () => {
       // Even a caller who tries to force it: `schemaViews` overrides.
       expect(opts.audience).toBe('client')
       return generateJsonSchema(schema as never, opts as never)
-    }) as never)
+    }) as never, schemaDeclaresAccessRules as never)
     expect(Object.keys(viaSystem.create.Credential.properties as object)).not.toContain('value')
   })
 })
@@ -645,7 +668,7 @@ describe('an argument schema resolves on its own', () => {
 
 describe('a method declared stream: true', () => {
   const services: ServiceShape[] = [
-    { name: 'drafts', model: null, methods: ['find', 'compose', 'outline'], streamMethods: ['compose'] },
+    { name: 'drafts', model: null, methods: ['find', 'compose', 'outline'], streamMethods: ['compose'], methodGates: { compose: 0, outline: 0 } },
   ]
   const p = projectTools(services, VIEWS, 0)
 

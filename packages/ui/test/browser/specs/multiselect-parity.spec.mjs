@@ -123,4 +123,52 @@ export async function run(t) {
   await t.eventually(
     `[...document.querySelectorAll('#searched .fjs-multiselect-option')].map(o => o.textContent.trim()).join(',')`,
     'Zeta (ze)', 'the rows a search answered are listed')
+
+  /* ── a search that matched something the label does not say ────────────── */
+
+  const beyond = `[...document.querySelectorAll('#beyond .fjs-multiselect-option')].map(o => o.textContent.trim()).join(',')`
+  await t.evaluate(`
+    document.querySelector('#beyond input').focus();
+    await waitSettled('body');
+  `)
+  await t.type('na')
+  await t.evaluate(`await new Promise(r => setTimeout(r, 100));`)
+  await t.type('vy')
+  await t.eventually(beyond, 'Navy Pier,Grace Hopper,Hyman Rickover',
+    'rows the server matched on another column are listed, in its order, after the label matches')
+  await t.eventually(`document.querySelector('#answered').textContent.includes('navy,na')`, 'true',
+    'the slower query typed over answers last')
+  t.is(await t.evaluate(`await waitSettled('body'); return ${beyond};`), 'Navy Pier,Grace Hopper,Hyman Rickover',
+    'and neither adds its rows nor takes these away')
+
+  // `x` is answered with nothing, so rows held from `navy` would show here.
+  await t.type('x')
+  await t.eventually(`document.querySelector('#beyond [role=listbox]')?.textContent.trim()`, 'No options',
+    'an answer is listed only for the words it was asked for')
+
+  /* ── a search that failed ─────────────────────────────────────────────── */
+
+  // An unhandled rejection fails this spec on its own, as a page error.
+  const failedList = `document.querySelector('#failed [role=listbox]')?.textContent.trim()`
+  const failedHint = `(document.querySelector('#failed .field-hint')?.textContent.trim() ?? '')`
+  const ask = async (text) => {
+    await t.evaluate(`
+      const input = document.querySelector('#failed input');
+      input.focus();
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await waitSettled('body');
+    `)
+    await t.type(text)
+  }
+  await ask('zz')
+  await t.eventually(failedList, 'Options could not be loaded — search is down',
+    'a search that failed says so in the list, not that nothing matched')
+  t.is(await t.evaluate(`return ${failedHint};`), 'Options could not be loaded — search is down',
+    'and in the hint, where every picker says it')
+
+  // The control: a search that matched nothing must still read as that.
+  await ask('none')
+  await t.eventually(failedList, 'No options', 'a search that matched nothing still says No options')
+  t.is(await t.evaluate(`return ${failedHint};`), '', 'and the failure before it is gone from the hint')
 }

@@ -71,3 +71,60 @@ describe('the watch follows the prop (FJS-1469)', () => {
     expect(Number(c.textContent.split(':')[1])).toBeGreaterThan(Number(before.split(':')[1]))
   })
 })
+
+// A prop holding a handle whose field is a getter over a signal — haven's
+// presence handle, `here.others`. No write ever targets that path, so only a
+// tracked read of the value hears it change (`FJS-4770`).
+describe('a path watch on a getter-backed prop handle (FJS-4770)', () => {
+  const handle = (n) => {
+    const [read, write] = $rt.createSignal(n)
+    return { h: { get others() { return read() } }, write }
+  }
+  const SRC_HANDLE = `<script>
+  export let here = null
+  let runs = 0
+  let seen = null
+  $: here.others, (v) => { runs++; seen = v }
+</script>
+<p>{runs}:{seen}</p>`
+
+  it('fires when the getter changes', async () => {
+    const C = await build(SRC_HANDLE)
+    const { h, write } = handle(1)
+    const { c } = mount(C, { here: h })
+    expect(c.textContent).toBe('0:')
+    write(2)
+    $rt.flushSync()
+    expect(c.textContent).toBe('1:2')
+    write(3)
+    $rt.flushSync()
+    expect(c.textContent).toBe('2:3')
+  })
+
+  it('fires once when the parent hands a new handle, and follows the new one', async () => {
+    const Child = await build(SRC_HANDLE)
+    const pctx = await compileSource(`<script>
+  import Child from './Child.mesa'
+  let h = globalThis.__h1
+  globalThis.__swap = () => { h = globalThis.__h2 }
+</script>
+<Child here={h} />`, { filename: 'P.mesa', css: false, debug: false })
+    expect(pctx.analysis.errors).toEqual([])
+    const code = pctx.result.replace(/^import\s+.+?from\s+'[^']+';$/gm, '')
+      .replace(/^export default\s+/m, 'const __c = ')
+    const P = new Function('$$runtime', 'Child', code + '\nreturn __c')($rt, Child)
+    const a = handle(1), b = handle(10)
+    globalThis.__h1 = a.h
+    globalThis.__h2 = b.h
+    const { c } = mount(P)
+    globalThis.__swap()
+    $rt.flushSync()
+    expect(c.textContent).toBe('1:10')
+    a.write(2)
+    $rt.flushSync()
+    expect(c.textContent).toBe('1:10')
+    b.write(11)
+    $rt.flushSync()
+    expect(c.textContent).toBe('2:11')
+  })
+})

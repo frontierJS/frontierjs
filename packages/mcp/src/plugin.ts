@@ -263,8 +263,8 @@ async function buildViews(app: App): Promise<SchemaViews | null> {
   const schema = parsedSchema(app)
   if (!schema) return null
 
-  const { generateJsonSchema } = await import('@frontierjs/litestone')
-  return schemaViews(schema, generateJsonSchema as never)
+  const { generateJsonSchema, schemaDeclaresAccessRules } = await import('@frontierjs/litestone')
+  return schemaViews(schema, generateJsonSchema as never, schemaDeclaresAccessRules as never)
 }
 
 /**

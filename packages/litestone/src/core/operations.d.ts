@@ -109,17 +109,39 @@ export function backfillGuard(o: any, table?: string): string[];
  */
 export function describeOperation(o: any): string;
 /**
+ * The operation litestone states itself, because the trail is its own table and
+ * nobody has to be asked: a trail still holding `records` keeps the first id of
+ * each entry as `recordId`, and each further id is an entry of its own. The two
+ * columns read as a rename, and a rename keeps the brackets, so no lookup by
+ * record matches (`FJS-4714`).
+ *
+ * The further entries go into the OLD table, each with a one-id array, so the
+ * rebuild copies every row by one expression and its row count still holds.
+ *
+ * @param {any} diffResult
+ * @param {any} parseResult
+ * @param {string} dbName
+ * @param {{ pluralize?: boolean, ops?: any[] }} [opts] `ops` the operations already stated, which win
+ * @returns {any[]}
+ */
+export function trailOperations(diffResult: any, parseResult: any, dbName: string, { pluralize, ops }?: {
+    pluralize?: boolean;
+    ops?: any[];
+}): any[];
+/**
  * Pairs of a column that left and a column that arrived, of the same type and
  * the only such on that table. Far more often a rename than a coincidence, and
  * only ever a QUESTION: the guess changes a sentence or a prompt, never a file.
+ * A column one of `ops` already fills is answered.
  *
  * @param {any[] | null | undefined} tableDiffs
  * @param {any} parseResult
- * @param {{ pluralize?: boolean }} [opts]
+ * @param {{ pluralize?: boolean, ops?: any[] }} [opts]
  * @returns {{ model: string, table: string, from: string, to: string, field: string, type: string }[]}
  */
-export function guessRenames(tableDiffs: any[] | null | undefined, parseResult: any, { pluralize }?: {
+export function guessRenames(tableDiffs: any[] | null | undefined, parseResult: any, { pluralize, ops }?: {
     pluralize?: boolean;
+    ops?: any[];
 }): {
     model: string;
     table: string;

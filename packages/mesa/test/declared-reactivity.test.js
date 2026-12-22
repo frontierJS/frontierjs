@@ -787,6 +787,59 @@ describe('a local helper’s unnamed read is warned (step 2.1, FJS-D2376)', () =
     expect(session[0]).toContain(`'who' reads 'session.level'`)
   })
 
+  // FJS-4804: a correct loader was asked to name what cannot change, what it
+  // fills itself, and what it reads once its caller has returned.
+  const lead = `import { leads, TONES } from './resources/Lead.mesa'\nlet id = 1\nlet n = 0\n`
+
+  it('is silent on a resource constant a helper reads, and a const taken from one', async () => {
+    for (const read of ['leads.service.find(v)', 'leads.fields', 'leads.options', 'TONES[v]']) {
+      expect(await warned(s(`${lead}const load = (v) => ${read}`, '<p>{load(id)}</p>'))).toEqual([])
+    }
+    expect(await warned(s(`${lead}const idField = leads.context.idField\nconst keyOf = (v) => v[idField]`, '<p>{keyOf(id)}</p>'))).toEqual([])
+  })
+
+  it('still names what moves on a resource, and .service on a handle that is not one', async () => {
+    const cached = await warned(s(`${lead}const age = (v) => leads.cachedAt + v`, '<p>{age(id)}</p>'))
+    expect(cached[0]).toContain(`'age' reads 'leads.cachedAt'`)
+    const other = await warned(s(`import { status } from '@frontierjs/sierra'\nlet id = 1\nconst at = (v) => status.service + v`, '<p>{at(id)}</p>'))
+    expect(other[0]).toContain(`'at' reads 'status.service'`)
+    const mixed = await warned(s(`${lead}const both = leads.context.idField + n\nconst keyOf = (v) => v[both]`, '<p>{keyOf(id)}</p>'))
+    expect(mixed[0]).toContain(`'keyOf' reads 'both'`)
+  })
+
+  it('is silent on state the helper a $: calls assigns itself, and names the rest', async () => {
+    const loader = (extra = '') => `${lead}let loadedFor = null\nlet rows = []\nfunction fill(v) { rows = [...rows, v] }\nfunction load(v) { if (loadedFor === v) return; loadedFor = v; fill(v)${extra} }\n$: load(id)`
+    expect(await warned(s(loader(), '<p>{rows.length}</p>'))).toEqual([])
+    const rest = await warned(s(loader('; console.log(n)'), '<p>{rows.length}</p>'))
+    expect(rest).toEqual([`'$: load(id)' will not re-run when 'n' changes: 'load' reads 'n', and a function's body is not tracked. Pass 'n' to 'load' as an argument, or name it in the expression.`])
+  })
+
+  it('still names state a helper assigns when the call shows a value, or writes only a field of it', async () => {
+    const memo = `let cache = null\nfunction label() { if (!cache) cache = 'x'; return cache }`
+    expect((await warned(s(memo, '<p>{label()}</p>')))[0]).toContain(`'label' reads 'cache'`)
+    expect((await warned(s(`${memo}\nconst shown = label()`, '<p>{shown}</p>')))[0]).toContain(`'label' reads 'cache'`)
+    expect((await warned(s(`${memo}\n$: shown = label()`, '<p>{shown}</p>')))[0]).toContain(`'label' reads 'cache'`)
+    const field = await warned(s(`let o = { a: 1, b: 2 }\nfunction sync() { o.a = o.b }\n$: sync()`, '<p>x</p>'))
+    expect(field.join()).toContain(`'sync' reads 'o.b'`)
+  })
+
+  it('is silent on a read after an await, and on a helper called there', async () => {
+    const after = (body) => warned(s(`${lead}const show = () => n\nasync function load(v) { ${body} }\n$: load(id)`, '<p>x</p>'))
+    for (const body of ['await v; return n', 'await v; return show()', 'const x = await v; return x + n', 'try { await v; return n } catch {}',
+      'if (v) await v; else await 1; return n', 'for await (const x of v) console.log(n)']) {
+      expect(await after(body), body).toEqual([])
+    }
+  })
+
+  it('still names a read an await may not have run before', async () => {
+    const before = (body) => warned(s(`${lead}const show = () => n\nasync function load(v) { ${body} }\n$: load(id)`, '<p>x</p>'))
+    for (const body of ['await n', 'const x = n; await v', 'if (v) await v; return n', 'v && await v; return n', 'v ??= await 1; return n',
+      'for (const x of v) await x; return n', 'try { await v } catch {} return n', 'const f = async () => { await v }; f(); return n',
+      'switch (v) { case 1: await v } return n', 'show(); await v; show()']) {
+      expect((await before(body))[0], body).toContain(`reads 'n'`)
+    }
+  })
+
   it('is silent on let x = load(): a let is set once and written by hand', async () => {
     expect(await warned(s(`let userId = 1\nconst load = () => 'u' + userId\nlet x = load()`, '<p>{x}</p>'))).toEqual([])
   })

@@ -16,6 +16,23 @@
   let events = []
   let counts = []
 
+  const answerOrFail = async (q) => {
+    if (q !== 'none') throw new Error('search is down')
+    return []
+  }
+
+  // Ids out of order, so a list drawn in key order is not the server's order.
+  const BY_EMAIL = {
+    na:   [{ value: 1, label: 'Ada Lovelace' }],
+    navy: [{ value: 7, label: 'Grace Hopper' }, { value: 3, label: 'Hyman Rickover' }],
+  }
+  let answered = []
+  const answerByEmail = async (q) => {
+    if (q === 'na') await $.sleep(400)
+    answered = [...answered, q]
+    return BY_EMAIL[q] ?? []
+  }
+
   const log = (s) => { events = [...events, s] }
 </script>
 
@@ -65,6 +82,25 @@
     multiple
     asyncOptions={{ trigger: async (q) => [{ value: 'zeta', textContent: `Zeta (${q})` }], delay: 0, min: 1 }}
   />
+</div>
+
+<!--
+  A search that matches a column the label does not carry: the email. `na`
+  answers slowly, so it can land after the query typed over it.
+-->
+<div id="beyond">
+  <MultiSelect
+    name="beyond"
+    multiple
+    options={[{ value: 9, label: 'Navy Pier' }, { value: 5, label: 'Oslo' }]}
+    asyncOptions={{ trigger: answerByEmail, delay: 0, min: 1 }}
+  />
+</div>
+<output id="answered">{answered.join(',')}</output>
+
+<!-- A search that cannot be answered for one query and can for the next. -->
+<div id="failed">
+  <MultiSelect name="failed" multiple asyncOptions={{ trigger: answerOrFail, delay: 0, min: 1 }} />
 </div>
 
 <output id="events-log">{events.join(' ')}</output>

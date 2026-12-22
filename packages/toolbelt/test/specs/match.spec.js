@@ -387,3 +387,42 @@ test('match: operators — a { $auth } operand is the caller, which only the ser
   assert.equal(match(row(), { id: { $auth: 'employeeId' } }), null)
   assert.equal(match(row(), { id: { in: [{ $auth: 'employeeId' }] } }), null)
 })
+
+
+/* ── A number at a String column (FJS-4811) ──────────────────────────────── */
+
+// `name = 100` is `name = '100'` to SQLite: the column's TEXT affinity turns the
+// operand to text before anything is compared. Graded against a real client in
+// litestone's `in-list.test.ts`, since this kit cannot import one.
+test('match: a number operand at a String column is compared as its text', function () {
+  const at = (name, where) => match(row({ name }), { name: where })
+  assert.equal(at('100', 100), true)
+  assert.equal(at('100', [100, 200]), true)
+  assert.equal(at('100', { $in: [100] }), true)
+  assert.equal(at('100', { $nin: [100] }), false)
+  assert.equal(at('100', { $ne: 100 }), false)
+  assert.equal(at('100', { equals: 100 }), true)
+  assert.equal(at('Abc', { $gt: 0 }), true)
+  assert.equal(at('5', { $lt: 100 }), false)
+  assert.equal(at('2.5', { $lte: 2.5 }), true)
+  assert.equal(at('1', true), true, 'a boolean binds as 0 or 1')
+  assert.equal(at(null, { $ne: 100 }), true)
+  assert.equal(at(null, { $gt: 0 }), false)
+})
+
+
+test('match: a number SQLite writes differently from JavaScript is undecidable at a String column', function () {
+  // 1e21 is `1.0e+21` there, 1/3 has 15 or 17 digits by engine, NaN is NULL.
+  for (const n of [1e21, 2 ** 53, 1e-7, 1 / 3, NaN, Infinity]) {
+    for (const where of [n, [n], { $in: ['a', n] }, { $nin: [n] }, { $ne: n }, { equals: n }, { $gt: n }, { $lte: n }])
+      assert.equal(match(row(), { name: where }), null, `${n} ${JSON.stringify(where)}`)
+  }
+  assert.equal(match(row({ score: 1e21 }), { score: 1e21 }), true, 'a number column is not affected')
+})
+
+
+test('match: a @big column is typed string and is not text, so its operand stays a number', function () {
+  const fields = { big: { type: 'string', 'x-big': true } }
+  assert.equal(matchesQuery(fields, { big: '10' }, { big: { $gt: 9 } }), true)
+  assert.equal(matchesQuery(fields, { big: '9' },  { big: { $gt: 10 } }), false)
+})

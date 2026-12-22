@@ -19268,6 +19268,30 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2569"></a>2026-12-21 · `FJS-D2569` — Q2 — Which scaffold shapes the form offers — Every `fli new --template` shape.
+
+Asked in [`IDEAS/new-repository.md`](IDEAS/new-repository.md) § Open questions. **B** was picked over **A** (full-stack only).
+
+Against the recommendation (**A**): the owner wants every fli new shape startable from Basecamp; Phase 2 carries each shape's deploy path rather than deferring the shapes.
+
+### <a id="fjs-d2568"></a>2026-12-21 · `FJS-D2568` — Q3 — Where a self-hosted forge account's address lives — A plain `Secret.address` column, null for a vendor with one fixed address.
+
+Asked in [`IDEAS/new-repository.md`](IDEAS/new-repository.md) § Open questions. **B** was picked over **A** (inside the encrypted `Secret.data`, beside the token).
+
+The paper's recommendation, taken as written: a remote is matched against addresses on every `fromRepo` and every push, and the screen shows which server an account opens. Neither should decrypt a token to learn a hostname.
+
+### <a id="fjs-d2567"></a>2026-12-21 · `FJS-D2567` — Q1 — What Basecamp writes into the first commit beyond the scaffold — A, plus `deploy/Dockerfile` (the App's), and a README section naming the project, its environments, its domain and its Basecamp page.
+
+Asked in [`IDEAS/new-repository.md`](IDEAS/new-repository.md) § Open questions. **B** was picked over **A** (`deploy.app_id` in `frontier.config.js` only, so `fli deploy` and `fli db` from a fresh clone find their App), **C** (B, plus `.env.example` listing the App's Variables by name, never by value).
+
+The paper's recommendation, taken as written: A is what a tool reads, and the Dockerfile is what the first push builds, so the repository and the App agree from commit one. The README is what a person cloning it reads. C repeats what Basecamp already holds and goes stale at the first new Variable.
+
+### <a id="fjs-d2564"></a>2026-12-21 · `FJS-D2564` — Q11 — Where a batch the owner starts by hand lands — The working tree, as `fix:loop --ids` does from a terminal: no `--source`, a conflicted row reopened and kept as a patch, and the approved spend (5.2) in place of the day's cap.
+
+Asked in [`IDEAS/autopilot.md`](IDEAS/autopilot.md) § Open questions. **A** was picked over **B** (The Dock, as a schedule entry's Run now does).
+
+The paper's recommendation, taken as written: `FJS-D1779` stands for every scheduled entry; what it guards against is a merge with nobody present. B leaves a patch per closed row to apply by hand, about 49 for the first batch. Reopen path: B as a tick on Start, if a batch is ever left running overnight in a shared tree.
+
 ### <a id="fjs-d2528"></a>2026-12-11 · `FJS-D2528` — Q4 — Where do a written entry and its vectors live — The four existing tiers. The vectors are one JSON file beside the table's owner, `packages/toolbelt/test/fixtures/directive-vectors.json`, read by toolbelt's spec and by junction's and sierra's tests, the shape `FJS-D653` set for `served-path-vectors.json`. The prose stays here as an assessment and § 3's table goes, since the JSON is the origin.
 
 Asked in [`IDEAS/spec-directives.md`](IDEAS/spec-directives.md) § Open questions. **A** was picked over **B** (a neutral `specs/directives/` at the root now, holding the prose and the vectors, and a fifth tier in § VII).
@@ -24365,6 +24389,24 @@ the file puts the judgement where judgement lives.
 — `packages/cli/core/checks.js`, `CLAUDE.md` Invariant 17.
 
 ## Dependencies & the ecosystem
+
+### <a id="fjs-d2573"></a>2026-12-22 · `FJS-D2573` — Q1 — Which mail provider a new app defaults to — Resend: junction already ships `createResendMailer`, and the junction README's example uses it.
+
+Asked in [`IDEAS/default-providers.md`](IDEAS/default-providers.md) § Open questions. **B** was picked over **A** (Postmark: known for transactional delivery, and its inbound `Receiver` is built (`inbound-email.md`), so one Provider carries mail both ways), **C** (SMTP, with no vendor named).
+
+Against the recommendation (**A**): the owner's pick, asked through AskUserQuestion: junction already ships createResendMailer and its README example uses it, so the default needs no new sender; Postmark stays the exit for an app that wants mail in and out through one Provider.
+
+### <a id="fjs-d2572"></a>2026-12-22 · `FJS-D2572` — Q3 — Which bucket backups and Litestream default to — Cloudflare R2: no egress fees, and Cloudflare already holds DNS and the static sites, so it adds no vendor account.
+
+Asked in [`IDEAS/default-providers.md`](IDEAS/default-providers.md) § Open questions. **A** was picked over **B** (Backblaze B2: the first bucket used live with Basecamp backups).
+
+The paper's recommendation, taken as written: R2 takes its first live run in step 0.1.
+
+### <a id="fjs-d2571"></a>2026-12-22 · `FJS-D2571` — Q2 — Which host a new app's server defaults to — DigitalOcean: the most complete connector (servers, SSH keys, machine backups, reserved IPs), and the one `zero-to-live.md` targets.
+
+Asked in [`IDEAS/default-providers.md`](IDEAS/default-providers.md) § Open questions. **A** was picked over **B** (Hetzner: cheaper per server, but `conduit-hetzner` is mostly unbuilt (`hetzner-host.md`)).
+
+The paper's recommendation, taken as written: B returns when `hetzner-host.md` is built.
 
 ### <a id="fjs-d2562"></a>2026-12-18 · `FJS-D2562` — Q6 — Where self-service for outsiders lives — A separate FJS app (a stressor in `fjs-prototypes`) that uses `conduit-incus` (and `conduit-powerdns`, `conduit-s3`) directly.
 

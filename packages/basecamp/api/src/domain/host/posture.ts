@@ -200,7 +200,7 @@ const unknown = (why: string, fix?: string): Grade => ({ ok: 'unknown', message:
  * box graded against it as though it ran.
  */
 const CONTROLS: { id: string; group: string; severity: Severity; hardenedAtInstall?: true; fix?: string; grade: (r: PostureReadings, d: Declared, now: number) => Grade }[] = [
-  { id: 'ssh.password-off', group: 'ssh', severity: 'high', hardenedAtInstall: true, fix: 'Set PasswordAuthentication no in /etc/ssh/sshd_config.d/10-basecamp.conf on the machine, then run systemctl reload ssh', grade: (r) => {
+  { id: 'ssh.password-off', group: 'ssh', severity: 'high', hardenedAtInstall: true, fix: 'Sign in with an SSH key first, so this cannot lock you out. Then set PasswordAuthentication no in /etc/ssh/sshd_config.d/10-basecamp.conf on the machine, then run systemctl reload ssh', grade: (r) => {
     if (!r.ssh) return unknown('sshd -T could not be read')
     return r.ssh.password_authentication === 'no'
       ? { ok: true,  message: 'Password authentication is off' }

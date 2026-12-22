@@ -433,6 +433,29 @@ describe('a hook runs in the move\'s transaction', () => {
     expect(fires(queue)).toHaveLength(1)
   })
 
+  it('a hook stamps the moved row on a capability model, as a principal holding no grants (FJS-3123)', async () => {
+    const STAMPED = SCHEMA
+      .replace('held      Boolean', 'expiredAt DateTime? @system\n  held      Boolean')
+      .replace('@@db(main)\n}', '@@capabilities\n  @@gate(0)\n  @@db(main)\n}')
+    const { app, db, advance, status } = await started(STAMPED, {
+      system: { ...SYSTEM, capabilities: [] },
+      hooks: {
+        'Order.abandon': defineCommitment({ after: async ({ db: tx, record }) => {
+          await tx.order.update({
+            where: { id: record.id }, data: { expiredAt: new Date(T0).toISOString() }, system: ['expiredAt'] })
+        } }),
+      },
+    })
+    const order = await db.asSystem().order.create({ data: {} })
+
+    advance(14 * DAY)
+    await app.commitments.sweep()
+    await until('the fire to settle', async () =>
+      metrics(app).failed >= 1 || (await status(order.id)) === 'cancelled')
+    expect(metrics(app).failed).toBe(0)
+    expect((await db.asSystem().order.findUnique({ where: { id: order.id } })).expiredAt).toBeTruthy()
+  })
+
   it('a fire that fails is printed to the log, not only held in the queue row (FJS-3996)', async () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
     try {

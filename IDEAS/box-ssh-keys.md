@@ -89,6 +89,14 @@ never laid. On a `fli`-made box it is laid, but Basecamp does not know which key
     A makes a Secret edit a fleet-wide root grant, and a second writer of the file beside the
     vendor's cloud-init and `fli`. Under B `ssh.unknown-key` keeps catching keys laid by any
     other path, which A would silently overwrite.
+- **FJS-D2565 — Does Remove from box refuse the last key in the file, or the last key the
+  box's sshd accepts?** `FJS-D2153` says the file's last key. A file holding one live key and
+  one `ssh-dss` line has two keys, so removing the live one passes that check and leaves root
+  a file sshd takes nothing from. Step 3.4 builds whichever is picked.
+  - **A** — The last key sshd accepts, by the types step 3.1 reads off `sshd -T`. With no
+    list read, every line counts, which is today's rule.
+  - **B** — The file's last key, as ruled. The panel's mark on a dead line is the warning.
+  - **Recommend A** — the refusal exists to keep root a way in, and a dead line is not one.
 
 ## Plan
 
@@ -180,14 +188,19 @@ Done when: after `fli basecamp:create` against a stand-in, the box's Server row 
 Goal: a person settles every key on a box from its server page, with no SSH session.
 Done when: a Basecamp service test row refuses removing a held key, an `outpost` test row
 refuses removing the last key, and a drive on the server page against a stand-in trusts one
-stranger key and removes another, after which `ssh.unknown-key` grades pass.
+stranger key and removes another, after which `ssh.unknown-key` grades pass, and a test row
+marks one key or not as the accepted types change.
 
 - [ ] 3.1 The Outpost reports each key's public line beside its fingerprint: read the file
-  itself and fingerprint each line, since `ssh-keygen -lf` drops the line Trust needs
+  itself and fingerprint each line, since `ssh-keygen -lf` drops the line Trust needs.
+  It also reports the key types `sshd -T` accepts (`pubkeyacceptedalgorithms`,
+  `pubkeyacceptedkeytypes` before 8.5; an RSA key is listed there as `rsa-sha2-*`)
 - [ ] 3.2 The keys panel on the server's page, from the latest posture reading: user, type,
   fingerprint, comment, and held-or-stranger. With no `sshKeyId` named it lists the keys and
   disables both acts, since no key is a stranger until a Secret says who is known. It says
-  it shows root's keys only
+  it shows root's keys only. A line whose type 3.1's list lacks is marked as one
+  the box's sshd refuses, held or not (`ssh-dss`, `ssh-mldsa44-ed25519` on an older box;
+  `FJS-4831`). With no list read, nothing is marked
 - [ ] 3.3 Trust appends the key's public line to the `sshKeyId` Secret, scoped to the
   workspace as `refuseForeignAccount` is
 - [ ] 3.4 Remove from box: a signed Outpost command that deletes one line by fingerprint.

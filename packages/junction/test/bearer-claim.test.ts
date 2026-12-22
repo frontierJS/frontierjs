@@ -557,6 +557,17 @@ describe('a grant is minted by the caller and a link redeemed for the cookie', (
     expect(await redeem(routeCtx({}).ctx as never).then(() => null, (e: any) => e.status)).toBe(400)
   })
 
+  // A grant model at @@gate(8) makes db.asSystem() the natural argument, and a
+  // system client throws on any name it does not carry (FJS-4662).
+  test('redeem() takes a system client: the first use is 200 and the second 401', async () => {
+    const db = await grants()
+    const { token } = await link.mint(db.asSystem(), { customerId: 1 })
+    const redeem = link.redeem(db.asSystem())
+    expect((await redeem(routeCtx({ token }).ctx as never)).status).toBe(200)
+    const again = await redeem(routeCtx({ token }).ctx as never).then(() => null, (e: any) => e)
+    expect(again.status).toBe(401)
+  })
+
   test('redeem() is refused on a bearer that reads no cookie', () => {
     expect(() => resolver.redeem({})).toThrow(/reads the x-portal-link header/)
     expect(cookie('portal').cookieName).toBe('portal')
@@ -767,14 +778,14 @@ describe('bearerClaim.spend', () => {
     namedBy: 'the x-send header',
   })
 
-  async function sendApp(max: number | null) {
+  async function sendApp(max: number | null, spendOn = (db: any) => db) {
     const db: any = await createClient({ db: ':memory:', schema: SEND })
     await db.asSystem().send.create({ data: { tokenHash: await fingerprint('open-me', { key: KEY, purpose: 'send.tokenHash' }), maxAccessCount: max } })
     const app = createApp({ db, principal: sends })
     app.services.register(buildService({
       name: 'opens',
       async find(ctx: ServiceContext) {
-        await sends.spend($.db, ctx)
+        await sends.spend(spendOn($.db), ctx)
         return [{ opened: true }]
       },
     }))
@@ -798,6 +809,13 @@ describe('bearerClaim.spend', () => {
     const { open, count } = await sendApp(null)
     await Promise.all(Array.from({ length: 4 }, open))
     expect(await count()).toBe(4)
+  })
+
+  test('spend() takes a system client', async () => {
+    const { open, count } = await sendApp(1, db => db.asSystem())
+    await open()
+    expect(await count()).toBe(1)
+    await expect(open()).rejects.toThrow('This link does not work.')
   })
 
   test('a spent grant is refused in the sentence a dead link gets', async () => {

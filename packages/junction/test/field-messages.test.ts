@@ -148,6 +148,23 @@ describe('a declared transform runs before the format it sits beside', () => {
     expect(result.data.v).toBe(id)
   })
 
+  // FJS-4684 -- the email branch lowercased every address it passed, so a column
+  // declaring no @lower stored one value through a service and another through db.
+  it('@email with no @lower keeps the address as typed', () => {
+    const result = padded({ format: 'email' }).validate({ v: 'Pat.Lee@Example.test' })
+    expect(result.errors).toEqual([])
+    expect(result.data.v).toBe('Pat.Lee@Example.test')
+  })
+
+  it('a hand-written email field takes trim and lowercase, and only when it says so', () => {
+    const run = (def: Record<string, unknown>, v: string) =>
+      createSchema({ v: { type: 'email', ...def } } as never).validate({ v })
+    expect(run({}, 'Pat@Example.test').data.v).toBe('Pat@Example.test')
+    const cleaned = run({ trim: true, lowercase: true }, ' Pat@Example.test ')
+    expect(cleaned.errors).toEqual([])
+    expect(cleaned.data.v).toBe('pat@example.test')
+  })
+
   it('a padded address with no @trim is still refused', () => {
     const result = padded({ format: 'email' }).validate({ v: ' a@b.co ' })
     expect(result.errors.map(e => e.path[0])).toEqual(['v'])

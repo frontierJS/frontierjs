@@ -35,6 +35,7 @@ What exists, and where (checked against the tree on 2026-10-27):
   public half up the heartbeat into `App.deployPublicKey` and onto the App page.
 - **New project from a repository** — `projects.fromRepo`: project, production
   environment, App, its five Variables and an optional Domain in one call.
+  Making the repository from Basecamp instead is `new-repository.md`.
 - **The laptop release** — `fli basecamp:deploy --app <id>` (`FJS-D942`): the
   image is built where the workspace is, shipped over SSH, and the release
   names its digest so the machine builds nothing. This is the path for an app

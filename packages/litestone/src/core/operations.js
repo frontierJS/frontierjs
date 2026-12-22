@@ -151,6 +151,8 @@ export function resolveOperations(parseResult, dbName, operations, { pluralize =
     if (model.fields.some((/** @type {any} */ f) => isStoredField(f) && fieldToColumnName(f) === o.from))
       return refuse(`${at}: ${o.model} still declares \`${o.from}\`. A rename removes the old name from the schema; remove it, or this is a second column and not a rename`)
     if (o.from === toCol) return refuse(`${at}: the old and the new name are the same`)
+    if (isTrail(parseResult, dbName, model) && o.from === TRAIL_IDS && o.to === TRAIL_ID)
+      return refuse(`${at}: ${o.from} holds an array of ids and ${o.to} holds one, so a rename files every entry under \`["id"]\` and no lookup by record matches; leave the rename out and the migration writes one entry per id`)
 
     const table = modelToTableName(model, pluralize)
     for (const key of [`${table}.${o.from}`, `${table}.${toCol}`]) {
@@ -380,6 +382,7 @@ export function backfillExpression(o) {
 export function carryStatements(ops) {
   const out = []
   for (const o of ops) {
+    if (o.entries) { out.push(o.entries); continue }
     if (o.op === 'backfill' && o.insert) {
       out.push(`INSERT INTO ${quoteIdent(o.parentTable)} (${o.insert.columns.map(quoteIdent).join(', ')}) ` +
                `SELECT ${o.insert.literals.join(', ')} WHERE EXISTS (SELECT 1 FROM ${quoteIdent(o.table)});`)
@@ -433,6 +436,8 @@ export function backfillGuard(o, table = o.table) {
  * @param {any} o
  */
 export function describeOperation(o) {
+  if (o.entries)
+    return `split ${o.model}.${o.from} → ${o.field}  (one entry per id; an entry with several becomes several)`
   if (o.op === 'backfill')
     return `backfill ${o.model}.${o.field} ← ${o.insert ? `a new ${o.first} row` : o.first ? `the first ${o.first} row` : o.literal}  (the rows already there take it)`
   if (o.op === 'split')
@@ -440,17 +445,80 @@ export function describeOperation(o) {
   return `${o.op} ${o.model}.${o.from} → ${o.to}  (the values stay)`
 }
 
+// The column an audit trail named its rows in, a JSON array, and the one that
+// holds a single id now (`FJS-D1744`).
+const TRAIL_IDS = 'records'
+const TRAIL_ID  = 'recordId'
+
+/** @param {any} parseResult @param {string} dbName @param {any} model */
+const isTrail = (parseResult, dbName, model) =>
+  parseResult.schema.databases?.some((/** @type {any} */ d) => d.name === dbName && d.trailModel === model.name) ?? false
+
+/**
+ * The operation litestone states itself, because the trail is its own table and
+ * nobody has to be asked: a trail still holding `records` keeps the first id of
+ * each entry as `recordId`, and each further id is an entry of its own. The two
+ * columns read as a rename, and a rename keeps the brackets, so no lookup by
+ * record matches (`FJS-4714`).
+ *
+ * The further entries go into the OLD table, each with a one-id array, so the
+ * rebuild copies every row by one expression and its row count still holds.
+ *
+ * @param {any} diffResult
+ * @param {any} parseResult
+ * @param {string} dbName
+ * @param {{ pluralize?: boolean, ops?: any[] }} [opts] `ops` the operations already stated, which win
+ * @returns {any[]}
+ */
+export function trailOperations(diffResult, parseResult, dbName, { pluralize = false, ops = [] } = {}) {
+  const model = parseResult.schema.models.find((/** @type {any} */ m) => isTrail(parseResult, dbName, m))
+  const table = model && modelToTableName(model, pluralize)
+  const cols  = diffResult.tableDiffs?.find((/** @type {any} */ d) => d.name === table)?.cols
+  if (!cols?.dropped?.some((/** @type {any} */ c) => c.name === TRAIL_IDS)) return []
+  if (!cols.added?.some((/** @type {any} */ c) => c.name === TRAIL_ID)) return []
+  if (ops.some(o => o.table === table && o.column === TRAIL_ID)) return []
+
+  // Every column the old table holds, the ones this edit drops included: one of
+  // those can be NOT NULL.
+  const added = new Set(cols.added.map((/** @type {any} */ c) => c.name))
+  const key   = model.fields.find((/** @type {any} */ f) => f.attributes?.some((/** @type {any} */ a) => a.kind === 'id'))
+  const kept  = model.fields
+    .filter((/** @type {any} */ f) => f !== key && isStoredField(f) && !f.attributes?.some((/** @type {any} */ a) => a.kind === 'generated' || a.kind === 'funcCall'))
+    .map(fieldToColumnName).filter((/** @type {string} */ c) => !added.has(c))
+  const names = [...kept, ...cols.dropped.map((/** @type {any} */ c) => c.name).filter((/** @type {string} */ c) => c !== TRAIL_IDS)]
+  const into  = [TRAIL_IDS, ...names]
+  const from  = [`json_array(CAST(j."value" AS TEXT))`, ...names.map(c => `t.${quoteIdent(c)}`)]
+  // An integer key is the rowid; a text one the client stamps has no default a
+  // statement in a file can take.
+  if (key && key.type?.name !== 'Int' && columnDefaultExpr(key) == null) {
+    into.unshift(fieldToColumnName(key))
+    from.unshift('lower(hex(randomblob(16)))')
+  }
+
+  // Anything that is not an array of ids is kept as it stands.
+  const [t, ids] = [quoteIdent(table), quoteIdent(TRAIL_IDS)]
+  return [{
+    op: 'backfill', model: model.name, field: TRAIL_ID, table, column: TRAIL_ID, from: TRAIL_IDS,
+    literal: `CASE WHEN NOT json_valid(${ids}) THEN ${ids} WHEN json_type(${ids}) = 'array' THEN CAST(json_extract(${ids}, '$[0]') AS TEXT) ELSE ${ids} END`,
+    entries: `INSERT INTO ${t} (${into.map(quoteIdent).join(', ')})\n` +
+      `  SELECT ${from.join(', ')}\n` +
+      `    FROM ${t} AS t, json_each(CASE WHEN NOT json_valid(t.${ids}) THEN NULL WHEN json_type(t.${ids}) = 'array' THEN t.${ids} END) AS j\n` +
+      `   WHERE j."key" > 0 ORDER BY t.rowid, j."key";`,
+  }]
+}
+
 /**
  * Pairs of a column that left and a column that arrived, of the same type and
  * the only such on that table. Far more often a rename than a coincidence, and
  * only ever a QUESTION: the guess changes a sentence or a prompt, never a file.
+ * A column one of `ops` already fills is answered.
  *
  * @param {any[] | null | undefined} tableDiffs
  * @param {any} parseResult
- * @param {{ pluralize?: boolean }} [opts]
+ * @param {{ pluralize?: boolean, ops?: any[] }} [opts]
  * @returns {{ model: string, table: string, from: string, to: string, field: string, type: string }[]}
  */
-export function guessRenames(tableDiffs, parseResult, { pluralize = false } = {}) {
+export function guessRenames(tableDiffs, parseResult, { pluralize = false, ops = [] } = {}) {
   const out = []
   for (const d of tableDiffs ?? []) {
     const dropped = d.cols?.dropped ?? []
@@ -462,7 +530,7 @@ export function guessRenames(tableDiffs, parseResult, { pluralize = false } = {}
       const arrived = sameKind(gone, added)
       if (arrived.length !== 1 || sameKind(arrived[0], dropped).length !== 1) continue
       const field = model.fields.find((/** @type {any} */ f) => isStoredField(f) && fieldToColumnName(f) === arrived[0].name)
-      if (!field) continue
+      if (!field || ops.some(o => o.table === d.name && o.column === arrived[0].name)) continue
       out.push({ model: model.name, table: d.name, from: gone.name, to: field.name, field: field.name, type: gone.type })
     }
   }

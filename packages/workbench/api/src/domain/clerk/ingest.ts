@@ -9,9 +9,10 @@
 // `sources/` or `.git/hooks`.
 // `git status` before Accept is the second check, not the first.
 //
-// State is this process's memory: one proposal at a time, of either kind. A
-// restart while one awaits review loses it, and the tree stays dirty until it is cleaned by hand;
-// the dirty-tree refusal at the next start names the paths.
+// One proposal at a time, of either kind, held in memory and in a file under
+// Workbench's data dir: without the file a restart forgot the review while its
+// changes stayed in the tree, and the dirty-tree refusal then blocked every new
+// ingest. A run that was still going when the process went reads back as failed.
 //
 // Git is always an argv array run in the repo root, never a shell string, and
 // the repo must BE the root of its own work tree: from a subfolder of another
@@ -110,6 +111,8 @@ export type Options = {
   now?:     () => Date
   /** The environment a run is started with; `childEnv` takes this app's own keys out of it. */
   environ?: () => Record<string, string | undefined>
+  /** Where the open proposal is kept; Workbench's `logs/clerk-proposal.json` unless a test says. */
+  file?:    () => string
 }
 
 /** What `claude -p` is told. Workbench's, not the repo's: the repo's CLAUDE.md is what it follows. */
@@ -132,7 +135,22 @@ export function createIngest (options: Options = {}) {
   const binOf    = options.bin ?? (() => appEnv.CLAUDE_BIN)
   const now      = options.now ?? (() => new Date())
   const environ  = options.environ ?? (() => childEnv(appEnv))
-  let current: Proposal | null = null
+  const recordOf = options.file ?? (() => join(workbenchDir(), 'logs', 'clerk-proposal.json'))
+  let current: Proposal | null = restore()
+
+  function restore (): Proposal | null {
+    let p: Proposal
+    try { p = JSON.parse(readFileSync(recordOf(), 'utf8')) } catch { return null }
+    if (!p?.id || !p.state) return null
+    if (p.state === 'done' || p.state === 'failed') return { ...p, kill: null }
+    return { ...p, kill: null, state: 'failed', error: 'Workbench restarted while this was running', endedAt: Date.now() }
+  }
+
+  const save = (p: Proposal) => {
+    mkdirSync(dirname(recordOf()), { recursive: true })
+    writeFileSync(recordOf(), JSON.stringify({ ...p, kill: null }), { mode: 0o600 })
+  }
+  const close = () => { current = null; rmSync(recordOf(), { force: true }) }
 
   const logFile = () => {
     const dir = join(workbenchDir(), 'logs')
@@ -171,6 +189,7 @@ export function createIngest (options: Options = {}) {
     const placeholder = blank('ingest', { url: url.href })
     const refused = await claim(placeholder, root)
     if (refused) return refused
+    save(placeholder)
     void work(placeholder, url, root)
     return view(placeholder)
   }
@@ -187,7 +206,7 @@ export function createIngest (options: Options = {}) {
     return view(p)
   }
 
-  const failWith = (p: Proposal, error: string) => { p.state = 'failed'; p.error = error; p.endedAt = Date.now() }
+  const failWith = (p: Proposal, error: string) => { p.state = 'failed'; p.error = error; p.endedAt = Date.now(); save(p) }
 
   async function work (ingest: Proposal, url: URL, root: string) {
     try {
@@ -200,9 +219,11 @@ export function createIngest (options: Options = {}) {
       mkdirSync(join(root, 'sources'), { recursive: true })
       let source = `sources/${base}.md`
       for (let n = 2; existsSync(join(root, source)); n++) source = `sources/${base}-${n}.md`
-      writeFileSync(join(root, source), sourceText({ url: page.url, title: text.title, day, markdown: text.markdown, words: text.words }), { flag: 'wx' })
+      // Named in the record before it is on disk: after a restart, Discard removes only a source the record names.
       ingest.title = text.title
       ingest.source = source
+      save(ingest)
+      writeFileSync(join(root, source), sourceText({ url: page.url, title: text.title, day, markdown: text.markdown, words: text.words }), { flag: 'wx' })
       ingest.state = 'running'
       launch(ingest, root, promptFor(source), null)
     } catch (e: any) {
@@ -212,6 +233,7 @@ export function createIngest (options: Options = {}) {
 
   /** The edit-profile run both kinds share; its end settles the proposal into done or failed. */
   function launch (p: Proposal, root: string, prompt: string, session: string | null) {
+    save(p)
     const log = logFile()
     writeFileSync(log, '')
     let final = ''
@@ -238,6 +260,7 @@ export function createIngest (options: Options = {}) {
         if (code === 0 && !p.error) p.state = 'done'
         else { p.state = 'failed'; p.error ??= signal ? `The run was stopped (${signal})` : `claude exited with code ${code}` }
         p.endedAt = Date.now()
+        save(p)
       },
     })
     if ('error' in run) return failWith(p, run.error)
@@ -307,7 +330,7 @@ export function createIngest (options: Options = {}) {
     }
     const sha = (await git(root, ['rev-parse', '--short', 'HEAD'])).out.trim()
     const files = list.map(c => c.path)
-    current = null
+    close()
     return { commit: sha, files }
   }
 
@@ -332,7 +355,7 @@ export function createIngest (options: Options = {}) {
       }
     }
     const left = await changes(root)
-    current = null
+    close()
     return { clean: !('refused' in left) && left.length === 0, left: 'refused' in left ? [] : left.map(c => c.path) }
   }
 

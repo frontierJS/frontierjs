@@ -314,6 +314,8 @@ retryDelay: [60_000, 300_000, 1_800_000]
 // attempt 4+: wait 30m
 ```
 
+Each failed attempt is one line in the process log: a warning naming the attempt, the next run and the error while a retry remains, and an error once the job is dead.
+
 Jobs that exhaust `maxAttempts` are marked `dead` and kept in the database for inspection. Use `queue.retry(id)` to re-queue them. Jobs cancelled via `queue.cancel(id)` are marked `cancelled` and can also be re-queued with `queue.retry(id)`.
 
 ## Crash recovery, and more than one instance

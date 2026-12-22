@@ -219,7 +219,8 @@ export let nodes: any;
 export namespace router {
     export const history: any;
     export function setReturnPath(path?: any): void;
-    export function consumeReturnPath(): string;
+    /** @returns {string | null} the page the guard saved, or null when it turned nobody away */
+    export function consumeReturnPath(): string | null;
     const meta_1: {};
     export { meta_1 as meta };
 }

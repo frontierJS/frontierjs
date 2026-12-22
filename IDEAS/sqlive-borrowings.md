@@ -129,26 +129,26 @@ compiles twice and both halves agree* stands either way.
 *What the comparison found,* each reproduced through a real client and filed:
 
 - `FJS-4816`: the JS half ignores `@collate(nocase)`. A row a caller reads is
-  refused on create and graded out of its own broadcast.
+  refused on create and graded out of its own broadcast. Fixed: the evaluator
+  takes the pair's collation by SQLite's rule, and a path over a collated
+  column writes an explicit `COLLATE`, since a subquery carries none.
 - `FJS-4817`: `auth() != null` asks for an `id` in the SQL half and for a
   principal in the JS half, so a bearer with no `id` creates a row it cannot
   read. This is the only one a real schema met: 21 create cells in
   `fjs-prototypes/portal` and 190 read cells in `litestone/example`.
+  Fixed: both halves ask for the `id` (`FJS-D2560`).
 - `FJS-4818`: a one-hop path across a self-relation compares the related table
   with itself in the SQL half, so a read admits nothing. The JS half is right.
-  The in-hand SQL inherits the wrong answer and agrees with it; today the JS
-  half is the only thing that disagrees.
+  Fixed: a one-hop path compiles as a chain of one, so its table is aliased.
 
-*Reading:* fix the three where they are, and give
-`test/policy-interpreters.test.ts` the rows it lacks: a `@collate` column, a
-path across a self-relation, and a principal with no `id`. That file already
-compares a read with a create over one rule, which is this comparison; it
-found none of the three because it holds none of the shapes.
+*Reading:* fix `FJS-4816` where it is, and give
+`test/policy-interpreters.test.ts` a `@collate` column. That file already compares a read with a create over
+one rule, which is this comparison; it found none of the three because it held
+none of the shapes.
 
 *Worth revisiting when:* `$readAs` shows up in a profile of a busy channel. The
-build then needs `FJS-4818` fixed first, the kept statement, the encoded
-columns of the source encoded, and a ruling, because the create check and the
-broadcast would stop being a second opinion on the SQL half.
+build then needs the kept statement, the encoded columns of the source encoded,
+and a ruling, because the create check and the broadcast would stop being a second opinion on the SQL half.
 
 ## 3. Capture changes with triggers
 

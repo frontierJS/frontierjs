@@ -62,6 +62,12 @@ const isFunction = (n) => n?.type === 'ArrowFunctionExpression' || n?.type === '
 // sees a signal one reads.
 const HANDLE_SOURCE = /^@frontierjs\/sierra(\/|$)|\.mesa$/
 
+// What a resource holds that is set when it is built and never again. Only
+// the helper-read hint asks: a `.mesa` module may export something else, and
+// there a wrong answer costs a hint, never an update. `cachedAt` is the one
+// that moves, so it is not here.
+const RESOURCE_CONSTANTS = new Set(['service', 'fields', 'options', 'relations', 'collations', 'gate', 'context', 'labelField'])
+
 /**
  * Whether a `const` or `var` initializer may hold a handle: a call's result
  * (`presence()`, `resource()`), a path through another handle, or an object
@@ -163,17 +169,22 @@ export function staticPath(n) {
  * A scope: what each name the component binds IS, and the import paths its
  * `$:` forms watch. `kinds` maps a name to `let`, `prop`, `derived`, `const`,
  * `var`, `function` or `import`; a free name absent from it is a template
- * binding unless it is a global.
+ * binding unless it is a global. `bound` is asked first: a row's `{ name }`
+ * shadows a script `const` and a `window.name` alike, and which globals exist
+ * depends on the host the compiler runs in.
  */
-export function makeScope({ kinds, watched = [], readable = new Set(), handles = new Set(), functions = new Map(), initOf = (v) => v.initNode, fallback = 'template' }) {
-  return {
+export function makeScope({ kinds, watched = [], readable = new Set(), handles = new Set(), resources = new Set(), functions = new Map(), initOf = (v) => v.initNode, fallback = 'template' }) {
+  const scope = {
     kinds,
     initOf,
     watched,
     readable,
     handles,
+    resources,
     functions,
+    bound: () => false,
     kindOf(name) {
+      if (scope.bound(name)) return 'template'
       if (kinds.has(name)) return kinds.get(name)
       if (BROWSER_GLOBALS.has(name) || name in globalThis) return 'global'
       return fallback
@@ -182,9 +193,10 @@ export function makeScope({ kinds, watched = [], readable = new Set(), handles =
     inScript() {
       // A template binding is not in scope in the script, so its name is free there.
       const own = new Map([...kinds].filter(([, k]) => k !== 'template'))
-      return makeScope({ kinds: own, watched, readable, handles, functions, initOf, fallback: 'global' })
+      return makeScope({ kinds: own, watched, readable, handles, resources, functions, initOf, fallback: 'global' })
     },
   }
+  return scope
 }
 
 /** The watched path a read through an import touches, or null. */
@@ -216,9 +228,13 @@ function watchedPathOf(path, watched, receiver = false) {
  *   nowRefs   the same, less those read only in a function held as data,
  *             which runs later and reads fresh
  *   writes    Set of every assignment target's root name
+ *   assigned  Set of every name assigned whole, which is the write a `let`
+ *             notifies on; a member write is in `writes` alone
  *
  * `opts.argumentFunctionsOnly` skips a function literal that is not a call's
- * argument (today's estimate: only a callback something calls is read now).
+ * argument (today's estimate: only a callback something calls is read now),
+ * and drops what follows an `await` on every path: the caller has returned by
+ * then, so the read is as fresh as a callback's, and a call there is `later`.
  * `opts.targetsRead` counts the read half of `+=` and `++` (what an
  * auto-tracked block subscribes to today); the rule never does (`Q7`).
  * `opts.renderTag` treats the outermost call as `{@render s(x)}`: not a call,
@@ -234,6 +250,9 @@ export function triggersOf(node, scope, opts = {}) {
   const calls = []
   const refs = new Set()
   const writes = new Set()
+  const assigned = new Set()
+  // Whether an `await` has certainly run by this point of the walk.
+  let awaited = false
   // How deep the walk is inside a function literal held as data — an object
   // or array member, a returned closure — which runs later and reads fresh.
   let later = 0
@@ -246,7 +265,19 @@ export function triggersOf(node, scope, opts = {}) {
   const nowRefs = new Set()
   const ref = (name) => { refs.add(name); if (!later) nowRefs.add(name) }
 
+  // Walks one branch that may not run, and answers whether it awaited.
+  const branch = (n, shadow, inArrow) => {
+    const before = awaited
+    walk(n, shadow, inArrow)
+    const after = awaited
+    awaited = before
+    return after
+  }
+
+  const isLater = () => later > 0 || handedLater > 0 || (awaited && !!opts.argumentFunctionsOnly)
+
   const add = (path, root, via, inArrow) => {
+    if (awaited && opts.argumentFunctionsOnly) return
     const had = triggers.get(path)
     if (had) had.inArrow = had.inArrow && inArrow
     else triggers.set(path, { path, root, via, inArrow })
@@ -283,7 +314,7 @@ export function triggersOf(node, scope, opts = {}) {
 
   const target = (t, shadow, inArrow) => {
     if (!t) return
-    if (t.type === 'Identifier') { if (!shadow.has(t.name)) writes.add(t.name); return }
+    if (t.type === 'Identifier') { if (!shadow.has(t.name)) { writes.add(t.name); assigned.add(t.name) } return }
     if (t.type === 'MemberExpression') {
       const sp = staticPath(t)
       if (sp && !shadow.has(sp.root)) writes.add(sp.root)
@@ -318,7 +349,7 @@ export function triggersOf(node, scope, opts = {}) {
         followed.add(own)
         const inner = new Set([...shadow, ...declaredIn(own)])
         for (const p of own.params) paramDefaults(p, inner)
-        walk(own.body, inner, inArrow)
+        branch(own.body, inner, inArrow)
       }
       if (!shadow.has(c.name)) {
         const kind = scope.kindOf(c.name)
@@ -326,10 +357,10 @@ export function triggersOf(node, scope, opts = {}) {
         // written in the text, so the name itself is a trigger.
         if (REACTIVE_KINDS.has(kind)) {
           readName(c.name, shadow, inArrow)
-          if (!isRender) calls.push({ name: c.name, kind, inArrow, later: later > 0 || handedLater > 0 })
+          if (!isRender) calls.push({ name: c.name, kind, inArrow, later: isLater() })
         } else {
           ref(c.name)
-          if (!isRender) calls.push({ name: c.name, kind: kind === 'function' ? 'local' : kind, inArrow, later: later > 0 || handedLater > 0 })
+          if (!isRender) calls.push({ name: c.name, kind: kind === 'function' ? 'local' : kind, inArrow, later: isLater() })
         }
       }
     } else if (c.type === 'MemberExpression') {
@@ -339,12 +370,12 @@ export function triggersOf(node, scope, opts = {}) {
       if (obj.type === 'Identifier') readName(obj.name, shadow, inArrow, true)
       else if (obj.type === 'MemberExpression') { if (!readPath(obj, shadow, inArrow)) walk(obj, shadow, inArrow) }
       else walk(obj, shadow, inArrow)
-      if (!isRender) calls.push({ name: '.' + (c.computed ? '[]' : c.property.name), kind: 'member', inArrow, later: later > 0 || handedLater > 0 })
+      if (!isRender) calls.push({ name: '.' + (c.computed ? '[]' : c.property.name), kind: 'member', inArrow, later: isLater() })
     } else if (isFunction(c)) {
       // An IIFE runs now: its body is the expression's own text, not a callback.
       const inner = new Set([...shadow, ...declaredIn(c)])
       for (const p of c.params) paramDefaults(p, inner)
-      walk(c.body, inner, inArrow)
+      branch(c.body, inner, inArrow)
     } else walk(c, shadow, inArrow)
     // A callback handed to anything but an array method that runs it at once
     // (a subscription, a timer, `.then`) runs later and reads fresh (`FJS-D2392`).
@@ -353,7 +384,7 @@ export function triggersOf(node, scope, opts = {}) {
       // `rows.map(fmt)` runs `fmt` now, as `rows.map(r => fmt(r))` does; a
       // helper handed by name to any other callee is held and run later.
       if (eager && !isRender && a.type === 'Identifier' && !shadow.has(a.name) && scope.kindOf(a.name) === 'function') {
-        calls.push({ name: a.name, kind: 'local', inArrow, later: later > 0 || handedLater > 0 })
+        calls.push({ name: a.name, kind: 'local', inArrow, later: isLater() })
       }
       const deferred = !eager && isFunction(a)
       if (deferred && opts.argumentFunctionsOnly) continue
@@ -373,10 +404,41 @@ export function triggersOf(node, scope, opts = {}) {
       } return
       case 'ChainExpression': walk(n.expression, shadow, inArrow, isRender); return
       case 'CallExpression': case 'NewExpression': case 'TaggedTemplateExpression': call(n, shadow, inArrow, isRender); return
+      case 'AwaitExpression': walk(n.argument, shadow, inArrow); awaited = true; return
+      case 'IfStatement': case 'ConditionalExpression': {
+        walk(n.test, shadow, inArrow)
+        const yes = branch(n.consequent, shadow, inArrow)
+        const no = branch(n.alternate, shadow, inArrow)
+        awaited ||= yes && no
+        return
+      }
+      case 'LogicalExpression': walk(n.left, shadow, inArrow); branch(n.right, shadow, inArrow); return
+      case 'ForStatement': walk(n.init, shadow, inArrow); walk(n.test, shadow, inArrow); branch(n.body, shadow, inArrow); branch(n.update, shadow, inArrow); return
+      case 'ForOfStatement': case 'ForInStatement': {
+        walk(n.right, shadow, inArrow)
+        const before = awaited
+        if (n.await) awaited = true
+        walk(n.left, shadow, inArrow)
+        walk(n.body, shadow, inArrow)
+        awaited = before
+        return
+      }
+      case 'WhileStatement': walk(n.test, shadow, inArrow); branch(n.body, shadow, inArrow); return
+      case 'SwitchStatement': walk(n.discriminant, shadow, inArrow); for (const c of n.cases) branch(c, shadow, inArrow); return
+      // A throw before the block's `await` reaches the handler and what follows.
+      case 'TryStatement': {
+        const done = branch(n.block, shadow, inArrow)
+        const caught = n.handler ? branch(n.handler, shadow, inArrow) : true
+        walk(n.finalizer, shadow, inArrow)
+        awaited ||= done && caught
+        return
+      }
       case 'AssignmentExpression':
         if (n.operator !== '=' && opts.targetsRead) walk(n.left, shadow, inArrow)
         target(n.left, shadow, inArrow)
-        walk(n.right, shadow, inArrow)
+        // `a ??= await b` awaits only when `a` was empty.
+        if (/^(\?\?|&&|\|\|)=$/.test(n.operator)) branch(n.right, shadow, inArrow)
+        else walk(n.right, shadow, inArrow)
         return
       case 'UpdateExpression':
         if (opts.targetsRead) walk(n.argument, shadow, inArrow)
@@ -389,7 +451,7 @@ export function triggersOf(node, scope, opts = {}) {
         const inner = new Set([...shadow, ...declaredIn(n)])
         for (const p of n.params) paramDefaults(p, inner)
         if (!asArg) later++
-        walk(n.body, inner, true)
+        branch(n.body, inner, true)
         if (!asArg) later--
         return
       }
@@ -429,14 +491,14 @@ export function triggersOf(node, scope, opts = {}) {
 
   // A function body handed in on its own — a helper's — is analyzed as the
   // statements it holds, its own parameters shadowing.
-  if (isFunction(node) && !opts.body) return { triggers, calls, refs, nowRefs, writes, value: true }
+  if (isFunction(node) && !opts.body) return { triggers, calls, refs, nowRefs, writes, assigned, value: true }
   if (isFunction(node) && opts.body) {
     const inner = new Set(declaredIn(node))
     for (const p of node.params) paramDefaults(p, inner)
     walk(node.body, inner, false)
   } else walk(node, new Set(opts.shadow ?? []), false, opts.renderTag)
 
-  return { triggers, calls, refs, nowRefs, writes, value: false }
+  return { triggers, calls, refs, nowRefs, writes, assigned, value: false }
 }
 
 /**
@@ -463,10 +525,40 @@ export function helperReads(name, scope, seen = new Set(), keep = () => true) {
   const { triggers, calls } = triggersOf(fn, scope.inScript(), { body: true, argumentFunctionsOnly: true })
   for (const [t, trig] of triggers) if (keep(trig)) out.set(t, name)
   for (const c of calls) {
-    if (c.kind !== 'local') continue
+    if (c.kind !== 'local' || c.later) continue
     for (const [t, via] of helperReads(c.name, scope, seen, keep)) if (!out.has(t)) out.set(t, via)
   }
   return out
+}
+
+/**
+ * Every name a local helper assigns whole, through every local helper it
+ * calls, after an `await` or not. A `$:` calling it is never woken by its own
+ * writes, and one naming state the helper fills after an `await` reloads
+ * forever, so such a name is no miss there.
+ */
+export function helperAssigns(name, scope, seen = new Set()) {
+  const out = new Set()
+  const fn = scope.functions.get(name)
+  if (!fn || seen.has(name)) return out
+  seen.add(name)
+  const { assigned, calls } = triggersOf(fn, scope.inScript(), { body: true, argumentFunctionsOnly: true })
+  for (const n of assigned) out.add(n)
+  for (const c of calls) if (c.kind === 'local') for (const n of helperAssigns(c.name, scope, seen)) out.add(n)
+  return out
+}
+
+/**
+ * Whether a trigger reads what cannot change: a resource's own constant
+ * (`leads.service`), a `.mesa` import read whole or by key (`TONES[k]`), or a
+ * `const` computed from nothing else (`const idField = leads.context.idField`).
+ */
+export function constantRead({ path, root, via }, scope, vars = {}, seen = new Set()) {
+  if (via === 'handle') return scope.resources.has(root) && (path === root || RESOURCE_CONSTANTS.has(path.split('.')[1]))
+  const v = vars[root]
+  if (via !== 'name' || seen.has(root) || v?.kind !== 'const' || v.isWritableDerived || scope.kindOf(root) !== 'derived') return false
+  const from = [...triggersOf(scope.initOf(v), scope.inScript(), { shadow: [root] }).triggers.values()]
+  return from.length > 0 && from.every((t) => constantRead(t, scope, vars, new Set([...seen, root])))
 }
 
 /**
@@ -509,6 +601,7 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
   for (const name of templateNames ?? []) kinds.set(name, 'template')
   const functions = new Map()
   const handles = new Set()
+  const resources = new Set()
   const consts = []
   // A destructured name's analysis entry carries no initializer of its own,
   // so each pattern name is mapped to its declarator's.
@@ -534,7 +627,10 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
   for (const name of signals) kinds.set(name, 'signal')
   for (const s of ast?.body ?? []) {
     if (s.type !== 'ImportDeclaration' || !HANDLE_SOURCE.test(s.source.value)) continue
-    for (const x of s.specifiers) if (importedNames.has(x.local.name)) handles.add(x.local.name)
+    for (const x of s.specifiers) if (importedNames.has(x.local.name)) {
+      handles.add(x.local.name)
+      if (s.source.value.endsWith('.mesa')) resources.add(x.local.name)
+    }
   }
   const isHandle = (name) => handles.has(name)
   for (const s of ast?.body ?? []) {
@@ -567,7 +663,7 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
     if (holdsHandle(init(v), isHandle, plainCall)) handles.add(v.name)
     if (v.kind === 'const') consts.push(v)
   }
-  const scope = makeScope({ kinds, watched, readable, handles, functions, initOf: init, fallback: templateNames ? 'global' : 'template' })
+  const scope = makeScope({ kinds, watched, readable, handles, resources, functions, initOf: init, fallback: templateNames ? 'global' : 'template' })
   const script = scope.inScript()
   for (let changed = true; changed;) {
     changed = false

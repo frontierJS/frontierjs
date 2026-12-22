@@ -16,4 +16,4 @@
 
 ## Proving a change
 
-`bun run drive`: 24 rows. Basecamp's `api/test/compute.test.ts` and `web/test/verify-provision.mjs` start this sink.
+`bun run drive`: 25 rows. Basecamp's `api/test/compute.test.ts` and `web/test/verify-provision.mjs` start this sink.

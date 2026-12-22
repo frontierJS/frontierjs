@@ -49,6 +49,7 @@ import {
   onDestroy,
   // DOM utils
   htmlToFragment,
+  htmlToFragmentClean,
   createTextNode,
   insertAfter,
   removeElements,
@@ -881,6 +882,23 @@ describe('htmlToFragment', () => {
     const a = htmlToFragment(html)
     const b = htmlToFragment(html)
     expect(a).toBe(b)
+  })
+
+  // A cache keyed by the HTML alone hands the second caller the first one's
+  // shape, and a component mounted after its twin throws on a null node (`FJS-4776`).
+  it.each([['element first', [1, 2]], ['fragment first', [2, 1]]])(
+    'the same HTML as an element and as a fragment are two templates (%s)',
+    (order, options) => {
+      const html = `<p data-order="${order}"> </p>`
+      const kinds = Object.fromEntries(options.map((o) => [o, htmlToFragment(html, o).nodeType]))
+      expect(kinds).toEqual({ 1: 1, 2: 11 })
+    }
+  )
+
+  it('the clean parse of an HTML string is not handed to the plain one', () => {
+    const html = '<p data-clean>a<!---->b</p>'
+    expect(htmlToFragmentClean(html).childNodes[1].nodeType).toBe(3)
+    expect(htmlToFragment(html).childNodes[1].nodeType).toBe(8)
   })
 })
 

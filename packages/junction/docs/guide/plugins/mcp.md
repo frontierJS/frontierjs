@@ -35,7 +35,7 @@ if (names.includes('notes_create')) throw new Error('a read-only service offered
 - A tool's arguments come from the model's schema, so there is nothing to declare
 - A call runs the same hooks, transaction and announcement as an HTTP call
 - `projectTools(services, views, level)` answers which tools a standing may see and what decided each
-- Every tool carries a verdict: `model-gate`, `transition-floor`, `method-gate`, `method-floor` or `ungraded`
+- Every tool carries a verdict: `model-gate`, `transition-floor`, `method-gate`, `method-floor`, `system` or `ungraded`
 - The app CLI turns the same tool list into a command line for people
 - The app CLI and a teaching guide for an agent are in the package README
 

@@ -243,6 +243,52 @@ group('a Resource over Harbor, against a real Junction app')
   else bad('custom method answer', JSON.stringify(shipped))
 
   await adapter.disconnect()
+
+  // ── a worker that is still waking ──
+  //
+  // Opening a popup is what wakes the worker, so its first call and its first
+  // subscribe both arrive before boot() has built anything (FJS-4706).
+  const sockets = []
+  app.channels.on('connection', (_s, conn) => { sockets.push(conn.socket) })
+  const savedChrome = globalThis.chrome
+  let onConnect = null
+  const area = { get: async () => ({}), set: async () => {}, remove: async () => {}, clear: async () => {} }
+  globalThis.chrome = {
+    runtime: { id: 'mock-extension-id', onConnect: { addListener(fn) { onConnect = fn } } },
+    storage: { local: area, sync: area, session: area },
+  }
+  let wakingAdapter
+  const { defineHarbor } = await import('../src/define/harbor.js')
+  const waking = defineHarbor({ junction: { url, adapter: (cfg) => (wakingAdapter = createJunctionAdapter(cfg)) } })
+  const popup = new PagePort({
+    type: 'dock', id: 'dock',
+    runtime: { connect({ name }) { const [page, worker] = pipe(name); onConnect(worker); return page } },
+  })
+  const heard = []
+  let sessions = 0
+  popup.on('session', () => { sessions++ })
+  popup.subscribe('orders', (_data, meta) => heard.push(meta.event))
+  try {
+    const answer = await popup.request('service:call', { service: 'orders', method: 'get', args: { id: 2 } })
+    if (answer?.id === 2) ok('a call made while the worker is waking is answered once it is up (FJS-4706)')
+    else bad('the waking worker answered something else', JSON.stringify(answer))
+  } catch (e) { bad('a call to a waking worker was refused', e.message) }
+
+  await waking._ready
+  await settle(() => sockets.length > 0)
+  app.channel(ROOM).send('orders patched', { ...rows[1] })
+  if (await settle(() => heard.includes('orders patched'))) ok('…and a channel joined while it was waking hears its pushes')
+  else bad('the subscribe sent during boot was dropped', JSON.stringify(heard))
+
+  // The contract's event names are the ones the real client emits, or Harbor
+  // listens for a reconnect that is never announced.
+  const before = sessions
+  for (const socket of sockets.splice(0)) socket.close()
+  if (await settle(() => sessions > before, 8000)) ok('Harbor hears the real client reconnect and sends the session again')
+  else bad('no session after the socket came back')
+
+  await wakingAdapter.disconnect()
+  if (savedChrome === undefined) delete globalThis.chrome; else globalThis.chrome = savedChrome
   await app.stop()
 }
 

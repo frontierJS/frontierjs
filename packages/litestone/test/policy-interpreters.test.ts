@@ -307,6 +307,50 @@ model Doc {
     }
   }, 30000)
 
+  // One table on both sides of the correlation: unaliased, the subquery resolves
+  // both names to the parent's scope and the read admits no row (`FJS-4818`).
+  it('agrees across one hop of a self-relation', async () => {
+    const schema = `
+model Project {
+  id        String    @id
+  orgId     String?
+  editorIds String[]
+  parentId  String?   @map("parent_id")
+  parent    Project?  @relation(fields: [parentId], references: [id])
+  children  Project[]
+  @@allow(read, EXPR)
+}
+`
+    const cases: [string, Record<string, string[]>][] = [
+      [`parent.orgId == auth().orgId`,        { g1: ['c1', 'c3'], g2: ['c2'] }],
+      [`parent.orgId in ['g2', 'g3']`,        { g1: ['c2'], g2: ['c2'] }],
+      [`parent.orgId == null`,                { g1: ['p1', 'p2'], g2: ['p1', 'p2'] }],
+      [`auth().orgId in parent.editorIds`,    { g1: ['c2'], g2: ['c1'] }],
+    ]
+    for (const [expr, want] of cases) {
+      const db: any = await createClient({ schema: schema.replaceAll('EXPR', expr), db: ':memory:' })
+      const sys = db.asSystem()
+      for (const p of [
+        { id: 'p1', orgId: 'g1', editorIds: ['g2'], parentId: null },
+        { id: 'p2', orgId: 'g2', editorIds: ['g1'], parentId: null },
+        { id: 'c1', orgId: 'g2', editorIds: [],     parentId: 'p1' },
+        { id: 'c2', orgId: 'g1', editorIds: [],     parentId: 'p2' },
+        // Its parent is a child, so the parent's own key is not null.
+        { id: 'c3', orgId: null, editorIds: [],     parentId: 'c2' },
+      ]) await sys.project.create({ data: p })
+
+      const all = await sys.project.findMany()
+      for (const orgId of ['g1', 'g2']) {
+        const p   = { id: 'u', orgId }
+        const sql = (await db.$setAuth(p).project.findMany()).map((x: any) => x.id).sort()
+        const js  = []
+        for (const row of all) if ((await db.$readAs('project', row, p)) != null) js.push(row.id)
+        expect({ expr, orgId, sql, js: js.sort() }).toEqual({ expr, orgId, sql: want[orgId], js: want[orgId] })
+      }
+      db.$close()
+    }
+  })
+
   // The pair for the block above. Agreement is cheap for a rule that admits
   // nobody or everybody, so the grid has to be shown to SEPARATE rows — and
   // separate them by the PARENT's column, since a rule keyed on the child's own
@@ -778,6 +822,65 @@ describe("SQLite's affinity, which JS `===` does not have", () => {
       { id: 0 })
     expect([...readable]).toEqual([])
     expect([...creatable]).toEqual([])
+  })
+})
+
+describe("a column's @collate, which JS `<` does not have", () => {
+  // `FJS-4816`. The WHERE compares under the column's COLLATE; a JS half
+  // comparing in BINARY refused on create the row the caller reads, and graded
+  // it out of the caller's own broadcast. Asserted by value, both halves.
+  const ROWS = [{ id: 'r1', title: 'Alpha' }, { id: 'r2', title: 'beta' }, { id: 'r3', title: 'Gamma  ' }]
+  const cases: [string, string, unknown, string[]][] = [
+    ['nocase', 'title == auth().title',            { id: 'u1', title: 'alpha' }, ['r1']],
+    ['nocase', 'auth().title == title',            { id: 'u1', title: 'ALPHA' }, ['r1']],
+    ['nocase', 'title != auth().title',            { id: 'u1', title: 'ALPHA' }, ['r2', 'r3']],
+    ['nocase', `title in ['ALPHA', 'BETA']`,       { id: 'u1' },                 ['r1', 'r2']],
+    ['nocase', `title in auth().titles`,           { id: 'u1', titles: ['beta', 'GAMMA  '] }, ['r2', 'r3']],
+    ['nocase', `title < 'b'`,                      { id: 'u1' },                 ['r1']],
+    ['nocase', `title >= 'B'`,                     { id: 'u1' },                 ['r2', 'r3']],
+    ['rtrim',  'title == auth().title',            { id: 'u1', title: 'Gamma' }, ['r3']],
+    // The negative control: an uncollated column stays BINARY.
+    ['binary', 'title == auth().title',            { id: 'u1', title: 'alpha' }, []],
+  ]
+  for (const [collation, expr, principal, expected] of cases) {
+    it(`${collation}: ${expr}`, async () => {
+      const col = collation === 'binary' ? 'title String?' : `title String? @collate(${collation})`
+      const { readable, creatable } = await verdicts(DOC(expr, col), ROWS, principal, { claims: ['title', 'titles'] })
+      expect({ read: [...readable].sort(), create: [...creatable].sort() }).toEqual({ read: expected, create: expected })
+    })
+  }
+
+  it('$readAs admits the row the caller just read', async () => {
+    const db: any = await createClient({ schema: DOC('title == auth().title', 'title String? @collate(nocase)'), db: ':memory:' })
+    const row = await db.asSystem().doc.create({ data: { id: 'r1', title: 'Alpha' } })
+    const who = { id: 'u1', title: 'alpha' }
+    expect((await db.$setAuth(who).doc.findMany()).map((r: any) => r.id)).toEqual(['r1'])
+    expect((await db.$readAs('doc', row, who))?.id).toBe('r1')
+    db.$close()
+  })
+
+  it('reads the collation of a column across one hop', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: `
+model Team {
+  id   String @id
+  name String @collate(nocase)
+  docs Doc[]
+  @@allow(read, true)
+}
+model Doc {
+  id     String @id
+  teamId String
+  team   Team   @relation(fields: [teamId], references: [id])
+  @@allow(read,   team.name == auth().team)
+  @@allow(create, team.name == auth().team)
+}
+` })
+    await db.asSystem().team.create({ data: { id: 't1', name: 'Alpha' } })
+    await db.asSystem().doc.create({ data: { id: 'd1', teamId: 't1' } })
+    const scoped = db.$setAuth({ id: 'u1', team: 'ALPHA' })
+    expect((await scoped.doc.findMany()).map((r: any) => r.id)).toEqual(['d1'])
+    expect((await scoped.doc.create({ data: { id: 'd2', teamId: 't1' } })).id).toBe('d2')
+    db.$close()
   })
 })
 
@@ -1274,4 +1377,83 @@ model Review {
     expect(await errorsOf('where: approved == this.approvals')).toContain(`'this.approvals' is @from on Pull`)
     expect(await errorsOf('where: commitSha == this.token', 'token String? @encrypted')).toContain(`'this.token' is @encrypted on Pull`)
   })
+})
+
+// FJS-4696: inside `rel.some(…)` a bare name is a column of the OTHER model, so
+// grading it by the declaring model's columns refuses a rule that can fire and
+// passes one that cannot.
+describe('a column named inside a .some() is graded on the model it belongs to', () => {
+  const LOANS = (rule: string) => `
+model Member {
+  id    String @id
+  loans Loan[]
+}
+model Loan {
+  id         String   @id
+  memberId   String
+  member     Member   @relation(fields: [memberId], references: [id])
+  dueAt      DateTime
+  graceDays  Int      @default(0)
+  returned   Boolean  @default(false)
+  blocksFrom DateTime @generated("strftime('%Y-%m-%dT%H:%M:%fZ', {dueAt}, '+' || {graceDays} || ' days')", stored)
+  ${rule}
+}
+`
+  const refused = async (schema: string, opts: any = {}) => {
+    try { (await createClient({ schema, db: ':memory:', ...opts }) as any).$close(); return '' }
+    catch (e: any) { return String(e.message) }
+  }
+
+  it('a create rule reads a @generated column off the other stored rows', async () => {
+    const db: any = await createClient({
+      schema: LOANS(`@@require(create, !member.loans.some(blocksFrom < now() && returned == false), 'overdue')`), db: ':memory:' })
+    const sys = db.asSystem()
+    for (const id of ['late', 'graced', 'clear']) await sys.member.create({ data: { id } })
+    const past = '2020-01-01T00:00:00.000Z'
+    await sys.loan.create({ data: { id: 'l1', memberId: 'late',   dueAt: past } })
+    await sys.loan.create({ data: { id: 'l2', memberId: 'graced', dueAt: past, graceDays: 36500 } })
+    const borrow = (memberId: string) =>
+      sys.loan.create({ data: { id: `new-${memberId}`, memberId, dueAt: past } }).then(() => 'made', (e: any) => e.message)
+    expect(await borrow('late')).toContain('overdue')
+    expect(await borrow('graced')).toBe('made')
+    expect(await borrow('clear')).toBe('made')
+    db.$close()
+  })
+
+  it('still refuses the row being written, named bare beside the test or as this.col inside it', async () => {
+    const deny = (expr: string) => refused(LOANS(`@@deny(create, ${expr})`))
+    expect(await deny(`member.loans.some(blocksFrom < now()) || blocksFrom < now()`)).toMatch(/can never fire.*"blocksFrom" is @generated/)
+    expect(await deny(`member.loans.some(dueAt < this.blocksFrom)`)).toMatch(/can never fire.*"blocksFrom" is @generated/)
+    expect(await deny(`member.loans.some(dueAt < this.dueAt)`)).toBe('')
+  })
+
+  const NOTES = (op: string, teamCol: string, noteCol: string, test = `label == 'x'`) => `
+model Team {
+  id    String @id
+  ${teamCol}
+  notes Note[]
+  @@allow(${op}, notes.some(${test}))
+}
+model Note {
+  id     String @id
+  teamId String
+  team   Team   @relation(fields: [teamId], references: [id])
+  ${noteCol}
+}
+`
+  const key = { encryptionKey: 'a'.repeat(64) }
+
+  for (const op of ['read', 'create', 'postUpdate']) {
+    it(`a protected or virtual column of the declaring model does not refuse its namesake — ${op}`, async () => {
+      for (const col of [`label String? @encrypted`, `label String? @transient`, `label String? @computed`])
+        expect({ col, msg: await refused(NOTES(op, col, `label String?`), key) }).toEqual({ col, msg: '' })
+    })
+
+    it(`the related model's encoded column is refused by the shape of the comparison — ${op}`, async () => {
+      expect(await refused(NOTES(op, `label String?`, `label String? @encrypted`), key)).toMatch(/random IV/)
+      const det = `label String? @encrypted(deterministic: true)`
+      expect(await refused(NOTES(op, `label String?`, det, `label > 'x'`), key)).toMatch(/preserve equality/)
+      expect(await refused(NOTES(op, `label String?`, det), key)).toBe('')
+    })
+  }
 })

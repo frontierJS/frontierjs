@@ -1128,7 +1128,7 @@ model User {
   id     Int     @id
   ssn    String  @encrypted                        // AES-256-GCM — hidden from a non-system read
   email  String  @encrypted(deterministic: true)   // equality WHERE works; still ciphertext, so it re-keys
-  pwHash String  @hashed                           // one-way — matchable, never readable
+  token  String  @hashed                           // one-way — matchable, never readable; not for a password
   apiKey String? @secret                           // @encrypted + @guarded + @trail(audit)
 
   @@gate(0)
@@ -1138,12 +1138,12 @@ model User {
 The client takes the key: `createClient({ encryptionKey })`, 64 hex characters.
 
 ```js
-await db.user.create({ data: { ssn: '123-45-6789', email: 'alice@example.com', pwHash: 'hunter2' } })
-const submitted = 'hunter2'
+await db.user.create({ data: { ssn: '123-45-6789', email: 'alice@example.com', token: 'tok_4f9c' } })
+const presented = 'tok_4f9c'
 
 // A stable encoding is what makes a WHERE possible — deterministic ciphertext or a digest
 await db.user.findFirst({ where: { email: 'alice@example.com' } })  // ✓ the row; email reads back under asSystem()
-await db.user.findFirst({ where: { pwHash: submitted } })            // ✓ the row; pwHash never reads back
+await db.user.findFirst({ where: { token: presented } })             // ✓ the row; token never reads back
 await db.user.findFirst({ where: { ssn: '123-45-6789' } })           // ✗ ValidationError: random IV, nothing can match
   .catch(e => e.name)
 ```

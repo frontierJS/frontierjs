@@ -397,11 +397,6 @@ export function makeEachBlock(data?: any, option?: any): {
     source: xNode;
 };
 export function makeVirtualEachBlock(data?: any, option?: any): xNode;
-export class makeVirtualEachBlock {
-    constructor(data?: any, option?: any);
-    _eachSources: any;
-    accessors: any;
-}
 /**
  * Run `fn` with each name a `{:then}` / `{:catch}` parameter binds read as
  * itself: the branch is handed a plain value, and an outer prop or signal of
@@ -749,6 +744,7 @@ export function compile(source?: any, config?: {}): Promise<{
     css: any;
     accessors: any;
     setters: any;
+    scriptAccessors: any;
     module: {
         top: xNode;
         head: xNode;

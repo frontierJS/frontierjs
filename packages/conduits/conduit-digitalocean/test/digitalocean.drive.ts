@@ -74,6 +74,13 @@ try {
   const again = await sshKey(send, { name: 'hub', publicKey: `${pub} other-comment` })
   t('sshKey.addedOnceThenFoundByBody', { fp, again, posts: (await seen()).requests.filter(r => r.method === 'POST' && r.path === '/v2/account/keys').length })
 
+  // FJS-4831: an old DSA key still on the account is one the box's sshd refuses.
+  const dsa = 'ssh-dss AAAAB3NzaC1kc3MAAACBAPsink old@laptop'
+  await send({ method: 'POST', path: '/v2/account/keys', body: { name: 'old', public_key: dsa } })
+  const sentBefore = (await seen()).requests.length
+  const old = await failure(() => sshKey(send, { name: 'hub', publicKey: dsa }))
+  t('sshKey.dsaRefusedThoughTheAccountHoldsIt', { ...old, sent: (await seen()).requests.length - sentBefore, message: await sshKey(send, { name: 'hub', publicKey: dsa }).catch(e => (e as Error).message.includes('ssh-keygen -t ed25519')) })
+
   const keyed = await create(send, { ...spec, sshKeys: [fp], backups: { plan: 'weekly', hour: 4, weekday: 'MON' } })
   const wire = sink.created.at(-1)!
   t('create.keysAndBackupPolicyCrossTheWire', { ssh_keys: wire.ssh_keys, backups: wire.backups, backup_policy: wire.backup_policy, createdAt: typeof (await machine(send, keyed.providerServerId))?.createdAt, seedCreatedAt: (await machine(send, '901'))?.createdAt })
@@ -130,6 +137,7 @@ process.exit(report(got, {
   'sink.resetEmptiesToTheSeed':        { createdBefore: 1, createdAfter: 0, fleet: 1, nextId: '1000', handleSaw: '#cloud-config' },
   'sink.tokenAndBootDelay':            { tokenOption: true, defaultTokenRefused: true, atCreate: 'starting', afterBoot: 'running', ip: '203.0.113.100' },
   'sshKey.addedOnceThenFoundByBody':   { fp: 'sink:fp:1000', again: 'sink:fp:1000', posts: 1 },
+  'sshKey.dsaRefusedThoughTheAccountHoldsIt': { kind: 'refused', retryable: false, reset: 'undefined', sent: 0, message: true },
   'create.keysAndBackupPolicyCrossTheWire': { ssh_keys: ['sink:fp:1000'], backups: true, backup_policy: { plan: 'weekly', hour: 4, weekday: 'MON' }, createdAt: 'string', seedCreatedAt: '2026-01-05T12:00:00Z' },
   'backups.enableTakesOneAndReadsBack': { before: false, enabled: true, after: true, plan: 'daily', hour: 20, retentionDays: 7, taken: 1, sameAgain: true, gone: null },
   'backups.heldChangeIsPendingUntilSettled': { pending: true, heldPlan: 'daily', settledPending: false, settledPlan: 'weekly', weekday: 'SUN' },

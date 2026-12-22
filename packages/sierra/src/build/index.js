@@ -435,17 +435,15 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
   // Whether this build skipped minifying its chunks: decided before the
   // bundle, checked after the prune (prune-unreachable.js).
   let unminified = false
-  // Rollup runs closeBundle after a FAILED build too. Prerendering then ran
-  // over a build whose buildStart never finished, and its own error replaced
-  // the one that stopped the build (`FJS-2701`).
-  let failed = false
+  // Whether this build's output reached the disk. closeBundle runs after a
+  // FAILED build too, and prerendering over one replaces the error that stopped
+  // it with its own (`FJS-2701`). Success is recorded rather than failure:
+  // Rolldown tells a plugin nothing when generateBundle or writeBundle throws —
+  // no `renderError`, no argument to closeBundle (`FJS-4774`).
+  let written = false
 
   return {
     name: 'sierra:postbuild',
-
-    buildStart() { failed = false },
-    buildEnd(error) { failed = !!error },
-    renderError()   { failed = true },
 
     // JavaScript the prune will delete is not minified or gzip-measured first.
     // An app that states either key keeps its word; a `build.minify` of its
@@ -484,19 +482,27 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
     // stylesheet in ITS generateBundle, which runs after this plugin's (plugin
     // order), so reading the bundle a hook earlier saw an empty asset list and
     // linked nothing, with no error to say so.
-    writeBundle(_opts, bundle) {
-      const out = Object.values(bundle)
-      sierraContext.cssAssets = out
-        .filter((c) => c.type === 'asset' && c.fileName.endsWith('.css'))
-        .map((c) => c.fileName)
-      // This bundle's own chunks. The island bundle is a second build with its
-      // own minifier, so its chunks surviving the prune says nothing about
-      // the prediction; one of these surviving does.
-      sierraContext.jsChunks = out.filter((c) => c.type === 'chunk').map((c) => c.fileName)
+    //
+    // `order: 'post'` so that another plugin's writeBundle throwing leaves
+    // `written` false.
+    writeBundle: {
+      order: 'post',
+      handler(_opts, bundle) {
+        const out = Object.values(bundle)
+        sierraContext.cssAssets = out
+          .filter((c) => c.type === 'asset' && c.fileName.endsWith('.css'))
+          .map((c) => c.fileName)
+        // This bundle's own chunks. The island bundle is a second build with its
+        // own minifier, so its chunks surviving the prune says nothing about
+        // the prediction; one of these surviving does.
+        sierraContext.jsChunks = out.filter((c) => c.type === 'chunk').map((c) => c.fileName)
+        written = true
+      },
     },
 
     async closeBundle() {
-      if (!isBuild || failed) return  // skip in dev server, and after a failed build
+      if (!isBuild || !written) return  // skip in dev server, and after a failed build
+      written = false  // a rebuild under `--watch` answers for itself
 
       // One build, one record of what failed while loading — see app-import.js.
       beginBuildImports()

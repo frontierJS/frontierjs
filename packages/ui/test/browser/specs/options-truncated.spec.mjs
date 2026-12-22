@@ -101,6 +101,17 @@ export async function run(t) {
   await t.eventually(`document.querySelector('#searches').textContent.includes('labels:zu')`, 'true',
     'a bound array searches the server too, with no asyncOptions written by hand')
 
+  // The form answers a failed search with `error` rather than a rejection.
+  await t.evaluate(`
+    const box = document.querySelector('#big .fjs-multiselect-input');
+    box.value = '';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitSettled('body');
+  `)
+  await t.type('down')
+  await t.eventually(`document.querySelector('#big .fjs-multiselect-input').closest('.field-group').querySelector('.field-hint')?.textContent.includes('Options could not be loaded — search is down') ?? false`, 'true',
+    'a bound array whose search the form could not make says so')
+
   /* ── a list nobody could fetch ────────────────────────────────────────── */
   //
   // The sibling failure, and the sharper one: a truncated list is missing rows,

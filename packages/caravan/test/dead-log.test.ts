@@ -41,7 +41,10 @@ describe('a job that ends dead is said in the process log', () => {
     expect(line).toContain('dead')
   })
 
-  it('a retry that will run again is not a log line', async () => {
+  // `FJS-4690` — on the default ladder a cron job refused on every fire takes
+  // over six minutes to end dead, and looked healthy until then.
+  it('an attempt that will retry is one line naming the attempt, the next run and the error', async () => {
+    let runAt = 0
     const lines = await capture(async () => {
       const q = caravan({ db: ':memory:', pollInterval: 10 })
       made.push(q)
@@ -51,7 +54,28 @@ describe('a job that ends dead is said in the process log', () => {
       const id = await q.dispatch('flaky', {})
       await Bun.sleep(SETTLE)
       expect(q.find(id)!.status).toBe('pending')
+      runAt = q.find(id)!.run_at
     })
-    expect(lines.filter(l => l.includes('flaky'))).toEqual([])
+    const said = lines.filter(l => l.includes('flaky'))
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain('attempt 1 of 3')
+    expect(said[0]).toContain(new Date(runAt).toISOString())
+    expect(said[0]).toContain('boom')
+    expect(said[0]).not.toContain('dead')
+  })
+
+  it('an attempt cancelled while it ran says nothing about a retry', async () => {
+    const lines = await capture(async () => {
+      const q = caravan({ db: ':memory:', pollInterval: 10 })
+      made.push(q)
+      let id = ''
+      q.handle('called-off', async () => { q.cancel(id); throw new Error('boom') },
+        { maxAttempts: 3, retryDelay: [60_000] })
+      await q.start()
+      id = await q.dispatch('called-off', {})
+      await Bun.sleep(SETTLE)
+      expect(q.find(id)!.status).toBe('cancelled')
+    })
+    expect(lines.filter(l => l.includes('called-off'))).toEqual([])
   })
 })

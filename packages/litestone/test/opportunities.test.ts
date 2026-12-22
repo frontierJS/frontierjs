@@ -81,6 +81,13 @@ describe('credential-column-in-plain-text', () => {
     expect(f[0].message).toContain('plaintext at rest')
   })
 
+  test('a password is sent to a digest under @guarded, never to @hashed (FJS-4807)', () => {
+    const [f] = found(`model U { id Int @id  password String }`, ID)
+    expect(f.message).toContain('bcrypt')
+    expect(f.message).toMatch(/password[^;]*@guarded/)
+    expect(f.message).not.toContain('password wants @hashed')
+  })
+
   test('silent once the value is actually protected', () => {
     expect(found(`model U { id Int @id  password String @hashed }`, ID)).toEqual([])
     expect(found(`model U { id Int @id  apiKey String @encrypted }`, ID)).toEqual([])

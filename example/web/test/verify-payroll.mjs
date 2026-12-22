@@ -845,6 +845,7 @@ const expected = {
   'detail.theCountedLinesSumToNet': true,
   'detail.anOrdinaryLineCorrectsNothing': true,
   'pay.approvingMovesIt': true,
+  'pay.confirmationDoesNotPromiseDelivery': true,
   'pay.itMovesToPaid': true,
   'books.theJournalIsOnTheScreen': true,
   'books.itBalancesOnScreen': true,

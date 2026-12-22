@@ -312,6 +312,20 @@ test('a full-stack scaffold states apiPrefix once and the web half reads it', ()
   expect(r.stdout.trim()).toBe('/api')
 }, 60_000)
 
+// FJS-4716 — the site's client named '/api' whatever the API's config said, and
+// only a scaffold with web/ states a prefix, so `--no-web --site` called routes
+// that were not there. Both files are loaded, so the pair is compared as run.
+test.each([
+  ['site-no-web', ['--no-web', '--site', '--no-auth'], ''],
+  ['site-full',   ['--full', '--site'],                '/api'],
+])('%s: the site client and the API agree on apiPrefix', async (name, flags, prefix) => {
+  const app = scaffold(name, ...flags)
+  const config = (await import(join(app, 'api/config/junction.config.js'))).default
+  const { clientOptions } = await import(join(app, 'site/src/api.js'))
+  expect(config.app.apiPrefix ?? '').toBe(prefix)
+  expect(clientOptions.apiPrefix).toBe(prefix)
+}, 60_000)
+
 // FJS-2999 — a --no-auth schema holds one model, AuditTrail, on the audit
 // database. `migrate create` wrote its file but built no table, `baseline`
 // refused (the database lacks it), and with a migration file present the client

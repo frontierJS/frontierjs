@@ -1295,17 +1295,23 @@ export function focus(el) {
 }
 
 // A component's mount callbacks run a microtask after it is built, and it can
-// be destroyed in between — an `{#if}` opened and closed in one flush. They ran
-// anyway and their teardowns went onto a root nothing would dispose again, so a
-// socket or listener opened for a component that never mounted stayed open
+// be destroyed in between — an `{#if}` opened and closed in one flush. Run
+// anyway, a callback opens a socket or listener nothing will dispose
 // (`FJS-1335`). Answers whether the component is still there.
+//
+// The component owns what a callback registers: with no owner here, an
+// `$.onDestroy` or effect inside `$.onMount` outlives it (`FJS-4697`).
 function _runMounts(rootNode, mountList) {
   for (const fn of mountList) {
     if (rootNode._disposed) return false
+    const prevOwner = _owner
+    _owner = rootNode
     const result = _safeCall(fn)
-    if (typeof result !== 'function') continue
-    if (rootNode._disposed) _safeCall(result)
-    else rootNode._cleanups.push(result)
+    _owner = prevOwner
+    if (typeof result === 'function') rootNode._cleanups.push(result)
+    // The callback destroyed its own component, so what it registered after
+    // that is on a root nothing disposes again.
+    if (rootNode._disposed) _disposeNode(rootNode, true)
   }
   return !rootNode._disposed
 }
@@ -1425,7 +1431,10 @@ export function htmlToFragment(html, option, clean) {
       '@frontierjs/mesa-runtime: htmlToFragment() called in a non-browser environment. ' +
         'Use the Mesa SSR compiler target which emits string concatenation instead of DOM calls.'
     )
-  let result = _templateCache.get(html)
+  // `option & 2` and `clean` each change the parsed shape, so both are in the key:
+  // a fragment handed an element's entry walks past its end and throws at mount.
+  const key = ((option & 2) | !!clean) + html
+  let result = _templateCache.get(key)
   if (!result) {
     const t = document.createElement('template')
     t.innerHTML = html.replace(/<>/g, `<!--${ANCHOR_DATA}-->`)
@@ -1438,7 +1447,7 @@ export function htmlToFragment(html, option, clean) {
       }
     }
     if (!(option & 2) && result.firstChild === result.lastChild) result = result.firstChild
-    _cachePut(_templateCache, html, result)
+    _cachePut(_templateCache, key, result)
   }
   return option & 1 ? result.cloneNode(true) : result
 }

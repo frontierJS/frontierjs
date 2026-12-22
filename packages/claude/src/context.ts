@@ -308,7 +308,7 @@ export async function countLogin(
   catch (e) { return unreadable(`${CONNECTOR} could not be loaded (${(e as Error).message}); install it to count the parts`) }
   const problem = loginProblem({ configDir: opts.configDir })
   if (problem) return unreadable(problem)
-  const send = loginSend(connector, opts)
+  const send = await loginSend(connector, opts)
   const one = async (body: CountBody): Promise<Read<number>> => {
     const r = await connector.countTokens(send, { model, ...body, tools: body.tools as Tool[] | undefined, messages: body.messages as Message[] })
     return r.count ? read(r.count.input_tokens) : unreadable(countRefused(r.error!))

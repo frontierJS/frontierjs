@@ -31,7 +31,7 @@ that claimed the strong check while holding the weak one would be worse than no 
 | --- | --- | --- |
 | `manifest()` | `packages/junction/src/plugins/manifest/index.ts` | 35 |
 | `resource.move(id, { after, before, into })` | `packages/sierra/src/resource/resource.js` | 22 |
-| `resource.save(data, { mode })` | `packages/sierra/src/resource/resource.js` | 19 |
+| `resource.save(data, { mode })` | `packages/sierra/src/resource/resource.js` | 20 |
 | `resource.options(field)` | `packages/sierra/src/resource/resource.js` | 14 |
 | `svc.describe()` | `packages/junction/src/core/service.ts` | 12 |
 | `IAuth.verifySession(token)` | `packages/junction/src/auth/types.ts` | 11 |
@@ -143,7 +143,7 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `manifest()` | `packages/junction/src/plugins/manifest/index.ts` | yes | 35 |
 | `app.registerMetricsSource(name, fn)` / `app.registerReadiness(name, fn)` | `packages/junction/src/core/app.ts` | yes | — |
 | `app.registerDevService(name, { url, note })` | `packages/junction/src/core/app.ts` | yes | — |
-| `devtools({ port, auth })` | `packages/junction/src/plugins/devtools/index.ts` | yes | 1 |
+| `devtools({ port, auth })` | `packages/junction/src/plugins/devtools/index.ts` | yes | 2 |
 ## API → UI
 
 | Seam | Owner | Declared in | Other sites |
@@ -154,7 +154,7 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `announce()` | `packages/junction/src/transport/channels.ts` | yes | 9 |
 | `createJunctionClient()` / `client.resource(name)` | `packages/junction/src/client/index.ts` | yes | — |
 | `connectApp()` / `createResource(name, { app })` | `packages/sierra/src/resource/index.js` | yes | 1 |
-| `resource.save(data, { mode })` | `packages/sierra/src/resource/resource.js` | yes | 19 |
+| `resource.save(data, { mode })` | `packages/sierra/src/resource/resource.js` | yes | 20 |
 | `resource.move(id, { after, before, into })` | `packages/sierra/src/resource/resource.js` | yes | 22 |
 | `client.auth.*` | `packages/junction/src/client/index.ts` | mentions `auth` — weak | — |
 | `signIn` | `packages/junction/src/client/index.ts` | mentioned | — |

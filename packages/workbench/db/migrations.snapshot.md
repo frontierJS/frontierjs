@@ -18,3 +18,6 @@ Every migration a database may have applied, with the checksum `migrate apply` r
 | `migrations/chat/20261118090343_quiet_schedule_is_enabled.sql` | `41b903fcf6c212fc` |
 | `migrations/chat/20261124221813_reaction_file_channel.sql` | `221fdb4aa93c55fe` |
 | `migrations/chat/20261126024010_draft_hidden.sql` | `b1245c86c241dca7` |
+| `migrations/main/20261221175919_actions.sql` | `b9eaada43dfaf7c1` |
+| `migrations/main/20261221183500_action_check_read_to_id.sql` | `02e9dd0cb6d3a76e` |
+| `migrations/chat/20261221205116_bound_checks.sql` | `c36acdc847b5d50b` |

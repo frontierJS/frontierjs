@@ -14,6 +14,7 @@ import {
   resolvePipelines,
   mergeHookMaps,
   runPipeline,
+  runErrorStage,
   HOOK_STAGES,
   type Hook,
   type AroundHook,
@@ -1002,13 +1003,13 @@ async function _callService(
   // The OWNER drains its own scope the moment its transaction commits, which is
   // before this line — so it announces here as an untransacted call would, and
   // only the calls nested inside it hand their work over.
-  const owned    = _commitScopeOwners.get(ctx)
+  const owned    = _commitScopeOwners.has(ctx)
   // The cast is TypeScript's control-flow analysis, not a claim: `openScope` is
   // assigned only inside the callback `runPipeline` is handed, which tsc cannot
   // prove ever runs, so it narrows the reference back to its `undefined`
   // initializer and every use below collapses to `never`.
   const scope = (owned ? undefined : openScope) as CommitScope | undefined
-  const durable  = methodSucceeded && (owned ? owned.committed : true)
+  const durable  = methodSucceeded && !_rolledBack.has(ctx)
   const announce = durable && eventName
 
   // The model the announced row belongs to: the one the method declared it
@@ -1549,16 +1550,19 @@ function announcedIds(ctx: ServiceContext, idField: string): Set<string> {
   return ids
 }
 
-// The call whose transaction hook OPENED the commit scope, and whether that
-// transaction committed. The owner drains the scope itself the moment the
-// commit returns, so its own announcement is not deferred into a queue that has
-// already been emptied — which means the owner is also the one call that has to
-// be told the transaction rolled back, since `methodSucceeded` is true either
-// way and the rows are gone.
+// The call whose transaction hook OPENED the commit scope. The owner drains the
+// scope itself the moment the commit returns, so its own announcement is not
+// deferred into a queue that has already been emptied.
 //
-// A WeakMap rather than a `__` field on `ctx.locals`: this is junction's own
+// Kept here rather than as a `__` field on `ctx.locals`: this is junction's own
 // bookkeeping and nothing above it has any business reading it.
-const _commitScopeOwners = new WeakMap<object, { committed: boolean }>()
+const _commitScopeOwners = new WeakSet<object>()
+
+// The calls whose own transaction rolled back, a nested one's savepoint
+// included. `methodSucceeded` is true either way and the rows are gone, and a
+// caller or an error hook that caught the refusal lets the outer commit drain
+// an announcement about them.
+const _rolledBack = new WeakSet<object>()
 
 function transactionScopeHook(serviceName: string, decl: TransactionalDeclaration): AroundHook {
   return markDerived(async function transactionScope(ctx: ServiceContext, next: () => Promise<void>) {
@@ -1579,21 +1583,25 @@ function transactionScopeHook(serviceName: string, decl: TransactionalDeclaratio
       )
     const runTransaction = db.$transaction.bind(db)
     const outer = callDb(ctx)
+    const slots = callSlots(ctx)
+    const effectsBefore = slots.afterCommit.length
+    let pipelineThrew = false
+    let refused: { error: unknown } | undefined
     try {
       // The scope is opened OUTSIDE `$transaction` so a throw inside it still
       // finds one to discard — and reused where one is already open, which is
       // what makes the outermost transaction the owner of every effect and
       // every announcement below it (`FJS-682`).
       await runInCommitScope(async (scope, owns) => {
-        const ownership = owns ? { committed: false } : null
-        if (ownership) _commitScopeOwners.set(ctx, ownership)
+        if (owns) _commitScopeOwners.add(ctx)
         await runTransaction(async (tx) => {
           // The whole trick, and the reason this is a framework hook rather than a
           // recipe: the method and every later hook must WRITE through the tx
           // client. Omit this by hand and the transaction is empty, the writes
           // commit outside it, and every test still passes.
           setCallDb(ctx, tx)
-          await next()
+          try { await next() }
+          catch (error) { pipelineThrew = true; throw error }
           // A bulk write catches each row's failure to report it, so the method
           // returns normally and the rows that succeeded would commit beside the
           // ones that did not — the partial success this declaration is how a
@@ -1606,8 +1614,7 @@ function transactionScopeHook(serviceName: string, decl: TransactionalDeclaratio
               { errors })
         })
 
-        if (!ownership) return
-        ownership.committed = true
+        if (!owns) return
         // Committed. Announce first, then run the effects — the same order
         // `callService` uses outside a transaction, so a subscriber and an
         // effect see one sequence however the write was wrapped.
@@ -1627,6 +1634,11 @@ function transactionScopeHook(serviceName: string, decl: TransactionalDeclaratio
           }
         }
       })
+    } catch (error) {
+      _rolledBack.add(ctx)
+      // What next() threw has been through the error hooks already.
+      if (pipelineThrew) throw error
+      refused = { error }
     } finally {
       // Put the request's own client back. It was left assigned, so anything
       // reading `$.db` after the transaction settled — an
@@ -1638,6 +1650,15 @@ function transactionScopeHook(serviceName: string, decl: TransactionalDeclaratio
       // should get — the request's, outside the transaction that has finished.
       setCallDb(ctx, outer)
     }
+    if (!refused) return
+    // The transaction's own refusal: an @@exclude or a relation count graded at
+    // the commit, a lock it could not take, a bulk row that failed. The result
+    // and the queued effects go first, since both speak of rows that were rolled
+    // back and an error hook may recover the call (`FJS-4718`).
+    ctx.result = null
+    slots.afterCommit.length = Math.min(slots.afterCommit.length, effectsBefore)
+    slots.outbox = []
+    await runErrorStage(ctx, refused.error)
   })
 }
 

@@ -58,6 +58,13 @@ try {
   const again = await sshKey(send, { name: 'bc-2', publicKey: 'ssh-ed25519 AAAAC3 other-comment' })
   t('sshKey.addedOnceAndFoundByBody', { keyName, again, posted: await posts() })
 
+  // FJS-4831: an old DSA key still on the project is one the box's sshd refuses.
+  const dsa = 'ssh-dss AAAAB3NzaC1kc3MAAACBAPsink old@laptop'
+  await send({ method: 'POST', path: '/v1/ssh_keys', body: { name: 'old', public_key: dsa } })
+  const keysBefore = (await seen()).requests.length
+  const old = await failure(() => sshKey(send, { name: 'bc-1', publicKey: dsa }))
+  t('sshKey.dsaRefusedThoughTheProjectHoldsIt', { ...old, sent: (await seen()).requests.length - keysBefore })
+
   const held = await reservePrimaryIp(send, { location: 'fsn1', name: 'bc-fsn1', labels: { fleet: '' } })
   const boxed = await create(send, { ...spec, sshKeys: [keyName], primaryIp: held.id })
   sink.boot(boxed.providerServerId)
@@ -128,6 +135,7 @@ process.exit(report(got, {
   'machine.404IsNull':                       { gone: null },
   'destroy.200WithActionTwiceIsTrue':        { first: true, second: true },
   'sshKey.addedOnceAndFoundByBody':          { keyName: 'bc-1', again: 'bc-1', posted: 1 },
+  'sshKey.dsaRefusedThoughTheProjectHoldsIt': { kind: 'refused', retryable: false, sent: 0 },
   'create.sshKeysAndPrimaryIpCrossTheWire':  { sshKeys: ['bc-1'], publicNet: { ipv4: 900 }, ip: true, createdAt: 'string' },
   'primaryIp.outlivesItsServerAndReleases':  { listed: 1, byIp: null, assigned: 'must_be_unassigned', released: true, twice: true, after: 0 },
   'backups.offThenDailyWithOneTaken':        { offEnabled: false, turnedOn: true, enabled: true, hour: 22, windowHours: 4, retentionDays: 7, taken: 1, kept: true },

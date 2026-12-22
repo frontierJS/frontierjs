@@ -22,7 +22,8 @@ matched.
 
 ## Setup
 
-Pass a 64-character hex string (32 bytes) as `encryptionKey` to `createClient`:
+Pass a 64-character hex string (32 bytes) as `encryptionKey` to `createClient`. A schema
+with an `@encrypted`, `@secret` or `@hashed` field does not open without one:
 
 ```lite
 model User {
@@ -123,6 +124,12 @@ const user = await db.asSystem().user.findFirst({ where: { loginToken: tok } }) 
 if (user?.id !== 1) throw new Error('expected the row matched by digest')
 ```
 
+**It is for a random token, not a password.** A bcrypt or argon2 digest is salted per
+row, so sign-in finds the row by email, reads the digest back and verifies it. `@hashed`
+gives nothing back, and writing an existing digest into one stores an HMAC of it, which
+no password matches again. Hash the password in the application and keep the digest in a
+[`@guarded`](#guarded) column.
+
 **Every read path refuses it, `asSystem()` included** — there is nothing to lift the
 guard to. A row simply lacks the field; naming it in a `select`, a `groupBy` or an
 aggregate throws, because those project the column straight out of SQLite and would
@@ -152,21 +159,21 @@ model's gate admits.
 
 ```lite
 model ShareLink {
-  id           Int     @id
-  passwordHash String? @hashed
-  hasPassword  Boolean @derived(passwordHash != null)
+  id       Int     @id
+  token    String? @hashed
+  hasToken Boolean @derived(token != null)
 }
 ```
 
 ```js
 const sys = db.asSystem()
-await sys.shareLink.create({ data: { id: 1, passwordHash: 'open-sesame' } })
+await sys.shareLink.create({ data: { id: 1, token: 'the-token-in-the-link' } })
 await sys.shareLink.create({ data: { id: 2 } })
 const rows = await sys.shareLink.findMany({ orderBy: { id: 'asc' } })
-if (rows[0].hasPassword !== true || rows[1].hasPassword !== false) throw new Error('expected is-set to read')
-if ('passwordHash' in rows[0]) throw new Error('the digest still never comes back')
-const locked = await sys.shareLink.findMany({ where: { hasPassword: true } })  // → link 1
-if (locked.length !== 1) throw new Error('expected the filter to agree with the read')
+if (rows[0].hasToken !== true || rows[1].hasToken !== false) throw new Error('expected is-set to read')
+if ('token' in rows[0]) throw new Error('the digest still never comes back')
+const issued = await sys.shareLink.findMany({ where: { hasToken: true } })  // → link 1
+if (issued.length !== 1) throw new Error('expected the filter to agree with the read')
 ```
 
 `@hashed` is not an option on `@encrypted` because an option inherits its parent's

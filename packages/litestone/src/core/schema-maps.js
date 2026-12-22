@@ -13,7 +13,7 @@
 // Three doc blocks in here had drifted away from the function they describe —
 // something was inserted between them — so each is reunited with its own pass.
 
-import { isSoftDelete, modelToTableName, isUpdatedAtField, detectM2MPairs, sqlType, columnMapFor, mapExprCols } from './ddl.js'
+import { isSoftDelete, modelToTableName, isUpdatedAtField, detectM2MPairs, sqlType, columnMapFor, mapExprCols, columnCollation } from './ddl.js'
 import { quoteIdent }                                            from './query.js'
 import { shiftInstant }                                          from '@frontierjs/toolbelt/predicate'
 import { compileDerived, compileFromWhere, checkDerivedType, dependsOnClock, evalDerived } from './policy.js'
@@ -1394,6 +1394,22 @@ export function buildAffinityMap(schema) {
       if (!f.type) continue
       const t = sqlType(f.type)
       cols[f.name] = t === 'INTEGER' || t === 'REAL' ? 'NUMERIC' : t === 'BLOB' ? 'BLOB' : 'TEXT'
+    }
+    map[model.name] = cols
+  }
+  return map
+}
+
+// { modelName: { fieldName: 'nocase' | 'rtrim' } } — only the columns that
+// declare `@collate`. The WHERE compares under it, so the JS policy half has to
+// (`FJS-4816`).
+export function buildCollationMap(schema) {
+  const map = {}
+  for (const model of schema.models) {
+    const cols = {}
+    for (const f of model.fields) {
+      const c = columnCollation(f)
+      if (c) cols[f.name] = c
     }
     map[model.name] = cols
   }

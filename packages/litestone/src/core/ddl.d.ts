@@ -7,6 +7,19 @@ export function readScaleConstraint(name?: any): {
     places: number;
 };
 /**
+ * `@gt` `@gte` `@lt` `@lte` on a column → `[{ attr, expr }]`, one CHECK each
+ * (`FJS-D506`).
+ *
+ * ONE owner, because three readers have to agree: the DDL that emits them, the
+ * refusal that finds the declaration by the text SQLite echoes, and the write
+ * operators, which are let through only where a CHECK holds the bound.
+ *
+ * Empty wherever the column does not store the number the rule grades: a list
+ * is JSON text, a protected column is ciphertext, and a generated one is
+ * nobody's write.
+ */
+export function boundChecks(field?: any): any;
+/**
  * The two columns a `@point` field derives, keyed by the JSON key each reads.
  *
  * ONE owner, because three readers have to agree on the spelling: the DDL that
@@ -211,6 +224,7 @@ export function arcCheckExpr(attr?: any, cmap?: any): string;
 export function arcDefaultMessage(attr?: any): string;
 /** The collations `@collate` names — the three SQLite ships; bun:sqlite has no ICU. */
 export const COLLATIONS: string[];
+export function columnCollation(field?: any): any;
 export function mapCol(map?: any, name?: any): any;
 export const SEARCH_TABLE: "_search";
 export const SEARCH_COLUMNS: readonly string[];

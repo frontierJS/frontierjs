@@ -14,6 +14,7 @@
 import { describe, test, expect } from 'bun:test'
 import { connect } from 'node:net'
 
+import { encodeQueryString } from '@frontierjs/toolbelt/query'
 import { createClient } from '../../litestone/src/index.js'
 import { createApp }    from '../src/core/app.ts'
 import { exporter } from '../src/plugins/export/index.ts'
@@ -466,6 +467,43 @@ describe('the extract takes the list\'s filter', () => {
       const res = await get(port, '/exports/Order?$limit=1', 'tok-staff')
       expect(res.status).toBe(400)
       expect(await res.text()).toContain('$limit')
+    } finally { await app.stop() }
+  })
+
+  // `$or`/`$and`/`$not` are filters wearing the `$` (FJS-D910), so a screen
+  // narrowed with one exports the rows it shows. `encodeQueryString` is what the
+  // browser client writes a list's query with.
+  test('the combinators narrow the file as they narrow a list', async () => {
+    const { app, port } = await serve()
+    try {
+      const refs = async (query: Record<string, unknown>, token = 'tok-staff') => {
+        const res = await get(port, `/exports/Order${encodeQueryString(query as any)}`, token)
+        expect(res.status).toBe(200)
+        return (await lines(res)).map(l => JSON.parse(l).ref).sort()
+      }
+      expect(await refs({ $or: [{ ref: 'A-1' }, { total: { gte: 300 } }] })).toEqual(['A-1', 'B-1'])
+      expect(await refs({ $and: [{ ownerId: 'u-shop' }, { total: { gte: 200 } }] })).toEqual(['A-2'])
+      expect(await refs({ $not: { ownerId: 'u-shop' } })).toEqual(['B-1'])
+      // Beside a column and a cursor, neither of which the $or may widen past.
+      expect(await refs({ ownerId: 'u-shop', since: '2000-01-01T00:00:00Z', $or: [{ ref: 'A-1' }, { ref: 'B-1' }] })).toEqual(['A-1'])
+      // Within the caller's standing: a shopper naming somebody else's row.
+      expect(await refs({ $or: [{ ref: 'A-1' }, { ref: 'B-1' }] }, 'tok-shop')).toEqual(['A-1'])
+    } finally { await app.stop() }
+  })
+
+  test('a combinator over an unknown or protected column, or of no readable shape, is refused', async () => {
+    const { app, port } = await serve()
+    try {
+      for (const [query, status] of [
+        [{ $or: [{ ownrId: 'u-shop' }] },         400],
+        [{ $or: [{ cardTok: 'tok_live_AAA' }] },  403],
+        [{ $or: 'A-1' },                          400],
+        [{ $or: [{ ref: 'A-1' }], $limit: 1 },    400],
+        [{ $nope: 1 },                            400],
+      ] as const) {
+        const res = await get(port, `/exports/Order${encodeQueryString(query as any)}`, 'tok-staff')
+        expect([query, res.status]).toEqual([query, status])
+      }
     } finally { await app.stop() }
   })
 

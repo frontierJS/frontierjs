@@ -21,6 +21,7 @@ import { SEARCH_TABLE, createSearchIndex, searchBackfillSql,
 import { createHash } from '#host'
 import { SEQUENCE_TABLE } from './stamps.js'
 import { quoteIdent } from './query.js'
+import { EXACT_INT_MAX } from './validate.js'
 import { backfillExpression, backfillGuard } from './operations.js'
 
 // ─── Introspect ───────────────────────────────────────────────────────────────
@@ -138,11 +139,15 @@ export function parseChecks(sql) {
   const out = []
 
   for (const part of createTableParts(sql)) {
-    const at = /\bCHECK\s*\(/i.exec(part)
-    if (!at) continue
-    const from = at.index + at[0].length
-    const to   = scanTo(part, from, ')')
-    out.push(part.slice(from, to).replace(/\s+/g, ' ').trim())
+    // Every one, since a column carries several: `@money @gte(0)` is two, and a
+    // read that stopped at the first would never migrate the second.
+    const check = /\bCHECK\s*\(/gi
+    for (let at; (at = check.exec(part)); ) {
+      const from = at.index + at[0].length
+      const to   = scanTo(part, from, ')')
+      out.push(part.slice(from, to).replace(/\s+/g, ' ').trim())
+      check.lastIndex = to
+    }
   }
 
   return out.sort()
@@ -151,14 +156,16 @@ export function parseChecks(sql) {
 /**
  * `{ column: places }` for every `@scale(n)` CHECK in a CREATE TABLE, read off
  * the constraint's NAME (`ddl.js` § Scale constraints). The expression is the
- * same at every scale, so the name is the only place a change shows.
+ * same at every scale, so the name is the only place a change shows. The COLUMN
+ * comes from the expression: RENAME COLUMN rewrites that and leaves the name, so
+ * a rename beside a scale change would otherwise copy its rows unscaled.
  */
 export function parseScales(sql) {
   const out = {}
   for (const part of createTableParts(sql)) {
-    const at = /\bCONSTRAINT\s+"((?:[^"]|"")*)"\s+CHECK\s*\(/i.exec(part)
+    const at = /\bCONSTRAINT\s+"((?:[^"]|"")*)"\s+CHECK\s*\(\s*"((?:[^"]|"")*)"/i.exec(part)
     const scale = at && readScaleConstraint(at[1].replace(/""/g, '"'))
-    if (scale) out[scale.column] = scale.places
+    if (scale) out[at[2].replace(/""/g, '"')] = scale.places
   }
   return out
 }
@@ -1068,9 +1075,8 @@ export function diffSchemas(pristine, live, parseResult, dbName = 'main', { plur
     // is the right outcome anyway — it is the rebuild that brings it up to date.
     const checksChanged = !arraysEqual(p.checks ?? [], l.checks ?? [])
 
-    // A scale change rebuilds, and the copy keeps every stored integer as it
-    // is — worth 1000x more after @scale(9) → @scale(6) (`FJS-2140`). A live
-    // CHECK with no scale in its name predates the naming and rebuilds as a
+    // A scale change rebuilds, and a stored integer copied as it is would be
+    // worth 1000x more after @scale(9) → @scale(6) (`FJS-2140`). A live CHECK with no scale in its name predates the naming and rebuilds as a
     // plain constraint change; only two KNOWN scales are a rescale.
     const pScales = p.scales ?? {}, lScales = l.scales ?? {}
     const scalesChanged = !arraysEqual(Object.entries(pScales).map(String).sort(), Object.entries(lScales).map(String).sort())
@@ -1358,34 +1364,30 @@ function rowCountGuard(tableName, tmp) {
   ]
 }
 
-// The statement that keeps a rescaled table's rows meaning what they meant.
-// SQLite's `/` on two integers drops the remainder.
-export function rescaleUpdate(tableName, { column, from, to }) {
-  const factor = 10 ** Math.abs(to - from)
-  return `UPDATE ${quoteIdent(tableName)} SET ${quoteIdent(column)} = ${quoteIdent(column)} ${to > from ? '*' : '/'} ${factor};`
-}
+// What keeps a rescaled row meaning what it meant (`FJS-D1041`): the operator
+// and factor the copy applies to it. It is applied in the copy and not by an
+// UPDATE ahead of it, because an UPDATE answers to the OLD table — its @lte
+// bound, a unique value colliding with a row not yet rescaled, its triggers.
+const rescaleBy = ({ from, to }) => `${to > from ? '*' : '/'} ${10 ** Math.abs(to - from)}`
 
-// A rescale is refused on a table with rows and rebuilt on an empty one, and
-// which it is is known only where the file is APPLIED, so the guard is SQL:
-// the rowCountGuard shape, with the constraint name as the message.
-function rescaleGuard(tableName, rescales) {
-  const said = rescales.map(r => `${r.column} @scale(${r.from}) to @scale(${r.to})`).join(', ')
-  const bare = rescales.map(r => rescaleUpdate(tableName, r).replace(/"/g, '').replace(/;$/, '')).join('; ')
-  const name = `${tableName} has rows and ${said} changes what each one means: ` +
-               `write ${bare} above this guard, then delete the guard`
+// SQLite's `/` on two integers drops the remainder in silence, and a product
+// past 2^53 is refused by a type error naming the temporary table. Whether a row
+// is either is known only where the file is APPLIED, so this is SQL: the
+// rowCountGuard shape, with the constraint name as the message.
+function rescaleGuard(tableName, r) {
+  const factor = 10 ** Math.abs(r.to - r.from)
+  const most   = Math.floor(EXACT_INT_MAX / factor)
+  const lost   = col => r.to > r.from ? `${col} NOT BETWEEN -${most} AND ${most}` : `${col} % ${factor} <> 0`
+  const name   = `${tableName}.${r.column} @scale(${r.from}) to @scale(${r.to}) would ` +
+                 `${r.to > r.from ? 'pass 2^53' : 'drop digits'} in the rows WHERE ${lost(r.column)}: correct those rows first`
   return [
-    `-- ${quoteIdent(tableName)}: ${said}. A stored value is minor units at the`,
-    `-- OLD scale and the rebuild copies it unchanged, so a table with rows is`,
-    `-- refused here. To keep the rows, write`,
-    ...rescales.map(r => `--   ${rescaleUpdate(tableName, r)}`),
-    `-- above this guard and delete the guard. An empty table rebuilds as is.`,
+    `-- ${quoteIdent(r.column)}: @scale(${r.from}) to @scale(${r.to}), so the copy below takes every row ${rescaleBy(r)}`,
     `CREATE TEMP TABLE "_litestone_rescale" (`,
     `  ok INTEGER CONSTRAINT ${quoteIdent(name)} CHECK (ok = 1)`,
     `);`,
     `INSERT INTO "_litestone_rescale" (ok)`,
-    `  SELECT CASE WHEN EXISTS (SELECT 1 FROM ${quoteIdent(tableName)}) THEN 0 ELSE 1 END;`,
+    `  SELECT CASE WHEN EXISTS (SELECT 1 FROM ${quoteIdent(tableName)} WHERE ${lost(quoteIdent(r.column))}) THEN 0 ELSE 1 END;`,
     `DROP TABLE "_litestone_rescale";`,
-    ``,
   ]
 }
 
@@ -1522,14 +1524,19 @@ function rebuildSQL(model, parseResult, pluralize = false, diff = null) {
       .map(c => c.name),
   )
 
+  const rescales  = new Map((diff?.rescales ?? []).filter(r => !generatedNames.has(r.column)).map(r => [r.column, r]))
   const copyNames = targetColNames.filter(n => (!addedNames.has(n) || blockedNames.has(n) || fill.has(n)) && !generatedNames.has(n))
   const copyCols   = copyNames.map(n => `"${n}"`).join(', ')
   const selectCols = copyNames
     .map(n => fill.has(n) && addedNames.has(n) ? backfillExpression(fill.get(n))
       : blockedNames.has(n) ? `NULL /* ${quoteIdent(n)}: a value for the existing rows */`
+      : rescales.has(n) ? `${quoteIdent(n)} ${rescaleBy(rescales.get(n))}`
       : quoteIdent(n))
     .join(', ')
-  const guards = copyNames.flatMap(n => fill.has(n) && addedNames.has(n) ? backfillGuard(fill.get(n), tableName) : [])
+  const guards = [
+    ...copyNames.flatMap(n => fill.has(n) && addedNames.has(n) ? backfillGuard(fill.get(n), tableName) : []),
+    ...[...rescales.values()].flatMap(r => rescaleGuard(tableName, r)),
+  ]
 
   const fullDDL   = generateTableDDL(model, parseResult.schema, { pluralize })
   const isStrict  = fullDDL.trimEnd().endsWith('STRICT;')
@@ -1715,7 +1722,6 @@ export function generateMigrationSQL(diffResult, parseResult, { pluralize = fals
           lines.push(``)
           continue
         }
-        if (d.rescales?.length) lines.push(...rescaleGuard(d.name, d.rescales))
         lines.push(...rebuildStatements(model, parseResult, pluralize, d))
         continue
       }
@@ -1912,10 +1918,10 @@ export function summarizeDiff(diffResult) {
     // Named, because the commonest cause is an enum gaining a member and the
     // rebuild that follows is the whole table — worth seeing in a plan rather
     // than discovering in the row count.
-    if (d.checksChanged) lines.push(`      ~ CHECK constraints changed (an enum's members, or an @check)`)
+    if (d.checksChanged) lines.push(`      ~ CHECK constraints changed (an enum's members, a numeric bound, or an @check)`)
     if (d.scalesChanged && !d.rescales?.length) lines.push(`      ~ @scale constraint renamed (an unnamed one predates FJS-D1335)`)
     for (const r of d.rescales ?? [])
-      lines.push(`      ~ col  ${r.column}  @scale(${r.from}) → @scale(${r.to})  (refused on a table with rows: ${rescaleUpdate(d.name, r)})`)
+      lines.push(`      ~ col  ${r.column}  @scale(${r.from}) → @scale(${r.to})  (every row ${rescaleBy(r)}; refused if one would ${r.to > r.from ? 'pass 2^53' : 'drop digits'})`)
     // Named per constraint rather than as one flag, because a rebuild that ADDS
     // uniqueness is the one that can fail on the copy — the rows that violate it
     // are already there — and which columns those are is the whole of what the

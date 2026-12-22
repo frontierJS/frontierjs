@@ -48,6 +48,7 @@
 
 import { frontmatterValue } from './compiler.js'
 import { writeApiOrigin }   from './app-config.js'
+import { resolveHealthPath } from './health-target.js'
 import {
   scaffoldPort, writeAbsent, viteScript, surfaceViteConfig, surfaceIndexHtml, surfaceServe, surfaceDockerfile,
 } from './scaffold/surface.js'
@@ -127,8 +128,12 @@ ${dbLine}
  * 200 or 404 from a server that has no API, which an island reports as an empty
  * answer. The origin is a build-time constant because a static page has no
  * server to ask.
+ *
+ * `apiPrefix` is written as a literal rather than imported from
+ * junction.config.js, which reaches for node: modules when the app has a queue
+ * and would be bundled into the page.
  */
-export function siteApiModule({ apiPort = scaffoldPort('be') } = {}) {
+export function siteApiModule({ apiPort = scaffoldPort('be'), apiPrefix = '' } = {}) {
   return `// site/src/api.js -- where this site's islands find the API.
 //
 // Never fetch a relative '/api/...' from an island: this surface is its own
@@ -144,9 +149,16 @@ export const API_ORIGIN = import.meta.env?.FRONTIER_PUBLIC_API_URL ?? 'http://lo
 /**
  * What createJunctionClient needs, and it is TWO keys: \`url\` is the ORIGIN
  * and \`apiPrefix\` is the PATH the app mounts its services under, which must
- * match the server's own. Leave \`url\` out and it is the site's origin.
+ * match the server's own: api/config/junction.config.js states it, and an app
+ * that states none mounts at the root, which is ''. A mismatch is a 404 on
+ * every call. Leave \`url\` out and it is the site's origin.
+ *
+ * Add \`cookieAuth: true\` when the API signs people in with a cookie
+ * (auth(auth, { cookieAuth: true })). Without it the browser leaves the cookie
+ * off a call to another origin, and every call is a stranger's. The API must
+ * also name this site in middleware.cors.origins, with credentials: true.
  */
-export const clientOptions = { url: API_ORIGIN, apiPrefix: '/api' }
+export const clientOptions = { url: API_ORIGIN, apiPrefix: '${apiPrefix}' }
 `
 }
 
@@ -266,7 +278,10 @@ the deployments that want one process per surface.
 
 // ─── writing it ───────────────────────────────────────────────────────────────
 
-/** Create the surface, writing only what is absent (`writeAbsent`). */
+/**
+ * Create the surface, writing only what is absent (`writeAbsent`). Call it after
+ * the API's config is on disk: the site's client takes its prefix from there.
+ */
 export function scaffoldSiteSurface({
   root, dir = 'site', appName = 'app', hasApi = true,
   devPort = scaffoldPort('siteDev'), servePort = scaffoldPort('siteServe'), apiPort = scaffoldPort('be'),
@@ -276,7 +291,7 @@ export function scaffoldSiteSurface({
     ['config/vite.config.js',    siteViteConfig({ port: devPort, hasApi })],
     ['index.html',               siteIndexHtml({ appName })],
     ['src/main.js',              siteMainEntry()],
-    ['src/api.js',               siteApiModule({ apiPort })],
+    ['src/api.js',               siteApiModule({ apiPort, apiPrefix: resolveHealthPath(root).prefix })],
     ['src/routes/index.mesa',    siteHomePage({ appName })],
     ['src/islands/Counter.mesa', siteIslandStarter()],
     ['deploy/serve.js',          siteServeEntry({ servePort })],

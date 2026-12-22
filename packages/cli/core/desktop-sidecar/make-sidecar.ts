@@ -10,14 +10,15 @@
 //   __SLUG__-api-<triple>[.exe]  tauri.conf.json bundle.externalBin — Tauri
 //                               requires the target-triple suffix
 //   app/                        tauri.conf.json bundle.resources
-//     api/                      minus test/
+//     api/                      minus test/, its #shared/ and #db/ imports as relative paths
 //     db/schema.lite, db/migrations/
+//     shared/*, db/*            the files the API's imports reach, and no others
 //     node_modules/@frontierjs/*  stubs over the compiled-in packages, plus
 //                               each package's non-code exports (.lite)
 //     node_modules/<npm dep>    the npm packages the API imports and what they depend on, copied whole
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { importSpecifiers, frontierSpecifiers, npmImports, bundledSource } from './sidecar-fns.ts'
+import { apiModules, importSpecifiers, withRelativeImports, frontierSpecifiers, npmImports, bundledSource } from './sidecar-fns.ts'
 
 const { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } = fs
 const { basename, dirname, join, resolve } = path
@@ -44,11 +45,19 @@ if (!triple) {
   process.exit(1)
 }
 
-// The packages compiled in are the ones the API's own files import. Derived on
+// The packages compiled in are the ones the app's files the API loads import. Derived on
 // every run, so an import added to a service is compiled in by the next build.
 // The same functions are @frontierjs/cli's core/desktop-sidecar.js, which
 // writes them to sidecar-fns.ts.
-const imports = importSpecifiers(APP, fs, path)
+const modules = apiModules(APP, fs, path)
+for (const m of modules) {
+  const lost = m.imports.find((i) => i.spec.startsWith('#') && !i.file)
+  if (!lost) continue
+  console.error(
+    `make-sidecar: ${m.file} imports '${lost.spec}', and package.json "imports" leads it to no file of this app, so the installed app could not load it`)
+  process.exit(1)
+}
+const imports = importSpecifiers(modules)
 const specs = frontierSpecifiers(imports)
 const bundledFile = join(HERE, 'bundled.ts')
 const bundled = bundledSource(specs)
@@ -60,6 +69,11 @@ mkdirSync(join(app, 'db'), { recursive: true })
 cpSync(join(APP, 'api'), join(app, 'api'), { recursive: true, filter: (p) => !/[\\/]api[\\/]test([\\/]|$)/.test(p) })
 cpSync(join(APP, 'db', 'schema.lite'), join(app, 'db', 'schema.lite'))
 if (existsSync(join(APP, 'db', 'migrations'))) cpSync(join(APP, 'db', 'migrations'), join(app, 'db', 'migrations'), { recursive: true })
+for (const m of modules) {
+  mkdirSync(dirname(join(app, m.file)), { recursive: true })
+  if (!m.imports.some((i) => i.spec.startsWith('#'))) cpSync(join(APP, m.file), join(app, m.file))
+  else writeFileSync(join(app, m.file), withRelativeImports(readFileSync(join(APP, m.file), 'utf8'), m, path))
+}
 
 // The app's plain npm dependencies are not compiled in: the on-disk files
 // import them through node resolution. The rule (FJS-3959): the packages the

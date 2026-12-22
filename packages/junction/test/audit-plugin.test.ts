@@ -46,7 +46,7 @@ model Server {
 `
 
 async function harness(opts: { except?: string[] } = {}) {
-  const db  = await createClient({ db: ':memory:', schema: SCHEMA })
+  const db  = await createClient({ db: ':memory:', schema: SCHEMA, encryptionKey: 'a'.repeat(64) })
   const app = createApp({ db: db as never })
   app.services.register(createService({
     name:    'servers',
@@ -139,7 +139,7 @@ describe('who acted', () => {
 describe('what changed', () => {
 
   test('a protected column appears in the diff and its values never do', async () => {
-    const db = await createClient({ db: ':memory:', schema: SCHEMA }) as any
+    const db = await createClient({ db: ':memory:', schema: SCHEMA, encryptionKey: 'a'.repeat(64) }) as any
     const diff = diffRows({ id: 's1', password: 'a', state: 'up' }, { id: 's1', password: 'b', state: 'up' }, db.$trailMarks('server'))
     expect(diff).toEqual({ password: { before: '[redacted]', after: '[redacted]' } })
   })

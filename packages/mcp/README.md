@@ -79,13 +79,13 @@ Here it is three numbers that already exist, enforced in the database layer:
 
 ```js fragment
 import { projectTools, schemaViews } from '@frontierjs/mcp'
-import { generateJsonSchema } from '@frontierjs/litestone/jsonschema'
+import { generateJsonSchema, schemaDeclaresAccessRules } from '@frontierjs/litestone'
 
-const views = schemaViews(db.$schema, generateJsonSchema)
+const views = schemaViews(db.$schema, generateJsonSchema, schemaDeclaresAccessRules)
 
 const services = app.services.list().map(name => {
   const d = app.services.get(name).describe()
-  return { name, model: d.model, methods: d.methods, inputs: d.inputs }
+  return { name, model: d.model, methods: d.methods, inputs: d.inputs, methodGates: d.methodGates }
 })
 
 const { tools, withheld, unresolved } = projectTools(services, views, level)
@@ -94,8 +94,8 @@ const { tools, withheld, unresolved } = projectTools(services, views, level)
 `level` is the caller's standing, from `@frontierjs/toolbelt/gate`'s
 `gradeStanding` or an app's own resolver.
 
-**`schemaViews` takes the schema and the generator, and the AUDIENCE is not a
-parameter** — see the third note below. It reads the schema three ways (`full`
+**`schemaViews` takes the schema and Litestone's two readers of it, and the
+AUDIENCE is not a parameter** — see the third note below. It reads the schema three ways (`full`
 for the rules, `create` and `update` for the arguments) and every call is at
 `audience: 'client'`.
 
@@ -124,6 +124,7 @@ Every answer carries what decided it:
 | `transition-floor` | `max(model update, the transition's own @gate)` — a `@system` transition included, since `@system` says whose decision it is and not how senior the caller must be (`FJS-D150`) |
 | `method-gate` | the level the service declared for this custom method (`methods: [{ method, gate }]`) |
 | `method-floor` | a SESSION is required and the level is not compared — the API boundary's rule for a custom verb on a gated model. `needs` is `null`, because naming the read gate would state a requirement nobody is held to |
+| `system` | a custom method over no model that declares no `gate:`, in a schema that declares access rules. Junction refuses it to every session, so it is withheld from every caller; `methods: [{ method, gate: 0 }]` says open (`FJS-D1206`) |
 | `ungraded` | nothing says; permissive, and labelled |
 
 **`ungraded` is not grouped with the two that cleared a number.** *Nothing
@@ -196,7 +197,7 @@ export default defineCommand({
   description: 'Orders per state.',
   uses:        ['orders_find'],
   async run({ call, out }) {
-    const { data } = await call('orders_find', { directives: { limit: 500 } })
+    const { data } = await call('orders_find', { directives: { limit: 100 } })
     out(`${data.length} orders`)
   },
 })

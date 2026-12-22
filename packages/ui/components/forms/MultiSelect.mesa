@@ -203,7 +203,10 @@
 
   // A stated `asyncOptions` always wins — the caller is writing it.
   const _async = asyncOptions ?? ((_canAsk && _searchAll)
-    ? { min: 0, trigger: (q) => form.optionsFor(name, { search: q || undefined }).then(r => r?.options ?? []) }
+    ? { min: 0, trigger: (q) => form.optionsFor(name, { search: q || undefined }).then(r => {
+        if (r?.error) throw r.error
+        return r?.options ?? []
+      }) }
     : null)
 
   // Why the rows are not there. Stated by the form, which fetched them; read
@@ -211,7 +214,9 @@
   // could fetch look identical, and a person reads both as *there are none*
   // (`FJS-587`).
   export let optionsError = undefined
-  const resolvedHint = withNote(withNote(hint, optionsNote(stated(optionsError, _error))),
+  let _searchError = null      // why the search for the words in the box failed
+  const failNote     = optionsNote(stated(_searchError, optionsError, _error))
+  const resolvedHint = withNote(withNote(hint, failNote),
                                truncationNote(_shown, _count, { searchable: !!_async }))
 
   // Later arrivals merge in; a value already known keeps its newest shape.
@@ -242,10 +247,19 @@
   // characters happen to sit at those offsets.
   const all = Object.values(optionsMap)
   const ranker = createRanker(all, { keys: ['textContent', 'value'] })
+  //
+  // A row the search answered is listed whether or not it ranks: the server may
+  // have matched an email or a description this list never sees.
+  let _answer = { q: null, values: [] }    // the search's rows, and the words they are for
   const ranked = (() => {
-    if (!inputValue?.trim()) return all.map(item => ({ item, marks: [] }))
-    return ranker.rank(inputValue)
+    const q = inputValue?.trim()
+    if (!q) return all.map(item => ({ item, marks: [] }))
+    const hits = ranker.rank(inputValue)
       .map(r => ({ item: r.item, marks: r.byKey?.textContent ?? [] }))
+    if (_answer.q !== q) return hits
+    const listed = new Set(hits.map(r => r.item.value))
+    const rest   = [...new Set(_answer.values)].filter(v => !listed.has(v))
+    return [...hits, ...rest.map(v => ({ item: optionsMap[v], marks: [] }))]
   })()
 
   // Held in a Map keyed by the option OBJECT rather than written onto it: an
@@ -265,8 +279,8 @@
     ? ranked.map(r => r.item)
     : ranked.map(r => r.item).filter(o => !selectedValues.has(o.value))
 
-  // Reset cursor when filter changes
-  $: inputValue, () => { activeIndex = 0 }
+  // Reset cursor when filter changes; a failure describes the words it was for.
+  $: inputValue, () => { activeIndex = 0; _searchError = null }
 
   // ── Constraints ───────────────────────────────────────────────────────────────
 
@@ -442,9 +456,17 @@
   // ── Async search ──────────────────────────────────────────────────────────────
 
   $.after(_async?.delay ?? 200, async () => {
-    const results = await _async.trigger(inputValue.trim())
-    // Replaced, not written into: the list is derived from this map.
-    optionsMap = { ...optionsMap, ...mapOf(results) }
+    const q = inputValue.trim()
+    try {
+      const results = await _async.trigger(q)
+      // Replaced, not written into: the list is derived from this map.
+      optionsMap = { ...optionsMap, ...mapOf(results) }
+      if (q === inputValue.trim())
+        _answer = { q, values: (Array.isArray(results) ? results : []).map(o => normalize(o).value) }
+    } catch (err) {
+      // A slow failure for words since typed over says nothing about these.
+      if (q === inputValue.trim()) _searchError = err?.message || String(err ?? 'the search failed')
+    }
   }, { key: inputValue, when: !!_async && (inputValue?.trim() ?? '').length >= (_async.min ?? 1) })
 
   // ── Click outside ────────────────────────────────────────────────────────────
@@ -598,7 +620,7 @@
                 ? (mint(inputValue.trim(), type).reason
                     ? `Cannot add "${inputValue.trim()}": ${mint(inputValue.trim(), type).reason}`
                     : `Press Enter to add "${inputValue.trim()}"`)
-                : allowNew ? 'Type a value and press Enter' : 'No options'}
+                : allowNew ? 'Type a value and press Enter' : failNote || 'No options'}
             </li>
           {:else}
             {#each filtered as opt, i (opt.value)}

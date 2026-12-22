@@ -13,7 +13,8 @@ import { join, resolve } from 'path'
 import { tmpdir } from 'os'
 import { Database } from 'bun:sqlite'
 import { parse } from '../src/core/parser.js'
-import { create, apply, renameCandidates, listMigrationFiles, migrationStatements } from '../src/core/migrations.js'
+import { createClient, autoMigrate } from '../src/index.js'
+import { create, createForDatabase, apply, renameCandidates, listMigrationFiles, migrationStatements } from '../src/core/migrations.js'
 import {
   parseRenameFlag, readOperations, resolveOperations, askRenames,
 } from '../src/core/operations.js'
@@ -653,5 +654,109 @@ describe('split — a column becomes one row per source in a new model', () => {
 
   it('the document carries it', () => {
     expect(readOperations({ operations: [SPLIT] })).toEqual([SPLIT])
+  })
+})
+
+// An audit trail built before FJS-D1744 names its rows as a JSON id array in
+// `records`; the declared trail holds one id per entry in `recordId`. The two
+// columns are the shape of a rename and a rename keeps the brackets, so every
+// lookup by record answers nothing.
+describe('a trail\'s id array — one entry per id', () => {
+  const trail = (column: string, id = 'Int @id @default(autoincrement())') => `
+    database main  { path "./app.db" }
+    database audit { path "./audit.db" model AuditTrail }
+    model Post { id Int @id  title String  @@trail(audit) }
+    model AuditTrail {
+      id ${id}  operation String  model String  ${column}  actorId String?
+      createdAt DateTime @default(now())
+      @@db(audit) @@gate(8)
+    }`
+  const OLD = 'records Json'
+  const NEW = 'recordId String?  @@index([model, recordId])'
+
+  async function trailed(id?: string) {
+    const l = lab()
+    const db = new Database(':memory:')
+    createForDatabase(db, parse(trail(OLD, id)), 'audit', 'init', l.migrations)
+    await apply(db, l.migrations)
+    const rows: [string, string][] = [
+      ['one', '["01M7"]'], ['many', '[7,8,9]'], ['none', '[]'], ['bare', 'not json'], ['object', '{"a":1,"b":2}'],
+    ]
+    for (const [i, [op, records]] of rows.entries())
+      db.query(`INSERT INTO audit_trail (${id ? 'id, ' : ''}operation, model, records, actorId, createdAt) VALUES (${id ? `'k${i}', ` : ''}?, 'Post', ?, 'u1', '2026-01-01')`).run(op, records)
+    return { ...l, db }
+  }
+  const entries = (db: Database) =>
+    db.query('SELECT operation, recordId, actorId, createdAt FROM audit_trail ORDER BY createdAt, operation, recordId').all()
+      .map((r: any) => { expect([r.actorId, r.createdAt]).toEqual(['u1', '2026-01-01']); return [r.operation, r.recordId] })
+  const SPLIT_ENTRIES = [
+    ['bare', 'not json'], ['many', '7'], ['many', '8'], ['many', '9'], ['none', null], ['object', '{"a":1,"b":2}'], ['one', '01M7'],
+  ]
+
+  it('create writes the split itself, with no loss box and no rename', async () => {
+    const p = await trailed()
+    const r = createForDatabase(p.db, parse(trail(NEW)), 'audit', 'record-id', p.migrations)
+    expect(r.created).toBe(true)
+    expect(r.loss).toEqual([])
+    const sql = latest(p.migrations)
+    expect(sql).not.toContain('DESTRUCTIVE')
+    expect(sql).not.toContain('RENAME COLUMN')
+    expect(sql).toContain('split AuditTrail.records → recordId')
+
+    expect((await apply(p.db, p.migrations)).applied.at(-1)!.ok).toBe(true)
+    expect(entries(p.db)).toEqual(SPLIT_ENTRIES)
+    expect(createForDatabase(p.db, parse(trail(NEW)), 'audit', 'again', p.migrations).created).toBe(false)
+
+    const fresh = new Database(':memory:')
+    expect((await apply(fresh, p.migrations)).applied.every((a: any) => a.ok)).toBe(true)
+    p.cleanup()
+  })
+
+  it('a text key the client stamps gets one of its own per new entry', async () => {
+    const id = 'String @id @default(cuid())'
+    const p = await trailed(id)
+    createForDatabase(p.db, parse(trail(NEW, id)), 'audit', 'record-id', p.migrations)
+    expect((await apply(p.db, p.migrations)).applied.at(-1)!.ok).toBe(true)
+    expect(entries(p.db)).toEqual(SPLIT_ENTRIES)
+    p.cleanup()
+  })
+
+  it('a terminal is not asked about it, and stating it as a rename is refused', async () => {
+    const p = await trailed()
+    expect(renameCandidates(parse(trail(NEW)), p.migrations, { dbName: 'audit' })).toEqual([])
+    const r = createForDatabase(p.db, parse(trail(NEW)), 'audit', 'x', p.migrations,
+      { operations: [{ op: 'rename', model: 'AuditTrail', from: 'records', to: 'recordId' }] })
+    expect(r.created).toBe(false)
+    expect(r.message).toContain('leave the rename out')
+    expect(listMigrationFiles(p.migrations)).toHaveLength(1)
+    p.cleanup()
+  })
+
+  it('another column the same edit drops still gets its box', async () => {
+    const p = await trailed()
+    const r = createForDatabase(p.db, parse(trail(NEW).replace('actorId String?', '')), 'audit', 'x', p.migrations)
+    expect(r.loss).toEqual([{ table: 'audit_trail', columns: ['actorId'], renameTo: null }])
+    expect(latest(p.migrations)).toContain('DESTRUCTIVE')
+    p.cleanup()
+  })
+
+  it('a model that is no database\'s trail keeps the question', async () => {
+    const p = await populated('model Note { id Int @id  records String }', 0)
+    expect(renameCandidates(parse('model Note { id Int @id  recordId String }'), p.migrations)).toHaveLength(1)
+    p.cleanup()
+  })
+
+  it('autoMigrate splits a live trail rather than blocking on it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ls-trail-'))
+    const at = (src: string) => src.replace('./app.db', join(dir, 'app.db')).replace('./audit.db', join(dir, 'audit.db'))
+    const old = await createClient({ schema: at(trail(OLD)) })
+    old.$close()
+    const raw = new Database(join(dir, 'audit.db'))
+    raw.run(`INSERT INTO audit_trail (operation, model, records, actorId, createdAt) VALUES ('many', 'Post', '[7,8]', 'u1', '2026-01-01')`)
+    const db = await createClient({ schema: at(trail(NEW)) })
+    expect(autoMigrate(db).audit.state).toBe('migrated')
+    expect(entries(raw)).toEqual([['many', '7'], ['many', '8']])
+    db.$close(); raw.close()
+    rmSync(dir, { recursive: true, force: true })
   })
 })

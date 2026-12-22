@@ -23,7 +23,7 @@ import {
   desktopBinary, desktopApiTarget, desktopLauncher, desktopMainRs, captureShortcut,
   ensureServer, movedShellBuild, surfaceRow, desktopApiEnv, desktopIcon, desktopIconIco,
 } from '../core/desktop-surface.js'
-import { importSpecifiers, frontierSpecifiers, npmImports, bundledSource } from '../core/desktop-sidecar.js'
+import { apiModules, importSpecifiers, withRelativeImports, frontierSpecifiers, npmImports, bundledSource } from '../core/desktop-sidecar.js'
 import * as nodeFs from 'fs'
 import * as nodePath from 'path'
 import { runChecks } from '../core/checks.js'
@@ -409,7 +409,7 @@ describe('--sidecar: the shell starts its own API', () => {
 
   test('the compiled-in packages are derived from the API\'s own imports', () => {
     const root = appRoot('derive', API)
-    expect(frontierSpecifiers(importSpecifiers(root, nodeFs, nodePath))).toEqual([
+    expect(frontierSpecifiers(importSpecifiers(apiModules(root, nodeFs, nodePath)))).toEqual([
       '@frontierjs/caravan/config',
       '@frontierjs/junction',
       '@frontierjs/litestone/storage',
@@ -474,8 +474,8 @@ describe('--sidecar: the shell starts its own API', () => {
     const build = read('deploy/build.mjs')
     expect(build).toContain("join(DESKTOP, 'sidecar', 'make-sidecar.ts'), '--target', target]")
     expect(build).toContain("bundleNames(dist, '__sierraApiUrl')")
-    for (const fn of [importSpecifiers, frontierSpecifiers, npmImports]) expect(read('sidecar/sidecar-fns.ts')).toContain(fn.toString())
-    expect(read('sidecar/bundled.ts')).toBe(bundledSource(frontierSpecifiers(importSpecifiers(root, nodeFs, nodePath))))
+    for (const fn of [apiModules, importSpecifiers, withRelativeImports, frontierSpecifiers, npmImports]) expect(read('sidecar/sidecar-fns.ts')).toContain(fn.toString())
+    expect(read('sidecar/bundled.ts')).toBe(bundledSource(frontierSpecifiers(importSpecifiers(apiModules(root, nodeFs, nodePath)))))
     expect(read('sidecar/launcher.ts')).toContain('shop-api: no API at')
 
     for (const f of ['deploy/build.mjs', 'config/desktop.config.js']) {
@@ -514,7 +514,7 @@ describe('--sidecar: the shell starts its own API', () => {
 
   test('the npm packages are derived from imports, declared or not', () => {
     const root = appRoot('npm-derive', API)
-    const specs = importSpecifiers(root, nodeFs, nodePath)
+    const specs = importSpecifiers(apiModules(root, nodeFs, nodePath))
     expect(npmImports(specs, ['jpeg-js', 'vite', '@scope/pkg'])).toEqual(['jpeg-js'])
     expect(npmImports(['@scope/pkg/sub', 'lodash/fp'], ['@scope/pkg', 'lodash'])).toEqual(['@scope/pkg', 'lodash'])
   })
@@ -549,6 +549,57 @@ describe('--sidecar: the shell starts its own API', () => {
     expect(r.stderr).toContain("make-sidecar: 'jpeg-js' is not installed")
     expect(r.stderr).toContain('bun install')
     expect(r.stderr).not.toContain('ENOENT')
+  }, 60_000)
+
+  // FJS-4795: a compiled binary reads no package.json `imports` for the files it
+  // loads from disk, and nothing under shared/ or db/ but the schema was staged.
+  test('the built sidecar loads what the API imports through #shared/ and #db/, in a Worker too', () => {
+    const root = appRoot('side-imports', {
+      'package.json': JSON.stringify({ name: 'shop', type: 'module', imports: { '#db/*': './db/*', '#shared/*': './shared/*' }, dependencies: { 'only-shared': '^1' } }),
+      'node_modules/only-shared/package.json': JSON.stringify({ name: 'only-shared', type: 'module', main: 'index.js' }),
+      'node_modules/only-shared/index.js': "export const dep = 'dep'\n",
+      'shared/word.ts': "import { dep } from 'only-shared'\nimport { tail } from './nested/tail.ts'\nexport const word: string = `word-${dep}-${tail}`\n",
+      'shared/nested/tail.ts': "import { seed } from '#db/seed-word.ts'\nexport const tail = seed\n",
+      'shared/lazy.ts': "export const lazy = 'lazy'\n",
+      'shared/web-only.ts': "export const unused = 'unused'\n",
+      'db/seed-word.ts': "import extra from './extra.json'\nexport const seed: string = extra.word\n",
+      'db/extra.json': '{ "word": "json" }\n',
+      'db/app.db': 'the rows of whoever built it',
+      'api/index.ts': [
+        "import type { Row } from '#db/schema.d.ts'",
+        "import { word, // the app's own",
+        "} from '#shared/word.ts'",
+        "const { lazy } = await import('#shared/lazy.ts')",
+        "const w = new Worker(new URL('./src/search.worker.ts', import.meta.url))",
+        'w.onerror = (e) => { console.error(e.message); process.exit(1) }',
+        "w.onmessage = (e: MessageEvent<Row>) => { console.log(`main ${word} ${lazy}, worker ${e.data}`); process.exit(0) }",
+      ].join('\n') + '\n',
+      'api/src/search.worker.ts': "import { word } from '#shared/word.ts'\npostMessage(word)\n",
+    })
+    scaffoldDesktopSurface({ root, appName: 'shop', wraps: 'web', sidecar: true })
+    const host = `bun-${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}`
+    const make = spawnSync('bun', [join(root, 'desktop', 'sidecar', 'make-sidecar.ts'), '--target', host], { cwd: root, encoding: 'utf8', timeout: 120000 })
+    expect(make.status, make.stderr).toBe(0)
+    // Away from the app, so nothing resolves through the app's own package.json.
+    const out = join(ROOT, 'side-imports-installed')
+    nodeFs.cpSync(join(root, 'desktop', 'shell', 'sidecar'), out, { recursive: true })
+    const run = spawnSync(join(out, nodeFs.readdirSync(out).find((f) => f.startsWith('shop-api-'))), [], { cwd: out, encoding: 'utf8', timeout: 60000 })
+    expect(run.stderr).toBe('')
+    expect(run.stdout).toBe('main word-dep-json lazy, worker word-dep-json\n')
+    // Only what the API reaches ships: db/ also holds the builder's own database.
+    expect(existsSync(join(out, 'app', 'db', 'app.db'))).toBe(false)
+    expect(existsSync(join(out, 'app', 'shared', 'web-only.ts'))).toBe(false)
+  }, 120_000)
+
+  test('a # import that names no file of the app is refused by name', () => {
+    const root = appRoot('side-badimport', {
+      'package.json': JSON.stringify({ name: 'shop', type: 'module', imports: { '#shared/*': './shared/*' } }),
+      'api/index.ts': "import { word } from '#shared/gone.ts'\nconsole.log(word)\n",
+    })
+    scaffoldDesktopSurface({ root, appName: 'shop', wraps: 'web', sidecar: true })
+    const r = spawnSync('bun', [join(root, 'desktop', 'sidecar', 'make-sidecar.ts')], { cwd: root, encoding: 'utf8', timeout: 60000 })
+    expect(r.status).not.toBe(0)
+    expect(r.stderr).toContain("make-sidecar: api/index.ts imports '#shared/gone.ts'")
   }, 60_000)
 })
 

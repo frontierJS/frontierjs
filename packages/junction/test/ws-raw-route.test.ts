@@ -7,7 +7,7 @@
 // `ctx.locals`, and a handler's throw reaches `onError`.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { createApp, defaultConfig } from '../index.ts'
+import { channels, createApp, defaultConfig } from '../index.ts'
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
@@ -43,6 +43,7 @@ beforeAll(async () => {
   app.ws('/tight', {
     message() {},
   }, { limits: { maxFramesPerSecond: 2 } })
+  app.configure(channels())
   await app.start()
   BASE = `ws://localhost:${app.http.port}`
 })
@@ -71,6 +72,19 @@ describe('app.ws is the raw door (FJS-1829)', () => {
   test('apiPrefix applies as it does to app.post', async () => {
     const bare = dial('/media/good')
     await expect(bare.opened).rejects.toThrow()
+  })
+
+  // The client, the edge's route list and the scaffold's vite proxy all spell
+  // `/ws` as a literal, so a socket that followed the prefix is a page that
+  // loads and never goes live.
+  test("the channels() socket stays at the origin's /ws under a prefix", async () => {
+    const s = dial('/ws')
+    await s.opened
+    const connected = () => s.frames.some(f => JSON.parse(f).type === 'connected')
+    for (let i = 0; i < 100 && !connected(); i++) await sleep(10)
+    expect(connected()).toBe(true)
+    s.ws.close()
+    await expect(dial('/api/ws').opened).rejects.toThrow()
   })
 
   test('upgrade(req) refuses before the socket exists', async () => {

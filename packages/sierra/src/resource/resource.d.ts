@@ -66,7 +66,9 @@ export function resetResourcesForIdentityChange(): void;
  *                   directives: the include/select shape a detail view needs.
  *   optionsQuery  — what THIS resource's own `getOptions()` asks for: the thin
  *                   list a picker over it wants, usually
- *                   `{ directives: { orderBy: 'name', limit: 500 } }`.
+ *                   `{ directives: { orderBy: 'name', limit: 100 } }`. A limit
+ *                   above the service's `paginate.max` (100 unless raised) is
+ *                   a 400.
  *   tetheredQuery — what `tethered()` starts on, under the URL or the caller.
  *                   It reaches `tethered()` alone and never a bare `find()`.
  *   offlineQuery  — the one question this resource must already HOLD when

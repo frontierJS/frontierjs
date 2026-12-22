@@ -126,3 +126,71 @@ describe('$recursive — a tree read over the wire', () => {
     expect(JSON.stringify(one.body)).toContain('$recursive')
   })
 })
+
+// Each of these was a bare Error out of litestone, so the caller read a 500 for
+// a directive the model cannot honor.
+describe('$recursive a model cannot honor is a 400 naming the directive', () => {
+  async function untreed() {
+    const db: any = await createClient({
+      db: ':memory:',
+      schema: `
+        model Post {
+          id    Int    @id
+          title String
+          @@gate(0)
+        }
+
+        model Node {
+          id       Int    @id
+          _depth   Int?
+          parentId Int?
+          parent   Node?  @relation(fields: [parentId], references: [id])
+          children Node[]
+          @@gate(0)
+        }
+
+        model Cell {
+          row     Int
+          col     Int
+          upRow   Int?
+          upCol   Int?
+          up      Cell?  @relation(fields: [upRow, upCol], references: [row, col])
+          below   Cell[]
+          @@id([row, col])
+          @@gate(0)
+        }
+      `,
+    })
+    const app = createApp({ db, auth: createStubAuth({ users: [] }) })
+    app.services.register(buildService({ name: 'posts', model: 'Post' }))
+    app.services.register(buildService({ name: 'nodes', model: 'Node' }))
+    app.services.register(buildService({ name: 'cells', model: 'Cell' }))
+    return app
+  }
+
+  const refused = (res: any, says: string) => {
+    expect(res.status).toBe(400)
+    expect(res.body.errors).toHaveLength(1)
+    expect(res.body.errors[0].parameter).toBe('$recursive')
+    expect(res.body.errors[0].detail).toContain(says)
+  }
+
+  test('no self-relation, as a flag and as a structure', async () => {
+    const app = await untreed()
+    refused(await get(app, '/posts?$recursive=true'), 'no self-referential relation')
+    refused(await get(app, '/posts?$recursive[direction]=ancestors'), 'no self-referential relation')
+  })
+
+  test('a self-relation over two columns', async () => {
+    refused(await get(await untreed(), '/cells?$recursive=true'), 'follows a single column')
+  })
+
+  test('a column named for one the walk uses', async () => {
+    refused(await get(await untreed(), '/nodes?$recursive=true'), "'_depth'")
+  })
+
+  test('a via naming no self-relation', async () => {
+    const { app } = await trees()
+    refused(await get(app, '/pages?id=1&$recursive[via]=nope'), 'nope')
+  })
+})

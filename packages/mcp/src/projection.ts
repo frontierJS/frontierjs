@@ -117,6 +117,7 @@ export type Verdict =
   | 'transition-floor' // max(model update, the transition's own @gate), @system or not
   | 'method-gate'   // the level the service declared — a custom method, or a CRUD verb over no model
   | 'method-floor'  // a SESSION is required and the level is not compared
+  | 'system'        // a custom method over no model that declares no level, in a schema that declares access rules
   | 'ungraded'      // nothing says; permissive by Invariant 6
 
 export interface Tool {
@@ -309,6 +310,12 @@ export interface SchemaViews {
   full:   Record<string, ModelDef>
   create: Record<string, JsonSchemaObject>
   update: Record<string, JsonSchemaObject>
+  /**
+   * Whether the schema declares any access rule. Read off the parsed schema,
+   * because a `client`-audience view omits the `@guarded` and `@secret` columns
+   * that can be a schema's only rule.
+   */
+  closed: boolean
 }
 
 type JsonSchemaObject = Record<string, unknown>
@@ -321,13 +328,15 @@ function defsOf(js: unknown): Record<string, JsonSchemaObject> {
 /**
  * Read the schema three ways, at the one audience an agent may be given.
  *
- * `generate` is passed in rather than imported so this module keeps no
- * dependency on Litestone — the API realm may depend on the Data realm, but a
- * projection that imported the generator would also be choosing its version.
+ * `generate` and `declaresAccessRules` are Litestone's `generateJsonSchema` and
+ * `schemaDeclaresAccessRules`, passed in rather than imported so this module
+ * keeps no dependency on Litestone — the API realm may depend on the Data realm,
+ * but a projection that imported them would also be choosing its version.
  */
 export function schemaViews(
-  schema:   unknown,
-  generate: (schema: unknown, opts: Record<string, unknown>) => unknown,
+  schema:              unknown,
+  generate:            (schema: unknown, opts: Record<string, unknown>) => unknown,
+  declaresAccessRules: (schema: unknown) => boolean,
 ): SchemaViews {
   // `inlineEnums` is not a style preference. A model's `$def` is lifted OUT of
   // the generated document to become one tool's input schema, and a `$ref` to
@@ -340,6 +349,7 @@ export function schemaViews(
     full:   at('full') as Record<string, ModelDef>,
     create: at('create'),
     update: at('update'),
+    closed: declaresAccessRules(schema),
   }
 }
 
@@ -704,7 +714,8 @@ export function projectTools(
       // different realms, so both are read and the STRICTER wins:
       //
       //   the API boundary   `customMethodGrade` — a declared `gate:`, else the
-      //                      model's read gate as a PRESENCE check
+      //                      model's read gate as a PRESENCE check, else SYSTEM
+      //                      over no model in a closed schema (`FJS-D1206`)
       //   the Data boundary  the transition's own floor, when the method drives one
       //
       // `@system` is not part of either. It says whose DECISION a transition is, and
@@ -713,7 +724,8 @@ export function projectTools(
       // (`FJS-D150`). Withholding a `@system` move from every standing hid
       // `example`'s `invoices.settle` from the staff who press it.
       const transition     = declaredTransition(def, method)
-      const api            = customMethodGrade(method, svc.methodGates ?? {}, (gate ?? null) as never)
+      const basis          = !model && views.closed ? 'system' : gate ?? null
+      const api            = customMethodGrade(method, svc.methodGates ?? {}, basis as never)
       const transitionNeed = transition ? transitionFloor(gate, transition) : null
 
       // Only a number the boundary COMPARES goes in here. `floor` is deliberately
@@ -722,6 +734,7 @@ export function projectTools(
       // actually held to — the one mistake this module is arranged against.
       const compared: Array<[Verdict, number]> = []
       if (api.source === 'declared' && typeof api.level === 'number') compared.push(['method-gate', api.level])
+      if (api.source === 'system' && typeof api.level === 'number')   compared.push(['system', api.level])
       if (transitionNeed !== null)                                    compared.push(['transition-floor', transitionNeed])
 
       const top      = compared.sort((a, b) => b[1] - a[1])[0] ?? null

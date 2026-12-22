@@ -1667,10 +1667,25 @@ function provide(n, f) { log(n, f); return null }
         expect(app.find('p').textContent).toBe('2')
       })
     })
-    it('multiple modifiers — guards then wrapped', async () => {
-      const out = await cx(`<form onsubmit|preventDefault|debounce(200)={fn}><b>x</b></form>`)
-      expect(out).toContain('$$e.preventDefault()')
-      expect(out).toContain('$$runtime.debounce(')
+    it('multiple modifiers — the guards run at dispatch, the handler after the quiet period', async () => {
+      await withClock(0, async advance => {
+        const app = await run(`<script>${counter}</script><form onsubmit|preventDefault|debounce(200)={fn}><b>x</b></form><p>{n}</p>`)
+        const ev = fire(app.find('form'), 'submit')
+        expect(ev.defaultPrevented).toBe(true)
+        expect(app.find('p').textContent).toBe('0')
+        await advance(200)
+        expect(app.find('p').textContent).toBe('1')
+      })
+    })
+    it('multiple modifiers — self filters at dispatch, so a child event never restarts the wait', async () => {
+      await withClock(0, async advance => {
+        const app = await run(`<script>${counter}</script><div onclick|self|debounce(100)={fn}><span>in</span></div><p>{n}</p>`)
+        fire(app.find('div'), 'click')
+        await advance(60)
+        fire(app.find('span'), 'click')
+        await advance(40)
+        expect(app.find('p').textContent).toBe('1')
+      })
     })
     it('unknown modifier — compiler error', async () => {
       const ctx = await compile(`<div onclick|magic={fn}>x</div>`, { debug: false, css: false })
@@ -1858,12 +1873,20 @@ function provide(n, f) { log(n, f); return null }
   })
 
   // A global target outlives the component, so each test removes what it mounted.
-  // The count sits in an <output> because a `<p> </p>` template another test
-  // parsed as a lone element comes back from the runtime's template cache for
-  // this fragment, and the mount reads past its end.
   const counted = target => `<script>let n = 0\nfunction fn(){ n++ }</script><mesa:${target} onclick={fn} /><output>{n}</output>`
 
   describe('mesa:window', () => {
+    // The two templates are one HTML string, an element and a fragment.
+    it('mounts beside a component whose template is the same HTML, in either order (FJS-4776)', async () => {
+      for (const [tag, windowFirst] of [['dfn', false], ['samp', true]]) {
+        const lone   = `<script>let n = 1</script><${tag}>{n}</${tag}>`
+        const behind = `<script>let n = 2\nfunction fn(){ n++ }</script><mesa:window onresize={fn} /><${tag}>{n}</${tag}>`
+        const apps = []
+        for (const src of windowFirst ? [behind, lone] : [lone, behind]) apps.push(await run(src))
+        expect(apps.map(app => app.find(tag).textContent)).toEqual(windowFirst ? ['2', '1'] : ['1', '2'])
+        apps.forEach(app => app.destroy())
+      }
+    })
     it('onevent — a window event runs the handler', async () => {
       const app = await run(`<script>let n = 0\nfunction fn(){ n++ }</script><mesa:window onresize={fn} /><output>{n}</output>`)
       window.dispatchEvent(new Event('resize'))
@@ -2182,10 +2205,39 @@ function provide(n, f) { log(n, f); return null }
       expect(texts(app, 'dd')).toEqual(['3', '1'])
       expect(app.host.querySelectorAll('dt')[1]).toBe(a)
     })
-    it('object destructure in as clause', async () => {
-      const out = await cx(`{#each users as {name, id} (id)}<li>{name}</li>{/each}`)
-      expect(out).toContain('const {name, id} = $$item()')
-      expect(out).toContain('{ const {name, id} = $$item; return id; }')
+    it.each([
+      ['in place', `[{ id: 1, name: 'z' }, { id: 2, name: 'b' }]`, ['z', 'b'], [0, 1]],
+      ['reordered', `[{ id: 2, name: 'b' }, { id: 1, name: 'z' }]`, ['b', 'z'], [1, 0]],
+    ])('object destructure in as clause — a new object under a kept key redraws its row, %s', async (_, next, names, order) => {
+      const app = await run(
+        `<script>let users = [{ id: 1, name: 'a' }, { id: 2, name: 'b' }]</script>{#each users as {name, id} (id)}<li>{name}</li>{/each}` +
+        `<button onclick={() => users = ${next}}>x</button>`)
+      const rows = [...app.host.querySelectorAll('li')]
+      expect(texts(app, 'li')).toEqual(['a', 'b'])
+      app.click()
+      expect(texts(app, 'li')).toEqual(names)
+      expect([...app.host.querySelectorAll('li')]).toEqual(order.map(i => rows[i]))
+    })
+    // `location` is a global in Node and in a DOM both, and `shade` is a script
+    // const: a name the template binds shadows either, and follows its value.
+    it.each([
+      ['an item', n => `{#each rows as ${n}}<p>{${n}.v}</p>{/each}`],
+      ['a destructured item', n => `{#each rows as { v: ${n} }}<p title={${n}}>{${n}}</p>{/each}`],
+      ['a {@const}', n => `{#each rows as r}{@const ${n} = r.v}<p>{${n}}</p>{/each}`],
+      ['a snippet parameter', n => `{#snippet s(${n})}<p>{${n}}</p>{/snippet}{@render s(rows[0].v)}`],
+    ])('%s named for a global or a script const follows its value', async (_, markup) => {
+      for (const name of ['location', 'shade']) {
+        const app = await run(
+          `<script>const shade = 'script'\nlet rows = [{ v: 'a' }]</script>${markup(name)}` +
+          `<button onclick={() => rows = [{ v: 'z' }]}>{shade}</button>`)
+        const p = app.find('p')
+        expect(p.textContent).toBe('a')
+        app.click()
+        expect(app.find('p')).toBe(p)
+        expect(p.textContent).toBe('z')
+        if (p.hasAttribute('title')) expect(p.title).toBe('z')
+        expect(app.find('button').textContent).toBe('script')
+      }
     })
     it('destructure with index — each row reads its position', async () => {
       const app = await run(
@@ -2194,6 +2246,16 @@ function provide(n, f) { log(n, f); return null }
       expect(texts(app, 'p')).toEqual(['0: a', '1: b'])
       app.click()
       expect(texts(app, 'p')).toEqual(['0: b'])
+    })
+    it('a destructured key is the row\'s value, not a let of the same name', async () => {
+      const app = await run(
+        `<script>let id = 'outer'
+let items = [{ id: 1 }, { id: 2 }]</script>{#each items as { id } (id)}<p>{id}</p>{/each}` +
+        `<button onclick={() => items = [items[1], items[0]]}>{id}</button>`)
+      const [one, two] = app.host.querySelectorAll('p')
+      app.click()
+      expect([...app.host.querySelectorAll('p')]).toEqual([two, one])
+      expect(texts(app, 'p')).toEqual(['2', '1'])
     })
   })
 
@@ -2482,8 +2544,6 @@ describe('$.emit', () => {
     return { got, app }
   }
 
-  // The button's text differs from the portal test's `go`, so FJS-4776's
-  // cache does not hand this one that test's fragment template.
   it('$.emit in a script function calls the onchange prop with the detail', async () => {
     const { got, app } = await emitting(`<script>export let value=0\nfunction go(){$.emit('change',value)}</script><button onclick={go}>emit</button>`, { value: 5 })
     expect(got).toEqual([])
@@ -5066,14 +5126,57 @@ describe('{#virtual each}', () => {
     // Depth-0 scanning: an `=` inside a destructuring default or a key
     // expression is part of the binding, not an option.
     it('does not mistake a destructuring default for an option', async () => {
-      const { result } = await compile(`
-<div>
+      const app = await run(`
+<script>let rows = [{ name: 'x' }, {}]</script>
+<div class="box">
   {#virtual each rows as { name = 'anon' }}
-    <div>{name}</div>
+    <div class="row">{name}</div>
   {/virtual}
 </div>`)
-      expect(result).toContain('$$virtualEach')
-      expect(result).not.toContain('height:')
+      expect([...app.host.querySelectorAll('.row')].map(r => r.textContent)).toEqual(['x', 'anon'])
+    })
+
+    // A drawn row is rebound in place, so a name taken once would go stale; the
+    // key arrow and the index sit either side of the pattern's own commas.
+    it.each([
+      ['an object pattern', '{ id, name }, i (id) height=20', `{ id: 1, name: 'a' }`, `{ id: 1, name: 'b' }`],
+      ['an array pattern', '[id, name], i', `[1, 'a']`, `[1, 'b']`],
+      ['a keyed array pattern', '[id, name], i (id)', `[1, 'a']`, `[1, 'b']`],
+    ])('%s follows its row, with an index', async (_, binding, before, after) => {
+      const app = await run(`
+<script>
+  let id = 'outer'
+  let rows = [${before}]
+</script>
+<button onclick={() => { id = 'moved'; rows = [${after}] }}>{id}</button>
+<div class="box">
+  {#virtual each rows as ${binding}}
+    <div class="row">{i}:{id}:{name}</div>
+  {/virtual}
+</div>`)
+      const row = app.find('.row')
+      expect(row.textContent).toBe('0:1:a')
+      app.click()
+      expect(app.find('.row')).toBe(row)
+      expect(row.textContent).toBe('0:1:b')
+    })
+
+    it('an equality on an outer let inside a row follows the let', async () => {
+      const app = await run(`
+<script>
+  let picked = 1
+  let rows = [{ id: 1 }, { id: 2 }]
+</script>
+<button onclick={() => picked = 2}>x</button>
+<div class="box">
+  {#virtual each rows as { id } (id)}
+    <div class="row" class:on={picked === id}>{id}</div>
+  {/virtual}
+</div>`)
+      const on = () => [...app.host.querySelectorAll('.row')].map(r => r.classList.contains('on'))
+      expect(on()).toEqual([true, false])
+      app.click()
+      expect(on()).toEqual([false, true])
     })
 
     it('declared height is used instead of measuring the first row', async () => {

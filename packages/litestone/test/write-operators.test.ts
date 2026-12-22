@@ -31,6 +31,7 @@ const SCHEMA = `
     tags   Tag[]
     words  String[]
     fresh  String[]?
+    few    String[] @maxItems(2)
     capped Int      @default(0) @lte(10)
     addr   Json?    @type(Addr)
   }
@@ -133,16 +134,33 @@ describe('what is refused, and why', () => {
   // Refused rather than skipped: a validator that quietly stops applying is
   // worse than one that says it cannot.
   test('a column carrying a bound the operator would escape', async () => {
-    expect(msg(await thrown(upd({ capped: { increment: 1 } }))))
-      .toMatch(/capped carries @lte, and "increment" computes its new value inside SQLite/)
+    expect(msg(await thrown(upd({ few: { push: 'a' } }))))
+      .toMatch(/few carries @maxItems, and "push" computes its new value inside SQLite/)
+  })
+
+  // @lte emits a CHECK (`FJS-D506`), so SQLite holds it while it computes.
+  test('a numeric bound is let through, and holds', async () => {
+    expect((await upd({ capped: { increment: 10 } })).capped).toBe(10)
+    expect(msg(await thrown(upd({ capped: { increment: 1 } })))).toBe('must be at most 10')
+  })
+
+  // Litestone writes no DDL for an @@external table, so nothing holds the bound.
+  test('a numeric bound on an @@external table is still refused', async () => {
+    const x = (await createClient({ db: ':memory:', schema: `
+      model Meter { id Int @id  n Int @lte(10)  @@external }
+    ` })).asSystem()
+    await x.sql`CREATE TABLE meter (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)`
+    await x.meter.create({ data: { id: 1, n: 1 } })
+    const m = msg(await thrown(x.meter.update({ where: { id: 1 }, data: { n: { increment: 1 } } })))
+    expect(m).toMatch(/n carries @lte, .*Meter is @@external/)
   })
 
   // The advice used to be read-modify-write, which is a lost update: 50
   // concurrent increments that way left a counter at 1 (FJS-1405). A CHECK is
   // the bound SQLite holds while it computes, so the refusal names that one.
   test('the refusal points at the CHECK, and the CHECK holds the operator', async () => {
-    const m = msg(await thrown(upd({ capped: { increment: 1 } })))
-    expect(m).toContain('@check("capped <= 10")')
+    const m = msg(await thrown(upd({ few: { push: 'a' } })))
+    expect(m).toContain('@check("json_array_length(few) <= 2")')
     expect(m).not.toMatch(/Read the row/)
 
     const c = (await createClient({ db: ':memory:', schema: `

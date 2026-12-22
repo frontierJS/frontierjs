@@ -14,13 +14,14 @@ import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { parse } from '@frontierjs/litestone/parser'
 import { generateJsonSchema } from '@frontierjs/litestone/jsonschema'
+import { schemaDeclaresAccessRules } from '@frontierjs/litestone'
 import { projectTools, schemaViews } from '../src/projection.ts'
 import type { ServiceShape, Tool } from '../src/projection.ts'
 import { breadcrumbsFor, describeBreadcrumbs, answersOneRow } from '../src/breadcrumbs.ts'
 
 const parsed = parse(readFileSync(new URL('./fixtures/shop.lite', import.meta.url), 'utf8'))
 if (parsed.errors?.length) throw new Error(`fixture does not parse: ${JSON.stringify(parsed.errors)}`)
-const VIEWS = schemaViews(parsed.schema, generateJsonSchema as never)
+const VIEWS = schemaViews(parsed.schema, generateJsonSchema as never, schemaDeclaresAccessRules as never)
 
 const SERVICES: ServiceShape[] = [
   { name: 'orders',    model: 'Order',    methods: ['find', 'get', 'create', 'patch', 'pay', 'ship', 'refund', 'lapse'] },

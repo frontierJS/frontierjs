@@ -248,7 +248,7 @@ describe('the correlated subquery reaches the parent by its key', () => {
       const rows = await db.$setAuth({ id: 'u1' }).doc.findMany()
       expect(rows.length).toBeGreaterThan(0)
       const q = seen.find(e => e.operation === 'findMany')
-      expect(q.sql).toMatch(/SELECT "owner"\."userId" FROM "owner" WHERE "owner"\."id" = "doc"\."ownerId"/)
+      expect(q.sql).toMatch(/SELECT "__h1"\."userId" FROM "owner" AS "__h1" WHERE "__h1"\."id" = "doc"\."ownerId"/)
 
       const raw = new Database(file, { readonly: true })
       try {
@@ -258,8 +258,8 @@ describe('the correlated subquery reaches the parent by its key', () => {
 
         const plan = detail(q.sql, q.params)
         expect(plan).toContain('CORRELATED SCALAR SUBQUERY')
-        expect(plan).toMatch(/SEARCH owner USING (COVERING )?INDEX/)
-        expect(plan).not.toMatch(/SCAN owner/)
+        expect(plan).toMatch(/SEARCH __h1 USING (COVERING )?INDEX/)
+        expect(plan).not.toMatch(/SCAN __h1/)
         // The word that separates a key lookup from a correlation SQLite has to
         // pay for: an AUTOMATIC index is one it builds at query time because
         // the schema offered none. The referenced key is a real index — the
@@ -271,7 +271,7 @@ describe('the correlated subquery reaches the parent by its key', () => {
         // SAME correlation on a column with no index is answered with an
         // AUTOMATIC one — so the plan CAN say the thing being ruled out, and
         // the compiler correlating on the REFERENCED KEY is what stops it. It
-        // is also why `not.toMatch(/SCAN owner/)` is not enough on its own:
+        // is also why `not.toMatch(/SCAN __h1/)` is not enough on its own:
         // SQLite is clever enough not to scan, and the cost moves into a
         // transient index instead of showing up as the word a reader expects.
         expect(detail(

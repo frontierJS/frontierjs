@@ -306,6 +306,7 @@ export const router = {
   setReturnPath(path) {
     sessionStorage.setItem('sierra_return_path', path)
   },
+  /** @returns {string | null} the page the guard saved, or null when it turned nobody away */
   consumeReturnPath() {
     const path = sessionStorage.getItem('sierra_return_path')
     sessionStorage.removeItem('sierra_return_path')

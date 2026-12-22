@@ -161,10 +161,11 @@ export function createSchemaReaders({
   /**
    * The to-manys this list can be filtered THROUGH — one entry per `hasMany`
    * whose child is a join: a model with exactly one `belongsTo` back here and
-   * exactly one to somewhere else (a `@@relator`'s shape). *Contacts carrying
-   * any of these tags* is `{ tags: { some: { tagId: { in } } } }`, which the
-   * Data boundary answers and `list.apply()` carries in the URL; what a screen
-   * lacked was the offer.
+   * exactly one to somewhere else, both required (a `@@relator`'s shape; an
+   * invoice with an optional estimate stands without it, and is no join).
+   * *Contacts carrying any of these tags* is
+   * `{ tags: { some: { tagId: { in } } } }`, which the Data boundary answers
+   * and `list.apply()` carries in the URL.
    *
    * What to offer is the join's other end, and it is declared there already:
    * `entry.rule` is the child's rule for that key, so a `@values` binding or a
@@ -185,6 +186,7 @@ export function createSchemaReaders({
       const back = kids.filter(r => r.model === model)
       const away = kids.filter(r => r.model !== model)
       if (kids.length !== 2 || back.length !== 1 || away.length !== 1 || away[0].foreignKeys?.length !== 1) continue
+      if (kids.some(r => r.optional)) continue
 
       const field = away[0].foreignKeys[0]
       const rule  = buildFieldRules(childDef, registry.resolveRef, registry.modelNameFor)[field]

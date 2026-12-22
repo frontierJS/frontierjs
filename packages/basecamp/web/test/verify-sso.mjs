@@ -110,9 +110,12 @@ let seedErr = ''
 seed.stderr.on('data', d => { seedErr += d })
 if (await new Promise(r => seed.on('exit', r)) !== 0) fail(`db/seed.js failed\n${seedErr}`)
 
+// FRONTIER_API_URL is the PAGE's origin, as an install sets it: the callback is
+// built on it, and vite proxies /auth to the API. Left at its default, the
+// provider returns to the API's own port, which has no /login/ to draw.
 children.push(spawn('bun', ['api/index.ts'], {
   cwd: PKG, stdio: 'ignore', detached: true,
-  env: { ...process.env, ...dbEnv, ...ssoEnv, FRONTIER_APP_URL: BASE, FRONTIER_PORT_BE: String(API_PORT), LOCAL_MACHINE: '1' },
+  env: { ...process.env, ...dbEnv, ...ssoEnv, FRONTIER_APP_URL: BASE, FRONTIER_API_URL: BASE, FRONTIER_PORT_BE: String(API_PORT), LOCAL_MACHINE: '1' },
 }))
 children.push(spawn('bun', ['run', 'web'], {
   cwd: PKG, stdio: 'ignore', detached: true,
@@ -179,7 +182,9 @@ try {
   await goto('/login/')
   await until(`!!document.querySelector('[data-oauth=oidc]')`, v => v, 'the provider button never rendered')
   await evaluate(`document.querySelector('[data-oauth=oidc]').click()`)
-  await until(`location.pathname`, p => p === '/login/', 'the provider refusal never came back to the login screen', 30_000)
+  // Asked of the provider, not of the address: the page is on /login/ before it
+  // leaves, so waiting for that path passes on the page that has not left yet.
+  for (let i = 0; i < 120 && !authorizeRequests.length; i++) await sleep(250)
   const asked = authorizeRequests[0]
   check('the provider was sent here', !!asked, 'the provider was never asked')
   check('as the client the environment named', asked?.client_id === 'basecamp-drive', JSON.stringify(asked))

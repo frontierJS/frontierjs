@@ -24,6 +24,7 @@ if (bare.status !== 404) throw new Error(`the unprefixed path should not answer,
 - It defaults to `''`, which mounts services at `/{service}`
 - `api`, `/api` and `/api/` all mean the same prefix
 - Every route registered through `app.get` and `app.post` moves with it, not only the service routes
+- The `channels()` socket does not move: it is at the origin's `/ws` under any prefix
 - A route that must sit at a fixed path goes on `app.http.router`, which applies no prefix
 - The browser client takes the same value: `createJunctionClient({ url, apiPrefix: '/api/v1' })`
 - Auth's own prefix stays relative to this one

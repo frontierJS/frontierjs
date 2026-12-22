@@ -101,6 +101,10 @@ export type Shape = {
     }>;
     fieldKinds: Map<string, "array" | "json" | "file" | "boolean" | "number" | "instant" | "day" | "any">;
     affinity: Record<string, "NUMERIC" | "TEXT" | "BLOB">;
+    /**
+     * column → its `@collate`; absent is BINARY
+     */
+    collation: Record<string, string>;
     softDelete: boolean;
     softDeleteCascade: boolean;
     /**

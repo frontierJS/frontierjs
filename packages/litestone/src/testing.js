@@ -381,24 +381,32 @@ export async function createTestEnv(opts = {}) {
   // principal fails drops its column without a word, so a required column
   // fails NOT NULL and the gate is never asked — auth's
   // `email @allow(write, auth().isAdmin)` did that to User.create at every
-  // level from 4 to 7. Built only when the schema declares one.
+  // level from 4 to 7. Nor a `@@require`: it grades the row and not the caller,
+  // it refuses with the gate's own AccessDeniedError, and `asSystem()` is held
+  // to it, so one naming `auth()` refuses the fixtures too. Built only when the
+  // schema declares either.
   const unpoliced  = new Map()
   const fieldWrite = (a) => a.kind === 'fieldAllow' && a.operations?.includes('write')
-  const hasFieldWrite = built.parsed.schema.models.some(m => m.fields.some(f => f.attributes?.some(fieldWrite)))
+  const isRequire  = (a) => a.kind === 'require'
+  const hasStripped = built.parsed.schema.models.some(m =>
+    m.attributes?.some(isRequire) || m.fields.some(f => f.attributes?.some(fieldWrite)))
   const parseUnpoliced = () => {
     const parsed = parse(schemaText)
-    for (const m of parsed.schema.models)
+    for (const m of parsed.schema.models) {
+      m.attributes = m.attributes.filter(a => !isRequire(a))
       for (const f of m.fields)
         f.attributes = f.attributes
           .map(a => fieldWrite(a) ? { ...a, operations: a.operations.filter(op => op !== 'write') } : a)
           .filter(a => a.kind !== 'fieldAllow' || a.operations.length)
+    }
     return parsed
   }
   // `claims` are what a create policy pins the row to (`_ownedBy`), held by
   // the synthetic caller beside the capabilities `atLevel` gives it.
+  const ladderId = _callerId(built.parsed.schema, LADDER_PRINCIPAL_ID, 4243)
   const ladderAt = async (n, claims = {}) => {
-    const principal = { id: LADDER_PRINCIPAL_ID, capabilities: [...capabilityNames(built.parsed.schema)], ...claims }
-    if (!hasFieldWrite) return env.atLevel(n, Object.keys(claims).length ? principal : null)
+    const principal = { id: ladderId, capabilities: [...capabilityNames(built.parsed.schema)], ...claims }
+    if (!hasStripped) return env.atLevel(n, Object.keys(claims).length ? principal : null)
     const client = await clientAt(unpoliced, n, parseUnpoliced)
     if (n === 8) return client.asSystem()
     return client.$setAuth(principal)
@@ -440,7 +448,7 @@ export async function createTestEnv(opts = {}) {
       // building one is asking about a specific person, and a set injected
       // under them is a grant they did not write.
       return client.$setAuth(
-        principal ?? { id: LADDER_PRINCIPAL_ID, capabilities: [...capabilityNames(built.parsed.schema)] })
+        principal ?? { id: ladderId, capabilities: [...capabilityNames(built.parsed.schema)] })
     },
 
     // Every gated model's ladder, model name attached. The axis, not the run.
@@ -514,7 +522,7 @@ export async function createTestEnv(opts = {}) {
         (schema.models.find(x => x.name === model)?.fields ?? [])
           .filter(f => f.attributes?.some(a => a.kind === 'guarded'))
 
-      const sys        = built.db.asSystem()
+      const sys        = await ladderAt(8)
       const mismatches = []
       const before     = snapshot(built.db)
       const { chain }  = _chains(schema, sys, built.factoryClasses)
@@ -587,7 +595,7 @@ export async function createTestEnv(opts = {}) {
               // at nothing, and the write fails on the constraint rather than
               // reaching the gate.
               const owned = row.level < 8
-                ? _ownedBy(schema, schema.models.find(x => x.name === modelName), { id: LADDER_PRINCIPAL_ID })
+                ? _ownedBy(schema, schema.models.find(x => x.name === modelName), { id: ladderId })
                 : { columns: {}, parents: {}, claims: {} }
               const data  = factory.buildOne(await _freshParents(schema, row.model, chain, owned.parents))
               // The id comes out only where something else will make one. A key
@@ -1003,15 +1011,14 @@ export async function createTestEnv(opts = {}) {
           message: `not graded: could not establish two tenants — the '${t.column}' column is ${t.column in (schema.models[0] ?? {}) ? 'present' : 'declared'} but no value for it could be built. Pass actors: [a, b] to state them`,
         }]
 
-        const who = (label, value) => actors && label !== 'nobody'
-          ? (label === 'A' ? actors[0] : actors[1])
-          : withDeclaredCapabilities(
-              { ...DEFAULT_POLICY_PRINCIPAL, id: `tenant-${label}`, userId: `tenant-${label}`, [t.claim]: value }, schema)
+        const caller = (label, int, value) => {
+          const id = _callerId(schema, `tenant-${label}`, int)
+          return withDeclaredCapabilities({ ...DEFAULT_POLICY_PRINCIPAL, id, userId: id, [t.claim]: value }, schema)
+        }
 
-        const A        = who('A', va)
-        const B        = who('B', vb)
-        const NOBODY   = withDeclaredCapabilities(
-          { ...DEFAULT_POLICY_PRINCIPAL, id: 'tenant-nobody', userId: 'tenant-nobody', [t.claim]: null }, schema)
+        const A        = actors ? actors[0] : caller('A', 4244, va)
+        const B        = actors ? actors[1] : caller('B', 4245, vb)
+        const NOBODY   = caller('nobody', 4246, null)
         const clientA  = await env.atLevel(7, A)
         const clientB  = await env.atLevel(7, B)
         const clientN  = await env.atLevel(7, NOBODY)
@@ -2817,6 +2824,19 @@ function _arrayOf(field, n) {
 
 // ─── row policies ─────────────────────────────────────────────────────────────
 
+// A synthetic caller's id, in the type the schema stores one in. `@createdBy`
+// stamps it into the row, and a string in an Int column fails validation at
+// every level the gate admits. A schema with no `@@auth` states the type on
+// the stamped column alone.
+function _callerId(schema, text, int) {
+  const has     = (node, kind) => node.attributes.some(a => a.kind === kind)
+  const stamped = (f) => f.attributes.some(a =>
+    (a.kind === 'createdBy' || a.kind === 'updatedBy') && a.authField === 'id')
+  const field = schema.models.find(m => has(m, 'auth'))?.fields.find(f => has(f, 'id'))
+    ?? schema.models.flatMap(m => m.fields).find(stamped)
+  return field?.type?.name === 'Int' ? int : text
+}
+
 // The ladder's synthetic caller. A create stamps it into the columns a policy
 // pins to `auth().id`, so it is one value in both places.
 const LADDER_PRINCIPAL_ID = 'test-principal'
@@ -2871,15 +2891,11 @@ function withDeclaredCapabilities(who, schema) {
 // with all its rows on one side.
 function withPolicyClaims(who, schema) {
   const out = { ...who }
-  // The default id is a string, and a string cannot be the key of an Int
-  // @@auth model: `_ensureParent` fails to create the matching user, the
-  // matching-side row is dropped, and `auth().id` reads as ungraded.
-  const authModel = schema.models.find(m => m.attributes.some(a => a.kind === 'auth'))
-  const authKey   = authModel?.fields.find(f => f.attributes.some(a => a.kind === 'id'))
-  if (authKey?.type?.name === 'Int') {
-    if (out.id     === DEFAULT_POLICY_PRINCIPAL.id)     out.id     = 4242
-    if (out.userId === DEFAULT_POLICY_PRINCIPAL.userId) out.userId = 4242
-  }
+  // A string cannot be the key of an Int @@auth model: `_ensureParent` fails to
+  // create the matching user, the matching-side row is dropped, and
+  // `auth().id` reads as ungraded.
+  for (const key of ['id', 'userId'])
+    if (out[key] === DEFAULT_POLICY_PRINCIPAL[key]) out[key] = _callerId(schema, out[key], 4242)
   for (const model of schema.models) {
     const walk = (node, deny) => {
       if (!node || typeof node !== 'object') return

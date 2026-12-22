@@ -58,7 +58,10 @@ export const ${exportName} = createResource('${service}', {
   // than at every call site. Both take { query, directives }.
   //
   //   detailQuery:  { directives: { populate: ['customer'] } },   // get(id)
-  //   optionsQuery: { directives: { orderBy: 'name', limit: 500 } },  // a picker
+  //   optionsQuery: { directives: { orderBy: 'name', limit: 100 } },  // a picker
+  //
+  // 100 is a service's default \`paginate.max\`, and a limit above the max is a
+  // 400; a longer list raises it in the service first.
 })
 
 // The form below reads the resource under this name. The instance half

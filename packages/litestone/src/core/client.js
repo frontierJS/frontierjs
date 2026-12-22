@@ -14,7 +14,7 @@ import { modelToTableName, modelToAccessor, updatedAtFields, isStoredField, poin
          SEARCH_TABLE, searchModels, isSearchModel, searchRankExpr } from './ddl.js'
 import { buildSealMap } from './seal.js'
 import { buildValueSetMap, enforceValueSets } from './valuesets.js'
-import { buildEdgeMap, columnMapFor, } from './ddl.js'
+import { buildEdgeMap, columnMapFor, boundChecks } from './ddl.js'
 import {
   buildWhere, buildOrderBy, buildRelationOrderBy, buildWindowCols, windowColumnNames, rawClause, isNamedAgg,extractNamedAggs, parseSelectArg, trimAllToSelect, vectorOrderPlan,
   orderByAfterVector, vectorQueryBytes, deserializeRow, coerceBooleans,
@@ -55,7 +55,7 @@ import {
   buildFieldRefDefaultMap, buildPathDefaultMap, buildUpdatedByMap, buildVersionMap, buildCreatedByMap, buildSyncMap,
   buildSequenceMap, buildRankMap, schemaDeclaresAccessRules, buildFieldPolicyMap, shapesRead, buildSecretMap, viewProtectedRead,
   buildJsonMap, buildGeneratedMap, buildFromMap, buildCardinalityMap, buildExclusionMap, buildComputedSet, buildBoolMap, buildBigMap,
-  buildAffinityMap,
+  buildAffinityMap, buildCollationMap,
   buildFilterKindMap, buildTransitionMap, buildEnumMap, buildSoftDeleteCascadeMap,
   getCascadeTargets, buildRelationMap, buildFieldReadMap, buildGuardedMap,
   buildSoftDeleteMap, buildHasTemplatesMap, buildEffectiveMap, buildCoFkMap, buildFtsMap, nowISO, aggModelsOf, derivedOnce, monotonicFields, historyFields } from './schema-maps.js'
@@ -341,6 +341,7 @@ export const SEARCH_RESOLVE = Symbol.for('litestone.searchResolve')
  * @property {Record<string, { values: Set<string>, enumName: string, optional: boolean, array: boolean }>} enumFields
  * @property {Map<string, 'array' | 'json' | 'file' | 'boolean' | 'number' | 'instant' | 'day' | 'any'>} fieldKinds
  * @property {Record<string, 'NUMERIC' | 'TEXT' | 'BLOB'>} affinity
+ * @property {Record<string, string>} collation   column → its `@collate`; absent is BINARY
  * @property {boolean} softDelete
  * @property {boolean} softDeleteCascade
  * @property {string | null} hasTemplates      the `@@hasTemplates` marker column
@@ -1461,18 +1462,23 @@ function makeTable(readDb, writeDb, shape, ctx) {
   // A bound this write can violate and nobody can check: the new value is
   // computed inside SQLite, so `validate()` never sees it. Refused rather than
   // skipped — a validator that silently stops applying is worse than one that
-  // says it cannot. `minItems` is not here: push only ever grows the array.
-  const _uncheckableWith = (field) => field.attributes
-    .filter(a => ['lt', 'lte', 'gt', 'gte', 'maxItems', 'uniqueItems'].includes(a.kind))
-    .map(a => `@${a.kind}`)
-  const _checkOp = { lt: '<', lte: '<=', gt: '>', gte: '>=' }
-  // One expression, since a field carries one `@check`.
-  const _checkSpelling = (field, column) => {
-    const terms = field.attributes.flatMap(a =>
-      _checkOp[a.kind]        ? [`${column} ${_checkOp[a.kind]} ${a.value}`]
-      : a.kind === 'maxItems' ? [`json_array_length(${column}) <= ${a.value}`]
-      : [])
-    return terms.length ? `@check("${terms.join(' AND ')}")` : null
+  // says it cannot. `minItems` is not here: push only ever grows the array. A
+  // numeric bound is here only where no CHECK holds it, which is a list and an
+  // @@external table, whose DDL is somebody else's.
+  const _isExternal = shape.model.attributes.some(a => a.kind === 'external')
+  const _uncheckableWith = (field) => {
+    const held = new Set(_isExternal ? [] : boundChecks(field).map(b => b.attr))
+    return field.attributes
+      .filter(a => ['lt', 'lte', 'gt', 'gte', 'maxItems', 'uniqueItems'].includes(a.kind) && !held.has(a))
+      .map(a => `@${a.kind}`)
+  }
+  const _uncheckableAdvice = (field, column, names) => {
+    if (_isExternal)
+      return `${modelName} is @@external, so its CHECKs are written where the table is created: put the bound there and take ${names} off`
+    const max = field.attributes.find(a => a.kind === 'maxItems')
+    return max
+      ? `State the bound as @check("json_array_length(${column}) <= ${max.value}") instead — SQLite holds a CHECK on every write, this one included, where reading the row and writing it back loses updates to concurrent writers`
+      : `${names} has no CHECK spelling on a list, since SQLite allows no subquery in one, so write the whole array`
   }
 
   const _fieldsByName = new Map(shape.model.fields.map(f => [f.name, f]))
@@ -1587,11 +1593,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
         // The old advice here was read-modify-write, which loses updates under
         // concurrency — 50 increments that way left a counter at 1 (FJS-1405).
         // A CHECK is the bound SQLite holds while it computes, so name that.
-        const check = _checkSpelling(field, col(key))
-        refuseOp(key, `${key} carries ${uncheckable.join(' and ')}, and "${op}" computes its new value inside SQLite where no validator can see it. ` +
-                      (check
-                        ? `State the bound as ${check} instead — SQLite holds a CHECK on every write, this one included, where reading the row and writing it back loses updates to concurrent writers`
-                        : `@uniqueItems has no CHECK spelling, since SQLite allows no subquery in one, so write the whole array`))
+        const names = uncheckable.join(' and ')
+        refuseOp(key, `${key} carries ${names}, and "${op}" computes its new value inside SQLite where no validator can see it. ` +
+                      _uncheckableAdvice(field, col(key), names))
       }
 
       if (NUMERIC_OPS[op]) {
@@ -4272,9 +4276,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
     if (!selfRels?.length) {
       const composite = Object.entries(shape.relations)
         .find(([, r]) => r.kind === 'belongsTo' && r.targetModel === modelName && r.foreignKeys.length > 1)
-      if (composite)
-        throw new Error(`findMany({ recursive }) — '${modelName}.${composite[0]}' relates over (${composite[1].foreignKeys.join(', ')}), and a tree walk follows a single column`)
-      throw new Error(`findMany({ recursive }) — model '${tableName}' has no self-referential relation`)
+      throw new ValidationError([{ path: ['recursive'], message: composite
+        ? `findMany({ recursive }) — '${modelName}.${composite[0]}' relates over (${composite[1].foreignKeys.join(', ')}), and a tree walk follows a single column`
+        : `findMany({ recursive }) — model '${tableName}' has no self-referential relation` }])
     }
 
     // The CTE names four columns of its own; a model column of the same
@@ -4282,12 +4286,13 @@ function makeTable(readDb, writeDb, shape, ctx) {
     const reserved = ['_id', '_pid', '_depth', '_path']
     for (const f of shape.model.fields)
       if (reserved.includes(f.name))
-        throw new Error(`findMany({ recursive }) — '${tableName}' declares a field named '${f.name}', which the tree query uses for itself`)
+        throw new ValidationError([{ path: ['recursive'], message:
+          `findMany({ recursive }) — '${tableName}' declares a field named '${f.name}', which the tree query uses for itself` }])
 
     let relsToUse = selfRels
     if (rec.via) {
       const found = selfRels.find(r => r.relationField === rec.via || r.fkField === rec.via)
-      if (!found) throw new Error(`findMany({ recursive }) — 'via: "${rec.via}"' not found on model '${tableName}'`)
+      if (!found) badRecursive('via', `recursive.via is ${selfRels.flatMap(r => [r.relationField, r.fkField]).join(' or ')} on model '${tableName}', not ${JSON.stringify(rec.via)}`)
       relsToUse = [found]
     }
     if (rec.nested && (args.limit != null || args.offset != null))
@@ -5788,7 +5793,7 @@ export async function createClient({
 
   db:         dbPath,
   computed: computedInput,
-  encryptionKey,       // 64-char hex string — required for @encrypted / @secret fields
+  encryptionKey,       // 64-char hex string — required for @encrypted / @secret / @hashed fields
   withoutKey = false,  // true — open a sealed schema with no key: @encrypted and @secret
                        // read as '[redacted]' and every write to them, or to a @hashed
                        // column, is refused. For a viewer that must never hold the key
@@ -6142,6 +6147,7 @@ export async function createClient({
   const commitmentMap        = once('buildCommitmentMap', [], () => buildCommitmentMap(schema))
   const boolMap        = once('buildBoolMap', [], () => buildBoolMap(schema))
   const affinityMap    = once('buildAffinityMap', [], () => buildAffinityMap(schema))
+  const collationMap   = once('buildCollationMap', [], () => buildCollationMap(schema))
   const bigMap         = once('buildBigMap', [], () => buildBigMap(schema))
   const filterKindMap  = once('buildFilterKindMap', [], () => buildFilterKindMap(schema))
   const autoIdMap      = once('buildAutoIdMap', [], () => buildAutoIdMap(schema))
@@ -6221,7 +6227,7 @@ export async function createClient({
   }
   for (const [facet, map] of Object.entries({
     jsonMap, generatedMap, computedSets, fromMap, relationMap, edgeMap, coFkMap, softDeleteMap, softDeleteCascadeMap,
-    hasTemplatesMap, effectiveMap, commitmentMap, boolMap, affinityMap, bigMap, filterKindMap, autoIdMap,
+    hasTemplatesMap, effectiveMap, commitmentMap, boolMap, affinityMap, collationMap, bigMap, filterKindMap, autoIdMap,
     generatedDefaultMap, authDefaultMap, literalDefaultMap, fieldRefDefaultMap, updatedByMap, createdByMap,
     versionMap, syncMap, selfRelationMap, sequenceMap, rankMap, enumMap, transitionMap, sealMap, capabilityMap, ftsMap,
     validationMap, fieldPolicyMap, secretMap, policyMap, scopeMap, modelDbMap, valueSetMap,
@@ -6304,6 +6310,7 @@ export async function createClient({
       enumFields:        every(enumMap, name, 'enumMap'),
       fieldKinds:        every(filterKindMap, name, 'filterKindMap'),
       affinity:          every(affinityMap, name, 'affinityMap'),
+      collation:         every(collationMap, name, 'collationMap'),
       softDelete:        every(softDeleteMap, name, 'softDeleteMap'),
       softDeleteCascade: every(softDeleteCascadeMap, name, 'softDeleteCascadeMap'),
       hasTemplates:      every(hasTemplatesMap, name, 'hasTemplatesMap'),
@@ -6437,7 +6444,10 @@ export async function createClient({
     }
   }
 
-  // Validate encryption key — fail fast if @encrypted fields exist but no key given
+  // Validate encryption key — fail fast if @encrypted or @hashed fields exist but
+  // no key given. A digest is an HMAC, so without the key it cannot be made, and
+  // the write path kept a @hashed value in plaintext with the read still leaving
+  // the column out: nothing showed it (`FJS-4767`).
   const encKey = normalizeKey(encryptionKey ?? null)
   const prevKeys = (Array.isArray(previousEncryptionKeys) ? previousEncryptionKeys
                    : previousEncryptionKeys ? [previousEncryptionKeys] : [])
@@ -6454,13 +6464,16 @@ export async function createClient({
   const encRing = encKey ? makeKeyring(encKey, prevKeys) : null
   if (!encKey && prevKeys.length)
     throw new Error('previousEncryptionKeys was given with no encryptionKey — there is nothing to rotate to')
-  const encryptedFields = []
+  const keyedFields = []
+  const keyedKinds  = new Set()
   for (const m of schema.models)
-    for (const f of m.fields)
-      if (f.attributes.find(a => a.kind === 'encrypted'))
-        encryptedFields.push(`${m.name}.${f.name}`)
-  const hasEncryptedFields = encryptedFields.length > 0
-  if (hasEncryptedFields && !encKey && !withoutKey) {
+    for (const f of m.fields) {
+      const keyed = f.attributes.find(a => a.kind === 'encrypted' || a.kind === 'hashed')
+      if (!keyed) continue
+      keyedFields.push(`${m.name}.${f.name}`)
+      keyedKinds.add(`@${keyed.kind}`)
+    }
+  if (keyedFields.length && !encKey && !withoutKey) {
     // Look for env vars the user *probably* intended to pass — common naming
     // patterns and any var matching a 64-char hex string. Helps diagnose the
     // forgot-to-forward-the-env case (Bun loads .env, but createClient still
@@ -6478,9 +6491,9 @@ export async function createClient({
       .slice(0, 3) // cap to avoid noise
 
     const lines = [
-      'Schema has @encrypted fields but no encryption key was provided.',
-      `  affected fields: ${encryptedFields.slice(0, 5).join(', ')}` +
-        (encryptedFields.length > 5 ? ` (+${encryptedFields.length - 5} more)` : ''),
+      `Schema has ${[...keyedKinds].sort().join(' and ')} fields but no encryption key was provided.`,
+      `  affected fields: ${keyedFields.slice(0, 5).join(', ')}` +
+        (keyedFields.length > 5 ? ` (+${keyedFields.length - 5} more)` : ''),
       '',
       "Fix: pass encryptionKey to createClient():",
       "  createClient({ schema: '...', encryptionKey: process.env.ENCRYPTION_KEY })",
@@ -6625,26 +6638,47 @@ export async function createClient({
     if (bad) throw new Error(`createClient: ${globalFilterRefusal(accessor, model.name, bad)}`)
   }
 
+  const keysByModel = new Map()
+  const keysOf = (name) => {
+    if (!keysByModel.has(name)) keysByModel.set(name, filterableKeysFor(schema.models.find(m => m.name === name)))
+    return keysByModel.get(name)
+  }
   for (const [modelName, ops] of Object.entries(policyMap)) {
     const model = schema.models.find(m => m.name === modelName)
     if (!model?.fields) continue
-    const keys = filterableKeysFor(model)
-    // A field node is `{ type: 'field', name }` wherever it sits in the tree.
-    const fieldsIn = (node, out = []) => {
+    const keys = keysOf(modelName)
+    // The columns of the declaring model an expression reads: a bare name outside
+    // a `rel.some(…)`, and `this.col` inside one, where a bare name is a column
+    // of the related model and may share a name with one of these.
+    const fieldsIn = (node, out = [], depth = 0) => {
       if (!node || typeof node !== 'object') return out
-      if (Array.isArray(node)) { for (const n of node) fieldsIn(n, out); return out }
-      if (node.type === 'field' && node.name) out.push(node.name)
-      for (const v of Object.values(node)) fieldsIn(v, out)
+      if (Array.isArray(node)) { for (const n of node) fieldsIn(n, out, depth); return out }
+      if (node.type === (depth ? 'this' : 'field') && depth < 2 && node.name) out.push(node.name)
+      const inner = depth + (node.type === 'some' ? 1 : 0)
+      for (const v of Object.values(node)) fieldsIn(v, out, inner)
       return out
+    }
+    const somesIn = (node, out = []) => {
+      if (!node || typeof node !== 'object') return out
+      if (Array.isArray(node)) { for (const n of node) somesIn(n, out); return out }
+      if (node.type === 'some') { out.push(node); return out }
+      for (const v of Object.values(node)) somesIn(v, out)
+      return out
+    }
+    const someTarget = (node, home) => {
+      for (const hop of [...(node.via ?? []), node.rel]) home = relationMap[home]?.[hop]?.targetModel
+      return home
     }
     // An encoded column MAY appear in a predicate — policy.js encodes the operand
     // the way the column was encoded, the same rewrite a `where` gets. What it
     // cannot do is answer a comparison the encoding does not preserve, so what is
     // judged here is the SHAPE of the comparison rather than the field appearing
     // at all. The three refusals below are the three shapes with no answer.
-    const encodingProblem = (node, out = []) => {
+    const encodingProblem = (node, home = modelName, out = []) => {
       if (!node || typeof node !== 'object') return out
-      if (Array.isArray(node)) { for (const n of node) encodingProblem(n, out); return out }
+      if (Array.isArray(node)) { for (const n of node) encodingProblem(n, home, out); return out }
+      if (node.type === 'some') return encodingProblem(node.where, someTarget(node, home), out)
+      const keys = keysOf(home)
 
       if (node.type === 'compare') {
         const { left, right } = node
@@ -6671,7 +6705,7 @@ export async function createClient({
         return out
       }
 
-      for (const v of Object.values(node)) encodingProblem(v, out)
+      for (const v of Object.values(node)) encodingProblem(v, home, out)
       return out
     }
 
@@ -6687,6 +6721,12 @@ export async function createClient({
             `${decl} compares a value no row can satisfy, so every caller would read this model as empty — ` +
             `"${name}" is @computed, so it is not a column and the comparison is between string constants`)
         }
+        // A `rel.some(…)` is SQL over stored rows under every verb, so what is
+        // inside one is judged for the two verbs evaluated in JS as well.
+        const inJs = op === 'create' || op === 'postUpdate'
+        const [problem] = encodingProblem(inJs ? somesIn(rule.expr) : rule.expr)
+        if (problem) throw new Error(
+          `${decl} compares a value no row can satisfy${inJs ? '' : ', so every caller would read this model as empty'} — ${problem}`)
         // `create` is evaluated in JS against the data as written, which is
         // plaintext, so every comparison form works there. `post-update` is
         // evaluated in JS too, but against the row read BACK, and an encrypted
@@ -6729,11 +6769,7 @@ export async function createClient({
           if (named) throw new Error(
             `${decl} cannot be answered — "${named}" holds encoded bytes and a post-update check reads the row back ` +
             `through the field policy, which strips it, so every write would be rolled back`)
-          continue
         }
-        const [problem] = encodingProblem(rule.expr)
-        if (problem) throw new Error(
-          `${decl} compares a value no row can satisfy, so every caller would read this model as empty — ${problem}`)
       }
     }
   }

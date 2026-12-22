@@ -8,6 +8,8 @@
 // Error hooks:   run when any stage inside the arounds throws, and the error
 //                is then rethrown out of next(): an around's exit runs only
 //                from a finally or catch around its await next().
+//                An around's own throw reaches none of them, except the
+//                transaction's (runErrorStage).
 
 import type { ServiceContext, ServiceMethod } from './context.ts'
 import { CRUD_METHODS } from './context.ts'
@@ -170,6 +172,18 @@ export function mergeHookMaps(...maps: HookMap[]): HookMap {
 // Minimal telemetry emitter interface — avoids importing IEventBus
 interface TelemetryEmitter { emit(event: string, data: unknown): void | Promise<void> }
 
+// The error stage of the pipeline a context is running, for the one around that
+// raises refusals the app's hooks are owed: a COMMIT is graded after next() has
+// returned, past the catch in runWithError.
+const _errorStages = new WeakMap<ServiceContext, (err: unknown) => Promise<void>>()
+
+/** Hand `err` to the call's error hooks: throws what they leave, or returns if they recovered. */
+export async function runErrorStage(ctx: ServiceContext, err: unknown): Promise<void> {
+  const stage = _errorStages.get(ctx)
+  if (!stage) throw err
+  await stage(err)
+}
+
 export async function runPipeline(
   ctx:       ServiceContext,
   pipeline:  ResolvedPipeline,
@@ -211,41 +225,42 @@ export async function runPipeline(
     }
   }
 
-  const runWithError = async (): Promise<void> => {
-    try {
-      await runCore()
-    } catch (err) {
-      ctx.type  = 'error'
-      ctx.error = toFrameworkError(err, ctx.app)
+  const errorStage = async (err: unknown): Promise<void> => {
+    ctx.type  = 'error'
+    ctx.error = toFrameworkError(err, ctx.app)
 
-      if (pipeline.error.length) {
-        try {
-          await runHooks(ctx, pipeline.error, 'error', telemetry)
-          // If error hook cleared ctx.error, treat as recovered
-          if (!ctx.error) return
-        } catch (hookErr) {
-          // The original error still wins: it is what the caller needs, and an
-          // error hook is the last place a second failure should replace the
-          // first. But swallowing it whole meant an app whose error REPORTING
-          // is broken reports nothing and nobody finds out — at any log level,
-          // measured. Same answer `afterCommit` already gives a throwing
-          // effect: say it, emit it, do not change the call's verdict.
-          const e = hookErr as Error
-          console.error(
-            `[Junction] an 'error' hook threw while handling '${ctx.service}.${ctx.method}': ` +
-            `${e?.message}. The original error is what the caller is told; this hook did not run to completion.`
-          )
-          telemetry?.emit('junction.errorhook.error', {
-            service:  ctx.service,
-            method:   ctx.method,
-            error:    { name: e?.name, message: e?.message },
-            original: { name: ctx.error?.name, message: ctx.error?.message },
-          })
-        }
+    if (pipeline.error.length) {
+      try {
+        await runHooks(ctx, pipeline.error, 'error', telemetry)
+        // If error hook cleared ctx.error, treat as recovered
+        if (!ctx.error) return
+      } catch (hookErr) {
+        // The original error still wins: it is what the caller needs, and an
+        // error hook is the last place a second failure should replace the
+        // first. But swallowing it whole meant an app whose error REPORTING
+        // is broken reports nothing and nobody finds out — at any log level,
+        // measured. Same answer `afterCommit` already gives a throwing
+        // effect: say it, emit it, do not change the call's verdict.
+        const e = hookErr as Error
+        console.error(
+          `[Junction] an 'error' hook threw while handling '${ctx.service}.${ctx.method}': ` +
+          `${e?.message}. The original error is what the caller is told; this hook did not run to completion.`
+        )
+        telemetry?.emit('junction.errorhook.error', {
+          service:  ctx.service,
+          method:   ctx.method,
+          error:    { name: e?.name, message: e?.message },
+          original: { name: ctx.error?.name, message: ctx.error?.message },
+        })
       }
-
-      throw ctx.error
     }
+
+    throw ctx.error
+  }
+
+  const runWithError = async (): Promise<void> => {
+    try { await runCore() }
+    catch (err) { await errorStage(err) }
   }
 
   // ── Around hooks ─────────────────────────────────────────────────
@@ -253,6 +268,8 @@ export async function runPipeline(
     await runWithError()
     return
   }
+
+  _errorStages.set(ctx, errorStage)
 
   // An around's own throw (gateAuth's method-gate refusal) is outside
   // `runWithError`, so without this it left raw and only the wire's bridge

@@ -11,7 +11,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, symlinkSync 
 import { join, resolve, dirname } from 'path'
 import { tmpdir } from 'os'
 import { fileURLToPath } from 'url'
-import { makeNavJs, makeRouteIndex, makeRouteLogin, makeRouteReset, makeRouteVerifyEmail } from '../core/scaffold/web.js'
+import { makeNavJs, makeRouteIndex, makeRouteLogin, makeRouteRegister, makeRouteReset, makeRouteVerifyEmail } from '../core/scaffold/web.js'
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -301,6 +301,40 @@ describe('the scaffold sign-in page', () => {
   })
 })
 
+// FJS-4837 — the guard saves the page it turned a visitor away from, and only
+// the page that signs them in can go back to it. The handlers are run, not
+// matched: an attempt that signs nobody in must leave the path for the one that does.
+describe('a scaffold page that signs somebody in returns them to the guarded page', () => {
+  function arrive({ page, handler, path = '/orders/?status=open', session = { user: { id: 1 } }, api = {} }) {
+    const script = page.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*$/gm, '')
+    const went = []
+    const router = { consumeReturnPath: () => { const p = path; path = null; return p } }
+    const names = { goto: (to) => { went.push(to) }, router, session, page: { hash: '#token=t' },
+      signIn: async () => {}, completeSignIn: async () => {}, signOut: async () => {},
+      verifyEmail: async () => {}, signUp: async () => ({ user: { id: 1 } }), ...api }
+    const run = new Function(...Object.keys(names), `${script}\nreturn ${handler}()`)
+    return run(...Object.values(names)).then(() => ({ went, kept: path }))
+  }
+
+  const DOORS = [
+    ['a password',       makeRouteLogin,       'handleSubmit'],
+    ['a code',           makeRouteLogin,       'handleCode'],
+    ['a registration',   makeRouteRegister,    'handleSubmit'],
+    ['a mailed link',    makeRouteVerifyEmail, 'confirm'],
+  ]
+  for (const [door, make, handler] of DOORS) {
+    test(`${door} goes to the saved path, and home without one`, async () => {
+      expect((await arrive({ page: make(), handler })).went).toEqual(['/orders/?status=open'])
+      expect((await arrive({ page: make(), handler, path: null })).went).toEqual(['/'])
+    })
+  }
+
+  test('a password that still owes a code keeps the path', async () => {
+    const owed = await arrive({ page: makeRouteLogin(), handler: 'handleSubmit', session: { user: null, awaitingCode: 1 } })
+    expect(owed).toEqual({ went: [], kept: '/orders/?status=open' })
+  })
+})
+
 // FJS-3920 — inside a wrapped desktop shell the page is served from
 // tauri://localhost, so a same-origin '/api/health' is answered with index.html
 // and the badge says unreachable while the API is up.
@@ -519,7 +553,7 @@ describe('the scaffold verification link lands on a page fli new writes', () => 
     // sierra's verifyEmail, which loads the session a registration's link signs in (FJS-D1310).
     expect(page).toContain("import { session, verifyEmail } from '@frontierjs/sierra/resource'")
     expect(page).toContain('await verifyEmail(token)')
-    expect(page).toContain("if (session.user)         return goto('/')")
+    expect(page).toContain("if (session.user)         return goto(router.consumeReturnPath() ?? '/')")
     expect(page).not.toMatch(/onload|onMount[^\n]*verifyEmail/)
   })
 })

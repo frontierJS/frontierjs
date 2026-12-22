@@ -252,3 +252,33 @@ describe('answer(request, user, { narrow }) — a guard for this caller alone', 
     await expect(inProcess(list(), { narrow: ['orders_find'] as never })).rejects.toThrow(/narrow is a function/)
   })
 })
+
+// ─── the list and the boundary agree on an undeclared method ──────────────────
+
+describe('a custom method over no model that declares no gate', () => {
+
+  test('is refused by junction to a signed-in caller, and is not in the list that caller is offered', async () => {
+    const own = createApp({ db, auth: createStubAuth({ users: [{ id: 'shopper' }] }), config: { port: 0 }, logLevel: 'silent' }) as never as App
+    const reached: string[] = []
+    own.services.register(createService({
+      name: 'memos', model: null, methods: ['seal', { method: 'open', gate: 0 }],
+      seal: async () => { reached.push('seal'); return { ok: true } },
+      open: async () => { reached.push('open'); return { ok: true } },
+    }))
+    own.configure(mcp({ name: 'memos' }))
+    await own.start()
+    try {
+      const run = (method: string) => fetch(`http://localhost:${own.http.port}/memos`, {
+        method:  'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer test-token-shopper', 'x-service-method': method },
+        body:    '{}',
+      })
+      expect((await run('seal')).status).toBe(403)
+      expect((await run('open')).ok).toBe(true)
+      expect(reached).toEqual(['open'])
+
+      const res = await own.mcp.answer(new Request('http://in-process/mcp', { method: 'POST', headers: HEADERS, body: list() }), { id: 'shopper' })
+      expect((await bodyOf(res)).result!.tools!.map(t => t.name)).toEqual(['memos_open'])
+    } finally { await own.stop?.() }
+  })
+})

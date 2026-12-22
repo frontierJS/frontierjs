@@ -56,6 +56,11 @@ It deliberately owns **no HTTP helper**. `env.http` IS `request(app)` from
   scheduler is armed and no plugin's `work()` runs — a real app's cron fired at
   a wall-clock boundary inside a test. A test that wants the queue calls
   `env.app.jobs.start()` itself.
+- **The queue is a file in the env's directory** (`FJS-4654`), over any path
+  `junction.config.js` names: the scaffold names it from `DATABASE_URL`, which an
+  env never sets, so a suite queued into the running dev server's file and its
+  worker ran those jobs. `caravan({ db })` in code still wins, and a test that
+  boots with `_startForTest()` itself gets the app's own path.
 - **`_startOnce()` is called eagerly, not lazily.** Junction's `request()`
   calls it on the first request; an internal `env.as(u).service('x')` call would
   otherwise meet a pipeline that had not compiled and plugins that had not

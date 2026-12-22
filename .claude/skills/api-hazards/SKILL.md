@@ -35,6 +35,7 @@ Detail: `references/the-hook-pipeline.md`
   - **A custom method is a write until it declares `read: true`** (`FJS-D505`) — undeclared, a keyed search keeps its answer, query and all, for 24 hours, and the bus announces it; declared, a write inside it would run again on a keyed retry and go unannounced, so `$.db` throws a 500 at the first `create`/`update`/`remove`/`*Many`/`upsert`/`transition` (`FJS-D581`, `FJS-1477`) — `asSystem()`, an imported client and raw SQL walk past it
 - **An irreversible effect belongs in `ctx.afterCommit(fn)`, not in an `after` hook.**
 - **Under `transactional:`, a result carrying a non-empty `errors` is a 422 and a rollback** (`FJS-2149`)
+- **Under `transactional:`, a commit-time refusal runs the `error` hooks of the OUTERMOST transactional service, after the rollback** (`FJS-4718`)
 - **A `mailer.send()` that answers `sent` sends everything the message declared — including `cc`, `bcc`, `attachments` and `headers`** (`FJS-895`)
 - **A reply tag proves the holder RECEIVED our mail, not who is holding it; attribution also needs `from` to be the address the mail went to** (`FJS-D1091`, `FJS-D1092`)
 - **A recurring `app.scheduler` job does not overlap itself, and the tick it dropped is COUNTED** (`FJS-896`)
@@ -50,7 +51,7 @@ Detail: `references/routes-query-and-headers.md`
 
 - **A query string is PARSED, and the schema still wins.**
 - **Raw routes (`app.get`/`app.post`) take `{id}`, not `:id`**
-- **`apiPrefix` moves EVERY route the app registers**
+- **`apiPrefix` moves EVERY route the app registers, and never the `channels()` socket, which stays at the origin's `/ws`**
 - **Every READ carries `$withDeleted`; on a WRITE only `update`/`patch` by id do.**
 - **A wire `$limit` above the service's `paginate.max` is a 400, not a clamp.**
 - **`hasRoute()` is a matching question, not an existence one**

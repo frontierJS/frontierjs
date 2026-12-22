@@ -35,6 +35,34 @@ export function readScaleConstraint(name) {
   return m ? { column: m[1], places: Number(m[2]) } : null
 }
 
+// ─── Bound constraints ────────────────────────────────────────────────────────
+
+const BOUND_OPS = { lt: '<', lte: '<=', gt: '>', gte: '>=' }
+
+/**
+ * `@gt` `@gte` `@lt` `@lte` on a column → `[{ attr, expr }]`, one CHECK each
+ * (`FJS-D506`).
+ *
+ * ONE owner, because three readers have to agree: the DDL that emits them, the
+ * refusal that finds the declaration by the text SQLite echoes, and the write
+ * operators, which are let through only where a CHECK holds the bound.
+ *
+ * Empty wherever the column does not store the number the rule grades: a list
+ * is JSON text, a protected column is ciphertext, and a generated one is
+ * nobody's write.
+ */
+export function boundChecks(field) {
+  if (field.type.array || !['Int', 'Float'].includes(field.type.name) || !isStoredField(field)) return []
+  if (field.attributes.some(a => NOT_THE_NUMBER.has(a.kind))) return []
+  // Parenthesized because SQLite reports a CHECK that OPENS with a quoted name
+  // by that name alone, which says neither which bound failed nor its value.
+  return field.attributes
+    .filter(a => BOUND_OPS[a.kind])
+    .map(attr => ({ attr, expr: `(${quoteIdent(fieldToColumnName(field))}) ${BOUND_OPS[attr.kind]} ${attr.value}` }))
+}
+
+const NOT_THE_NUMBER = new Set(['generated', 'funcCall', 'encrypted', 'secret', 'hashed'])
+
 // ─── Point columns ────────────────────────────────────────────────────────────
 
 /**
@@ -73,6 +101,9 @@ const TYPE_MAP = {
 
 /** The collations `@collate` names — the three SQLite ships; bun:sqlite has no ICU. */
 export const COLLATIONS = ['binary', 'nocase', 'rtrim']
+
+/** A field's `@collate` name, or null when it declares none. */
+export const columnCollation = (field) => field?.attributes?.find(a => a.kind === 'collate')?.name ?? null
 
 // ─── Model name → table name / accessor ──────────────────────────────────────
 //
@@ -329,8 +360,8 @@ function columnDef(field, schema = null, compositePk = false, strict = true, cma
     parts.push('NOT NULL')
   }
 
-  const collate = field.attributes.find(a => a.kind === 'collate')
-  if (collate) parts.splice(1, 0, `COLLATE ${collate.name.toUpperCase()}`)
+  const collate = columnCollation(field)
+  if (collate) parts.splice(1, 0, `COLLATE ${collate.toUpperCase()}`)
 
   // PRIMARY KEY (single-column only — a composite PK is emitted once at the
   // table level by tableConstraints, so suppress the per-column keyword then).
@@ -404,6 +435,9 @@ function columnDef(field, schema = null, compositePk = false, strict = true, cma
   // a silent REAL.
   if (!strict && field.attributes.some(a => a.kind === 'big'))
     parts.push(`CHECK ("${col}" IS NULL OR typeof("${col}") = 'integer')`)
+
+  // @gt / @gte / @lt / @lte — for the writers no validator sees, as above.
+  for (const { expr } of boundChecks(field)) parts.push(`CHECK (${expr})`)
 
   // CHECK
   const chk = field.attributes.find(a => a.kind === 'check')

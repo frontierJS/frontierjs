@@ -1008,6 +1008,10 @@ somebody else owns, a probe path an orchestrator owns — is registered on
 `app.http.router` directly, the layer beneath the shortcuts, which applies no
 prefix. Every route handler, on either layer, runs inside the request scope.
 
+**The `channels()` socket does not move**: it is at the origin's `/ws` under any
+prefix, so a proxy in front of the app forwards two paths, `/api` and `/ws`. An
+`app.ws` route of your own takes the prefix as `app.get` does.
+
 Default is `''` — services mount at `/{service}`. Handles missing/extra slashes automatically, so `api`, `/api` and `/api/` all mean the same thing.
 
 The browser client takes the same option and must be given the same value:
@@ -1099,7 +1103,7 @@ Row by row rather than one `UPDATE` because that is what applies the schema. Lit
 |---|---|---|---|
 | `port` | `number` | `3000` | HTTP port. `FRONTIER_PORT_BE` (the slot `fli dev` and `fli deploy` hand the process), else a bare `PORT` (a PaaS's), beats the file; a `port` passed in `createApp`'s `config` beats both |
 | `hostname` | `string` | `'0.0.0.0'` | Bind address. `FRONTIER_HOSTNAME` beats the file; a desktop sidecar sets it to `127.0.0.1` so the API is not on the network |
-| `apiPrefix` | `string` | `''` | Prefix for every route the app registers — `''` mounts services at `/{service}` |
+| `apiPrefix` | `string` | `''` | Prefix for every route the app registers — `''` mounts services at `/{service}`. The `channels()` socket stays at `/ws` |
 | `publicUrl` | `string` | `FRONTIER_API_URL` | The origin a client reaches the API at, with no path and no trailing slash, or start refuses it (`FJS-D1935`). Stated, never derived from a request: auth's provider redirect URI and the local file URLs are built on it. A file's `app:` or `createApp`'s `config` beats the env |
 | `paginate` | `{ default, max }` | `{ default: 20, max: 100 }` | Page size of every model service that declares no `paginate` — `default` when `$limit` is unstated, `max` the most a wire `$limit` may ask for (above it is a 400). A service's own `paginate` wins. In `junction.config.js` it goes under `app:` |
 | `http.drainTimeout` | `number` | a third of `shutdown.timeout` | ms an in-flight request gets to finish during shutdown |

@@ -15992,6 +15992,41 @@ describe('createTestEnv', () => {
     env.close()
   })
 
+  // FJS-4754: an unmet requirement read as the gate's own deny on the write it
+  // guards, and as "no fixture could be built" on update and delete when it
+  // guards create, since asSystem() is held to it.
+  test.each([
+    `@@require(create, ownerId == auth().id)`,
+    `@@require(create, title == 'x' && ownerId != 'nobody')`,
+    `@@require(postUpdate, title == 'x')`,
+    `@@require(update, title == 'x')`,
+    `@@require(delete, title == 'x')`,
+  ])('an unmet %s leaves the gate graded', async (rule) => {
+    const schema = `
+      model User { id String @id  name String  @@auth  @@gate(4) }
+      model Note {
+        id      Int    @id
+        ownerId String
+        title   String
+        @@gate(2.4.4.5)
+        ${rule}
+      }
+    `
+    const env = await createTestEnv({ schema })
+    expect(await env.verifyGateLadder()).toEqual([])
+
+    const stricter = parse(schema.replace('@@gate(2.4.4.5)', '@@gate(2.5.5.6)')).schema
+    const caught   = await env.verifyGateLadder({ against: stricter })
+    expect(caught.map((m: any) => [m.op, m.level, m.got])).toEqual([['create', 4, 'allow'], ['update', 4, 'allow'], ['delete', 5, 'allow']])
+
+    // Every other client this env opens still holds the requirement.
+    if (rule.startsWith('@@require(create')) {
+      const user = await env.atLevel(4)
+      await expect(user.note.create({ data: { ownerId: 'nobody', title: 'y' } })).rejects.toThrow(/denied/i)
+    }
+    env.close()
+  })
+
   // FJS-4205: the fresh parent belonged to a factory user, so a create
   // policy reading the parent's owner refused every level and was skipped.
   test('a create policy reading a parent\'s owner is graded, not skipped', async () => {
@@ -16053,6 +16088,39 @@ describe('createTestEnv', () => {
     const stricter = parse(schema.replace('@@gate(0.0.5.5)', '@@gate(0.1.5.5)')).schema
     const caught   = await env.verifyGateLadder({ against: stricter, ops: ['create'] })
     expect(caught.map((m: any) => [m.model, m.level, m.got])).toEqual([['Comment', 0, 'allow']])
+    env.close()
+  })
+
+  // FJS-4753: the synthetic caller's id was always a string, so an Int stamp
+  // failed validation at every level the gate admits.
+  test.each([
+    ['an Int-keyed @@auth model',        'Int @id',                    '@@auth', 'byId Int @createdBy\n upId Int? @updatedBy'],
+    ['a relation to it',                 'Int @id',                    '@@auth', 'byId Int @createdBy\n by User @relation(fields: [byId], references: [id])'],
+    ['a create policy over auth().id',   'Int @id',                    '@@auth', 'byId Int\n @@allow(create, byId == auth().id)'],
+    ['no @@auth model',                  'Int @id',                    '',       'byId Int @createdBy'],
+    ['a String-keyed @@auth model',      'String @id @default(uuid())', '@@auth', 'byId String @createdBy'],
+  ])('a principal stamp is graded under %s', async (_name, key, auth, body) => {
+    const schema = `
+      model User {
+        id    ${key}
+        name  String
+        ${body.includes('@relation') ? 'notes Note[]' : ''}
+        ${auth}
+        @@gate(4.4.4.5)
+      }
+      model Note {
+        id   Int    @id
+        text String
+        ${body}
+        @@gate(4.4.5.5)
+      }
+    `
+    const env = await createTestEnv({ schema })
+    expect((await env.verifyGateLadder()).map((m: any) => m.message)).toEqual([])
+
+    const stricter = parse(schema.replace('@@gate(4.4.5.5)', '@@gate(4.5.5.5)')).schema
+    const caught   = await env.verifyGateLadder({ against: stricter, ops: ['create'] })
+    expect(caught.map((m: any) => [m.model, m.level, m.got])).toEqual([['Note', 4, 'allow']])
     env.close()
   })
 
@@ -16314,7 +16382,7 @@ model Asset {
       }
     `
     const original = parse(HASHED).schema
-    const env = await createTestEnv({ schema: HASHED })
+    const env = await createTestEnv({ schema: HASHED, encryptionKey: 'a'.repeat(64) })
     expect((await env.verifyFieldProtection()).map((m: any) => m.message)).toEqual([])
     env.close()
 

@@ -27,47 +27,91 @@ const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), 'desktop-sidecar
 export const sidecarName = (slug) => `${slug}-api`
 
 /**
- * Every bare specifier the API's own code imports, sorted — what the sidecar
- * compiles in (the `@frontierjs/*` ones, `frontierSpecifiers`) or copies (the
- * app's npm dependencies, `npmImports`; portable-install Phase 2.2). Scans
- * api/index.*, api/src and api/config; skips test/, type-only imports,
- * relative and `#` paths and `node:`/`bun:` builtins.
+ * Every file of the app its API loads, and what each imports: api/index.*,
+ * api/src and api/config whole (a Worker's entry is named by no import), then
+ * whatever those reach by a relative or `#` import, db/ and shared/ included.
+ * Skips test files, and type-only imports, which Bun erases.
  *
- * Self-contained on purpose: make-sidecar.ts carries these functions' source
+ * Answers `{ file, imports }` per file, paths relative to the app root, where
+ * `imports` is `[{ spec, file }]` and `file` is the app file a relative or `#`
+ * specifier resolves to, or undefined for a bare one and for one naming no file here.
+ *
+ * Self-contained on purpose: sidecar-fns.ts carries these functions' source
  * (`Function#toString`), so the build derives the lists the same way the
- * scaffold does. Take `fs` and `path` as arguments and close over nothing.
+ * scaffold does. Take `fs` and `path` as arguments and close over nothing but
+ * each other.
  */
-export function importSpecifiers(root, fs, path) {
-  const api = path.join(root, 'api')
-  const files = []
+export function apiModules(root, fs, path) {
+  // Bun resolves to real paths, so a root reached through a symlink would read as outside itself.
+  const real = fs.realpathSync(root)
+  const isCode = (name) => /\.[mc]?[jt]sx?$/.test(name) && !/\.(test|spec)\.[mc]?[jt]sx?$/.test(name) && !name.endsWith('.d.ts')
+  const queue = []
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name)
       if (e.isDirectory()) { if (e.name !== 'test' && e.name !== 'node_modules') walk(p) }
-      else if (/\.(m?[jt]s)$/.test(e.name) && !/\.(test|spec)\.[mc]?[jt]s$/.test(e.name) && !e.name.endsWith('.d.ts')) files.push(p)
+      else if (isCode(e.name)) queue.push(p)
     }
   }
-  for (const f of ['index.ts', 'index.js']) if (fs.existsSync(path.join(api, f))) files.push(path.join(api, f))
-  walk(path.join(api, 'src'))
-  walk(path.join(api, 'config'))
-  const found = new Set()
-  const patterns = [
-    /(?:^|[\n;])\s*(?:import|export)\s+(type\s+)?[^'";]*?\bfrom\s*['"]([^'"]+)['"]/g,
-    /(?:^|[\n;])\s*import\s*()['"]([^'"]+)['"]/g,
-    /\bimport\s*\(\s*()['"]([^'"]+)['"]\s*\)/g,
-  ]
-  for (const f of files) {
-    // Line comments only: a block-comment strip would eat a glob like 'src/**/*.ts'.
-    const src = fs.readFileSync(f, 'utf8').replace(/^\s*\/\/.*$/gm, '')
-    for (const re of patterns) {
-      for (const m of src.matchAll(re)) {
-        if (m[1] || /^([./#]|node:|bun:)/.test(m[2])) continue
-        found.add(m[2])
-      }
+  for (const f of ['index.ts', 'index.js']) if (fs.existsSync(path.join(real, 'api', f))) queue.push(path.join(real, 'api', f))
+  walk(path.join(real, 'api', 'src'))
+  walk(path.join(real, 'api', 'config'))
+
+  const own = (spec, from) => {
+    if (!/^[.#]/.test(spec)) return undefined
+    let hit
+    try { hit = Bun.resolveSync(spec, path.dirname(from)) } catch { return undefined }
+    const rel = path.relative(real, hit)
+    return rel.startsWith('..') || path.isAbsolute(rel) || /(^|[\\/])node_modules[\\/]/.test(rel) ? undefined : rel
+  }
+  const seen = new Map()
+  for (const file of queue) {
+    const rel = path.relative(real, file)
+    if (seen.has(rel)) continue
+    const imports = []
+    seen.set(rel, { file: rel, imports })
+    if (!isCode(path.basename(file))) continue
+    const loader = path.extname(file).slice(1).replace(/^[mc]/, '')
+    let found
+    try { found = new Bun.Transpiler({ loader }).scanImports(fs.readFileSync(file, 'utf8')) }
+    catch (err) { throw new Error(`${rel} does not parse: ${err.message}`) }
+    for (const { path: spec } of found) {
+      const target = own(spec, file)
+      imports.push({ spec, file: target })
+      if (target) queue.push(path.join(real, target))
     }
   }
-  return [...found].sort()
+  return [...seen.values()]
+}
+
+/**
+ * Every bare specifier those files import, sorted: what the sidecar compiles in
+ * (the `@frontierjs/*` ones, `frontierSpecifiers`) or copies (the app's npm
+ * dependencies, `npmImports`; portable-install Phase 2.2). Self-contained.
+ */
+export function importSpecifiers(modules) {
+  const specs = modules.flatMap((m) => m.imports.map((i) => i.spec))
+  return [...new Set(specs)].filter((s) => !/^([./#]|node:|bun:)/.test(s)).sort()
+}
+
+/**
+ * One file's source with each `#` specifier as a relative path. A compiled
+ * binary reads no package.json `imports` for the files it loads from disk
+ * (bun 1.4.5), and a resolver plugin in the launcher is not inherited by a
+ * Worker, so the staged copy is what changes (FJS-4795). Every string equal to
+ * a specifier this file imports is replaced, whichever form imports it.
+ * Self-contained.
+ */
+export function withRelativeImports(source, { file, imports }, path) {
+  let out = source
+  for (const { spec, file: target } of imports) {
+    if (!spec.startsWith('#') || !target) continue
+    const rel = path.relative(path.dirname(file), target).replaceAll('\\', '/')
+    const to = rel.startsWith('../') ? rel : `./${rel}`
+    for (const q of ["'", '"', '`']) out = out.replaceAll(q + spec + q, () => q + to + q)
+  }
+  return out
 }
 
 /** The `@frontierjs/*` specifiers among `specs`: a `.lite` or `.css` is copied, not compiled. Self-contained. */
@@ -144,8 +188,13 @@ export function sidecarMake(names) { return fill('make-sidecar.ts', names) }
 export function sidecarFns() {
   return readFileSync(join(TEMPLATES, 'sidecar-fns.ts'), 'utf8')
     // A function replacer: the sources hold `$` sequences a string replacement reads.
+    .replace('/*__MODULES_FN__*/', () =>
+      `type ApiModule = { file: string; imports: { spec: string; file?: string }[] }\n` +
+      `const apiModules: (root: string, fs: any, path: any) => ApiModule[] = ${apiModules.toString()}`)
     .replace('/*__IMPORTS_FN__*/', () =>
-      `const importSpecifiers: (root: string, fs: any, path: any) => string[] = ${importSpecifiers.toString()}`)
+      `const importSpecifiers: (modules: ApiModule[]) => string[] = ${importSpecifiers.toString()}`)
+    .replace('/*__RELATIVE_FN__*/', () =>
+      `const withRelativeImports: (source: string, module: ApiModule, path: any) => string = ${withRelativeImports.toString()}`)
     .replace('/*__SPECIFIERS_FN__*/', () =>
       `const frontierSpecifiers: (specs: string[]) => string[] = ${frontierSpecifiers.toString()}`)
     .replace('/*__NPM_FN__*/', () =>
@@ -156,7 +205,7 @@ export function sidecarFns() {
 
 /** bundled.ts as the scaffold first writes it; make-sidecar.ts rewrites it per build. */
 export function sidecarBundled(root) {
-  return bundledSource(frontierSpecifiers(importSpecifiers(root, fs, path)))
+  return bundledSource(frontierSpecifiers(importSpecifiers(apiModules(root, fs, path))))
 }
 
 // ─── the shell, sidecar shape ─────────────────────────────────────────────────

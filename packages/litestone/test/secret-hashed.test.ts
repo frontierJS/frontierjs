@@ -217,3 +217,20 @@ describe('@hashed beside a @derived is-set Boolean', () => {
     db.$close()
   })
 })
+
+// FJS-4767 — a digest is an HMAC, so it needs the key as much as a ciphertext
+// does. Opened without one, the write kept the value in plaintext and the read
+// still left the column out, so nothing showed it.
+describe('a schema whose only protected field is @hashed', () => {
+  const SCHEMA = `model Door { id Int @id  pin String @hashed }`
+
+  test('does not open without an encryption key, and names the field', async () => {
+    await expect(createClient({ db: ':memory:', schema: SCHEMA })).rejects.toThrow(/@hashed.*no encryption key[\s\S]*Door\.pin/)
+  })
+
+  test('withoutKey opens it and refuses the write', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: SCHEMA, withoutKey: true })
+    await expect(db.asSystem().door.create({ data: { id: 1, pin: 'SENTINEL-1234' } })).rejects.toThrow(/withoutKey/)
+    db.$close()
+  })
+})

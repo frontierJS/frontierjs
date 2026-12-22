@@ -34,6 +34,10 @@ export function validateTypedBinding(value?: any, attr?: any, typeMap?: any, pat
  * rather than merging into it.
  */
 export function validateJsonPatch(patch?: any, typeName?: any, typeMap?: any, strict?: any, path?: any, rootMode?: any, enums?: any): any[];
+/**
+ * What a broken `@gt`/`@gte`/`@lt`/`@lte` says, here and where its CHECK refuses.
+ */
+export function boundMessage(attr?: any, attributes?: any): any;
 export function validateField(fieldName?: any, value?: any, attributes?: any): {
     path: any[];
     message: any;

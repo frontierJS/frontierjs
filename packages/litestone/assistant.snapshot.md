@@ -493,7 +493,7 @@ Shapes the parser accepts and something later refuses. Check every proposal agai
 
 Things a schema commonly leaves unsaid. Raise one only when it plainly applies.
 
-- **a column that looks like a credential, stored as text** → `@secret` (likely). A column named for a password, a token or a key, stored as text. @hashed is one-way and right for a password; @encrypted is readable again and right for a token the application must present; @secret is both plus a system-context lock. **@guarded is not one of them** and the distinction is the whole finding: it decides who may ASK, and the value is still plaintext in a file that gets backed up, replicated and copied to a laptop. A guarded column is graded lower here rather than cleared, because the author has plainly thought about the column.
+- **a column that looks like a credential, stored as text** → `@secret` (likely). A column named for a password, a token or a key, stored as text. @hashed is one-way and right for a token matched by equality; @encrypted is readable again and right for a token the application must present; @secret is @encrypted plus a system-context lock. **@guarded protects nothing at rest**: it decides who may ASK, and the value is in a file that gets backed up, replicated and copied to a laptop. That is right for one value, a password the application has already turned into a bcrypt or argon2 digest, which @hashed would hash again and never give back to verify. A schema cannot say which of the two a guarded column holds, so it is graded lower here rather than cleared.
 - **the column a feature needs, without the feature** → `@@softDelete` (likely). A `deletedAt DateTime?` with no @@softDelete is an ordinary nullable column: remove() hard-deletes, no read filters it, restore() throws by name. Same for an isTemplate Boolean with no @@hasTemplates. The column is the tell that somebody wanted the feature and wrote the schema half of it.
 - **an ungated model in a gated schema** → `@@gate` (likely). A schema that declares any @@gate has GatePlugin installed for all of it, and a model declaring none is open at every level to everyone the transport lets in. That is a decision in a schema where the neighbors are graded — one worth writing down, if only as the level it is genuinely readable at.
 - **a gate with no row policy** → `@@allow` (likely). A @@gate is per MODEL: it answers *may a caller at this level do this at all*, never *to which rows*. Without a @@allow beside it, a caller who clears the gate reaches every row in the table — which is right for a catalog and wrong for anything belonging to somebody. Nothing in a schema distinguishes those two, so this raises only where litestone can SEE the rows belong to someone: a relation to the @@auth model, or the tenant column. Everywhere else it asks.
@@ -875,7 +875,7 @@ notes String @omit
 
 #### `@guarded`
 
-tier: **essential** · legal in: on a model's field, on a trait's field · see also: `system`, `encrypted`, `secret`, `omit`, `allow`
+tier: **essential** · legal in: on a model's field, on a trait's field · also called: password, bcrypt, argon · see also: `system`, `encrypted`, `secret`, `omit`, `allow`
 
 A system-context lock, BOTH directions: absent from reads and refused on writes by name, unless the call names the column in system: [...] or runs asSystem(). Takes no argument — not a level (@guarded(5) does not parse) and not a scope (@guarded(all) was accepted for a while and did nothing). An explicit select does not unlock it; @omit(all) is the word for a column a caller may read by naming it, and the two stack. A required @guarded column makes the model uncreatable below level 8 unless the application fills it: naming the column in system: [...] on the create keeps the gate, the policies and the audit actor and writes that one column — the digest on a grant row is the shape. It is not exclusive with @encrypted — @secret expands into exactly that pair — but writing both by hand is @secret spelled out.
 
@@ -955,12 +955,12 @@ ssn String @encrypted
 
 #### `@hashed`
 
-tier: **common** · legal in: on a model's field, on a type's field, on a trait's field · also called: password, bcrypt, argon · see also: `encrypted`, `secret`
+tier: **common** · legal in: on a model's field, on a type's field, on a trait's field · see also: `encrypted`, `secret`, `guarded`
 
-One-way hashed on write. There is no read back — the comparison happens at the boundary. Beside @secret it is the credential a server verifies: the digest replaces the @encrypted half, and the lock and the audit trail stay.
+One-way hashed on write: a keyed HMAC, matched by equality in a where and never read back. For a random token, not a password — a bcrypt or argon2 digest is salted per row, so the application reads it back to verify it, and it lives in a @guarded column. Beside @secret it is the credential a server verifies: the digest replaces the @encrypted half, and the lock and the audit trail stay.
 
 ```lite
-passwordHash String @hashed
+loginToken String @hashed
 ```
 
 #### `@opaque`

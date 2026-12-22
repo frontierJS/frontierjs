@@ -33,7 +33,7 @@
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createConduit, type IConduit } from '@frontierjs/conduit'
+import type { IConduit } from '@frontierjs/conduit'
 import type { Send } from '@frontierjs/conduit-anthropic'
 import { claudeConfigDir, read, unreadable, readJsonObject, type Read } from './read.ts'
 
@@ -229,10 +229,14 @@ const conduits = new Map<string, { conduit: IConduit, ready: Promise<void> }>()
  * folder and address. The timeout is the usage read's: a count answers in well
  * under it, and the connector's two minutes are a completion's. The connector
  * is passed in: it is an optional dependency, loaded only by the count.
+ *
+ * Conduit is imported here, never at the top of the file: its entry loads
+ * junction, which needs Bun, and a Vite dev server loads this package under Node.
  */
-export function loginSend(
+export async function loginSend(
   { anthropicTarget, bindSend }: typeof import('@frontierjs/conduit-anthropic'), opts: LoginSendOptions = {},
-): Send {
+): Promise<Send> {
+  const { createConduit } = await import('@frontierjs/conduit')
   const configDir = claudeConfigDir({ configDir: opts.configDir })
   const key = `${configDir} ${opts.address ?? ''}`
   let held = conduits.get(key)
@@ -255,6 +259,6 @@ export function loginSend(
     conduits.set(key, held)
   }
   const { conduit, ready } = held
-  const send = bindSend(conduit)
-  return (async req => { await ready; return send(req) }) as Send
+  await ready
+  return bindSend(conduit)
 }

@@ -35,6 +35,7 @@
 // `@frontierjs/junction/testing` — the full middleware → router → bridge → service
 // pipeline with no port bound. A second copy would be one more thing to drift.
 
+import { join }                           from 'node:path'
 import { createTestEnv as createDataEnv } from '@frontierjs/litestone/testing'
 import type { TestEnv, TestEnvOptions }   from '@frontierjs/litestone/testing'
 import type { RegisteredClient }          from '@frontierjs/litestone'
@@ -42,7 +43,7 @@ import { request }                        from '@frontierjs/junction/testing'
 import { verifyTransportParity }          from './parity.ts'
 import type { ParityOptions, ParityMismatch } from './parity.ts'
 import { CALL_OPTIONS_AT }                from '@frontierjs/junction'
-import type { App, SessionContext }       from '@frontierjs/junction'
+import type { App, JunctionConfig, SessionContext } from '@frontierjs/junction'
 
 export * from '@frontierjs/litestone/testing'
 export { request, createStubAuth, testCtx, withTestMeta, enterCall } from '@frontierjs/junction/testing'
@@ -167,6 +168,8 @@ export async function createTestEnv<TClient = RegisteredClient>(
         dir:       base.dir,
       })
     : api
+
+  await useOwnQueue(app, join(base.dir, 'jobs.db'))
 
   // Plugins register, hooks compile, service routes mount — the whole start
   // list except the phases needing a port. Eagerly, not on first request: an
@@ -299,6 +302,29 @@ export async function createTestEnv<TClient = RegisteredClient>(
     },
   }
   return env
+}
+
+// ─── the queue ────────────────────────────────────────────────────────────────
+
+/**
+ * Put the app's job queue in the env's directory, where litestone already puts
+ * every database the schema declares.
+ *
+ * An app names its queue from DATABASE_URL, which a test handed its database
+ * never sets, so the name is the running dev server's queue: that worker
+ * claimed a suite's jobs and ran the system ones against the dev database. An
+ * app that names none falls through to caravan's `./db/jobs.db`, the same file
+ * from an app root. `caravan({ db })` beats the config section, so a test that
+ * states a path in code keeps it.
+ *
+ * The file is applied first, or the boot would read it over this; only for a
+ * rooted app, since no other start without a port reads one (`FJS-D2112`).
+ */
+async function useOwnQueue(app: App, path: string): Promise<void> {
+  if (app.root) await app.applyConfigFile()
+  const config   = app.config as { _junction?: JunctionConfig }
+  const declared = config._junction
+  config._junction = { ...declared, caravan: { ...declared?.caravan, db: path } }
 }
 
 // ─── sessionContext ───────────────────────────────────────────────────────────

@@ -6230,6 +6230,24 @@ describe('mesa-compiles', () => {
     expect(out.findings[0].message).toMatch(/function's body is not tracked/)
   })
 
+  // The file is graded by the sierra its app installed, and one published before
+  // `reactivity` was its own list answers `{ file, errors }` with the hints in
+  // `errors`: mesa-reacts threw on the missing list and took the run with it.
+  test('an installed sierra that answers no reactivity list still reports the compile error', () => {
+    const root = tree('mc-old-sierra', {
+      ...CLEAN,
+      'web/src/Broken.mesa': BROKEN,
+      'node_modules/@frontierjs/sierra/package.json':
+        '{"name":"@frontierjs/sierra","type":"module","exports":{"./check":"./check.js"}}',
+      'node_modules/@frontierjs/sierra/check.js':
+        `export const checkMesaFiles = async files =>
+           files.filter(f => f.endsWith('Broken.mesa')).map(file => ({ file, errors: ['Unexpected token'] }))\n`,
+    })
+    const out = runChecks({ root, only: ['mesa-compiles', 'mesa-reacts'] })
+    expect(out.findings.map(f => [f.rule, relative(root, f.file)])).toEqual([['mesa-compiles', 'web/src/Broken.mesa']])
+    expect(out.findings[0].message).toMatch(/Unexpected token/)
+  })
+
   test('the two rules compile a root once between them', () => {
     const root = withSierra('mc-once', { 'web/src/Hint.mesa': HINT, 'web/src/Broken.mesa': BROKEN })
     let compiles = 0

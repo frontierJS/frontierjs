@@ -6,8 +6,8 @@ dated: 2026-11-02
 
 # Autopilot — the project's loops as a town, with a switch that runs them
 
-**Status: PROPOSED.** Dated 2026-11-02. Nothing here is built. Do not cite this
-file as describing behavior — see `VERIFYING.md`.
+**Status: PROPOSED.** Dated 2026-11-02. A ticked step is built; an open one is
+not behavior — see `VERIFYING.md`.
 
 A Basecamp route, `/atlas/autopilot`, that draws what the loops do to this
 repo as a town — rows moving between tables, questions walking to the council,
@@ -270,51 +270,66 @@ Done when: each has its own ruling and its own cap.
       `--sev decision` with options), the box ticked, stop. Outcome read off
       the box and the registers, never the session; the site on the map under
       construction. Refuses an app not in the list and a run over the
-      filed-rows cap (script test). *Built 2026-11-03: `scripts/stress-loop.mjs`
-      (its pure half `scripts/stressors.mjs`, held by
-      `packages/cli/test/stressors.test.js`) and `.claude/skills/stress-next`.
-      The entry's caps are `rows`, `filed`, `budget`, `model`; `filed` is the
-      rows one day of stress runs may file, counted off the loop's own log
-      lines, hand runs included. The list refuses by name on a hand run too,
-      `--app` choosing among the listed. Waited longest is the later of the box
-      line's last commit (`git blame`; the file's mtime when uncommitted) and
-      the loop's last attempt at it, ties in list order. The step runs in
-      `~/.fli/stress/<app>` on the branch `stress/<step>`, the app's
-      uncommitted work committed there as a base and the session's work
-      committed on top, the app's own tree never written; a step ticked on an
-      unmerged branch is passed over until the owner merges it. The session's
-      cwd is the framework root with the worktree as `--add-dir`, so `fli
-      file` finds the registers. Every loop's log is named once, in
-      `LOOPS[*].log` / `LOG_NAMES` (`core/autopilot.js`), and a test refuses a
-      second spelling; the town draws a step as a site to the Proving ground
-      and each filed row as a crate to the Registry. Proved end to end with a
-      stand-in `claude` against a scratch app repo; a real step costs a
-      session and is the owner's run.*
+      filed-rows cap (script test).
+      *Built 2026-11-03; record in `docs/plan-done.md`.*
 - [x] 4.2 Feeders — CI red files a row; a stranger build from the npm packages
       files what stalls it; each under the filed-rows cap.
-  Built 2026-11-03 (`FJS-D1789`): one `feed` loop, `scripts/feed-loop.mjs` with the pure half in `scripts/feeders.mjs` (`packages/cli/test/feeders.test.js`); caps `feeder: ci | stranger` and `filed`, one log `feed-loop.jsonl` and one filed count over both; a feed entry's worst run is $0. `ci` resets a worktree at HEAD (`~/.fli/feed/ci`), `bun install`s and runs `node scripts/ci.mjs` (`--fast` by hand), reads the run back through `core/ci-log.js`; a run already going is `busy`. `stranger` is the README's line, `bunx @frontierjs/cli@<latest> new demo --full --yes --source npm` in a temp dir, then `bun run check` and `bun run build`; the first non-zero exit is the stall, `npm view` unanswered is `offline`. A red unit files S3 under a fixed title — `CI red: <phase> · <key, or label without its counts>`, `A stranger's build from npm stalls at <step>` — an open row with the title is amended once a day (`core/amend.js`), a closed one is cited, an `envSmells` title is logged `env` and never filed (`issuesTitled` in `core/registers.js`). The town draws each filed row as a crate from the Proving ground. Proved: `--help`, refusals by name (feeder, cap, source), `--feeder ci --dry-run` off the last recorded run, stranger dry run green from `@frontierjs/cli@0.1.11` (the first stalled on `--no-install`, whose app has no first migration and fails its own `migration-history` check — by design, so the stranger installs), and a real `--feeder ci --fast --filed 1` under a scratch HOME that filed `FJS-3840` and held the registers red past the cap. Two schedule entries in `~/.fli/autopilot.json` (`0 4` ci, `0 5` stranger, filed 3 each), `on: false`. Owner's call on record: CI runs on a worktree at HEAD, not the dirty main tree.
+      *Built 2026-11-03 (`FJS-D1789`); record in `docs/plan-done.md`.*
 - [x] 4.3 Post — rulings asked over `IDEAS/phone-ping.md`'s topic, a one-letter
       reply ruling; a new write path into `DECISIONS.md`, so its ruling first.
-  *Built 2026-11-03 (`FJS-D1811`–`FJS-D1814`): one `post` loop with no script,
-  `LOOPS.post` in `core/autopilot.js` (caps `asks`, `section`; log
-  `post-loop.jsonl`; `readSchedule({ root })` refuses a `section` that is not a
-  `DECISIONS.md` heading). Workbench runs it in-process:
-  `api/src/domain/atlas/autopilot-post.ts` sends one `AutopilotAsk` per
-  decidable question never asked, with an **Open** button and, on rung 1 with a
-  token and an unqualified recommendation, a **Rule <letter>** ntfy `http`
-  action the phone POSTs `{id, letter}` with to `workbench-reply-<suffix>`
-  (minted beside the ask topic in `push.json`, independent of it). The tick
-  job polls that topic outbound on every tick, Off included, re-reads the
-  recommendation from the paper and rules through fli's `decide`, the Atlas
-  screen's loader; a stray letter, an id never asked or a malformed body is
-  logged `refused`. Run now takes the same in-process path. The town draws an
-  ask as a question from the Council's bench to the Post, a ruling to the wall.
-  Proved against `deliver` stubs (`api/test/autopilot-notify.test.ts`,
-  `packages/cli/test/autopilot.test.js`, `loop-log.test.js`); no ntfy server was
-  touched. The owner's: `NTFY_BASE_URL` and `NTFY_TOKEN` on an own server, the
-  two grants (`everyone` write-only on the reply topic, the sender's user read
-  on it), a `post` entry in `~/.fli/autopilot.json`, and one real tap.*
+      *Built 2026-11-03 (`FJS-D1811`–`FJS-D1814`); record in `docs/plan-done.md`.
+      The owner's: `NTFY_BASE_URL` and `NTFY_TOKEN` on an own server,
+      the two grants, a `post` entry, and one real tap.*
 - [ ] 4.4 Review applied — `loop-review --ask`'s suggestions as a frame entry.
+
+### Phase 5 — A batch, prepped and started by hand
+
+Goal: the owner sorts the queue, reviews the result and starts the run on the
+Autopilot screen, with no terminal.
+Done when: one real batch goes from Prep to its last row on the screen, and
+`verify-atlas.mjs` covers Review and Start with a stand-in script.
+
+A *batch* is the `--ids` list one `fix-loop` run takes, with a verdict and a
+one-line reason on every row the prep read. It is a screen's word for a run's
+rows, not a schedule entry: it has no cron line, and it carries no `--source`,
+so its fixes land in the working tree (Q11) and the day's cap does not count it.
+
+- [ ] 5.1 The batch file — `<stateDir>/batches/<stamp>.json`: `rows: [{ id,
+      verdict, why }]`, `lanes`, `spend`, and the run once started. Verdicts are
+      `in`, `ruling` (names the question), `fixed` (names the evidence) and
+      `out`. The reader and writer are fli's, beside `core/autopilot.js`; an
+      unknown verdict or an id no register holds throws by name. What the
+      registers and git answer is read when the screen draws, never stored:
+      closed since, `by hand`, `env:`, sent back twice, held by an open
+      question, uncommitted files in its package. First file: the 31 rows of
+      `.cache/fix-loop/batch27-ids.txt`.
+- [ ] 5.2 `--spend <dollars>` on `fix-loop.mjs` — no new row starts once the run
+      has spent it. Sessions under way finish, so a run can pass it by one
+      session per lane; the last line says it stopped for spend. `--budget`
+      caps one session, and `--rows` × `--budget` is ten times what a batch
+      costs, so neither is the number an owner approves.
+- [ ] 5.3 Review — a **Batch** tab in the Autopilot route: the four verdicts as
+      groups, a tick per row, and a total that follows the ticks. Cost and time
+      per row come from the log's recent finished attempts at the loop's model,
+      divided by lanes but never under the longest single package, since two
+      rows of one package never run together. `ruling` links to
+      `/atlas/decide/`; `fixed` offers `fli close` with its evidence filled in.
+- [ ] 5.4 Start and Stop — `atlas.startBatch` spawns `fix-loop.mjs --ids
+      --lanes --spend` detached, as `startEntry` does. It re-reads the registers
+      first, refuses a row that closed or was blocked since the review, refuses
+      while any lane lock is held, and names the uncommitted packages the batch
+      touches before it asks to go on. Stop lets the rows under way finish and
+      starts no more.
+- [ ] 5.5 Prep — a `batch-next` skill beside `fix-next` and `rule-next`, run as a
+      headless session that writes the batch file and nothing else. The checks
+      5.1 can compute run first, so the session reads only rows that need
+      judging: is the defect still in the code, does the row carry an unruled
+      choice, does the fix sit in this tree. A verdict carries the hash of the
+      row it judged, and a later prep re-reads only new and changed rows.
+      `rule-next` keeps the other door, a row that waits on a ruling.
+- [ ] 5.6 Ask — a workbench chat beside Review, opened on the batch: *why is this
+      row out*, *only cli, under $30*. It edits verdicts through 5.1's writer,
+      and the owner's own ticks win over it.
 
 ## Open questions
 
@@ -417,3 +432,14 @@ Done when: each has its own ruling and its own cap.
     so it stops only replays; a forged ruling is a binding record written by
     someone else. On this machine Post rings but cannot rule until
     `NTFY_BASE_URL` points at an own server (`push.awe.dev` on thod is one).
+- ~~**Q11 — Where a batch the owner starts by hand lands.**~~ **Answered 2026-12-21 (`FJS-D2564`): A — The working tree, as `fix:loop --ids` does from a terminal: no `--source`, a conflicted row reopened and kept as a patch, and the approved spend (5.2) in place of the day's cap.** `FJS-D1779` puts a
+  scheduled fix on the Dock because nobody is there to read a merge. A batch is
+  started by a person, from a list they reviewed row by row.
+  - **A** — The working tree, as `fix:loop --ids` does from a terminal: no
+    `--source`, a conflicted row reopened and kept as a patch, and the approved
+    spend (5.2) in place of the day's cap.
+  - **B** — The Dock, as a schedule entry's Run now does.
+  - **Recommend A** — `FJS-D1779` stands for every scheduled entry; what it
+    guards against is a merge with nobody present. B leaves a patch per closed
+    row to apply by hand, about 49 for the first batch. Reopen path: B as a tick
+    on Start, if a batch is ever left running overnight in a shared tree.

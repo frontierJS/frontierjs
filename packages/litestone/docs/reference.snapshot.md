@@ -608,6 +608,7 @@ model Example {
 ```
 
 - **Legal** — on a model's field · on a trait's field
+- **Also typed** — `password` · `bcrypt` · `argon`
 - **Deeper** — [encryption.md](encryption.md)
 - **See also** — [`@system`](#system-field) · [`@encrypted`](#encrypted-field) · [`@secret`](#secret-field) · [`@omit`](#omit-field) · [`@allow`](#allow-field)
 
@@ -733,18 +734,17 @@ model Example {
 
 #### `@hashed` <a id="hashed-field"></a>
 
-One-way hashed on write. There is no read back — the comparison happens at the boundary. Beside @secret it is the credential a server verifies: the digest replaces the @encrypted half, and the lock and the audit trail stay.
+One-way hashed on write: a keyed HMAC, matched by equality in a where and never read back. For a random token, not a password — a bcrypt or argon2 digest is salted per row, so the application reads it back to verify it, and it lives in a @guarded column. Beside @secret it is the credential a server verifies: the digest replaces the @encrypted half, and the lock and the audit trail stay.
 
 ```lite
 model Example {
   id Int @id
-  passwordHash String @hashed
+  loginToken String @hashed
 }
 ```
 
-- **Also typed** — `password` · `bcrypt` · `argon`
 - **Deeper** — [encryption.md](encryption.md)
-- **See also** — [`@encrypted`](#encrypted-field) · [`@secret`](#secret-field)
+- **See also** — [`@encrypted`](#encrypted-field) · [`@secret`](#secret-field) · [`@guarded`](#guarded-field)
 
 #### `@opaque` <a id="opaque-field"></a>
 
