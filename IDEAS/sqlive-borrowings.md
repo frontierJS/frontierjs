@@ -222,7 +222,7 @@ behind it to re-read every model (`packages/litestone/src/core/cross-process.js`
 long. The gain is a shorter table, at the cost of a registration table and a
 heartbeat per process, for a log one schema uses.
 
-*Found on the way:* `FJS-4814`. The sweep runs only inside a watcher, and a
+*Found on the way:* `FJS-4814`, fixed: the writer sweeps. The sweep ran only inside a watcher, and a
 watcher starts with the first `$tapEvents` tap. *Measured:* 1,000 writes across
 three hours of an injected clock left 1,000 rows, and one tap swept them.
 

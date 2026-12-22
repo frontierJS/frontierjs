@@ -148,6 +148,7 @@ element still wins.
 | `--space-*-base` | the ladder's **shape** — a rung is `base × density`, so this is how a theme is tight at the small rungs and generous at the large ones |
 | `--text-*` · `--leading-*` · `--font-*` | the type scale, the leading ladder, both faces |
 | `--app-bg` · `--topbar-bg` · `--sidebar-bg` · `--dialog-bg` | the frame's own grounds, so the shell can differ from the content. `--dialog-bg` is a Dialog's and a Drawer's, defaulting to `--surface-raised` like every overlay. `--app-bg` feeds the `background` shorthand, so it takes a gradient |
+| `--sidebar-ink-mute` | `--ink-mute` inside the Sidebar, for a theme whose `--sidebar-bg` is far enough from its other grounds to need its own. Unset, the Sidebar inherits `--ink-mute`; a Sidebar carrying a theme class of its own reads that theme's |
 | `--navlink-current-bg` · `--navlink-current-ink` | the current `.navlink`'s fill and label (defaults a 12% tint of the primary, and the primary), so a theme can draw it as a solid fill with its own ink. Set both: a fill alone leaves the label on the primary |
 | `--toast-bg` · `--toast-radius` | a toast's own ground and corner (defaults `--surface-raised`, `--card-radius`), so a dark pill can sit in a theme of rounded light cards; scope a ramp onto `<Toaster class="theme-dark">` |
 | `--popover-bg` | a popover's own ground (defaults `--surface-raised`), so a menu can sit apart from a dialog |

@@ -540,6 +540,15 @@ switcher shows.
 `status` is a plain object (`{ connected, reconnecting, stale }`) — same contract as
 `page`.
 
+**Boot opens the socket for a signed-in caller only.** For a signed-out visitor it opens when
+the page creates its first Resource. A public page that has none, and listens with
+`getClient().service('garden').on('water', …)` or a `junction.services` handler, opens it
+itself with `$.onMount(() => getClient().connect())`, or no event ever arrives and nothing says
+so. `connect()` does nothing when the socket is already open.
+
+What a stranger then hears is the server's answer: the app's `channels(setup)` has to join a
+connection with no session to the channel, and each row is graded for that caller.
+
 `status.stale` is `null` until the server states a build this bundle is not, then
 `{ client, server }`. It is set at most once per page — a banner that reappears on every
 request is one nobody reads — and it is recorded rather than acted on, because whether
@@ -1052,6 +1061,8 @@ Everything in `sierra.config.js`:
 | `build.deferJS` | `false` | defer script tags in `index.html` |
 | `plugins` | `[]` | extra Vite plugins. A `closeBundle` on one is the post-build hook: Sierra calls it once, with `{ outDir, root, config, routeTable }`, after the pages are written, and Vite never calls it |
 | `vite` | `{}` | raw Vite overrides — deep-merged last, arrays concatenated |
+
+A running `vite` dev server restarts when this file, or an app file it imports, is saved.
 
 `junction.debug: true` logs every service call with payloads; `'verbose'` adds every
 client event. Both are off by default — the console retains logged objects, which on a

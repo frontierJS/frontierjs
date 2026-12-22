@@ -243,7 +243,21 @@ describe('methods: a bad declaration is reported by start()', () => {
       name:    'bad',
       methods: 'writeOnly' as never,
       async find() { return [] },
-    })).toThrow()
+    })).toThrow("methods must be an array of method names or the string 'readOnly', got \"writeOnly\"")
+  })
+
+  // The option takes the name, so the method was read as a list and the boot
+  // died on "is not iterable", naming neither the service nor the key (FJS-4821).
+  it('names the collision when a custom method is called methods', () => {
+    expect(() => buildService({
+      name: 'payments',
+      async methods() { return [] },
+    } as never)).toThrow("service 'payments': 'methods' is a service OPTION and cannot also be a method")
+  })
+
+  it('names the shape when methods is an object', () => {
+    expect(() => buildService({ name: 'bad', methods: { find: true } as never }))
+      .toThrow('methods must be an array of method names')
   })
 
   it('allows an explicitly empty list — a service that answers nothing', () => {

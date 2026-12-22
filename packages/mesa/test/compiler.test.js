@@ -5500,10 +5500,26 @@ describe('$.inspect builtin', () => {
       app.click()
       app.destroy()
     })
-    expect(seen).toEqual([['x', [1], [0]]])
-    // The mount-time value goes to the default printer, not to `fn`: `.with`
-    // is attached after the first run, though VISION.md says it replaces the default.
-    expect(quiet).toEqual([{ label: 'x', values: [0] }])
+    // `fn` replaces the default printer from the mount value on, not from the first change
+    expect(seen).toEqual([['x', [0], null], ['x', [1], [0]]])
+    expect(quiet).toEqual([])
+  })
+
+  it('.with(fn) reads and writes component state, and tracks only what is inspected', async () => {
+    const { seen, imports } = logger()
+    const app = await run(`<script>import { log } from './log.js'
+      let x = 0
+      let other = 10
+      let last = 0
+      $.inspect(x).with((label, values) => { last = values[0] + other; log(values[0]) })
+    </script><p>{last}</p><button onclick={() => x++}>+</button><i onclick={() => other++}>o</i>`, { imports, ...debug })
+    expect(app.find('p').textContent).toBe('10')
+    app.click('i')
+    expect(seen).toEqual([0])
+    app.click()
+    expect(seen).toEqual([0, 1])
+    expect(app.find('p').textContent).toBe('12')
+    app.destroy()
   })
 
   it('does not inject $.inspect if not used', async () => {

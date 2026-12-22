@@ -64,6 +64,11 @@ const STYLED = [
 
 // The raw escape a deploy printer once wrote is the color nobody can turn off:
 // it ignores NO_COLOR and a pipe.
+test('the entry and the registry write no raw ANSI escape', () => {
+  for (const file of ['bin/fli.js', 'core/registry.js'])
+    expect(readFileSync(join(CLI, file), 'utf8')).not.toContain('\\x1b[')
+})
+
 test('deploy commands write no raw ANSI escape', () => {
   for (const name of ['deploy/doctor', 'deploy/status']) {
     const src = readFileSync(join(CLI, 'commands', `${name}.md`), 'utf8')

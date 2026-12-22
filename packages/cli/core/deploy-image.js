@@ -86,6 +86,17 @@ export function imageNeeds(root) {
   }
 }
 
+/**
+ * Whether the app's import map names `#shared/*`. make:deploy asks this as well as
+ * `needs.shared`: it writes the image once, usually before the first shared
+ * import, and an image without shared/ then fails on the release that adds one.
+ */
+export function declaresShared(root) {
+  try {
+    return '#shared/*' in (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).imports ?? {})
+  } catch { return false /* a missing or unparseable manifest declares nothing */ }
+}
+
 // devDependencies are not installed by the image's --production install, so a
 // browser named only there runs nothing in production and needs no binary.
 function dependencies(root) {

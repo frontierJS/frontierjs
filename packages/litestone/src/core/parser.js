@@ -3350,6 +3350,15 @@ class Parser {
     if (!this.check(TK.LPAREN))
       throw new ParseError('@unit takes a symbol — @unit(ms), @unit(kg), @unit(%)', { line: t.line, col: t.col })
     this.eat(TK.LPAREN)
+    if (this.check(TK.RPAREN))
+      throw new ParseError('@unit takes a symbol — @unit(ms), @unit(kg), @unit(%)', { line: t.line, col: t.col })
+    if (this.check(TK.NUMBER)) {
+      const n    = this.eat(TK.NUMBER).value
+      const word = this.check(TK.IDENT) ? this.peek().value : ''
+      throw new ParseError(
+        `@unit(${n}${word}) — a unit is the symbol alone, with no number: @unit(${isKnownUnit(word) ? word : 'ms'}). ` +
+        `The column's value is the count`, { line: t.line, col: t.col })
+    }
     const symbol = this.check(TK.STRING) ? this.eat(TK.STRING).value
       : this.check(TK.PERCENT) ? this.eat(TK.PERCENT).value
       : this.eat(TK.IDENT).value
@@ -3412,14 +3421,24 @@ class Parser {
   // column's kind, and whether the offset column is a frozen duration, needs
   // the whole model and is validate()'s.
   parseCommitmentOn(transition) {
-    const field = this.eat(TK.IDENT).value
+    const column = () => {
+      const at   = this.peek()
+      const name = this.eat(TK.IDENT).value
+      if (!this.check(TK.DOT)) return name
+      let path = name
+      while (this.maybeEat(TK.DOT)) path += `.${this.eat(TK.IDENT).value}`
+      throw new ParseError(
+        `@@commitment(${transition}): on: '${path}' crosses a relation. It reads this row and nothing else — ` +
+        `copy the value onto the row when the terms are agreed`, at)
+    }
+    const field = column()
     let sign = 0
     if (this.maybeEat(TK.PLUS))       sign = 1
     else if (this.maybeEat(TK.MINUS)) sign = -1
     else if (this.check(TK.NUMBER) && this.peek().value < 0) sign = -1
     if (!sign) return { field, offset: null }
 
-    if (this.check(TK.IDENT)) return { field, offset: { sign, field: this.eat(TK.IDENT).value } }
+    if (this.check(TK.IDENT)) return { field, offset: { sign, field: column() } }
 
     const numAt = this.peek()
     if (!this.check(TK.NUMBER)) throw new ParseError(

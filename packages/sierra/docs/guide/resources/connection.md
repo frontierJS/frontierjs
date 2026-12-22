@@ -26,6 +26,7 @@ if (typeof status.connected !== 'boolean') throw new Error('expected a connectio
 - A page calls its own origin, and `FRONTIER_PUBLIC_API_URL` names the API for a build with no proxy in front
 - A header the principal resolver reads through `header()` needs no `callHeaders` entry, and any other goes in `middleware: { callHeaders }`
 - `connectApp({ url, apiPrefix, schema, user })` makes a handle on another FrontierJS app, and `createResource('leads', { app: hosted })` reads it
+- Boot opens the socket for a signed-in caller, and a signed-out visitor's opens with the page's first Resource. A public page that only listens through `getClient().service(name).on(…)` calls `getClient().connect()` on mount
 - `whenReady` resolves once the socket is up, and calls made before it take the HTTP path
 
 **In depth:** [Sierra README § A header on every call](../../../README.md#a-header-on-every-call--the-tenant-the-call-is-for), [§ Connection state](../../../README.md#connection-state), [§ Another app](../../../README.md#another-app)

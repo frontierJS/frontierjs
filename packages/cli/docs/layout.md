@@ -362,6 +362,11 @@ core/
                 `fli next` too. A register link is relative to ITS file, so each
                 is resolved there and re-expressed from where the page is
                 written. Not a snapshot: the ranking reads git history
+  rulings.js    every ruling's grade, for `rulings.snapshot.md` —
+                `register:rulings`. Declares nothing: the claims are each
+                ruling's `*Enforced by:*` and `register-check`'s `enforced-by`
+                says which hold. `register-edit.js` rewrites the file after a
+                verb writes `DECISIONS.md`, where the project keeps one
   terms.js      the vocabulary this workspace asks a newcomer to learn, counted in
                 three lenses that are learned differently — concepts, language
                 words, api identifiers. Ranked by SPREAD, because a term in
@@ -751,7 +756,9 @@ core/
                 which `start()` refuses by name
   deploy-image.js  what an API image needs beyond api/ and db/ — a Chrome
                 when the app depends on print-kit or its API imports mesa/drive,
-                web/src when the API reads a template from it (`FJS-2269`).
+                web/src when the API reads a template from it (`FJS-2269`),
+                shared/ when the API imports it; `make:deploy` also carries it
+                when the import map only names `#shared/*` (`FJS-4835`).
                 `make:deploy` writes the lines and `fli check`'s
                 `deploy-image-needs` grades a Dockerfile written before the
                 need, so the two read one answer. Those two are the only roads to

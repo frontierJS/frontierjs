@@ -114,7 +114,7 @@ The root `docs/TESTING.md` has the full map.
 <!-- layout-named: the file names fli done grades a new module against, kept here because done.js reads this file by path. The map itself is docs/layout.md.
 app-alias-plugin.js app-import.js ask-plugin.js attachments.js auto-import-plugin.js 
 bench.baseline.json build-tree.js ChainRenderer.mesa classify.js cli.js cloudflare.js 
-compile.js dev-overlay.js devline-plugin.js document-shell.js field-rules.js 
+compile.js config-watch-plugin.js dev-overlay.js devline-plugin.js document-shell.js field-rules.js 
 function-handler.js functions-plugin.js functions.js generate-route-table.js glob-expand.js 
 hashed-asset.js headers.js host.js html.js http-answers.js index.html index.js index.mesa 
 inject-analytics.js internals.js island-bundle.js list-cache.js loader.js local-db-open.js 

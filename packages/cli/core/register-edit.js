@@ -13,8 +13,10 @@
 // Zero dependencies, plain ESM, node or bun — same rule as its neighbors.
 
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename } from 'node:path'
 
 import { errorKeys, newErrors, describeNewErrors } from './register-check.js'
+import { refreshRulings } from './rulings.js'
 
 /**
  * Run `edit(write)`, then grade the tree. `write(abs, text)` remembers each
@@ -25,6 +27,10 @@ import { errorKeys, newErrors, describeNewErrors } from './register-check.js'
  * reason }` once every file is back. A file the edit created is removed rather
  * than kept: a restored ISSUES.md beside a new archive holding its rows would
  * carry every moved id twice.
+ *
+ * `rulings.snapshot.md` is generated from `DECISIONS.md`, so an edit that kept its
+ * write there rewrites it, and `snapshot` is its path. Left to the caller, every
+ * ruling would turn the next session's `fli done` red.
  */
 export function checkedEdit(root, what, edit) {
   const baseline = errorKeys(root)
@@ -37,7 +43,10 @@ export function checkedEdit(root, what, edit) {
 
   const value = edit(write)
   const added = newErrors(baseline, root)
-  if (!added.length) return { ok: true, value }
+  if (!added.length) {
+    const ruled = [...before.keys()].some(abs => basename(abs) === 'DECISIONS.md')
+    return { ok: true, value, snapshot: ruled ? refreshRulings(root) : null }
+  }
 
   for (const [abs, text] of before) {
     if (text === null) { try { unlinkSync(abs) } catch {} }

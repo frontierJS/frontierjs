@@ -28,6 +28,14 @@ export function appUrl(path: string): string {
   return `${appBase().replace(/\/+$/, '')}${path}`
 }
 
+/** What a monitor's notice opens: the page of the App it is about. A monitor has
+ *  no screen of its own, so one about no App answers null and its notice is sent
+ *  without a link rather than with a dead one. The page's Uptime card draws one
+ *  monitor per App, the managed one first, so a second monitor's notice opens
+ *  the right App and not its own reading. */
+export const monitorPath = (p: { appId: string | null }): string | null =>
+  p.appId ? `/apps/${p.appId}/` : null
+
 /** Which Basecamp an email is about. A hub has no name (`FJS-D1591`) and two
  *  hubs may send from one address, so the From line cannot say it. */
 export function appHost(): string {

@@ -479,6 +479,7 @@ Moved verbatim from `CLAUDE.md`; the short list that stays there points here.
   strip); `--surface-shadow` is resting elevation on the Block tier, `none`
   by default, with `--shadow-*` the ladder above it; `--app-bg` /
   `--topbar-bg` / `--sidebar-bg` / `--dialog-bg` are the frame's grounds;
+  `--sidebar-ink-mute` is the muted ink on the Sidebar's;
   `--space-*-base` is the ladder's shape. `theming.spec.js` measures each on
   a DESCENDANT of the element carrying the token, which is the only way the
   original defects are visible. Three rules came out of it:

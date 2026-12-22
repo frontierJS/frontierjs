@@ -2051,6 +2051,8 @@ const res = await request(app)
 expect(res.status).toBe(201)   // create returns 201 by default
 ```
 
+**A signed payload is sent as bytes.** `.send(value)` encodes JSON, a string included; a `Buffer`, typed array or `ArrayBuffer` goes out untouched, so a webhook test signs and posts the same bytes: `.set('stripe-signature', sig).send(Buffer.from(payload))`. The content-type is `application/json` unless `.set()` names another.
+
 **Lifecycle:** `createTestApp` returns a fully wired app without binding a port. The first `request()` call lazily runs `_startForTest()` — which fires all queued plugin `register()` calls, registers service routes, and compiles hook pipelines. This means you can call `app.configure(middleware)` freely between `createTestApp()` and the first request and the middleware will wrap the routes correctly.
 
 ```typescript
@@ -2414,7 +2416,7 @@ const typed = client.service<Post>('posts')
 // find(query?, params?) → ListResult<T> — the list envelope, same as HTTP
 const res  = await posts.find({ status: 'published' }, { limit: 20 })
 res.data     // the rows
-res.total    // total matching — pagination works in the browser too
+res.total    // total matching, or null where no count ran ($after, $total: false) — read res.hasMore there
 const rows = await posts.findData({ status: 'published' })  // rows only
 // A find that answers anything but a list throws ResultShapeError, at the server
 // and in the browser. find means a list; a service answering one thing gives it

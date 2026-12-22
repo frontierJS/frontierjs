@@ -208,20 +208,36 @@ Done when: `fli register:check` refuses a planted dead enforcer line, the
 snapshot generator's `--check` passes in `fli done`, and the 65 existing lines
 resolve or are fixed.
 
-- [ ] 1.1 Parse `*Enforced by:*` in `registers.js` beside `livesIn()`, into
-      `{ kind, at, covers }` entries. A `fli check` rule id is a fourth kind
-      beside `test`, `phase` and `drive`.
-- [ ] 1.2 An `enforced-by` rule in `register-check.js` that resolves each entry
+- [x] 1.1 Parse `*Enforced by:*` in `registers.js` beside `livesIn()`, into
+      `{ kind, at, title, covers }` entries. A `fli check` rule id is a fourth
+      kind beside `test`, `phase` and `drive`. The line is written
+      `` `path` § title (covers: …) · `rule-id` (covers: …) · phase `name` (covers: …) ``.
+      No line reads as `null`, `none` as `[]`, and a claim the parser cannot read
+      as an entry with a null `kind`, which 1.2 must refuse. `livesIn()` now stops
+      at the next label, so an enforcer's path is graded by nothing until 1.2.
+      Today: 64 lines, 11 of them `none`, 55 entries, 16 with a title and 0 with
+      `covers:`, so 1.2 rewrites all 53 that claim something.
+- [x] 1.2 An `enforced-by` rule in `register-check.js` that resolves each entry
       through `resolveEnforcer` and refuses one that names nothing, a test entry
       with no `§ <title>` or a title its file no longer holds (Q7), or a missing
-      `covers:`.
-- [ ] 1.3 A ratchet: the count of rulings whose claimed enforcer fails, one
-      number that ratchets down only, kept the way
-      `scripts/typecheck-baselines.json` is.
-- [ ] 1.4 The generated snapshot: per section, each ruling's grade and
-      enforcer, with `none` written out and an ungraded ruling shown as
-      ungraded (Q8). The name and command are decided with
-      `decision-rules` at build time, with `fli ws:invariants` as the model.
+      `covers:`. It is an error. A title must be one whole string literal on a
+      case that runs: a `.skip`, a commented-out case and a `describe` do not
+      count (`holdsTitle` in `invariants.js`); a case inside a `describe.skip`
+      or a block comment still does. An `amended-by` ruling is graded.
+      All 53 lines are rewritten: 50 claim something and three became `none`
+      (`FJS-D1669`, `FJS-D1424`, `FJS-D1223`). The titles were matched to the
+      rulings by reading. None was proved by breaking the rule, and Phase 2 does
+      that only for its two sections.
+- [x] ~~1.3 A ratchet on the count of rulings whose claimed enforcer fails.~~
+      Struck by the owner on 2026-12-22: 1.2's `enforced-by` is an error, so the
+      count is already held at zero.
+- [x] 1.4 The generated snapshot: `fli register:rulings` writes
+      `rulings.snapshot.md` (`core/rulings.js`): per section, one row per claim,
+      then the `none`, `no line` and retired rulings by date. A ruling with no
+      line reads `no line` and not *ungraded*, because one graded as judgment
+      carries no line either (`FJS-D2577`) and the file cannot tell them apart.
+      `fli decide` rewrites it, and a ruling written by hand needs a run. Today:
+      50 enforced, 14 `none`, 2,321 with no line, 7 retired.
 - [ ] 1.5 `fli decide` writes `*Enforced by:*` from the ruling's ninth answer.
       Q4 decides whether a ruling without one is refused.
 - [ ] 1.6 Delete superseded rulings (`FJS-D2576`). Six carry the status today:
@@ -241,7 +257,7 @@ sections wait on what these two find.
 Goal: every ruling in scope carries a grade in the ledger. Enforced ones carry a
 line that resolves. Superseded ones are deleted.
 Done when: `.cache/rulings/ledger.json` has a graded entry for each ruling in
-scope, and the `enforced-by` rule and the ratchet are green.
+scope, and the `enforced-by` rule is green.
 
 - [ ] 2.1 Agents by section, read-only over `DECISIONS.md`, writing
       `.cache/rulings/<section>.json` from 0.1's candidates. An agent holds about

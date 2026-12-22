@@ -15,7 +15,10 @@ domain verbs and `dnsRecordsOf` · `src/types.ts` · `sink.ts` ·
   be a second owner of the edge seam (Invariants 4 and 5); `conduit-cloudflare`
   applies them with `proxied: false`.
 - **`custom_args` come back FLAT on an event**, so `messageId` is a top-level key.
+- **Two things are called `messageId`.** On an event and in `tags` it is the app's
+  row id; `SendResult.messageId` is the `Message-ID` header, minted here by
+  hand-kept copy of junction's `messageIdFor`.
 
 ## Proving a change
 
-`bun run drive`: 14 rows.
+`bun run drive`: 16 rows.

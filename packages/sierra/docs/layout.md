@@ -195,6 +195,9 @@ src/
                          held until `printUrls()` would have printed, a warning
                          never is. `mesa-plugin.js` prints its hints as marked
                          warnings under the same variable
+    config-watch-plugin.js  dev only, under bun — an edit to `sierra.config.js` or a
+                         file it imports leaves bun's module cache and restarts
+                         the server; under node Vite does both itself (`FJS-4847`)
     ask-plugin.js        dev only — turns on `@frontierjs/cli`'s ask panel when
                          the app has the cli, resolved from the Vite root
     mesa-check.js        `@frontierjs/sierra/check` — compile without building,

@@ -126,6 +126,7 @@ function decideUnguarded({ root, id, pick, why = '', section, file, dry = false,
     for (const [abs, text] of close?.writes ?? []) write(abs, text)
   })
   if (!done.ok) return done
+  if (done.snapshot) files.push(relative(root, done.snapshot))
 
   return { ok: true, ruling, date, question: q.question, pick: letter, closed: row?.id ?? null, files }
 }

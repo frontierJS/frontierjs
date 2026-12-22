@@ -2321,7 +2321,7 @@ async function cmdAdvise(cfg) {
 
 
 async function cmdExplain(word) {
-  const { CATALOG, POSITIONS, positionsOf, typed, grouped, docFor, bySynonym, seeAlsoWord, valueLabel } =
+  const { CATALOG, POSITIONS, positionsOf, typed, grouped, docFor, bySynonym, seeAlsoWord, valueLabel, scalarNamed } =
     await import('../core/catalog.js')
   const { VISIBILITY, PER_CALLER } = await import('../core/advise.js')
 
@@ -2348,8 +2348,8 @@ async function cmdExplain(word) {
   if (!word) {
     if (asJson) { process.stdout.write(JSON.stringify(CATALOG, null, 2) + '\n'); return }
     header('litestone explain')
-    for (const level of ['schema', 'field', 'model', 'transition']) {
-      const label = { schema: 'Declarations', field: 'Field attributes', model: 'Model attributes',
+    for (const level of ['schema', 'scalar', 'field', 'model', 'transition']) {
+      const label = { schema: 'Declarations', scalar: 'Column types', field: 'Field attributes', model: 'Model attributes',
                       transition: 'Transition words (inside @@transitions)' }[level]
       console.log(`  ${bold(label)}`)
       for (const g of grouped(level)) {
@@ -2374,6 +2374,9 @@ async function cmdExplain(word) {
   const rows  = typedPrefix
     ? CATALOG.filter(r => typed(r) === word)
     : CATALOG.filter(r => r.word === bare)
+  // `String[]` is how the column is written, and `String` is the word.
+  const type  = rows.length ? null : scalarNamed(word)
+  if (type) rows.push(type)
 
   // A synonym is an exact hit, not a guess: `aggregate` IS @from, and answering
   // "not a word this language has" is true and useless. The line says which

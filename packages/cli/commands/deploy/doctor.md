@@ -108,18 +108,16 @@ const finishJson = () => {
 
 // ─── Load frontier.config.js — everything else depends on this ────────────
 const frontierConfig = await loadFrontierConfig($.paths.root)
-const deployConf     = await deployConfFor($, flag, log)
+// The checklist row below says the file is missing, so the reader gets no log to say it too.
+const deployConf     = await deployConfFor($, flag, frontierConfig ? log : null)
 
 renderHeader('Config')
 
 if (!frontierConfig) {
-  renderCheck('frontier.config.js', 'fail', 'fix: fli make:deploy --server <host>')
+  renderCheck('frontier.config.js', 'fail', `fix: fli make:deploy --server <host> writes one in ${$.paths.root}`)
   fail()
   $.config.abort = true
-  if (flag.json) return finishJson()
-  echo('')
-  log.error(`No frontier.config.js found in ${$.paths.root}`)
-  log.info(chalk`Run {bold fli make:deploy --server <host>} to scaffold one.`)
+  if (flag.json) finishJson()
   return
 }
 renderCheck('frontier.config.js exists', 'pass')
@@ -128,10 +126,7 @@ if (!deployConf) {
   renderCheck('deploy block in frontier.config.js', 'fail', 'fix: fli make:deploy --server <host>')
   fail()
   $.config.abort = true
-  if (flag.json) return finishJson()
-  echo('')
-  log.error('frontier.config.js has no deploy block')
-  log.info(chalk`Run {bold fli make:deploy --server <host>} to add one.`)
+  if (flag.json) finishJson()
   return
 }
 renderCheck('deploy block defined', 'pass')

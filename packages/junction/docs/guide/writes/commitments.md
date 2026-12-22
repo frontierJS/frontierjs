@@ -45,6 +45,7 @@ if (late.fired !== 1 || after.status !== 'cancelled') throw new Error(`expected 
 - The fire asks again before it moves, so a row that moved or was edited since the sweep is `lapsed`
 - A commitment moves the declaring row, or the one a to-one relation reaches
 - The move is made as the app's `system`, which unlocks an `@system` transition and nothing else
+- The moved model's `read`, `update` and `postUpdate` policies must admit that principal, or every fire fails: declare `claim isSystem` and write `@@allow(read, … || auth().isSystem)`. `fli check`'s `commitment-unadmitted` finds one that cannot
 - `*.commitments.ts` under the app root default-exports `{ 'Model.commitment': defineCommitment({ after }) }`, and its hooks run in the move's transaction
 - A hook has `afterCommit(fn)` and the durable `enqueue(job, payload)` beside the move
 - `commitments({ cron, lookaheadMs, queue, timeZone, hooks })` tunes the clock, and `GET /metrics` reports `commitments`

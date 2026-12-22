@@ -256,6 +256,9 @@ export interface TestRequest {
   options: (path: string) => TestRequest
 
   // Request modifiers
+  // `send` encodes a value as JSON, a string included. A Buffer, typed array or
+  // ArrayBuffer is sent as it is, which is how a signed payload is posted. The
+  // content-type is `application/json` unless `set` names another.
   send:        (body: unknown) => TestRequest
   set:         (header: string, value: string) => TestRequest
   auth:        (token: string) => TestRequest          // sets Authorization: Bearer
@@ -289,8 +292,9 @@ export function request(app: App): Pick<TestRequest, 'get' | 'post' | 'patch' | 
       }
 
       if (_body !== null && method !== 'GET' && method !== 'DELETE') {
-        (reqInit.headers as Headers).set('content-type', 'application/json')
-        reqInit.body = JSON.stringify(_body)
+        // Bytes go out untouched: a webhook's signature covers them exactly.
+        const isBytes = _body instanceof ArrayBuffer || ArrayBuffer.isView(_body)
+        reqInit.body = isBytes ? _body as BodyInit : JSON.stringify(_body)
       }
 
       const req = new Request(url, reqInit)

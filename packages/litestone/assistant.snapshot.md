@@ -683,6 +683,90 @@ type Address {
 }
 ```
 
+### Column types
+
+**Shape the table**
+
+#### `String` [] list · ? optional
+
+tier: **essential** · legal in: as a field's type · see also: `minItems`, `maxItems`, `uniqueItems`, `length`
+
+Text. String[] is a list of strings in one column, stored as a JSON array under a CHECK that it is one: NOT NULL DEFAULT '[]', so an absent list reads back as [] and a write of null is refused. String[]? is nullable with no default, which keeps "no list" apart from "an empty list". A non-text element is refused on write, and a filter reaches inside with has, hasEvery, hasSome and isEmpty.
+
+```lite
+tags String[]
+```
+
+#### `Int` [] list · ? optional
+
+tier: **essential** · legal in: as a field's type · see also: `big`, `money`, `scale`, `String`
+
+A whole number. A fraction is refused, and so is a magnitude past 9,007,199,254,740,991, which a JS number cannot carry: @big is the column for those. Int[] is a list of whole numbers, with the storage, default and null rules of String[].
+
+```lite
+quantity Int @default(1)
+```
+
+#### `Float` ? optional
+
+tier: **common** · legal in: as a field's type · see also: `money`, `scale`, `unit`
+
+A number that may carry a fraction, held as a double. Money is an Int with @money, since a double cannot hold most decimal amounts exactly. No list form on a model: use Json, or a String[] of the values.
+
+```lite
+rating Float?
+```
+
+#### `Boolean` ? optional
+
+tier: **essential** · legal in: as a field's type · see also: `default`
+
+True or false, stored as 1 or 0 and read back as a boolean. No list form on a model: use Json, or a String[] of the values.
+
+```lite
+active Boolean @default(true)
+```
+
+#### `DateTime` ? optional
+
+tier: **essential** · legal in: as a field's type · see also: `date`, `time`, `zoned`, `updatedAt`
+
+A moment, stored and read back as ISO 8601 text; a write may pass a Date. A calendar date or a wall clock with no moment behind it is a String carrying @date or @time. No list form on a model: use Json, or a String[] of the values.
+
+```lite
+publishedAt DateTime?
+```
+
+#### `Json` ? optional
+
+tier: **common** · legal in: as a field's type · see also: `type`, `type`
+
+Any JSON value, parsed on read. @type(Name) holds it to a declared shape, and @type(Name[]) to a list of them. No list form on a model: a Json column already holds an array.
+
+```lite
+settings Json?
+```
+
+#### `Bytes` ? optional
+
+tier: **situational** · legal in: as a field's type · see also: `File`
+
+Raw bytes held in the row itself, written and read as a Uint8Array. An upload is a File, which keeps the bytes in object storage and a reference in the row. No list form, and not legal inside a type, which is stored as JSON.
+
+```lite
+thumbnail Bytes?
+```
+
+#### `File` [] list · ? optional
+
+tier: **common** · legal in: as a field's type · see also: `accept`, `keepVersions`, `digest`, `Bytes`
+
+An uploaded file: the bytes go to object storage through the FileStorage plugin and the column holds a reference to them. File[] is a list of references in one column. Not legal inside a type, which is stored as JSON.
+
+```lite
+photo File?
+```
+
 ### Field attributes
 
 **Identify a row**

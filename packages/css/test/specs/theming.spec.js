@@ -443,6 +443,58 @@ test('theming: a theme class on a region inverts the whole ramp, not just a grou
   cleanup();
 });
 
+/* ── FJS-4895 — the Sidebar's muted ink, and no selector in a theme ── */
+
+test('theming: the Sidebar takes --sidebar-ink-mute, and inherits --ink-mute without it', function () {
+  var html = '<nav class="sidebar"><span class="text-muted" id="label">x</span></nav>';
+
+  var plain = themedBy('--ink-mute: rgb(1, 2, 3)', html, '#label');
+  assert.sameColor(style(plain, 'color'), 'rgb(1, 2, 3)', 'with no --sidebar-ink-mute the Sidebar lost the page\'s --ink-mute');
+  cleanup();
+
+  var own = themedBy('--ink-mute: rgb(1, 2, 3); --sidebar-ink-mute: rgb(9, 8, 7)', html, '#label');
+  assert.sameColor(style(own, 'color'), 'rgb(9, 8, 7)', 'the Sidebar ignored --sidebar-ink-mute');
+  cleanup();
+
+  var outside = themedBy('--ink-mute: rgb(1, 2, 3); --sidebar-ink-mute: rgb(9, 8, 7)', '<span class="text-muted">x</span>');
+  assert.sameColor(style(outside, 'color'), 'rgb(1, 2, 3)', '--sidebar-ink-mute reached text outside the Sidebar');
+  cleanup();
+});
+
+test('theming: a Sidebar with a theme class of its own keeps that theme\'s muted ink', function () {
+  /* frame.css is a later layer than the themes, so its rule would win here. */
+  ['sidebar theme-dark', 'theme-dark sidebar'].forEach(function (cls) {
+    var label = themedBy(
+      '--ink-mute: rgb(1, 2, 3); --sidebar-ink-mute: rgb(9, 8, 7)',
+      '<nav class="' + cls + '"><span class="text-muted" id="label">x</span></nav>',
+      '#label'
+    );
+    assert.sameColor(style(label, 'color'), 'rgb(140, 140, 140)', 'class="' + cls + '" lost theme-dark\'s --ink-mute');
+    cleanup();
+  });
+});
+
+test('theming: a shipped theme is one rule on its own class, with no other selector', function () {
+  var seen = {};
+  var offenders = [];
+
+  allRules().forEach(function (rule) {
+    var href = (rule.parentStyleSheet && rule.parentStyleSheet.href) || '';
+    var file = href.match(/\/themes\/([\w-]+)\.css/);
+    if (!file) return;
+    seen[file[1]] = true;
+    if (rule.selectorText !== '.theme-' + file[1] || rule.parentRule) {
+      offenders.push(file[1] + '.css: ' + (rule.selectorText || rule.cssText.slice(0, 60)));
+    }
+  });
+
+  assert.ok(Object.keys(seen).length >= 18, 'read only ' + Object.keys(seen).length + ' theme files, so this checked too little');
+  assert.equal(
+    offenders.length, 0,
+    'a theme ships a rule of its own; the look needs a token instead (FJS-D94):\n        ' + offenders.join('\n        ')
+  );
+});
+
 /*
  * Every declaration of `prop` on a rule that MATCHES this node.
  *

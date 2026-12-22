@@ -26,16 +26,16 @@ Detail: `references/data-api.md`
 - `bearerClaim(...).mint(db, data)` / `.mintOnCreate()` / `.redeem(db)` — a grant minted by the caller's own create (the digest named in `system:`, `FJS-D819`) and a link redeemed for the httpOnly cookie `from: cookie()` reads (`FJS-D340`); the one place the key, purpose, model and column are stated — `junction/src/core/bearer.ts`
 - `resolveTenancy(schema)` / `registry.tenantFor({host, headers, principal})` — the one reading of `tenancy { }` — `litestone/src/core/tenancy.js`, `litestone/src/tenant.js` (the registry)
 - `accessorCandidates()` — `model Post` ⇄ service `posts` ⇄ `db.post` — `junction/src/core/litestone.ts`
-- `db.$checkWhere(accessor, where)` — is this a valid filter key; throws — `litestone/src/core/client.js`
-- `db.$checkOrderBy(accessor, orderBy)` — is this a sortable key, with the reason when it is not; throws — `litestone/src/core/client.js`
+- `db.$checkWhere(accessor, where)` — is this a valid filter key; throws — `litestone/src/core/introspect.js`
+- `db.$checkOrderBy(accessor, orderBy)` — is this a sortable key, with the reason when it is not; throws — `litestone/src/core/introspect.js`
 - `nearest(word, candidates)` / `nearestAll` — the "did you mean" every refusal carries, litestone's `suggestion` and fli's unknown command alike — `toolbelt/src/typo/typo.js`
-- `db.$readAs(accessor, row, principal)` — the row as that principal would read it, for a broadcast; fails closed — `litestone/src/core/client.js`
-- `db.$checkWrite(accessor, op, row, changes?)` — would this client's caller be let make this write, for a write that does not reach the table first (a claimed mirror's forward); a verdict, gate and grid and row policy, never field or transition (`FJS-D1162`) — `litestone/src/core/client.js`
-- `db.$levelOf(accessor?, principal?)` — the level the app's own `getLevel` grades a caller at; `null` is *cannot grade* — `litestone/src/core/client.js`
-- `db.$primaryKey(accessor)` — the key's columns in key order — `litestone/src/core/client.js`
-- `db.$mirrorKey(accessor)` — the column `@@mirror(key:)` names, or `null` — `litestone/src/core/client.js`
-- `db.$claimsFor(principal)` — the claims the schema reads off a row pointing at the caller — `litestone/src/core/client.js`
-- `db.$protectedFields(accessor)` — which columns are guarded, encrypted or hashed — `litestone/src/core/client.js`
+- `db.$readAs(accessor, row, principal)` — the row as that principal would read it, for a broadcast; fails closed — `litestone/src/core/introspect.js`
+- `db.$checkWrite(accessor, op, row, changes?)` — would this client's caller be let make this write, for a write that does not reach the table first (a claimed mirror's forward); a verdict, gate and grid and row policy, never field or transition (`FJS-D1162`) — `litestone/src/core/introspect.js`
+- `db.$levelOf(accessor?, principal?)` — the level the app's own `getLevel` grades a caller at; `null` is *cannot grade* — `litestone/src/core/introspect.js`
+- `db.$primaryKey(accessor)` — the key's columns in key order — `litestone/src/core/introspect.js`
+- `db.$mirrorKey(accessor)` — the column `@@mirror(key:)` names, or `null` — `litestone/src/core/introspect.js`
+- `db.$claimsFor(principal)` — the claims the schema reads off a row pointing at the caller — `litestone/src/core/introspect.js`
+- `db.$protectedFields(accessor)` — which columns are guarded, encrypted or hashed — `litestone/src/core/introspect.js`
 
 **Schema → API/UI**
 Detail: `references/schema.md`
@@ -48,7 +48,7 @@ Detail: `references/schema.md`
 - `controlFor(rule, {field, model})` / `formFieldList(fields, {only, except, model})` — the one place a field becomes a control; `registerControl` is the way in — `sierra/src/resource/field-rules.js`
 - `labelFieldInfo(fields, fallback, declared)` — which column identifies a row to a person — `sierra/src/resource/field-rules.js`
 - `x-values` — a declared value set, from the schema to the request a picker sends — `litestone/src/jsonschema.js`
-- `resource.options(field)` — what a picker offers; `error` separates *none* from *could not ask* — `sierra/src/resource/resource.js`
+- `resource.options(field)` — what a picker offers; `error` separates *none* from *could not ask* — `sierra/src/resource/options.js`
 - `toFieldErrors(err)` — a thrown value → per-field messages — `sierra/src/resource/field-rules.js`
 - `$context.form` — the form context every control resolves from; `reportInvalid` goes the other way — `ui/components/forms/Form.mesa`
 - `buildRelations()` / `buildGate()` / `canAtLevel()` — `x-relations` and `x-gate` on the client; the gate is an affordance only — `sierra/src/resource/field-rules.js`

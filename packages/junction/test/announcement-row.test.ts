@@ -154,6 +154,36 @@ describe('a method that answers a projection announces the row anyway', () => {
     expect(warnings[0]).toContain("methods: [{ method: 'heartbeat', read: true }]")
   })
 
+  test('a custom method\'s warning names answers:, before read: true (FJS-4833)', async () => {
+    const db  = await mkDb()
+    const svc = buildService({
+      name: 'servers', model: 'server',
+      async heartbeat() { return { id: 1, status: 'online' } },
+      async convert() { return { id: 99, total: 5 } },
+    } as never)
+
+    // Both warnings: the re-read one, and the one for an id no row answers to.
+    await announce(svc, ctxFor(db, { id: 1 }))
+    await announce(svc, ctxFor(db, { method: 'convert' }))
+    expect(warnings).toHaveLength(2)
+    expect(warnings[0]).toContain("methods: [{ method: 'heartbeat', answers: '<Model>' }]")
+    expect(warnings[1]).toContain("methods: [{ method: 'convert', answers: '<Model>' }]")
+    for (const w of warnings) expect(w.indexOf('answers:')).toBeLessThan(w.indexOf('read: true'))
+  })
+
+  test('a method that declared answers: is not told to declare it', async () => {
+    const db  = await mkDb()
+    const svc = buildService({
+      name: 'servers', model: 'server',
+      methods: [{ method: 'heartbeat', answers: 'Server' }],
+      async heartbeat() { return { id: 1, status: 'online' } },
+    } as never)
+
+    await announce(svc, ctxFor(db, { id: 1 }))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).not.toContain('answers:')
+  })
+
   test('a CRUD verb\'s warning does not offer read: true', async () => {
     const db  = await mkDb()
     const svc = buildService({
@@ -164,6 +194,7 @@ describe('a method that answers a projection announces the row anyway', () => {
     await announce(svc, ctxFor(db, { method: 'patch', id: 1, data: { status: 'online' } }))
     expect(warnings[0]).toContain('ctx.dispatch')
     expect(warnings[0]).not.toContain('read: true')
+    expect(warnings[0]).not.toContain('answers:')
   })
 
   test('an id-less answer is re-read from the ROUTE id', async () => {

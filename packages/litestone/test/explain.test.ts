@@ -182,3 +182,34 @@ describe('litestone explain — one word, two grains', () => {
     expect(lead).not.toContain('answers for both')
   })
 })
+
+// FJS-4653 — `busyCalendarIds String[]` parses and migrates, and explain said the
+// language had no such word. A type is looked up as it is written on a column.
+describe('litestone explain — a column type', () => {
+  test('String[] answers with the String type and what its list is', () => {
+    const { out, status } = run('String[]')
+    expect(status).toBe(0)
+    expect(out).toContain('String')
+    expect(out).toContain("NOT NULL DEFAULT '[]'")
+  })
+
+  test('the bare type, the optional and the optional list reach the same row', () => {
+    for (const w of ['String', 'String?', 'String[]?']) {
+      const { out, status } = run(w, '--json')
+      expect({ w, status }).toEqual({ w, status: 0 })
+      expect(JSON.parse(out).map((r: any) => `${r.level}:${r.word}`)).toEqual(['scalar:String'])
+    }
+  })
+
+  test('a list the parser refuses says so rather than reading as legal', () => {
+    expect(run('Float[]').out).toMatch(/No list\s+form/)
+  })
+
+  test('the suffix belongs to a type: model[] and @guarded? are still not words', () => {
+    for (const w of ['model[]', '@guarded?']) expect({ w, status: run(w).status }).toEqual({ w, status: 1 })
+  })
+
+  test('with no word, the types are listed', () => {
+    expect(run().out).toMatch(/Column types[\s\S]*String[\s\S]*Boolean/)
+  })
+})

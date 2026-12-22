@@ -45,6 +45,7 @@ export const POSITIONS = {
   model:      'in a model',
   traitBlock: 'in a trait',
   transition: 'on a @@transitions transition',
+  scalar:     "as a field's type",
 }
 
 /**
@@ -1617,19 +1618,105 @@ const TRANSITION = [
   )
 ]
 
+// ─── column types ─────────────────────────────────────────────────────────────
+//
+// The word is the bare type. `String[]` and `String?` are how a column is
+// written rather than words of their own, so `scalarNamed` drops the suffix and
+// each row says whether its type has a list form (FJS-4653).
+
+const LIST    = '[] list · ? optional'
+const NO_LIST = 'No list form on a model: use Json, or a String[] of the values.'
+
+const SCALAR = [
+  t(
+    'String',
+    'scalar',
+    'shape',
+    LIST,
+    "Text. String[] is a list of strings in one column, stored as a JSON array under a CHECK that it is one: NOT NULL DEFAULT '[]', so an absent list reads back as [] and a write of null is refused. String[]? is nullable with no default, which keeps \"no list\" apart from \"an empty list\". A non-text element is refused on write, and a filter reaches inside with has, hasEvery, hasSome and isEmpty.",
+    'tags String[]',
+    { seeAlso: ['minItems', 'maxItems', 'uniqueItems', 'length'] }
+  ),
+  t(
+    'Int',
+    'scalar',
+    'shape',
+    LIST,
+    'A whole number. A fraction is refused, and so is a magnitude past 9,007,199,254,740,991, which a JS number cannot carry: @big is the column for those. Int[] is a list of whole numbers, with the storage, default and null rules of String[].',
+    'quantity Int @default(1)',
+    { seeAlso: ['big', 'money', 'scale', 'String'] }
+  ),
+  t(
+    'Float',
+    'scalar',
+    'shape',
+    '? optional',
+    `A number that may carry a fraction, held as a double. Money is an Int with @money, since a double cannot hold most decimal amounts exactly. ${NO_LIST}`,
+    'rating Float?',
+    { seeAlso: ['money', 'scale', 'unit'] }
+  ),
+  t(
+    'Boolean',
+    'scalar',
+    'shape',
+    '? optional',
+    `True or false, stored as 1 or 0 and read back as a boolean. ${NO_LIST}`,
+    'active Boolean @default(true)',
+    { seeAlso: ['default'] }
+  ),
+  t(
+    'DateTime',
+    'scalar',
+    'shape',
+    '? optional',
+    `A moment, stored and read back as ISO 8601 text; a write may pass a Date. A calendar date or a wall clock with no moment behind it is a String carrying @date or @time. ${NO_LIST}`,
+    'publishedAt DateTime?',
+    { seeAlso: ['field:date', 'field:time', 'zoned', 'field:updatedAt'] }
+  ),
+  t(
+    'Json',
+    'scalar',
+    'shape',
+    '? optional',
+    'Any JSON value, parsed on read. @type(Name) holds it to a declared shape, and @type(Name[]) to a list of them. No list form on a model: a Json column already holds an array.',
+    'settings Json?',
+    { seeAlso: ['field:type', 'schema:type'] }
+  ),
+  t(
+    'Bytes',
+    'scalar',
+    'shape',
+    '? optional',
+    'Raw bytes held in the row itself, written and read as a Uint8Array. An upload is a File, which keeps the bytes in object storage and a reference in the row. No list form, and not legal inside a type, which is stored as JSON.',
+    'thumbnail Bytes?',
+    { seeAlso: ['File'] }
+  ),
+  t(
+    'File',
+    'scalar',
+    'shape',
+    LIST,
+    'An uploaded file: the bytes go to object storage through the FileStorage plugin and the column holds a reference to them. File[] is a list of references in one column. Not legal inside a type, which is stored as JSON.',
+    'photo File?',
+    { seeAlso: ['accept', 'keepVersions', 'digest', 'Bytes'] }
+  )
+]
+
 // ─── the table ────────────────────────────────────────────────────────────────
 
-export const CATALOG = [...TOP, ...FIELD, ...MODEL, ...TRANSITION]
+export const CATALOG = [...TOP, ...SCALAR, ...FIELD, ...MODEL, ...TRANSITION]
 
 export const TOP_LEVEL       = TOP
 export const FIELD_ATTRS     = FIELD
 export const MODEL_ATTRS     = MODEL
 export const TRANSITION_WORDS = TRANSITION
+export const SCALAR_WORDS     = SCALAR
 
 /** Every position a word is legal in, computed from POSITION_RULES. */
 export function positionsOf(row) {
   if (row.level === 'schema') return ['schema']
   if (row.level === 'transition') return ['transition']
+  if (row.level === 'scalar') return ['scalar']
   const all = row.level === 'field' ? FIELD_POSITIONS : MODEL_POSITIONS
   return all.filter(pos => {
     const rule = POSITION_RULES[pos]
@@ -1644,6 +1731,7 @@ const ORDINARY_POSITIONS = {
   model:  ['model', 'traitBlock'],
   schema: ['schema'],
   transition: ['transition'],
+  scalar: ['scalar'],
 }
 
 /**
@@ -1659,7 +1747,7 @@ export function hasOrdinaryPositions(row) {
 
 /** The word as it is typed, prefix included: `model`, `@guarded`, `@@gate`. */
 export function typed(row) {
-  return row.level === 'schema' ? row.word : row.level === 'model' ? `@@${row.word}` : `@${row.word}`
+  return row.level === 'schema' || row.level === 'scalar' ? row.word : row.level === 'model' ? `@@${row.word}` : `@${row.word}`
 }
 
 /**
@@ -1671,6 +1759,12 @@ export function lookup(word, level) {
   const w = String(word).replace(/^@@?/, '')
   const lvl = level ?? (String(word).startsWith('@@') ? 'model' : String(word).startsWith('@') ? 'field' : undefined)
   return CATALOG.find(r => r.word === w && (lvl ? r.level === lvl : true)) ?? null
+}
+
+/** The column type a person wrote, list and optional suffix included: `String[]?` is the String row. */
+export function scalarNamed(text) {
+  const word = String(text).replace(/(\[\])?\??$/, '')
+  return SCALAR.find(r => r.word === word) ?? null
 }
 
 /**
@@ -1766,6 +1860,16 @@ export const DOCS = {
   'schema:trait': 'traits.md',
   'schema:extend': 'traits.md',
   'schema:type': 'json-types.md',
+
+  // column types
+  'scalar:String': 'schema.md',
+  'scalar:Int': 'schema.md',
+  'scalar:Float': 'schema.md',
+  'scalar:Boolean': 'schema.md',
+  'scalar:DateTime': 'schema.md',
+  'scalar:Json': 'json-types.md',
+  'scalar:Bytes': 'schema.md',
+  'scalar:File': 'file-storage.md',
 
   // identity
   'field:id': 'schema.md',
@@ -1949,6 +2053,11 @@ export const TIERS = {
     'schema:model',
     'schema:enum',
     'schema:valueset',
+    // column types
+    'scalar:String',
+    'scalar:Int',
+    'scalar:Boolean',
+    'scalar:DateTime',
     // field attributes
     'field:id',
     'field:default',
@@ -1969,6 +2078,10 @@ export const TIERS = {
     'model:auth'
   ],
   common: [
+    // column types
+    'scalar:Float',
+    'scalar:Json',
+    'scalar:File',
     // declarations
     'schema:view',
     'schema:function',
@@ -2029,6 +2142,7 @@ export const TIERS = {
     'transition:stamps'
   ],
   situational: [
+    'scalar:Bytes',
     'field:deprecated',
     'field:redacted',
     'model:mirror',
@@ -2134,7 +2248,8 @@ export const AXES = {
   shape: [
     'schema:import', 'schema:database', 'schema:model', 'schema:view', 'schema:enum',
     'schema:valueset', 'schema:scope', 'schema:function', 'schema:trait', 'schema:extend',
-    'schema:type', 'field:id', 'field:unique', 'field:map', 'field:default', 'field:sequence', 'field:rank',
+    'schema:type', 'scalar:String', 'scalar:Int', 'scalar:Float', 'scalar:Boolean', 'scalar:DateTime',
+    'scalar:Json', 'scalar:Bytes', 'scalar:File', 'field:id', 'field:unique', 'field:map', 'field:default', 'field:sequence', 'field:rank',
     'field:relation', 'field:from', 'field:stale', 'field:edge', 'field:scoped', 'field:computed',
     'field:transient', 'field:derived', 'field:generated', 'field:check', 'field:big', 'field:collate',
     'field:scale', 'field:money', 'field:unit', 'field:point', 'field:vector', 'field:trim',

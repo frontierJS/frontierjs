@@ -481,14 +481,26 @@ start it, so it can never become a login. The app starts it from its own raw
 route, once a service has graded the caller against the row (`FJS-D2317`):
 
 ```ts fragment
-app.get('/integrations/{id}/connect', async (ctx) => {
+app.post('/integrations/{id}/connect', async (ctx) => {
   await app.service('integrations').get(ctx.route.id)   // as the caller: refuses one the row's gate refuses
   const { authorizeUrl } = await app.oauth.beginGrant(ctx, 'google-business', {
     grant: { model: 'Integration', id: ctx.route.id }, initiator: ctx.user.id, returnTo: '/settings/',
   })
-  return ctx.redirect(authorizeUrl)
+  return ctx.json({ authorizeUrl })
 })
 ```
+
+The page asks for it with a fetch and then navigates. A link to the route would
+carry no bearer token, so the caller would arrive as nobody:
+
+```ts fragment
+const res = await getClient().fetch(`/integrations/${id}/connect`, { method: 'POST' })
+const { authorizeUrl } = await res.json()
+window.location.assign(authorizeUrl)
+```
+
+`auth({ oauth })` itself still requires `cookieAuth: true`, for a grant provider
+as for a sign-in one.
 
 `beginGrant` gives the provider the plugin's own callback URI and sets the state
 cookie on that callback's path, wherever `apiPrefix` and `prefix` put it. The

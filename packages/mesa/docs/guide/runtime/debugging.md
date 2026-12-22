@@ -17,12 +17,15 @@ Two tools for seeing what reactive state is doing.
 
 ## `$.inspect`
 
-`$.inspect(...exprs)` logs the expressions' labels and values whenever any of
-them changes. Replace the logger with `.with`:
+`$.inspect(...exprs)` logs the expressions' labels and values at mount and
+whenever any of them changes. Replace the logger with `.with`:
 
 ```js
 $.inspect(count).with(console.trace)
 ```
+
+The function is called with `(label, values, previousValues)`, and
+`previousValues` is `null` at mount.
 
 It must be a top-level statement of `<script>`, and it is development-only: with
 the compiler's `debug: false` the call is removed entirely, so leaving one in

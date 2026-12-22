@@ -80,6 +80,7 @@ What a habit from another framework produces, and what this package wants.
 | `resources/orders.js`, two resources in one file | `resources/Order.mesa` exporting `orders`, one per file |
 | hand-written inputs plus a submit handler | `<Order />`, or `<Form resource={orders}>` |
 | a palette `search` calling each resource's `find` and merging the lists | `paletteSource(getClient(), { models, link })` — one ranked, gate-graded call over junction's `searchService` |
+| `getClient().service('garden').on('water', …)` alone on a public page | the same, plus `getClient().connect()` on mount — boot opens no socket for a signed-out visitor, and only a Resource opens it for you |
 | `localStorage.setItem('token', …)` after a `fetch('/login')` | `signIn(email, password)` and `session` from `@frontierjs/sierra/resource` |
 
 ---

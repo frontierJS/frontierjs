@@ -544,7 +544,8 @@ Everything above is loud. These are not.
   A write whose answer is ANOTHER model's row (`messages.promote()` answers the
   Task) declares `{ method: 'promote', answers: 'Task' }`: the announcement is
   checked, re-read and graded against Task, not the service's model (`FJS-D914`).
-  A write inside a declared read still happens, and a keyed retry runs it again.
+  A write through `$.db` inside a declared read is refused with a 500 naming the
+  method and the model (`FJS-1477`), so never declare `read: true` on a writer.
 
 - **A header a caller varies per call must be listed in
   `middleware.callHeaders`** in `junction.config.js` (`config.http.callHeaders`
@@ -610,6 +611,7 @@ service source for the shapes above, by id:
 | `queue-operator-verb` | a service pausing, resuming or draining a queue |
 | `transition-methods` | a `@@transitions` move and the method that makes it drifting apart |
 | `commitment-swept` | a job still making a move a `@@commitment` already makes |
+| `commitment-unadmitted` | a `@@commitment` on a model whose row policies refuse `createApp({ system })` |
 
 Run it after writing, not instead. Three more ways to ask:
 

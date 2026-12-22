@@ -66,6 +66,54 @@ describe('deploy:doctor as a program reads it', () => {
     expect(r.status).not.toBe(0)
   })
 
+  // FJS-4756: three lines said the file was missing, one of them sent a run
+  // already in the app's directory to the app's directory, and the closing line
+  // was colored whatever NO_COLOR said.
+  test('no config is said once, with the command that writes one, and no color codes', () => {
+    const r = doctor(noConfig)
+    const out = r.stdout + r.stderr
+    expect(out.match(/frontier\.config\.js/g)).toHaveLength(1)
+    expect(out.match(/fli make:deploy/g)).toHaveLength(1)
+    expect(out).toContain(noConfig)
+    expect(out).not.toContain("run this from the app's directory")
+    expect(out).not.toContain('\x1b[')
+    expect(r.status).not.toBe(0)
+  })
+
+  test('a config with no deploy block is said once', () => {
+    const app = mkdtempSync(join(tmpdir(), 'fli-doctor-blockless-'))
+    try {
+      writeFileSync(join(app, 'package.json'), '{"name":"t"}')
+      writeFileSync(join(app, 'frontier.config.js'), 'export default {}\n')
+      const r = doctor(app)
+      expect((r.stdout + r.stderr).match(/deploy block/g)).toHaveLength(1)
+      expect(r.status).not.toBe(0)
+    } finally {
+      rmSync(app, { recursive: true, force: true })
+    }
+  })
+
+  test('another deploy command in an app names the scaffold, and elsewhere the directory too', () => {
+    const app = mkdtempSync(join(tmpdir(), 'fli-doctor-status-'))
+    const status = () => {
+      const r = spawnSync(process.execPath, [resolve(ROOT, 'bin/fli.js'), 'deploy:status'], {
+        encoding: 'utf8', cwd: app, env: { ...process.env, NO_COLOR: '1' },
+      })
+      return r.stdout + r.stderr
+    }
+    try {
+      writeFileSync(join(app, 'package.json'), '{"name":"t"}')
+      expect(status()).toContain("run this from the app's directory")
+      mkdirSync(join(app, 'db'))
+      writeFileSync(join(app, 'db', 'schema.lite'), '')
+      const inApp = status()
+      expect(inApp).toContain('fli make:deploy --server <host> writes one')
+      expect(inApp).not.toContain("run this from the app's directory")
+    } finally {
+      rmSync(app, { recursive: true, force: true })
+    }
+  })
+
 })
 
 // FJS-2433: the image make:deploy writes ran as root. The runtime stage names a

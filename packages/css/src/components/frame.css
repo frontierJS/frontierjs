@@ -211,6 +211,17 @@
 }
 
 /*
+ * The muted ink for this ground. The fallback is `inherit` because
+ * var(--ink-mute) here would name itself, which is a cycle and leaves the
+ * token invalid for the whole Sidebar. A Sidebar carrying its own theme class
+ * is skipped: this layer beats `themes`, so the rule would replace that
+ * theme's --ink-mute with the page's.
+ */
+.sidebar:not([class^="theme-"], [class*=" theme-"]) {
+  --ink-mute: var(--sidebar-ink-mute, inherit);
+}
+
+/*
  * ── Rail — the Sidebar collapsed to its icons ────────────────────────
  *
  *   <nav class="sidebar rail" aria-label="Main">

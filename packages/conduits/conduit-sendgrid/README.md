@@ -16,12 +16,12 @@ real account was called; the shapes are theirs and the docs'.
 | target builder | `sendgridTarget({ ref?, address? })` — bearer, JSON |
 | payload | `toSendgridPayload(msg, { from, replyTo? }, { messageId?, sandbox? })` — refuses a `replyTo` without an address and an address without `@` before the send |
 | calls | `sendEmail(send, payload)` → `{ id }` from `X-Message-Id`; `authenticateDomain`, `validateDomain`, `getDomain`, `listDomains`, `removeDomain` |
-| adapter | `createSendgridMailer(send, { from, replyTo?, sandbox? })` — junction's `IMail` by structure; `tags.messageId` rides `custom_args` |
+| adapter | `createSendgridMailer(send, { from, replyTo?, sandbox? })` — junction's `IMail` by structure; `tags.messageId` rides `custom_args`; `SendResult.id` is `X-Message-Id` and `SendResult.messageId` the `Message-ID` header sent, stated or minted |
 | error mapping | `translate(error, status)` — table below |
 | verifier | `verifySendgridSignature({ rawBody, headers, publicKey, now })` — ECDSA P-256 over `timestamp + raw`, DER signature and SPKI key as base64 |
 | records | `dnsRecordsOf(domain)` — three `CNAME`s, every one `proxied: false` |
 | sink | `sink.ts` generates its own key pair; `publicKey` on the handle; `dnsAfter` validate calls before a domain reads valid |
-| drive | `bun run drive` — 14 rows, sink only |
+| drive | `bun run drive` — 16 rows, sink only |
 
 ## Errors
 

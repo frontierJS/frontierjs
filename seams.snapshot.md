@@ -4,8 +4,9 @@
 
 Generated. The `bridge-index` skill is the source of the list and of every owner
 claim; this file is the RESOLUTION — does the stated path exist, is the name in it,
-and how many other files declare the same name. Invariants 4 and 5 are what it
-serves, and `fli check`'s `seam-owner` is what fails on a stated path that is gone.
+and how many other files declare it again: the same name taking the same parameters.
+Invariants 4 and 5 are what it serves, and `fli check`'s `seam-owner` is what fails
+on a stated path that is gone.
 
 **`none` is an answer.** A seam nobody has assigned reads exactly like one that is
 owned, so the gap is written down rather than left to be rediscovered.
@@ -21,7 +22,7 @@ wire, a schema keyword, a header — has no declaration anywhere, so its owner i
 MINTED and the question asked of that file is whether it contains the string at all. That is a
 weaker claim, and it is the one a file can answer.
 
-**9 of those checks are marked weak** and the mark is the point: asking whether
+**7 of those checks are marked weak** and the mark is the point: asking whether
 junction contains the string `log` proves nothing, where `x-frontier-build` is nearly a proof. A row
 that claimed the strong check while holding the weak one would be worse than no row.
 
@@ -29,29 +30,16 @@ that claimed the strong check while holding the weak one would be worse than no 
 
 | Seam | Owner | Other declaring files |
 | --- | --- | --- |
-| `manifest()` | `packages/junction/src/plugins/manifest/index.ts` | 35 |
-| `resource.move(id, { after, before, into })` | `packages/sierra/src/resource/resource.js` | 22 |
-| `resource.save(data, { mode })` | `packages/sierra/src/resource/resource.js` | 20 |
-| `resource.options(field)` | `packages/sierra/src/resource/resource.js` | 14 |
-| `svc.describe()` | `packages/junction/src/core/service.ts` | 12 |
 | `IAuth.verifySession(token)` | `packages/junction/src/auth/types.ts` | 11 |
-| `mount(label, Component, {props, root})` | `packages/mesa/src/runtime.js` | 11 |
-| `app.principal()` | `packages/junction/src/core/app.ts` | 9 |
-| `announce()` | `packages/junction/src/transport/channels.ts` | 9 |
 | `$setAuth(user)` | `packages/litestone/src/core/client.js` | 8 |
-| `db.$checkWhere(accessor, where)` | `packages/litestone/src/core/client.js` | 7 |
-| `db.$checkOrderBy(accessor, orderBy)` | `packages/litestone/src/core/client.js` | 7 |
-| `app.conduit.mirror(claim)` | `packages/conduit/src/mirror.ts` | 7 |
-| `db.$protectedFields(accessor)` | `packages/litestone/src/core/client.js` | 6 |
+| `db.$checkWhere(accessor, where)` | `packages/litestone/src/core/introspect.js` | 7 |
+| `db.$checkOrderBy(accessor, orderBy)` | `packages/litestone/src/core/introspect.js` | 7 |
+| `db.$protectedFields(accessor)` | `packages/litestone/src/core/introspect.js` | 6 |
 | `$tapEvents(fn)` | `packages/litestone/src/core/client.js` | 5 |
-| `app.conduit.receive(receiver)` | `packages/conduit/src/conduit.ts` | 5 |
-| `island(anchor, Comp, props, block, meta)` | `packages/mesa/src/runtime.js` | 5 |
-| `signRequest()` | `packages/toolbelt/src/signature/signature.js` | 4 |
-| `ctx.enqueue(job, payload)` | `packages/junction/src/plugins/outbox/engine.ts` | 4 |
-| `db.$readAs(accessor, row, principal)` | `packages/litestone/src/core/client.js` | 3 |
-| `db.$primaryKey(accessor)` | `packages/litestone/src/core/client.js` | 3 |
-| `db.$mirrorKey(accessor)` | `packages/litestone/src/core/client.js` | 3 |
-| `db.$claimsFor(principal)` | `packages/litestone/src/core/client.js` | 3 |
+| `db.$readAs(accessor, row, principal)` | `packages/litestone/src/core/introspect.js` | 3 |
+| `db.$primaryKey(accessor)` | `packages/litestone/src/core/introspect.js` | 3 |
+| `db.$mirrorKey(accessor)` | `packages/litestone/src/core/introspect.js` | 3 |
+| `db.$claimsFor(principal)` | `packages/litestone/src/core/introspect.js` | 3 |
 
 ## Data → API
 
@@ -59,7 +47,7 @@ that claimed the strong check while holding the weak one would be worse than no 
 | --- | --- | --- | --- |
 | `$setAuth(user)` / `asSystem()` | `packages/litestone/src/core/client.js` | yes | 8 |
 | `$tapEvents(fn)` | `packages/litestone/src/core/client.js` | yes | 5 |
-| `withLitestoneDb(db)` | `packages/junction/src/core/litestone.ts` | yes | 1 |
+| `withLitestoneDb(db)` | `packages/junction/src/core/litestone.ts` | yes | — |
 | `gateAuth()` | `packages/junction/src/core/litestone.ts` | yes | — |
 | `validateInput(type)` | `packages/junction/src/core/litestone.ts` | yes | — |
 | `customMethodGrade(method, declared, levels)` | `packages/junction/src/core/litestone.ts` | yes | — |
@@ -70,16 +58,16 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `bearerClaim(...).mint(db, data)` / `.mintOnCreate()` / `.redeem(db)` | `packages/junction/src/core/bearer.ts` | yes | — |
 | `resolveTenancy(schema)` / `registry.tenantFor({host, headers, principal})` | `packages/litestone/src/core/tenancy.js` | yes | 1 |
 | `accessorCandidates()` | `packages/junction/src/core/litestone.ts` | yes | — |
-| `db.$checkWhere(accessor, where)` | `packages/litestone/src/core/client.js` | yes | 7 |
-| `db.$checkOrderBy(accessor, orderBy)` | `packages/litestone/src/core/client.js` | yes | 7 |
-| `nearest(word, candidates)` / `nearestAll` | `packages/toolbelt/src/typo/typo.js` | yes | 2 |
-| `db.$readAs(accessor, row, principal)` | `packages/litestone/src/core/client.js` | yes | 3 |
-| `db.$checkWrite(accessor, op, row, changes?)` | `packages/litestone/src/core/client.js` | yes | 2 |
-| `db.$levelOf(accessor?, principal?)` | `packages/litestone/src/core/client.js` | yes | 2 |
-| `db.$primaryKey(accessor)` | `packages/litestone/src/core/client.js` | yes | 3 |
-| `db.$mirrorKey(accessor)` | `packages/litestone/src/core/client.js` | yes | 3 |
-| `db.$claimsFor(principal)` | `packages/litestone/src/core/client.js` | yes | 3 |
-| `db.$protectedFields(accessor)` | `packages/litestone/src/core/client.js` | yes | 6 |
+| `db.$checkWhere(accessor, where)` | `packages/litestone/src/core/introspect.js` | yes | 7 |
+| `db.$checkOrderBy(accessor, orderBy)` | `packages/litestone/src/core/introspect.js` | yes | 7 |
+| `nearest(word, candidates)` / `nearestAll` | `packages/toolbelt/src/typo/typo.js` | yes | — |
+| `db.$readAs(accessor, row, principal)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
+| `db.$checkWrite(accessor, op, row, changes?)` | `packages/litestone/src/core/introspect.js` | yes | 2 |
+| `db.$levelOf(accessor?, principal?)` | `packages/litestone/src/core/introspect.js` | yes | 2 |
+| `db.$primaryKey(accessor)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
+| `db.$mirrorKey(accessor)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
+| `db.$claimsFor(principal)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
+| `db.$protectedFields(accessor)` | `packages/litestone/src/core/introspect.js` | yes | 6 |
 ## Schema → API/UI
 
 | Seam | Owner | Declared in | Other sites |
@@ -93,7 +81,7 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `controlFor(rule, {field, model})` / `formFieldList(fields, {only, except, model})` | `packages/sierra/src/resource/field-rules.js` | yes | 1 |
 | `labelFieldInfo(fields, fallback, declared)` | `packages/sierra/src/resource/field-rules.js` | yes | 1 |
 | `x-values` | `packages/litestone/src/jsonschema.js` | mentioned | — |
-| `resource.options(field)` | `packages/sierra/src/resource/resource.js` | yes | 14 |
+| `resource.options(field)` | `packages/sierra/src/resource/options.js` | yes | 2 |
 | `toFieldErrors(err)` | `packages/sierra/src/resource/field-rules.js` | yes | 1 |
 | `$context.form` | `packages/ui/components/forms/Form.mesa` | mentions `form` — weak | — |
 | `buildRelations()` / `buildGate()` / `canAtLevel()` | `packages/sierra/src/resource/field-rules.js` | yes | 1 |
@@ -110,19 +98,19 @@ that claimed the strong check while holding the weak one would be worse than no 
 
 | Seam | Owner | Declared in | Other sites |
 | --- | --- | --- | --- |
-| `app.conduit.receive(receiver)` / `Dialect` | `packages/conduit/src/conduit.ts` | yes | 5 |
-| `app.conduit.mirror(claim)` / `mirrored(accessor)` | `packages/conduit/src/mirror.ts` | yes | 7 |
-| `signRequest()` / `verifyRequest()` | `packages/toolbelt/src/signature/signature.js` | yes | 4 |
-| `requestMeta().traceparent` / `.tracestate` | `packages/junction/src/core/context.ts` | yes | 1 |
+| `app.conduit.receive(receiver)` / `Dialect` | `packages/conduit/src/conduit.ts` | yes | 1 |
+| `app.conduit.mirror(claim)` / `mirrored(accessor)` | `packages/conduit/src/mirror.ts` | yes | 1 |
+| `signRequest()` / `verifyRequest()` | `packages/toolbelt/src/signature/signature.js` | yes | 1 |
+| `requestMeta().traceparent` / `.tracestate` | `packages/junction/src/core/context.ts` | yes | — |
 | `ctx.raw.rawBody` | `packages/junction/src/transport/http.ts` | mentioned | — |
 ## API internals
 
 | Seam | Owner | Declared in | Other sites |
 | --- | --- | --- | --- |
-| `$` / `enterCall(ctx, fn)` / `currentCall()` | `packages/junction/src/core/context.ts` | mentions `$` — weak | — |
-| `$.config` / `app.configFor(tenant)` | `packages/junction/src/core/config-scope.ts` | mentions `config` — weak | — |
+| `$` / `enterCall(ctx, fn)` / `currentCall()` | `packages/junction/src/core/context.ts` | yes | — |
+| `$.config` / `app.configFor(tenant)` | `packages/junction/src/core/config-scope.ts` | yes | 1 |
 | `$.log` | `packages/junction/src/core/context.ts` | mentions `log` — weak | — |
-| `bridge.toContext()` / `toResponse()` | `packages/junction/src/transport/bridge.ts` | yes | 2 |
+| `bridge.toContext()` / `toResponse()` | `packages/junction/src/transport/bridge.ts` | yes | — |
 | `toFrameworkError()` | `packages/junction/src/core/errors.ts` | yes | — |
 | `wrapResult(raw, service, method)` / `unwrapResult()` / `isServiceResult()` | `packages/junction/src/core/envelope.ts` | yes | — |
 | `enterRequest(src, fn)` / `reenterAs(user, fn)` | `packages/junction/src/core/context.ts` | yes | — |
@@ -130,40 +118,40 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `collectCustomMethods(def, name, methods?)` | `packages/junction/src/core/service.ts` | yes | — |
 | `CALL_OPTIONS_AT` | `packages/junction/src/core/app.ts` | mentioned | — |
 | `svc.pipelines(appHooks)` | `packages/junction/src/core/service.ts` | yes | — |
-| `svc.describe()` | `packages/junction/src/core/service.ts` | yes | 12 |
+| `svc.describe()` | `packages/junction/src/core/service.ts` | yes | — |
 | `isBuiltService(v)` / `Symbol.for('junction.service')` | `packages/junction/src/core/service.ts` | yes | — |
-| `normalizePrefix()` | `packages/junction/src/core/app.ts` | yes | 1 |
-| `ctx.enqueue(job, payload)` / `deliverOutbox(app)` | `packages/junction/src/plugins/outbox/engine.ts` | yes | 4 |
+| `normalizePrefix()` | `packages/junction/src/core/app.ts` | yes | — |
+| `ctx.enqueue(job, payload)` / `deliverOutbox(app)` | `packages/junction/src/plugins/outbox/engine.ts` | yes | 2 |
 | `claimIdempotency(ctx, key, config)` | `packages/junction/src/core/idempotency.ts` | yes | — |
 | `runStartPhases(bindHost)` | `packages/junction/src/core/app.ts` | yes | — |
 | `IAuth.verifySession(token)` | `packages/junction/src/auth/types.ts` | yes | 11 |
 | `app.withDb(fn)` / `app.onTenantClient(observer)` | `packages/junction/src/core/app.ts` | yes | 1 |
-| `app.principal()` / `app.runAs(userId, fn)` | `packages/junction/src/core/app.ts` | yes | 9 |
+| `app.principal()` / `app.runAs(userId, fn)` | `packages/junction/src/core/app.ts` | yes | 1 |
 | `createLitestoneAuth(db, { sessionFields })` | `packages/auth/auth.ts` | yes | — |
-| `manifest()` | `packages/junction/src/plugins/manifest/index.ts` | yes | 35 |
+| `manifest()` | `packages/junction/src/plugins/manifest/index.ts` | yes | — |
 | `app.registerMetricsSource(name, fn)` / `app.registerReadiness(name, fn)` | `packages/junction/src/core/app.ts` | yes | — |
 | `app.registerDevService(name, { url, note })` | `packages/junction/src/core/app.ts` | yes | — |
-| `devtools({ port, auth })` | `packages/junction/src/plugins/devtools/index.ts` | yes | 2 |
+| `devtools({ port, auth })` | `packages/junction/src/plugins/devtools/index.ts` | yes | — |
 ## API → UI
 
 | Seam | Owner | Declared in | Other sites |
 | --- | --- | --- | --- |
 | `client.setCallHeader(name, value)` | `packages/junction/src/client/index.ts` | yes | — |
 | `x-frontier-build` | `packages/junction/src/core/build-id.ts` | mentioned | — |
-| `wsSend()` / `flushSendQueue()` | `packages/junction/src/transport/send-queue.ts` | yes | 2 |
-| `announce()` | `packages/junction/src/transport/channels.ts` | yes | 9 |
+| `wsSend()` / `flushSendQueue()` | `packages/junction/src/transport/send-queue.ts` | yes | — |
+| `announce()` | `packages/junction/src/transport/channels.ts` | yes | 1 |
 | `createJunctionClient()` / `client.resource(name)` | `packages/junction/src/client/index.ts` | yes | — |
 | `connectApp()` / `createResource(name, { app })` | `packages/sierra/src/resource/index.js` | yes | 1 |
-| `resource.save(data, { mode })` | `packages/sierra/src/resource/resource.js` | yes | 20 |
-| `resource.move(id, { after, before, into })` | `packages/sierra/src/resource/resource.js` | yes | 22 |
+| `resource.save(data, { mode })` | `packages/sierra/src/resource/resource.js` | yes | 1 |
+| `resource.move(id, { after, before, into })` | `packages/sierra/src/resource/resource.js` | yes | 1 |
 | `client.auth.*` | `packages/junction/src/client/index.ts` | mentions `auth` — weak | — |
 | `signIn` | `packages/junction/src/client/index.ts` | mentioned | — |
 | `client.auth.providers()` | `packages/junction/src/client/index.ts` | yes | 1 |
 | `tokenStorage` | `packages/junction/src/client/index.ts` | mentioned | — |
 | `client.entries` / `resource.record(id)` | `packages/junction/src/client/entries.ts` | mentioned | — |
-| `matchesQuery(fields, record, query)` | `packages/toolbelt/src/match/match.js` | yes | 2 |
+| `matchesQuery(fields, record, query)` | `packages/toolbelt/src/match/match.js` | yes | 1 |
 | `$after` / `endCursor` / `tethered().more()` | `packages/toolbelt/src/directives/directives.js` | mentioned | — |
-| `comparatorFor(orderBy)` | `packages/toolbelt/src/query/query.js` | yes | 2 |
+| `comparatorFor(orderBy)` | `packages/toolbelt/src/query/query.js` | yes | 1 |
 ## UI
 
 | Seam | Owner | Declared in | Other sites |
@@ -171,9 +159,9 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `*.mount.js` | `packages/sierra/src/scanner/walk.js` | mentions `mount` — weak | — |
 | `page.query` / `page.directives` | `packages/sierra/src/router/index.js` | mentions `query` — weak | — |
 | `watchProxy()` / `createSignal()` / `createRoot(fn)` | `packages/mesa/src/runtime.js` | yes | 1 |
-| `mount(label, Component, {props, root})` | `packages/mesa/src/runtime.js` | yes | 11 |
+| `mount(label, Component, {props, root})` | `packages/mesa/src/runtime.js` | yes | 1 |
 | `renderComponent(src, opts)` | `packages/mesa/src/render-component.js` | yes | 1 |
 | `appSrcDir(root)` / `appAliasPlugin()` | `packages/sierra/src/build/app-alias-plugin.js` | yes | 1 |
-| `swapInstances(entries, newFn, newSetMark, label)` | `packages/mesa/mesa-vite/swap.js` | yes | 2 |
-| `island(anchor, Comp, props, block, meta)` | `packages/mesa/src/runtime.js` | yes | 5 |
+| `swapInstances(entries, newFn, newSetMark, label)` | `packages/mesa/mesa-vite/swap.js` | yes | 1 |
+| `island(anchor, Comp, props, block, meta)` | `packages/mesa/src/runtime.js` | yes | 1 |
 | `deploySite({ root, config, preview, alias, dry })` | `packages/sierra/src/site/cloudflare.js` | yes | 1 |

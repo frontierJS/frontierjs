@@ -581,3 +581,43 @@ test('the scaffolded account page proves the current password and sets the new o
     expect(reauth).toBeLessThan(page.indexOf('auth().changePassword(next)'))
   }
 })
+
+// FJS-4836 — Sierra installs its navigation guard only when auth.publicRoutes is
+// set, so an --auth scaffold without it let a signed-out visitor reach /account/
+// and every generated screen. Each public route is matched to a page on disk: a
+// misspelt one guards the page it was meant to open.
+test('an --auth scaffold guards every route but the front page and the sign-in pages', async () => {
+  const app = scaffold('guarded', '--full')
+  const { auth } = (await import(join(app, 'web/config/sierra.config.js'))).default.junction
+  expect(auth).toEqual({
+    publicRoutes: ['/', '/login/', '/register/', '/reset/', '/verify-email/'],
+    redirectTo: '/login/',
+    returnPath: true,
+  })
+  for (const route of auth.publicRoutes)
+    expect(existsSync(join(app, 'web/src/routes', route, 'index.mesa'))).toBe(true)
+
+  // With no sign-in page to send anybody to, a guard would close the app.
+  const open = scaffold('unguarded', '--full', '--no-auth')
+  expect((await import(join(open, 'web/config/sierra.config.js'))).default.junction.auth).toBeUndefined()
+}, 60_000)
+
+// FJS-4835 — every app is written with a `#shared/*` import and make:deploy only
+// runs once, so an image that waited for the first import left shared/ out for
+// good. The directory is committed because docker refuses a COPY of a missing one.
+test('a scaffolded image carries shared/ before anything imports it', async () => {
+  const { carriesShared } = await import('../core/deploy-image.js')
+  const app  = scaffold('ships-shared', '--full')
+  const read = (file) => readFileSync(join(app, file), 'utf8')
+  expect(carriesShared(read('deploy/Dockerfile'), read('.dockerignore'))).toBe(true)
+  expect(existsSync(join(app, 'shared/.gitkeep'))).toBe(true)
+
+  // An app that declares no such import is not handed a directory for it.
+  const plain = mkdtempSync(join(tmpdir(), 'fjs-deploy-plain-'))
+  roots.push(plain)
+  writeFileSync(join(plain, 'package.json'), '{"name":"t","scripts":{}}')
+  const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/fli.js'), 'make:deploy'], { cwd: plain, encoding: 'utf8' })
+  expect(r.status).toBe(0)
+  expect(readFileSync(join(plain, 'deploy/Dockerfile'), 'utf8')).not.toContain('COPY shared')
+  expect(existsSync(join(plain, 'shared'))).toBe(false)
+}, 60_000)

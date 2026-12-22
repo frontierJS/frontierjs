@@ -83,24 +83,45 @@ export function ensureEventsTable(/** @type {any} */ db) {
 /**
  * The writer. Prepared once per client and called on every announced write, so
  * it takes the statement rather than the database.
+ *
+ * It also sweeps, and it is the only thing that does. A row exists only because
+ * a recorder wrote it, while a reader exists only where some process taps — a
+ * sweep on that side leaves an untapped database growing for ever (`FJS-4814`).
  */
 export function makeEventRecorder(/** @type {any} */ db, /** @type {any} */ writer, /** @type {any} */ now) {
   const stmt = db.prepare(
     `INSERT INTO ${EVENTS} (writer, event, model, scope, count, recordId, detail, at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+  const expire = db.prepare(`DELETE FROM ${EVENTS} WHERE at < ?`)
+
+  // On the clock the rows are stamped with, not the wall: under an injected one
+  // the two disagree about when half a window has passed. The first write always
+  // sweeps, so a process too short-lived to reach a second sweep still does one.
+  let lastSweep = -Infinity
+  function sweep(/** @type {number} */ t) {
+    if (t - lastSweep <= DEFAULT_RETENTION_MS / 2) return
+    lastSweep = t
+    try {
+      expire.run(new Date(t - DEFAULT_RETENTION_MS).toISOString())
+    } catch (/** @type {any} */ err) {
+      console.warn(`[litestone] could not sweep cross-process announcements: ${err?.message ?? err}`)
+    }
+  }
 
   return function record(/** @type {any} */ { event, model, scope, count, recordId, detail }) {
+    const at = now()
     try {
       stmt.run(writer, event, model, scope ?? 'row', count ?? 1,
         recordId == null ? null : String(recordId),
         detail ? JSON.stringify(detail) : null,
-        now().toISOString())
+        at.toISOString())
     } catch (/** @type {any} */ err) {
       // An Observer may not fail the write that announced it (`FJS-D06`), and
       // this runs after that write has committed — throwing here would report a
       // write that succeeded as having failed.
       console.warn(`[litestone] could not record a cross-process announcement: ${err?.message ?? err}`)
     }
+    sweep(at.getTime())
   }
 }
 
@@ -116,8 +137,6 @@ export function makeEventRecorder(/** @type {any} */ db, /** @type {any} */ writ
 export function createEventWatcher(/** @type {any} */ {
   db, file, writer, onEvent, onGap,
   pollMs = DEFAULT_POLL_MS,
-  retentionMs = DEFAULT_RETENTION_MS,
-  now = () => new Date(),
   onError = (/** @type {any} */ err) => console.warn(`[litestone] cross-process watcher: ${err?.message ?? err}`),
 }) {
   // Start at the end: an app that has just opened has not missed anything, and
@@ -140,9 +159,6 @@ export function createEventWatcher(/** @type {any} */ {
     `SELECT * FROM ${EVENTS} WHERE id > ? ORDER BY id ASC LIMIT 500`)
   const lowest  = db.prepare(`SELECT COALESCE(MIN(id), 0) AS id FROM ${EVENTS}`)
   const highest = db.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM ${EVENTS}`)
-  const sweep   = db.prepare(`DELETE FROM ${EVENTS} WHERE at < ?`)
-
-  let lastSweep = 0
 
   function drain() {
     if (stopped || draining) return
@@ -171,12 +187,6 @@ export function createEventWatcher(/** @type {any} */ {
           try { onEvent(decode(row)) } catch (err) { onError(err) }
         }
         if (rows.length < 500) break
-      }
-
-      const t = Date.now()
-      if (t - lastSweep > retentionMs / 2) {
-        lastSweep = t
-        try { sweep.run(new Date(now().getTime() - retentionMs).toISOString()) } catch (err) { onError(err) }
       }
     } catch (err) {
       onError(err)

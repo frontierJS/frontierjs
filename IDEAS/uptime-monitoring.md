@@ -190,6 +190,9 @@ before Kuma is turned off.
      because `fetch` follows or refuses.
    - [ ] 1.2 `Monitor.mesa` with its default form, `routes/monitors/index.mesa`
      (counts, list with the heartbeat bar, recent events) and the edit screen.
+     A monitor notice opens its App's page until then, and a reminder about a
+     monitor has no link (`FJS-4761`): move `monitorPath` in
+     `api/src/notifications/_shared.ts` and both `SUBJECT_PATH` maps here.
 2. **History.** `MonitorHour`, uptime %, the detail chart, the widget, the App
    link and deploy muting.
 3. **Kuma import**, then cert expiry.

@@ -333,3 +333,35 @@ describe('ensureEventsTable', () => {
     db.close()
   })
 })
+
+// One process and nobody tapping, which is the whole condition: a sweep owned by
+// the reader never runs here, and the table keeps a row per write for ever.
+describe('retention', () => {
+  test('a database no process taps is swept by its own writes (FJS-4814)', async () => {
+    const file   = join(dir, 'untapped.db')
+    const schema = schemaFor(file, 'crossProcess')
+    const start  = Date.UTC(2026, 0, 1)
+    const minute = 60_000
+    let clock    = start
+    const db     = await createClient({ schema, now: () => new Date(clock) })
+    autoMigrate(db, parse(schema))
+
+    // Three hours, a write a minute, against ten minutes of retention.
+    for (let i = 0; i < 180; i++) {
+      clock = start + i * minute
+      await db.asSystem().post.create({ data: { title: `t${i}` } })
+    }
+    db.$close()
+
+    const raw  = new Database(file)
+    const rows = raw.prepare(`SELECT id, at FROM "_litestone_events" ORDER BY id`).all() as { id: number; at: string }[]
+    raw.close()
+
+    // Swept to the window plus the half of one the throttle allows, and never
+    // into it: a subscriber briefly behind still finds every row it is owed.
+    expect(rows.length).toBeLessThanOrEqual(17)
+    expect(rows.length).toBeGreaterThanOrEqual(11)
+    expect(rows.at(-1)!.id).toBe(180)
+    expect(rows.at(-1)!.id - rows[0].id).toBe(rows.length - 1)
+  })
+})

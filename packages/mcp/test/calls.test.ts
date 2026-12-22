@@ -43,7 +43,10 @@ beforeAll(async () => {
   app.services.register(createService({
     name: 'orders', model: 'Order',
     refund: async () => ($.db as unknown as Orders).order.transition(Number($.id), 'refund'),
-    methods: ['find', 'get', 'create', 'patch', 'refund'],
+    // One answer that happens to hold a `data` array, and a bare array.
+    digest: async () => ({ data: [1, 2, 3], unit: 'orders' }),
+    references: async () => ['ORD-1', 'ORD-2'],
+    methods: ['find', 'get', 'create', 'patch', 'refund', { method: 'digest', read: true }, { method: 'references', read: true }],
   }))
   app.configure(mcp({ name: 'shop' }))
   await app.start()
@@ -109,9 +112,35 @@ describe('GET /mcp/calls — what each agent did, for an operator', () => {
     expect(JSON.stringify(body)).not.toContain('ORD-1-SECRET')
   })
 
+  test('a count is of a list answered, never of a `data` array one answer carries', async () => {
+    await callTool('orders_digest', {}, 'staff')
+    await callTool('orders_references', {}, 'staff')
+    const [references, digest] = (await calls('staff')).body.calls
+    expect(references).toMatchObject({ tool: 'orders_references', outcome: 'done', count: 2 })
+    expect(digest).toMatchObject({ tool: 'orders_digest', outcome: 'done' })
+    expect(digest).not.toHaveProperty('count')
+  })
+
   test('a user and a stranger are refused the trail; staff are answered it', async () => {
     expect((await calls('staff')).status).toBe(200)
     expect((await calls('shopper')).status).toBe(403)
     expect((await calls()).status).toBe(403)
+  })
+
+  test('a call the trail could not hold is still answered, and app.logger says so', async () => {
+    const { withDb } = app
+    const { warn }   = app.logger
+    const warned: string[] = []
+    app.logger.warn = m => { warned.push(m) }
+    app.withDb = ((fn: (db: unknown) => unknown) => withDb.call(app, ((db: object) => fn(new Proxy(db, {
+      get: (t, k) => k === '$audit' ? async () => { throw new Error('disk full') } : Reflect.get(t, k),
+    }))) as never)) as never
+    try {
+      expect(await callTool('orders_references', {}, 'staff')).toContain('ORD-2')
+    } finally {
+      app.withDb = withDb
+      app.logger.warn = warn
+    }
+    expect(warned).toEqual(['mcp: could not record orders_references in the audit trail: disk full'])
   })
 })

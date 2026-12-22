@@ -17,13 +17,16 @@
 import { createLogger } from 'vite'
 import { DEV_ENV, formatDevLine } from '@frontierjs/toolbelt/devline'
 
+// The process's, not the plugin's: a restart builds a new plugin and prints no
+// URLs, so a flag of its own would hold INFO back for the rest of the run.
+let ready = false
+
 /**
  * @param {{ devFacts?: string[] }} sierraContext
  * @returns {import('vite').Plugin | null}
  */
 export function devlinePlugin(sierraContext) {
   if (!process.env[DEV_ENV]) return null
-  let ready = false
 
   return {
     name:  'sierra:devline',

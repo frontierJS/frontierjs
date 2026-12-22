@@ -34,7 +34,7 @@ title: Notifications
     list.reload()
   }
 
-  const SUBJECT_PATH = { Server: 'servers', App: 'apps', Deployment: 'deployments', Monitor: 'monitors' }
+  const SUBJECT_PATH = { Server: 'servers', App: 'apps', Deployment: 'deployments' }
   const subjectHref = (r) => SUBJECT_PATH[r.subjectType] && r.subjectId ? `/${SUBJECT_PATH[r.subjectType]}/${r.subjectId}/` : null
 </script>
 

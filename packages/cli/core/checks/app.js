@@ -922,7 +922,10 @@ const SERVER_RE = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"`]@frontierjs\/(?:junction|
  */
 function sharedFindings(root, inside) {
   const dir   = join(root, 'shared')
+  // A test beside the code it tests is in no bundle and nothing imports it, so
+  // neither the purity rule nor the two-surface rule is about it.
   const files = sources(root, SCRIPT_EXT, 'shared')
+    .filter(f => !/(^|[\\/])tests?[\\/]|\.(test|spec)\.[cm]?[jt]s$/.test(relative(dir, f)))
   if (!files.length) return []
 
   const findings = []

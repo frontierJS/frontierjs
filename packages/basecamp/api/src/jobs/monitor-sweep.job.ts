@@ -259,7 +259,7 @@ async function watchCertificate(app: App, db: any, monitor: any, expiresAt: numb
   const w = certWarning(expiresAt, prior, at)
   if (w.warn !== null)
     await notifyPeople(app, 'MonitorCertExpiring', await workspaceMembers(app, monitor.workspaceId), {
-      monitorId: monitor.id, monitorName: monitor.name, daysLeft: w.daysLeft, expiresAt: new Date(expiresAt).toISOString(),
+      monitorId: monitor.id, monitorName: monitor.name, appId: monitor.appId, daysLeft: w.daysLeft, expiresAt: new Date(expiresAt).toISOString(),
     }, monitor.workspaceId)
   if (w.warnedDays !== prior.warnedDays || prior.expiresAt !== expiresAt)
     await db.monitor.update({ where: { id: monitor.id }, data: {

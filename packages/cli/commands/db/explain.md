@@ -5,6 +5,7 @@ alias: explain
 examples:
   - fli explain
   - fli explain @guarded
+  - fli explain 'String[]'
   - fli explain --visibility
   - fli explain @@gate --json
 args:
@@ -69,6 +70,7 @@ Three yes/no answers, one word out.
 ```
 fli explain                  every word, grouped
 fli explain @guarded         one word
+fli explain 'String[]'       a column type, as the column writes it
 fli explain --visibility     the five that get confused, as a table
 fli explain --json           the whole table, for a machine
 ```

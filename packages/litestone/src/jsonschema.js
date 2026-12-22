@@ -229,9 +229,9 @@ export function generateJsonSchema(schema, options = {}) {
     for (const f of t.fields) {
       // Reuse fieldToJsonSchema so validators/transforms/nested @type work
       // identically inside types as on columns.
-      const fs = applyPresentation(
-        fieldToJsonSchema(f, schema, enumDefs, inlineEnums, audience, typeDefs), f)
-      props[f.name] = fs
+      const fs = fieldToJsonSchema(f, schema, enumDefs, inlineEnums, audience, typeDefs)
+      if (f.comments?.length) fs.description = f.comments.join(' ')
+      props[f.name] = applyPresentation(fs, f)
       // A member with a literal @default is filled when the document omits
       // it, so a caller validating against this schema must not be told the key
       // is required.
@@ -241,6 +241,7 @@ export function generateJsonSchema(schema, options = {}) {
       type:                 'object',
       title:                t.name,
       'x-litestone-kind':   'type',   // a payload shape — no table, no rows, no gate
+      ...(t.comments?.length ? { description: t.comments.join(' ') } : {}),
       properties:           props,
       additionalProperties: false,    // reflects strict-by-default at the type
     }

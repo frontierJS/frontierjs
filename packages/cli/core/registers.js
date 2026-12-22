@@ -589,6 +589,7 @@ function readDecisions({ root, dir, ids }) {
     open.record.refs  = refsIn(body, ids)
     open.record.files = linkedFiles(body)
     open.record.livesIn = livesIn(body)
+    open.record.enforcedBy = enforcedBy(body)
     Object.assign(open.record, declaredStatus(bodyLines, ids))
     out.push(open.record)
     open = null
@@ -866,17 +867,114 @@ export function linkedFiles(text = '') {
  * reading prose for a path is the checker for arbitrary prose this is not.
  */
 function livesIn(body = '') {
-  const lines = body.split('\n')
-  const out   = []
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/\*Lives in:?\*:?/i)
-    if (!m) continue
-    const para = [lines[i].slice(m.index + m[0].length)]
-    for (let j = i + 1; j < lines.length && lines[j].trim(); j++) para.push(lines[j])
-    for (const [, token, group] of para.join(' ').matchAll(/`([^`]+)`(?:\s*\(([^)]*)\))?/g)) {
+  const out = []
+  for (const para of labelled(body, 'Lives in')) {
+    for (const [, token, group] of para.matchAll(/`([^`]+)`(?:\s*\(([^)]*)\))?/g)) {
       const symbols = [...(group ?? '').matchAll(/`([^`]+)`/g)].map(s => s[1])
       out.push({ token, symbols })
     }
+  }
+  return out
+}
+
+/**
+ * What a ruling's `*Enforced by:*` paragraph claims fails when it is broken —
+ * `{ kind, at, title, covers }`, the entries `resolveEnforcer` resolves:
+ *
+ *     *Enforced by:* `packages/x/test/y.test.js` § the test's title (covers: the
+ *     refusal) · `check-rule-id` (covers: …) · phase `hygiene` (covers: …)
+ *
+ * A path is a `test` and a bare kebab id a `rule`; `phase` and `drive` are said
+ * in words, since their names look like either. `covers:` is spelled out because
+ * a test's title may itself end in a parenthesis.
+ *
+ * `null` is a ruling with no line, `[]` is one that says `none`. A claim this
+ * cannot read is an entry with a null `kind` and its text in `at`: dropped, it
+ * would read as `none`.
+ */
+function enforcedBy(body = '') {
+  const paras = labelled(body, 'Enforced by')
+  return paras.length ? paras.flatMap(p => enforcerEntries(p).flatMap(enforcer)) : null
+}
+
+const ENFORCER_HEAD = /^(?:(test|rule|phase|drive)\s+)?`([^`]+)`/
+
+/** Split at a `·` that an entry follows, outside code spans and parentheses. */
+function enforcerEntries(para) {
+  const out = []
+  let from = 0, depth = 0, code = false
+  for (let i = 0; i < para.length; i++) {
+    const c = para[i]
+    if (c === '`') code = !code
+    if (code) continue
+    if (c === '(') depth++
+    if (c === ')') depth = Math.max(0, depth - 1)
+    if (c !== '·' || depth || !ENFORCER_HEAD.test(para.slice(i + 1).trimStart())) continue
+    out.push(para.slice(from, i))
+    from = i + 1
+  }
+  return [...out, para.slice(from)].map(e => e.trim())
+}
+
+function enforcer(text) {
+  if (/^`?none\b/i.test(text)) return []
+
+  const unread = at => ({ kind: null, at, title: null, covers: null })
+  const [head, word, at] = text.match(ENFORCER_HEAD) ?? []
+  const kind = word ?? enforcerKind(at)
+  if (!kind) return [unread(text)]
+
+  const rest  = text.slice(head.length)
+  const open  = rest.search(/\(covers:/i)
+  const close = open < 0 ? -1 : closingParen(rest, open)
+  const said  = close < 0 ? rest : rest.slice(0, open)
+  const entry = {
+    kind, at,
+    title:  said.match(/^\s*§\s*(.+?)[\s.]*$/)?.[1].replace(/^\*(.+)\*$/, '$1') ?? null,
+    covers: close < 0 ? null : rest.slice(open, close).replace(/^\(covers:/i, '').trim() || null,
+  }
+
+  if (close < 0) return [entry]
+
+  // A sentence may follow the entry. Anything else, there or before `covers:`,
+  // is a second claim behind a separator that is not one.
+  const between = entry.title === null ? said.trim() : ''
+  const after   = rest.slice(close + 1).trim()
+  const isSentence = after.startsWith('.') && !/\(covers:/i.test(after)
+  const strays  = [between, isSentence ? '' : after].filter(Boolean)
+  return [entry, ...strays.map(unread)]
+}
+
+function enforcerKind(at = '') {
+  if (/\s/.test(at)) return null
+  if (at.includes('/') || /\.\w+$/.test(at)) return 'test'
+  return /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(at) ? 'rule' : null
+}
+
+function closingParen(text, open) {
+  let depth = 0
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++
+    if (text[i] === ')' && --depth === 0) return i
+  }
+  return -1
+}
+
+/**
+ * The text after each `*Label:*` in a ruling, to the end of its paragraph or the
+ * next label, whichever is first. A label in a code span is a ruling ABOUT the
+ * label.
+ */
+function labelled(body, label) {
+  const lines = body.split('\n')
+  const lead  = new RegExp(`(?<!\`)\\*${label}:?\\*:?`, 'i')
+  const out   = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(lead)
+    if (!m) continue
+    const para = [lines[i].slice(m.index + m[0].length)]
+    for (let j = i + 1; j < lines.length && lines[j].trim(); j++) para.push(lines[j])
+    out.push(para.join(' ').split(/(?<!`)\*[A-Z][\w ]*:\*/)[0].trim())
   }
   return out
 }

@@ -551,13 +551,13 @@
 
 <style>
   .editor { padding: var(--space-md); }
-  .panes { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: var(--space-md); align-items: start; }
+  .panes { --side-pane: 22rem; display: grid; grid-template-columns: minmax(0, 1fr) var(--side-pane); gap: var(--space-md); align-items: start; }
   .frame { position: relative; display: inline-block; cursor: crosshair; }
   .overlay { position: absolute; inset: 0; pointer-events: none; }
   .pick { pointer-events: auto; }
   .mark { width: 1ch; height: 1lh; pointer-events: none; background: color-mix(in srgb, var(--tone-ink) 40%, transparent); }
-  .art { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.2; white-space: pre; overflow-x: auto; width: 100%; }
-  .piece pre { margin: 0; font-size: 11px; line-height: 1.1; }
-  .palette input[type="color"] { inline-size: 2rem; block-size: 1.5rem; padding: 0; border: 0; }
-  aside { max-height: calc(100vh - 6rem); overflow-y: auto; }
+  .art { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: var(--text-xs); line-height: 1.2; white-space: pre; overflow-x: auto; width: 100%; }
+  .piece pre { margin: 0; font-size: var(--text-2xs); line-height: 1.1; }
+  .palette input[type="color"] { --swatch: 2rem; --swatch-height: 1.5rem; inline-size: var(--swatch); block-size: var(--swatch-height); padding: 0; border: 0; }
+  aside { --above: 6rem; max-height: calc(100vh - var(--above)); overflow-y: auto; }
 </style>

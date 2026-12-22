@@ -2533,8 +2533,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
         `asOf must be a plain date (YYYY-MM-DD) on ${modelName} — its window is over days, not instants. Got '${value}'` }])
       return value
     }
-    if (Number.isNaN(Date.parse(value))) throw new ValidationError([{ path: ['asOf'], message:
-      `asOf must be an instant on ${modelName} — an ISO date-time. Got '${value}'` }])
+    if (Number.isNaN(Date.parse(value))) throw new ValidationError([{ path: ['asOf'], message: effective
+      ? `asOf must be an instant on ${modelName} — an ISO date-time. Got '${value}'`
+      : `asOf must be a plain date (YYYY-MM-DD) or an instant on ${modelName}. Got '${value}'` }])
     return value
   }
 
@@ -2543,7 +2544,12 @@ function makeTable(readDb, writeDb, shape, ctx) {
   // this model cannot honor through without a word.
   function applyEffFilter(where, args) {
     const mode = effMode(args)
-    if (!effective) return where
+    if (!effective) {
+      // Every row counts at any moment, but only at a moment: `asOf: 'garbage'`
+      // answered with the full page reads as an answer to a question nobody asked.
+      if (args?.asOf != null) effAsOf(args)
+      return where
+    }
     // A stated `asOf` is one day for every row; unstated, a zoned day is the row's own.
     const zoned = args?.asOf == null ? shape.zonedWindow : null
     const at    = nowISO(ctx.now)
@@ -8166,7 +8172,6 @@ export async function createClient({
         db:     conn.rawWriteDb,
         file:   conn.absPath,
         writer: cp.writer,
-        now:    nowDate,
         // Serialized, in arrival order. Each delivery re-reads its row, so
         // firing them off in parallel lets a later event's read finish first
         // and a subscriber sees a create after the remove that undid it —

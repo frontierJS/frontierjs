@@ -143,6 +143,20 @@ export function resolveEnforcer(root, e, { rules = [], runnableIds = null } = {}
   return false
 }
 
+/**
+ * Whether a test file's source holds a case by this title: one whole string
+ * literal, so a title that is part of another does not count, and neither does
+ * a case that is commented out, skipped or left to do, or a `describe`, which
+ * outlives any one case under it. A title built from parts is named by its first
+ * literal, a template by its source. The register's parser drops a title's
+ * trailing full stop, so one is allowed here.
+ */
+export function holdsTitle(source, title) {
+  const live = source.replace(/^\s*\/\/.*$/gm, '')
+  const same = [...title].map(c => /['"`]/.test(c) ? `\\\\?${c}` : c.replace(/[\\^$.*+?()[\]{}|/-]/, '\\$&')).join('').replace(/\s+/g, '\\s+')
+  return new RegExp(`(?<!(?:\\.(?:skip|todo)|\\bdescribe[.\\w]*)\\(\\s*)(['"\`])${same}[\\s.]*\\1`).test(live)
+}
+
 // ─── the whole table ─────────────────────────────────────────────────────────
 //
 //   invariantCoverage({ root, rules })  → [{ n, title, enforcers, covered }]
@@ -167,7 +181,7 @@ export function invariantCoverage({ root, rules = [], runnableIds = null } = {})
 
 // ─── rendering ───────────────────────────────────────────────────────────────
 
-const KIND_WORD = { rule: '`fli check`', test: 'test', phase: '`bun run ci`', drive: 'drive' }
+export const KIND_WORD = { rule: '`fli check`', test: 'test', phase: '`bun run ci`', drive: 'drive' }
 
 export function renderInvariants(rows) {
   const out = []

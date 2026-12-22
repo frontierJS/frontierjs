@@ -6,7 +6,9 @@ export interface MailMessage {
   cc?: string | string[]; bcc?: string | string[]; attachments?: MailAttachment[]; headers?: Record<string, string>; tags?: Record<string, string>
 }
 export interface MailAttachment { filename: string; content: ArrayBuffer | Uint8Array | string; type?: string; cid?: string }
-export interface SendResult { id: string; message: string }
+/** Structurally junction's `SendResult`: `id` is `X-Message-Id`, SendGrid's handle; `messageId` is the
+ *  Message-ID header the mail went out under, never the row id `custom_args.messageId` carries. */
+export interface SendResult { id: string; messageId: string; message: string }
 export interface IMail { send(message: MailMessage): Promise<SendResult>; batch(messages: MailMessage[]): Promise<SendResult[]> }
 
 export interface SendgridAddress { email: string; name?: string }

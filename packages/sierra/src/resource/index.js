@@ -86,7 +86,8 @@ let _cookieAuth = false
 /**
  * Resolves once the Junction WebSocket has been confirmed by the server, or
  * after a 2 s grace period, whichever comes first. Already resolved when there
- * is no stored token (nothing to wait for).
+ * is no stored token (nothing to wait for): a signed-out visitor's socket opens
+ * with the page's first Resource, or when the page calls `getClient().connect()`.
  *
  * Await this only if you specifically need the WebSocket transport. You almost
  * certainly don't: the client's _wsCall() falls back to HTTP whenever the

@@ -211,3 +211,29 @@ describe('setToken already opens the socket', () => {
     expect(sockets).toHaveLength(1)
   })
 })
+
+describe('a signed-out visitor', () => {
+  // Boot opens nothing for a stranger. What opens the socket is the first
+  // Resource, or the page itself (`FJS-4698`).
+  test('a subscription through getClient() opens no socket; connect() does, with no token', async () => {
+    const mod = await freshModule()
+    mod.initJunction(CONFIG)
+    mod.getClient().service('garden').on('water', () => {})
+    await vi.advanceTimersByTimeAsync(500)
+    expect(sockets).toHaveLength(0)
+
+    mod.getClient().connect()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(sockets).toHaveLength(1)
+    expect(mod.status.connected).toBe(true)
+  })
+
+  test('a Resource opens the socket on its own', async () => {
+    const mod = await freshModule()
+    mod.initJunction(CONFIG)
+    mod.getClient().resource('leads')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(sockets).toHaveLength(1)
+    expect(mod.status.connected).toBe(true)
+  })
+})

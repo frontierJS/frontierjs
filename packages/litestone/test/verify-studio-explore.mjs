@@ -25,7 +25,7 @@ import { spawn } from 'node:child_process'
 import { freePort } from './free-port.mjs'
 import { openChrome } from '../../mesa/src/drive.js'
 import { join, resolve as pathResolve } from 'node:path'
-import { CATALOG, UNDOCUMENTED } from '../src/core/catalog.js'
+import { CATALOG, POSITIONS, UNDOCUMENTED } from '../src/core/catalog.js'
 import { RULES, VISIBILITY } from '../src/core/advise.js'
 import { OPPORTUNITIES } from '../src/core/opportunities.js'
 
@@ -675,7 +675,7 @@ t('positions.servedPerRow', await evaluate(`
     named:  Object.keys(cat.positions).length,
   };
 `), { id: 'field', label: 'field typeField traitField enumMember',
-      length: 'field typeField traitField', named: 8 })
+      length: 'field typeField traitField', named: Object.keys(POSITIONS).length })
 
 // The interesting answer is the NARROW one. A word legal everywhere its level
 // allows says nothing, or every card would carry a badge nobody reads.

@@ -634,7 +634,8 @@ export function auth(opts: AuthPluginOptions): Plugin {
         // A grant flow (FJS-D1313) is started from the app's own route, after
         // a service has graded the caller against the row, and ends at the
         // callback below, so the URI and the cookie's Path are this plugin's
-        // to answer (FJS-D2317). The route navigates to `authorizeUrl`.
+        // to answer (FJS-D2317). The route answers `authorizeUrl` to a fetch
+        // and the page navigates: a navigation to the route carries no bearer.
         app.own('oauth', {
           async beginGrant(ctx, provider, args) {
             if (!oauthAuth.oauthBegin) throw new Error('[auth] this IAuth has no OAuth flow engine, so no grant can start')

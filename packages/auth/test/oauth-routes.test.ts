@@ -10,10 +10,10 @@
 
 import { describe, test, expect, beforeAll, afterAll, afterEach } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { createTestApp, request } from '@frontierjs/junction'
+import { $, createService, createTestApp, request, Unauthorized } from '@frontierjs/junction'
 import { auth } from '../plugin.ts'
 import { defineProvider, OAUTH_STATE_COOKIE } from '../oauth.ts'
-import { makeAuth, type Harness } from './harness.ts'
+import { makeAuth, signedIn, type Harness } from './harness.ts'
 import { totp, TOTP_STEP_SEC } from '../totp.ts'
 
 const PUBLIC_URL = 'https://shop.test'
@@ -613,18 +613,36 @@ describe('a grant provider', () => {
     const papp: any = await createTestApp({ auth: g.auth as any, config: { publicUrl: PUBLIC_URL, apiPrefix: '/api' } as any })
     papp.setAuth(g.auth as any)
     papp.configure(auth({ auth: g.auth, prefix: '/id', cookieAuth: true, oauth: { errorRedirect: '/sign-in', rateLimit: { max: 10_000, window: '15 minutes' } } }))
-    papp.get('/connect/{id}', async (ctx: any) => {
+    papp.services.register(createService({
+      name: 'integrations',
+      async get(id: any) {
+        if (!$.user) throw new Unauthorized('Authentication required')
+        return { id }
+      },
+    }))
+    // README § Connecting a tenant's account, as written: a fetch the caller's
+    // bearer rides on, answered with the URL for the page to navigate to.
+    papp.post('/integrations/{id}/connect', async (ctx: any) => {
+      await papp.service('integrations').get(ctx.route.id)
       const { authorizeUrl } = await papp.oauth.beginGrant(ctx, 'google-business', {
         grant:     { model: 'Integration', id: String(ctx.route.id) },
-        initiator: 'u-1',
+        initiator: ctx.user.id,
         returnTo:  '/settings/',
       })
-      return ctx.redirect(authorizeUrl)
+      return ctx.json({ authorizeUrl })
     })
 
-    const begun = await request(papp).get('/api/connect/i-3')
-    const uri   = new URL(new URL(String(begun.headers['location'])).searchParams.get('redirect_uri')!)
-    const state = new URL(String(begun.headers['location'])).searchParams.get('state')
+    const user = await g.auth.createUser({ email: 'connector@shop.test', password: 'correct-horse-1' })
+    await g.sys.user.update({ where: { id: user.id }, data: { isEmailVerified: true } })
+    const { token } = signedIn(await g.auth.login('connector@shop.test', 'correct-horse-1'))
+
+    expect((await request(papp).post('/api/integrations/i-3/connect')).status).toBe(401)
+
+    const begun = await request(papp).post('/api/integrations/i-3/connect').auth(token)
+    expect(begun.status).toBe(200)
+    const authorize = new URL((begun.body as any).authorizeUrl)
+    const uri   = new URL(authorize.searchParams.get('redirect_uri')!)
+    const state = authorize.searchParams.get('state')
     expect(uri.href).toBe(`${PUBLIC_URL}/api/id/oauth/google-business/callback`)
     expect(/Path=([^;]+)/.exec(cookieOf(begun))?.[1]).toBe(uri.pathname)
     expect(cookieOf(begun)).toContain(`${OAUTH_STATE_COOKIE}=${state}`)
@@ -635,7 +653,7 @@ describe('a grant provider', () => {
       .set('cookie', `${OAUTH_STATE_COOKIE}=${state}`)
     expect(String(res.headers['location'])).toBe('/settings/')
     expect(granted).toHaveLength(1)
-    expect(granted[0]).toMatchObject({ grant: { model: 'Integration', id: 'i-3' }, initiator: 'u-1' })
+    expect(granted[0]).toMatchObject({ grant: { model: 'Integration', id: 'i-3' }, initiator: user.id })
   })
 
   test('cannot be resolved into a sign-in', async () => {

@@ -3,13 +3,15 @@
 // What a `.lite` schema, a migration or a database path declares, against what
 // the app's own code does with it. One slice of the rule bodies `core/checks.js`
 // runs — the table, the runner and the baseline stay there, and a rule's id is
-// the key. Same constraints as the entry: plain ESM on node, `@frontierjs/toolbelt`
-// and this package's own modules, nothing else.
+// the key. Same constraints as the entry: plain ESM on node, `@frontierjs/toolbelt`,
+// litestone's parser and this package's own modules, nothing else.
 
 import { readdirSync, readFileSync, existsSync }       from 'fs'
 import { join, relative, dirname, resolve, basename }  from 'path'
 import { spawnSync }                                   from 'child_process'
 import { modelName, camel }                            from '@frontierjs/toolbelt/inflect'
+import { and3, or3, not3, truth, compare }            from '@frontierjs/toolbelt/predicate'
+import { parseFile }                                   from '@frontierjs/litestone/parser'
 import { dockerfileScripts }                           from '../utils.js'
 import { binCommand }                                  from '../snapshots.js'
 import { declaredLogDatabases, declaredDatabasePaths } from '../db-preflight.js'
@@ -401,6 +403,7 @@ export const CHECKS = {
   //
   //   $.db.asSystem()            the caller's tenant, gate and policies crossed
   //   app.withDb(db => db.asSystem())   the same, in the tenant runAs named
+  //   app.data.$setAuth({ <claim> }).asSystem()   the tenant the claim names
   //   app.data.asSystem()        no principal, no claim, every tenant
   //
   // The app-level client cannot be named positively — it is `app.own(<any
@@ -439,14 +442,28 @@ export const CHECKS = {
     // parameter — `mergeTasks($.db, …)` — so a bare parameter there names
     // whatever the caller passed, and grading one flags every request client
     // handed in. In `domain/` only a client the file names itself is graded:
-    // `app.db`, a module-scope `db`, a call's answer. basecamp's
+    // `app.db`, a module-scope `db`, one it set a principal on. basecamp's
     // `api-key/scopes.ts` reaches for `app.db` from inside a hook (FJS-3527).
     const files = scripts(root, 'api').filter(p => /[/\\](services|domain)[/\\]/.test(p))
     if (!files.length) return { skipped: 'no api/**/services/** or api/**/domain/** source' }
 
     const REQUEST = /^\$\.db$/
     const BOUND   = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\$\.db\b/g
+    const AUTHED  = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=[^\n;]*?\.\$setAuth\s*(?=\()/g
     const WITH_DB = /\.withDb\s*\(\s*(?:async\s+)?(?:(?:function\s*[\w$]*\s*)?\(\s*([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*=>)/g
+
+    // Whether a `$setAuth(…)` argument puts a tenant in scope, which is what
+    // `asSystem()` keeps. Only a literal can be read as naming no claim: a
+    // variable or a spread is somebody's principal, and `ctx.user` is what
+    // `$.db` itself is made from.
+    const claim = block?.[0].match(/\bclaim\s+(\w+)/)?.[1] ?? block?.[0].match(/\bcolumn\s+(\w+)/)?.[1]
+    // `Admitted` is litestone's twin claim for a guest (`tenantAdmission`).
+    const named = new RegExp(`(?:^|[{,])\\s*['"]?${claim}(?:Admitted)?['"]?\\s*(?=[:,}])`)
+    const carriesTenant = (principal) => {
+      const arg = principal.trim()
+      if (!arg || /^(?:null|undefined)\b/.test(arg)) return false
+      return !arg.startsWith('{') || arg.includes('...') || named.test(arg)
+    }
 
     // The receiver of a `.asSystem()`, read backwards so a cast and a non-null
     // assertion survive: `(app.data as any).asSystem()` and `app.db!.asSystem()`
@@ -457,12 +474,20 @@ export const CHECKS = {
       while (i >= 0 && /\s/.test(code[i])) i--
       while (code[i] === '!') i--
       if (code[i] === ')') {
+        const close = i
         let depth = 1
         i--
         while (i >= 0 && depth) {
           if (code[i] === ')') depth++
           else if (code[i] === '(') depth--
           i--
+        }
+        // A call's arguments are not its receiver. `$setAuth` is the one call
+        // whose answer is known; what any other helper answers is not here.
+        const callee = code.slice(0, i + 1).match(/[\w$.]*[\w$]$/)?.[0]
+        if (callee && !/^(?:await|return|void|typeof|yield)$/.test(callee)) {
+          if (!/(?:^|\.)\$setAuth$/.test(callee)) return ''
+          return `${receiverAt(code, i + 1 - '.$setAuth'.length)}.$setAuth(${code.slice(i + 2, close)})`
         }
         return code.slice(i + 2, dot).replace(/\)\s*$/, '').replace(/\s+as\s+[\w<>\[\]|]+\s*$/, '').replace(/!\s*$/, '').trim()
       }
@@ -493,10 +518,19 @@ export const CHECKS = {
       // first parameter stays in the tenant `runAs` named — the identifier is
       // not `$.db`, the client it names is.
       for (const m of code.matchAll(WITH_DB)) local.add(m[1] ?? m[2])
+      for (const m of code.matchAll(AUTHED)) {
+        if (carriesTenant(spanFrom(code, m.index + m[0].length))) local.add(m[1])
+      }
 
       const seen = new Set()
       for (const m of code.matchAll(/\.asSystem\s*\(/g)) {
-        const recv = receiverAt(code, m.index)
+        const whole = receiverAt(code, m.index)
+        const [, client, principal] = whole.match(/^(.*?)\.\$setAuth\(([\s\S]*)\)$/) ?? []
+        // With no row tenancy a principal fences nothing, so the client under
+        // it is what is graded.
+        const authed = principal !== undefined && !untenanted
+        if (authed && carriesTenant(principal)) continue
+        const recv = authed ? `${client || '…'}.$setAuth(…)` : client ?? whole
         if (!recv) continue
         if (domain && /^[\w$]+$/.test(recv) && !moduleScope(code, recv)) continue
         if (!untenanted && (REQUEST.test(recv) || local.has(recv))) continue
@@ -518,8 +552,10 @@ export const CHECKS = {
         }
         findings.push({
           file: path, line,
-          message: `${recv}.asSystem() elevates a client that carries no principal, so it carries no ` +
-                   `tenant claim either — under row tenancy it reads and writes EVERY tenant, with a 200. ` +
+          message: `${recv}.asSystem() elevates a client ` +
+                   (authed ? `whose principal names no \`${claim}\`, so it carries no tenant claim`
+                           : `that carries no principal, so it carries no tenant claim either`) +
+                   ` — under row tenancy it reads and writes EVERY tenant, with a 200. ` +
                    `The request's own client is the one to elevate: $.db.asSystem(), ` +
                    `which crosses the gate and every policy and stays in the caller's tenant. If crossing ` +
                    `tenants is what you mean — a hub or admin tier — this is correct and this warning is ` +
@@ -942,6 +978,54 @@ export const CHECKS = {
                    `the move for a reason that is not the clock is a warning to keep: fli check --adopt.`,
         })
       }
+    }
+
+    return { findings }
+  },
+  // ─── commitment-unadmitted ──────────────────────────────────────────────
+  //
+  // `commitments()` finds what is owed as system and makes the move as
+  // `createApp({ system })`, so the target's row policies grade that principal.
+  // One they hide the row from boots clean and fails at the first fire, days
+  // after the policy was written (`FJS-4846`). Three operations grade a move:
+  // `read`, `update` and `postUpdate`.
+  //
+  // Only a policy that can hold for NO row is reported. A column, a relation and
+  // a claim whose value is not a literal are unknown and could answer anything,
+  // so `status != 'draft'` is silent. Skipped where the principal is not a
+  // literal this can read. A `principal:` resolver is taken to add nothing: a
+  // fire carries no request, so a grant or a membership resolves to no claim. The
+  // tenancy claim is unknown, because a fire is bound to its row's tenant.
+  'commitment-unadmitted': ({ root }) => {
+    const schema = schemaFile(root)
+    if (!schema) return { skipped: 'no db/schema.lite' }
+
+    const owed = declaredCommitments(schema)
+    if (!owed.length) return { skipped: 'no @@commitment in db/schema.lite' }
+
+    const parsed = parseFile(schema.path)
+    if (!parsed.valid) return { skipped: 'the schema does not parse — schema-runs reports it' }
+
+    const tenancy = new Set(parsed.schema.models.flatMap(m => m.attributes)
+      .filter(a => a.generated === 'tenancy').map(a => a.claim))
+    const claimOf = systemClaims(root, tenancy)
+    if (!claimOf) return { skipped: 'no createApp({ system }) under api/ whose principal is a literal' }
+
+    const findings = []
+    for (const c of owed) {
+      const target = parsed.schema.models.find(m => m.name === c.target)
+      const refused = ['read', 'update', 'postUpdate'].filter(op => !admits(target, op, claimOf))
+      if (!refused.length) continue
+
+      const declared = c.relation ? `${c.relation}.${c.move}` : c.move
+      findings.push({
+        file: schema.path, line: c.line, subject: `${c.model}.${declared}`,
+        message: `@@commitment(${declared}) moves a ${c.target} as createApp({ system }), and ${c.target}'s ` +
+                 `${refused.join(' and ')} ${refused.length > 1 ? 'policies admit' : 'policy admits'} that ` +
+                 `principal on no row, so every fire fails and the row stays owed. Junction stamps isSystem on ` +
+                 `the principal: declare \`claim isSystem\` and admit it, as in ` +
+                 `@@allow(${refused[0]}, … || auth().isSystem).`,
+      })
     }
 
     return { findings }
@@ -1632,3 +1716,118 @@ const readsState = (code, index, length) => {
   }
   return true
 }
+
+// Every value a claim or a column could hold: read as "cannot say".
+const UNKNOWN = Symbol('unknown')
+const ANY     = [true, false, null]
+
+/**
+ * How `auth().<field>` reads for the principal `createApp({ system })` states:
+ * its value, null for a claim it does not carry, or UNKNOWN. Null when no call
+ * states a principal as an object literal, inline or as a const under api/.
+ */
+function systemClaims(root, tenancy) {
+  const code = scripts(root, 'api')
+    .filter(p => !/(^|[\\/])test[\\/]/.test(relative(join(root, 'api'), p))).map(p => readCode(p))
+
+  for (const text of code) for (const call of text.matchAll(/\bcreateApp\s*\(\s*\{/g)) {
+    const options = literalEntries(text, call.index + call[0].length - 1)
+    if (!options.has('system')) continue
+
+    const stated  = options.get('system')
+    const claims  = stated.startsWith('{') ? literalEntries(stated, 0) : constEntries(code, stated)
+    if (!claims) continue
+
+    // `level` is what the app's getLevel answers, and never the principal's own.
+    const absent = claims.has('...') || options.has('...') ? UNKNOWN : null
+    return (field) => field === 'level' ? UNKNOWN
+      : field === 'isSystem' ? true
+      : claims.has(field) ? literalValue(claims.get(field)) : tenancy.has(field) ? UNKNOWN : absent
+  }
+  return null
+}
+
+function constEntries(code, name) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null
+  const at = new RegExp(`\\bconst\\s+${name.replace(/\$/g, '\\$')}\\b[^=;]*=\\s*\\{`)
+  for (const text of code) {
+    const m = text.match(at)
+    if (m) return literalEntries(text, m.index + m[0].length - 1)
+  }
+  return null
+}
+
+/** The top-level `key → value text` of the object literal opening at `open`; a spread is `...`. */
+function literalEntries(text, open) {
+  const entries = new Map()
+  let depth = 0, from = open + 1, quote = null
+  const take = (to) => {
+    const part = text.slice(from, to).trim()
+    const m    = part.match(/^(['"]?)([A-Za-z_$][\w$]*)\1\s*(?::\s*([\s\S]*))?$/)
+    if (m) entries.set(m[2], (m[3] ?? m[2]).trim())
+    // A spread, a computed key or a method can state any claim.
+    else if (part) entries.set('...', '')
+    from = to + 1
+  }
+  for (let i = open; i < text.length; i++) {
+    const c = text[i]
+    if (quote) { if (c === '\\') i++; else if (c === quote) quote = null; continue }
+    if (c === "'" || c === '"' || c === '`') quote = c
+    else if ('{[('.includes(c)) depth++
+    else if ('}])'.includes(c)) { if (--depth === 0) { take(i); break } }
+    else if (c === ',' && depth === 1) take(i)
+  }
+  return entries
+}
+
+function literalValue(source) {
+  const s = source.replace(/\s+as\s+[\s\S]*$/, '').trim()
+  if (s === 'true' || s === 'false') return s === 'true'
+  if (s === 'null' || s === 'undefined') return null
+  if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s)
+  const quoted = s.match(/^(['"])([^'"\\]*)\1$/)
+  return quoted ? quoted[2] : UNKNOWN
+}
+
+/**
+ * Whether a model's row policies could admit the principal on some row, which
+ * is what litestone compiles: any allow TRUE, and every deny FALSE — a deny
+ * reading an absent claim is NULL and refuses. The tenancy denies the parser
+ * writes are left out: a fire is handed its tenant's own client.
+ */
+function admits(model, op, claimOf) {
+  const rules  = (kind) => model.attributes.filter(a => a.kind === kind && !a.generated && a.operations.includes(op))
+  const allows = rules('allow')
+  return (!allows.length || allows.some(a => outcomes(a.expr, claimOf).includes(true)))
+      && rules('deny').every(a => outcomes(a.expr, claimOf).includes(false))
+}
+
+/** The truths a policy expression can take over rows nothing is known about. */
+function outcomes(node, claimOf) {
+  const of    = (n) => outcomes(n, claimOf)
+  const pairs = (fn) => [...new Set(of(node.left).flatMap(l => of(node.right).map(r => fn(l, r))))]
+
+  if (node.type === 'and') return pairs(and3)
+  if (node.type === 'or')  return pairs(or3)
+  if (node.type === 'not') return of(node.expr).map(not3)
+  if (node.type !== 'compare') {
+    const value = operand(node, claimOf)
+    return value === UNKNOWN ? ANY : [truth(value)]
+  }
+
+  const left = operand(node.left, claimOf), right = operand(node.right, claimOf)
+  const isNull = (n) => n.type === 'literal' && n.value === null
+  if (isNull(node.left) || isNull(node.right)) {
+    const probe = isNull(node.right) ? left : right
+    return probe === UNKNOWN ? [true, false] : [(probe === null) === (node.op === '==')]
+  }
+  // Nothing equals an absent claim, whatever the row holds. An absent list is
+  // empty, so membership in it is false.
+  if (left === null) return [null]
+  if (right === null) return node.op === 'in' ? [false, null] : [null]
+  if (left === UNKNOWN || right === UNKNOWN || node.op === 'in') return ANY
+  return [compare(left, node.op, right)]
+}
+
+const operand = (node, claimOf) =>
+  node.type === 'literal' ? node.value : node.type === 'auth' ? claimOf(node.field ?? 'id') : UNKNOWN

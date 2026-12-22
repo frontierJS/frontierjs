@@ -17,7 +17,7 @@
 // Rendered by `litestone catalog --snapshot`, byte-compared by `--check`.
 // Never imported by production code.
 
-import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, GROUPS, POSITIONS,
+import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, SCALAR_WORDS, GROUPS, POSITIONS,
          POSITION_RULES, positionsOf, hasOrdinaryPositions, typed, valueLabel } from '../core/catalog.js'
 import { VISIBILITY, PER_CALLER, RULES } from '../core/advise.js'
 import { parse }               from '../core/parser.js'
@@ -77,7 +77,7 @@ export function renderCatalogSnapshot() {
        'parser by `test/catalog.test.ts`; this file is the other question — what',
        'changed. Blurbs are deliberately absent: prose churns on wording, and a',
        'snapshot that reshuffles on an edited sentence is one nobody reads.', '')
-  push(`**${CATALOG.length} words** — ${TOP_LEVEL.length} declarations · ` +
+  push(`**${CATALOG.length} words** — ${TOP_LEVEL.length} declarations · ${SCALAR_WORDS.length} column types · ` +
        `${FIELD_ATTRS.length} field attributes · ${MODEL_ATTRS.length} model attributes · ` +
        `${TRANSITION_WORDS.length} transition words.`, '')
 
@@ -87,7 +87,7 @@ export function renderCatalogSnapshot() {
     push(`| \`${esc(r.word)}\` | ${esc(r.arity)} | ${valuesCell(r)} |`)
   push('')
 
-  for (const [rows, title] of /** @type {[any[], string][]} */ ([[FIELD_ATTRS, 'Field attributes'], [MODEL_ATTRS, 'Model attributes'],
+  for (const [rows, title] of /** @type {[any[], string][]} */ ([[SCALAR_WORDS, 'Column types'], [FIELD_ATTRS, 'Field attributes'], [MODEL_ATTRS, 'Model attributes'],
                            [TRANSITION_WORDS, 'Transition words']])) {
     push(`## ${title}`, '')
     push('| word | group | arity | legal | accepts | notes |', '| --- | --- | --- | --- | --- | --- |')

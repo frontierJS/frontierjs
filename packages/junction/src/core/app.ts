@@ -735,10 +735,10 @@ export interface App {
    * Read `junction.config.js` and merge it under `opts.config`.
    *
    * This IS the `load-config` start phase, which every start mode runs for an
-   * app with a root (`FJS-D2112`). A rootless app runs it only under
-   * `start()`, so a test or tool booting one without a port calls it first,
-   * or a plugin's `boot()` reads the config as it was without the file
-   * (`FJS-418`).
+   * app with a root (`FJS-D2112`). A rootless app has no file, and runs it
+   * only under `start()`, for the env overrides. Call it by hand only to change
+   * the merged config before a boot; after one, every plugin's `boot()` has
+   * already read it.
    *
    * Applies once; a second call, or the phase after a call, does nothing.
    */

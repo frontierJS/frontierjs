@@ -71,6 +71,7 @@ describe('the surface it writes', () => {
     expect(only(root, 'app-layout').findings).toEqual([])
     expect(only(root, 'surface-config').findings).toEqual([])
     expect(only(root, 'surface-src').findings).toEqual([])
+    expect(only(root, 'prose-assembled').findings).toEqual([])
   })
 
   test('the config declares the static target and where the routes are', () => {

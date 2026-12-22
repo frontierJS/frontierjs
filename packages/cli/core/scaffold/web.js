@@ -63,7 +63,7 @@ so there is no dev proxy to add.
 ` })
 }
 
-export function makeSierraConfig(appName, useApi = true) {
+export function makeSierraConfig(appName, useApi = true, useAuth = false) {
   return `// web/config/sierra.config.js
 // Sierra runtime config — routes dir, build target${useApi ? ', junction connection' : ''}.
 // Paths are relative to the Vite root (web/), since the web script cd's into web/
@@ -100,7 +100,17 @@ ${useApi ? `
     // no prefix, so a client that guessed would request paths the server
     // never registered.
     apiPrefix: api.app.apiPrefix,
-  },
+${useAuth ? `
+    // A signed-out visitor to any route not listed here is sent to sign in and
+    // brought back after. Add a page a visitor may open; '/blog/*' covers
+    // everything under it. This decides which screens open, and db/schema.lite
+    // decides what anybody may read.
+    auth: {
+      publicRoutes: ['/', '/login/', '/register/', '/reset/', '/verify-email/'],
+      redirectTo:   '/login/',
+      returnPath:   true,
+    },
+` : ''}  },
 ` : ''}}
 `
 }

@@ -225,6 +225,81 @@ describe('decisions', () => {
 
 // ─── ideas ────────────────────────────────────────────────────────────────────
 
+// ─── a ruling's Enforced by ──────────────────────────────────────────────────
+
+describe('enforcedBy', () => {
+  const ruling = (...body) => {
+    const root = mkdtempSync(join(tmpdir(), 'fli-enforced-'))
+    try {
+      writeFileSync(join(root, 'package.json'), DECLARED)
+      writeFileSync(join(root, 'DECISIONS.md'), [
+        '# Decisions', '', '## Rulings', '',
+        '### <a id="fjs-d01"></a>2026-08-16 · `FJS-D01` — a claim', '', ...body, '',
+      ].join('\n'))
+      return readRegisters(root).decisions[0]
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  }
+  const read = (...body) => ruling(...body).enforcedBy
+
+  test('each of the four kinds, across a wrapped line', () => {
+    expect(read(
+      '*Enforced by:* `packages/a/test/x.test.js` § refuses a dead',
+      'path (covers: the refusal) · `app-layout` (covers: the layout) ·',
+      'phase `hygiene` (covers: the import) · drive `basecamp` (covers: the screen).',
+    )).toEqual([
+      { kind: 'test',  at: 'packages/a/test/x.test.js', title: 'refuses a dead path', covers: 'the refusal' },
+      { kind: 'rule',  at: 'app-layout', title: null, covers: 'the layout' },
+      { kind: 'phase', at: 'hygiene',    title: null, covers: 'the import' },
+      { kind: 'drive', at: 'basecamp',   title: null, covers: 'the screen' },
+    ])
+  })
+
+  test('no line is null and none is empty, so ungraded never reads as unenforced', () => {
+    expect(read('Because of a reason.')).toBe(null)
+    expect(read('*Enforced by:* `none` — nothing runs wrangler.')).toEqual([])
+    expect(read('*Enforced by:* none.')).toEqual([])
+  })
+
+  test('a title keeps its own parentheses, code and separators', () => {
+    const [entry, ...more] = read(
+      '*Enforced by:* `a/x.test.js` § *`f` (one) · two, `g` (FJS-771)* (covers: `f(x)` and (y) · `z`). Silence: nothing stops a third.')
+    expect(more).toEqual([])
+    expect(entry.title).toBe('`f` (one) · two, `g` (FJS-771)')
+    expect(entry.covers).toBe('`f(x)` and (y) · `z`')
+  })
+
+  test('a parenthesis with no covers: is not a covers', () => {
+    expect(read('*Enforced by:* `a/x.test.js` § a case (FJS-771).')).toEqual([
+      { kind: 'test', at: 'a/x.test.js', title: 'a case (FJS-771)', covers: null },
+    ])
+  })
+
+  test('a claim it cannot read is kept, never dropped', () => {
+    expect(read('*Enforced by:* the refusal in the command.')).toEqual([
+      { kind: null, at: 'the refusal in the command.', title: null, covers: null },
+    ])
+    expect(read('*Enforced by:* `a/x.test.js` § t (covers: x), `b/y.test.js` § u (covers: y)').map(e => e.kind))
+      .toEqual(['test', null])
+    expect(read('*Enforced by:* `rule-a`, `rule-b` (covers: x)').map(e => e.kind)).toEqual(['rule', null])
+    expect(read('*Enforced by:* `rule-a` (covers: x). And `rule-b` (covers: y)').map(e => e.kind)).toEqual(['rule', null])
+  })
+
+  test('Lives in and Enforced by in one paragraph each read only their own', () => {
+    for (const body of [
+      ['*Lives in:* `a/x.js` (`f`). *Enforced by:* `a/x.test.js` § t (covers: f).'],
+      ['*Enforced by:* `a/x.test.js` § t (covers: f).', '*Lives in:* `a/x.js` (`f`).'],
+    ]) {
+      const r = ruling(...body)
+      expect(r.livesIn).toEqual([{ token: 'a/x.js', symbols: ['f'] }])
+      expect(r.enforcedBy).toEqual([{ kind: 'test', at: 'a/x.test.js', title: 't', covers: 'f' }])
+    }
+  })
+
+  test('a ruling about the label, in a code span, claims nothing', () => {
+    expect(read('The line is `*Enforced by:*`, beside `*Lives in:*`.')).toBe(null)
+  })
+})
+
 describe('ideas', () => {
   test('frontmatter is read, and a paper without it still appears', () => {
     const { ideas } = readRegisters(ROOT)

@@ -484,6 +484,25 @@ describe('a tool says what to send, or says nothing', () => {
     expect(t?.input.schema?.additionalProperties).toBe(false)
   })
 
+  test('a declared type\'s /// reaches the model, on the payload and on each field (FJS-4729)', () => {
+    const src = `enum Topic { webhooks tags }
+/// What guide accepts.
+type GuideRequest {
+  /// The thing to explain.
+  topic Topic
+  plain String?
+}
+model Note {
+  id Int @id
+  @@gate(1.1.1.1)
+}`
+    const svc  = [{ name: 'notes', model: 'Note', methods: ['guide'], inputs: { guide: 'GuideRequest' } }]
+    const data = ((projectTools(svc, viewsOf(src), 8).tools[0]?.input.schema?.properties ?? {}) as Record<string, any>).data
+    expect(data.description).toBe('What guide accepts.')
+    expect(data.properties.topic).toEqual({ type: 'string', enum: ['webhooks', 'tags'], description: 'The thing to explain.' })
+    expect(data.properties.plain.description).toBeUndefined()
+  })
+
   test('a transition takes an id and nothing else', () => {
     // The seed says this outright by declaring the transition on the model: a
     // move acts on one row and its rules live in `@@transitions`. Before this

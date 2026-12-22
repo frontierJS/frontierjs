@@ -187,6 +187,19 @@ export function identifierOf(name) {
   return last.replace(/^@/, '')
 }
 
+const callable = name => name.includes('(')
+
+/**
+ * A bullet opening with a key can go on to name a function: `$` / `enterCall()`.
+ * Where a mention of the key would prove nothing, the function is the check that
+ * can fail. A key worth asking about keeps its own grade, because the callable
+ * beside it is often declared by the package that consumes it.
+ */
+function kindOf(names) {
+  if (callable(names[0])) return 'fn'
+  return names.some(callable) && weakLiteral(keyLiteral(names[0])) ? 'fn' : 'key'
+}
+
 export function readSeams(root) {
   const text = read(join(root, SKILL))
   if (text === null) return []
@@ -212,7 +225,7 @@ export function readSeams(root) {
       names,
       line:  i + 1,
       owner: owner === null ? null : owner.startsWith('packages/') ? owner : `packages/${owner}`,
-      kind:  names[0].includes('(') ? 'fn' : 'key',
+      kind:  kindOf(names),
     })
   }
   return seams
@@ -249,12 +262,16 @@ function walk(dir, out = []) {
  * Every line that DECLARES a name, by file. Five shapes, because a seam crosses
  * a boundary the language cannot type: an exported binding, a bare function, an
  * object or class method, an interface member, a property holding a function.
+ *
+ * The regex is the cheap half. A binding inside a function and a call written as
+ * a statement are both the shape of a declaration, and `declaresAt` refuses them.
  */
 function declarations(id) {
   const e = rx(id)
   return new RegExp(
-    `^\\s*(?:export\\s+)?(?:async\\s+)?(?:function|const|let|class)\\s+${e}\\b` +
-    `|^\\s*(?:export\\s+)?(?:async\\s+)?${e}\\s*[(<]` +
+    `^\\s*(?:export\\s+)?(?:async\\s+)?(?:function|class)\\s+${e}\\b` +
+    `|^(?<local>\\s*)(?:export\\s+)?(?:const|let)\\s+${e}(?![\\w$])` +
+    `|^\\s*(?:export\\s+)?(?:async\\s+)?(?<method>${e})\\s*[(<]` +
     `|^\\s*(?:readonly\\s+)?${e}\\s*:\\s*(?:async\\s*)?(?:\\(|function|<)` +
     // A named function expression is still where the thing is written, and the
     // Data boundary is built of them: `$levelOf` is `return function $levelOf`
@@ -266,6 +283,102 @@ function declarations(id) {
     // lines carrying it were the `.d.ts` restatements.
     `|prop\\s*===\\s*['"]${e}['"]`,
   )
+}
+
+const PAIR  = { '(': ')', '[': ']', '{': '}' }
+const CLOSE = new Set(Object.values(PAIR))
+
+/**
+ * The parameters of the list opening at `open`, and the offset past its `)`.
+ * A destructured one is `{`: its fields are the caller's to pick from, so two
+ * declarations of one function rarely list the same ones.
+ */
+function paramsAt(text, open) {
+  const parts = []
+  let depth = 0
+  let angle = 0
+  let start = open + 1
+  let i     = open
+  for (; i < text.length; i++) {
+    const c = text[i]
+    if (c === "'" || c === '"' || c === '`') {
+      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++
+    } else if (PAIR[c]) depth++
+    else if (CLOSE.has(c)) { if (--depth === 0) break }
+    else if (c === '<' && /\w/.test(text[i - 1])) angle++
+    else if (c === '>' && angle && text[i - 1] !== '=') angle--
+    else if (c === ',' && depth === 1 && !angle) { parts.push(text.slice(start, i)); start = i + 1 }
+  }
+  parts.push(text.slice(start, i))
+
+  const params = parts.map(p => p.trim().replace(/^\.\.\./, '')).filter(Boolean).map(p => ({
+    name:     p[0] === '{' ? '{' : (p.match(/^[\w$]+/)?.[0] ?? p[0]).toLowerCase(),
+    optional: /^[\w$]+\s*\?/.test(p) || /=(?!>)/.test(p),
+  }))
+  return { params, end: i + 1 }
+}
+
+/** What the declaration of `id` at `from` takes, or null when it holds no function. */
+function signatureAt(text, from, id) {
+  const at   = text.indexOf(id, from) + id.length
+  const rest = text.slice(at, at + 400)
+  const line = rest.split('\n')[0]
+
+  // `(m) => …` and `m => …`, past any type annotation the binding carries.
+  const bound = line.match(/^\s*(?::.*?\s)?=(?![=>])\s*/)
+  if (bound) {
+    const value = rest.slice(bound[0].length)
+    const one   = value.match(/^(?:async\s+)?([\w$]+)\s*=>/)
+    if (one) return { params: [{ name: one[1].toLowerCase(), optional: false }] }
+    const fn = value.match(/^(?:async\s*)?(function\b[^(]*|<[^(]*)?\(/)
+    if (!fn) return null
+    const sig = paramsAt(text, at + bound[0].length + fn[0].length - 1)
+    // `= (await rows()).find(…)` opens with a paren and holds no function.
+    return fn[1]?.startsWith('function') || /^\s*(?:=>|:)/.test(text.slice(sig.end, sig.end + 40)) ? sig : null
+  }
+
+  const open = rest.match(/^\s*(?:<[^(]*|:\s*(?:async\s*)?(?:function\b[^(]*|<[^(]*)?)?\(/)
+  return open ? paramsAt(text, at + open[0].length - 1) : null
+}
+
+/** Is the line at `from`, already the shape of a declaration, one? */
+function declaresAt(text, from, id, m) {
+  // A binding at the top of a module may be exported by name further down, so
+  // only one inside a function has to hold a function.
+  if (m.groups.local) return /^\s*export\s/.test(m[0]) || signatureAt(text, from, id) !== null
+  if (m.groups.method) {
+    const sig = signatureAt(text, from, id)
+    return sig !== null && /^\s*[{:]/.test(text.slice(sig.end, sig.end + 40))
+  }
+  return true
+}
+
+// `field` is `fieldName`; one letter is the start of any name at all.
+const sameParam = (a, b) => a === b || (Math.min(a.length, b.length) > 2 && (a.startsWith(b) || b.startsWith(a)))
+
+/** Does `params` take what `of` takes? Extra trailing parameters are allowed. */
+const takes = (params, of) => of.every((p, i) => params[i] ? sameParam(params[i].name, p.name) : p.optional)
+
+/**
+ * A second declaration of a seam, as against another thing with its name:
+ * `resource.move` is not `router.move(method, from, to)`. The parameters decide,
+ * read from the bullet or from the owner, since a bullet abbreviates. With none
+ * to compare the file has to name the receiver. A `$` name is litestone's alone.
+ */
+function restates(seamName, id, ownerSites) {
+  if (id.startsWith('$')) return () => true
+  const open     = seamName.indexOf('(')
+  const stated   = open < 0 ? [] : paramsAt(seamName, open).params.filter(p => p.name !== '.')
+  // An empty stub beside the real function would match every no-argument method.
+  const known    = [stated, ...ownerSites.map(s => s.signature?.params ?? [])].filter(p => p.length)
+  const receiver = seamName.slice(0, open < 0 ? undefined : open).split('.').slice(0, -1).pop()
+  const names    = receiver && new RegExp(`(?<![\\w$])${rx(receiver)}(?![\\w$])`)
+
+  return ({ signature, text }) => {
+    if (!signature) return false
+    if (known.length) return known.some(of => takes(signature.params, of))
+    return signature.params.length === 0 && (!names || names.test(text))
+  }
 }
 
 /**
@@ -309,16 +422,46 @@ export function reexportOf(root, ownerPath, ids) {
   return null
 }
 
+/**
+ * Where a file is HANDED a name from — `const { options } = makeOptions(…)`
+ * with `makeOptions` imported — or null. The property that then passes it on
+ * (`options: (...args) => options(...args)`) is the shape of a declaration, so
+ * the forwarding file read as the owner while the function was written in the
+ * module the factory came from. A file that also writes `function options`
+ * holds it, whatever else it is handed.
+ */
+export function handedFrom(text, id) {
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(id)) return null
+  const src = stripComments(text)
+  if (new RegExp(`\\bfunction\\s+${rx(id)}(?![\\w$])`).test(src)) return null
+
+  for (const m of src.matchAll(/\b(?:const|let)\s*\{([^{}]*)\}\s*=\s*(?:await\s+)?([\w$]+)\s*\(/g)) {
+    // `{ a: b }` binds `b`, and `{ a = 1 }` binds `a`.
+    const bound = m[1].split(',').map(p => p.split('=')[0].split(':').pop().trim())
+    if (!bound.includes(id)) continue
+    const from = src.match(new RegExp(`import\\s*\\{[^}]*(?<![\\w$])${rx(m[2])}(?![\\w$])[^}]*\\}\\s*from\\s*['"]([^'"]+)['"]`))
+    if (from) return from[1]
+  }
+  return null
+}
+
+/** Every declaration of a name: `{ path, line, signature, text }`. */
 export function sitesFor(index, id) {
   const re = declarations(id)
   const hits = []
   for (const f of index) {
-    // Only a file holding the name can declare it. The five-branch regex over
-    // every line of nine hundred files, once per seam, is twenty seconds
-    // without this line and under one with it.
+    // Only a file holding the name can declare it. The regex over every line of
+    // nine hundred files, once per seam, is twenty seconds without this line
+    // and under one with it.
     if (!f.text.includes(id)) continue
-    const n = f.lines.findIndex(l => re.test(l))
-    if (n >= 0) hits.push(`${f.path}:${n + 1}`)
+    let from = 0
+    for (const [n, l] of f.lines.entries()) {
+      const m = l.includes(id) ? l.match(re) : null
+      if (m && declaresAt(f.text, from, id, m)) {
+        hits.push({ path: f.path, line: n + 1, signature: signatureAt(f.text, from, id), text: f.text })
+      }
+      from += l.length + 1
+    }
   }
   return hits
 }
@@ -327,7 +470,8 @@ export function sitesFor(index, id) {
 //
 //   seamOwnership({ root }) → [{ …seam, ownerExists, inOwner, sites, restated }]
 //
-// `sites` is every declaring file; `restated` is that count minus the owner.
+// `sites` is every file declaring the seam, the owner included; `restated` is
+// that count minus the owner.
 // A `key` seam is not a callable and is counted by MENTION, since `x-version`
 // is a string in a schema and no parser will ever find a declaration of it.
 
@@ -342,15 +486,28 @@ export function seamOwnership({ root, index = null } = {}) {
   const sitesOf = x => cache.get(x) ?? (cache.set(x, sitesFor(idx, x)), cache.get(x))
 
   return seams.map(seam => {
-    const id    = identifierOf(seam.names[0])
-    const ids   = [...new Set(seam.names.map(identifierOf))]
-    const sites = seam.kind === 'fn' ? sitesOf(id) : []
+    // A seam graded by its callable is not held by its key: `const $store` reads
+    // as a declaration of `$`.
+    const named = seam.kind === 'fn' && !callable(seam.names[0]) ? seam.names.filter(callable) : seam.names
+    const id    = identifierOf(named[0])
+    const ids   = [...new Set(named.map(identifierOf))]
+    const found = seam.kind === 'fn' ? sitesOf(id) : []
+    const same  = restates(named[0], id, found.filter(s => s.path === seam.owner))
+    // One per file: a second declaration beside the first is the same restatement.
+    const sites = [...new Map(found.filter(s => s.path === seam.owner || same(s))
+      .reverse().map(s => [s.path, `${s.path}:${s.line}`])).values()].reverse()
     const impl  = sites.filter(s => !TYPEONLY.test(s.split(':')[0]))
+    const other = sites.filter(s => !s.startsWith(`${seam.owner}:`))
 
     // Every name on the bullet, because `ctx.enqueue` / `deliverOutbox` is one
     // seam with two verbs and the owner need only declare one of them.
-    const held = seam.kind === 'fn' && seam.owner !== null
-      && ids.some(x => sitesOf(x).some(s => s.startsWith(`${seam.owner}:`)))
+    // A name the owner was handed is not one it declares.
+    const ownerText = seam.kind === 'fn' && seam.owner !== null
+      ? read(join(root, seam.owner)) ?? '' : ''
+    const declared  = seam.kind === 'fn' && seam.owner !== null
+      ? ids.filter(x => sitesOf(x).some(s => s.path === seam.owner)) : []
+    const handed    = declared.map(x => handedFrom(ownerText, x))
+    const held      = handed.includes(null)
 
     // A key is graded by MENTION in its owner, the only question a file can
     // answer about a string that is never declared.
@@ -358,7 +515,7 @@ export function seamOwnership({ root, index = null } = {}) {
       && (read(join(root, seam.owner)) ?? '').includes(keyLiteral(seam.names[0]))
 
     const ownerExists = seam.owner !== null && existsSync(join(root, seam.owner))
-    const reexport    = ownerExists && !held ? reexportOf(root, seam.owner, ids) : null
+    const reexport    = ownerExists && !held ? handed[0] ?? reexportOf(root, seam.owner, ids) : null
     const inOwner     = held
 
     return {
@@ -370,7 +527,7 @@ export function seamOwnership({ root, index = null } = {}) {
       inOwner,
       mentioned,
       reexport,
-      restated: seam.owner === null ? Math.max(0, sites.length - 1) : Math.max(0, sites.length - 1),
+      restated: seam.owner === null ? Math.max(0, sites.length - 1) : other.length,
       broken:   seam.owner !== null && !ownerExists,
     }
   })
@@ -392,8 +549,9 @@ export function renderSeams(rows) {
   out.push('')
   out.push('Generated. The `bridge-index` skill is the source of the list and of every owner')
   out.push('claim; this file is the RESOLUTION — does the stated path exist, is the name in it,')
-  out.push('and how many other files declare the same name. Invariants 4 and 5 are what it')
-  out.push('serves, and `fli check`\'s `seam-owner` is what fails on a stated path that is gone.')
+  out.push('and how many other files declare it again: the same name taking the same parameters.')
+  out.push('Invariants 4 and 5 are what it serves, and `fli check`\'s `seam-owner` is what fails')
+  out.push('on a stated path that is gone.')
   out.push('')
   out.push('**`none` is an answer.** A seam nobody has assigned reads exactly like one that is')
   out.push('owned, so the gap is written down rather than left to be rediscovered.')

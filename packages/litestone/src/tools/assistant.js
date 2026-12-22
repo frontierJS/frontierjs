@@ -277,7 +277,7 @@ export function renderAssistant({ schema = null, purpose = null, snapshot = fals
 
   push('---', '', '## The catalog', '')
   push('Every word a `.lite` file can hold, grouped by what it is for.', '')
-  const levels = [['schema', 'Declarations'], ['field', 'Field attributes'], ['model', 'Model attributes'],
+  const levels = [['schema', 'Declarations'], ['scalar', 'Column types'], ['field', 'Field attributes'], ['model', 'Model attributes'],
                   ['transition', 'Transition words']]
   for (const [level, title] of levels) {
     push(`### ${title}`, '')

@@ -1444,9 +1444,10 @@ export async function cmdStudio(cfg, { copy = null } = {}) {
         // browser gets an answer instead of a second copy of POSITION_RULES.
         if (path === '/api/catalog')
           return fixedResponse(req, fixed('catalog', JSON.stringify({
-            // A transition word is written inside a @@transitions argument, and the
-            // panel's "place this word" gesture inserts at a field or a model.
-            catalog:   CATALOG.filter(r => r.level !== 'transition').map(r => ({ ...r, positions: positionsOf(r), doc: docFor(r),
+            // A transition word is written inside a @@transitions argument and a column
+            // type after a field's name, and the panel's "place this word" gesture
+            // inserts at a field or a model.
+            catalog:   CATALOG.filter(r => r.level !== 'transition' && r.level !== 'scalar').map(r => ({ ...r, positions: positionsOf(r), doc: docFor(r),
                                           synonyms: synonymsFor(r), tier: tierFor(r) })),
             groups:    GROUPS,
             positions: POSITIONS,

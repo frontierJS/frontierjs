@@ -15,6 +15,7 @@ import { spawnSync } from 'child_process'
 import { fileURLToPath } from 'url'
 
 import { runRegisterCheck, formatRegisterCheck, RULES } from '../core/register-check.js'
+import { rulingGrades, renderRulings } from '../core/rulings.js'
 
 // Every fixture declares the prefix its rows are written under.
 const DECLARED = JSON.stringify({ registers: { prefix: 'FJS' }, workspaces: ['packages/*'] })
@@ -954,6 +955,127 @@ describe('lives-in', () => {
 
   test('the register this ships with has no stale citation', () => {
     expect(of(runRegisterCheck({ root: REPO, staleDays: 0 }), 'lives-in')).toEqual([])
+  })
+})
+
+// ─── a ruling's Enforced by, held to what it names (FJS-D2574) ───────────────
+
+describe('enforced-by', () => {
+  let EROOT
+  const T = 'packages/alpha/test/a.test.js'
+
+  beforeAll(() => {
+    EROOT = mkdtempSync(join(tmpdir(), 'fli-enforcedby-'))
+    writeFileSync(join(EROOT, 'package.json'), DECLARED)
+    mkdirSync(join(EROOT, 'scripts'))
+    writeFileSync(join(EROOT, 'scripts', 'ci.mjs'), "phase('lint')\n")
+    mkdirSync(join(EROOT, 'packages', 'alpha', 'test'), { recursive: true })
+    writeFileSync(join(EROOT, 'packages', 'alpha', 'package.json'), JSON.stringify({ name: '@frontierjs/alpha', scripts: { 'verify:real': 'node test/v.mjs' } }))
+    writeFileSync(join(EROOT, T), [
+      "test('holds the rule', () => {})",
+      "test('the owner\\'s key', () => {})",
+      "test('ends in a stop.', () => {})",
+      "test('built from ' + name, () => {})",
+      "test.skip('is skipped', () => {})",
+      "// test('is commented out', () => {})",
+      "test('holds the rule and more', () => {})",
+      "describe('is a group', () => {})",
+    ].join('\n'))
+    writeFileSync(join(EROOT, 'ISSUES.md'), '## S1 — blockers\n| Id | Pkg | Title | Status | Verified | Detail |\n| --- | --- | --- | --- | --- | --- |\n')
+    const ruling = (n, line, status) => [
+      `### <a id="fjs-d${n}"></a>2026-08-18 · \`FJS-D${n}\` — ruling ${n}.`,
+      ...(status ? [`**Status:** ${status} [\`FJS-D11\`](#fjs-d11)`, ''] : []),
+      ...(line ? [`*Enforced by:* ${line}`] : ['Says nothing about it.']), '',
+    ]
+    writeFileSync(join(EROOT, 'DECISIONS.md'), [
+      '# Decisions', '', '## Rulings', '',
+      ...ruling(11, `\`${T}\` § holds the rule (covers: a) · \`${T}\` § the owner's key (covers: b) · \`${T}\` § ends in a stop. (covers: c) · \`${T}\` § built from (covers: d) · \`app-layout\` (covers: e) · \`lives-in\` (covers: f) · phase \`lint\` (covers: g).`),
+      ...ruling(12, 'none.'),
+      ...ruling(13, null),
+      ...ruling(14, 'a row in the suite somewhere.'),
+      ...ruling(15, '`packages/alpha/test/gone.test.js` § holds the rule (covers: a).'),
+      ...ruling(16, `\`${T}\` (covers: a).`),
+      ...ruling(17, `\`${T}\` § was renamed (covers: a) · \`${T}\` § is skipped (covers: a) · \`${T}\` § is commented out (covers: a) · \`${T}\` § is a group (covers: a) · \`${T}\` § holds the (covers: a).`),
+      ...ruling(18, `\`${T}\` § holds the rule.`),
+      ...ruling(19, '`no-such-rule` (covers: a) · phase `gone` (covers: a) · drive `drive:packages/alpha/verify:gone` (covers: a).'),
+      ...ruling(20, '`packages/alpha/test/gone.test.js` § holds the rule (covers: a).', 'superseded-by'),
+      ...ruling(21, '`packages/alpha/test/gone.test.js` § holds the rule (covers: a).', 'amended-by'),
+    ].join('\n'))
+  })
+
+  afterAll(() => { rmSync(EROOT, { recursive: true, force: true }) })
+
+  const report = () => runRegisterCheck({ root: EROOT, staleDays: 0 })
+  const hits   = id => of(report(), 'enforced-by').filter(h => h.id === id).map(h => h.message)
+
+  test('a line whose every claim resolves is silent, and so is none, and so is no line', () => {
+    expect(hits('FJS-D11')).toEqual([])
+    expect(hits('FJS-D12')).toEqual([])
+    expect(hits('FJS-D13')).toEqual([])
+  })
+
+  test('prose in place of a claim is refused, quoting it', () => {
+    expect(hits('FJS-D14')).toEqual([expect.stringContaining('cannot be read: a row in the suite somewhere')])
+  })
+
+  test('a test file that is gone is refused once, not again as a dead path', () => {
+    expect(hits('FJS-D15')).toEqual([expect.stringContaining('names test packages/alpha/test/gone.test.js, which is not a file in the tree')])
+    expect(of(report(), 'dead-path').filter(h => h.id === 'FJS-D15')).toEqual([])
+  })
+
+  test('a test with no title is refused', () => {
+    expect(hits('FJS-D16')).toEqual([expect.stringContaining('with no § title')])
+  })
+
+  test('a title its file does not run is refused: renamed, skipped, commented out, a describe, or part of another', () => {
+    expect(hits('FJS-D17')).toEqual(['was renamed', 'is skipped', 'is commented out', 'is a group', 'holds the']
+      .map(t => `Enforced by names "${t}" in ${T}, which holds no test by that title`))
+  })
+
+  test('a claim with no covers is refused', () => {
+    expect(hits('FJS-D18')).toEqual([expect.stringContaining('no covers:')])
+  })
+
+  test('a rule, a phase and a drive nothing declares are each refused', () => {
+    expect(hits('FJS-D19')).toEqual([
+      expect.stringContaining('names rule no-such-rule'),
+      expect.stringContaining('names phase gone'),
+      expect.stringContaining('names drive drive:packages/alpha/verify:gone'),
+    ])
+  })
+
+  test('a superseded ruling is exempt, and an amended one still governs', () => {
+    expect(hits('FJS-D20')).toEqual([])
+    expect(hits('FJS-D21')).toHaveLength(1)
+  })
+
+  test('the snapshot gives every ruling one grade, and a dead claim never reads as enforced', () => {
+    const rows  = rulingGrades(EROOT)
+    const grade = Object.fromEntries(rows.map(r => [r.id, r.grade]))
+    expect(grade).toEqual({
+      'FJS-D11': 'enforced', 'FJS-D12': 'none',  'FJS-D13': 'no line', 'FJS-D14': 'fails',
+      'FJS-D15': 'fails',    'FJS-D16': 'fails', 'FJS-D17': 'fails',   'FJS-D18': 'fails',
+      'FJS-D19': 'fails',    'FJS-D20': 'retired', 'FJS-D21': 'fails',
+    })
+    const text = renderRulings(rows)
+    for (const id of Object.keys(grade)) expect(text).toMatch(new RegExp(`\\b${id}\\b`))
+    expect(text).toContain('- 2026-08-18: FJS-D13\n')
+    expect(text).toContain('names rule no-such-rule')
+    expect(text).toContain('| **All** | 1 | 7 | 1 | 1 | 1 | 11 |')
+  })
+
+  test('a ruling with no id is still counted and listed, and a | in a claim stays in its cell', () => {
+    const base = { date: '2026-08-18', section: 'S', enforcers: [], failures: [] }
+    const text = renderRulings([
+      { ...base, id: null, grade: 'no line' },
+      { ...base, id: 'FJS-D1', grade: 'enforced', enforcers: [{ kind: 'test', at: 'a.test.js', title: 'a | b', covers: 'c' }] },
+    ])
+    expect(text).toContain('- 2026-08-18: (no id)')
+    expect(text).toContain('§ a \\| b | c |')
+  })
+
+  test('every claim in the register this ships with resolves', () => {
+    expect(of(runRegisterCheck({ root: REPO, staleDays: 0 }), 'enforced-by')).toEqual([])
   })
 })
 

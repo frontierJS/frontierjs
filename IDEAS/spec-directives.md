@@ -212,8 +212,7 @@ comparator, the search language and the window constants were not re-run.
   list**, `[{ path: ['$after'], message }]`, where `FJS-D2534` rules
   `{ parameter: '$after', detail }` (`FJS-4801`).
 
-Open defects on rows this draft touches: `FJS-4789` (the plus in `$populate`),
-and on a registered row `FJS-4790` (`$asOf` unread on a model with no window).
+Open defects on rows this draft touches: `FJS-4789` (the plus in `$populate`).
 
 ## 10. Neighbors and a second implementation
 

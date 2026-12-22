@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSyn
 import { join, relative } from 'path'
 import { tmpdir, homedir } from 'os'
 
-import { keyLiteral, weakLiteral, buildIndex, identifierOf, readKeyList } from '../core/seams.js'
+import { keyLiteral, weakLiteral, buildIndex, identifierOf, readKeyList, seamOwnership } from '../core/seams.js'
 import { spawnSync } from 'child_process'
 import { RULES, runChecks, findApps, applyFixes, verdictOf, blindSkips, formatFindings,
          BASELINE_FILE, readBaseline, gradeBaseline, writeBaseline, AUTH_SERVICES, workspaceChecks } from '../core/checks.js'
@@ -187,7 +187,7 @@ const CLEAN = {
   'api/src/app.ts':
     "const STORAGE_ROOT = './db/public'\n" +
     "const plugins = [FileStorage({ provider: 'local', localPath: STORAGE_ROOT })]\n" +
-    "const app = createApp({ root: import.meta.url })\n" +
+    "const app = createApp({ root: import.meta.url, system: { id: 'system' } })\n" +
     "export default { http: { static: { root: STORAGE_ROOT, untrusted: true } } }\n",
   'api/config/junction.config.js':      'export default {}\n',
   // The auth plugin with its services on, so `auth-service-collision` RUNS on the
@@ -3869,6 +3869,51 @@ describe('service-as-system', () => {
     expect(only(root, 'service-as-system').findings).toEqual([])
   })
 
+  // FJS-4713. A principal carrying the tenant claim is a tenant in scope, and
+  // `asSystem()` keeps it, whichever client it was set on.
+  test('a client whose principal carries the claim is scoped', () => {
+    const root = tree('sas-claim', {
+      ...svc('export default createService({\n' +
+        '  a: () => $.app.data.$setAuth({ userId: "system", workspaceId: 1 }).asSystem().lead.findMany({}),\n' +
+        '  b: ({ workspaceId }) => ($.app.data as any).$setAuth({ workspaceId }).asSystem().lead.findMany({}),\n' +
+        '  c: () => ($.app.data.$setAuth({ workspaceId: 1 }) as any).asSystem().lead.findMany({}),\n' +
+        '  d: (ctx) => $.app.data.$setAuth(ctx.user).asSystem().lead.findMany({}),\n' +
+        '  e: () => $.app.data.$setAuth({ ...$.user, type: "x" }).asSystem().lead.findMany({}),\n' +
+        '  f: () => {\n    const scoped = $.app.data.$setAuth({ workspaceId: 1 })\n' +
+        '    return scoped.asSystem().lead.findMany({})\n  },\n})\n'),
+      'api/src/domain/sync.ts': 'export const jobs = (db) => (tenant) =>\n' +
+        '  db.$setAuth({ userId: "system", workspaceId: tenant }).asSystem()\n',
+    })
+    expect(only(root, 'service-as-system').findings).toEqual([])
+  })
+
+  test('a principal naming no claim is no tenant', () => {
+    const root = tree('sas-claimless', svc('export default createService({\n' +
+      '  a: () => $.app.data.$setAuth({ userId: "system" }).asSystem().lead.findMany({}),\n' +
+      '  b: () => $.app.data.$setAuth(null).asSystem().lead.findMany({}),\n' +
+      '  c: () => {\n    const scoped = $.app.data.$setAuth({ userId: 1 })\n' +
+      '    return scoped.asSystem().lead.findMany({})\n  },\n})\n'))
+    const { findings } = only(root, 'service-as-system')
+    expect(findings.map(f => f.line)).toEqual([3, 4, 7])
+    expect(findings[0].message).toMatch(/^\$\.app\.data\.\$setAuth\(…\)\.asSystem\(\)/)
+    expect(findings[0].message).toMatch(/names no `workspaceId`/)
+  })
+
+  test('no tenancy block: a principal is no fence', () => {
+    const root = tree('sas-claim-none', svc('export default createService({\n' +
+      '  a: () => $.app.data.$setAuth({ workspaceId: 1 }).asSystem().lead.findMany({}),\n})\n', ''))
+    expect(only(root, 'service-as-system').findings).toHaveLength(1)
+  })
+
+  // A call's arguments are not its receiver: `leadDb(tenant)` was graded as
+  // `tenant`. What a helper answers is not in the call, so it is not graded.
+  test('the arguments of a call are not its receiver', () => {
+    const root = tree('sas-call', svc('export default createService({\n' +
+      '  a: (tenant) => leadDb(tenant).asSystem().lead.findMany({}),\n' +
+      '  b: async () => await ($.app.data as any).asSystem().lead.findMany({}),\n})\n'))
+    expect(only(root, 'service-as-system').findings.map(f => f.line)).toEqual([4])
+  })
+
   // FJS-3527. A domain helper runs in whatever scope called it, and takes the
   // client as a parameter, so only a client the file names itself is graded.
   test('a domain helper reaching for the app client is graded', () => {
@@ -4644,6 +4689,107 @@ model Invoice {
     const { findings } = only(root, 'commitment-swept')
     expect(findings).toHaveLength(1)
     expect(findings[0].line).toBe(3)
+  })
+})
+
+describe('commitment-unadmitted', () => {
+  const app = (name, policies, { options = 'system: SYSTEM', claims = "id: 'system', role: 'system'" } = {}) => tree(name, {
+    'db/schema.lite': `
+claim isAdmin
+claim isSystem
+claim role
+claim estimateId
+enum EstimateStatus { open expired }
+model Estimate {
+  id         Int            @id
+  status     EstimateStatus @default(open)
+  validUntil DateTime
+  @@transitions(status, expire: open -> expired @system)
+  @@commitment(expire, on: validUntil + 1d)
+  ${policies}
+}
+`,
+    'api/src/core/gate.ts': `export const SYSTEM = { ${claims} } as const\n`,
+    'api/src/app.ts': `import { SYSTEM } from './core/gate.ts'\nconst app = createApp({ root: import.meta.url, ${options} })\n`,
+  })
+  const found = (...args) => only(app(...args), 'commitment-unadmitted').findings
+
+  test('a read policy the system principal can never meet is a finding (FJS-4846)', () => {
+    const findings = found('cu-read', '@@allow(read, auth().isAdmin || id == auth().estimateId)')
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe('warn')
+    expect(findings[0].line).toBe(12)
+    expect(findings[0].message).toMatch(/Estimate's read policy admits that principal on no row/)
+  })
+
+  test('update, postUpdate and a deny reading an absent claim refuse the fire too', () => {
+    expect(found('cu-update', '@@allow(update, auth().isAdmin)')[0].message).toMatch(/update policy/)
+    expect(found('cu-post', '@@allow(postUpdate, auth().isAdmin)')[0].message).toMatch(/postUpdate policy/)
+    expect(found('cu-deny', '@@deny(read, auth().isAdmin)')).toHaveLength(1)
+    expect(found('cu-role', "@@allow(read, auth().role == 'admin')")).toHaveLength(1)
+  })
+
+  test('a policy that admits the principal, or could on some row, is silent', () => {
+    for (const [i, policy] of [
+      '',
+      '@@allow(read, auth().isAdmin || auth().isSystem)',
+      "@@allow(read, auth().role == 'system')",
+      '@@allow(read, auth().isAdmin)\n  @@allow(read, auth() != null)',
+      "@@allow(read, status == 'open')",
+      '@@allow(read, auth().level >= 5)',
+      '@@allow(create, auth().isAdmin)',
+      '@@deny(read, auth().isAdmin && !auth().isSystem)',
+    ].entries()) expect(found(`cu-ok-${i}`, policy), policy).toEqual([])
+  })
+
+  test('a claim on the principal is read inline or off its const, and an unreadable one is not guessed', () => {
+    const policy = '@@allow(read, auth().isAdmin)'
+    expect(found('cu-const', policy, { claims: "id: 'system', isAdmin: true" })).toEqual([])
+    expect(found('cu-inline', policy, { options: "system: { id: 'system', isAdmin: true }" })).toEqual([])
+    expect(found('cu-inline-no', policy, { options: "system: { id: 'system' }" })).toHaveLength(1)
+    expect(found('cu-computed', policy, { claims: "id: 'system', isAdmin: flag()" })).toEqual([])
+    expect(found('cu-spread', policy, { claims: "id: 'system', ...BASE" })).toEqual([])
+  })
+
+  // A fire carries no request, so a resolver reading a grant or a header adds no
+  // claim; Dueday, where this was met, states one.
+  test('a principal: resolver does not excuse a missing claim', () => {
+    expect(found('cu-resolver', '@@allow(read, id == auth().estimateId)',
+      { options: 'system: SYSTEM, principal: claims' })).toHaveLength(1)
+  })
+
+  test('the tenancy claim is the row\'s own tenant on a fire, so a policy reading it is silent', () => {
+    const root = app('cu-tenant', 'workspaceId Int\n  @@allow(read, workspaceId == auth().workspaceId)')
+    const path = join(root, 'db/schema.lite')
+    expect(only(root, 'commitment-unadmitted').findings).toHaveLength(1)
+    writeFileSync(path, 'tenancy { strategy row  column workspaceId  claim workspaceId }\n' + readFileSync(path, 'utf8'))
+    expect(only(root, 'commitment-unadmitted').findings).toEqual([])
+    expect(only(root, 'commitment-unadmitted').skipped).toEqual([])
+  })
+
+  test('a move on a RELATED model is graded on that model', () => {
+    const root = app('cu-relation', '')
+    writeFileSync(join(root, 'db/schema.lite'), `
+claim isAdmin
+enum SubStatus { active pastDue }
+model Subscription {
+  id       Int       @id
+  status   SubStatus @default(active)
+  invoices Invoice[]
+  @@transitions(status, lapse: active -> pastDue)
+  @@allow(read, auth().isAdmin)
+}
+model Invoice {
+  id             Int          @id
+  dueOn          DateTime
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id])
+  subscriptionId Int
+  @@commitment(subscription.lapse, on: dueOn + 7d)
+}
+`)
+    const { findings } = only(root, 'commitment-unadmitted')
+    expect(findings).toHaveLength(1)
+    expect(findings[0].message).toMatch(/moves a Subscription .* Subscription's read policy/)
   })
 })
 
@@ -5973,6 +6119,39 @@ describe('seam-owner', () => {
     expect(findings[0].message).toMatch(/@frontierjs\/toolbelt\/match/)
   })
 
+  test('a stated owner that forwards what an imported factory handed it fails, and names where from', () => {
+    // The forwarding property and the empty stub beside it are both the shape
+    // of a declaration, so the file read as the owner of a function it never wrote.
+    const forward = [
+      "import { makeOptions } from './options.js'",
+      'export function createResource() {',
+      '  const { options, noteOf: note } = makeOptions({})',
+      '  const live = {',
+      '    options: (...args) => options(...args),',
+      '  }',
+      '  const none = {',
+      '    options: () => Promise.resolve({ options: [] }),',
+      '  }',
+      '}',
+    ].join('\n')
+    const files = {
+      ...SEAMS('- `resource.options(field)` — what a picker offers — `sierra/src/resource/resource.js`'),
+      'packages/sierra/package.json': '{"name":"@frontierjs/sierra"}',
+      'packages/sierra/src/resource/resource.js': forward,
+      'packages/sierra/src/resource/options.js': 'export function makeOptions() {\n  function options(field) {}\n  return { options }\n}\n',
+    }
+    const { findings } = only(tree('seam-handed', files), 'seam-owner', { scope: 'repo' })
+    expect(findings).toHaveLength(1)
+    expect(findings[0].message).toMatch(/only forwards it from `\.\/options\.js`/)
+
+    // Named at the module that writes it, the same tree passes.
+    const right = tree('seam-handed-right', {
+      ...files,
+      ...SEAMS('- `resource.options(field)` — what a picker offers — `sierra/src/resource/options.js`'),
+    })
+    expect(only(right, 'seam-owner', { scope: 'repo' }).findings).toEqual([])
+  })
+
   test('the owner is the FIRST path — a second one is where the seam is consumed', () => {
     const root = tree('seam-consumed', {
       ...SEAMS('- `createJunctionClient()` — `junction/src/client/index.ts`, consumed at `sierra/src/resource/index.js`'),
@@ -6049,6 +6228,35 @@ describe('seam-owner', () => {
     expect(weakLiteral('transients')).toBe(false)
   })
 
+  // `$` is in every file, so a mention of it proves nothing about an owner whose
+  // bullet goes on to name a function that file would declare.
+  test('a weak key beside a callable is graded by the callable', () => {
+    const seams = SEAMS('- `$` / `enterCall(ctx, fn)` — the call in progress — `junction/src/core/context.ts`')
+    const files = (body) => ({
+      ...seams,
+      'packages/junction/package.json': '{"name":"@frontierjs/junction"}',
+      'packages/junction/src/core/context.ts': body,
+    })
+
+    // `const $store` holds the key and is no declaration of the seam.
+    const moved = only(tree('seam-weak-moved', files('const $store = 1\n')), 'seam-owner', { scope: 'repo' })
+    expect(moved.findings).toHaveLength(1)
+    expect(moved.findings[0].message).toMatch(/declares no `enterCall`/)
+
+    const held = tree('seam-weak-held', files('export function enterCall(ctx, fn) {}\n'))
+    expect(only(held, 'seam-owner', { scope: 'repo' }).findings).toEqual([])
+    expect(seamOwnership({ root: held })[0]).toMatchObject({ kind: 'fn', id: 'enterCall', inOwner: true })
+  })
+
+  test('a key its mention can prove stays a key beside a callable declared elsewhere', () => {
+    const root = tree('seam-strong-pair', {
+      ...SEAMS('- `$after` / `tethered().more()` — a list grows a window — `toolbelt/src/directives.js`'),
+      'packages/toolbelt/package.json': '{"name":"@frontierjs/toolbelt"}',
+      'packages/toolbelt/src/directives.js': "export const AFTER = '$after'\n",
+    })
+    expect(only(root, 'seam-owner', { scope: 'repo' }).findings).toEqual([])
+  })
+
   test('no skill is a skip, not a pass', () => {
     const root = tree('seam-noskill', { 'CLAUDE.md': '# x\n' })
     expect(only(root, 'seam-owner', { scope: 'repo' }).skipped).toBeTruthy()
@@ -6085,6 +6293,48 @@ describe('seam-listed', () => {
       'CLAUDE.md': '# x\n',
     })
     expect(only(root, 'seam-listed', { scope: 'repo' }).findings).toEqual([])
+  })
+})
+
+describe('a seam is restated by a second declaration, not by its name', () => {
+  const others = (name, bullet, files) => {
+    const [row] = seamOwnership({ root: tree(name, { ...SEAMS(bullet), 'packages/a/package.json': '{"name":"a"}', ...files }) })
+    return row.sites.map(s => s.split(':')[0]).filter(p => p !== row.owner)
+  }
+
+  test('another receiver\'s method is no restatement, and a declaration file is', () => {
+    expect(others('seam-receiver', '- `resource.move(id, { after, before })` — reorders — `a/resource.js`', {
+      'packages/a/resource.js':   'export function make() {\n  async function move(id, { after, before } = {}) {}\n}\n',
+      // The empty stub is first in the file and the real member is below it.
+      'packages/a/resource.d.ts': 'export function none(): {\n  move: () => never;\n}\nexport function make(): {\n  move: (id: any, { after, before }?: {\n    after?: any;\n  }) => any;\n}\n',
+      'packages/a/router.js':     'class Router {\n  move(method, from, to) {}\n}\n',
+      'packages/a/drag.js':       'function move(e) {}\n',
+      'packages/a/sink.js':       'const sink = {\n  move(id, folderKey) {},\n}\n',
+    })).toEqual(['packages/a/resource.d.ts'])
+  })
+
+  test('a local value and a call are not declarations', () => {
+    expect(others('seam-local', '- `app.principal()` — who is calling — `a/app.js`', {
+      'packages/a/app.js':   'export const app = {\n  principal: () => null,\n}\n',
+      'packages/a/types.ts': 'interface App {\n  principal: () => unknown\n}\nlet app: App\n',
+      'packages/a/local.js': 'function f(app) {\n  const principal = app.who()\n  const x = 1\n}\n',
+      'packages/a/paren.js': 'function f(app) {\n  const principal = (app.who() ?? {}).id\n}\n',
+      'packages/a/call.js':  'function f(app) {\n  principal()\n}\n',
+      // Nothing to compare, and nothing here says whose `principal` it is.
+      'packages/a/other.js': 'const school = {\n  principal() {},\n}\n',
+    })).toEqual(['packages/a/types.ts'])
+  })
+
+  test('an owner holding only a local value of the name does not declare it', () => {
+    const files = body => ({
+      ...SEAMS('- `app.principal()` — who is calling — `a/app.js`'),
+      'packages/a/package.json': '{"name":"a"}',
+      'packages/a/app.js':       body,
+    })
+    const held = (name, body) => seamOwnership({ root: tree(name, files(body)) })[0].inOwner
+    expect(held('seam-held-local', 'function f(ctx) {\n  const principal = who(ctx)\n}\n')).toBe(false)
+    expect(held('seam-held-arrow', 'function f(ctx) {\n  const principal = async () => who(ctx)\n}\n')).toBe(true)
+    expect(held('seam-held-top', 'const principal = memo(who)\nexport { principal }\n')).toBe(true)
   })
 })
 
@@ -6323,6 +6573,19 @@ describe('a .mesa <style> holds no raw color, size or spacing value', () => {
     expect(findings.map(f => [f.line, f.message.split(' ')[0]])).toEqual([[6, '16px']])
   })
 
+  // FJS-4726: haven's editor/ is a tool's page and no surface, so a whole theme
+  // in raw colors there was never read.
+  test('a tracked .mesa outside every surface is read, and a fixture or a nested app is not', () => {
+    const css  = '<style>\n  .p { --bg: #181825 }\n</style>\n'
+    const root = tree('raw-outside', {
+      ...CLEAN, 'editor/Tool.mesa': css, 'editor/test/Fixture.mesa': css,
+      'demo/db/schema.lite': 'model Lead {\n  id Int @id\n}\n', 'demo/package.json': '{"name":"demo"}', 'demo/tool/Own.mesa': css,
+    })
+    spawnSync('git', ['init', '-q'], { cwd: root })
+    spawnSync('git', ['add', '-f', 'editor', 'demo'], { cwd: root })
+    expect(only(root, 'css-raw-literal').findings.map(f => relative(root, f.file))).toEqual(['editor/Tool.mesa'])
+  })
+
   // FJS-1453: the surfaces `fli new` writes are an app's first files, so a
   // warning there is one the owner never wrote.
   test('the widget and extension starters carry no raw literal', () => {
@@ -6407,6 +6670,18 @@ describe('app-layout grades the src/ layout (FJS-1888)', () => {
     expect(at(/imports shared\/ by relative path/)).toEqual(['web/src/lib/w.js'])
     expect(at(/a shared\/ file only api\/ imports/)).toEqual(['shared/bad.js', 'shared/lonely.js'])
     expect(f).toHaveLength(4)
+  })
+
+  // FJS-4709: a test under shared/ is imported by nobody and bundled nowhere. The
+  // module only it imports is still unreached.
+  test('a test beside a shared/ module is not a shared module', () => {
+    const f = layout('lay-shared-test', {
+      'shared/game/rules.js':      'export const rules = 1\n',
+      'shared/game/rules.test.js': "import { rules } from './rules.js'\nimport { a } from '../../api/src/a.ts'\n",
+      'api/src/a.ts':              'export const a = 1\n',
+    })
+    expect(f.map(x => x.file.replace(/.*lay-shared-test[^/]*\//, ''))).toEqual(['shared/game/rules.js'])
+    expect(f[0].message).toMatch(/no surface imports/)
   })
 
   // FJS-4167: cli/ is a surface (Invariant 3), and its commands are .md files. A

@@ -345,6 +345,18 @@ describe('@@expires — the decisions with no precedent to copy', () => {
     await env.close?.()
   })
 
+  // FJS-4790. The model has no window to pick a kind by, so a day and an
+  // instant both pass and only a value that is neither is refused.
+  test('an unreadable `asOf` is refused on a model with no window, on every read', async () => {
+    const { env, db } = await staged()
+    expect(await db.cart.count({ asOf: '2020-01-01' })).toBe(1)
+    const refused = /asOf must be a plain date .* or an instant on Cart.*Got 'garbage'/
+    await expect(db.cart.findMany({ asOf: 'garbage' })).rejects.toThrow(refused)
+    await expect(db.cart.findFirst({ asOf: 'garbage' })).rejects.toThrow(refused)
+    await expect(db.cart.count({ asOf: 'garbage' })).rejects.toThrow(refused)
+    await env.close?.()
+  })
+
   test('$inWindow is the broadcast seam, and it answers about the row in hand', async () => {
     const { env, db } = await staged()
     const [live] = await db.hold.findMany()

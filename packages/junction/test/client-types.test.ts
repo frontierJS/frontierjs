@@ -174,6 +174,29 @@ describe('the generated types reach the browser client', () => {
     expect(ok).toBe(true)
   }, 30_000)
 
+  test('a list answers total as a number or null, since a read that ran no COUNT answers null', () => {
+    // FJS-4803. The keyset path and `$total: false` both put `"total": null` on
+    // the wire, so a client typed `number` did arithmetic on it unwarned.
+    const { ok, out } = compile(`
+      import { createJunctionClient } from '@frontierjs/junction/client'
+
+      const client = createJunctionClient({ url: 'http://localhost:3400' })
+
+      export async function run() {
+        const res = await client.service('posts').find({}, { total: false })
+        const uncounted: Extract<typeof res.total, null> = null
+
+        // @ts-expect-error — total may be null, so it is not a number unasked
+        const pages: number = (res.total === undefined ? 0 : res.total) / 20
+
+        return [uncounted, pages]
+      }
+    `, { augment: 'junction' })
+
+    expect(out).toBe('')
+    expect(ok).toBe(true)
+  }, 30_000)
+
   test('the compile is real — a genuine type error fails it', () => {
     // Without this the four tests above prove only that tsc ran.
     const { ok, out } = compile(`

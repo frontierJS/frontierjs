@@ -27,7 +27,7 @@
 // Rendered by `litestone catalog --reference`, byte-compared by `--check`.
 // Never imported by production code.
 
-import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, POSITIONS,
+import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, SCALAR_WORDS, POSITIONS,
          POSITION_RULES, positionsOf, hasOrdinaryPositions, typed, grouped, probeFor, docFor, synonymsFor, seeAlsoRow, valueLabel } from '../core/catalog.js'
 import { VISIBILITY, PER_CALLER, RULES } from '../core/advise.js'
 
@@ -138,13 +138,13 @@ export function renderCatalogReference() {
   push('Two commands ask the same rows one at a time: `litestone explain @guarded`, and',
        'Litestone Studio\'s Explore panel, which also places a word into your schema',
        'and shows you the diff first.', '')
-  push(`**${CATALOG.length} words** — ${TOP_LEVEL.length} declarations · ` +
+  push(`**${CATALOG.length} words** — ${TOP_LEVEL.length} declarations · ${SCALAR_WORDS.length} column types · ` +
        `${FIELD_ATTRS.length} field attributes · ${MODEL_ATTRS.length} model attributes · ` +
        `${TRANSITION_WORDS.length} transition words.`, '')
 
   // ── index ───────────────────────────────────────────────────────────────────
   push('## Index', '')
-  for (const [level, title] of [['schema', 'Declarations'], ['field', 'Field attributes'],
+  for (const [level, title] of [['schema', 'Declarations'], ['scalar', 'Column types'], ['field', 'Field attributes'],
                                 ['model', 'Model attributes'], ['transition', 'Transition words']]) {
     push(`**${title}**`, '')
     for (const g of grouped(level))
@@ -156,6 +156,8 @@ export function renderCatalogReference() {
   for (const [level, title, lead] of [
     ['schema', 'Declarations',
      'What may sit at the top of a file. Everything else lives inside one of these.'],
+    ['scalar', 'Column types',
+     'What follows a field\'s name. A `?` makes the column nullable, and `[]` makes it a list where the type has one. An enum name, a `type` name and a model name go in the same place.'],
     ['field', 'Field attributes',
      'One `@`, and it describes the column it sits on.'],
     ['model', 'Model attributes',

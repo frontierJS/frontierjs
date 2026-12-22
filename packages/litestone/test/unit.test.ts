@@ -59,6 +59,12 @@ describe('what may be declared', () => {
     for (const d of Object.keys(MEASURE_UNITS)) expect(msg).toContain(d)
   })
 
+  test('a number in the symbol is refused, and the answer is the unit it was written with', () => {
+    expect(err('v Int @unit(1d)')).toContain('@unit(1d) — a unit is the symbol alone, with no number: @unit(d)')
+    expect(err('v Int @unit(7)')).toContain('@unit(7) — a unit is the symbol alone, with no number: @unit(ms)')
+    expect(err('v Int @unit()')).toContain('@unit takes a symbol')
+  })
+
   test('a wrong CASE is a wrong unit, and is answered with the one that was meant', () => {
     // MB is a megabyte and Mb a megabit in every tool a reader has used, so the
     // symbol is not folded — which makes naming the near miss the whole of the

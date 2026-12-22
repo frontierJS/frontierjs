@@ -1012,8 +1012,8 @@ function seamOwner({ root }) {
 
     findings.push({ file, line: r.line,
       message: r.reexport
-        ? `\`${r.names[0]}\` names \`${r.owner}\`, which only re-exports it from \`${r.reexport}\`. ` +
-          `A re-export puts the name in that module's surface and leaves the declaration elsewhere, so ` +
+        ? `\`${r.names[0]}\` names \`${r.owner}\`, which only forwards it from \`${r.reexport}\`. ` +
+          `A forward puts the name in that module's surface and leaves the declaration elsewhere, so ` +
           `Invariant 4's one owner is the module it came from — name that one, and keep the forward as ` +
           `where it is consumed.`
         : `\`${r.names[0]}\` names \`${r.owner}\`, which declares no \`${r.id}\`. Either the seam moved ` +

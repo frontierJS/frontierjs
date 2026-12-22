@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url'
 import { parse } from '../src/core/parser.js'
 import { deriveAccess } from '../src/access.js'
 import { createClient } from '../src/core/client.js'
-import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, lookup, seeAlsoRow, typed, grouped, GROUPS,
+import { CATALOG, TOP_LEVEL, FIELD_ATTRS, MODEL_ATTRS, TRANSITION_WORDS, SCALAR_WORDS, scalarNamed, lookup, seeAlsoRow, typed, grouped, GROUPS,
          POSITIONS, POSITION_RULES, positionsOf, probeFor, DOCS, UNDOCUMENTED, docFor,
          SYNONYMS, synonymsFor, bySynonym, TIERS, tierFor, AXES, axisFor } from '../src/core/catalog.js'
 import { TRAIT_FORBIDDEN_FIELD_ATTRS, TRAIT_FORBIDDEN_MODEL_ATTRS,
@@ -150,6 +150,28 @@ describe('the catalog covers the parser', () => {
     const have = new Set(TRANSITION_WORDS.map(r => r.word))
     expect(arms.filter(a => !have.has(a))).toEqual([])
     expect([...have].filter(w => !arms.includes(w))).toEqual([])
+  })
+})
+
+// FJS-4653: `String[]` parsed and migrated while explain called it no word at all.
+describe('the catalog covers the column types', () => {
+  test('every scalar the parser knows has a row', () => {
+    const m = PARSER_SRC.match(/const SCALAR_TYPES = new Set\(\[([^\]]+)\]\)/)
+    expect(m).not.toBeNull()
+    const known = [...m![1].matchAll(/'(\w+)'/g)].map(x => x[1])
+    expect(SCALAR_WORDS.map(r => r.word).sort()).toEqual(known.sort())
+  })
+
+  test.each(SCALAR_WORDS.map(r => [r.word, r]))('%s[] is legal exactly when its row offers a list', (word, row: any) => {
+    const accepts = (suffix: string) => parse(`model Example {\n  id Int @id\n  x ${word}${suffix}\n}`).valid
+    expect(accepts('?')).toBe(true)
+    expect({ word, list: accepts('[]') }).toEqual({ word, list: row.arity.includes('[]') })
+    expect(row.blurb.includes('No list form')).toBe(!accepts('[]'))
+  })
+
+  test('scalarNamed drops the suffix and nothing else', () => {
+    for (const w of ['String', 'String?', 'String[]', 'String[]?']) expect(scalarNamed(w)?.word).toBe('String')
+    for (const w of ['Lead[]', 'model[]', '[]', '@String']) expect(scalarNamed(w)).toBeNull()
   })
 })
 
@@ -397,7 +419,7 @@ describe('catalog shape', () => {
   test('every row is complete', () => {
     for (const row of CATALOG) {
       expect(typeof row.word).toBe('string')
-      expect(['schema', 'field', 'model', 'transition']).toContain(row.level)
+      expect(['schema', 'scalar', 'field', 'model', 'transition']).toContain(row.level)
       expect(Object.keys(GROUPS)).toContain(row.group)
       expect(row.blurb.length).toBeGreaterThan(0)
       expect(row.blurb[0]).toBe(row.blurb[0].toUpperCase())
@@ -600,7 +622,7 @@ describe('lookup and grouping', () => {
   })
 
   test('grouped covers every row of a level exactly once', () => {
-    for (const level of ['schema', 'field', 'model', 'transition']) {
+    for (const level of ['schema', 'scalar', 'field', 'model', 'transition']) {
       const flat = grouped(level).flatMap(g => g.rows)
       expect(flat.length).toBe(CATALOG.filter(r => r.level === level).length)
     }

@@ -562,3 +562,10 @@ The full hazard catalog, moved verbatim from `CLAUDE.md`; the dozen that bite mo
   as nothing, and only what reached the BUNDLE separates *injected* from *silently
   skipped* — which is why `test/auto-import-build.test.js` asserts on chunk
   content.
+
+- **Restarting Vite under bun does not re-read what the config imports.** Bun
+  caches an ES module by path and ignores Vite's `?t=`, so `server.restart()`
+  alone runs the old `sierra.config.js` and logs "server restarted".
+  `build/config-watch-plugin.js` evicts the config's modules in `watchChange`,
+  before Vite restarts. A config module that THROWS while evaluating (not a
+  syntax error) stays failed in bun 1.4.5 even once evicted: restart by hand.

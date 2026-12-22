@@ -160,6 +160,16 @@ EXPOSE 3000
 CMD ["sh", "-c", "bun run db:migrate && exec bun run start"]
 `
 
+// docker refuses a COPY of a path that is not there and git keeps no empty
+// directory, so an app with nothing in shared/ yet gets a file to commit.
+const keepSharedDir = (root) => {
+  const dir = resolve(root, 'shared')
+  if (existsSync(dir)) return false
+  mkdirSync(dir)
+  writeFileSync(resolve(dir, '.gitkeep'), '', 'utf8')
+  return true
+}
+
 // ─── Health endpoint hint ─────────────────────────────────────────────────────
 
 const healthHint = `// Add this route to your Junction API server (api/src/server.ts)
@@ -183,7 +193,7 @@ const { resolveHealthPath, declaresHealth } =
 // What the image needs beyond api/ and db/ is core/deploy-image.js's to say:
 // `fli check`'s deploy-image-needs grades a Dockerfile written before the app
 // printed, and two readings of one app would disagree about it.
-const { imageNeeds, CHROME_RUN, IMAGE_USER } =
+const { imageNeeds, declaresShared, CHROME_RUN, IMAGE_USER } =
   await import(new URL('file://' + global.fliRoot + '/core/deploy-image.js'))
 
 // Live keys only. The options an app does not set (`user`, `transport`,
@@ -269,6 +279,7 @@ const domain   = flag.domain  || ''
 const editor   = process.env.EDITOR || 'vi'
 const created  = []
 const needs    = imageNeeds($.paths.root)
+needs.shared ||= declaresShared($.paths.root)
 
 echo(chalk`\n{dim Scaffolding deploy artifacts for:} {bold ${appId}}\n`)
 
@@ -282,11 +293,12 @@ if (existsSync(dockerfilePath)) {
   if (!flag.dry) {
     mkdirSync(dockerfileDir, { recursive: true })
     writeFileSync(dockerfilePath, makeDockerfile(appId, needs), 'utf8')
+    if (needs.shared && keepSharedDir($.paths.root)) log.done('Created: shared/.gitkeep')
   }
   log.done(`Created: deploy/Dockerfile`)
   if (needs.chrome) log.info(`  with Chromium: the app uses ${needs.chrome}`)
   if (needs.webSrc) log.info('  with web/src: the API reads a template from it')
-  if (needs.shared) log.info('  with shared/: the API imports #shared/*')
+  if (needs.shared) log.info('  with shared/: the app imports it as #shared/*')
   created.push(dockerfilePath)
 }
 

@@ -27,6 +27,7 @@ import { join }   from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { createApp } from '../src/core/app.ts'
+import { loadApp }   from '../tools/app-module.ts'
 import { MIDDLEWARE_CONFIG_KEYS, PLUGINS_CONFIG_KEYS } from '../src/config/index.ts'
 
 // ─── The table ────────────────────────────────────────────────────────────
@@ -409,8 +410,8 @@ describe('a rooted app reads junction.config.js in every start mode', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe('https://shop.test')
   })
 
-  // The tools call applyConfigFile() before booting; the phase must not apply
-  // it a second time, or every finding is reported twice.
+  // createTestEnv calls applyConfigFile() before booting; the phase must not
+  // apply it a second time, or every finding is reported twice.
   test('applyConfigFile() before the boot reports each mistake once', async () => {
     const app = boot({ http: { idleTimeout: 30 } })
     running.push(app as unknown as { stop: () => Promise<void> })
@@ -423,5 +424,34 @@ describe('a rooted app reads junction.config.js in every start mode', () => {
     await app._startForTest()
     running.push(app as unknown as { stop: () => Promise<void> })
     expect(app.root).toBeNull()
+  })
+
+  // A describe tool boots through the same phase list and applies nothing of
+  // its own (FJS-4741): a rootless app has no file, so a config read there took
+  // only the shell's env, and a committed snapshot varied with who ran it.
+  test('loadApp() boots an app on the config _startOnce() gives it', async () => {
+    const load = async (opts: string, root: string) => {
+      const module = join(root, 'app.ts')
+      writeFileSync(module, `
+        import { createApp } from ${JSON.stringify(join(import.meta.dir, '../src/core/app.ts'))}
+        export const app = createApp({ ${opts} config: { port: 0 }, logLevel: 'silent' })
+      `)
+      const app = await loadApp(module, 'app')
+      running.push(app)
+      return app
+    }
+    const env = process.env.FRONTIER_API_URL
+    process.env.FRONTIER_API_URL = 'http://from-the-shell.test'
+    try {
+      const file = { app: { name: 'rooted' } }
+      expect((await load('', configDir(file))).config.publicUrl).toBeUndefined()
+
+      const rooted = await load('root: import.meta.url,', configDir(file))
+      expect(rooted.config.name).toBe('rooted')
+      expect(rooted.config.publicUrl).toBe('http://from-the-shell.test')
+    } finally {
+      if (env === undefined) delete process.env.FRONTIER_API_URL
+      else process.env.FRONTIER_API_URL = env
+    }
   })
 })

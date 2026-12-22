@@ -33,3 +33,41 @@ describe('request() carries the body as bytes', () => {
     expect(new TextDecoder().decode(res.bytes)).toBe(res.text)
   })
 })
+
+// A webhook's signature covers the bytes the provider sent, so a body that is
+// re-encoded on the way through the helper can never verify.
+describe('request().send() carries bytes as they are', () => {
+
+  function echoApp() {
+    const app = createApp({ config: { ...defaultConfig, port: 0 } as never })
+    app.post('/hook', async (ctx: any) => ctx.json({
+      bytes: Array.from(new Uint8Array(await ctx.$raw.$req.arrayBuffer())),
+      type:  ctx.headers['content-type'],
+    }))
+    return app
+  }
+
+  // Spacing JSON.stringify would not reproduce.
+  const PAYLOAD = Buffer.from('{ "id":  "evt_1" }\n')
+
+  for (const [kind, body] of [
+    ['a Buffer',       PAYLOAD],
+    ['a Uint8Array',   new Uint8Array(PAYLOAD)],
+    ['an ArrayBuffer', new Uint8Array(PAYLOAD).buffer],
+  ] as const) {
+    it(`${kind} arrives byte for byte`, async () => {
+      const res = await request(echoApp()).post('/hook').send(body)
+      expect(res.body).toEqual({ bytes: Array.from(PAYLOAD), type: 'application/json' })
+    })
+  }
+
+  it('a content-type the test set is the one sent', async () => {
+    const res = await request(echoApp()).post('/hook').set('Content-Type', 'audio/wav').send(BYTES)
+    expect(res.body).toEqual({ bytes: Array.from(BYTES), type: 'audio/wav' })
+  })
+
+  it('a string is still a JSON value', async () => {
+    const res = await request(echoApp()).post('/hook').send('hi')
+    expect(res.body).toEqual({ bytes: Array.from(Buffer.from('"hi"')), type: 'application/json' })
+  })
+})

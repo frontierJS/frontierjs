@@ -197,7 +197,7 @@ strict off-the-shelf draft-07 validator will not follow `#/$defs/…`.
 | `$ref` | field | enum type, `Json @type(T)`, `File` |
 | `type` | model, field, def | `object` on models/types; the mapped type on fields |
 | `title` | model, field, enum def | model/enum name; on a field it is `@label("…")` |
-| `description` | model, field | doc comments above the model or field, joined |
+| `description` | model, type def, field | doc comments above the model, type or field, joined; a type's fields carry theirs too |
 | `properties` | model, type def | one entry per writable field |
 | `required` | model, type def | omitted when empty and in `update` mode |
 | `additionalProperties` | model, type def | always `false` — strict by default |

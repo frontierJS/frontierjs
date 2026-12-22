@@ -37,7 +37,7 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
-import { BadRequest, CALL_OPTIONS_AT, Forbidden, LEVELS, NotFound, Unauthorized, Unavailable, errorBody, errorResponse, isMethodAllowed, normalizePrefix,principalGateLevel, scopeRefusal, toDataPrincipal, withholdProtected, setCallDb, TOOL_CLASSES } from '@frontierjs/junction'
+import { BadRequest, CALL_OPTIONS_AT, Forbidden, LEVELS, NotFound, Unauthorized, Unavailable, errorBody, errorResponse, isMethodAllowed, normalizePrefix,principalGateLevel, resultData, scopeRefusal, toDataPrincipal, withholdProtected, setCallDb, TOOL_CLASSES } from '@frontierjs/junction'
 import type { App, Plugin, ToolClass } from '@frontierjs/junction'
 import { rateLimitHook } from '@frontierjs/junction/hooks'
 import { AWAIT_META, JOBS_META, awaitJobs, describeOutcome, type JobsReader } from './await.ts'
@@ -916,9 +916,9 @@ async function recordCall(
   const id      = a.id ?? (tool.method === 'create' ? row?.id : undefined)
   const actor   = toDataPrincipal(user as never) as { id?: unknown } | null
   const key     = (user as { credentialId?: string } | null)?.credentialId
-  // A find answers its page in an envelope, `{ data, total }`.
-  const list    = Array.isArray(how.result) ? how.result
-    : Array.isArray((row as { data?: unknown } | null)?.data) ? (row as { data: unknown[] }).data : null
+  // Asked of the envelope's owner: a row or a custom answer may hold a `data`
+  // array of its own, and counting that would file one answer as a list.
+  const rows    = resultData(how.result)
   try {
     await app.withDb(async (db: unknown) => {
       await (db as { $audit(e: Record<string, unknown>): Promise<unknown> }).$audit({
@@ -929,7 +929,7 @@ async function recordCall(
         meta: {
           tool: tool.name, kind: tool.kind, method: tool.method, outcome: how.outcome,
           ...(fields.length ? { fields } : {}),
-          ...(list ? { count: list.length } : {}),
+          ...(Array.isArray(rows) ? { count: rows.length } : {}),
           ...(how.status ? { status: how.status } : {}),
           ...(how.message ? { message: how.message } : {}),
           ...(how.withheld ? { withheld: how.withheld } : {}),
@@ -939,9 +939,7 @@ async function recordCall(
       })
     })
   } catch (err) {
-    const log = (app as { log?: { warn?: (m: string) => void } }).log
-    const m   = `mcp: could not record ${tool.name} in the audit trail: ${(err as Error)?.message}`
-    log?.warn ? log.warn(m) : console.warn(`[mcp] ${m}`)
+    app.logger.warn(`mcp: could not record ${tool.name} in the audit trail: ${(err as Error)?.message}`)
   }
 }
 
@@ -1060,8 +1058,7 @@ function invoke(
  * At SYSTEM, because these are facts about the app and not about a caller.
  */
 function disclose(app: App, p: Projection, documents: Map<string, string> | null): void {
-  const log  = (app as { log?: { warn?: (m: string) => void } }).log
-  const warn = (m: string) => (log?.warn ? log.warn(m) : console.warn(`[mcp] ${m}`))
+  const warn = (m: string) => app.logger.warn(m)
 
   // Over no model a verb is graded only by a declared level, so what is worth
   // saying is which verbs declare none — not which services have no model,

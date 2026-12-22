@@ -10981,11 +10981,7 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
           n.callee?.object?.type === 'CallExpression' &&
           n.callee?.object?.callee?.type === 'Identifier' &&
           n.callee?.object?.callee?.name === '$inspect') {
-        const withArg = n.arguments[0]
-        return {
-          call: n.callee.object,
-          withFn: withArg ? raw.slice(withArg.start, withArg.end) : null
-        }
+        return { call: n.callee.object, withFn: n.arguments[0] ?? null }
       }
       return null
     }
@@ -11000,9 +10996,12 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
         const rw = rewriteExpr(src, ctx.accessors)
         return `() => (${rw})`
       }).join(', ')
-      const inspectCall = `$inspect({ label: ${JSON.stringify(label)}, getters: [${getters}] })`
-      const full = withFn ? `${inspectCall}.with(${withFn})` : inspectCall
-      mod.code.push(xNode.raw(`${full};`))
+      // The printer goes in with the call: the runtime prints the mount value
+      // before it returns, so one attached to its result misses that value.
+      const print = withFn
+        ? `, print: ${rewriteExpr(rewriteAssignments(raw.slice(withFn.start, withFn.end), withFn, ctx), ctx.accessors)}`
+        : ''
+      mod.code.push(xNode.raw(`$inspect({ label: ${JSON.stringify(label)}, getters: [${getters}]${print} });`))
       continue
     }
 

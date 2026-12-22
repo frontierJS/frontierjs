@@ -199,6 +199,33 @@ describe('the boundary applies to service calls, not just routes', () => {
     expect((res.body as { detail: string }).detail).toBe('already exists')
   })
 
+  // Only the vocabulary the wire knows is copied onto the replacement, so a
+  // class's own field is read from `cause`, by a direct caller and through a
+  // second service alike.
+  it('an in-process caller reads the thrown class and its fields from cause', async () => {
+    class NotBookable extends Error {
+      readonly status = 409
+      constructor(message: string, readonly reason: string) { super(message) }
+    }
+    const app = await createTestApp()
+    app.services.register(createService({
+      name: 'bookings',
+      async reschedule() { throw new NotBookable('taken', 'overlap') },
+    }))
+    app.services.register(createService({
+      name: 'desk',
+      async move() { return app.service('bookings').call('reschedule', 1, {}) },
+    }))
+
+    for (const [service, method] of [['bookings', 'reschedule'], ['desk', 'move']] as const) {
+      const err = await app.service(service).call(method, 1, {}).then(() => null, (e: unknown) => e) as Conflict
+      expect(err).toBeInstanceOf(Conflict)
+      expect(err.message).toBe('taken')
+      expect(err.cause).toBeInstanceOf(NotBookable)
+      expect((err.cause as NotBookable).reason).toBe('overlap')
+    }
+  })
+
   it('a registered mapper also applies over the wire', async () => {
     class Weird extends Error {}
     const app = await createTestApp()

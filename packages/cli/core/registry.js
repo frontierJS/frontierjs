@@ -18,6 +18,7 @@ import { createHash } from 'crypto'
 import { findFilesPlugin } from './utils.js'
 import { extractFrontmatter, splitFrontmatter, scriptBlockOf, stripScriptBlocks } from './compiler.js'
 import { getConfig } from './config.js'
+import { chalk } from './color.js'
 
 
 // ─── Frontmatter cache ───────────────────────────────────────────────────────
@@ -128,7 +129,7 @@ export const moduleNamespace = (mod) => mod.meta.namespace || basename(dirname(m
 // file skips anything that throws — so without this line the command is simply
 // gone from `fli list`, with nothing saying why.
 const warnRefused = (filePath, err) => {
-  if (typeof err?.line === 'number') console.error(`\x1b[33m⚠\x1b[0m ${err.message} — not loaded`)
+  if (typeof err?.line === 'number') console.error(`${chalk.yellow('⚠')} ${err.message} — not loaded`)
 }
 
 export function loadModuleFile(filePath) {
@@ -236,7 +237,7 @@ export function buildRegistry() {
         if (existing && existing.filePath !== filePath) {
           // Same source means duplicate definition — bug in the user's repo
           if (existing.source === source) {
-            console.error(`\x1b[33m⚠\x1b[0m duplicate command title "${meta.title}":`)
+            console.error(`${chalk.yellow('⚠')} duplicate command title "${meta.title}":`)
             console.error(`    ${existing.filePath}`)
             console.error(`    ${filePath}  (overrides previous)`)
           }
@@ -250,7 +251,7 @@ export function buildRegistry() {
           if (aliasExisting && aliasExisting.filePath !== filePath
               && aliasExisting.meta?.title === meta.alias) {
             // The alias collides with another command's TITLE — keep title, skip alias
-            console.error(`\x1b[33m⚠\x1b[0m alias "${meta.alias}" on ${meta.title} collides with command title "${aliasExisting.meta.title}" — alias ignored`)
+            console.error(`${chalk.yellow('⚠')} alias "${meta.alias}" on ${meta.title} collides with command title "${aliasExisting.meta.title}" — alias ignored`)
           } else if (aliasExisting && aliasExisting.filePath !== filePath
                      && aliasExisting.meta?.alias === meta.alias
                      && aliasExisting.source === source) {
@@ -266,7 +267,7 @@ export function buildRegistry() {
             //
             // Only within one source: a narrower source overriding a wider one
             // is intentional, which is the rule the title branch above follows.
-            console.error(`\x1b[33m⚠\x1b[0m alias "${meta.alias}" claimed by both ${aliasExisting.meta.title} and ${meta.title} — "${meta.alias}" runs ${meta.title}; use "${aliasExisting.meta.title}" for the other`)
+            console.error(`${chalk.yellow('⚠')} alias "${meta.alias}" claimed by both ${aliasExisting.meta.title} and ${meta.title} — "${meta.alias}" runs ${meta.title}; use "${aliasExisting.meta.title}" for the other`)
             registry.set(meta.alias, entry)
           } else {
             registry.set(meta.alias, entry)

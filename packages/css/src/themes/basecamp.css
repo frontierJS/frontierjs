@@ -98,6 +98,13 @@
   --ink-mute: #7c86af;
 
   /*
+   * --ink-mute is at the AA floor on --surface-raised; --sidebar-bg is
+   * darker, and #717a9f is 4.51:1 there — the same blue-grey, scaled the
+   * same way. It fails AA on any lighter surface, so it is the sidebar's.
+   */
+  --sidebar-ink-mute: #717a9f;
+
+  /*
    * Translucent white, as the prototype had them. A rule that composites
    * over whatever is beneath it stays correct on all three surfaces, where
    * a solid gray picked against --surface reads too heavy on --surface-sunken
@@ -115,15 +122,4 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
-}
-
-/*
- * --ink-mute above is at the AA floor on --surface-raised; on --sidebar-bg
- * the floor is lower, and #717a9f is 4.51:1 there — the same blue-grey,
- * scaled the same way. A token and not a color on .navlist-label, because
- * this layer comes before patterns and a rule here would lose to bars.css.
- * Scoped to the sidebar because it fails AA on any lighter surface.
- */
-.theme-basecamp .sidebar {
-  --ink-mute: #717a9f;
 }

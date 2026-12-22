@@ -39,6 +39,9 @@ import { ideaQuestions } from './decisions.js'
 import { blockedBy, envCause, ENV_CAUSES, reproOf, seamOf } from './next.js'
 import { linkedTest } from './repro.js'
 import { readKeyList, identifierOf } from './seams.js'
+import { resolveEnforcer, holdsTitle } from './invariants.js'
+import { RULES as CHECK_RULES } from './checks.js'
+import { runnables } from './runnables.js'
 import { readRegisters, readOverviewRows, idPatterns, REGISTER_FILES, ISSUE_STATUS, IDEA_STATUS, RULING_STATUS, SEVERITY } from './registers.js'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -69,6 +72,7 @@ export const RULES = [
   { id: 'env-cause',        level: 'error', what: 'an `env:` segment naming a cause outside the table — the row is counted under no cause' },
   { id: 'seam-name',        level: 'error', what: 'a `seam:` segment naming no entry in the root `CLAUDE.md` § Bridge index key list — the row is counted under no seam' },
   { id: 'lives-in',         level: 'error', what: 'a ruling\'s `*Lives in:*` naming a path that is not in the tree, a symbol its file no longer mentions, or a package no package.json declares — advice that fails when taken' },
+  { id: 'enforced-by',      level: 'error', what: 'a ruling\'s `*Enforced by:*` naming a test, check rule, CI phase or drive that is not there, a test with no title or one its file no longer holds, or no `covers:` — a ruling that reads as held and is not' },
   { id: 'dead-path',        level: 'error', what: 'a code-span file path in a ruling that no clone holds, written from the root or from `packages/` — cited as if from the root when it lives in a package, renamed, moved or retired' },
   { id: 'overview-status',  level: 'error', what: 'an `IDEAS/overview.md` row whose Status cell says the work is still open while its paper says `shipped` or `withdrawn`, or its only cited defects are closed' },
   { id: 'ruling-order',     level: 'warn',  what: 'a ruling dated later than the one above it — a section runs newest first, so the top of one is the current thinking' },
@@ -134,7 +138,8 @@ const PATH_EXT = /\.(js|ts|md|mesa|lite|css|mjs|json|html|sh|sql|ya?ml)$/
 
 function deadPathFindings(ruling, { root, inTree, tree, members = [] }) {
   const out    = []
-  const lives  = new Set((ruling.livesIn ?? []).map(l => l.token))
+  // Graded by `lives-in` and `enforced-by`, which would report the same path twice.
+  const lives  = new Set([...(ruling.livesIn ?? []).map(l => l.token), ...(ruling.enforcedBy ?? []).map(e => e.at)])
   const prose  = (ruling.raw ?? '').replace(/^\s*```[\s\S]*?^\s*```/gm, '')
   const seen   = new Set()
   const topHas = (seg) => tree
@@ -200,6 +205,48 @@ function livesInFindings(ruling, { root, names, dirs, inTree }) {
       if (texts.some(t => t.includes(bare))) continue
       out.push({ message: `Lives in names ${sym} in ${token}, which the file no longer mentions` })
     }
+  }
+  return out
+}
+
+// ─── what a ruling's `*Enforced by:*` can be held to ─────────────────────────
+//
+// That the pointer resolves, and never that the test holds the rule: whether an
+// assertion would fail is a reader's judgment, recorded in `covers:`. A test is
+// named by its title as well as its file, because deleting one case leaves the
+// file standing (`FJS-D2578`).
+
+const ENFORCED_BY_SHAPE = 'write it as `path/x.test.js` § the test\'s title (covers: …) · `rule-id` (covers: …) · phase `name` (covers: …) · drive `id` (covers: …), or `none`'
+
+const NOT_THERE = {
+  test:  'which is not a file in the tree, written from the root',
+  rule:  'which no `fli check` or `register:check` rule is called',
+  phase: 'which is no phase of `bun run ci`',
+  drive: 'which is no runnable\'s id',
+}
+
+/** [{ message, detail }] for each claim of one ruling that does not resolve. */
+function enforcedByFindings(ruling, { root, inTree, rules, driveIds, textOf }) {
+  const out = []
+  for (const e of ruling.enforcedBy ?? []) {
+    if (!e.kind) {
+      out.push({ message: `Enforced by has a claim that cannot be read: ${truncate(e.at, 80)}`, detail: ENFORCED_BY_SHAPE })
+      continue
+    }
+
+    const at       = resolve(root, e.at)
+    const resolved = e.kind === 'test'
+      ? inTree(at) && statSync(at).isFile()
+      : resolveEnforcer(root, e, { rules, runnableIds: e.kind === 'drive' ? driveIds() : null })
+    if (!resolved) out.push({ message: `Enforced by names ${e.kind} ${e.at}, ${NOT_THERE[e.kind]}` })
+    else if (e.kind === 'test' && !e.title) {
+      out.push({ message: `Enforced by names ${e.at} with no § title, so deleting the case would pass`, detail: ENFORCED_BY_SHAPE })
+    }
+    else if (e.kind === 'test' && !holdsTitle(textOf(at), e.title)) {
+      out.push({ message: `Enforced by names "${e.title}" in ${e.at}, which holds no test by that title` })
+    }
+
+    if (!e.covers) out.push({ message: `Enforced by names ${e.at} and no covers:, so nobody can tell which half of the ruling it holds`, detail: ENFORCED_BY_SHAPE })
   }
   return out
 }
@@ -570,6 +617,16 @@ export function runRegisterCheck({ root, staleDays = 60, today = new Date() } = 
 
   const lives = { root, ...workspaceNames(root), inTree, tree }
 
+  let runnableIds
+  const texts = new Map()
+  const holds = {
+    root,
+    inTree,
+    rules:    [...CHECK_RULES, ...RULES],
+    driveIds: () => runnableIds ??= new Set(runnables(root).map(r => r.id)),
+    textOf:   at => texts.get(at) ?? texts.set(at, readFileSync(at, 'utf8')).get(at),
+  }
+
   // The ruling above this one, within the same section. `doc.decisions` is in
   // file order, so a section change resets it.
   let prevInSection = null
@@ -610,6 +667,11 @@ export function runRegisterCheck({ root, staleDays = 60, today = new Date() } = 
     if (ruling.status == null) {
       for (const f of livesInFindings(ruling, lives)) add('lives-in', ruling, f.message, f.detail)
       for (const f of deadPathFindings(ruling, lives)) add('dead-path', ruling, f.message)
+    }
+
+    // An amended ruling still governs, so what it claims must still resolve.
+    if (ruling.status == null || ruling.status === 'amended-by') {
+      for (const f of enforcedByFindings(ruling, holds)) add('enforced-by', ruling, f.message, f.detail)
     }
 
     // ── what a ruling says about itself ──

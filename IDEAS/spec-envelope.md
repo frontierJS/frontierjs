@@ -123,8 +123,6 @@ Checked 2026-12-11.
 - **`endCursor` has two readings where `hasMore` is false.** A first page
   holding everything names its last row; the last slice of a cursor walk answers
   `null` (`FJS-4802`). The vectors leave both ungraded.
-- **`ServiceResult` types `total` as a number**, and the wire answers `null`
-  (`FJS-4803`).
 - **A list read may answer `skip` for `offset`**, a spelling junction accepts
   from a service written in another framework's habit. It is not the spec's.
 - **The browser client's `find` wraps bare rows back into a list**, so

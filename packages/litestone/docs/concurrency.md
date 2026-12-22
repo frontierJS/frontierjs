@@ -226,7 +226,8 @@ Each announced write then records a row in the database, and every other process
 on this machine reads it and hands it to its own `$tapEvents` subscribers — the
 same seam, so nothing above Litestone can tell a foreign event from a local one.
 It costs a measurable fraction of a single-row write and nothing on a bulk one,
-which is why it is declared rather than default.
+which is why it is declared rather than default. Old rows are
+swept by later writes, so the table stays small whether or not anything taps.
 
 **One process meant is declared too.** Junction warns at boot about a database
 that never wrote `announce`, since it cannot count the replicas itself; writing

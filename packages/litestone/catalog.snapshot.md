@@ -10,7 +10,7 @@ parser by `test/catalog.test.ts`; this file is the other question — what
 changed. Blurbs are deliberately absent: prose churns on wording, and a
 snapshot that reshuffles on an edited sentence is one nobody reads.
 
-**140 words** — 13 declarations · 82 field attributes · 40 model attributes · 5 transition words.
+**148 words** — 13 declarations · 8 column types · 82 field attributes · 40 model attributes · 5 transition words.
 
 ## Declarations
 
@@ -29,6 +29,19 @@ snapshot that reshuffles on an edited sentence is one nobody reads.
 | `trait` | <Name> { fields… attributes… } |  |
 | `extend` | model <Name> { fields… attributes… } |  |
 | `type` | <Name> { fields… } |  |
+
+## Column types
+
+| word | group | arity | legal | accepts | notes |
+| --- | --- | --- | --- | --- | --- |
+| `String` | Shape the table | [] list · ? optional |  |  |  |
+| `Int` | Shape the table | [] list · ? optional |  |  |  |
+| `Float` | Shape the table | ? optional |  |  |  |
+| `Boolean` | Shape the table | ? optional |  |  |  |
+| `DateTime` | Shape the table | ? optional |  |  |  |
+| `Json` | Shape the table | ? optional |  |  |  |
+| `Bytes` | Shape the table | ? optional |  |  |  |
+| `File` | Shape the table | [] list · ? optional |  |  |  |
 
 ## Field attributes
 

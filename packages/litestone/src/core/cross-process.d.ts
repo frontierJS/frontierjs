@@ -3,6 +3,10 @@ export function ensureEventsTable(db?: any): void;
 /**
  * The writer. Prepared once per client and called on every announced write, so
  * it takes the statement rather than the database.
+ *
+ * It also sweeps, and it is the only thing that does. A row exists only because
+ * a recorder wrote it, while a reader exists only where some process taps — a
+ * sweep on that side leaves an untapped database growing for ever (`FJS-4814`).
  */
 export function makeEventRecorder(db?: any, writer?: any, now?: any): (/** @type {any} */ { event, model, scope, count, recordId, detail }: any) => void;
 /**
@@ -14,7 +18,7 @@ export function makeEventRecorder(db?: any, writer?: any, now?: any): (/** @type
  * *something changed, re-read*. It is the one case that degrades to the coarse
  * signal, and it is reported rather than hidden.
  */
-export function createEventWatcher({ db, file, writer, onEvent, onGap, pollMs, retentionMs, now, onError, }?: any): {
+export function createEventWatcher({ db, file, writer, onEvent, onGap, pollMs, onError, }?: any): {
     stop(): void;
     drain: () => void;
     readonly cursor: any;

@@ -137,6 +137,13 @@ true on purpose:
   `src/index.ts` matches in every package and so grades no symbol. A ruling with
   a `**Status:**` is exempt, as a closed row is. Prose after the marker is not
   read: only code spans are claims.
+- **`enforced-by`** — a ruling's `*Enforced by:*` names a test file, check rule,
+  CI phase or drive that is not there; a test with no `§ <title>`, or a title
+  its file no longer holds, skips, or gives to a `describe`; a claim with no `(covers: …)`; or prose
+  where a claim should be. A path is written from the root. `none` is a valid
+  answer, and so is no line at all. An amended ruling is still graded; a
+  superseded or withdrawn one is not. Whether the test would FAIL without the
+  rule is not graded: `covers:` is where the author says which half it holds.
 - **`unknown-status`**, **`unknown-severity`**, **`malformed-date`** — a value
   outside the vocabulary the register declares in its own conventions table.
 - **`env-cause`** — an `env:` segment naming a cause outside the table

@@ -1042,7 +1042,7 @@ async function _callService(
       // missing: each element is graded on its own (`FJS-2157`).
       if (ctx.dispatch === undefined && announcedAccessor !== null) {
         const accessor = announcedAccessor
-        const gradeOne = (p: unknown) => announcementPayload(ctx, p, accessor, announcedIdField)
+        const gradeOne = (p: unknown) => announcementPayload(ctx, p, accessor, announcedIdField, answered !== undefined)
         payload = Array.isArray(payload)
           ? await Promise.all(payload.map(gradeOne))
           : await gradeOne(payload)
@@ -2313,6 +2313,23 @@ function collectTypeNames(
 }
 
 /**
+ * Refuse a `methods:` that is not a selection, before anything iterates it.
+ *
+ * A function there is a custom method named `methods`, which the option takes
+ * (`FJS-4821`). Thrown rather than reported: with no list to read, no other
+ * finding about this service would mean anything.
+ */
+function assertMethodSelection(declared: unknown, serviceName: string): void {
+  if (declared === undefined || declared === 'readOnly' || Array.isArray(declared)) return
+  throw new TypeError(
+    `[Junction] service '${serviceName}': ` +
+    (typeof declared === 'function'
+      ? `'methods' is a service OPTION and cannot also be a method. Rename the method.`
+      : `methods must be an array of method names or the string 'readOnly', got ${JSON.stringify(declared)}`)
+  )
+}
+
+/**
  * Normalize a declared policy to the set of callable method names.
  *
  * Returns `null` for "no policy declared", which is NOT the same as an empty
@@ -2338,16 +2355,10 @@ export function resolveMethodSelection(
   serviceName: string,
   report?:     (key: string, finding: string) => void,
 ): Set<string> | null {
+  assertMethodSelection(policy, serviceName)
   if (policy === undefined) return null
 
   if (policy === 'readOnly') return new Set(READ_ONLY_METHODS)
-
-  if (!Array.isArray(policy)) {
-    throw new TypeError(
-      `[Junction] service '${serviceName}': methods must be an array of method ` +
-      `names or the string 'readOnly', got ${JSON.stringify(policy)}`
-    )
-  }
 
   const names   = policy.map(entry => methodEntryName(entry, serviceName))
   const known   = new Set(available)
@@ -3041,6 +3052,7 @@ export function buildService(def: ServiceDefinition): Service {
   // definition), and calling the unused CRUD
   // methods now fails with the base's diagnostic — which names the spellings
   // tried and what the client actually has — instead of a bare sentence.
+  assertMethodSelection(def.methods, (def.name as string) ?? '(unnamed)')
   const declaredGates  = collectMethodGates(def.methods, (def.name as string) ?? '(unnamed)')
   const declaredClaims = collectMethodClaims(def.methods, (def.name as string) ?? '(unnamed)')
   const declaredClasses = collectMethodClasses(def.methods, (def.name as string) ?? '(unnamed)')

@@ -146,12 +146,6 @@ async function build(value: unknown, label: string): Promise<App> {
     : value
   if (!isApp(app)) fatal(`\`${label}\` is not a Junction app (no .service()/.configure())`)
 
-  // `_startOnce()` reads the file only for a rooted app (`FJS-D2112`); a
-  // rootless one would boot without its env overrides, and `junction jobs`
-  // reported **no handlers registered** for an app with three (`FJS-418`).
-  // Applies once, so a rooted app is not read twice.
-  await quietly(() => app.applyConfigFile())
-
   // Plugins boot, hooks compile, service routes mount — everything except the
   // phases needing a port and the phase that starts work. Without it there
   // are no routes to read and no plugin-registered services at all; with the

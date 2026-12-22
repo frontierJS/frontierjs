@@ -8,7 +8,7 @@
 // the pick that works, and the put-back is triggered on purpose.
 
 import { describe, test, expect } from 'bun:test'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'fs'
 import { join }          from 'path'
 import { tmpdir }        from 'os'
 import { fileURLToPath } from 'url'
@@ -283,6 +283,21 @@ describe('the pick', () => {
       expect(readDecisions(root).find(q => q.id === ID).state).toBe('ruled')
       expect(runRegisterCheck({ root, today: TODAY }).errors).toEqual([])
     } finally { cleanup() }
+  })
+
+  test('a ruling rewrites rulings.snapshot.md where the project keeps one, and never starts one', () => {
+    for (const keeps of [true, false]) {
+      const { root, cleanup } = fixture()
+      const file = join(root, 'rulings.snapshot.md')
+      try {
+        if (keeps) writeFileSync(file, 'stale')
+        const out = decide({ root, id: ID, pick: 'a', section: 'Naming & vocabulary', today: TODAY })
+        expect(out.ok).toBe(true)
+        expect(out.files.includes('rulings.snapshot.md')).toBe(keeps)
+        expect(existsSync(file)).toBe(keeps)
+        if (keeps) expect(readFileSync(file, 'utf8')).toContain(out.ruling)
+      } finally { cleanup() }
+    }
   })
 
   test('a question with no bold lead is struck by the sentence the reader queued it by', () => {

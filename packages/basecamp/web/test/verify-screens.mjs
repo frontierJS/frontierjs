@@ -854,11 +854,27 @@ try {
   const copyDomain = await asOwner('POST', '/domains', { appId: seededCopy?.appId, hostname: `copy-${process.pid}.example.test` })
   check('a Domain is added to the copied App', copyDomain?.status === 201 || copyDomain?.status === 200, JSON.stringify(copyDomain)?.slice(0, 200))
 
+  // With several machines none is preselected: it could be the App's own, and
+  // a copy there dies with it (FJS-D1983).
+  await goto(`/apps/${seededCopy?.appId}/?tab=backups`)
+  const machineIds = await until(`[...(document.querySelector('#app-copy-machine')?.options ?? [])].map(o => o.value).filter(Boolean)`,
+    ids => ids.length > 0, 'the card never listed a machine').catch(() => [])
+  const unpicked = await evaluate(`({ value: document.getElementById('app-copy-machine')?.value, off: document.getElementById('app-copy-on')?.disabled })`)
+  check('with several machines the card preselects none, and the copy cannot be turned on',
+    machineIds.length > 1 && unpicked?.value === '' && unpicked?.off === true, `${machineIds.length} machines · ${JSON.stringify(unpicked)}`)
+  await evaluate(`(() => { const el = document.getElementById('app-copy-machine')
+    el.value = ${JSON.stringify(seededCopy?.serverId)}; el.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  // The reload put the schedule back to its default too.
+  await evaluate(`(() => { const el = document.getElementById('app-copy-cron')
+    el.value = '0 */6 * * *'; el.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await until(`document.getElementById('app-copy-on')?.disabled === false`, v => v, 'choosing a machine never enabled the switch')
+    .catch(e => bad('choosing a machine enables the switch', e.message))
+
   await click('#app-copy-on')
   const failedRefresh = await until(`document.getElementById('app-copy-refresh-error')?.textContent ?? ''`, t => !!t,
     'the refresh the turn-on queued never landed on the card', 30_000).catch(e => e.message)
   const turnedOn = await copyOf()
-  check('turning it on writes the row and queues a refresh now', turnedOn?.cron === '0 */6 * * *' && turnedOn?.status === 'failed', JSON.stringify(turnedOn)?.slice(0, 200))
+  check('turning it on writes the row and queues a refresh now', turnedOn?.cron === '0 */6 * * *' && turnedOn?.serverId === seededCopy?.serverId && turnedOn?.status === 'failed', JSON.stringify(turnedOn)?.slice(0, 200))
   check('the machine\'s refusal reaches the card', /The last refresh failed:/.test(failedRefresh), failedRefresh)
   // The card polls only while the refresh is unsettled, and the certificate
   // job runs on another queue, so it is read as a person coming back reads it.

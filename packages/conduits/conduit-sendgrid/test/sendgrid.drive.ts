@@ -33,7 +33,7 @@ const conduit = createConduit({ credentials: createStaticResolver({ SENDGRID_API
 await conduit.register(sendgridTarget({ address: sink.url }))
 const send = bindSend(conduit)
 const from = { from: 'Kobami <hello@kobami.test>' }
-const seen = () => ctl.seen() as unknown as Promise<{ requests: { status: number }[]; events: { type: string; status: number | null }[] }>
+const seen = () => ctl.seen() as unknown as Promise<{ requests: { status: number; body: string }[]; events: { type: string; status: number | null }[] }>
 const settle = () => new Promise(r => setTimeout(r, 80))
 
 try {
@@ -66,6 +66,16 @@ try {
   try { await mailer.send({ to: 'a@b.test', subject: 'hi', text: 'x', from: 'x@unverified.test' }) } catch (e) { mailerErr = { kind: (e as { kind: string }).kind, message: (e as Error).message } }
   const ok = await mailer.send({ to: 'a@b.test', subject: 'hi', text: 'x' })
   t('mailer.throwsWithFailureFields', { thrown: mailerErr?.kind, said: /Sender Identity/.test(String(mailerErr?.message)), sent: ok.message })
+
+  // `messageId` is the header a reply names, `id` SendGrid's handle; the row's own id stays in custom_args.
+  await ctl.reset()
+  const minted = await mailer.send({ to: 'a@b.test', subject: 'hi', text: 'x', from: 'Shop <s@shop.test>', headers: { 'X-Kind': 'receipt' }, tags: { messageId: 'row-19' } })
+  const wire = JSON.parse((await seen()).requests[0].body) as { headers?: Record<string, string>; custom_args?: Record<string, string> }
+  t('mailer.messageIdIsTheHeaderSent', { minted: /^<[0-9a-f-]{36}@shop\.test>$/.test(minted.messageId), onWire: wire.headers?.['Message-ID'] === minted.messageId, kept: wire.headers?.['X-Kind'], idIsTheirs: minted.id.startsWith('msg-'), row: wire.custom_args?.messageId })
+  await ctl.reset()
+  const [stated, other] = await mailer.batch([{ to: 'a@b.test', subject: 'hi', text: 'x', headers: { 'message-id': '<mine@shop.test>' } }, { to: 'a@b.test', subject: 'hi', text: 'x' }])
+  const statedWire = JSON.parse((await seen()).requests[0].body) as { headers?: Record<string, string> }
+  t('mailer.statedMessageIdWins', { messageId: stated.messageId, headers: statedWire.headers, otherIsItsOwn: /@kobami\.test>$/.test(other.messageId) })
 
   await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 1 } })
   const limited = await sendEmail(send, payload)
@@ -115,6 +125,8 @@ process.exit(report(got, {
   'unverifiedSender.isForbiddenNotAuth':    { kind: 'forbidden', retryable: false },
   'events.deliveredTwiceProcessedOnce':     { deliveries: 2, answered: [200, 200], processed: 2 },
   'mailer.throwsWithFailureFields':         { thrown: 'forbidden', said: true, sent: 'sent' },
+  'mailer.messageIdIsTheHeaderSent':        { minted: true, onWire: true, kept: 'receipt', idIsTheirs: true, row: 'row-19' },
+  'mailer.statedMessageIdWins':             { messageId: '<mine@shop.test>', headers: { 'message-id': '<mine@shop.test>' }, otherIsItsOwn: true },
   'rateLimited.handedToCaller':             { kind: 'rate_limited', retryable: true, retryAfterMs: 1000, attempts: 1 },
   'lostResponse.notReplayed':               { kind: 'timeout', retryable: false, attempts: 1 },
   'domain.threeUnproxiedCnames':            { count: 3, types: ['CNAME'], proxied: [false], hosts: ['mail.client.test', 's1._domainkey.client.test', 's2._domainkey.client.test'] },

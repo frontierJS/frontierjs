@@ -28,7 +28,7 @@ export const OWED_GRACE_MS = 2 * 60_000
  *  move's own send, a resend and a re-driven send cannot word it three ways. */
 export async function noticeMonitor(
   app: App, db: any,
-  monitor: { id: string; name: string; workspaceId: string },
+  monitor: { id: string; name: string; workspaceId: string; appId: string | null },
   notice:  { down: boolean; message: string; resend?: boolean },
 ): Promise<void> {
   const { down, message } = notice
@@ -41,6 +41,7 @@ export async function noticeMonitor(
       await workspaceMembers(app, monitor.workspaceId), {
         monitorId:   monitor.id,
         monitorName: monitor.name,
+        appId:       monitor.appId,
         message,
         resend:      !!notice.resend,
       }, monitor.workspaceId)

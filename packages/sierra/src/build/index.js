@@ -36,6 +36,7 @@ import { widgetDevPlugin } from './widget-build.js'
 import { envFlagsPlugin } from './env-flags-plugin.js'
 import { askPlugin } from './ask-plugin.js'
 import { devlinePlugin } from './devline-plugin.js'
+import { configWatchPlugin } from './config-watch-plugin.js'
 import { functionsPlugin } from './functions-plugin.js'
 import { explainModuleInitFailure, shippedHints } from './warnings.js'
 import { ENV_PREFIX } from './env-prefix.js'
@@ -221,6 +222,9 @@ export function createSierraViteConfig(config = {}) {
   }
   // Dev only: a linked checkout's worker files sit outside Vite's allow list (FJS-1601)
   sierraPlugins.push(fsAllowPlugin())
+  // Dev only, under bun: an edit to sierra.config.js restarts the server (FJS-4847)
+  const configWatch = configWatchPlugin()
+  if (configWatch) sierraPlugins.push(configWatch)
   // Dev only: `virtual:sierra-widgets` embeds every widget, and a stylesheet
   // goes to the shadow root instead of the document (FJS-1990)
   if (target === 'widget') sierraPlugins.push(widgetDevPlugin(config.widgets))

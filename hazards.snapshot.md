@@ -10,9 +10,9 @@ are the source of the list; a `fli check` rule declares the hazard it grades wit
 **`none` is an answer.** A hazard no rule grades reads exactly like one that is
 graded, and lives only in prose — so every new session re-learns it by failing.
 
-Graded: **13 of 222**.
+Graded: **14 of 222**.
 
-## data — 3 of 82
+## data — 4 of 82
 
 ### Schema and parse
 
@@ -75,7 +75,7 @@ Graded: **13 of 222**.
 | A row that stops counting at a date and is also MOVED at that date has two answers until the move fires, and the date is the one to read | `commitment-swept` |
 | `asSystem()` holds the machine, and a row starts at its `@default` | **none** |
 | A machine only some rows enter needs a state that means "none", not a nullable column | **none** |
-| A `@@commitment`'s fire is graded as `createApp({ system })`, so the model's read policy must admit that principal by name | **none** |
+| A `@@commitment`'s fire is graded as `createApp({ system })`, so the model's read policy must admit that principal by name | `commitment-unadmitted` |
 | A `@zoned` day is read in its row's zone by `due()` and by a window, and a stated day is one day for every row | **none** |
 | What a `@seals` commitment's move owes is written in `before`; a write its from-state contends with, in `after` | **none** |
 | A move's `while:` guard refuses on NULL, and `asSystem()` is held to it | **none** |

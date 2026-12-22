@@ -16,7 +16,6 @@ const SUBJECT_PATH: Record<string, (id: string) => string> = {
   Deployment: id => `/deployments/${id}/`,
   Server:     id => `/servers/${id}/`,
   App:        id => `/apps/${id}/`,
-  Monitor:    id => `/monitors/${id}/`,
   Alert:      () => '/alerts/',
 }
 

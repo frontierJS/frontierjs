@@ -53,7 +53,12 @@ export interface ServiceResult<T = unknown> {
   errors:  unknown[]
 
   // Pagination — `list` only, and only when the source paginated.
-  total?:  number
+  /**
+   * How many rows the filter matches, or `null` where no COUNT ran: the
+   * keyset path and `$total: false` (`FJS-D1713`). Never the page's length,
+   * which would make a capped list claim to be complete.
+   */
+  total?:  number | null
   limit?:  number
   offset?: number
 
@@ -66,10 +71,6 @@ export interface ServiceResult<T = unknown> {
    * row the way an offset does under a moving list. Minted from the last row a
    * page already holds, so an ordinary page carries one at no extra cost and a
    * caller that never grows a window pays nothing for it.
-   *
-   * `total` is absent on the keyset path — that answer runs no COUNT, and
-   * reporting the page length as the total is what makes a list claim to be
-   * complete every time it is capped.
    */
   endCursor?: string | null
   /** Is there anything past this window? Answered on both paths. */
@@ -129,7 +130,7 @@ export function single<T>(object: string, data: T, errors: unknown[] = []): Sing
 export function list<T>(
   object: string,
   data:   T[],
-  meta:   { total?: number; limit?: number; offset?: number
+  meta:   { total?: number | null; limit?: number; offset?: number
             endCursor?: string | null; hasMore?: boolean } = {},
   errors: unknown[] = []
 ): ListResult<T> {
@@ -310,7 +311,7 @@ export function wrapResult(raw: unknown, object: string, method = ''): ServiceRe
       )
     }
     const p = raw as {
-      total?: number; limit?: number; offset?: number; skip?: number
+      total?: number | null; limit?: number; offset?: number; skip?: number
       endCursor?: string | null; hasMore?: boolean; errors?: unknown
     }
     // `errors` is the field a client reads to decide partial failure, and this

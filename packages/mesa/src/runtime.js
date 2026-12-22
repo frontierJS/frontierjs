@@ -6043,30 +6043,12 @@ export function unproxy(value) {
  * Unwraps Mesa proxies so the actual object is shown, not `Proxy {}`.
  * Stripped entirely in production builds (config.dev === false).
  *
- * Usage (compiler-injected, never manually called):
- *   inspect(cart)
- *   inspect(cart, count)
- *   inspect(cart).with(console.trace)
+ * Called by compiled code only. `$.inspect(cart, count).with(fn)` compiles to
+ *   inspect({ label: 'cart, count', getters: [() => cart, () => count], print: fn })
  *
- * @param  {...any} args  Values to inspect (labels extracted from source by compiler)
- * @returns {{ with: (fn) => void }}
+ * @param {{ label: string, getters: Array<() => any>, print?: (label: string, values: any[], prev: any[] | null) => void }} call
  */
-export function inspect(...args) {
-  // args format from compiler: [label, ...getters]
-  // label is the source expression string(s) joined, getters are () => value
-  const last = args[args.length - 1]
-  let label, getters
-  if (typeof last === 'object' && last !== null && Array.isArray(last.getters)) {
-    // Structured form from compiler: { label, getters: [() => val, ...] }
-    label   = last.label
-    getters = last.getters
-  } else {
-    // Fallback: raw values passed directly
-    label   = 'inspect'
-    getters = args.map(a => (typeof a === 'function' ? a : () => a))
-  }
-
-  let customFn = null
+export function inspect({ label, getters, print = _defaultInspect }) {
   let prevValues = null
 
   createEffect(() => {
@@ -6075,14 +6057,10 @@ export function inspect(...args) {
       return unproxy(v)
     })
 
-    const fn = customFn ?? _defaultInspect
-    fn(label, values, prevValues)
+    // a printer that reads a signal must not subscribe the inspector to it
+    untrack(() => print(label, values, prevValues))
     prevValues = values
   })
-
-  return {
-    with(fn) { customFn = fn }
-  }
 }
 
 function _defaultInspect(label, values, prev) {

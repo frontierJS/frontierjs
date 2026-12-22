@@ -577,7 +577,7 @@ if (useWeb) {
     ['web/public/manifest.webmanifest',     makeWebManifest(appName)],
     ['web/public/icon.svg',                 makeIconSvg(appName)],
     ['web/config/vite.config.js',           makeViteConfig(useApi)],
-    ['web/config/sierra.config.js',         makeSierraConfig(appName, useApi)],
+    ['web/config/sierra.config.js',         makeSierraConfig(appName, useApi, useAuth)],
     ['web/src/App.mesa',                    makeAppMesa()],
     ['web/src/main.js',                     makeMainJs(useApi)],
     ['web/src/lib/sugar.js',                makeSugarJs()],

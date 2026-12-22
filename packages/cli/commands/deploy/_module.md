@@ -235,8 +235,13 @@ const noServerHint = (deployConf) => {
 const deployConfFor = async ($, flag, log) => {
   const file = await loadFrontierConfig($.paths.root)
   // Every caller's refusal says "no deploy block", which sends a run from the
-  // wrong directory off to write one into a root with no app in it.
-  if (!file) log?.error(`No frontier.config.js in ${$.paths.root} — run this from the app's directory`)
+  // wrong directory off to write one into a root with no app in it. A schema at
+  // the root is an app, and a run already there is not told to go there.
+  if (!file) {
+    const { existsSync } = await import('fs')
+    const elsewhere = existsSync(`${$.paths.root}/db/schema.lite`) ? '' : ", or run this from the app's directory"
+    log?.error(`No frontier.config.js in ${$.paths.root} — fli make:deploy --server <host> writes one${elsewhere}`)
+  }
   const loaded = file?.deploy
   if (!loaded) return null
   const deployConf = flag?.domain ? { ...loaded, web: { ...(loaded.web || {}), domain: flag.domain } } : loaded

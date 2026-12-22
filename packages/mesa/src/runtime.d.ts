@@ -693,17 +693,16 @@ export function unproxy(value?: any): any;
  * Unwraps Mesa proxies so the actual object is shown, not `Proxy {}`.
  * Stripped entirely in production builds (config.dev === false).
  *
- * Usage (compiler-injected, never manually called):
- *   inspect(cart)
- *   inspect(cart, count)
- *   inspect(cart).with(console.trace)
+ * Called by compiled code only. `$.inspect(cart, count).with(fn)` compiles to
+ *   inspect({ label: 'cart, count', getters: [() => cart, () => count], print: fn })
  *
- * @param  {...any} args  Values to inspect (labels extracted from source by compiler)
- * @returns {{ with: (fn) => void }}
+ * @param {{ label: string, getters: Array<() => any>, print?: (label: string, values: any[], prev: any[] | null) => void }} call
  */
-export function inspect(...args: any[]): {
-    with: (fn: any) => void;
-};
+export function inspect({ label, getters, print }: {
+    label: string;
+    getters: Array<() => any>;
+    print?: (label: string, values: any[], prev: any[] | null) => void;
+}): void;
 /**
  * Watch proxy for a LOCAL `let` — the compiler hands the watches over as a flat
  * { dotPath: [read, fire] } map with '' for the whole object.

@@ -28,7 +28,7 @@ for (const stream of [process.stdout, process.stderr]) {
     if (err?.code === 'EPIPE') process.exit(0)
     // Nothing can be printed about a broken stderr, so leave without pretending.
     if (stream === process.stderr) process.exit(1)
-    console.error(`\x1b[31m✗\x1b[0m stdout: ${err?.message || err}`)
+    console.error(`${chalk.red('✗')} stdout: ${err?.message || err}`)
     process.exit(1)
   })
 }
@@ -49,6 +49,7 @@ if (process.versions.bun) {
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
+import { chalk } from '../core/color.js'
 
 // ─── FLI root — where this package lives (never changes) ─────────────────────
 // bin/fli.js is at <fliRoot>/bin/fli.js
@@ -75,7 +76,7 @@ const explicitProject = (() => {
   if (i !== -1) {
     const next = argv[i + 1]
     if (!next || next.startsWith('-')) {
-      console.error(`\x1b[31m✗\x1b[0m --project needs a directory`)
+      console.error(`${chalk.red('✗')} --project needs a directory`)
       process.exit(1)
     }
     return next
@@ -88,7 +89,7 @@ const explicitProject = (() => {
 if (explicitProject) {
   const abs = resolve(process.cwd(), explicitProject)
   if (!existsSync(abs)) {
-    console.error(`\x1b[31m✗\x1b[0m --project directory not found: ${abs}`)
+    console.error(`${chalk.red('✗')} --project directory not found: ${abs}`)
     process.exit(1)
   }
   global.projectRoot = abs
@@ -120,8 +121,8 @@ const projectLessNs = firstArg?.startsWith('fli:') || firstArg?.startsWith('comp
 const cwdHasPkg = existsSync(resolve(process.cwd(), 'package.json'))
 if (!explicitProject && global.projectRoot === process.cwd() && !cwdHasPkg
     && !NO_PROJECT_NEEDED.has(firstArg) && !projectLessNs) {
-  console.error(`\x1b[33m⚠\x1b[0m no project root found above ${process.cwd()}`)
-  console.error(`\x1b[2m  paths.* will resolve relative to cwd. cd into a project or run \`fli init\`\x1b[0m`)
+  console.error(`${chalk.yellow('⚠')} no project root found above ${process.cwd()}`)
+  console.error(chalk.dim('  paths.* will resolve relative to cwd. cd into a project or run `fli init`'))
 }
 
 // No .md loader hook is registered here. `module.register()` starts a hooks
@@ -154,7 +155,7 @@ try {
   // not a generic message on top of a specific one, and not an invitation to
   // re-run with --debug for a stack that says nothing.
   if (err?.quiet) {
-    console.error(`\n\x1b[31m✗\x1b[0m ${err.message}\n`)
+    console.error(`\n${chalk.red('✗')} ${err.message}\n`)
     process.exit(1)
   }
 
@@ -162,8 +163,8 @@ try {
   if (debug) {
     console.error(err)
   } else {
-    console.error(`\n\x1b[31m✗\x1b[0m ${err?.message || err}`)
-    console.error(`\x1b[2m  pass --debug or set FLI_DEBUG=1 to see the full stack trace\x1b[0m\n`)
+    console.error(`\n${chalk.red('✗')} ${err?.message || err}`)
+    console.error(chalk.dim('  pass --debug or set FLI_DEBUG=1 to see the full stack trace') + '\n')
   }
   process.exit(1)
 }

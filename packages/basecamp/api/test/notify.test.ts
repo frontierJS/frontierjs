@@ -32,6 +32,7 @@ import { basecampGateLevel }   from '../src/core/gate.ts'
 import { NOTIFICATION_KINDS }  from '../src/domain/notification/kinds.ts'
 import { transportsFor, notifyPeople, workspaceMembers } from '../src/domain/notification/notify.ts'
 import { deliverToChannel, stampDelivery } from '../src/domain/notification/delivery.ts'
+import { noticeMonitor }       from '../src/domain/notification/owed.ts'
 import { sweepReminders }      from '../src/jobs/reminder-sweep.job.ts'
 import type { App }            from '@frontierjs/junction'
 
@@ -424,5 +425,51 @@ describe('a reminder is sent once, at its time (FJS-D2500)', () => {
     expect((await sweepReminders(app, { at: NOW })).sent).toEqual([r.id])
     expect(await db.notification.findMany({ where: { userId: user.id, type: 'Reminder' } })).toEqual([])
     expect((await db.reminder.findFirst({ where: { id: r.id } })).firedAt).toBeTruthy()
+  })
+})
+
+describe('a monitor notice opens a screen that exists (FJS-4761)', () => {
+  // Basecamp has no monitor screen. A monitor about an App is read on that
+  // App's Uptime card, and one about nothing here has nowhere to be opened.
+  const MESSAGE = { monitorId: 'm1', monitorName: 'shop', message: '502', resend: false,
+                    daysLeft: 3, expiresAt: '2026-12-31T00:00:00.000Z' }
+  const KINDS   = ['MonitorDown', 'MonitorUp', 'MonitorCertExpiring']
+
+  /** Every link a kind's formatters write, as console paths. */
+  async function linksOf(app: any, kind: string, payload: unknown): Promise<string[]> {
+    const factory = app.notifications.get(kind)
+    const text = await Promise.all(factory.transports.map(async (t: string) => {
+      const m = await factory(payload).getMessageFor(t, { id: 'u1' })
+      return JSON.stringify(typeof m.build === 'function' ? m.build() : m)
+    }))
+    return text.flatMap(t => [...t.matchAll(/"(?:url|click)":"([^"]+)"/g)].map(m => new URL(m[1]!, 'http://x').pathname))
+  }
+
+  test.each(KINDS)('%s opens the App the monitor is about', async (kind) => {
+    const { app } = await makeApp({ mail: true })
+    const links = await linksOf(app, kind, { ...MESSAGE, appId: 'a1' })
+    expect(links.length).toBeGreaterThan(1)
+    expect(new Set(links)).toEqual(new Set(['/apps/a1/']))
+  })
+
+  test.each(KINDS)('%s carries no link when the monitor is about no App', async (kind) => {
+    const { app } = await makeApp({ mail: true })
+    expect(await linksOf(app, kind, { ...MESSAGE, appId: null })).toEqual([])
+  })
+
+  test('the sender passes the App along', async () => {
+    const { app, db } = await makeApp()
+    const { ws, user } = await member(db, 'monitor-link')
+    await noticeMonitor(app, db, { id: 'm1', name: 'shop', workspaceId: ws.id, appId: 'a1' }, { down: true, message: '502' })
+    const row = await db.notification.findFirst({ where: { userId: user.id } })
+    expect(row.subjectType).toBe('Monitor')
+    expect(JSON.stringify(row)).toContain('/apps/a1/')
+  })
+
+  test('a reminder about a monitor is sent without a link', async () => {
+    const { app } = await makeApp({ mail: true })
+    const about = (subjectType: string) => linksOf(app, 'Reminder', { reminderId: 'r1', note: 'n', subjectType, subjectId: 's1' })
+    expect(new Set(await about('Server'))).toEqual(new Set(['/servers/s1/']))
+    expect(await about('Monitor')).toEqual([])
   })
 })

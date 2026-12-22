@@ -124,12 +124,23 @@ export async function sendEmail(send: Send, payload: SendgridPayload): Promise<S
   return { id: r.meta.headers?.['x-message-id'] ?? '' }
 }
 
+/** Junction's `messageIdFor`, by structure; keep the two in step by hand. A
+ *  stated Message-ID wins, else `<uuid@the From's domain>` is minted and sent as
+ *  the header, so the id a reply names is the one that went out. */
+function withMessageId(payload: SendgridPayload): { payload: SendgridPayload; messageId: string } {
+  const stated = Object.keys(payload.headers ?? {}).find(k => k.toLowerCase() === 'message-id')
+  if (stated) return { payload, messageId: payload.headers![stated] }
+  const messageId = `<${crypto.randomUUID()}@${payload.from.email.split('@').pop()}>`
+  return { payload: { ...payload, headers: { ...payload.headers, 'Message-ID': messageId } }, messageId }
+}
+
 /** Junction's `IMail` by structure. A refusal is thrown with the failure's fields on the error. */
 export function createSendgridMailer(send: Send, defaults: { from: string; replyTo?: string; sandbox?: boolean }): IMail {
   const one = async (msg: MailMessage): Promise<SendResult> => {
-    const r = await sendEmail(send, toSendgridPayload(msg, defaults, { sandbox: defaults.sandbox, messageId: msg.tags?.messageId }))
+    const { payload, messageId } = withMessageId(toSendgridPayload(msg, defaults, { sandbox: defaults.sandbox, messageId: msg.tags?.messageId }))
+    const r = await sendEmail(send, payload)
     if (r.error) throw Object.assign(new Error(`sendgrid: ${r.error.message}`), r.error)
-    return { id: r.id, message: 'sent' }
+    return { id: r.id, messageId, message: 'sent' }
   }
   return {
     send: one,

@@ -3005,7 +3005,8 @@ export async function announcementPayload(
   ctx:      ServiceContext,
   payload:  unknown,
   accessor: string | undefined,
-  idField:  string = 'id'
+  idField:  string = 'id',
+  answersDeclared = false
 ): Promise<unknown> {
   if (!accessor) return payload
   const client = callDb(ctx)
@@ -3027,11 +3028,18 @@ export async function announcementPayload(
   const id = (payload as Record<string, unknown> | null)?.[idField] ?? ctx.id
   const named = `${ctx.service}.${ctx.method}`
   const shown = missing.slice(0, 6).join(', ') + (missing.length > 6 ? `, +${missing.length - 6} more` : '')
-  // An undeclared custom method is treated as a write, so a READ trips this
-  // warning too and neither fix below is right for it.
-  const readHint = (CRUD_METHODS as readonly string[]).includes(ctx.method as string)
-    ? ''
-    : ` If it only reads, declare it: methods: [{ method: '${ctx.method}', read: true }].`
+  // An undeclared custom method is held to the service's own model and treated
+  // as a write, so one answering ANOTHER model's row and one that only READS both
+  // trip this, and neither fix below is right for them. `answers` comes first: a
+  // writer offered only `read: true` takes it, and loses its idempotency key.
+  const custom = !(CRUD_METHODS as readonly string[]).includes(ctx.method as string)
+  const answersHint = custom && !answersDeclared
+    ? ` If it answers another model's row, name that model: methods: [{ method: '${ctx.method}', answers: '<Model>' }].`
+    : ''
+  const readHint = custom
+    ? ` If it writes nothing, declare it a read: methods: [{ method: '${ctx.method}', read: true }].`
+    : ''
+  const declareHint = answersHint + readHint
 
   if (id != null) {
     try {
@@ -3042,7 +3050,7 @@ export async function announcementPayload(
           `[Junction] ${named}() answered ${keys.length} of ${visible.length} columns — missing ${shown}. ` +
           `The announcement carries the row instead, re-read by ${idField}; the CALLER still gets the ` +
           `partial row, and a page assigning it over the record it renders loses those fields. Answer the ` +
-          `whole row, or state the payload with ctx.dispatch.${readHint}`)
+          `whole row, or state the payload with ctx.dispatch.${declareHint}`)
         return row
       }
     } catch {
@@ -3063,7 +3071,7 @@ export async function announcementPayload(
     `[Junction] ${named}() announced something that is not a ${accessor} row — missing ${shown}` +
     `${id == null ? ', and carries no id to re-read one by' : ', and no row answered to that id'}. ` +
     `Subscribers can use it as a signal but cannot merge it into a record. Answer the row, or say what ` +
-    `you mean with ctx.dispatch = <value> (which silences this), or ctx.dispatch = false to announce nothing.${readHint}`)
+    `you mean with ctx.dispatch = <value> (which silences this), or ctx.dispatch = false to announce nothing.${declareHint}`)
   return payload
 }
 

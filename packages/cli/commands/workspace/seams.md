@@ -20,7 +20,7 @@ flags:
 
 The `bridge-index` skill is the seam list and every owner claim in it. This asks
 the half nothing else does: **does the stated owner exist, is the name in it, and
-how many other files declare the same name?** Invariants 4 and 5 are what it
+how many other files declare it again, name and parameters both?** Invariants 4 and 5 are what it
 serves. A seam nobody has assigned is reported as `none` and does not fail;
 a stated path that has gone fails, because advice that fails when taken is worse
 than no advice.

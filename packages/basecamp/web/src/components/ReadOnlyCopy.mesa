@@ -58,7 +58,9 @@
       copy  = rows.data[0] ?? null
       error = null
       if (copy) { serverId = copy.serverId; cron = copy.cron }
-      else if (!serverId) serverId = (machines.find(m => m.status === 'online') ?? machines[0])?.id ?? ''
+      // With several machines a preselected one may be the App's own, and a copy
+      // there dies with the App, so the person picks (`FJS-D1983`).
+      else if (!serverId && machines.length === 1) serverId = machines[0].id
     } catch (e) {
       if (e.status === 403) denied = true
       else error = e.message
@@ -200,7 +202,7 @@
     <div class="cluster">
       <Select id="app-copy-cron" label="Refresh" value={cron} options={schedules} disabled={busy}
               onchange={(e) => { cron = e.target.value; if (copy && cron !== copy.cron) change({ cron }) }} />
-      <Select id="app-copy-machine" label="Machine" value={serverId} disabled={busy || copy?.isServingMainAddress}
+      <Select id="app-copy-machine" label="Machine" value={serverId} placeholder={copy ? '' : 'Choose a machine…'} disabled={busy || copy?.isServingMainAddress}
               options={machines.map(m => ({ value: m.id, label: `${m.name} · ${m.status}` }))}
               onchange={(e) => { serverId = e.target.value; if (copy && serverId !== copy.serverId) change({ serverId }) }} />
     </div>

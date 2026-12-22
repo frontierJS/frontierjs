@@ -1132,7 +1132,8 @@ date, so `asOf` carries whichever the model is — a price changes at a moment, 
 salary changes on a day. No zone is spent on a stated `asOf`: the caller is
 already on the side the column is on. The one default that owes a zone is an
 `@@expires` over days, where *today* is derived from an instant; it reads UTC.
-An `@@effective` window has no default to owe one.
+An `@@effective` window has no default to owe one. A model with no window answers
+every row at either kind, and refuses an `asOf` that is neither.
 
 `asSystem()` does **not** lift either, for the reason it lifts neither
 `@@softDelete` nor `@@hasTemplates`: it lifts the access rules, and a window

@@ -239,7 +239,7 @@ export function siteIslandStarter() {
 </script>
 
 <button class="btn" onclick={() => clicks++}>
-  Clicked {clicks} {clicks === 1 ? 'time' : 'times'}
+  {clicks === 1 ? 'Clicked 1 time' : \`Clicked \${clicks} times\`}
 </button>
 `
 }

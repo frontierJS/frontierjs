@@ -951,6 +951,30 @@ describe('searchService is not reported as graded by nothing', () => {
   })
 })
 
+// ─── what boot discloses reaches the app's own logger ─────────────────────────
+
+// An operator reads the logger the app was given, which may ship to a collector;
+// a line on the console instead is one they never see.
+describe('a boot warning goes to app.logger', () => {
+  test('a verb graded by nothing is named there', async () => {
+    const db = await createClient({ db: ':memory:', schema: SCHEMA, encryptionKey: '0'.repeat(64) }) as Record<string, never>
+    const own = createApp({
+      db, auth: createStubAuth({ users: [{ id: 'staff', isAdmin: true }] }),
+      config: { port: 0 }, logLevel: 'silent',
+    }) as never as App & { start(): Promise<void>; stop(): Promise<void> }
+    const warned: string[] = []
+    own.logger.warn = m => { warned.push(m) }
+    own.services.register(createService({ name: 'pings', find: async () => [], methods: ['find'] }))
+    own.configure(mcp({ name: 'shop' }))
+    try {
+      await own.start()
+      expect(warned.filter(m => m.includes('graded by nothing: pings_find'))).toHaveLength(1)
+    } finally {
+      await own.stop()
+    }
+  })
+})
+
 // ─── an App with accounts answers a stranger 401 ──────────────────────────────
 
 // A connector starts a sign-in only on a 401 carrying `resource_metadata`, so a

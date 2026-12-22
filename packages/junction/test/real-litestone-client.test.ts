@@ -208,6 +208,22 @@ describe('the template and soft-delete directives reach a real client', () => {
     expect(err.status).toBe(400)
     expect(err.message).toContain('@@softDelete')
   })
+
+  test('an unreadable $asOf is a 400 on a model with no window, and a readable one answers', async () => {
+    // FJS-4790
+    const db    = await mkDb()
+    const posts = buildService({ name: 'posts', model: 'Post' })
+    const err   = await posts.find(ctx(db, { directives: { asOf: 'garbage' } }))
+      .catch((e: Error) => e) as Error
+
+    expect(err.name).toBe('ValidationError')
+    expect(toFrameworkError(err).status).toBe(400)
+    expect(err.message).toContain('asOf')
+
+    const all = await posts.find(ctx(db, {})) as { data: unknown[] }
+    const at  = await posts.find(ctx(db, { directives: { asOf: '2020-01-01' } })) as { data: unknown[] }
+    expect(at.data).toEqual(all.data)
+  })
 })
 
 describe('$search answers the list envelope', () => {

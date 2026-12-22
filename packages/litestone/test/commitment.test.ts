@@ -178,6 +178,13 @@ describe('@@commitment — parse', () => {
     expect(errorsOf(ORDERS.replace('+ 14d', '+ 14kg'))).toContain("'14kg' is not a duration")
   })
 
+  test('a hop in on: is refused by name, on either side of the +', () => {
+    expect(errorsOf(INVOICES.replace('dueOn + graceDays', 'dueOn + policy.graceDays')))
+      .toContain("on: 'policy.graceDays' crosses a relation")
+    expect(errorsOf(INVOICES.replace('dueOn + graceDays', 'policy.dueOn + graceDays')))
+      .toContain("on: 'policy.dueOn' crosses a relation")
+  })
+
   test('an offset column must be a frozen, required duration', () => {
     expect(errorsOf(INVOICES.replace('@unit(d) @immutable', '@unit(d)'))).toContain('must be @immutable')
     expect(errorsOf(INVOICES.replace('@unit(d) @immutable', '@immutable'))).toContain('must declare a duration @unit')
