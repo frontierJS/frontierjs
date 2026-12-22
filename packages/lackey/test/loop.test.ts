@@ -12,7 +12,7 @@ import { createClient, parse, generateDDLForDatabase } from '@frontierjs/litesto
 import { splitStatements } from '@frontierjs/litestone/migrate'
 import { createTestApp } from '@frontierjs/junction'
 import { mcp } from '@frontierjs/mcp'
-import { FALLBACK_BETA, anthropicTarget, type Tool } from '@frontierjs/conduit-anthropic'
+import { COMPACTION_BETA, FALLBACK_BETA, anthropicTarget, type Tool } from '@frontierjs/conduit-anthropic'
 import { startAnthropicSink } from '@frontierjs/conduit-anthropic/sink'
 import { Database } from 'bun:sqlite'
 // Relative: the same module conduit-anthropic resolves, so its instanceof
@@ -120,7 +120,7 @@ describe('the turn loop', () => {
     // The sink refuses `fallbacks` without its beta header and any `betas` field in the body.
     expect(firstSent.fallbacks).toBe('default')
     expect(firstSent).not.toHaveProperty('betas')
-    expect((await ctl.seenHeaders())[0]['anthropic-beta']).toBe(FALLBACK_BETA)
+    expect((await ctl.seenHeaders())[0]['anthropic-beta']).toBe(`${FALLBACK_BETA},${COMPACTION_BETA}`)
     expect(rows[1].tokensOut).toBeGreaterThan(0)
     expect(rows[1].cacheWrite).toBeGreaterThan(0)
     expect(events).toContain('text.delta')

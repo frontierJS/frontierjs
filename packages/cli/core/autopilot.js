@@ -80,6 +80,13 @@ const money  = v => typeof v === 'number' && Number.isFinite(v) && v > 0
 const SEV    = /^S[1-4](,S[1-4])*$/
 const MODELS = ['sonnet', 'opus']
 
+/**
+ * What every session runs on: the loops, the batch prep, and an Atlas ask. A
+ * script's --model and --effort still pick another for one run. `opus` is the
+ * CLI's alias for its newest Opus, so a new one is taken up with the CLI.
+ */
+export const SESSION = { model: 'opus', effort: 'medium' }
+
 /** What a `feed` entry runs: `ci` is `scripts/ci.mjs` on a worktree at HEAD, `stranger` a `fli new` from the published packages. */
 export const FEEDERS = ['ci', 'stranger']
 
@@ -92,6 +99,8 @@ export const LOOPS = {
   fix: {
     script: 'scripts/fix-loop.mjs',
     log:    'fix-loop.jsonl',
+    // The rungs a row climbs. A batch's estimate reads the log at this model, so the loop and the estimate share it.
+    ladder: [SESSION],
     caps: {
       rows:   { check: v => int(v) ? null : 'a whole number of rows, at least 1' },
       lanes:  { check: v => int(v) && v <= MAX_LANES ? null : `a whole number of lanes, 1 to ${MAX_LANES}` },

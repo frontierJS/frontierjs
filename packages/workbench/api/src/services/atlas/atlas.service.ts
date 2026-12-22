@@ -19,7 +19,13 @@
 //   GET  /atlas/:id      explanation  what that run has said so far
 //   POST /atlas/:id      run       entry :id (1-based) of ~/.config/fli/autopilot.json started now, its caps as the script's flags
 //   POST /atlas/:id      turn      :id `on` or `off` — the file's switch; On is refused until every cap is set
-
+//   GET  /atlas/:id      batch      the batch :id, or `latest`: its rows, what the registers and git say of each now, its run, its prep, its conversation
+//   POST /atlas/:id      tickRow    { row, on } — the owner's own answer on one row; null hands it back to the verdict
+//   POST /atlas/:id      startBatch { ids, lanes, spend, dirty } — fix-loop on exactly those rows, refused when any has moved since
+//   POST /atlas/:id      stopBatch  the rows under way finish and no more start
+//   POST /atlas/:id      askBatch   { ask } — Claude, read-only, on this batch; its verdicts are written, the owner's ticks stand
+//   POST /atlas/:id      closeFixed { row } — fli's own `close`, on a row the prep found already fixed
+//   POST /atlas          prepBatch  { rows? } — Claude judges the next rows into a new batch
 
 import { createService, NotFound, BadRequest, Conflict, $ } from '@frontierjs/junction'
 import { LEVELS }                  from '@frontierjs/litestone'
@@ -31,9 +37,10 @@ import {
   loadFli, registerRoot, readAtlas, readRings, readAutopilot, forgetAtlas, recordsFor, composePrompt, aboutOf, branchSlug,
   readQueue, explain, explanationOf,
 } from '../../domain/atlas/atlas.ts'
+import { readBatchScreen, tickRow, startBatch, stopBatch, askBatch, closeFixed, prepBatch, type Refused } from '../../domain/atlas/batch.ts'
 
-const READS  = ['overview', 'rings', 'autopilot', 'record', 'queue', 'explanation']
-const WRITES = ['discuss', 'decide', 'explain', 'run', 'turn']
+const READS  = ['overview', 'rings', 'autopilot', 'record', 'queue', 'explanation', 'batch']
+const WRITES = ['discuss', 'decide', 'explain', 'run', 'turn', 'tickRow', 'startBatch', 'stopBatch', 'askBatch', 'closeFixed', 'prepBatch']
 
 async function workspace() {
   const root = await registerRoot()
@@ -42,6 +49,11 @@ async function workspace() {
 }
 
 const body = () => ($.data ?? {}) as Record<string, unknown>
+
+function answered<T extends object>(out: T | Refused): T {
+  if ('refused' in out) throw new Conflict(out.refused)
+  return out as T
+}
 
 export default createService({
   name: 'atlas',
@@ -135,6 +147,36 @@ export default createService({
     if ($.id !== 'on' && $.id !== 'off') throw new BadRequest(`'${$.id}' is not a switch position; it is on or off`)
     try { return { on: f.writeSwitch({ on: $.id === 'on' }).on } }
     catch (err) { throw new Conflict((err as Error).message) }
+  },
+
+  async batch() {
+    return readBatchScreen(await workspace(), String($.id ?? 'latest'))
+  },
+
+  async tickRow() {
+    return answered(await tickRow(await workspace(), String($.id ?? ''), body()))
+  },
+
+  async startBatch() {
+    return answered(await startBatch(await workspace(), String($.id ?? ''), body(), { env: $.app.workbench.shellEnv(), script: env.BATCH_SCRIPT }))
+  },
+
+  async stopBatch() {
+    return answered(await stopBatch(await workspace(), String($.id ?? '')))
+  },
+
+  async askBatch() {
+    return answered(await askBatch(await workspace(), String($.id ?? ''), body().ask, env.CLAUDE_BIN))
+  },
+
+  async closeFixed() {
+    const out = answered(await closeFixed(await workspace(), String($.id ?? ''), body().row))
+    forgetAtlas()
+    return out
+  },
+
+  async prepBatch() {
+    return answered(await prepBatch(await workspace(), body(), { env: $.app.workbench.shellEnv(), bin: env.CLAUDE_BIN }))
   },
 
   async discuss() {

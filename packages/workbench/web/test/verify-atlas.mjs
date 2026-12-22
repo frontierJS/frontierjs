@@ -28,6 +28,12 @@
 //   against the rings data, the CI gate against .cache/ci-last.txt, the
 //   Switch against ~/.config/fli/autopilot.json, and one DAY row per event.
 //
+//   The Batch tab is driven whole over a batch of this drive's own: a tick,
+//   an Ask that moves a row, Start and Stop against a stand-in for
+//   fix-loop.mjs (BATCH_SCRIPT). The API runs under a scratch HOME that links
+//   the real one, so the batch, its lane lock and its log lines are not the
+//   owner's.
+//
 //   The decide screen's queue is `openDecisions`' order, swiped with real
 //   touch events at 390px wide; Explain is the read-only ask (its argv is
 //   recorded), a follow-up resumes its session, and a ruling waits out its
@@ -49,10 +55,10 @@ export const holds = []
 
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openChrome } from '../../../mesa/src/drive.js'
 import { collectRegisterAtlas } from '../../../cli/core/register-atlas.js'
@@ -61,6 +67,8 @@ import { collect }             from '../../../cli/core/repo-map.js'
 import { dataOf }              from '../../../cli/core/repo-rings.js'
 import { readLoopLog }         from '../../../cli/core/loop-log.js'
 import { readSchedule }        from '../../../cli/core/autopilot.js'
+import { readBatch, rowFacts, saveBatch } from '../../../cli/core/batch.js'
+import { readRegisters }       from '../../../cli/core/registers.js'
 
 const HERE     = dirname(fileURLToPath(import.meta.url))
 const PKG      = join(HERE, '..', '..')
@@ -107,6 +115,7 @@ const DB        = join(SCRATCH, 'workbench.db')
 const WORKBENCH = join(SCRATCH, 'workbench')
 const PROMPT    = join(SCRATCH, 'prompt.txt')
 const ARGV      = join(SCRATCH, 'argv.json')
+const ANSWER    = join(SCRATCH, 'answer.md')   // what the stand-in says, when a check needs more than its one line
 const dbEnv     = { DATABASE_URL: DB, AUDIT_PATH: join(SCRATCH, 'audit.db') }
 
 const FAKE_CLAUDE = join(SCRATCH, 'fake-claude')
@@ -118,14 +127,52 @@ fs.writeFileSync(${JSON.stringify(ARGV)}, JSON.stringify(process.argv.slice(2)))
 const out = l => process.stdout.write(JSON.stringify(l) + '\\n')
 out({ type: 'system', subtype: 'init', session_id: '0b5b4c3e-6a51-4c8e-9a52-0d1f3c7e2a10' })
 setTimeout(() => {
-  out({ type: 'assistant', message: { content: [{ type: 'text', text: 'Placed it.' }] } })
+  const text = fs.existsSync(${JSON.stringify(ANSWER)}) ? fs.readFileSync(${JSON.stringify(ANSWER)}, 'utf8') : 'Placed it.'
+  out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
   out({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.12, num_turns: 2 })
 }, 4000)
 `, { mode: 0o755 })
 
+// The API's own home: the real one by links, except the batches it writes and
+// the lane locks the stand-in loop holds, which are this drive's.
+const HOME = join(SCRATCH, 'home')
+const FLI  = join(HOME, '.fli')
+mkdirSync(join(FLI, 'lanes'), { recursive: true })
+mkdirSync(join(FLI, 'batches'))
+const linkAll = (from, to, skip) => { if (existsSync(from)) for (const n of readdirSync(from)) if (!skip(n)) symlinkSync(join(from, n), join(to, n)) }
+linkAll(homedir(), HOME, n => n === '.fli')
+linkAll(join(homedir(), '.fli'), FLI, n => ['lanes', 'batches', 'fix-loop.jsonl'].includes(n))
+linkAll(join(homedir(), '.fli', 'lanes'), join(FLI, 'lanes'), n => n.endsWith('.lock'))
+const FIX_LOG = join(FLI, 'fix-loop.jsonl')
+if (existsSync(join(homedir(), '.fli', 'fix-loop.jsonl'))) copyFileSync(join(homedir(), '.fli', 'fix-loop.jsonl'), FIX_LOG)
+
+// fix-loop.mjs's outside: takes a lane, logs its first row, and on SIGUSR2
+// closes that one and says what the real one says.
+const FAKE_LOOP = join(SCRATCH, 'fake-loop.mjs')
+const LOOP_ARGV = join(SCRATCH, 'loop-argv.json')
+writeFileSync(FAKE_LOOP, `
+import { appendFileSync, rmSync, writeFileSync } from 'node:fs'
+const argv = process.argv.slice(2)
+const lock = ${JSON.stringify(join(FLI, 'lanes', `${basename(ROOT)}-1.lock`))}
+const id   = argv[argv.indexOf('--ids') + 1].split(',')[0]
+const line = o => appendFileSync(${JSON.stringify(FIX_LOG)}, JSON.stringify({ at: new Date().toISOString(), id, lane: 1, model: 'opus', effort: 'high', ...o }) + '\\n')
+writeFileSync(lock, String(process.pid))
+writeFileSync(${JSON.stringify(LOOP_ARGV)}, JSON.stringify(argv))
+line({ outcome: 'started' })
+const hold = setTimeout(() => process.exit(1), 120_000)
+process.on('SIGUSR2', () => {
+  line({ outcome: 'closed', cost: 1.5, minutes: 3 })
+  console.log('[fix-loop] 1 closed · 0 waiting on a ruling · $1.50 spent')
+  console.log('[fix-loop] stopped: by hand; 1 row under way finishes first')
+  rmSync(lock)
+  clearTimeout(hold)
+  process.exit(0)
+})
+`)
+
 children.push(spawn('bun', ['api/index.ts'], {
   cwd: PKG, stdio: 'ignore', detached: true,
-  env: { ...process.env, ...dbEnv, FRONTIER_APP_URL: BASE, PORT: String(API_PORT), WORKBENCH_KEY: KEY,
+  env: { ...process.env, ...dbEnv, HOME, BATCH_SCRIPT: FAKE_LOOP, FRONTIER_APP_URL: BASE, PORT: String(API_PORT), WORKBENCH_KEY: KEY,
          WORKBENCH_DIR: WORKBENCH, CLAUDE_BIN: FAKE_CLAUDE },
 }))
 children.push(spawn('bun', ['run', 'web'], {
@@ -261,11 +308,13 @@ try {
     v => v.length > 0 && v.every(s => s === 'S2'), 'the S2 tile never narrowed the list')
   check('the S2 tile leaves only S2 rows', s2.length === Math.min(count('S2'), 150), `${s2.length}`)
   await evaluate(`document.querySelector('[data-severity="S2"]').click()`)
-  const pkg = top.pkg[0]
+  // The first bar: the screen draws twenty, and the top row's package may have too few rows to be one.
+  const pkg = await textOf('.atlas-pkg .text-sm')
   await evaluate(`[...document.querySelectorAll('.atlas-pkg')].find(b => b.querySelector('.text-sm').textContent === ${JSON.stringify(pkg)}).click()`)
   const inPkg = await until(`document.querySelectorAll('#atlas-issues [data-id]').length`, n => n > 0, 'the package bar never narrowed')
   const want  = open.filter(i => i.pkg.includes(pkg)).length
   check(`a package bar leaves ${pkg}'s ${want} rows`, inPkg === Math.min(want, 150), `${inPkg}`)
+  await evaluate(`document.querySelector('.atlas-pkg[aria-pressed="true"]').click()`)
   await fill({ 'atlas-search': top.id })
   const ids = await until(`[...document.querySelectorAll('#atlas-issues [data-id]')].map(e => e.dataset.id)`,
     v => v.includes(top.id), `searching ${top.id} never found it`)
@@ -343,6 +392,7 @@ try {
 
   await decideScreen()
   await autopilotScreen()
+  await batchTab()
 
   check('DECISIONS.md is still untouched', hash('DECISIONS.md') === decisionsBefore)
   check('no console errors on the screens', !consoleErrors.length, consoleErrors.join(' | ').slice(0, 300))
@@ -564,6 +614,74 @@ async function autopilotScreen() {
   await evaluate(`document.getElementById('ap-open').click()`)
   const council = await until(`location.pathname === '/atlas/' ? (document.querySelector('[role=tab][aria-selected=true]')?.textContent.trim() ?? '') : ''`, v => v !== '', 'the Council never opened /atlas/', 30_000)
   check('and the Council lands there with the Questions tab active', council.startsWith('Questions'), council)
+}
+
+// The batch is this drive's own file over real open rows; Start runs the
+// stand-in loop, and nothing here closes a row.
+async function batchTab() {
+  console.log('\n  /atlas/autopilot/ Batch — review, ask, start, stop')
+  const { issues } = readRegisters(ROOT)
+  const facts = rowFacts(ROOT, atlas.ready.slice(0, 60), { issues, log: [] }).filter(f => !f.refused)
+  const [a, b, c, d] = facts.map(f => f.id)
+  const stamp = '20260102-030405'
+  const save  = rows => saveBatch({ stamp, made: new Date().toISOString(), lanes: 2, spend: null, rows }, { state: FLI, issues })
+  save([
+    { id: a, verdict: 'in',     why: 'still there' },
+    { id: b, verdict: 'in',     why: 'still there too' },
+    { id: c, verdict: 'ruling', why: 'two designs', question: 'Which of the two?' },
+    { id: d, verdict: 'fixed',  why: 'done', evidence: 'src/x.js:1' },
+  ])
+  const onDisk = () => readBatch(stamp, { state: FLI, issues })
+
+  await goto('/atlas/autopilot/')
+  await until(`document.querySelectorAll('[role=tab]').length`, v => v > 0, 'the tabs never drew', 30_000)
+  await clickText('[role=tab]', 'Batch')
+  await until(`document.getElementById('ap-batch')?.dataset.stamp`, v => v === stamp, 'the batch never drew', 30_000)
+  const groups = await evaluate(`[...document.querySelectorAll('[data-group]')].map(g => g.dataset.group + ':' + g.querySelectorAll('[data-row]').length).join(' ')`)
+  check('the rows sit under their verdicts', groups === 'in:2 ruling:1 fixed:1', groups)
+  check('and the total counts the two that are in', (await textOf('#bt-total')).startsWith('2 rows ticked'), await textOf('#bt-total'))
+  check('a fixed row offers its close, which is never pressed here', (await evaluate(`document.querySelector('[data-group=fixed] button')?.textContent.trim()`)) === `Close ${d} with this`)
+  if (process.env.FRONTIER_DRIVE_SHOT_BATCH) {
+    const { data } = await send('Page.captureScreenshot', { format: 'png' })
+    await Bun.write(process.env.FRONTIER_DRIVE_SHOT_BATCH, Buffer.from(data, 'base64'))
+  }
+
+  const box = id => `document.querySelector('[data-row="${id}"] input[type=checkbox]')`
+  await evaluate(`${box(b)}.click()`)
+  await until(`document.getElementById('bt-total')?.textContent`, v => v?.startsWith('1 row ticked'), 'the total never followed the tick')
+  check('an untick moves the total and is written as the owner\'s', onDisk().rows[1].tick === false)
+
+  // The stand-in's answer moves both in-rows: the unticked one says `in` again and must stay unticked.
+  writeFileSync(ANSWER, 'Moved them.\n\n\`\`\`json\n' + JSON.stringify([{ id: b, verdict: 'in', why: 'said again' }, { id: c, verdict: 'in', why: 'no choice after all' }]) + '\n\`\`\`')
+  await evaluate(`(() => { const i = document.getElementById('bt-question'); i.value = 'run the ruling one too'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await until(`document.getElementById('bt-ask')?.disabled`, v => v === false, 'Ask never enabled')
+  await evaluate(`document.getElementById('bt-ask').click()`)
+  await until(`document.getElementById('bt-thread')?.dataset.state`, v => v === 'done', 'the Ask never finished', 30_000)
+  rmSync(ANSWER)
+  const said = await textOf('#bt-thread')
+  check('an Ask moves the row it names, and says whose tick stands', onDisk().rows[2].verdict === 'in' && said.includes('Changed: ') && said.includes(`Your own tick stands on ${b}`), said)
+  check('and the owner\'s untick is still there', onDisk().rows[1].tick === false && onDisk().rows[1].why === 'said again')
+  check('the ask was read-only', !JSON.parse(readFileSync(ARGV, 'utf8')).join(' ').match(/bypassPermissions|\bEdit\b/))
+
+  await until(`document.getElementById('bt-total')?.textContent`, v => v?.startsWith('2 rows ticked'), 'the total never followed the Ask')
+  const spend = await evaluate(`document.getElementById('bt-spend').value`)
+  await evaluate(`document.getElementById('bt-start').click()`)
+  await sleep(300)
+  if (await evaluate(`!!document.getElementById('bt-dirty')`)) {
+    ok('Start names the uncommitted packages and waits')
+    check('and nothing was started by that press', !onDisk().run)
+    await evaluate(`document.getElementById('bt-start').click()`)
+  }
+  await until(`document.getElementById('bt-run')?.dataset.state`, v => v === 'running', 'the run never showed as running', 30_000)
+  const argv = await until(`1`, () => existsSync(LOOP_ARGV), 'the stand-in loop never started').then(() => JSON.parse(readFileSync(LOOP_ARGV, 'utf8')))
+  check('the loop was handed the ticked rows, the lanes and the dollars shown', argv.join(' ') === `--ids ${a},${c} --lanes 2 --spend ${spend}`, argv.join(' '))
+  check('a started batch cannot be ticked', await evaluate(`${box(a)}.disabled`) === true)
+
+  await until(`document.getElementById('bt-stop')?.disabled`, v => v === false, 'Stop never enabled')
+  await evaluate(`document.getElementById('bt-stop').click()`)
+  await until(`document.getElementById('bt-run')?.dataset.state`, v => v === 'over', 'the run never ended after Stop', 30_000)
+  check('Stop let the row under way finish', await evaluate(`document.querySelector('[data-row="${a}"] [data-outcome]')?.dataset.outcome`) === 'closed')
+  check('and the run\'s last words are on the screen', (await textOf('#bt-summary'))?.includes('stopped: by hand'), await textOf('#bt-summary'))
 }
 
 await cleanup()

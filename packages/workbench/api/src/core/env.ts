@@ -36,6 +36,11 @@ export const spec = {
   WORKBENCH_DIR: {},
   CLAUDE_BIN:    { default: 'claude' },
 
+  // The script the Batch tab's Start spawns, in place of the workspace's own
+  // scripts/fix-loop.mjs. Only a drive sets it: the real one opens lanes and
+  // pays for sessions.
+  BATCH_SCRIPT:  {},
+
   // The Basecamp command-line program Clerk's action-item check reads through
   // and a to-do is made with. Named TODOS, not BASECAMP: that key is the
   // FrontierJS Basecamp. A drive points it at a stand-in.

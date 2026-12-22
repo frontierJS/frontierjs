@@ -19,7 +19,7 @@
 // app's services, and a model that could call this one could start its own
 // turns or read the threads another surface keeps.
 
-import { $, Conflict, NotFound, Unauthorized, Unavailable, createService, fieldError } from '@frontierjs/junction'
+import { $, Conflict, NotFound, TooManyRequests, Unauthorized, Unavailable, createService, fieldError } from '@frontierjs/junction'
 import type { App, ServiceContext, ServiceDefinition } from '@frontierjs/junction'
 import { LackeyError } from './errors.ts'
 import { emitEvent, isBusy, settled, startTurn, stop } from './loop.ts'
@@ -50,6 +50,7 @@ function refusal(e: unknown): unknown {
   switch (e.kind) {
     case 'busy':
     case 'conflict':       return new Conflict(e.message)
+    case 'too_many':       return new TooManyRequests(e.message)
     case 'bad_request':    return fieldError([{ path: ['text'], message: e.message }], e.message)
     case 'not_configured': return new Unavailable(e.message)
     default:               return e

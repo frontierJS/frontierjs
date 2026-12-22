@@ -105,7 +105,8 @@ lets exactly that call, with those arguments, run once; decline tells the model
 no. A stop, or the dev server restarting, expires it.
 
 Every call acts for the signed-in person: another person's thread is a 404, an
-anonymous caller a 401, a busy thread a 409, a message over the limit a 400. No
+anonymous caller a 401, a busy thread a 409, a fourth turn at once a
+429, a message over the limit a 400. No
 method is offered to the model or over the app's MCP route.
 
 **Progress goes to `lackey:user:<id>`** (`channelFor(id)`), as

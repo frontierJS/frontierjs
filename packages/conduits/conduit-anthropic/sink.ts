@@ -33,10 +33,14 @@
 // is what arrived, `/_sink/reset` clears it and what is armed; the prompt
 // cache survives a reset because the drive's cache rows span two calls.
 //
+// A request carrying the compaction edit is summarized once its prompt reaches
+// the trigger; `{ noSummary: 'tool' | 'refusal' }` arms the two ways the API
+// answers with a `compaction` block that holds none.
+//
 // It does NOT pretend to be a model: a model id starting `retired-` is the
 // 404, a body over 32 MiB is the 413, and a token is four characters.
 
-import { FALLBACK_BETA, systemNoteProblem } from './src/index.ts'
+import { COMPACTION_BETA, FALLBACK_BETA, systemNoteProblem } from './src/index.ts'
 import type { AssistantBlock, ContentBlock, MessagesRequest, MessagesResponse, StreamEvent, Usage } from './src/types.ts'
 
 export interface AnthropicSinkOptions {
@@ -86,8 +90,20 @@ const textOf = (content: string | ContentBlock[]): string =>
   typeof content === 'string' ? content : content.map(b =>
     b.type === 'text' ? b.text
     : b.type === 'thinking' ? b.thinking
+    : b.type === 'compaction' ? b.content ?? ''
     : b.type === 'tool_result' ? (typeof b.content === 'string' ? b.content : (b.content ?? []).map(t => t.text).join(''))
     : JSON.stringify('input' in b ? b.input : b)).join('')
+
+/** The largest prompt, in tokens; one over it is the 400 `prompt is too long`. */
+export const CONTEXT_WINDOW = 1_000_000
+/** Where the API summarizes when the edit names no trigger. */
+export const COMPACTION_TRIGGER = 150_000
+
+/** The messages the model reads: from the last `compaction` block that holds a summary, as the API drops what is before it. */
+function applied(req: MessagesRequest): MessagesRequest {
+  const at = req.messages.findLastIndex(m => Array.isArray(m.content) && m.content.some(b => b.type === 'compaction' && b.content !== null))
+  return at < 1 ? req : { ...req, messages: req.messages.slice(at) }
+}
 
 /** Every text the prompt carries, for the token count. */
 function promptText(req: MessagesRequest): string {
@@ -108,7 +124,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
   const KEY       = opts.key ?? 'sk-ant-dev'
   const FORBIDDEN = opts.forbiddenKey ?? 'sk-ant-forbidden'
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
-  const disarmed = () => ({ lost: false, rateLimit: null as null | { retryAfter?: number; times?: number }, overloaded: false, failNext: false, dieMidStream: false, chop: false, reply: null as null | 'refusal' | 'max_tokens' | 'prose' | 'pause', toolUse: null as null | { name: string; input?: unknown } })
+  const disarmed = () => ({ lost: false, rateLimit: null as null | { retryAfter?: number; times?: number }, overloaded: false, failNext: false, dieMidStream: false, chop: false, reply: null as null | 'refusal' | 'max_tokens' | 'prose' | 'pause', toolUse: null as null | { name: string; input?: unknown }, noSummary: null as null | 'tool' | 'refusal' })
   const armed = disarmed()
   const cache = new Set<string>()
   /** signature → the thinking it signed. */
@@ -193,10 +209,13 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
         events.push({ type: 'content_block_start', index, content_block: { ...block, input: {} } })
         const whole = JSON.stringify(block.input)
         for (let i = 0; i < whole.length; i += 7) events.push({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: whole.slice(i, i + 7) } })
+      } else if (block.type === 'compaction') {
+        events.push({ type: 'content_block_start', index, content_block: { type: 'compaction', content: null } })
+        events.push({ type: 'content_block_delta', index, delta: { type: 'compaction_delta', content: block.content } })
       } else events.push({ type: 'content_block_start', index, content_block: block })
       events.push({ type: 'content_block_stop', index })
     })
-    events.push({ type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: message.usage.output_tokens } })
+    events.push({ type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: message.usage.output_tokens, ...(message.usage.iterations ? { iterations: message.usage.iterations } : {}) } })
     events.push({ type: 'message_stop' })
 
     const enc = new TextEncoder()
@@ -261,8 +280,16 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
       if ('betas' in body) return refuse('invalid_request_error', 'betas: Extra inputs are not permitted', 400)
       const betas = (req.headers.get('anthropic-beta') ?? '').split(',').map(b => b.trim())
       if ('fallbacks' in body && !betas.includes(FALLBACK_BETA)) return refuse('invalid_request_error', 'fallbacks: Extra inputs are not permitted', 400)
+      if ('context_management' in body && !betas.includes(COMPACTION_BETA)) return refuse('invalid_request_error', 'context_management: Extra inputs are not permitted', 400)
+      const edit = body.context_management?.edits.find(e => e.type === 'compact_20260112')
+      if (!edit && body.messages.some(m => Array.isArray(m.content) && m.content.some(b => b.type === 'compaction'))) return refuse('invalid_request_error', 'compaction blocks require the compact_20260112 edit in context_management', 400)
+      if (edit?.trigger && edit.trigger.value < 50_000) return refuse('invalid_request_error', 'context_management.edits.0.trigger.value: must be at least 50000', 400)
       const history = badHistory(body)
       if (history) return refuse('invalid_request_error', history, 400)
+
+      body = applied(body)
+      const prompt = tokens(promptText(body))
+      if (prompt > CONTEXT_WINDOW) return refuse('invalid_request_error', `prompt is too long: ${prompt} tokens > ${CONTEXT_WINDOW} maximum`, 400)
 
       let response: Response
       if (path === '/v1/messages/count_tokens' && req.method === 'POST') {
@@ -271,10 +298,25 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
         if (!Number.isInteger(body.max_tokens) || body.max_tokens < 1) return refuse('invalid_request_error', 'max_tokens: Field required', 400)
         const schemaProblem = badSchema(body.output_config?.format?.schema)
         if (schemaProblem) return refuse('invalid_request_error', `output_config.format.schema: ${schemaProblem}`, 400)
-        const { content, stop_reason, stop_details, model } = answer(body)
+        const compacts = !!edit && prompt >= (edit.trigger?.value ?? COMPACTION_TRIGGER)
+        const missing  = armed.noSummary
+        if (compacts) armed.noSummary = null
+        const summary: AssistantBlock = { type: 'compaction', content: missing ? null : `Summary of ${body.messages.length} messages.` }
+        // The summary replaces what came before it, so the pass that answers is billed for the summary alone.
+        const pass = compacts && !missing ? { ...body, messages: [{ role: 'assistant' as const, content: [summary] }] } : body
+        const said = compacts && missing === 'refusal'
+          ? { content: [], stop_reason: 'refusal' as const, stop_details: { type: 'refusal', category: null, explanation: null }, model: undefined }
+          : answer(body)
+        const { stop_reason, stop_details, model } = said
+        const content = compacts ? [summary, ...said.content] : said.content
+        const usage = usageFor(pass, textOf(said.content))
+        if (edit) usage.iterations = [
+          ...(compacts ? [{ type: 'compaction', input_tokens: prompt, output_tokens: tokens(textOf([summary])) }] : []),
+          { ...usage, type: 'message' },
+        ]
         const message: MessagesResponse = {
           id: id('msg'), type: 'message', role: 'assistant', model: model ?? body.model, content, stop_reason, stop_sequence: null, ...(stop_details ? { stop_details } : {}),
-          usage: usageFor(body, textOf(content)),
+          usage,
         }
         if (body.stream) { const { dieMidStream, chop } = armed; armed.dieMidStream = armed.chop = false; response = streamOf(message, dieMidStream, chop) }
         else response = json(message)

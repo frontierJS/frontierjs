@@ -113,6 +113,21 @@ plugin joins each signed-in connection to. Tool classes (2.1) are mcp's: Lackey 
 - **The channel is sent ungraded, so its name is the boundary.** Only the
   plugin's connection handler joins `lackey:user:<id>`, from the socket's own
   session.
+- **Every tool call goes through `runCall`, never `tools.call`.** The signal
+  alone stops nothing in a service method that ignores it, and the hung call
+  then holds the thread, its removal and the app's shutdown. A Stop gives it
+  `stopGraceMs`, an unanswered one ends at `toolCallMs`, which stays above
+  mcp's 10-minute wait on a queued job. The abandoned call keeps running, so
+  its result says it may have run and never that it failed: a write told
+  "failed" is sent twice. `test/approvals.test.ts` 11–14.
+- **An `approved` row with no `outcome` and no turn is a call cut off mid-run.**
+  `recoverInterrupted` answers it before any request, read or decision, so a
+  run's result and its outcome are one transaction. A second process over the
+  same file can answer one the first is still running; the real result then
+  overwrites it. `test/approvals.test.ts` 15–17.
+- **A turn holds one of the person's `activeTurns` slots, a resumed approval
+  included** (`takeSlot`). Taken before the first write, so refused sends leave
+  no empty thread. It counts this process only. `test/approvals.test.ts` 18–19.
 - **A turn cut off by a crash leaves no note.** After a restart the thread is
   not busy, a call without a result renders `interrupted`, and the next request
   answers it as interrupted (`buildMessages`).

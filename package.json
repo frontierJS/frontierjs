@@ -21,6 +21,7 @@
     "prep": "node scripts/prep.mjs",
     "prep:publish": "claude /prep-publish",
     "hooks:install": "node scripts/install-hooks.mjs",
+    "batch:prep": "bun scripts/batch-prep.mjs",
     "fix:loop": "bun scripts/fix-loop.mjs",
     "frame:loop": "bun scripts/frame-loop.mjs",
     "stress:loop": "bun scripts/stress-loop.mjs",

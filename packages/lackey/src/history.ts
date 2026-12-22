@@ -22,6 +22,14 @@ export type WireMessage = MessagesRequest['messages'][number]
 
 const BREAKPOINT = { type: 'ephemeral', ttl: '1h' } as const
 
+/**
+ * Where the history a request carries starts: the last answer that holds a
+ * summary of everything before it, or the first row. A block with no summary
+ * (`content` null) stands for nothing, and cutting there would lose the thread.
+ */
+const startOf = (rows: Row[]) =>
+  Math.max(0, rows.findLastIndex(r => r.role === 'assistant' && !!r.blocks?.some(b => b.type === 'compaction' && b.content != null)))
+
 export const toolUsesOf = (blocks: Block[] | null | undefined) =>
   (blocks ?? []).filter(b => b.type === 'tool_use') as unknown as ToolUseBlock[]
 
@@ -36,8 +44,13 @@ export const toolUsesOf = (blocks: Block[] | null | undefined) =>
  *                  refuses every later request in the thread
  *   tool        -> its tool_result blocks
  *   systemNote -> carried into the next note
+ *
+ * Rows before the latest summary are left out: the API reads none of them, and
+ * sending them would grow the body for as long as the thread lives. They stay
+ * in the table, and the panel still shows them.
  */
-export function buildMessages(rows: Row[], agent: AgentConfig): WireMessage[] {
+export function buildMessages(all: Row[], agent: AgentConfig): WireMessage[] {
+  const rows = all.slice(startOf(all))
   const out: WireMessage[] = []
   let notes: string[] = []
   const nextReal = (i: number) => rows.slice(i + 1).find(r => r.role !== 'systemNote')
@@ -46,7 +59,7 @@ export function buildMessages(rows: Row[], agent: AgentConfig): WireMessage[] {
     if (row.role === 'systemNote') { notes.push(row.content); return }
     const next = nextReal(i)
     if (row.role === 'assistant') {
-      const content = (row.blocks?.length ? row.blocks : [{ type: 'text', text: row.content || '…' }]) as unknown as ContentBlock[]
+      const content = (row.blocks?.some(b => b.type !== 'compaction' || b.content != null) ? row.blocks : [{ type: 'text', text: row.content || '…' }]) as unknown as ContentBlock[]
       out.push({ role: 'assistant', content })
       const uses = toolUsesOf(row.blocks)
       if (uses.length && next?.role !== 'tool') {

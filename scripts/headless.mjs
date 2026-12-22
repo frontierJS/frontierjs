@@ -17,7 +17,7 @@ import { dirname, join }                                        from 'node:path'
 import { fileURLToPath }                                        from 'node:url'
 import { fetchUsage, runAsk }                                  from '../packages/claude/index.ts'
 
-import { SOURCE, LOOPS, logFiles, readSchedule, spentToday, overDayCap } from '../packages/cli/core/autopilot.js'
+import { SOURCE, SESSION, LOOPS, logFiles, readSchedule, spentToday, overDayCap } from '../packages/cli/core/autopilot.js'
 
 export const ROOT    = dirname(dirname(fileURLToPath(import.meta.url)))
 export const LOG_DIR = stateDir()
@@ -25,11 +25,10 @@ export const LOG_DIR = stateDir()
 /** A loop's own log under LOG_DIR; the names are the schedule reader's (`LOG_NAMES`). */
 export const logOf = loop => join(LOG_DIR, LOOPS[loop].log)
 
-// An item that does not finish is retried once on the next rung. The outcome is
-// checkable, so paying for high effort only where low failed is cheaper per
-// finished item than running everything high. Model and effort are set per
-// session, never inside one, since a mid-session change drops the prompt cache.
-export const LADDER = [{ model: 'opus', effort: 'low' }, { model: 'opus', effort: 'high' }]
+// An item that does not finish is retried once, on twice the budget. Model and
+// effort are set per session, never inside one, since a mid-session change
+// drops the prompt cache.
+export const LADDER = [SESSION, SESSION]
 
 const FLI       = join(ROOT, 'packages', 'cli', 'bin', 'fli.js')
 
@@ -207,15 +206,6 @@ export function readLog(file) {
 /** The last entry the log holds for `id`, or undefined. */
 export function lastEntry(file, id) {
   return readLog(file).filter(e => e.id === id).at(-1)
-}
-
-// Busy is a collision and an interrupted run no verdict, so neither counts;
-// blocked, failed and corrected each mean a session looked and handed the row
-// back. Two is the bar: fix-loop stops picking such a row, and loop-review
-// counts it against its package.
-export function sentBack(id, log) {
-  const verdicts = log.filter(e => e.id === id && e.cost !== undefined && e.outcome && !['closed', 'busy'].includes(e.outcome)).map(e => e.outcome)
-  return verdicts.length >= 2 ? verdicts : null
 }
 
 // ─── lookups a pre-brief is built from ──────────────────────

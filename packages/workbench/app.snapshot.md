@@ -55,8 +55,8 @@ name when it declares none.
 
 ### `atlas` · model `atlas`
 
-- **methods** — `overview`, `rings`, `autopilot`, `record`, `queue`, `explanation`, `discuss`, `decide`, `explain`, `run`, `turn`
-- **custom methods** — `overview`, `rings`, `autopilot`, `record`, `queue`, `explanation`, `discuss`, `decide`, `explain`, `run`, `turn`
+- **methods** — `overview`, `rings`, `autopilot`, `record`, `queue`, `explanation`, `batch`, `discuss`, `decide`, `explain`, `run`, `turn`, `tickRow`, `startBatch`, `stopBatch`, `askBatch`, `closeFixed`, `prepBatch`
+- **custom methods** — `overview`, `rings`, `autopilot`, `record`, `queue`, `explanation`, `batch`, `discuss`, `decide`, `explain`, `run`, `turn`, `tickRow`, `startBatch`, `stopBatch`, `askBatch`, `closeFixed`, `prepBatch`
 - **who may call** —
   - `overview` — standing 5 or above — declared `gate: 5`
   - `rings` — standing 5 or above — declared `gate: 5`
@@ -64,11 +64,18 @@ name when it declares none.
   - `record` — standing 5 or above — declared `gate: 5`
   - `queue` — standing 5 or above — declared `gate: 5`
   - `explanation` — standing 5 or above — declared `gate: 5`
+  - `batch` — standing 5 or above — declared `gate: 5`
   - `discuss` — standing 5 or above — declared `gate: 5`
   - `decide` — standing 5 or above — declared `gate: 5`
   - `explain` — standing 5 or above — declared `gate: 5`
   - `run` — standing 5 or above — declared `gate: 5`
   - `turn` — standing 5 or above — declared `gate: 5`
+  - `tickRow` — standing 5 or above — declared `gate: 5`
+  - `startBatch` — standing 5 or above — declared `gate: 5`
+  - `stopBatch` — standing 5 or above — declared `gate: 5`
+  - `askBatch` — standing 5 or above — declared `gate: 5`
+  - `closeFixed` — standing 5 or above — declared `gate: 5`
+  - `prepBatch` — standing 5 or above — declared `gate: 5`
 
 | Phase | Method | Chain |
 | --- | --- | --- |

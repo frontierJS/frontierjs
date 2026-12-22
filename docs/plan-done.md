@@ -1047,3 +1047,33 @@ Proved against `deliver` stubs (`api/test/autopilot-notify.test.ts`,
 touched. The owner's: `NTFY_BASE_URL` and `NTFY_TOKEN` on an own server, the
 two grants (`everyone` write-only on the reply topic, the sender's user read
 on it), a `post` entry in `~/.fli/autopilot.json`, and one real tap.*
+
+### Phase 5 — A batch, prepped and started by hand
+
+*Built 2026-12-21, all six steps.*
+
+**5.1** `packages/cli/core/batch.js` (`packages/cli/test/batch.test.js`). The
+owner's `tick` is a field beside `verdict`, never a change to it, so a later
+prep or Ask cannot undo one. A batch with a `run` is settled: ticks and Asks
+are refused.
+
+**5.2** `--spend` and SIGUSR2 share one stop: no new row starts, the last line is
+`[fix-loop] stopped: <why>`. Both run against the real loop with a stand-in
+`claude` that cost $1.10 a row: `--spend 1` stopped after the first of three.
+
+**5.4** Start carries the ids, lanes, dollars and dirty packages the screen
+showed, and refuses by name when the registers, the ticks or the tree have
+moved since. `BATCH_SCRIPT` names a stand-in loop for the drive.
+
+**5.5** `bun run batch:prep`. By hand, `env:` and sent-back rows are settled
+before the session, an unchanged `in` or `fixed` row is carried by its hash, and
+a `ruling` or `out` row is always read again. One real prep of three rows cost
+$0.33 in 17 s.
+
+**5.6** A chat session could write files, and this one must only read, so Ask is
+the Atlas's read-only ask (`api/src/domain/atlas/ask.ts`, shared with Explain)
+and the API applies the verdicts it answers with.
+
+Proved by `verify-atlas.mjs` (Review, Ask, Start, Stop with stand-ins) and
+`packages/workbench/api/test/batch.test.ts`. A real Ask and a real started batch
+have not been run.

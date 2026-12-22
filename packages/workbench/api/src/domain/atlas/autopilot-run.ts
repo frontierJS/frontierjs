@@ -17,10 +17,10 @@
 // caller hands in, and its Running has no pid: the callback's promise is the
 // thing still going, so it is forgotten when that settles.
 
-import { spawn }                                                                   from 'node:child_process'
+import { spawn, type ChildProcess }                                                from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { stateDir }                                                                from '@frontierjs/cli/core/paths.js'
-import { join }                                                                    from 'node:path'
+import { dirname, join }                                                           from 'node:path'
 import { parseCron, cronMatches }                                                  from '@frontierjs/toolbelt/cron'
 
 export type Entry   = { loop: string, cron: string, caps: Record<string, unknown>, flags: string[], worst: number | null }
@@ -46,6 +46,19 @@ export function runningOf(i: number): Running | null {
   return null
 }
 
+/** Spawn `script` under this runtime, detached and unref'd, printing into a fresh `log` whose first line is the command. */
+export function spawnLogged(root: string, script: string, flags: string[], env: NodeJS.ProcessEnv, log: string): { child: ChildProcess, at: string } {
+  mkdirSync(dirname(log), { recursive: true })
+  const at = new Date().toISOString()
+  writeFileSync(log, `$ bun ${script.startsWith(root + '/') ? script.slice(root.length + 1) : script} ${flags.join(' ')}   (${at})\n`)
+  const fd = openSync(log, 'a')
+  try {
+    const child = spawn(process.execPath, [script, ...flags], { cwd: root, detached: true, env: { ...env, NO_COLOR: '1' }, stdio: ['ignore', fd, fd] })
+    child.unref()
+    return { child, at }
+  } finally { closeSync(fd) }
+}
+
 /** Start entry `i` (0-based) of the schedule at `root`, the loops' scripts being `loops`. */
 export function startEntry(root: string, loops: Loops, entries: Entry[], i: number, env: NodeJS.ProcessEnv, { outDir = OUT_DIR(), inProcess }: { outDir?: string, inProcess?: InProcess } = {}): { started: Running } | { refused: string } {
   const entry = entries[i]
@@ -64,16 +77,8 @@ export function startEntry(root: string, loops: Loops, entries: Entry[], i: numb
   const script = rel ? join(root, rel) : null
   if (!script || !existsSync(script)) return { refused: `${rel ?? entry.loop} is not beside the registers at ${root}: the loops run from a checkout of frontierjs (FJS-D1776)` }
 
-  mkdirSync(outDir, { recursive: true })
-  const at  = new Date().toISOString()
   const log = join(outDir, `${entry.loop}-${i + 1}.log`)
-  writeFileSync(log, `$ bun ${rel} ${entry.flags.join(' ')}   (${at})\n`)
-  const fd = openSync(log, 'a')
-  let child: ReturnType<typeof spawn>
-  try {
-    child = spawn(process.execPath, [script, ...entry.flags], { cwd: root, detached: true, env: { ...env, NO_COLOR: '1' }, stdio: ['ignore', fd, fd] })
-  } finally { closeSync(fd) }
-  child.unref()
+  const { child, at } = spawnLogged(root, script, entry.flags, env, log)
   const run: Running = { loop: entry.loop, pid: child.pid ?? 0, at, log }
   // Only its own record: a later start of the same entry has replaced it.
   const forget = () => { if (running.get(i)?.pid === run.pid) running.delete(i) }

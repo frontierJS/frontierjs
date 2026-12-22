@@ -41,9 +41,15 @@ export interface Limits {
   toolCacheMs:    number
   /** How long a parked call waits for the person before Approve is refused as expired. */
   approvalTtlMs:  number
+  /** How long one tool call may go unanswered. mcp itself waits up to 10 minutes on a queued job, so a lower cap would cut off a call that is working. */
+  toolCallMs:     number
+  /** How long a call still running at a Stop has to hand over its real result. */
+  stopGraceMs:    number
+  /** Turns one person may have running at once in this process, resumed approvals included: each is paid for. */
+  activeTurns:    number
 }
 
-export const LIMITS: Limits = { turnIterations: 12, messageChars: 8_000, maxTokens: 16_000, toolResultChars: 16_000, toolCacheMs: 60_000, approvalTtlMs: 24 * 60 * 60 * 1000 }
+export const LIMITS: Limits = { turnIterations: 12, messageChars: 8_000, maxTokens: 16_000, toolResultChars: 16_000, toolCacheMs: 60_000, approvalTtlMs: 24 * 60 * 60 * 1000, toolCallMs: 15 * 60_000, stopGraceMs: 1_000, activeTurns: 3 }
 
 /**
  * The person a turn runs as, whole: the principal the caller was handed, claims
@@ -54,7 +60,12 @@ export type Principal = { id: string | number; [claim: string]: unknown }
 /** A tool as mcp offered it, with the class it published. The class is for Lackey's own reading and is stripped before the model sees the tool. */
 export type OfferedTool = Tool & { class?: ToolClass }
 
-export interface ToolOutcome { content: string; isError?: boolean }
+export interface ToolOutcome {
+  content:  string
+  isError?: boolean
+  /** Nobody waited for the answer, so the call may have taken effect. */
+  unknown?: boolean
+}
 
 /** The tools a person sees and the call that runs one as them; `src/tools.ts` answers it over mcp. */
 export interface LackeyTools {
@@ -107,6 +118,8 @@ export interface LackeyState {
   narrow:    LackeyNarrow | null
   /** threadId -> the abort of the turn running there. One turn per thread. */
   turns:     Map<number, AbortController>
+  /** userId -> how many turns that person has running or starting, against `activeTurns`. */
+  slots:     Map<string, number>
   /** Every detached turn, so shutdown can wait for its rows to land. */
   inflight:  Set<Promise<unknown>>
   listeners: Set<LackeyListener>

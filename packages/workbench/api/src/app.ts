@@ -97,7 +97,7 @@ export async function buildWorkbenchApp (opts: WorkbenchAppOptions = {}): Promis
   app.own('basecamp', basecamp)
   app.own('servers', { sendFor: opts.serversSend ?? conduitSend })
 
-  const login = loginRoute(db, auth, { key })
+  const login = loginRoute(db, auth, { key, host: env.HOST })
   app.configure(a => {
     a.post(LOGIN_PATH, login)
     a.get(ME_PATH, meRoute(db))

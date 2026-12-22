@@ -1,0 +1,260 @@
+<script>
+  // The Batch tab of /atlas/autopilot/: the rows one fix-loop run will take,
+  // grouped by what the prep said of each, with the owner's tick on every row,
+  // what the ticked ones will cost, and Start and Stop
+  // (IDEAS/autopilot.md § Phase 5).
+  //
+  // The rows, the ticks and the run are the atlas service's `batch` read. What
+  // is held here is the lanes and dollars until Start sends them, and Start
+  // sends the ids it is looking at too: the API refuses when they are no
+  // longer what would run.
+  import { atlas } from '../resources/Atlas.mesa'
+  import { estimate, roughly } from '../lib/batch.js'
+
+  import Button   from '@frontierjs/ui/components/forms/Button.mesa'
+  import Callout  from '@frontierjs/ui/components/display/Callout.mesa'
+  import Card     from '@frontierjs/ui/components/layout/Card.mesa'
+  import Markdown from '@frontierjs/ui/components/display/Markdown.mesa'
+
+  /** The tab is the one showing; a hidden tab does not poll. */
+  export let active = false
+
+  const BUSY_MS = 4_000
+  const IDLE_MS = 20_000
+  const GROUPS  = [
+    ['in',     'Ready to run',      'the defect is in the code and the fix has one shape'],
+    ['ruling', 'Waits on a ruling', 'somebody has to choose first'],
+    ['fixed',  'Already fixed',     'the code does what the row asks; close it'],
+    ['out',    'Left out',          'not for this run'],
+  ]
+
+  let data   = null
+  let error  = null
+  let stamp  = 'latest'
+  let typedLanes = null  // null follows the file, and `spend` the estimate, until the owner types one
+  let spend  = null
+  let count  = 30
+  let sent   = ''        // the action under way, so its button says so
+  let refused = null
+  let confirming = false
+  let asking = ''
+
+  async function load(which = stamp) {
+    try { data = await atlas.service.invoke('batch', which); error = null }
+    catch (err) { error = err.message }
+  }
+
+  const isBusy = (d) => !!d?.batch?.run?.running || !!d?.prep?.running || d?.thread?.state === 'working'
+  $: busy = isBusy(data)
+  $.every(BUSY_MS, load, { when: active && busy })
+  $.every(IDLE_MS, load, { when: active && !busy })
+  $: { if (active && !data) load(stamp) }
+
+  async function act(name, id, input, after) {
+    if (sent) return
+    sent = name
+    refused = null
+    try { await atlas.service.invoke(name, id, input); after?.() }
+    catch (err) { refused = err.message }
+    await load()
+    sent = ''
+  }
+
+  // `20261221-213000` as a person reads it.
+  const when = (s) => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)} ${s.slice(9, 11)}:${s.slice(11, 13)}`
+
+  $: batch   = data?.batch ?? null
+  $: run     = batch?.run ?? null
+  $: ticked  = batch ? batch.rows.filter(r => r.runs) : []
+  $: lanes   = typedLanes ?? batch?.lanes ?? 3
+  $: guess   = estimate(ticked, lanes, data?.perRow)
+  $: dollars = spend ?? (guess ? Math.max(1, Math.ceil(guess.cost * 1.25)) : null)
+  $: dirty   = [...new Map(ticked.flatMap(r => r.dirty).map(d => [d.pkg, d])).values()]
+  $: groups  = GROUPS.map(([key, title, says]) => ({ key, title, says, rows: batch ? batch.rows.filter(r => r.verdict === key) : [] })).filter(g => g.rows.length)
+  $: ran     = new Map((run?.rows ?? []).map(r => [r.id, r]))
+  // Another batch, or a loop somebody started in a terminal.
+  $: elsewhere = !data ? null
+    : data.going && data.going !== batch?.stamp ? `Batch ${when(data.going)} is still running.`
+    : !run?.running && data.held.length ? `A loop is running in lane ${data.held.map(h => h.n).join(', ')}.` : null
+
+  const money = (n) => '$' + (n ?? 0).toFixed(2)
+  const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+  const lastTurn = (thread, t) => thread.turns[thread.turns.length - 1] === t
+
+  function show(e) { stamp = e.target.value; spend = null; typedLanes = null; confirming = false; refused = null; load() }
+
+  async function tick(row, e) {
+    const box = e.target
+    // The owner's answer equal to the verdict is still written: a later prep or Ask must not undo it.
+    await act('tickRow', batch.stamp, { row: row.id, on: box.checked })
+    // The row did not change on a refusal, so nothing redraws a box the click already flipped.
+    if (refused) box.checked = row.runs
+  }
+
+  function start() {
+    if (dirty.length && !confirming) { confirming = true; return }
+    act('startBatch', batch.stamp, { ids: ticked.map(r => r.id), lanes, spend: dollars, dirty: dirty.map(d => d.pkg) })
+    confirming = false
+  }
+
+  function ask(e) {
+    e.preventDefault()
+    if (asking.trim()) act('askBatch', batch.stamp, { ask: asking.trim() }, () => asking = '')
+  }
+
+  const prepNow = () => act('prepBatch', null, { rows: count }, () => { stamp = 'latest'; spend = null })
+
+  // What is known of a row besides its verdict, shortest first.
+  const notes = (r) => [
+    r.refused,
+    r.env && `env: ${r.env}`,
+    r.sentBack && `sent back ${r.sentBack} times`,
+    ...r.dirty.map(d => `${plural(d.files, 'uncommitted file')} in ${d.pkg}`),
+  ].filter(Boolean)
+</script>
+
+<div class="stack gap-lg" id="ap-batch" data-stamp={batch?.stamp ?? ''}>
+  {#if error}<article class="alert danger"><div class="alert-content">{error}</div></article>{/if}
+
+  <Card>
+    <section class="stack gap-xs">
+      <div class="bt-bar">
+        {#if data?.stamps.length}
+          <label class="bt-field text-sm">Batch
+            <select class="field" id="bt-pick" onchange={show}>
+              {#each data.stamps as s (s)}<option value={s} selected={s === batch?.stamp}>{when(s)}</option>{/each}
+            </select>
+          </label>
+        {/if}
+        <label class="bt-field text-sm">Rows to prep
+          <input class="field bt-num" id="bt-count" type="number" min="1" max="100" bind:value={count} />
+        </label>
+        <Button treatment="outlined" id="bt-prep" disabled={!!sent || !!data?.prep?.running || !count} onclick={prepNow}>{data?.prep?.running ? 'Prepping…' : 'Prep the next batch'}</Button>
+        <span class="text-sm text-muted">Claude reads the top rows against the code, read-only, and sorts them.</span>
+      </div>
+      {#if data?.prep}
+        {#if data.prep.running}
+          <p class="text-sm text-muted" aria-busy="true">Prepping since {clock(data.prep.at)}. {data.prep.tail[data.prep.tail.length - 1] ?? ''}</p>
+        {:else if data.prep.code !== 0}
+          <Callout tone="danger" title="The prep made no batch"><pre class="bt-tail text-sm">{data.prep.tail.join('\n')}</pre></Callout>
+        {/if}
+      {/if}
+    </section>
+  </Card>
+
+  {#if data?.error}
+    <Callout tone="danger" title="This batch cannot be read"><p class="text-sm">{data.error}</p></Callout>
+  {:else if data && !batch}
+    <p class="text-muted" id="bt-none">No batch has been made yet. Prep one to start.</p>
+  {/if}
+
+  {#if batch}
+    <Card>
+      <section class="stack gap-sm" id="bt-run" data-state={!run ? 'review' : run.running ? 'running' : 'over'}>
+        {#if !run}
+          <p id="bt-total"><b>{plural(ticked.length, 'row')} ticked</b>{#if guess && ticked.length}{' '}· about {money(guess.cost)} and {roughly(guess.minutes)}{/if}</p>
+          {#if guess && ticked.length}
+            <p class="text-sm text-muted">
+              From the last {data.perRow.of} attempts on {data.perRow.model}, {data.perRow.effort ? `${data.perRow.effort} effort` : 'at other efforts'}: {money(data.perRow.cost)} and {Math.round(data.perRow.minutes)} minutes a row.
+              {#if guess.chain}{guess.chain.pkg} has {guess.chain.rows} rows and they run one at a time, so more lanes will not help.{/if}
+            </p>
+          {/if}
+          <div class="bt-bar">
+            <label class="bt-field text-sm">Lanes
+              <input class="field bt-num" id="bt-lanes" type="number" min="1" max={data.maxLanes} value={lanes} oninput={(e) => typedLanes = e.target.value === '' ? null : Number(e.target.value)} />
+            </label>
+            <label class="bt-field text-sm">Stop starting rows at ($)
+              <input class="field bt-num" id="bt-spend" type="number" min="1" value={dollars} oninput={(e) => spend = e.target.value === '' ? null : Number(e.target.value)} />
+            </label>
+            <Button id="bt-start" disabled={!ticked.length || !!sent || !!elsewhere} onclick={start}>{sent === 'startBatch' ? 'Starting…' : confirming ? 'Start anyway' : 'Start'}</Button>
+            {#if confirming}<Button treatment="ghost" onclick={() => confirming = false}>Not yet</Button>{/if}
+          </div>
+          {#if confirming}
+            <Callout tone="warning" title="These packages have uncommitted files"><p class="text-sm" id="bt-dirty">{dirty.map(d => `${d.pkg} (${d.files})`).join(', ')}. The fixes land in the same working tree, and a fix that touches one of those files may not merge.</p></Callout>
+          {/if}
+          {#if elsewhere}<p class="text-sm text-muted" id="bt-elsewhere">{elsewhere} Start waits for it.</p>{/if}
+        {:else}
+          <div class="bt-bar">
+            <p id="bt-progress"><b>{run.rows.filter(r => r.outcome === 'closed').length} of {plural(run.ids.length, 'row')} closed</b> · {money(run.spent)} of ${run.spend} · {plural(run.lanes, 'lane')} · started {clock(run.at)}</p>
+            {#if run.running}
+              <Button tone="danger" treatment="outlined" id="bt-stop" disabled={!!sent || !!run.stopAt} onclick={() => act('stopBatch', batch.stamp, {})}>{run.stopAt ? 'Stopping' : 'Stop'}</Button>
+            {/if}
+          </div>
+          {#if run.running}
+            <p class="text-sm text-muted">{run.stopAt ? 'The rows under way finish, and no more start.' : 'Fixes land in the working tree as each row closes. Stop lets the rows under way finish.'}</p>
+          {:else if run.summary.length}
+            <ul class="bt-summary text-sm" id="bt-summary">{#each run.summary as line}<li>{line.replace('[fix-loop] ', '')}</li>{/each}</ul>
+          {:else}
+            <Callout tone="danger" title="The run ended without finishing"><pre class="bt-tail text-sm">{run.tail.join('\n')}</pre></Callout>
+          {/if}
+          <p class="text-xs text-muted">What it prints: <code>{run.log}</code></p>
+        {/if}
+        {#if refused}<Callout tone="danger" title="Not done"><p class="text-sm" id="bt-refused">{refused}</p></Callout>{/if}
+      </section>
+    </Card>
+
+    <div class="bt-layout">
+      <div class="stack gap-lg bt-groups">
+        {#each groups as g (g.key)}
+          <section class="stack gap-xs" data-group={g.key}>
+            <h2 class="bt-h">{g.title} · {g.rows.length}</h2>
+            <p class="text-sm text-muted">{g.says}{#if g.key === 'ruling'}{' '}· <a href="/atlas/decide/">Decide</a>{/if}</p>
+            <ul class="bt-rows">
+              {#each g.rows as r (r.id)}
+                <li data-row={r.id} data-runs={r.runs}>
+                  <input type="checkbox" checked={run ? run.ids.includes(r.id) : r.runs} disabled={!!run || !!r.refused || !!sent} aria-label={`Run ${r.id}`} onchange={(e) => tick(r, e)} />
+                  <div class="stack gap-3xs">
+                    <div class="text-sm"><code>{r.id}</code> <span class="text-muted">{r.severity} · {r.pkg.join(', ')}</span> {r.title}</div>
+                    <div class="text-sm text-muted">{r.why}</div>
+                    {#if r.question}<div class="text-sm">Question: {r.question}</div>{/if}
+                    {#if r.evidence}
+                      <div class="text-sm">{r.evidence}</div>
+                      {#if !r.closed}<div><Button size="sm" treatment="outlined" disabled={!!sent} onclick={() => act('closeFixed', batch.stamp, { row: r.id })}>Close {r.id} with this</Button></div>{/if}
+                    {/if}
+                    {#if notes(r).length}<div class="text-xs text-muted">{notes(r).join(' · ')}</div>{/if}
+                  </div>
+                  {#if ran.get(r.id)}<span class="pill {ran.get(r.id).outcome === 'closed' ? 'success' : 'muted'}" data-outcome={ran.get(r.id).outcome}>{ran.get(r.id).outcome}{ran.get(r.id).cost ? ' · ' + money(ran.get(r.id).cost) : ''}</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/each}
+      </div>
+
+      <section class="stack gap-sm bt-ask" id="bt-thread" data-state={data.thread?.state ?? 'none'}>
+        <h2 class="bt-h">Ask about this batch</h2>
+        <p class="text-sm text-muted">Why is this row out? Only cli rows, under $30. Claude can move rows; a tick you made yourself stays.</p>
+        {#each data.thread?.turns ?? [] as t}
+          <p class="bt-asked text-sm">{t.ask}</p>
+          {#if data.thread.state === 'working' && lastTurn(data.thread, t)}
+            <p class="text-sm text-muted" aria-busy="true">Reading{t.steps ? ` — ${plural(t.steps, 'step')}` : ''}</p>
+          {:else if t.text}
+            <Markdown text={t.text} headingBase={4} class="text-sm" />
+          {/if}
+        {/each}
+        {#if data.thread?.error}<article class="alert danger"><div class="alert-content text-sm">{data.thread.error}</div></article>{/if}
+        <form class="bt-bar" onsubmit={ask}>
+          <label class="visually-hidden" for="bt-question">Ask Claude about this batch</label>
+          <input class="field" id="bt-question" placeholder="Ask, or say what to change" bind:value={asking} />
+          <Button type="submit" size="sm" id="bt-ask" disabled={!asking.trim() || !!sent || data.thread?.state === 'working'}>Ask</Button>
+        </form>
+      </section>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .bt-bar { display: flex; flex-wrap: wrap; gap: var(--space-md); align-items: end; }
+  .bt-field { display: grid; gap: var(--space-3xs); }
+  .bt-num { inline-size: 7rem; }
+  .bt-h { margin: 0; font-size: var(--text-md, 1rem); }
+  .bt-layout { display: flex; flex-wrap: wrap; gap: var(--space-2xl); align-items: start; }
+  .bt-groups { flex: 999 1 min(100%, 36rem); min-inline-size: 0; }
+  .bt-ask { flex: 1 1 18rem; min-inline-size: 0; }
+  .bt-ask form .field { flex: 1 1 10rem; min-inline-size: 0; }
+  .bt-asked { border-inline-start: 2px solid var(--color-primary); padding-inline-start: var(--space-sm); }
+  .bt-rows, .bt-summary { list-style: none; margin: 0; padding: 0; }
+  .bt-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-md); align-items: start; padding-block: var(--space-sm); border-block-end: 1px solid var(--rule); overflow-wrap: anywhere; }
+  .bt-tail { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+</style>

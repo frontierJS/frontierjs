@@ -89,8 +89,29 @@ export function costOf(m: Priced, { tiered = true }: { tiered?: boolean } = {}):
 
 const n = (v: number | null | undefined) => typeof v === 'number' ? v : 0
 
-/** One response's `usage` as `costOf` reads it. */
-export function pricedUsage(model: string, u: Usage): Priced {
+/**
+ * Every pass one response was billed for: the counts at the top, then each
+ * `compaction` pass, which the API leaves out of them. A total read off the top
+ * alone understates the answer that summarized a long conversation, the one
+ * that cost the most.
+ */
+export const billedPasses = (u: Partial<Usage>): (Partial<Usage> & { model?: string })[] =>
+  [u, ...(u.iterations ?? []).filter(i => i.type === 'compaction')]
+
+/** Dollars for one response with every pass it was billed for, or null when a pass's model is unpriced. */
+export function costOfResponse(model: string, u: Partial<Usage>): number | null {
+  // Per pass, not over their sum: Haiku 5.5's step is by one prompt's size.
+  let total = 0
+  for (const pass of billedPasses(u)) {
+    const cost = costOf(pricedUsage(pass.model ?? model, pass))
+    if (cost === null) return null
+    total += cost
+  }
+  return total
+}
+
+/** One pass's `usage` as `costOf` reads it. */
+export function pricedUsage(model: string, u: Partial<Usage>): Priced {
   return {
     model,
     input:        n(u.input_tokens),

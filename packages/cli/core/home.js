@@ -53,6 +53,7 @@ export const entries = [
   // ─── state ───────────────────────────────────────────────────────────────
   row('state', 'holds',             'One file per tree an agent holds, so two sessions do not edit one.', 'core/guard.js'),
   row('state', 'lanes',             'One worktree per fix-loop lane, plus the patches they produce.',     'scripts/lanes.mjs', { reclaim: 'remove-lane' }),
+  row('state', 'batches',           'The rows of each hand-started fix-loop run, with what the run printed.', 'core/batch.js'),
   row('state', 'registers',         'A register cache per project, keyed by a hash of its root.',         'core/registers.js'),
   row('state', 'register-<key>.guard', 'The lock around one register rebuild.',                           'core/registers.js', { pattern: /^register-.+\.guard$/ }),
   // The names are `autopilot.js`'s `LOOPS`; a pattern here, because a second spelling of them is a log some reader never learns.

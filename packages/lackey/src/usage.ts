@@ -1,11 +1,11 @@
 // What an answer cost, kept on the message and summed per person per day.
 //
-// Prices are the connector's (`costOf`, `pricedUsage`); this file converts its
+// Prices are the connector's (`costOfResponse`); this file converts its
 // dollars to the integer millionths the columns hold and adds, and states no
 // price of its own. A model the connector does not price is `null` here, never
 // 0: a zero would read as a free answer and a smaller total.
 
-import { costOf, pricedUsage, type Usage } from '@frontierjs/conduit-anthropic'
+import { billedPasses, costOfResponse, type Usage } from '@frontierjs/conduit-anthropic'
 import { dayIn } from './prompt.ts'
 
 /** The columns one response adds to a day, as the message row holds them. */
@@ -13,16 +13,16 @@ export interface Counts { tokensIn: number; tokensOut: number; cacheRead: number
 
 /** Millionths of a dollar for one response, or null when its model is unpriced. */
 export function costMicrosOf(model: string, usage: Partial<Usage>): number | null {
-  const dollars = costOf(pricedUsage(model, usage as Usage))
+  const dollars = costOfResponse(model, usage)
   return dollars === null ? null : Math.round(dollars * 1e6)
 }
 
-export const countsOf = (usage: Partial<Usage>): Counts => ({
-  tokensIn:   usage.input_tokens ?? 0,
-  tokensOut:  usage.output_tokens ?? 0,
-  cacheRead:  usage.cache_read_input_tokens ?? 0,
-  cacheWrite: usage.cache_creation_input_tokens ?? 0,
-})
+/** Every pass the response was billed for, so the pass that summarized a long thread is in the day's sum. */
+export function countsOf(usage: Partial<Usage>): Counts {
+  const sum = (k: 'input_tokens' | 'output_tokens' | 'cache_read_input_tokens' | 'cache_creation_input_tokens') =>
+    billedPasses(usage).reduce((n, pass) => n + (pass[k] ?? 0), 0)
+  return { tokensIn: sum('input_tokens'), tokensOut: sum('output_tokens'), cacheRead: sum('cache_read_input_tokens'), cacheWrite: sum('cache_creation_input_tokens') }
+}
 
 /**
  * Add one response to the person's row for the app's day. Call it inside the

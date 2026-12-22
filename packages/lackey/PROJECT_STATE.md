@@ -29,6 +29,10 @@
   `toolResultChars`; a refusal adds the field list. The list is cached per
   principal for `toolCacheMs`. `test/tools.test.ts` runs it against a real
   Junction app, real mcp, a gated own-rows model and a scripted sink.
+- Bounds on a turn: a tool call that never answers ends at a Stop or at
+  `toolCallMs`; an approved call the process died in is answered as maybe run;
+  one person runs at most `activeTurns` (3) turns at once per process, the rest
+  a 429. `test/approvals.test.ts` 11–19.
 - Cost (`src/usage.ts`, `test/usage.test.ts`): `costMicros` from the connector's `costOf`, an unpriced model is null and adds tokens only; `usageSummary(db, { userId, timeZone, threadId?, afterMessageId? })` returns today, month, thread and latest answer, each with `unpriced`. `test/usage.test.ts` runs it against the sink and a real client.
 - The service (`src/service.ts`, 1.6): `find` (threads), `get` (thread: rendered
   rows, tool steps, `usageSummary`), `patch` (title, isPinned, archivedAt; null
@@ -85,6 +89,7 @@
   registry. The drive mounts the panel over sierra's client only, never inside a
   Sierra app's router, and never through the dev door.
 - Nothing writes `LackeyTask` or a `taskId` until Phase 5 (`FJS-D2438`).
+- No trimming of a long thread and no spending cap.
 - No tenancy (`FJS-D2446`). `boot()` refuses a client under
   `tenancy { strategy database }` by name (`test/plugin.test.ts`); row tenancy
   read from the principal's claims is not tested.

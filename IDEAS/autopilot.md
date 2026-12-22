@@ -294,7 +294,7 @@ one-line reason on every row the prep read. It is a screen's word for a run's
 rows, not a schedule entry: it has no cron line, and it carries no `--source`,
 so its fixes land in the working tree (Q11) and the day's cap does not count it.
 
-- [ ] 5.1 The batch file — `<stateDir>/batches/<stamp>.json`: `rows: [{ id,
+- [x] 5.1 The batch file — `<stateDir>/batches/<stamp>.json`: `rows: [{ id,
       verdict, why }]`, `lanes`, `spend`, and the run once started. Verdicts are
       `in`, `ruling` (names the question), `fixed` (names the evidence) and
       `out`. The reader and writer are fli's, beside `core/autopilot.js`; an
@@ -303,33 +303,44 @@ so its fixes land in the working tree (Q11) and the day's cap does not count it.
       closed since, `by hand`, `env:`, sent back twice, held by an open
       question, uncommitted files in its package. First file: the 31 rows of
       `.cache/fix-loop/batch27-ids.txt`.
-- [ ] 5.2 `--spend <dollars>` on `fix-loop.mjs` — no new row starts once the run
+      *Built 2026-12-21: `packages/cli/core/batch.js`.*
+- [x] 5.2 `--spend <dollars>` on `fix-loop.mjs` — no new row starts once the run
       has spent it. Sessions under way finish, so a run can pass it by one
       session per lane; the last line says it stopped for spend. `--budget`
       caps one session, and `--rows` × `--budget` is ten times what a batch
       costs, so neither is the number an owner approves.
-- [ ] 5.3 Review — a **Batch** tab in the Autopilot route: the four verdicts as
+      *Built 2026-12-21.*
+- [x] 5.3 Review — a **Batch** tab in the Autopilot route: the four verdicts as
       groups, a tick per row, and a total that follows the ticks. Cost and time
       per row come from the log's recent finished attempts at the loop's model,
       divided by lanes but never under the longest single package, since two
       rows of one package never run together. `ruling` links to
       `/atlas/decide/`; `fixed` offers `fli close` with its evidence filled in.
-- [ ] 5.4 Start and Stop — `atlas.startBatch` spawns `fix-loop.mjs --ids
+      *Built 2026-12-21: `AtlasBatch.mesa`, `web/src/lib/batch.js`.*
+- [x] 5.4 Start and Stop — `atlas.startBatch` spawns `fix-loop.mjs --ids
       --lanes --spend` detached, as `startEntry` does. It re-reads the registers
       first, refuses a row that closed or was blocked since the review, refuses
       while any lane lock is held, and names the uncommitted packages the batch
       touches before it asks to go on. Stop lets the rows under way finish and
       starts no more.
-- [ ] 5.5 Prep — a `batch-next` skill beside `fix-next` and `rule-next`, run as a
+      *Built 2026-12-21: `api/src/domain/atlas/batch.ts`; Stop is SIGUSR2.*
+- [x] 5.5 Prep — a `batch-next` skill beside `fix-next` and `rule-next`, run as a
       headless session that writes the batch file and nothing else. The checks
       5.1 can compute run first, so the session reads only rows that need
       judging: is the defect still in the code, does the row carry an unruled
       choice, does the fix sit in this tree. A verdict carries the hash of the
       row it judged, and a later prep re-reads only new and changed rows.
       `rule-next` keeps the other door, a row that waits on a ruling.
-- [ ] 5.6 Ask — a workbench chat beside Review, opened on the batch: *why is this
+      *Built 2026-12-21: `scripts/batch-prep.mjs`; the script writes the file, the session only answers.*
+- [x] 5.6 Ask — a workbench chat beside Review, opened on the batch: *why is this
       row out*, *only cli, under $30*. It edits verdicts through 5.1's writer,
       and the owner's own ticks win over it.
+      *Built 2026-12-21 as a read-only ask in the tab: a chat send joins the
+      checkout's own session and answers on another screen. The server writes the
+      verdicts, so the session never can.*
+
+Build record: `docs/plan-done.md` § IDEAS/autopilot.md. Still owed for *Done
+when*: the owner's one real batch, Prep to last row.
 
 ## Open questions
 

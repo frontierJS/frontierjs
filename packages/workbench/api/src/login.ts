@@ -3,12 +3,17 @@
 // out. The member is the one person whose machine this is; the row is made at
 // the first login. The comparison is constant-time and a refusal says nothing
 // about which half was wrong.
+//
+// The token it answers is a shell on this machine, so a page from anywhere else
+// is refused before the key is read, and guesses are counted.
 
 import { timingSafeEqual } from 'node:crypto'
-import { BadRequest, Unauthorized } from '@frontierjs/junction'
+import { BadRequest, Forbidden, Unauthorized } from '@frontierjs/junction'
+import { rateLimitHook } from '@frontierjs/junction/hooks'
 import type { TransportContext } from '@frontierjs/junction'
 
 import type { WorkbenchAuth } from './auth.ts'
+import { hostRefusal, originRefusal } from './core/local-page.ts'
 
 type Db = { asSystem: () => any }
 
@@ -16,6 +21,9 @@ type Db = { asSystem: () => any }
 export const OWNER = 'owner'
 
 export const LOGIN_PATH = '/door/login'
+
+/** Tries at the key in a minute, right or wrong. */
+export const LOGINS_PER_MINUTE = 10
 
 const same = (a: string, b: string): boolean => {
   const x = Buffer.from(a), y = Buffer.from(b)
@@ -26,8 +34,21 @@ const same = (a: string, b: string): boolean => {
 // screen filters on it, and a page that never heard it would show an unlinked prompt.
 const DOOR_MEMBER = { id: true, nick: true, profileExternalId: true } as const
 
-export function loginRoute (db: Db, auth: WorkbenchAuth, opts: { key: string }) {
+export function loginRoute (db: Db, auth: WorkbenchAuth, opts: { key: string, host: string }) {
+  // One bucket for the whole door: every caller on this machine has the one
+  // address, and the right key is counted too, or a guesser would never wait.
+  const limitGuesses = rateLimitHook({
+    max: LOGINS_PER_MINUTE, window: '1 minute', key: () => 'door',
+    message: 'Too many tries at the key. Wait a minute and try again.',
+  })
+
   return async (ctx: TransportContext): Promise<Response> => {
+    // Before the count: a page elsewhere can send a login it cannot read the
+    // answer to, and would otherwise spend the owner's tries.
+    const refused = hostRefusal(ctx.headers.host, opts.host) ?? originRefusal(ctx.headers.origin, 'sign in to this machine')
+    if (refused) throw new Forbidden(refused)
+    limitGuesses(ctx as never)
+
     const body = (ctx.body ?? {}) as { key?: unknown }
     if (typeof body.key !== 'string' || !body.key) throw new BadRequest('A login is { key }, the pass-phrase in WORKBENCH_KEY.')
     if (!same(body.key, opts.key)) throw new Unauthorized('That is not this machine\'s key.')

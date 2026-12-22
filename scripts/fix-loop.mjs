@@ -8,13 +8,14 @@
 //   bun run fix:loop -- --sev S3,S4        # only these severities
 //   bun run fix:loop -- --budget 3 --dry-run
 //   bun run fix:loop -- --rows 8 --lanes 3   # three rows at a time
+//   bun run fix:loop -- --ids FJS-1,FJS-2 --lanes 2 --spend 20   # no new row once $20 is spent
 //   bun run fix:loop -- --trial s4 --model haiku --ids FJS-1,FJS-2 --lanes 5
 //   bun run fix:loop -- --rows 6 --lanes 2 --sev S3,S4 --source autopilot   # a scheduled run
 //
 // Each row runs `/fix-next <id>` in a FRESH `claude -p` session, once, on
-// FIX_LADDER's one rung — Opus high, whatever the severity. Whether it closed
-// is checkable (the row moves to § Closed or it does not), and a row Opus high
-// does not close is a row a person reads next, not one a second identical
+// FIX_LADDER's one rung — `SESSION`, whatever the severity. Whether it closed
+// is checkable (the row moves to § Closed or it does not), and a row this
+// session does not close is a row a person reads next, not one a second identical
 // session finishes. Model and effort are set per
 // session, never changed inside one, since a mid-session change drops the
 // prompt cache.
@@ -72,13 +73,22 @@
 // under ~/.fli/lanes/patches instead, and the next attempt at that row starts
 // from it. A second loop gets the lanes the first does not hold, or refuses.
 //
+// --spend N starts no new row once this run's finished sessions have cost N
+// dollars. Sessions under way finish, so a run can pass it by one session per
+// lane. --budget caps one session, and rows × budget is several times what a
+// run costs, so neither says what a whole run may spend.
+//
+// SIGUSR2 is Stop: the rows under way finish and no more start. Workbench's
+// Batch tab sends it, since a run started there has no terminal to press
+// Ctrl-C in, and Ctrl-C would drop the rows under way as well.
+//
 // --trial <name> compares models on the same rows, so nothing it does lands:
 // each lane gets a COPY of the register, the session closes the row in that
 // copy, and the attempt — register edit included — is kept as
 // ~/.fli/lanes/patches/<name>/<id>.<model>.patch and logged to
 // ~/.fli/fix-trial-<name>.jsonl. The session gets no `--add-dir` on the main
 // tree, and no attempt is told of an earlier one, since the earlier one is the
-// other model's. --model pins one rung (effort --effort, default high) with no
+// other model's. --model pins one rung (effort --effort, default `SESSION`'s) with no
 // retry on another, and --ids runs exactly those rows.
 //
 // --source autopilot is a run the schedule started (IDEAS/autopilot.md): the
@@ -97,11 +107,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join }            from 'node:path'
 import { pathToFileURL }            from 'node:url'
 
-import { ROOT, LOG_DIR, logOf, runSession, printAttempt, appendLog, lastEntry, readLog, sentBack, fli, rg, citation, parseArgs, printHelp, trace, planUsage, printPlanUsage, sourceOf, dayCapRefusal } from './headless.mjs'
+import { ROOT, LOG_DIR, logOf, runSession, printAttempt, appendLog, lastEntry, readLog, fli, rg, citation, parseArgs, printHelp, trace, planUsage, printPlanUsage, sourceOf, dayCapRefusal } from './headless.mjs'
 import { LANES_DIR, LINKED, MAX_LANES, openLanes, syncLane, applyPatch, lanePatch, harvest, restoreOpen, releaseLane } from './lanes.mjs'
+import { LOOPS, SESSION }                    from '../packages/cli/core/autopilot.js'
+import { areaDirs }                 from '../packages/cli/core/batch.js'
+import { sentBack }                 from '../packages/cli/core/loop-log.js'
 
-// Not `LADDER`: frame-loop shares that one and starts low.
-const FIX_LADDER = [{ model: 'opus', effort: 'high' }]
+// Not `LADDER`: frame-loop shares that one and retries.
+const FIX_LADDER = LOOPS.fix.ladder
 
 // Haven's kitchen menu (`/menu` at the pass, IDEAS/haven.md 18.2): a bare run's
 // starting settings, kept per machine so a loop started with no terminal open
@@ -128,7 +141,8 @@ const dryRun     = Boolean(args['dry-run'])
 const lanes      = Number(args.lanes ?? 0)
 const ids        = args.ids ? String(args.ids).split(',').map(s => s.trim()).filter(Boolean) : null
 const rows       = Number(args.rows ?? ids?.length ?? 4)
-const pinned     = args.model ? [{ model: String(args.model), effort: String(args.effort ?? 'high') }] : null
+const pinned     = args.model ? [{ model: String(args.model), effort: String(args.effort ?? SESSION.effort) }] : null
+const spend      = args.spend === undefined ? null : Number(args.spend)
 const trial      = args.trial ? String(args.trial) : null
 const source     = sourceOf(args)
 // Where a row's edits go when it ends: the main tree, a trial's patch per model, or the Dock.
@@ -140,6 +154,8 @@ if (menu) console.log(`[fix-loop] menu: ${menu.menu} ${MENU.flagsLine(menu.flags
 // Without a lane a trial session edits the main tree, and the first model's fix is the second model's starting point.
 if (trial && !(/^[\w-]+$/.test(trial) && lanes)) { console.error('[fix-loop] --trial takes a name of letters, digits, - and _, and needs --lanes'); process.exit(1) }
 if (!Number.isInteger(lanes) || lanes < 0 || lanes > MAX_LANES) { console.error('[fix-loop] --lanes takes 1–5: a lane is a worktree, and there are five branch port blocks'); process.exit(1) }
+// A bare --spend is `true`, which Number reads as one dollar.
+if (spend !== null && (args.spend === true || !(spend > 0))) { console.error('[fix-loop] refused: --spend takes dollars above 0'); process.exit(1) }
 if (landing === 'dock' && !lanes) { console.error('[fix-loop] --source autopilot lands on the Dock and needs --lanes: without a lane the session edits the main tree, which nobody is there to read'); process.exit(1) }
 { const refused = dayCapRefusal(source); if (refused) { console.error(`[fix-loop] refused: ${refused}`); process.exit(1) } }
 
@@ -155,6 +171,15 @@ let spent     = 0
 let closed    = 0
 let blocked   = 0
 let conflicted = 0
+let why       = null                      // why the run ended with rows still to start
+
+// Before the first await: Stop pressed while the lanes open must not be the default action, which kills the loop and leaves its sessions running.
+process.on('SIGUSR2', () => {
+  if (stopped) return
+  stopped = true
+  why = `by hand; ${inFlight.size} row${inFlight.size === 1 ? '' : 's'} under way finish${inFlight.size === 1 ? 'es' : ''} first`
+  console.log(`[fix-loop] ${why}`)
+})
 
 const usageAtStart = dryRun ? null : await planUsage()
 printPlanUsage('fix-loop', 'start', usageAtStart)
@@ -165,6 +190,7 @@ else await worker(null)
 console.log(`\n[fix-loop] ${closed} closed · ${blocked} waiting on a ruling${conflicted ? ` · ${conflicted} reopened on a harvest conflict` : ''} · $${spent.toFixed(2)} spent · log ${LOG}`)
 for (const d of dodged) console.log(`[fix-loop] ${d.id} needs a person: ${d.verdicts.length} attempts ended ${d.verdicts.join(', ')} and it is still open — \`--ids ${d.id}\` runs it anyway`)
 if (usageAtStart) printPlanUsage('fix-loop', 'end', await planUsage(), usageAtStart)
+if (why) console.log(`[fix-loop] stopped: ${why}`)
 console.log(`[fix-loop] finished ${new Date().toLocaleString()}`)
 
 async function worker(lane) {
@@ -172,6 +198,7 @@ async function worker(lane) {
   while (!stopped && started < rows) {
     const over = dayCapRefusal(source)
     if (over) { console.log(`[${tag}] stopping: ${over}`); stopped = true; return }
+    if (spend !== null && spent >= spend) { stopped = true; why = `$${spent.toFixed(2)} spent reaches --spend ${spend}`; return }
     const row = nextRow()
     if (row === WAIT) { await Promise.race([...inFlight.values()].map(f => f.done)); continue }
     if (!row) { console.log(`[${tag}] nothing ready`); return }
@@ -364,15 +391,10 @@ function onDock(id, log) {
 }
 
 function dirtyUnder(row) {
-  const dirs = packageDirs(row)
+  const dirs = areaDirs(ROOT, row.pkg)
   if (!dirs.length) return []
   const out = spawnSync('git', ['status', '--porcelain', '--', ...dirs], { cwd: ROOT, encoding: 'utf8' })
   return (out.stdout ?? '').split('\n').filter(Boolean).sort()
-}
-
-// `example` sits at the root, every other area under packages/.
-function packageDirs(row) {
-  return row.pkg.map(p => [join('packages', p), p].find(d => existsSync(join(ROOT, d)))).filter(Boolean)
 }
 
 // Located, not read: a location is cheap to find by script and costs a turn
@@ -387,7 +409,7 @@ async function preBrief(row) {
   const said  = cited.map(id => `- ${id}: ${citation(id) ?? 'not found in DECISIONS.md, ISSUES.md or ISSUES_ARCHIVE.md'}`)
   if (said.length) out.push('', 'Cited:', ...said)
 
-  const dirs  = packageDirs(row)
+  const dirs  = areaDirs(ROOT, row.pkg)
   const src   = dirs.map(d => join(d, 'src'))
   const found = [...new Set([...text.matchAll(/`([^`\s]{4,60})`/g)].map(m => m[1]))]
     .filter(t => /^[@$]?[A-Za-z_][\w.$]*$/.test(t) && /[A-Z_.$@]/.test(t) && !/^FJS-/.test(t))

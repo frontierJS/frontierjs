@@ -24,6 +24,7 @@
 import { ConduitStreamError } from '@frontierjs/conduit'
 import type { ConduitChunk, ConduitError, ConduitRequest, ConduitResult, TargetDescriptor } from '@frontierjs/conduit'
 import { translate, type AnthropicFailure } from './errors.ts'
+import { billedPasses } from './prices.ts'
 import { pause, resendable, RESEND_WAIT_CAP_MS, RESEND_WAIT_MS } from './resend.ts'
 import type { AssistantBlock, CountTokensResponse, MessagesRequest, MessagesResponse, StreamEvent, ToolResultBlock, ToolUseBlock, Usage } from './types.ts'
 
@@ -99,6 +100,9 @@ export function systemNoteProblem(messages: ReadonlyArray<{ role: string; conten
 
 /** The beta `fallbacks: 'default'` needs: sent with it in `betas`, or the API refuses `fallbacks` as an extra input. */
 export const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
+
+/** The beta `context_management`'s `compact_20260112` edit needs, and every request that carries a `compaction` block. */
+export const COMPACTION_BETA = 'compact-2026-01-12'
 
 /** What the vendor would refuse after a round trip, refused here in our words. `null` means send it. */
 export function checkRequest(req: MessagesRequest): AnthropicFailure | null {
@@ -214,7 +218,7 @@ export async function runToolLoop(send: Send, req: MessagesRequest, tools: ToolT
     const { message, error } = await createMessage(send, { ...req, messages })
     turns++
     if (error) return { error, usage, turns, messages }
-    addUsage(usage, message!.usage)
+    for (const pass of billedPasses(message!.usage)) addUsage(usage, pass)
     messages.push({ role: 'assistant', content: message!.content })
     if (message!.stop_reason === 'pause_turn') continue
     if (message!.stop_reason !== 'tool_use') return { message, usage, turns, messages }
@@ -321,6 +325,10 @@ export function assemble(events: StreamEvent[]): { text: string; toolUse: ToolUs
       if (d.type === 'citations_delta'  && b.type === 'text')     b.citations = [...(b.citations ?? []), d.citation]
       if (d.type === 'thinking_delta'   && b.type === 'thinking') b.thinking += d.thinking
       if (d.type === 'signature_delta'  && b.type === 'thinking') b.signature = d.signature
+      if (d.type === 'compaction_delta' && b.type === 'compaction') {
+        b.content = d.content
+        if (d.encrypted_content !== undefined) b.encrypted_content = d.encrypted_content
+      }
       if (d.type === 'input_json_delta' && json.has(ev.index))    json.set(ev.index, json.get(ev.index) + d.partial_json)
     }
     if (ev.type === 'message_delta') { stopReason = ev.delta.stop_reason; Object.assign(usage, ev.usage) }

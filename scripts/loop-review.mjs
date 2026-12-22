@@ -35,9 +35,10 @@
 import { readdirSync, readFileSync, statSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs'
 import { join }                                      from 'node:path'
 
-import { ROOT, LOG_DIR, sentBack, writes, atRoot, runSession, parseArgs, printHelp } from './headless.mjs'
+import { ROOT, LOG_DIR, writes, atRoot, runSession, parseArgs, printHelp } from './headless.mjs'
 import { readRegisters }                                                             from '../packages/cli/core/registers.js'
-import { readLog, finishedAttempts }                                                 from '../packages/cli/core/loop-log.js'
+import { readLog, finishedAttempts, sentBack }                                       from '../packages/cli/core/loop-log.js'
+import { SESSION }                                                                   from '../packages/cli/core/autopilot.js'
 import { hazardCoverage }                                                            from '../packages/cli/core/hazards.js'
 import { RULES }                                                                     from '../packages/cli/core/checks.js'
 import { claudeConfigDir, encodeCwd, readToolCalls }                                 from '../packages/claude/index.ts'
@@ -216,7 +217,7 @@ if (args.ask) {
     'Ground each in the numbers or a transcript you open; name the file and the change; rank by expected saving. Edit nothing.',
     '', report,
   ].join('\n'), {
-    model: 'opus', effort: 'high', permission: 'plan', cap: Number(args.budget ?? 3),
+    ...SESSION, permission: 'plan', cap: Number(args.budget ?? 3),
     tag: 'loop-review', phases: { read: 0 }, phaseOf: () => 'read',
   })
   console.log(`\n${run.report.trim()}`)

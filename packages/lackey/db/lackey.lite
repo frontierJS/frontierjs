@@ -163,7 +163,8 @@ model LackeyApproval {
   summary   String               @syntax(txt)
   costNote  String?
   status    LackeyApprovalStatus @default(pending)
-  // What running it answered, in one line ("Done: ..." or "Failed: ..."). Null
+  // What running it answered, in one line ("Done: ...", "Failed: ...", or a
+  // sentence saying it may have run). Null
   // on a declined or expired approval, and on an approved one still running.
   outcome   String?              @syntax(txt)
   decidedAt DateTime?

@@ -14,6 +14,7 @@ export type LackeyErrorKind =
   | 'unavailable'      // anything else the call ended on
   | 'aborted'          // the person stopped the turn
   | 'busy'             // a turn is already running in the thread
+  | 'too_many'         // the person has as many turns running as one person may
   | 'conflict'         // an approval already decided or expired
 
 export class LackeyError extends Error {
@@ -30,6 +31,10 @@ export const notConfigured = (name: string) => new LackeyError(
   'not_configured',
 )
 
+/** Trying again cannot help: the thread only grows. */
+export const tooLong = (name: string, failure?: AnthropicFailure) => new LackeyError(
+  `This conversation is too long for ${name} to continue. Start a new one.`, 'bad_request', failure)
+
 /** The sentence for a failure the connector graded. */
 export function errorOf(failure: AnthropicFailure, name: string): LackeyError {
   const status = failure.status === undefined ? '' : `, HTTP ${failure.status}`
@@ -45,9 +50,10 @@ export function errorOf(failure: AnthropicFailure, name: string): LackeyError {
     case 'rate_limited':
     case 'overloaded':
       return new LackeyError('Claude is busy right now (rate limited or overloaded). Give it a minute and try again.', 'rate_limited', failure)
+    case 'too_long':
+      return tooLong(name, failure)
     case 'refused':
     case 'model_gone':
-    case 'too_long':
     case 'client_error':
       return new LackeyError(`Claude refused the request${detail ? `: ${detail}` : ''}.`, 'bad_request', failure)
   }

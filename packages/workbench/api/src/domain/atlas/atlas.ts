@@ -14,8 +14,8 @@ import { homedir }               from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath }         from 'node:url'
 import { configDir, stateDir }   from '@frontierjs/cli/core/paths.js'
-import { runAsk } from '@frontierjs/claude'
 
+import { ask, shownThread, type Thread, type Threads } from './ask.ts'
 import { runningOf, readTick, type Entry, type Running, type Tick } from './autopilot-run.ts'
 
 // ─── fli ──────────────────────────────────────────────────────────────────────
@@ -430,23 +430,15 @@ export async function readQueue(root: string): Promise<Queue> {
 // Held in this process only. A restart loses an explanation, which costs one
 // press; storing it would be a copy of a reply about files that move.
 
-export type Turn = { ask: string | null, text: string, steps: number, doing: string }
-export type Explanation = {
-  id: string, state: 'working' | 'done' | 'error', turns: Turn[], cost: number, error: string | null, startedAt: string,
-}
+export type Explanation = Thread
+export type { Turn } from './ask.ts'
 
 // Each run is a separate claude process on this computer, and a swipe is cheap.
 export const EXPLAINING_MAX = 3
-const FOLLOW_MAX = 2000
 
-const explanations = new Map<string, Explanation & { session: string | null }>()
+const explanations: Threads = new Map()
 
-export function explanationOf(id: string): Explanation | null {
-  const held = explanations.get(id)
-  if (!held) return null
-  const { session, ...shown } = held
-  return { ...shown, turns: held.turns.map(t => ({ ...t })) }
-}
+export const explanationOf = (id: string): Explanation | null => shownThread(explanations, id)
 
 export function explainPrompt(q: Queued): string {
   return [
@@ -476,35 +468,14 @@ export async function explain(root: string, q: Queued, input: { ask?: unknown, b
   const was    = explanations.get(q.id)
   if (was?.state === 'working')            return explanationOf(q.id)!
   if (was?.state === 'done' && !follow)    return explanationOf(q.id)!
-  const held = was?.state === 'error' && !follow ? undefined : was
-  if (follow.length > FOLLOW_MAX) return { refused: `that is ${follow.length} characters; ${FOLLOW_MAX} is the limit` }
+  if (was?.state === 'error' && !follow) explanations.delete(q.id)
   const running = [...explanations.values()].filter(e => e.state === 'working').length
   if (running >= EXPLAINING_MAX) return { refused: `Claude is already explaining ${running} questions — wait for one to finish` }
 
-  const entry: Explanation & { session: string | null } = held
-    ?? { id: q.id, state: 'working', turns: [], cost: 0, error: null, startedAt: new Date().toISOString(), session: null }
-  const turn: Turn = { ask: follow || null, text: '', steps: 0, doing: '' }
-  const resume = held?.session ?? null
-  const prompt = resume ? follow : follow ? `${explainPrompt(q)}\n\nAnd specifically: ${follow}` : explainPrompt(q)
-
-  const run = runAsk({ root, prompt, session: resume, bin: input.bin, onEvent: e => {
-    if (e.type === 'session') entry.session = e.id
-    // Text before a tool call is narration ("let me read the paper"); the
-    // last text block is the answer.
-    if (e.type === 'text')    turn.text = e.text
-    if (e.type === 'tool')    { turn.steps++; turn.doing = e.text }
-    if (e.type === 'result' && !e.ok) entry.error = `Claude stopped before finishing (${e.stop ?? 'unknown'})`
-    if (e.type === 'result')  entry.cost += e.cost ?? 0
-    if (e.type === 'error')   entry.error = e.text
-  } })
-  if ('error' in run) return { refused: run.error }
-
-  entry.state = 'working'
-  entry.error = null
-  entry.turns.push(turn)
-  explanations.set(q.id, entry)
-  run.done.then(code => { entry.state = entry.error || code ? 'error' : 'done' })
-  return explanationOf(q.id)!
+  return ask(explanations, q.id, {
+    root, bin: input.bin, ask: follow,
+    prompt: resuming => resuming ? follow : follow ? `${explainPrompt(q)}\n\nAnd specifically: ${follow}` : explainPrompt(q),
+  })
 }
 
 /** Every record holding `id`, of every kind — a ruling and the question it answered share one. */

@@ -18,10 +18,17 @@ export interface ThinkingBlock         { type: 'thinking';          thinking: st
 export interface RedactedThinkingBlock { type: 'redacted_thinking'; data: string }
 /** A call the API runs itself (web search); its result arrives in the same turn. */
 export interface ServerToolUseBlock    { type: 'server_tool_use';   id: string; name: string; input: Record<string, unknown> }
+/**
+ * The API's own summary of everything before it, written when a request
+ * carrying `context_management` reached its trigger. Sent back unchanged, it
+ * stands in for the messages before it, which may then be left out. `content`
+ * is null when no summary was written, and then nothing before it may go.
+ */
+export interface CompactionBlock       { type: 'compaction'; content: string | null; encrypted_content?: string | null; cache_control?: CacheControl }
 export interface WebSearchResultBlock  { type: 'web_search_tool_result'; tool_use_id: string; content: unknown }
 
 /** What an assistant turn may hold. */
-export type AssistantBlock = TextBlock | ToolUseBlock | ThinkingBlock | RedactedThinkingBlock | ServerToolUseBlock | WebSearchResultBlock
+export type AssistantBlock = TextBlock | ToolUseBlock | ThinkingBlock | RedactedThinkingBlock | ServerToolUseBlock | WebSearchResultBlock | CompactionBlock
 
 export type ContentBlock = AssistantBlock | ToolResultBlock
 
@@ -64,8 +71,17 @@ export interface MessagesRequest {
   thinking?:       { type: 'adaptive' } | { type: 'enabled'; budget_tokens: number } | { type: 'disabled' }
   /** Re-run a request the safety classifier declines on another model; needs the `server-side-fallback-2026-07-01` beta. */
   fallbacks?:      'default'
+  /** Summarize a conversation that reached `trigger` (150,000 input tokens when absent); needs `COMPACTION_BETA`, as does any request carrying a `compaction` block. */
+  context_management?: { edits: CompactionEdit[] }
   /** Sent as the `anthropic-beta` header, never in the body: the API refuses a `betas` field. */
   betas?:          string[]
+}
+
+export interface CompactionEdit {
+  type:          'compact_20260112'
+  trigger?:      { type: 'input_tokens'; value: number }
+  /** Replaces the API's own summary prompt whole. */
+  instructions?: string
 }
 
 export interface OutputConfig {
@@ -73,7 +89,7 @@ export interface OutputConfig {
   effort?: string
 }
 
-export type StopReason = 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | 'pause_turn' | 'refusal'
+export type StopReason = 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | 'pause_turn' | 'refusal' | 'model_context_window_exceeded'
 
 export interface Usage {
   input_tokens:                 number
@@ -82,6 +98,8 @@ export interface Usage {
   cache_read_input_tokens?:     number | null
   /** `cache_creation_input_tokens` split by TTL; the one-hour part is priced higher. */
   cache_creation?:              { ephemeral_5m_input_tokens?: number | null; ephemeral_1h_input_tokens?: number | null } | null
+  /** Each model pass. A `compaction` one is billed and is NOT in the counts above; read them through `billedPasses`. */
+  iterations?:                  ({ type: string; model?: string } & Partial<Omit<Usage, 'iterations'>>)[] | null
 }
 
 export interface MessagesResponse {
@@ -118,6 +136,7 @@ export type ContentDelta =
   | { type: 'thinking_delta';   thinking: string }
   | { type: 'signature_delta';  signature: string }
   | { type: 'citations_delta';  citation: unknown }
+  | { type: 'compaction_delta'; content: string | null; encrypted_content?: string | null }
 
 /** The vendor's events, as it names them; `stream_error` is the connector's own and closes every stream that did not reach `message_stop`. */
 export type StreamEvent =

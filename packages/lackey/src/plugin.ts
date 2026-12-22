@@ -102,6 +102,7 @@ export function lackey(opts: LackeyOptions): Plugin {
         tools:     mcpTools(app, () => stateOf(app).limits, { narrow }),
         narrow,
         turns:     new Map(),
+        slots:     new Map(),
         inflight:  new Set(),
         listeners: new Set(),
         dev:       { tokens: new Map(), command: 'claude', cwd: null, held: new Map() },

@@ -7,13 +7,13 @@
 // through asSystem(), because no person may write one (db/lackey.lite).
 
 import type { App } from '@frontierjs/junction'
-import { ANTHROPIC_TARGET, FALLBACK_BETA, assemble, bindStream, streamMessage, type MessagesRequest, type StreamEvent, type TextBlock, type Tool, type ToolUseBlock } from '@frontierjs/conduit-anthropic'
-import { LackeyError, errorOf, notConfigured, stopped } from './errors.ts'
+import { ANTHROPIC_TARGET, COMPACTION_BETA, FALLBACK_BETA, assemble, bindStream, streamMessage, type MessagesRequest, type StreamEvent, type TextBlock, type Tool, type ToolUseBlock } from '@frontierjs/conduit-anthropic'
+import { LackeyError, errorOf, notConfigured, stopped, tooLong } from './errors.ts'
 import { buildMessages, rowsOf, toolUsesOf, type Block, type WireMessage } from './history.ts'
-import { MAIN_ROLE, clean, corePrompt, sanitizeContext } from './prompt.ts'
+import { MAIN_ROLE, SUMMARY_INSTRUCTIONS, clean, corePrompt, sanitizeContext } from './prompt.ts'
 import { addUsage, costMicrosOf, countsOf } from './usage.ts'
 import { devDoor, devLoop, devRefusal } from './dev.ts'
-import { PENDING_RESULT, approvalView, expireForNewMessage, type ApprovalRow } from './approvals.ts'
+import { PENDING_RESULT, approvalView, expireForNewMessage, recoverInterrupted, type ApprovalRow } from './approvals.ts'
 import { cardSummary } from './render.ts'
 import { stateOf, type LackeyEvent, type LackeyListener, type LackeyState, type OfferedTool, type Principal, type ToolOutcome } from './state.ts'
 
@@ -89,7 +89,11 @@ export function requestBody(st: LackeyState, tools: Tool[], messages: WireMessag
     // instead of ending the person's turn; the API refuses `fallbacks` sent
     // without its beta.
     fallbacks:     'default',
-    betas:         [FALLBACK_BETA],
+    // Past the API's trigger it summarizes the thread inside this same request.
+    // On every request, not only a long one: a history holding a summary is
+    // refused without it.
+    context_management: { edits: [{ type: 'compact_20260112', instructions: SUMMARY_INSTRUCTIONS }] },
+    betas:         [FALLBACK_BETA, COMPACTION_BETA],
   }
 }
 
@@ -168,6 +172,39 @@ export const note = (c: LoopCtx, text: string) => addRow(c, { role: 'systemNote'
 
 type Classes = ReadonlyMap<string, string | undefined>
 
+/** What a call nobody waited for is answered with. It never says the call failed: a write told so is a write sent twice. */
+export const STOPPED_RESULT = 'Stopped before this call answered; it may have run. Check before calling it again.'
+export const TIMEOUT_RESULT = 'This call did not answer in time; it may have run, or still be running. Check before calling it again.'
+
+/**
+ * One tool call, bounded by the person's Stop and by `toolCallMs`. The signal
+ * alone bounds nothing: a service method that ignores it would hold the thread,
+ * its removal and the app's shutdown for as long as it hangs.
+ */
+export async function runCall(c: LoopCtx, use: ToolUseBlock, opts?: { approved?: boolean }): Promise<ToolOutcome> {
+  const { limits, tools } = c.st
+  const expired = new AbortController()
+  const timers: ReturnType<typeof setTimeout>[] = []
+  let onStop = () => {}
+  const givenUp = new Promise<ToolOutcome>(resolve => {
+    const giveUp = (content: string) => resolve({ content, isError: true, unknown: true })
+    onStop = () => { timers.push(setTimeout(giveUp, limits.stopGraceMs, STOPPED_RESULT)) }
+    timers.push(setTimeout(() => { giveUp(TIMEOUT_RESULT); expired.abort() }, limits.toolCallMs))
+  })
+  if (c.signal.aborted) onStop()
+  else c.signal.addEventListener('abort', onStop, { once: true })
+  // Caught here and not around the race: a call abandoned above may still
+  // reject later, with nobody left to handle it.
+  const answered = (async () => tools.call(c.user, use, AbortSignal.any([c.signal, expired.signal]), opts))()
+    .catch((e): ToolOutcome => ({ content: clean((e as Error)?.message ?? 'The tool failed.', 2_000), isError: true }))
+  try {
+    return await Promise.race([answered, givenUp])
+  } finally {
+    timers.forEach(clearTimeout)
+    c.signal.removeEventListener('abort', onStop)
+  }
+}
+
 /**
  * Run every tool_use of one answer and store all the results as one row.
  * Answers how many calls it parked for the person's approval.
@@ -190,12 +227,7 @@ async function runTools(c: LoopCtx, blocks: Block[], classes: Classes): Promise<
       continue
     }
     emit(c.st, { type: 'tool.started', userId: c.userId, threadId: c.threadId, toolUseId: use.id, name: use.name })
-    let out: ToolOutcome
-    try {
-      out = await c.st.tools.call(c.user, use, c.signal)
-    } catch (e) {
-      out = { content: clean((e as Error)?.message ?? 'The tool failed.', 2_000), isError: true }
-    }
+    const out = await runCall(c, use)
     results.push({ type: 'tool_result', tool_use_id: use.id, content: out.content, ...(out.isError ? { is_error: true } : {}) })
     emit(c.st, { type: 'tool.finished', userId: c.userId, threadId: c.threadId, toolUseId: use.id, name: use.name, ok: !out.isError })
   }
@@ -254,8 +286,10 @@ async function loop(c: LoopCtx): Promise<LoopEnd> {
     // Priced as the model that answered, which a server-side fallback may change.
     await addAnswer(c, res, res.model ?? body.model, res.text.trim())
 
+    // The next message would reach the trigger and be refused the same way.
+    if (res.stopReason === 'refusal' && res.content.some(b => b.type === 'compaction' && b.content === null)) throw tooLong(c.st.agent.name)
     if (res.stopReason === 'refusal')    return end('refused')
-    if (res.stopReason === 'max_tokens') return end('cut_off')
+    if (res.stopReason === 'max_tokens' || res.stopReason === 'model_context_window_exceeded') return end('cut_off')
     if (res.stopReason === 'pause_turn') continue
     if (res.stopReason !== 'tool_use' || !res.toolUse.length) return end('done')
 
@@ -331,7 +365,8 @@ export const emitEvent = (app: App, event: LackeyEvent) => emit(stateOf(app), ev
  */
 export async function settled(app: App, threadId: number): Promise<void> {
   const st = stateOf(app)
-  while (st.turns.has(threadId) && st.inflight.size) await Promise.allSettled([...st.inflight])
+  // `race`, not `allSettled`: another person's long turn is no reason to wait.
+  while (st.turns.has(threadId) && st.inflight.size) await Promise.race([...st.inflight].map(p => p.catch(() => {})))
 }
 
 /** Resolves once no turn is in flight. */
@@ -341,12 +376,34 @@ export async function idle(app: App): Promise<void> {
 }
 
 /**
- * Run `work` detached with the thread marked busy by `abort`, tracked so
- * shutdown waits for its rows. The mark is cleared however `work` ends.
+ * Count one more running turn against the person, or refuse it. Taken before a
+ * turn's first write, so many sends at once cannot all pass; answers the
+ * release, which gives the slot back once however often it is called.
  */
-export function track<T>(st: LackeyState, threadId: number, abort: AbortController, work: () => Promise<T>): Promise<T> {
+export function takeSlot(st: LackeyState, userId: string): () => void {
+  const running = st.slots.get(userId) ?? 0
+  if (running >= st.limits.activeTurns)
+    throw new LackeyError(`${st.agent.name} is already working in ${running} of your conversations. Wait for one to finish or stop one.`, 'too_many')
+  st.slots.set(userId, running + 1)
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    const left = (st.slots.get(userId) ?? 1) - 1
+    if (left > 0) st.slots.set(userId, left)
+    else st.slots.delete(userId)
+  }
+}
+
+/**
+ * Run `work` detached with the thread marked busy by `abort`, tracked so
+ * shutdown waits for its rows. The mark and the person's slot are given back
+ * however `work` ends.
+ */
+export function track<T>(st: LackeyState, threadId: number, abort: AbortController, release: () => void, work: () => Promise<T>): Promise<T> {
   const done = work().finally(() => {
     if (st.turns.get(threadId) === abort) st.turns.delete(threadId)
+    release()
   })
   st.inflight.add(done)
   done.finally(() => st.inflight.delete(done)).catch(() => {})
@@ -376,24 +433,27 @@ export async function startTurn(app: App, input: TurnInput): Promise<TurnStarted
   if (!stream && !claude) throw notConfigured(st.agent.name)
   const context = sanitizeContext(input.context)
 
-  let thread: { id: number; title: string; claudeSessionId?: string | null }
-  if (input.threadId !== undefined && input.threadId !== null) {
-    // asSystem() reads every person's rows, so ownership is checked here.
-    const found = await db.lackeyThread.findFirst({ where: { id: Number(input.threadId), userId } })
-    if (!found) throw new LackeyError('That conversation was not found.', 'bad_request')
-    thread = found
-    await devRefusal(st, thread, !!claude)
-  } else {
-    thread = await db.lackeyThread.create({ data: { userId, title: clean(text, 80) } })
-  }
-  if (st.turns.has(thread.id)) throw new LackeyError(`${st.agent.name} is still working in this conversation. Stop it or wait for it to finish.`, 'busy')
-
-  const abort = new AbortController()
-  st.turns.set(thread.id, abort)
-  const c: LoopCtx = { app, st, stream, user, userId, threadId: thread.id, signal: abort.signal }
+  const release = takeSlot(st, userId)
+  const abort   = new AbortController()
+  let thread!: { id: number; title: string; claudeSessionId?: string | null }
+  let c: LoopCtx
   let msg: { id: number }
   try {
+    if (input.threadId !== undefined && input.threadId !== null) {
+      // asSystem() reads every person's rows, so ownership is checked here.
+      const found = await db.lackeyThread.findFirst({ where: { id: Number(input.threadId), userId } })
+      if (!found) throw new LackeyError('That conversation was not found.', 'bad_request')
+      await devRefusal(st, found, !!claude)
+      thread = found
+    } else {
+      thread = await db.lackeyThread.create({ data: { userId, title: clean(text, 80) } })
+    }
+    if (st.turns.has(thread.id)) throw new LackeyError(`${st.agent.name} is still working in this conversation. Stop it or wait for it to finish.`, 'busy')
+
+    st.turns.set(thread.id, abort)
+    c = { app, st, stream, user, userId, threadId: thread.id, signal: abort.signal }
     // Before the user row: a placeholder left standing would reach the model as the call's answer.
+    await recoverInterrupted(st, thread.id, abort)
     await expireForNewMessage(st, thread.id)
     msg = await addRow(c, { role: 'user', content: text, blocks: [{ type: 'text', text }], context })
     await db.lackeyThread.update({
@@ -401,11 +461,13 @@ export async function startTurn(app: App, input: TurnInput): Promise<TurnStarted
       data:  { lastMessageAt: new Date().toISOString(), archivedAt: null, ...(context ? { lastContext: context } : {}), ...(thread.title ? {} : { title: clean(text, 80) }) },
     })
   } catch (e) {
-    st.turns.delete(thread.id)
+    // Unset when the lookup itself threw.
+    if (thread && st.turns.get(thread.id) === abort) st.turns.delete(thread.id)
+    release()
     throw e
   }
 
   const run = claude ? () => devLoop(c, claude, thread, text, context) : () => loop(c)
-  const done = track(st, thread.id, abort, () => mainTurn(c, msg.id, run))
+  const done = track(st, thread.id, abort, release, () => mainTurn(c, msg.id, run))
   return { threadId: thread.id, messageId: msg.id, done }
 }

@@ -53,7 +53,7 @@ import { dirname, isAbsolute, join, resolve }                                   
 import { pathToFileURL }                                                                       from 'node:url'
 
 import { ROOT, LOG_DIR, logOf, LADDER, runSession, printAttempt, appendLog, readLog, parseArgs, printHelp, trace, writes, sourceOf, dayCapRefusal } from './headless.mjs'
-import { readSchedule, listedRefusal, overFiledCap, filedToday }                                                                                    from '../packages/cli/core/autopilot.js'
+import { SESSION, readSchedule, listedRefusal, overFiledCap, filedToday }                                                                                    from '../packages/cli/core/autopilot.js'
 import { waitedSince, blamedAt, orderCards, passedOver, claimed, grade, branchOf }                                                                   from './stressors.mjs'
 
 const LOG      = logOf('stress')
@@ -68,7 +68,7 @@ const budget     = Number(args.budget ?? 5)
 const permission = args['permission-mode'] ?? 'auto'
 const dryRun     = Boolean(args['dry-run'])
 const source     = sourceOf(args)
-const ladder     = args.model ? [{ model: String(args.model), effort: String(args.effort ?? 'high') }] : LADDER
+const ladder     = args.model ? [{ model: String(args.model), effort: String(args.effort ?? SESSION.effort) }] : LADDER
 
 if (args.help) { printHelp(import.meta.url); process.exit(0) }
 

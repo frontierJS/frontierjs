@@ -19,9 +19,9 @@ import type { App } from '@frontierjs/junction'
 import type { ToolUseBlock } from '@frontierjs/conduit-anthropic'
 import { LackeyError, notConfigured } from './errors.ts'
 import type { Block } from './history.ts'
-import { emit, resumeTurn, streamFor, track, type LoopCtx } from './loop.ts'
+import { emit, resumeTurn, runCall, streamFor, takeSlot, track, type LoopCtx } from './loop.ts'
 import { clean } from './prompt.ts'
-import { stateOf, type HeldCard, type LackeyState, type Principal, type ToolOutcome } from './state.ts'
+import { stateOf, type HeldCard, type LackeyState, type Principal } from './state.ts'
 
 /** The `tool_result` a parked call holds until the person decides. */
 export const PENDING_RESULT = 'Waiting for the person to approve or decline this call.'
@@ -29,6 +29,9 @@ export const EXPIRED_RESULT  = 'Not run: the approval expired.'
 export const MOVED_ON_RESULT = 'Not run: the person sent a new message instead of approving it.'
 export const DECLINED_RESULT = 'The person declined this. It did not run; do not retry it unless they ask again.'
 export const LOST_RESULT     = 'Not run: the turn that asked for it ended.'
+
+/** The process died, or a write failed, while an approved call ran: nobody knows how far it got. */
+export const INTERRUPTED_RESULT = 'Interrupted while it ran; it may have taken effect. Check before calling it again.'
 
 export type ApprovalStatus = 'pending' | 'approved' | 'declined' | 'expired' | 'failed'
 
@@ -52,9 +55,8 @@ export const resolved = (st: LackeyState, a: ApprovalRow) =>
   emit(st, { type: 'approval.resolved', userId: a.userId, threadId: a.threadId, approval: approvalView(a) })
 
 /** Put a decided call's answer where its placeholder stands. */
-async function fillResult(st: LackeyState, a: ApprovalRow, content: string, isError: boolean): Promise<void> {
+async function fillResult(db: any, a: ApprovalRow, content: string, isError: boolean): Promise<void> {
   if (a.messageId == null) return
-  const db  = sys(st)
   const msg = await db.lackeyMessage.findFirst({ where: { id: a.messageId } })
   if (!msg) return
   const blocks = ((msg.blocks ?? []) as Block[]).map(b => b.type === 'tool_result' && b.tool_use_id === a.toolUseId
@@ -70,7 +72,7 @@ async function stillPending(st: LackeyState, messageId: number | null): Promise<
 }
 
 async function expire(st: LackeyState, a: ApprovalRow, content: string): Promise<ApprovalRow> {
-  await fillResult(st, a, content, true)
+  await fillResult(sys(st), a, content, true)
   const done = await sys(st).lackeyApproval.update({ where: { id: a.id }, data: { status: 'expired', decidedAt: new Date().toISOString() } }) as ApprovalRow
   resolved(st, done)
   return done
@@ -95,14 +97,40 @@ async function orphaned(st: LackeyState, a: ApprovalRow): Promise<boolean> {
   return !!thread?.claudeSessionId
 }
 
+/**
+ * An approved call with no outcome and no turn behind it: the process died, or
+ * a write failed, while it ran. Left alone, its placeholder tells the model the
+ * person has not decided, and the card says it is running forever. `own` is the
+ * mark of a caller that has already taken the thread.
+ */
+export async function recoverInterrupted(st: LackeyState, threadId: number, own?: AbortController): Promise<void> {
+  const cut = { threadId, taskId: null, status: 'approved', outcome: null }
+  if (!await sys(st).lackeyApproval.findFirst({ where: cut })) return
+  const failed = await sys(st).$transaction(async (tx: any) => {
+    const rows = await tx.lackeyApproval.findMany({ where: cut, orderBy: { id: 'asc' } }) as ApprovalRow[]
+    // Read again in here, then the mark: a run writes its outcome before it
+    // gives the thread back, so a row still without one and no mark has no run.
+    const turn = st.turns.get(threadId)
+    if (turn && turn !== own) return []
+    const done: ApprovalRow[] = []
+    for (const a of rows) {
+      await fillResult(tx, a, INTERRUPTED_RESULT, true)
+      done.push(await tx.lackeyApproval.update({ where: { id: a.id }, data: { status: 'failed', outcome: INTERRUPTED_RESULT } }))
+    }
+    return done
+  }) as ApprovalRow[]
+  for (const a of failed) resolved(st, a)
+}
+
 /** The person moved on: every pending main-turn approval in the thread is answered as not run. */
 export async function expireForNewMessage(st: LackeyState, threadId: number): Promise<void> {
   const open = await sys(st).lackeyApproval.findMany({ where: { threadId, taskId: null, status: 'pending' }, orderBy: { id: 'asc' } }) as ApprovalRow[]
   for (const a of open) await expire(st, a, MOVED_ON_RESULT)
 }
 
-/** Pending approvals past their time to live, expired before a read shows them. */
+/** What a read must not show as live: a call cut off mid-run, and pending approvals past their time. */
 export async function expireStale(st: LackeyState, threadId: number): Promise<void> {
+  await recoverInterrupted(st, threadId)
   const open = await sys(st).lackeyApproval.findMany({ where: { threadId, taskId: null, status: 'pending' }, orderBy: { id: 'asc' } }) as ApprovalRow[]
   for (const a of open) {
     if (stale(st, a)) await expire(st, a, EXPIRED_RESULT)
@@ -149,26 +177,33 @@ export async function decide(app: App, user: Principal, found: ApprovalRow, appr
   // The check above and this set have no await between them, so two decisions
   // cannot both take the thread; the re-read catches one that finished between.
   if (st.turns.has(found.threadId)) throw new LackeyError(`${st.agent.name} is still working in this conversation. Wait for it to finish, then decide.`, 'busy')
+  const release = takeSlot(st, found.userId)
   const abort = new AbortController()
   st.turns.set(found.threadId, abort)
   let decided: ApprovalRow
   try {
+    // Another card of this message cut off by a crash would hold the resume below forever.
+    await recoverInterrupted(st, found.threadId, abort)
     const a = await sys(st).lackeyApproval.findFirst({ where: { id: found.id } }) as ApprovalRow | null
     if (!a || a.status !== 'pending') throw new LackeyError(`This was already ${a?.status ?? 'removed'}.`, 'conflict')
-    decided = await sys(st).lackeyApproval.update({
-      where: { id: a.id }, data: { status: approve ? 'approved' : 'declined', decidedAt: new Date().toISOString() },
+    // A decline's answer lands with it: a crash between the two would leave the placeholder standing with nothing to say so.
+    decided = await sys(st).$transaction(async (tx: any) => {
+      if (!approve) await fillResult(tx, a, DECLINED_RESULT, true)
+      return tx.lackeyApproval.update({
+        where: { id: a.id }, data: { status: approve ? 'approved' : 'declined', decidedAt: new Date().toISOString() },
+      })
     }) as ApprovalRow
   } catch (e) {
     if (st.turns.get(found.threadId) === abort) st.turns.delete(found.threadId)
+    release()
     throw e
   }
   resolved(st, decided)
 
   const c: LoopCtx = { app, st, stream, user, userId: decided.userId, threadId: decided.threadId, signal: abort.signal }
-  track(st, decided.threadId, abort, async () => {
+  track(st, decided.threadId, abort, release, async () => {
     try {
       if (approve) await runApproved(c, decided)
-      else await fillResult(st, decided, DECLINED_RESULT, true)
     } catch (e) {
       // Nobody awaits this run: a write that failed here would otherwise leave a placeholder and no word of why.
       console.error('[lackey] approval run failed', e)
@@ -220,16 +255,12 @@ async function runApproved(c: LoopCtx, a: ApprovalRow): Promise<void> {
   const base = { userId: c.userId, threadId: c.threadId, toolUseId: a.toolUseId, name: a.toolName }
   emit(c.st, { type: 'tool.started', ...base })
   const use = { type: 'tool_use', id: a.toolUseId, name: a.toolName, input: (a.args ?? {}) as Record<string, unknown> } as ToolUseBlock
-  let out: ToolOutcome
-  try {
-    out = await c.st.tools.call(c.user, use, c.signal, { approved: true })
-  } catch (e) {
-    out = { content: clean((e as Error)?.message ?? 'The tool failed.', 2_000), isError: true }
-  }
-  await fillResult(c.st, a, out.content, !!out.isError)
-  const done = await sys(c.st).lackeyApproval.update({
-    where: { id: a.id },
-    data:  { status: out.isError ? 'failed' : 'approved', outcome: clean(`${out.isError ? 'Failed' : 'Done'}: ${out.content}`, 300) },
+  const out = await runCall(c, use, { approved: true })
+  const outcome = out.unknown ? out.content : `${out.isError ? 'Failed' : 'Done'}: ${out.content}`
+  // One transaction: a result with no outcome beside it reads as a call cut off mid-run.
+  const done = await sys(c.st).$transaction(async (tx: any) => {
+    await fillResult(tx, a, out.content, !!out.isError)
+    return tx.lackeyApproval.update({ where: { id: a.id }, data: { status: out.isError ? 'failed' : 'approved', outcome: clean(outcome, 300) } })
   }) as ApprovalRow
   resolved(c.st, done)
   emit(c.st, { type: 'tool.finished', ...base, ok: !out.isError })

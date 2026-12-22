@@ -20,8 +20,8 @@ import { auditDatabase } from '../../mcp/test/audit-trail-model.ts'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { lackey, stateOf } from '../src/index.ts'
-import { idle, onEvent } from '../src/loop.ts'
-import { DECLINED_RESULT, MOVED_ON_RESULT, PENDING_RESULT } from '../src/approvals.ts'
+import { STOPPED_RESULT, TIMEOUT_RESULT, idle, onEvent } from '../src/loop.ts'
+import { DECLINED_RESULT, INTERRUPTED_RESULT, MOVED_ON_RESULT, PENDING_RESULT } from '../src/approvals.ts'
 
 const FRAGMENT = readFileSync(join(import.meta.dir, '../db/lackey.lite'), 'utf8')
 const APP_MODELS = `
@@ -63,7 +63,10 @@ beforeAll(async () => {
   app.services.register(createService({ name: 'notes', model: 'Note', methods: ['find', 'get', 'create'] }))
   app.services.register(createService({
     name: 'drafts', model: null,
-    methods: [{ method: 'stamp', gate: 4, ai: 'approve' }],
+    methods: [{ method: 'stamp', gate: 4, ai: 'approve' }, { method: 'hang', gate: 4, ai: 'draft' }, { method: 'freeze', gate: 4, ai: 'approve' }],
+    // Neither settles, nor reads the signal: the app's own code that a Stop cannot reach.
+    hang:   () => new Promise(() => {}),
+    freeze: () => new Promise(() => {}),
     stamp: async (ctx: any) => { ran.push(`stamp:${ctx.user?.id}`); return { stamped: true } },
   }))
   app.configure(mcp({ name: 'notes' }))
@@ -285,4 +288,149 @@ describe('approvals', () => {
     expect(sent).toHaveLength(2)
     expect(JSON.stringify(sent)).not.toContain(PENDING_RESULT)
   })
+})
+
+/** Poll until true, or fail naming what never came. */
+async function until(what: string, ok: () => boolean | Promise<boolean>, ms = 3_000) {
+  const end = Date.now() + ms
+  while (!await ok()) {
+    if (Date.now() > end) throw new Error(`never happened: ${what}`)
+    await new Promise(r => setTimeout(r, 10))
+  }
+}
+
+/** Shrunk limits for one test, put back however it ends. */
+async function withLimits(over: Record<string, number>, run: () => Promise<void>) {
+  const { limits } = stateOf(app)
+  const was = { ...limits }
+  Object.assign(limits, over)
+  try { await run() } finally { Object.assign(limits, was) }
+}
+
+const sendAs = (who: Who, body: object) => call(who, 'POST', '/lackey', body, 'send')
+
+/** Start a turn that sits in `drafts.hang`; answers its thread. */
+async function hung(who: Who = 'alice') {
+  await ctl.reset()
+  await ctl.arm({ toolUse: { name: 'drafts_hang', input: {} } })
+  events.length = 0
+  const res = await sendAs(who, { text: 'hang' })
+  expect(res.status).toBe(200)
+  await until('the hung call starts', () => events.some(e => e.type === 'tool.started' && e.threadId === res.body.thread.id))
+  return res.body.thread.id as number
+}
+
+describe('a call that never answers', () => {
+  test('11. Stop frees the thread, the call is answered as maybe run, and the next message works', () => withLimits({ stopGraceMs: 50 }, async () => {
+    const id = await hung()
+    await call('alice', 'POST', '/lackey', { threadId: id }, 'stop')
+    await until('the thread is free', () => !stateOf(app).turns.has(id))
+    const rows = await rowsIn(id)
+    expect(rows[2].blocks[0]).toMatchObject({ content: STOPPED_RESULT, is_error: true })
+    expect(rows.at(-1)).toMatchObject({ role: 'systemNote', content: 'Stopped.' })
+    await ctl.reset()
+    expect((await sendAs('alice', { threadId: id, text: 'still there?' })).status).toBe(200)
+    await idle(app)
+    expect((await rowsIn(id)).at(-1).role).toBe('assistant')
+  }))
+
+  test('12. with nobody pressing Stop, the time limit answers it and the turn goes on', () => withLimits({ toolCallMs: 50 }, async () => {
+    const id = await hung()
+    await until('the turn ends', () => !stateOf(app).turns.has(id))
+    const rows = await rowsIn(id)
+    expect(rows[2].blocks[0]).toMatchObject({ content: TIMEOUT_RESULT, is_error: true })
+    expect(rows.at(-1).role).toBe('assistant')
+  }))
+
+  test('13. an approved one that is stopped never says it failed', () => withLimits({ stopGraceMs: 50 }, async () => {
+    const { threadId, approvals } = await park([{ name: 'drafts_freeze' }])
+    expect((await call('alice', 'POST', '/lackey', { approvalId: approvals[0].id }, 'approve')).status).toBe(200)
+    await call('alice', 'POST', '/lackey', { threadId }, 'stop')
+    await idle(app)
+    expect((await approvalsIn(threadId))[0]).toMatchObject({ status: 'failed', outcome: STOPPED_RESULT })
+    expect((await rowsIn(threadId))[2].blocks[0].content).toBe(STOPPED_RESULT)
+  }))
+
+  test('14. removing a thread waits for its own turn, not for another person\'s', () => withLimits({ stopGraceMs: 50 }, async () => {
+    const other = await hung('bob')
+    const id = await hung()
+    expect((await call('alice', 'DELETE', `/lackey/${id}`)).status).toBe(200)
+    expect(stateOf(app).turns.has(other)).toBe(true)
+    await call('bob', 'POST', '/lackey', { threadId: other }, 'stop')
+    await idle(app)
+  }))
+})
+
+describe('an approved call the process died in', () => {
+  /** The rows a crash leaves: approved, no outcome, the placeholder standing. */
+  const crash = (id: number) => sys().lackeyApproval.update({ where: { id }, data: { status: 'approved', decidedAt: new Date().toISOString() } })
+
+  test('15. the next message tells the model it may have run, never the placeholder', async () => {
+    const { threadId, approvals } = await park([{ name: 'drafts_stamp' }])
+    await crash(approvals[0].id)
+    await ctl.reset()
+    expect((await sendAs('alice', { threadId, text: 'well?' })).status).toBe(200)
+    await idle(app)
+    expect((await approvalsIn(threadId))[0]).toMatchObject({ status: 'failed', outcome: INTERRUPTED_RESULT })
+    const [next] = await ctl.sent()
+    expect(resultsOf(next)[0]).toMatchObject({ content: INTERRUPTED_RESULT, is_error: true })
+    expect(JSON.stringify(next)).not.toContain(PENDING_RESULT)
+  })
+
+  test('16. get answers it, and leaves one still running alone', () => withLimits({ stopGraceMs: 50 }, async () => {
+    const dead = await park([{ name: 'drafts_stamp' }])
+    await crash(dead.approvals[0].id)
+    const seen = await call('alice', 'GET', `/lackey/${dead.threadId}`)
+    expect(seen.body.approvals[0]).toMatchObject({ status: 'failed', outcome: INTERRUPTED_RESULT })
+    expect(seen.body.messages[1].steps[0].status).toBe('error')
+
+    const live = await park([{ name: 'drafts_freeze' }])
+    await call('alice', 'POST', '/lackey', { approvalId: live.approvals[0].id }, 'approve')
+    expect((await call('alice', 'GET', `/lackey/${live.threadId}`)).body.approvals[0]).toMatchObject({ status: 'approved', outcome: null })
+    await call('alice', 'POST', '/lackey', { threadId: live.threadId }, 'stop')
+    await idle(app)
+  }))
+
+  test('17. deciding the other card of the message still resumes the loop', async () => {
+    const { approvals } = await park([{ name: 'drafts_stamp' }, { name: 'drafts_stamp' }])
+    await crash(approvals[0].id)
+    await decide('alice', 'approve', approvals[1].id)
+    const sent = await ctl.sent()
+    expect(sent).toHaveLength(2)
+    expect(resultsOf(sent[1]).map((b: any) => !!b.is_error)).toEqual([true, false])
+  })
+})
+
+describe('turns one person runs at once', () => {
+  test('18. sends past the limit are a 429 that writes no thread, another person is not held up, and the slots come back', () => withLimits({ activeTurns: 2, stopGraceMs: 50 }, async () => {
+    // Every turn hangs, so none finishes and frees a slot while the rest arrive.
+    const real = stateOf(app).tools.list
+    stateOf(app).tools.list = () => new Promise(() => {})
+    const threads = async (userId: string) => (await sys().lackeyThread.findMany({ where: { userId } })).length
+    const before = await threads('alice')
+    const { slots, turns, inflight } = stateOf(app)
+    try {
+      const sent = await Promise.all(Array.from({ length: 12 }, () => sendAs('alice', { text: 'go' })))
+      expect(sent.filter(r => r.status === 200)).toHaveLength(2)
+      expect(sent.filter(r => r.status === 429)).toHaveLength(10)
+      expect(await threads('alice')).toBe(before + 2)
+      expect((await sendAs('bob', { text: 'go' })).status).toBe(200)
+    } finally {
+      stateOf(app).tools.list = real
+      // A list that never answers is the test's own device, so its turns are dropped by hand.
+      slots.clear(); turns.clear(); inflight.clear()
+    }
+  }))
+
+  test('19. an approval is refused at the limit and stays pending, and a refused or finished turn gives its slot back', () => withLimits({ activeTurns: 1, stopGraceMs: 50 }, async () => {
+    const { threadId, approvals } = await park([{ name: 'drafts_stamp' }])
+    const busy = await hung()
+    expect((await call('alice', 'POST', '/lackey', { approvalId: approvals[0].id }, 'approve')).status).toBe(429)
+    expect((await approvalsIn(threadId))[0].status).toBe('pending')
+    await call('alice', 'POST', '/lackey', { threadId: busy }, 'stop')
+    await idle(app)
+    expect(stateOf(app).slots.size).toBe(0)
+    expect((await decide('alice', 'approve', approvals[0].id)).status).toBe(200)
+    expect(stateOf(app).slots.size).toBe(0)
+  }))
 })

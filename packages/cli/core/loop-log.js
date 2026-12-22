@@ -75,7 +75,35 @@ const short = e => {
 
 const withSource = (e, ev) => e.source ? { ...ev, source: e.source } : ev
 
-const alive = pid => { try { process.kill(pid, 0); return true } catch (err) { return err.code === 'EPERM' } }
+/** Whether `pid` is a live process; 0 or NaN, what an unreadable lock gives, is none. */
+export function pidAlive(pid) {
+  if (!(pid > 0)) return false
+  try { process.kill(pid, 0); return true } catch (err) { return err.code === 'EPERM' }
+}
+
+/** The lanes of `root` a live loop holds, each with the pid in its lock; a killed loop's lock names a dead one and is not held. */
+export function laneHolders({ logDir = stateDir(), root } = {}) {
+  const name = root ? basename(root) : 'frontierjs'
+  const out  = []
+  for (let n = 1; n <= LANES; n++) {
+    let pid = 0
+    try { pid = Number(readFileSync(join(logDir, 'lanes', `${name}-${n}.lock`), 'utf8')) } catch {}
+    if (pidAlive(pid)) out.push({ n, pid })
+  }
+  return out
+}
+
+/**
+ * The outcomes of `id`'s attempts that handed the row back, once there are two.
+ * Busy is a collision and an interrupted run no verdict, so neither counts;
+ * blocked, failed and corrected each mean a session looked and gave it up. Two
+ * is the bar: fix-loop stops picking such a row, and loop-review counts it
+ * against its package.
+ */
+export function sentBack(id, log) {
+  const verdicts = log.filter(e => e.id === id && e.cost !== undefined && e.outcome && !['closed', 'busy'].includes(e.outcome)).map(e => e.outcome)
+  return verdicts.length >= 2 ? verdicts : null
+}
 
 // The headings under which scripts/loop-review.mjs names what repeats across
 // sessions; the rest of its report is cost and outcome tables. Renaming one
@@ -203,6 +231,7 @@ export function readLoopLog({ logDir = stateDir(), root, since, until } = {}) {
 
   // ── lanes ──
   const dirs = existsSync(lanesDir) ? readdirSync(lanesDir) : []
+  const held  = new Set(laneHolders({ logDir, root }).map(h => h.n))
   const lanes = []
   for (let n = 1; n <= LANES; n++) {
     const id   = `lane.${n}`
@@ -215,8 +244,7 @@ export function readLoopLog({ logDir = stateDir(), root, since, until } = {}) {
     const tail = mine.at(-1)
     const logBusy = !!tail && tail.outcome === 'started' && !fix.some(x => x.id === tail.id && x.outcome && x.outcome !== 'started' && x.at > tail.at)
     // The lock's reading: fix-loop writes its pid, and a killed run leaves a dead one.
-    let lockBusy = false
-    try { lockBusy = alive(Number(readFileSync(join(lanesDir, `${name}-${n}.lock`), 'utf8'))) } catch {}
+    const lockBusy = held.has(n)
 
     lanes.push({
       id, dir: `${name}-${n}`, exists: dirs.includes(`${name}-${n}`),

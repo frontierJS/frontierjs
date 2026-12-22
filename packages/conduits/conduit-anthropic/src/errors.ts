@@ -14,7 +14,7 @@ export type AnthropicFailureKind =
   | 'refused'      // 400 invalid_request_error: our request was wrong
   | 'forbidden'    // 403 permission_error: the key is good and the policy says no — never forget the key
   | 'model_gone'   // 404 not_found_error: the model id was retired; the cadence cost of pinning one (FJS-D153)
-  | 'too_long'     // 413 request_too_large: the prompt, not the network
+  | 'too_long'     // 413 request_too_large, or a 400 whose prompt is over the model's context window
   | 'turn_limit'   // the tool loop hit `maxTurns` — local, nothing was refused
   | ConduitError['kind']
 
@@ -51,7 +51,9 @@ export function translate(error: ConduitError, status?: number): AnthropicFailur
   }
 
   switch (status) {
-    case 400: return { ...base, kind: 'refused',    retryable: false }
+    // The vendor has no type of its own for this one: only the message says it.
+    case 400: if (/prompt is too long/i.test(base.message)) return { ...base, kind: 'too_long', retryable: false }
+              return { ...base, kind: 'refused',    retryable: false }
     case 403: return { ...base, kind: 'forbidden',  retryable: false }
     case 404: return { ...base, kind: 'model_gone', retryable: false }
     case 413: return { ...base, kind: 'too_long',   retryable: false }

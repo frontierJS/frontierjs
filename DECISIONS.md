@@ -19268,6 +19268,42 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2579"></a>2026-12-22 · `FJS-D2579` — Q8 — Does the full pass go ahead, and over what — Phase 1, then Access control and Query & write semantics only: about 5.5M tokens and, at the pilot's overall rate, 30 contradictions. The rest is decided on what that finds.
+
+Asked in [`IDEAS/ruling-enforcement.md`](IDEAS/ruling-enforcement.md) § Open questions. **B** was picked over **A** (all 2,336 remaining rulings: about 24M tokens and 140 contradictions (50–390) for the owner), **C** (stop after Phase 1, and grade a ruling only when somebody touches it).
+
+The paper's recommendation, taken as written: a silent break there leaks data, and the pilot's 3 contradictions in 50 is too few to size the owner's share of A. The snapshot must show an ungraded ruling as distinct from `none`, or a partial pass reads as a complete one. Confidence 2.
+
+### <a id="fjs-d2578"></a>2026-12-22 · `FJS-D2578` — Q7 — What ties an enforcer line to its test, when the test does not name the ruling — The line names the test's title after `§`, and 1.2 refuses a title the file no longer holds.
+
+Asked in [`IDEAS/ruling-enforcement.md`](IDEAS/ruling-enforcement.md) § Open questions. **A** was picked over **B** (the file must cite the id, so the full pass also adds a comment to hundreds of test files).
+
+The paper's recommendation, taken as written: the lines already written mostly use `§ <title>`, a title is the thing that disappears when a case is deleted, and B edits tests to satisfy a reader. The title is required even where the file cites the id, or deleting one case from a citing file passes. Confidence 2.
+
+### <a id="fjs-d2577"></a>2026-12-22 · `FJS-D2577` — Q4 — Is `*Enforced by:*` required on a new ruling — No line required. `fli decide` writes it from the ninth answer, and a ratchet counts rulings that claim an enforcer that does not resolve.
+
+Asked in [`IDEAS/ruling-enforcement.md`](IDEAS/ruling-enforcement.md) § Open questions. **A** was picked over **B** (`register-check` refuses a ruling with no line, so every judgment ruling carries `none`).
+
+The paper's recommendation, taken as written: B stamps boilerplate on every judgment ruling, which `FJS-D196` rejected for status. Reopen B once most new rulings carry the line anyway. Confidence 2.
+
+### <a id="fjs-d2576"></a>2026-12-22 · `FJS-D2576` — Q3 — What happens to a superseded ruling — Deleted, and git keeps it.
+
+Asked in [`IDEAS/ruling-enforcement.md`](IDEAS/ruling-enforcement.md) § Open questions. **C** was picked over **A** (stays in place with its `**Status:**` line, and the `DECISIONS.md` header is rewritten to match the code), **B** (moves to a `DECISIONS_ARCHIVE.md` that `fli find` also searches, like `ISSUES_ARCHIVE.md`).
+
+Against the recommendation (**A**): the owner's pick, asked through AskUserQuestion with the archive and the marked-in-place options beside it; no reason was given. It reverses the header's 'amend it here, don't delete it' for a ruling replaced wholesale. A ruling amended in part still governs and stays.
+
+### <a id="fjs-d2575"></a>2026-12-22 · `FJS-D2575` — Q2 — What promotes a candidate enforcer (a test that cites the id) to an enforcer — The citation resolves and the line carries a `covers:` text that says which half it holds, which is how the nineteen Invariants are graded.
+
+Asked in [`IDEAS/ruling-enforcement.md`](IDEAS/ruling-enforcement.md) § Open questions. **A** was picked over **B** (also a recorded planted-violation run for each ruling).
+
+The paper's recommendation, taken as written: a recorded run per ruling goes stale without saying so and will not be re-run. Phase 0 measures the gap: if more than a few of 20 citing tests turn out vacuous under a planted violation, reopen B for that section. Confidence 2.
+
+### <a id="fjs-d2574"></a>2026-12-22 · `FJS-D2574` — Q1 — Where does a ruling's enforcer live — The ruling's own `*Enforced by:*` line, parsed beside `*Lives in:*` and resolved by `resolveEnforcer`.
+
+Asked in [`IDEAS/ruling-enforcement.md`](IDEAS/ruling-enforcement.md) § Open questions. **A** was picked over **B** (a table in code keyed by ruling id, like `ENFORCERS`).
+
+The paper's recommendation, taken as written: the line moves with its ruling, its sibling line already has a reader and a rule, and a table would be a second origin for 2,386 rows. Reopen B if the line covers under about 10% of rulings a year on. Confidence 3.
+
 ### <a id="fjs-d2569"></a>2026-12-21 · `FJS-D2569` — Q2 — Which scaffold shapes the form offers — Every `fli new --template` shape.
 
 Asked in [`IDEAS/new-repository.md`](IDEAS/new-repository.md) § Open questions. **B** was picked over **A** (full-stack only).
