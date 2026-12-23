@@ -394,7 +394,7 @@ async function resolveClaims(
   // A bot is asked about as itself, on a view of the same connection. A throw
   // for it refuses: a claim may narrow, so graded without one it could read more.
   let pair
-  try { pair = standingsOf(conn.user) } catch { return REFUSED }
+  try { pair = standingsOf(conn.user) } catch { return REFUSED }  // a malformed delegate reaches nothing
   if (!pair) {
     const claims = await askClaims(claimsFor, channelName, conn)
     return claims && { claims }
@@ -404,7 +404,7 @@ async function resolveClaims(
   try {
     const delegate = await claimsFor(channelName, as(delegateAsItself(conn.user))) ?? null
     return claims || delegate ? { claims: claims ?? {}, delegate } : null
-  } catch { return REFUSED }
+  } catch { return REFUSED }  // whatever threw, the bot's claims are unknown
 }
 
 async function askClaims(
@@ -583,7 +583,7 @@ function principalKey(user: unknown): unknown {
   // A bot acting for this person hangs off a symbol, which `Object.keys` never
   // sees, and what it may read is less than the person may.
   let as: string | null = ''
-  try { const acting = delegateOf(user); if (acting) as = stableKey(acting) } catch { as = null }
+  try { const acting = delegateOf(user); if (acting) as = stableKey(acting) } catch { as = null }  // malformed: a cohort of its own
   const key = k === null || as === null ? user : `p:${k}${as && `|as:${as}`}`
   _cohortKeys.set(user, key)
   return key
@@ -738,7 +738,7 @@ export async function gradeRecipients(
     let person = group.user
     let bot: Record<string, unknown> | null = null
     try { person = standingsOf(person)?.[0] ?? person; bot = delegateAsItself(group.user) }
-    catch { refused.add(key); return }
+    catch { refused.add(key); return }  // a malformed delegate reaches nothing
     const schema   = await resolveSchemaClaims(db, person, src.label)
     const resolved = await resolveResolverClaims(resolverFor, db,
       schema && person ? { ...(person as object), ...schema } : person, src.label)
@@ -748,7 +748,7 @@ export async function gradeRecipients(
     if (bot) try {
       const mine = declaresClaims(db) ? await db.$claimsFor(toDataPrincipal(bot)) : null
       delegate = { ...mine, ...(resolverFor ? await resolverFor({ ...bot, ...mine }, db) : null) }
-    } catch { refused.add(key); return }
+    } catch { refused.add(key); return }  // whatever threw, the bot's claims are unknown
     fromSchema.set(key, schema || resolved || delegate ? { claims: { ...schema, ...resolved }, delegate } : null)
   }))
   const asked = [...byChannel].flatMap(([key, chans]) => [...chans].map(([name, conns]) => ({ key, name, conns })))

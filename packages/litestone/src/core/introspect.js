@@ -339,7 +339,7 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
     const modelName = model.name
 
     const readCtx = ctxForPrincipal(principal)
-    try { standings(principal) } catch { return null }
+    try { standings(principal) } catch { return null }  // a malformed delegate reads nothing
 
     // 1. The gate. `levelPasses` is the plugin's own comparison and `gateFor`
     // its own map — 8 and 9 are sentinels rather than rungs, so a `>=` spelled

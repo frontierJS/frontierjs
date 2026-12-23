@@ -23,7 +23,7 @@ import { AccessDeniedError } from './plugin.js'
 export function standings(auth) {
   if (!isDelegated(auth)) return null
   try { return standingsOf(auth) }
-  catch { throw new AccessDeniedError('The delegate on this principal is malformed, so it reaches nothing', {}) }
+  catch { throw new AccessDeniedError('The delegate on this principal is malformed, so it reaches nothing', {}) }  // the one thing it throws for
 }
 
 // The two halves of a flavor, each its own object: the gate's levels and the

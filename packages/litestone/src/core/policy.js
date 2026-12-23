@@ -1894,7 +1894,7 @@ export function checkCreatePolicy(modelName, data, ctx, hidden = null, chains = 
     ctx = atOneInstant(ctx)
     const [person, delegate] = standingCtxs(ctx).map((half, i) => {
       try { return { parent: checkCreatePolicy(modelName, data, half, hidden, chains[i]) } }
-      catch (error) { return { error } }
+      catch (error) { return { error } }  // thrown below, once both have answered
     })
     const refused = person.error ?? delegate.error
     if (refused) throw refused

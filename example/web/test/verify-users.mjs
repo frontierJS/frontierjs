@@ -290,7 +290,7 @@ const create = async (tok, data) => {
 // row and there is nothing to hide.
 const byShopper = await create(asShopper, { email: addr('a'), name: 'Nope' })
 check('a shopper creating an account is refused, not filtered', byShopper.status, 403)
-check('…and the refusal names the model', /User/.test(byShopper.row?.message ?? ''), true)
+check('…and the refusal names the model', /User/.test(byShopper.row?.detail ?? ''), true)
 
 // Staff, not admin — the control that separates *signed in* from *isAdmin*.
 check('a member of staff who is not an admin is refused too',
@@ -308,14 +308,14 @@ check('…with the address normalized by @lower at the boundary',
 check('…and the three admin-only columns set, because an admin set them',
       [made.row?.isStaff, made.row?.isEmailVerified], [true, true])
 
-// The same address again. `@unique` answers a 409 whose payload is a list of
-// { path, message } — one of the three shapes toFieldErrors reads — so <Form>
+// The same address again. `@unique` answers a 409 whose `errors` is a list of
+// { pointer, detail } — a shape toFieldErrors reads — so <Form>
 // marks the box. Asserted as the SHAPE, not just the status: a 409 carrying a
 // bare sentence renders as a banner and looks like a server fault.
 const dup = await create(asAdmin, { email: addr('c'), name: 'Clash' })
 check('a duplicate address is a 409', dup.status, 409)
 check('…carrying a per-field error, so a form can mark the box',
-      Array.isArray(dup.row?.data) && dup.row.data[0]?.path?.[0] === 'email', true)
+      dup.row?.errors?.[0]?.pointer, '/email')
 
 // The half that makes this an invitation rather than a row. A `User` with no
 // `Credential` cannot sign in, and only @frontierjs/auth writes credentials.
