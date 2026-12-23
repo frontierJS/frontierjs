@@ -6,8 +6,12 @@ dated: 2026-11-26
 
 # Google Calendar for a host — read their busy time, write their bookings
 
-**Status: PROPOSED.** Dated 2026-11-26. Nothing here is built. Do not cite this
-file as describing behavior — see `VERIFYING.md`.
+**Status: PROPOSED.** Dated 2026-11-26. Phases 1–3 and steps 4.1–4.3 are built
+and proved against the sink only; no real Google has answered. What is left is
+the owner's: Q5–Q9, and steps 0.2, 0.3 and 4.4. Phase 5 is not called for on
+3.5's numbers. The connector is committed (`c00878909`); the calendly half is
+uncommitted in `fjs-prototypes/calendly` as of 2026-12-23. Do not cite this file
+as describing behavior — see `VERIFYING.md`.
 
 The calendly prototype (`fjs-prototypes/calendly`, stressor) offers slots from
 its own `AvailabilityRule`s and `Booking`s only. A host whose dentist

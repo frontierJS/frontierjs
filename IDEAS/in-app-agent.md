@@ -548,7 +548,18 @@ end to end, and the owner does the same with a real key without asking anything.
   whether a draft is a Post state or a row of its own.
 - [x] 4.5 Do things behind Approve: create a bet, add a channel rule, log a post,
   classify a signup.
-- [ ] 4.6 The owner's walk with a real key.
+- [ ] 4.6 The owner's walk with a real key. First apply
+  `20261129180546_lackey_drafts.sql` to Paylode's dev db (`bun run db:migrate`
+  in `fjs-prototypes/paylode`). Then put a real `ANTHROPIC_API_KEY` in Paylode's
+  `.env`, run `bun run dev`, and take all four jobs through without asking
+  anything, including one Approve and one Log it.
+- [ ] 4.7 One live turn through the dev door with the real `claude` (no key set),
+  including an Approve card. The door is proved only against a fake `claude`
+  (1.7, 2.4). This turn shows whether the real frames match the fake's.
+  `packages/lackey/docs/dev-door.md` lists what to watch for.
+- [ ] 4.8 Review and commit both trees. In the framework that means lackey, ui,
+  junction, mcp, claude and conduit-anthropic. In Paylode the assistant work is
+  unstaged, apart from the owner's 41 staged files.
 
 **Built 2026-11-29, uncommitted in Paylode**, after the owner said to go ahead
 with Q12–Q27 unruled. Proof: `bun run check` in Paylode (87 tests) and

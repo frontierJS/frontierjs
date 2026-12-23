@@ -282,6 +282,22 @@ Done when: two Outposts on private addresses carry a peer call between them.
   still goes through the relay, per `FJS-D2342`.
 - [ ] 3.7 Outpost enrolls its machine into the overlay at fleet enrollment, with
   the pre-auth key Basecamp mints (`FJS-D2331`).
+- [ ] 3.8 Hearing — the name of the fli commands that manage a person's own
+  devices on the overlay. Sketched as `tailnet:*`. A noun, so `decision-rules`
+  runs first. Until then every step below is done by hand with `docker exec`
+  into the Headscale App on the box, which is how 3.6 was done.
+- [ ] 3.9 `fli tailnet:join` on this machine runs `tailscale up
+  --login-server=<the Headscale App's URL>` and registers the machine for the
+  caller through Basecamp, on the same Basecamp→Headscale API that 3.7 uses to
+  mint keys, never over ssh. Done when the owner's laptop joins with that one
+  command and `tailscale status` lists it beside `phone`.
+- [ ] 3.10 `fli tailnet:approve <auth-id>` registers a device whose sign-in page
+  showed a `headscale auth register --auth-id ...` command, which is the flow
+  3.6 took. Done when a second phone or laptop joins this way with no ssh.
+- [ ] 3.11 `fli tailnet:devices` lists each device: name, owner, overlay
+  address, home relay, last seen, online. `fli tailnet:remove <device>` deletes
+  one. Done when both run against hs.awe.dev, and a removed device drops off
+  the next `tailscale status` on the others.
 
 ### Phase 4 — Across owners
 
