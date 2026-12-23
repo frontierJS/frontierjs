@@ -109,7 +109,7 @@ title: Scratchpad
     <div class="alert warning" role="alert" data-testid="conflict">
       <div class="alert-content">
         The scratchpad changed somewhere else since this page loaded it, and what you typed here is not saved.
-        <span class="cluster">
+        <span class="cluster pad-actions">
           <button type="button" class="btn sm" onclick={keepMine} data-testid="keep-mine">Keep mine</button>
           <button type="button" class="btn sm outlined" onclick={takeTheirs} data-testid="take-theirs">Load the other version</button>
         </span>
@@ -143,5 +143,5 @@ title: Scratchpad
     line-height: 1.5;
   }
   .pad-preview { min-height: 70vh }
-  .alert-content .cluster { margin-top: var(--space-sm) }
+  .pad-actions { margin-top: var(--space-sm) }
 </style>

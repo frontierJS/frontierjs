@@ -58,13 +58,14 @@ export function convertDokploy(input: DokployInput, slug: string, source?: Sourc
 
   /** The blueprint text for `${token}`, owned by `owner` (the name a minted param takes). */
   const helper = (token: string, owner: string): string => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the text is a blueprint file's own ${PARAM} form
     if (token === 'domain') return '${BLUEPRINT_HOST}'
     const g = GENERATORS.exec(token)
     if (g) {
       const [, kind, len] = g
       let key = owner.toUpperCase().replace(/[^A-Z0-9_]/g, '_'), at = 1
       const base = key
-      while (ctx.params.has(key)) key = `${base}_${++at}`
+      while (ctx.declared.has(key)) key = `${base}_${++at}`
       const n = len ? Number(len) : undefined
       const spec = {
         password: { generate: 'randomAlphanumeric', length: n ?? 16, secret: true },
@@ -84,6 +85,7 @@ export function convertDokploy(input: DokployInput, slug: string, source?: Sourc
     const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?])(.*))?$/s.exec(token)
     if (!m) {
       const made = helper(token, owner)
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the refusal quotes the file's own syntax
       if (!made) throw new Refusal('a ${…} it cannot read', token)
       return made
     }

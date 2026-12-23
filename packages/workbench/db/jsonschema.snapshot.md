@@ -247,7 +247,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | `finishedAt` | `string` | yes | — | `format: "date-time"` | — |
 | `posts` | `integer` | yes | — | — | — |
 | `found` | `integer` | yes | — | — | — |
-| `more` | `boolean` = `false` | — | — | — | — |
+| `hasMore` | `boolean` = `false` | — | — | — | — |
 
 **On create**: required — `source`, `readTo`, `finishedAt`, `posts`, `found` · not accepted — `id`
 

@@ -34,7 +34,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer as createHttp } from 'node:http'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { Database } from 'bun:sqlite'
 import { homedir, tmpdir } from 'node:os'
@@ -254,7 +254,6 @@ const goto = async path => { await send('Page.navigate', { url: BASE + path }); 
 const tid    = id => `document.querySelector('[data-testid="${id}"]')`
 const click  = id => evaluate(`(() => { const e = ${tid(id)}; if (!e) throw new Error('no ${id}'); e.click() })()`)
 const clickA = href => evaluate(`(() => { const a = document.querySelector('.fjs-markdown a[href=${JSON.stringify(href)}]'); if (!a) throw new Error('no link ${href}'); a.click() })()`)
-const filePath = () => evaluate(`${tid('file')}?.dataset.path ?? ''`)
 const fileText = () => evaluate(`${tid('file')}?.textContent.replace(/\\s+/g, ' ') ?? ''`)
 const onFile   = (path, label) => until(`${tid('file')}?.dataset.path ?? ''`, v => v === path, label)
 const pathname = () => evaluate('location.pathname')

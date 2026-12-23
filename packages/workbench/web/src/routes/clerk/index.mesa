@@ -313,7 +313,7 @@ title: Clerk
     <div class="alert danger" role="alert" data-testid="error"><div class="alert-content">{error}</div></div>
   {/if}
   {#if notice}
-    <div class="alert warning" role="status" data-testid="notice"><div class="alert-content">{notice}{#if undo} <button type="button" class="link" onclick={putBack} data-testid="undo">Undo</button>{/if}</div></div>
+    <div class="alert warning" role="status" data-testid="notice"><div class="alert-content">{notice}{#if undo} <button type="button" class="text-link" onclick={putBack} data-testid="undo">Undo</button>{/if}</div></div>
   {/if}
 
   {#if !info}
@@ -463,12 +463,12 @@ title: Clerk
               </section>
             {:else if view === 'hits' && hits}
               <section class="stack" data-testid="results">
-                <h2 class="h5">{hits.hits.length}{hits.truncated ? '+' : ''} {hits.hits.length === 1 ? 'match' : 'matches'} for “{hits.query}”</h2>
+                <h2 class="h5">{hits.hits.length === 1 ? `1 match for “${hits.query}”` : `${hits.hits.length}${hits.truncated ? '+' : ''} matches for “${hits.query}”`}</h2>
                 {#if !hits.hits.length}<p class="text-muted">Nothing in the repo says that.</p>{/if}
                 <ul class="clerk-list">
                   {#each hits.hits as hit (`${hit.path}:${hit.line}`)}
                     <li>
-                      <button type="button" class="link" onclick={() => open(hit.path)} data-testid="hit">{hit.path}:{hit.line}</button>
+                      <button type="button" class="text-link" onclick={() => open(hit.path)} data-testid="hit">{hit.path}:{hit.line}</button>
                       <span class="text-sm text-muted">{hit.snippet}</span>
                     </li>
                   {/each}
@@ -569,7 +569,7 @@ title: Clerk
   .grow { flex: 1; min-inline-size: 0 }
   .clerk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs) }
   .clerk-list li { display: grid; gap: var(--space-3xs) }
-  .link { background: none; border: 0; padding: 0; text-align: start; cursor: pointer; text-decoration: underline; color: inherit; font: inherit }
+  .text-link { background: none; border: 0; padding: 0; text-align: start; cursor: pointer; text-decoration: underline; color: inherit; font: inherit }
   .tight { gap: var(--space-xs) }
   .ingest-pre { margin: 0; max-block-size: calc(24 * var(--rem)); overflow: auto; padding: var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--field-radius); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere }
 

@@ -185,7 +185,7 @@ export interface ToolLoopResult {
 }
 
 /** `Usage` with the vendor's `null`s read as zero, so it can be added to. */
-export type UsageSum = { [K in Exclude<keyof Usage, 'cache_creation'>]-?: number }
+export type UsageSum = { [K in Exclude<keyof Usage, 'cache_creation' | 'iterations'>]-?: number }
 
 const zeroUsage = (): UsageSum => ({ input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 })
 

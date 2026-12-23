@@ -652,7 +652,7 @@ async function batchTab() {
   check('an untick moves the total and is written as the owner\'s', onDisk().rows[1].tick === false)
 
   // The stand-in's answer moves both in-rows: the unticked one says `in` again and must stay unticked.
-  writeFileSync(ANSWER, 'Moved them.\n\n\`\`\`json\n' + JSON.stringify([{ id: b, verdict: 'in', why: 'said again' }, { id: c, verdict: 'in', why: 'no choice after all' }]) + '\n\`\`\`')
+  writeFileSync(ANSWER, 'Moved them.\n\n```json\n' + JSON.stringify([{ id: b, verdict: 'in', why: 'said again' }, { id: c, verdict: 'in', why: 'no choice after all' }]) + '\n```')
   await evaluate(`(() => { const i = document.getElementById('bt-question'); i.value = 'run the ruling one too'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await until(`document.getElementById('bt-ask')?.disabled`, v => v === false, 'Ask never enabled')
   await evaluate(`document.getElementById('bt-ask').click()`)

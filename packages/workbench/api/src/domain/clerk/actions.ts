@@ -78,6 +78,7 @@ export type Options = {
 }
 
 const at = (v: unknown): number => { const t = Date.parse(String(v ?? '')); return Number.isFinite(t) ? t : NaN }
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what this pattern removes
 const clean = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 const realDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v
 const nameOf = (p: any) => p.nickname || p.firstName || (p.username ? p.username[0].toUpperCase() + p.username.slice(1) : 'Someone')
@@ -282,7 +283,7 @@ export function createActions (options: Options = {}) {
       for (const row of accepted) if (!(await tx.actionItem.findUnique({ where: { key: row.key } }))) await tx.actionItem.create({ data: row })
       for (const s of looksDone) await tx.actionItem.update({ where: { id: s.id }, data: { settledUrl: s.url, settledAt: s.at } })
       if (todos) await syncOwnTodos(tx, todos)
-      const data = { readTo: readTo.toISOString(), readToId, finishedAt: now().toISOString(), posts: read.length, found: accepted.length, more }
+      const data = { readTo: readTo.toISOString(), readToId, finishedAt: now().toISOString(), posts: read.length, found: accepted.length, hasMore: more }
       if (mark) await tx.actionCheck.update({ where: { source }, data })
       else await tx.actionCheck.create({ data: { source, ...data } })
     })

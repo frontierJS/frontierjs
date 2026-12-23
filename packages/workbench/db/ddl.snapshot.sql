@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS "action_check" (
   "finishedAt" TEXT NOT NULL,
   "posts" INTEGER NOT NULL,
   "found" INTEGER NOT NULL,
-  "more" INTEGER NOT NULL DEFAULT 0,
+  "hasMore" INTEGER NOT NULL DEFAULT 0,
   CHECK ("source" IN ('messages', 'basecamp'))
 ) STRICT;
 

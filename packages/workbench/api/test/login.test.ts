@@ -9,7 +9,7 @@ import { createTestEnv } from '@frontierjs/testing'
 import type { App } from '@frontierjs/junction'
 
 import { buildWorkbenchApp } from '../src/app.ts'
-import { hostRefusal } from '../src/core/local-page.ts'
+import { hostRefusal } from '../src/domain/local/local-page.ts'
 import { LOGINS_PER_MINUTE } from '../src/login.ts'
 
 const DB  = join(import.meta.dir, '..', '..', 'db')

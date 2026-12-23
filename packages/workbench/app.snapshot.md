@@ -295,8 +295,8 @@ name when it declares none.
 
 ### `clerk` · model `clerk`
 
-- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `keep`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
-- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `keep`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
+- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
+- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
 - **who may call** —
   - `overview` — standing 5 or above — declared `gate: 5`
   - `today` — standing 5 or above — declared `gate: 5`
@@ -312,6 +312,9 @@ name when it declares none.
   - `ask` — standing 5 or above — declared `gate: 5`
   - `chat` — standing 5 or above — declared `gate: 5`
   - `newChat` — standing 5 or above — declared `gate: 5`
+  - `chats` — standing 5 or above — declared `gate: 5`
+  - `openChat` — standing 5 or above — declared `gate: 5`
+  - `forgetChat` — standing 5 or above — declared `gate: 5`
   - `keep` — standing 5 or above — declared `gate: 5`
   - `actions` — standing 5 or above — declared `gate: 5`
   - `checkActions` — standing 5 or above — declared `gate: 5`

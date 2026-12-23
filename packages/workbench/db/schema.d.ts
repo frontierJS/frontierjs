@@ -645,7 +645,7 @@ export interface ActionCheck {
   finishedAt: string
   posts: number
   found: number
-  more: boolean
+  hasMore: boolean
 }
 
 export interface ActionCheckCreate {
@@ -656,7 +656,7 @@ export interface ActionCheckCreate {
   finishedAt: string | Date
   posts: number
   found: number
-  more?: boolean
+  hasMore?: boolean
 }
 
 export interface ActionCheckUpdate {
@@ -667,7 +667,7 @@ export interface ActionCheckUpdate {
   finishedAt?: string | Date
   posts?: number
   found?: number
-  more?: boolean
+  hasMore?: boolean
 }
 
 export interface ActionCheckWhere extends WhereBase {
@@ -678,7 +678,7 @@ export interface ActionCheckWhere extends WhereBase {
   finishedAt?: string | Date | WhereOp<string | Date> | null
   posts?: number | WhereOp<number> | null
   found?: number | WhereOp<number> | null
-  more?: boolean | WhereOp<boolean> | null
+  hasMore?: boolean | WhereOp<boolean> | null
   AND?: ActionCheckWhere[]
   OR?:  ActionCheckWhere[]
   NOT?: ActionCheckWhere

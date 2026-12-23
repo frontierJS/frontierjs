@@ -48,6 +48,7 @@ export function convertCoolify(text: string, slug: string, source?: Source): Con
     const url = MAGIC_URL.exec(name)
     if (url) {
       if (url[3]) ctx.port ??= Number(url[3])
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the text is a blueprint file's own ${PARAM} form
       return url[1] === 'URL' ? '${BLUEPRINT_URL}' : '${BLUEPRINT_HOST}'
     }
     const gen = MAGIC_GEN.exec(name)
@@ -73,6 +74,7 @@ export function convertCoolify(text: string, slug: string, source?: Source): Con
 
   // `$SERVICE_URL_X` with no braces is compose's own form, and Coolify uses it
   // for its magic names only; any other bare `$NAME` stays for the reader to refuse.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the text is a blueprint file's own ${PARAM} form
   const braced = (value: string) => value.replace(/\$(SERVICE_[A-Z0-9_]+)/g, '${$1}')
   const rewrite = (value: string, where: string): string => braced(value).replace(
     /\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?])([^}]*))?\}/g,

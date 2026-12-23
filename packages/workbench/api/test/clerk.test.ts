@@ -16,7 +16,7 @@ import { allowed, createIngest } from '../src/domain/clerk/ingest.ts'
 import { createChat } from '../src/domain/clerk/chat.ts'
 import { createActions, fit, localStamp, PROMPT_CHARS } from '../src/domain/clerk/actions.ts'
 import { openEntry, withOpenLine } from '../src/domain/clerk/ingest.ts'
-import { execBasecamp, nameOf, plain } from '../src/providers/bc3/cli.ts'
+import { nameOf, plain } from '../src/providers/bc3/cli.ts'
 import { createTestEnv } from '@frontierjs/testing'
 
 const root    = mkdtempSync(join(tmpdir(), 'wb-clerk-'))
@@ -899,8 +899,8 @@ describe('action items', () => {
       await runCheck(actions, 'messages', db)
       for (const m of lastPrompt().matchAll(/TIE-(\d{3})/g)) seen.add(m[1])
       const mark = await sys.actionCheck.findUnique({ where: { source: 'messages' } })
-      if (pass === 0) { expect(mark.more).toBe(true); expect(lastPrompt().length).toBeLessThan(PROMPT_CHARS + 2000) }
-      if (!mark.more) break
+      if (pass === 0) { expect(mark.hasMore).toBe(true); expect(lastPrompt().length).toBeLessThan(PROMPT_CHARS + 2000) }
+      if (!mark.hasMore) break
     }
     expect(seen.size).toBe(100)
   })
@@ -1068,7 +1068,7 @@ describe('action items', () => {
     for (let pass = 0; pass < 4; pass++) {
       await runCheck(actions, 'basecamp', db)
       for (const m of lastPrompt().matchAll(/BC-(\d{3})/g)) seen.push(m[1])
-      if (!(await sys.actionCheck.findUnique({ where: { source: 'basecamp' } })).more) break
+      if (!(await sys.actionCheck.findUnique({ where: { source: 'basecamp' } })).hasMore) break
     }
     expect(seen.length).toBe(100)
     expect(new Set(seen).size).toBe(100)

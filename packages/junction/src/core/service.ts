@@ -21,7 +21,7 @@ import {
   type HookMap,
   type ResolvedPipeline
 } from './hooks.ts'
-import { NotFound, BadRequest, Forbidden, MethodNotAllowed, Unprocessable, toFrameworkError } from './errors.ts'
+import { NotFound, Forbidden, MethodNotAllowed, Unprocessable, toFrameworkError } from './errors.ts'
 import { fieldError } from './field-errors.ts'
 import { createMemoryCache, type ICache }         from '../cache/index.ts'
 import { wrapResult, isServiceResult, resultData, refuseStream, describeStream, describeShape, ResultShapeError, type ServiceResult } from './envelope.ts'

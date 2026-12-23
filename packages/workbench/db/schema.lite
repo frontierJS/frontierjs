@@ -299,7 +299,7 @@ model ActionCheck {
   finishedAt DateTime
   posts      Int
   found      Int
-  more       Boolean      @default(false)
+  hasMore    Boolean      @default(false)
 
   @@gate(5.8)
 }

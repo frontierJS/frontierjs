@@ -24,7 +24,7 @@
       {#each chats as c (c.id)}
         <li class="row stack" data-testid="past-chat" data-id={c.id}>
           <span class="title">{c.title}</span>
-          <span class="text-sm text-muted">{when(c.at)} · {c.questions} {c.questions === 1 ? 'question' : 'questions'}{c.open ? ' · open now' : ''}</span>
+          <span class="text-sm text-muted">{when(c.at)} · {c.questions === 1 ? '1 question' : `${c.questions} questions`}{c.open ? ' · open now' : ''}</span>
           <div class="cluster">
             {#if !c.open}
               <button type="button" class="btn sm outlined" disabled={busy || running} onclick={() => onopen(c)} title={running ? 'An answer is still being written' : undefined} data-testid="open-chat">Continue</button>

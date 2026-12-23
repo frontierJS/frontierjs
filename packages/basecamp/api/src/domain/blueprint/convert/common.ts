@@ -38,7 +38,7 @@ export interface Draft {
 
 export class Ctx {
   dropped: string[] = []
-  params = new Map<string, BlueprintParamData>()
+  declared = new Map<string, BlueprintParamData>()
   port: number | null = null
   healthCheck: string | null = null
   cpuLimit: number | null = null
@@ -47,7 +47,7 @@ export class Ctx {
 
   /** Declare a param; a second declaration of the same key must agree. */
   param(key: string, p: Partial<BlueprintParamData> = {}): BlueprintParamData {
-    const have = this.params.get(key)
+    const have = this.declared.get(key)
     if (have) {
       if (p.defaultValue != null && have.defaultValue != null && p.defaultValue !== have.defaultValue)
         throw new Refusal('a param with two defaults', `${key}: '${have.defaultValue}' and '${p.defaultValue}'`)
@@ -60,7 +60,7 @@ export class Ctx {
       isRequired: p.isRequired ?? false, isSecret: p.isSecret ?? looksSecret(key),
       generate: p.generate ?? null, generateLength: p.generateLength ?? null, validRegex: p.validRegex ?? null,
     }
-    this.params.set(key, made)
+    this.declared.set(key, made)
     return made
   }
 }
@@ -347,7 +347,7 @@ export function versionOf(image: string, ctx: Ctx): string {
   if (!tag) return 'latest'
   const m = /^\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-(.*))?\}$/.exec(tag)
   if (!m) return tag
-  return ctx.params.get(m[1])?.defaultValue || m[2] || 'latest'
+  return ctx.declared.get(m[1])?.defaultValue || m[2] || 'latest'
 }
 
 /** The environment as the blueprint holds it; a bare key is the caller's to resolve first. */
@@ -367,7 +367,7 @@ export function finish(d: Draft, ctx: Ctx, source?: Source): Conversion {
   const scan = (s: string) => { for (const m of s.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(m[1]) }
   scan(d.image); Object.values(d.environment).forEach(scan); d.command.forEach(scan)
   for (const sib of d.siblings ?? []) { scan(sib.image); Object.values(sib.environment).forEach(scan); sib.command.forEach(scan) }
-  for (const key of [...ctx.params.keys()]) if (!used.has(key)) { ctx.drop(`param ${key}`, 'declared but never used'); ctx.params.delete(key) }
+  for (const key of [...ctx.declared.keys()]) if (!used.has(key)) { ctx.drop(`param ${key}`, 'declared but never used'); ctx.declared.delete(key) }
   const bp: BlueprintData = {
     slug: d.slug, name: d.name, category: d.category, description: d.description,
     version: versionOf(d.image, ctx), image: d.image, icon: null, brandColor: null, appKind: 'container',
@@ -375,7 +375,7 @@ export function finish(d: Draft, ctx: Ctx, source?: Source): Conversion {
     command: d.command, notes: d.notes, links: d.links, environment: d.environment,
     composeService: d.siblings?.length ? d.composeService ?? d.slug : null,
     dependsOn: d.siblings?.length ? d.dependsOn ?? [] : [], siblings: d.siblings ?? [],
-    params: [...ctx.params.values()],
+    params: [...ctx.declared.values()],
   }
   bp.notes = cutNotes(bp.notes, ctx)
   let text = writeBlueprint(bp)

@@ -5,6 +5,7 @@
 // through `readBlueprint`, which `finish` already requires.
 
 import { test, expect, describe } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readBlueprint } from '../src/domain/blueprint/blueprint-reader.ts'
 import { convertEntry } from '../src/domain/blueprint/convert/index.ts'
@@ -19,7 +20,8 @@ describe('CapRover', () => {
     const o = read('caprover', 'plausible.yml')
     expect(o.refusal).toBeUndefined()
     const bp = readBlueprint(o.converted!.text)
-    expect([bp.composeService, bp.port, bp.dependsOn]).toEqual(['plausible', 8000, ['plausible-postgres', 'plausible-clickhouse']])
+    const webPort = Number(/containerHttpPort: '(\d+)'/.exec(readFileSync(join(FIX, 'caprover', 'plausible.yml'), 'utf8'))![1])
+    expect([bp.composeService, bp.port, bp.dependsOn]).toEqual(['plausible', webPort, ['plausible-postgres', 'plausible-clickhouse']])
     expect(bp.siblings.map(s => s.composeService)).toEqual(['plausible-postgres', 'plausible-clickhouse'])
     expect(bp.environment.DATABASE_URL).toContain('@plausible-postgres:5432')
     expect(bp.environment.CLICKHOUSE_DATABASE_URL).toBe('http://plausible-clickhouse:8123/plausible')
@@ -42,12 +44,12 @@ describe('CapRover', () => {
   test('a v4 dockerfileLines FROM + CMD becomes image + command, a RUN is refused', () => {
     const app = (lines: string[]) => ({
       captainVersion: 4,
-      services: { '$$cap_appname': { caproverExtra: { containerHttpPort: '8080', dockerfileLines: lines } } },
+      services: { '$$cap_appname': { caproverExtra: { containerHttpPort: '3000', dockerfileLines: lines } } },
       caproverOneClickApp: { displayName: 'T', description: 'd', variables: [] },
     })
     const ok = convertCaprover(app(['FROM nginx:1.27', 'CMD ["nginx", "-g", "daemon off;"]', 'ENV A=b']), 't')
     const bp = readBlueprint(ok.text)
-    expect([bp.image, bp.command, bp.port, bp.environment]).toEqual(['nginx:1.27', ['nginx', '-g', 'daemon off;'], 8080, { A: 'b' }])
+    expect([bp.image, bp.command, bp.port, bp.environment]).toEqual(['nginx:1.27', ['nginx', '-g', 'daemon off;'], 3000, { A: 'b' }])
     expect(() => convertCaprover(app(['FROM nginx', 'RUN apk add curl']), 't')).toThrow(/dockerfileLines/)
   })
   test('random hex counts characters and the app address is the host built-in', () => {

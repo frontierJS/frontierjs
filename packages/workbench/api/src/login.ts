@@ -13,7 +13,7 @@ import { rateLimitHook } from '@frontierjs/junction/hooks'
 import type { TransportContext } from '@frontierjs/junction'
 
 import type { WorkbenchAuth } from './auth.ts'
-import { hostRefusal, originRefusal } from './core/local-page.ts'
+import { hostRefusal, originRefusal } from './domain/local/local-page.ts'
 
 type Db = { asSystem: () => any }
 

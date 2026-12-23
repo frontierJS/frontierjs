@@ -64,8 +64,10 @@ export function convertCaprover(doc: any, slug: string, source?: Source): Conver
     })
     if (text.includes('srv-captain--')) throw new Refusal('a sibling (srv-captain--)', where)
     const pair = text.replace(/\$\$cap_appname\.\$\$cap_root_domain/g, '\u0000HOST\u0000')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL marks the host built-in until the split below reads it
     return pair.split(/(\$\$cap_gen_random_hex\(\d+\)|\$\$cap_[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*|\u0000HOST\u0000)/).map((part, i) => {
       if (i % 2 === 0) return escapeDollars(part)
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the text is a blueprint file's own ${PARAM} form
       if (part === '\u0000HOST\u0000') return '${BLUEPRINT_HOST}'
       const gen = /^\$\$cap_gen_random_hex\((\d+)\)$/.exec(part)
       if (gen) {
@@ -73,11 +75,12 @@ export function convertCaprover(doc: any, slug: string, source?: Source): Conver
         if (n < 1 || n > 256) throw new Refusal('a random length outside 1..256', part)
         const base = where.replace(/[^A-Za-z0-9_]/g, '_')
         let key = base, at = 1
-        while (ctx.params.has(key)) key = `${base}_${++at}`
+        while (ctx.declared.has(key)) key = `${base}_${++at}`
         ctx.param(key, { label: humanize(key), isSecret: true, generate: 'randomHex', generateLength: n, isRequired: false })
         return `\${${key}}`
       }
       const { name, rest } = resolve(part.slice(6))
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the text is a blueprint file's own ${PARAM} form
       if (name === 'appname') return '${BLUEPRINT_SLUG}' + escapeDollars(rest)
       // Alone it is the hub's base domain, not this app's host, and no built-in
       // carries that; only the appname.root_domain pair above means the host.

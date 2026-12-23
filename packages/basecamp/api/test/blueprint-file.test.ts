@@ -327,7 +327,7 @@ x-blueprint:
   description: Three services.
   version: "1"
   main: web
-  port: 8080
+  port: 3000
   params:
     - key: DB_PASSWORD
       label: Database password
@@ -365,13 +365,13 @@ x-blueprint:
 
   test('<SERVICE>_HOST interpolates to the service name, and a param may not take its name', () => {
     const scope = { declared: new Set<string>(), values: new Map(), builtins: serviceHosts(['web', 'plausible-postgres']) }
-    expect(interpolate('postgres://\${PLAUSIBLE_POSTGRES_HOST}:5432', 'x', scope).value).toBe('postgres://plausible-postgres:5432')
+    expect(interpolate('postgres://${PLAUSIBLE_POSTGRES_HOST}:5432', 'x', scope).value).toBe('postgres://plausible-postgres:5432')
     expect(serviceHosts(['n8n'])).toEqual({})
     expect(refused(swap('    - key: DB_PASSWORD\n', '    - key: DB_HOST\n      label: Host\n    - key: DB_PASSWORD\n'))).toContain("'DB_HOST' is the built-in naming service 'db'")
   })
 
   test('a sibling may name BLUEPRINT_HOST, its group main\'s address, and may not share a volume or reach another by networks', () => {
-    expect(refused(swap('      POSTGRES_PASSWORD: "\${DB_PASSWORD}"\n', '      POSTGRES_PASSWORD: "\${DB_PASSWORD}"\n      URL: "\${BLUEPRINT_HOST}"\n'))).toBe('')
+    expect(refused(swap('      POSTGRES_PASSWORD: "${DB_PASSWORD}"\n', '      POSTGRES_PASSWORD: "${DB_PASSWORD}"\n      URL: "${BLUEPRINT_HOST}"\n'))).toBe('')
     expect(refused(swap('  cache:\n    image: redis:7\n', '  cache:\n    image: redis:7\n    volumes:\n      - wal:/wal\n'))).toContain("'wal' is mounted by services 'db' and 'cache'")
     expect(refused(swap('  cache:\n    image: redis:7\n', '  cache:\n    image: redis:7\n    links: [db]\n'))).toContain("'links'")
   })

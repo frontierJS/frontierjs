@@ -26,9 +26,9 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5042 source file(s) read
+36 package(s) · 5050 source file(s) read
 399 entry point(s), 39 imported by nothing outside their package, 15 emitted
-2086 value export(s), 766 reached by nothing outside, 217 emitted
+2090 value export(s), 764 reached by nothing outside, 218 emitted
 594 type export(s), 416 reached by nothing outside
 ```
 
@@ -38,14 +38,14 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `mesa` | 34 | 4 | 376 | 130 | 93 | 0 | 0 |
 | `junction` | 28 | 3 | 289 | 121 | 14 | 285 | 220 |
 | `sierra` | 49 | 5 | 206 | 86 | 22 | 0 | 0 |
-| `toolbelt` | 96 | 1 | 359 | 44 | 16 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
+| `toolbelt` | 96 | 1 | 359 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
 | `outpost` | 26 | 2 | 77 | 26 | 5 | 0 | 0 |
-| `claude` | 1 | 0 | 72 | 20 | 2 | 99 | 54 |
-| `site-kit` | 11 | 6 | 44 | 10 | 4 | 0 | 0 |
+| `claude` | 1 | 0 | 74 | 20 | 2 | 99 | 54 |
+| `site-kit` | 11 | 6 | 46 | 10 | 5 | 0 | 0 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
 | `conduit` | 5 | 1 | 30 | 11 | 0 | 61 | 32 |
 | `mcp` | 5 | 1 | 25 | 8 | 0 | 38 | 22 |
@@ -103,7 +103,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/claude`
 
-`packages/claude` · 1 entry point(s) · 72 value, 99 type export(s)
+`packages/claude` · 1 entry point(s) · 74 value, 99 type export(s)
 
 **Unreached values (20):** `agentCall` `agentEventOf` `askCard` `askInput` `askSummary` `claudeModels` `commandsOf` `ControlError` `DRAW_BUDGET_USD` `EDIT_TOOLS` `FALLBACK_MODELS` `foldTranscript` `IMAGE_TYPES` `LineReader` `mcpConfigOf` `mergeCommands` `peekSession` `SESSION_ID` `TEXT_CAP` `WORK_BUDGET_USD`
 
@@ -383,7 +383,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · 11 entry point(s) · 44 value, 0 type export(s)
+`packages/site-kit` · 11 entry point(s) · 46 value, 0 type export(s)
 
 **Entries imported by nothing outside (6):** `./tel` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa`
 
@@ -391,7 +391,7 @@ Every entry is imported and every name reached.
 
 **Unreached values (10):** `frontMatter` `healthFindings` `lockedKeysChanged` `makePage` `mergeRules` `photoOf` `progressOf` `redirectRules` `TRAILING_SLASH` `withSchema`
 
-**Emitted (4):** `NOTES_KEY` `STATUS_KEY` `STATUS_PATH` `telHref`
+**Emitted (5):** `NOTES_KEY` `STATUS_KEY` `STATUS_PATH` `SVG_MAX_BYTES` `telHref`
 
 ## `@frontierjs/testing`
 
@@ -409,7 +409,7 @@ Every entry is imported and every name reached.
 
 **Entries not source (48, not graded):** `./ask` `./aria` `./bearer` `./cells` `./cron` `./datetime` `./devline` `./directives` `./fill` `./fault` `./gate` `./frontier` `./geo` `./docfences` `./env` `./frontmatter` `./glow` `./grammars` `./history` `./hooks` `./ids` `./inflect` `./json` `./jsonschema` `./keys` `./markdown` `./match` `./mailbox` `./mime` `./predicate` `./qr` `./query` `./transforms` `./rank` `./redact` `./seal` `./search` `./share` `./signature` `./sigv4` `./sse` `./sugar` `./textbox` `./textedit` `./trace` `./tty` `./typo` `./units`
 
-**Unreached values (44):** `assertValues` `baseUnit` `canonicalRequest` `compileQuery` `CONTENT_TYPES` `DIGITS` `divRound` `editDoc` `encodeShare` `escapeLine` `evaluateValues` `extensionOf` `extensionsFor` `fieldShapes` `getIn` `invalidDirectives` `IRREGULAR` `isNear` `keepUnchanged` `knownCurrencies` `listedDirectives` `matchesFingerprint` `mergeKeys` `mergeRanges` `parseChord` `parseKeys` `patchText` `qrMatrix` `qrTerminal` `RECORDING` `resolveWall` `RUNNABLE_LANGS` `sealFile` `SECRET_KEY_NAMES` `SHARE_INFLATED_MAX` `SHARE_MAX` `shiftMarks` `signMessage` `stateStack` `stringDoc` `STRUCTURE` `TRANSFORM_NAMES` `transportFlags` `visualRange`
+**Unreached values (42):** `assertValues` `baseUnit` `canonicalRequest` `CONTENT_TYPES` `DIGITS` `divRound` `editDoc` `encodeShare` `escapeLine` `evaluateValues` `extensionOf` `extensionsFor` `getIn` `invalidDirectives` `IRREGULAR` `isNear` `keepUnchanged` `knownCurrencies` `listedDirectives` `matchesFingerprint` `mergeKeys` `mergeRanges` `parseChord` `parseKeys` `patchText` `qrMatrix` `qrTerminal` `RECORDING` `resolveWall` `RUNNABLE_LANGS` `sealFile` `SECRET_KEY_NAMES` `SHARE_INFLATED_MAX` `SHARE_MAX` `shiftMarks` `signMessage` `stateStack` `stringDoc` `STRUCTURE` `TRANSFORM_NAMES` `transportFlags` `visualRange`
 
 **Emitted (16):** `CRON_FIELDS` `dayHeader` `DETAIL_LIMIT` `distinctDays` `FILE_PLAIN_MAX` `grammarFor` `inBoxes` `initialState` `lineHTML` `OPERATORS` `parseRow` `pointInPolygon` `polygonArea` `renderRow` `SIGNATURE_VERSION` `stateGrammar`
 

@@ -51,6 +51,9 @@
 
   const todos = (d) => (d?.items ?? []).filter(i => i.kind === 'todo').sort((a, b) => (a.dueOn ?? '9').localeCompare(b.dueOn ?? '9'))
   const checkOf = (d, source) => (d?.checks ?? []).find(c => c.source === source)
+  const checkedLine = (label, c) => c.posts === 1
+    ? `${label}: checked ${age(c.finishedAt)}, read 1 post, found ${c.found}.`
+    : `${label}: checked ${age(c.finishedAt)}, read ${c.posts} posts, found ${c.found}.`
   const late = (i) => i.dueOn && i.dueOn < today()
 
   function makeTodo(item) { todoFor = item; todoOpen = true }
@@ -100,8 +103,8 @@
       {#if data?.status?.state === 'running' && data.status.source === source}
         <strong data-testid="check-running">Checking {label.toLowerCase()}</strong> · {seconds(data.status.elapsedMs)}s
       {:else if checkOf(data, source)}
-        {label}: checked {age(checkOf(data, source).finishedAt)}, read {checkOf(data, source).posts} {checkOf(data, source).posts === 1 ? 'post' : 'posts'}, found {checkOf(data, source).found}.
-        {#if checkOf(data, source).more}<strong data-testid="more-{source}">Check again for the rest.</strong>{/if}
+        {checkedLine(label, checkOf(data, source))}
+        {#if checkOf(data, source).hasMore}<strong data-testid="more-{source}">Check again for the rest.</strong>{/if}
       {:else}
         {label}: not checked yet.
       {/if}

@@ -1,4 +1,4 @@
-// api/src/core/local-page.ts
+// api/src/domain/local/local-page.ts
 // Which web pages may reach what hands out this machine: the door's login and
 // the terminal socket. Loopback alone keeps no page out, because the browser
 // asking runs here too.

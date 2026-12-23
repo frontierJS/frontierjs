@@ -41,8 +41,8 @@ table `action_check` · db `main` · gate `5.8`
 | --- | --- | --- | --- | --- |
 | `finishedAt` | `DateTime` | no | — | **required on write** |
 | `found` | `Int` | no | — | **required on write** |
+| `hasMore` | `Boolean` | no | `0` | — |
 | `id` | `Int` | no | — | id |
-| `more` | `Boolean` | no | `0` | — |
 | `posts` | `Int` | no | — | **required on write** |
 | `readTo` | `DateTime` | no | — | **required on write** |
 | `readToId` | `Int` | yes | — | — |

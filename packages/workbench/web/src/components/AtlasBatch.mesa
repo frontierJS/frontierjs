@@ -236,7 +236,7 @@
         {#if data.thread?.error}<article class="alert danger"><div class="alert-content text-sm">{data.thread.error}</div></article>{/if}
         <form class="bt-bar" onsubmit={ask}>
           <label class="visually-hidden" for="bt-question">Ask Claude about this batch</label>
-          <input class="field" id="bt-question" placeholder="Ask, or say what to change" bind:value={asking} />
+          <input class="field bt-question" id="bt-question" placeholder="Ask, or say what to change" bind:value={asking} />
           <Button type="submit" size="sm" id="bt-ask" disabled={!asking.trim() || !!sent || data.thread?.state === 'working'}>Ask</Button>
         </form>
       </section>
@@ -247,13 +247,13 @@
 <style>
   .bt-bar { display: flex; flex-wrap: wrap; gap: var(--space-md); align-items: end; }
   .bt-field { display: grid; gap: var(--space-3xs); }
-  .bt-num { inline-size: 7rem; }
+  .bt-num { inline-size: calc(7 * var(--rem)); }
   .bt-h { margin: 0; font-size: var(--text-md, 1rem); }
   .bt-layout { display: flex; flex-wrap: wrap; gap: var(--space-2xl); align-items: start; }
-  .bt-groups { flex: 999 1 min(100%, 36rem); min-inline-size: 0; }
-  .bt-ask { flex: 1 1 18rem; min-inline-size: 0; }
-  .bt-ask form .field { flex: 1 1 10rem; min-inline-size: 0; }
-  .bt-asked { border-inline-start: 2px solid var(--color-primary); padding-inline-start: var(--space-sm); }
+  .bt-groups { flex: 999 1 min(100%, calc(36 * var(--rem))); min-inline-size: 0; }
+  .bt-ask { flex: 1 1 calc(18 * var(--rem)); min-inline-size: 0; }
+  .bt-question { flex: 1 1 calc(10 * var(--rem)); min-inline-size: 0; }
+  .bt-asked { border-inline-start: calc(var(--border-width) * 2) solid var(--color-primary); padding-inline-start: var(--space-sm); }
   .bt-rows, .bt-summary { list-style: none; margin: 0; padding: 0; }
   .bt-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-md); align-items: start; padding-block: var(--space-sm); border-block-end: 1px solid var(--rule); overflow-wrap: anywhere; }
   .bt-tail { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }

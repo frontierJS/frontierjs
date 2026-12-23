@@ -4,6 +4,7 @@
 // `BLUEPRINT_HOST`/`BLUEPRINT_URL`, `apps.export`, and `blueprints.import`.
 
 import { test, expect, describe, beforeAll } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createTestEnv, sessionContext } from '@frontierjs/testing'
 import { GatePlugin } from '@frontierjs/litestone'
@@ -92,10 +93,10 @@ x-blueprint:
     expect((await snapshotVariables(env.system, app)).env).toEqual({
       SITE_URL: 'https://blog.example.test', SITE_HOST: 'blog.example.test' })
 
-    await sys.domain.create({ data: { workspaceId: ws.id, appId: app.id, hostname: 'alt.example.test', isPrimary: false, port: 8443 } })
+    await sys.domain.create({ data: { workspaceId: ws.id, appId: app.id, hostname: 'alt.example.test', isPrimary: false, port: 4443 } })
     const [primary] = await sys.domain.findMany({ where: { appId: app.id, isPrimary: true } })
-    await sys.domain.update({ where: { id: primary.id }, data: { port: 8443, version: primary.version } })
-    expect((await snapshotVariables(env.system, app)).env.SITE_URL).toBe('https://blog.example.test:8443')
+    await sys.domain.update({ where: { id: primary.id }, data: { port: 4443, version: primary.version } })
+    expect((await snapshotVariables(env.system, app)).env.SITE_URL).toBe('https://blog.example.test:4443')
   })
 
   test('a secret value beside a built-in is refused where the App is made', async () => {
@@ -213,7 +214,7 @@ describe('a multi-service blueprint makes a group of Apps (FJS-D2533)', () => {
     const byService = Object.fromEntries(group.map(a => [a.composeService, a]))
     expect(byService.plausible.id).toBe(main.id)
     expect(byService.plausible.dependsOn).toEqual(['plausible-postgres', 'plausible-clickhouse'])
-    expect(byService.plausible.port).toBe(8000)
+    expect(byService.plausible.port).toBe(Number(/containerHttpPort: '(\d+)'/.exec(readFileSync(PLAUSIBLE, 'utf8'))![1]))
     expect(byService['plausible-postgres'].slug).toBe(`${main.slug}-postgres`)
     expect(byService['plausible-clickhouse'].slug).toBe(`${main.slug}-clickhouse`)
     expect([byService['plausible-postgres'].port, byService['plausible-postgres'].volumePath]).toEqual([null, '/var/lib/postgresql/data'])

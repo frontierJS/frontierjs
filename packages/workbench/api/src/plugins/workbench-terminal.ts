@@ -20,7 +20,7 @@
 import { homedir }                   from 'node:os'
 import { terminalSocket }            from '@frontierjs/junction/terminal'
 import type { TerminalOptions }      from '@frontierjs/junction/terminal'
-import { originRefusal }             from '../core/local-page.ts'
+import { originRefusal }             from '../domain/local/local-page.ts'
 import { SOCKET, sessionOf }         from '../domain/workbench/workbench-shell.ts'
 import type { App }                  from '@frontierjs/junction'
 
