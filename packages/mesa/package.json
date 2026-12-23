@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/mesa",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "type": "module",
   "license": "MIT",
   "description": "Mesa — reactive UI language compiler and runtime",

@@ -41,7 +41,7 @@
     },
     "packages/auth": {
       "name": "@frontierjs/auth",
-      "version": "1.0.17",
+      "version": "1.0.18",
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
@@ -90,7 +90,7 @@
     },
     "packages/caravan": {
       "name": "@frontierjs/caravan",
-      "version": "0.1.12",
+      "version": "0.1.13",
       "bin": {
         "caravan": "./bin/caravan.ts",
       },
@@ -110,7 +110,7 @@
     },
     "packages/claude": {
       "name": "@frontierjs/claude",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "dependencies": {
         "@frontierjs/conduit": "workspace:*",
         "@frontierjs/toolbelt": "workspace:*",
@@ -124,7 +124,7 @@
     },
     "packages/cli": {
       "name": "@frontierjs/cli",
-      "version": "0.1.19",
+      "version": "0.1.20",
       "bin": {
         "fli": "./bin/fli.js",
       },
@@ -141,7 +141,7 @@
     },
     "packages/conduit": {
       "name": "@frontierjs/conduit",
-      "version": "0.1.12",
+      "version": "0.1.13",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
       },
@@ -187,7 +187,7 @@
     },
     "packages/conduits/conduit-anthropic": {
       "name": "@frontierjs/conduit-anthropic",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "devDependencies": {
         "@frontierjs/conduit": "workspace:*",
         "@frontierjs/toolbelt": "workspace:*",
@@ -210,7 +210,7 @@
     },
     "packages/conduits/conduit-cloudflare": {
       "name": "@frontierjs/conduit-cloudflare",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "devDependencies": {
         "bun-types": "^1.3.14",
       },
@@ -521,14 +521,14 @@
     },
     "packages/css": {
       "name": "@frontierjs/css",
-      "version": "0.16.15",
+      "version": "0.16.16",
       "devDependencies": {
         "@frontierjs/toolbelt": "workspace:*",
       },
     },
     "packages/email-kit": {
       "name": "@frontierjs/email-kit",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
       },
@@ -585,7 +585,7 @@
     },
     "packages/jetty": {
       "name": "@frontierjs/jetty",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "bin": {
         "jetty": "./bin/jetty.js",
       },
@@ -618,7 +618,7 @@
     },
     "packages/junction": {
       "name": "@frontierjs/junction",
-      "version": "0.1.18",
+      "version": "0.1.19",
       "bin": {
         "junction": "./tools/cli.ts",
       },
@@ -637,7 +637,7 @@
     },
     "packages/lackey": {
       "name": "@frontierjs/lackey",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
@@ -662,7 +662,7 @@
     },
     "packages/litestone": {
       "name": "@frontierjs/litestone",
-      "version": "1.1.24",
+      "version": "1.1.25",
       "bin": {
         "litestone": "./src/tools/cli.js",
       },
@@ -689,7 +689,7 @@
     },
     "packages/mcp": {
       "name": "@frontierjs/mcp",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
         "@modelcontextprotocol/client": "^2.3.1",
@@ -707,7 +707,7 @@
     },
     "packages/mesa": {
       "name": "@frontierjs/mesa",
-      "version": "0.1.16",
+      "version": "0.1.17",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
         "acorn": "^8.0.0",
@@ -767,7 +767,7 @@
     },
     "packages/notifications": {
       "name": "@frontierjs/notifications",
-      "version": "0.1.11",
+      "version": "0.1.12",
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
@@ -795,7 +795,7 @@
     },
     "packages/orion": {
       "name": "@frontierjs/orion",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
       },
@@ -818,7 +818,7 @@
     },
     "packages/outpost": {
       "name": "@frontierjs/outpost",
-      "version": "0.1.19",
+      "version": "0.1.20",
       "bin": {
         "outpost": "./src/index.js",
       },
@@ -829,7 +829,7 @@
     },
     "packages/print-kit": {
       "name": "@frontierjs/print-kit",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/mesa": "workspace:*",
@@ -844,7 +844,7 @@
     },
     "packages/sierra": {
       "name": "@frontierjs/sierra",
-      "version": "0.1.17",
+      "version": "0.1.18",
       "bin": {
         "sierra": "./src/tools/cli.js",
       },
@@ -888,7 +888,7 @@
     },
     "packages/site-kit": {
       "name": "@frontierjs/site-kit",
-      "version": "0.0.0",
+      "version": "0.0.1",
       "bin": {
         "site-kit": "./bin/site-kit.js",
       },
@@ -921,7 +921,7 @@
     },
     "packages/testing": {
       "name": "@frontierjs/testing",
-      "version": "0.1.12",
+      "version": "0.1.13",
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
@@ -940,11 +940,11 @@
     },
     "packages/toolbelt": {
       "name": "@frontierjs/toolbelt",
-      "version": "0.1.17",
+      "version": "0.1.18",
     },
     "packages/ui": {
       "name": "@frontierjs/ui",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
       },
