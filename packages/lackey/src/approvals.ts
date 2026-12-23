@@ -22,6 +22,7 @@ import { LackeyError, notConfigured } from './errors.ts'
 import type { Block } from './history.ts'
 import { emit, resumeTurn, runCall, streamFor, takeSlot, track, type LoopCtx } from './loop.ts'
 import { clean } from './prompt.ts'
+import { describeCall } from './render.ts'
 import { stateOf, type HeldCard, type LackeyState, type Principal } from './state.ts'
 
 /** The `tool_result` a parked call holds until the person decides. */
@@ -263,7 +264,7 @@ async function decideHeld(st: LackeyState, found: ApprovalRow, held: HeldCard, a
 /** The approved call, with the args the person saw on the card, exactly. */
 async function runApproved(c: LoopCtx, a: ApprovalRow): Promise<void> {
   const base = { userId: c.userId, threadId: c.threadId, toolUseId: a.toolUseId, name: a.toolName }
-  emit(c.st, { type: 'tool.started', ...base })
+  emit(c.st, { type: 'tool.started', ...base, summary: describeCall(a.toolName, a.args) })
   const use = { type: 'tool_use', id: a.toolUseId, name: a.toolName, input: (a.args ?? {}) as Record<string, unknown> } as ToolUseBlock
   const out = await runCall(c, use, { approved: true })
   const outcome = out.unknown ? out.content : `${out.isError ? 'Failed' : 'Done'}: ${out.content}`

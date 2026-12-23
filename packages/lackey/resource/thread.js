@@ -9,6 +9,8 @@
 //
 // Browser-only. Nothing here may import the package root, which is server code.
 
+import { humanize } from '@frontierjs/toolbelt/inflect'
+
 /** Every frame the plugin sends on `lackey:user:<id>`, as `<service> <type>`. */
 export const EVENTS = [
   'turn.started', 'text.delta', 'message.added', 'tool.started', 'tool.finished',
@@ -145,9 +147,9 @@ export function fold(s, e) {
       return { ...s, streaming: '', messages: [...s.messages, row] }
     }
     case 'tool.started':
-      return { ...s, live: { ...s.live, [e.toolUseId]: { name: e.name, status: 'running' } } }
+      return { ...s, live: { ...s.live, [e.toolUseId]: { name: e.name, summary: e.summary, status: 'running' } } }
     case 'tool.finished':
-      return { ...s, live: { ...s.live, [e.toolUseId]: { name: e.name ?? s.live[e.toolUseId]?.name, status: e.ok ? 'ok' : 'error' } } }
+      return { ...s, live: { ...s.live, [e.toolUseId]: { ...s.live[e.toolUseId], name: e.name ?? s.live[e.toolUseId]?.name, status: e.ok ? 'ok' : 'error' } } }
     case 'turn.finished':
       return { ...s, busy: false }
     case 'turn.error':
@@ -170,15 +172,15 @@ const CALL_STATUS = { ok: 'done', error: 'failed', running: 'running', interrupt
 const settledOnServer = (status) => status === 'ok' || status === 'error' || status === 'interrupted'
 
 /**
- * Lackey's `Step` to ToolCalls' `{ id, name, status, output }`. An interrupted
- * call says why in its output: the turn ended before an answer came back, and
- * the call may still have run.
+ * Lackey's `Step` to ToolCalls' `{ id, name, status }`: what it did, in words.
+ * What came back is the model's to read and never drawn, since it is raw data
+ * to the person. An interrupted call may still have run, and says so.
  */
 export function toCall(step) {
   const status = CALL_STATUS[step.status] ?? 'done'
-  const name = step.summary || step.name
-  const output = step.status === 'interrupted' ? 'Stopped before it answered; it may have run.' : step.result
-  return { id: step.toolUseId, name, status, ...(output ? { output } : {}) }
+  const did = step.summary || step.name
+  const name = status === 'failed' ? `${did}: did not work` : status === 'interrupted' ? `${did}: stopped before it answered, and may have run` : did
+  return { id: step.toolUseId, name, status }
 }
 
 export function stepsWithLive(steps, live) {
@@ -197,7 +199,7 @@ export function stepsWithLive(steps, live) {
 export function viewRows(s) {
   const known = new Set(s.messages.flatMap(m => (m.steps ?? []).map(x => x.toolUseId)))
   const loose = Object.entries(s.live ?? {}).filter(([id]) => !known.has(id))
-    .map(([toolUseId, c]) => ({ toolUseId, name: c.name ?? '', summary: c.name ?? '', status: c.status }))
+    .map(([toolUseId, c]) => ({ toolUseId, name: c.name ?? '', summary: c.summary ?? '', status: c.status }))
   const rows = s.messages.map(m => m.role === 'assistant' ? { ...m, calls: stepsWithLive(m.steps, s.live).map(toCall) } : m)
   const lastUser = rows.map(r => r.role).lastIndexOf('user')
   const host = rows.findLastIndex((r, i) => r.role === 'assistant' && i > lastUser)
@@ -210,6 +212,36 @@ export function viewRows(s) {
 }
 
 /**
+ * `viewRows` with each run of assistant rows made one `turn`: every call it
+ * made, for a single line above the answer, and its texts in order. Keyed by
+ * the row before it, so the steps a person opened stay open while the answer
+ * streams and is then stored under its own id.
+ */
+export function turnRows(rows) {
+  const out = []
+  let before = 'start'
+  for (const row of rows) {
+    if (row.role !== 'assistant') { out.push(row); before = row.id; continue }
+    let turn = out.at(-1)
+    if (turn?.role !== 'turn') out.push(turn = { id: `turn-${before}`, role: 'turn', calls: [], texts: [] })
+    turn.calls.push(...(row.calls ?? []))
+    if (row.text) turn.texts.push({ id: row.id, text: row.text })
+  }
+  return out
+}
+
+/** The one line a turn's calls fold into: what is happening now, or how many there were and how many did not work. */
+export function stepsLine(calls) {
+  const running = calls.findLast(c => c.status === 'running')
+  if (running) return `${running.name}…`
+  const waiting = calls.findLast(c => c.status === 'waiting')
+  if (waiting) return `${waiting.name}: waiting for you`
+  const failed = calls.filter(c => c.status === 'failed' || c.status === 'interrupted').length
+  const steps = calls.length === 1 ? '1 step' : `${calls.length} steps`
+  return failed ? `${steps}, ${failed} did not work` : steps
+}
+
+/**
  * A turn is running and nothing drawn says so: no text arriving, no call in
  * progress, and no card the turn is waiting on the person to decide.
  */
@@ -219,10 +251,53 @@ export function isThinking(s, rows = viewRows(s)) {
     && !s.approvals.some(a => a.status === 'pending')
 }
 
+// Junction's own envelopes: a person reads the fields inside, not the wrapper.
+const WRAPPERS = new Set(['data', 'query'])
+
+/** `clientId` → "Client", `isPinned` → "Pinned", `dueAt` → "Due At"; a row's own `id` → "Record". */
+const argLabel = (key) => key === 'id' ? 'Record' : humanize(key).replace(/^(Is|Has) (?=.)/, '').replace(/ I[dD]$/, '')
+
+function argText(key, value) {
+  if (value == null || value === '') return 'Empty'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (typeof value === 'number' && /(^id|I[dD]|_id)$/.test(key)) return `#${value}`
+  return String(value)
+}
+
+/**
+ * What a pending call would write, as `{ key, label, text }` lines (FJS-4953).
+ * The person signs these, so every argument is a line and none is cut short: a
+ * nested value is a line per leaf under its whole path ("Address › City"), and
+ * no value is drawn as JSON. `key` is that path, so a wrapped `data.id` and an
+ * `id` beside it stay two lines.
+ */
+export function argLines(args) {
+  const out = []
+  const walk = (value, key, path, labels) => {
+    const here = path.join('.')
+    const line = (text) => out.push({ key: here, label: labels.join(' › ') || 'Details', text })
+    if (value === null || typeof value !== 'object') return line(argText(key, value))
+    if (Array.isArray(value)) {
+      if (!value.length) return line('None')
+      if (value.every(v => v === null || typeof v !== 'object')) return line(value.map(v => argText(key, v)).join(', '))
+      return value.forEach((v, i) => walk(v, key, [...path, i], [...labels, String(i + 1)]))
+    }
+    const entries = Object.entries(value)
+    if (!entries.length && labels.length) return line('Empty')
+    for (const [k, v] of entries) {
+      const opened = !path.length && WRAPPERS.has(k) && v !== null && typeof v === 'object' && !Array.isArray(v)
+      walk(v, k, [...path, k], opened ? labels : [...labels, argLabel(k)])
+    }
+  }
+  if (args != null) walk(args, '', [], [])
+  return out
+}
+
 /** The words for a decided card. `outcome` says what the call did, when it ran. */
 export function decidedLine(a) {
   switch (a.status) {
-    case 'approved': return a.outcome ?? 'Approved. Running it now.'
+    // The outcome is `Done: ` and the call's own answer, which is data for the model.
+    case 'approved': return !a.outcome ? 'Approved. Running it now.' : a.outcome.startsWith('Done: ') ? 'Done.' : a.outcome
     case 'declined': return 'Declined. It did not run.'
     case 'expired':  return 'Expired. It did not run.'
     case 'failed':   return a.outcome ?? 'Failed.'

@@ -45,7 +45,7 @@
   import ThreadList   from './ThreadList.mesa'
   import {
     addressed, afterSend, assertLackey, botOf, dropThread, empty, fold, fromGet, isConflict, isThinking, latest,
-    onReconnect, owesRead, pageContext, subscribe, threadsOf, viewRows,
+    onReconnect, owesRead, pageContext, stepsLine, subscribe, threadsOf, turnRows, viewRows,
   } from './thread.js'
 
   export let lackey     = null         // getClient().service('lackey') -- required
@@ -72,6 +72,7 @@
   let log
 
   $: rows = viewRows(state)
+  $: shown = turnRows(rows)
   $: bot = state.thread ? botOf(state.thread) : picked
   $: thinking = isThinking(state, rows)
 
@@ -194,15 +195,22 @@
     {:else}
       <div class="lackey-log">
         <Transcript bind:this={log} style="height: 100%">
-          {#each rows as row (row.id)}
+          {#each shown as row (row.id)}
             {#if row.role === 'user'}
               <Message side="mine">{row.text}</Message>
-            {:else if row.role === 'assistant'}
-              <Message>
-                {#if bot}<p class="cluster text-sm lackey-who"><strong>{bot.name}</strong> <Badge>bot</Badge></p>{/if}
-                {#if row.calls.length}<ToolCalls calls={row.calls} />{/if}
-                {#if row.text}<Markdown text={row.text} breaks headingBase={4} {onnavigate} />{/if}
-              </Message>
+            {:else if row.role === 'turn'}
+              {#if row.calls.length}
+                <details class="text-sm text-muted lackey-steps">
+                  <summary>{stepsLine(row.calls)}</summary>
+                  <ToolCalls calls={row.calls} plain />
+                </details>
+              {/if}
+              {#if row.texts.length}
+                <Message>
+                  {#if bot}<p class="cluster text-sm lackey-who"><strong>{bot.name}</strong> <Badge>bot</Badge></p>{/if}
+                  {#each row.texts as said (said.id)}<Markdown text={said.text} breaks headingBase={4} {onnavigate} />{/each}
+                </Message>
+              {/if}
             {:else}
               <p class="text-sm text-muted lackey-note">{row.text}</p>
             {/if}
@@ -249,6 +257,9 @@
   }
   .lackey-who { margin: 0 0 var(--space-sm); }
   .lackey-note { text-align: center; }
+  .lackey-steps { align-self: stretch; }
+  .lackey-steps > summary { inline-size: fit-content; cursor: pointer; }
+  .lackey-steps[open] > summary { margin-block-end: var(--space-xs); }
   .lackey-thinking {
     display:     flex;
     align-items: center;

@@ -24,7 +24,7 @@ import { join } from 'node:path'
 import { lackey, stateOf } from '../src/index.ts'
 import { isBusy, onEvent, startTurn, stop } from '../src/loop.ts'
 import { DECLINED_RESULT } from '../src/approvals.ts'
-import { cardSummary, renderRows } from '../src/render.ts'
+import { cardSummary, describeCall, renderRows } from '../src/render.ts'
 
 const FRAGMENT = readFileSync(join(import.meta.dir, '../db/lackey.lite'), 'utf8')
 const APP_MODELS = `
@@ -508,6 +508,8 @@ describe('approvals through the dev door', () => {
     expect(cardSummary('notes_create', { data: { body: 'x' } })).toBe('Create a note')
     expect(cardSummary('notes_patch', { id: 12, data: {} })).toBe('Update note #12')
     expect(cardSummary('notes_publish', { id: 12 })).toBe('notes: publish #12')
+    expect(describeCall('taskGroups_get', { id: 5 })).toBe('Reading task groups #5')
+    expect(describeCall('oldNotes_tables', {})).toBe('Using old notes')
     expect(cardSummary('productVariants_remove', { id: 3 })).toBe('Remove product variant #3')
     expect(cardSummary('addresses_create', {})).toBe('Create an address')
   })

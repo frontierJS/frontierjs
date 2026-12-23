@@ -173,6 +173,26 @@ describe('thread.js: a scripted turn', () => {
     expect(s.busy).toBe(false)
   })
 
+  test('a turn is one row: its calls together, its texts in order, and the same key while it streams and once it is stored', () => {
+    const step = (id: string, status: string) => ({ toolUseId: id, name: 'notes_find', summary: 'Searching notes', status })
+    const messages = [
+      { id: 1, role: 'user', text: 'Find it' },
+      { id: 2, role: 'assistant', text: 'Looking.', steps: [step('a', 'ok'), step('b', 'error')] },
+      { id: 3, role: 'assistant', text: '', steps: [step('c', 'ok')] },
+    ]
+    const live = T.turnRows(T.viewRows({ ...T.fromGet(T.empty(), getAnswer({ busy: true, messages })), streaming: 'You have' }))
+    const kept = T.turnRows(T.viewRows(T.fromGet(T.empty(), getAnswer({ messages: [...messages, { id: 4, role: 'assistant', text: 'You have one.', steps: [] }, { id: 5, role: 'user', text: 'Thanks' }] }))))
+    expect(live.map((r: any) => r.role)).toEqual(['user', 'turn'])
+    expect(kept.map((r: any) => r.role)).toEqual(['user', 'turn', 'user'])
+    expect(live[1].id).toBe(kept[1].id)
+    expect(kept[1].calls.map((c: any) => c.id)).toEqual(['a', 'b', 'c'])
+    expect(kept[1].texts.map((t: any) => t.text)).toEqual(['Looking.', 'You have one.'])
+    expect(T.stepsLine(kept[1].calls)).toBe('3 steps, 1 did not work')
+    expect(T.stepsLine([{ name: 'Searching notes', status: 'done' }])).toBe('1 step')
+    expect(T.stepsLine([{ name: 'A', status: 'done' }, { name: 'Searching notes', status: 'running' }])).toBe('Searching notes…')
+    expect(T.stepsLine([{ name: 'Creating notes', status: 'waiting' }])).toBe('Creating notes: waiting for you')
+  })
+
   test('thinking: shown while a turn runs and nothing else says so', () => {
     let s = T.afterSend(T.empty(), { thread: THREAD, message: { id: 1, role: 'user', text: 'Find it' } })
     expect(T.isThinking(s)).toBe(true)
@@ -198,18 +218,21 @@ describe('thread.js: a scripted turn', () => {
     // A call the rows do not hold yet joins the newest assistant row.
     s = T.fold(s, ev('tool.started', { toolUseId: 'toolu-9', name: 'notes_get' }))
     expect(T.viewRows(s)[1].calls.map((c: any) => [c.id, c.status])).toEqual([['toolu-1', 'done'], ['toolu-9', 'running']])
+    s = T.fold(s, ev('tool.started', { toolUseId: 'toolu-10', name: 'oldNotes_tables', summary: 'Using old notes' }))
+    s = T.fold(s, ev('tool.finished', { toolUseId: 'toolu-10', name: 'oldNotes_tables', ok: true }))
+    expect(T.viewRows(s)[1].calls.at(-1)).toEqual({ id: 'toolu-10', name: 'Using old notes', status: 'done' })
     // The server's settled word beats the channel's.
     s = T.fromGet(s, getAnswer({ busy: true, messages: [
       { id: 1, role: 'user', text: 'Find it' },
       { id: 2, role: 'assistant', text: '', steps: [{ toolUseId: 'toolu-1', name: 'notes_find', summary: 'Searching notes', status: 'error', result: 'refused' }] },
     ] }))
-    expect(T.viewRows(s)[1].calls[0]).toEqual({ id: 'toolu-1', name: 'Searching notes', status: 'failed', output: 'refused' })
+    expect(T.viewRows(s)[1].calls[0]).toEqual({ id: 'toolu-1', name: 'Searching notes: did not work', status: 'failed' })
   })
 
   test('Step to ToolCalls: waiting and interrupted pass through as ToolCalls states, and interrupted says why', () => {
     expect(T.toCall({ toolUseId: 'a', name: 'n', summary: 'Create a note', status: 'waiting' })).toEqual({ id: 'a', name: 'Create a note', status: 'waiting' })
-    expect(T.toCall({ toolUseId: 'b', name: 'n', summary: 'S', status: 'interrupted' })).toMatchObject({ status: 'interrupted', output: expect.stringContaining('may have run') })
-    expect(T.toCall({ toolUseId: 'c', name: 'n', summary: 'S', status: 'ok', result: '3 rows' })).toEqual({ id: 'c', name: 'S', status: 'done', output: '3 rows' })
+    expect(T.toCall({ toolUseId: 'b', name: 'n', summary: 'S', status: 'interrupted' })).toMatchObject({ status: 'interrupted', name: expect.stringContaining('may have run') })
+    expect(T.toCall({ toolUseId: 'c', name: 'n', summary: 'S', status: 'ok', result: '3 rows' })).toEqual({ id: 'c', name: 'S', status: 'done' })
   })
 
   test('a parked approval, then resolved: pending first, the decided card says what became of it', () => {
@@ -218,11 +241,25 @@ describe('thread.js: a scripted turn', () => {
     expect(s.approvals).toEqual([approval('pending')])
     s = T.fold(s, ev('approval.resolved', { approval: approval('approved', { outcome: 'Done: created #4' }) }))
     expect(s.approvals.length).toBe(1)
-    expect(T.decidedLine(s.approvals[0])).toBe('Done: created #4')
+    expect(T.decidedLine(s.approvals[0])).toBe('Done.')
     expect(T.decidedLine(approval('failed', { outcome: 'Failed: stopped before it ran.' }))).toBe('Failed: stopped before it ran.')
     expect(T.decidedLine(approval('expired'))).toMatch(/did not run/)
     // Another thread's approval is not this card.
     expect(T.fold(s, { ...ev('approval.requested', { approval: approval('pending', { id: 9 }) }), threadId: 8 })).toBe(s)
+  })
+
+  test('a card\'s arguments: every one is a line, whole and in words, and never JSON (FJS-4953)', () => {
+    const long = 'Gate code is 4471.\n' + 'x'.repeat(5000)
+    const lines = T.argLines({ id: 12, data: { id: 9, clientId: 8, body: long, isPinned: false, dueAt: null, title: '', tagIds: [3, 4], address: { city: 'Mesa', geo: {} }, items: [{ name: 'Mow', qty: 2 }], none: [] } })
+    expect(lines.map((l: any) => [l.label, l.text])).toEqual([
+      ['Record', '#12'], ['Record', '#9'], ['Client', '#8'], ['Body', long], ['Pinned', 'No'], ['Due At', 'Empty'], ['Title', 'Empty'],
+      ['Tag Ids', '3, 4'], ['Address › City', 'Mesa'], ['Address › Geo', 'Empty'], ['Items › 1 › Name', 'Mow'], ['Items › 1 › Qty', '2'], ['None', 'None'],
+    ])
+    expect(new Set(lines.map((l: any) => l.key)).size).toBe(lines.length)
+    expect(T.argLines({ ownerId: 'alice', body: 'x' }).map((l: any) => [l.label, l.text])).toEqual([['Owner', 'alice'], ['Body', 'x']])
+    expect(T.argLines({ data: 'raw' })).toEqual([{ key: 'data', label: 'Data', text: 'raw' }])
+    expect(T.argLines('raw')).toEqual([{ key: '', label: 'Details', text: 'raw' }])
+    for (const none of [null, undefined, {}, { data: {} }]) expect(T.argLines(none)).toEqual([])
   })
 
   test('a stop: the turn ends stopped and the next read drops what streamed', () => {

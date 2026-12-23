@@ -41,16 +41,16 @@ export const contentText = (c: unknown): string =>
 
 const VERBS: Record<string, string> = { find: 'Searching', get: 'Reading', create: 'Creating', patch: 'Changing', update: 'Changing', remove: 'Removing' }
 
-/** "Searching notes", "Reading notes #12" for a step. */
+/** "Searching notes", "Reading notes #12", "Using old records" for a step: a person reads it, so no service or method name as the code spells it. */
 export function describeCall(name: string, input: unknown): string {
   const a = (input ?? {}) as Record<string, any>
   const cut = name.lastIndexOf('_')
   const [service, method] = cut > 0 ? [name.slice(0, cut), name.slice(cut + 1)] : [name, '']
   const verb = VERBS[method]
   const id = a.id ?? a.data?.id
-  if (verb && id != null && method !== 'find' && method !== 'create') return `${verb} ${service} #${clean(String(id), 40)}`
-  if (verb) return `${verb} ${service}`
-  return method ? `${service}: ${method}` : service
+  const noun = wordsOf(service)
+  if (verb && id != null && method !== 'find' && method !== 'create') return `${verb} ${noun} #${clean(String(id), 40)}`
+  return `${verb ?? 'Using'} ${noun}`
 }
 
 const IMPERATIVE: Record<string, string> = { find: 'Search', get: 'Read', create: 'Create', patch: 'Update', update: 'Update', remove: 'Remove' }

@@ -227,6 +227,8 @@ defaults to the path and the title; a record page returns
 browser follows it, and an app with a client router calls
 `event.preventDefault()` and routes in place. `ApprovalCard.mesa` and
 `ThreadList.mesa` are exported too, for an app that lays out its own panel.
+A pending card shows every argument the call would run with, a labelled line
+each and never cut short, so nobody approves words they have not seen.
 
 Where the app offers bots, a new conversation picks who it is held with, a
 message that opens with `@name` starts a new conversation with that bot, and

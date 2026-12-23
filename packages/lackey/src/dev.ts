@@ -19,7 +19,7 @@ import { addAnswer, addRow, emit, systemText, type LoopCtx, type LoopEnd } from 
 import { clean, dayIn, turnNote, type PageContext } from './prompt.ts'
 import { LACKEY_ACCEPT, LACKEY_OFFER, VIA, answerForBot, capResult, mcpOf, type RpcAnswer } from './tools.ts'
 import { stateOf, type HeldCard, type LackeyBot, type LackeyState, type Principal } from './state.ts'
-import { cardSummary, contentText } from './render.ts'
+import { cardSummary, contentText, describeCall } from './render.ts'
 
 type ClaudeModule = typeof import('@frontierjs/claude')
 type Session      = InstanceType<ClaudeModule['Session']>
@@ -263,7 +263,7 @@ export async function devLoop(c: LoopCtx, claude: ClaudeModule, thread: DevThrea
         const use: Block = { ...raw, name: strip(raw.name) }
         pending.blocks.push(use)
         unanswered.set(String(use.id), String(use.name))
-        emit(st, { type: 'tool.started', userId: c.userId, threadId: c.threadId, toolUseId: use.id, name: use.name })
+        emit(st, { type: 'tool.started', userId: c.userId, threadId: c.threadId, toolUseId: use.id, name: use.name, summary: describeCall(String(use.name), use.input) })
       }
       return
     }

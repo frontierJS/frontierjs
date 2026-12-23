@@ -15,7 +15,7 @@ import { MAIN_ROLE, SUMMARY_INSTRUCTIONS, clean, corePrompt, placeOnly, sanitize
 import { addUsage, costMicrosOf, countsOf } from './usage.ts'
 import { devDoor, devLoop, devRefusal, type DevThread } from './dev.ts'
 import { PENDING_RESULT, approvalView, expireForNewMessage, recoverInterrupted, type ApprovalRow } from './approvals.ts'
-import { cardSummary } from './render.ts'
+import { cardSummary, describeCall } from './render.ts'
 import { stateOf, type AgentConfig, type LackeyBot, type LackeyEvent, type LackeyListener, type LackeyState, type OfferedTool, type Principal, type ToolOutcome } from './state.ts'
 
 type Stream = Parameters<typeof streamMessage>[0]
@@ -231,7 +231,7 @@ async function runTools(c: LoopCtx, blocks: Block[], classes: Classes): Promise<
       parked.push(use)
       continue
     }
-    emit(c.st, { type: 'tool.started', userId: c.userId, threadId: c.threadId, toolUseId: use.id, name: use.name })
+    emit(c.st, { type: 'tool.started', userId: c.userId, threadId: c.threadId, toolUseId: use.id, name: use.name, summary: describeCall(use.name, use.input) })
     const out = await runCall(c, use)
     results.push({ type: 'tool_result', tool_use_id: use.id, content: out.content, ...(out.isError ? { is_error: true } : {}) })
     emit(c.st, { type: 'tool.finished', userId: c.userId, threadId: c.threadId, toolUseId: use.id, name: use.name, ok: !out.isError })

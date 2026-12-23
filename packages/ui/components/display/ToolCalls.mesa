@@ -16,6 +16,9 @@
   // `input` and `output` are shown as text; an object is shown as indented
   // JSON. A call with neither has nothing to open and draws as a plain row.
   //
+  // `plain` draws the rows bare, with no box or padding of their own, for a list
+  // inside something the app already folds.
+  //
   // Usage:
   //   <Message>
   //     <ToolCalls calls={turn.toolCalls} />
@@ -28,6 +31,8 @@
   import Code from './Code.mesa'
 
   export let calls = []   // [{ id?, name, status?, input?, output? }]; status running|waiting|interrupted|failed|done
+
+  export let plain = false
 
   const STATUS = {
     running: { tone: 'primary', word: 'Running' },
@@ -42,7 +47,7 @@
     : typeof v === 'string' ? v : JSON.stringify(v, null, 2)
 </script>
 
-<div class="fjs-toolcalls" {class} {...$attributes}>
+<div class="fjs-toolcalls" class:fjs-toolcalls-plain={plain} {class} {...$attributes}>
   {#each calls as call, i (call.id ?? i)}
     {@const st = stateOf(call)}
     {@const input = show(call.input)}
@@ -91,6 +96,11 @@
     align-items: center;
     gap:         var(--space-sm);
   }
+  .fjs-toolcalls-plain { gap: 0; }
+  .fjs-toolcalls-plain .disclosure { border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .fjs-toolcalls-plain .disclosure-summary { padding: var(--space-xs) 0; }
+  .fjs-toolcalls-plain .disclosure-body { padding: 0 0 var(--space-sm); border-block-start: 0; }
+  .fjs-toolcalls-plain .fjs-toolcall-name { font-family: inherit; font-weight: 400; }
   .fjs-toolcall-name  { font-family: var(--font-mono, monospace); }
   .fjs-toolcall-plain { cursor: default; }
   .fjs-toolcall-label {
