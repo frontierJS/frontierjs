@@ -13,6 +13,9 @@ import type { AnswerOptions } from '@frontierjs/mcp'
  */
 export type LackeyNarrow = NonNullable<AnswerOptions['narrow']>
 
+/** The app's `mask`, handed to mcp beside `narrow`: what the model may read of a tool's answer. */
+export type LackeyMask = NonNullable<AnswerOptions['mask']>
+
 /**
  * `Symbol.for`, not `Symbol`: two copies of this package in one dependency tree
  * must find one state, or the second copy's loop cannot see the first's db.
@@ -116,6 +119,8 @@ export interface LackeyState {
   tools:     LackeyTools
   /** `lackey({ narrow })`, or null: the dev route hands it to mcp as the tools seam does. */
   narrow:    LackeyNarrow | null
+  /** `lackey({ mask })`, or null, passed the same way. */
+  mask:      LackeyMask | null
   /** threadId -> the abort of the turn running there. One turn per thread. */
   turns:     Map<number, AbortController>
   /** userId -> how many turns that person has running or starting, against `activeTurns`. */

@@ -1585,10 +1585,10 @@ model Payment {
   /// reason the rule has to be declared rather than left to the services: two
   /// nullable columns are individually fine and the pair is the invariant.
   orderId Int?   @label("Order")
-  order   Order? @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order   Order? @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
   invoiceId Int?     @label("Invoice")
-  invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
   /// Which instrument was presented, where one was — null for a payment taken
   /// with somebody at the keyboard, which is every order in this shop.

@@ -231,6 +231,17 @@ test('jsonschema: fieldShapes is what matchesQuery needs off a column', function
   assert.equal(shapes.id.type, 'integer')
 })
 
+test('jsonschema: fieldShapes keeps the two words that change how a column compares', function () {
+  const shapes = fieldShapes({ properties: {
+    big:  { type: ['string', 'null'], 'x-big': true },
+    code: { type: 'string', 'x-collate': 'nocase' },
+  } })
+  assert.deepEqual(shapes, {
+    big:  { type: 'string', nullable: true, 'x-big': true },
+    code: { type: 'string', nullable: false, 'x-collate': 'nocase' },
+  })
+})
+
 test('jsonschema: a nullable column the server stamps is left out, because a seeded null beats the stamp', function () {
   // `inspectorId String? @default(auth().id)` (FJS-2108): nullable, so the
   // `required` test cannot see it is server-filled, and the foreign-key null

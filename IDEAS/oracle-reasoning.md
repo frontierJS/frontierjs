@@ -265,9 +265,20 @@ cost and escape · what it costs to be wrong.
 - **A small local model that does only this job.** A general "FJS expert" fine-tuned to run on a
   Raspberry Pi loses to Claude plus skills. It is weak at multi-file agent work, and every rename
   leaves its weights stale, where a doc is fixed the same day. Oracle's job is the exception: one
-  narrow task, graded by `checkAnswer` and the litestone parser with no person in the loop, and
-  Charter's corpus run is graded training data already. A 1.5–3B model LoRA-tuned on prose →
-  answer pairs fits a Pi. Revisit at 1.0, when the schema language stops moving (2026-10-28).
+  narrow task, graded by `checkAnswer` and the litestone parser with no person in the loop. A 1.5–3B model LoRA-tuned on prose → answer pairs fits a Pi.
+  Charter's corpus is not the training data: 21 prompts are too few, and training on them spoils
+  the set that scores Oracle. The data would be real sessions, each kept as the prompt, every
+  refused answer with its reason, and the accepted answer, with client consent and scrubbing first.
+  Revisit at 1.0, when the schema language stops moving (2026-10-28, amended 2026-12-22).
+- **A held-out corpus.** Not built (2026-12-22). Charter's 21 prompts both show what to fix and
+  produce the score, so the score is on prompts Oracle was fixed against. They also name famous
+  products the model already knows, and each runs once, so a small gain cannot be told from luck.
+  Add 10–15 prompts worded like a discovery call, run each three times, and never fix Oracle
+  against a single failure from them. The 2026-10-09 run of 21 cost $3.60 in model calls, so a
+  pass is roughly $5–8. The idea is from grad (Gradiated), an open-source trainer that tunes on
+  one half of its held-out data and reports only from the other. Its router, decision model and
+  distilled prompts were considered and left: a schema is about $0.17 and written once,
+  `checkAnswer` already refuses by rule, and `brief()` is rendered from a catalog that moves.
 
 ---
 

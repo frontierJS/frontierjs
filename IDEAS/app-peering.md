@@ -24,10 +24,15 @@ The boxes below lag the tree. Basecamp's receiving half of Q4 is built:
   `packages/basecamp/web/src/routes/api-keys/index.mesa`.
 - **The dialer is conduit's** (`@frontierjs/conduit/peer`, `FJS-D2068`);
   Workbench wraps it in `packages/workbench/api/src/domain/peer/peer-call.ts`.
-- **A peer is enrolled at a role** from a bot's list (`FJS-D2069`), `admin`
+- **A peer is enrolled at a role** from a bot's list (`FJS-D2070`), `admin`
   when the enrollment names none; `AppDrill` reads at a viewer's level
   (`FJS-D2070`), so a viewer peer holding `appDrills:read` reads when a copy was
   last proven.
+- **Two apps outside Basecamp do it** (2026-12-22, local only). Dueday pulls
+  clients from KOS: KOS's `billingClients` answers only a peer holding
+  `billingClients:read`, and returns the name, website, status and billing contact.
+  Dueday keeps a `Peer` row and derives its key (`FJS-D2111`'s shape). Neither
+  is released.
 
 **One Basecamp passing something to another** rides on this door and is not
 built. Basecamp B can enroll Basecamp A as a peer today by pasting A's public
@@ -310,7 +315,7 @@ hit is listed under 5.2.
     (403) and a revoked key (401). Another workspace's app answered an empty list.
   - 2026-11-11, second probe (not kept): two Basecamps in one process, B
     listening on a real port, A enrolled on B at `viewer` with `appDrills:read`
-    (`FJS-D2069`, `FJS-D2070`) and dialing through `createPeer(...).read`. The
+    (`FJS-D2070`) and dialing through `createPeer(...).read`. The
     drill row came back, B's trail holds a `read` on `AppDrill` with the peer
     as actor, another workspace's app answered an empty page, `apps.get`
     answered 403 (scope) and `appDrills.run` 403 (scope). What A held in the
@@ -332,8 +337,8 @@ hit is listed under 5.2.
      and the second probe found the peer's read on the trail.
   6. ~~**The read needs an admin.** `AppDrill` is `@@gate(5.8.8.8)`, and the same
      signed read answered 403 with the peer's role set to `developer` or
-     `viewer`.~~ Closed by `FJS-D2069` (enrollment takes a role) and `FJS-D2070`
-     (`AppDrill` reads at 2). Item 4 stands: a viewer peer still receives the
+     `viewer`.~~ Closed by `FJS-D2070`: enrollment takes a role, and
+     `AppDrill` reads at 2. Item 4 stands: a viewer peer still receives the
      whole row.
   7. **The asker has nowhere to keep what it dials with.** `createPeer` wants
      the asker's private key, the owner's origin and the key id the owner
@@ -556,7 +561,7 @@ Done when: somebody other than this project's owner runs one side in production.
   - **C** — no dialer yet: the rehearsal's asker stays a hand-signed script.
   - **Recommend A** — Kobami and ELA need the same dialer, and a copy is a second
     reader of the result envelope (Invariant 4).
-- ~~**Q12 — What a peer from another owner is.**~~ **Answered 2026-11-11 (`FJS-D2069`): B — enrollment takes a role from the list a bot takes, and an owner answers a peer through a narrow read declared at that level, returning only the fact. Workbench's preview peer stays `admin`.** Every peer is enrolled `admin`,
+- ~~**Q12 — What a peer from another owner is.**~~ **Answered 2026-11-11 (`FJS-D2070`): B — enrollment takes a role from the list a bot takes, and an owner answers a peer through a narrow read declared at that level, returning only the fact. Workbench's preview peer stays `admin`.** Every peer is enrolled `admin`,
   because a preview creates an `Environment`.
   - **A** — every peer stays `admin`, and the key's scopes alone narrow it.
   - **B** — enrollment takes a role from the list a bot takes, and an owner
@@ -592,8 +597,8 @@ Done when: somebody other than this project's owner runs one side in production.
     own conduit (pin it with a test); and whether the outbound row is named
     `Peer` while the inbound side is an `ApiKey` with `userType: 'peer'`
     (`FJS-D1188`). Not yet drafted as code.
-- ~~**Q13 — How a peer below admin reads a fact.**~~ **Answered 2026-11-11 (`FJS-D2070`): A — lower the model's read gate. Access stays in the schema, and every `viewer` in the workspace can then read `report` and `error`.** Blocks 5.1. `FJS-D2069` enrolls
-  a peer from another owner at a low role, and `AppDrill` is `@@gate(5.8.8.8)`:
+- ~~**Q13 — How a peer below admin reads a fact.**~~ **Answered 2026-11-11 (`FJS-D2070`): A — lower the model's read gate. Access stays in the schema, and every `viewer` in the workspace can then read `report` and `error`.** Blocks 5.1. A peer from another
+  owner is enrolled at a low role, and `AppDrill` is `@@gate(5.8.8.8)`:
   the signed read answered 403 as `developer` and as `viewer`.
   - **A** — lower the model's read gate. Access stays in the schema, and every
     `viewer` in the workspace can then read `report` and `error`.

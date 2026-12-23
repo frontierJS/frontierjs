@@ -8,7 +8,12 @@ export interface ChromeOptions {
   headed?:     boolean
   /** Hold the first page's time, as `PageOptions.clock` does a second page's. */
   clock?:      boolean | { at?: number }
+  /** `false` never waits for the machine's drive turn; for a server that prints. */
+  queue?:      boolean
 }
+
+/** Wait for this machine's one browser-drive turn; answers the function that gives it back. */
+export function driveTurn(options?: { file?: string, maxMs?: number }): Promise<() => void>
 
 export interface PageOptions {
   url?:   string

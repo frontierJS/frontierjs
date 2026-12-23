@@ -450,7 +450,7 @@ export function renderAccessSnapshot(/** @type {any} */ access, /** @type {{ sou
     out.push('matches rows without reading them, so there is no from-state to grade — it')
     out.push('therefore declines a transitions-typed column by name (`BulkTransitionError`,')
     out.push('400) instead of writing it ungraded. Every other column on the model stays')
-    out.push('bulk-writable in the same call. `asSystem()` still writes it, and says so.')
+    out.push('bulk-writable in the same call. `asSystem()` is refused it too.')
     out.push('')
     out.push('**Made by** is the widest thing a state machine can say. `caller` is an ordinary')
     out.push('move, graded by the level beside it; `application` is `@system` — the move is the')

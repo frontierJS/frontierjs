@@ -1,8 +1,12 @@
 # Decisions
 
 Dated rulings by the project owner. These are settled unless explicitly reopened —
-do not "fix" behavior back toward what a decision replaced. When a decision is
-reversed, amend it here (strike and date it), don't delete it.
+do not "fix" behavior back toward what a decision replaced. **This file holds what
+is true now.** A ruling that replaces another carries over what still holds, moves
+every citation to its own id, and deletes the old one; git keeps the text
+(`FJS-D2576`, `FJS-D2580`). Where the old answer is one somebody would propose
+again, the new ruling says so in a **Tried before:** paragraph: what it was, why it
+lost, and what would reopen it. A deleted id is never issued again.
 
 Format: **decision — why — where it lives.**
 
@@ -34,6 +38,30 @@ CI runs the same engine.
 ---
 
 ## Naming & vocabulary
+
+### <a id="fjs-d2586"></a>2026-12-22 · `FJS-D2586` — Q17 — What is a page built ahead, the same for every visitor, called — *prerender*; `publishes:` is a rule about it.
+
+Asked in [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) § Open questions. **A** was picked over **B** (*publish*), **C** (*static page*).
+
+The paper's recommendation, taken as written: 191 files say it and SvelteKit uses it for the same idea. B already means an npm release and putting a client's site live. Confidence 3.
+
+### <a id="fjs-d2585"></a>2026-12-22 · `FJS-D2585` — Q16 — What is SQL an app writes by hand called — *raw SQL*, the caller-limited kind and the `asSystem()` kind alike.
+
+Asked in [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) § Open questions. **A** was picked over **B** (*scoped SQL*).
+
+The paper's recommendation, taken as written: 81 files say it, and *scoped SQL* appears in no code or document outside the registers and names only one of the two kinds. Confidence 3.
+
+### <a id="fjs-d2584"></a>2026-12-22 · `FJS-D2584` — Q15 — What is a thing that proves who somebody is called — *credential*, for the concept and for auth's `Credential` row.
+
+Asked in [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) § Open questions. **A** was picked over **B** (*authenticator* for the concept, and *credential* for the stored row).
+
+The paper's recommendation, taken as written: the rulings all say it. B is NIST SP 800-63's split, where the authenticator is what a person holds and the credential is the record tying it to an account, but *authenticator* here already means the phone app, and two words could file two conflicting rulings apart. Confidence 2.
+
+### <a id="fjs-d2583"></a>2026-12-22 · `FJS-D2583` — Q14 — What is a column marked `@guarded`, `@secret`, `@encrypted` or `@hashed` called — *protected field*: the columns Invariant 7 logs as `[redacted]`.
+
+Asked in [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) § Open questions. **A** was picked over **B** (*secret*), **C** (*guarded field*).
+
+The paper's recommendation, taken as written: Invariant 7 and 112 files already say it. B is also one of the marks and a Basecamp model, and C reads as `@guarded` alone. Rails and Laravel each name hiding and encrypting separately, so neither offers one word. A ruling about `@system` is filed here without calling that column protected. Confidence 3.
 
 ### <a id="fjs-d2545"></a>2026-12-14 · `FJS-D2545` — Q8 — Revisit `FJS-D1095`: what `scope` means — Keep D1095.
 
@@ -235,6 +263,8 @@ Asked in chat. **Wings** was picked over keeping **Dock** and over **Roster**. *
 Asked in chat, through the question tool. **Rename the status** was picked over **add a clause** (the recommendation), **rename the tier** and **leave it**; `reading` was picked over `survey` and `audit`, each of which already names something else. *Assessment* named the tier holding every IDEAS paper and also one status inside it, so a `proposed` paper was an assessment and was not one. `IDEA_STATUS` in `packages/cli/core/registers.js` carries the new word, every paper's frontmatter and `**Status:**` line moved with it, and `IDEAS/overview.md`'s status cells follow.
 
 ### <a id="fjs-d1764"></a>2026-11-01 · `FJS-D1764` — What are `PHILOSOPHY.md` § VII's four document categories called — *tiers*. Guiding, Register, Map and Assessment are tiers; *kind* stops naming them.
+
+**Status:** amended-by [`FJS-D2580`](#fjs-d2580) — a ruling that is replaced is deleted; the tiers stand.
 
 Asked in chat, through the question tool, during a drift review of the root documents. **A** (tier) was picked over **B** (kind) and **C** (leave both). § VII said *four kinds* in its lead and *one tier down* two paragraphs later, the IDEAS frontmatter key is `Tier:` and `doc-audit.js` says *map tier*; precedence is a ranking, so the ranking word wins (Axiom 2, one name).
 
@@ -486,7 +516,7 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: `$.db` is what outside authors already write, and `raw` takes the one stray `$` out of the field names Invariant 10 keeps for transport syntax. Confidence 2.
 
-**The older rulings that spell the old names are read through this one**: `ctx.locals.db` in `FJS-D05`, `FJS-D48`, `FJS-D113`, `FJS-D581` and `FJS-D877` is `$.db`, and `ctx.$raw` in `FJS-D884` and `FJS-D890` is `ctx.raw`. A raw route's `TransportContext.$raw`/`$req` is a different object and keeps its name. Likewise `FJS-D460`'s `registerDevService({ name, url, note })` is `registerDevService(name, { url, note })` under `FJS-D1306`.
+**The older rulings that spell the old names are read through this one**: `ctx.locals.db` in `FJS-D05`, `FJS-D48`, `FJS-D361`, `FJS-D581` and `FJS-D877` is `$.db`, and `ctx.$raw` in `FJS-D884` and `FJS-D890` is `ctx.raw`. A raw route's `TransportContext.$raw`/`$req` is a different object and keeps its name. Likewise `FJS-D460`'s `registerDevService({ name, url, note })` is `registerDevService(name, { url, note })` under `FJS-D1306`.
 
 ### <a id="fjs-d1318"></a>2026-10-19 · `FJS-D1318` — Which door lists rows on a screen: `resource.list()` alone, or `tether` + `load()` with `list()` as sugar over them — `list()` is the one door for a screen's rows: `load`, `more`, `stale`, `tether` leave the resource's public keys (they remain what `list()` is built from, and `useTether` stays for non-list reads), the 23 `.load()` pages and the 40 `service.find()` pages that render a list move to `list()` (`{ composed: true }` where `find()` answers an include or count), and a `fli check` rule grades a route calling `.load(` or `.service.find(` to fill a table.
 
@@ -648,7 +678,7 @@ Quotes in the language mean text: numbers are bare (@length(1, 200), @gte(0)) an
 
 Asked in chat, two picks through the question tool. **Model**: *"a data structure and the semantics that govern it — what it relates to, who may reach it, how it may change"* was picked over *meaning and place* and the owner's first draft, because *govern* keeps enforcement in the definition. *Semantics* is used in the sentence and is not a term. **Trait**: the factory rename was picked over keeping both senses qualified and over filing the collision for later.
 
-Two models can share a structure and still be different things — Form and Survey, Quote and Invoice, Booking and Shift — because what tells them apart is what is declared around the columns: the gate, the policy, the transitions, the relations. The structure half is what litestone's `trait` already shares, so it gets the row, and a trait declares no `@@gate` (`FJS-D819`) for the same reason: who may reach a row is the host model's semantics.
+Two models can share a structure and still be different things — Form and Survey, Quote and Invoice, Booking and Shift — because what tells them apart is what is declared around the columns: the gate, the policy, the transitions, the relations. The structure half is what litestone's `trait` already shares, so it gets the row, and a trait declares no `@@gate` (`FJS-D1133`) for the same reason: who may reach a row is the host model's semantics.
 
 The Factory's `traits = { admin: {…} }` was FactoryBot's sense of the word in the same package — a named `state()`, which is what each entry lowers to. It is now `states`, in `seeder.js`, its types, `packages/litestone/docs/testing.md`, the README, the tests and `fli make:factory --states` (`-s`). Where it lives: `VOCABULARY.md` § Terms, `ARCHITECT.md` § 1, `README.md`.
 
@@ -2009,7 +2039,33 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2592"></a>2026-12-22 · `FJS-D2592` — Q5 — What does Approve run as — Both, the same as any call.
+
+Asked in [`IDEAS/bot-principal.md`](IDEAS/bot-principal.md) § Open questions. **A** was picked over **B** (the person alone, since a person pressed it).
+
+As recommended: The owner, 2026-12-22, confirming the recommendation in chat before any of it was built.
+
+### <a id="fjs-d2591"></a>2026-12-22 · `FJS-D2591` — Q4 — What does a bot say when a row policy hides rows from it but not from its person — The answer carries a mark, and the bot says its view is limited.
+
+Asked in [`IDEAS/bot-principal.md`](IDEAS/bot-principal.md) § Open questions. **A** was picked over **B** (nothing: rows are filtered, as for any caller).
+
+As recommended: The owner, 2026-12-22, confirming the recommendation in chat before any of it was built.
+
+### <a id="fjs-d2590"></a>2026-12-22 · `FJS-D2590` — Q3 — What is a refused bot told — Which side refused: *you may not*, or *this bot may not*, and for the second, never what the record holds.
+
+Asked in [`IDEAS/bot-principal.md`](IDEAS/bot-principal.md) § Open questions. **A** was picked over **B** (the one sentence Lackey gives now for any tool it does not offer).
+
+As recommended: The owner, 2026-12-22, confirming the recommendation in chat before any of it was built.
+
+### <a id="fjs-d2589"></a>2026-12-22 · `FJS-D2589` — Q1 — When a person talks to a bot, whose permission decides — Both. The call goes through only when the person and the bot may each make it, and otherwise the bot refuses.
+
+Asked in [`IDEAS/bot-principal.md`](IDEAS/bot-principal.md) § Open questions. **A** was picked over **B** (the person's alone, as Lackey runs now), **C** (the bot's alone).
+
+As recommended: The owner, 2026-12-22: both must allow, and if a bot can't, it refuses. B gives every bot its person's whole reach; C lets a person read through a bot what they may not read themselves.
+
 ### <a id="fjs-d2560"></a>2026-12-18 · `FJS-D2560` — In a row policy, does `auth() != null` mean the principal has an `id`, or that a principal exists — The principal has an `id`. The evaluator moves to match `compileSql`, so no read widens: a Bearer loses create and field-level access on these rules and spells its own as `auth().<claim> != null`. `auth() == null` becomes true for a Bearer. Bare `auth()` then means the id beside a field and beside `null` alike.
+
+**Subject:** Policy; also Principal
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (a principal exists. `compileSql` moves to match the evaluator, a smaller change that leaves the shared evaluator alone. Every `auth() != null` read rule starts admitting a caller with no `id`, any object included, to rows that answer nothing today).
 
@@ -2017,11 +2073,15 @@ The paper's recommendation, taken as written: it can only refuse what was allowe
 
 ### <a id="fjs-d2557"></a>2026-12-14 · `FJS-D2557` — How coarse may a scope be — B, plus a named `@@scope` block a method can cite.
 
+**Subject:** Capability
+
 Asked in [`IDEAS/declared-method-contract.md`](IDEAS/declared-method-contract.md) § Open questions. **C** was picked over **A** (`self` and a relation path from `self` only; anything wider is a declared `asSystem`), **B** (A, plus a whole model, read as the caller).
 
 Against the recommendation (**B**): a named @@scope(name, expr) block is already built in litestone, so C reuses an existing word instead of coining one, and it lets a method declare a reach narrower than a whole model, which is what catches the over-broad declaration that decision rule 9 names as the quiet failure.
 
 ### <a id="fjs-d1055"></a>2026-12-14 · `FJS-D1055` — How does a member read one row's trail: what is the subject key, and who may read it — A `recordId` column (indexed) written one trail row per written id, plus a graded verb `db.<accessor>.history(id)`: it reads the row through the CALLER's principal first (an unreadable row answers as absent, a banned member's empty room stays empty), then reads the trail as system and returns entries with `before`/`after` cut to the fields the caller may read (`$readAs`). One column, one verb, and "whoever may read the row" is the row's own read policy by construction, so no second policy to write. Cost: a multi-record `updateMany` writes N rows instead of one, and a DELETED row has no row left to read through, so its history is system-only unless the model's gate level alone decides.
+
+**Subject:** Trail
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep one trail row per write and add a `subjects` index over the ids in `records` (a side table or a jsonl index keyed by id), same graded verb as A. Write amplification stays at one entry, but it is a second structure the trail driver must keep in step with the entry and no flavor has one today), **C** (open the trail model: let the schema declare `@@allow`/`@@gate` on `<Db>Trail` (`FJS-2148` refuses an `@@allow` on it today) with the subject column added as in A, and the app writes the policy ("a member reads trail rows whose model they can read"). Smallest engine surface, but a trail row's policy cannot see the row it is about, so the app re-derives row visibility by hand: the second copy of access that Invariant 6 forbids).
 
@@ -2029,11 +2089,15 @@ The paper's recommendation, taken as written: Invariant 6 puts access at the Dat
 
 ### <a id="fjs-d2549"></a>2026-12-14 · `FJS-D2549` — Q9 — How two owners agree on who a person is — The person presents a signed consent at each door (Account Aggregator's shape), so the person does the joining.
 
+**Subject:** Peer
+
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) § Open questions. **C** was picked over **A** (an identifier a registrar peer issues (Estonia's personal code, which needs a state)), **B** (demographic matching (Carequality), which is probabilistic).
 
 The paper's recommendation, taken as written: it needs no registrar and no guessing, and it makes consent the unit. Low confidence: it fails for a person who cannot present anything, and it widens the chain from members to the public, which `FJS-D1444` took on for members only.
 
 ### <a id="fjs-d2548"></a>2026-12-14 · `FJS-D2548` — Q6 — What an asker may keep — The signed answer, as dated evidence (X-Road).
+
+**Subject:** Peer
 
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) § Open questions. **A** was picked over **B** (nothing beyond a log line that a read happened), **C** (a cached value with an expiry, used for current reads).
 
@@ -2041,11 +2105,15 @@ The paper's recommendation, taken as written: B leaves an institution unable to 
 
 ### <a id="fjs-d2471"></a>2026-12-14 · `FJS-D2471` — Q19 — Does a peer call that crosses the overlay still run TLS inside the tunnel — HTTPS always: a peer call runs TLS inside the tunnel as it does between public hosts, and the overlay is only reachability. The certificate is pinned as Basecamp pins Outpost's (`FJS-D557`), since no public CA certifies a `100.64.x` address, and a peer target with an `http:` scheme or no pin is refused as no peer. A classical signature on the pin is no weakness here: only the key exchange can be harvested, and TLS 1.3 is where `X25519MLKEM768` is negotiated.
 
+**Subject:** Peer
+
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) § Open questions. **A** was picked over **B** (plain HTTP inside the tunnel, and the gap written down as accepted: WireGuard's encryption stands in until Tailscale ships a post-quantum handshake), **C** (the overlay carries only owner access (a phone reaching a laptop), and a peer call never routes over it).
 
 The paper's recommendation, taken as written: "trust never comes from the network" above already says the tunnel grants nothing, the request signature already rides HTTPS in Phases 0–2, and A makes the post-quantum key exchange Bun's and Caddy's rather than WireGuard's. B accepts a known record-now gap; C voids Phase 3's own done-when. Unproved: Bun negotiates `X25519MLKEM768` as a client (probed); as a server it is not yet probed.
 
 ### <a id="fjs-d2547"></a>2026-12-14 · `FJS-D2547` — Q2 — Where the tool list comes from — Both, narrowing: the step declares its tools, checked at compile time against the catalog as `service.call` is, and at run time the list offered is that set intersected with mcp's for the principal. Cost: two sets to intersect, both already built.
+
+**Subject:** Principal
 
 Asked in [`IDEAS/orion-agent-step.md`](IDEAS/orion-agent-step.md) § Open questions. **C** was picked over **A** (mcp's derived list, through a new port the host fills from mcp's projection. Cost: the host plugin depends on mcp, and the compiler cannot check a per-principal list at author time), **B** (Orion's `service.call` catalog, `{ service, method }` pairs checked at compile time. Cost: nothing withholds what the gate would refuse, so the model is offered a tool that answers 403, and it is a second answer to the question).
 
@@ -2053,11 +2121,15 @@ The paper's recommendation, taken as written: mcp's projection stays the one own
 
 ### <a id="fjs-d2546"></a>2026-12-14 · `FJS-D2546` — Do writes ever arrive — Never: scoped SQL is `SELECT` only, and a write goes through the ORM or `asSystem().sql`.
 
+**Subject:** Raw SQL
+
 Asked in [`IDEAS/scoped-sql.md`](IDEAS/scoped-sql.md) § Open questions. **A** was picked over **B** (read-only first, then `INSTEAD OF` triggers that inject the scope dimension once a consumer asks).
 
 The paper's recommendation, taken as written: the ORM already writes with every gate, transition, audit entry and announcement. A trigger path is a second write owner beside it that runs none of the hooks, which Invariant 4 forbids for the announcement alone.
 
 ### <a id="fjs-d1263"></a>2026-12-14 · `FJS-D1263` — Does an update naming only columns the app lists in `system: [...]` need the model's `update` capability — A payload whose every key is named in `system: [...]` is charged to no grant (only a bare touch with NO keys is an ordinary update). One rule: `system:` means the application writes it. The `FJS-1516` stamp-alone test flips; the cost is that a service method which names a stamp for a caller holding any or no grant writes it, so the gate on who may reach that method is the service's to hold.
+
+**Subject:** Capability; also Protected field
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep the charge and let the commitment fire run holding the grant its model's `@@commitment` implies (the fire's principal carries `<Model>.update` itself), so moodle's workaround becomes the framework's. Leaves `FJS-1516` standing; adds a synthesized grant a person gave nobody, which is the thing the row objects to), **C** (charge a stamp-only write to the model's move grants (`Attempt.expire`, any move the model declares) rather than `update`, so the commitment's own move grant covers its stamp. Needs the fire principal to hold a move grant, which `@system` moves do not require, so it fails for this very case).
 
@@ -2065,11 +2137,15 @@ The paper's recommendation, taken as written: the `system:` list is already the 
 
 ### <a id="fjs-d1279"></a>2026-12-14 · `FJS-D1279` — How does a schema say a claim is read per request off the ONE membership row a request names, when the scope is not a tenant — a spelling in `.lite`, or only in `membershipClaim` — No new spelling: generalize `membershipClaim` to a non-tenant scope (`scope: 'courseId', scopeFrom`), keep `claim role` bare in the schema, and let `FJS-D1134`'s answer (a word saying who carries a bare claim) stop `advise` grading it as a bearer's. One word total across both rows; the schema still does not say which row the claim is read from.
 
+**Subject:** Claim
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (a schema spelling: `claim role from Enrollment(userId, courseId).role`, the last subject member being the column the request supplies; the parser accepts a composite subject that is unique together, and `membershipClaim` takes `scopeFrom` for the request's value. Costs a grammar extension, a catalog row, a validation branch, and a second resolver option beside `tenantFrom`), **C** (model the scope as a tenant (a course is a tenant under `strategy row`). Reuses everything, but a person in many courses is a many-tenant principal, which `FJS-D361` limits to one `@@relator` shape, and Moodle's non-course models are not course-scoped).
 
 The paper's recommendation, taken as written: the row is chosen by a request value only app code reads, so a `.lite` spelling would describe a resolver it cannot run; `FJS-D1134` already owes the word that makes the bare claim honest, and one word serving both rows is the simpler cut. Precedent splits on whether the schema names the row. Confidence 2: A is the reopen path if a drive shows the schema must name the row. - **Prior art** (read 2026-11-01) — Hasura picks the role per request from an `x-hasura-role` header, checked against an allowed-roles list in the token, and the permission schema never names the row ([docs](https://hasura.io/docs/latest/auth/authentication/jwt/)). OpenFGA declares the relation on the type and takes the object at check time, so the model names the relation but not the instance ([docs](https://openfga.dev/docs/modeling/getting-started)). Hasura matches B and OpenFGA sits nearer A.
 
 ### <a id="fjs-d2542"></a>2026-12-14 · `FJS-D2542` — Q3 — Standing — The flow's owner, through `app.runAs` as every node runs, narrowed only by Q2's declared tools. Cost: a prompt injected through a tool result reaches whatever those tools reach at the owner's level.
+
+**Subject:** Principal
 
 Asked in [`IDEAS/orion-agent-step.md`](IDEAS/orion-agent-step.md) § Open questions. **A** was picked over **B** (a narrowed principal the step declares (a lower level, read-only), on `narrow`'s only-removes rule. Cost: a new field, and a rule for who may set it).
 
@@ -2077,11 +2153,15 @@ The paper's recommendation, taken as written: every node runs as the owner (`FJS
 
 ### <a id="fjs-d1659"></a>2026-12-14 · `FJS-D1659` — Outside row tenancy, who hears a gate-mode frame (the `FJS-D597` regrade, a bulk count): every reader of the model's gate, only readers of the written row's images, or only readers of a named workspace claim — Admit a gate-mode recipient outside row tenancy only when `$readAs` reads the WRITTEN row's before- or after-image for them, so `gate` mode carries the row (or both images) like `row` mode does. The image is graded under the SOURCE model's accessor (a `FJS-D597` regrade counts a DEPENDENT model, so the written Share is graded as a Share, not as the dependent). Cost: a revoke whose Share the grantee cannot read never heals their screen, the stale-screen case `FJS-D597` turned down, and the tap threads two images to the gate branch. Row tenancy (`FJS-D1038`) is unchanged.
 
+**Subject:** Event; also Tenant
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (leave the gate branch as is and have the boot warning (`warnRefusedAll`'s sibling) name a policy-separated app, documenting that call cadence crosses workspaces. Cost: the leak stays and every such app owns it), **C** (let the app name the workspace claim its `check(org)` reads (the claims resolver's key), and grade a gate frame the way `FJS-D1038` does under row tenancy, by the tenants the write touched. Cost: a new option, and Litestone must answer which workspaces a write touched for a policy-scoped model, which it answers today only through `@@tenant`).
 
 As recommended: graded under the written model's accessor; the heal case (a revoke whose grant row the grantee cannot read) is paid by the app announcing it. What a bulk write threads (one image per row, or a cap) is not ruled here and is asked as its own question, `FJS-D2543`.
 
 ### <a id="fjs-d1430"></a>2026-12-14 · `FJS-D1430` — A job dispatched under a bearer grant: does it run as the app's system with the grant named in the trail, or re-enter the grant and run at its standing — Re-enter the grant: the row records the grant's model and id; the worker re-reads that row at run time, a revoked or expired grant fails the job permanently (the `PRINCIPAL_MISSING` path and `onMissingActor`), and the handler runs at the grant's standing (STRANGER plus the claims `bearerClaim` states) with the trail naming it. Faithful to `FJS-D69` — revocation reaches queued work — and it needs `bearer.ts` to expose a re-resolve that runs without a request, and handlers that wrote past the grant's row policy as system are refused.
+
+**Subject:** Principal; also Bearer
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Attribution only: a host getter reads the call's grant, the jobs row gains `bearer_id` and `bearer_subject`, the worker passes `runAs(null, { tenant, bearer })`, `RequestMeta` carries it and `installLogContext` falls back to it. The trail matches the direct path; the job still runs with the app's full standing, which `FJS-D69` rejected by name ("SYSTEM by default"), and a revoked key's queued work still runs), **C** (Carry it as data: `JobContext` gains the grant (`ctx.bearer`) and the app writes the key into its own rows; the trail keeps naming `system`. Smallest, and leaves the stolen-key search `FJS-3076` names to every app).
 
@@ -2089,11 +2169,15 @@ The paper's recommendation, taken as written: (confidence 2) — A files the rig
 
 ### <a id="fjs-d2276"></a>2026-12-14 · `FJS-D2276` — Does a workspace role column state its grant ladder in the schema, or is `refuseGrantAboveOwn()` its owner — State the ladder on the column: WorkspaceMember.role and Invitation.role take `@allow(write, role != 'owner' || auth().level >= 6)`. A column write policy reads the PAYLOAD, which is the wrong reading for whose row it is (FJS-410's comment) and the right one for which role is being written. The hook keeps the grid half, which no expression can state. AppEditor.role (`edit`/`publish`, a per-site grant inside an admin's own reach) goes under `allow`. The expression names `owner` only because the gate's write level is 5, so the proof runs over `ROLE_LEVEL`: a `db/test/schema.test.ts` case where an admin's scoped client sets another member to every role above level 5 and is refused, so a role added above 6 or a gate lowered to 4 fails it.
 
+**Subject:** Standing; also Policy
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the hook owns both halves: excuse all three under `allow`, naming `refuseGrantAboveOwn()` and the FJS-410 `@@deny`, and lower the ceiling to 0).
 
 The paper's recommendation, taken as written: Invariant 6 puts access in the schema, and FJS-410's own comment names the doors a hook does not hold: a job, a hub screen, and `fli db:repl` at level 5.
 
 ### <a id="fjs-d2519"></a>2026-12-10 · `FJS-D2519` — Q10 — Whether the Studio document may be framed — Add `frame-ancestors 'none'` to 0.3's CSP and the relay's.
+
+**Subject:** Litestone Studio
 
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (`frame-ancestors` Basecamp's own origin, for a later embedded view), **C** (leave 0.3's CSP as written).
 
@@ -2101,11 +2185,15 @@ The paper's recommendation, taken as written: Basecamp opens Studio by navigatin
 
 ### <a id="fjs-d2518"></a>2026-12-10 · `FJS-D2518` — Q9 — Which key scope opens Studio — Its own scope, `apps:openStudio`, for opening and closing; `apps:write` alone is refused.
 
+**Subject:** Litestone Studio
+
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (the default `apps` scope), **C** (no key at all: only a signed-in administrator).
 
 The paper's recommendation, taken as written: reading production data is a different grant from writing an App's settings, and a scripted open stays possible for a key that is given it.
 
 ### <a id="fjs-d2514"></a>2026-12-10 · `FJS-D2514` — Q8 — Which user the Studio container runs as — Outpost's own uid:gid with `HOME=/tmp`, as its run helper already does. It reads the staged files, Outpost reaches the socket, nothing runs as root.
+
+**Subject:** Litestone Studio
 
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (`0:0` as the drill runs, and Outpost changes the socket's mode once it appears).
 
@@ -2115,17 +2203,23 @@ The paper's recommendation, taken as written: B's chmod races the wait for the s
 
 ### <a id="fjs-d2513"></a>2026-12-10 · `FJS-D2513` — Q7 — How Studio opens a staged directory of databases — `litestone studio --copy=<dir>`, sharing that lookup: each declared database is `<dir>/<basename>`, a missing one is refused by name, and `--copy` beside `--db` is refused. It ships in the release 1.5 cuts, and 2.1's help probe names it.
 
+**Subject:** Litestone Studio
+
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (Outpost passes `--db=<mount>/<main>` and attached paths resolve as the image resolves them), **C** (Outpost points the container's working directory or a generated config at the mount).
 
 The paper's recommendation, taken as written: litestone already owns how a database's file is found in a copy; B and C open the wrong or an empty file with no error.
 
 ### <a id="fjs-d2481"></a>2026-12-04 · `FJS-D2481` — Who may update a mirrored chat Channel in Workbench — any member of it, not only a channel admin; delete stays the admin's.
 
+**Subject:** Gate
+
 Asked in chat (owner), to edit a channel's header from `/messages/`. **A** (any member) was picked over **B** (keep `isAdmin`: only a channel admin sees Edit header).
 
 Mattermost's default scheme lets a channel's members change its name, purpose and header, and the write is forwarded on the caller's own token (`FJS-D1125`), so a server with a stricter scheme still refuses it there. An admin-only gate refused locally what the server would have taken, and nothing records it as chosen.
 
 ### <a id="fjs-d2467"></a>2026-12-03 · `FJS-D2467` — Is this a `strategy database` feature only — `strategy database` only: `--sandbox-of` refuses under `strategy row` by name, and `multi-tenancy.md` states it as a reason to choose `database`.
+
+**Subject:** Tenant
 
 Asked in [`IDEAS/sandboxes.md`](IDEAS/sandboxes.md) § Open questions. **A** was picked over **B** (Both strategies: under `strategy row` the sandbox becomes a second tenancy axis, a second `@@deny` on every model).
 
@@ -2139,11 +2233,15 @@ the owner picked the recommendation whole: approval is the edit/publish grant sp
 
 ### <a id="fjs-d2320"></a>2026-11-26 · `FJS-D2320` — Is there a sanctioned cross-tenant elevation for an operator who is a member of one account and must create a row in another — Rule it with `FJS-D1431` B and extend that ruling. On a custom method that declares `tenant: false`, the call's `$.db` is built without the tenant claim, so `$.db.asSystem()` is the unscoped tier by construction and `$.app.db` is not needed. `$.db` without `asSystem()` stays claim-less, so it matches no tenant's rows rather than every tenant's. Once the new tenant's root row exists, the body narrows to that tenant before writing its children, the shape of Laravel's `$tenant->run` and django-tenants' `tenant_context`. The spelling is settled at build after the probe. The method also requires a platform principal, a second claim whose name is derived as the admission claim's is (`<claim>Platform` beside `tenantAdmission`'s `<claim>Admitted`, `FJS-D1100`, `packages/litestone/src/core/tenancy.js`), so no tenant role can hold it. `tenantClaimGuard` (`packages/junction/src/core/litestone.ts`) checks it before its early return for a claim-bearing principal, and `withTenantDb` reads the `tenant: false` flag through the same resolver. `createApp` refuses a `tenant: false` method when the app resolves no platform claim. The gate floor still grades the operator, `manifest()` lists the method, and `service-as-system` stops warning only on `$.db.asSystem()` inside a method so declared, while `$.app.db` still warns everywhere. Red tests: a gate-8 admin of another account answers 403, the boot refusal, a `checks/data.js` fixture each way, and the trail names the operator.
 
+**Subject:** Tenant
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (Keep `$.app.db.asSystem()` behind `gate: 7`, baselined, and fix the contradiction in `multi-tenancy.md`. Nothing declares which methods are the platform tier), **B** (A model-less platform service (`FJS-D49`, `FJS-D1431` A). The method moves to a greppable hub service, but it loses the gate floor, so the operator is graded by hand, and it still reaches the root client through `$.app`), **D** (`asSystem({ tenant: x })` or a `$withTenant(x)`. That is django-tenants' explicit context. It adds a litestone word, and it cannot create a tenant's first row unless the caller pre-mints the id).
 
 The paper's recommendation, taken as written: one declaration answers both rows, the tenant guard keeps its one owner (Invariant 4), and the multi-tenancy contradiction resolves in code. A is the fallback if `FJS-D1431` is ruled A. Unprobed: before building, check that a `tenant: false` call's `$.db.asSystem()` can create an `Account` for a tenant that does not exist yet, and that the trail still names the operator. Red tests: a no-claim principal on the method answers 200, a stranger is refused at the gate floor, `manifest()` lists it, and `checks/data.js` gets a fixture each way (`decision-rules`, confidence 2). - **Prior art** (read 2026-11-25) — django-tenants creates a tenant as an ordinary row and runs cross-tenant code inside an explicit `tenant_context(tenant)` (https://django-tenants.readthedocs.io/en/latest/use.html). Supabase's `service_role` bypasses RLS only server-side, and a `security definer` function declares a narrow elevation per function, which is C's shape (https://supabase.com/docs/guides/database/postgres/row-level-security). acts_as_tenant exempts only where the author wraps code in `without_tenant`, never by the caller, and its README says "to create records for another tenant, wrap them in `ActsAsTenant.with_tenant(other_tenant)`" (https://github.com/ErwinM/acts_as_tenant). Tenancy for Laravel creates the tenant with `Tenant::create`, whose model forces the central connection, and writes its first rows inside `$tenant->run(fn)`, which "return[s] to the previous context" afterward (https://tenancyforlaravel.com/docs/v3/tenants). Supabase's secret key "bypasses RLS only when the request carries no user access token", and Firebase's server libraries "bypass all Cloud Firestore Security Rules" and are authorized by IAM, so in both the elevated tier is a separate credential rather than a high app role (https://firebase.google.com/docs/firestore/security/get-started). The three tenancy libraries share one shape: the tenant row is created where tenant scoping does not apply, then the code switches into the new tenant explicitly for its children. That is C for the door plus D's switch after the first row, which answers D's pre-minted-id objection.
 
 ### <a id="fjs-d1431"></a>2026-11-26 · `FJS-D1431` — Does a custom method on a row-tenant-scoped service get a per-method opt-out of the tenant guard, or is a platform-wide operation a model-less service (`FJS-D49`) — A boolean on the custom method, `tenant: false`, read by `tenantClaimGuard` to skip the refusal for that method only. Never on a CRUD verb, so every read stays one tenant's, and the method's model read-gate floor (`FJS-826`) still grades the caller. `manifest()` and `svc.describe()` carry it, so the methods spanning tenants are listable. The method reads through `asSystem()` since a caller-scoped client with no claim matches no row.
+
+**Subject:** Tenant
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Keep `FJS-D49`: the platform-wide operation is a model-less service (`model: null`), which is what the etsy stressor's `platform.service.ts` already is. Close `FJS-3091` as accepted, add an `api-hazards` entry saying a method across tenants lives on its own service. The administrator is graded by hand there, since a model-less service has no gate floor), **C** (`scope: 'platform'` on the method, as the row words it. One word with two owners: `scope:` is already the API-key scope a key must hold (`FJS-D916`), so a method naming it would be read as a key's standing rather than a tenancy exemption).
 
@@ -2151,11 +2249,15 @@ The paper's recommendation, taken as written: (confidence 2) — the caller cann
 
 ### <a id="fjs-d2208"></a>2026-11-26 · `FJS-D2208` — How does an owner write their own `@secret` column without the service reaching for `asSystem()` — No new word. A secret the owner pastes and never reads back is spelled `@encrypted @allow(write, <owner rule>)` plus a `@derived` "is it set" Boolean. `@secret` stays the system-only credential. `packages/litestone/docs/encryption.md` and `packages/litestone/docs/access-control.md` say which to pick. Paylode's `connectStripe` becomes a plain `$.db.product.update`, and `decorate` goes away.
 
+**Subject:** Protected field
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (As built: a named service method writes through `asSystem()`, and the app baselines the warnings. Every app with a per-row provider secret repeats the baseline entry), **C** (Let `@secret` accept a field `@allow(write, …)`. It keeps the read audit `@secret` adds, but `@secret` would then mean both "only the system touches it" and "some callers may set it", against `access-control.md`'s "pick the one that describes the column").
 
 The paper's recommendation, taken as written: it is built and probed, needs no new word, and keeps access declared in the schema (Invariant 6). `@encrypted` logs `[redacted]` (Invariant 7). Two costs go into the ruling's text. B drops `@secret`'s `@trail(audit, reads: false)`, so an app that wants the read audit spells it beside the column, and a test should show the write still audits as `[redacted]`. And the webhook receiver still reads the secret through `asSystem()`, which becomes the one named, legitimate elevation. C is the reopen path if a second app finds the three-attribute spelling error-prone (`decision-rules`, confidence 2). - **Prior art** (read 2026-11-25) — Postgres grants privileges per column, and a table-wide grant covers every column (https://www.postgresql.org/docs/current/sql-grant.html). Supabase says RLS gives the row's owner every column and column privileges narrow it (https://supabase.com/docs/guides/database/postgres/column-level-security). Hasura sets column permissions per role, separately for insert, select and update (https://hasura.io/docs/2.0/auth/authorization/permissions/column-level-permissions/). PocketBase blocks a field's write with `@request.body.field:isset = false` but has no hidden-from-read field (https://pocketbase.io/docs/api-rules-and-filters/).
 
 ### <a id="fjs-d2363"></a>2026-11-25 · `FJS-D2363` — Does a client scoped by `$setAuth` refuse the ops methods without `asSystem()`, the way `$retain` already does — C, with root `$db` refused under `FJS-D52`'s condition.
+
+**Subject:** Warden
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked as the recommendation qualifies it (*C, with root `$db` refused under `FJS-D52`'s condition*) over **A** (Keep them as app trust: code holding any client is trusted with the file. Document it in `data-hazards` and leave the methods where they are. No junction route reaches them today), **B** (Refuse `$backup`, `$rotateKey`, `$attach`, `$detach` and `$db` on the `$setAuth` and `$scope` proxies with a `retainRefusal`-shaped message naming `db.asSystem().$X()`. `$walStatus`, `$backupStamp` and `$ping` stay readable. The root client keeps them, since rewriting root callers is a separate question).
 
@@ -2167,43 +2269,110 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: There is one owner (`customer.userId`), and it adds no noun. `Customer.email` is `@unique`, so the Magento/WooCommerce answer of leaving the guest order unlinked under a separate record is not available here, and refusing is the only option that keeps ownership true (`decision-rules` confidence 2; precedents from memory, not fetched).
 
+### <a id="fjs-d566"></a>2026-11-21 · `FJS-D566` — A row policy tests the rows of a to-many relation with the query `where`'s own three words, `rel.some(cond)`, `rel.every(cond)` and `rel.none(cond)`, each a correlated EXISTS; over no children `every` and `none` are true, and a child whose condition is NULL fails `every`.
+
+**Subject:** Policy
+
+**Inside the parentheses** a name is a column of the CHILD, beside `auth()` and `this.col` for the row the rule is declared on. A `check()`, or any dot but `this.col`, is refused at parse. `FJS-D1027` sets what may come before the test: up to two to-one hops.
+
+**The SQL.** `some` is `EXISTS (SELECT 1 FROM child AS __some WHERE __some.fk = parent.key AND (cond))`, `none` is its `NOT EXISTS`, and `every` is `NOT EXISTS` of a child where `(cond) IS NOT TRUE`. The JS half (create, post-update, `$readAs`) runs the same EXISTS with the parent's key bound, which is `evalCheck`'s approach, so the two cannot disagree about which child counts.
+
+**No children.** On `create` no child exists yet, so `some` is false and a create rule needing a member refuses, while `every` and `none` hold. Prisma and the `where` already read the empty set that way.
+
+**A NULL fails `every`.** Prisma's `every` does not do this, so it is the part to argue if this is reopened.
+
+**A soft-deleted child is not one of the relation's rows**, as in the `where`: a removed membership would otherwise go on granting.
+
+**Why a test on the rows.** The child row is the origin. Nothing is copied, resolved or snapshotted, so a revoke is graded by construction, on the request and on the broadcast. Five sites across three apps kept a copy before it.
+
+**The cost that can be wrong in silence is the query plan.** The EXISTS looks children up by their foreign key, and SQLite indexes none on its own, so an unindexed key plans as an AUTOMATIC index per read. `litestone advise`'s `foreign-key-without-index` already names it, so no refusal was added; a test pairs *advise names it* with *indexed, the plan is a SEARCH*, over a sized table.
+
+**One test inside another is refused** (*every required context has a green check*). What would settle it is [`FJS-4525`](ISSUES.md#fjs-4525).
+
+**Tried before:**
+- `claim … from` yielding a list, read as `id in auth().teamIds`. The list is a snapshot taken per request that rides on every principal into every compiled `IN` and grows with the caller's history. It needed three extensions to one word (a list, a `where:`, a tenant subject), and it grades a broadcast only when something recomputes the claims per frame.
+- The word `.any`. A second name for the question `where` spells `some`.
+- `every` alone, with none left as `!rel.some(…)`. The policy and the `where` would keep different words.
+- No word for *every*, documenting `!rel.some(!(cond))`. A double negation in the most-read rule of the model, with the NULL trap in the reader's hands.
+
+The paper's recommendation, taken as written, both times, asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. Prior art: ZenStack v3's collection predicates `?[…]`, `![…]` and `^[…]` compile to the same EXISTS ([write policies](https://zenstack.dev/docs/orm/access-control/write-policies)); Prisma's relation filters are `some`/`every`/`none` ([reference](https://www.prisma.io/docs/orm/reference/prisma-client-reference#relation-filters)).
+
+*Lives in:* `packages/toolbelt/src/predicate/parse.js` (the node and its refusals) · `packages/litestone/src/core/policy.js` (`quantified`, `someSql`, `evalSome`, the startup check against the child model) · `packages/litestone/test/policy-some.test.ts` · `policy-interpreters.test.ts` (SQL against `$readAs`) · `packages/litestone/docs/access-control.md` § *Any row of a to-many*.
+
+
 ### <a id="fjs-d2293"></a>2026-11-21 · `FJS-D2293` — Under `strategy row`, may one tenant's rows be kept out of, or sent elsewhere by, backup/replicate/export, or is residency a `strategy database` property — Rule it (one level simpler): residency is a property of a file, so a tenant that needs it is a `strategy database` tenant. The parse refusal gains a sentence naming `strategy database` and `place` as the answer. `data-hazards` § tenancy says it. The clinical stressor moves to strategy database or runs one fleet per region. Nothing else is built.
+
+**Subject:** Tenant
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Filtered copies under row strategy. `litestone export --tenant <id>` writes one tenant's rows, and `backup`/`replicate` take an exclude list. This adds a second residency mechanism beside places. A filtered snapshot still means litestream ships the WAL of the whole file, so `replicate` cannot honor it), **C** (Placed rows: under strategy row, a tenant's `meta.place` routes its rows to a per-place `app.db`. That is strategy database with one shared schema file, so it is a second implementation of placement).
 
 The paper's recommendation, taken as written: A pooled store has no storage locality, so the industry answer to residency in a pool is a separate store per region. AWS's SaaS guidance says the silo model is the one that meets residency and that a pool meets it with a regional deployment ([SaaS Tenant Isolation Strategies](https://docs.aws.amazon.com/pdfs/whitepapers/latest/saas-tenant-isolation-strategies/saas-tenant-isolation-strategies.pdf); [AWS Builder Center, multi-tenant database patterns](https://builder.aws.com/content/39R5wiQL0HWOdSmRrLppJ1Sb9kC/multi-tenant-saas-database-design-patterns-on-aws)). Postgres row-level security filters rows and places nothing ([Postgres RLS](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)). Citus's row-sharded multi-tenant model handles a large or special tenant by moving it to its own shard (`isolate_tenant_to_new_shard`, [Citus tenant isolation](https://docs.citusdata.com/en/stable/admin_guide/cluster_management.html#tenant-isolation)), which is the same move as "change strategy", not a filter. B fails `replicate` by construction, and C is a second owner of placement. If this reopens, the path is a `litestone tenant:move` that lifts one row tenant into a placed file. Confidence 2 of 3.
 
-### <a id="fjs-d2292"></a>2026-11-21 · `FJS-D2292` — Does `litestone check` name a `@@gate(delete 9)` model reachable through an `onDelete: Cascade` chain from a parent that some caller may delete — A `warn` rule in `advise.js` `RULES` (say `locked-under-cascade`): for each parent whose delete gate is below 9, name every locked model its Cascade chain reaches, with the path and the two ways out (`onDelete: Restrict`, or a lower delete gate on the child). It reads the parsed schema and runs the same walk as `constraint-refusals.js`, which should move to one shared helper so the two halves cannot disagree.
+### <a id="fjs-d1006"></a>2026-11-20 · `FJS-D1006` — An Oracle answer limits a write to a membership role with `roles: { update, delete }` on the entity, and a lifecycle move with `by: <role>` (or a list) on the move; each is emitted as `organization.memberships.some(userId == auth().id && role == 'finance')`.
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (The same rule at `error`, unless the parent is itself delete-locked. A schema with this shape will not pass check), **C** (No rule (one level simpler). One line in `data-hazards` § gates: a locked child under a Cascade makes its parent undeletable).
+**One spelling each.** A move named in `roles` is refused toward `by`, which already carried `by: 'system'`. `roles: { update }` on the container is the same key and names who administers it (`FJS-D623`). A move's role becomes that move's own `@allow` (`FJS-D1025`).
 
-The paper's recommendation, taken as written: The engine already knows the shape, statically, and only says so at runtime as a 422. Warn rather than error, because an append-only parent (a ledger that is never deleted) is a legitimate design. Precedent for a static check on cascade paths: SQL Server refuses a FOREIGN KEY whose cascade could reach a table by multiple paths or a cycle at DDL time (error 1785), and Prisma's schema validation refuses the same referential-action cycles on SQL Server and MongoDB ([Prisma special rules for referential actions](https://www.prisma.io/docs/orm/prisma-schema/data-model/relations/referential-actions/special-rules-for-referential-actions)). C is what has already failed three times. Confidence 2 of 3.
+**An op the key omits keeps member reach**: it still delegates to the container.
 
-### <a id="fjs-d2291"></a>2026-11-21 · `FJS-D2291` — Does a row policy get the word `rel.every(cond)`, or is `!rel.some(<negated cond>)` the documented spelling of "every child satisfies" — Add `rel.every(cond)` (and `rel.none(cond)` as `!rel.some(cond)`) to the policy grammar, compiled to the `where`'s own SQL. The empty set is vacuously true, as Prisma and the `where` already treat it. The child test is `(cond) IS NOT TRUE`, so a NULL counts as failing. Policy and query then name the same three quantifiers, from one definition of the relation's rows. Cost: the parser, `policyExprToString`, the JS evaluator and the catalog each gain a branch, plus one test that pins the NULL answer.
+**It fails closed.** A role the membership enum lacks is refused. An op whose role cannot resolve was ruled system-only; the emitter refuses the whole answer by name instead, which is stricter.
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Add `rel.every(cond)` only, and leave none as `!rel.some(…)`. This is the smaller grammar, but the policy and `where` vocabularies stay different), **C** (No word (one level simpler). `data-hazards` § gates documents `!rel.some(!(cond))` as the spelling, with the NULL caveat. Nothing is built, and anvil can drop its two `@system` copies today. Cost: a double negation in the most-read rule of the model, and the NULL trap is in the reader's hands).
+**A membership's own writes name the role directly** (`organization.memberships.some(… role == 'admin')`) rather than delegating to the container's update, so a child that widens its own writes does not widen who is in the container (`FJS-4144`).
 
-The paper's recommendation, taken as written: The sibling in the question's own domain has already decided: litestone's `where` names `some`/`every`/`none` with this exact SQL, and a policy that reads like its query is the predictable one. ZenStack v3 policies give all three as collection predicates, `?[…]` some, `![…]` every and `^[…]` none, and compile them to `EXISTS`/`NOT EXISTS` ([write policies](https://zenstack.dev/docs/orm/access-control/write-policies), [v2 ZModel reference](https://zenstack.dev/docs/2.x/reference/zmodel-language)). Prisma's relation filters are `some`/`every`/`none`, and `every` is true over an empty relation ([Prisma relation filters](https://www.prisma.io/docs/orm/reference/prisma-client-reference#relation-filters)). C is the fallback if the owner wants the grammar frozen. The `IS NOT TRUE` choice is the part to argue, because Prisma's `every` does not make it. Confidence 2 of 3. - *Not probed:* anvil's real rule is "for each REQUIRED context there exists a green check at the head SHA", which is ∀∃ over two relations and needs `this.headSha` inside a nested quantifier. `FJS-D2239`'s `this` names the declaring row, so a nested `some` inside an `every` should correlate. That is unverified.
+**The cost taken:** each child restates the role, so renaming a role edits every policy naming it.
 
-### <a id="fjs-d1027"></a>2026-11-20 · `FJS-D1027` — Which copy survives the one-hop bound: convert `Order`/`PaymentMethod`/`Subscription`/`Invoice` to `customer.userId` and trade the grandchildren to `customerId`, keep every `userId` copy, or lift the bound to two hops — Lift `FJS-D221` to two hops in Litestone's parser and compile (an `EXISTS` chain), then delete every copy. Removes all nine, and costs a parser/compiler change plus a re-ruling of a bound that was deliberate.
+**Tried before:**
+- One `roles` map holding the moves too, `roles: { finalize: ['finance'] }`.
+- No role in the answer, an `open` item the app writes its own gate for. Charter's People step then collects roles Oracle cannot honour.
+- The container naming one rule per role set that children delegate to, and the role read from a per-request claim. Both lost on the policy grammar (`FJS-D1027`).
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (Convert the four direct children to `customer.userId` (four copies gone outright); each grandchild keeps ONE copy, of `customerId` (an immutable relation key that cannot drift when an account is linked) in place of `userId`. Accepts the late-registration read of old guest orders and says so in the `Order` comment), **B** (Keep all nine `userId` copies; rewrite the nine comments to cite the bound as measured and make `carts.checkout`/billing's one transaction the stated owner. Zero behavior change, and `FJS-915` closes as a measurement).
+As recommended: moves by `by`, other writes by `roles`, and the path as their spelling. Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions.
 
-Against the recommendation (**A**): The second app the Recommend waited for arrived: Quo NumberMember and chatwoot InboxMember need phoneNumber.org.members.some(userId == this.userId), and FJS-D2280's Oracle roles need the same chain. The bound becomes up to TWO to-one hops, then either a column (order.customer.userId) or one .some (phoneNumber.org.members.some(...)); a third to-one hop, a path inside .some, and .some inside .some stay parse errors naming the bound. The chain compiles as the scalar lookup pathSql already builds, so it costs one primary-key search per extra hop (measured 2026-11-20). Amends FJS-D221, FJS-D566 and FJS-D2280's one-hop shape. Owner approved 2026-11-20.
+*Lives in:* `packages/oracle/src/answer.js` · `packages/oracle/src/emit.js` · `packages/oracle/test/oracle.test.js`
 
-### <a id="fjs-d2280"></a>2026-11-20 · `FJS-D2280` — How does an Oracle answer limit a write or a lifecycle move to a membership ROLE: lift `FJS-D221`'s bound to one to-one hop then one `.some`, let a container name a rule per role set that its children delegate to with `check(container, '<rule>')`, or read the role off a per-request claim — Lift `FJS-D221` for ONE shape: a to-one path followed by a single `.some` (`organization.memberships.some(userId == auth().id && role == 'finance')`); `a.b.c`, `.some` inside `.some`, and a path inside `.some` stay refused. Oracle emits per-op `roles: { update, delete }` on any entity, and a move's role is spelled once, on the move: `by: 'finance'` (or a list) as `FJS-D1025`'s per-move `@allow`, beside the `by: 'system'` that already existed, and a move named in `roles` is refused toward `by` (owner, 2026-11-20); a Membership's writes name `organization.memberships.some(… role == 'admin')` directly, which is `FJS-4144`'s split. The SQL costs nothing new: the middle hop collapses onto the child's own key, `EXISTS (SELECT 1 FROM membership AS __some WHERE __some.organizationId = invoice.organizationId AND …)`. Hand-written in the compiler's shape over 300 orgs / 3000 memberships / 9000 invoices with `ANALYZE`, it plans `SEARCH __some EXISTS USING INDEX (organizationId=?)`, no AUTOMATIC index, and today's `check(organization, 'update')` already pays the same organization lookup the chained form adds. The index it needs is the one `foreign-key-without-index` already demands (`litestone/test/policy-some.test.ts` asserts no AUTOMATIC). The code cost: it re-rules a deliberate bound (`FJS-D221`, `FJS-D566`); the toolbelt parser, `pathSql`/`someSql`, `evalPath`/`evalSome` (the create and postUpdate half), `checkExpr`, `reach`, `advise`, `device-schema.js` and `testing.js` each grow a chain case. Each child restates the role term, so renaming a role edits every policy naming it.
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (No hop lift: the CONTAINER declares one named rule per role set (`@@allow('finalize', memberships.some(userId == auth().id && role == 'finance'))`, `'manage'` for admins) and a child delegates `check(organization, 'finalize')`. This is `FJS-D1150`'s A; it nests one hop at a time and states the role once, and Membership writes delegate `check(organization, 'manage')`, which is `FJS-4144`. Cost: `VALID_POLICY_OPS` is the fixed five (litestone `parser.js`), and `check(rel, op)` refuses any other op at parse too (`parser.js` ~7892), so the op set opens in both places: undeclared, losing the parse error on `@@allow('raed', …)`; as a second noun (`@@rule`); or declared per model as `FJS-D1096`'s A (`@@operations('finalize')`, Oso's `permissions = [...]`), which keeps the typo an error; a move's role still needs a ruling that `check` is legal inside `FJS-D1025`'s per-move `@allow`; a rule nobody delegates to is dead text `fli check` must name), **C** (A per-request role claim: the emitter writes `claim memberRole from Membership(userId).role` (`FJS-D359`) and each child ANDs `check(organization) && auth().memberRole == 'finance'`. No litestone change (`claimValue` already reads `ctx.auth[field]`). Cost, and it is a soundness limit: a claim holds one value per request, and `references/Organization.lite` resolves it only where each person belongs to one org or under `strategy row` (`FJS-D361`, `FJS-1800`). Oracle emits neither, so a person who is Finance in org X and Support in org Y is graded by X's role on Y's row, admitting too much silently. Sound only if Oracle refuses multi-org answers or emits `strategy row`, a larger change than A).
+### <a id="fjs-d1027"></a>2026-11-20 · `FJS-D1027` — A row policy reaches another row by a dotted path, up to TWO to-one hops and then a column or one `.some(…)`; inside the parentheses `this.col` names the row the rule is declared on. A third hop is a parse error.
 
-The paper's recommendation, taken as written: *a role in the container limits a row in that container* is one question about a row and a caller, which a policy already answers, and `FJS-D221`'s argument (N joins the author cannot see) does not bite: the middle hop collapses onto the child's own key. Four consumers wait on it (`example`'s copies via `FJS-D1027`, Quo via `FJS-D1150`, `FJS-D1025`/`FJS-2761`, `FJS-4144`), past `FJS-D1027`'s bar of a second, and it unblocks `FJS-D1025`'s ruled spelling with no new noun. B is the fallback if the bound stays; C is not. One level simpler is to rule nothing: `by: <role>` and per-entity roles refused with a finding sending them to a hand-written `@gate` (`FJS-D1006`'s C), the container gaining only a split `roles.members`. Zero code, but Charter's People step keeps collecting roles Oracle cannot honour, and three rows stay open separately. Overlap: A is also `FJS-D1150`'s first half (`phoneNumber.members.some(…)` is this shape); `FJS-D1150`'s second half (`phoneNumber.org.members`) and `FJS-D1096` (`block.page`) are two to-one hops, which A keeps refused, so they stay B's question whichever way this rules. - **Prior art, second pass** (read 2026-11-20, primary docs) — The field splits by store. Every system that owns a relational store spells it A, and none bounds it at one hop: ZenStack v3 `relation?[cond]` with to-one access "as deeply as you need", and its `check(rel, 'op')` delegates an OPERATION, to-one only, as litestone's does ([write policies](https://zenstack.dev/docs/orm/access-control/write-policies)); Ash `authorize_if expr(exists(rel, …))`, `can_read/2` "adds an `exists` subquery" ([policies](https://ash.hexdocs.pm/policies.html)); Hasura's nested relationship filter, "a member of the vendor which the product belongs to", unbounded locally, one level across a remote source ([row permissions](https://hasura.io/docs/2.0/auth/authorization/permissions/row-level-permissions/)); PocketBase `_via_` back-relations, capped at 6 levels, no reason given ([relations](https://pocketbase.io/docs/working-with-relations/)). The graph engines spell it B, a named permission on the container the child reaches by arrow: SpiceDB `permission view = org->member`, capped at 50 hops "to prevent unbounded traversal" ([schema](https://authzed.com/docs/spicedb/concepts/schema), [max depth](https://authzed.com/docs/spicedb/modeling/recursion-and-max-depth)); OpenFGA tuple-to-userset, resolution depth 25 ([parent-child](https://openfga.dev/docs/modeling/parent-child)); Oso `role if role on "organization"` with declared `permissions = [...]` ([resource-specific RBAC](https://osohq.com/docs/modeling-in-polar/role-based-access-control-rbac/resourcespecific)). C appears only with a GLOBAL role: Supabase's official RBAC guide keys `user_roles` by user alone and its auth hook emits one `user_role`, with no multi-org case ([custom claims](https://supabase.com/docs/guides/api/custom-claims-and-role-based-access-control-rbac)); Hasura's `X-Hasura-Role` is the same, so per-org roles there come from the relationship filter. Firebase's `get()` lookup is A by hand, capped at 10–20 billed reads a request ([conditions](https://firebase.google.com/docs/firestore/security/rules-conditions)). Re-measured here 2026-11-20: A's update by id plans `SEARCH invoice USING INTEGER PRIMARY KEY` then `SEARCH __some USING INDEX membership_org`, and today's `check(organization, 'update')` plans the same plus an organization primary-key search, so A is one lookup cheaper than the delegation it replaces. - **Prior art** (read 2026-11-19) — Join resolution is what handles a person with a different role in each org. ZenStack writes `@@allow('create,update,delete', org.members?[user == auth() && role == 'ADMIN'])` on a child, a to-one hop then a collection predicate, resolved by join ([model-authz](https://zenstack.dev/blog/model-authz), [relations](https://zenstack.dev/docs/2.x/the-complete-guide/part1/access-policy/relations); v2-era pages only). Supabase RLS uses a membership `EXISTS` matched to the row's org, or a JWT claim that is stale until refresh and suits one org per user ([RLS deep dive](https://dev.to/kanta13jp1/supabase-rls-deep-dive-multi-tenant-access-control-11ig), [the join-any-org mistake](https://dev.to/ashtondev1164/the-supabase-rls-mistake-that-lets-any-user-join-any-organization-1anc)). Oso resolves by relation and delegation, B's shape: `role if role on "organization"` ([RBAC](https://www.osohq.com/docs/develop/policies/rbac), [resource blocks](https://www.osohq.com/docs/reference/polar/resource-blocks)). ActionPolicy resolves by context, C's shape: the current membership passed in as `authorize :account` ([action_policy #153](https://github.com/palkan/action_policy/discussions/153)); Pundit's `pundit_user` is the same. django-guardian's per-object rows fit ACLs, not per-org roles ([docs](https://django-guardian.readthedocs.io/en/stable/userguide/assign/)).
+**Subject:** Policy
+
+**The path.** `@@allow('read', order.customer.userId == auth().id)`, or `phoneNumber.org.members.some(userId == this.userId)`. A third to-one hop, a path inside `.some`, and `.some` inside `.some` are parse errors naming the bound, so it is discoverable from the mistake. The tests that may end it, `.some`, `.every` and `.none`, are `FJS-D566`.
+
+**`this.col`** is a column of the row the rule is declared on, compiled to the correlated EXISTS, so it crosses nothing and does not count as a hop. The same word serves a `@from` `where:`.
+
+**Why a path at all.** Without one, *the lines of my own orders* lives in a copied column. The copy is a second origin for one fact, nothing declares the two are the same, and when they diverge a row is readable by the wrong person, which is the quietest failure there is. The relation's key is known at compile time, so the join is derivable. **The compiler owns that join and an application may not hand-write it**: a service where-clause reproducing the correlation is the second owner arriving by another door.
+
+**Why two and not more.** Each hop is a join the author cannot see, per policy, per query, and a policy that is slow is a policy an app routes around. The chain compiles as a scalar lookup, one primary-key search per extra hop, and the hop before a `.some` collapses onto the child's own key, so it costs none (measured 2026-11-20).
+
+**`x-gate` answers `unknown` for a model carrying a crossed policy.** That is safe under Invariant 6: the screen may offer an action the server then refuses. What must not happen is `canAtLevel` inventing a confident answer from the child's own columns.
+
+**The cost that can be wrong in silence is the query plan**, which every behavioral test passes against a policy that scans. The artifact is the query tap plus an EXPLAIN assertion over a table sized past the point SQLite is right to scan.
+
+**Tried before:**
+- One hop. Three apps needed the second: Quo's `NumberMember`, chatwoot's `InboxMember` and Oracle's roles.
+- Keeping `example`'s nine `userId` copies. All nine are deleted.
+- Converting the four direct children to `customer.userId` and leaving each grandchild one `customerId` copy (the recommendation, until a second app arrived).
+- `exists(order, …)` instead of the dot. It makes the common case look like a subquery.
+- The model's name for the parent row, `Repository.authorId`, or keeping `@system` flags in its place. `this` is the familiar spelling.
+- A named rule on the container that children delegate to, `check(organization, 'finalize')`. The five policy operations stop being a closed list, so a misspelled one stops being a parse error unless each model declares its own, and a rule nobody delegates to is dead text. The graph engines spell it this way (SpiceDB, OpenFGA, Oso); every system that owns a relational store reaches through the relation (ZenStack, Ash, Hasura, PocketBase).
+- The caller's role as a claim, `auth().memberRole == 'finance'`. A claim holds one value per request, so somebody who is Finance in one organization and Support in another is graded by the first role on the second's rows, and too much is admitted in silence. Sound only where a person belongs to one organization or under `strategy row`.
+
+Against the recommendation (**A**), asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions: the second app it waited for arrived. Accepted with it: a document written before an account was linked becomes readable by that account.
+
+*Lives in:* `packages/toolbelt/src/predicate/parse.js` (the path form and the refusals) · `packages/litestone/src/core/policy.js` ·
+`packages/litestone/src/core/schema-maps.js` (`subquerySql`, which correlates on every column of a composite key) ·
+`packages/sierra/src/resource/resource.js` (`buildGate` / `canAtLevel`) ·
+`packages/litestone/test/policy-paths.test.ts` · Invariant 6 · [`FJS-499`](ISSUES_ARCHIVE.md#fjs-499) is the first implementation
 
 ### <a id="fjs-d1032"></a>2026-11-20 · `FJS-D1032` — How does a button list learn the grid — what the caller HOLDS — so `resource.transitions` grades `@@capabilities` (and the post-update policy) — Ask the SERVER for the list: litestone's `transitions()` also grades the grid (it holds the principal's capabilities), Junction exposes it as a call, and `resource.transitions` stays the permissive gate-only affordance for the cases a round trip is wrong. Closes the grid AND the post-update policy half (Rita's `approve`) with one grader, at one request per record.
+
+**Subject:** Transition; also Capability
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (Sierra only: `resource.transitions(row, level, held)`, `held` an array/Set of capability names, and `transitionsAt` refuses a move whose `x-capabilities.moves[name]` is not in it (`refusedBy: 'capability'`). Absent `held` stays permissive. The screen supplies the set, so staff on `sessionFields` works and the per-request `principal` and the bearer do not; the policy half stays ungraded), **B** (A, plus the server says the held set per load: Junction answers `$capabilitiesFor(request principal)` (a built-in method or the session payload) and `createResource` keeps it, so `transitions(row, level)` grades the grid with no third argument for all three callers. New wire surface, one owner (litestone's `$capabilitiesFor`); the policy half stays ungraded).
 
 The paper's recommendation, taken as written: three gaps (grid, policy, held set unknown) share one cause, that the browser regrades what only the Data boundary can know; `transitionsAt`'s own comment already says *a screen that needs the true list asks the SERVER*, and it keeps Invariant 4's one grader. - **Also holds `FJS-2997`** — `resource.can('update')` offers Edit on a row the caller reads and the update policy refuses; litestone's `$checkWrite(accessor, 'update', row)` already grades gate, grid and policy and answers `{ ok, rule }`. Red assertion: under a row policy `owner = $auth.id`, a reader's `can('update', level)` is `true` while the PATCH is 403. Under C the per-row ask answers `can` and `transitions` with one call; under A the row stays open. - **Prior art** (read 2026-11-20) — Oso's Check API has `POST /actions`, which "fetches a list of actions which an actor can perform on a particular resource" ([docs index](https://www.osohq.com/docs/llms.txt)), and GitHub's repository payload carries a per-record `permissions` object (`admin`, `maintain`, `push`, `triage`, `pull`) the server computes for the caller ([REST](https://docs.github.com/en/rest/repos/repos#get-a-repository)) — the server answers per record, which is C. CASL takes the other road: rules are JSON shared by UI and API, sent to the browser with `packRules` ([guide](https://casl.js.org/v6/en/guide/define-rules/)), which is B's shape, and it cannot evaluate a rule whose condition reads data the browser lacks — the post-update policy here.
 
 ### <a id="fjs-d1013"></a>2026-11-20 · `FJS-D1013` — Which claim does Oracle's emitter write into an update policy so the app's system principal can make a `@system` move on an owner-only model — A dedicated claim, `auth().isSystem`, that the app's `SYSTEM` principal states and nothing else carries. Narrowest: exactly the principal that makes the move. Cost: a new noun every app must put on its principal, and a missing claim is the same silent no-row, so it needs the `fli check` half (`FJS-1884`) to be safe.
+
+**Subject:** Claim; also Policy
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (`auth().level >= 7` appended to `update` on a model holding a `by: 'system'` move: SYSADMIN is the one level the framework itself names (`gate.js`), and `FJS-D296` plus orion's `level >= 5` reads are the precedent. Cost: every SYSADMIN, not only the system principal, may then update those rows by plain `update`, past the owner-only rule; and an app whose `getLevel` grades its system principal lower stays silent-broken), **C** (emit nothing and have the emitter refuse (or `checkAnswer` name) a `by: 'system'` move on an owner-only entity until the answer states who else may update it, so the person approves the widening in the answer rather than the emitter inventing it).
 
@@ -2231,35 +2400,62 @@ Against the recommendation (**A**): the owner prefers an own projectId column on
 
 ### <a id="fjs-d1971"></a>2026-11-19 · `FJS-D1971` — Should a workspace role manage Apps and Domains without Servers, or does the admin-minted scoped key (FJS-D1896) stay the only way — B's first half alone: lower App delete and Domain writes to `developer`'s level and leave `developer`'s Server grants in `ROLE_GRANTS` as they are. `developer` then manages Apps, Domains and Servers, as Vercel's and Render's Developer roles manage everything short of the organization. It takes nothing from anyone. A gate change is a deploy question (`data-hazards` migrations-and-release). It does not give a human "Apps and Domains, no Servers"; the scoped key stays the answer for that.
 
+**Subject:** Standing
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **D** was picked over **A** (change nothing: the scoped key (`apps:*` + `domains:*`, refused `/servers` by `domain/api-key/scopes.ts`) is the answer. Scope is enforced at the call, not the Data boundary (Invariant 6), but only keys carry it; a human user in the workspace still cannot hold "Apps and Domains, no Servers". Close `FJS-4024` by this ruling), **B** (lower App delete to `2.4.4.4`, Domain writes to `2.4.4.4`, and take `Server.create`/`update`/`reboot` off `developer` in `ROLE_GRANTS`. `developer` then manages Apps and Domains and no machines, enforced at the Data boundary for users and keys alike. Cost: a schema gate change is a deploy question (`data-hazards` migrations-and-release), and it narrows what `developer` can do today — a workspace that provisions Servers as `developer` loses it), **C** (add a new `WorkspaceRole` between `developer` and `admin` that carries Apps and Domains without Servers. Fits the run exactly, but coins a noun and a rung for one consumer the scoped key already serves).
 
 Against the recommendation (**A**): prior art (Vercel and Render Developer roles) puts Apps and Domains with developer and keeps no rung for apps without infrastructure; D lowers the two gates and takes nothing from anyone, and the scoped key stays the answer for a user refused Servers.
 
+### <a id="fjs-d576"></a>2026-11-16 · `FJS-D576` — A foreign key is a read: a write naming a parent the caller cannot read answers as if the parent were missing, a create is asked once its row exists, and a refused delete names only a child the caller can read.
+
+**Subject:** Policy
+
+**The write half.** A non-system write naming a parent the caller cannot read (gate, read filters, soft delete, read policy) is refused with the same `ForeignKeyError` a missing parent gets: same fields, same message, same place in the order: after validation, at the row's index in a batch, and on an update only once the statement reached a row. It covers every write that sets a key: `create`, `createMany`, `update`, `updateMany`, `upsert`, `upsertMany`, a nested `connect`. Visibility is the parent table's own `exists()` under the caller, so nothing restates the read rule.
+
+**What is not graded.** A key the engine stamped (`@default(auth().id)`, `@createdBy`). On an update, a key that does not MOVE: a form posting a row back with its unchanged hidden parent names nothing new, and a row editable under a parent its editor cannot read stays editable.
+
+**A create may name the parent its own row opens.** A break-the-glass row names the chart its existence lets the clinician read. So a create's hidden parent is asked about after the write, inside the unit: one still hidden is the same refusal, and the row is rolled back. It always defers, unless the measured cost hurts. A parent in another tenant is refused before any trial write.
+
+**`asSystem()` is the blind reference**, and no schema word was added for one. A flow that names a parent its caller cannot see (the first member of a private team, a report on a hidden row) runs that write as system, or the parent's read rule admits the caller. This overturned `FJS-1319`'s *read visibility is the child's own `@@allow`*; its message fix stands, and such a create is never `Outside your workspaceId`. A create under a generated tenancy deny answers a missing, hidden or another tenant's parent as the same `ForeignKeyError` (`FJS-1704`).
+
+**A create rule can be dead because of this**: it admits a caller through one key while the row's other key names a parent that caller cannot read. `litestone advise` names the rule (`create-allow-blind-to-a-read-ruled-parent`) and the way out.
+
+**The delete half.** A delete refused by a `Restrict` child names the first blocking child the caller can read, by id; when every one is hidden it names the model alone (`a Task still refers to it`). The model is schema and the id is data. That the delete is refused at all cannot be hidden under `Restrict`.
+
+**Why.** Otherwise a foreign key is an existence oracle, the gap row-level security has over foreign key checks, and a row can be filed under somebody else's container.
+
+**Tried before:**
+- A per-relation opt-out, a new word. Reconsidered if the same `asSystem()` blind reference recurs across apps.
+- `advise` only. The oracle stays.
+- A passing create rule vouching for its parents. It undoes the hiding.
+- Not grading a parent whose read policy reads this model's back-relation. Every caller the create rule admits keeps the oracle for good: an `expiresAt` in the past still learns the id is real.
+- A word on the relation, `opens: read`, letting a key name a hidden parent. It restates what the policy says. Reopen if a row must name a parent it does NOT open.
+- The app lifting the key with `system: ['patientId']` for a break-the-glass row. App code beside the gate (Invariant 6), and it contradicts `FJS-D1698`.
+
+Picked by the owner in session. The create half and the warning were asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions, and are the paper's recommendation. Tier: Register. ([`FJS-1702`](ISSUES_ARCHIVE.md#fjs-1702), [`FJS-1703`](ISSUES_ARCHIVE.md#fjs-1703), [`FJS-3707`](ISSUES.md#fjs-3707))
+
+*Lives in:* `packages/litestone/src/core/constraint-refusals.js` (`hiddenParents`, `parentRefusal`, `deferrable`, `settleDeferred`) · `packages/litestone/src/core/advise.js` · `packages/litestone/test/hidden-parent.test.ts`
+
+
 ### <a id="fjs-d2240"></a>2026-11-16 · `FJS-D2240` — May a `@@require` or row policy read a `@from` aggregate — Yes: a numeric aggregate (count, sum, min, max, exists) is inlined from the subquery SQL it already has; `first`/`last` stay refused; the count is every child row that exists; `.every` is a separate row.
+
+**Subject:** Policy
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (a count quantifier in predicates, `rel.count(…) >= n`), **C** (no; keep `@system` counters).
 
 The paper's recommendation, taken as written: the rule reads the declared derivation rather than a copy the app keeps.
 
-### <a id="fjs-d2239"></a>2026-11-16 · `FJS-D2239` — How does a rule inside `rel.some(…)` or a `@from` `where:` name the parent row's own column — `this.col` names the row the rule is declared on, compiled to a correlated EXISTS; still one hop (`FJS-499`).
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the model's name, `Repository.authorId`), **C** (no; keep `@system` flags).
-
-The paper's recommendation, taken as written: the familiar spelling, and the same word serves `@from` `where:` in `FJS-4335`.
-
-### <a id="fjs-d2229"></a>2026-11-16 · `FJS-D2229` — A create rule is dead when its foreign key names a parent the caller cannot read (`FJS-D576`): what is done about it — Keep `FJS-D576`; add a gate-report / `fli check` warning naming the dead rule, and document the system-write workaround.
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (a passing create rule vouches for its parents).
-
-The paper's recommendation, taken as written: B undoes `FJS-D576`'s existence-hiding (Invariant 6).
-
 ### <a id="fjs-d2228"></a>2026-11-16 · `FJS-D2228` — How does a policy tell a machine principal from a person, given `FJS-D1198`'s one gate — Expose the kind as `auth().userType` for policies; the ladder is unchanged.
+
+**Subject:** Policy; also Principal
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (add a SERVICE rung), **C** (the scaffolded `getLevel` grades non-user kinds below USER).
 
 The paper's recommendation, taken as written: C breaks Basecamp's bots, B reopens `FJS-D1198`.
 
 ### <a id="fjs-d2222"></a>2026-11-16 · `FJS-D2222` — `@@allow(all, ...)` also grades `postUpdate`, so a separate `@@allow(update, ...)` rolls back: warn, change, or document — A parse-time warning when an `all` rule and a separate `update` rule coexist with no `postUpdate` rule, naming the fix.
+
+**Subject:** Policy
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`all` stops covering `postUpdate`), **C** (document only).
 
@@ -2273,6 +2469,8 @@ The paper's recommendation, taken as written: a non-system refused write already
 
 ### <a id="fjs-d2205"></a>2026-11-16 · `FJS-D2205` — Q6 — Chat — Basic group chat to match Heylo.
 
+**Subject:** Bearer
+
 Asked in [`IDEAS/group-kit.md`](IDEAS/group-kit.md) § Open questions. **B** was picked over **A** (defer; members stay in WhatsApp, GroupMe or Discord).
 
 Against the recommendation (**A**): Against the recommendation (A): the owner wants group chat in the kit, reusing what chat (fjs-prototypes/chat) and serpgrid already built rather than writing a new one. A member chats as a bearerClaim guest under the name they gave, with no account, so the no-account promise holds; organizers moderate by revoking a link, and 3.1's report link covers chat.
@@ -2285,11 +2483,15 @@ The paper's recommendation, taken as written: Clubs that are not 501(c)(3)s are 
 
 ### <a id="fjs-d2196"></a>2026-11-15 · `FJS-D2196` — Where does the classification table live — The build output: `prerenderRoutes` already returns `safety.rows` and the build prints them; add the group and its reason.
 
+**Subject:** Prerender
+
 Asked in [`IDEAS/static-safety.md`](IDEAS/static-safety.md) § Open questions. **A** was picked over **B** (also a column in `routes.snapshot.md`, so a gate change that flips a page shows in a diff).
 
 The paper's recommendation, taken as written: `sierra routes` writes the snapshot with no database, so B needs it to run each `load()` or the build to write the snapshot; a later step if a flipped page is ever missed.
 
 ### <a id="fjs-d2195"></a>2026-11-15 · `FJS-D2195` — What does the build do with an undeclared route the check refuses — Fall back to the browser render and name the reason in the table (`reads Invoice, gate 4`); only an explicit `render: static` fails, as Next.js's `dynamic = 'error'` fails and its default silently goes dynamic.
+
+**Subject:** Prerender
 
 Asked in [`IDEAS/static-safety.md`](IDEAS/static-safety.md) § Open questions. **A** was picked over **B** (fail the build for every refused route, declared or not).
 
@@ -2297,11 +2499,15 @@ The paper's recommendation, taken as written: the declaration is checkable inten
 
 ### <a id="fjs-d2194"></a>2026-11-15 · `FJS-D2194` — What does an undeclared route on a `target: 'static'` surface do — Prerender it unless the check refuses: `render: static` becomes optional and `render: spa` is the opt-out (Astro's default on a static build, `prerender = false` to leave).
 
+**Subject:** Prerender
+
 Asked in [`IDEAS/static-safety.md`](IDEAS/static-safety.md) § Open questions. **A** was picked over **B** (report only: the build prints each route's group, `render: static` stays the only switch), **C** (warn on an undeclared route that classifies as prerenderable).
 
 The paper's recommendation, taken as written: it is the payoff this section names: a hand annotation that can be wrong retires, and the check already proves each page; B retires nothing and C keeps the annotation while saying it is redundant.
 
 ### <a id="fjs-d2170"></a>2026-11-14 · `FJS-D2170` — Q3 — Is an Invitation its own model, or a Grant with an email and a role — Its own model with `pending → accepted | expired | revoked` declared as `@@transitions`, lifted from basecamp's `Invitation`.
+
+**Subject:** User
 
 Asked in [`IDEAS/teams-rig.md`](IDEAS/teams-rig.md) § Open questions. **A** was picked over **B** (a Grant (`references/Grant.lite`) with an `email` and a `role`, so invitations and the share-links rig share one shape), **C** (read `Grant.lite` against basecamp's and sstime's invitations before choosing).
 
@@ -2309,11 +2515,15 @@ a Grant is a bearer credential a stranger holds, an Invitation is a lifecycle th
 
 ### <a id="fjs-d2169"></a>2026-11-14 · `FJS-D2169` — Q2 — Where do the role names come from — The host declares the enum: the rig's `Member.role` names `MemberRole`, which the app declares in `db/schema.lite`, and the app passes a role → level map to the rig's standing function.
 
+**Subject:** Standing
+
 Asked in [`IDEAS/teams-rig.md`](IDEAS/teams-rig.md) § Open questions. **A** was picked over **B** (the rig ships a fixed enum (`owner admin member guest`)), **C** (`role String`, with no enum).
 
 The paper's recommendation, taken as written: the probe shows it parses, it keeps the role vocabulary the product's (as `Organization.lite` argues), and the boundary still validates the value. B is wrong for every app with a `manager` or a `developer`; C loses the check.
 
 ### <a id="fjs-d2166"></a>2026-11-14 · `FJS-D2166` — The fragment question has a second seam, and one ruling should cover both — The rig exports a fragment, a plain function the app composes in its own `getLevel` or resolver, the way an app's `getLevel` already wraps `sessionGateLevel` and `withCache(inner)` wraps a resolver.
+
+**Subject:** Standing
 
 Asked in [`IDEAS/rigs.md`](IDEAS/rigs.md) § Open questions. **B** was picked over **A** (the rig owns the seam outright: it installs the one `GatePlugin` or the one `CredentialResolver`, and an app with a second source must fork it), **C** (a framework registry: rigs register fragments and the framework composes them in a declared order).
 
@@ -2321,11 +2531,15 @@ The paper's recommendation, taken as written: it is the shape both seams already
 
 ### <a id="fjs-d1288"></a>2026-11-14 · `FJS-D1288` — What word keeps a readable column's value out of the audit trail when the value is not a person: a new attribute, an argument on an existing one, or no spelling — A new field attribute that is only a trail mark, the shape `@personal` already is: `url String @redacted` logs `[redacted]` in field entries and in `before`/`after`, changes nothing about who reads it (`@omit` and the gate stay that question), and lands as one more flag in `buildFieldPolicyMap` (`src/core/schema-maps.js`), the owner `export.js`, `testing.js` and `query.js` already read. The data map reports it as kept from the trail. It collides with nothing: `@personal` + `@redacted` logs `[redacted]`, as protected + personal already does.
 
+**Subject:** Trail; also Protected field
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (an argument on the trail's own field attribute: `url String @trail(audit, value: false)` (alongside `reads:`/`writes:`), so the trail's whole grammar stays in the one word and nothing is coined; the entry still names the field and the mark is `[redacted]`. Cost: `@trail` is today synthesized for protected fields and parsed only to name a database, so the argument is a second meaning for a word `@@trail(audit)` also carries at the model grain, and a model with `@@trail` and no field `@trail` has no place to write it), **C** (no spelling: `data-hazards` § audit trail names the split as THE spelling (the key goes in `secret String @encrypted`, the URL stays clean, as the statuspage draft already does), and `FJS-1485`'s second instance is closed as an app-modeling rule. Nothing coined; a URL with an inline key still reaches the trail the first time an app forgets, and nothing reports it).
 
 The paper's recommendation, taken as written: `@personal` is the sibling that decided this shape (a flag in the field-policy owner, a mark in the trail, no effect on who reads), and the word has to be a plain description of what the trail does because `@sensitive` is refused by name (`IDEAS/data-classification.md`, graded levels carry no behavior); C leaves the leak silent, which is the question-9 failure. django-auditlog's `mask_fields` is the same split. Confidence 3: if the owner would rather not add an attribute whose only effect is `[redacted]`, B is the same behavior inside an existing word. - **Prior art** (read 2026-11-01) — django-auditlog keeps a field tracked but hides its value with `mask_fields`, and `exclude_fields` drops it from the log, with neither changing who can read the model ([docs](https://django-auditlog.readthedocs.io/en/latest/usage.html)). Rails `filter_attributes` hides listed columns in `inspect` output while the attribute stays readable ([API docs](https://api.rubyonrails.org/classes/ActiveRecord/Core/ClassMethods.html)). Both are per-field marks independent of read access, which is A's shape. Auditlog declares them in the audit config rather than as a column word *(inference)*, which is nearer B.
 
 ### <a id="fjs-d1296"></a>2026-11-14 · `FJS-D1296` — Under `strategy row`, how does a model say a row is the tenant's AND a non-member's (an Order the shop and the buyer both read): a `@@tenant` option, an exemption on the generated deny, or no spelling — A third `@@tenant` mode, `@@tenant(admit: buyerId == auth().id)`: the stamp and the create refusal stay, and the read/update/delete deny becomes `<tenant test> && !(<expr>)`, i.e. the shop's rows PLUS the rows the expression admits. One expression per model, written where the row is, and the deny is still generated (Invariant 6, enforced at the Data boundary). Coins one word, `admit`, on an attribute that already has `none`/`column`/`via`.
+
+**Subject:** Tenant
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the tenant column's own exemption: `shopId String @default(auth().shopId) @tenantOrElse(buyerId == auth().id)`. Same generated deny, but the exception rides the column, so it cannot be written on a model that has no tenant column. A new field attribute for what is a model-level fact; no shorter than A), **C** (no spelling: the closed-world answer is `@@tenant(none)` and a hand-written policy (what etsy does today), or a second app holding the buyer side (`FJS-D1188`). Nothing coined; the cost is the row's complaint, the stamp and the deny forfeited on Order, OrderLine and Refund. Could be made less silent by having `fli check` report a `@@tenant(none)` model that carries the tenant column and a policy reading it).
 
@@ -2339,6 +2553,8 @@ The paper's recommendation, taken as written: it extends the word that already m
 
 ### <a id="fjs-d1025"></a>2026-11-14 · `FJS-D1025` — `FJS-D1006` ruled a role-limited move as `by <role>` beside `by: 'system'`, but Litestone's `@@transitions` carries only `@gate`, `@system` and `@seals` per move, and an update policy is a WHERE over the PRE-state row that cannot tell a move from a plain write. What `.lite` does the emitter write for `finalize: open -> final by finance` — Litestone grows a per-move row predicate in the policy grammar, `finalize: open -> final @allow(org.members.some(userId == auth().id && role == 'finance'))`, graded on the pre-state row beside the move's `@gate`; Oracle emits it from `by`. Exact, and a move refused names itself (`TransitionGateError`). Cost: a fourth per-move attribute and a parser, client and `x-transitions` change in litestone, for one consumer.
 
+**Subject:** Transition; also Policy
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (No litestone change: `by: <role>` narrows the entity's update policy on the move's FROM-states (`status != 'open' || <role term>`). Cost: it also bars the other roles from plain edits of a row in that state, so 'any member edits a draft, only a manager submits' has no spelling, and the refusal is a silent empty update), **C** (`by: <role>` is refused with a finding that sends the move to the app (`open` item, a hand-written `@gate`), and only the plain-write `roles` ships. Today's behavior for moves; Charter's People step collects roles for writes but not for moves).
 
 The paper's recommendation, taken as written: a move's role is a question about a row and a caller, which is what a policy already answers, and B can only get there by over-restricting. The attribute is the same shape as `@gate` on the move, and the client already renders `transitions(row)` from the gate's verdict, so a UI would hide the button a role cannot press with no new path.
@@ -2347,17 +2563,23 @@ Amended 2026-11-20, on building it (owner): **`x-transitions` does not change.**
 
 ### <a id="fjs-d1745"></a>2026-11-14 · `FJS-D1745` — Does an audit-trail entry with no tenant on the call take the tenant of the row it describes, or stay null — Fall back to the described row's own tenant column (`after ?? before` image, the model's `@@tenant` field) when the call carries none, in `audit-log.js` beside the `from?.tenant` line. Names the tenant the data belongs to, which is what a tenant's reader asks; a model with `@@tenant(none)` and a write with no row stay null. Changes the column's meaning from "the caller's tenant" (FJS-D774) to "the data's tenant when the caller has none".
 
+**Subject:** Trail; also Tenant
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Leave null and keep the documented limit (`trail.md` § reader). Costs a review queue silently omitting system and seed rows, which the guide already tells the host to read as `asSystem()`), **C** (Stamp the data's tenant always, even when the call carries a different one, so a support write across tenants files under the tenant it touched. Wider than the row asks and loses the caller's tenant).
 
 The paper's recommendation, taken as written: it closes the 442 rows without changing any entry that already has a tenant, and the model already knows its tenant field. - **Under A, settle before building** — a support write across tenants keeps the caller's tenant, so the data's own tenant reader still misses it (reopen path: C, or an `actorTenant` column); and probe that an Invariant-7-redacted image still yields the tenant scalar. A also makes `tenant` read "the caller's tenant, else the data's", so `trail.md` § reader loses its limit bullet in the same change.
 
 ### <a id="fjs-d1740"></a>2026-11-14 · `FJS-D1740` — Should a `$audit()` event inside a transaction be held to commit like a `@@trail` write line, or file at call time — Keep call-time filing, ruled as intended: an event is true whether or not the transaction around it survives. Close FJS-3786 as not-a-defect and make the hazard skill and README say why `$audit` differs from a write line. Smallest; D435 stays whole.
 
+**Subject:** Trail
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Hold it to commit via `tx.queueLog`, as a write's line is. One rule for everything in the trail; but an event recorded inside a transaction that then aborts is lost (a failed login inside a refused transaction leaves no trace), the call returns the built values rather than the written row, and a commit-time write failure can no longer throw to the caller (breaks D435)), **C** (Call-time by default, `$audit(entry, { heldToCommit: true })` for an event that describes a write in the same transaction. Answers both uses, but adds an option (and a noun) to a call that has had none).
 
 The paper's recommendation, taken as written: the trail's two writers differ on purpose (write line = consequence of a write, event = the point), and holding events would lose the failed-attempt rows the call exists for; revisit C if a caller shows an event that must follow its transaction.
 
 ### <a id="fjs-d1707"></a>2026-11-14 · `FJS-D1707` — What does a REFUSED access leave in an audit trail, and may the entry name the id it tried — `denied` carries the id the caller NAMED (`findUnique`/`update` `where` on the id field), as supplied by the caller, never read from storage. The caller already holds that id, so it discloses nothing new; it answers the privacy officer. Lists and `where` filters log no ids. Risk: an unbounded caller-chosen string lands in the trail, so it is length-capped and logged as an id only when it parses as the id field's type.
+
+**Subject:** Trail
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (one new operation, `denied`, for reads AND writes: an entry per refused call, `records: []`, with the attempted verb and the `where` KEYS (never values) in a `note`. No id ever, so the entry leaks nothing about the row and nothing needs redacting. Cost: a privacy officer sees "someone tried a chart" but not which), **C** (as B, plus system callers: a `@@require`/state-guard refusal under `asSystem()` that today answers `null` / `{count: 0}` also writes a `denied` row (actor = system), because a job that tried to delete a signed note is evidence too. A and B leave system silent), **D** (leave reads unlogged and log only refused WRITES (a refusal there is a thrown error, so the call site is unambiguous). Cost: the 404-vs-empty read, the case a privacy officer most needs, stays dark).
 
@@ -2383,11 +2605,15 @@ The paper's recommendation, taken as written: reading and trusting change nothin
 
 ### <a id="fjs-d2151"></a>2026-11-14 · `FJS-D2151` — Q10 — Where the force comes from — No domain is named yet. 10.1 stays open until 5.3 (Kobami asks ELA) and Phase 6's drive are done, and the hearing then picks from what that pair actually hit under 5.2.
 
+**Subject:** Peer
+
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) § Open questions. **A** was picked over **B** (name a regulated domain now (health records, where FHIR and Carequality already force an exchange), and steer Phases 6–9 toward its rules for audit and consent), **C** (the domain is the one the project already serves: field-service trades between owners like Kobami and ELA, where money forces the exchange (who earned a lead) and no regulator does. Liability is a contract between two owners, with no certification).
 
 The paper's recommendation, taken as written: 5.3 and every box in Phase 6 are still open, so neither domain has evidence behind it, and B binds the spine to a regulator's rules before a single cross-owner read has run (`FJS-D2066` builds 5–10 in order). C is the likely answer once 5.3 runs, but it fails the paper's own test of a body willing to run a side.
 
 ### <a id="fjs-d2128"></a>2026-11-13 · `FJS-D2128` — A preview's sign-in runs in a popup, and its key is shared by every tab of the preview — Amends `FJS-D1357`'s sign-in round trip and its key storage, not its exchange. Launch Editor opens basecamp's `/sites/<id>/edit/` in a small popup. The popup comes back on the preview's origin, posts the code to the tab that opened it and closes, and that tab redeems it with the verifier it holds. A blocked popup falls back to the whole tab going, as before. The key moves from `sessionStorage` to `localStorage`, so every tab of that preview shares one sign-in until the key lapses (8 hours), and Sign out in one tab signs out all of them. The handoff page renders with `reset: true`, so it shows no basecamp shell.
+
+**Subject:** Session
 
 Owner's call, 2026-11-13, after the redirect read as jarring: the page leaving and coming back, and a sign-in per new tab. Prior art for the popup is the browser-app login pattern (Decap CMS and TinaCMS sign in through a popup; Firebase Auth and Auth0 offer popup with a redirect fallback). The cost of `localStorage`, taken knowingly: on a shared computer, the next person to open the preview link can edit until the key lapses. The exchange is unchanged: the code still works once and only from the preview's origin, and the key still reaches only `drafts` and is graded against the `AppEditor` grant on every call. Basecamp sets no `Cross-Origin-Opener-Policy`; one that isolates its pages would cut the popup off from its opener and send every sign-in down the redirect path.
 
@@ -2395,29 +2621,38 @@ Owner's call, 2026-11-13, after the redirect read as jarring: the page leaving a
 
 ### <a id="fjs-d1313"></a>2026-11-13 · `FJS-D1313` — How does auth finish an OAuth flow that connects a TENANT's third-party account — tokens to the app's own row, not a Credential and a session — One more flow kind on the existing engine: `oauthBegin` takes `grant: { model, id }` (and `OauthFlow` gains a guarded `grant` and the initiator's id, set only by a service that has graded the caller), and the callback route, seeing a grant on the flow, calls the provider's `onGrant({ tokens, identity, grant, initiator })` that the app declares in `oauthProviders` instead of `oauthResolve`. A provider declares `purpose: 'grant'` and is then absent from `oauthProviderNames()` for sign-in, so `google-business` cannot become a login. Auth owns the redirect, state, PKCE and exchange; the app owns where the tokens land, so auth never learns the app's `Integration` model.
 
+**Subject:** Connection
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`connections.connect(provider, { into })` completes `FJS-D960` and widens it: the Credential row stays the one place tokens land, with `ownerType`/`ownerId` (user, or the app's row), and conduit's resolver reads `Credential` for any owner. Nothing app-specific to wire, but a rotating refresh token then lives in auth's table rather than the app's `@secret` field, and an app whose row already holds the tokens (Jobber's `Integration`) copies them across), **C** (no auth change: the app composes `oauthBegin`/`oauthCallback` itself in its own routes, as serpgrid did, and auth documents it. Costs each app the pending-row-by-state-digest workaround `FJS-2246` records, and nothing marks the provider as grant-only).
 
 The paper's recommendation, taken as written: `oauthBegin`/`oauthCallback` are already the right engine and serpgrid spent them as-is, so what is missing is only the flow's purpose and who it was started for, both facts the flow row can carry; `onGrant` keeps the write at the app's model, where its gate and `@secret` already are, and `purpose` answers the sign-in-provider leak without a second provider table. B moves the tokens out of the row `FJS-D848`'s resolver is already written against, and C is the status quo the row exists to end. Confidence 2: Supabase leaves provider tokens to the app, but Better Auth ties them to a signed-in user's linked account, so precedent splits. - **Prior art** (read 2026-11-01) — Supabase Auth says "Provider tokens are intentionally not stored in your project's database" and leaves persisting and refreshing them to the app ([docs](https://supabase.com/docs/guides/auth/social-login)). Better Auth's `linkSocial` connects an extra provider, with more scopes by repeating the call, to an already signed-in user's account, and its token calls need that account ([docs](https://www.better-auth.com/docs/concepts/oauth)). Supabase matches A, Better Auth matches B. Neither has a grant-only flow.
 
 ### <a id="fjs-d2111"></a>2026-11-13 · `FJS-D2111` — Q14 — Where a Basecamp keeps what it dials with — A `Peer` model (`name`, `url`, `keyId`) per workspace, and the private key derived from `ENCRYPTION_KEY` per workspace as `hubSigningKeys` is (`FJS-D1604`), never stored.
 
+**Subject:** Peer
+
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) § Open questions. **D** was picked over **A** (a `Peer` model in Basecamp: `name`, `url`, `keyId`, per workspace; the private key one `Secret` row the workspace holds (`kind: peer`), the public half shown on the API keys screen for the other owner to paste), **B** (a conduit target per peer, held in `ConduitTarget` as every other provider is, with the private key in the conduit's credential store; the screen is the conduits screen), **C** (the Workbench shape: config, outside the database).
 
 The paper's recommendation, taken as written: A's model without A's Secret: no new `SecretKind`, no row an admin can delete that breaks every peer at once, and a restore under the same key keeps every enrollment. What it gives up is rotating one workspace's key alone, which a version counter on `Workspace` adds when a rotation is first needed. A scratch probe (2026-11-12) proved it against real conduit and toolbelt: stable per workspace, distinct across two, two peers dialed from one process, a crossed key refused 401. The outbound row is named `Peer` (`FJS-D1188`); the inbound side stays an `ApiKey` held for a peer. - **Earlier recommendation, A narrowed** — `Peer` (`name`, `url`, `keyId`, `secretId`) is a per-workspace model beside `ApiKey`. The private key is one `Secret` with a new `SecretKind` value `peer` and a `privateKey` data field; the public half is derived from it and shown on the API keys screen, never stored. The Secret is resolved as every other credential is, `createSecretResolver(db)` handed to `createPeer({ privateKey })`. B was checked (`decision-rules`, 2026-11-11) and fails: the conduit registry is hub-wide, gated `SYSADMIN`, has no `workspaceId`, and already resolves its credentials from `Secret`, so B saves nothing and puts tenant data in a shared registry. C is the reopen path, at the cost of dialing from a screen. Two things the draft must settle: `createPeer` pins one target id, so two peers in one process hold only because each call builds its own conduit (pin it with a test); and whether the outbound row is named `Peer` while the inbound side is an `ApiKey` with `userType: 'peer'` (`FJS-D1188`). Not yet drafted as code.
 
-### <a id="fjs-d2070"></a>2026-11-11 · `FJS-D2070` — Q13 — How a peer below admin reads a fact — Lower the model's read gate. Access stays in the schema, and every `viewer` in the workspace can then read `report` and `error`.
+### <a id="fjs-d2070"></a>2026-11-11 · `FJS-D2070` — A peer is enrolled at a role from the list a bot takes, and reads what the gate admits at that role, the whole row included; a fact it needs below admin is reached by lowering the model's read gate.
 
-Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) § Open questions. **A** was picked over **B** (a narrow method checks the peer and reads as system. Answers only the fact, and puts the access rule in a service, against Invariant 6), **C** (a schema-declared model or column holding only the last verified time, readable at `viewer`, written when a drill finishes. Keeps the rule in the schema and answers only the fact, at the cost of a stored copy).
+**Subject:** Peer; also Gate, Standing
 
-Against the recommendation (**C**): The owner chose the simpler cut over the recommended copy: a drill's report and error are a workspace fact a viewer may read, and a stored copy of finishedAt is a second origin for one date. The gate stays in the schema.
+**Enrollment takes a role**, never `owner`, and the key's scopes narrow it further. Workbench's preview peer stays `admin`, because a preview creates an Environment and that is admin's to create. No new noun is needed.
 
-### <a id="fjs-d2069"></a>2026-11-11 · `FJS-D2069` — Q12 — What a peer from another owner is — Enrollment takes a role from the list a bot takes, and an owner answers a peer through a narrow read declared at that level, returning only the fact. Workbench's preview peer stays `admin`.
+**Access stays in the schema.** `AppDrill` reads at a viewer's level, so a peer enrolled at `viewer` with the scope can ask when a copy was last proven. Every `viewer` in the workspace can then read the drill's `report` and `error` as well, which the owner accepted: they are a workspace fact.
 
-Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) § Open questions. **B** was picked over **A** (every peer stays `admin`, and the key's scopes alone narrow it).
+**Tried before:**
+- Every peer stays `admin` and only the key's scopes narrow it. It leaves another owner's key at the top grade below owner.
+- The owner answers through a narrow read returning only the fact, a method that checks the peer and reads as system. It puts the access rule in a service, against Invariant 6.
+- A model or column holding only the last verified time, readable at `viewer` (the recommendation). A stored copy of `finishedAt` is a second origin for one date.
 
-The paper's recommendation, taken as written: it also ends the whole-row answer (5.2 item 4), and it needs no new noun. A leaves another owner's key at the top grade below owner.
+Against the recommendation (**C**), asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) § Open questions. The role half was the paper's own.
 
 ### <a id="fjs-d2038"></a>2026-11-08 · `FJS-D2038` — Q3 — Which methods an agent loses — `servers.destroy`, `apps.remove`, `volumes.remove`, `volumes.prune`, `servers.discardArchive`, `servers.retireApp`, `maintenanceRuns.run` and `recipes.run`.
+
+**Subject:** Principal
 
 Asked in [`IDEAS/basecamp-safety.md`](IDEAS/basecamp-safety.md) § Open questions. **A** was picked over **B** (only the first four), **C** (keep them, and have an owner approve each call).
 
@@ -2425,11 +2660,15 @@ The paper's recommendation, taken as written: sessions drive Basecamp over `/mcp
 
 ### <a id="fjs-d2037"></a>2026-11-08 · `FJS-D2037` — Q14 — How does the use stage get its owner, now that a seeded owner skips the app's sign-up — The use stage signs the owner up through `POST /api/auth/register` on both paths and the deploy stage only mints the owner; on a 202 it seeds instead (`auth:dev-admin` on the local copy, Q9's `apps.seedOwner` on a deployed App) and the login detail says so.
 
+**Subject:** User
+
 Asked in [`IDEAS/charter-to-live.md`](IDEAS/charter-to-live.md) § Open questions. **A** was picked over **B** (sign up on both paths and fail the login on a 202), **C** (sign up on the local path only; a deployed App keeps Q9's seed).
 
 The paper's recommendation, taken as written: sign-up is what a person does, so an app that makes the Organization at sign-up passes and one that does not fails at the move rather than being masked; the 202 fallback keeps Q6's reason (most apps answer 202) from failing every run. A signed-up owner has the app's default role, not admin, so a move only an admin can make now fails.
 
 ### <a id="fjs-d2005"></a>2026-11-07 · `FJS-D2005` — Q11 — Where does the login upsert Q9's method runs live, when an App's image carries no cli — The upsert moves into `@frontierjs/auth` with a runnable entry; `auth:dev-admin` calls it and Q9's method runs it from the App's own `node_modules`; Q10's guard moves with it.
+
+**Subject:** User
 
 Asked in [`IDEAS/charter-to-live.md`](IDEAS/charter-to-live.md) § Open questions. **A** was picked over **B** (`@frontierjs/cli` becomes a production dependency of a generated App), **C** (Charter's Apps build from Basecamp's template, which clones the framework's `dev`), **D** (Q9's method sends the upsert inline with `bun -e`).
 
@@ -2437,11 +2676,15 @@ The paper's recommendation, taken as written: auth owns credentials and every Ap
 
 ### <a id="fjs-d2004"></a>2026-11-07 · `FJS-D2004` — Q10 — How does a production App take Q9's first owner, when `auth:dev-admin` refuses under `NODE_ENV=production` — In production `auth:dev-admin` still refuses the default `dev@knight.works` / `test1234` and accepts an explicit `--email` and `--password`.
 
+**Subject:** User
+
 Asked in [`IDEAS/charter-to-live.md`](IDEAS/charter-to-live.md) § Open questions. **A** was picked over **B** (a new command seeds a first owner only while the App has no users; `dev-admin` stays development-only), **C** (Q9's method runs it with `docker exec -e NODE_ENV=development`).
 
 The paper's recommendation, taken as written: Q6's ruling already draws the line at the default credentials on a public hostname, not at production; B is a second first-owner path and a new noun; C steps around the guard instead of answering it.
 
 ### <a id="fjs-d2002"></a>2026-11-07 · `FJS-D2002` — Q9 — How does the deploy stage reach a deployed App to run Q6's `auth:dev-admin` — A Basecamp method on the run key's scope runs the App's own `auth:dev-admin` through Outpost; the password travels in the call and is kept only in the run record.
+
+**Subject:** User
 
 Asked in [`IDEAS/charter-to-live.md`](IDEAS/charter-to-live.md) § Open questions. **A** was picked over **B** (Charter ssh's to the box and runs the command in the container, as `deploy:repl` does; every run then holds root ssh), **C** (an App seeds its first owner at boot from Variables the run key already writes, when no user exists; every App ships that path and the password sits in the box env), **D** (reopen Q6's B: register through `POST /api/auth/register`).
 
@@ -2449,11 +2692,15 @@ The paper's recommendation, taken as written: Basecamp is the owner of what it d
 
 ### <a id="fjs-d2003"></a>2026-11-07 · `FJS-D2003` — A scope's variables go out and come in as a .env file — `variables.export` blanks a secret under `# secret`, `exportSecrets` is an administrator's and reveals each, and `import` previews then merges.
 
+**Subject:** Protected field
+
 Asked through the question tool, three calls, each the recommendation. **Secrets out:** `KEY=` under a `# secret` line, and an administrator may ask for the values, each one a `reveal` filed in the trail (picked over always blank, and over an administrator always getting values). Vercel's `env pull` blanks a sensitive variable; Heroku and Railway export every value. **A key already set:** the preview names each key new, changed or unchanged, and the apply writes the new and changed ones and removes nothing (picked over an optional sync that removes the rest, and over add-only). Render's *Add from .env* and Netlify's `env:import` merge. **Which keys come in secret:** the export's marker, or a name with a `KEY`, `SECRET`, `TOKEN` or `PASSWORD` segment, pre-ticked, every new row a toggle; a key already set keeps what it is, because `isSecret` is `@immutable` (picked over marker-only, and over every key secret).
 
 Two consequences of building it on the existing methods rather than beside them: a secret given no value (the export's blank) keeps what is set, so an export imports back without blanking a secret; and each row goes through `create` or `patch`, so the import is guarded, filed and announced per row and is not one transaction. Every line is checked before the first write, and a second run finds the rows written. Owner: `packages/basecamp/api/src/domain/release/dotenv.ts`, `variables.service.ts`, `services.test.ts` § variables, `web/test/verify.mjs` § the .env round trip.
 
 ### <a id="fjs-d1987"></a>2026-11-06 · `FJS-D1987` — Q1 — Who may follow a machine unit's journal (Phase 3) — Whoever may read the Server row: the `logs` source's rule, `$readAs` under the caller's claim.
+
+**Subject:** Gate
 
 Asked in [`IDEAS/machine-visibility.md`](IDEAS/machine-visibility.md) § Open questions. **A** was picked over **B** (admin and above only, a check in the source).
 
@@ -2461,17 +2708,23 @@ The paper's recommendation, taken as written: the `logs` source already decided 
 
 ### <a id="fjs-d1984"></a>2026-11-06 · `FJS-D1984` — Q4 — Who may run the full export — The account owner only.
 
+**Subject:** Gate
+
 Asked in [`IDEAS/read-only-copy.md`](IDEAS/read-only-copy.md) § Open questions. **A** was picked over **B** (anyone at ADMINISTRATOR).
 
 The paper's recommendation, taken as written: export is the one action a gate does not bound, so it goes to the one person responsible for the data. Declared as a gate in the schema (4.3).
 
 ### <a id="fjs-d1978"></a>2026-11-06 · `FJS-D1978` — Q11 — Whether the reader falls back to `session` — `setAuthCookie(name, { secure })` states the fact once, and the reader reads only the name the writer writes.
 
+**Subject:** Session
+
 Asked in [`IDEAS/ingress-name.md`](IDEAS/ingress-name.md) § Open questions. **B** was picked over **A** (Read `__Host-session`, then `session`. A planted cookie cannot replace a session, and signs in a person who holds none).
 
 The paper's recommendation, taken as written: the case A leaves open is the person who just signed out, and auth already decides `secure` in one place it can hand over.
 
 ### <a id="fjs-d1976"></a>2026-11-06 · `FJS-D1976` — Q8 — How does the clean stage (1.5) see and remove what Basecamp's App, Domain and project lists miss — Basecamp's deletes leave no record (`FJS-4055`, `FJS-4056` fixed) and a deleted App's Volume can be removed (`FJS-4057`), and the run key gains `edge:read` (the zone's `orphans`) and `volumes:*` (a deleted App's data); the diff is the three lists, orphan records and Volumes; images and Outpost's directories are checked by hand once, not per run, and nothing watches them between. `edge:read` reads the whole ingress zone, not only the run's records; `volumes:write` removes a directory under `/var/lib/outpost/apps/` through Outpost. The deploy stage's `/servers` preflight still has to be refused after the widening.
+
+**Subject:** Credential
 
 Asked in [`IDEAS/charter-to-live.md`](IDEAS/charter-to-live.md) § Open questions. **A** was picked over **B** (the clean stage also takes 0.6's full listing with the admin entry and ssh, read-only; every delete stays the run key's, but a run then holds the admin key and root ssh, which is what D1896 keeps off it), **C** (the diff stays the three lists; what lies outside them is filed and listed by hand from time to time).
 
@@ -2497,6 +2750,8 @@ The paper's recommendation, taken as written: `acme-client` 5.4.0 runs under Bun
 
 ### <a id="fjs-d1963"></a>2026-11-05 · `FJS-D1963` — Q17 — Does a refresh extend an authorized app's expiry — Fixed: 30 days from approval however often it refreshes, and the person approves the connector again (the connector re-runs the flow on `invalid_grant`). A forgotten or leaked token ends by itself.
 
+**Subject:** Authorized app
+
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (sliding: each refresh pushes `expiresAt` forward by `refreshTokenTtl`, so an app in use never ends until a revoke, a credential change or the sweep), **C** (sliding under an absolute ceiling (Auth0's shape): a second TTL and a column or constant).
 
 The paper's recommendation, taken as written: one origin for the expiry (`@@expires` sweeps it), and the failure mode is a visible re-consent, not a connector that never ends. C is the reopen path if monthly re-approval proves to grate.
@@ -2508,6 +2763,8 @@ Asked in [`IDEAS/ingress-name.md`](IDEAS/ingress-name.md) § Open questions. **B
 The paper's recommendation, taken as written: the vendor stays the one origin of the name and a wrong one cannot be typed, as `Secret.verifiedAt` stores a probe's answer. A's name is checked against nothing, and a wrong one is an A record and a certificate request for a host the workspace does not own. A Cloudflare zone id never changes name, so the copy cannot go stale.
 
 ### <a id="fjs-d1957"></a>2026-11-05 · `FJS-D1957` — Q6 — `__Host-` on the session cookie — Junction names the cookie `__Host-session` whenever it is `Secure`.
+
+**Subject:** Session
 
 Asked in [`IDEAS/ingress-name.md`](IDEAS/ingress-name.md) § Open questions. **A** was picked over **B** (Leave it host-only and unprefixed).
 
@@ -2545,11 +2802,15 @@ Against the recommendation (**A**): a fresh App should answer the moment it is r
 
 ### <a id="fjs-d1951"></a>2026-11-05 · `FJS-D1951` — Does the run key's scope set (FJS-D1896) widen to what basecamp:deploy's set-up reads and writes — domainRoutes and variables — Add `domainRoutes:*` and `variables:*` to D1896's set; `servers:write`, the hub and `apiKeys` stay refused.
 
+**Subject:** Credential
+
 Asked in [`IDEAS/charter-to-live.md`](IDEAS/charter-to-live.md) § Open questions. **A** was picked over **B** (Charter makes the App whole with the admin key before a run, so the run key only releases; a second, stronger credential in every run).
 
 The paper's recommendation, taken as written: the run workspace holds only Charter's own Apps (`FJS-D1899`), and the boundary D1896 draws is machines and keys, not per-App config.
 
 ### <a id="fjs-d1950"></a>2026-11-05 · `FJS-D1950` — Q16 — What is the noun for what a person makes when they approve a client — The provider link keeps `connections`, and the approved client is an **authorized app**: the `Session` row with a `clientId` (Q4 stands), `AuthSessionInfo.client`, audit `app.authorized` / `app.refreshed` / `app.reuse-refused` / `app.revoked`, and this paper's "connection" read as "authorized app" from here on.
+
+**Subject:** Authorized app
 
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **B** was picked over **A** (the approved client keeps "connection", and the provider link is renamed `links` (`GET /links`, `listLinks`, `removeLink`) with every caller moved, Basecamp's hub included), **C** (both keep "connection", told apart by context).
 
@@ -2557,11 +2818,15 @@ The paper's recommendation, taken as written: both words then have the precedent
 
 ### <a id="fjs-d1949"></a>2026-11-05 · `FJS-D1949` — Q15 — Where does an authorization code keep its client, redirect and resource — A `Credential` row, `type: 'authCode'`, with two new nullable columns `clientId` and `redirectUri`; `label` keeps the audience, here the `resource`. The HMAC input carries the type, so a handoff and a code cannot be spent as each other.
 
+**Subject:** Authorized app; also Credential
+
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (the three packed into `label` as JSON), **C** (a new `AuthorizationCode` model with `@@expires`).
 
 The paper's recommendation, taken as written: the plan already rules out a new table, and B is a parse with no owner. `Session` gains `clientId` for Q4 in the same shape, so one column name serves both. C is the reopen path if a third column group arrives.
 
 ### <a id="fjs-d1948"></a>2026-11-05 · `FJS-D1948` — Q14 — How does `/authorize` learn who is proven without a session — Two named verbs on the auth object, `authenticate(email, password)` and `completeAuthenticate(challenge, code)`, each returning `{ userId }` or `{ challenge, expiresAt }`, sharing the throttle, the bcrypt cost, the audit and the TOTP step with `login` through a private ending parameter (session vs proof) on `firstFactorProven` and `completeLogin`. An account owing enrollment is refused with a pointer to the web surface.
+
+**Subject:** Session; also Credential
 
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (a `proveIdentity` option on `firstFactorProven` itself), **C** (call `login`, then delete the minted session).
 
@@ -2569,23 +2834,30 @@ The paper's recommendation, taken as written: Django splits `authenticate()` fro
 
 ### <a id="fjs-d1947"></a>2026-11-05 · `FJS-D1947` — Q13 — Where does the bounded fetch of a client metadata document live — One helper in junction beside `public-url.ts`, `fetchPublicJson(url, { maxBytes, timeoutMs, maxHops })` over `gradePublicUrl` and `pinTo`; `auth` calls it, and moving conduit's transport onto it is filed as a follow-up.
 
+**Subject:** Authorized app
+
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (`auth` depends on `conduit` and calls its transport), **C** (the caps live in `auth` beside the CIMD cache).
 
 The paper's recommendation, taken as written: the guard and the bounded fetch are one noun with one owner (Invariant 4), and B reverses nothing but adds a package of transports to every App with accounts. C is the second copy of conduit's caps that diverges. The cache stays in `auth`: it is the client registry, not a transport concern.
 
-### <a id="fjs-d1946"></a>2026-11-05 · `FJS-D1946` — Q12 — How is an App told its root `.well-known` is unreachable behind a front door `edge.js` did not write — A post-deploy probe in `_steps-docker/07b-edge.md`, which already warns rather than aborts: fetch `<public origin>/.well-known/oauth-authorization-server` and warn on a 404 or a non-JSON body, only when the snapshot shows `auth()`'s routes. Catches a hand-written Caddyfile and edge.js's own Caddy alike; does not see a Vite dev proxy.
+### <a id="fjs-d1946"></a>2026-11-05 · `FJS-D1946` — The OAuth issuer is the origin alone, `publicUrl`, so its discovery document sits at the root: `edge.js` proxies it to the API, and a post-deploy probe warns when some other front door does not.
 
-Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (a startup warning in the App when a request's `Host` differs from `publicUrl`'s. A heuristic that fires per process and per hop), **C** (A, plus the scaffold's Vite proxy block forwards `/.well-known/oauth-` so a dev connector pointed at the page's origin discovers too).
+**Subject:** Authorized app
 
-The paper's recommendation, taken as written: one place, after the deploy that could have broken it, and the App's boot stays untouched. In dev the API port is the origin the document names, so C only matters for a connector pointed at Vite, which no drive does. Kamal and Dokku both probe the public URL after a deploy rather than asking the app to guess (Kamal `healthcheck`, Dokku `CHECKS`).
+**The issuer.** One value, already origin-only by `FJS-D1935`, and both documents (auth's and mcp's) read it from junction config. `cli/core/edge.js` proxies `/.well-known/oauth-*` to the API beside `apiPaths`.
 
-### <a id="fjs-d1945"></a>2026-11-05 · `FJS-D1945` — Q11 — What is the issuer — The origin alone, `publicUrl`. The document sits at the root, so 1.3 has `cli/core/edge.js` proxy `/.well-known/oauth-*` to the API beside `apiPaths`, and the App warns at startup only behind a front door `edge.js` does not write.
+**The probe.** `_steps-docker/07b-edge.md` fetches `<public origin>/.well-known/oauth-authorization-server` after the deploy and warns, never aborts, on a 404 or a non-JSON body, only when the snapshot shows `auth()`'s routes. It catches a hand-written Caddyfile and `edge.js`'s own Caddy alike. It does not see a Vite dev proxy, which matters only for a connector pointed at Vite, since in dev the API port is the origin the document names. Precedent: Kamal's `healthcheck` and Dokku's `CHECKS` both probe the public URL after a deploy rather than asking the app to guess.
 
-Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (`publicUrl` + `apiPrefix`. The RFC 8414 form is still at the root. Only the third, OIDC form sits under the prefix, and it must publish a JWKS and ID-token fields `FJS-D1926` gives no meaning).
+**Tried before:**
+- The issuer as `publicUrl` + `apiPrefix`. A second string that must agree with the first. The RFC 8414 form is still at the root, and only the OIDC form sits under the prefix, which must publish a JWKS and ID-token fields `FJS-D1926` gives no meaning. Reopen if the App ever serves real OIDC.
+- A startup warning in the App when a request's `Host` differs from `publicUrl`'s. A heuristic that fires per process and per hop.
+- The scaffold's Vite proxy also forwarding `/.well-known/oauth-`. No drive points a connector at Vite.
 
-The paper's recommendation, taken as written: one value, already ruled origin-only by `FJS-D1935`, and both documents read it from junction config. B makes a second string that must agree with the first, and escapes the front door only by publishing fields that are false. B reopens only if the App ever serves real OIDC.
+The paper's recommendation, taken as written, asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions.
 
 ### <a id="fjs-d1936"></a>2026-11-05 · `FJS-D1936` — Q10 — How does a 401 carry its challenge — `Unauthorized` takes a narrow `challenge` of auth-params. `errorResponse` writes `WWW-Authenticate: Bearer` on every 401, with the params quoted when a challenge is given, on fresh headers rather than the shared `JSON_HEADERS`. The challenge never reaches `toJSON()`.
+
+**Subject:** Authorized app
 
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (`FrameworkError` takes generic `headers` that the mapper copies), **C** (`mcp` builds its own 401 `Response`).
 
@@ -2593,11 +2865,15 @@ The paper's recommendation, taken as written: `errorResponse` stays the one plac
 
 ### <a id="fjs-d1935"></a>2026-11-05 · `FJS-D1935` — Q9 — Who states the API's public origin — Junction config: one `publicUrl`, defaulting from `FRONTIER_API_URL`, refused at startup when it carries a path or a trailing slash. auth's issuer and provider callback, mcp's `resource` and local-files' `publicBase` read it, and `oauth.publicUrl` is removed with every caller moved.
 
+**Subject:** Authorized app
+
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (`auth()` takes a top-level `publicUrl`, owns it through `app.own`, and `mcp` reads it there. local-files keeps its own reading), **C** (each package states its own, two values that must agree exactly).
 
 The paper's recommendation, taken as written: junction already owns config and `apiPrefix`, and `FJS-D1102` named `FRONTIER_API_URL` as where a client reaches the API. B makes `mcp` read a value from `auth` that is not `auth`'s, and leaves local-files reading the SPA's origin. C fails only at the client. Prior art states one base URL: Better Auth's `baseURL` (`BETTER_AUTH_URL`), Laravel's `APP_URL`, Supabase's `API_EXTERNAL_URL`. Moving local-files off `FRONTIER_APP_URL` changes file URLs for an App whose SPA and API origins differ, so that move carries its own test.
 
 ### <a id="fjs-d1934"></a>2026-11-05 · `FJS-D1934` — The `/authorize` page is `Authorize.mesa`, compiled `target: 'server'` and committed as a self-contained `authorize-page.snapshot.js` in `auth` that `fli mesa:pack` writes and the `snapshots` phase rechecks. `auth` takes no dependency on `mesa` or `css`, not even a dev one.
+
+**Subject:** Authorized app
 
 Found pricing step 0.3 of [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md), under `FJS-D1925`. Checked by `decision-rules` before anything was built, and passed. The numbers are 0.3's, measured on a prototype page.
 
@@ -2613,11 +2889,15 @@ Owner: `auth`'s `Authorize.mesa`, its snapshot, and the Mesa export.
 
 ### <a id="fjs-d1931"></a>2026-11-05 · `FJS-D1931` — Q5 — What happens when a rotated refresh token is presented again — A 30-second grace window, then revoke (Better Auth's MCP default).
 
+**Subject:** Authorized app
+
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **B** was picked over **A** (strict: the connection is revoked at once).
 
 The paper's recommendation, taken as written: Anthropic times a refresh out at 30 s, so a client that retries after a timeout presents the token the server just rotated. Under A that retry signs the person out. The cost is a stolen refresh token replayed inside the window, which Better Auth's page names.
 
 ### <a id="fjs-d1930"></a>2026-11-05 · `FJS-D1930` — Q8 — Does a token carry scopes — No: the token is the person, graded by the schema's gates like any session.
+
+**Subject:** Authorized app
 
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (a `read` scope a person can pick at consent, refused at the tool call).
 
@@ -2625,11 +2905,15 @@ The paper's recommendation, taken as written: access is declared in the schema (
 
 ### <a id="fjs-d1929"></a>2026-11-05 · `FJS-D1929` — Q7 — How does the App know the client — CIMD only, fetched with guards.
 
+**Subject:** Authorized app
+
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (CIMD, and DCR as a fallback), **C** (an allowlist of client ids the App declares).
 
 The paper's recommendation, taken as written: every Claude client supports CIMD, and the MCP spec deprecates DCR, which lets anyone register a name and logo (Better Auth's warning). C is an option every App must keep current. The fetch is the risky part, so 2.2 refuses a private address. A shuts out a client that supports only DCR (Cursor, ChatGPT and the MCP inspector may be among them, unchecked), and B can follow for one. "Every Claude client supports CIMD" is read from Anthropic's page; 0.1 observes it.
 
 ### <a id="fjs-d1928"></a>2026-11-05 · `FJS-D1928` — Q6 — On the copy, how does a connection refresh — The refresh is refused, the connector asks the person to sign in again, and the sign-in writes a connection in the copy's `sessions` block. After the switch back, the live App does not know that connection either, so the person signs in once more.
+
+**Subject:** Authorized app
 
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (signed refresh tokens carrying a generation the copy honors when it is newer than its own row).
 
@@ -2637,11 +2921,15 @@ The paper's recommendation, taken as written: the copy's sign-in already works (
 
 ### <a id="fjs-d1927"></a>2026-11-05 · `FJS-D1927` — Q4 — Where does a connection live — A `Session` row: a new nullable `clientId`, `token` made nullable (a connection has no session token, and `findFirst({ where: { token } })` never matches a null), and two `@guarded` refresh columns, the current hash and the previous one with its `rotatedAt` for Q5.
 
+**Subject:** Authorized app; also Session
+
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (its own model, `OauthConnection`, in `auth.lite`).
 
 The paper's recommendation, taken as written: listing, revoking, ending on a credential change, the sweep, and the copy's move to `sessions` (`FJS-D1921`) all come with the row. B rebuilds each of them, and Better Auth's seven tables are what B grows into. The hazard A brings is that a refresh token must never pass `verifySession` as a session token, so it lives in its own column with its own prefix, and the session lookup never reads those columns. 3.4 has a test for it. "Grant row" is already the Bearer's (`VOCABULARY.md`), so this paper says connection.
 
 ### <a id="fjs-d1926"></a>2026-11-05 · `FJS-D1926` — Q3 — What is the access token — A prefixed HMAC token in `crypto.ts`'s style, signed with a key derived from the App's `encryptionKey` and domain-separated the way `hashHandoff` is (`access:` + …). The prefix cannot start with `fjs_`, because `verifySession` tests `API_KEY_PREFIX` first and would read it as an API key. `fja_`, say. An App that turns sign-in on without an `encryptionKey` is refused at construction, as `requireSecondFactor` is.
+
+**Subject:** Authorized app
 
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (a JWT signed HS256 with the same key), **C** (a JWT signed with an asymmetric key, plus a JWKS endpoint (Better Auth, Supabase)).
 
@@ -2649,11 +2937,15 @@ The paper's recommendation, taken as written: the issuer and the only verifier a
 
 ### <a id="fjs-d1925"></a>2026-11-05 · `FJS-D1925` — Q2 — Where does the person sign in and consent — One page `@frontierjs/auth` serves at `/authorize`: the password, the TOTP code, consent. It needs no web surface for the factors that finish on the page; a magic link and a provider click are outside v1 (2.1).
 
+**Subject:** Authorized app
+
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (redirect to the App's web surface's own sign-in and consent screens, as Better Auth and Supabase do).
 
 The paper's recommendation, taken as written: an API-only App and the read-only copy have no web surface, and the copy is where this matters most. B can follow as a skin for an App that has one. 0.3 prices A as Mesa output shipped inside `auth` (`FJS-D38`), with plain HTML only as the fallback.
 
 ### <a id="fjs-d1924"></a>2026-11-05 · `FJS-D1924` — Q1 — Does an unauthenticated `/mcp` call answer `401` — Yes, whenever the App installs `auth()`. Anonymous level-0 tools end for that App.
+
+**Subject:** Authorized app
 
 Asked in [`IDEAS/mcp-oauth.md`](IDEAS/mcp-oauth.md) § Open questions. **A** was picked over **B** (only when the App turns connector sign-in on), **C** (two paths: `/mcp` stays anonymous, and a second path is the signed-in one).
 
@@ -2661,11 +2953,15 @@ The paper's recommendation, taken as written: a connector starts sign-in only on
 
 ### <a id="fjs-d1922"></a>2026-11-05 · `FJS-D1922` — Q9 — How does a user's claude.ai connector sign in to an App's MCP — B, in its own paper.
 
+**Subject:** Authorized app
+
 Asked in [`IDEAS/read-only-copy.md`](IDEAS/read-only-copy.md) § Open questions. **B** was picked as the recommendation qualifies it (*B, in its own paper*) over **A** (a static API key, entered once in claude.ai's `static_headers`), **C** (an external identity provider as the authorization server).
 
 B whole, built from its own paper IDEAS/mcp-oauth.md since the live App lacks it too; this plan keeps 3.5.
 
 ### <a id="fjs-d1832"></a>2026-11-03 · `FJS-D1832` — Q2 — Is the release's encryption key passed in — No. Studio gains `--without-key`, as `restore --verify-only` has: `@encrypted` and `@secret` read as `[redacted]` instead of the client refusing. The key never enters a viewer's container.
+
+**Subject:** Litestone Studio; also Protected field
 
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (yes, as the drill does, and Q6's mask hides the plaintext Studio then holds).
 
@@ -2673,11 +2969,15 @@ The paper's recommendation, taken as written: B's safety is one masking path bei
 
 ### <a id="fjs-d1831"></a>2026-11-03 · `FJS-D1831` — Q6 — What does an ADMINISTRATOR see of protected columns — Studio gains `--redact`: browse, row detail and dump answer Invariant 7's masks (`[redacted]`, `[personal]`, `[opaque:<digest>]`) for every protected kind, and `/api/query` is refused, because raw SQL cannot be masked by column. Basecamp always passes it.
 
+**Subject:** Litestone Studio; also Protected field
+
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **B** was picked over **A** (what `fli studio` shows today), **C** (open as a principal with no standing. It drops the sealed kinds and `@guarded`, but shows `@personal` and `@opaque`, and an ungated model refuses to browse at all).
 
 The paper's recommendation, taken as written: a fleet viewer of production rows shows no more than the audit trail does. C fails on ungated models, and A leaves `@guarded` plaintext even with Q2 = A. A test asserts no protected value in the clear on any route.
 
 ### <a id="fjs-d1821"></a>2026-11-03 · `FJS-D1821` — Q3 — How is the Studio document kept apart from Basecamp's origin — A `Content-Security-Policy: sandbox allow-scripts allow-forms allow-downloads allow-popups` header on the document. It runs at an opaque origin and sends no cookies; its `api/*` calls are cross-origin, carried by the session id in the path, and the relay answers CORS for them.
+
+**Subject:** Litestone Studio
 
 Asked in [`IDEAS/basecamp-studio.md`](IDEAS/basecamp-studio.md) § Open questions. **A** was picked over **B** (a hostname of its own, e.g. `studio.<basecamp host>`. Real origin separation; needs DNS and a certificate, which `IDEAS/ingress-name.md` has not settled).
 
@@ -2685,33 +2985,37 @@ The paper's recommendation, taken as written: one header and a CORS answer, no n
 
 ### <a id="fjs-d1791"></a>2026-11-03 · `FJS-D1791` — In Basecamp an invited address is made only by its invitation: the verify click of a `/auth/register` for it is refused.
 
+**Subject:** User
+
 Asked on [`FJS-3870`](ISSUES.md#fjs-3870) once the fix met the browser drive. Register is verify-first (`FJS-D1310`), so the mailbox has to answer before any row exists — but the password is the registrant's, so somebody who knew an invited address could register it and wait for the invitee to click a *verify your address* mail, then sign in with the password they chose. **Keep the refusal** was picked over reverting it (the click proves the mailbox, accept the planted password) and over dropping the password from the click (an auth change). `refuseUninvited` admits an invited address only inside `invitationPresented`, the frame `invitations.accept` opens after it verified the token; register still answers 202 for every address. `web/test/verify.mjs` signs Pat in through the invitation link, and asserts the verify click for an invited address makes no account.
 
-### <a id="fjs-d1705"></a>2026-11-01 · `FJS-D1705` — May a create name a parent the caller cannot read when the row being written is what opens that parent's read policy — A (confidence 2).
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked as the recommendation qualifies it (*A (confidence 2)*) over **B** (static exemption: a parent whose read policy reads this model's back-relation is not graded for this create. Simple, but it leaves a permanent existence oracle for every caller the create rule admits (`expiresAt` in the past still learns the id is real). Postgres takes this oracle on every FK, since RI checks bypass RLS (CREATE POLICY notes), and `FJS-1454`/`FJS-1712` already refused it here), **C** (a schema word on the relation (`@relation(..., opens: read)`-style) where the author declares the key may name a hidden parent. It restates what the policy already says. It is the reopen path if a row must name a parent it does NOT open), **D** (keep it and close as accepted: the app lifts the key with `system: ['patientId']` (`FJS-1953`). That is app code beside the gate (Invariant 6), and it contradicts `FJS-D1698`).
-
-A whole: grade after the write, always deferring unless the measured cost hurts; a cross-tenant parent stays refused before any trial write.
-
 ### <a id="fjs-d1727"></a>2026-11-01 · `FJS-D1727` — Where does a tenant's audit trail live once a tenant can be placed: one shared logger file, one trail file per placement, or one per tenant beside its own file — One trail file per placement: every tenant under `data/eu/` writes to `data/eu/audit.db`. The trail follows the same declaration `FJS-3722` adds, and backup and replication of it are governed with that placement. A cross-tenant trail read in studio becomes a read across the placement's files. System writes with no tenant stay in the default root's file.
+
+**Subject:** Trail; also Tenant
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (keep `FJS-D774`: one fleet file. Residency is then a property of the app, not the tenant, and a resident deployment runs its own fleet. Nothing to build, but a mixed EU + US fleet can never be compliant), **C** (one trail file per tenant (`<id>.audit.db` beside `<id>.db`): it moves, gets deleted and is backed up with the tenant's own file, so erasure and retention are per tenant. The cost is N more open handles and no single file for a fleet-wide query).
 
 The paper's recommendation, taken as written: placement is the unit a regulator draws the line at. It follows the declaration `FJS-3722` adds without a second noun, and it keeps one file per jurisdiction rather than N. Strategy row (one app.db) gets no placement under any option, so it stays A until rows can be placed.
 
-### <a id="fjs-d1747"></a>2026-10-31 · `FJS-D1747` — Does `PHILOSOPHY.md` § III's *never activates machinery no declaration asked for* survive `FJS-D1206`'s deny-by-default — Reworded: the framework never activates machinery the schema gives no sign of wanting.
+### <a id="fjs-d1747"></a>2026-10-31 · `FJS-D1747` — Does `PHILOSOPHY.md` § III's *never activates machinery no declaration asked for* survive `FJS-D1212`'s deny-by-default — Reworded: the framework never activates machinery the schema gives no sign of wanting.
+
+**Subject:** Warden
 
 Asked in chat, through the question tool, during a drift review of the root documents. **B** was picked over **A** (keep the axiom and read a schema that declares any access rule as having opted in) and **C** (a § IV *doctrine vs. discovery* hearing before touching the axiom). The recommendation was A.
 
-`FJS-D1206` refuses an ungated model below the system principal once its schema declares any access rule (`FJS-D1212`): machinery running on a model that declared nothing of its own. The old wording said that could not happen; the new one names the signal it keys on, the schema's own access rules. The example beside it in § III and `ARCHITECT.md` § 3 principle 6 now say a schema with no access rule is a plain ORM and stays open.
+`FJS-D1212` refuses an ungated model below the system principal once its schema declares any access rule: machinery running on a model that declared nothing of its own. The old wording said that could not happen; the new one names the signal it keys on, the schema's own access rules. The example beside it in § III and `ARCHITECT.md` § 3 principle 6 now say a schema with no access rule is a plain ORM and stays open.
 
 ### <a id="fjs-d1704"></a>2026-10-31 · `FJS-D1704` — What does a transaction that wrote an `@@anonymous` row announce for its OTHER writes — B (confidence 3).
+
+**Subject:** Personal; also Event
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked as the recommendation qualifies it (*B (confidence 3)*) over **A** (refuse the pairing like the logged write: a transaction that writes an anonymous row may not write a row any announcer would carry. Every such app splits its roster flip into a job, and litestone has no way to know which models junction announces, so the refusal would fall on every non-anonymous write), **C** (delay and batch: hold those events and flush them on a cadence or after k further anonymous transactions, so the instant is blurred. Keeps the screen live, but k and the cadence are tuning knobs with no right value, and the first event after a quiet hour still names one person), **D** (announce without the row: a collection-scoped `eligibilities changed` with no id, so the screen refetches. The refetch diff still names who flipped at that instant, so it only moves the join one hop).
 
 Taken as recommended, whole: the drop reaches every audience, including the cross-process recorder that runs before the queue and app-level onEvent hooks, so an anonymous transaction is quiet in one sentence and no app hook can leak the instant. Precedent: Culture Amp, Lattice, Officevibe and Viva Glint give managers no live per-person signal in anonymous mode; Peakon randomizes a delay, which mixnet research shows is the only form of C that holds, and still names one person after a quiet hour in a small team. Covers the same-transaction pairing only (D349 conceded the separate-transaction clock). The count tick itself stays the app's threshold to coarsen. Closes FJS-3711.
 
 ### <a id="fjs-d1700"></a>2026-10-31 · `FJS-D1700` — A gate on a count — The rule stays in a service; litestone refuses every other read path over an `@@anonymous` model. No aggregate noun until a second app needs one.
+
+**Subject:** Personal
 
 Asked in [`fjs-prototypes/pulse/PLAN.md`](../fjs-prototypes/pulse/PLAN.md) § Q1 (`FJS-3702`), driven by the anonymous-pulse-survey stressor (#33). **A** was picked over **B** (a declared aggregate noun — threshold, allowed groupings, complement rule and a per-field second threshold, compiled by litestone and read as a virtual model) and **C** (an `@@external` view with `HAVING count(*) >= 5`). *As recommended.*
 
@@ -2721,19 +3025,25 @@ Asked in [`fjs-prototypes/pulse/PLAN.md`](../fjs-prototypes/pulse/PLAN.md) § Q1
 
 ### <a id="fjs-d1698"></a>2026-10-31 · `FJS-D1698` — Break-the-glass: does the gate language grow a word for *refused unless you say why* — No. The gate stays binary; the framework owes the two seams option A tripped on, and the app writes the grant row.
 
+**Subject:** Gate; also Policy
+
 Asked in [`fjs-prototypes/clinical/PLAN.md`](../fjs-prototypes/clinical/PLAN.md) § Q2 (`FJS-3696`), driven by the clinical-record stressor (#31). **A** was picked over **B** (a gate word naming the grant model, `@@allow(read, …, unless: GlassBreak)`-style, whose refusal is a 403 with a challenge body, with the framework writing the grant row and flagging the read entry) and **C** (a `$reason` directive on the read, no row). *Against the recommendation (B).*
 
-**What A is.** The app declares a `GlassBreak` model (actor, patient, reason, expiry) and the chart's read policy allows `exists GlassBreak where actorId = actor.id and expiresAt > now()`. Measured in Phase 1 over HTTP and WS: the policy compiles, a live row opens the read, and aging the row in the store closes it again; the WS frames follow the row. Two seams stopped it running as designed and are the framework's to fix under this ruling: the clinician cannot CREATE the grant because a create's relation check reads the parent through the very policy the grant is meant to open (`FJS-3707`), and a refused or zero-hit read leaves no trail entry, so the attempt the regulator asks about is the one thing not recorded (`FJS-3708`). The UI offers the reason form on a 404 for a model with a grant relation; that it also shows on a true not-found is the cost taken.
+**What A is.** The app declares a `GlassBreak` model (actor, patient, reason, expiry) and the chart's read policy allows `exists GlassBreak where actorId = actor.id and expiresAt > now()`. Measured in Phase 1 over HTTP and WS: the policy compiles, a live row opens the read, and aging the row in the store closes it again; the WS frames follow the row. Two seams stopped it running as designed, were the framework's to fix under this ruling, and are fixed: a create may name the parent its own row opens (`FJS-D576`, `FJS-3707`), and a read the policy refuses files a `denied` trail entry (`FJS-D1707`, `FJS-3708`). The UI offers the reason form on a 404 for a model with a grant relation; that it also shows on a true not-found is the cost taken.
 
 **Why not B.** The precedent is app code everywhere (OpenEMR: an ACL flag plus a reason prompt; no FHIR server carries it in its policy language), and B's three pieces — a refusal that hints, a framework-written row, a flagged read entry — each add a word, an error shape at the mapper's owner and a trail column for one product shape seen once. Re-ask when a second stressor needs a gate with an override path. Invariant 6 holds as written: the override is a row the gate reads, not a hook.
 
 ### <a id="fjs-d1010"></a>2026-10-30 · `FJS-D1010` — How does a declared `gate:` grade a method against the workspace `$.id` names rather than the one the `X-Workspace-Id` header names — The app's `tenantFrom` (`workspaceOrKeys`) answers `$.id` on the workspaces service, so `membershipClaim` resolves the addressed workspace before `gateAuth` reads a level. `addMember`, `setMemberRole`, `removeMember`, `push` and `testPing` declare `gate: 5`, `patch`/`remove` fall to `Workspace`'s `@@gate(1.1.5.6)`, and `restandingFor` and the hook go. No junction change and no client rename; the cost is one branch on a service name in the resolver. Built and proved red-then-green by `services.test.ts` (an admin of the session's workspace, a viewer of the id's: 403 with the gate's sentence).
+
+**Subject:** Standing; also Tenant
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **D** was picked over **A** (junction resolves the level for the addressed workspace: a service declares which `$`-param names the tenant (`gateOn: 'id'`), and `gateAuth` re-reads the standing for it before grading. Fixes every service that addresses a tenant other than the header's and deletes `requireWorkspaceRole` from the four, but adds an option to junction and a second path into the claim resolver (Invariant 4)), **B** (split the four into a `workspaceMembers` service keyed by `workspaceId` in the header. The header then names the addressed workspace, so the declared gate is correct with no junction change; the client sends the header it already sends. Costs a service and a client-call rename (`workspaces.setMemberRole` → `workspaceMembers.setRole`), and `leave` stays behind because it addresses the caller's own row), **C** (leave `requireWorkspaceRole()` on the four and close the row as accepted: the hook is correct after `restandingFor`, and the cost is the second ladder the error mapper does not translate).
 
 Against the recommendation (**B**): B moves only the four roster methods; patch, remove, push and testPing address a workspace by id as well and would keep the hand ladder. tenantFrom answers which workspace a request is about, and for /workspaces/:id that is the id. The service name is a constant both sides import.
 
 ### <a id="fjs-d1379"></a>2026-10-30 · `FJS-D1379` — Is an 80-bit truncated MAC in a plus-address reply token acceptable under ASVS V11.2.3, or does `mintToken` default to 128 bits and shrink the mailbox it can tag — Keep 16 as the default and accept it: record in `docs/ASVS.md` V11.2.3 that the MAC is truncated by RFC 5321's limit, online-only, bounded by the ULID's `ttlSeconds`; V11.2.3 becomes `covered` with that reason. `macChars` stays the knob for an app that wants more and has a short mailbox.
+
+**Subject:** Credential
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Default 26 (130 bits). The mailbox before `+` is then at most 11 characters (`support` fits, `notifications` and `customer-support` throw at mint), so most real inboxes cannot carry a tag), **C** (Default 16, but `replyAddress` spends the room the mailbox leaves: it takes `macChars = min(26, 64 - 1 - local.length - id.length)` so a short mailbox gets up to 130 bits and a long one keeps at least 80, and `readToken` is told the length it was minted with (the reader knows the base from the recipient). One more thing the reader must derive, and the token length now varies by mailbox).
 
@@ -2747,11 +3057,15 @@ Against the recommendation (**A**): the owner wants the read-only view first; a 
 
 ### <a id="fjs-d1674"></a>2026-10-30 · `FJS-D1674` — The parser refuses a key that reaches a `Capability[]` list through a second row; a key to the `@@auth` model is exempt
 
+**Subject:** Capability
+
 Asked in session, closing `FJS-3681`. As recommended. **C** (refuse the shape at parse) was picked over **A** (walk keys at write time to any depth, never through the `@@auth` model's rows), **B** (a fixed two-hop walk) and C as a warning only. The may-only-grant-what-you-hold guard grades a key to a row that holds the list (`FJS-2324`), one row deep. With `GroupMember.groupId` → `Group.roleId` → `Role`, a caller holding nothing joined a group whose role held everything. None of the seven schemas here and in fjs-prototypes that declare `Capability[]` has the shape, and `FJS-D1671` puts the list on Group itself, so the refusal costs nothing today. A walk over-grades: followed to any depth, assigning a maidtech `Job.cleanerId` required holding the cleaner's whole role. A key to the `@@auth` model names a person rather than a grant, so it is exempt; otherwise every schema whose principal carries a role would be refused. An implicit many-to-many counts as a key, and its far side keying back along the same edge is one hop. Reopen as A only when a real schema needs two hops.
 
 *Lives in:* `packages/litestone/src/core/capabilities.js` `checkGrantReach`. *Enforced by:* `packages/litestone/test/capabilities.test.ts` § refuses at parse a key that hands out a grant two rows away, which the guard cannot see (covers: the refusal) · `packages/litestone/test/capabilities.test.ts` § admits the list on the row the key names, and a key to the principal (covers: the exemption).
 
 ### <a id="fjs-d1673"></a>2026-10-30 · `FJS-D1673` — Q2 — How does the framework sanction the Group shape — Example models only: the documented house pattern, with no syntax.
+
+**Subject:** Capability
 
 Asked in [`IDEAS/groups.md`](IDEAS/groups.md) § Open questions. **D** was picked over **A** (A `@@group` marker. Litestone recognizes the shape: it computes the union, guards a member write, and refuses a level column or nesting), **B** (Litestone synthesizes fixed `Group`/`GroupMember` models, the way it synthesizes `Capability`), **C** (`@frontierjs/auth` ships the models and the resolver).
 
@@ -2759,17 +3073,23 @@ Against the recommendation (**A**): the owner wants the house pattern shown in e
 
 ### <a id="fjs-d1672"></a>2026-10-30 · `FJS-D1672` — Q3 — When are a user's group capabilities computed — Per request, one join in the claim resolver.
 
+**Subject:** Capability; also Claim
+
 Asked in [`IDEAS/groups.md`](IDEAS/groups.md) § Open questions. **A** was picked over **B** (Copied onto the member row on write, as Basecamp does today).
 
 The paper's recommendation, taken as written: a group edit reaches every member on their next request. This is already `permission-sets.md`'s rule, and B keeps the staleness defect class.
 
 ### <a id="fjs-d1671"></a>2026-10-30 · `FJS-D1671` — Q1 — How many tiers between a capability and a user — Two: Group holds `Capability[]` and its member list. No Role model, and no grant column on the member row.
 
+**Subject:** Capability
+
 Asked in [`IDEAS/groups.md`](IDEAS/groups.md) § Open questions. **A** was picked over **B** (Two, plus a per-member `Capability[]` unioned in, for one-off grants), **C** (Three, Role → Group → user, as in Keycloak and AD. A Role is reusable across groups, at the cost of two editors and two escalation checks).
 
 The paper's recommendation, taken as written: one noun, one origin for a capability, and one level simpler than C. A one-off grant is a group of one.
 
 ### <a id="fjs-d1669"></a>2026-10-30 · `FJS-D1669` — A framework membership makes OWNER a role on the member row, and a tenant may hold several; the framework keeps no single `ownerId`
+
+**Subject:** Standing
 
 Asked in session, after prior art was pulled. As recommended. **A** (role only, many owners) was picked over **B** (owner roles plus one named `ownerId` kept in sync, Basecamp's shape today) and **C** (one owner on the tenant row, Jetstream's). GitHub and Better Auth both store owner as a role on the membership, and GitHub recommends at least two owners per organization; Clerk has no owner and Jetstream keeps one beside the members. B is two answers to *who owns this* that `leave` and `transferOwnership` must keep agreeing. C makes an owner a single point of loss.
 
@@ -2778,6 +3098,8 @@ The guards come with the role, at the Data boundary rather than in each app's se
 *Lives in:* nothing yet; Basecamp's `WorkspaceMember` + `membershipClaim()` is the shape to lift, and `Workspace.ownerId` is Basecamp's own to keep as a billing contact or drop. *Enforced by:* none. Nothing is built yet.
 
 ### <a id="fjs-d1608"></a>2026-10-28 · `FJS-D1608` — `Invitation.token` is `@hashed`.
+
+**Subject:** Credential
 
 Asked in session (`IDEAS/basecamp-dogfood.md` Q10). A bearer token stored raw under `@guarded`, where its siblings hash — `Server.enrollTokenHash`, `App.pushTokenHash`, `ApiKey` keeps a hint and the credential. Invariant 7 names `@hashed`; it is WHERE-matchable, so the `@unique(global)` lookup survives. Later it is a reissue of every outstanding invite, which is why it is in the pre-dogfood pass.
 
@@ -2822,6 +3144,8 @@ Against the recommendation (**A**): owner, 2026-10-27: a card on the account is 
 Asked in chat, through the question tool, closing `FJS-3488`. *As recommended* both times. **The pointer** (`@unique @system`, `SetNull`, the shape `replicaDestinationId` takes under `FJS-D1491`) was picked over **reserving the slug** and **a `@system` flag on `Server`**. Two reasons: a slug is unique per workspace and any ADMINISTRATOR may choose `basecamp-host`, and `FJS-D1191`'s *one row per box* was unenforced until now. **`/setup` writing the row** (`baseUrl` = `FRONTIER_API_URL`, `adminEmail` = the first user's) was picked over **refusing until `/hub/settings/` is saved** and **the flag after all**. With no hub row there is nowhere to put the pointer, and `fli deploy` would stop enrolling by default. Both values are facts that request holds, so the row is not invented defaults. **Where it lives:** `hostServer()` / `findHost()` / `useHost()` in `packages/basecamp/api/src/domain/host/host-machine.ts` are the one lookup, and `posture.host`, `servers.host`, `domain/host/enroll-host.ts` and `jobs/replicate-sync.job.ts` read through it. `servers.useHost` is gated at SYSADMIN and the *Use this Basecamp server* button shows only to the hub tier. A taken `basecamp-host` slug gets a suffix rather than being adopted. The `/setup` route is in `api/src/app.ts`.
 
 ### <a id="fjs-d1503"></a>2026-10-24 · `FJS-D1503` — Q2 — How `data` and `source` are classified — `@personal` on both in the reference, so the trail logs `[personal]`.
+
+**Subject:** Personal
 
 Asked in [`IDEAS/thing.md`](IDEAS/thing.md) § Open questions. **A** was picked over **B** (the table gated owner-only, the fields unclassified), **C** (both).
 
@@ -2959,11 +3283,15 @@ The paper's recommendation, taken as written: four friends on the owner's own ac
 
 ### <a id="fjs-d1391"></a>2026-10-22 · `FJS-D1391` — Q4 — Who decides what `:ask` may do — The agent calls through `mcp` at a declared standing, like any caller.
 
+**Subject:** Principal
+
 Asked in [`IDEAS/one-console.md`](IDEAS/one-console.md) § Open questions. **A** was picked over **B** (the agent inherits the developer's standing).
 
 The paper's recommendation, taken as written: `FJS-D258` already made the gate the agent's permission model. B gives the agent a standing nobody declared.
 
 ### <a id="fjs-d1101"></a>2026-10-21 · `FJS-D1101` — In an untrusted schema, does `@secret` refuse, or does the host hand the client an audit sink it owns — Refuse: `untrustedSchemaOffenses` adds `@secret` by name ("`@secret` logs to a trail database, which a row cannot declare — spell it `@encrypted @guarded`"). Zero new option; `packages/litestone/docs/encryption.md` § @secret says `@secret` is app-written only. Transit's landing schemas already spell it out.
+
+**Subject:** Protected field
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Host sink: `createClient({ untrusted: true, trail: <sink> })` hands the client a trail database the host owns, and `@secret` binds to it. A new option and a new noun on the one surface `FJS-1633` shut; the audit lands where the app chose, so a tenant-authored `@secret` is audited), **C** (Keep it silent-by-warning, but make `createClient` surface parse warnings (trusted too). Fixes "without a word" and leaves an untrusted `@secret` that promises an audit trail it can never have).
 
@@ -2971,23 +3299,47 @@ The paper's recommendation, taken as written: an untrusted schema's allow-list i
 
 ### <a id="fjs-d1243"></a>2026-10-21 · `FJS-D1243` — What declares the columns basecamp's `narrowPatch` lists drop, so the lists can go (`FJS-1393`) — `@immutable` for set-once, `@system` for bookkeeping, and litestone's update schema emits `readOnly` (`x-litestone-kind: 'transition'`) for the field a `@@transitions` names, since a caller moves it by a MOVE and never by naming it. `id`/`workspaceId`/`createdAt`/`updatedAt`/`deletedAt` are emitted read-only for every model that has them. `narrowPatch(data)` then reads the readOnly set and takes no list.
 
+**Subject:** Projection; also Protected field
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (as A, but a transitions column stays writable in the update schema (the boundary already refuses an illegal arc) and `Server.status` alone is dropped by a one-name rule in `narrowPatch`; leaves one hand-typed name, which `FJS-D494` says nothing silences), **C** (`narrowPatch` reads the readOnly set only for what the schema already marks, and the rest of each list moves to a per-service `deny` declared in the service's definition next to `model:`, read by `autoValidate`; the schema stays silent on them, so the second statement of the policy survives in a different file).
 
 The paper's recommendation, taken as written: it is the only one that leaves no restated list, which is what `FJS-D494` assumed; the transition emit is a small litestone change with `@immutable`/`@sequence` as precedent in the same block of `jsonschema.js`.
 
-### <a id="fjs-d1133"></a>2026-10-21 · `FJS-D1133` — How does the schema say a required `@guarded` column is filled by the app under `system:`, so `advise` and `verifyGateLadder` stop calling the row uncreatable — No new word: a *minted* column is spelt `@guarded @system`, the pair `FJS-235` already composes (invisible to a client, written by the application by naming it in `system:`). `required-guarded-uncreatable` skips a guarded column that also carries `@system`, which falls to `required-system-unfilled` instead; `verifyGateLadder` grades it the same way; and `refuseGuardedWrite` refuses a `system:` naming of a guarded column without `@system`, so plain `@guarded` means `asSystem()` only, as `packages/litestone/docs/modeling.md` already says. `Grant.lite`'s `tokenHash` becomes `@unique(global) @guarded @system`, and so do the four drafts.
+### <a id="fjs-d1133"></a>2026-10-21 · `FJS-D1133` — A column the application fills on a caller's own write is a *minted* column, spelled `@guarded @system` and named in `system:`; so a grant is minted by the caller's own policy-graded create, the Grant trait is imported and declares no gate, and `bearerClaim` carries the mint and the `FJS-D340` redeem.
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **F** was picked over **A** (the schema states it: a marker on the column (`@guarded(system)`, or an attribute `@minted`) that says the application fills it under `system:`. Both graders skip a marked column; `Grant.lite`'s `tokenHash` carries it; `refuseGuardedWrite` can then also refuse a `system:` naming of an UNmarked guarded column, which today is silent. One more spelling in the language, and a forgotten marker fails loud (the advise error) rather than silent), **B** (the graders infer it: a `@guarded` + `@unique` column on a model that has an `@@allow('create', …)` or a `@@trait(Grant)` is treated as system-filled. No new word, but it is a guess — a model that merely looks like a grant is silenced, and `required-guarded-uncreatable` stops being a rule about the schema alone), **C** (the schema stays as is and the DOC changes: `Grant.lite` and `bearer-access.md` stop recommending the on-row splice for a host below gate 8 and recommend the `@@gate("8")` grant row ghost and statuspage already wrote; `advise` keeps erroring. Loses `FJS-D819`'s point (the mint passes through the caller's own policy-graded create) for exactly the hosts that need it, which are the public-create ones).
+**Subject:** Protected field; also Bearer
 
-Against the recommendation (**A**): Against A because the marker A asks for already exists: @guarded @system composes since FJS-235 and says exactly what mintOnCreate() does. Minted is the word for the concept in docs and messages (a minted column), and @guarded @system is its spelling; no new attribute.
+**The column.** `@guarded @system` is invisible to a client and written by the application by naming it on the call, `system: ['tokenHash']`, which keeps the gate, the row policies and the audit actor. The read half stays locked. Plain `@guarded` is written through `asSystem()` only, and naming one in `system:` is refused by name, so the schema alone says which columns the application fills (`packages/litestone/docs/modeling.md`). `required-guarded-uncreatable` skips a guarded column that also carries `@system`, which falls to `required-system-unfilled` instead, and `verifyGateLadder` grades it the same way. `Grant.lite`'s `tokenHash` is `@unique(global) @guarded @system`. *Minted* is the word in docs and messages; there is no attribute of that name.
+
+**Why a caller's write needs it.** A required digest writable only through `asSystem()` made the grant model uncreatable below 8. Every app then chose between `asSystem()`, which drops the create policy that says who may issue a link, and a nullable digest filled in a second write. `system:` already meant *this call writes the column as the application* for `@system` and for the gate (`FJS-D575`).
+
+**The trait declares no `@@gate`.** A trait's attribute is the one in force and a host's second is refused, so a shipped `@@gate("8")` made the host's `@@allow('create', …)` unreachable. Who may mint is the host's to declare, on the host model. `references/*` is exported: a model reference is copied because it names a key the host wires; a trait is imported because a copy is only drift.
+
+**The mint and the redeem live on `bearerClaim`'s answer**, because the resolver already holds the four facts both need: model, column, key and purpose. A second declaration of them is the drift `FJS-1749` measured. A `cookie()` bearer's minted token is a LINK token under `<purpose>.link`; `redeem()` rotates it to the cookie's own, so a clicked link is dead (`FJS-D340`'s *once*). `mintOnCreate()` runs in the `validated` stage, since a `@guarded` column is not in the client's schema and a digest added before validation is an unknown key. The token leaves in the answer and `ctx.dispatch` keeps it out of the broadcast.
+
+**The list keeps every grant.** `ctx.locals[BEARER]` is the first grant in the app's stated order, the trail's actor, and `bearerOf(ctx, model)` reads any. Two live grants on one request take the first in the app's order, as `FJS-D832` reads it.
+
+**Tried before:**
+- `system:` admitting ANY `@guarded` column. Dropped because the graders could not tell a column the app fills from one nobody can, and naming the wrong one was silent.
+- A marker of its own, `@guarded(system)` or `@minted` (the recommendation). `@guarded @system` already composed (`FJS-235`) and already meant it.
+- The graders inferring it from `@unique` plus a create rule or the Grant trait. A guess: a model that merely looks like a grant is silenced.
+- The `@@gate("8")` grant row as the documented shape for a host below gate 8. It loses the mint through the caller's own graded create for the public-create hosts, which are the ones that need it.
+
+Against the recommendation (**A**), asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions: the marker it asks for already exists. On the mint: nine apps had written the same workaround, which is a measurement of the road. Tier: Register.
+
+*Lives in:* `packages/litestone/src/core/write-data.js` (`refuseGuardedWrite`, `refuseSystemEntries`) · `packages/litestone/references/Grant.lite` · `packages/junction/src/core/bearer.ts` (`bearerClaim`, `bearerOf`) · `packages/junction/src/core/litestone.ts` (`checkPrincipalSetting`, `describedOf`) · `packages/junction/test/bearer-claim.test.ts` · `packages/junction/test/principal-list.test.ts` · `packages/litestone/test/references.test.ts` · `packages/litestone/test/gate-lift.test.ts`
 
 ### <a id="fjs-d1134"></a>2026-10-21 · `FJS-D1134` — How does `advise` tell a bearer's bare claim from one a `membershipClaim` resolver supplies — a marker on the claim, a quieter rule, or no rule — The claim says who carries it: a word on the declaration (`claim contactId bearer`), and the rule fires only for a claim so marked. A bare `claim` stays "the app resolves it" and is never graded. Costs one `.lite` word (catalog row, tier, axis, reference); keeps `FJS-1954`'s catch for the help-desk shape.
+
+**Subject:** Claim; also Bearer
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep the rule, state it as a condition and lower it to `info` (the `isStandingModel` precedent: a resolver is app code, so the finding is phrased "unless a resolver supplies it"). No new word; still 30 notes on moodle, so the noise moves rather than goes), **C** (remove the rule. `FJS-1954`'s shape is caught only by an app's drive (chatwoot's `widget.test.ts` found it), as before the rule).
 
 The paper's recommendation, taken as written: the fact is the app's contract with the claim and must be written where advise can read it; B keeps the false statement in softer type, C gives up the one dead-rule class the rule caught.
 
 ### <a id="fjs-d1357"></a>2026-10-20 · `FJS-D1357` — Q17 — How a preview's Edit button gets a credential for basecamp (2.1) — A one-time code with PKCE, the OAuth pattern for browser apps. Edit sends the browser to basecamp's `/sites/<id>/edit/`, carrying the preview's address and a PKCE challenge. Basecamp signs the person in there if needed, checks the `AppEditor` grant, and redirects back with a code that works once, for a minute. The preview posts the code and its verifier and gets an API key that reaches only `drafts`. The key is held in the tab's `sessionStorage` and expires within hours. Amended by `FJS-D2128`: the round trip runs in a popup and the key is in `localStorage`, shared by the preview's tabs.
+
+**Subject:** Credential
 
 Asked in [`IDEAS/owner-editing.md`](IDEAS/owner-editing.md) § Open questions. **A** was picked over **B** (the same redirect, with the key itself in the URL fragment. This is the implicit grant, which RFC 9700 recommends against: the key sits in the browser's history), **C** (basecamp's own session cookie, `SameSite=None`, with credentialed CORS from the preview. It needs no new code, but it fails wherever third-party cookies are blocked (Safari, Firefox, an owner's phone), and the preview would hold the person's whole basecamp session), **D** (a sign-in form on the preview that posts the password to basecamp. It puts the password on a link meant for reviewers, carries the whole session, and has no path for SSO).
 
@@ -2997,11 +3349,15 @@ The paper's recommendation, taken as written: It is what the OAuth browser-apps 
 
 ### <a id="fjs-d1336"></a>2026-10-20 · `FJS-D1336` — How does a basecamp write name a User the caller cannot read (User is self-only) — `workspaces.addMember`'s invitee and a bot's API key — `addMember` stays on the caller's client and names `userId` under `system:` after the service has found the user, with `WorkspaceMember.userId` made `@system`; a bot key stays on the caller's client and a `User` row policy lets a caller who may issue one (level 5, `ApiKey`'s own `@@gate`) read the bots that are members of their workspace — no human row widens, and a viewer still reads one row.
 
+**Subject:** User; also Policy
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (both writes stay `asSystem()` after the service's checks), **C** (every workspace member reads the workspace's bots).
 
 The paper's recommendation, taken as written: the guard and the actor stay the caller's, and the one widening is declared in the schema (Invariant 6). Confidence 2.
 
 ### <a id="fjs-d1334"></a>2026-10-19 · `FJS-D1334` — How does the client schema tell a form that a string column is a secret — `format: 'password'`, OpenAPI's own hint ("a hint to UIs to obscure input"), on an `@encrypted`, `@secret` or `@hashed` string; `controlFor` answers a password input for it. `@hashed` keeps `writeOnly`.
+
+**Subject:** Projection; also Protected field
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (a new `x-secret: true`, read the same way; leaves `format` free for `@email` and kin), **C** (reuse `writeOnly`; wrong for `@encrypted`, which an authorized caller reads back).
 
@@ -3011,11 +3367,15 @@ The paper's recommendation, taken as written: an existing standard every OpenAPI
 
 ### <a id="fjs-d1311"></a>2026-10-19 · `FJS-D1311` — Who keeps a reset or magic-link token in the URL away from the analytics vendor: the tag, the token page, or the link — The link: the token rides the fragment, `/reset/#token=`. A fragment is never sent in a request, a `Referer` or a server's access log, and Plausible ignores it unless `hashBasedRouting` is on. The scaffold's two links and `auth`'s documented examples (`types.ts:111`, `:123`, `:360`) move, and the token pages read `location.hash`; whether GTM's built-in page variables carry the fragment is unprobed.
 
+**Subject:** Credential
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (the tag: Sierra loads Plausible with auto-capture off and sends each pageview itself with `pageUrl()`, the address `FJS-1083` already settled for a custom provider; for GTM, Sierra pushes `page_location` into `dataLayer` without the search. Plausible is closed; GTM only as far as the container's tags read `page_location`, which Sierra cannot grade), **B** (the token page: the scaffold's reset, verify and magic-link pages read the token and strip it with `history.replaceState` before anything else runs. Covers every vendor, but a prerendered page carries the tag in its `<head>` ahead of the page's own script (`vendorTagHtml`), so the strip races the tag there, and every page that takes a token has to remember).
 
 The paper's recommendation, taken as written: it removes the token from every reader at once, the vendor's, the `Referer`'s and the access log's, with no race and no vendor setting, by moving the one place the link is written; A is still worth doing for Plausible as defense in depth, and is the reopen path if a mailer that rewrites links drops fragments. Confidence 2: the GTM half is unprobed, and the drive above settles it.
 
 ### <a id="fjs-d1310"></a>2026-10-19 · `FJS-D1310` — Does `POST /auth/register` answer the same for a taken address as for a free one, and what does it answer — Equalized, verify-first, derived from whether the app can mail: where `onEmailVerificationRequested` is set, register answers 202 `{ ok: true }` for every address, a free one gets a verification mail and its account is created at the click, which signs in — never at the request (the `FJS-D888` shape), and a taken one gets a mail to its owner ("someone tried to register; sign in or reset"); the answer is sent before the lookup, as reset's is. Where no verification mail is configured there is no mailbox to equalize with and the route keeps today's 201/409. The scaffold's register page becomes "check your email". Supabase's line, drawn by the app's own wiring rather than an option.
+
+**Subject:** User
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep the 409 and rule it accepted: register signs in at once, the oracle is bounded by `registerRateLimit` (5 per 15 minutes, `plugin.ts:50`), and V6.3.8 is an L3 requirement this package records as not met, by ruling, in `docs/ASVS.md`), **C** (an option, `register: { equalize: true }`, B by default and A opt-in. A flag that widens the shoulder (*paved road vs. the workaround*) for a choice the app's mail wiring already states).
 
@@ -3027,11 +3387,27 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: `FJS-D1045`'s reason (the word names its tier) already holds for `@@require`, and the stored-row case is the same rule on the other half of the write; B adds a word for what A spells with the one already learned. Confidence 2: no sibling decides the stored-row grader, and `updateMany` is the part A has not priced.
 
-### <a id="fjs-d1281"></a>2026-10-19 · `FJS-D1281` — Does a locked child (`@@gate delete 9`) travel with a parent's `onDelete: Cascade`: refused, allowed and spelled, or left as it is — The lock travels: a parent delete (`delete`, `deleteMany`, hard `remove`) is refused with `ForeignKeyError` naming the locked child, as Restrict would, whenever the cascade would take a row whose model grades LOCKED (9) at delete for this caller. `asRestrictedDelete`'s walk already follows the Cascade edges, so the check is one more pass; the parent becomes undeletable while any post exists, which is the append-only reading taken literally.
+### <a id="fjs-d1281"></a>2026-10-19 · `FJS-D1281` — A locked child travels with its parent: a delete whose `onDelete: Cascade` would take a row whose model locks delete (`@@gate` delete 9) is refused, for `asSystem()` too, and `litestone check` is to warn of a schema with that shape.
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the cascade stays integrity and the schema says so: a relation spelling (`onDelete: Cascade` plus a declared `@@gate` note, or `@relation(..., cascadeFrom: parent)`) that marks the child "append-only except through its parent", and `litestone check` warns on a locked child under a Cascade relation that lacks it. No behavior changes; a reader of the model can tell), **C** (leave behavior and add the sentence to `data-hazards` § gates: a locked `@@gate delete 9` grades the verb, not the effect; use `onDelete: Restrict` for a child that must outlive its parent).
+**Subject:** Gate; also Warden
 
-As recommended: the gate reads 'nothing may remove a post' and a lock the parent walks around is a lock in name only; the cost is accepted: an erasure that cascades through a locked child is refused, asSystem() included, and must delete those children explicitly first.
+**The lock travels.** `delete`, `deleteMany` and a hard `remove` answer `ForeignKeyError` naming the locked child, as `Restrict` would, by id only where the caller can read it (`FJS-D576`). A delete gate of 9 reads *nothing may remove this row*, and a lock the parent walks around is a lock in name only. The parent stays undeletable while one such row exists, and becomes deletable again when none does. A soft `remove` whose cascade hard-deletes a locked child (`@hardDelete` on the relation, whatever its `onDelete`) is refused the same way. So is one whose cascade would only stamp a live locked child (ruled 2026-12-22): `restore()` would bring the row back, but the stamp hides it from every read, which the child's own `remove()` is refused for. `@keep` on the relation is how the parent goes without it. What a cascading FIELD asks of its children's gates is `FJS-D845`.
+
+**The cost taken:** an erasure that cascades through a locked child is refused, `asSystem()` included. The ruling said to delete those children explicitly first, which 9 refuses as well, so no ORM call deletes them. Raw SQL does ([`FJS-4544`](ISSUES.md#fjs-4544)). What an erasure should do instead is open: [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) Q4.
+
+**The warning.** The engine knows the shape from the schema and otherwise says so only at runtime, as a refused delete; three apps met it that way. For each parent whose delete gate is below 9, a `warn` rule in `advise.js` names every locked model its Cascade chain or soft cascade reaches, with the path and the ways out: `onDelete: Restrict`, `@keep` where the cascade is a soft one, or a lower delete gate on the child. It is a warning and not an error because an append-only parent, a ledger nobody deletes, is a legitimate design. The rule and the runtime refusal read one shared walk, so the two cannot disagree.
+
+**Tried before:**
+- Letting the delete cascade through a locked child, with a spelling on the relation that marks it append-only except through its parent, and a check for a relation missing it.
+- Letting a soft cascade stamp a locked child, since a stamp destroys nothing. The row then leaves every read with no error.
+- Leaving the delete alone and documenting that a lock grades the verb and not the effect.
+- The warning at `error` unless the parent is itself locked. A schema with this shape then never passes check.
+- A hazard line instead of a warning. That is what had already failed those three times.
+
+The paper's recommendation, taken as written, each time, asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. Prior art for the static check: SQL Server refuses a cascade that could reach a table by several paths or a cycle when the key is declared (error 1785), and Prisma's schema validation refuses the same cycles on SQL Server and MongoDB ([special rules for referential actions](https://www.prisma.io/docs/orm/prisma-schema/data-model/relations/referential-actions/special-rules-for-referential-actions)).
+
+*Lives in:* `packages/litestone/src/core/constraint-refusals.js` (`lockedBelowCascade`, `refuseLockedCascade`, `refuseLockedChild`, `refuseLockedStamp`) · `packages/litestone/src/core/schema-maps.js` (`cascadeReach`, `softCascadeReach`) · `packages/litestone/src/core/advise.js` (`locked-under-cascade`) · `packages/litestone/test/locked-cascade.test.ts`
+
 
 ### <a id="fjs-d1045"></a>2026-10-18 · `FJS-D1045` — Does a rule about the data that reaches across a to-one (consent to contact, a block list) get a Data-tier word graded under `asSystem()`, and if so which spelling — or does it stay app code — A new word beside it (`@@require('create', predicate, msg)`, name open) that is always litestone-graded, always under `asSystem()`, takes the same predicate grammar as `@@deny`, and may reach across to-one relations. `@@check` stays single-row SQL; the word says it is the data tier.
 
@@ -3043,11 +3419,15 @@ The paper's recommendation, taken as written: it is the one answer that states i
 
 ### <a id="fjs-d1048"></a>2026-10-18 · `FJS-D1048` — On a model whose `@@gate` lets a stranger create, should `@@capabilities` still require `Model.create` — and if not, how is that stated — Derived: when the model's `@@gate` create level is 0 (STRANGER), `create` is not a capability — `capabilitiesForModel` omits `Model.create` and `_check` skips it. The gate already says everyone may create; no new spelling, and a role editor's picker stops offering a grant that means nothing. Moves, `update`, `delete` and `@capability` columns stay graded.
 
+**Subject:** Capability; also Gate
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Declared: a new switch word, `@@capabilities(except create)` (or `open: create`), leaving the named ops to the gate and policies. Works at any gate level, but a second statement of what the gate at level 0 already says), **C** (Declared grant for the anonymous caller: the schema names a baseline set every principal holds (`@@capabilities(anonymous: create)`). Keeps `Model.create` a real capability and visible in the seed, but adds a principal-less grant that `FJS-D149`'s per-tenant sets must compose with), **D** (State it and change nothing: the app's principal resolver hands anonymous callers the baseline list (today's jazzhr workaround). Add the rule to `data-hazards`; the access leaves the schema (strains Invariant 6)).
 
 The paper's recommendation, taken as written: the gate is the floor and already says a stranger may create; reading it is the derive-instead-of-restate answer, and it adds no option. Its limit is level 1+ drop boxes, which stay on the grid by design.
 
 ### <a id="fjs-d893"></a>2026-10-18 · `FJS-D893` — How does a device open a `@@sync` schema carrying `@encrypted` fields — `deviceSchema` drops `@encrypted`/`@hashed` fields from a `@@sync` model and returns a `lost` note per field, as it already does for other cuts. The device never holds the ciphertext, the `createClient` path is unchanged, and the header is rewritten to say so.
+
+**Subject:** Projection; also Protected field
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (a device opens with ciphertext-only columns: `createClient` skips the key demand under the browser host, the column stores and returns the opaque ciphertext, and any read/write of the plaintext throws a named refusal. Makes the header true; the cost is a second client mode where an `@encrypted` column means something different), **C** (keep the refusal: a device cannot open such a schema, `deviceSchema` refuses a `@@sync` model with a protected field by name, and the header is corrected to say the outcome is a refusal at schema selection).
 
@@ -3055,11 +3435,15 @@ The paper's recommendation, taken as written: `deviceSchema` is already the one 
 
 ### <a id="fjs-d1047"></a>2026-10-18 · `FJS-D1047` — What does a view's `@@sql` do with a `@guarded`, `@encrypted`, `@secret` or `@hashed` column of a table it reads — Refuse at build, in the loop that already prepares each view (`FJS-1632`, `client.js` "Every view compiles"): a view whose `@@sql` names a protected column of any model as a whole word, or selects `*` / `t.*` from a table holding one, fails `createClient` naming view, table and column. Reading a protected column is `asSystem()`'s (`FJS-D52`), so the view author omits it. Over-refuses a view that only filters or counts on the column; sound against aliases.
 
+**Subject:** Raw SQL; also Protected field
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (strip on the view: a view result column whose name equals a protected column of a table in its `FROM` is treated as protected on the view, so `read()` drops it for a non-system caller. No schema words, no refusal; an alias (`score AS s`) walks past it silently, which is the hole again), **C** (state it and change nothing: a view is raw SQL that runs for whoever its own `@@gate` admits, whoever writes the view writes the `@guarded` too, so the view's author owns what it selects. Add the rule to `data-hazards` and close the row as documented).
 
 The paper's recommendation, taken as written: the weight of this row is that the hole is silent, and A is the only option that is sound against an alias; its over-refusal is cheap because a view that needs the column has `asSystem()` and a view that does not can drop the word.
 
 ### <a id="fjs-d1038"></a>2026-10-18 · `FJS-D1038` — A bulk write on a row-tenanted model announces `{ model, operation, count }` graded by the gate alone, so a signed-in tab in another workspace hears it; what grades the count — Grade the count by tenant: thread `tenants` through `sendGraded` into `gradeRecipients`, and in `gate` mode admit a recipient only when their level under a claim naming one of those tenants (the `elsewhere` resolver pass, filtered to `tenants`) meets the read gate. `FJS-D55`/`FJS-D56` stand and the default stays `collection`; a recipient whose tenant cannot be established is refused, which is fail-closed where it is fail-open today. Needs a claims resolver on the app; an app without one is single-tenant on the wire and unchanged.
+
+**Subject:** Event; also Tenant
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (amend `FJS-D56`'s default: on a model under row tenancy a bulk write defaults to `announce: 'rows'`, graded per row by the whole rule, `collection` stays one opt-in away. No new grading code, but it materializes a many-row purge and changes a ruled default for every tenanted app), **C** (change no grading: warn once at boot or first bulk write on a tenanted model naming the service and pointing at `announce: 'rows'` / `'none'`. Smallest, and the leak stays open until an author reads the warning).
 
@@ -3067,35 +3451,57 @@ The paper's recommendation, taken as written: the leak is a grading gap, not a d
 
 ### <a id="fjs-d1132"></a>2026-10-18 · `FJS-D1132` — How does a bearer read declare that it spends a budget — A third act beside `mint`/`redeem`: `bearer.spend(db, ctx)` is the same conditional update, called once by the service method that IS the open, and the resolver stays a pure read. The count lands where the app means it, but a path that forgets to call it is still a free open, which is the defect the row names.
 
+**Subject:** Bearer
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (the resolver spends: `bearerClaim({ …, spends: { count: 'accessCount', max: 'maxAccessCount' } })` makes the lookup one conditional `UPDATE … SET accessCount = accessCount + 1 WHERE digest = ? AND accessCount < max RETURNING *`, and a spent grant is the same 401 sentence as an expired one. One option, no path forgets, and the budget is atomic by construction. Cost: EVERY request carrying the token spends, so a Send's open and its later file fetch are two spends; a service that wants "once per open" cannot say so), **C** (Litestone owns the declaration: `@@spends(accessCount, max: maxAccessCount)` on the grant model makes any `read` of the row through a bearer principal an atomic increment-or-refuse at the Data boundary (Invariant 6), `bearerClaim` unchanged. Access stays in the schema, but a read that mutates is a new kind of write and meets `FJS-D1054`'s `read: true` guard, so it waits on that ruling). Against the recommendation (**A**).
 
 Precedent runs against A: Vaultwarden's register_access is the same atomic conditional UPDATE but is called from the open action (post_access), and its file download rides a short-lived JWT that does not spend again; Bitwarden counts a file Send only where the download URL is minted. Neither spends in the token resolver, and A would charge a Send's open and its download twice. spend() sits beside mint() and redeem() as the third act. A follow-up token so later fetches do not spend (Vaultwarden's JWT) waits for an app that needs it.
 
 ### <a id="fjs-d1100"></a>2026-10-18 · `FJS-D1100` — Under `tenancy { strategy row }` does the framework name the difference between a MEMBER and an ADMITTED caller (a roster row with a lesser role, a bearer link holder who must carry the tenant claim), or does each app keep a role list in every policy — Roles `membershipClaim` marks admitted-only: `membershipClaim({ …, standing: 'role', guests: ['guest'] })`. A guest row emits NO tenant claim as a policy-visible claim but still passes the tenant deny, by carrying the tenant on a second, admission-only claim the desugared `@@deny` reads; `auth().workspaceId` is then null for a guest and every `workspaceId == auth().workspaceId` policy answers false until the app grants the guest a narrower rule. A bearer link is admitted-only by construction (`bearerClaim` emits the tenant on the admission claim). Fail-closed: the common policy stays correct, the fix is one declaration, and widening for guests is opt-in. Cost: two claim names for the tenant (admission vs. membership) in the desugar and the principal, and the `tenancy { claim }` declaration must say which is which.
 
+**Subject:** Bearer; also Tenant
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (A named standing on the principal: `membershipClaim` emits `auth().isMember` (true unless the row's role is in `guests`), and `fli advise` flags a bare `<tenant> == auth().<tenant>` comparison on a scoped model with no `isMember`. Policies stay as written, the app adds `&& auth().isMember`. Fail-open until the advice is followed, which is the failure the row measured three times), **C** (Keep it the app's: close the row as a measurement, document the role-list policy in `access-control.md` § Tenancy and add only an `fli advise` rule for `memberRole != null` and a read-gate-less scoped model. Zero language change; every app still restates the list in every policy, and a policy added later defaults to the guest's).
 
 The paper's recommendation, taken as written: admission and membership are two facts and the claim carries one, so a guest or link holder is read as a member by construction; A makes the default policy correct and the widening explicit (Invariant 6, access declared in the schema), where B and C leave the unsafe spelling as the default and rely on an advisory.
 
-### <a id="fjs-d1212"></a>2026-10-18 · `FJS-D1212` — Which schemas does `FJS-D1206`'s deny-by-default reach: every schema, a schema declaring any access rule, or a schema declaring a `@@gate` — A schema that declares any access rule, using `schemaDeclaresAccessRules`, the same per-schema line `FJS-D52` draws for raw SQL (`@@gate`, `@@allow`, `@@deny`, `@guarded`, `@encrypted`, `@secret`, a field `@allow`, `@scoped`, `@system`). A schema with none is a plain ORM and stays open.
+### <a id="fjs-d1212"></a>2026-10-18 · `FJS-D1212` — A declared gate is enforced with nothing installed, and once a schema declares any access rule, whatever declares none is refused below the system principal, reads included; a schema with no access rule is a plain ORM and stays open.
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (Every schema. `GatePlugin` is always installed, so a schema with no access declarations at all refuses every caller below `asSystem()`, the root client included. This is the ruling read literally and ZenStack's enhanced client. Litestone stops working as a plain ORM without `asSystem()`, and most of the 7,600 litestone tests change), **B** (A schema that declares a `@@gate` (the existing auto-install line). One gated model makes every ungated, unpolicied model beside it SYSTEM-only. A schema whose only access rule is an `@@allow` leaves its other models open). As recommended.
+**Subject:** Warden
 
-Weighed against precedent: Hasura, Firestore, Amplify Gen 2, PocketBase and enabled Postgres RLS deny once their layer is on, and none switches on because a rule exists; under C deleting a schema's last access rule opens every table. Kept C because FJS-D52 already draws this per-schema line for raw SQL and a schema with no rules is a plain ORM. C was committed on main in 8c794933 before this ruling, with litestone's suite red at 615; the fix lane makes the fixtures pass.
+**A declared gate holds by default.** A model with `@@gate` is enforced from the first request through the shipped `FrontierGateGetLevel` resolver (a null user is STRANGER), with no `GatePlugin` installed. A user-supplied `GatePlugin({ getLevel })` replaces the resolver entirely. `asSystem()` bypasses every level but LOCKED. A declared gate that silently does nothing is a fail-open security default.
+
+**An undeclared model is closed.** A model with no gate and no policy refuses every operation below the system principal, and a written `@@gate("0.…")` is how a model says public, so no new word is needed. A model-less custom method with no `gate:` refuses below system the same way, and `gate: 0` says open.
+
+**The line is per schema, `schemaDeclaresAccessRules`**: any `@@gate`, `@@allow`, `@@deny`, `@guarded`, `@encrypted`, `@secret`, field `@allow`, `@scoped` or `@system`. It is the line `FJS-D52` draws for raw SQL. A schema with none stays open, a `GatePlugin` installed by hand included.
+
+A fresh model still reads at 0, because the scaffold writes `@@gate("0.4.4.6")`. Measured 2026-10-17: 0 of 114 app models in example, basecamp, haven, orion, auth and notifications were ungated.
+
+**Precedent.** Undeclared means denied in ZenStack ([policy-handler.ts](https://github.com/zenstackhq/zenstack-v3/blob/dev/packages/plugins/policy/src/policy-handler.ts)), PocketBase (a `null` rule is superusers only), Payload (`defaultAccess` requires a login), Amplify Gen 2, Hasura, Directus and Firestore production mode. Hasura, Firestore, Amplify Gen 2, PocketBase and enabled Postgres RLS deny once their layer is on, and none of those five switches on because a rule exists. So **deleting a schema's last access rule opens every table**, which is the known cost of drawing the line here.
+
+**Tried before:**
+- A model without `@@gate` is completely open. It took anonymous creates, updates and deletes and only `access.snapshot.md` said so (`FJS-3193`).
+- Deny in every schema, no-rule ones included. Litestone stops working as a plain ORM without `asSystem()`, and most of its tests change.
+- Deny only in a schema that declares a `@@gate`. A schema whose only rule is an `@@allow` leaves its other models open.
+- Deny writes only, reads public. No product found does this.
+- Open but loud: a `fli check` error and a boot warning naming each ungated model, as Supabase's lint and DRF's advice do. The hole stays reachable.
+- An ungated model as a parse error. Amplify denies rather than refusing the build, and no product found refuses.
+
+As recommended, twice, in [`IDEAS/pen-testing.md`](IDEAS/pen-testing.md) and [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions.
+
+*Lives in:* `packages/litestone/src/core/client.js` (default plugin injection) · `packages/litestone/src/plugins/gate.js` (`buildAccessMap`) · `packages/junction/src/core/litestone.ts` (`methodGateBasis`) · `packages/litestone/test/elegance-fixes.test.ts` · `packages/litestone/test/undeclared-access.test.ts` · `packages/junction/test/custom-method-gate.test.ts`
 
 ### <a id="fjs-d1114"></a>2026-10-17 · `FJS-D1114` — How does a host's isolation/ladder test stay green when a rig adds models — The pin becomes a floor by convention: the host asserts `arrayContaining` of the models it owns plus `failed(report) === []`, and the tutor/scaffold template teaches that shape. Zero framework code.
+
+**Subject:** Gate
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the report marks where a model came from, `imported: true` on each entry whose model arrives through an `import`/`extend`, and the host pins the non-imported graded list; a new field on a report three verifiers share), **C** (the installer owns the line: `fli add` rewrites the pin's list, `fli remove` reverses it; makes the installer edit a host's test file, which `RIGS.md` R1 does not list and which breaks the moment the host reformats the line).
 
 The paper's recommendation, taken as written: the exact pin was only ever a drift tripwire, and `failed(report)` already fails a model that is not crossed; a floor over the owned models keeps the tripwire for what the host controls. Cost accepted: a host model that drops out of grading (a gate removed) is no longer caught by the pin, though `failed()` and the schema still cover it. Unblocks `FJS-2759`.
 
-### <a id="fjs-d1206"></a>2026-10-17 · `FJS-D1206` — Q11 — What a model or model-less method with no access declaration allows (`FJS-3193`, ASVS V8.2.1) — Deny by default, reads included. A model with no gate and no policy refuses every operation below the system principal, and a written `@@gate("0.…")` is how a model says public, so no new word is needed. A model-less custom method with no `gate:` refuses below system, and `gate: 0` (the spelling `warnFloorRefusal` already prints, `packages/junction/src/core/litestone.ts:3342`) says open. This amends `FJS-D516`'s "an ungated model reads at 0". It is ZenStack (no `allow` means deny, [policy-handler.ts](https://github.com/zenstackhq/zenstack-v3/blob/dev/packages/plugins/policy/src/policy-handler.ts)), PocketBase (a `null` rule is superusers only), Payload (`defaultAccess` requires a logged-in user), Amplify Gen 2 ("deny-by-default"), Hasura (no permissions until added), Directus and Firestore production mode.
-
-Asked in [`IDEAS/pen-testing.md`](IDEAS/pen-testing.md) § Open questions. **A** was picked over **B** (deny writes only, with reads public as `FJS-D516` keeps them. No product found does this), **C** (keep it open but make it loud: a `fli check` error and a production boot warning naming each ungated model, silenced by a written gate. This is Supabase, whose lint `rls_disabled_in_public` is ERROR, and DRF, whose docs advise against its own `AllowAny` default), **D** (refuse to build: a model with no gate is a parse error. No product found makes this a build error, because Amplify denies rather than refusing). As recommended.
-
-Amends FJS-D516's 'an ungated model reads at 0': a fresh model still reads at 0 because the scaffold writes @@gate(0.4.4.6). Measured 2026-10-17: 0 of 114 app models in example, basecamp, haven, orion, auth and notifications are ungated, so no app changes a line. custom-method-gate.test.ts:231, which pins a model-less method with no gate as open, flips.
-
 ### <a id="fjs-d1209"></a>2026-10-17 · `FJS-D1209` — Q10 — How a sensitive account change re-authenticates (`FJS-3192`, ASVS V7.5.1) — Sudo mode. The session carries `reauthenticatedAt`, set at login and by a `reauthenticate` call that takes the password plus, when TOTP is enrolled, a code. `setupTotp`, `disableTotp`, `regenerateRecoveryCodes`, `requestEmailChange`, `changePassword`, `connections.remove` and `api-keys.create` refuse by name outside a window, defaulting to 1h (the Kratos default). `requireCurrentPassword` (`auth.ts:494`) becomes that freshness check rather than a second gate beside it, and the methods stop taking `currentPassword`. This is GitHub sudo mode (2h), Laravel `password.confirm` (3h, password only), Ory Kratos `privileged_session_max_age` (1h), Clerk reverification (10 min, `strict_mfa`) and Better Auth `freshAge` (1 day).
+
+**Subject:** Session
 
 Asked in [`IDEAS/pen-testing.md`](IDEAS/pen-testing.md) § Open questions. **A** was picked over **B** (per call: each of those methods takes `currentPassword` and, when TOTP is enrolled, a code, through the `requireCurrentPassword` that already exists (`auth.ts:494`). This is Better Auth's two-factor enable and disable (password per call) and Supabase (AAL2 with MFA). A person changing three things types both factors three times), **C** (per call, password only, extended to the two methods that ask nothing today. The second factor is never asked, so V7.5.1's "full" is not met when TOTP is enrolled).
 
@@ -3103,17 +3509,23 @@ The paper's recommendation, taken as written: it has the most precedent of the t
 
 ### <a id="fjs-d1208"></a>2026-10-17 · `FJS-D1208` — Q9 — Which account changes revoke the other sessions (`FJS-3192`, ASVS V7.4.3) — The `changePassword` shape on every change to how the account signs in: TOTP enable, TOTP disable, recovery-code regeneration and a confirmed email change each revoke every other session and keep the current one. This is Django for a password (`update_session_auth_hash`) and Ory Kratos's `revoke_active_sessions` hook, which is opt-in there.
 
+**Subject:** Session; also Credential
+
 Asked in [`IDEAS/pen-testing.md`](IDEAS/pen-testing.md) § Open questions. **A** was picked over **B** (a per-call flag, `revokeOtherSessions`, off by default. This is Better Auth `changePassword`), **C** (nothing automatic. V7.4.3 is met by the existing `sessions` service, and the row's first clause closes as met). As recommended.
 
 Precedent ran against automatic revocation: ASVS V7.4.3 asks only to offer it, and Laravel Fortify and Better Auth revoke nothing on 2FA enable. Picked for agreement with changePassword, which already revokes every other session and keeps the current one.
 
 ### <a id="fjs-d1140"></a>2026-10-17 · `FJS-D1140` — When does a header-resolved Grant get its `lastUsedAt` stamped — The resolver stamps when the column is null or older than a fixed window (four minutes, a constant, no option), so a key in use shows a recent time and a hot key costs one write every four minutes. Cookie bearers inherit it too, or stay redeem-only. Answers "is this stolen key in use" to within four minutes, not the call.
 
+**Subject:** Bearer
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (the resolver stamps on every resolved request, when the row declares the column (`IDEAS/bearer-access.md` § lookup form says "touches `lastUsedAt` when it declares that"). Simplest and exact, but one `asSystem()` write per request on the read path — 50,000 calls are 50,000 writes, and a read-only replica or a GET inside a transaction now writes), **C** (a third act beside `mint`/`redeem`: the app calls `bearer.touch(db, ctx)` where it means "used". The resolver stays a pure read, but a path that forgets leaves the column null, which is this row's defect moved into app code). As recommended.
 
 owner amended the window to four minutes for now: GitLab refreshes a token's last-used every 10 minutes (24 hours before 16.1), so four minutes still answers 'is this key in use' at a quarter of the one-minute write rate.
 
 ### <a id="fjs-d1201"></a>2026-10-17 · `FJS-D1201` — Who ends an open socket whose session is revoked or whose principal changes after the upgrade — The transport re-verifies: the socket keeps its upgrade credential, and `IAuth.verifySession` is asked again on every incoming frame (HTTP's cost per request) and on an interval for a socket that only receives. A refused answer or a changed principal closes the socket through `disconnectSession`'s path, and the reconnect re-resolves it. One owner covers revocation, expiry, level change and a write from another process, but it adds one number (the interval), and a push-only socket stays stale for up to that interval.
+
+**Subject:** Session; also Event
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Auth closes at each edge: one helper in `auth.ts` reads the ids of the sessions a write is about to delete and hands them to a closer, which the plugin wires to `app.channels.disconnectSession`, the same as support mode. Every one of the eight delete sites goes through it. The close is immediate for every revocation auth performs, push included, but a level change, an expiry and a delete made by another process are not covered), **C** (Both: A for the edges auth writes, so logout and revocation close at once, and B's interval for the changes auth cannot see).
 
@@ -3123,17 +3535,23 @@ The owner asked the cost first. Measured on a real Litestone harness, `verifySes
 
 ### <a id="fjs-d1200"></a>2026-10-17 · `FJS-D1200` — How does the login limiter bound a spray without refusing a room behind one address — Add `loginAccountRateLimit` (default `{ max: 10, window: '15 minutes' }`), a second bucket keyed on the (email, IP) pair (owner amendment; the email alone lets a stranger lock a user out), checked after the body is read; `loginRateLimit` stays the per-address bucket and its default rises (say 100 per 15 minutes) to be the looser one. One new option, two defaults, and `/login/challenge` keys on its ticket's account or stays per-address only.
 
+**Subject:** Session
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`loginRateLimit` accepts a list of buckets, each `{ max, window, key? }`, so the plugin loops them. No second option name, but a number-or-array union on one option and the email key must be a named helper an app imports), **C** (No framework change: document that `loginRateLimit.key` already takes a function and that an app wanting a per-account bucket writes it in the awaited `onLogin` hook. The room's workaround (`max: 120`) stays the default experience and a spray from a shared address is unguarded). As recommended.
 
 Owner amended A: the new loginAccountRateLimit bucket is keyed on the (email, IP) pair, Auth0's brute-force shape, not the email alone. An email-only key lets anyone lock a known user out for 15 minutes with ten wrong passwords, which OWASP warns about. A spray on one account from many addresses is bounded by the per-IP bucket, whose default loosens to about 100 per 15 minutes.
 
 ### <a id="fjs-d1149"></a>2026-10-17 · `FJS-D1149` — How does a `@@tenant` view's tenant term reach the tables its `@@sql` reads — Litestone narrows the sources: a tenant read of a `@@tenant` view inlines its `@@sql` as a subquery under CTEs that shadow each row-tenanted model's table with `SELECT * FROM main."<table>" WHERE "<column>" = ?`, bound to the reader's tenant. A `@@tenant(none)` model is not shadowed. There is no author syntax, nothing is derived from reading `@@sql`, and the read deny stays as the backstop. The cost is that a view which deliberately aggregates across tenants (a benchmark) answers over the reader's rows only, and a `@@tenant(via:)` model's shadow needs the parent join.
 
+**Subject:** Tenant; also Raw SQL
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the author places the term: `@@sql` may name the reader's tenant as a bound parameter (for example `:tenant`). A view that names it is inlined at read instead of being a `CREATE VIEW`, since SQLite refuses a parameter in a view. This is new syntax, and the scan comes back whenever an author forgets it), **C** (no mechanism, just a `data-hazards` entry plus an `advise` finding: a `@@tenant` view whose `@@sql` nests an aggregate or window over a row-tenanted model is a full-table read per tenant read. The answer is `@@materialized @@refreshOn([…])` or a service method's own query).
 
 The paper's recommendation, taken as written: the tenancy block already states which tables are tenant-scoped and by which column, so the narrowing can be derived rather than restated per view. It also makes *a tenant read never computes over another tenant's rows* true inside the view's SQL. Today only the projected rows are filtered, so an aggregate over other tenants still reaches the reader. The guard is an `EXPLAIN` test (the `FJS-499` precedent) asserting that a tenant read of a nested view `SEARCH`es the base table by the tenant column.
 
 ### <a id="fjs-d1198"></a>2026-10-17 · `FJS-D1198` — Who an account is — `User.kind`, an enum `UserKind { user bot peer }`, `@default(user) @system @immutable`. `user` is a person, `bot` an automation a person sets up, `peer` another app at system level (`FJS-D1196`). The session states it as `userType`, which stops carrying the role, and every kind but `user` crosses `toDataPrincipal` into the trail's `actorType`. Only a `user` signs in, and only a `user` is held at VISITOR for an unverified address.
+
+**Subject:** User; also Principal
 
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) step 1.3, through the question tool, after the owner asked for a `kind` field on users. **Values**: the owner wrote in `bot` *for user-created automations* and `peer` *for system level*. That was neither the recommended `user | bot` (GitHub's `type: User | Bot` and `actor_is_bot`, Discord's `bot: true`) nor `user | peer` or `user | app`. `user` stays the default, so a person's `actorType` is the `user` the trail already files. **Effect**: *trail plus no person login* was picked as recommended over *trail only*. This is Mattermost's rule, where a bot account has no password and cannot be logged into. **Writes**: `@system @immutable` was picked as recommended over admin-writable like `role`, because a kind changed later would make every past entry's `actorType` disagree with the row.
 
@@ -3148,6 +3566,8 @@ The nine, answered before the edit (Basecamp's half after it, when the clash was
 **Amended 2026-10-28** (`IDEAS/basecamp-dogfood.md` Q2): Basecamp aligns fully in the pre-dogfood schema pass. Its `UserKind` drops `ai` (no row carries it; the one reader is a count on `/hub/users`), `User.kind` takes `@system @immutable` as auth's fragment has it, and `User.role` and `User.scopes` go — `role` is read nowhere and `scopes` was `ApiKey`'s job. Auth's `user.lite` owns the enum; Basecamp's copy is checked against it by `db/test/schema.test.ts`.
 
 ### <a id="fjs-d1196"></a>2026-10-17 · `FJS-D1196` — Q3 — What a peer is, as a row, on the app it calls — A **user that owns an API key**, the Phase 0 shape. No principal kind of its own in auth and no `Peer` model: *Peer* stays the word for the relationship (`FJS-D1188`). Phase 1 builds on that account, and 1.2's signed call resolves to it.
+
+**Subject:** Peer
 
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) Q3, through the question tool. **A** was picked over the paper's recommendation **B** (a principal minted by the credential door with no User row, the shape `signedRequest` already gives Outpost on Basecamp, `FJS-D475`) and **A with a side table** (Mattermost's `Bots` row beside a User row, which adds a model to auth). The precedent for A is the chat tools: Mattermost bots, Discord's `bot: true`, GitHub machine users. B's precedent is infrastructure: Kubernetes `ServiceAccount`, GCP service accounts, GitHub Apps. A keeps authorship. A row the peer writes has its author, and chat's `Post` → `Profile` needs no peer-to-author map. B's cost was exactly that map, since a `service` principal is never stamped into a User-typed column (`litestone/src/core/stamps.js`). Against the recommendation (**B**).
 
@@ -3167,6 +3587,8 @@ The paper's recommendation, taken as written: those two boundaries hold every ot
 
 ### <a id="fjs-d1190"></a>2026-10-16 · `FJS-D1190` — App peering 0.1 — Phase 0's first message is a monitor going down, sent through a `chat` NotificationChannel kind in Basecamp that calls chat's own `POST /api/posts` with a bearer API key. The glue is on the dialer and chat is unchanged.
 
+**Subject:** Peer
+
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) step 0.1, through the question tool. **Monitor down with the glue on the dialer** was picked as recommended over **receiver glue** (Basecamp's `webhook` kind unchanged and a raw route on chat translating it, which treats Basecamp as a third-party Provider, contrary to `FJS-D177`), **deploy finished** (no deploy-to-channel link exists, so the first step would be new Basecamp scope rather than a measurement) and **slack to Mattermost** (zero code, but it skips the chat app, so there is no peering to measure). A monitor is the one Basecamp event that already reaches a `NotificationChannel`. Built as one `ChannelKind` value and one row in `domain/notification/delivery.ts` `KINDS`, the one owner of how a channel is reached.
 
 The nine, answered LATE (after the edit, run when the register hook fired): 1 origin — **fails**: chat's body (`channelExternalId`, `message`) is written again in Basecamp's `KINDS` · 2 concept — no new noun, one enum value · 3 complexity — a kind per peer app is the design's cost, kept so it can be measured · 4 predictability — the same row shape as slack, pagerduty and webhook · 5 derived — **fails**, the same restatement as 1 · 6 owner — inside `domain/notification/delivery.ts` · 7 boundary — **fails**: the dialer has to know the receiver's body · 8 failure — a missing `channelExternalId` refuses at send rather than at save (plan 0.3 item 7) · 9 must stay true: a `chat` channel delivers. What fails when it stops: **`none`**. The proof was a scratch probe, under the no-new-test-files rule, and the only visible sign is that `lastDeliveryAt` stays null. § IV: *paved road vs. the workaround* — Phase 0 IS the workaround, run on purpose, and items 1, 5 and 7 are its measured cost (plan 0.3 item 8). This ruling lets them land, and Phase 1 or a removal replaces the kind. Tier: Assessment.
@@ -3174,6 +3596,8 @@ The nine, answered LATE (after the edit, run when the register hook fired): 1 or
 *Lives in:* `packages/basecamp/api/src/domain/notification/delivery.ts` `KINDS.chat`; `IDEAS/app-peering.md` 0.1–0.3.
 
 ### <a id="fjs-d1189"></a>2026-10-16 · `FJS-D1189` — Q2 — Which app peers with Basecamp first — `fjs-prototypes/chat`, with one message in one direction: Basecamp posts a finished deploy or a tripped monitor into a channel.
+
+**Subject:** Peer
 
 Asked in [`IDEAS/app-peering.md`](IDEAS/app-peering.md) Q2, through the question tool. **chat** was picked as recommended over **linear** (an incident becoming an issue is the larger first message) and **both at once** (twice the setup for Phase 0, whose job is to measure friction, not coverage). Phase 0 runs it by hand over what ships — a `basecamp` user and an API key on chat, a conduit target on Basecamp — so the friction is measured rather than guessed.
 
@@ -3195,11 +3619,15 @@ The nine, answered BEFORE the edit: 1 origin — the token URL is one default in
 
 ### <a id="fjs-d1158"></a>2026-10-16 · `FJS-D1158` — What the trail writes for an `@opaque` value — `[opaque:<digest>]`, a truncated, domain-separated digest of the STORED bytes: equality without the value, so an edit's row says which sealed column moved, two rows holding the same ciphertext read alike, and a client key rotation shows every value moving.
 
+**Subject:** Trail
+
 Asked in [`fjs-prototypes/vaultwarden/PLAN.md`](../fjs-prototypes/vaultwarden/PLAN.md) § Q11 (`FJS-3065`), after `FJS-D1157`. **B** was picked over **A** (a token alone, as now: measured in 2.4, an edit's row reads `[personal]` before and after, so nobody can tell whether an item field changed — the one thing a vault's trail is for) and **C** (the byte length, which reveals the plaintext's length class under CBC padding, and for a password that is a fact about the password). Ciphertext under a random IV says nothing about its plaintext through its digest. `FJS-D183` is the precedent for the shape: a truncated domain-separated HMAC that identifies a key without being one is safe in a column, a log line and an error. `FJS-D657` is the precedent for a new token beside `[redacted]` when a new word joins Invariant 7.
 
 Owed with the build, not before it: Invariant 7's text names `@opaque` and its token, and the audit-redaction test gains the row — `CLAUDE.md` states only what is live. The nine: origin — one token, in the trail's redaction; concept — none beyond `FJS-D1157`'s word; complexity — the problem's; predictability — a sibling of `[redacted]` and `[personal]`; derived — from the word; owner — the trail's redaction, Invariant 7's owner; boundary — a reader of the trail needs nothing new; failure — none is destructive; silence — the audit-redaction test row, owed with the build, and `none` until then. No adjudication is in tension. Tier: Register.
 
 ### <a id="fjs-d1161"></a>2026-10-16 · `FJS-D1161` — A tenant's read whose filter names another tenant — Empty, with a 200, as shipped: a filter only narrows what the caller may already read. A request that NAMES a tenant (the principal's header) is still refused by name, and a create naming another tenant still answers *Outside your projectId*.
+
+**Subject:** Tenant
 
 Asked in [`fjs-prototypes/posthog/PLAN.md`](../fjs-prototypes/posthog/PLAN.md) § Q9, through the question tool after 2.4. **A** was picked over **B** (also refuse, by name, a `where` whose tenant column names a value other than the caller's claim — it must grade every `OR`/`NOT`/`in` combination of the column, an `OR` with another tenant measured as own rows only, and is a second owner beside the tenancy deny) and **C** (A for the ORM, B for a view — one rule split in two). `FJS-D576` rules that a hidden row and a missing one are one answer and that no refusal names a hidden id; an empty read is that answer.
 
@@ -3207,11 +3635,15 @@ The nine: origin — the tenancy deny; concept — none; complexity — none add
 
 ### <a id="fjs-d1126"></a>2026-10-16 · `FJS-D1126` — Q3 — Per-user credential: where does it live and what standing does it confer — A row on the `@@auth` user, `@encrypted`, holding the Provider token; standing is the app's own gate; the Provider's role is a mirrored column, read and never trusted.
 
+**Subject:** Connection
+
 Asked in [`IDEAS/mirror-apps.md`](IDEAS/mirror-apps.md) § Open questions. **A** was picked over **B** (the Provider's role maps to the app's standing (Provider admin → app admin)).
 
 The paper's recommendation, taken as written: Invariant 6 says access is declared in the schema; B lets a third party's role table grade the app.
 
 ### <a id="fjs-d1008"></a>2026-10-16 · `FJS-D1008` — When an app requires a second factor and an account has none, what does the login path do — A session limited to enrollment: issue a real session whose row carries `enrollmentOnly`, and `callService` refuses everything but `account.totpStatus/setupTotp/confirmTotp` with a 403 `second_factor_required` until `confirmTotp` clears it. Reuses the existing `account` services and the password re-check, and one owner (junction's method-policy edge) grades it; the cost is a session that exists before the factor does, and a junction change for a package that sits below it (Invariant 1 allows auth to depend on junction, so the hook is auth's own plugin `before` rather than junction's).
+
+**Subject:** Session; also Credential
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (an enrollment ticket: `firstFactorProven` answers `{ enroll: ticket, expiresAt }` beside `{ challenge }`, no session issued. `setupTotp`/`confirmTotp` get a ticket-taking twin (a raw route like `/auth/login/challenge`, since it cannot be gated by a session), and `confirmTotp` on a ticket ends in the session. Nothing is signed in until the factor exists, and Sierra's `session` gains one more state beside `awaitingCode`; the cost is a second ticket kind and four more wire answers (password, magic link, OAuth, confirmOAuthLink)), **C** (refuse and leave enrollment to the operator: login answers 403 `second_factor_required` and an admin enrolls the account out of band (`resetTotp`'s mirror). Smallest build, no new ticket or session kind; an app that turns the switch on locks out every existing unenrolled account until someone acts).
 
@@ -3221,11 +3653,15 @@ The paper's recommendation, taken as written: A needs a second ticket kind and a
 
 ### <a id="fjs-d1011"></a>2026-10-16 · `FJS-D1011` — How does `providerOnly()` tell an account a provider made from one the mailbox made and later linked a provider to — Record the origin on the credential: § 4 writes the linked `oauth:*` row with a marker (a nullable `Credential.linked` flag in `auth.lite`), and `providerOnly` and `confirmPasswordReset` count only an unmarked `oauth:*` credential, so the account § 3 made stays refused and the account the mailbox already vouched for keeps both doors. One schema column, one helper both callers share.
 
+**Subject:** Connection; also Credential
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (infer it with no new state: a provider-made account's `oauth:*` credential is written in the registration transaction, so treat a credential created later than its `User` row as linked. No column, but it rests on two `now()` defaults agreeing, and a registration that retries or a backfill breaks the inference silently), **C** (leave the refusal and state it: an account that links a provider loses magic-link sign-in and password reset by design, and the person keeps the provider. The cost is the FJS-2545 lockout stays, for the one account (magic-link-made) that was never secured by anything but its mailbox).
 
 The paper's recommendation, taken as written: the distinction is a fact about how the credential arrived, so it is stored where the credential is, and B reads it off a coincidence of timestamps.
 
 ### <a id="fjs-d1117"></a>2026-10-16 · `FJS-D1117` — Does auth's User fragment keep `accountId`, once the app's tenancy declaration is what scopes an operator — Drop it from the fragment. An app whose tenant is an account declares the column and its `tenancy { column accountId }` itself, and those three writes stamp the column the app's tenancy names, read through `resolveTenancy(schema)`. Moves maidtech, sstime, ela and `fli new`'s scaffold.
+
+**Subject:** Tenant; also User
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep it, stated as the column an account-tenanted app's tenancy block names. A Member-tenanted app leaves it null and nothing reads it. No moves, but the fragment still offers a second answer that a Member app has to know to ignore), **C** (keep it as it is).
 
@@ -3233,15 +3669,11 @@ The paper's recommendation, taken as written: B leaves the two answers in place 
 
 ### <a id="fjs-d1116"></a>2026-10-16 · `FJS-D1116` — Which people may auth's `people` service reach — by what rule does it decide a person is inside the operator's tenant — Derive it from the app's own resolver: `aim()` re-resolves the PERSON with `app.runAs(person, { tenant: app.tenant() }, () => app.withDb((_, user) => user))`, so the app's principal resolver answers in the operator's tenant. The person is reached only where the tenancy claim it returns equals `app.tenant()`, otherwise 404 as today. `standingLevel` grades that re-resolved principal. `remove`, which deletes the whole `User`, is refused below SYSADMIN when the person holds a membership outside this tenant. One rule for both shapes: an `accountId` tenancy and a membership tenancy each answer through their own claim. No tenancy declared means no scoping, which is today's null-`accountId` operator. Uses existing seams only and adds no option.
 
+**Subject:** Tenant
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the app answers: a new `services: { reaches(operator, person) }` predicate, required when the app declares tenancy. Each app writes the rule again, beside a resolver that already knows it, and an app that forgets it gets FJS-3016's answer), **C** (`people` floors at SYSADMIN whenever a tenant is in scope, and workspace admins use the app's own member service. Smallest build, but it locks the account admins of maidtech, sstime and ela out of the surface `FJS-2643` scoped for them).
 
 The paper's recommendation, taken as written: the tenant a person is in has one origin, the app's principal resolver and tenancy block, and A reads it there. B restates it per app, and C trades a cross-tenant hole for a lockout in three live ports.
-
-### <a id="fjs-d1006"></a>2026-10-15 · `FJS-D1006` — How does an Oracle answer limit a move or a write to a membership role — B for moves, A's `roles` for the other ops.
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked as the recommendation qualifies it (*B for moves, A's `roles` for the other ops*) over **A** (a `roles` key on the entity's access naming membership role values per operation, `roles: { update: ['finance'], delete: ['finance'] }`, and a move named by key (`roles: { finalize: ['finance'], void: ['finance'] }`); `checkAnswer` refuses a role the container's membership enum lacks, and `FJS-D623`'s `admins` becomes `roles: { update: [...] }` on the container, one key for both. A write the key omits keeps today's member reach), **C** (a role is the product's, so Oracle emits none: the answer states it as an `open` item the emitter prints and the app writes its own gate. This is today's behavior, and Charter's People step stops collecting roles Oracle cannot honour).
-
-B for moves (by <role> where the move is declared, extending by: 'system'), A's roles: { update, delete } on access for plain writes; FJS-D623's admins is renamed to roles: { update } on the container, one key for both. A role the membership enum lacks is refused; an op whose role cannot resolve emits system-only.
 
 ### <a id="fjs-d1018"></a>2026-10-15 · `FJS-D1018` — How does a Basecamp monitor reach a private-network target once every probe is graded by junction's `assertPublicUrl` — No escape hatch: every request and every redirect hop is graded, and a private target waits for the paper's Outpost `vantage` column ([uptime-monitoring.md](IDEAS/uptime-monitoring.md) § Design, *Vantage*), where the probe runs on a machine the operator put on that network. Cost: an install watching LAN hosts loses them until vantage ships.
 
@@ -3267,7 +3699,43 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: the catalog says the role enum is the product's, so which word administers is the product's answer and the answer is where Oracle reads access from; the fail-closed default keeps a missing key from reopening this row.
 
+### <a id="fjs-d303"></a>2026-10-13 · `FJS-D303` — A policy predicate does not cross to the browser unless its model declares `@@sync`; what a screen can use is derived from the predicate and crosses as a fact: the column a create pins to the caller, the related rows a create accepts, and the claims a field write asks for.
+
+**Subject:** Policy; also Projection
+
+**The default is a boolean**, that the model or the field has a policy. A predicate can name a column whose reader was never meant to know it exists.
+
+**`@@sync` is the opt-in.** A model that declares it has already said it will be evaluated with no server reachable, so the disclosure follows from that and no second declaration is coined.
+
+**Three facts are derived** in litestone's `policy.js`, beside the boolean:
+
+| Fact | From | The screen |
+| --- | --- | --- |
+| `x-determined: { hostId: 'auth().id' }` | a create policy of the form `<column> == auth().<claim>` | drops the field from the form and from `required`, and the client fills it from the session |
+| `x-pick-where: { scheduleId: { hostId: 'auth().id' } }` | a top-level create conjunct `<relation>.<col> == auth().<claim>` | `options()` lists only those rows |
+| `x-litestone-write-claims: { isStaff: true }` | a field `@allow('write', …)` that reads the caller alone: `auth().<claim>` truthiness, `==` a literal, `&&` | disables the control when the session fails it |
+
+A column or a relation is pinned only when every create `@@allow` states the same pin, since allows are OR'd; a field with two write allows carries no claims for the same reason.
+
+**Each is an affordance**, and the boundary enforces regardless (Invariant 6). An unknown answer is permissive, and a field write predicate that reads the row stays the bare boolean.
+
+**What cannot be derived is named.** Where a create policy reaches through a relation in a shape that cannot be stated (`||`, `in`, a computed claim), and the related model's own read policy does not narrow it, `fli advise` names the model pair, so the author narrows the related model's read policy or writes a `where` on the field's `optionsQuery`.
+
+**Tried before:**
+- The predicate text for every model, since the server re-checks. The disclosure costs a different amount per model, and strictness follows cost.
+- Shipping the predicate and an evaluator to the browser for a field write. A second reader of the policy language in the client.
+- Keeping the bit alone, each page hiding the column by the session and the refusal showing after the save. Every app copies the policy by hand.
+- An `advise` rule in place of `x-determined`. Every app does two undocumented things for each such column.
+- `x-pick-where` without the `advise` rule leaves every policy it cannot state silent; the rule without the fact makes every author write by hand what an `@@allow` already says.
+
+The paper's recommendation, taken as written, each time, asked in [`IDEAS/homestead.md`](IDEAS/homestead.md) and [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions.
+
+*Lives in:* `packages/litestone/src/core/policy.js` (`determinedColumns`, `pickWhere`, `writeClaims`) · `packages/litestone/src/jsonschema.js` · `packages/litestone/src/device-schema.js` · `packages/sierra/src/resource/field-rules.js`
+
+
 ### <a id="fjs-d981"></a>2026-10-13 · `FJS-D981` — Q5 — How a machine proves it is the same member — An Ed25519 key pair: `signRequest({ privateKey })` and `verifyRequest({ publicKey })` sign the one canonical string, and the login mints an ordinary session.
+
+**Subject:** Credential
 
 Asked in [`IDEAS/haven.md`](IDEAS/haven.md) § Open questions. **A** was picked over **B** (no signature: the first run is answered a long-lived token, and the token is the identity). As recommended.
 
@@ -3281,31 +3749,25 @@ The nine (§ V), answered after the code (late, and named as such). **Origin:** 
 
 *Lives in:* `packages/toolbelt/src/signature/signature.js` (`generateSigningKeys`, the `privateKey`/`publicKey` forms) · `packages/haven/api/src/login.ts` · `packages/haven/api/src/auth.ts` · `packages/haven/db/schema.lite` (`Session`) · `packages/toolbelt/test/specs/signature.spec.js` · `packages/haven/api/test/login.test.ts`.
 
-### <a id="fjs-d669"></a>2026-10-13 · `FJS-D669` — How does a picker learn which related rows a create policy will accept, and does `fli advise` name the case the schema cannot carry — Both: A for the one-hop `==` auth() shape the derivation can state, B's advise rule for every create conjunct it cannot (`||`, `in`, a computed claim).
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (extend the derivation: a top-level create conjunct of the shape `<relation>.<col> == auth().<claim>` emits `x-pick-where: { scheduleId: { hostId: 'auth().id' } }`, sierra's `options()` merges it into the related query as a filter with the claim filled from `session.user`, and the server still refuses (Invariant 6). One new schema keyword beside `x-determined`), **B** (no new keyword: the related model's own READ policy is the owner of "rows this caller may pick", and `fli advise` names the model pair where a create policy reaches through a relation the related model's read gate does not narrow, so the author narrows the read or writes a `where` on the field's `optionsQuery`).
-
-The paper's recommendation, taken as written: A alone leaves every unpinnable policy silent, B alone makes every author hand-write what a `@@allow` already says; the derivable shape is derived (`FJS-D492`'s reasoning) and the rest is named rather than guessed.
-
 ### <a id="fjs-d960"></a>2026-10-13 · `FJS-D960` — Route or service for *linking* a second provider to a caller who is already signed — A service starts it: `connections.connect(provider)` records the caller on the `OauthFlow` row and returns the authorize URL, and the existing callback route finishes by attaching to that caller instead of issuing a session.
+
+**Subject:** Connection
 
 Asked in [`IDEAS/third-party-credentials.md`](IDEAS/third-party-credentials.md) § Open questions. **B** was picked over **A** (the route pair: `GET /auth/oauth/{provider}` attaches to the signed-in caller when a session cookie is present), **C** (no signed-in link: `FJS-D611`'s mailed invitation stays the only way to attach a provider).
 
 The paper's recommendation, taken as written: `FJS-D20`'s line is whether a call can be refused for want of a session, and starting a link can; the callback must stay a route because the provider redirects a browser there, and it already exists. A makes a sign-in link's meaning depend on an ambient cookie, so a forged link attaches an attacker's provider account to a signed-in victim.
 
-### <a id="fjs-d578"></a>2026-10-13 · `FJS-D578` — How does a field `@allow('write', auth().isStaff)` reach the generated form — Litestone carries the CALLER-ONLY subset as a fact beside the bit (`x-litestone-write-claims`, e.g. `{ isStaff: true }` or `['auth().isStaff']`), derived by one function next to `determinedColumns` in `policy.js`; sierra's control table disables the control when the session user fails it, and a predicate that reads the row stays a bare bit. Same shape as `x-determined` (`FJS-D492`): an affordance, the boundary enforces regardless (Invariant 6). Needs a defined subset (`auth().<claim>` truthiness, `==` a literal, `&&`) and unknown answers permissive.
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (carry the whole predicate expression as data and ship an evaluator to the browser. Answers row predicates too, but is a second reader of the policy language in the client, which the schema comment already refuses), **C** (keep the bit; the page hides the column by the session itself (what Transit does now) and `declinedFields` reports a refusal after the save. No new keyword, but every app copies the policy by hand).
-
-The paper's recommendation, taken as written: it is the `x-determined` pattern applied to the write half, answers the case that caused the row without an evaluator in the browser, and a row-dependent predicate degrades to today's behavior.
-
 ### <a id="fjs-d670"></a>2026-10-13 · `FJS-D670` — How does Basecamp turn on OAuth when auth requires `cookieAuth` and the whole app is Bearer — A switch, as `example/api/src/app.ts` does with `SHOP_COOKIE_AUTH` (`COOKIE_AUTH` gates both `cookieAuth` and the `oauth` block, ~85/447/472): cookie mode and `oauth` turn on together exactly when at least one provider has its env vars set, and stay Bearer otherwise. The web client's `cookieAuth` twin (`FJS-787`) must follow the same switch, and the manifest carries no auth fact today, so either it gains one or the web build reads the same env. A fleet that wants SSO gets it; a fleet that sets a provider loses the desktop shell's login, as under A. Two modes to test.
+
+**Subject:** Connection
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (move the whole app onto cookie sessions: `cookieAuth: true` plus the sierra twin, providers built from env (`GITHUB_*`, `GOOGLE_*`, `OIDC_*`), login screen draws one button per `GET /auth/oauth` entry. One mode. The server still ACCEPTS `Authorization: Bearer` and `x-api-key` under cookie mode (`http.ts` `setAuthCookie`), so API keys keep working; what changes is every LOGIN, whose token now goes into a cookie and leaves the body (`plugin.ts` ~697), so the desktop shell on `tauri://localhost` and any password-login script can no longer sign in, and every Basecamp drive re-tests under a different credential), **C** (wait for auth to build the short-lived-code exchange the `plugin.ts:117` comment names as the missing piece, so a Bearer app can finish a redirect flow; Basecamp then passes `oauth` with no mode change. Nothing ships until auth does).
 
 The paper's recommendation, taken as written: `example/` already proves the switch (`verify:oauth`), it adds no noun, and a fleet with no provider configured keeps every login it has today; A breaks the shell's login for every fleet and C blocks a table-stakes feature on a larger build. C stays the real fix for the shell and is owed to auth either way.
 
 ### <a id="fjs-d847"></a>2026-10-13 · `FJS-D847` — Does a `@@sync` model whose policy walks a model the device does not sync get that model's schema emitted, or is it refused at build — Refuse at build a `@@sync` model whose policy names a model that is not `@@sync`, naming the model to add it to.
+
+**Subject:** Policy
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (walk the policies when emitting the device schema and add each model they reach).
 
@@ -3319,6 +3781,8 @@ Picked by the owner in session as **B** over **A** (grade a non-null patch at th
 
 ### <a id="fjs-d916"></a>2026-10-12 · `FJS-D916` — A key's scopes are refused by junction, against a scope each service DECLARES; a method naming none refuses a scoped key, and mcp's tool list reads the same answer
 
+**Subject:** Credential
+
 An API key issued with scopes carried its issuer's whole standing everywhere but auth's own services (`FJS-2116`): no method could say what scope it needed, so nothing refused the rest. Three apps met it three ways — basecamp a 200-line hook and vocabulary, portal a plugin hooking auth's services, sstime a `bearerClaim` grant for a counterparty that is not a stranger. **The names stay the app's** (`FJS-D407`); **the refusal is junction's**, in `callService` beside the method policy, so one owner grades every wire caller (Invariant 4).
 
 - **Declared on the service.** `scope: 'clock'` covers every method; `scope: { read, write }` splits on `isReadMethod`, the line idempotency and the announcement already draw. A `methods:` entry's `scope:` overrides, and `scope: false` admits any key — auth's `account.get`, so a key can still ask who holds it.
@@ -3331,11 +3795,15 @@ Folds in auth's scoped-key refusal at `people`/`account-recovery` (`FJS-1446`'s 
 
 ### <a id="fjs-d915"></a>2026-10-11 · `FJS-D915` — Does an OAuth sign-in owe the TOTP code — Yes: OAuth is a first factor like a password and a magic link. `oauthResolve`'s three sign-in branches end at `firstFactorProven(user, { provider })`; on a challenge the callback sets the `login_challenge` cookie and redirects through `oauthFailure` with a new `OAUTH_ERRORS` code, `code_required`, and the page finishes through `completeSignIn`. One error code, no new route.
 
+**Subject:** Connection; also Session
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions, on [`FJS-2541`](ISSUES_ARCHIVE.md#fjs-2541). **B** was picked over **A** (the provider counts as both factors; nothing to build, and a stolen provider account walks past a factor its owner turned on), **C** (a per-provider `secondFactor: 'ours' | 'theirs'` trusting the OIDC `amr` claim; GitHub sends none, so for most providers C is B plus an option).
 
 The paper's recommendation, taken as written: turning on TOTP is the person saying *my account needs the code*, and `FJS-D888` already held the mailbox to it. Strictness follows what a mistake destroys (§ IV), here the account. A newly registered account has no factor, so `oauth.registered` is unchanged. **Amended at the ruling:** `code_required` is not a message. Sierra's `?oauth_error=` reader turns it into `session.awaitingCode`, the state a password challenge sets, so a page already wired for a password sign-in's code finishes an OAuth one unchanged through `submitCode()`. Read as an error it would put *enter your code* on a page with no box to type it in. `confirmOAuthLink`, the mailed link's way to a session, ends at `firstFactorProven` too: it is a fourth door to the same session. C can be added beside B if a provider's own MFA ever needs to count. **What fails when it stops holding:** an auth row asserting an OAuth sign-in on a `totp` account answers a challenge and no session, and a `verify:oauth` step that finishes one through the page. Both are owed by the build.
 
 ### <a id="fjs-d888"></a>2026-10-10 · `FJS-D888` — Magic-link sign-in: what a mailbox proves — It is a FIRST factor. An unknown address gets its account at the click, through `onRegister`; an account with a second factor owes its code after the click, as after a password; an account whose only way in is an OAuth provider is refused. The mail carries a link and a six-digit code, either one spends it.
+
+**Subject:** Credential; also Session
 
 Asked in chat on [`FJS-2537`](ISSUES.md#fjs-2537). Four questions, each answered with the recommended option except the last, where the owner chose to add the code over shipping the link alone.
 
@@ -3348,17 +3816,23 @@ The flow exists only where `onMagicLinkRequested` is set; without it `auth.ts` d
 
 ### <a id="fjs-d880"></a>2026-10-10 · `FJS-D880` — Anonymize vs delete — Derive it from the gate: erasure deletes a row whose delete gate admits SYSTEM, anonymizes it (each `@pii` field nulled, or blanked where required) where only the update gate does, and refuses naming the model where neither does.
 
+**Subject:** Personal
+
 Asked in [`IDEAS/compliance-from-the-seed.md`](IDEAS/compliance-from-the-seed.md) § Open questions. **A** was picked over **B** (declare it per model, `@@erasure(delete | anonymize | refuse)`, with `refuse` the default for a model that declares nothing), **C** (no anonymize: erasure deletes what it can reach and refuses the whole request when any reached model is undeletable; anything subtler is a hook).
 
 The paper's recommendation, taken as written: the gate already states what SYSTEM may do to a row, so a per-model word restates it and can disagree with it. Refuse-loudly survives as A's third branch, and the data map prints which branch each model takes, so a derivation the owner did not intend is visible in the artifact rather than in an audit.
 
 ### <a id="fjs-d685"></a>2026-10-10 · `FJS-D685` — Does a write fold the app's global filter and the plugins' read filters — Fold both scopes into `update`, `updateMany`, `remove`, `removeMany`, `delete` and `deleteMany` (move them from `WALKS` to `NOT_RESTORE`). The filter is then one predicate for every verb that reaches a row, matching "every path that reaches a row applies every rule that guards it". The six cells promote to `on`; an update/delete of a hidden row answers `null`/`count: 0` like an absent id. `asSystem()` still does not lift it, so a job that maintains rows the app filter hides must say so with a flag.
 
+**Subject:** Policy
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Keep writes unscoped and write it down: the filter is a READ view, access to writes is the policy and the gate (Invariant 6). The six cells become `-` with the reason; `packages/litestone/docs/filtering.md` § Global filters says "reads" rather than "every query". The tenant function filter then needs a `@@allow` beside it to scope a write).
 
 The paper's recommendation, taken as written: docs say "every query on a model, regardless of call site", a per-caller function filter is read by an author as scoping, and a write that ignores it is the silent hole Invariant 6 exists to refuse; B leaves the common tenant-filter case unsafe by default.
 
 ### <a id="fjs-d862"></a>2026-10-10 · `FJS-D862` — Are the factories handed to `setup()` / `phases().arrange()` bound to the system client — Yes: both hand out `env.factories` rebound to `env.system`. `env.factories` itself stays on the unscoped client.
+
+**Subject:** Warden
 
 Asked in [`ISSUES.md`](ISSUES.md) by the litestone docs audit. **A** was picked over **B** (stay unscoped, and the d.ts names `.asSystem()` as the move): a fixture is the world the test starts in, and a gate graded on one is graded at level 0, which grades nobody. An arrange a gate can refuse is an act, and the arrange/act split is the reason `phases()` exists. Measured before the ruling: `t.arrange(({ factories }) => factories.lead.createOne())` on a `@@gate("4.4.4.5")` model threw `"Lead.create" requires level 4, user has level 0`.
 
@@ -3369,6 +3843,8 @@ The nine, answered after the code was green and named as late. Origin: none adde
 *Lives in:* `packages/litestone/src/testing.js` (`arrangeTools`) · `testing.d.ts` (`ArrangeTools.factories`, `TestEnv.factories`, and the factory options on `TestEnvOptions`) · `packages/litestone/docs/testing.md` · `test/litestone.test.ts` § *arrange and setup hand out system-bound factories*.
 
 ### <a id="fjs-d511"></a>2026-10-10 · `FJS-D511` — Should a named move's `@gate` be able to LOWER the model's update level, rather than only floor it — Keep the floor; *many may submit, few may edit* is a capability grant, not a gate. Everyone who makes the move sits at the update level, and `@@capabilities` (which covers moves by default, `FJS-D140`) grants `Timesheet.submit` to many roles and `Timesheet.update` to few. No new gate spelling, and the access stays in the schema.
+
+**Subject:** Transition; also Capability
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **D** was picked over **A** (A move's `@gate` REPLACES the update level for a write that is exactly that move (only the state column, or `transition(id, name)`); an ungated move keeps the update level. Any other field in the payload still needs update. `fli check` warns on a move gated below update, naming it as a deliberate drop box), **B** (Keep the floor; add an explicit move attribute (e.g. `@open` / `@gate(4) @replaces`) that opts one move out of the update level. Two spellings of gate, but the lowering is visible at the move), **C** (Keep the floor; the drop box is a custom method under `asSystem()`. No framework change; the access leaves the schema (strains Invariant 6)). Against the recommendation (**A**).
 
@@ -3382,11 +3858,15 @@ The paper's recommendation, taken as written: whether a method writes is already
 
 ### <a id="fjs-d845"></a>2026-10-09 · `FJS-D845` — Gates on the child — The child's gate is not checked: the parent's gate authorized the cause, and each child audit entry names the caller as actor and the parent write as the cause.
 
+**Subject:** Gate
+
 Asked in [`IDEAS/cascading-fields.md`](IDEAS/cascading-fields.md) § Open questions. **A** was picked over **B** (the caller needs update level on every child model, and the whole write is refused when it lacks one), **C** (children the caller cannot write are skipped).
 
 The paper's recommendation, taken as written: a cascade is integrity, and `FJS-D502` already splits integrity from authority. B lets a child model's gate veto a parent write the caller is allowed to make, and C is the silent drift the feature exists to end.
 
 ### <a id="fjs-d619"></a>2026-10-09 · `FJS-D619` — Is a workspace roster meant for viewers, and if so what of a colleague's `User` row does it carry — Yes: the roster projects `User` to name, email and avatar.
+
+**Subject:** User
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (no: the roster is graded at the `User` read policy).
 
@@ -3394,11 +3874,15 @@ The paper's recommendation, taken as written: colleagues see colleagues. The def
 
 ### <a id="fjs-d616"></a>2026-10-09 · `FJS-D616` — Should `GET /auth/email/verify` change anything — The link stays a GET that lands on a page, and the page POSTs the token.
 
+**Subject:** User
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the GET keeps consuming the token, for mail ergonomics).
 
 The paper's recommendation, taken as written: scanners already consume the token, and a GET that writes breaks HTTP's own contract.
 
 ### <a id="fjs-d615"></a>2026-10-09 · `FJS-D615` — Is an empty or blank scope list an unscoped key, and does an unscoped key reach the credential services at all — A, and the credential services refuse every API key, scoped or not: managing credentials takes a session.
+
+**Subject:** Credential
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (a blank or non-string entry is refused at `create`. An unscoped key stays its owner at the credential services), **B** (a blank entry means unscoped, as today, and is documented).
 
@@ -3406,11 +3890,15 @@ The paper's recommendation, taken as written: the normalization fails open, and 
 
 ### <a id="fjs-d835"></a>2026-10-09 · `FJS-D835` — `asSystem()` inside an episode — Allowed, as built: a service's `asSystem()` is the service's decision for every caller, the subject included, and the trail names the operator.
 
+**Subject:** Episode; also Warden
+
 Asked in [`IDEAS/shipped/support-mode.md`](IDEAS/shipped/support-mode.md) § Open questions. **A** was picked over **B** (refused: litestone throws on `asSystem()` while the context carries an episode), **C** (allowed, and each `asSystem()` inside an episode writes a trail entry naming the call).
 
 The paper's recommendation, taken as written: the episode's ceiling is the subject's, and the subject's own call through that service bypasses the same way, so B makes an operator unable to see what the subject sees. What an episode must not reach is already refused by name (`refuseDelegated`), and a narrower lift is `FJS-D575`'s `system: ['@@gate']`, which keeps the audit actor.
 
 ### <a id="fjs-d834"></a>2026-10-09 · `FJS-D834` — Reads — Inside an episode, every model with `@@trail` logs reads whatever its `reads` setting, decided in litestone's logger off the `episodeId` that `installLogContext` already hands it.
+
+**Subject:** Episode; also Trail
 
 Asked in [`IDEAS/shipped/support-mode.md`](IDEAS/shipped/support-mode.md) § Open questions. **B** was picked over **A** (reads stay opt-in per model; an app that wants the DSAR answer declares `reads: true` where it matters), **C** (inside an episode, every model logs reads, `@@trail` or not, into the default trail).
 
@@ -3418,13 +3906,15 @@ The paper's recommendation, taken as written: the condition already reaches the 
 
 ### <a id="fjs-d832"></a>2026-10-09 · `FJS-D832` — A request carrying a session AND a bearer grant is refused unless the grant states `session: 'merge'`; merged, the person is the trail's actor.
 
+**Subject:** Bearer; also Session
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions as `FJS-D664`. **C** was picked over **A** (refuse always: a live grant beside a session is a 400 and an app meaning both composes by hand) and **B** (keep the merge and have litestone grade a `@default(auth().x)` stamp on a session-holding principal as `FJS-D576`'s read).
 
 The paper's recommendation, taken as written. `bearerClaim` merged a grant's claims onto whatever session the request also carried, so an org-A agent presenting an org-B widget token was one principal holding both standings, and `@default(auth().contactId)` stamped B's contact on a thread A's own rule admitted — a 201 where typing the same id is a 422 (`FJS-1987`). A merged principal is two standings under one name, which is the confused deputy, and the mistake it allows breaks tenant separation, so the default refuses (*ergonomics vs. strictness*). A junction-wide refusal breaks the other real lane: `example`'s store sends `x-cart-token` on every call, signed in or not, so under **A** every shopper who signs in mid-basket is a 400. *Paved road vs. the workaround* asks for a flag only where the road has two lanes, and chatwoot's and ela's hand-written refusals are the measurement that it does.
 
 **The refusal runs BEFORE the grant is read**, so it says nothing about whether the token works — a dead token beside a session is the same 400 as a live one, and the shape of a request is not an oracle for which tokens exist (`FJS-D696`'s reason one step earlier). `describe()` carries `session`, and `junction principal` prints *Beside a session* for every bearer, so a `merge` is on the committed snapshot where a reviewer reads it (the silence question).
 
-**Under `merge` the person is the actor.** `FJS-D342` made the grant row the actor because a bearer principal carries no id; a person holding a grant as well has one, and `actorType` already filed that row as `user` while `actorId` named the link. Litestone's precedence is now operator, then the principal's id, then the grant (`audit-log.js`), with the grant's subject kept as `subjectId`. Two grants on one request were settled by `FJS-D819` the same way: first in the app's stated order.
+**Under `merge` the person is the actor.** `FJS-D342` made the grant row the actor because a bearer principal carries no id; a person holding a grant as well has one, and `actorType` already filed that row as `user` while `actorId` named the link. Litestone's precedence is now operator, then the principal's id, then the grant (`audit-log.js`), with the grant's subject kept as `subjectId`. Two grants on one request were settled by `FJS-D1133` the same way: first in the app's stated order.
 
 **Not changed:** `ctx.locals[BEARER]` and `bearerOf()` are set under `merge` exactly as for a guest, so a service reading the grant reads it either way. The stressor copies that refuse by hand (chatwoot `visitor.ts`, ela and sstime `principal.ts`) are retired on each app's re-drive, not here.
 
@@ -3434,27 +3924,15 @@ The nine, answered after the code (late, and named as such): one origin — the 
 
 ### <a id="fjs-d830"></a>2026-10-09 · `FJS-D830` — Should `capabilities { }` also NARROW — No: the block carries labels only, and the grantable set narrows by derivation. A move marked `@system` or `@gate(8)` is already left out by `packages/litestone/src/core/capabilities.js`.
 
+**Subject:** Capability
+
 Asked in [`IDEAS/shipped/permission-sets.md`](IDEAS/shipped/permission-sets.md) § Open questions. **A** was picked over **B** (Yes, as an allow-list: `capabilities { }` names the grantable ones, everything unnamed is ungrantable, and a `fli check` rule beside `gate-unreachable` compares the block against the derived set), **C** (Yes, as an exclusion list: `capabilities { exclude: [...] }` names the ungrantable ones, with the same `fli check` rule. The list is shorter, and a forgotten entry stays grantable rather than unreachable).
 
 The paper's recommendation, taken as written: The one narrowing the tree has needed so far, engine-only moves, is already derived from the schema, so nothing has to be restated. B fails silently when an entry is forgotten, which is the cost this paper refuses. If a role editor proves 153 too many, C is the next step, because its forgotten entry fails open to the grant and stays visible.
 
-### <a id="fjs-d819"></a>2026-10-09 · `FJS-D819` — A `@guarded` column is written by naming it in `system:`, so a grant is minted by the caller's own policy-graded create; the Grant trait is imported and declares no gate; `bearerClaim` carries the mint and the `FJS-D340` redeem.
-
-Decided while building `FJS-1450` and `FJS-1749` together, the two gaps most apps had rewritten (8 and 9 of 17 stressors). Four moves, one ruling.
-
-**`system: ['col']` admits a `@guarded` column.** `@guarded` was *refused on writes outside `asSystem()`*, so a required digest made the grant model uncreatable below 8 and every app chose between `asSystem()` — dropping the create policy that says who may issue a link — and a nullable digest filled in a second write. `system:` already means *this call writes the column as the application* for `@system` and for the gate (`FJS-D575`); the write half of `@guarded` is the same statement, and the read half stays locked. `refuseSystemEntries` and `refuseGuardedWrite` in litestone's `client.js` are the one owner.
-
-**The trait declares no `@@gate`.** A trait's attribute is the one in force and a host's second is refused, so a shipped `@@gate("8")` made the host's `@@allow('create', …)` unreachable. Who may mint is the host's to declare, on the host model. `references/*` is exported: a model reference is copied because it names a key the host wires; a trait is imported because a copy is only drift.
-
-**The mint and the redeem live on `bearerClaim`'s answer**, because the resolver already holds the four facts both need — model, column, key, purpose — and a second declaration of them is the drift `FJS-1749` measured (`COOKIE_PURPOSE` named in two files so the minter agrees with the reader). A `cookie()` bearer's minted token is a LINK token under `<purpose>.link`; `redeem()` rotates it to the cookie's own, so a clicked link is dead (D340's *once*). `mintOnCreate()` runs in the `validated` stage, since a `@guarded` column is not in the client's schema and a digest added before validation is an unknown key; the token leaves in the answer and `ctx.dispatch` keeps it out of the broadcast.
-
-**The list keeps every grant.** `ctx.locals[BEARER]` is the first grant in the app's stated order — the trail's actor — and `bearerOf(ctx, model)` reads any; two live grants on one request is `FJS-D664`'s sibling and is stated here, not ruled.
-
-The nine (§ V): one origin — key, purpose, model and column stated once and read by the resolver, the mint and the redeem; no new noun — *mint* and *redeem* are the verbs nine apps and `FJS-D340` already use, `signature` the kind `FJS-D522` asked for; the complexity is the problem's (a clicked link must die); predictable — `system:` admits a third column kind by the rule the first two follow; derived — the cookie name from `from: cookie()`, the link purpose from the purpose; the owners already exist (litestone's write refusals, junction's resolver); typed and tested at both boundaries; a dead link is one sentence (`FJS-D696`) and a misnamed column is refused by name; silence — a token in a broadcast is asserted absent, and a stale `exports.snapshot.md` fails CI. Adjudication: *paved road vs. the workaround* — the same workaround in nine places is a measurement of the road. Tier: Register.
-
-*Lives in:* `packages/litestone/src/core/write-data.js` (`refuseGuardedWrite`, `refuseSystemEntries`) · `packages/litestone/references/Grant.lite` · `packages/junction/src/core/bearer.ts` (`bearerClaim`, `bearerOf`) · `packages/junction/src/core/litestone.ts` (`checkPrincipalSetting`, `describedOf`) · `packages/junction/test/bearer-claim.test.ts` · `packages/junction/test/principal-list.test.ts` · `packages/litestone/test/references.test.ts`.
-
 ### <a id="fjs-d801"></a>2026-10-09 · `FJS-D801` — Does the redirect URI get scaffolded — Derived as in A, and also printed: boot states each provider's exact redirect URI, so the string pasted into the provider console is the one the app sends.
+
+**Subject:** Connection
 
 Asked in [`IDEAS/third-party-credentials.md`](IDEAS/third-party-credentials.md) § Open questions. **B** was picked over **A** (not scaffolded: it is derived from `oauth.publicUrl` plus the mounted callback path, and `boot()` refuses when the mount and the derived path disagree), **C** (scaffolded per environment into config by `fli`, from `ports.js`).
 
@@ -3462,11 +3940,15 @@ The paper's recommendation, taken as written: A is what ships in `packages/auth/
 
 ### <a id="fjs-d800"></a>2026-10-09 · `FJS-D800` — Where is the provider configured — In code: providers are `createLitestoneAuth({ oauthProviders })`, built with `defineProvider` beside `encryptionKey`, and only `publicUrl` and the failure page sit in the plugin's `oauth` block.
 
+**Subject:** Connection
+
 Asked in [`IDEAS/third-party-credentials.md`](IDEAS/third-party-credentials.md) § Open questions. **A** was picked over **B** (in `junction.config.js`, an `auth.oauth` block read in `boot()`).
 
 The paper's recommendation, taken as written: A is what ships in `packages/auth/types.ts`. A `clientSecret` is credential material and belongs beside `encryptionKey`, and the transport block is the only part the route needs, which `boot()` already reads after config is loaded.
 
 ### <a id="fjs-d799"></a>2026-10-09 · `FJS-D799` — Which surfaces are supported at v1 — `web/` only at v1, the surface `verify:oauth` drives.
+
+**Subject:** Connection
 
 Asked in [`IDEAS/third-party-credentials.md`](IDEAS/third-party-credentials.md) § Open questions. **A** was picked over **B** (`web/` and `site/`, both of which can make a full-page navigation to the callback on the API's origin), **C** (all four, the extension through `chrome.identity.launchWebAuthFlow`).
 
@@ -3474,11 +3956,15 @@ The paper's recommendation, taken as written: then B once a static site asks for
 
 ### <a id="fjs-d798"></a>2026-10-09 · `FJS-D798` — Can a caller unlink their last credential and lock themselves out — No: `removeConnection` refuses with `LastCredentialError` when the connection is the only password or OAuth credential, and an API key does not count as a way in.
 
+**Subject:** Connection; also Credential
+
 Asked in [`IDEAS/third-party-credentials.md`](IDEAS/third-party-credentials.md) § Open questions. **A** was picked over **B** (yes, and the way back is a password reset by mail).
 
 The paper's recommendation, taken as written: A is what ships in `packages/auth/auth.ts`. B depends on the account having a verified, reachable address, which an OAuth-only account need not have.
 
 ### <a id="fjs-d797"></a>2026-10-09 · `FJS-D797` — One OIDC engine plus per-provider normalizers, or a provider table — A preset table (`google`, `github`, `oidc`), each preset carrying its own `identify` normalizer, with endpoints stated rather than discovered.
+
+**Subject:** Connection
 
 Asked in [`IDEAS/third-party-credentials.md`](IDEAS/third-party-credentials.md) § Open questions. **A** was picked over **B** (one OIDC engine reading `.well-known/openid-configuration`, with normalizers only for the providers discovery does not cover).
 
@@ -3486,11 +3972,15 @@ The paper's recommendation, taken as written: A is what ships in `packages/auth/
 
 ### <a id="fjs-d796"></a>2026-10-09 · `FJS-D796` — Where do `state`, the PKCE verifier and the OIDC nonce live — Their own model, `OauthFlow`, keyed by `state` and bound to a cookie, swept by `cleanup.ts` on `@@expires`; no nonce, because v1 fetches userinfo rather than validating an `id_token`.
 
+**Subject:** Connection
+
 Asked in [`IDEAS/third-party-credentials.md`](IDEAS/third-party-credentials.md) § Open questions. **A** was picked over **B** (`Verification` with a purpose, the identifier being the `state`), **C** (a signed cookie holding all three, with no row).
 
 The paper's recommendation, taken as written: A is what ships in `packages/auth/db/auth.lite`. An authorization in flight proves nothing and has no address, so B is two meanings in one table (the test `FJS-D261` cites this case for), and C cannot refuse a replayed code, which the drive does.
 
 ### <a id="fjs-d795"></a>2026-10-09 · `FJS-D795` — Who notices a revocation at the provider's end, and how does the app find out before the next call fails — Nobody ahead of time: the first refresh or send that fails marks the row, and the app finds out then.
+
+**Subject:** Connection
 
 Asked in [`IDEAS/third-party-credentials.md`](IDEAS/third-party-credentials.md) § Open questions. **A** was picked over **B** (the provider tells us where it offers to: Google's Cross-Account Protection (RISC) events and GitHub's authorization-revoked webhook arrive on the inbound leg and mark the row), **C** (a caravan probe calls each provider's token-info endpoint on an interval).
 
@@ -3504,11 +3994,15 @@ The paper's recommendation, taken as written: §4's table already makes the case
 
 ### <a id="fjs-d779"></a>2026-10-09 · `FJS-D779` — Multi-database and tenants — State it: when a tenant is open, the access panel says in one line that the surface comes from the schema and is the same for every tenant.
 
+**Subject:** Litestone Studio
+
 Asked in [`IDEAS/shipped/studio-access-and-drift.md`](IDEAS/shipped/studio-access-and-drift.md) § Open questions. **A** was picked over **B** (Say nothing: the panel is derived from the schema, so it is already the same for every tenant), **C** (Show what does vary per tenant: drift A, schema against that tenant's database, since a tenant behind on migrations is where tenants actually differ).
 
 The paper's recommendation, taken as written: then C if tenants are seen to fall behind. The open tenant changes every other panel, so the natural reading is that it changes this one too, and nothing in `studio.html` says otherwise today. B leaves that wrong reading in place.
 
 ### <a id="fjs-d778"></a>2026-10-09 · `FJS-D778` — Does the level view need a principal, or only a level — Level only: the matrix grades gates at a chosen level (`acVerdict` in `packages/litestone/src/tools/studio.html`), and policy predicates are shown as text.
+
+**Subject:** Litestone Studio
 
 Asked in [`IDEAS/shipped/studio-access-and-drift.md`](IDEAS/shipped/studio-access-and-drift.md) § Open questions. **A** was picked over **B** (Principal-shaped: Studio boots as a person, as `fli tinker --as` does, takes the app's `getLevel` by path, and evaluates policies against real rows).
 
@@ -3516,11 +4010,15 @@ The paper's recommendation, taken as written: A is what ships, and it states wha
 
 ### <a id="fjs-d754"></a>2026-10-09 · `FJS-D754` — Reads across a relation — As A, with a `no such table` naming a declared model rethrown as a refusal that names the model and its read level.
 
+**Subject:** Raw SQL
+
 Asked in [`IDEAS/scoped-sql.md`](IDEAS/scoped-sql.md) § Open questions. **C** was picked over **A** (state the property and pin it with a test: a join over two views carries both predicates, and a model below its read level does not resolve, so the join fails with SQLite's `no such table`), **B** (the same, but a model below its read level gets an empty view, so the join returns fewer rows instead of failing).
 
 The paper's recommendation, taken as written: B shows a missing permission as missing data, which is wrong without anything saying so. C is A plus the helpful failure § IV's *familiarity vs. precision* asks for, and needs no statement parse because the SQLite error already names the table.
 
 ### <a id="fjs-d753"></a>2026-10-09 · `FJS-D753` — Does the view set follow `$scopedBy(...)` too — Yes: the binder's value joins the view predicates, from the same declaration the ORM path binds.
+
+**Subject:** Raw SQL
 
 Asked in [`IDEAS/scoped-sql.md`](IDEAS/scoped-sql.md) § Open questions. **A** was picked over **B** (no: scoped SQL reads through `$setAuth` only, and `$scopedBy(...).sql` keeps refusing).
 
@@ -3528,11 +4026,15 @@ The paper's recommendation, taken as written: one declaration read two ways is t
 
 ### <a id="fjs-d752"></a>2026-10-09 · `FJS-D752` — Does a sandbox appear in `db/access.snapshot.md` — Yes: one column per model in `access.snapshot.md` naming `copy`, `empty` or `sample`.
 
+**Subject:** Tenant
+
 Asked in [`IDEAS/sandboxes.md`](IDEAS/sandboxes.md) § Open questions. **B** was picked over **A** (No: `@@sandbox(...)` is visible in `db/schema.lite` and changes no declared access).
 
 The paper's recommendation, taken as written: a model marked `copy` puts its rows where a test credential reads them, which widens who can read them, and the access snapshot is where a reviewer checks who reads what. With `empty` the default, the column only says something when somebody typed `copy`.
 
 ### <a id="fjs-d721"></a>2026-10-09 · `FJS-D721` — Does a Rig declare its own PII — On its own fields: the rig's imported `.lite` fragment carries `@pii` like any model, and the map reads the composed schema, so it flows with no new mechanism.
+
+**Subject:** Personal
 
 Asked in [`IDEAS/compliance-from-the-seed.md`](IDEAS/compliance-from-the-seed.md) § Open questions. **A** was picked over **B** (a rig manifest listing its personal data, which the map merges), **C** (the consuming app annotates the rig's fields itself, through `extend model X { … }`).
 
@@ -3540,11 +4042,15 @@ The paper's recommendation, taken as written: then C for a field the rig left un
 
 ### <a id="fjs-d720"></a>2026-10-09 · `FJS-D720` — Does the map read a method's `input:` type — Split by `read: true`: a field reached through a `read: true` method is *processed, not stored*; one reached through any other method is *processed, may be stored*.
 
+**Subject:** Personal
+
 Asked in [`IDEAS/compliance-from-the-seed.md`](IDEAS/compliance-from-the-seed.md) § Open questions. **B** was picked over **A** (the rule as proposed: every field of a `type` reached through an `input:` is listed *processed, not stored*, citing `read: true` where the method has it), **C** (no: the map covers stored columns only, until `FJS-D505`'s deferred *never keep* word exists).
 
 The paper's recommendation, taken as written: `read: true` is the only evidence that no framework store keeps the value, so stating *not stored* for a write method's input is the map being wrong without saying so. B costs nothing over A: `isReadMethod` already answers.
 
 ### <a id="fjs-d719"></a>2026-10-09 · `FJS-D719` — Does retention interact with `@@softDelete` — Retention ignores soft deletion: the sweep runs unfiltered from `createdAt`, so a soft-deleted row ages out like any other. This is what the database-level pass in `packages/litestone/src/core/retention.js` does, with a raw `DELETE` that never reads `deletedAt`.
+
+**Subject:** Personal
 
 Asked in [`IDEAS/compliance-from-the-seed.md`](IDEAS/compliance-from-the-seed.md) § Open questions. **A** was picked over **B** (soft deletion starts its own clock: a soft-deleted row is purged a declared period after `deletedAt`, on top of the `createdAt` window).
 
@@ -3552,64 +4058,23 @@ The paper's recommendation, taken as written: A is what ships, and it closes the
 
 ### <a id="fjs-d612"></a>2026-10-06 · `FJS-D612` — May an OAuth sign-in create an account on an address nobody proved — No account on an unproven address: it takes FJS-D611's path, a mail to the address, and the account is made on the click after the provider re-check. Branches 3 and 4 then answer an unproven address one way. A trusted provider with a verified claim still creates at once.
 
+**Subject:** Connection; also User
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep creating, and a later register or reset by the holder evicts the squat. An eviction rule with its own edges, and an amendment to `FJS-D265`), **C** (refuse outright with no mail path, so an untrusted provider can never create an account).
 
 The paper's recommendation, taken as written: not making the row is simpler than an eviction rule, and the mechanism is FJS-D611's.
 
 ### <a id="fjs-d611"></a>2026-10-06 · `FJS-D611` — How does an OAuth link invitation prove the person clicking it holds the identity being linked — The link starts the provider flow, carrying the invitation in its state, and the callback links only when the subject returned equals the one stored. The clicker proves the mailbox and the provider identity. A scanner stops at the redirect, so the GET changes nothing, and it works across devices.
 
+**Subject:** Connection
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the invitation is bound to the browser that ran the flow, by a cookie, as sign-in binds `fjs_oauth_state`. A mail opened on another device or in an in-app browser fails, and the GET still needs a page that POSTs), **C** (only a signed-in user may link, through a connect flow that does not exist yet, and branch 4 says *sign in first*).
 
 The paper's recommendation, taken as written: it closes the hijack and the scanner together and costs one round trip to a provider the person is usually already signed in to.
 
-### <a id="fjs-d576"></a>2026-10-04 · `FJS-D576` — a foreign key is a read: a parent the caller cannot read answers as missing, and a refused delete names only a child the caller can read
-
-**The write half.** A non-system write naming a parent the caller cannot read
-(gate, read filters, soft delete, read policy) is refused with the same
-`ForeignKeyError` a missing parent gets — same fields, same message, same place
-in the order: after validation, at the row's index in a batch, and on an update
-only once the statement reached a row. Every FK-setting write: `create`,
-`createMany`, `update`, `updateMany`, `upsert`, `upsertMany`, a nested `connect`.
-A key the engine stamped (`@default(auth().id)`, `@createdBy`) is not graded, and
-an update grades only a key that MOVES: a form posting a row back with its
-unchanged hidden parent names nothing new, and a row editable under a parent its
-editor cannot read stays editable.
-**`asSystem()` is the blind reference**, and no schema word was added for one: a
-flow that names a parent its caller cannot see (the first member of a private
-team, a report on a hidden row) runs that write as system, or the parent's read
-rule admits the caller. **Overturns** `FJS-1319`'s *read visibility is the
-child's own `@@allow`*; its message fix stands — such a create is never
-`Outside your workspaceId`.
-
-**The delete half.** A delete refused by a `Restrict` child names the first
-blocking child the caller can read, by id; when every one is hidden it names the
-model alone (`a Task still refers to it`). The model is schema and the id is
-data. That the delete is refused at all cannot be hidden under `Restrict`.
-
-Picked by the owner in session over **a per-relation opt-out** (a new word,
-reconsidered if the same `asSystem()` blind reference recurs across apps — § IV
-*paved road vs. the workaround*) and **`advise` only** (the oracle stays).
-
-The nine, answered after the build and named as late:
-1. **Origin** — none new. Visibility is the parent table's own `exists()` under
-   the caller; the refusal is `parentRefusal`, the builder `asMissingParent` uses.
-2. **Concept** — no noun, no option.
-3. **Complexity** — the problem's: an existence oracle, the gap row-level
-   security has over foreign key checks.
-4. **Predictability** — up: a read and a foreign key now agree on what exists.
-5. **Derived** — the verdict is derived from the read rule, never restated.
-6. **Owner** — `exists()` for visibility, `ForeignKeyError` (`FJS-D521`) for the answer.
-7. **Boundary** — `ForeignKeyError`, 422, `errors` channel; junction unchanged.
-8. **Failure** — a refusal: a row filed under somebody else's container crosses
-   an access boundary (§ IV *ergonomics vs. strictness*).
-9. **Silence** — what stays true: hidden and missing are one answer, and no
-   refusal names a hidden id. What fails: `packages/litestone/test/hidden-parent.test.ts`.
-   A create under a generated tenancy deny answers a missing, hidden or
-   another tenant's parent as the same `ForeignKeyError` (`FJS-1704`).
-
-Tier: Register. ([`FJS-1702`](ISSUES_ARCHIVE.md#fjs-1702), [`FJS-1703`](ISSUES_ARCHIVE.md#fjs-1703))
-
 ### <a id="fjs-d575"></a>2026-10-04 · `FJS-D575` — a write names the gate it lifts: `system: ['@@gate']` grades that one call SYSTEM against the model's own `@@gate` and keeps the row policies, the redaction and the audit actor. The list is closed — a `@system` column, a field with declared moves, or `'@@gate'` — and anything else is refused by name.
+
+**Subject:** Gate; also Warden
 
 **The gap.** A model only the system may create — `@@gate("1.8.8.9")`, as with
 example's `Invoice`, connectteam's `SurveyEligibility` and portal's `Page` — had
@@ -3673,6 +4138,8 @@ Lives in `packages/litestone/src/plugins/gate.js` (`GATE_LIFT`, `liftsGate`,
 
 ### <a id="fjs-d574"></a>2026-10-04 · `FJS-D574` — a support episode may not stand in for somebody ABOVE the operator, graded by `services.standingLevel` (renamed from `recoveryLevel`) and refused without one; and the subject is told, as `support.started` through `onCredentialChanged`.
 
+**Subject:** Episode; also Standing
+
 **The ceiling.** Support mode bounds an operator at the SUBJECT's standing, so a
 subject above the operator turns the episode into a way up — the one shape where
 it is god mode with a reason attached. `canStartSupport` stays the app's guard for
@@ -3721,20 +4188,10 @@ Asked in [`IDEAS/data-layer-v1.md`](IDEAS/data-layer-v1.md) § Open questions. *
 
 The owner's pick, 2026-10-03: an emailed copy to an address with no user row is graded at the subscriber's standing re-resolved per send, carries no $protectedFields (FJS-D193's floor, an address being no more a principal than a URL), and goes only to an address that confirmed once by a link; an unconfirmed one is skipped and logged. Owed: Phase 4's two-recipient test with an outside address.
 
-### <a id="fjs-d566"></a>2026-09-30 · `FJS-D566` — A row policy asks whether ANY row of a to-many relation matches as `rel.some(condition)`, a correlated EXISTS. `claim … from` does not yield a list.
-
-`members.some(userId == auth().id)` on the parent. `condition` names only the CHILD's columns and `auth()`. The SQL half compiles it to `EXISTS (SELECT 1 FROM child AS __some WHERE __some.fk = parent.key AND …)`. The JS half (create, post-update, `$readAs`) runs the same EXISTS with the parent's key bound, which is `evalCheck`'s approach, so the two cannot disagree about which child counts. `FJS-D221`'s bound holds: one hop, so a dot or a `check()` inside the parentheses, and `a.b.some(…)`, are each refused at parse. The last one names the to-many test rather than *crosses two relations*. On `create` no child exists yet, so the test is false and a create rule needing a member refuses.
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`claim … from` yields a list: `claim teamIds from TeamMember(userId).teamId` becomes a list when the subject is not unique, plus a `where:` to filter it (Portal's `status == 'active'`, jazzhr's `submittedAt != null`). Policies read `id in auth().teamIds`. `$claimsFor` reads it as the system on every request. The claim becomes schema-derived, so jobs and tests get the same list, but the list is a per-request snapshot that rides on every principal into every compiled `IN`, and its size grows with the caller's history (every scorecard a person ever submitted). linear `User` (*shares a workspace with me*) cannot be spelled this way without a second extension, a subject keyed by the tenant rather than the caller (`FJS-D472`'s option C), and then the claim is the whole workspace roster. That is three extensions to one word (list, `where:`, tenant subject), and it still grades a broadcast only when something recomputes the claims per frame).
-
-The paper's recommendation, taken as written: it is the one answer where the row IS the origin: nothing is copied, resolved or snapshotted, so the revoke, the seed and the stamp that today leave a reader stale are graded correctly by construction, both on the request and on the broadcast. It covers all five sites with one word, and it keeps D221's shape (one hop, dotted, owned by `policy.js`'s two interpreters, which already own `check()` and the path). *Paved road vs. the workaround*: five copies across three apps is a measurement of the road, and B widens the claim instead of changing the road. What can go wrong silently is the plan, a correlated scan that every behavioral test passes. The artefact is D221's: an EXPLAIN assertion over a sized table that no AUTOMATIC index appears, plus a parity test that both interpreters agree on each of the five shapes. Tier: Register (a `DECISIONS.md` ruling amending D221's deferral).
-
-**The word is `some`, not the `.any` the question was asked with.** The query `where` already spells this EXISTS `{ members: { some: … } }` (`relationFilterOn`), so `.any` would be a second name for one question. **A soft-deleted child is not one of the relation's rows**, as in that `where`: a removed membership would otherwise go on granting. **The cost the EXPLAIN found:** the EXISTS looks children up by their foreign key, and SQLite indexes none on its own, so an unindexed FK plans as an AUTOMATIC index per read. The owner already exists: `litestone advise`'s `foreign-key-without-index`. No new refusal is added, and the test pairs *advise names it* with *indexed, the plan is a SEARCH*.
-
-*Lives in:* `packages/toolbelt/src/predicate/parse.js` (the node and its refusals) · `packages/litestone/src/core/policy.js` (`someSql`, `evalSome`, the startup check against the child model) · `packages/litestone/test/policy-some.test.ts` · `policy-interpreters.test.ts` (SQL against `$readAs`) · `packages/litestone/docs/access-control.md` § *Any row of a to-many*.
-
 ### <a id="fjs-d550"></a>2026-09-29 · `FJS-D550` — account recovery takes its own grader, `services.recoveryLevel`, falling back to `level`. Acting on somebody else is not the caller's own standing.
 **Status:** amended-by [`FJS-D574`](#fjs-d574) — the option's name only. `services.recoveryLevel` is now `services.standingLevel`, falling back to `level`, and it grades the support path too. The floor, the peer rule and the fallback below stand.
+
+**Subject:** Standing; also Credential
 
 **Amends [`FJS-D264`](#fjs-d264)**, which graded both people by `services.level`.
 That one option also sets the level `account.me` publishes, which sierra puts on
@@ -3772,23 +4229,23 @@ basecamp [app.ts](packages/basecamp/api/src/app.ts) and `/hub/users/` · basecam
 
 ### <a id="fjs-d515"></a>2026-09-29 · `FJS-D515` — Who grades a claims-only guest STRANGER: Litestone's gate for any principal without an `id`, a guest marker `mergeClaims` sets, or each app's `getLevel` — Litestone owns it: `GatePlugin` grades a principal with neither `id` nor `userId` STRANGER before any `getLevel` runs, and `gradeStanding` makes the same test so Junction's `sessionGateLevel` and Caravan agree. After `toDataPrincipal`, every session already carries `id`, so no real session changes grade. The cost: a test or app calling `$setAuth({ role: 'admin' })` without an `id` now grades 0, which is three call sites in `litestone.test.ts` and any more that grep finds.
 
+**Subject:** Standing; also Bearer
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`mergeClaims` marks the guest with a framework-owned symbol that `GatePlugin` reads before `getLevel`. Principals without an `id` that come from anywhere else keep their grade. This coins a marker, and the rule holds only for guests Junction built), **C** (Keep it in each app's `getLevel`, as FJS-1447 left it. Fix basecamp's and the example's by hand, and add a `fli check` rule that flags a `getLevel` testing only `!user`. There is no framework owner, and the default `gradeStanding` still answers 3).
 
 The paper's recommendation, taken as written: `auth().id` is Litestone's documented identity, and a principal without one cannot satisfy a single `auth().id` policy. So *no identity is a stranger* is a fact of the Data boundary, not a choice each app makes, and one owner beats three hand-copied checks (Invariant 4).
 
 ### <a id="fjs-d514"></a>2026-09-29 · `FJS-D514` — How does a custom method whose work touches no row require a caller to hold a claim — `claims:` on a methods entry (`{ method, gate: 0, claims: ['passId'] }`), graded in `gateAuth` where the floor is. A caller without a claim is refused 401, and `svc.describe()` reports the requirement.
 
+**Subject:** Claim
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Nothing new in Junction: the method grades itself (`if (!ctx.auth.claims?.passId) throw Unauthorized`), and we write down that a method touching no row owns its own entitlement check).
 
 The paper's recommendation, taken as written: it keeps entitlement declared rather than hand-coded in the method (Invariant 6's spirit), and it grades where the floor already sits, so there is still one owner.
 
-### <a id="fjs-d492"></a>2026-09-29 · `FJS-D492` — How does a create policy that pins a column to `auth()` reach the generated form — Litestone derives `x-determined: { hostId: 'auth().id' }` from any create policy of the form `<column> == auth().<claim>`. Sierra's field rules drop the field from `required` and from the form, and the client seeds it from the session. That makes the scaffolded `before.create` hook redundant.
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Leave the schema as it is. Add an `fli advise` rule that names a required column a create policy pins to `auth()`, and document the `record` + `except` pattern).
-
-The paper's recommendation, taken as written: the fact is derivable and belongs beside `x-gate`, the same way the gate's other facts cross. B leaves every app doing two undocumented things for each such column.
-
 ### <a id="fjs-d478"></a>2026-09-28 · `FJS-D478` — What spells a server-verified credential: one-way, matchable in a `where`, logged, rotatable by reissue — Allow `@hashed` beside `@secret`: the digest replaces the `@encrypted` half, `$rotateKey` skips it the way it skips `@secret(rotate: false)`, and `@guarded` plus logging stay. No new word.
+
+**Subject:** Protected field; also Credential
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`@hashed(logged: true)`, which adds only the audit half to `@hashed`. It's an option on an existing word), **C** (A new attribute (e.g. `@credential`). It's a new noun for a combination the two existing words can already express).
 
@@ -3796,11 +4253,15 @@ The paper's recommendation, taken as written: both words already mean exactly th
 
 ### <a id="fjs-d491"></a>2026-09-28 · `FJS-D491` — Should `@@gate`'s non-decreasing rule be per-pair rather than global, so create may sit below read — Per-pair: require `read ≤ update ≤ delete`; create is free relative to read but still `create ≤ delete`, since removing a row should never be easier than adding one. A drop box states itself as a gate and refuses by name.
 
+**Subject:** Gate
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Keep global order; add a model-level declaration (e.g. `@@dropbox` / tie to FJS-1247's anonymity attribute) that permits create below read only when declared).
 
 The paper's recommendation, taken as written: the monotonic argument never covered create, and B coins a noun to excuse a rule that was over-applied.
 
 ### <a id="fjs-d540"></a>2026-09-28 · `FJS-D540` — Can an act be attested by somebody who holds no session — The device is the principal, and `app.runAs(userId, fn)` is the seam that already exists: the kiosk service grades a weak factor against a `@guarded` column on `Employee` and runs one call as that person. No session is ever minted, and the audit trail attributes the row correctly.
+
+**Subject:** Principal
 
 Asked in [`IDEAS/field-workforce.md`](IDEAS/field-workforce.md) § Open questions. **A** was picked over **B** (a real session per clock-in, short-lived), **C** (out of scope; a kiosk is the app's concern).
 
@@ -3808,29 +4269,69 @@ The paper's recommendation, taken as written: the seam is built and named (`app.
 
 ### <a id="fjs-d538"></a>2026-09-28 · `FJS-D538` — `@encrypted` columns — Omit them from the view, and report the omission to the caller.
 
+**Subject:** Raw SQL; also Protected field
+
 Asked in [`IDEAS/scoped-sql.md`](IDEAS/scoped-sql.md) § Open questions. **A** was picked over **B** (expose the ciphertext as it is stored).
 
 The paper's recommendation, taken as written: ciphertext in a result is useless to a reader and looks like data, while a reported omission says exactly what was withheld and why.
 
-### <a id="fjs-d537"></a>2026-09-28 · `FJS-D537` — 26 — Should a flow be READABLE below the level that edits it — Leave it at 4. A flow is an editor's object and a run is where everyone else looks.
-
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (read at 3, keeping create/update/delete where they are, so a restricted member can open a flow and read its definition), **C** (read at 3 for `Flow` and leave `FlowLayout` at 4, since a canvas position is an editing artefact).
-
-The paper's recommendation, taken as written: for now: `Run` already reads at 4 through its own policy, so B would show a viewer the flow and not its history, which is the half they actually want; revisit once somebody asks for it against a real host.
-
 ### <a id="fjs-d536"></a>2026-09-28 · `FJS-D536` — 25 — Should `signedIn()` declare a gate at all, when it states the model's own read gate a second time — Drop the gate and keep the bare method names, so the surface is still narrowed and the floor is the one statement of the level.
+
+**Subject:** Gate
 
 Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (keep the declaration and add a test asserting it equals the model's read gate, so a divergence is loud rather than silent), **C** (keep it as written: an explicit refusal for a stranger is worth one restatement).
 
 The paper's recommendation, taken as written: the floor is derived from the gate, so the declaration is a second origin for a number that already has one, and the comment defending it describes what the floor already does. B buys the same safety by adding a test to hold two things equal that need not be two.
 
-### <a id="fjs-d361"></a>2026-09-28 · `FJS-D361` — May a membership row decide a framework claim — Yes, for one shape only: a `@@relator([<tenant column>, <subject>], once)` under `strategy row`. Everywhere else the refusal stands.
+### <a id="fjs-d361"></a>2026-09-28 · `FJS-D361` — A tenant claim and a per-request standing are the same thing, claims on the principal, resolved by one seam before the Data boundary scopes the client; a membership row may decide a framework claim for one shape only, a `@@relator([<tenant column>, <subject>], once)` under `strategy row`.
 
-Asked in [`IDEAS/membership-from-schema.md`](IDEAS/membership-from-schema.md) § Open questions. **A** was picked over **B** (No. `capabilities` and a standing stay `membershipClaim` options, and a derivation stops at the model, subject and tenant), **C** (Yes, generally: drop the refusal from `FJS-D359`).
+**Subject:** Principal; also Claim, Tenant
 
-The paper's recommendation, taken as written: the refusal guards against a row deciding standing by accident, and the membership relator is the one shape where the row IS the standing by construction. B leaves the derivation half done on exactly the fields basecamp most needs; C reopens the accident.
+**One seam, one option.** A person belongs to several accounts, switches between them, and holds a different authority in each. `workspaceId` and `memberRole` are both claims put on the principal for this request, read from one membership query, one spent by the tenancy predicate and one by the gate. So the seam lets a claim be resolved per request rather than fixed at sign-in:
+
+```ts
+createApp({
+  db,
+  principal: async (ctx, user) => ({ workspaceId, memberRole }),
+})
+```
+
+Junction merges what it returns onto a **fresh** principal, assigns `ctx.auth.user`, and re-scopes `ctx.locals.db` through `$setAuth(toDataPrincipal(…))`. Not two options (`tenant:` and `standing:`), which would force two membership reads. Not a plugin, because plugin order is the exact thing that has to be right. **Hook tier** (`FJS-D06`): it may mutate what follows, and it may halt, as `membershipClaim` does on a client with no such accessor. It must not refuse the CALLER, because grading a caller is the guards' job.
+
+**Three constraints the seam owns, so no app rediscovers them.** It composes INSIDE `withLitestoneDb`, which scopes the client from `ctx.auth.user` before any hook knows which tenant is addressed. The standing goes on the **principal**, because `getTable()` re-derives its own scoped copy and a standing living only on `ctx.locals.db` is dropped the moment a service touches a model. It produces a **fresh object**, because a WebSocket session is resolved once at upgrade and handed to every frame, and the internal-call path freezes it (`FJS-D30` rests on that).
+
+**The claim IS the proof.** Under declared tenancy a tenant claim with no membership behind it scopes a stranger INTO the tenant, and every read answers 200. A resolver may emit the tenant claim only once membership is established, and a guest's claims never become `ctx.user`.
+
+**So the membership read ships as a battery**, which cannot emit a claim it did not verify:
+
+```ts
+principal: membershipClaim({
+  tenantFrom: (ctx) => ctx.headers['x-workspace-id'],
+  model: 'workspaceMember', subject: 'userId',
+  tenant: 'workspaceId',    standing: 'role',
+})
+```
+
+An app whose membership does not fit (through a team, a role that is a join, more than one role) writes the plain function and composes it.
+
+**Where the request names its tenant stays out of the schema.** The seed holds what is true about data over its whole life, and *this request's tenant is in the `X-Workspace-Id` header* is transport convention, the same class as `$` params (Invariant 10). A `tenancy { … from header(…) }` keyword is refused on that ground.
+
+**What a membership row may decide.** `FJS-D359` refuses a claim read off a row under any of the framework's own names, so that a row cannot decide standing by accident. A `@@relator([<tenant column>, <subject>], once)` under `strategy row` is the one shape where the row IS the standing by construction, so there it may, and everywhere else the refusal stands. **This half is not built**: `membershipClaim` states it today, and [`IDEAS/membership-from-schema.md`](IDEAS/membership-from-schema.md) waits for a second app with the shape.
+
+**Background work states its tenant.** There is no request for a header-shaped resolver to read, so a job names one with `app.runAs(actor, { tenant }, fn)`. That tenant is where the work points and grants a person nothing without their membership; only the app's own principal holds it on being told (`FJS-1924`). A resolver handed a null `ctx` instead would make every resolver handle a missing request, and a wrong default would silently scope a job to one tenant.
+
+**Tried before:**
+- One tenant per sign-in, the claim fixed on the session. A real shape, and not that of most B2B software.
+- Membership declared as `@@tenant(via: rel)`. That already means *scoped through this parent* (`FJS-282`), so it would be one word with two meanings, and it hard-codes one model with one subject and one standing column. It is also real language work, and none of the value needed the schema.
+- `capabilities` and a standing staying `membershipClaim` options for good. It leaves the derivation half done on the fields basecamp most needs.
+- Dropping `FJS-D359`'s refusal for every row. It reopens the accident the refusal guards against.
+- Trusting `tenantClaimGuard` to make a job with no claim fail loudly. Measured on basecamp, all four job files went to `asSystem()` instead, which drops the gate, the policies and the audit actor together. A refusal an author can step around with one call is a signpost to the bypass (`FJS-384`).
+
+The membership-row half is the paper's recommendation, taken as written, asked in [`IDEAS/membership-from-schema.md`](IDEAS/membership-from-schema.md) § Open questions.
 
 ### <a id="fjs-d472"></a>2026-09-28 · `FJS-D472` — May a `channels({ claims })` resolver read the database, and if so, is its answer recomputed per frame or cached per (connection, channel) — `ChannelClaimsFn` may return a Promise. `gradeRecipients` awaits it for each frame, once per distinct (principal, channel) cohort, with no cache. This is the request path's rule carried over to a broadcast. The cost is one resolver call per recipient principal per frame.
+
+**Subject:** Event; also Claim
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (A, plus a cache per (connection, channel). The resolver declares the models it read (`claims: { reads: ['TeamMember'], resolve }`), and a `$tapEvents` write to any of those models invalidates the cache. This adds an option, and the declared list is a second origin for what the resolver's body already says), **C** (no database reads in the resolver. Extend the schema's `claim … from` so it can yield a list and so it can be keyed by the channel's tenant. `gradeRecipients` then calls `db.$claimsFor(who)` for each frame. The claim becomes derived and also closes `FJS-1291`'s resolver half, but it is a litestone language change that a junction row cannot make).
 
@@ -3838,11 +4339,15 @@ The paper's recommendation, taken as written: it matches the request path (per c
 
 ### <a id="fjs-d519"></a>2026-09-28 · `FJS-D519` — Islands complicate it in the right direction — As built: the read set is what the tapped build client sees during prerender (`static-safety.js:204`); an island's runtime fetch never touches that client, so it is excluded by construction, and props handed to a prerendered island ARE counted, correctly, since they are in the HTML.
 
+**Subject:** Prerender
+
 Asked in [`IDEAS/static-safety.md`](IDEAS/static-safety.md) § Open questions. **A** was picked over **B** (record island reads explicitly (a third bucket per island) so the classifier table names which data moved into islands).
 
 The paper's recommendation, taken as written: the exclusion needs no code; B only matters once the classifier table exists, and belongs to that work, not this rule.
 
 ### <a id="fjs-d517"></a>2026-09-28 · `FJS-D517` — Does this belong in Sierra's build or in a shared checker that `marshal` also uses — Stays in Sierra's build: `static-safety.js` over `buildGate()` and the schema registry, which `DECISIONS.md:1451` already names as the owner of *what may reach a public file*; marshal, when built, reads the same `buildGate()`.
+
+**Subject:** Prerender
 
 Asked in [`IDEAS/static-safety.md`](IDEAS/static-safety.md) § Open questions. **A** was picked over **B** (lift the gate-vs-surface comparison into a shared checker (toolbelt or litestone tools) that both the build and `fli marshal:map` call).
 
@@ -3850,13 +4355,17 @@ The paper's recommendation, taken as written: the shared part already has one ow
 
 ### <a id="fjs-d516"></a>2026-09-28 · `FJS-D516` — Is level 0 the right bar, or should it be "the gate the build ran as" — Keep what shipped: a model gated at 0 is public and needs no declaration, and a column of a gated model fails the build unless the route's `publishes:` names it (`FJS-D496`); an `asSystem()` catalog names its columns once, visible in `routes.snapshot.md` (`FJS-D464`).
 
+**Subject:** Prerender
+
 Asked in [`IDEAS/static-safety.md`](IDEAS/static-safety.md) § Open questions. **A** was picked over **B** (derive the bar from the standing the build client runs as, so an `asSystem()` build clears any gate with nothing written in the route). As recommended.
 
-**Amended 2026-10-17.** *An ungated model reads at 0* is withdrawn by [`FJS-D1206`](#fjs-d1206): a model with no gate and no policy refuses every operation below the system principal, and a written `@@gate("0…")` is how it says public. A model gated at 0 is still public with no `publishes:` line.
+**Amended 2026-10-17.** *An ungated model reads at 0* is withdrawn by [`FJS-D1212`](#fjs-d1212): a model with no gate and no policy refuses every operation below the system principal, and a written `@@gate("0…")` is how it says public. A model gated at 0 is still public with no `publishes:` line.
 
 The default must cost a new app nothing: fli scaffold writes @@gate("0.4.4.6") and an ungated model reads at 0, so a static page over a freshly scaffolded model builds with no publishes: line. The bar rises only when the schema author raises a gate, and then the page names the columns it publishes (FJS-D496). B would make publishing gated data a thing that happened rather than a thing written down.
 
 ### <a id="fjs-d481"></a>2026-09-28 · `FJS-D481` — A delegated child whose OPTIONAL parent is null: invisible to every tenant, like a null claim column, or visible to all — Invisible: a row whose EVERY scoping parent is null belongs to no tenant and is `asSystem()`'s alone, as a null claim column is (`FJS-D141`). A null in ONE of several scoping relations still passes, since the row is anchored through another (`FJS-382`).
+
+**Subject:** Tenant
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Keep both behaviors and write down why they differ: a column is the row's own claim, and a null relation is a row nobody has filed yet. The docs in multi-tenancy.md say so, and `verifyTenantIsolation` warns on `unparented`).
 
@@ -3866,12 +4375,16 @@ The paper's A, amended in its mechanism. As written, `check(rel)` failing on a n
 
 ### <a id="fjs-d496"></a>2026-09-28 · `FJS-D496` — Is a static page's `publishes:` a gate level per model or a set of columns — `publishes:` names columns per model (`publishes: { User: [id, name, timeZone] }`). The check compares the columns a page read against that set and refuses any column outside it by name. A read with no `select` counts as every column.
 
+**Subject:** Prerender
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Keep the level, and have the verdict name the columns it saw. A reviewer sees them, but `publishes: 4` still covers every column, and a later column still ships without a new refusal), **C** (Keep the level, and have the build write the columns each page read to a snapshot that a diff shows. It re-fires only at review, and it adds a generated file).
 
 Two clauses beyond the option. The level form is REMOVED, not kept beside the list: a number still covers every column including later ones, which is the silence FJS-1222 names, and two spellings for one declaration is a second origin. There is no wildcard: a whole-row read of a gated model lists every column, since a '*' would let a column added later ship with no refusal. A model gated at 0 needs no entry; a gated model read for a count alone is declared with an empty list. Protected columns stay refused whatever the list says (FJS-D504). The fli check static-publishes-0 is deleted, since the build now refuses a number by type.
 *Lives in:* `packages/sierra/src/build/static-safety.js` (`declaredPublishes`, `collectColumns`, `checkRoute`) · `packages/sierra/src/tools/routes-snapshot.js` · `packages/sierra/test/static-safety-real.mjs` § FJS-1222 · `packages/cli/commands/tutor/_steps-site/06-publish.md`.
 
 ### <a id="fjs-d504"></a>2026-09-28 · `FJS-D504` — What about `@guarded` columns reaching the marker — Refuse at the READ: the tap event states `system`, and a system read whose columns include one `db.$protectedFields()` names fails the build — no `select` counts as every column, and the walk follows `include`/`select` into each relation; `publishes: N` does not lift it.
+
+**Subject:** Prerender; also Protected field
 
 Asked in [`IDEAS/static-safety.md`](IDEAS/static-safety.md) § Open questions. **D** was picked over **A** (the build refuses: before a page is written, scan each island's serialized props (`packages/mesa/src/runtime.js:5481`) for any column `db.$protectedFields(accessor)` names, failing like a gate overrun; `publishes: N` does not lift it, since `@guarded` takes no level), **B** (refuse an `asSystem()` build client in the tap, so litestone's own read path strips `@guarded` and the marker can never see one), **C** (leave it, documented as the author's responsibility under `publishes:`). Against the recommendation (**A**).
 
@@ -3880,17 +4393,39 @@ A scans island props by NAME, so a column renamed into a prop, or interpolated i
 
 ### <a id="fjs-d470"></a>2026-09-28 · `FJS-D470` — Where may a row under an enum `@@transitions` START: is `@default` the one entry a caller may name, or does the machine declare its entries — `@default` is the only entry, for every principal. A create that names any other state is refused with `TransitionViolationError`, and the message names the default. `asSystem()` is held too (`FJS-D502`): a row that genuinely starts elsewhere is created at the default and walked there by its declared moves, or is put there by `sys.sql`. Nothing new to spell: the entry is derived from a declaration that already exists, and `IDEAS/shipped/state-machines.md`'s *a create is not graded* is struck.
 
+**Subject:** Transition
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the machine declares its entries as moves with no `from`: `@@transitions(status, start: -> draft, rush: -> urgent @gate(5), …)`. A create must land on an entry that the caller's level reaches. With no entry declared, `@default` is the only one (A's rule), and a declared `@default` that is not an entry is refused at parse. This is the spelling `IDEAS/tenant-authored-workflows.md` gives the enum form, next to D365 B's `fromId: null` row), **C** (no Data-boundary rule. The kit leaves a `@@transitions` column out of a generated create form, and apps keep a hook per machine (`example`'s `checkOrderRules`). A direct `create()` still skips the gate, against Invariant 6).
 
 The paper's A, amended to hold for `asSystem()` too. Where a row starts is integrity, not authority (`FJS-D502`): `FJS-1257`'s `approved` row with a null `decidedById` is the same defect whichever principal creates it. B's `start: -> x` spelling is A's zero-declaration case, so it arrives as an addition once an enum machine has a second real entry. None has today, since `startSubscription(... status: 'active')` is called only by the seed. That caller is the trigger to watch: it creates the subscription `trialing` and makes `activate`, so the trail records a trial the subscription never had. The first time a real checkout starts a subscription with no trial, B is owed.
 
-### <a id="fjs-d502"></a>2026-09-28 · `FJS-D502` — Does `asSystem()` lift `@@transitions`, or does a system principal drop authority rules and never integrity ones — `asSystem()` holds the machine and lifts only what is authority. A system move must be a declared move from the row's current state, and it still takes the compare-and-swap. A move's `@gate(n)` and `@system` marker, which are authority, stay lifted. A bulk write of a status column is refused for system as it is for everyone. A row put where no move leads (a fixture reset or a repair) goes through `sys.sql`, the one bypass that already says it is one. Callers that break: `example/db/seed.ts` (a reset from shipped back to pending, and a subscription revived from `cancelled`), and any litestone, basecamp or orion test that sets a state through `sys`. That count is the first thing the build measures. `@version` stays lifted: it grades what the caller last saw of a row, and a system write that read nothing has no stale view.
+### <a id="fjs-d502"></a>2026-09-28 · `FJS-D502` — `asSystem()` holds the state machine and lifts only authority, and a bulk write naming a transitions column is refused for every caller, system included.
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (A, plus a declared reach: `db.asSystem({ lift: ['transitions'] })` for the callers that must move a row off the machine, recorded in the audit row. This adds an option and a word for two fixtures), **C** (keep today's behavior and write it down: `asSystem()` lifts `@@transitions`, and the litestone docs state the short list it does not lift as the whole rule).
+**Subject:** Transition; also Warden
 
-The paper's recommendation, taken as written: `@@transitions` is the one integrity rule on the authority side of the switch. Its compare-and-swap is a lock other rulings depend on, and the one package that needed the lock already works around the switch. A adds no option and no noun, and costs two fixture call sites a raw statement. B is the answer if a third caller needs the lift, because by then the workaround is a measurement of the road (§ IV). C leaves Invariant 6's "No exceptions" as a goal.
+**What system lifts.** A system move must be a declared move from the row's current state, and it still takes the compare-and-swap. A move's `@gate(n)` and its `@system` marker are authority, so they stay lifted. `@version` stays lifted too: it grades what the caller last saw of a row, and a system write that read nothing has no stale view. A row put where no move leads (a fixture reset, a repair) goes through `sys.sql`, the one bypass that already says it is one.
+
+**Bulk.** `updateMany` matches rows with a WHERE and never reads them, so there is no *from* state to grade. It refuses a payload that names a transitions column with `BulkTransitionError`, and so does the `update:` half of `upsertMany`. The insert half is a create, where `FJS-D470` says a row may start. The status is **400**, not 403: no level and no grant answers it, because the verb is wrong rather than the caller. Every other column stays bulk-writable in the same call (`FJS-044`). A filtered `PATCH` over HTTP is unaffected, since junction's `bulkByRow` writes its targets one at a time through `update()`.
+
+**Why.** `@@transitions` is an integrity rule, and its compare-and-swap is a lock other rulings depend on. Ungraded, a bulk write let one level-4 caller make a `@gate(5)` move, a `@system` move and an undeclared move that `update()` refused (`FJS-671`), while `access.snapshot.md` told a reviewer all three were refused. A committed artifact certifying enforcement one verb does not apply is worse than the hole, because it is what somebody reads instead of the code.
+
+**Tried before:**
+- `asSystem()` writing a status column in bulk, as a backfill, with a warning. Dropped because system then broke integrity as well as lifting authority; the backfill is `sys.sql`.
+- A declared reach, `db.asSystem({ lift: ['transitions'] })`, recorded in the audit row. An option and a word for two fixtures. Reopen when a third caller needs the lift, because by then the workaround is a measurement of the road.
+- Keeping `asSystem()` lifting `@@transitions` whole and documenting it. It leaves Invariant 6's *No exceptions* as a goal.
+- Enforcing a bulk write per row off `RETURNING`. Reading every row back is no longer a bulk write.
+- Documenting the bulk exemption in the snapshot. It makes the artifact honest about a hole instead of closing it.
+
+The paper's recommendation, taken as written, asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions.
+
+*Lives in:* `packages/litestone/src/core/errors.js` (`BulkTransitionError`) ·
+`packages/litestone/src/core/state-guards.js` (`_bulkTransitionField`) · `packages/litestone/src/core/client.js` (`updateMany`) ·
+`packages/litestone/src/core/upsert-many.js` · `packages/litestone/src/access.js` (the per-verb sentence) ·
+`packages/litestone/test/bulk-transitions.test.ts` · `packages/litestone/test/system-transitions.test.ts`
 
 ### <a id="fjs-d426"></a>2026-09-26 · `FJS-D426` — Reading `auth`, `isSystem`, `scopedBy` or `tables` off a shared table's ctx outside a call throws
+
+**Subject:** Warden
 
 **One table object per model serves every flavor of client, so its ctx's four scoping keys are getters over the call in progress, and one read with no call in progress throws.** Falling back to the unscoped root would let a stored ctx read later run as nobody and answer `[]` with a 200. A cache keyed on the ctx object keys on `ctx._flavor` instead. Lives in `packages/litestone/src/core/client.js` (`sharedCtx`, `FLAVOR_REFUSAL`). Refused alternative: falling back to the root ctx, which turns an escaped read into a wrong answer rather than an error.
 
@@ -3900,6 +4435,8 @@ Ratified as built: graded on § V after the fact, not before the first edit. No 
 
 ### <a id="fjs-d427"></a>2026-09-26 · `FJS-D427` — A write naming a `@guarded` or `@system` column throws; a key a field `@allow('write')` refuses this caller is dropped; create is the one row policy that throws
 
+**Subject:** Warden
+
 **Whose mistake decides it.** No caller was ever meant to send a `@guarded`/`@system` column, so naming one is refused with an `AccessDeniedError` naming the field. A field write predicate is legitimate one level up, so the key is dropped and the rest lands. A row policy filters so that a refusal never confirms a row exists, except on create, where the payload is the row. Lives in `packages/litestone/src/core/client.js` (`refuseGuardedWrite`) and `src/core/policy.js` (the `CASE WHEN` write predicate); stated in `packages/litestone/docs/access-control.md` § *Combining them*. Refused alternative: one failure mode for every layer, which either punishes a shared form or discloses rows.
 
 Ratified as built: graded on § V after the fact, not before the first edit. *Ergonomics vs. strictness* governs the drop, which the doc names as an ergonomics cell.  **§ V's ninth question**: *each layer keeps its failure mode* — `test/system-column.test.ts` › "the write is refused, by name" › "on update"; `test/litestone.test.ts` › "@guarded — write half" › "a non-system create naming a @guarded field is refused by name"; `test/field-predicate.test.ts` › "a caller cannot ASSERT ownership of somebody else's row — the fail-open half"; `test/litestone.test.ts` › "@@allow create — blocks unauthenticated". No register row originates it. Picked by the owner in session.
@@ -3908,6 +4445,8 @@ Ratified as built: graded on § V after the fact, not before the first edit. *Er
 
 ### <a id="fjs-d432"></a>2026-09-26 · `FJS-D432` — A move asked for by name grades the caller (gate, capability, `@system`) before it reads the row's state
 
+**Subject:** Transition
+
 **A gate, a capability and `@system` are statements about the caller and the declared move**, true whatever the row is doing, so a caller who could never make the move is told that rather than that somebody beat them to it. The ordering applies only to a named move: an ordinary update matching no `(from, to)` pair has identified no move to grade. Lives in `packages/litestone/src/core/client.js` (`gradeMove` before `TransitionConflictError`). Refused alternative: state first, which let a `@gate(5)` or `@system` move succeed for any updater whenever the row already stood at its target.
 
 Ratified as built: graded on § V after the fact, not before the first edit. No § IV adjudication is in tension.  **§ V's ninth question**: *a caller who cannot make the move is refused whatever the row's state* — `test/transition-race.test.ts` › "the skip took the caller grading with it" › "a @gate(5) move is refused at level 4 even where the row is already there" and "a @system move is refused for an ordinary caller where the row is already there". ([`FJS-611`](ISSUES_ARCHIVE.md#fjs-611)) Picked by the owner in session.
@@ -3915,6 +4454,8 @@ Ratified as built: graded on § V after the fact, not before the first edit. No 
 ---
 
 ### <a id="fjs-d360"></a>2026-09-23 · `FJS-D360` — Where does a request name its tenant under `strategy row` — The app resolver's `tenantFrom`, a function; `tenancy { resolve }` belongs to `strategy database` and is refused under row.
+
+**Subject:** Tenant
 
 Asked while tracing whether `membershipClaim` can be derived from the schema ([`IDEAS/membership-from-schema.md`](IDEAS/membership-from-schema.md)). **B** was picked over **A** (`resolve` owns it everywhere and grows a query-key kind and an ordered fallback).
 
@@ -3926,6 +4467,8 @@ Asked while tracing whether `membershipClaim` can be derived from the schema ([`
 
 ### <a id="fjs-d359"></a>2026-09-23 · `FJS-D359` — Where does a claim's VALUE come from when it lives on another row — The schema says: `claim <name> from <Model>(<subject>)[.<column>]`, read per request inside junction's principal seam. Gap 06 of the `.lite` surface survey closes here without a `Role` word.
 
+**Subject:** Claim
+
 Gap 06 asked for *role against kind* — one human, two capacities. [`FJS-D350`](#fjs-d350) set the test a kind-word must pass: it lands only if it generates or refuses something, and a `@@role` that labelled would not. **What was missing was never the label, it was the VALUE.** A role row is a relator whose one relatum is the signed-in user (`WorkspaceMember` already declares `@@relator([workspaceId, userId], once)`), and the fact a policy needs about the caller is on it. The schema could name the claim (`claim employeeId`) and could not say where it was, so three apps gave three answers: `example` copies `userId` onto every row a customer owns, basecamp resolves `WorkspaceMember` in JS through `membershipClaim`, and the connectteam stressor declared `claim employeeId` and `claim siteId`, spent them in eight policies, and resolved them nowhere — an async `sessionFields` spread to nothing and took `isAdmin` with it ([`FJS-1251`](ISSUES_ARCHIVE.md#fjs-1251)).
 
 **A claim is needed exactly where the fact is about the CALLER rather than the row.** *My own rows* already works with no claim, through a one-hop policy (`employee.userId == auth().id`). *Rows at my site* does not: nothing on the row reaches the caller's site, so it has to be read from the caller's side and brought into the request.
@@ -3934,11 +4477,13 @@ Gap 06 asked for *role against kind* — one human, two capacities. [`FJS-D350`]
 
 **Refused at parse, because each would resolve to the WRONG value rather than to none**: a subject that is not a key to the `@@auth` model, a subject that is not unique, a subject unique only per TENANT (that claim depends on which tenant a request names, which is `membershipClaim`'s shape and stays its), a column that is not one stored value, a protected column (a claim is copied onto every principal), a name the `@@auth` model or the tenancy block already answers, and two files reading one claim off two rows. A name among the framework's own is refused when the client is built, since a row may not decide who the caller is or how they are graded. **A caller with no such row holds `null` and is not refused**; a null claim denies in both policy interpreters ([`FJS-668`](ISSUES_ARCHIVE.md)).
 
-**One owner each, both existing.** Litestone's parser owns the declaration and `db.$claimsFor(principal)` owns the read — as the system, because the row decides access, and with the model's own exclusions intact, so a soft-deleted or expired role row resolves to nothing without a rule restating it. Junction's principal seam ([`FJS-D113`](#fjs-d113)) is the only route onto the principal and the read happens inside it, before the app's `principal:` resolver, which is handed a principal already carrying it. **A resolver answering a claim the schema reads off a row is refused by name**: one claim, one origin. The other half of the pair is in auth — `sessionFields` returning a promise is refused, naming this spelling.
+**One owner each, both existing.** Litestone's parser owns the declaration and `db.$claimsFor(principal)` owns the read — as the system, because the row decides access, and with the model's own exclusions intact, so a soft-deleted or expired role row resolves to nothing without a rule restating it. Junction's principal seam ([`FJS-D361`](#fjs-d361)) is the only route onto the principal and the read happens inside it, before the app's `principal:` resolver, which is handed a principal already carrying it. **A resolver answering a claim the schema reads off a row is refused by name**: one claim, one origin. The other half of the pair is in auth — `sessionFields` returning a promise is refused, naming this spelling.
 
 **Adjudication in tension** (§ IV): *paved road vs. the workaround*. The same hand-written resolver in the same place, three times, is a measurement of the road, and the road changes. **What this does NOT rule**: the tenant-keyed shape (one row per tenant per person) stays with `membershipClaim`, and whether it can be derived from a `@@relator(once)` over the tenant and the subject is the next question rather than this one. `FJS-D181`'s heading, *a claim is a client option rather than a `.lite` keyword*, was overtaken by `FJS-772`'s top-level `claim` before this; the keyword is where the name lives, and now where the source does. Prior record: [`FJS-1288`](ISSUES_ARCHIVE.md#fjs-1288) is the build.
 
 ### <a id="fjs-d349"></a>2026-09-22 · `FJS-D349` — Can a write be anonymous, when every write has an actor — Yes, and it has to be a DECLARATION on the model, because the absence that protects it is not on the model it protects.
+
+**Subject:** Personal; also Trail
 
 Asked in [`IDEAS/field-workforce.md`](IDEAS/field-workforce.md) § Open questions and driven by the connectteam stressor, [`PLAN.md`](../fjs-prototypes/connectteam/PLAN.md) § Q3. **A** was picked over **B** (the application's problem: write no actor, log nothing, and let a reviewer hold the line), **C** (a field-grain word — `@anonymous` on a column rather than `@@anonymous` on a model). As recommended.
 
@@ -3956,11 +4501,15 @@ Asked in [`IDEAS/field-workforce.md`](IDEAS/field-workforce.md) § Open question
 
 ### <a id="fjs-d344"></a>2026-09-20 · `FJS-D344` — A portal client who later signs up — The app's own act: its `register` path attaches the subject to the new `User` and revokes the grant, and the framework ships nothing.
 
+**Subject:** Bearer
+
 Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. **A** was picked over **B** (auth grows a `Verification` purpose beside `oauthLink`, so redeeming a link during registration attaches the subject).
 
 The paper's recommendation, taken as written: *which row is this person* is an application fact (`User.clientId` here, a supplier or a patient elsewhere), and a shipped purpose would have to name a model auth cannot know. What the framework owes is the seam that already exists — auth's four awaited callbacks, `onRegister` among them, each running BEFORE the thing it can refuse. **And the grant is REVOKED on attach**, which was the second half of the same question: after it the person reaches their rows through their session, so a link left live is a second door onto them, and the commonest way one is still reachable is a forwarded email nobody remembers sending. The cost is a person who registered on one device and then clicks the old link on another, who is asked to sign in — which is the answer that surface is for.
 
 ### <a id="fjs-d343"></a>2026-09-20 · `FJS-D343` — Does a by-construction bearer (`Cart`) move to the lookup form — Ship the lookup form only; `Cart` gets a grant row, the claim becomes the cart's id, and `CartLine.token` goes.
+
+**Subject:** Bearer
 
 Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. **B** was picked over **A** (ship both forms in `bearerClaim`; `Cart` stays as it is), **C** (ship the lookup form only, and leave `Cart` as app-written by-construction code, which is what `cart-claim.ts` already is).
 
@@ -3968,11 +4517,15 @@ The paper's recommendation, taken as written: one form is one set of hazards, on
 
 ### <a id="fjs-d342"></a>2026-09-20 · `FJS-D342` — What does the audit trail record for a bearer — `actorType: 'bearer'`, `actorId` the link row's id, `subjectId` the subject's.
 
+**Subject:** Trail; also Bearer
+
 Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. **A** was picked over **B** (`actorType: 'bearer'`, `actorId` the subject's id).
 
 The paper's recommendation, taken as written: revoking one link has to be answerable by *which link did this*, and `subjectId` already exists for support mode.
 
 ### <a id="fjs-d341"></a>2026-09-20 · `FJS-D341` — Does the more sensitive strength need proof of the inbox, or only a live link — `full` scope is minted only by redeeming an emailed one-time code.
+
+**Subject:** Bearer
 
 Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. **B** was picked over **A** (a live link is enough).
 
@@ -3980,21 +4533,19 @@ The paper's recommendation, taken as written: a forwarded email otherwise hands 
 
 ### <a id="fjs-d340"></a>2026-09-20 · `FJS-D340` — Does the link travel as a header, a cookie, or the path — Redeem the link once for an httpOnly cookie scoped to the link row.
 
+**Subject:** Bearer
+
 Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. **B** was picked over **A** (header only; the page reads the link once from the URL fragment and holds it), **C** (any of the three, named by `from:`).
 
 The paper's recommendation, taken as written: the fragment is never sent to a server and the cookie keeps the secret out of history, `Referer` and logs; `from:` stays a single choice per app, and the CSRF concern `cart-claim.ts` raises is a `SameSite=Strict` cookie on a surface with no cross-site writes. **B has a precedent rather than needing a mechanism**: `LoginChallenge` is already a single-use, expiring ticket a POST trades for a session, and a portal link is the same act with a different question answered first.
 
 ### <a id="fjs-d322"></a>2026-09-20 · `FJS-D322` — Does `@@geo` imply `@guarded` — No. Declare it, and the parser warns when a point is ungated on a model whose `@@gate` is above STRANGER.
 
+**Subject:** Protected field
+
 Asked in [`IDEAS/geo.md`](IDEAS/geo.md) § Open questions. **A** was picked over **B** (yes, opt out — a residential coordinate is a person's address).
 
 The paper's recommendation, taken as written: a shop's location is public and a silent default that redacts it produces the empty-screen failure in the audit trail instead of the UI, which is worse than the same mistake on a screen because nobody is looking. The warning is where the safety lives.
-
-### <a id="fjs-d303"></a>2026-09-16 · `FJS-D303` — Q4 — does a policy predicate cross to the browser, and for which Models — The boolean stays the default and shipping the predicate is something a Model opts into.
-
-Asked in [`IDEAS/homestead.md`](IDEAS/homestead.md) § Open questions. **B** was picked over **A** (the predicate text crosses for every Model, since the server re-checks and the disclosure is mostly of rules a determined reader could infer from the UI).
-
-The paper's recommendation, taken as written: strictness follows cost (§ IV), and the cost differs per Model, because a predicate can name a column whose reader was never meant to know it exists. It should not become a second declaration, though: a Model that declares `@@sync` has already said it will be evaluated with no server reachable, which is the same statement, so the disclosure follows from the sync declaration and nothing new is coined.
 
 ### <a id="fjs-d309"></a>2026-09-16 · `FJS-D309` — A device's local database is a CACHE of what the server already answered, so a read of it is replayed and never re-graded: sierra reads it through `asSystem()`, and its rows go when the identity does.
 
@@ -4031,6 +4582,8 @@ have an answer for.
 
 ### <a id="fjs-d310"></a>2026-09-16 · `FJS-D310` — Under `tenancy { strategy row }`, a `@unique` on a scoped model is SCOPED rather than reported: the tenant column is prepended to the constraint, and a field-level one is lifted to a table constraint. `@unique(global)` / `@@unique([…], global: true)` is the opt-out and coins nothing new. A model scoped through a PARENT keeps the warning.
 
+**Subject:** Tenant
+
 Asked as `FJS-1159`. **A** — the tenancy block scopes them — was picked over **B**, a declared `@@unique([…], tenant: true)` expanded with the rest of the block, and **C**, an `extend model` that widens a unique it inherits.
 
 **The declaration is usually made somewhere that cannot fix it.** `@frontierjs/orion` ships `FlowCredential.name @unique` and `KvEntry @@unique([scope, key])`; a host adds `workspaceId` with `extend model`, and no edit either of them can make repairs the index — the fragment does not know the column's name and the host cannot rewrite an inherited constraint. That is a property of every package that ships a schema fragment, not of orion, so **C** fixes one app at a time and leaves the class open. **B** is expressible in a fragment and was the close call; it was declined because forgetting it leaves the defect, and the defect is silent in the direction that matters — the second tenant is refused by a message naming a value they may not read, which `packages/litestone/docs/access-control.md` says a refusal must never do.
@@ -4045,6 +4598,8 @@ The artefact that makes it visible is `db/ddl.snapshot.sql`, which is committed 
 
 ### <a id="fjs-d308"></a>2026-09-16 · `FJS-D308` — What level a caller stands at is ASKED of the Data boundary and graded in one place: `db.$levelOf(accessor?, principal?)`, the app's own `getLevel` read through the client. Junction's custom-method gate and its gate-mode broadcast grading both call it; `sessionGateLevel` stays as the answer for a client with no mapping to ask, and `createApp({ level })` is declined.
 
+**Subject:** Standing; also Event
+
 Asked as `FJS-1161`. **A** — junction asks the database client for the caller's level — was picked over **B**, `createApp({ level })`, an app-level option read by the method gate and handed to every plugin that grades a caller.
 
 Both fix the defect; they differ in how many places an app then states its mapping. The app already passes `getLevel` to `GatePlugin` because it has to — that is what grades every read and write — so **B** is a SECOND declaration of the same function, and an app that passes two of them is graded two ways with nothing saying so. The option was already spreading on that reasoning: `@frontierjs/auth` takes `services: { level }` and orion takes `orion({ level })`, and a third copy is the shape the ruling stops. **A** also reaches further for free: the same seam answers the broadcast fan-out, where `sessionGateLevel` was the grader for a count-only `changed` and refused every member of a tenanted app whose standing is a membership row.
@@ -4057,13 +4612,45 @@ What this does NOT do is make a gate the whole permission model. A gate is the F
 
 The nine questions were answered after the code was written, which is named here rather than hidden: it passes all nine, and *can this be wrong without anything saying so* is answered by pairing both directions — a mapping grading a caller HIGHER than the shipped grader was a false 403, one grading them LOWER was a method open to somebody the app does not call an administrator, and only the first is a refusal anybody notices.
 
-### <a id="fjs-d296"></a>2026-09-15 · `FJS-D296` — A row policy reads the caller's level as `auth().level`: the grade `GatePlugin`'s `getLevel(auth, model)` gives for the model whose policy is being asked, carried by no principal. `getLevel` is therefore synchronous, and a Promise is refused by name at the first grade. Orion's read policies become `owner == auth().id || auth().level >= 5`, and the administrator's system-read path in its services is deleted — amending `FJS-D295`'s mechanism, not its rule.
+### <a id="fjs-d295"></a>2026-09-15 · `FJS-D295` — An Orion flow belongs to its owner: the owner and an administrator read it, with its versions, layout, runs and steps, and only the owner edits it; drafting is `USER(4)` and activating is `ADMINISTRATOR(5)`; an administrator edits, activates or starts another person's flow through the `flows` service, which grades the caller and writes as system.
+
+**Subject:** Policy; also Gate, Transition
+
+**Reading** is row policies alone: `ownerId == auth().id || auth().level >= 5` on `Flow`, `actorId` on `Run`, and one hop for the rest. No other USER reads any of it. `auth().level` is the host's own grade (`FJS-D296`), so a broadcast reaches an administrator as a query does. A flow's gate reads at `USER(4)`, the level that edits it: a flow is an editor's object, and below 4 a caller could not read its runs, which is the half they would want.
+
+**Editing** is `@@allow('update', ownerId == auth().id)` on `Flow`, and the same test through the flow on `FlowLayout` and on a version's create.
+
+**Activating** is `ADMINISTRATOR(5)`, declared as `@gate(5)` on the `activate` move of `Flow.status`, so an owner below 5 drafts a flow and an administrator puts it live. Drafting is harmless and activation is the act with reach, and the split is in the schema rather than a hook.
+
+**Starting by hand**, `flows.run` and `flows.dryRun`, takes the same test as an edit: the owner or an `ADMINISTRATOR(5)`. So there is one answer to *who may act on this flow*.
+
+**A model trigger records the row as the OWNER reads it** (`$readAs`), and a row the owner may not read starts nothing.
+
+**Why.** A run acts with its owner's standing. An edit by a colleague changes what that standing does, and a review of a JSON definition is not one anybody reads closely. A run also holds columns from the rows it touched, which another USER may not read. The read rule is the write rule, so a screen's reads and writes agree about who a flow belongs to.
+
+**Tried before:**
+- The gate alone for edits: any `USER(4)` edits any flow, and activation at `ADMINISTRATOR(5)` is the review. The review is then the only thing between a colleague and the owner's standing.
+- Everything at `ADMINISTRATOR(5)`, drafting included.
+- `USER(4)` activating their own flows.
+- A flow readable at 3, with or without its layout, so a restricted member can see that an automation exists. Reopen when somebody asks for it against a real host.
+- Any `USER(4)` starts any flow. That runs an administrator's flow with the caller's own payload, the escalation `FJS-D276` rules out by trigger.
+- `ADMINISTRATOR(5)` reading all of it and staff reading nothing back, or no read rule beyond the gate, with each host adding its own. Both leave a run holding columns its readers may not read, and the second makes every host rediscover the hole.
+- An administrator reading through the services as system. Junction's fan-out never takes that path, so a run on somebody else's flow did not reach an administrator's open screen (`FJS-D296`).
+
+The paper's recommendation, taken as written, asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions.
+
+*Lives in:* `packages/orion/db/orion.lite` · `packages/orion/src/services.ts` (`readableFlow`, `writerFor`) · `packages/orion/src/runner.ts`
+
+
+### <a id="fjs-d296"></a>2026-09-15 · `FJS-D296` — A row policy reads the caller's level as `auth().level`: the grade `GatePlugin`'s `getLevel(auth, model)` gives for the model whose policy is being asked, carried by no principal. `getLevel` is therefore synchronous, and a Promise is refused by name at the first grade. Orion's read policies become `owner == auth().id || auth().level >= 5`, and the administrator's system-read path in its services is deleted (`FJS-D295`).
+
+**Subject:** Standing; also Policy
 
 Asked during `FJS-1170`, in two parts. **Where the fix lives:** a level readable in a rule was picked over a junction seam letting a service grade its own broadcasts (a second grader beside `$readAs`, fixing orion alone) and over accepting that an administrator's runs screen moves on a reload. **How the level reaches a rule:** a synchronous `getLevel` was picked over resolving every level a schema names before each table call and in `$readAs`, which keeps `getLevel` async at the price of a second ordering rule a new read path can miss.
 
-`FJS-D295` had the rule right and could not express it: *an administrator* is the app's own mapping, which a policy could not name, so orion graded it in a service and read as system — a path junction's fan-out never takes, so a run on somebody else's flow never reached an administrator's open screen. The two compilers are synchronous and read `ctx.auth`, so a level resolved asynchronously would have been present on some paths and absent on others. All twelve async `getLevel`s in the tree, the scaffold's among them, awaited nothing: a level grades the principal in hand, and what it depends on is resolved onto that principal a layer up (`FJS-D113`). `level` is a framework claim, answered by `claimValue` in `policy.js` for both halves, and a schema naming it installs the gate as a `@@gate` does; an `@@auth` model with its own `level` column beside such a policy is refused, because one spelling would name two values.
+Orion could not express its read rule (`FJS-D295`): *an administrator* is the app's own mapping, which a policy could not name, so orion graded it in a service and read as system. Junction's fan-out never takes that path, so a run on somebody else's flow never reached an administrator's open screen. The two compilers are synchronous and read `ctx.auth`, so a level resolved asynchronously would have been present on some paths and absent on others. All twelve async `getLevel`s in the tree, the scaffold's among them, awaited nothing: a level grades the principal in hand, and what it depends on is resolved onto that principal a layer up (`FJS-D361`). `level` is a framework claim, answered by `claimValue` in `policy.js` for both halves, and a schema naming it installs the gate as a `@@gate` does; an `@@auth` model with its own `level` column beside such a policy is refused, because one spelling would name two values.
 
-Orion's `level` option still grades an administrator ACTING on somebody else's flow, which writes as system (`FJS-D289`), and a `data.code` save. The host passes the same mapping to both — `example` passes `shopGateLevel` to its `GatePlugin` and to `orion()` — and a host that passes different ones is graded two ways.
+An administrator ACTING on somebody else's flow, which writes as system (`FJS-D295`), and a `data.code` save are graded in Orion's services by the same mapping, asked of the Data boundary (`FJS-D308`). There is no `orion({ level })`: a second copy grades one administrator two ways.
 
 ### <a id="fjs-d293"></a>2026-09-15 · `FJS-D293` — An orion named event is emitted by the app's own code, `app.orion.emit(name, payload)`, and orion ships no service for it; an app wanting it over HTTP wraps it in a method of its own and grades that.
 
@@ -4071,55 +4658,49 @@ Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** w
 
 The paper's recommendation, taken as written: whoever may emit starts other people's flows with a payload of their choosing, and which callers may do that is the app's to say; a webhook needs a signature in production for the same reason. A is also the smallest surface, and B or C can be added without changing it.
 
-### <a id="fjs-d292"></a>2026-09-15 · `FJS-D292` — An orion flow is started by hand — `flows.run` and `flows.dryRun` — by its owner or an `ADMINISTRATOR(5)`, the test `FJS-D289` applies to an edit.
-
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (anyone who can read the flow (`USER(4)`)).
-
-The paper's recommendation, taken as written: B lets any user run an administrator's flow with their own payload, which is the escalation `FJS-D276` rules out by trigger; A is the rule a flow's edits already follow, so there is one answer to *who may act on this flow*.
-
 ### <a id="fjs-d291"></a>2026-09-14 · `FJS-D291` — An orion flow's `notify` node sends any notification the app declares, to any recipient the flow computes — an account id or a bare email address.
 
 Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **B** was picked over **A** (the app names the notifications a flow may send in `orion({ notifications: [...] })`, and a recipient is an account id read through the owner's own client on the auth user model, so the row it addresses is one the owner can read and the email comes off that row. No bare addresses), **C** (the owner only: a flow notifies the person it runs as). Against the recommendation (**A**).
 
-Picked by the owner against the paper's recommendation: the content is the app's own declared notification, so reaching an arbitrary recipient sends nothing the app did not write. The cost A named stands — anyone who can draft a flow that an administrator activates can send the app's mail to any address — and the activation at `ADMINISTRATOR(5)` (`FJS-D278`) is what is between them.
+Picked by the owner against the paper's recommendation: the content is the app's own declared notification, so reaching an arbitrary recipient sends nothing the app did not write. The cost A named stands — anyone who can draft a flow that an administrator activates can send the app's mail to any address — and the activation at `ADMINISTRATOR(5)` (`FJS-D295`) is what is between them.
 
 ### <a id="fjs-d290"></a>2026-09-14 · `FJS-D290` — An orion flow's `job.dispatch` node dispatches any job the app registers, with the flow's owner as Caravan's actor and nothing further.
 
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **C** was picked over **A** (only jobs the app names in `orion({ jobs: [...] })`. A flow naming any other fails to compile, by name; the job runs with Caravan's actor set to the flow's owner), **B** (any registered job, with the node gated at `SYSADMIN(7)` where a flow is saved, as `data.code` is (`FJS-D279`)). Against the recommendation (**A**).
+**Subject:** Principal
+
+Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **C** was picked over **A** (only jobs the app names in `orion({ jobs: [...] })`. A flow naming any other fails to compile, by name; the job runs with Caravan's actor set to the flow's owner), **B** (any registered job, with the node gated at `SYSADMIN(7)` where a flow is saved, as `data.code` is (`FJS-D272`)). Against the recommendation (**A**).
 
 Picked by the owner against the paper's recommendation: a job handler runs as its actor and grades its own input, so an allow-list in orion would be a second copy of that grading. What this puts on a handler is stated rather than hidden: one that writes through `asSystem()` with data it did not check is reachable by any flow an administrator activates.
 
-### <a id="fjs-d289"></a>2026-09-14 · `FJS-D289` — An orion flow is edited only by its owner — `@@allow('update', ownerId == auth().id)` on `Flow`, and the same test through the flow on `FlowLayout` and on a version's create — and an administrator acts on another person's flow through the `flows` service, which grades the caller and writes as system.
-
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (the gate only. Any `USER(4)` edits any flow, and activation at `ADMINISTRATOR(5)` is the review, showing each version's author).
-
-The paper's recommendation, taken as written: B makes the review the only thing between a colleague and the owner's standing, and a review of a JSON definition is not one anybody reads closely. A costs administrators a service path rather than the model's own update, and it is expressible in the file today.
-
-### <a id="fjs-d279"></a>2026-09-14 · `FJS-D279` — Orion's code node is gated at `SYSADMIN(7)`.
-
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (`OWNER(6)`).
-
-The paper's recommendation, taken as written: a tenant owner in a multi-tenant host holds no server access, so B would hand them more than they have.
-
-### <a id="fjs-d278"></a>2026-09-14 · `FJS-D278` — An orion flow is drafted by `USER(4)` and activated by `ADMINISTRATOR(5)`, declared as `@@transitions` on `Flow.status`.
-
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (`ADMINISTRATOR(5)` and above only), **C** (`USER(4)` authors and activates their own flows).
-
-The paper's recommendation, taken as written: drafting is harmless and activation is the act with reach, and the split is declared in the schema rather than checked in a hook.
-
 ### <a id="fjs-d276"></a>2026-09-14 · `FJS-D276` — An orion flow runs as its owner, re-resolved at run time through Caravan's actor.
+
+**Subject:** Principal
 
 Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (the user who caused the run where there is one, the owner otherwise), **C** (declared per flow, owner or system, with system gated high).
 
 The paper's recommendation, taken as written: a flow can do exactly what its owner can, and a demoted owner's flows lose the access with them. B makes one flow's reach vary by trigger, and C puts `asSystem()` behind a checkbox.
 
-### <a id="fjs-d272"></a>2026-09-14 · `FJS-D272` — Orion keeps its code node, restricted to a gate level that already implies server access, as an escape hatch rather than a sandbox.
+### <a id="fjs-d272"></a>2026-09-14 · `FJS-D272` — Orion keeps its code node as an escape hatch rather than a sandbox, so the `flows` service saves a flow holding one only at `SYSADMIN(7)`, the level that already implies server access.
 
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **B** was picked over **A** (ship without `data.code`; the expression language covers transforms), **C** (a real sandbox: a subprocess with no network, a memory ceiling and a deadline). Against the recommendation (**A**).
+**Subject:** Gate
 
-An escape hatch: the flow expression language will not cover every transform on day one, and a code step restricted to a gate level that already implies server access keeps flows unblocked until it does; C replaces it when a real sandbox is built.
+**Why keep it.** The flow expression language will not cover every transform on day one, and a code step keeps flows unblocked until it does. A real sandbox replaces it when one is built.
+
+**Why 7.** A script in the node reaches the process. A tenant's owner in a multi-tenant host holds no server access, so `OWNER(6)` would hand them more than they have.
+
+**Tried before:**
+- No code node, the expression language covering transforms (the recommendation: a gated node widens the road without changing it).
+- A real sandbox now: a subprocess with no network, a memory ceiling and a deadline. It is its own project.
+- `OWNER(6)`.
+
+Keeping it was against the recommendation; the level was the paper's own. Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions.
+
+*Lives in:* `packages/orion/src/services.ts` (`assertSavable`)
+
 
 ### <a id="fjs-d265"></a>2026-09-12 · `FJS-D265` — a reset link sets the FIRST password of an account that has no way in at all. An OAuth-only account is still refused.
+
+**Subject:** Credential
 
 **Ruled by the owner on `FJS-1099`**, which found that every account an operator
 creates was locked out: the invitation is a password-reset link, and
@@ -4150,6 +4731,8 @@ test.
 `FJS-987` · `FJS-1099`
 
 ### <a id="fjs-d264"></a>2026-09-12 · `FJS-D264` — resetting somebody else's second factor is SYSADMIN(7), stated by auth rather than asked of a guard. The level is the framework's floor; the grading stays the app's.
+
+**Subject:** Credential; also Standing
 
 **The act**: an operator removes a person's lost TOTP factor, their recovery
 codes, any half-finished login and every session, so the person signs in with
@@ -4190,72 +4773,9 @@ can hold to raise it to.
 [test/account-recovery.test.ts](packages/auth/test/account-recovery.test.ts) · `example`: `verify:users` ·
 `FJS-D198` · `FJS-D06` · *amended by* [`FJS-D550`](#fjs-d550) (`recoveryLevel`)
 
-### <a id="fjs-d221"></a>2026-09-05 · `FJS-D221` — a row policy may name a column ONE relation away, written as a path. Two hops is a parse error.
-
-`@@allow('read', order.userId == auth().id)` is `Expected RPAREN, got '.'`. A
-policy compares columns on its own model against `auth()`, and `@from` crosses a
-relation only to aggregate — so *the lines of my own orders* has nowhere to live
-but a copy. `example` carries the same id on `Customer`, `Order` and
-`OrderLine`, written in one transaction by `carts.checkout`, and that transaction
-is the whole of what keeps three columns saying the same thing
-([`FJS-499`](ISSUES_ARCHIVE.md#fjs-499)).
-
-**This is Axiom 1 with the sign flipped.** The denormalized column is a second
-origin for one fact. Nothing declares the two are the same fact, nothing fails
-when they diverge, and the failure when they do is a row readable by the wrong
-person — which is the quietest possible failure, because a policy that admits
-too much looks exactly like a policy doing its job. The relation's key is known
-at compile time, so the join is DERIVABLE and the copy is a restatement.
-
-**§IV, the paved road against the workaround.** One developer leaving the road is
-an edge case; the same workaround in the same place over and over is a
-measurement of the road. Three copies in one application, and the shape is the
-default case rather than an exotic one — an invoice line, a comment on a post, a
-message in a thread. Either the road changes or the reason it does not is
-written down. It changes.
-
-**Dotted, not `exists()`.** `order.userId` reads as what it means and matches
-`@from`, which already crosses a relation by naming it. `exists(order, …)` is
-honest about the subquery and buys that honesty by making the common case look
-like a subquery — and the uncommon case it would enable, *any child matches*, is
-not being ruled here and should not be pre-paid for with syntax.
-
-**One hop, and the second hop is a parse error rather than a slow query.** One
-hop covers every case that motivated this. Transitive is N joins the author
-cannot see, per policy, per query — and a policy that is slow is a policy an app
-routes around, which is how the workaround comes back wearing a service method.
-`a.b.c` is refused at parse time naming the rule, so the bound is discoverable
-from the mistake rather than from this file.
-
-**The compiler owns the join and an application may not hand-write it.** The
-whole gain is one origin; a service where-clause that reproduces the correlation
-is the second owner arriving by another door.
-
-**`x-gate` answers `unknown` for a model carrying a crossed policy**, and that is
-safe rather than a gap. Invariant 6 already rules a client-side gate an
-affordance whose unknown answers are permissive and whose server enforces
-regardless, so the screen may offer an action the boundary then refuses — the
-same contract every policy already has, since a row policy has never been
-answerable on the client. What must not happen is `canAtLevel` inventing a
-confident answer from the child's own columns, which would be wrong precisely
-when the parent is what decides.
-
-**The cost that can be wrong in silence is the query plan.** A correlated
-subquery per row is invisible in every behavioral test, which all pass against a
-policy that scans. The artefact is the query tap plus an EXPLAIN assertion over
-a table sized past the point SQLite is right to scan — the shape
-`test/index-predicates.test.ts` already uses, and the reason it exists.
-
-*Lives in:* `packages/litestone/src/core/parser.js` (the path form and the
-two-hop refusal) · `packages/litestone/src/core/policy.js` (`check(rel, 'read')`
-already compiles a target's policy as a correlated subquery) ·
-`packages/litestone/src/core/schema-maps.js` (`subquerySql`, which already
-correlates on every column of a composite key) ·
-`packages/sierra/src/resource/resource.js` (`buildGate` / `canAtLevel`) ·
-Invariant 6 · [`FJS-499`](ISSUES_ARCHIVE.md#fjs-499) is the implementation
-
-
 ### <a id="fjs-d205"></a>2026-09-04 · `FJS-D205` — a field's read protection is TWO axes AND'd. `@guarded` says who may see it, `@omit` says whether it is in the default payload, and neither swallows the other.
+
+**Subject:** Protected field
 
 `applyFieldPolicyTo` decided both questions in one `if/else` ladder, first match
 wins, in an order nothing stated: `@hashed`, `@encrypted`, `@guarded`, `@omit`,
@@ -4302,6 +4822,8 @@ that composed are indistinguishable from the refused side. Four of its eight
 rows fail against the ladder.
 
 ### <a id="fjs-d204"></a>2026-09-04 · `FJS-D204` — the browser gets the whole `$defs` table and none of the schema's PROSE. A doc comment is not an affordance.
+
+**Subject:** Projection
 
 `FJS-785` measured what an anonymous visitor downloads before signing in to
 `example`: the entire `.lite` document as JSON, 39 models with their column
@@ -4370,6 +4892,8 @@ that gets quietly reversed, and this one took an audit to find.
 
 ### <a id="fjs-d197"></a>2026-09-04 · `FJS-D197` — the ladder is one kit. The scale, the comparison AND the grader, because the grader is the half that drifted.
 
+**Subject:** Standing; also Gate
+
 The gate scale was a hand copy at four places across a boundary that forbids the
 import. Litestone ENFORCES a `@@gate`, Junction grades the caller it hands over,
 Sierra renders a screen from the same numbers in plain Node with no client
@@ -4434,6 +4958,8 @@ against, and an oracle that calls the thing it grades cannot fail.
 
 ### <a id="fjs-d183"></a>2026-09-03 · `FJS-D183` — the envelope names the KEY. A rotation is resumable because every value says which key wrote it, and the old key stays readable rather than being dropped.
 
+**Subject:** Protected field
+
 `v1.` encoded the FORMAT version — the one thing about a stored value that never
 changes — and left out the one that does. `$rotateKey` runs **one transaction
 per database**, so a crash between two commits leaves database A on the new key
@@ -4497,66 +5023,11 @@ ciphertext, since a non-system read strips or decrypts.
 `$rotateKey`) · `test/key-rotation.test.ts` · `FJS-714` · `FJS-715` ·
 `FJS-716` · closes `F18` of the foundation audit
 
-### <a id="fjs-d182"></a>2026-09-02 · `FJS-D182` — a bulk write refuses the transitions KEY, not the verb. `FJS-044`'s power tool survives for every other column.
-
-`updateMany` matches rows with a WHERE and never reads them, so there is no
-`from` state to grade — and the skip took the whole state machine with it, not
-just the from-check. Measured, one level-4 caller holding no capability: a
-`@gate(5)` move refused through `update()` and **allowed** through `updateMany`;
-a `@system` move refused and **allowed**; a move the schema does not declare,
-**allowed** (`FJS-671`).
-
-**What the precedent actually said matters, and the audit had it backwards.**
-`FJS-044` did not rule the skip acceptable. It fixed it one layer up: junction's
-`bulkByRow` selects its targets and writes them one at a time through
-`update()`, so a filtered `PATCH` over HTTP has enforced transitions since
-2026-08-14 and still does. What was reachable is a hand-written service, job or
-script calling `db.model.updateMany` with a payload a caller supplied — a
-narrower path than *any API caller*, and a real one.
-
-**Two things arrived after that fix and neither could have been weighed by it.**
-The capability grid, which charges a transitions-field key to *the check where
-the transition is* — a check this verb does not run. And
-`access.snapshot.md`, which is the artefact a reviewer grades an access change
-with: it stated *a move a caller may not make is refused even where `@@gate`
-allows the update* and printed `application` and `5 ADMINISTRATOR` with no
-per-verb qualification. **A committed artefact certifying enforcement one verb
-does not apply is worse than the hole**, because it is what somebody reads
-instead of the code.
-
-**The ruling is that one KEY is refused rather than the tool removed.**
-`BulkTransitionError`, **400** — not 403, and the difference is the whole
-distinction: no level answers it and no grant answers it, because the verb is
-wrong rather than the caller. `upsertMany`'s `update:` half is the same
-ungraded write and refuses with it; its insert half is a create, which has no
-from-state, and does not. Every other column on the model stays bulk-writable
-in the same call, which is `FJS-044`'s reasoning kept rather than overturned:
-`updateMany` is still a power tool, for the columns a power tool can be trusted
-with.
-
-**The rejected alternatives.** *Enforce per row off `RETURNING`* — reading every
-row back is no longer a bulk write, so it answers the hole by removing the
-feature under a name that says it kept it. *Document the exemption* — the
-snapshot states it and `_checkUpdate` demands the `Model.update` capability —
-leaves the escalation reachable and makes the artefact honest about a hole
-instead of closing it, which is the shape this repo files as a defect rather
-than shipping.
-
-**`asSystem()` still writes it, and now says so.** A system client means no
-rules and a bulk backfill of a status column is exactly what it is for. But
-`update()` announces its own bypass through `emitTransitionEvent`, which a bulk
-write never reaches — so without a warning of its own the system path would have
-been the one silent bypass of the two.
-
-*Lives in:* `packages/litestone/src/core/errors.js` (`BulkTransitionError`) ·
-`src/core/state-guards.js` (`_bulkTransitionField`) · `src/core/client.js` (`updateMany`) ·
-`src/core/upsert-many.js` (`upsertMany`) ·
-`src/access.js` (the per-verb sentence) · `test/bulk-transitions.test.ts` ·
-`FJS-671` · closes `F16` of the foundation audit
-
 ### <a id="fjs-d181"></a>2026-09-02 · `FJS-D181` — a claim is DECLARED, and the declaration is a client option rather than a `.lite` keyword. The eight names this package itself reads are the framework's and no app spells them.
 
 **Status:** amended-by [`FJS-D359`](#fjs-d359) — the clause *rather than a `.lite` keyword*. `FJS-772` added the top-level `claim`, so the schema names a claim, and `claim … from` now says where its value is. That a claim is DECLARED and graded at startup is unchanged.
+
+**Subject:** Claim
 
 Every identifier on the ROW side of a policy is refused by name at startup —
 `@@allow('read', ownerIdd == 1)` names the model, the expression and the columns
@@ -4610,6 +5081,8 @@ where the bug was.
 notice) · `test/auth-claims.test.ts` · `FJS-666` · `FJS-667` · `FJS-668`
 
 ### <a id="fjs-d150"></a>2026-08-26 · `FJS-D150` — a move can say the APPLICATION makes it, with `@system`, and the escape is the column's own. `@gate(8)` keeps meaning *asSystem() and nothing else*.
+
+**Subject:** Transition
 
 `FJS-506` ruled what `@gate(8)` means on a move — `asSystem()` and nothing else,
 `getLevel` clamped to 7 so SYSADMIN is refused by name — and drew a filter from
@@ -4690,6 +5163,8 @@ could not be satisfied. The set is gone; the from-state is asked of the schema.
 
 ### <a id="fjs-d151"></a>2026-08-26 · `FJS-D151` — the caller's set is `auth().capabilities`.
 
+**Subject:** Capability
+
 Named because nothing named it. `FJS-D139` settled what a capability IS and
 `FJS-D147` settled how a column holds one, and neither said what the claim on the
 principal is called — the record carries `auth().perms` twelve times, every one of
@@ -4703,12 +5178,14 @@ using — a *permission* named a thing in a list, and `FJS-D139` replaced that w
 reference to something the seed declares.
 
 So: **`auth().capabilities`**, a flat list, resolved onto the principal at the same
-seam a per-request standing is (`FJS-D113`) and per tenant (`FJS-D149`). Measured
+seam a per-request standing is (`FJS-D361`) and per tenant (`FJS-D149`). Measured
 cheap before being ruled: basecamp's standing already comes off
 `ctx.locals[MEMBERSHIP]`, resolved once per request, so a union across several role
 assignments is a join at that seam rather than a per-write cost.
 
 ### <a id="fjs-d141"></a>2026-08-25 · `FJS-D141` — a null tenant column means the row belongs to NO tenant, and belonging to nobody is readable through `asSystem()` alone. A row meant to be shared says so with `@@tenant(none)`, which is a declaration rather than an absent value.
+
+**Subject:** Tenant
 
 `FJS-432` asked what basecamp's `AuditEvent.workspaceId String?` means, and the
 schema and the framework had different answers written down. The model declares
@@ -4780,6 +5257,8 @@ applied in `packages/basecamp/db/schema.lite` (`AuditEvent`) and
 
 ### <a id="fjs-d148"></a>2026-08-25 · `FJS-D148` — a derived reference set needs two things around it: a way to be ASKED, and a way to be MOVED. `$capabilitiesFor` is the first, a data migration is the second.
 
+**Subject:** Capability
+
 **Asking. `db.$capabilitiesFor(principal)` on every flavor of client**, the shape
 `$checkWhere`, `$checkOrderBy` and `$protectedFields` already have — a question asked
 of the client rather than reimplemented per caller. A CLI (`litestone access --for
@@ -4829,6 +5308,8 @@ nothing to stop.
 
 ### <a id="fjs-d149"></a>2026-08-25 · `FJS-D149` — a non-CRUD action earns a capability by being a MOVE, and a capability is always per tenant.
 
+**Subject:** Capability
+
 Two questions about what is in the set and whose it is.
 
 **A method that changes state is a transition, and that is where its capability
@@ -4864,6 +5345,8 @@ probe that the claim seam resolves per request per tenant and caches nothing acr
 them.
 
 ### <a id="fjs-d146"></a>2026-08-25 · `FJS-D146` — a model that opts into capabilities still applies its `@@gate`. Both, ANDed, and the gate is the floor.
+
+**Subject:** Capability; also Gate
 
 The three answers were AND, OR, and exclusive-per-model, and the argument against
 AND was Invariant 4: a model graded on two axes has two owners of one refusal.
@@ -4901,6 +5384,8 @@ error, because a deliberately high floor under a grid is a legitimate belt-and-b
 
 ### <a id="fjs-d147"></a>2026-08-25 · `FJS-D147` — the grant column is a synthesized `Capability[]` type, the column tier is `@capability`, and none of this is a package.
 
+**Subject:** Capability
+
 Two spellings and a packaging question, settled together because they are one
 question about where this lives.
 
@@ -4924,7 +5409,7 @@ whose write is one.**
 **And it is seed syntax in litestone, not a package.** `IDEAS/map-packages.md`
 reserved `warden` as a tier-1 package; the reservation is retired. Three things
 argued against it and none for it: row tenancy and value sets both shipped as a seed
-declaration plus a battery with no package of their own; `FJS-D113` refused a
+declaration plus a battery with no package of their own; `FJS-D361` refused a
 *declaration* for membership because the resolver varies per application, which
 applies unchanged to role → capability expansion; and `DECISIONS.md` § Outpost names
 `warden` among the words rejected under the rule that infrastructure takes place
@@ -4933,6 +5418,8 @@ so it belongs where every other Data-boundary rule is declared.
 
 ### <a id="fjs-d140"></a>2026-08-25 · `FJS-D140` — `@@capabilities` covers writes and named moves. `read` is opt-in, because a missing read capability is the one refusal nobody can see.
 **Status:** amended-by [`FJS-D146`](#fjs-d146) — the closing deferral only. What `@@capabilities` covers is unchanged; how it composes with `@@gate` is settled, both ANDed and the gate the floor.
+
+**Subject:** Capability
 
 A model that opts into capabilities has said nothing yet about *which of its
 operations the declaration reaches*, and the three answers are not equivalent.
@@ -4985,6 +5472,8 @@ its writers go through `asSystem()` and a capability declared there would be
 enforced by nothing (`FJS-519`).
 
 ### <a id="fjs-d139"></a>2026-08-25 · `FJS-D139` — a capability is a REFERENCE to something the seed already declares. It is never a name in a list, so there is no `enum Capability`.
+
+**Subject:** Capability
 
 The fork was *is the vocabulary written or derived*, and it was ruled first
 because it is the only decision in this neighbourhood that cannot be taken back:
@@ -5056,6 +5545,8 @@ is a hole rather than a shape.
 
 ### <a id="fjs-d131"></a>2026-08-23 · `FJS-D131` — the access diff answers *what did this branch do to access*, which is a wider question than *who may now do more*. What it cannot grade it reports.
 
+**Subject:** Warden
+
 The axis was defined as the second question and implemented as it, and both
 failures that followed are the gap between the two.
 
@@ -5102,6 +5593,8 @@ validation rejects a schema the parser understood, and there is nothing to
 compare when it did not.
 
 ### <a id="fjs-d129"></a>2026-08-23 · `FJS-D129` — a FIELD predicate is compiled into SQL, on both sides. It is never evaluated in JS against the payload, and never merely stripped from the answer.
+
+**Subject:** Policy; also Protected field
 
 `@guarded` is a set-membership test decided once per model, which is what let
 `FJS-393` be closed by a walk over the caller's arguments. A field
@@ -5169,132 +5662,9 @@ times (`between`, `in`, `contains`), and every operator branch in `buildWhere`
 would have to materialize the expression and push its parameters in textual
 order. The top-level AND buys the same safety for one parameter push.
 
-### <a id="fjs-d113"></a>2026-08-21 · `FJS-D113` — a tenant claim and a per-request standing are the SAME thing: claims on the principal, resolved by one seam, before the Data boundary scopes the client.
-
-`FJS-D05` shipped row tenancy and left one question: **where does the claim come
-from?** It reads the claim off the principal, and its own refusal names the
-assumption — *put the column on the session*. That is one tenant per sign-in,
-which is a real shape and is not the shape of most B2B software, where a person
-belongs to several accounts, switches between them, and holds **a different
-authority in each**. So the framework's own dogfooding app cannot use the
-framework's own tenancy feature: basecamp declares
-`@@allow('all', workspaceId == auth().workspaceId)` on fifteen models by hand and
-writes ~260 lines around it.
-
-**The reframe is the ruling.** `applyStanding` looks like two features —
-resolve a tenant, resolve a role. It is one: `workspaceId` and `memberRole` are
-both **claims put on the principal for this request**, read from one membership
-query, one by the tenancy predicate and one by the gate. There is no tenancy
-feature missing and no gate feature missing. What is missing is a seam that lets
-a claim be resolved **per request** rather than fixed at sign-in.
-
-That is why this costs **no new schema syntax**. `tenantClaimGuard` already
-reads the claim's name off `$tenancy`; row tenancy already compiles the predicate
-and the `@default(auth().<claim>)` stamp. Let the claim arrive by a second route
-and the shipped feature starts working for the membership shape unchanged.
-
-**Resolution is API-realm, and the framework had already said so twice.**
-`strategy database` asks `registry.tenantFor({host, headers, principal})`;
-`strategy row` reads a claim auth put on the session. Neither puts the source in
-the seed, and `ARCHITECT.md` §3.1 says why — the seed holds what is true about
-data over its whole life, and *this request's tenant is in the
-`X-Workspace-Id` header* is transport convention, the same class as `$` params
-(Invariant 10). **A `tenancy { … from header(…) }` keyword is refused** on that
-ground.
-
-**The seam is one option on `createApp`.**
-
-```ts
-createApp({
-  db,
-  principal: async (ctx, user) => ({ workspaceId, memberRole }),
-})
-```
-
-Junction merges what it returns onto a **fresh** principal, assigns
-`ctx.auth.user`, and re-scopes `ctx.locals.db` through
-`$setAuth(toDataPrincipal(…))`. Not two options (`tenant:` + `standing:`) —
-they are one concept and would force two membership reads; not a plugin —
-plugin order is the exact thing that has to be right, and a plugin cannot
-guarantee it composes inside `withLitestoneDb`. **Hook tier** (`FJS-D06`): it may
-mutate what follows, and — as that tier allows — it may halt. `membershipClaim`
-does, on a client with no such accessor. What it must not do is *refuse the
-caller*: grading a caller is the guards' job and they already exist, and a
-resolver that threw for a stranger would be a Guard wearing a Hook's name.
-
-**Three constraints the seam owns, so no app rediscovers them.** They are in
-basecamp's comments one at a time, each learned by being wrong: it must compose
-INSIDE `withLitestoneDb`, which scopes the client from `ctx.auth.user` before any
-hook knows which tenant is addressed; the standing must go on the **principal**,
-because `getTable()` re-derives its own scoped copy and a standing living only on
-`ctx.locals.db` is dropped the moment a service touches a model; and it must
-produce a **fresh object**, because a WebSocket session is resolved once at
-upgrade and handed to every frame, and the internal-call path freezes it
-(`FJS-D30` rests on that).
-
-**The claim IS the proof, and that is the line the whole ruling turns on.**
-Basecamp today puts `workspaceId` on the principal even with no membership row,
-and survives it because it does not use declared tenancy — the gate grades
-VISITOR and a hook writes a sentence. Under declared tenancy the same code
-scopes a stranger INTO the tenant and every read answers 200. **A resolver may
-emit the tenant claim only once membership is established.**
-
-**So the membership read ships as a battery rather than as documentation.**
-Declaring the membership model in the seed was considered and refused:
-`@@tenant(via: rel)` already means *scoped through this parent* (`FJS-282`), so a
-second `via` is one word with two meanings inside one feature; it is real
-language work — parser, three snapshots, docs; and it hard-codes that membership
-is one model with one subject column and one standing column, which is false for
-membership through a team, for a role that is a join, and for more than one role.
-None of the value needed the seed:
-
-```ts
-principal: membershipClaim({
-  tenantFrom: (ctx) => ctx.headers['x-workspace-id'],
-  model: 'workspaceMember', subject: 'userId',
-  tenant: 'workspaceId',    standing: 'role',
-})
-```
-
-The helper cannot emit a claim it did not verify, which is the whole safety of
-the declared version, at no language cost — and an app whose membership does not
-fit writes the plain function and composes it. Principle 9 as stated: the paved
-road is the road, and the escape is not a worse one. As a battery it passes
-`FJS-D14`'s severability test — one owner, one seam, and the core only knows it
-received a resolver.
-
-**It does not run for background work, by name.** There is no request, so a
-header-shaped resolver has nothing to read. `app.runAs(userId, fn)` rebuilds a
-principal through `IAuth.sessionFor` and carries no tenant claim; a job needing
-one states it. The alternative — a resolver running against a null `ctx` — makes
-every resolver handle a missing request and lets a wrong default silently scope
-a job to one tenant.
-
-> **Amended 2026-08-22, by building it.** This paragraph predicted that a job
-> reading scoped rows would hit `tenantClaimGuard` and fail loudly. It does not.
-> Measured on basecamp: **all four job files went to `asSystem()` instead**,
-> which drops the gate, the row policies and the audit actor together to do work
-> that wanted one of them relaxed. A refusal an author can step around with one
-> call is not a loud failure, it is a signpost to the bypass. The ruling above
-> stands — the reasoning for it is untouched — but the consequence was not
-> weighed, and it is open as `FJS-384`.
-
-**What it unblocks:** ~260 lines of basecamp deleted and a class of tenancy leak
-with them; `FJS-095`, whose `{ validate: false }` survives only because
-`workspaceId` is stamped by the CLIENT; and the shape of basecamp's `core/`,
-which is what was being decided when this was found. Build filed as `FJS-374`.
-
-> **Amended 2026-08-22.** `FJS-095` was not unblocked. The declaration does
-> stamp the column at the Data boundary, so the client's stamp is now
-> bookkeeping — but the column is still `required` on create in the generated
-> JSON Schema, so browser-side validation still refuses a create without it and
-> the resource still cannot drop the hook. `@system` is out of create-mode
-> `required` for exactly this reason and a tenancy-defaulted column is the same
-> case; filed as `FJS-387`.
-
----
-
 ### <a id="fjs-d05"></a>2026-08-16 · `FJS-D05` — tenancy is DECLARED in the seed, one block, two strategies; row tenancy compiles to `@@deny` and never to `@@allow`.
+
+**Subject:** Tenant
 
 The row as filed asked for a config shape. What it turned out to need was an
 owner: db-per-tenant worked, and its configuration existed in three places that
@@ -5375,6 +5745,8 @@ reference in `packages/litestone/docs/multi-tenancy.md`.
 
 ### <a id="fjs-d22"></a>2026-08-15 · `FJS-D22` — a column says *the system writes this* with `@system`, and the application fills it by naming the column on the write.
 
+**Subject:** Protected field
+
 Four things were decided together, because ruling the annotation without ruling
 the fill path ships a column nothing can legitimately populate.
 
@@ -5414,6 +5786,8 @@ payload key that is not a column. It wants the same vocabulary and a second word
 (`@transient`), not this one stretched.
 
 ### <a id="fjs-d47"></a>2026-08-14 · `FJS-D47` — The identity ladder: `@@gate("8")` is for credential material, not for `User`. A model is bounded by three declarations, and a level is only the first.
+
+**Subject:** Gate; also User
 
 `8` reads as *the safest number*, and it is not a stronger `5` — it means
 *nothing outside `asSystem()` has anything to say to this model*. That is true
@@ -5460,6 +5834,8 @@ turns away returns normally. Nothing in a return value can tell you it was
 refused — a test reads the row back through `asSystem()`.
 
 ### <a id="fjs-d48"></a>2026-08-10 · `FJS-D48` — Basecamp's gate ladder: a level is a fact about a caller IN A WORKSPACE, so it is resolved per request and carried on the principal.
+
+**Subject:** Standing
 
 The gap `FJS-007` recorded for ten phases was never the resolver. It was that
 the shape Junction ships — `sessionGateLevel()`, standing that travels with the
@@ -5514,6 +5890,8 @@ step and is not claimed by this ruling.
 
 ### <a id="fjs-d49"></a>2026-08-10 · `FJS-D49` — A tier above every tenant is a SEPARATE service, and the bit that grants it is a column named for the standing it grants.
 
+**Subject:** Tenant
+
 Basecamp's four sysadmin screens read across every workspace. Nineteen of its
 twenty services take `X-Workspace-Id` and refuse without it, so there were two
 ways to answer them, and only one of them scales down to being wrong safely:
@@ -5550,6 +5928,8 @@ workspaces service already uses for a workspace you are not a member of.
 
 ### <a id="fjs-d50"></a>2026-08-10 · `FJS-D50` — A status column that nothing reads is not a state, and suspension needs a door on each side.
 
+**Subject:** User
+
 `User.status` had been a free `String` since the schema was written, and
 @frontierjs/auth — which owns the model — never looks at it. So "suspended" was
 a word the app could store and nothing anywhere would honor: a Suspend button
@@ -5581,6 +5961,8 @@ sounding action unrecoverable.
 
 ### <a id="fjs-d51"></a>2026-08-10 · `FJS-D51` — A machine account is created from an admin screen. A human is not.
 
+**Subject:** User
+
 The hub's Users screen creates `UserKind.bot` accounts and deliberately ships
 without the mock's Invite button. The asymmetry is the whole point: creating a
 bot hands nobody anything — it has no password credential, so there is no way
@@ -5610,6 +5992,8 @@ only one that does not outrank you.
 (`assertBotOwner`).
 
 ### <a id="fjs-d52"></a>2026-08-06 · `FJS-D52` — Raw SQL is available through `asSystem()` only, on any schema that declares access rules.
+
+**Subject:** Raw SQL; also Warden
 
 Fixes `FJS-005`.
 
@@ -5671,17 +6055,13 @@ written and is `@frontierjs/mcp` since `FJS-D258`.
 `test/litestone.test.ts` § "raw SQL and the access rules it cannot enforce",
 5 of which fail if the refusal is removed.
 
-### <a id="fjs-d53"></a>2026-08-01 · `FJS-D53` — Gates enforce by default when declared; undeclared imposes nothing.
-Any model with `@@gate` is enforced from the first request via the shipped
-`FrontierGateGetLevel` resolver (null user → STRANGER) even with no GatePlugin
-installed. A user-supplied `GatePlugin({ getLevel })` replaces the resolver
-entirely. Models without `@@gate` are completely open. `asSystem()` bypasses
-(except LOCKED). Rationale: a declared gate that silently does nothing is a
-fail-open security default — verified live before the fix.
-*Lives in:* `packages/litestone/src/core/client.js` (default plugin injection);
-tests in `test/elegance-fixes.test.ts`.
-
 ## Query & write semantics (Litestone)
+
+### <a id="fjs-d2588"></a>2026-12-22 · `FJS-D2588` — Does `NOT: { nick: 'x' }` keep a row whose `nick` is NULL, as `{ nick: { not: 'x' } }` does — `NOT` is the complement: a row is in exactly one of `w` and `NOT w`. `buildWhere` writes `(…) IS NOT TRUE`; the matcher and the JSONL driver do not change. Every `NOT` over a nullable column returns more rows, and a `deleteMany` or `updateMany` over one reaches more. *Measured in a scratch copy:* the one-line change removes every disagreement in 5,446 random filters with `NOT`, and 6,495 tests in the 202 in-process files that filter pass with no edit. SQLite scanned the table for both spellings, so no index is lost. Row policies compile elsewhere and are untouched.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`NOT` keeps SQL's rule. The matcher and the JSONL driver learn UNKNOWN, and `NOT: { nick: 'x' }` and `{ nick: { not: 'x' } }` go on giving different rows, documented), **C** (SQL's rule everywhere, as Prisma has it: `not` and `notIn` drop NULL rows too. The operator and the combinator agree, at the cost of reversing `FJS-3582` and the documented behavior in `packages/litestone/docs/gotchas.md`).
+
+The paper's recommendation, taken as written: Litestone already answers that a NULL is not `'x'`, and `NOT` is the one place that says otherwise. It is one line in one owner, where B teaches two evaluators a third value to preserve a difference no other layer has. The cost is a wider bulk write, which `gotchas.md` has to state.
 
 ### <a id="fjs-d1299"></a>2026-12-14 · `FJS-D1299` — Q2 — How is a direct write to the balance refused — The narrow guard: an engine-owned `_posted` column on the source and a partial index over the unposted rows. It holds against every writer.
 
@@ -6377,7 +6757,7 @@ The paper's recommendation, taken as written: every hop is written on the model 
 
 ### <a id="fjs-d844"></a>2026-10-09 · `FJS-D844` — Does `updateMany` cascade — Cascade on `updateMany`: take the matched parent ids by `RETURNING`, as a bulk write on a logged model already does, and run the child statement over them.
 
-Asked in [`IDEAS/cascading-fields.md`](IDEAS/cascading-fields.md) § Open questions. **B** was picked over **A** (refuse the source key on a bulk write, as `FJS-D182` does for the transitions key, and leave per-row writes to `update()` or junction's `bulkByRow`).
+Asked in [`IDEAS/cascading-fields.md`](IDEAS/cascading-fields.md) § Open questions. **B** was picked over **A** (refuse the source key on a bulk write, as `FJS-D502` does for the transitions key, and leave per-row writes to `update()` or junction's `bulkByRow`).
 
 The paper's recommendation, taken as written: transitions refuse a bulk write because it has no *from* state to grade; a cascade needs only the parent ids, and both mode guards make the child statement idempotent without the old value. The two rules then differ for a reason the docs can state in one line, rather than by habit.
 
@@ -9840,6 +10220,12 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2594"></a>2026-12-23 · `FJS-D2594` — Does signing out leave the client with no socket, or with one that carries no token — One that carries no token. The signed-in socket closes and another opens as a stranger, so a public page keeps its live rows. Cost: an app with nothing public to hear holds an idle socket until it calls `disconnect()`.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (no socket. A public page stops updating after a sign-out with nothing said, while a visitor who never signed in still hears it).
+
+The paper's recommendation, taken as written: signing out never takes away rows a stranger could hear (`FJS-4698`), and closing then reopening is how a changed cookie credential is already answered (`FJS-D548`).
+
 ### <a id="fjs-d2551"></a>2026-12-14 · `FJS-D2551` — Is Junction's Bun-only stance also a stance about Workers — Yes: the vendor-hosted Worker kind is closed, this paper states it beside the two kinds it adds, and `runtime-targets.md` stays the only place a non-Bun runtime is argued (`CLAUDE.md` Packages: *Bun-only and no version of it is not* — `Bun.serve`, `Bun.file`, `bun:sqlite`).
 
 Asked in [`IDEAS/no-port-app.md`](IDEAS/no-port-app.md) § Open questions. **A** was picked over **B** (not yet: the paper names Workers as deferred, and `runtime-targets.md` gains a Workers section as a second target beside the native one, still parked until core leaves alpha (`FJS-D14`, `runtime-targets.md:9`)).
@@ -12208,7 +12594,7 @@ The paper's recommendation, taken as written: it is the Feathers `registration` 
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (a named combinator `composeClaims(...resolvers)` returning a `DescribedResolver` whose `describe()` is a list; `principal` stays one slot).
 
-The paper's recommendation, taken as written: no new noun; the slot already is the one seam (`FJS-D113`), and a list is its plural. Either way `describe()` needs a kind for a claim proved by a signature rather than a row.
+The paper's recommendation, taken as written: no new noun; the slot already is the one seam (`FJS-D361`), and a list is its plural. Either way `describe()` needs a kind for a claim proved by a signature rather than a row.
 
 Amended by [`FJS-D694`](#fjs-d694): a plain function may carry its own `describe()` returning a list, so a precedence the array cannot state is no longer *describes nothing*.
 
@@ -12643,12 +13029,6 @@ The paper's recommendation, taken as written: the server re-checks on its own re
 Asked in [`IDEAS/homestead.md`](IDEAS/homestead.md) § Open questions. **A** was picked over **B** (rows: the resulting record, reconciled field by field against the server's copy).
 
 The paper's recommendation, taken as written: `FJS-D138` already chose it for the overlay and stated the reason, that a replay needs an intent to replay, so B would make the store hold two representations of one pending write. B also cannot express a compare-and-swap: `@@transitions` is one, and a row replay would trample a state machine that moved underneath it.
-
-### <a id="fjs-d295"></a>2026-09-15 · `FJS-D295` — A flow, its versions and layout, a run and its steps are read by the flow's owner and by an administrator, and by no other USER. The owner reads through row policies on the row's own owner (`Flow.ownerId`, `Run.actorId`, and one hop for the rest); an administrator reads through the services, which grade the caller with the app's own mapping and read as system with protected columns stripped — `FJS-D289`'s rule for writing, applied to reading. A model trigger records the row as the OWNER reads it (`$readAs`), and a row the owner may not read starts nothing.
-
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (ADMINISTRATOR(5) reads all three, with the trigger recorded as the owner reads it. Automations become an administrator's screen; staff keep drafting through the services and read nothing back), **C** (orion ships no read rule beyond the gate, and a host whose USER is wider than its staff adds its own `@@allow('read', …)` with `extend model`).
-
-The paper's recommendation, taken as written: B and C both still leave a run holding columns its readers may not read, and C makes every host rediscover the hole; A follows the owner-or-administrator rule the services already use for every write, so a screen's reads and writes agree about who a flow belongs to.
 
 ### <a id="fjs-d294"></a>2026-09-15 · `FJS-D294` — Orion is tenant-aware before it has screens: a run records its tenant, its job carries it, the store and the runner reach that tenant's database, and activation, the poll and the sweep walk every tenant, under both `strategy database` and `strategy row`. The screens follow, installed into `example/`.
 
@@ -14181,7 +14561,7 @@ Deep, because the shallow version refuses `$.config.name = x` and admits
 one somebody actually writes.
 
 **3. The source is `createApp({ tenantConfig })`, a resolver, and never a
-declaration.** `FJS-D113`'s ground, unchanged: the source is a row for one app, a
+declaration.** `FJS-D361`'s ground, unchanged: the source is a row for one app, a
 file for another and a control plane for a third, so a declaration would have to
 name one. Memoized per tenant — the PROMISE rather than the value, so two
 requests for one tenant arriving together resolve once — with
@@ -19268,6 +19648,26 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2582"></a>2026-12-22 · `FJS-D2582` — Q3 — What stops it happening again — By subject. A ruling names one main subject and any others it affects, from a fixed list based on `VOCABULARY.md`. The list is built one section at a time as Q1 folds, and a section not yet folded falls back to similar wording.
+
+Asked in [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) § Open questions. **A** was picked over **B** (by subject, with the vocabulary finished before the first fold), **C** (by similar wording only).
+
+Before it writes, `fli decide` lists the related rulings and asks of each whether it is replaced, narrowed or untouched, edits the old ruling in the same write and records the answers. `register:check` refuses a new ruling without them, which is what catches one written by hand.
+
+The structure was the owner's prompt: is there a way to shape the data so a replacement is easy to find, and does that come back to the unfinished vocabulary. Measured on 50 confirmed replacements, matching text found 30 at best in a list short enough to read, and free tags do not repeat (2,980 invented, 1,931 used once), so the subject is declared and its list is fixed. B settles words before anybody knows which ones rulings need. How much the subject line itself catches is unmeasured until Access control is tagged. Confidence 2.
+
+### <a id="fjs-d2581"></a>2026-12-22 · `FJS-D2581` — Q2 — Where do rulings about one product or app go — Haven's move to a register of their own under `packages/haven/docs/`; every other one stays, marked with its scope, in a section at the end.
+
+Asked in [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) § Open questions. **D** was picked over **A** (out of `DECISIONS.md`, into a register in that product's or app's folder), **B** (they stay, and each carries its scope so a reader can filter), **C** (nothing changes).
+
+Against the recommendation (**B**): The owner's own answer over the recommended B, asked through AskUserQuestion: Haven can have its own file, while Basecamp is more core to the project and stays, marked by scope and put at the end. The other products and apps are read as following Basecamp, which the owner did not say of each.
+
+### <a id="fjs-d2580"></a>2026-12-22 · `FJS-D2580` — Q1 — How does the list become fresh — Subject by subject, in `DECISIONS.md`: fold the rulings on one subject into one, move their citations, delete them. A ruling that is alone on its subject and still true is left as it is. An amended ruling is folded with what amended it, so this narrows `FJS-D2576`, which keeps those.
+
+Asked in [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) § Open questions. **A** was picked over **B** (a new file written from scratch, with the old one removed when it is done), **C** (delete only the rulings already marked superseded, as `FJS-D2576` has it).
+
+The paper's recommendation, taken as written: it ends where B does, and each fold is small enough to review. B restates 2,392 rules at once, and nothing would notice one it dropped or reworded. C leaves the unmarked ones. Confidence 3.
+
 ### <a id="fjs-d2579"></a>2026-12-22 · `FJS-D2579` — Q8 — Does the full pass go ahead, and over what — Phase 1, then Access control and Query & write semantics only: about 5.5M tokens and, at the pilot's overall rate, 30 contradictions. The rest is decided on what that finds.
 
 Asked in [`IDEAS/ruling-enforcement.md`](IDEAS/ruling-enforcement.md) § Open questions. **B** was picked over **A** (all 2,336 remaining rulings: about 24M tokens and 140 contradictions (50–390) for the owner), **C** (stop after Phase 1, and grade a ruling only when somebody touches it).
@@ -19289,6 +19689,8 @@ The paper's recommendation, taken as written: B stamps boilerplate on every judg
 **Amended 2026-12-22, by the owner: there is no ratchet.** `register:check`'s `enforced-by` refuses a claim that does not resolve, so the count the ratchet would hold down is already held at zero.
 
 ### <a id="fjs-d2576"></a>2026-12-22 · `FJS-D2576` — Q3 — What happens to a superseded ruling — Deleted, and git keeps it.
+
+**Status:** amended-by [`FJS-D2580`](#fjs-d2580) — a ruling amended in part is folded with what amended it, not kept beside it.
 
 Asked in [`IDEAS/ruling-enforcement.md`](IDEAS/ruling-enforcement.md) § Open questions. **C** was picked over **A** (stays in place with its `**Status:**` line, and the `DECISIONS.md` header is rewritten to match the code), **B** (moves to a `DECISIONS_ARCHIVE.md` that `fli find` also searches, like `ISSUES_ARCHIVE.md`).
 
@@ -19748,9 +20150,11 @@ The paper's recommendation, taken as written: Kapture already does the job. One 
 
 Ruled by the owner on the Phase 0–4 report's call #9. **Cut** was picked over **click to load** and **keep as built**. An `img` whose src is the linked host shows that host this machine's IP for every post scrolled past, and serpgrid draws none. The mirror still stores the unfurled `image`; `embedsOf` in `packages/workbench/web/src/lib/chat.js` drops it, and `verify:messages` § Link previews checks that the page sends no request to the linked host.
 
-### <a id="fjs-d2252"></a>2026-11-17 · `FJS-D2252` — A chat notification holds post text from an open room only — A private room's or a DM's bell row and push say who wrote and where, never what.
+### <a id="fjs-d2252"></a>2026-11-17 · `FJS-D2252` — A stored or pushed chat notification holds post text from an open room only — A private room's or a DM's bell row and push say who wrote and where, never what.
 
 Ruled by the owner on the Phase 0–4 report's call #8. **Open rooms only** was picked over **no excerpt anywhere** and **keep as built** (a 140-character excerpt everywhere). The row sits in Workbench's main database and the push on a lock screen, where a private room's text should not end up. `noticeExcerpt` in `packages/workbench/api/src/domain/chat/notice.ts` decides; the body falls back to *Sent you a message* or *Mentioned you*.
+
+**Amended 2026-12-22 by the owner: a desktop notification shows the message.** It is neither the stored row nor the push, so `DesktopNotices.mesa` reads the post as the reader and shows its first line, up to 140 characters, in every room. The bell row and the phone push are unchanged.
 
 ### <a id="fjs-d2246"></a>2026-11-16 · `FJS-D2246` — Q6 — How does Workbench find `kapture` — On `PATH`, installed with `cargo install`; Workbench checks for it and never builds it.
 
@@ -23248,6 +23652,8 @@ table, to be generated) · [`FJS-D119`](ISSUES_ARCHIVE.md#fjs-d119) is what it c
 
 ### <a id="fjs-d196"></a>2026-09-04 · `FJS-D196` — a ruling in force says NOTHING about its status. The word is written only where being in this file has stopped being the whole answer.
 
+**Status:** amended-by [`FJS-D2576`](#fjs-d2576) and [`FJS-D2580`](#fjs-d2580) — a replaced ruling is deleted, so `superseded-by` marks one only until its citations have moved.
+
 `PHILOSOPHY.md` §VII said a ruling is `proposed`, `accepted`, `superseded-by` or
 `withdrawn`. Nothing enforced it and no ruling carried one, so the rule existed
 at the tier that governs every other document and graded nothing — which is
@@ -23488,7 +23894,7 @@ reading anything else.
 the gate, the row policy and the field policies for each recipient, because
 `@@allow` compiles into a SELECT's WHERE and a frame is not a SELECT. The
 principal it asks about is the one on the CONNECTION, and that is where this
-stops: a connection's principal was built at the upgrade, and `FJS-D113`'s whole
+stops: a connection's principal was built at the upgrade, and `FJS-D361`'s whole
 point is that a standing and a tenant claim are resolved **per request**, off a
 header, by `createApp({ principal })`. An upgrade carries no workspace header —
 basecamp's own channel wiring says so in a comment, three lines above the query
@@ -24428,6 +24834,22 @@ the file puts the judgement where judgement lives.
 
 ## Dependencies & the ecosystem
 
+### <a id="fjs-d2593"></a>2026-12-23 · `FJS-D2593` — Q33 — How an admin adds an editor to a site — From the workspace's members or by the email of an existing account; an unknown address is refused, and nobody is invited from the card.
+
+Asked in [`IDEAS/owner-editing.md`](IDEAS/owner-editing.md) § Open questions. **A** was picked over **B** (the members dropdown only), **C** (by email only), **D** (both, and an unknown address is sent an invitation).
+
+The paper's recommendation, taken as written: (confidence 3) — B cannot reach a client outside the workspace, C retypes people already listed, and D mints a human account from an admin screen, which `FJS-D51` refuses. Accepted: an admin of a workspace holding a git-built static site can learn whether an address has an account, and a granted person's name and avatar show on the card. Reopen if clients without accounts turn out to be the usual case.
+
+*Lives in:* `packages/basecamp/api/src/services/app-editors/app-editors.service.ts` (`create`) and `packages/basecamp/web/src/components/AppEditors.mesa`. *Enforced by:* `packages/basecamp/api/test/drafts.test.ts` § an admin adds a person by email, in any case; an address with no account is 404 and a developer cannot probe (covers: adding by email).
+
+### <a id="fjs-d2595"></a>2026-12-22 · `FJS-D2595` — May a site's owner upload an SVG — Yes, refused rather than cleaned: basecamp commits an uploaded SVG byte for byte when site-kit's `svgRefusal` finds every element, namespace and link on its list, and refuses it by name otherwise. Every site's `_headers` sandboxes `/media/images/*`. Amends `FJS-D1226` and `FJS-D1406`, which held an SVG to be the developer's.
+
+Asked in conversation, after `mediaFolder` began sending an `.svg` to `content/media/images/` while the photo form still turned every upload into a raster image. Ruled by the owner: **refuse + header** over **clean + header** (strip what can run with an SVG sanitizer, a new dependency and a server-side DOM, and commit the cleaned file), **header only** (commit the bytes as sent and rely on the host reading `_headers`, which the dev server and other hosts do not) and **keep SVG developer-only**. The risk is the reason `FJS-D1226` gave: an SVG opened at its own address runs its script in the site's origin, which on a preview is the origin the owner's editor is signed in on (`FJS-D1225`). What reaches git is exactly what the owner sent, the way `FJS-D1408`'s re-encode is the promise for a raster photo. Refusing does reject some exports: one with a DOCTYPE (Illustrator's "preserve editing"), animation, links out or HTML inside.
+
+**The check** (`packages/site-kit/src/svg.js`, exported through `@frontierjs/site-kit/editable`): an `<svg>` root in the SVG namespace; SVG elements from a static drawing list (no `script`, `foreignObject`, `a`, animation, `cursor`, `font` or `view`); other elements only in a drawing tool's namespace (Inkscape, Sodipodi, RDF, Creative Commons, Dublin Core, Sketch, Adobe), whose children are graded the same; no `on*` attribute; `href` only to `#part` or a `data:` PNG, JPEG, GIF or WebP; `url(…)` the same in attributes and `<style>`; no `@import`, `image-set()`, backslash, `xml:base`, DOCTYPE, entity beyond XML's five and numeric, or processing instruction past the XML declaration; well formed; 1 MB at most. **The header** (`packages/site-kit/config/dist-root.js`): `Content-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox` on `/media/images/*`, written ahead of the site's own `_headers` and sent by the dev server; `/media/files/` is left out because `sandbox` stops Chrome showing a PDF. The editor's `shrink` sends an SVG as it is. Tier: Register.
+
+*Lives in:* `packages/site-kit/src/svg.js`, `packages/site-kit/src/editable.js` (`IMAGE`), `packages/site-kit/src/editor/photo.js`, `packages/site-kit/config/dist-root.js`; `packages/basecamp/api/src/domain/site/site-photo.ts` (`checkedSvg`), `packages/basecamp/api/src/services/drafts/drafts.service.ts` (`photo`). *Enforced by:* `packages/site-kit/test/content.mjs` § an SVG is taken as it came only when nothing in it can run (FJS-D2595) (covers: the check) · `packages/site-kit/test/content.mjs` § an SVG is a photo too (FJS-D2595) (covers: the owner's path) · `packages/site-kit/test/content-build.mjs` § dist/_headers sandboxes /media/images/ and keeps the site's own rules (covers: the header) · `packages/basecamp/api/test/drafts.test.ts` § an SVG is committed byte for byte, and one that could run script is refused by name (FJS-D2595) (covers: the upload).
+
 ### <a id="fjs-d2573"></a>2026-12-22 · `FJS-D2573` — Q1 — Which mail provider a new app defaults to — Resend: junction already ships `createResendMailer`, and the junction README's example uses it.
 
 Asked in [`IDEAS/default-providers.md`](IDEAS/default-providers.md) § Open questions. **B** was picked over **A** (Postmark: known for transactional delivery, and its inbound `Receiver` is built (`inbound-email.md`), so one Provider carries mail both ways), **C** (SMTP, with no vendor named).
@@ -25341,6 +25763,8 @@ The paper's recommendation, taken as written: (confidence 2) — it meets the ph
 
 ### <a id="fjs-d1406"></a>2026-10-22 · `FJS-D1406` — Q23 — Where a front-matter photo's alt text is written (3.2) — On the path, `?text=`: `hero_image: /media/images/porch.jpg?text=The%20front%20porch`. One value, read by the `Image.mesa` every ksite block already renders a photo through; no template changes. A template drawing a raw `<img src={…}>` (ksite's `Nav`) shows no alt and carries the query in `src`.
 
+**Status:** amended-by [`FJS-D2595`](#fjs-d2595) — an SVG is a photo, its file taken only when `svgRefusal` finds nothing in it that can run.
+
 Asked in [`IDEAS/owner-editing.md`](IDEAS/owner-editing.md) § Open questions. **A** was picked over **B** (a sibling key, `<key>_alt` (Decap's shape). Every block that renders the photo must read the new key, so until a developer changes each one the alt is written and never shown), **C** (on the photo file: one alt per image in a sidecar, filled by site-kit's image step into every `<img>` that names it (WordPress's media library). One alt everywhere the photo appears, which a decorative use then cannot opt out of).
 
 The paper's recommendation, taken as written: (confidence 2) — the reader exists and every ksite photo passes through it; B and C each add a place alt lives that nothing reads yet. B is the reopen path once a second preset arrives.
@@ -25558,6 +25982,8 @@ The owner picked Framer's shape over the paper's recommendation: the owner edits
 *Lives in:* the preview build's editor (not built). *Enforced by:* `none` until `IDEAS/owner-editing.md` Phase 2 has a drive; a production deploy of a stamped dist is refused by `writeCloudflare`.
 
 ### <a id="fjs-d1226"></a>2026-10-17 · `FJS-D1226` — What a site owner may change — The markdown under `content/`: prose, and every front-matter key but `layout`, `name` and site-kit's six look keys, collection items, menus and images included. `.mesa`, `.js` and `settings/site.js` are developer files, refused by path.
+
+**Status:** amended-by [`FJS-D2595`](#fjs-d2595) — an SVG is the owner's too, taken only when `svgRefusal` finds nothing in it that can run.
 
 Asked in [`IDEAS/owner-editing.md`](IDEAS/owner-editing.md) § Open questions, Q2. **A** was picked over **B** (everything in a `.md` file, look keys included) and **C** (only what a block marks editable with an attribute, as CloudCannon's `data-editable`).
 

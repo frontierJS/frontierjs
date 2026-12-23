@@ -269,7 +269,7 @@ describe('what the seed does not say is labelled, not guessed', () => {
   })
 
   test('an undeclared custom method over no model is SYSTEM-only where the schema declares access rules', () => {
-    // junction's `methodGateBasis` (`FJS-D1206`). A stated name that resolves
+    // junction's `methodGateBasis` (`FJS-D1212`). A stated name that resolves
     // to no definition is the same case, since junction finds no model either.
     const over = (model: string | null, methodGates = {}) => [{ name: 'reports', model, methods: ['summarize'], methodGates }]
     for (const model of [null, 'reports']) {

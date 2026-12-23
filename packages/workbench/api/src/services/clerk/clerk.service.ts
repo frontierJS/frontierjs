@@ -6,7 +6,7 @@
 // starts a Claude run that may edit `journal/`, `wiki/` and `index.md` and never
 // commits; `keep` starts the same kind of run over a chat answer, with no
 // source; `accept` makes the one commit, `discard` leaves a clean tree. The chat
-// (`domain/clerk/chat.ts`) is read-only: a question starts a run that cannot edit.
+// (`domain/clerk/chat.ts`) starts runs that cannot edit the repo; they can write to Basecamp.
 //
 // Gated at ADMINISTRATOR like the scratchpad: it is the owner's own files, and
 // a path or a URL comes from the browser.
@@ -24,7 +24,10 @@
 //   POST /clerk discard    restore tracked changes, delete the proposal's new files -> { clean, left }
 //   POST /clerk ask        { question } ask the repo, answering at once; the first question starts the thread and a follow-up resumes it -> the chat; 400 for an empty question or an answer still being written
 //   GET /clerk  chat       the open thread -> { running, turns: [{ id, question, state: running | done | failed | interrupted, answer, error, steps, elapsedMs }] }; read from logs/clerk-chat.ndjson, so it survives a restart
-//   POST /clerk newChat    end the thread (stopping an answer in progress) and start empty -> the chat
+//   POST /clerk newChat    close the thread (stopping an answer in progress) and start empty -> the chat
+//   GET /clerk  chats      every chat, the last used first -> { chats: [{ id, title, questions, at, open }] }
+//   POST /clerk openChat   { id } put a past chat back on the screen; the next question continues it -> the chat; 400 while an answer is being written
+//   POST /clerk forgetChat { id } delete a chat for good, from the log and from Claude Code's own files -> { chats }; 400 while a kept answer waits for review
 //   POST /clerk keep       { turn } file that turn's answer: a run resuming its session proposes a journal line and maybe a wiki page -> the open proposal; reviewed and Accepted as an ingest; 400 for a dirty tree or a proposal already open
 //   GET /clerk  actions    the open action items, the last check of each source, the running check, and `me`, the caller's name -> { items, checks, status, me }; people's words, drawn as plain text
 //   POST /clerk checkActions  { source: messages | basecamp } start a check and answer at once -> { state, source, elapsedMs, ... }; 400 while one runs, 502 is a failure read from `actions.status`
@@ -58,7 +61,10 @@ const READ  = { read: true, gate: LEVELS.ADMINISTRATOR } as const
 const WRITE = { gate: LEVELS.ADMINISTRATOR } as const
 
 const ingest = createIngest()
-const chat   = createChat({ keep: input => ingest.keep(input) })
+const chat   = createChat({
+  keep:   input => ingest.keep(input),
+  filing: () => { const s = ingest.status(); return s.state !== 'idle' && s.kind === 'ask' },
+})
 const actions = createActions({ journal: line => ingest.journalLine(line) })
 
 const db = (): any => $.db
@@ -94,6 +100,9 @@ export default createService({
     { method: 'ask',          ...WRITE },
     { method: 'chat',         ...READ },
     { method: 'newChat',      ...WRITE },
+    { method: 'chats',        ...READ },
+    { method: 'openChat',     ...WRITE },
+    { method: 'forgetChat',   ...WRITE },
     { method: 'keep',         ...WRITE },
     { method: 'actions',          ...READ },
     { method: 'checkActions',      ...WRITE },
@@ -120,6 +129,9 @@ export default createService({
   async ask ()     { return answer(await chat.ask(arg('question'))) },
   async chat ()    { return chat.status() },
   async newChat () { return chat.reset() },
+  async chats ()   { return chat.list() },
+  async openChat ()   { return answer(chat.open(arg('id'))) },
+  async forgetChat () { return answer(await chat.forget(arg('id'))) },
   async keep ()    { return answer(await chat.keep(arg('turn')) as object) },
 
   async actions ()         { return { ...(await actions.list(db())), me: await me() } },

@@ -100,9 +100,9 @@ export function durationOffset(p, base) {
 //   value    ::= auth() [.field] | now() [('+' | '-') duration] | check(field [,op]) | null | bool | string | number
 //              | round '(' expr ')'
 //              | '[' literal (',' literal)* ']'
-//              | ident | ident '.' ident   (one relation hop — FJS-D221)
-//              | ident '.' ('some' | 'every' | 'none') '(' expr ')'   (a to-many — FJS-D566, FJS-D2291)
-//              | 'this' '.' ident   (inside some(…) only: the declaring row's column — FJS-D2239)
+//              | ident | ident ('.' ident)+   (up to two relation hops, then a column — FJS-D1027)
+//              | ident ('.' ident)* '.' ('some' | 'every' | 'none') '(' expr ')'   (up to two hops, then a to-many — FJS-D566)
+//              | 'this' '.' ident   (inside some(…) only: the declaring row's column — FJS-D1027)
 //              | template | '{' [key ':' expr (',' key ':' expr)*] '}'   (a flow only — FJS-D513)
 //              | '[' expr (',' expr)* ']'   (a flow only: an array when any member is not a literal — FJS-D1429)
 //   compOp   ::= '==' | '!=' | '<' | '>' | '<=' | '>=' | 'in'
@@ -572,8 +572,8 @@ function value(p, ctx) {
   // A field reference (any other identifier), or a column across to-one relations.
   //
   // `order.customer.userId` is a column on a model this one reaches by
-  // belongsTo, and the compiler owns the joins (`FJS-D221`). Two hops is the
-  // bound (`FJS-D1027`), because each is a join the author cannot see, per
+  // belongsTo, and the compiler owns the joins (`FJS-D1027`). Two hops is the
+  // bound, because each is a join the author cannot see, per
   // policy, per query — so a third is refused HERE rather than compiled into
   // something slow, which makes the bound discoverable from the mistake instead
   // of from a decision record. The last name may instead be a to-many tested
@@ -582,7 +582,7 @@ function value(p, ctx) {
   // Inside `rel.some(…)` a name is a column of the rows being tested — the far
   // end of the chain — so a dot there is refused. `this.col` is the one dot it
   // takes: a column of the row the rule is declared on, which the EXISTS
-  // correlates on and so crosses nothing (`FJS-D2239`).
+  // correlates on and so crosses nothing (`FJS-D1027`).
   if (t.type === TK.IDENT) {
     p.eat(TK.IDENT)
     if (!p.check(TK.DOT)) return { type: 'field', name: t.value }
@@ -741,7 +741,7 @@ function object(p, ctx) {
 // it as though they were this model's would check them against the wrong
 // field list.
 //
-// `every` and `none` are the same node with a `quantifier` (`FJS-D2291`), the
+// `every` and `none` are the same node with a `quantifier` (`FJS-D566`), the
 // three words the `where` names: every walker that asks which model a
 // condition is read against treats them alike, and only a compiler reads the
 // word. `some` carries none, so a walker that forgets the field compiles a

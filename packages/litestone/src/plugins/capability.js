@@ -27,7 +27,7 @@
 // a blank screen, so the silent half is the one you opt into.
 
 import { LitestonePlugin, AccessDeniedError } from '../core/plugin.js'
-import { collectNestedOps, collectIncludedModels } from './reach.js'
+import { collectNestedOps, collectIncludedModels, collectNamedModels } from './reach.js'
 import { capabilityDeclarations } from '../core/capabilities.js'
 
 // The caller's set. `FJS-D151` names it `auth().capabilities`, and `FJS-D149` makes
@@ -121,6 +121,13 @@ export class CapabilityPlugin extends LitestonePlugin {
     this._check(model, 'read', ctx)
     for (const target of collectIncludedModels(args, model, ctx.shapes))
       this._check(target, 'read', ctx)
+    this._checkNamed(model, args, ctx)
+  }
+
+  // A related model a where or an orderBy names is read by it (`FJS-4919`).
+  _checkNamed(/** @type {any} */ model, /** @type {any} */ args, /** @type {any} */ ctx) {
+    for (const m of collectNamedModels(args, model, ctx.shapes).keys())
+      if (m !== model) this._check(m, 'read', ctx)
   }
 
   async onBeforeCreate(/** @type {any} */ model, /** @type {any} */ args, /** @type {any} */ ctx) {
@@ -131,12 +138,14 @@ export class CapabilityPlugin extends LitestonePlugin {
 
   async onBeforeUpdate(/** @type {any} */ model, /** @type {any} */ args, /** @type {any} */ ctx) {
     this._checkUpdate(model, args, ctx)
+    this._checkNamed(model, args, ctx)
     for (const { model: m, op } of collectNestedOps(args?.data, model, ctx.shapes))
       this._check(m, op, ctx)
   }
 
   async onBeforeDelete(/** @type {any} */ model, /** @type {any} */ args, /** @type {any} */ ctx) {
     this._check(model, 'delete', ctx)
+    this._checkNamed(model, args, ctx)
   }
 }
 

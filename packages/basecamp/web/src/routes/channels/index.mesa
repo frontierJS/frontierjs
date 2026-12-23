@@ -336,7 +336,7 @@ title: Channels
                     aria-label={`Edit ${c.name}`} onclick={() => startEdit(c)}>Edit</Button>
             <Button treatment="ghost" disabled={busy === c.id}
                     aria-label={`Delete ${c.name}`}
-                    data-confirm={`Alert rules that page through ${c.name} stop reaching it.`}
+                    data-confirm={`${c.name} and its credential go to the trash. It is refused while an alert rule, a monitor or an app still delivers through it.`}
                     data-confirm-title="Delete this channel?" data-confirm-label="Delete"
                     onclick={() => remove(c)}>Delete</Button>
           </div>

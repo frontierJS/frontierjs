@@ -281,9 +281,14 @@ export function extractNamedAggs(args: any): [string, any][];
  * @param {any} [vectorMap]
  * @param {string | null} [sqlDistanceFn]
  * @param {Record<string, string> | null} [columnMap]
+ * @param {(m: string) => { sql: string, params: any[] }} [sourceOf]  a related model's rows as this caller may read them (`readableSource`)
  */
-export function buildRelationOrderBy(orderBy: any, modelName: string, shapes: Record<string, any>, modelToTable?: (m: string) => string, outParams?: any[], pointMap?: any, vectorMap?: any, sqlDistanceFn?: string | null, columnMap?: Record<string, string> | null): {
+export function buildRelationOrderBy(orderBy: any, modelName: string, shapes: Record<string, any>, modelToTable?: (m: string) => string, outParams?: any[], pointMap?: any, vectorMap?: any, sqlDistanceFn?: string | null, columnMap?: Record<string, string> | null, sourceOf?: (m: string) => {
+    sql: string;
+    params: any[];
+}): {
     joinClauses: string[];
+    joinParams: any[];
     orderParts: any[];
 };
 /**

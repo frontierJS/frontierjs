@@ -11,7 +11,7 @@
 // The "already held" check is not here: what a chat is, and how a host words a
 // refusal, are each host's own.
 
-import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { SESSION_ID } from './argv.ts'
 import { readMessages } from './messages.ts'
@@ -105,4 +105,35 @@ export function findSession(cwd: string, session: unknown, opts: { configDir?: s
   let at: string
   try { at = statSync(path).mtime.toISOString() } catch { return unreadable(`no session '${sid}' in Claude Code's history on this machine`) }
   return read({ session: sid, path, title: head.title ?? `Session ${sid.slice(0, 8)}`, startedAt: head.at, at })
+}
+
+/** Folders beside `projects/` where Claude Code keeps a session's own files, each entry named for the session id. */
+const SESSION_DIRS = ['file-history', 'session-env', 'tasks', 'todos', 'debug']
+
+const projectFolders = (root: string): string[] => {
+  try { return readdirSync(join(root, 'projects')).map(f => join(root, 'projects', f)) } catch { return [] }
+}
+
+/** Whether `--resume` still has a transcript to read: Claude Code clears old ones on its own. */
+export function hasTranscript(session: string, opts: { configDir?: string } = {}): boolean {
+  if (!SESSION_ID.test(session)) return false
+  return projectFolders(claudeConfigDir({ configDir: opts.configDir })).some(f => existsSync(join(f, `${session}.jsonl`)))
+}
+
+/**
+ * Deletes everything Claude Code keeps under one session's id, for good: its
+ * transcript and that transcript's folder (subagents, long tool results), and
+ * its entries in `SESSION_DIRS`. Returns the paths deleted. The caller ends the
+ * session's process first, or it writes the transcript again.
+ */
+export function deleteSession(session: string, opts: { configDir?: string } = {}): string[] {
+  if (!SESSION_ID.test(session)) throw new Error('deleteSession: not a session id')
+  const root = claudeConfigDir({ configDir: opts.configDir })
+  const found = [...projectFolders(root), ...SESSION_DIRS.map(d => join(root, d))].flatMap(dir => {
+    let names: string[]
+    try { names = readdirSync(dir) } catch { return [] }
+    return names.filter(n => n === session || n.startsWith(`${session}.`) || n.startsWith(`${session}-`)).map(n => join(dir, n))
+  })
+  for (const path of found) rmSync(path, { recursive: true, force: true })
+  return found
 }

@@ -175,7 +175,7 @@ const wheres = [
   // OR — at least one must match
   { OR: [{ status: 'active' }, { status: 'pending' }] },
 
-  // NOT — inverse
+  // NOT — every row the filter does not match, NULL rows included
   { NOT: { status: 'archived' } },
 
   // Nested
@@ -498,6 +498,23 @@ relation is filtered by anything on the tag, not only its id:
 // Issue → IssueLabel → Label
 await db.issue.findMany({ where: { labels: { some: { label: { is: { name: 'bug' } } } } } })
 ```
+
+### What the caller may not read
+
+A filter or a sort through a relation reads the related model, so that model's
+rules apply as they do to an `include` (`FJS-4919`):
+
+- **A row policy or a tenancy rule narrows it.** `some` and `is` match readable
+  rows only, and `none`, `every` and `isNot` are answered over the readable rows,
+  so a hidden row never changes which rows come back. A relation sort places a
+  hidden row where a null goes, and `_count` and `_sum` count readable rows.
+- **A `@@gate` the caller does not clear refuses the query**, on a write's
+  `where` as well as a read's.
+- **An app's own `filters:` is held to the same rule.** A filter written as
+  `{ blocks: { none: … } }` admits every row for a caller who cannot read
+  `blocks`, so give that caller a read policy on it.
+
+`asSystem()` lifts both, and keeps the tenant where one is in scope.
 
 ## Filtering an include
 

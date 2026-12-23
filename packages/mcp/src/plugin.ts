@@ -78,15 +78,29 @@ export interface AnswerOptions {
    * with it. It only removes, and a throw fails the answer, as `narrow` does.
    */
   narrow?: (tool: Tool, principal: unknown) => boolean | Promise<boolean>
+  /**
+   * What this caller is handed of an answer: the result as a client would read
+   * it, returned changed or as it came. For text a person may read and a model
+   * may not, which no field rule says, since `@guarded` withholds it from the
+   * person too. Run on a done call's result and on a refusal's body, before
+   * either is serialized. It fails closed: a throw withholds the whole answer
+   * and says the call ran. Only this argument sets it, so the app's `/mcp`
+   * route answers unmasked.
+   */
+  mask?: Mask
 }
+
+/** `answer()`'s `mask`: a result in, the one this caller may be handed out. */
+export type Mask = (result: unknown, tool: Tool, principal: unknown) => unknown | Promise<unknown>
 
 /** What `answer()` knows of the in-process caller, already checked; all null over HTTP. */
 interface Caller {
   via:    string | null
   accept: ReadonlySet<ToolClass> | null
   narrow: NonNullable<AnswerOptions['narrow']> | null
+  mask:   Mask | null
 }
-const OUTSIDE: Caller = { via: null, accept: null, narrow: null }
+const OUTSIDE: Caller = { via: null, accept: null, narrow: null, mask: null }
 import type { Projection, SchemaViews, ServiceShape, Tool } from './projection.ts'
 
 export interface McpOptions {
@@ -193,7 +207,7 @@ export function mcp(opts: McpOptions = {}): Plugin {
           if (!views) return errorResponse(new Unavailable('The MCP surface is not ready yet.'))
           const rawBody = await request.clone().text()
           const via     = typeof how.via === 'string' && how.via ? how.via.slice(0, 40) : null
-          return answer(app, request, rawBody, user, views, shapes, opts, trail, documents, { via, accept: acceptOf(how.accept), narrow: narrowOf(how.narrow) })
+          return answer(app, request, rawBody, user, views, shapes, opts, trail, documents, { via, accept: acceptOf(how.accept), narrow: narrowOf(how.narrow), mask: maskOf(how.mask) })
         },
       })
 
@@ -333,7 +347,7 @@ const WELL_KNOWN = '/.well-known/oauth-protected-resource'
 /**
  * RFC 9728's document. A Claude client refuses a `resource` that is not the
  * MCP URL exactly and reads only the first authorization server, which is
- * the origin alone (`FJS-D1945`) — the same string auth's own document states
+ * the origin alone (`FJS-D1946`) — the same string auth's own document states
  * as its `issuer`.
  */
 function protectedResource(app: App, request: Request, path: string) {
@@ -411,7 +425,7 @@ async function answer(
   // and by the tool stamp alike, so a pointer never names a view the same
   // caller is not offered.
   const viewed = documents && renders ? viewedModels(tools, documents) : new Set<string>()
-  const call   = { correlationId, awaitMs: opts.awaitMs ?? DEFAULT_AWAIT_MS, offered: tools, defs: views.full, trail, via, renders }
+  const call   = { correlationId, awaitMs: opts.awaitMs ?? DEFAULT_AWAIT_MS, offered: tools, defs: views.full, trail, via, renders, mask: caller.mask }
   for (const tool of tools) {
     const view = answersOneRow(tool) && viewed.has(tool.model as string) ? viewUri(name, tool.model as string) : null
     register(sdk, server, app, tool, user, call, view)
@@ -626,6 +640,8 @@ interface CallScope {
   via:           string | null
   /** Whether the host behind this request renders an MCP App view, as `readRequest` read it. */
   renders:       boolean
+  /** The in-process caller's `mask`, or null for the answer as it is. */
+  mask:          Mask | null
 }
 
 /**
@@ -692,6 +708,28 @@ function narrowOf(narrow: unknown): NonNullable<AnswerOptions['narrow']> | null 
   if (narrow === undefined) return null
   if (typeof narrow !== 'function') throw new TypeError(`[mcp] answer(): narrow is a function (tool, principal) => boolean, got ${typeof narrow}`)
   return narrow as NonNullable<AnswerOptions['narrow']>
+}
+
+/** `mask` as `answer()` reads it: a function, or refused, so a stray value never reads as nothing to hide. */
+function maskOf(mask: unknown): Mask | null {
+  if (mask === undefined) return null
+  if (typeof mask !== 'function') throw new TypeError(`[mcp] answer(): mask is a function (result, tool, principal) => result, got ${typeof mask}`)
+  return mask as Mask
+}
+
+/**
+ * One value through the caller's mask. A throw is logged and answered as
+ * `null`, never as the unmasked value: the caller asked for something to be
+ * hidden and this cannot tell what.
+ */
+async function masked(app: App, call: CallScope, tool: Tool, user: unknown, value: unknown): Promise<{ value: unknown } | null> {
+  if (!call.mask) return { value }
+  try {
+    return { value: await call.mask(value, tool, user) }
+  } catch (err) {
+    app.logger.error(`mcp: the caller's mask threw on ${tool.name}, so its answer was withheld: ${err instanceof Error ? err.message : String(err)}`)
+    return null
+  }
 }
 
 /**
@@ -799,8 +837,12 @@ async function run(app: App, tool: Tool, args: unknown, user: unknown, call: Cal
     const withhold = (db: unknown) => withholdProtected(raw, setCallDb({
       model: (tool.model ?? undefined) as string, service: tool.service,
     }, db))
-    const result = appDb ? withhold(appDb) : await app.withDb(withhold)
-    await recordCall(app, call, tool, a, user, { outcome: 'done', result })
+    const whole  = appDb ? withhold(appDb) : await app.withDb(withhold)
+    await recordCall(app, call, tool, a, user, { outcome: 'done', result: whole })
+    const shown  = await masked(app, call, tool, user, whole)
+    // The call is done and recorded done; only its answer is missing.
+    if (!shown) return { content: [{ type: 'text', text: 'The call ran, but its answer could not be prepared and is withheld. Do not repeat it.' }], isError: true }
+    const result = shown.value
     const answer: CallResult = { content: [{ type: 'text', text: JSON.stringify(result ?? null) }] }
     // `result` is already the wire shape -- `app.service()` unwrapped it as the
     // socket's `service_result` is unwrapped, a list keeping its envelope and a
@@ -830,7 +872,9 @@ async function run(app: App, tool: Tool, args: unknown, user: unknown, call: Cal
     // The text is for an agent and the object for a view: the view rebuilds
     // `status`, `errors` and `data` from it as the client does from an HTTP
     // body, and a validation refusal with no `errors` lands nothing under its field.
-    return { content: [{ type: 'text', text: body.detail }], structuredContent: body as unknown as Record<string, unknown>, isError: true }
+    const shown = (await masked(app, call, tool, user, body))?.value as typeof body | null | undefined
+    if (!shown) return { content: [{ type: 'text', text: 'The call was refused, and the reason is withheld.' }], structuredContent: { status }, isError: true }
+    return { content: [{ type: 'text', text: shown.detail }], structuredContent: shown as unknown as Record<string, unknown>, isError: true }
   }
 }
 

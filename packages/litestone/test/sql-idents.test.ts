@@ -19,7 +19,7 @@ const CORE = join(import.meta.dir, '../src/core')
 const CEILING: Record<string, number> = {
   'args.js':          7,
   'cardinality.js':   2,
-  'client.js':        160,
+  'client.js':        157,
   'retention-methods.js': 1,
   'rotate-key.js':    4,
   'scopes.js':        6,
@@ -46,7 +46,7 @@ const CEILING: Record<string, number> = {
   'parser.js':        18,
   'plugin.js':        2,
   'policy.js':        30,
-  'query.js':         57,
+  'query.js':         55,
   'schema-maps.js':   18,
   'stamps.js':        3,
   'validate.js':      3,

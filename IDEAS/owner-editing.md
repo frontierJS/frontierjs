@@ -556,6 +556,20 @@ Basecamp itself lists drafts and history and holds the grants.
   - **C** — the swap only, with no word of when the rebuild lands.
   - **Recommend A** (confidence 2) — the swap is built and driven for typed
     edits, and the status is a file read basecamp already keeps per draft.
+- ~~**Q33 — How an admin adds an editor to a site.**~~ **Answered 2026-12-23 (`FJS-D2593`): A — from the workspace's members or by the email of an existing account; an unknown address is refused, and nobody is invited from the card.** The Editors card on a static
+  App's page writes the `FJS-D1230` grant, and a client who edits one site
+  belongs to no workspace.
+  - **A** — from the workspace's members or by the email of an existing account;
+    an unknown address is refused, and nobody is invited from the card.
+  - **B** — the members dropdown only.
+  - **C** — by email only.
+  - **D** — both, and an unknown address is sent an invitation.
+  - **Recommend A** (confidence 3) — B cannot reach a client outside the
+    workspace, C retypes people already listed, and D mints a human account from
+    an admin screen, which `FJS-D51` refuses. Accepted: an admin of a workspace
+    holding a git-built static site can learn whether an address has an account,
+    and a granted person's name and avatar show on the card. Reopen if clients
+    without accounts turn out to be the usual case.
 
 ## The plan
 

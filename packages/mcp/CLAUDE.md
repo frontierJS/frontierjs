@@ -132,6 +132,11 @@ is not must never be added to make a list look complete.
   only removes; the route never sets it, so an outside client is not narrowed
   by what Lackey offers. `withheldFrom` grades the filters in `answer()`'s
   order, so a new filter is a new list there and a new `WithheldBy` word.
+- **`answer()`'s `mask` runs after `withholdProtected` and after the trail row,
+  and fails closed.** A throw answers *the call ran* with no result, never the
+  unmasked one, and leaves the row `done`, because the write happened. Whatever
+  is built from a result (`structuredContent`, breadcrumbs) is built from the
+  masked one. `test/via.test.ts` § mask.
 - **This is an affordance** (Invariant 6). Nothing here is a boundary, and no
   caller of it may treat it as one.
 - **There is no `app.db` under `tenancy { strategy database }`.** One

@@ -267,6 +267,14 @@ export interface MonitorChannelRef {
 }
 
 /**
+ * What `apps.attachChannel` and `apps.detachChannel` accept. The channel is
+ * checked against the workspace by the method.
+ */
+export interface AppChannelRef {
+  channelId: string
+}
+
+/**
  * What `alerts.snooze` accepts. The 1..MAX_SNOOZE_MINUTES bound is the
  * method's, since the ceiling lives in domain/alert/alerting.ts.
  */
@@ -7438,6 +7446,7 @@ export interface SeedTypes {
   DashboardReorder: DashboardReorder
   AlertChannelRef: AlertChannelRef
   MonitorChannelRef: MonitorChannelRef
+  AppChannelRef: AppChannelRef
   AlertSnooze: AlertSnooze
   NetworkAttach: NetworkAttach
   NetworkDetach: NetworkDetach

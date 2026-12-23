@@ -723,7 +723,7 @@ describe('a machine claims its own credential', () => {
   test('the install runs Caddy as the resuming admin-API unit', async () => {
     const { installScript } = await import('../src/providers/compute/enrollment.ts')
     const script = installScript()
-    expect(script).toContain('apt_install caddy')
+    expect(script).toContain('apt_install_missing caddy')
     expect(script).toContain('systemctl disable --now caddy.service')
     expect(script).toContain('rm -f /var/lib/caddy/.config/caddy/autosave.json')
     expect(script).toContain('systemctl enable --now caddy-api.service')
@@ -1040,11 +1040,21 @@ RULES
     const { installScript } = await import('../src/providers/compute/enrollment.ts')
     const script = installScript()
     const daemon = script.indexOf('/etc/docker/daemon.json')
-    const install = script.indexOf('apt_install docker-ce')
+    const install = script.indexOf('apt_install_missing docker-ce')
     expect(daemon).toBeGreaterThan(-1)
     expect(install).toBeGreaterThan(daemon)
     const json = script.slice(daemon).match(/<<'DOCKEREOF'\n([\s\S]*?)\nDOCKEREOF/)![1]
     expect(JSON.parse(json)).toEqual({ 'userland-proxy': false })
+  })
+
+  // `fli deploy` reruns the install on every Basecamp update. An upgrade of
+  // Docker there restarted all six containers on yuma-test (FJS-4927).
+  test('the install never upgrades Docker or Caddy already on the box', async () => {
+    const { installScript } = await import('../src/providers/compute/enrollment.ts')
+    const script = installScript()
+    expect(script).toContain('apt_install_missing() { apt_install --no-upgrade "$@"; }')
+    const plain = script.split('\n').filter(l => /^\s*apt_install /.test(l)).join('\n')
+    expect(plain).not.toMatch(/docker|containerd|caddy(\s|$)/)
   })
 
   // Basecamp's own box already holds the Caddy keyring from `fli deploy:setup`,

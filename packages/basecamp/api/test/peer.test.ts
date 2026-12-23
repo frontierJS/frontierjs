@@ -91,7 +91,7 @@ describe('enrollPeer', () => {
     expect(key).toMatchObject({ userId: peer.userId, publicKey: keys.publicKey, credentialId: null, scopes: ['apps:preview'] })
   })
 
-  test('takes a role from a bot\'s list, and never owner (FJS-D2069)', async () => {
+  test('takes a role from a bot\'s list, and never owner (FJS-D2070)', async () => {
     const pair = await generateSigningKeys()
     const low  = await apiKeys(owner).call('enrollPeer', null, { name: 'other owner', publicKey: pair.publicKey, role: 'viewer', scopes: ['appDrills:read'] })
     const member = await (env.system as any).workspaceMember.findFirst({ where: { workspaceId: ws.id, userId: low.userId } })

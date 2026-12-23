@@ -123,7 +123,7 @@ test('parse: rel.some(expr) is its own node, the condition parsed whole', functi
   assert.equal(ast.where.type, 'and')
 })
 
-// `FJS-D2291`: every and none are the some node carrying the word, and some
+// `FJS-D566`: every and none are the some node carrying the word, and some
 // carries none, so a walker that ignores the field still sees one node type.
 test('parse: rel.every and rel.none are the some node with a quantifier', function () {
   const call = (word) => parseExpression(cursor([
@@ -155,7 +155,7 @@ test('parse: inside rel.some(…) a dot, a check() and a nested some are refused
   ]))), /second hop/)
 })
 
-// `FJS-D2239`: the declaring row's column crosses nothing, so it is the one
+// `FJS-D1027`: the declaring row's column crosses nothing, so it is the one
 // dot the condition takes — and outside a some(…) `this.x` stays a path, which
 // the schema refuses by name.
 test('parse: inside rel.some(…) this.col is the declaring row, one level deep', function () {

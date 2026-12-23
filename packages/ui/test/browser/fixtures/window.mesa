@@ -6,6 +6,7 @@
   export let open = true
   export let dock = null
   export let box  = null
+  export let title = 'Support'
 
   let changes = 0
   let last = ''
@@ -13,7 +14,7 @@
 
 <p id="page-text">The page behind the window</p>
 
-<Window bind:open={open} bind:box={box} dock={dock} title="Support"
+<Window bind:open={open} bind:box={box} dock={dock} title={title}
         onchange={(b) => { changes++; last = JSON.stringify(b) }}>
   {#snippet launcher()}Help{/snippet}
   {#snippet action()}<button type="button" id="pop-out">Pop out</button>{/snippet}

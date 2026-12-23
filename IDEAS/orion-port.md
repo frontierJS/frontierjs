@@ -69,7 +69,7 @@ surface is a hand-rolled router of `path.match` calls with no authentication.
 | `plugins/` | 692 | keep | the registry and descriptors |
 | `nodes/index.ts` | 545 | mostly keep | per-node notes under § Actions |
 | `nodes/providers/` | 362 | delete | vendor code is the app's, as adapters over conduit (`FJS-D153`) |
-| `nodes/code-worker-pool.ts` | 136 | keep | behind `SYSADMIN(7)` (`FJS-D272`, `FJS-D279`) |
+| `nodes/code-worker-pool.ts` | 136 | keep | behind `SYSADMIN(7)` (`FJS-D272`) |
 | `events/` | 163 | replace | model events from litestone's tap, named events as a service |
 | `triggers/registry.ts`, `activator.ts` | 287 | keep | rewired to the new trigger sources |
 | `triggers/cron.ts` | 252 | delete | `toolbelt/cron` plus Caravan's `schedule` / `unschedule` |
@@ -142,7 +142,7 @@ people, and activation is approving the first. A flow is created `draft` or
 refused, since a flow created `active` never meets the activation gate, and
 `currentVersion` is not writable while the flow is active, so pointing a live
 flow at a new definition goes through `pause` and `activate`. Only the owner
-edits a flow, writes its versions or moves its layout (`FJS-D289`), an
+edits a flow, writes its versions or moves its layout (`FJS-D295`), an
 administrator included; one acting on somebody else's flow goes through the
 `flows` service, which grades the caller and writes as system, so
 `activate`'s `@gate(5)` grades an owner.
@@ -223,8 +223,8 @@ many at once is Caravan's.
 `{ actor: flow.ownerId }` whatever triggered it, so Caravan re-resolves the owner
 when the job runs and a demoted owner's flows lose the access with them. Who may
 activate a flow is declared on `Flow.status`: `USER(4)` drafts,
-`ADMINISTRATOR(5)` activates (`FJS-D278`), and only the owner edits
-(`FJS-D289`). Flows are rows, one immutable `FlowVersion` per version, with JSON
+`ADMINISTRATOR(5)` activates, and only the owner edits
+(`FJS-D295`). Flows are rows, one immutable `FlowVersion` per version, with JSON
 export and import for review (`FJS-D277`). A flow that is not `active`, has no
 current version or does not compile refuses to start and leaves no run behind.
 
@@ -280,7 +280,7 @@ deadline, and a sync flow containing `flow.wait` is a compile error (`FJS-D280`)
 | webhook | `trigger.webhook`, a junction raw route, `POST {prefix}/hooks/{path}` | `async` answers 202 and the run id; `sync` answers with the flow's `http.respond`, inline, with a deadline (`FJS-D280`) |
 | resume | a raw route, `POST {prefix}/wait/{key}` | the key is the credential: 32 random bytes, single use |
 | named event | `trigger.event`, `app.orion.emit(name, payload)` from the app's own code (`FJS-D293`) | runs as each listening flow's owner; an emit inside a run starts flows, which is how one flow chains another |
-| manual | `trigger.manual`, `flows.run(id, { payload })` | the owner or an administrator (`FJS-D292`); runs as the owner (`FJS-D276`) |
+| manual | `trigger.manual`, `flows.run(id, { payload })` | the owner or an administrator (`FJS-D295`); runs as the owner (`FJS-D276`) |
 
 **Activation is one owner.** `activate(flowId)` compiles the current version and
 registers every trigger it declares — the cron schedules with Caravan, the model
@@ -338,7 +338,7 @@ The existing nodes moved onto their owners:
 | `ai` | the app's `IAIModel` by name, `complete` only, inside `app.runAs(owner)`; the mockup's vendor providers and its embed, classify and extract modes are gone (`FJS-D153`) |
 | `store` | the `KvEntry` model through an async port, scoped `flow` (the default), `global` or `run` (`FJS-D281`) |
 | `flow.wait` | a sentinel; the store writes the `Wait` row with the checkpoint |
-| `data.code` | unchanged; `SYSADMIN(7)` is enforced where a flow is saved, by `flows.save` and `flows.import` (`FJS-D279`) |
+| `data.code` | unchanged; `SYSADMIN(7)` is enforced where a flow is saved, by `flows.save` and `flows.import` (`FJS-D272`) |
 | `trigger.*`, `flow.*`, `data.template`, `data.parse`, `expr.pipeline` | unchanged |
 
 **orion's conduit is its own.** A flow's secrets are `FlowCredential` rows —
@@ -397,7 +397,7 @@ its model's name, rather than `credentials`, since `@frontierjs/auth` owns
 `Credential`; and the metrics are a method on `runs` rather than a `metrics`
 service, because `/metrics` is junction's own route.
 
-**Who may act on a flow is one test** (`FJS-D289`, `FJS-D292`): the owner writes
+**Who may act on a flow is one test** (`FJS-D295`): the owner writes
 through their own client, so the policies and the `activate` move's `@gate(5)`
 grade them; an administrator acting on somebody else's flow writes through the
 system client once the service has graded them; anybody else is refused. An
@@ -576,7 +576,7 @@ as the answer to `FJS-1161`, is gone (`FJS-1771`).
     describes what the floor already does. B buys the same safety by adding a test
     to hold two things equal that need not be two.
 
-- ~~**26 — Should a flow be READABLE below the level that edits it?**~~ **Answered 2026-09-28 (`FJS-D537`): A — leave it at 4. A flow is an editor's object and a run is where everyone else looks.**
+- ~~**26 — Should a flow be READABLE below the level that edits it?**~~ **Answered 2026-09-28 (`FJS-D295`): A — leave it at 4. A flow is an editor's object and a run is where everyone else looks.**
   `Flow` and `FlowLayout` read at 4 and `FJS-D295` admits the owner or an
   administrator. A workspace member below 4 — a viewer, a restricted member —
   cannot see that an automation exists at all, so a failed release pages a
@@ -670,7 +670,7 @@ as the answer to `FJS-1161`, is gone (`FJS-1771`).
   - **C** — files as the source and rows as a compiled cache.
   - **Recommend A** — it is what the mockup already does, the builder in
     production cannot write a repository, and C is two sources of truth.
-- ~~**8 — Who may author and activate a flow?**~~ **Answered 2026-09-14 (`FJS-D278`): A — `USER(4)` drafts and edits; `ADMINISTRATOR(5)` activates, declared as `@@transitions` on `Flow.status`.** A flow acts with its principal's
+- ~~**8 — Who may author and activate a flow?**~~ **Answered 2026-09-14 (`FJS-D295`): A — `USER(4)` drafts and edits; `ADMINISTRATOR(5)` activates, declared as `@@transitions` on `Flow.status`.** A flow acts with its principal's
   reach, so authoring is a privilege.
   - **A** — `USER(4)` drafts and edits; `ADMINISTRATOR(5)` activates, declared as
     `@@transitions` on `Flow.status`.
@@ -678,7 +678,7 @@ as the answer to `FJS-1161`, is gone (`FJS-1771`).
   - **C** — `USER(4)` authors and activates their own flows.
   - **Recommend A** — drafting is harmless and activation is the act with reach,
     and the split is declared in the schema rather than checked in a hook.
-- ~~**9 — Which rung is the code node's gate?**~~ **Answered 2026-09-14 (`FJS-D279`): A — `SYSADMIN(7)`.** `FJS-D272` restricts it to a level
+- ~~**9 — Which rung is the code node's gate?**~~ **Answered 2026-09-14 (`FJS-D272`): A — `SYSADMIN(7)`.** Question 3 restricts it to a level
   that already implies server access.
   - **A** — `SYSADMIN(7)`.
   - **B** — `OWNER(6)`.
@@ -712,7 +712,7 @@ as the answer to `FJS-1161`, is gone (`FJS-1771`).
   - **B** — the kill switch and the dry run only.
   - **Recommend A** — the README calls these day-one features rather than
     hardening, and each one bounds a different way a flow edit goes wrong.
-- ~~**18 — Who may edit a flow they do not own?**~~ **Answered 2026-09-14 (`FJS-D289`): A — owners only: `@@allow(update, ownerId == auth().id)` on `Flow`, `FlowLayout` and version creates, with administrators editing through the phase 5 `flows` service after its own gate check.** `Flow` is gated `4.4.4.5` and
+- ~~**18 — Who may edit a flow they do not own?**~~ **Answered 2026-09-14 (`FJS-D295`): A — owners only: `@@allow(update, ownerId == auth().id)` on `Flow`, `FlowLayout` and version creates, with administrators editing through the phase 5 `flows` service after its own gate check.** `Flow` is gated `4.4.4.5` and
   carries no row policy, so any `USER(4)` may rename another person's draft,
   write a new version of it or pause it. A run acts as the owner (`FJS-D276`),
   so an edit by somebody else changes what the owner's standing does, and
@@ -761,7 +761,7 @@ as the answer to `FJS-1161`, is gone (`FJS-1771`).
     other fails to compile, by name; the job runs with Caravan's actor set to the
     flow's owner.
   - **B** — any registered job, with the node gated at `SYSADMIN(7)` where a flow
-    is saved, as `data.code` is (`FJS-D279`).
+    is saved, as `data.code` is (`FJS-D272`).
   - **C** — any registered job, as the owner, with nothing further.
   - **Recommend A** — the list is the app saying which handlers grade their own
     input, and it is checked at author time where the model nodes are. B leaves
@@ -780,10 +780,10 @@ as the answer to `FJS-1161`, is gone (`FJS-1771`).
     app's own mail to any address, and C cannot say *tell the lead's rep*. A
     bounds reach by the Data boundary the model nodes already answer to: whoever
     the owner cannot read, the owner cannot notify.
-- ~~**21 — Who may start a flow by hand?**~~ **Answered 2026-09-15 (`FJS-D292`): A — the owner, or an `ADMINISTRATOR(5)`: the test `FJS-D289` applies to an edit, applied to a run.** A run acts as its flow's owner whatever
+- ~~**21 — Who may start a flow by hand?**~~ **Answered 2026-09-15 (`FJS-D295`): A — the owner, or an `ADMINISTRATOR(5)`: the test `FJS-D295` applies to an edit, applied to a run.** A run acts as its flow's owner whatever
   started it (`FJS-D276`), so `flows.run(id, payload)` and `flows.dryRun` hand the
   caller the owner's standing for one run, with a payload the caller chose.
-  - **A** — the owner, or an `ADMINISTRATOR(5)`: the test `FJS-D289` applies to an
+  - **A** — the owner, or an `ADMINISTRATOR(5)`: the test `FJS-D295` applies to an
     edit, applied to a run.
   - **B** — anyone who can read the flow (`USER(4)`).
   - **Recommend A** — B lets any user run an administrator's flow with their own
@@ -821,7 +821,7 @@ as the answer to `FJS-1161`, is gone (`FJS-1771`).
     screens the tenancy work reopens, since every read they make crosses the
     tenant boundary; A costs the most before a pixel, and it is the work every
     host needs.
-- ~~**24 — Who may read a run, its steps and a flow?**~~ **Answered 2026-09-15 (`FJS-D295`): A — the owner or an administrator. A row policy on the row's own owner (`Run.actorId`, and `RunStep` one hop through `run`, `Flow.ownerId`), and an administrator reads through the services, which grade the caller and read as system — `FJS-D289`'s rule for writing, applied to reading. The trigger is recorded as the OWNER reads the row (`$readAs`), so an owner does not see a column only the writer could.** (`FJS-1167`) `Run` reads at
+- ~~**24 — Who may read a run, its steps and a flow?**~~ **Answered 2026-09-15 (`FJS-D295`): A — the owner or an administrator. A row policy on the row's own owner (`Run.actorId`, and `RunStep` one hop through `run`, `Flow.ownerId`), and an administrator reads through the services, which grade the caller and read as system — `FJS-D295`'s rule for writing, applied to reading. The trigger is recorded as the OWNER reads the row (`$readAs`), so an owner does not see a column only the writer could.** (`FJS-1167`) `Run` reads at
   USER(4) and `RunStep` too, with no row policy, and a model trigger records the
   row as the WRITER read it. `Flow` reads at 4 with none either. Orion's gates
   assume USER means a member of the organization; `example` grades its shoppers
@@ -831,7 +831,7 @@ as the answer to `FJS-1161`, is gone (`FJS-1771`).
   - **A** — the owner or an administrator. A row policy on the row's own owner
     (`Run.actorId`, and `RunStep` one hop through `run`, `Flow.ownerId`), and an
     administrator reads through the services, which grade the caller and read as
-    system — `FJS-D289`'s rule for writing, applied to reading. The trigger is
+    system — `FJS-D295`'s rule for writing, applied to reading. The trigger is
     recorded as the OWNER reads the row (`$readAs`), so an owner does not see a
     column only the writer could.
   - **B** — ADMINISTRATOR(5) reads all three, with the trigger recorded as the

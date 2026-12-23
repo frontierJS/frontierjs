@@ -56,6 +56,7 @@ export class CapabilityPlugin extends LitestonePlugin {
      */
     _checkUpdate(model?: any, args?: any, ctx?: any): void;
     onBeforeRead(model?: any, args?: any, ctx?: any): Promise<void>;
+    _checkNamed(model?: any, args?: any, ctx?: any): void;
     onBeforeCreate(model?: any, args?: any, ctx?: any): Promise<void>;
     onBeforeUpdate(model?: any, args?: any, ctx?: any): Promise<void>;
     onBeforeDelete(model?: any, args?: any, ctx?: any): Promise<void>;

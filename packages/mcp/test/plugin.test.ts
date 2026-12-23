@@ -1033,7 +1033,7 @@ describe('an App that installs auth() answers /mcp 401 to a caller it cannot nam
 
   // A `resource` one character off the MCP URL is refused by the client, and
   // the first authorization server is the issuer auth's own document must
-  // state (`FJS-D1945`).
+  // state (`FJS-D1946`).
   const DOCUMENT = {
     resource:                 'https://shop.test/api/mcp',
     authorization_servers:    ['https://shop.test'],

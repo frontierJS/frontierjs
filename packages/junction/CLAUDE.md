@@ -25,7 +25,7 @@ Each names its pin; the full wording and every test file is `docs/hazards.md`
 - **A CRLF in a mail address is refused at the builder, at `sendMessage()`, and by `mail()` for every adapter, and by `createCaptureMailer`/`createLogMailer`** (`FJS-677`, `FJS-D2411`); a reply tag proves only receipt (`FJS-D1091`, `FJS-D1092`); mail arrives through a conduit Receiver, never a route.
 - **The static server serves inside its root**, symlinks resolved (`FJS-746`); vectors shared with sierra (`FJS-D653`).
 - **`$` throws outside a call, and an ended call is outside it** (`FJS-687`).
-- **A guest's claims never become `ctx.user`** (`FJS-D113`); **`principal` may be a list**, a name two emit refused (`FJS-D522`, `FJS-D694`); a grant is minted through `bearerClaim`'s `mint`/`redeem` (`FJS-D819`), a session beside one is 400 unless `session: 'merge'` (`FJS-D832`).
+- **A guest's claims never become `ctx.user`** (`FJS-D361`); **`principal` may be a list**, a name two emit refused (`FJS-D522`, `FJS-D694`); a grant is minted through `bearerClaim`'s `mint`/`redeem` (`FJS-D1133`), a session beside one is 400 unless `session: 'merge'` (`FJS-D832`).
 - **A claimed mirror's write lands at the Provider first** (`FJS-D1125`); `mirrorClaimFor` is the one reader.
 - **A test names no port** (`FJS-900`). **The package typechecks to zero, `test/` included** (`FJS-034`, Invariant 14).
 

@@ -838,10 +838,14 @@ export function createResource(serviceName, opts = {}, ...extra) {
   // its `source` so a caller can say the answer was guessed.
   const labelInfo = labelFieldInfo(fields, idField, modelDef?.['x-label-field'])
 
-  // Column -> its `@collate`. The order a pushed row is placed in, and what a
-  // `<Table>` that sorts its own rows is handed, since neither holds a schema.
-  const collations = Object.fromEntries(
-    Object.entries(fields).filter(([, rule]) => rule?.['x-collate']).map(([name, rule]) => [name, rule['x-collate']]))
+  // Column -> its `@collate`, or `numeric` for a `@big` one, whose digits travel
+  // as text and would put 10 before 9. The order a pushed row is placed in, and
+  // what a `<Table>` that sorts its own rows is handed, since neither holds a schema.
+  const collations = {}
+  for (const [name, rule] of Object.entries(fields)) {
+    const order = rule?.['x-big'] ? 'numeric' : rule?.['x-collate']
+    if (order) collations[name] = order
+  }
 
   // Junction resource — wires WS push events → tether automatically, scoped to
   // the query the tether's last load() ran with. `fields` is what turns a wire

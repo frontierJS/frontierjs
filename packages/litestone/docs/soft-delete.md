@@ -120,6 +120,8 @@ model User    { id Int @id  accountId Int  account Account @relation(fields: [ac
 model Session { id Int @id  accountId Int  account Account @relation(fields: [accountId], references: [id])  deletedAt DateTime?  @@softDelete }
 ```
 
+A child whose `@@gate` locks delete at 9 is not taken this way: `remove()` and `removeMany()` on the parent throw a `ForeignKeyError` naming it, for `asSystem()` too, and nothing is stamped or deleted (`FJS-D1281`). The same holds for a locked row under the `@hardDelete` child's own `onDelete: Cascade`, and for a live locked child the cascade would only stamp. `@keep` on the relation lets the parent go and leaves the child live.
+
 ## @keep on a relation field — the children outlive the parent
 
 The third fate, and the one that used to have no spelling. `@hardDelete`

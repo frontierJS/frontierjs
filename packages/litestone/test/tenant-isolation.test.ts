@@ -214,6 +214,35 @@ describe('verifyTenantIsolation', () => {
   })
 })
 
+describe('a read through a relation is crossed too (FJS-4919)', () => {
+  const LINKED = `
+    tenancy { strategy row  column workspaceId  claim workspaceId }
+    model Client  { id Int @id @default(autoincrement())  workspaceId Int  name String  invoices Invoice[] }
+    model Invoice { id Int @id @default(autoincrement())  workspaceId Int  total Int
+                    clientId Int  client Client @relation(fields: [clientId], references: [id]) }
+  `
+
+  test('a scoped schema leaks nothing through a filter or a sort', async () => {
+    const env = await createTestEnv({ schema: LINKED })
+    expect((await env.verifyTenantIsolation()).filter((r: any) => r.got !== 'graded')).toEqual([])
+  })
+
+  test('and a target nothing scopes is caught from both ends', async () => {
+    // The client is built with the rules off one model, and graded against the
+    // schema that has them: the outer model stays scoped, so only the relation
+    // can carry the leak named here.
+    const holed = (name: string) => LINKED.replace(`model ${name.padEnd(7)} {`, `model ${name} { @@tenant(none) @@gate(0)`)
+    const full  = await createTestEnv({ schema: LINKED })
+
+    const parent = leaks(of(await (await createTestEnv({ schema: holed('Client') })).verifyTenantIsolation({ against: full.schema, ops: ['read'] }), 'Invoice'))
+    expect(parent.map((r: any) => r.message).join('\n')).toMatch(/filtered on a Client belonging to tenant A/)
+    expect(parent.map((r: any) => r.message).join('\n')).toMatch(/sorted by a Client belonging to tenant A/)
+
+    const child = leaks(of(await (await createTestEnv({ schema: holed('Invoice') })).verifyTenantIsolation({ against: full.schema, ops: ['read'] }), 'Invoice'))
+    expect(child.map((r: any) => r.message).join('\n')).toMatch(/filtered Client\.invoices on a Invoice belonging to tenant A/)
+  })
+})
+
 // ─── the write side: a unique is scoped per tenant ───────────────────────────
 //
 // `verifyTenantIsolation` above executes the READ crossing. A `@unique` is the

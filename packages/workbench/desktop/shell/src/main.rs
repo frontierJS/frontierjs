@@ -27,7 +27,8 @@
 // the tray started outlive the window; the tray's Quit is the way out.
 //
 // A webview with no new-window handler drops every target=_blank link without
-// a sound, so each one goes to the system browser instead.
+// a sound, so each one goes to the system browser instead; with no download
+// handler it drops every download the same way (download.rs).
 //
 // One shell runs at a time: a second launch hands its argv to the running one
 // and exits, and `--go <path>` there opens that screen (go.rs), as the Capture
@@ -39,6 +40,7 @@
 // On Linux the pid a launcher started is the keeper and the shell is its child
 // (keeper.rs), so a WebKit helper that does not exit with the shell is killed.
 
+mod download;
 mod frame;
 mod go;
 #[cfg(target_os = "linux")]
@@ -149,7 +151,8 @@ fn main() {
                 .on_new_window(|url, _| {
                     open_in_browser(&url);
                     NewWindowResponse::Deny
-                });
+                })
+                .on_download(download::handle);
             if let Some(script) = &probe {
                 window = window.initialization_script(script);
             }

@@ -715,7 +715,7 @@ export function projectTools(
       //
       //   the API boundary   `customMethodGrade` — a declared `gate:`, else the
       //                      model's read gate as a PRESENCE check, else SYSTEM
-      //                      over no model in a closed schema (`FJS-D1206`)
+      //                      over no model in a closed schema (`FJS-D1212`)
       //   the Data boundary  the transition's own floor, when the method drives one
       //
       // `@system` is not part of either. It says whose DECISION a transition is, and

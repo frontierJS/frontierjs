@@ -421,8 +421,36 @@ test('match: a number SQLite writes differently from JavaScript is undecidable a
 })
 
 
-test('match: a @big column is typed string and is not text, so its operand stays a number', function () {
-  const fields = { big: { type: 'string', 'x-big': true } }
-  assert.equal(matchesQuery(fields, { big: '10' }, { big: { $gt: 9 } }), true)
-  assert.equal(matchesQuery(fields, { big: '9' },  { big: { $gt: 10 } }), false)
+/* ── A column that does not compare as plain text (FJS-4885, FJS-4886) ───── */
+
+test('match: a @big column compares as the integer it stores', function () {
+  const at = (big, where) => matchesQuery({ big: { type: 'string', 'x-big': true } }, { big }, { big: where })
+  for (const v of [10, '10', ' 10 ', '10.0', 10n]) {
+    assert.equal(at('10', v), true, `${typeof v} ${v}`)
+    assert.equal(at('10', { $in: [v] }), true, `${typeof v} ${v} in a list`)
+    assert.equal(at('10', { $ne: v }), false, `${typeof v} ${v} negated`)
+  }
+  assert.equal(at('10', { $gt: '9' }), true, 'as text 9 is past 10')
+  assert.equal(at('9', { $gt: 10 }), false)
+  assert.equal(at('10', { $lt: 10.5 }), true)
+  assert.equal(at('9007199254740993', '9007199254740992'), false, 'one apart past 2^53')
+  assert.equal(at('9007199254740993', { $gt: 2 ** 53 }), true)
+  assert.equal(at(null, { $ne: 10 }), true)
+  assert.equal(at(null, { $lt: 10 }), false)
+  assert.equal(at('10', 'abc'), null, 'the server refuses it, so there is no answer here')
+})
+
+
+test('match: a @collate column folds both sides before it compares', function () {
+  const at = (collation, code, where) => matchesQuery({ code: { type: 'string', 'x-collate': collation } }, { code }, { code: where })
+  assert.equal(at('nocase', 'Abc', 'abc'), true)
+  assert.equal(at('nocase', 'Abc', { $in: ['ABC'] }), true)
+  assert.equal(at('nocase', 'Abc', { $ne: 'abc' }), false)
+  assert.equal(at('nocase', 'Abc', { $gt: 'a' }), true, 'A sorts before a in BINARY')
+  assert.equal(at('nocase', 'É', 'é'), false, 'NOCASE is ASCII only')
+  assert.equal(at('rtrim', 'a  ', 'a'), true)
+  assert.equal(at('rtrim', ' a', 'a'), false)
+  assert.equal(at('rtrim', 'a  ', { $end: 'a' }), false, 'LIKE does not read the collation')
+  assert.equal(at('binary', 'Abc', 'abc'), false)
+  assert.equal(at('nocase', null, { $ne: 'a' }), true)
 })

@@ -236,7 +236,7 @@ model Doc {
     db.$close()
   })
 
-  // `FJS-D221` — one hop, and the same obligation `check()` has one block up.
+  // `FJS-D1027` — one hop, and the same obligation `check()` has one block up.
   // The two compilers reach a related row by different routes: a correlated
   // scalar subquery in the WHERE, and a synchronous SELECT off the payload's
   // foreign key. Nothing but this holds them together, and the SHAPES are where
@@ -446,7 +446,7 @@ model TeamMember {
     }
   }, 30000)
 
-  // `FJS-D2239` — inside `rel.some(…)` a bare name is the child's, and
+  // `FJS-D1027` — inside `rel.some(…)` a bare name is the child's, and
   // `this.col` is the row the rule is declared on: four-eyes, *no approver is
   // the author*. The table and the column are both mapped, so a correlation
   // that named the model or the field rather than what SQLite stores is a
@@ -500,7 +500,7 @@ model Access {
     }
   }, 30000)
 
-  // `FJS-D2291` — `every` and `none` beside `some`. The empty set is vacuously
+  // `FJS-D566` — `every` and `none` beside `some`. The empty set is vacuously
   // true for both; a child whose condition is NULL fails `every` (the test is
   // `IS NOT TRUE`) and is not a hit for `none`. A soft-deleted child is not one
   // of the relation's rows, so the red check on P5 does not count. The chained
@@ -1295,7 +1295,7 @@ model Review {
   })
 })
 
-// `FJS-D2239`: `this.col` in an @from where: names the row the @from is
+// `FJS-D1027`: `this.col` in an @from where: names the row the @from is
 // declared on. Pull 1's head is 'a', Pull 2's 'b' and Pull 3 has none, so a
 // review on another commit, and every review of Pull 3, is not counted.
 describe('an @from where: naming the declaring row as this.col', () => {

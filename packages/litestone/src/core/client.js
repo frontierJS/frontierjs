@@ -34,7 +34,7 @@ import { CapabilityPlugin, requireCapability, isCapabilityPlugin } from '../plug
 import { capabilityDeclarations } from './capabilities.js'
 import {
   buildPolicyMap, buildScopeMap, compileStatic,
-  buildPolicyFilter, checkPostUpdatePolicy, policyVerdict, 
+  buildPolicyFilter, readableSource, checkPostUpdatePolicy, policyVerdict, 
   compileFieldPredicate, delegationProblems, buildClaimSet, checkFieldPolicies,
   authClaimsUsed, compileMoveGuard } from './policy.js'
 import { normalizeKey, makeKeyring } from './encryption.js'
@@ -472,7 +472,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
   const {
     asConstraintError, parentRefusal, movesOnto, requireParentGrants, isArchivedParent, hiddenParents, gradesParents,
     deferrable, holdDenial, heldFor, settleDeferred,
-    checkCreate, firstRefusal, refuseLockedCascade, refusedDelete, refusedChildDelete, nameBlockerForCaller,
+    checkCreate, firstRefusal, refuseLockedCascade, refuseLockedChild, refuseLockedStamp, refusedDelete, refusedChildDelete, nameBlockerForCaller,
     asBatchRowError,
   } = makeConstraintRefusals(shape, ctx, {
     readDb, writeDb, col, _fieldOf, _ecp, readAll, requiredFailure, selectWhere,
@@ -1046,12 +1046,14 @@ function makeTable(readDb, writeDb, shape, ctx) {
       const binds = []
       const under = keyIn(foreignKeys.map(f => `"${f}"`), keys, binds)
       if (hardDelete) {
+        refuseLockedChild(childModel, foreignKeys, keys)
         const heard = hardChildDoomed(childModel, foreignKeys, keys)
         if (heard) doomed.push(...heard)
         try { writeDb.run(`DELETE FROM "${childTable}" WHERE ${under}`, ...binds) }
         catch (e) { throw refusedChildDelete(e, childModel, childTable, foreignKeys, keys) }
         return null
       }
+      refuseLockedStamp(childModel, foreignKeys, keys)
       writeDb.run(`UPDATE "${childTable}" SET "deletedAt" = ? WHERE ${under} AND "deletedAt" IS NULL`, ts, ...binds)
       return cascadeChildRows(childModel, childTable, under, binds)
     })
@@ -1776,25 +1778,29 @@ function makeTable(readDb, writeDb, shape, ctx) {
   // A nested where is resolved against the model it sits in, and each level
   // takes its own alias: resolved against the query's model, `labels: { some:
   // { label: { is } } }` looked `label` up on Issue and compiled it as a column
-  // (FJS-1314), and a second `t` would shadow the first, so the inner
+  // (FJS-1314), and a second `r` would shadow the first, so the inner
   // correlation would compare the target to itself.
   function relationFilterOn(owner, depth, relName, cond, params, tableAlias) {
     const rel = ctx.shapes[owner].relations[relName]
     if (!rel) return undefined   // not a relation → normal column
 
-    // The parent side is the OWNER's column; everything aliased `t` is the
+    // The parent side is the OWNER's column; everything aliased `r` is the
     // target's, so the two take different maps.
     const omap = ctx.shapes[owner].columnMap
     const oc   = owner === modelName ? col : (nm) => omap?.[nm] ?? nm
     const tmap = ctx.shapes[rel.targetModel].columnMap
     const tc   = tmap && Object.keys(tmap).length ? (nm) => tmap[nm] ?? nm : (nm) => nm
     const ownQual = tableAlias ? `${tableAlias}.` : `"${tableName}".`
-    const t = depth ? `t${depth}` : 't'
+    // Never `t`, which is the outer table's own alias under a relation sort: the
+    // correlation then compares the target to itself and matches nothing.
+    const t = `r${depth || ''}`
     const j = depth ? `j${depth}` : 'j'
-    const targetTable = _modelToTable(rel.targetModel)
+    // Read as this caller may read it: `none` and `every` are over the readable
+    // rows too, so a hidden child changes no answer.
+    const target      = readableSource(rel.targetModel, _modelToTable(rel.targetModel), ctx)
     const targetSoft  = ctx.shapes[rel.targetModel].softDelete ? ` AND ${t}."${tc('deletedAt')}" IS NULL` : ''
 
-    // Build the inner WHERE against the target table (aliased `t`, `t1`, … by depth).
+    // Build the inner WHERE against the target table (aliased `r`, `r1`, … by depth).
     // The target's own write transforms apply here; the outer rewrite only
     // knows this model's fields, so `user: { is: { email } }` on a `@lower`
     // email compared the raw spelling and matched nothing (`FJS-1468`).
@@ -1817,28 +1823,30 @@ function makeTable(readDb, writeDb, shape, ctx) {
     // Correlated FROM+WHERE that ties the target back to this parent row.
     let corr
     if (rel.kind === 'hasMany') {
-      corr = `FROM "${targetTable}" ${t} WHERE ${pairsOn(rel.foreignKeys, `${t}.`, rel.referencedKeys, ownQual, tc, oc)}${targetSoft}`
+      corr = `FROM ${target.sql} ${t} WHERE ${pairsOn(rel.foreignKeys, `${t}.`, rel.referencedKeys, ownQual, tc, oc)}${targetSoft}`
     } else if (rel.kind === 'manyToMany') {
-      corr = `FROM "${rel.joinTable}" ${j} INNER JOIN "${targetTable}" ${t} ON ${t}."${tc(rel.targetPk ?? 'id')}" = ${j}."${rel.targetKey}" WHERE ${j}."${rel.selfKey}" = ${ownQual}"${oc(rel.selfPk ?? 'id')}"${targetSoft}`
+      corr = `FROM "${rel.joinTable}" ${j} INNER JOIN ${target.sql} ${t} ON ${t}."${tc(rel.targetPk ?? 'id')}" = ${j}."${rel.targetKey}" WHERE ${j}."${rel.selfKey}" = ${ownQual}"${oc(rel.selfPk ?? 'id')}"${targetSoft}`
     } else { // belongsTo
-      corr = `FROM "${targetTable}" ${t} WHERE ${pairsOn(rel.foreignKeys, ownQual, rel.referencedKeys, `${t}.`, oc, tc)}${targetSoft}`
+      corr = `FROM ${target.sql} ${t} WHERE ${pairsOn(rel.foreignKeys, ownQual, rel.referencedKeys, `${t}.`, oc, tc)}${targetSoft}`
     }
 
     const clauses = []
     for (const [mode, w] of Object.entries(cond)) {
       const inner = innerOf(w)
       const andInner = inner && inner.sql ? ` AND (${inner.sql})` : ''
+      // The source's binds sit before the condition's, in text order.
+      const binds = () => { params.push(...target.params); if (inner) params.push(...inner.p) }
       if (mode === 'some' || mode === 'is') {
         clauses.push(`EXISTS (SELECT 1 ${corr}${andInner})`)
-        if (inner) params.push(...inner.p)
+        binds()
       } else if (mode === 'none' || mode === 'isNot') {
         clauses.push(`NOT EXISTS (SELECT 1 ${corr}${andInner})`)
-        if (inner) params.push(...inner.p)
+        binds()
       } else if (mode === 'every') {
         // No child violates the condition: NOT EXISTS(child WHERE NOT(cond))
         const notInner = inner && inner.sql ? ` AND NOT (${inner.sql})` : ' AND 0'
         clauses.push(`NOT EXISTS (SELECT 1 ${corr}${notInner})`)
-        if (inner) params.push(...inner.p)
+        binds()
       } else {
         // A ValidationError, for the same reason the scalar operator refusal in
         // query.js is one: the operator came off a caller's query string, so a
@@ -2310,22 +2318,21 @@ function makeTable(readDb, writeDb, shape, ctx) {
     // Build relation orderBy first so we know if JOINs will be present.
     // When JOINs are added, column refs in WHERE must be qualified with `t.`
     // to avoid ambiguous column errors (e.g. `id` exists on both joined tables).
-    // Two builders see the same orderBy and only one of them is authoritative,
-    // so each collects its own params: with JOINs buildRelationOrderBy emits the
-    // whole list, without them buildOrderBy emits the flat parts and
-    // buildRelationOrderBy contributes only the relation subqueries, which bind
-    // nothing. Sharing one array would push a `$raw`'s params twice.
+    // Two builders see the same orderBy and one of them is authoritative: with a
+    // relation in it buildRelationOrderBy emits the whole list, without one
+    // buildOrderBy does. So each collects its own params — sharing one array
+    // would push a `$raw`'s twice.
     const _relOrderParams  = []
     const _flatOrderParams = []
-    const { joinClauses, orderParts } = buildRelationOrderBy(orderBy, modelName, ctx.shapes, _modelToTable, _relOrderParams, _pointMap, _vectorMap, _vectorFn(readDb), columnMap)
+    const { joinClauses, joinParams, orderParts } = buildRelationOrderBy(orderBy, modelName, ctx.shapes, _modelToTable, _relOrderParams, _pointMap, _vectorMap, _vectorFn(readDb), columnMap,
+      (m) => readableSource(m, _modelToTable(m), ctx))
     const hasJoins  = joinClauses.length > 0
     // The table is aliased for a relation AGGREGATE orderBy too, which adds an
     // order part and no join — so the alias question and the join question are
     // not the same question, and a @from correlation in the WHERE has to follow
-    // the alias. Column refs still only need qualifying when a join could make
-    // them ambiguous, which is `hasJoins`.
-    const needsAlias = joinClauses.length > 0 || orderParts.length > 0
-    const whereAlias = hasJoins ? 't' : null
+    // the alias. So does a relation filter, whose correlation names this table.
+    const needsAlias = orderParts.length > 0
+    const whereAlias = needsAlias ? 't' : null
 
     // `FJS-D329`: the ordering puts the number it sorted by on the row, the way
     // `search()` already returns `_rank`. No cutoff option — a cosine threshold
@@ -2352,11 +2359,8 @@ function makeTable(readDb, writeDb, shape, ctx) {
       : null
 
     const whereFrag = whereFragment(exclWhere, whereAlias, needsAlias)
-    // When JOINs exist, buildRelationOrderBy returns the full ordered list
-    // (flat + relation, flat prefixed with `t.`). Don't double-emit flat parts.
-    const flatOrderSql = hasJoins ? '' : buildOrderBy(orderBy, _flatOrderParams, columnMap, _pointMap, _vectorMap, _vectorFn(readDb))
-    const orderSql = [flatOrderSql, ...orderParts].filter(Boolean).join(', ')
-    const orderFrag = orderSql ? sqlFragment(` ORDER BY ${orderSql}`, hasJoins ? _relOrderParams : _flatOrderParams) : null
+    const orderSql = needsAlias ? orderParts.join(', ') : buildOrderBy(orderBy, _flatOrderParams, columnMap, _pointMap, _vectorMap, _vectorFn(readDb))
+    const orderFrag = orderSql ? sqlFragment(` ORDER BY ${orderSql}`, needsAlias ? _relOrderParams : _flatOrderParams) : null
     // A JOIN brings a second table with its own `id`, so an aliased read names
     // the table each selected column comes from.
     const sqlCols   = needsAlias && parsedSelect?.dbCols?.length
@@ -2386,14 +2390,18 @@ function makeTable(readDb, writeDb, shape, ctx) {
         : null
       selectCols = fromCols ? `${sqlCols}, ${fromCols}` : sqlCols
     }
+    // Under an alias the policy moves into the FROM, where its own names resolve.
+    const ownSource = needsAlias && policyFrag
+      ? sqlFragment(`(SELECT * FROM ${quoteIdent(tableName)} WHERE ${policyFrag.sql})`, policyFrag.params)
+      : null
     const head = selectCols === null
       ? _baseFrag
-      : sqlJoin([sqlFragment(`SELECT ${distinctKw}${selectCols}`), distFrag, sqlFragment(' FROM '), T, needsAlias ? sqlFragment(' t') : null], '')
+      : sqlJoin([sqlFragment(`SELECT ${distinctKw}${selectCols}`), distFrag, sqlFragment(' FROM '), ownSource ?? T, needsAlias ? sqlFragment(' t') : null], '')
     // Relation JOINs sit between FROM and WHERE
-    const joinsFrag = hasJoins ? sqlFragment(` ${joinClauses.join(' ')}`) : null
+    const joinsFrag = hasJoins ? sqlFragment(` ${joinClauses.join(' ')}`, joinParams) : null
     // The caller's where and the policy, one WHERE — and() parenthesizes each
     // when both are present and emits the one alone otherwise.
-    const whereAll    = and(whereFrag, policyFrag)
+    const whereAll    = and(whereFrag, ownSource ? null : policyFrag)
     const whereClause = whereAll ? sqlFragment(` WHERE ${whereAll.sql}`, whereAll.params) : null
     const pageFrag    = pageSql(limit, offset)
 
@@ -6825,7 +6833,7 @@ export async function createClient({
   // FrontierGateGetLevel resolver is the default; installing your own
   // GatePlugin({ getLevel }) replaces it entirely. Once a schema declares any
   // access rule, a model with no @@gate and no policy is SYSTEM-only
-  // (`FJS-D1206`), so any access declaration installs it too.
+  // (`FJS-D1212`), so any access declaration installs it too.
   //
   // A @@transitions clause carrying @gate(N) needs a level resolver for the
   // same reason, so it triggers the same auto-install — and so does a policy

@@ -5,7 +5,7 @@
  * litestone client built from the real file.
  *
  * Three questions. Does the schema grade access the way the rulings say
- * (`FJS-D276`, `FJS-D278`) — asked with litestone's executed verifiers, then
+ * (`FJS-D276`, `FJS-D295`) — asked with litestone's executed verifiers, then
  * with real principals for the rules a verifier skips. Does the store keep the
  * speed rule — one statement per stage, one transaction at the end — counted
  * off the client's own query tap. And does every status it writes follow
@@ -160,7 +160,7 @@ describe("orion.lite — access", () => {
     expect(active.status).toBe("active")
   })
 
-  // FJS-D289. An administrator acting on somebody else's flow goes through the
+  // FJS-D295. An administrator acting on somebody else's flow goes through the
   // flows service, which grades the caller and writes as system.
   test("only the owner updates a flow, an administrator included", async () => {
     const flow = await env.actingAs(USER).flow.create({ data: { name: "owned" } })

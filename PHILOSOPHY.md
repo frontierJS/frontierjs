@@ -258,9 +258,11 @@ may say.**
   principle is not yet true about, and belongs in the register. A principle
   is true on the day it is written and on the day the code catches up; a number
   is true for an afternoon.
-- **Register** — `DECISIONS.md`, `ISSUES.md`. Dated and cited; a row is never
-  deleted — it is amended in place and dated, and a closed one is archived
-  verbatim. What changed is git; why it changed is the ruling or the defect row.
+- **Register** — `DECISIONS.md`, `ISSUES.md`. Dated and cited. A defect row is
+  amended in place, and a closed one is archived verbatim. A ruling that has been
+  replaced is deleted once its citations and any reason still worth having have
+  moved to the one that replaced it (`FJS-D2580`), so the file holds what is true
+  now. What changed is git; why it changed is the ruling or the defect row.
 - **Map** — the root and package `CLAUDE.md`, a package `README.md`, a `SKILL.md`,
   `DRIVES.md`, `THREATS.md`, the committed snapshots. Live facts, each one backed
   by a generator or a check that fails when it stops being true. The root
@@ -277,7 +279,8 @@ may say.**
 **Precedence is stated once.** Invariant, then ruling, then map, then package
 document, then assessment. A ruling that must override an invariant amends the
 invariant in the same commit or does not land. Where two documents of one tier
-disagree, the one with the later date wins and the earlier is struck in place.
+disagree, the one with the later date wins and the earlier is corrected; an earlier
+ruling is folded into the later one.
 
 **Status is a closed vocabulary, and what carries it differs by tier.** A ruling
 in force says nothing: being in the register is the statement that it was

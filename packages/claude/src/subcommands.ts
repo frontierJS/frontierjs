@@ -16,6 +16,8 @@
 // `claude` that wants a TTY or a browser must not hold a request open. The
 // host passes the binary and the environment: its own secrets are its to strip.
 
+import { type ModelChoice, modelsOf } from './catalog.ts'
+import { LineReader } from './protocol.ts'
 import { read, unreadable, readJsonObject, type Read } from './read.ts'
 
 /** The binary and the environment a subcommand runs with; `claude` on PATH and this process's env by default. */
@@ -75,6 +77,46 @@ export async function claudeAuthStatus({ bin = 'claude', env = process.env }: Pr
     if (parsed.ok || code === 0) return parsed
     return unreadable(`'${bin} auth status' exited ${code}`)
   } catch (e) { return unreadable(`'${bin} auth status' failed: ${(e as Error).message}`) }
+  finally { clearTimeout(timer) }
+}
+
+// ─── the models it offers ─────────────────────────────────────────────────────
+
+/**
+ * The models this `claude` offers in `cwd`, without starting a chat: one
+ * `initialize` request, no message, so no turn runs and nothing is billed. A
+ * live `Session` hears the same list, but only when it starts, so a host that
+ * keeps it shows the last install's versions until the next chat.
+ *
+ * Nobody sent a message, so nothing of the project's may run: hooks are off (a
+ * SessionStart hook fires on `initialize` alone, measured on 2.1.355), no MCP
+ * server starts, and no session is kept. Never throws.
+ */
+export async function claudeModels({ bin = 'claude', env = process.env, cwd }: Program & { cwd?: string } = {}): Promise<Read<ModelChoice[]>> {
+  let proc: ReturnType<typeof Bun.spawn>
+  try {
+    proc = Bun.spawn([
+      bin, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+      '--settings', '{"disableAllHooks":true}', '--strict-mcp-config', '--no-session-persistence',
+    ], {
+      cwd, stdout: 'pipe', stderr: 'ignore',
+      stdin: new Blob([`${JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })}\n`]),
+      // As a Session's child: inherited from a Claude Code session, these mislabel it as that session.
+      env: { ...env, CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', CLAUDECODE: undefined },
+    })
+  } catch (e) { return unreadable(`could not start '${bin}': ${(e as Error).message}`) }
+
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; proc.kill() }, TIMEOUT_MS)
+  try {
+    const out = await new Response(proc.stdout as ReadableStream).text()
+    await proc.exited
+    if (timedOut) return unreadable(`'${bin}' took longer than ${TIMEOUT_MS / 1000}s to list its models`)
+    const { frames } = new LineReader().push(`${out}\n`)
+    const answer = frames.find((f) => f.type === 'control_response')?.response as { response?: unknown } | undefined
+    const models = modelsOf(answer?.response)
+    return models.length ? read(models) : unreadable(`'${bin}' listed no models`)
+  } catch (e) { return unreadable(`'${bin}' failed to list its models: ${(e as Error).message}`) }
   finally { clearTimeout(timer) }
 }
 

@@ -14,7 +14,8 @@
  * reads neither getter and still redraws the row; a scrollTop write in the
  * same tick as an array change is drawn at the new position once the scroll
  * event lands; a horizontal scroll reads scrollTop once (the FJS-4210 guard)
- * and rebuilds no row.
+ * and rebuilds no row; and the scroll height never dips while rows are swapped,
+ * which is what let WebKitGTK clamp a scroll at the bottom (FJS-4929).
  */
 export const name = '{#virtual each} reads no layout on a change (FJS-4736)'
 export const covers = ['virtual-each']
@@ -129,4 +130,23 @@ async function drive(t) {
   const readers = after.readBy.length ? ' read by ' + after.readBy.join(' ; ') : ''
   t.is(JSON.stringify(after.reads) + readers, JSON.stringify({ scrollTop: 1, clientHeight: 0 }),
     'reading scrollTop once, in the scroll event, and clientHeight never')
+
+  // Chrome never lays out mid-swap by itself, so the height is read there: after
+  // each row leaves and before the spacers are written.
+  await t.evaluate(`
+    const el = document.getElementById('vl');
+    const remove = Element.prototype.remove;
+    window.__heights = [];
+    Element.prototype.remove = function () {
+      const row = this.classList.contains('vrow');
+      remove.call(this);
+      if (row) window.__heights.push(el.scrollHeight);
+    };
+    window.__restoreRemove = () => { Element.prototype.remove = remove };
+    el.scrollTop = 20000;
+    return true;
+  `)
+  await t.eventually(`window.__heights.length > 0`, true, 'a scroll to the bottom swaps rows')
+  t.is(await t.evaluate(`window.__restoreRemove(); return Math.min(...window.__heights) >= 20000;`), true,
+    'and the scroll height holds while they are swapped')
 }

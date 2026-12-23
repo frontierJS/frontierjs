@@ -68,8 +68,18 @@ export type ModelChoice = { value: string, displayName: string, efforts: string[
 const MODELS_MAX = 50
 
 /**
+ * A family's name with the version its alias resolves to, `Opus` and `claude-opus-5-6` as `Opus 5.6`.
+ * Claude Code has listed the aliases both ways (`Opus 5.5` on 2026-11-19, `Opus` by 2.1.353), and a
+ * picker showing the bare name hides which version it runs. Any other name is left as listed.
+ */
+function versioned(name: string, resolved: unknown): string {
+  const m = typeof resolved === 'string' ? /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/.exec(resolved) : null
+  return m && m[1] === name.toLowerCase() ? `${name} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : name
+}
+
+/**
  * The `models` of an `initialize` answer: odd entries are dropped, a repeat of a value keeps the first,
- * the count is capped. `default` is left out, since the picker has its own default entry. The list is
+ * the count is capped. A bare family name gets the version it resolves to. `default` is left out, since the picker has its own default entry. The list is
  * whole, Claude Code's order: which of it a picker shows is the host's.
  */
 export function modelsOf(r: unknown): ModelChoice[] {
@@ -78,12 +88,12 @@ export function modelsOf(r: unknown): ModelChoice[] {
   const seen = new Set<string>()
   const out: ModelChoice[] = []
   for (const m of list) {
-    const o = m && typeof m === 'object' ? (m as { value?: unknown, displayName?: unknown, supportedEffortLevels?: unknown }) : null
+    const o = m && typeof m === 'object' ? (m as { value?: unknown, displayName?: unknown, resolvedModel?: unknown, supportedEffortLevels?: unknown }) : null
     const value = clip(o?.value, 100)
     if (!o || !value || value === 'default' || seen.has(value)) continue
     seen.add(value)
     const efforts = Array.isArray(o.supportedEffortLevels) ? o.supportedEffortLevels.filter((e): e is string => typeof e === 'string' && !!e.trim()).map((e) => e.trim()).slice(0, 20) : []
-    out.push({ value, displayName: clip(o.displayName, 100) || value, efforts })
+    out.push({ value, displayName: versioned(clip(o.displayName, 100) || value, o.resolvedModel), efforts })
     if (out.length >= MODELS_MAX) break
   }
   return out

@@ -16,9 +16,12 @@
 // body does, and open above closed within each — the dedupe question is *is
 // there an open row*, and the closed one is the regression's citation.
 //
+// A term that is a whole id matches that id and not one it begins: `FJS-D37` is
+// not `FJS-D370`. The record it names comes first, above any title citing it.
+//
 // Zero dependencies, plain ESM, node or bun — same rule as its neighbors.
 
-import { readRegisters, requirePrefix } from './registers.js'
+import { readRegisters, requirePrefix, idPatterns } from './registers.js'
 
 /**
  * Search the registers.
@@ -35,15 +38,20 @@ export function findRows({ root, terms, limit = 20, show = false }) {
   const want = String(terms ?? '').toLowerCase().split(/\s+/).filter(Boolean)
   if (!want.length) return refuse('name at least one term — an id, a word from the title, a package')
 
+  const { anyRe } = idPatterns(doc.prefix)
+  const isId  = t => anyRe.test(t)
+  const holds = (text, t) => isId(t) ? new RegExp(`${t}(?!\\d)`).test(text) : text.includes(t)
+  const named = r => want.some(t => isId(t) && t === r.id?.toLowerCase())
+
   const hits = []
   for (const r of [...doc.issues, ...doc.decisions]) {
     const head = [r.id, ...(r.aliases ?? []), ...(r.pkg ?? []), r.title].join(' ').toLowerCase()
     const all  = `${head} ${r.body ?? ''}`.toLowerCase()
-    if (!want.every(t => all.includes(t))) continue
-    hits.push({ record: r, where: want.every(t => head.includes(t)) ? 'title' : 'body' })
+    if (!want.every(t => holds(all, t))) continue
+    hits.push({ record: r, where: want.every(t => holds(head, t)) ? 'title' : 'body', named: named(r) })
   }
 
-  hits.sort((a, b) => rank(a) - rank(b))
+  hits.sort((a, b) => b.named - a.named || rank(a) - rank(b))
 
   return {
     ok:    true,

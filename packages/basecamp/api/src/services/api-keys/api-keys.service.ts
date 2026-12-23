@@ -200,7 +200,7 @@ async function mintKey(input: Record<string, unknown>): Promise<Record<string, u
 
 /** Not a deliverable domain, as a bot's is not: nothing is ever sent to a peer. */
 const PEER_EMAIL_DOMAIN = 'peers.invalid'
-/** The roles a peer may be enrolled at: a bot's list (`FJS-D2069`). Never
+/** The roles a peer may be enrolled at: a bot's list (`FJS-D2070`). Never
  *  owner, for the reason a bot is never one. */
 const PEER_ROLES = ['viewer', 'billing', 'developer', 'admin']
 /** When the enrollment names no role: a preview creates an Environment, which

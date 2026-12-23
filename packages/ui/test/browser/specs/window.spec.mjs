@@ -72,4 +72,10 @@ export async function run(t) {
   const wider = await t.evaluate(rect)
   t.is(Math.round(wider.w - docked.w), 50, 'its inner-edge grip resizes the thickness')
   t.is(Math.round(wider.x + wider.w), Math.round(docked.x + docked.w), 'and stays on the edge')
+
+  /* ── a title wider than the bar ────────────────────────────────────── */
+  await t.mount('window', { dock: 'right', title: 'Anunremarkablylongunbrokentitleforasmallpanel' })
+  t.ok(await t.evaluate(`const w = document.querySelector('section.fjs-window').getBoundingClientRect(),
+    x = document.querySelector('.fjs-window .dialog-close').getBoundingClientRect();
+    return x.width > 0 && x.right <= w.right;`), 'a long title gives way, and the close button stays inside')
 }

@@ -819,7 +819,7 @@ export interface AppOptions {
   db?:          unknown
   /**
    * Claims resolved per REQUEST and put on the principal, before the Data
-   * boundary scopes the client from it (`FJS-D113`).
+   * boundary scopes the client from it (`FJS-D361`).
    *
    * A tenant claim and a per-request standing are the same thing — a value this
    * caller holds for THIS call, one read by a tenancy predicate and one by the
@@ -845,7 +845,7 @@ export interface AppOptions {
   /**
    * This tenant's configuration, resolved per tenant and memoized (`FJS-D126`).
    *
-   * A resolver rather than a declaration, on `FJS-D113`'s ground: the source is
+   * A resolver rather than a declaration, on `FJS-D361`'s ground: the source is
    * a row for one app, a file for another and a control plane for a third.
    *
    *   createApp({

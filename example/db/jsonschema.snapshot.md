@@ -711,8 +711,8 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 ### `Payment`
 
 - gate `read:1 create:8 update:8 delete:9` · closed (`additionalProperties: false`)
-- relation `order` — belongsTo `Order` via `orderId` · on delete Cascade · optional
-- relation `invoice` — belongsTo `Invoice` via `invoiceId` · on delete Cascade · optional
+- relation `order` — belongsTo `Order` via `orderId` · on delete Restrict · optional
+- relation `invoice` — belongsTo `Invoice` via `invoiceId` · on delete Restrict · optional
 - relation `paymentMethod` — belongsTo `PaymentMethod` via `paymentMethodId` · on delete Restrict · optional
 
 | Field | Type | Required | Label | Rules | Messages |

@@ -545,6 +545,11 @@ unsubscribe. `cmd(method, params)` is a CDP call on the page; `send(method,
 params, sessionId)` is the browser-level one, for a drive that attaches targets
 of its own — an extension's popup or its service worker.
 
+On a machine where several drives at once are too many, `touch ~/.fli/drive.lock`:
+each drive then waits for the one before it, up to ten minutes. Delete the file to
+stop. `openChrome({ queue: false })` never waits, and a drive on another launcher
+joins the queue with `await driveTurn()`. It needs `flock`; without it nothing waits.
+
 Chrome picks its own debugging port, so two drives never attach to each other's
 browser, and a crashed run's browser and temp profile are cleaned up on exit
 and on the next launch. Focus is emulated: a headless window blurs about thirty

@@ -820,7 +820,7 @@ duties is a real exception the universal rule forbids; it is 20%, and the hatch 
 service method.
 
 **The guard is cheap.** `roleOf(ctx)` reads `ctx.locals[MEMBERSHIP]`, resolved once per
-request at the standing seam (`FJS-D113`). No query at write time, and a multi-role
+request at the standing seam (`FJS-D361`). No query at write time, and a multi-role
 union is a join at that same seam rather than a per-write cost.
 
 
@@ -1119,7 +1119,7 @@ language stops being reviewable.
   column tier is `@capability` on the field (`FJS-D147`), opt-in per column because
   deriving every writable column gives basecamp 461 of them and no picker. The cost
   worry was measured rather than promised: `roleOf(ctx)` reads `ctx.locals[MEMBERSHIP]`,
-  resolved once per request at the standing seam (`FJS-D113`), so the claim is on the
+  resolved once per request at the standing seam (`FJS-D361`), so the claim is on the
   principal and there is no query at write time. **The read half needs no attribute
   either** — probed 2026-08-26, `@allow(read, 'X' in auth().capabilities)` strips and
   refuses to be filtered by, and a `@capability(read)` could not have done it because a

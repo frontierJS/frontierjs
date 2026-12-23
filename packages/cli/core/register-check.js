@@ -35,6 +35,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { chalk } from './color.js'
 import { packageMembers } from './workspace-members.js'
 import { treePaths } from './tree.js'
+import { gitOut } from './git.js'
 import { ideaQuestions } from './decisions.js'
 import { blockedBy, envCause, ENV_CAUSES, reproOf, seamOf } from './next.js'
 import { linkedTest } from './repro.js'
@@ -59,6 +60,7 @@ export const RULES = [
   { id: 'unparsed-record',  level: 'error', what: 'a line with a record\'s shape that produced no record — the reader could not see it, so every rule below passes over it' },
   { id: 'duplicate-id',     level: 'error', what: 'one id naming two records — an id is never reused' },
   { id: 'unknown-ref',      level: 'error', what: 'a citation pointing at an id no register holds' },
+  { id: 'dead-citation',    level: 'error', what: 'code or a document citing a ruling id below the highest issued that no register holds — the ruling was deleted and this citation did not move to the one that replaced it' },
   { id: 'dead-link',        level: 'error', what: 'a linked path that is not in the tree' },
   { id: 'unknown-status',   level: 'error', what: 'a status outside the register\'s own vocabulary' },
   { id: 'closed-in-open',   level: 'error', what: 'a closed row still sitting in an open section — every count above it is wrong' },
@@ -123,6 +125,51 @@ function workspaceNames(root) {
     } catch {}
   }
   return { names, dirs, members }
+}
+
+// ─── what the tree cites ─────────────────────────────────────────────────────
+//
+// A ruling folded into a later one is deleted (`FJS-D2580`), and `unknown-ref`
+// reads the registers alone, so a comment citing it would point at nothing and
+// say so to nobody.
+//
+// An id above the highest issued was never a ruling, and one written with a
+// single digit or as `D00` is an example of the format. In a test file only a
+// comment or a test's title cites; an id anywhere else there is fixture data.
+
+const IN_TESTS   = /(^|\/)tests?\/|\.(test|spec)\.[a-z]+$/
+const CITES_THERE = /^\s*(\/\/|\/?\*|#|<!--)|\s\/\/\s|\b(describe|test|it|check|section)(\.\w+)*\(\s*['"`]/
+
+// A ruling often began as a question row under the same id, and that row stays
+// when the ruling goes. One that links its own id in `DECISIONS.md` holds the
+// question and not the answer, so it keeps no citation live. A row without the
+// link was answered where it stands.
+function deletedRulings(doc) {
+  const held = new Set(doc.decisions.map(r => String(r.id).toLowerCase()))
+  return new Set(doc.issues
+    .filter(r => r.closed && r.id && !held.has(r.id.toLowerCase()))
+    .filter(r => String(r.raw ?? '').toLowerCase().includes(`decisions.md#${r.id.toLowerCase()})`))
+    .map(r => r.id.toLowerCase()))
+}
+
+function deadCitations(root, doc, live) {
+  const graded = new Set([...doc.issues, ...doc.decisions, ...doc.ideas].map(r => r.file))
+  const top    = Math.max(0, ...doc.decisions.map(d => Number(/-D(\d+)$/i.exec(d.id ?? '')?.[1] ?? 0)))
+  const id     = new RegExp(`\\b${doc.prefix}-D(\\d{2,})\\b`, 'g')
+
+  const out = gitOut(root, ['grep', '--untracked', '-nIE', `${doc.prefix}-D[0-9]{2,}`, '--', '.', ':!*.snapshot.*']) ?? ''
+  const dead = []
+  for (const hit of out.split('\n')) {
+    const [, file, line, text] = hit.match(/^(.+?):(\d+):(.*)$/) ?? []
+    if (!file || graded.has(file)) continue
+    if (IN_TESTS.test(file) && !CITES_THERE.test(text)) continue
+    for (const [ref, digits] of text.matchAll(id)) {
+      const n = Number(digits)
+      if (n === 0 || n > top || live(ref)) continue
+      dead.push({ ref, file, line: Number(line) })
+    }
+  }
+  return dead
 }
 
 // ─── what a ruling's prose can be held to ────────────────────────────────────
@@ -394,6 +441,8 @@ export function runRegisterCheck({ root, staleDays = 60, today = new Date() } = 
   }
 
   const known = doc.ids.byId
+  const gone  = deletedRulings(doc)
+  const live  = ref => known.has(ref.toLowerCase()) && !gone.has(ref.toLowerCase())
 
   // A link is live when a clone would hold it, which the disk does not answer:
   // an ignored build output and a sibling checkout are both there locally.
@@ -414,15 +463,22 @@ export function runRegisterCheck({ root, staleDays = 60, today = new Date() } = 
     return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
   }
 
+  if (doc.prefix && tree) for (const { ref, file, line } of deadCitations(root, doc, live)) {
+    add('dead-citation', { id: null, kind: 'citation', file, line }, `cites ${ref}, which no register holds`)
+  }
+
   // ── every record ──
 
   const all = [...doc.issues, ...doc.decisions, ...doc.ideas]
 
   for (const record of all) {
+    const own = String(record.id).toLowerCase()
+    if (gone.has(own)) add('unknown-ref', record, `says its answer is ${record.id} in DECISIONS.md, which does not hold it — link the ruling that replaced it`)
+
     // A record citing itself is a sentence, not a reference.
     for (const ref of record.refs ?? []) {
-      if (ref.toLowerCase() === String(record.id).toLowerCase()) continue
-      if (known.has(ref.toLowerCase())) continue
+      if (ref.toLowerCase() === own) continue
+      if (live(ref)) continue
       add('unknown-ref', record, `cites ${ref}, which no register holds`)
     }
 

@@ -154,7 +154,7 @@ console.log('\na stranger is asked to sign in')
 
   // The SDK's own discovery, from the header's URL and from the root probe a
   // client makes with no header. A `resource` that is not the MCP URL exactly
-  // is refused by the client (`FJS-D1945`).
+  // is refused by the client (`FJS-D1946`).
   const expected = { resource: MCP.href, authorization_servers: [API] }
   const described = (m) => ({ resource: m.resource, authorization_servers: m.authorization_servers })
   check('the header\'s URL describes /mcp, with the App\'s origin as its issuer',
@@ -163,7 +163,7 @@ console.log('\na stranger is asked to sign in')
         described(await discoverOAuthProtectedResourceMetadata(MCP)), expected)
 
   // The next hop: the SDK follows `authorization_servers[0]` to RFC 8414's
-  // document and refuses it when `issuer` is not that string (`FJS-D1945`).
+  // document and refuses it when `issuer` is not that string (`FJS-D1946`).
   const issuer = (await discoverOAuthProtectedResourceMetadata(MCP)).authorization_servers[0]
   const server = await discoverAuthorizationServerMetadata(issuer)
   check('the issuer the resource names serves an authorization-server document stating it',

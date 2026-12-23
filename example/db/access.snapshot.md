@@ -299,7 +299,7 @@ An ungated move needs only the model's update level.
 matches rows without reading them, so there is no from-state to grade — it
 therefore declines a transitions-typed column by name (`BulkTransitionError`,
 400) instead of writing it ungraded. Every other column on the model stays
-bulk-writable in the same call. `asSystem()` still writes it, and says so.
+bulk-writable in the same call. `asSystem()` is refused it too.
 
 **Made by** is the widest thing a state machine can say. `caller` is an ordinary
 move, graded by the level beside it; `application` is `@system` — the move is the

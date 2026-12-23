@@ -4,7 +4,7 @@
  * A column a create policy pins to the caller (`hostId == auth().id`) arrives as
  * `x-determined`. The form offers no choice for it, validation does not demand
  * it of the person, and the create fills it from the session — so the form a
- * scaffold ships is not a guaranteed 403 (`FJS-1229`, `FJS-D492`).
+ * scaffold ships is not a guaranteed 403 (`FJS-1229`, `FJS-D303`).
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -98,7 +98,7 @@ describe('create', () => {
   })
 })
 
-// FJS-1672, FJS-D669 — the rows a create policy will accept for a relation column
+// FJS-1672, FJS-D303 — the rows a create policy will accept for a relation column
 const BOOKING = {
   type: 'object',
   title: 'Booking',

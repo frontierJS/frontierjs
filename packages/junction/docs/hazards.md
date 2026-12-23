@@ -82,13 +82,13 @@ Each names its pin. The failure behind each is `docs/internals.md`, by path.
 - **`$` throws outside a call, and a call that has ended is outside it**
   (`FJS-687`, `test/call-scope.test.ts`).
 - **A claim resolver runs inside the data hook, for a guest as well as a
-  session, and a guest's claims never become `ctx.user`** (`FJS-D113`,
+  session, and a guest's claims never become `ctx.user`** (`FJS-D361`,
   `test/principal-claims.test.ts`).
 - **`principal` may be a list, run in order and merged; a claim name two
   elements emit is refused by name, and every element's `describe()` is read**
   (`FJS-D522`, `FJS-D694`, `test/principal-list.test.ts`). **A grant is minted by
   the caller's own create and a link redeemed for a cookie through `bearerClaim`'s
-  `mint`/`redeem`**, never a second write below the boundary (`FJS-D819`,
+  `mint`/`redeem`**, never a second write below the boundary (`FJS-D1133`,
   `test/bearer-claim.test.ts`). **A session beside a grant is a 400 before the
   grant is read, unless the grant states `session: 'merge'`** (`FJS-D832`, same
   file § a session beside a grant).

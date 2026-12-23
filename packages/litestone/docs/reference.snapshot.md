@@ -2659,7 +2659,7 @@ the ones worth naming. Studio reports them live; nothing here fails a build.
 
 ### `create-allow-blind-to-a-read-ruled-parent` — a create rule admits a caller the row's other foreign key refuses
 
-*warn*. A foreign key is a read (FJS-D576): a create naming a parent its caller cannot read is refused as naming no such row, after the create @@allow has admitted it. A rule that admits through one relation (job.runnerId == auth().runnerId) while the row also names a parent with its own read rule admits only the callers that parent's read rule admits too — a runner on a private repository never. Make the parent's read rule admit that caller, or write the row asSystem() after the app's own check of the same thing (FJS-D2229); where only callers who read the parent are meant, check(rel) in the rule says so.
+*warn*. A foreign key is a read (FJS-D576): a create naming a parent its caller cannot read is refused as naming no such row, after the create @@allow has admitted it. A rule that admits through one relation (job.runnerId == auth().runnerId) while the row also names a parent with its own read rule admits only the callers that parent's read rule admits too — a runner on a private repository never. Make the parent's read rule admit that caller, or write the row asSystem() after the app's own check of the same thing; where only callers who read the parent are meant, check(rel) in the rule says so.
 
 ### `read-allow-hides-tenant-members` — a read @@allow written for a claim the tenant's members do not carry hides the model from them
 
@@ -2673,6 +2673,6 @@ the ones worth naming. Studio reports them live; nothing here fails a build.
 
 *warn*. SQL compares with three values and a `@@deny` fires on TRUE and on UNKNOWN alike, so `@@deny('update', ok == false)` over an optional `ok` refuses every row where `ok` is NULL, not only the ones where it is false. `x == null` is the one compare that answers a boolean. Say what NULL does: `ok != null && ok == false` to let a NULL row through, or `ok == null || ok == false` to refuse it on purpose.
 
-### `locked-under-cascade` — a model locked for delete under an onDelete: Cascade makes its parents undeletable
+### `locked-under-cascade` — a model locked for delete under a cascade makes its parents undeletable
 
-*info*. A parent delete whose cascade would take a row graded 9 for delete is refused, asSystem() included (FJS-D1281), so every parent the cascade reaches the locked model from cannot be deleted while one such row exists. The schema parses, so otherwise the first sign is a delete refused at runtime.
+*warn*. A parent delete, or a soft remove, whose cascade would take a row graded 9 for delete is refused, asSystem() included (FJS-D1281), so a parent the cascade reaches the locked model from cannot go while one such row exists. The schema parses, so otherwise the first sign is a delete refused at runtime.

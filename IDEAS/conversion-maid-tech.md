@@ -274,7 +274,7 @@ become its kinds rather than three nouns.
    delegations* because it reads the permission table off the CURRENT account's
    settings rather than off the delegation row. Both are the class
    `membershipClaim` exists to remove — the tenant AND the standing off one row,
-   one read, before the Data boundary scopes the client (`FJS-D113`), with a
+   one read, before the Data boundary scopes the client (`FJS-D361`), with a
    per-tenant capability grant on the same row (`FJS-D149`). Drop the table; if
    cross-account access is wanted again, it is a resolver rather than a feature.
 

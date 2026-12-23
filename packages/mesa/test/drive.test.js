@@ -7,11 +7,12 @@
 // happen before it launches anything. Everything that launches Chrome is the
 // drive at `test/browser/drive/`.
 
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, vi } from 'vitest'
+import { spawn } from 'node:child_process'
 import { mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openChrome, findChrome } from '../src/drive.js'
+import { openChrome, findChrome, driveTurn } from '../src/drive.js'
 
 const world =({ have = [], files = [], env = {} } = {}) => ({
   run:    (bin) => have.includes(bin),
@@ -80,7 +81,7 @@ test('openChrome rejects at once, with what Chrome printed, when Chrome exits be
   process.env.FRONTIER_CHROME = fake
   const t0 = Date.now()
   try {
-    await expect(openChrome()).rejects.toThrow(/exited.*127[\s\S]*libXfixes\.so\.3/)
+    await expect(openChrome({ queue: false })).rejects.toThrow(/exited.*127[\s\S]*libXfixes\.so\.3/)
     expect(Date.now() - t0).toBeLessThan(5000)
   } finally {
     if (was === undefined) delete process.env.FRONTIER_CHROME
@@ -99,4 +100,57 @@ test('drive.d.ts declares every key the openChrome handle returns', () => {
   const iface = dts.match(/export interface Chrome \{([\s\S]*?)\n\}/)[1]
   const declared = new Set([...iface.matchAll(/^ {2}(\w+)\s*[(<?:]/gm)].map((m) => m[1]))
   expect(handle.filter((k) => !declared.has(k))).toEqual([])
+})
+
+// The turn is another PROCESS's to hold, so each row starts one.
+describe.skipIf(!findChrome({ candidates: ['flock'], env: {} }))('driveTurn', () => {
+  const DRIVE = new URL('../src/drive.js', import.meta.url).href
+  const hold = (file) => new Promise((resolve) => {
+    const env = { ...process.env }
+    delete env.FRONTIER_DRIVE_TURN
+    const child = spawn(process.execPath, ['--input-type=module', '-e',
+      `import { driveTurn } from '${DRIVE}'; await driveTurn({ file: '${file}' }); console.log('held'); setInterval(() => {}, 1000)`],
+      { env, stdio: ['ignore', 'pipe', 'inherit'] })
+    child.stdout.once('data', () => resolve(child))
+  })
+  const inDir = async (fn) => {
+    const dir = mkdtempSync(join(tmpdir(), 'drive-turn-'))
+    vi.stubEnv('FRONTIER_DRIVE_TURN', undefined)
+    try { await fn(join(dir, 'drive.lock')) }
+    finally { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  test('waits for the process holding it, and a SIGKILL gives it up', () => inDir(async (file) => {
+    writeFileSync(file, '')
+    const other = await hold(file)
+    let mine = null
+    const waiting = driveTurn({ file }).then((give) => { mine = give })
+    await new Promise((r) => setTimeout(r, 500))
+    expect(mine).toBe(null)
+    other.kill('SIGKILL')
+    await waiting
+    mine()
+  }), 15000)
+
+  test('one process takes it twice without waiting on itself, and tells its children', () => inDir(async (file) => {
+    writeFileSync(file, '')
+    const [a, b] = await Promise.all([driveTurn({ file }), driveTurn({ file })])
+    expect(process.env.FRONTIER_DRIVE_TURN).toBe(String(process.pid))
+    a(); a()
+    expect(process.env.FRONTIER_DRIVE_TURN).toBeDefined()
+    b()
+    expect(process.env.FRONTIER_DRIVE_TURN).toBeUndefined()
+  }), 15000)
+
+  test('goes ahead once maxMs is spent', () => inDir(async (file) => {
+    writeFileSync(file, '')
+    const other = await hold(file)
+    try { (await driveTurn({ file, maxMs: 1000 }))() }
+    finally { other.kill('SIGKILL') }
+  }), 15000)
+
+  test('with no lock file nothing queues and none is made', () => inDir(async (file) => {
+    (await driveTurn({ file }))()
+    expect(() => readFileSync(file)).toThrow(/ENOENT/)
+  }))
 })

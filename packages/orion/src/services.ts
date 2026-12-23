@@ -12,7 +12,7 @@
  *   runs             find · get · steps · definition · cancel · metrics
  *   flowCredentials  the derived verbs alone, at ADMINISTRATOR(5)
  *
- * Who may act on a flow is one test (`FJS-D289`, `FJS-D292`): its owner through
+ * Who may act on a flow is one test (`FJS-D295`): its owner through
  * their own client, so the schema grades the write; an administrator through the
  * system client once this file has graded them; anybody else is refused. A run
  * started here acts as the flow's owner like every other (`FJS-D276`).
@@ -108,7 +108,7 @@ export function createOrionServices(deps: {
 
   /**
    * The client a change to this flow is written through: the owner's own, or the
-   * system's for an administrator acting on somebody else's (`FJS-D289`). A
+   * system's for an administrator acting on somebody else's (`FJS-D295`). A
    * refusal names both ways in.
    */
   function writerFor(ctx: ServiceContext, flow: { id: string; ownerId: string }, what: string): Client {
@@ -119,7 +119,7 @@ export function createOrionServices(deps: {
   }
 
   // A definition is compiled before it is saved, and a code node needs a caller
-  // who could reach the server anyway (`FJS-D272`, `FJS-D279`).
+  // who could reach the server anyway (`FJS-D272`).
   function assertSavable(ctx: ServiceContext, definition: unknown): Flow {
     if (!definition || typeof definition !== "object" || Array.isArray(definition)) {
       throw new BadRequest("definition must be a flow: an object with nodes and edges")
@@ -257,7 +257,7 @@ export function createOrionServices(deps: {
     async archive(ctx: ServiceContext)   { return move(ctx, "archive",   "archive it") },
     async unarchive(ctx: ServiceContext) { return move(ctx, "unarchive", "unarchive it") },
 
-    /** Starts a run by hand, as the flow's owner (`FJS-D292`). The active version must declare a `trigger.manual`. */
+    /** Starts a run by hand, as the flow's owner (`FJS-D295`). The active version must declare a `trigger.manual`. */
     async run(ctx: ServiceContext) {
       ctx.dispatch = false
       const flow = await readableFlow(ctx, ctx.id)

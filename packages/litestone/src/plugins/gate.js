@@ -60,7 +60,7 @@
 //   db.asSystem()   // ← SYSTEM level, for background jobs only
 
 import { LitestonePlugin, AccessDeniedError } from '../core/plugin.js'
-import { collectNestedOps, collectIncludedModels } from './reach.js'
+import { collectNestedOps, collectIncludedModels, collectNamedModels } from './reach.js'
 import { gatedFromFields } from '../core/from-gate.js'
 import { schemaDeclaresAccessRules } from '../core/schema-maps.js'
 
@@ -140,7 +140,7 @@ export function validateGate(/** @type {any} */ gate, /** @type {any} */ modelNa
 
 // A model declaring neither a gate nor a row policy is SYSTEM on every
 // operation: open, it took anonymous creates, updates and deletes, and nothing
-// said so but `access.snapshot.md` (`FJS-D1206`). `@@gate(0)` says public.
+// said so but `access.snapshot.md` (`FJS-D1212`). `@@gate(0)` says public.
 // Only in a schema declaring some access rule (`FJS-D1212`): a GatePlugin
 // installed by hand on a plain schema, as `env.atLevel()` does, leaves it open.
 const UNDECLARED = Object.freeze({ read: 8, create: 8, update: 8, delete: 8, undeclared: true })
@@ -203,26 +203,6 @@ function makeLevelCache(/** @type {any} */ getLevel, /** @type {any} */ auth) {
     }
     return cache.get(model)
   }
-}
-
-// The names in `among` that a read's `where` (through AND / OR / NOT) or
-// `orderBy` mentions at the model's own level.
-function namedIn(/** @type {any} */ args, /** @type {any} */ among) {
-  const out = new Set()
-  const walkWhere = (/** @type {any} */ w) => {
-    if (Array.isArray(w)) return w.forEach(walkWhere)
-    if (!w || typeof w !== 'object') return
-    for (const [k, v] of Object.entries(w)) {
-      if (k === 'AND' || k === 'OR' || k === 'NOT') walkWhere(v)
-      else if (among.has(k)) out.add(k)
-    }
-  }
-  walkWhere(args?.where)
-  for (const o of [args?.orderBy].flat()) {
-    if (typeof o === 'string') { const k = o.replace(/^-/, ''); if (among.has(k)) out.add(k) }
-    else if (o && typeof o === 'object') for (const k of Object.keys(o)) if (among.has(k)) out.add(k)
-  }
-  return out
 }
 
 // ─── Access check ─────────────────────────────────────────────────────────────
@@ -362,14 +342,22 @@ export class GatePlugin extends LitestonePlugin {
     await this._check(model, 'read', ctx)
     for (const target of collectIncludedModels(args, model, ctx.shapes))
       await this._check(target, 'read', ctx)
-    // A @from field below its target's gate reads as null (gatedFromFields);
-    // filtering or sorting on one would still answer for the rows behind it,
-    // so naming one there is refused as the include would be.
-    const fromFields = ctx.shapes[model].fromFields
-    const hidden = gatedFromFields(fromFields, ctx)
-    if (hidden) for (const name of namedIn(args, hidden))
-      for (const m of [fromFields[name].target, ...(fromFields[name].through ?? [])])
-        await this._check(m, 'read', ctx)
+    await this._checkNamed(model, args, ctx)
+  }
+
+  // Filtering or sorting on a related model's column answers for its rows, so
+  // naming one is refused as the include would be. A write's where asks too:
+  // the count it returns is the same answer. A @from field below its target's
+  // gate reads as null (gatedFromFields), and naming one is refused likewise.
+  async _checkNamed(/** @type {any} */ model, /** @type {any} */ args, /** @type {any} */ ctx) {
+    for (const [m, names] of collectNamedModels(args, model, ctx.shapes)) {
+      if (m !== model) await this._check(m, 'read', ctx)
+      const fromFields = ctx.shapes[m].fromFields
+      const hidden = gatedFromFields(fromFields, ctx)
+      if (hidden) for (const name of names) if (hidden.has(name))
+        for (const t of [fromFields[name].target, ...(fromFields[name].through ?? [])])
+          await this._check(t, 'read', ctx)
+    }
   }
 
   // ── Create ──────────────────────────────────────────────────────────────────
@@ -389,6 +377,7 @@ export class GatePlugin extends LitestonePlugin {
 
   async onBeforeUpdate(/** @type {any} */ model, /** @type {any} */ args, /** @type {any} */ ctx) {
     await this._check(model, 'update', ctx, liftsGate(args?.system))
+    await this._checkNamed(model, args, ctx)
     const nested  = collectNestedOps(args?.data, model, ctx.shapes)
     const resolve = this._resolver(ctx)
     for (const { model: m, op } of nested) {
@@ -402,6 +391,7 @@ export class GatePlugin extends LitestonePlugin {
 
   async onBeforeDelete(/** @type {any} */ model, /** @type {any} */ args, /** @type {any} */ ctx) {
     await this._check(model, 'delete', ctx)
+    await this._checkNamed(model, args, ctx)
   }
 }
 

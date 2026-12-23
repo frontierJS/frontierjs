@@ -4620,7 +4620,7 @@ rather than merely unhelpful.
 
 `@@allow('read', order.userId == auth().id)` was `Expected RPAREN, got '.'`, so
 *the lines of my own orders* had nowhere to live but a copy of the id on the
-child (`FJS-499`, ruled `FJS-D221`). The relation's key is known at compile
+child (`FJS-499`, ruled `FJS-D1027`). The relation's key is known at compile
 time, so the join is derivable and the copy was a restatement — one whose
 failure, when it drifts, is a row readable by the wrong person.
 
@@ -6013,7 +6013,7 @@ is now a test.
 
 ## 2026-09-02 — a bulk write cannot reach around the state machine
 
-`FJS-671`, ruled `FJS-D182`. 3993 pass (8 new), typecheck clean.
+`FJS-671`, ruled `FJS-D502`. 3993 pass (8 new), typecheck clean.
 
 `F16` of the foundation audit. `updateMany` matches rows with a WHERE and never
 reads them, so there is no `from` state to grade — and the skip took the whole

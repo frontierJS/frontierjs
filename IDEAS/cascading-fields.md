@@ -209,7 +209,7 @@ useful.
   reproduces exactly the drift the feature exists to prevent, so the answer here
   probably has to differ — and then two schema rules behave differently on the same
   call, which needs a ruling rather than an implementation choice.
-  - **A** — refuse the source key on a bulk write, as `FJS-D182` does for the
+  - **A** — refuse the source key on a bulk write, as `FJS-D502` does for the
     transitions key, and leave per-row writes to `update()` or junction's
     `bulkByRow`.
   - **B** — cascade on `updateMany`: take the matched parent ids by `RETURNING`, as a

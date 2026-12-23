@@ -116,13 +116,13 @@ describe("flows: a USER drafts, an administrator activates, the owner runs", () 
     const flow = await http().get(`/flows/${id}`).auth(TOKEN.user)
     expect(flow.body).toMatchObject({ ownerId: "u-user", status: "draft", currentVersion: 1 })
 
-    // Activation is ADMINISTRATOR(5) on the move itself (`FJS-D278`).
+    // Activation is ADMINISTRATOR(5) on the move itself (`FJS-D295`).
     expect((await call(TOKEN.user, `/flows/${id}`, "activate")).status).toBe(403)
     const activated = await call(TOKEN.admin, `/flows/${id}`, "activate")
     expect(activated.status).toBe(200)
     expect(activated.body).toMatchObject({ status: "active", activation: { webhooks: [], events: [] } })
 
-    // By hand, as the owner (`FJS-D292`), and not by another USER — who cannot
+    // By hand, as the owner (`FJS-D295`), and not by another USER — who cannot
     // read the flow at all, so the refusal does not say it exists (`FJS-D295`).
     expect((await call(TOKEN.other, `/flows/${id}`, "run", { payload: {} })).status).toBe(404)
     const started = await call(TOKEN.user, `/flows/${id}`, "run", { payload: { n: 1 } })
@@ -163,7 +163,7 @@ describe("flows: a USER drafts, an administrator activates, the owner runs", () 
     expect((res.body as any).detail).toMatch(/not\.a\.type/)
   })
 
-  test("a data.code node is saved by SYSADMIN(7) and nobody below (`FJS-D279`)", async () => {
+  test("a data.code node is saved by SYSADMIN(7) and nobody below (`FJS-D272`)", async () => {
     const code  = manual({ id: "js", type: "data.code", config: { code: lit("return 1") } })
     const byAdm = await draft(TOKEN.admin, manual(count("a")))
     const refused = await call(TOKEN.admin, `/flows/${byAdm}`, "save", { definition: code })

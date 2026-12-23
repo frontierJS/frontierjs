@@ -55,7 +55,7 @@ title: API keys
   let enrolling = false
   let peerName  = ''
   let peerKey   = ''
-  // The service's list (`FJS-D2069`); admin is what a Workbench opening previews needs.
+  // The service's list (`FJS-D2070`); admin is what a Workbench opening previews needs.
   const peerRoles = ['viewer', 'billing', 'developer', 'admin'].map(r => ({ value: r, label: r }))
   let peerRole  = 'admin'
   // ⌘K's New … entries land here with ?new, on this route or from another;

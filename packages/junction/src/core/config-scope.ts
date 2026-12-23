@@ -103,7 +103,7 @@ export function configFor(host: ConfigHost, tenantId: string | null = null): App
 
 // ─── the source ───────────────────────────────────────────────────────────────
 //
-// `FJS-D126`, clause 3. A resolver rather than a declaration, on `FJS-D113`'s
+// `FJS-D126`, clause 3. A resolver rather than a declaration, on `FJS-D361`'s
 // ground: the source is a row for one app, a file for another and a control
 // plane for a third, and a declaration would have to name one.
 //

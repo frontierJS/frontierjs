@@ -305,7 +305,7 @@ describe('the EXISTS reaches the children by their foreign key', () => {
 
 // FJS-4493: a literal the enum does not declare is a value no row can hold, so
 // `role == 'finance'` admits nobody and `role != 'finance'` admits everybody —
-// and FJS-D2280 writes the role literal into every child's policy, where a
+// and FJS-D1006 writes the role literal into every child's policy, where a
 // rename that misses one is silent. Refused wherever the enum column is read:
 // locally, across a to-one hop, inside a '.some(…)', and in an 'in' list.
 describe('an enum column is compared only to a value its enum declares', () => {

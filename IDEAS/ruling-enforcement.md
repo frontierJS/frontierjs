@@ -243,11 +243,11 @@ resolve or are fixed.
 - [ ] 1.6 Delete superseded rulings (`FJS-D2576`). Six carry the status today:
       `FJS-D43`, `FJS-D590`, `FJS-D1185`, `FJS-D1215`, `FJS-D1217` and
       `FJS-D1490`. Move each one's citations to the ruling that replaced it, and
-      any reasoning only the old one holds, before deleting it. Rewrite the
-      `DECISIONS.md` header's "don't delete it", amend `FJS-D196`, and drop
+      any reasoning only the old one holds, before deleting it. The wording is
+      done (`IDEAS/ruling-coherence.md` 0.2): what is left is to drop
       `superseded-by` from `RULING_STATUS` but not from the paper statuses.
-      `amended-by` and `withdrawn` rulings stay. Minting must never reissue a
-      deleted id.
+      `withdrawn` rulings stay, and an `amended-by` one stays until its
+      subject is folded (`FJS-D2580`).
 
 ## Phase 2 — Grade every ruling
 

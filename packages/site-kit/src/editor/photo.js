@@ -10,11 +10,13 @@ const KEPT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 
 /**
  * `file` at most `longest` pixels on its longest side, in its own format when
- * that is JPEG, PNG or WebP and as JPEG otherwise. A file this browser cannot
+ * that is JPEG, PNG or WebP and as JPEG otherwise; an SVG as it is. A file this browser cannot
  * decode (HEIC outside Safari) goes as it is, and basecamp answers for it.
  * @param {File} file
  */
 export async function shrink(file, longest = LONGEST) {
+  // A drawing has no pixels to shrink; basecamp grades its markup instead (FJS-D2595).
+  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) return file
   let bitmap
   try {
     bitmap = await createImageBitmap(file)

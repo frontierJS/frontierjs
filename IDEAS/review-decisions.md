@@ -23,7 +23,8 @@ to app code, then to the documents (`PHILOSOPHY.md` § VII), to the skills
 framework is the same three axioms pointed at successive targets.
 
 **2. Silence and refusal are kept distinct.** The most consistent pattern in the
-file. Undeclared imposes nothing (`FJS-D53`); `@@sync` has no default and silence
+file. A schema that declares no access rule is open, and a declared
+one closes what says nothing (`FJS-D1212`); `@@sync` has no default and silence
 means not syncable (`FJS-D298`); a null tenant is nobody's and a shared row says
 `@@tenant(none)` (`FJS-D141`); an anonymous write is a declaration (`FJS-D349`);
 `none` is a recorded enforcement answer (`FJS-D190`); a ruling in force carries no

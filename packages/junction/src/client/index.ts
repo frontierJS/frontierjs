@@ -3489,11 +3489,11 @@ export interface ResourceOptions<T extends Record<string, unknown> = Record<stri
   until?: (record: T, params: QueryDirectives) => number | null
 
   /**
-   * Column → its `@collate` (`nocase`, `rtrim`), for the order a pushed row is
-   * placed in. Absent, every column is BINARY and a `@collate(nocase)` list
-   * re-sorts wrong when a write lands.
+   * Column → its `@collate` (`nocase`, `rtrim`), or `numeric` for a `@big`
+   * column, for the order a pushed row is placed in. Absent, every column is
+   * BINARY and a `@collate(nocase)` list re-sorts wrong when a write lands.
    *
-   * Sierra supplies it from the model's `x-collate`, for `match`'s reason: this
+   * Sierra supplies it from the model's `x-collate` and `x-big`, for `match`'s reason: this
    * package holds no schema.
    */
   collations?: Record<string, string>

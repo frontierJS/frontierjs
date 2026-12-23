@@ -14,6 +14,8 @@ export function makeConstraintRefusals(shape?: any, ctx?: any, deps?: any): {
     checkCreate: (row: any, hidden: any, chains?: any) => ForeignKeyError;
     firstRefusal: (a: any, b: any) => any;
     refuseLockedCascade: (where: any) => void;
+    refuseLockedChild: (childModel: any, foreignKeys: any, keys: any) => void;
+    refuseLockedStamp: (childModel: any, foreignKeys: any, keys: any) => void;
     refusedDelete: (err: any, whereSql: any, params: any) => any;
     refusedChildDelete: (err: any, childModel: any, childTable: any, foreignKeys: any, keys: any) => any;
     nameBlockerForCaller: (err: any) => Promise<any>;

@@ -69,7 +69,7 @@ Envelope: `{"type":"control_request","request_id":"<host-chosen id>","request":{
 | `sonnet` | `claude-sonnet-5-5` | `Sonnet` | `low`, `medium`, `high`, `xhigh`, `max` |
 | `haiku` | `claude-haiku-5-5` | `Haiku` | `low`, `medium`, `high`, `xhigh`, `max` |
 
-`modelsOf` (`src/catalog.ts`) reads this list for a picker: `default` left out because a picker has its own, and the rest whole in the order listed (the newest of each family first, then the pinned older versions); which a picker shows is the host's. Before any `initialize`, `FALLBACK_MODELS` is the aliases `opus`, `sonnet` and `haiku`.
+`modelsOf` (`src/catalog.ts`) reads this list for a picker: `default` left out because a picker has its own, and the rest whole in the order listed (the newest of each family first, then the pinned older versions); which a picker shows is the host's. A bare family name (`Opus`) is given the version of its `resolvedModel` (`Opus 5.6`). `claudeModels` (`src/subcommands.ts`) asks for the list alone, with no chat. Before any `initialize`, `FALLBACK_MODELS` is the aliases `opus`, `sonnet` and `haiku`.
 
 **There is no `set_effort`**: the CLI answered `{"subtype":"error","error":"Unsupported control request subtype: set_effort","error_code":"unsupported_request"}` (PROBED). Effort is `--effort` at spawn, or `apply_flag_settings` with `effortLevel` mid-session (the settings schema's enum stops at `xhigh`). The `models` list in the initialize response says which levels each model takes.
 

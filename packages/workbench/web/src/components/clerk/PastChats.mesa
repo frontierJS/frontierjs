@@ -1,0 +1,47 @@
+<script>
+  // components/clerk/PastChats.mesa -- every chat with Clerk, the last used
+  // first: open one to continue it, or forget it for good.
+  import ConfirmationPopover from '@frontierjs/ui/components/overlay/ConfirmationPopover.mesa'
+  import { FORGET } from './forget.js'
+
+  export let chats = null       // [{ id, title, questions, at, open }], null until read
+  export let busy = false       // a chat is being forgotten
+  export let running = false    // an answer is being written, so no other chat can open
+  export let onopen   = () => {}
+  export let onforget = () => {}
+
+  const when = (at) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+</script>
+
+<section class="stack" data-testid="past-chats" aria-label="Past chats">
+  <h2 class="h5">Past chats</h2>
+  {#if !chats}
+    <p class="text-muted">…</p>
+  {:else if !chats.length}
+    <p class="text-muted" data-testid="chats-empty">No chats yet.</p>
+  {:else}
+    <ul class="rows">
+      {#each chats as c (c.id)}
+        <li class="row stack" data-testid="past-chat" data-id={c.id}>
+          <span class="title">{c.title}</span>
+          <span class="text-sm text-muted">{when(c.at)} · {c.questions} {c.questions === 1 ? 'question' : 'questions'}{c.open ? ' · open now' : ''}</span>
+          <div class="cluster">
+            {#if !c.open}
+              <button type="button" class="btn sm outlined" disabled={busy || running} onclick={() => onopen(c)} title={running ? 'An answer is still being written' : undefined} data-testid="open-chat">Continue</button>
+            {/if}
+            <ConfirmationPopover {...FORGET} onconfirm={() => onforget(c)}>
+              {#snippet trigger()}<button type="button" class="btn sm ghost danger" disabled={busy} data-testid="forget-chat">Forget</button>{/snippet}
+            </ConfirmationPopover>
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</section>
+
+<style>
+  h2, p { margin: 0 }
+  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md) }
+  .row { gap: var(--space-xs); padding: var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--card-radius) }
+  .title { overflow-wrap: anywhere }
+</style>

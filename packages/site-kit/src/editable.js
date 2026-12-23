@@ -12,14 +12,15 @@ import { byOrder } from './collection.js'
 import { sourceOf } from './site-files.js'
 
 export { mediaFolder } from './site-files.js'
+export { SVG_MAX_BYTES, svgRefusal } from './svg.js'
 
 // `name` keys a block's own stylesheet rules, and the look keys are Block's six;
 // a change to any of them is a layout change a developer ends up repairing.
 export const LOCKED_KEYS = Object.freeze(['layout', 'name', ...Object.keys(AXES), 'background'])
 
-// An SVG can carry script and is served from the site's own origin, so it is
-// the developer's even though it is an image.
-const IMAGE = /\.(jpe?g|png|webp|gif|avif)$/i
+// An SVG is the owner's too: basecamp commits an uploaded one only when
+// `svgRefusal` finds nothing in it a browser could run (FJS-D2595).
+const IMAGE = /\.(jpe?g|png|webp|gif|avif|svg)$/i
 
 /**
  * Null when an owner may write `path`, otherwise why not. `path` is relative to
@@ -429,10 +430,10 @@ function withOrder(source, n) {
 // ─── photos (FJS-D1406, FJS-D1407) ───────────────────────────────────────
 
 /**
- * A front-matter value naming one of the site's own raster photos, as
+ * A front-matter value naming one of the site's own photos, as
  * `{ src, alt, file }`: its address without the query, the words its `?text=`
  * says it shows (FJS-D1406), and the file under `content/media/` or `content/public/` holding it.
- * Null for anything else, an SVG or another site's photo included.
+ * Null for anything else, another site's photo included.
  */
 export function photoOf(value) {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return null

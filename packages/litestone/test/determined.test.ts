@@ -1,7 +1,7 @@
 /**
  * determined.test.ts — a column a create policy pins to the caller crosses to
  * the client as `x-determined`, so a generated form offers no choice for it
- * (`FJS-1229`, `FJS-D492`).
+ * (`FJS-1229`, `FJS-D303`).
  */
 
 import { describe, test, expect } from 'bun:test'

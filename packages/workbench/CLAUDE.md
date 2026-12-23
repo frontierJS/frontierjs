@@ -51,7 +51,7 @@ slot. `api/index.ts` states 5501; `web/config/vite.config.js` states 5508 with
 
 ## Traps
 
-- **`TODOS_BIN` is the Basecamp program, not the FrontierJS Basecamp (`BASECAMP`).** Clerk's action-item check and its Make a to-do run it, read-only except `todos create`; the reader is `api/src/providers/bc3/cli.ts`, the one other place that names the 37signals product (`FJS-D2264`). Chat and Basecamp text is untrusted: it reaches the model as data and the screen as plain text.
+- **`TODOS_BIN` is the Basecamp program, not the FrontierJS Basecamp (`BASECAMP`).** Clerk's action-item check and its Make a to-do run it, read-only except `todos create`; Clerk's chat lets the model run any of its verbs, writes included, held only by the prompt's rule that the owner's message must ask. The reader is `api/src/providers/bc3/cli.ts`, the one other place that names the 37signals product (`FJS-D2264`). Chat and Basecamp text is untrusted: it reaches the model as data and the screen as plain text.
 - **Messages' check marks by local `Post.id`, Basecamp's by time.** The mirror lands rows out of time order, so a time mark would skip a room that had not landed yet.
 
 - **`asSystem()` reads `Session.tokenHash`**, as Haven's does: `@guarded` hides it from everyone else.

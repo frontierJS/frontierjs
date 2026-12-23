@@ -137,7 +137,7 @@ export function requireWorkspace(): Hook {
 // The resolution itself is the framework's now: `createApp({ principal })` in
 // app.ts, through `membershipClaim()`, which reads the WorkspaceMember row
 // once per request and puts `workspaceId` and `memberRole` on a fresh principal
-// before the Data boundary scopes the client from it (`FJS-D113`). What used to
+// before the Data boundary scopes the client from it (`FJS-D361`). What used to
 // be `applyStanding` + `withWorkspaceStanding` here — the read, the fresh
 // object, the `$setAuth`, and the ordering against junction's own scoping hook
 // — is all of it gone.

@@ -1975,6 +1975,37 @@ check('attaching a channel is reflected on the rule',
   await waitFor(`document.getElementById('alert-list')?.textContent ?? ''`, t => t.includes('Ops webhook')),
   t => t.includes('Ops webhook'))
 
+// ── 13c-ii-b. The same channel, picked for an app's crashes (FJS-D2273) ──
+// The switch and the picker each write, and a reload reads both back: a card
+// that only moved its own state would pass every check before the reload.
+await goto(appDetailPath)
+await pickerReady('#crash-channel')
+check('an app starts with crash alerts on and no channel picked',
+  await evaluate(`[document.getElementById('crash-alerts-switch')?.checked, !!document.getElementById('crash-channels-empty')].join()`),
+  'true,true')
+await waitFor(`document.getElementById('crash-channel')?.textContent ?? ''`, t => t.includes('Ops webhook'))
+await evaluate(`
+  (() => {
+    const sel = document.getElementById('crash-channel')
+    sel.value = [...sel.options].find(o => o.textContent.includes('Ops webhook')).value
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+await sleep(400)
+await evaluate(`document.getElementById('crash-channel-attach').click()`)
+check('attaching a channel lists it on the crash card',
+  await waitFor(`document.getElementById('crash-channels')?.textContent ?? ''`, t => t.includes('Ops webhook')),
+  t => t.includes('Ops webhook'))
+await evaluate(`document.getElementById('crash-alerts-switch').click()`)
+check('switching crash alerts off says so',
+  await waitFor(`!!document.getElementById('crash-alerts-off')`, Boolean), true)
+await goto(appDetailPath)
+check('…and a reload still has the channel and the switch off',
+  await waitFor(`[document.getElementById('crash-channels')?.textContent.includes('Ops webhook'), document.getElementById('crash-alerts-switch')?.checked].join()`, t => t === 'true,false'),
+  'true,false')
+await evaluate(`document.querySelector('#crash-channels button').click()`)
+check('removing it empties the list',
+  await waitFor(`!!document.getElementById('crash-channels-empty')`, Boolean), true)
+
 // The refusal is the server's: a channel with a rule attached cannot be
 // deleted. The mock made that call in the browser over an array it happened
 // to have loaded.

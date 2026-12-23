@@ -20,6 +20,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serveSite } from '@frontierjs/sierra/site/serve'
+import { headerUnder } from '@frontierjs/sierra/postbuild'
+import { MEDIA_IMAGE_POLICY } from '../config/dist-root.js'
 import { siteEditor, NO_JUNCTION } from '../config/editor.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -90,6 +92,7 @@ try {
     `export default { preset: 'demo-preset', document: { head: '<meta name="site-own" content="1">' }, autoImport: { components: [${JSON.stringify(join(ROOT, 'src/site'))}] } }\n`)
   // A client's campaign links, as maid.tech's are written: no status, both slash forms.
   write(join(SITE, 'content/settings/_redirects'), '/cbf-live/ /?utm_source=cbf\n/cbf-live /?utm_source=cbf\n')
+  write(join(SITE, 'content/settings/_headers'), '/*\n  X-Site-Own: 1\n')
   write(join(SITE, 'content/routes/old-reviews.md'), ['---', 'redirect: /reviews/', '---', ''].join('\n'))
   write(join(SITE, 'content/routes/index.md'), ['---', 'render: static', 'layout: Steps', '---', '', 'Welcome to {company_name}.', ''].join('\n'))
   write(join(SITE, 'content/routes/reviews.md'),
@@ -140,6 +143,13 @@ try {
     const rules = read('_redirects') ?? ''
     check("dist/_redirects holds the route's rule and the site's campaign links",
       /\/old-reviews\/\s+\/reviews\/\s+301/.test(rules) && rules.includes('/cbf-live/ /?utm_source=cbf'), rules)
+    // An owner's SVG opened at its own address runs no script (FJS-D2595), and
+    // the site's own _headers still reaches the host beside the rule.
+    const headers = read('_headers') ?? ''
+    check('dist/_headers sandboxes /media/images/ and keeps the site\'s own rules',
+      headerUnder(headers, '/media/images/logo.svg', 'Content-Security-Policy') === MEDIA_IMAGE_POLICY
+        && headerUnder(headers, '/media/files/menu.pdf', 'Content-Security-Policy') === null
+        && headerUnder(headers, '/', 'X-Site-Own') === '1', headers)
     const origin = await serveSite({ dir: join(SITE, 'dist'), port: 0, host: '127.0.0.1' })
     try {
       const go = (path) => fetch(origin.url.replace(/\/$/, '') + path, { redirect: 'manual' })

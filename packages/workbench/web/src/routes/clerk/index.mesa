@@ -11,15 +11,18 @@ title: Clerk
   // and nothing else anywhere; a relative link opens in this view instead of
   // navigating the browser. Reading writes nothing; the writers are Ingest, which
   // saves a page, and Keep this, which files a chat answer, and both show what the
-  // run changed before Accept commits it. The chat's answers are read-only runs
-  // and cite files by path from the repo root, where a file's own links are
+  // run changed before Accept commits it. The chat's runs cannot edit the repo
+  // (they can write to Basecamp when asked), and cite files by path from the repo root, where a file's own links are
   // relative to that file.
   import { clerk } from '../../resources/Clerk.mesa'
   import Markdown  from '@frontierjs/ui/components/display/Markdown.mesa'
   import Transcript from '@frontierjs/ui/components/display/Transcript.mesa'
   import Composer   from '@frontierjs/ui/components/display/Composer.mesa'
   import Message    from '@frontierjs/ui/components/display/Message.mesa'
+  import ConfirmationPopover from '@frontierjs/ui/components/overlay/ConfirmationPopover.mesa'
   import ActionItems from '../../components/clerk/ActionItems.mesa'
+  import PastChats   from '../../components/clerk/PastChats.mesa'
+  import { FORGET }  from '../../components/clerk/forget.js'
 
   let info     = null   // { dir, exists, today, days, index }
   let current  = null   // { path, kind, title, body } or { path, kind: 'journal', empty: true }
@@ -33,11 +36,13 @@ title: Clerk
   let run      = null   // ingestStatus while an ingest is open: { state, url, title, source, elapsedMs, error, reply }
   let review   = null   // { files: [{ path, status, diff, content, truncated, stray }], stray }
   let acting   = false
-  let chat     = null   // the open thread: { running, turns: [{ id, question, state, answer, error, steps, elapsedMs }] }
+  let chat     = null   // the open thread: { id, running, turns: [{ id, question, state, answer, error, steps, elapsedMs }] }
+  let chats    = null   // every chat: [{ id, title, questions, at, open }], read when the pane shows them
+  let forgetting = false
   let question = ''
   let log      = null   // the Transcript, told to follow again when a question is sent
   let acts     = null   // the action items: { items, checks, status, me }, drawn when the pane shows them
-  let view     = null   // what the pane beside the chat shows: 'file' | 'hits' | 'actions' | 'run'; null is no pane
+  let view     = null   // what the pane beside the chat shows: 'file' | 'hits' | 'actions' | 'chats' | 'run'; null is no pane
   let sideOpen = false  // on a phone the side list covers the chat while this is on
   let undo     = null   // { id, was } while the notice offers to put an item back
 
@@ -200,6 +205,33 @@ title: Clerk
 
   async function newChat() {
     try { chat = await ask('newChat'); error = null } catch (err) { error = err.message }
+    if (view === 'chats') loadChats()
+  }
+
+  async function loadChats() {
+    try { chats = (await ask('chats')).chats } catch (err) { error = err.message }
+  }
+
+  function showChats() { show('chats'); loadChats() }
+
+  async function openChat(c) {
+    notice = null
+    try {
+      chat = await ask('openChat', { id: c.id })
+      error = null
+      show(null)
+      log?.scrollToEnd()
+    } catch (err) { error = err.message }
+  }
+
+  async function forgetChat(id) {
+    notice = null; forgetting = true
+    try {
+      chats = (await ask('forgetChat', { id })).chats
+      error = null
+      notice = 'Forgotten: the chat is deleted.'
+    } catch (err) { error = err.message } finally { forgetting = false }
+    await chatTick()
   }
 
   async function keep(turn) {
@@ -303,6 +335,7 @@ title: Clerk
           <li><button type="button" class="navlink" aria-current={openPath === `journal/${info.today}.md` ? 'page' : 'false'} onclick={showToday} data-testid="today">Today<span class="text-sm text-muted">{info.today}</span></button></li>
           <li><button type="button" class="navlink" aria-current={openPath === 'index.md' ? 'page' : 'false'} onclick={() => open('index.md')} data-testid="index">Index</button></li>
           <li><button type="button" class="navlink" aria-current={view === 'actions' ? 'page' : 'false'} onclick={showActions} data-testid="actions-link">Action items<span class="text-sm text-muted" data-testid="actions-count">{acts?.items.length ?? 0}</span></button></li>
+          <li><button type="button" class="navlink" aria-current={view === 'chats' ? 'page' : 'false'} onclick={showChats} data-testid="chats-link">Past chats</button></li>
           {#if run}
             <li><button type="button" class="navlink" aria-current={view === 'run' ? 'page' : 'false'} onclick={() => show('run')} data-testid="run-link">{runName(run)}<span class="text-sm text-muted run-name">{run.title || run.url}</span></button></li>
           {/if}
@@ -345,6 +378,9 @@ title: Clerk
             {#if chat?.turns.length}
               <div class="cluster chat-head">
                 <button type="button" class="btn sm ghost" onclick={newChat} data-testid="new-chat">New chat</button>
+                <ConfirmationPopover {...FORGET} onconfirm={() => forgetChat(chat.id)}>
+                  {#snippet trigger()}<button type="button" class="btn sm ghost danger" disabled={forgetting} data-testid="forget-open">Forget</button>{/snippet}
+                </ConfirmationPopover>
               </div>
             {:else if chat}
               <div class="chat-empty">
@@ -389,6 +425,8 @@ title: Clerk
           <div class="pane-body stack">
             {#if view === 'actions'}
               <ActionItems data={acts} busy={acting} {ask} onsettle={settleAction} onjournal={journalAction} />
+            {:else if view === 'chats'}
+              <PastChats {chats} busy={forgetting} running={!!chat?.running} onopen={openChat} onforget={(c) => forgetChat(c.id)} />
             {:else if view === 'run' && run}
               <section class="ingest stack" data-testid="ingest-panel" data-state={run.state}>
                 {#if running(run)}

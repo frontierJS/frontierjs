@@ -192,10 +192,8 @@ function _identityChanged() {
   // signed in. A call here would be a second origin for *when what is held is
   // refreshed*, and it would race the clear above for the OPFS pool.
   //
-  // A deliberate sign-out closes the socket rather than reopening it as a
-  // stranger: an anonymous connection serves no purpose and would fire
-  // 'connect' after the person has left.
-  if (!token) _client?.disconnect()
+  // Nor does a sign-out disconnect here: the reopened socket carries no token,
+  // and without it a public page's live rows stop with nothing said.
 }
 
 // ─── Debug wrapper ────────────────────────────────────────────────────────────

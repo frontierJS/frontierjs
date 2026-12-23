@@ -118,6 +118,16 @@ const rows = await db.user.findMany({ where: { status: { notIn: ['admin'] } } })
 if (rows.map(r => r.name).join() !== 'b,c') throw new Error(rows.map(r => r.name).join())
 ```
 
+`NOT` follows the same rule under every operator: a row matches exactly one of a filter and its `NOT` (`FJS-D2588`). Prisma's `NOT` drops the `NULL` rows, so a `deleteMany` or `updateMany` brought over from it reaches more rows here.
+
+```js
+await db.user.create({ data: { name: 'a', status: 'admin' } })
+await db.user.create({ data: { name: 'b', status: null } })
+
+const rows = await db.user.findMany({ where: { NOT: { status: { startsWith: 'adm' } } } })
+if (rows.map(r => r.name).join() !== 'b') throw new Error(rows.map(r => r.name).join())
+```
+
 If you need to exclude NULLs too:
 
 ```js

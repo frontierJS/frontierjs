@@ -1,6 +1,5 @@
 // shared/notices.ts -- what the API's bell and phone ping and the page's desktop
-// notification judge a chat post by alike: quiet hours, and how much of a post a
-// notice may show. Pure, imported by both sides as #shared/notices.ts, so a
+// notification judge a chat post by alike: quiet hours, and a post cut to one line. Pure, imported by both sides as #shared/notices.ts, so a
 // desktop notification cannot ring through a window the phone keeps quiet.
 
 export interface QuietWindow {
@@ -54,7 +53,8 @@ export function excerpt (message: string, max = 140): string {
 /**
  * What of the post a notification row may hold. The row lives in the main
  * database and on the phone's lock screen, so a private room's or a DM's text
- * stays out; the title still says who and where.
+ * stays out; the title still says who and where. A desktop notification is
+ * neither stored nor pushed, so DesktopNotices.mesa shows `excerpt` itself.
  */
 export function noticeExcerpt (roomType: string, message: string): string {
   return roomType === 'open' ? excerpt(message) : ''

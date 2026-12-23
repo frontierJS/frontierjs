@@ -78,7 +78,7 @@ function homeOf(relations, modelName, node) {
 const relPath = (n) => n.via ? `${n.via.join('.')}.${n.rel}` : n.rel
 
 // `rel.every(c)` and `rel.none(c)` are a `some` node carrying the word
-// (`FJS-D2291`), compiled as the `where`'s own: none is NOT EXISTS, every is
+// (`FJS-D566`), compiled as the `where`'s own: none is NOT EXISTS, every is
 // NOT EXISTS of a child where the condition is not TRUE, so a child whose
 // condition is NULL fails `every`. Over no children both are true.
 const quantifierOf = (n) => n.quantifier ?? 'some'
@@ -432,7 +432,7 @@ function checkExpr(model, expr, relationMap, what = '@@allow/@@deny', claims = n
         `${model.name}: '${n.name}' is ${none}, so there is no column to compare — ` +
         `in ${what} '${policyExprToString(expr)}'`)
     }
-    // A column of the row a `rel.some(…)` is declared on (`FJS-D2239`), which the
+    // A column of the row a `rel.some(…)` is declared on (`FJS-D1027`), which the
     // EXISTS reads off the outer table. Refused on the same grounds a path's
     // column is: no column, or one holding an encoding the child's value is not.
     if (n.type === 'this') {
@@ -453,7 +453,7 @@ function checkExpr(model, expr, relationMap, what = '@@allow/@@deny', claims = n
               `rather than the value — a comparison against it would match nothing`)
       return
     }
-    // Up to two hops across relations (`FJS-D221`, `FJS-D1027`). Everything
+    // Up to two hops across relations (`FJS-D1027`). Everything
     // refused here is a case whose alternative is a SILENT wrong answer rather
     // than an error: a bad predicate does not throw, it filters, and a filter
     // that admits too much looks exactly like one doing its job.
@@ -469,11 +469,11 @@ function checkExpr(model, expr, relationMap, what = '@@allow/@@deny', claims = n
       if (!rel) notRelation(n.rel, home, say)
       // The same refusal `check()` makes, in the same words, so the two ways of
       // crossing a relation cannot come to accept different sets. A to-many
-      // would be *does ANY child match*, which is a different question and one
-      // `FJS-D221` deliberately leaves unruled rather than pre-paying for.
+      // would be *does ANY child match*, which is a different question with its
+      // own spelling, `.some(…)` (`FJS-D566`).
       if (rel.kind !== 'belongsTo')
         say(`'${n.rel}' is ${rel.kind}, and a policy path crosses a to-one (belongsTo) relation. ` +
-            `'any child matches' is not expressible yet`)
+            `Whether any child matches is written '${n.rel}.some(…)'`)
 
       const target = schema?.models?.find(m => m.name === rel.targetModel)
       // No schema is a caller validating outside a client; the relation check
@@ -798,7 +798,7 @@ export function compileDerived(model, fieldName, node, fromOf = () => null) {
 // `clockedDb` stamps, so `now()` reads the client's clock as a read does.
 //
 // `this.col` is a column of `owner`, the row the @from is declared on
-// (`FJS-D2239`), emitted as `%SELF%."col"` and listed in `self` so a recount
+// (`FJS-D1027`), emitted as `%SELF%."col"` and listed in `self` so a recount
 // that has no outer table in scope can look it up by the key.
 export function compileFromWhere(target, label, node, schema, owner = null) {
   const refuse = (why) => { throw new Error(`${label} ${why}`) }
@@ -1746,6 +1746,22 @@ export function buildPolicyFilter(modelName, op, ctx) {
   return sqlFragment(sql, params)
 }
 
+// A model's table as this caller may read it: the FROM source for a statement
+// that reads the rows of ANOTHER model to filter or sort its own. A column
+// compared or sorted on is a column read, so a relation filter over the bare
+// table returned a hidden row's values one comparison at a time (`FJS-4919`).
+//
+// A narrowed source rather than a term beside the join: the policy names its
+// columns bare or by table name, and both stop resolving once a second table or
+// an alias is in scope (`FJS-4920`). SQLite flattens it, so the join key still
+// searches its index.
+export function readableSource(modelName, table, ctx) {
+  const policy = ctx.hasPolicies ? buildPolicyFilter(modelName, 'read', ctx) : null
+  return policy
+    ? sqlFragment(`(SELECT * FROM ${quoteIdent(table)} WHERE ${policy.sql})`, policy.params)
+    : sqlFragment(quoteIdent(table))
+}
+
 // The SQL a row must satisfy for a guarded move to be made (`FJS-D1286`). It
 // reads the STORED row, so it is AND-ed into the move's compare-and-swap and a
 // guard that fails between the read and the write leaves the row unmoved.
@@ -2039,7 +2055,7 @@ function aggregateSql(entry, ctx, modelName) {
   return entry.subquerySqlFor(quoteIdent(modelToTableName(def, false)))
 }
 
-// One hop across a relation, as a correlated scalar subquery (`FJS-D221`).
+// A column one or two to-one hops away, as a correlated scalar subquery (`FJS-D1027`).
 //
 // Same correlation `check()` builds and for the same reason — the relation's
 // key is known at compile time, so the join is derivable and the copied column
@@ -2241,7 +2257,7 @@ function compileSql(node, params, ctx, modelName, op, visited) {
     case 'some':
       return someSql(node, params, ctx, modelName, op, visited)
 
-    // The parent row's column inside its `rel.some(…)` (`FJS-D2239`). The child
+    // The parent row's column inside its `rel.some(…)` (`FJS-D1027`). The child
     // is aliased, so the table name is the outer row even on a self-relation.
     case 'this': {
       const o = ctx._outer
@@ -2780,7 +2796,7 @@ function collationOf(left, right, ctx, modelName) {
 // `@@allow(create, schedule.hostId == auth().id)` accepts a `scheduleId` only
 // from the caller's own schedules, and a picker over every readable Schedule
 // offers a refusal for the rest. The one-hop shape is carried as
-// `x-pick-where` (`FJS-D669`): `{ scheduleId: { hostId: 'auth().id' } }`, the
+// `x-pick-where` (`FJS-D303`): `{ scheduleId: { hostId: 'auth().id' } }`, the
 // filter the related query takes with the claim filled from the session.
 //
 // Same rule as `determinedColumns`: EVERY create `@@allow` must state the pin

@@ -127,6 +127,13 @@ true on purpose:
   and are not reported.
 - **`unknown-ref`** — a record cites an id no register holds. Either the id was
   renamed, or the record it points at was never written.
+- **`dead-citation`** — code or a document cites a ruling id no register holds,
+  which is what deleting a folded ruling leaves behind. Move the citation to the
+  ruling that replaced it. Only an id at or below the highest issued counts, and
+  in a test file only a comment or a test title does, so fixture ids are not
+  read. A closed question row keeps its id live only when it holds the answer
+  itself: one linking its own id in `DECISIONS.md` is waiting on a ruling that
+  is gone, and is an `unknown-ref`. It needs git, and skips generated `*.snapshot.*` files.
 - **`dead-link`** — a linked path is in neither the file's own directory nor the
   project root. Closed records are exempt: their links describe the code as it
   was, and a file renamed by the fix is the fix working.

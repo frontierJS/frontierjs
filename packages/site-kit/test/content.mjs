@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url'
 import { readSettings, writeSettingsModule } from '../config/content.js'
 import { siteKit } from '../config/vite.js'
 import { collection } from '../src/collection.js'
-import { LOCKED_KEYS, applyEdit, applyPhoto, arrangeCollection, changeRefusal, collectionOf, formOf, lockedKeysChanged, pathRefusal, photoName, photoOf } from '../src/editable.js'
+import { LOCKED_KEYS, applyEdit, applyPhoto, arrangeCollection, changeRefusal, collectionOf, formOf, lockedKeysChanged, pathRefusal, photoName, photoOf, svgRefusal } from '../src/editable.js'
 import { changedBlocks, hunkChanges, plainSwap, rebuildOf } from '../src/editor/live.js'
 import { pageAddress, pagesOf } from '../src/editor/palette.js'
 import { pageOf, routeFile } from '../src/editor/pick.js'
@@ -147,8 +147,9 @@ try {
     const keys = Object.fromEntries(formOf(src).keys.map((k) => [k.key, k.photo]))
     check('a front-matter path to a raster photo is a photo, with its file under content/media/',
       keys.hero_image?.file === 'content/media/images/owner.jpg' && keys.hero_image.src === '/media/images/owner.jpg' && keys.hero_image.alt === '')
-    check('an SVG, a locked key, another site\'s photo and words are not photos',
-      !keys.logo && !keys.background && !keys.away && !keys.title)
+    check('an SVG is a photo too (FJS-D2595)', keys.logo?.file === 'content/media/images/logo.svg', JSON.stringify(keys.logo))
+    check('a locked key, another site\'s photo and words are not photos',
+      !keys.background && !keys.away && !keys.title)
     check('?text= is the photo\'s words (FJS-D1406)', photoOf('/media/a%20b.png?text=The+porch').alt === 'The porch' && photoOf('/media/a%20b.png').file === 'content/media/a b.png'
       && photoOf('/hero.webp').file === 'content/public/hero.webp')
 
@@ -160,8 +161,37 @@ try {
     const worded = applyPhoto(src, { key: 'hero_image', alt: 'The porch' })
     check('words alone keep the photo and its height', worded.text?.split('\n')[2] === 'hero_image: /media/images/owner.jpg?width=800&height=600&text=The+porch # the porch', worded.text?.split('\n')[2] ?? worded.refused)
     check('a photo without words is refused', /what it shows/.test(applyPhoto(src, { key: 'hero_image', alt: ' ', src: '/media/images/porch.jpg' }).refused ?? ''))
-    check('a key that is not a photo is refused', /not one of the site's photos/.test(applyPhoto(src, { key: 'logo', alt: 'Logo' }).refused ?? ''))
-    check('a new address that is not a photo is refused', /not one of the site's photos/.test(applyPhoto(src, { key: 'hero_image', alt: 'x', src: '/media/x.svg' }).refused ?? ''))
+    check('a key that is not a photo is refused', /not one of the site's photos/.test(applyPhoto(src, { key: 'title', alt: 'Logo' }).refused ?? ''))
+    check('a new address that is not a photo is refused', /not one of the site's photos/.test(applyPhoto(src, { key: 'hero_image', alt: 'x', src: '/media/x.pdf' }).refused ?? ''))
+
+    // ─── an owner's SVG (FJS-D2595): taken as it came, or refused by name ───
+    const SVG = 'xmlns="http://www.w3.org/2000/svg"'
+    const drawings = {
+      'a Figma export': `<svg width="24" height="24" fill="none" ${SVG}><g clip-path="url(#c)"><path d="M1 1h2" fill="black"/></g><defs><clipPath id="c"><rect width="24" height="24"/></clipPath></defs></svg>`,
+      'an Inkscape file, editor data and all': `<?xml version="1.0"?>\n<!-- Inkscape -->\n<svg ${SVG} xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:xlink="http://www.w3.org/1999/xlink" inkscape:version="1.1"><sodipodi:namedview inkscape:zoom="1"/><metadata><rdf:RDF/></metadata><style><![CDATA[.a{fill:url(#g)}]]></style><use xlink:href="#a"/><text>Tom &amp; Jerry&#x2019;s</text></svg>`,
+      'a picture carried inside it': `<svg ${SVG}><image href="data:image/png;base64,iVBORw0KGgo="/></svg>`,
+    }
+    for (const [what, text] of Object.entries(drawings)) check(`${what} is taken`, svgRefusal(text) === null, svgRefusal(text))
+    const hostile = {
+      script: [`<svg ${SVG}><script>alert(1)</script></svg>`, /<script>/],
+      'an on* attribute, any case': [`<svg ${SVG}><rect ONclick="x"/></svg>`, /runs script/],
+      'script under an SVG prefix': [`<svg ${SVG} xmlns:s="http://www.w3.org/2000/svg"><s:script/></svg>`, /<s:script>/],
+      'HTML inside foreignObject': [`<svg ${SVG}><foreignObject/></svg>`, /foreignObject/],
+      'HTML under an editor namespace': [`<svg ${SVG} xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:RDF><h:script xmlns:h="http://www.w3.org/1999/xhtml"/></rdf:RDF></svg>`, /xhtml/],
+      'a javascript: link spelled with an entity': [`<svg ${SVG}><use href="&#106;avascript:x"/></svg>`, /links <use> to javascript:/],
+      'a link to another file': [`<svg ${SVG}><use href="https://x.co/a.svg#a"/></svg>`, /links <use>/],
+      'an animation that writes a link': [`<svg ${SVG}><set attributeName="href" to="javascript:x"/></svg>`, /<set>/],
+      'a DOCTYPE': [`<!DOCTYPE svg [<!ENTITY x "y">]><svg ${SVG}/>`, /DOCTYPE/],
+      'a stylesheet instruction': [`<?xml-stylesheet href="x.xsl"?><svg ${SVG}/>`, /processing instruction/],
+      'xml:base': [`<svg ${SVG} xml:base="https://x.co/"/>`, /xml:base/],
+      'a style url elsewhere': [`<svg ${SVG}><rect style="fill:url(https://x.co/a)"/></svg>`, /url\(https/],
+      'a CSS escape': [`<svg ${SVG}><style>.a{fill:\\75rl(x)}</style></svg>`, /backslash/],
+      'no SVG namespace': ['<svg><rect/></svg>', /not an SVG drawing/],
+      'a file cut off': [`<svg ${SVG}><g>`, /never closes/],
+    }
+    for (const [what, [text, why]] of Object.entries(hostile)) check(`${what} is refused by name`, why.test(svgRefusal(text) ?? ''), svgRefusal(text))
+    check('an SVG is taken as it came only when nothing in it can run (FJS-D2595)',
+      Object.values(drawings).every((t) => svgRefusal(t) === null) && Object.values(hostile).every(([t]) => svgRefusal(t) !== null))
 
     const taken = new Set(['my-porch.jpg', 'my-porch-2.jpg'])
     check('a new photo is named for the upload, past a name already taken',
@@ -232,12 +262,12 @@ try {
   // ─── what an owner may change (FJS-D1226) ─────────────────────────────────
   {
     for (const path of ['content/routes/index.md', 'content/collections/reviews/1-annie.md', 'content/settings/site.md',
-      'content/menus/main.md', 'content/media/spa/room.JPG', 'content/public/hero.webp',
+      'content/menus/main.md', 'content/media/spa/room.JPG', 'content/public/hero.webp', 'content/public/logo.svg',
       'content/settings/robots.txt', 'content/settings/llms.txt', 'content/public/google-verify.txt']) {
       check(`${path} is the owner's`, pathRefusal(path) === null, pathRefusal(path))
     }
     for (const path of ['content/settings/site.js', 'content/layouts/Page.mesa', 'content/settings/site.css',
-      'content/settings/_redirects', 'content/settings/_headers', 'content/public/booking-redirect.js', 'content/routes/notes.txt', 'content/public/logo.svg', 'content/fonts/a.woff2', 'package.json', 'content']) {
+      'content/settings/_redirects', 'content/settings/_headers', 'content/public/booking-redirect.js', 'content/routes/notes.txt', 'content/fonts/a.woff2', 'package.json', 'content']) {
       check(`${path} is the developer's`, /developer's/.test(pathRefusal(path) ?? ''), pathRefusal(path))
     }
     for (const path of ['', '/content/routes/index.md', 'content/../package.json', 'content//a.md', './content/a.md']) {

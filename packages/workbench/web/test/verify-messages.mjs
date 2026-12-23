@@ -1458,6 +1458,13 @@ try {
   const rang = await until(`window.__notes.find(n => n.body.includes('ring @alice ${tag}')) ?? null`, v => !!v, 'a mention never raised a desktop notification', 20_000)
   check('a mention raises one, titled like the bell row', /in #/.test(rang?.title ?? '') && /^chat:/.test(rang?.tag ?? ''), rang)
   check('and a plain post does not, at this level', !(await notes()).some(n => n.body.includes('ring plain')), await notes())
+  const ringRoom = (await sinkCall('/channels/direct', tokens.bob, { method: 'POST', body: [ids.bob, ids.alice] })).json
+  // A post that beats the room's membership into the mirror raises no notice at all.
+  for (const end = Date.now() + 20_000; Date.now() < end && !(await apiRows('/channelMembers')).some(m => m.channelExternalId === ringRoom.id && m.profileExternalId === ids.alice);) await sleep(250)
+  await sinkPost(tokens.bob, ringRoom.id, `ring direct ${tag}`)
+  const direct = await until(`window.__notes.find(n => n.body.includes('ring direct ${tag}')) ?? null`, v => !!v, 'a DM never raised a desktop notification holding its text', 20_000)
+  check('a DM raises one with the message, not "Sent you a message"', direct?.body === `ring direct ${tag}` && /^chat:/.test(direct?.tag ?? ''), direct)
+  await sinkCall('/channels/members/me/view', tokens.alice, { method: 'POST', body: { channel_id: ringRoom.id } })
   await pick('all')
   check('the level is kept in this browser', await evaluate(`localStorage.getItem('workbench.desktopNotices')`) === 'all')
   await sinkPost(tokens.bob, ids.open, `ring every ${tag}`)

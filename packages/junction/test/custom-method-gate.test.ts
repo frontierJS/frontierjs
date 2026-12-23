@@ -228,7 +228,7 @@ describe('a method may declare a level above the floor', () => {
     // The declaration used to be read only once a model had answered with a
     // gate, so `gate: 5` here parsed, reached the surface, and a stranger ran
     // the body (`FJS-1087`). The undeclared `ping` beside it has no floor to
-    // derive, so in a schema that grades access it is SYSTEM-only (`FJS-D1206`):
+    // derive, so in a schema that grades access it is SYSTEM-only (`FJS-D1212`):
     // every wire caller is refused, and the app calling itself still runs it.
     const s = await shop()
 
@@ -514,7 +514,7 @@ describe('the surface reports the grade the gate enforces', () => {
     expect((await s.call('nobody', 'variants', 'availability')).status).toBe(200)
 
     // No model: a declaration is graded, and the undeclared method beside it is
-    // SYSTEM-only, since the schema grades access (`FJS-D1206`).
+    // SYSTEM-only, since the schema grades access (`FJS-D1212`).
     expect(grades.reports.payroll).toEqual({ source: 'declared', level: 5, graded: true })
     expect((await s.call('shopper', 'reports', 'payroll')).status).toBe(403)
     expect(grades.reports.ping).toEqual({ source: 'system', level: 8, graded: true })
@@ -544,7 +544,7 @@ describe('customMethodGrade', () => {
     expect(customMethodGrade('graph', {},           null)).toEqual({ source: 'unchecked', level: null, graded: false })
   })
 
-  test('over no model in a schema that grades access, an undeclared method is SYSTEM-only (FJS-D1206)', async () => {
+  test('over no model in a schema that grades access, an undeclared method is SYSTEM-only (FJS-D1212)', async () => {
     const { customMethodGrade } = await import('../src/core/litestone.ts')
     expect(customMethodGrade('graph', { graph: 0 }, 'system')).toEqual({ source: 'declared', level: 0, graded: true })
     expect(customMethodGrade('graph', {},           'system')).toEqual({ source: 'system',   level: 8, graded: true })

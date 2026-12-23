@@ -18,7 +18,7 @@ import { createService, $ } from '@frontierjs/junction'
 //
 // Over no model, so `settings` says who may call it: `gate: 0`, because a
 // storefront's name is printed on the page every visitor loads. Undeclared, it
-// would be SYSTEM-only (`FJS-D1206`).
+// would be SYSTEM-only (`FJS-D1212`).
 
 declare module '@frontierjs/junction' {
   interface AppConfig {

@@ -107,7 +107,7 @@ this list does not name. The owners that matter on most turns:
 The dozen that bite most; the full catalog is `docs/hazards.md`, read it before
 touching a gate, tenancy, a deploy, a channel or a notification.
 
-- **A level is per WORKSPACE, and it rides on the principal** — `sessionGateLevel()` is not used here; `membershipClaim` in `app.ts` reads the `WorkspaceMember` row once per request (`FJS-D113`).
+- **A level is per WORKSPACE, and it rides on the principal** — `sessionGateLevel()` is not used here; `membershipClaim` in `app.ts` reads the `WorkspaceMember` row once per request (`FJS-D361`).
 - **`Server`, `Environment` and `Variable` are graded on TWO axes** — the gate and the workspace, and a hook grades neither.
 - **`narrowPatch(data)` takes no list: which columns a patch drops is the schema's** (`FJS-D1243`); thirteen models declare `@version`, and a service-side write must carry it.
 - **`db/migrations/` is append-only from 2026-10-30** (`FJS-D1605`): `bun run db:push` on dev, `bun run db:migrate <label>` to land a change. An edit to a committed file makes a database that applied it refuse to boot, and `db/migrations.snapshot.md` (`litestone migrate lock`) fails CI on it.

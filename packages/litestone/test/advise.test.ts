@@ -1300,7 +1300,7 @@ describe('anonymous-create-auth-default', () => {
 })
 
 describe('create-reaches-unpickable-relation', () => {
-  // FJS-1672, FJS-D669
+  // FJS-1672, FJS-D303
   const SCHEMA = (allow: string, read = '') => `
     model User { id String @id  @@auth }
     model Schedule { id String @id  hostId String  host User @relation(fields: [hostId], references: [id]) ${read} }
@@ -1330,7 +1330,7 @@ describe('create-reaches-unpickable-relation', () => {
 })
 
 describe('create-allow-blind-to-a-read-ruled-parent', () => {
-  // FJS-4359, FJS-D2229: a foreign key is a read (FJS-D576), so the create rule a
+  // FJS-4359: a foreign key is a read (FJS-D576), so the create rule a
   // runner passes is refused by the Repository it cannot read.
   const SCHEMA = (allow: string, { read = '@@gate(1.1.1.1)  @@allow(read, ownerId == auth().id)', stamp = '' } = {}) => `
     model User { id Int @id  runnerId Int?  repositoryId Int?  @@auth }
@@ -1612,7 +1612,7 @@ describe('locked-under-cascade', () => {
   test('names the locked model and every deletable parent the cascade reaches it from', () => {
     const f = findings(anvil('0.4.9.9'), 'locked-under-cascade')
     expect(f.length).toBe(1)
-    expect(f[0].severity).toBe('info')
+    expect(f[0].severity).toBe('warn')
     expect(f[0].model).toBe('WorkflowLogChunk')
     for (const parent of ['Repository', 'WorkflowRun', 'WorkflowJob'])
       expect(f[0].message).toContain(parent)
@@ -1638,5 +1638,38 @@ describe('locked-under-cascade', () => {
         @@gate(0.4.9.9)
       }`, 'locked-under-cascade')
     expect(f).toEqual([])
+  })
+
+  // A soft remove is refused on the same lock, through the parent's
+  // @@softDelete(cascade) and not through onDelete.
+  const soft = (rel: string, parent = '@@softDelete(cascade)') => `
+    model Binder {
+      id        Int @id
+      records   Record[] ${rel}
+      deletedAt DateTime?
+      ${parent}
+    }
+    model Record {
+      id        Int @id
+      binderId  Int
+      binder    Binder @relation(fields: [binderId], references: [id], onDelete: Restrict)
+      deletedAt DateTime?
+      @@softDelete
+      @@gate(0.4.4.9)
+    }`
+
+  test('names a soft remove that would stamp or hard-delete the locked child', () => {
+    for (const rel of ['', '@hardDelete']) {
+      const f = findings(soft(rel), 'locked-under-cascade')
+      expect(f.length).toBe(1)
+      expect(f[0].message).toContain('a soft remove of Binder')
+      expect(f[0].message).toContain('@keep')
+      expect(f[0].message).not.toContain('a delete of Binder')
+    }
+  })
+
+  test('silent on a soft parent that keeps the child or does not cascade', () => {
+    expect(findings(soft('@keep'), 'locked-under-cascade')).toEqual([])
+    expect(findings(soft('@keep', '@@softDelete'), 'locked-under-cascade')).toEqual([])
   })
 })

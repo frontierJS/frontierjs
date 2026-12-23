@@ -87,6 +87,16 @@ describe('searching', () => {
     expect(hit).toMatchObject({ id: 'ELA-002', status: 'open', severity: 'S2', area: 'api', file: '.project/ISSUES.md', line: 8 })
   })
 
+  test('a whole id is not a prefix, and the row it names comes before one citing it in its title', () => {
+    const root = project()
+    writeFileSync(join(root, '.project', 'DECISIONS.md'), ['# Decisions', '', '## Texting', '',
+      '### <a id="ela-d370"></a>2026-09-04 · `ELA-D370` — a longer id', '', 'Body.', '',
+      '### <a id="ela-d38"></a>2026-09-03 · `ELA-D38` — narrows `ELA-D37`', '', 'Body.', '',
+      '### <a id="ela-d37"></a>2026-09-02 · `ELA-D37` — the one asked for', '', 'Body.', '',
+    ].join('\n'))
+    expect(findRows({ root, terms: 'ela-d37' }).hits.map(h => h.id)).toEqual(['ELA-D37', 'ELA-D38'])
+  })
+
   test('a hit carries the title, never the body', () => {
     const [hit] = findRows({ root: project(), terms: 'handleKeywords' }).hits
     expect(hit.title).toBe('STOP throws on a texted reply')

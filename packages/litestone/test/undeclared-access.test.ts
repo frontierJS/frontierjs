@@ -1,5 +1,5 @@
 // A model declaring no @@gate and no row policy refuses every operation below
-// the system principal (`FJS-D1206`, `FJS-3193`). Open, it took anonymous
+// the system principal (`FJS-D1212`, `FJS-3193`). Open, it took anonymous
 // creates, updates and deletes, and `access.snapshot.md` listing it
 // Unrestricted was the only place that said so.
 import { describe, it, expect } from 'bun:test'

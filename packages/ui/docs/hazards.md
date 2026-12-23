@@ -52,8 +52,9 @@ Every hazard, the full catalog; `CLAUDE.md` § What bites here is the dozen that
   rows** (`FJS-D672`, `comparatorFor` from `@frontierjs/toolbelt/query`); a Table
   over ONE PAGE of a server list states `onsort={list.sort}` or it sorts the
   page and not the list. **It holds no schema, so a column the model declares
-  `@collate(nocase)` sorts BINARY there unless the page passes
-  `collations={resource.collations}`** (`FJS-3402`).
+  `@collate(nocase)` sorts BINARY there, and a `@big` one sorts as text (10
+  before 9), unless the page passes `collations={resource.collations}`**
+  (`FJS-3402`, `FJS-4925`).
 - **A `Table` column that holds row actions declares `hideLabel: true`.** Not an
   empty `label` — a `<th>` with no text announces nothing for a column that has
   a control in every row, and the app's own a11y pass only checks `scope`, so

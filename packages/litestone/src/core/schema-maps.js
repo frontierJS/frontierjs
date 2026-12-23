@@ -1588,6 +1588,38 @@ export function getCascadeTargets(modelName, shapes, modelToTable) {
   return targets
 }
 
+// Every model a DELETE of `from` takes rows of through `onDelete: Cascade`, as
+// model → the path to it. The runtime refusal and the schema advisor both read
+// this and `softCascadeReach`, so what is warned about is what is refused
+// (`FJS-D1281`).
+export function cascadeReach(from, shapes) {
+  const reach = new Map()
+  const queue = [[from, [from]]]
+  while (queue.length) {
+    const [parent, path] = queue.shift()
+    for (const rel of Object.values(shapes[parent].relations)) {
+      const child = rel.targetModel
+      if (rel.kind !== 'hasMany' || rel.onDelete !== 'Cascade' || child === from || reach.has(child)) continue
+      reach.set(child, [...path, child])
+      queue.push([child, reach.get(child)])
+    }
+  }
+  return reach
+}
+
+// The same for a soft remove of `from`: the children it stamps, the
+// @hardDelete ones it deletes, and what a deleted one cascades into.
+export function softCascadeReach(from, shapes) {
+  const reach = new Map()
+  const add = (model, path) => { if (model !== from && !reach.has(model)) reach.set(model, path) }
+  for (const { parentModel, childModel, hardDelete } of getCascadeTargets(from, shapes, m => m)) {
+    const path = [...(reach.get(parentModel) ?? [from]), childModel]
+    add(childModel, path)
+    if (hardDelete) for (const [model, below] of cascadeReach(childModel, shapes)) add(model, [...path, ...below.slice(1)])
+  }
+  return reach
+}
+
 // ─── Relation keys, as pairs ──────────────────────────────────────────────────
 //
 // A relation's key is a LIST of index-aligned pairs: `foreignKeys[i]` on the

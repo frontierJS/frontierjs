@@ -33,7 +33,7 @@ caller (cli, Workbench, Basecamp, Haven's study, the loop scripts) and Lathe imp
   `loginSend` holds it inside conduit's resolver.
 - **`readToolCalls` keeps inputs; nothing a page draws may use it.** A screen reads `foldTranscript`,
   which keeps a call's name and one line.
-- **A subcommand's environment is the host's.** `runClaude` and `claudeAuthStatus` take `{ bin, env }`;
+- **A subcommand's environment is the host's.** `runClaude`, `claudeModels` and `claudeAuthStatus` take `{ bin, env }`;
   Workbench passes `childEnv(env)` so its own keys never reach the child.
 - **Relative imports carry `.ts`.** Vite dev servers load `cli/core/vite-ask.js`
   under Node, which strips types but resolves no missing extension. For the same reason

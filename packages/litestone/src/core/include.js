@@ -294,7 +294,7 @@ function recountFromAggregate(readDb, rows, name, aggRef, ctx) {
   for (const r of inHand) r[name] = byRef.has(keyOf(r, refCols)) ? byRef.get(keyOf(r, refCols)) : empty
 }
 
-// A `this.col` in an @from where: (`FJS-D2239`) is `%SELF%."col"`, and a re-run
+// A `this.col` in an @from where: (`FJS-D1027`) is `%SELF%."col"`, and a re-run
 // selects from the target alone. A JOIN to the parent would make every column
 // name the two tables share ambiguous in the where: and the policy, so the
 // column is read off the parent by the key the child row carries.

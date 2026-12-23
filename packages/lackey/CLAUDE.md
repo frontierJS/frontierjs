@@ -88,6 +88,10 @@ plugin joins each signed-in connection to. Tool classes (2.1) are mcp's: Lackey 
   alone would leave the call open and no row. It is not mcp's app-wide
   `narrow`, which would narrow the app's `/mcp` route too.
   `test/tools.test.ts` 11 and `test/dev-door.test.ts` 16b.
+- **`lackey({ mask })` travels the same way**, on every answer in both doors, so
+  the stored `tool_result` is already masked. A mask applied in `tools.ts`
+  alone would miss the dev door, where `claude` is answered by the route.
+  `test/tools.test.ts` 11b and `test/dev-door.test.ts` 16c.
 - **A parked call's `tool_result` is `PENDING_RESULT` until a decision fills it,
   and no request is built while one stands.** The turn ends `waiting` at the
   park, a decision resumes only when none is left in that tool row, a new

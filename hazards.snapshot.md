@@ -10,9 +10,9 @@ are the source of the list; a `fli check` rule declares the hazard it grades wit
 **`none` is an answer.** A hazard no rule grades reads exactly like one that is
 graded, and lives only in prose — so every new session re-learns it by failing.
 
-Graded: **14 of 222**.
+Graded: **14 of 223**.
 
-## data — 4 of 82
+## data — 4 of 83
 
 ### Schema and parse
 
@@ -61,6 +61,7 @@ Graded: **14 of 222**.
 | `@guarded` is not a level | **none** |
 | A column your `getLevel` reads must not be writable by the caller being graded. | **none** |
 | A foreign key is a read: a parent the caller cannot read once the row exists answers as missing | **none** |
+| A `where` or an `orderBy` through a relation is a read of the related model: its policy narrows and its gate refuses | **none** |
 | A `9`-gated table cannot be tidied up, by anything | **none** |
 | A policy reading a `@from` aggregate counts every child row that exists, and the read shows the caller's count | **none** |
 | A `@@rate` key that is NULL is nobody's count, so a quota over `@createdBy` admits every visitor | **none** |

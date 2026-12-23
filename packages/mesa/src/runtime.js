@@ -3784,8 +3784,16 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   // Spacer elements maintain scroll height without rendering DOM
   const topSpacer = document.createElement('div')
   const botSpacer = document.createElement('div')
-  topSpacer.style.cssText = 'pointer-events:none;'
+  topSpacer.style.cssText = 'position:relative;pointer-events:none;'
   botSpacer.style.cssText = 'pointer-events:none;'
+  // Holds the list's whole height while rows are swapped. A removed row's height
+  // is gone at once and the spacer's new one waits for a style update, and
+  // WebKitGTK, scrolling off the main thread, can lay out between the two: the
+  // list is a few rows short and a scroll resting at the bottom is clamped up by
+  // them, again on every wheel event (FJS-4929).
+  const extent = document.createElement('div')
+  extent.style.cssText = 'position:absolute;top:0;left:0;width:1px;visibility:hidden;pointer-events:none;'
+  topSpacer.appendChild(extent)
   // Spacers go inside the container, framing the rendered row range
   parent.appendChild(topSpacer)
   parent.appendChild(botSpacer)
@@ -3867,6 +3875,7 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   let drawnTop = null
   function render(arr) {
     if (!arr || arr.length === 0) {
+      extent.style.height = '0px'
       topSpacer.style.height = '0px'
       botSpacer.style.height = '0px'
       renderedBlocks.forEach(b => b.dispose())
@@ -3928,6 +3937,7 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
     measure(drawn)
 
     // Update spacers
+    extent.style.height = (total * rowHeight) + 'px'
     topSpacer.style.height = (start * rowHeight) + 'px'
     botSpacer.style.height = Math.max(0, (total - end) * rowHeight) + 'px'
   }

@@ -1660,23 +1660,31 @@ export default createService({
     // row is the only memory of what the box was doing a beat ago.
     const edges = await runtimeEdgesFor(sys, id, server.runtime, data.runtime)
 
-    const updated = await sys.server.update({
-      where: { id },
-      data: {
-        status:          newStatus,
-        outpostVersion:    data.outpost_version,
-        health:          { ...data.health, checked_at: now },
-        lastHeartbeatAt: now,
-        // Only overwrite when the outpost actually reported — the old SQL used
-        // COALESCE(?, col) for exactly this.
-        ...(data.specs  ? { actualSpecs: data.specs  } : {}),
-        ...(data.docker ? { dockerState: data.docker } : {}),
-        // An Outpost too old to read Litestream leaves the last reading, whose
-        // `checked_at` then ages into unknown on the posture screen.
-        ...(data.replication ? { replication: { ...data.replication, checked_at: now } } : {}),
-        ...(data.runtime ? { runtime: { ...stampRestarts(server.runtime, data.runtime, now), checked_at: now } } : {}),
-      },
-    })
+    const reading = {
+      health:          { ...data.health, checked_at: now },
+      lastHeartbeatAt: now,
+      // Only overwrite when the outpost actually reported — the old SQL used
+      // COALESCE(?, col) for exactly this.
+      ...(data.specs  ? { actualSpecs: data.specs  } : {}),
+      ...(data.docker ? { dockerState: data.docker } : {}),
+      // An Outpost too old to read Litestream leaves the last reading, whose
+      // `checked_at` then ages into unknown on the posture screen.
+      ...(data.replication ? { replication: { ...data.replication, checked_at: now } } : {}),
+      ...(data.runtime ? { runtime: { ...stampRestarts(server.runtime, data.runtime, now), checked_at: now } } : {}),
+    }
+
+    // A check-in that only refreshes the readings is a BULK write of one row: it
+    // files the row's id in the trail and no images. A single-row update files
+    // the whole row twice, every thirty seconds per machine, and that was 1.4 GB
+    // of a 1.7 GB audit.db in six weeks (FJS-4928). One that moves the status or
+    // the Outpost's version keeps its before and after.
+    const isRoutine = newStatus === server.status
+      && (data.outpost_version === undefined || data.outpost_version === server.outpostVersion)
+    if (isRoutine) await sys.server.updateMany({ where: { id }, data: reading })
+    const updated = isRoutine
+      ? await sys.server.findUnique({ where: { id } })
+      : await sys.server.update({ where: { id }, data: { ...reading, status: newStatus, outpostVersion: data.outpost_version } })
+    if (!updated) throw new NotFound(`Server '${id}' not found`)
     for (const e of edges)
       await sys.serverEvent.create({ data: { serverId: id, kind: e.kind, message: e.message, metadata: e.metadata } })
 

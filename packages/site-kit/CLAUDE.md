@@ -109,6 +109,9 @@ what they mean in any app.
   (all four), and a preset's `public/_redirects` or `_headers`, because Sierra
   merges the first with the routes' `redirect:` rules (`FJS-D920`) and writes
   the second. Sierra's post-build is still the writer of `dist/_redirects`.
+  `dist/_headers` gets a sandboxing CSP on `/media/images/*` ahead of the
+  site's own rules, and dev sends it too, so an owner's SVG opened at its own
+  address runs nothing (`FJS-D2595`).
 - `src/site-files.js` — `sourceOf('/media/x')` is `content/media/x` and any
   other `/x` is `content/public/x`; `mediaFolder(ext)` is where an upload
   lands (an image in `content/media/images/`, a font in `content/media/fonts/`,
@@ -190,7 +193,7 @@ what they mean in any app.
 - `src/editable.js` — `pathRefusal(path)`, `lockedKeysChanged(before,
   after)` and `changeRefusal(path, beforeText, afterText)`, the two together
   over a file's texts (null for absent), exported as `@frontierjs/site-kit/editable`: what a site's owner may
-  write (`FJS-D1226`): `content/**/*.md` and raster photos under `content/`,
+  write (`FJS-D1226`): `content/**/*.md` and photos under `content/`, an SVG included (`FJS-D2595`),
   every top-level front-matter key but `LOCKED_KEYS` (`layout`, `name`, Block's
   six look keys, read off `block-look.js`). `formOf(source)` is a file as an
   owner's form, with `bodyLine` the file line its body starts on and each
@@ -208,7 +211,7 @@ what they mean in any app.
   file under `content/collections/<name>/`, answered as the files to write:
   a move writes `order:` on each item whose place is new (`FJS-D1403`), a copy
   is the file whole beside it. `photoOf(value)` is a front-matter value naming
-  one of the site's raster photos, `/x` being `content/public/x`;
+  one of the site's photos, `/x` being `content/public/x`;
   `applyPhoto(source, { key, alt, src? })` writes its new address with the
   words as `?text=` (`FJS-D1406`), and `photoName` names an upload. Basecamp's
   save, arrange and photo and the grade of a model's diff all call it.
@@ -258,7 +261,9 @@ what they mean in any app.
   the file's place in its collection, through `drafts.arrange`, held still
   while words are unsaved. A photo key is a picker and its words, not a text
   box: `photo.js` shrinks the file to 2560 px before `drafts.photo`, which
-  re-encodes it anyway (`FJS-D1408`). `Ask.mesa` is a change across the draft
+  re-encodes it anyway (`FJS-D1408`); an SVG goes as it is, and basecamp commits
+  it byte for byte only when `src/svg.js`'s `svgRefusal` finds nothing in it
+  that can run (`FJS-D2595`). `Ask.mesa` is a change across the draft
   in the owner's words (`FJS-D1242`), sent with the page it was typed on, whose
   files basecamp puts in the prompt whole (`FJS-D2126`): `drafts.ask` commits what passes the
   grade at once (`FJS-D2120`), and the panel swaps its lines onto the page

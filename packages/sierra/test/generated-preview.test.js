@@ -143,7 +143,7 @@ describe('fromFor', () => {
     expect(fromFor(quote.anyLost, { lines: [] })).toBe(false)
   })
 
-  // `FJS-D2239`: the quote's own column, read off the record holding the lines.
+  // `FJS-D1027`: the quote's own column, read off the record holding the lines.
   test('this.col in the filter reads the record, not the child', () => {
     const lines = [{ per: 'week' }, { per: 'once' }, { per: 'week' }]
     expect(fromFor(quote.onCadence, { cadence: 'once', lines })).toBe(1)

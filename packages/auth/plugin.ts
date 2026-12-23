@@ -958,7 +958,7 @@ const WELL_KNOWN_AS = '/.well-known/oauth-authorization-server'
 
 /**
  * RFC 8414's document. `issuer` is the origin alone, the one string the
- * protected-resource document names in `authorization_servers` (`FJS-D1945`);
+ * protected-resource document names in `authorization_servers` (`FJS-D1946`);
  * a client compares the two and refuses a mismatch. The endpoints are named
  * ahead of their routes. Paths are built at request time, because `apiPrefix`
  * can move after `register()` (`FJS-3072`). Only the OIDC form is withheld:

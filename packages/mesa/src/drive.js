@@ -31,7 +31,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, readdirSync, existsSync, writeFileSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 // ─── which Chrome ─────────────────────────────────────────────────────
@@ -213,6 +213,72 @@ function reapOrphanedProfiles() {
   }
 }
 
+// ─── one drive at a time ──────────────────────────────────────────────
+//
+// Several agent sessions on one laptop each start a drive, and three headless
+// browsers drawing in software keep it at its thermal limit, where every one of
+// them runs slower and times out. A machine opts in by creating
+// `~/.fli/drive.lock`; with no such file nothing queues, which is every server
+// and every CI runner.
+//
+// The turn belongs to a PROCESS, so a drive that opens two browsers does not
+// wait on itself. `flock` holds it from a child that lives as long as our end
+// of its stdin, so a SIGKILLed drive gives its turn up with no stale file to
+// judge. A process started while the turn is held inherits FRONTIER_DRIVE_TURN
+// and never waits: its parent would be waiting on it.
+
+const TURN_FILE = join(homedir(), '.fli', 'drive.lock')
+const TURN_ENV  = 'FRONTIER_DRIVE_TURN'
+
+let turn = null
+
+const heldBy = (file) => { try { return readFileSync(file, 'utf8').trim() } catch { return '' } }
+
+function takeTurn(file, maxMs) {
+  return new Promise((resolve) => {
+    const child = spawn('flock', ['-w', String(Math.ceil(maxMs / 1000)), file, 'sh', '-c', 'echo held; exec cat >/dev/null'],
+      { stdio: ['pipe', 'pipe', 'ignore'] })
+    const say = setTimeout(() => {
+      console.error(`drive: waiting for another browser drive to finish (${heldBy(file) || 'unknown'})`)
+    }, 1000)
+    const settle = (held) => { clearTimeout(say); resolve(held ? child : null) }
+    // No flock on this machine: nothing to queue with, so the drive runs.
+    child.once('error', () => settle(false))
+    child.once('exit', (code) => {
+      if (code) console.error(`drive: no turn after ${Math.round(maxMs / 1000)}s, going ahead beside the other drive`)
+      settle(false)
+    })
+    child.stdin.on('error', () => {})
+    child.stdout.once('data', () => {
+      // Written through the same inode, so the lock stays on it.
+      try { writeFileSync(file, `pid ${process.pid}: ${process.argv.slice(1).join(' ').slice(0, 200)}\n`) } catch { /* the name is a courtesy */ }
+      // The holder must not keep a finished drive's process alive.
+      child.unref(); child.stdin.unref?.(); child.stdout.unref?.()
+      settle(true)
+    })
+  })
+}
+
+/** Wait for this machine's one browser-drive turn and answer the function that
+ *  gives it back. `openChrome` calls it; a drive on another launcher calls it
+ *  before it starts anything. Waits at most `maxMs`, then goes ahead: a drive
+ *  left open must not stop every other one. */
+export async function driveTurn({ file = TURN_FILE, maxMs = 600_000 } = {}) {
+  if (!turn && (process.env[TURN_ENV] || !existsSync(file))) return () => {}
+  const mine = turn ??= { users: 0, child: takeTurn(file, maxMs) }
+  mine.users++
+  const child = await mine.child
+  if (child) process.env[TURN_ENV] = String(process.pid)
+  let given = false
+  return () => {
+    if (given) return
+    given = true
+    if (--mine.users) return
+    if (turn === mine) turn = null
+    if (child) { delete process.env[TURN_ENV]; child.stdin.end() }
+  }
+}
+
 // ─── the page clock ───────────────────────────────────────────────────
 //
 // What `newPage({ clock: true })` runs before any page script (`FJS-D2061`):
@@ -380,6 +446,9 @@ async function holdPageClock({ clock, bootstrap, cmd, evaluate, opener }) {
  *                 time, as `newPage({ clock })` does, and `clock(verb)` moves
  *                 it — so a held spec clicks through `clickAt`/`press`, the
  *                 trusted-input path. Off by default
+ *    queue      — `false` never waits for the machine's drive turn
+ *                 (`driveTurn`). For a server that prints: the drive holding
+ *                 the turn may be waiting on that very page
  *
  *  `downloads` is the directory every file the browser saves lands in, removed
  *  with it; a drive that keeps one copies it out before close().
@@ -392,8 +461,8 @@ async function holdPageClock({ clock, bootstrap, cmd, evaluate, opener }) {
  *  the process: the caller may be a long-lived one (fli, a lesson) for which
  *  no Chrome is a skip.
  *
- *  @param {{ windowSize?: string, bootstrap?: string, profile?: string, args?: string[], headed?: boolean, clock?: boolean | { at?: number } }} [options] */
-export async function openChrome({ windowSize = '1280,900', bootstrap, profile: kept, args = [], headed = false, clock } = {}) {
+ *  @param {{ windowSize?: string, bootstrap?: string, profile?: string, args?: string[], headed?: boolean, clock?: boolean | { at?: number }, queue?: boolean }} [options] */
+export async function openChrome({ windowSize = '1280,900', bootstrap, profile: kept, args = [], headed = false, clock, queue = true } = {}) {
   const owned = args.find((a) => /^--(remote-debugging-port|user-data-dir)\b/.test(a))
   if (owned) throw new Error(`openChrome: ${owned.split('=')[0]} is the driver's own flag — the attach and the profile sweep depend on it`)
   const exe = findChrome()
@@ -402,6 +471,7 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
       ? `$FRONTIER_CHROME names ${process.env.FRONTIER_CHROME} and there is no such binary`
       : 'no Chrome on this machine — install Chrome or Chromium, or point $FRONTIER_CHROME at a binary')
 
+  const giveTurn = queue ? await driveTurn() : () => {}
   installSweep()
   reapOrphanedProfiles()
   if (kept) mkdirSync(kept, { recursive: true })
@@ -435,6 +505,7 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
     launched.delete(entry)
     try { chrome.kill('SIGKILL') } catch { /* never started */ }
     removeLaunch(entry)
+    giveTurn()
     throw e
   }
 
@@ -925,6 +996,7 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
     await new Promise((r) => setTimeout(r, 300))
     removeLaunch(entry)
     launched.delete(entry)
+    giveTurn()
   }
 
   return { cmd, send, evaluate, navigate, newPage, clock: mainClock, key, press, type, clickAt, hoverAt, fill, waitFor, shot, on, errors, failed, downloads, close }

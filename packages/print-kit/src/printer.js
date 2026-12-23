@@ -47,7 +47,7 @@ export function createPrinter({ windowSize = '1280,900', find = findChrome } = {
 
   async function launch() {
     const t = performance.now()
-    const b = await openChrome({ windowSize })
+    const b = await openChrome({ windowSize, queue: false })
     // Heard on the browser's one socket, from every job's tab.
     b.on('Network.loadingFailed', (/** @type {{ errorText?: string }} */ p) => {
       if (p.errorText === 'net::ERR_INTERNET_DISCONNECTED') counts.blocked++

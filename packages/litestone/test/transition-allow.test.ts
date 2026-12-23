@@ -181,7 +181,7 @@ describe('transitions(row) offers only the moves @allow admits', () => {
   })
 })
 
-// FJS-D182: a bulk write never names a transitions field, so @allow has no
+// FJS-D502: a bulk write never names a transitions field, so @allow has no
 // path around it there.
 describe('a bulk write cannot route around @allow', () => {
   test('updateMany naming the column is refused for the caller @allow admits and for the one it refuses', async () => {

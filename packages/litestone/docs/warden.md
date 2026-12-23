@@ -50,10 +50,10 @@ measured table of every declaration against every verb is
    under a name of the app's own, since `role` and the other standing fields are the
    framework's and a row may not decide how the caller is graded. A tenant
    and a standing are both claims on the principal, resolved per request by one seam
-   in Junction (`FJS-D113`). A principal with no `id` grades STRANGER before any
+   in Junction (`FJS-D361`). A principal with no `id` grades STRANGER before any
    `getLevel` runs (`FJS-D515`).
 - **2 · Gate.** A level per operation on the 0–9 ladder, read.create.update.delete. It is
-   enforced whenever it is declared, and once a schema declares any access rule a model with neither a gate nor an `@@allow`/`@@deny` is system-only (`FJS-D1206`); `@@gate(0)` says public. The
+   enforced whenever it is declared, and once a schema declares any access rule a model with neither a gate nor an `@@allow`/`@@deny` is system-only (`FJS-D1212`); `@@gate(0)` says public. The
    levels must keep read ≤ update ≤ delete and create ≤ delete (`FJS-D491`). `8` means
    `asSystem()` and nothing else, so use it for credential material, not for `User`
    (`FJS-D47`). The ladder, its comparison and its grader are one kit,
@@ -64,8 +64,8 @@ measured table of every declaration against every verb is
    model that opts in usually lowers its gate to the read level (`FJS-D146`).
 - **4 · Row policy.** `@@allow` rules are ORed and admit only on TRUE. `@@deny` fires on
    TRUE or UNKNOWN, and an absent claim is UNKNOWN. Policies compile to SQL for reads
-   and updates and to JS for creates, and the two halves must agree. A policy may reach
-   one relation away, not two: a column of a to-one (`FJS-D221`), or whether some row of
+   and updates and to JS for creates, and the two halves must agree. A policy may cross
+   up to two to-one relations, then read a column (`FJS-D1027`) or ask whether some row of
    a to-many matches (`FJS-D566`). Row tenancy compiles to `@@deny` and never
    to `@@allow`, so no extra allow rule can widen it (`FJS-D05`). A null tenant column
    belongs to nobody. A model whose rows are shared across tenants declares
@@ -101,7 +101,7 @@ job:
 - `update({ …, system: ['col'] })` writes one `@system` column. It keeps the gate, the
   policies, soft-delete and the audit actor (`FJS-D22`). A `@guarded` column is named the
   same way: the write half opens for that call and the read half stays locked, which is
-  how a grant's digest is written by the caller's own policy-graded create (`FJS-D819`).
+  how a grant's digest is written by the caller's own policy-graded create (`FJS-D1133`).
 - `create({ …, system: ['@@gate'] })` grades that one call SYSTEM against the model's own
   `@@gate`, for a row the application makes on a caller's behalf. It keeps the policies,
   redaction and the audit actor, and the trail entry carries `meta.lifted`. Nested
@@ -120,9 +120,9 @@ access rule (`FJS-D52`).
 Read across the rulings, the same few decisions keep recurring. When a new access
 question comes up, one of these usually answers it.
 
-- **Declared, never inferred.** Silence means "nothing": an undeclared gate imposes
-  nothing, and a declared one always holds. Sharing is declared on the model, never
-  read off a null (`FJS-D53`, `FJS-D141`, `FJS-D181`).
+- **Declared, never inferred.** A declared gate always holds. A schema with no
+  access rule is open, and once it has one, a model that declares none is system-only. Sharing is declared on the model, never
+  read off a null (`FJS-D1212`, `FJS-D141`, `FJS-D181`).
 - **Refuse by name.** SQLite reads an unknown identifier as a string and matches
   nothing, so silence would be a wrong answer that looks like a right one (`FJS-D169`,
   `FJS-D421`).
@@ -132,7 +132,7 @@ question comes up, one of these usually answers it.
   a seed, a migration and raw SQL are held too (`FJS-D129`, `FJS-D259`, `FJS-D506`).
 - **Authority lifts, integrity holds** (`FJS-D502`).
 - **One owner, and derive the rest.** Capabilities come from the model's own surface,
-  and a form's hidden field comes from a create policy (`FJS-D139`, `FJS-D492`).
+  and a form's hidden field comes from a create policy (`FJS-D139`, `FJS-D303`).
 
 ## Where the Warden reaches past Litestone
 

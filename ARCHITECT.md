@@ -258,7 +258,7 @@ Standing rules the framework is designed against.
    first request with no further wiring; a shipped default resolver, overridable.
    The converse binds too: a schema that declares no access rule is a plain
    ORM and stays open, honestly; once it declares one, a model with no gate and
-   no policy is system-only and `@@gate(0)` says public (`FJS-D1206`,
+   no policy is system-only and `@@gate(0)` says public (`FJS-D1212`,
    `FJS-D1212`). `asSystem()` is the audited bypass.
 7. **Real-time is core.** Every fact has one origin; change flows outward —
    origin → event → channel → binding. Any parallel sync mechanism or second

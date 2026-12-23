@@ -107,6 +107,56 @@ function pushRelationTargets(/** @type {any} */ spec, /** @type {any} */ model, 
   return out
 }
 
+const WHERE_LOGIC = new Set(['AND', 'OR', 'NOT'])
+const REL_MODES   = new Set(['some', 'every', 'none', 'is', 'isNot'])
+const SORT_AGGS   = new Set(['_count', '_sum', '_avg', '_min', '_max'])
+
+// Every model a call's `where` and `orderBy` read a column of, each with the
+// field names they name on it. The call's own model is always the first entry.
+// A related model is here because comparing its column reads it: a filter
+// through a relation answered for rows of a model the caller cannot open
+// (`FJS-4919`).
+export function collectNamedModels(/** @type {any} */ args, /** @type {any} */ model, /** @type {any} */ shapes) {
+  /** @type {Map<string, Set<string>>} */
+  const out   = new Map([[model, new Set()]])
+  const names = (/** @type {string} */ m) => {
+    let set = out.get(m)
+    if (!set) out.set(m, set = new Set())
+    return set
+  }
+
+  const walkWhere = (/** @type {any} */ w, /** @type {string} */ m) => {
+    if (Array.isArray(w)) { for (const x of w) walkWhere(x, m); return }
+    if (!w || typeof w !== 'object') return
+    for (const [k, v] of Object.entries(w)) {
+      if (WHERE_LOGIC.has(k)) { walkWhere(v, m); continue }
+      names(m).add(k)
+      const rel = shapes[m].relations[k]
+      if (!rel || !v || typeof v !== 'object') continue
+      names(rel.targetModel)
+      for (const [mode, inner] of Object.entries(v)) if (REL_MODES.has(mode)) walkWhere(inner, rel.targetModel)
+    }
+  }
+
+  const walkOrder = (/** @type {any} */ o, /** @type {string} */ m) => {
+    if (Array.isArray(o)) { for (const x of o) walkOrder(x, m); return }
+    if (typeof o === 'string') { names(m).add(o.replace(/^-/, '')); return }
+    if (!o || typeof o !== 'object') return
+    for (const [k, v] of Object.entries(o)) {
+      if (SORT_AGGS.has(k)) { if (v && typeof v === 'object') walkOrder(v, m); continue }
+      names(m).add(k)
+      const rel = shapes[m].relations[k]
+      if (!rel || !v || typeof v !== 'object') continue
+      names(rel.targetModel)
+      walkOrder(v, rel.targetModel)
+    }
+  }
+
+  walkWhere(args?.where, model)
+  walkOrder(args?.orderBy, model)
+  return out
+}
+
 export function collectIncludedModels(/** @type {any} */ args, /** @type {any} */ model, /** @type {any} */ shapes) {
   if (!args) return []
   const out   = new Set()

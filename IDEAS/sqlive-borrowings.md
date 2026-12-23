@@ -12,7 +12,7 @@ its benchmarks are the author's own. Every *Measured* line below was run on
 this tree the same day (Bun 1.4.5, Linux, one laptop) with throwaway probes
 that are not in the tree; re-probe before planning from a number.
 
-**Not planned.** One item looks worth building. One was spiked and is not
+**Item 1 is built; the rest is not planned.** One was spiked and is not
 recommended, though the spike filed three defects. Three more are not
 recommended, each with the reason and what would make it worth another look.
 
@@ -26,7 +26,7 @@ rows.
 
 | # | Idea | Reading |
 | - | ---- | ------- |
-| 1 | A random test of the live matcher against a full rerun | **Worth building.** The first run found three defects. |
+| 1 | A random test of the live matcher against a full rerun | **Built 2026-12-22.** The first run found three defects. |
 | 2 | Let SQLite grade a row that is in hand | **Spiked, not worth building.** It works and removes no code; the comparison found three defects. |
 | 3 | Capture changes with triggers | **Not worth it here.** Same cost, and it loses four things announcements carry today. |
 | 4 | A changed-column mask | **Not worth it here.** Junction has the idea already and it needs no trigger. |
@@ -51,12 +51,13 @@ every decided answer had to agree.
 - **Three classes disagreed**, and each is filed:
   - `FJS-4811`: a number operand at a `String` column. SQLite turns the number
     to text before comparing and the matcher compares as JavaScript does, in
-    both directions. 1,297 of 423,060 graded rows.
+    both directions. 1,297 of 423,060 graded rows. Fixed.
   - `FJS-4812`: `NOT: { nick: 'x' }` drops a row whose `nick` is NULL, where
-    the `not` operator keeps it. The matcher keeps it under both.
+    the `not` operator keeps it. The matcher keeps it under both. Fixed: `NOT`
+    keeps the row (`FJS-D2588`).
   - `FJS-4813`: an empty `notIn` is dropped from the where, so under `OR` it
     returns too few rows and under `NOT` every row. This one is Litestone's
-    defect and the matcher is right.
+    defect and the matcher is right. Fixed.
 - **With those three kept out of the generator, 900,000 graded rows agreed.**
   `LIKE` wildcards in an operand, ASCII-only case folding, text at a number
   column, NULL under `not` and `notIn`, floats and array operators all hold.
@@ -66,10 +67,10 @@ every decided answer had to agree.
 set of rows, so it tested the matcher and not the tether's handling of event
 order.
 
-*What building it means:* a spec in toolbelt cannot import Litestone
-(`FJS-D26`), so the test sits in `packages/litestone/test/` beside
-`in-list.test.ts`, which already imports the matcher. A seeded generator, a
-fixed step count, and a failure that prints the filter and the row.
+*Built as* `packages/litestone/test/live-matcher.test.ts`, since a spec in
+toolbelt cannot import Litestone (`FJS-D26`): a seeded generator, 3,000 filters
+over 60 rows, and a failure that prints the filter and the row. It covers `@big`
+and `@collate` columns, which the first run did not (`FJS-4885`, `FJS-4886`).
 
 ## 2. Let SQLite grade a row that is in hand
 
@@ -141,10 +142,9 @@ compiles twice and both halves agree* stands either way.
   with itself in the SQL half, so a read admits nothing. The JS half is right.
   Fixed: a one-hop path compiles as a chain of one, so its table is aliased.
 
-*Reading:* fix `FJS-4816` where it is, and give
-`test/policy-interpreters.test.ts` a `@collate` column. That file already compares a read with a create over
-one rule, which is this comparison; it found none of the three because it held
-none of the shapes.
+*Reading:* `test/policy-interpreters.test.ts` already compares a read with a
+create over one rule, which is this comparison. It found none of the three
+because it held none of the shapes, and now holds all of them.
 
 *Worth revisiting when:* `$readAs` shows up in a profile of a busy channel. The
 build then needs the kept statement, the encoded columns of the source encoded,

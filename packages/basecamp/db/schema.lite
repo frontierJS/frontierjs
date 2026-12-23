@@ -81,7 +81,7 @@
 /// REQUEST — `createApp({ principal: membershipClaim(...) })` in
 /// api/src/core/app.ts — because a person belongs to several workspaces and
 /// holds a different role in each, which is the shape framework tenancy could
-/// not express until `FJS-D113`.
+/// not express until `FJS-D361`.
 ///
 /// A policy FILTERS, where a gate REFUSES. So the failure shape of a wrong one
 /// is an empty screen and no error: any read that legitimately crosses a
@@ -175,7 +175,7 @@ model AuditTrail { id Int @id @default(autoincrement())  @@trait(AuditTrail) @@d
 // ============================================================
 //
 // A workspace is the tenant, and this app is the shape the framework's own
-// tenancy could not express until `FJS-D113`: a person belongs to several
+// tenancy could not express until `FJS-D361`: a person belongs to several
 // workspaces and holds a different role in each, so the claim cannot sit on
 // the session — it is resolved per REQUEST, from the WorkspaceMember row, by
 // `createApp({ principal: membershipClaim(...) })` in api/src/core/app.ts.
@@ -307,6 +307,12 @@ type AlertChannelRef {
 /// What `monitors.attachChannel` and `monitors.detachChannel` accept. The
 /// channel is checked against the workspace by the method.
 type MonitorChannelRef {
+  channelId String
+}
+
+/// What `apps.attachChannel` and `apps.detachChannel` accept. The channel is
+/// checked against the workspace by the method.
+type AppChannelRef {
   channelId String
 }
 
@@ -3693,7 +3699,7 @@ model DashboardTile {
 model AuditEvent {
   id          String     @id @default(uuid())
   workspaceId String?
-  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
 
   actorId     String?
   // WHO acted. Four kinds and `hooks.ts` writes all four, so this is a closed

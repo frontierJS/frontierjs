@@ -11,7 +11,7 @@ The full hazard catalog for `@frontierjs/basecamp`, moved out of `CLAUDE.md`. Th
   workspace. **The resolution is the framework's**: `createApp({ principal:
   membershipClaim(…) })` in `app.ts` reads the `WorkspaceMember` row once
   per request and puts `workspaceId` and `memberRole` on a fresh principal
-  before the Data boundary scopes the client from it (`FJS-D113`). Two things
+  before the Data boundary scopes the client from it (`FJS-D361`). Two things
   stay this app's: `restandingFor()`, for the workspaces service, which
   addresses `ctx.id` rather than the header and would otherwise carry an admin's
   standing into any other workspace they can name; and the role hooks, kept

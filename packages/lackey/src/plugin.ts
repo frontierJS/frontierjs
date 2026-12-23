@@ -4,7 +4,7 @@
 import type { App, Plugin } from '@frontierjs/junction'
 import { LEVELS } from '@frontierjs/junction'
 import { DEFAULT_MODEL } from '@frontierjs/conduit-anthropic'
-import { LIMITS, setState, stateOf, type AgentConfig, type LackeyNarrow } from './state.ts'
+import { LIMITS, setState, stateOf, type AgentConfig, type LackeyMask, type LackeyNarrow } from './state.ts'
 import { mcpTools } from './tools.ts'
 import { onEvent } from './loop.ts'
 import { isProduction, mountDevRoute } from './dev.ts'
@@ -47,6 +47,17 @@ export interface LackeyOptions {
    * lackey({ db, narrow: tool => ['jobs', 'customers'].includes(tool.service) })
    */
   narrow?:   LackeyNarrow
+  /**
+   * What the model may read of a tool's answer: the result in, the one it is
+   * handed out. For text the person may read on screen and Anthropic may not be
+   * sent. mcp runs it on every result and refusal in both doors, before the
+   * row is stored, so the thread never holds what it removed. One that throws
+   * withholds the answer. What the person types is not passed through it.
+   *
+   * @example
+   * lackey({ db, mask: result => redactCards(result) })
+   */
+  mask?:     LackeyMask
 }
 
 /**
@@ -87,7 +98,10 @@ const tenancyOf = (db: unknown): { strategy?: string } | null => {
 export function lackey(opts: LackeyOptions): Plugin {
   if (opts.narrow !== undefined && typeof opts.narrow !== 'function')
     throw new TypeError(`[lackey] narrow is a function (tool, principal) => boolean, got ${typeof opts.narrow}`)
+  if (opts.mask !== undefined && typeof opts.mask !== 'function')
+    throw new TypeError(`[lackey] mask is a function (result, tool, principal) => result, got ${typeof opts.mask}`)
   const narrow = opts.narrow ?? null
+  const mask   = opts.mask ?? null
   return {
     name: 'lackey',
     // Junction refuses a missing or later-configured mcp before any boot(), so
@@ -99,8 +113,9 @@ export function lackey(opts: LackeyOptions): Plugin {
         db:        opts.db,
         agent:     agentOf(opts),
         limits:    { ...LIMITS },
-        tools:     mcpTools(app, () => stateOf(app).limits, { narrow }),
+        tools:     mcpTools(app, () => stateOf(app).limits, { narrow, mask }),
         narrow,
+        mask,
         turns:     new Map(),
         slots:     new Map(),
         inflight:  new Set(),

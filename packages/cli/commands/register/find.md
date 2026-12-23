@@ -105,7 +105,9 @@ The id, status and severity, `file:line`, and the area and title — never the
 body, which is what made a grep over this register cost 29k characters a match.
 `--show` adds each hit's whole row as written under its title — name the id, so
 it is one row (`fli find FJS-1546 --show`), and a row is read without `sed -n
-Np` or a grep. Hits whose id, area or title hold every term come first, and
+Np` or a grep. A whole id matches that id alone, so
+`FJS-D37` does not list `FJS-D370`, and the row it names comes first. After it,
+hits whose id, area or title hold every term come first, and
 open rows before rulings before closed rows within that; the rest are listed
 under *only in the body*.
 

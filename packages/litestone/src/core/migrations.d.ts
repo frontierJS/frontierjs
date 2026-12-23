@@ -8,6 +8,8 @@ import type {
 export declare function create(db: unknown, parseResult: ParseResult, label?: string, dir?: string, opts?: { pluralize?: boolean }): CreateMigrationResult
 export declare function apply(db: unknown, dir?: string): Promise<ApplyResult>
 export declare function accept(db: unknown, file: string, dir?: string): { ok: boolean; message: string; file?: string; class?: string }
+/** Records files as applied without running them, for a database that already holds what they build; refuses (`ok: false`) one that does not. */
+export declare function baseline(rawDb: unknown, parseResult: ParseResult, dir?: string, opts?: { pluralize?: boolean; dbName?: string; through?: string | null }): { ok: boolean; message?: string; recorded?: string[]; blocked?: boolean; summary?: string }
 export declare function migrationStatus(db: unknown, dir?: string): MigrationRow[]
 /** Copies the database beside it, under `pre-migrate/`, when migrations are pending over applied ones; null when there was nothing to copy. Throws when the copy fails, so the caller migrates nothing. */
 export declare function copyBeforeMigrating(rawDb: unknown, dbPath: string, migrationsDir: string, log: { info(msg: string, meta?: object): void }): string | null

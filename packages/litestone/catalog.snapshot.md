@@ -267,4 +267,4 @@ Shapes the parser accepts and something later refuses.
 | `read-allow-hides-tenant-members` | warn | a read @@allow written for a claim the tenant's members do not carry hides the model from them |
 | `allow-needs-bearer-claim-under-gate` | warn | an @@allow only a bearer can satisfy sits under a gate a bearer cannot pass |
 | `deny-reads-nullable-column` | warn | an @@deny compares a column that can be NULL, and a NULL row is refused |
-| `locked-under-cascade` | info | a model locked for delete under an onDelete: Cascade makes its parents undeletable |
+| `locked-under-cascade` | warn | a model locked for delete under a cascade makes its parents undeletable |

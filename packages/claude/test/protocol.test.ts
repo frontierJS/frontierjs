@@ -98,6 +98,12 @@ describe('the composer\'s reading of the protocol', () => {
     expect(modelsOf(null)).toEqual([])
     expect(modelsOf({ models: Array.from({ length: 80 }, (_, i) => ({ value: `m${i}` })) })).toHaveLength(50)
   })
+  test('a bare family name is given the version it resolves to, and any other name is left as listed', () => {
+    // The names and resolved ids 2.1.355 answered, then the shapes that must not change.
+    const listed = [['opus', 'Opus', 'claude-opus-5-6'], ['fable', 'Fable', 'claude-fable-5-2[1m]'], ['a', 'Sonnet', 'claude-sonnet-5'], ['b', 'Haiku', 'claude-haiku-4-5-20251001'], ['c', 'Sonnet', 'claude-sonnet-5-20260101'], ['d', 'Opus 5.5', 'claude-opus-5-5'], ['e', 'Opus', 'us.anthropic.opus'], ['f', 'House model', 'claude-opus-5-6'], ['g', 'Opus', undefined]]
+    expect(modelsOf({ models: listed.map(([value, displayName, resolvedModel]) => ({ value, displayName, resolvedModel })) }).map((m) => m.displayName))
+      .toEqual(['Opus 5.6', 'Fable 5.2', 'Sonnet 5', 'Haiku 4.5', 'Sonnet 5', 'Opus 5.5', 'Opus', 'House model', 'Opus'])
+  })
   test('the whole list comes back in Claude Code\'s order, the older pinned versions with it', () => {
     // The shape Claude Code's initialize answered on 2026-11-19, abridged.
     const listed = [['default', 'Default (recommended)'], ['opus', 'Opus 5.5'], ['fable', 'Fable 5.2'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5'], ['claude-fable-5-1', 'Fable 5.1'], ['claude-haiku-4-5-20251001', 'Haiku 4.5'], ['claude-sonnet-5', 'Sonnet 5'], ['claude-opus-5', 'Opus 5'], ['claude-opus-4-8', 'Opus 4.8'], ['claude-sonnet-4-6', 'Sonnet 4.6']]

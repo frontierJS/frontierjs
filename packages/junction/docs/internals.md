@@ -532,7 +532,7 @@ by a browser gets the shell too; a `fetch` or a missing asset stays a 404.
   after the client is scoped to the caller, before `next()` — because
   `getTable()` re-derives its own scoped client from `ctx.user`, so a
   standing that lives only on `$.db` is dropped the moment a service
-  touches a model (`FJS-D113`). A tenant claim and a per-request standing are
+  touches a model (`FJS-D361`). A tenant claim and a per-request standing are
   the same thing and resolve together; `applyClaims` is exported because a
   service whose SUBJECT is the tenant must re-resolve mid-call. `heldClaims($)`
   reads what the request proved, for a method that re-scopes one write

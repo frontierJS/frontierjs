@@ -278,6 +278,58 @@ describe('an empty list that excludes nothing is true wherever it sits', () => {
   })
 })
 
+// `NOT (…)` is NULL over a NULL column, so SQL dropped a row the jsonl driver
+// and the live-list matcher kept, and `deleteMany` left it behind (`FJS-4812`).
+// The ids are written by hand: row 3 is the NULL one.
+describe('a row is in exactly one of a filter and its NOT', () => {
+  const ROWS = [{ n: 1, body: 'a' }, { n: 2, body: 'b' }, { n: 3, body: null }]
+  const ids  = (rows: any[]) => rows.map((r: any) => r.n).sort().join()
+
+  const CASES: [string, unknown, string][] = [
+    ['equality',         { body: 'a' },                          '2,3'],
+    ['in',               { body: { in: ['a'] } },                '2,3'],
+    ['notIn',            { body: { notIn: ['a'] } },             '1'],
+    ['not',              { body: { not: 'a' } },                 '1'],
+    ['gt',               { body: { gt: 'a' } },                  '1,3'],
+    ['lte',              { body: { lte: 'a' } },                 '2,3'],
+    ['contains',         { body: { contains: 'a' } },            '2,3'],
+    ['startsWith',       { body: { startsWith: 'a' } },          '2,3'],
+    ['null',             { body: null },                         '1,2'],
+    ['two keys',         { body: 'a', n: 1 },                    '2,3'],
+    ['an OR',            { OR: [{ body: 'a' }, { n: 2 }] },      '3'],
+    ['a NOT',            { NOT: { body: 'a' } },                 '1'],
+  ]
+  const wire = (w: any): any => Object.fromEntries(Object.entries(w).map(([k, v]: any) =>
+    k === 'OR' ? ['$or', v.map(wire)] : k === 'NOT' ? ['$not', wire(v)] : [k, v]))
+
+  test('SQL, jsonl and the matcher answer the same', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lite-not-null-'))
+    const db: any = await createClient({ schema: `
+      database main { path ":memory:" }
+      database logs { path "${join(dir, 'logs')}"  driver jsonl }
+      model Note { n Int @id  body String? }
+      model Line { n Int  body String?  @@db(logs) }
+    ` })
+    const sys = db.asSystem()
+    await sys.note.createMany({ data: ROWS })
+    for (const data of ROWS) await sys.line.create({ data })
+
+    for (const [name, leaf, want] of CASES) {
+      const where = { NOT: leaf }
+      expect({
+        name,
+        sql:   ids(await sys.note.findMany({ where })),
+        jsonl: ids(await sys.line.findMany({ where })),
+        live:  ids(ROWS.filter(r => matchesQuery({ body: { type: 'string' } }, r, wire(where)))),
+      }).toEqual({ name, sql: want, jsonl: want, live: want })
+    }
+    await sys.note.deleteMany({ where: { NOT: { body: { startsWith: 'a' } } } })
+    expect(ids(await sys.note.findMany({}))).toBe('1')
+    db.$close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+})
+
 // A String column turns a number operand to text before comparing, and the
 // live-list matcher compared it as JavaScript does: it dropped a row the server
 // returns and kept one it does not (`FJS-4811`). SQLite answers here, never a

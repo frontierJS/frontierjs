@@ -946,6 +946,9 @@ export async function createTestEnv(opts = {}) {
      * are the same observation — so A must reach its own row or the row is
      * reported `unreachable` rather than counted as isolation.
      *
+     * A read is asked through each relation as well as directly, since a filter
+     * or a sort one relation away compares the hidden row's columns.
+     *
      * Five moves, and the last two are the ones a column comparison alone does
      * not cover: `create` is B placing a row in A's tenant, `post-update` is B
      * moving a row it legitimately owns into A's, which is the move the
@@ -1100,6 +1103,14 @@ export async function createTestEnv(opts = {}) {
             }
           }
 
+          // ── read, through a relation ────────────────────────────────────────
+          if (wanted.has('read') && (!gate || gate.read <= 7)) {
+            out.push(...await _crossRelations(schema, model, { sys, clientB, va, vb, chain, access }))
+            restore(built.db, before)
+            parents.clear()
+            try { rowA = await _seedForTenant(schema, model.name, va, chain, parents, { actor: A }) }
+            catch { rowA = null }
+          }
 
           // ── the orphan ──────────────────────────────────────────────────────
           //
@@ -3077,7 +3088,7 @@ async function _ensureParent(schema, model, field, value, chain) {
 
 // A rule this grader cannot put a row on both sides of, because what decides is
 // not a column on the row being seeded. `check()` delegates to another model's
-// policy; a `path` (`FJS-D221`) reads a column one relation away and a `some`
+// policy; a `path` (`FJS-D1027`) reads a column one relation away and a `some`
 // (`FJS-D566`) the rows of one — and the factory makes one row, not a parent
 // and a child arranged to disagree. All three are reported as not-graded BY NAME, because *skipped* and *graded, and every
 // row landed on one side* read identically from the summary and only one of
@@ -3434,6 +3445,95 @@ function _columnPayload(schema, model, row) {
     data[field.name] = row[field.name]
   }
   return Object.keys(data).length ? data : null
+}
+
+/**
+ * What a filter or a sort through a relation answers about another tenant.
+ *
+ * A row can be hidden from every read of its own model and still be compared: a
+ * `where` or an `orderBy` one relation away names its columns, and which of the
+ * caller's OWN rows come back is the answer (`FJS-4919`). So each to-one
+ * relation between two scoped models is linked across the boundary by the
+ * system client and asked from both ends. A link the app could never make is
+ * the point: the reads of the hidden row are what is graded, not the write.
+ */
+async function _crossRelations(schema, model, { sys, clientB, va, vb, chain, access }) {
+  const out     = []
+  const gateOf  = (name) => access.models.find(m => m.name === name)?.gate
+  const column  = _tenantColumn(schema, model)
+  const acc     = modelToAccessor(model.name)
+  const finding = (rel, got, message) => out.push({ model: model.name, op: 'read', actor: got === 'leaked' ? 'B' : null, got,
+    message: `${model.name}.${rel} — ${message}` })
+
+  // A refusal is isolation; anything else thrown is a read that never ran.
+  const ask = async (client, accessor, args, name) => {
+    try { return (await client[accessor].findMany({ limit: 50, ...args })).map(r => _rowId(schema, name, r)) }
+    catch (err) {
+      if (err instanceof AccessDeniedError || err?.name === 'AccessDeniedError') return []
+      throw err
+    }
+  }
+
+  for (const field of model.fields) {
+    if (field.type.kind !== 'relation' || field.type.array) continue
+    const rel = field.attributes.find(a => a.kind === 'relation' && a.fields)
+    const target = rel && schema.models.find(m => m.name === field.type.name)
+    // A key that carries the tenant column cannot name another tenant's row.
+    if (!target || target === model || rel.fields.includes(column)) continue
+    if (!['column', 'delegated'].includes(_tenantKind(schema, target))) continue
+    if ((gateOf(target.name)?.read ?? 0) > 7) continue
+
+    const keyOf = (row) => Object.fromEntries(rel.fields.map((fk, i) =>
+      [fk, row[rel.references?.[i] ?? _idField(schema, target.name)]]))
+    const seed  = (name, tenant) => _seedForTenant(schema, name, tenant, chain, new Map())
+    const link  = (row, parent)  => sys[acc].update({ where: _idWhere(schema, model.name, row), data: keyOf(parent) })
+    const sort  = (dir) => ({ orderBy: { [field.name]: { [_keyFields(schema, target.name)[0]]: dir } } })
+
+    let mine, theirs
+    try {
+      mine   = [await seed(model.name, vb), await seed(model.name, vb)]
+      theirs = [await seed(target.name, va), await seed(target.name, va)]
+      for (const i of [0, 1]) if (!await link(mine[i], theirs[i])) throw new Error('the link matched no row')
+    } catch (err) {
+      finding(field.name, 'uncheckable', `no row could be linked across two tenants, so a filter through it was not crossed: ${err?.message ?? err}`)
+      continue
+    }
+
+    try {
+      const ids   = mine.map(r => _rowId(schema, model.name, r))
+      const order = async (client, dir) => (await ask(client, acc, sort(dir), model.name)).filter(id => ids.includes(id)).join()
+      const is    = { where: { [field.name]: { is: _idWhere(schema, target.name, theirs[0]) } } }
+
+      if (!(await ask(sys, acc, is, model.name)).includes(ids[0]))
+        finding(field.name, 'error', 'not graded: the system client\'s own filter did not find the linked row')
+      else if ((await ask(clientB, acc, is, model.name)).includes(ids[0]))
+        finding(field.name, 'leaked', `a caller in tenant B filtered on a ${target.name} belonging to tenant A, so any column of it can be recovered by comparing`)
+
+      // Two hidden rows sort as two nulls, so only a sort that READ them turns
+      // round when the direction does.
+      const [up, down] = [await order(clientB, 'asc'), await order(clientB, 'desc')]
+      if (up !== down && await order(sys, 'asc') !== await order(sys, 'desc'))
+        finding(field.name, 'leaked', `a caller in tenant B sorted by a ${target.name} belonging to tenant A, so the order of rows it cannot read is answered`)
+
+      // The other end: B's parent asked about a child in A.
+      const back = target.fields.find(f => {
+        if (f.type.kind !== 'relation' || !f.type.array || f.type.name !== model.name) return false
+        const name = f.attributes.find(a => a.kind === 'relation')?.name
+        return name === rel.name
+      })
+      if (back && column) {
+        const parent = await seed(target.name, vb)
+        const child  = await seed(model.name, va)
+        await link(child, parent)
+        const some = { where: { [back.name]: { some: _idWhere(schema, model.name, child) } } }
+        if ((await ask(clientB, modelToAccessor(target.name), some, target.name)).includes(_rowId(schema, target.name, parent)))
+          finding(field.name, 'leaked', `a caller in tenant B filtered ${target.name}.${back.name} on a ${model.name} belonging to tenant A, so any column of it can be recovered by comparing`)
+      }
+    } catch (err) {
+      finding(field.name, 'error', `not graded: a filter or a sort through it threw: ${err?.message ?? err}`)
+    }
+  }
+  return out
 }
 
 /**

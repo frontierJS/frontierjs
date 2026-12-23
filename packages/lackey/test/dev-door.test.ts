@@ -114,12 +114,12 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
 chmodSync(fake, 0o755)
 
 const sink = startAnthropicSink()
-let db: any, dev: any, keyed: any, prod: any, narrowed: any
+let db: any, dev: any, keyed: any, prod: any, narrowed: any, masking: any
 const ran: string[] = []
 const devTypes = new Set<string>()
 const keyedTypes = new Set<string>()
 
-function build(conduit: unknown, narrow?: (tool: { service: string }) => boolean) {
+function build(conduit: unknown, narrow?: (tool: { service: string }) => boolean, mask?: (result: unknown) => unknown) {
   const app: any = createApp({ db, auth: createStubAuth({ users: [ALICE, BOB] }), config: { port: 0 }, logLevel: 'silent' })
   app.services.register(createService({ name: 'notes', model: 'Note', methods: ['find', 'get'] }))
   app.services.register(createService({
@@ -128,7 +128,7 @@ function build(conduit: unknown, narrow?: (tool: { service: string }) => boolean
     stamp: async () => { ran.push('stamp'); return { ok: true } },
   }))
   app.configure(mcp({ name: 'notes' }))
-  app.configure(lackey({ db, name: 'Scout', ...(narrow ? { narrow } : {}) }))
+  app.configure(lackey({ db, name: 'Scout', ...(narrow ? { narrow } : {}), ...(mask ? { mask } : {}) }))
   if (conduit) app.own('conduit', conduit)
   return app
 }
@@ -142,11 +142,12 @@ beforeAll(async () => {
   dev   = build(null)
   // Lackey offers no notes here (`FJS-4765`); the app's /mcp route still does.
   narrowed = build(null, t => t.service !== 'notes')
+  masking = build(null, undefined, r => JSON.parse(JSON.stringify(r).replaceAll('milk', '[masked]')))
   keyed = build(conduit)
   const was = process.env.NODE_ENV
   process.env.NODE_ENV = 'production'
   try { prod = build(null) } finally { process.env.NODE_ENV = was }
-  for (const app of [dev, keyed, prod, narrowed]) {
+  for (const app of [dev, keyed, prod, narrowed, masking]) {
     await app.start()
     Object.assign(stateOf(app).dev, { command: fake, cwd: dir })
   }
@@ -157,7 +158,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  for (const app of [dev, keyed, prod, narrowed]) await app?.stop?.()
+  for (const app of [dev, keyed, prod, narrowed, masking]) await app?.stop?.()
   sink.stop()
 })
 
@@ -439,6 +440,14 @@ describe('approvals through the dev door', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
     })
     expect((await res.json() as any).result.tools.map((t: { name: string }) => t.name)).toContain('notes_find')
+  })
+
+  test('16c. lackey({ mask }) holds at the route: what claude is answered, and the row the thread keeps, are masked', async () => {
+    const turn = await startTurn(masking, { user: ALICE, text: 'CALL notes_find {}' })
+    expect((await turn.done).status).toBe('done')
+    const rows = JSON.stringify(await rowsIn(turn.threadId))
+    expect(rows).toContain('Alice buys [masked]')
+    expect(rows).not.toContain('milk')
   })
 
   test('17. a stop while the card is held expires it, kills the bearer, and leaves consistent rows', async () => {

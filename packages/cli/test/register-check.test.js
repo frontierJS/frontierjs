@@ -525,6 +525,48 @@ describe('a register folder git ignores is graded on the disk', () => {
   })
 })
 
+// ─── a citation outlives its ruling ──────────────────────────────────────────
+
+describe('a citation of a deleted ruling', () => {
+  let root
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), 'fli-deadcite-'))
+    writeFileSync(join(root, 'package.json'), DECLARED)
+    mkdirSync(join(root, 'src'))
+    mkdirSync(join(root, 'test'))
+    writeFileSync(join(root, 'DECISIONS.md'), ['# Decisions', '', '## Rulings', '',
+      '### <a id="fjs-d30"></a>2026-08-18 · `FJS-D30` — the ruling that replaced FJS-D20.', ''].join('\n'))
+    writeFileSync(join(root, 'ISSUES_ARCHIVE.md'), ['# Archive', '', '| Id | Title | Closed | How |', '| --- | --- | --- | --- |',
+      '| <a id="fjs-d21"></a>FJS-D21 | cli — **The question it answered.** | 2026-08-18 | Ruled [`FJS-D21`](DECISIONS.md#fjs-d21) |',
+      '| <a id="fjs-d26"></a>FJS-D26 | cli — **Answered in its own row.** | 2026-08-18 | Yes, because. |', ''].join('\n'))
+    writeFileSync(join(root, 'src', 'a.js'), '// held by FJS-D30, as FJS-D20 said\nexport const a = 1 // FJS-D31 FJS-D9 FJS-D00\n')
+    writeFileSync(join(root, 'GUIDE.md'), 'See `FJS-D21` and FJS-D26.\n')
+    writeFileSync(join(root, 'test', 'a.test.js'), [
+      "test('holds FJS-D22', () => {",
+      '  // FJS-D23 is why',
+      "  const row = 'FJS-D24'",
+      '})', ''].join('\n'))
+    writeFileSync(join(root, 'x.snapshot.md'), 'FJS-D25\n')
+    if (spawnSync('git', ['init', '-q'], { cwd: root }).status !== 0) throw new Error('git init failed')
+  })
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+  // FJS-D21 is still a closed question row, which only points at the ruling;
+  // FJS-D26's row is the answer.
+  test('is an error in code, a document, a test title and a test comment', () => {
+    const hits = of(runRegisterCheck({ root, today: TODAY }), 'dead-citation')
+    expect(hits.map(h => `${h.file}:${h.line} ${h.message.match(/FJS-D\d+/)[0]}`).sort()).toEqual([
+      'GUIDE.md:1 FJS-D21', 'src/a.js:1 FJS-D20', 'test/a.test.js:1 FJS-D22', 'test/a.test.js:2 FJS-D23',
+    ])
+    expect(hits.every(h => h.level === 'error')).toBe(true)
+  })
+
+  test('is an error on the question row that says the ruling holds its answer, and on a record citing it', () => {
+    const hits = of(runRegisterCheck({ root, today: TODAY }), 'unknown-ref')
+    expect(hits.map(h => h.id).sort()).toEqual(['FJS-D21', 'FJS-D30'])
+  })
+})
+
 // ─── the report ───────────────────────────────────────────────────────────────
 
 describe('the report', () => {

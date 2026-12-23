@@ -20,7 +20,7 @@
 
 import { parseGateString } from '../plugins/gate.js'
 import { authClaimsUsed, buildClaimSet, pickWhere, policyExprToString } from './policy.js'
-import { inferFromHop }    from './schema-maps.js'
+import { inferFromHop, buildRelationMap, buildSoftDeleteCascadeMap, cascadeReach, softCascadeReach } from './schema-maps.js'
 import { ID_GENERATORS }   from './ids.js'
 import { sealingModels }   from './seal.js'
 import { VALIDATOR_KINDS, ITEM_COUNT_RULES } from './validate.js'
@@ -1309,7 +1309,7 @@ export const RULES = [
               'admits through one relation (job.runnerId == auth().runnerId) while the row also names ' +
               'a parent with its own read rule admits only the callers that parent\'s read rule admits ' +
               'too — a runner on a private repository never. Make the parent\'s read rule admit that ' +
-              'caller, or write the row asSystem() after the app\'s own check of the same thing (FJS-D2229); ' +
+              'caller, or write the row asSystem() after the app\'s own check of the same thing; ' +
               'where only callers who read the parent are meant, check(rel) in the rule says so.',
     run(schema) {
       const byName = new Map((schema.models ?? []).map(m => [m.name, m]))
@@ -1538,46 +1538,43 @@ export const RULES = [
 
   {
     id:       'locked-under-cascade',
-    // Info, not warn: the refusal is the ruled behavior (FJS-D1281), so this
-    // names a consequence for `litestone advise` and Studio and fails no
-    // `fli check` (schema-runs counts error and warn).
-    severity: 'info',
-    title:    'a model locked for delete under an onDelete: Cascade makes its parents undeletable',
-    blurb:    'A parent delete whose cascade would take a row graded 9 for delete is refused, asSystem() included ' +
-              '(FJS-D1281), so every parent the cascade reaches the locked model from cannot be deleted while one ' +
-              'such row exists. The schema parses, so otherwise the first sign is a delete refused at runtime.',
+    severity: 'warn',
+    title:    'a model locked for delete under a cascade makes its parents undeletable',
+    blurb:    'A parent delete, or a soft remove, whose cascade would take a row graded 9 for delete is refused, ' +
+              'asSystem() included (FJS-D1281), so a parent the cascade reaches the locked model from cannot go ' +
+              'while one such row exists. The schema parses, so otherwise the first sign is a delete refused at runtime.',
     run(schema) {
-      const out    = []
-      const models = new Map((schema.models ?? []).map(m => [m.name, m]))
-      // Each model's parents through a Cascade, read off the child's own @relation.
-      const cascadeParents = model => (model.fields ?? [])
-        .filter(f => f.type?.kind === 'relation' && models.has(f.type.name))
-        .filter(f => (f.attributes ?? []).some(a => a.kind === 'relation' && a.onDelete === 'Cascade'))
-        .map(f => f.type.name)
+      const out       = []
+      const models    = schema.models ?? []
+      const relations = buildRelationMap({ ...schema, models })
+      const soft      = buildSoftDeleteCascadeMap({ models })
+      const shapes    = Object.fromEntries(models.map(m =>
+        [m.name, { relations: relations[m.name] ?? {}, softDelete: !!modelAttr(m, 'softDelete') }]))
+      const deleteGate = new Map(models.map(m => [m.name, gateOf(m)?.delete ?? 0]))
+      const parents    = models.filter(m => deleteGate.get(m.name) < 9).map(m => m.name)
+      const deletes    = parents.map(p => cascadeReach(p, shapes))
+      const removes    = parents.filter(p => soft[p]).map(p => softCascadeReach(p, shapes))
 
-      for (const model of models.values()) {
-        if (gateOf(model)?.delete !== 9) continue
-        // A locked ancestor does not end the walk: SQLite cascades through it
-        // from its own parent all the same.
-        const chain = new Map([[model.name, [model.name]]])
-        const queue = [model.name]
-        while (queue.length) {
-          const name = queue.shift()
-          for (const parent of cascadeParents(models.get(name))) {
-            if (chain.has(parent)) continue
-            chain.set(parent, [parent, ...chain.get(name)])
-            queue.push(parent)
-          }
-        }
-        const deletable = [...chain.keys()].filter(n => n !== model.name && (gateOf(models.get(n))?.delete ?? 0) < 9)
-        if (!deletable.length) continue
-        const longest = deletable.map(n => chain.get(n)).reduce((a, b) => (b.length > a.length ? b : a))
+      for (const { name } of models) {
+        if (deleteGate.get(name) !== 9) continue
+        const pathsTo = reaches => reaches.map(r => r.get(name)).filter(Boolean)
+        const deleted = pathsTo(deletes)
+        const removed = pathsTo(removes)
+        if (!deleted.length && !removed.length) continue
+        const chain  = paths => paths.reduce((a, b) => (b.length > a.length ? b : a)).join(' > ')
+        const roots  = paths => paths.map(p => p[0]).join(', ')
+        const refused = [
+          deleted.length && `a delete of ${roots(deleted)} is refused (onDelete: Cascade, ${chain(deleted)})`,
+          removed.length && `a soft remove of ${roots(removed)} is refused (@@softDelete(cascade), ${chain(removed)})`,
+        ].filter(Boolean).join(' and ')
+        const outs = [
+          deleted.length && 'write onDelete: Restrict on the relation if the parent must wait for it, so the schema says what the runtime does',
+          removed.length && 'write @keep on the parent\'s list field if the parent may be removed without it',
+        ].filter(Boolean).join('; ')
         out.push({
-          model: model.name,
-          message: `${model.name} is @@gate delete 9 and sits under an onDelete: Cascade (${longest.join(' > ')}), ` +
-            `so a delete of ${deletable.join(', ')} is refused while any ${model.name} row it would take exists, ` +
-            `asSystem() included. Grade its delete at 8 if asSystem() may remove it with its parent, or write ` +
-            `onDelete: Restrict on the relation if the parent must outlive it, so the schema says what the runtime does.`,
+          model: name,
+          message: `${name} is @@gate delete 9, so ${refused} while any ${name} row it would take exists, asSystem() ` +
+            `included. Grade its delete at 8 if asSystem() may remove it with its parent; ${outs}.`,
         })
       }
       return out

@@ -1008,7 +1008,7 @@ describe('a raw route asks for its caller with app.principalFor(ctx)', () => {
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ rows: ['one'] })
       expect(seen.claims).toEqual({ portalClientId: 1 })
-      // A grant scopes rows and never becomes a session (`FJS-D113`).
+      // A grant scopes rows and never becomes a session (`FJS-D361`).
       expect(seen.grant).toBeNull()
 
       // The pair: the service pipeline answers the same rows for the same key.

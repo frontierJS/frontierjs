@@ -158,7 +158,7 @@ const _CARRIED = [
   'x-litestone-write-policy',
   // `x-litestone-write-claims` is the one part of that predicate the session
   // can answer without a row: `{ isStaff: true }` is `auth().isStaff`, and any
-  // other value is `auth().<claim> == value` (`FJS-D578`). Present only when
+  // other value is `auth().<claim> == value` (`FJS-D303`). Present only when
   // the whole predicate is of that shape, so `refusedFor` may disable on it.
   'x-litestone-write-claims',
   // `x-litestone-read-policy` is a field `@allow(read, …)`: whether this
@@ -295,7 +295,7 @@ export function buildFieldRules(schema, resolve = resolveRef, resolveName = mode
     out[name] = rule
   }
 
-  // A column a create policy pins to the caller (`x-determined`, `FJS-D492`) has
+  // A column a create policy pins to the caller (`x-determined`, `FJS-D303`) has
   // no choice to offer, and the client supplies it at create — so it is no
   // longer the person's to supply. Left `required`, a form with the control
   // removed refuses to submit at all, for a value the browser is about to fill.
@@ -306,7 +306,7 @@ export function buildFieldRules(schema, resolve = resolveRef, resolveName = mode
   }
 
   // The related rows a create policy accepts for a relation column
-  // (`x-pick-where`, `FJS-D669`): `options()` filters its picker by them.
+  // (`x-pick-where`, `FJS-D303`): `options()` filters its picker by them.
   for (const [name, where] of Object.entries(schema['x-pick-where'] ?? {})) {
     if (out[name] && where && typeof where === 'object') out[name].pickWhere = where
   }
@@ -2337,7 +2337,7 @@ export function fromFor(rule, record, childRules = {}) {
   const rows = from?.rel ? record?.[from.rel] : undefined
   if (!Array.isArray(rows) || !FROM_AGGREGATES.has(from.op)) return undefined
   const now = new Date().toISOString()
-  // `this.col` is the record holding the children (`FJS-D2239`), which the
+  // `this.col` is the record holding the children (`FJS-D1027`), which the
   // server reads off the parent row; the evaluator would read it as null.
   const resolvePath = (n) => n.rel === 'this' ? record?.[n.name] ?? null : null
   try {

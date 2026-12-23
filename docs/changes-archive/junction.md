@@ -88,7 +88,7 @@ Proof: `test/client-relay.test.ts`, 8/8, two real clients over a real app, with 
 
 Under `tenancy { strategy row }`, `app.runAs(null, { tenant })` put the tenant on the request meta and nothing turned it into a claim, so the system principal reached the Data boundary holding none. A cron job caravan dispatched into a tenant was refused every scoped row it wrote (*Outside your accountId*), and the ways through were `asSystem()` or a resolver granting the claim on nothing. Measured in `fjs-prototypes/ela`, whose SA poll it blocked.
 
-`withLitestoneDb(db, principal, system)` — `createApp` passes `opts.system` — merges `{ [tenancy.claim]: tenant }` onto the caller when its `userId` is the declared system's and it holds no claim, before the resolver. A person `runAs` names is granted nothing: their claim is a fact about them (`FJS-D113`), and the stated tenant is only where the work points. The meta's tenant is set by `runAs` alone, so no transport can reach it.
+`withLitestoneDb(db, principal, system)` — `createApp` passes `opts.system` — merges `{ [tenancy.claim]: tenant }` onto the caller when its `userId` is the declared system's and it holds no claim, before the resolver. A person `runAs` names is granted nothing: their claim is a fact about them (`FJS-D361`), and the stated tenant is only where the work points. The meta's tenant is set by `runAs` alone, so no transport can reach it.
 
 `test/with-db.test.ts` § *strategy row*: withDb and a service write into the stated tenant, the `'system'` actor id caravan re-binds holds it, a resolver answering `{}` does not strip it — three red before — and a person and `{ tenant: null }` are still refused. 2650 pass.
 
@@ -4058,7 +4058,7 @@ createApp({
 })
 ```
 
-A resolver rather than a declaration, on `FJS-D113`'s ground: the source is a row
+A resolver rather than a declaration, on `FJS-D361`'s ground: the source is a row
 for one app, a file for another and a control plane for a third.
 
 **The resolve happens where the tenant is already resolved.** `$.config` is a
@@ -4964,7 +4964,7 @@ real hook took that name.
 1283 tests, 0 fail. Typecheck clean.
 
 **`createApp({ principal })`** — claims resolved per REQUEST and merged onto the
-calling principal before the Data boundary scopes the client from it (`FJS-D113`,
+calling principal before the Data boundary scopes the client from it (`FJS-D361`,
 `FJS-374`). One seam, inside `withLitestoneDb` and `withTenantDb`, because those
 are already the two places a client is scoped and a third order of operations is
 how a standing comes to live on the client alone: `getTable()` re-derives its own
@@ -5108,7 +5108,7 @@ is visible from inside the entry point that has it — the app runs, the call an
 what is missing is a store nobody in that file reads. Both mutations were re-applied and
 each turns exactly one assertion red.
 
-## 2026-08-21 — a claim can be resolved per request (`FJS-D113`, `FJS-374` part one)
+## 2026-08-21 — a claim can be resolved per request (`FJS-D361`, `FJS-374` part one)
 
 1256 tests, 13 new, 0 fail. Workspace typecheck clean.
 

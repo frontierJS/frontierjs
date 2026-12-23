@@ -6,7 +6,7 @@
  * reports it among the frozen fields, which `<Form>` already draws disabled and
  * drops from the payload. The boundary enforces regardless (Invariant 6), so an
  * unknown answer — no session, or a claim the session does not carry — locks
- * nothing (`FJS-1671`, `FJS-D578`).
+ * nothing (`FJS-1671`, `FJS-D303`).
  */
 
 import { describe, test, expect, vi, afterEach } from 'vitest'

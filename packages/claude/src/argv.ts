@@ -113,7 +113,7 @@ export type AskProfile = {
   agent?:   Agent | null
   draw?:    Draw | null
   answer?:  Answer | null
-  /** The read-only profile's Bash patterns: they REPLACE `ASK_BASH`, so a caller narrows rather than adds. */
+  /** The read-only profile's Bash patterns: they REPLACE `ASK_BASH`, so a caller that adds one spreads it in. A pattern for a program that writes makes the run no longer read-only. */
   bash?:    readonly string[]
   /** The read-only profile's budget; `ASK_BUDGET_USD` without it. */
   budget?:  number

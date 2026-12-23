@@ -5,7 +5,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -443,18 +443,24 @@ process.stdin.on('end', () => {
     out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
     out({ type: 'result', subtype: 'success', is_error: false, result: text })
   }
-  out({ type: 'system', subtype: 'init', session_id: require('crypto').randomUUID() })
+  const sid = require('crypto').randomUUID()
+  const kept = (process.env.CLAUDE_CONFIG_DIR || '/nowhere') + '/projects/-repo/'
+  fs.mkdirSync(kept, { recursive: true })
+  fs.writeFileSync(kept + sid + '.jsonl', input)
+  out({ type: 'system', subtype: 'init', session_id: sid })
   if (!edit) out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Keys are in ' } } })
   setTimeout(finish, Number(process.env.FAKE_SLEEP || 0))
 })
 `)
 chmodSync(chatBin, 0o755)
 
+const claudeDir = mkdtempSync(join(tmpdir(), 'wb-clerk-claude-'))
+const transcripts = () => readdirSync(join(claudeDir, 'projects', '-repo'))
 const chatLog  = () => join(mkdtempSync(join(tmpdir(), 'wb-clerk-chatlog-')), 'clerk-chat.ndjson')
 const runsOf   = (log: string) => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) as { argv: string[], cwd: string, input: string }[]
 const resumeOf = (argv: string[]) => argv.includes('--resume') ? argv[argv.indexOf('--resume') + 1] : null
 const chatOver = (repo: string, file: string, log: string, extra: Record<string, string> = {}, keep?: (i: any) => Promise<unknown>) =>
-  createChat({ root: () => repo, bin: () => chatBin, file: () => file, keep, environ: () => ({ ...process.env, FAKE_LOG: log, ...extra }) })
+  createChat({ root: () => repo, bin: () => chatBin, file: () => file, basecamp: () => 'basecamp', keep, environ: () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeDir, FAKE_LOG: log, ...extra }) })
 async function answered (c: ReturnType<typeof createChat>, n: number) {
   for (let i = 0; i < 200; i++) {
     const s = c.status()
@@ -493,7 +499,7 @@ describe('an open proposal and a restart', () => {
 })
 
 describe('the chat', () => {
-  test('a question starts a read-only run in the repo; a follow-up resumes the session the answer ended in', async () => {
+  test('a question starts a run in the repo that cannot edit it and can run Basecamp; a follow-up resumes the session the answer ended in', async () => {
     const repo = scratchRepo(), file = chatLog(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
     const c = chatOver(repo, file, log)
     expect((await c.ask('where are the keys?') as any).running).toBe(true)
@@ -507,6 +513,9 @@ describe('the chat', () => {
     expect(resumeOf(one.argv)).toBeNull()
     expect(one.argv[one.argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Bash')
     expect(one.argv.some(a => a.includes('Edit'))).toBe(false)
+    expect(one.argv).toContain('Bash(basecamp:*)')
+    expect(one.argv).toContain('Bash(rg:*)')
+    expect(two.argv).toContain('Bash(basecamp:*)')
     expect(one.input).toContain('index.md first')
     const sessionOne = readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).find(r => r.type === 'end').session
     expect(sessionOne).toMatch(/^[0-9a-f-]{36}$/)
@@ -559,9 +568,88 @@ describe('the chat', () => {
     expect(runsOf(log).map(r => resumeOf(r.argv))).toEqual([null, null])
   })
 
+  const argvLog = () => join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
+
+  test('a past chat is listed, opens after a restart, and its next question resumes its own session', async () => {
+    const repo = scratchRepo(), file = chatLog(), log = argvLog()
+    const c = chatOver(repo, file, log)
+    await c.ask('first chat'); await answered(c, 1)
+    c.reset()
+    await c.ask('second chat'); await answered(c, 1)
+    expect(c.list().chats.map(x => [x.title, x.open])).toEqual([['second chat', true], ['first chat', false]])
+    const again = chatOver(repo, file, log)
+    const old = again.list().chats[1]
+    expect((again.open(old.id) as any).turns.map((t: any) => t.question)).toEqual(['first chat'])
+    await again.ask('more'); await answered(again, 2)
+    const firstEnd = readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l)).find(r => r.type === 'end' && r.id === old.id)
+    expect(resumeOf(runsOf(log)[2].argv)).toBe(firstEnd.session)
+    const third = chatOver(repo, file, log)
+    expect(third.status().turns.map(t => t.question)).toEqual(['first chat', 'more'])
+    expect(third.list().chats.map(x => [x.title, x.questions])).toEqual([['first chat', 2], ['second chat', 1]])
+    expect(third.open('nope')).toHaveProperty('refused')
+  })
+
+  test('a chat whose session Claude Code cleared continues in a new one, told what was said', async () => {
+    const repo = scratchRepo(), log = argvLog()
+    const c = chatOver(repo, chatLog(), log)
+    await c.ask('about herons'); const t = (await answered(c, 1)).turns[0]
+    rmSync(join(claudeDir, 'projects', '-repo'), { recursive: true })
+    expect((await c.keep(t.id) as any).refused).toContain('cleared')
+    await c.ask('and then?'); await answered(c, 2)
+    const two = runsOf(log)[1]
+    expect(resumeOf(two.argv)).toBeNull()
+    expect(two.input).toContain('Owner: about herons')
+  })
+
+  test('Forget deletes the chat from the log and from Claude Code, and leaves the others', async () => {
+    const repo = scratchRepo(), file = chatLog(), log = argvLog()
+    const c = chatOver(repo, file, log)
+    await c.ask('a secret heron'); await answered(c, 1)
+    await c.ask('more heron'); await answered(c, 2)
+    c.reset()
+    await c.ask('a public otter'); await answered(c, 1)
+    const sessionsIn = () => [...new Set(readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l).session).filter(Boolean))] as string[]
+    const [one, two, otter] = sessionsIn()
+    for (const d of ['file-history', 'session-env']) mkdirSync(join(claudeDir, d, one), { recursive: true })
+    const out = await c.forget(c.list().chats[1].id) as any
+    expect(out.chats.map((x: any) => x.title)).toEqual(['a public otter'])
+    expect(readFileSync(file, 'utf8')).not.toContain('heron')
+    expect(sessionsIn()).toEqual([otter])
+    expect(transcripts()).toContain(`${otter}.jsonl`)
+    for (const s of [one, two]) expect(transcripts()).not.toContain(`${s}.jsonl`)
+    for (const d of ['file-history', 'session-env']) expect(existsSync(join(claudeDir, d, one))).toBe(false)
+    expect(c.status().turns.map(t => t.question)).toEqual(['a public otter'])
+    expect(chatOver(repo, file, log).status().turns.map(t => t.question)).toEqual(['a public otter'])
+  })
+
+  test('Forget during an answer stops the run first, so nothing of it is written after', async () => {
+    const repo = scratchRepo(), file = chatLog(), log = argvLog()
+    const c = chatOver(repo, file, log, { FAKE_SLEEP: '5000' })
+    await c.ask('a late heron')
+    for (let n = 0; n < 200 && !readFileSync(file, 'utf8').includes('"session"'); n++) await new Promise(r => setTimeout(r, 20))
+    const session = /"session":"([^"]+)"/.exec(readFileSync(file, 'utf8'))![1]
+    expect((await c.forget(c.status().id) as any).chats).toEqual([])
+    expect(c.status()).toEqual({ id: null, running: false, turns: [] })
+    await new Promise(r => setTimeout(r, 200))
+    expect(readFileSync(file, 'utf8')).not.toContain('heron')
+    expect(readFileSync(file, 'utf8')).not.toContain(session)
+    expect(transcripts()).not.toContain(`${session}.jsonl`)
+  })
+
+  test('Forget waits for an open review, which holds the chat\'s words', async () => {
+    const repo = scratchRepo(), file = chatLog()
+    let filing = true
+    const c = createChat({ root: () => repo, bin: () => chatBin, file: () => file, basecamp: () => 'basecamp', filing: () => filing, environ: () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeDir, FAKE_LOG: '/dev/null' }) })
+    await c.ask('q'); await answered(c, 1)
+    const id = c.status().id
+    expect((await c.forget(id) as any).refused).toContain('review')
+    filing = false
+    expect(await c.forget(id)).toEqual({ chats: [] })
+  })
+
   test('Keep resumes the answer\'s session in the edit profile; Accept leaves one ask: commit', async () => {
     const repo = scratchRepo(), file = chatLog(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
-    const env = () => ({ ...process.env, FAKE_LOG: log })
+    const env = () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeDir, FAKE_LOG: log })
     const i = createIngest({ root: () => repo, file: () => `${repo}.proposal.json`, bin: () => chatBin, environ: env })
     const c = chatOver(repo, file, log, {}, input => i.keep(input as any))
     await c.ask('where are the keys?')
@@ -591,7 +679,7 @@ describe('the chat', () => {
 
   test('Keep refuses a dirty tree, an unknown turn, a running answer and a second open proposal', async () => {
     const repo = scratchRepo(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
-    const i = createIngest({ root: () => repo, file: () => `${repo}.proposal.json`, bin: () => chatBin, fetcher: async () => page(), environ: () => ({ ...process.env, FAKE_LOG: log }) })
+    const i = createIngest({ root: () => repo, file: () => `${repo}.proposal.json`, bin: () => chatBin, fetcher: async () => page(), environ: () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeDir, FAKE_LOG: log }) })
     const c = chatOver(repo, chatLog(), log, { FAKE_SLEEP: '200' }, input => i.keep(input as any))
     expect(await c.keep('nope')).toHaveProperty('refused')
     await c.ask('q')

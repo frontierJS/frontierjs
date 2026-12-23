@@ -82,9 +82,9 @@ module by module, and the rulings it rests on are `IDEAS/orion-port.md`.
   walks read a step as the `Expression` it extends and skip absent branches.
 - **The worker pool is not a sandbox.** `vm` inside a worker thread keeps a
   script's scope apart and nothing else; an author reaches the process. The
-  `data.code` node is gated at `SYSADMIN(7)` for that reason (`FJS-D272`,
-  `FJS-D279`), and the gate is the host's to enforce — nothing in the engine
-  does.
+  `data.code` node is gated at `SYSADMIN(7)` for that reason (`FJS-D272`),
+  and the `flows` service enforces it where a version is saved — nothing in the
+  engine does.
 - **A checkpoint's `update` is `select: false`.** Without it litestone parses and
   decrypts the whole context it just wrote, which was three quarters of a
   1,000-node checkpoint. Any new write in `src/store.ts` on the run path wants

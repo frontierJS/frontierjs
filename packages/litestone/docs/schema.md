@@ -212,7 +212,7 @@ The two flags opt back in independently, and an explicit `where:` composes on
 top of whichever filters remain.
 
 A bare name in `where:` is a column of the target row being counted. **`this.col`
-is a column of the row the `@from` is declared on** (`FJS-D2239`), so *approvals
+is a column of the row the `@from` is declared on** (`FJS-D1027`), so *approvals
 on the current head* is
 `approvals Int @from(Review, count: true, where: commitSha == this.headCommitSha && approved)`.
 A null parent column counts nothing, as every comparison with null does. The

@@ -94,7 +94,7 @@
   // holds no schema, so a nocase column ordered here is BINARY unless the
   // caller passes the resource's `collations`: apple, Bing, BNI re-sort as
   // BNI, Bing, apple.
-  export let collations = undefined // { [column]: 'nocase' | 'rtrim' }
+  export let collations = undefined // { [column]: 'nocase' | 'rtrim' | 'numeric' }
   export let striped    = false    // alternate row shading
   export let hover      = true     // row hover highlight
   export let compact    = false    // reduce row padding

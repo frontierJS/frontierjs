@@ -828,6 +828,8 @@ async function seedBilling() {
     })
     for (const b of litter) {
       await sys.creditNote.deleteMany({ where: { invoiceId: b.id } })
+      // LOCKED on delete, to `asSystem()` too (`FJS-D1281`), and it refuses its invoice's.
+      await sys.sql`DELETE FROM "payment" WHERE invoiceId = ${b.id}`
       await sys.invoice.delete({ where: { id: b.id } })
     }
     if (litter.length) await recoverIfClear(sys, sub.id)

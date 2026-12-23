@@ -124,7 +124,7 @@ export function mountDevRoute(app: App): void {
     headers.delete('authorization')
     headers.delete('cookie')
     const body = req.method === 'POST' ? ctx.rawBody ?? '' : undefined
-    return mcpOf(app).answer(new Request(req.url, { method: req.method, headers, body }), bearer.user, { via: VIA, accept: classesFor(st, bearer.key, body), ...(st.narrow ? { narrow: st.narrow } : {}) })
+    return mcpOf(app).answer(new Request(req.url, { method: req.method, headers, body }), bearer.user, { via: VIA, accept: classesFor(st, bearer.key, body), ...(st.narrow ? { narrow: st.narrow } : {}), ...(st.mask ? { mask: st.mask } : {}) })
   }
   app.post(DEV_PATH, handler as never)
   app.get(DEV_PATH, handler as never)

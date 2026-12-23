@@ -20,7 +20,7 @@
   fails when its rule is removed; and `LitestoneExecutionStore`, one statement
   per stage and one transaction at the end, measured at 10, 100 and 1,000
   nodes in `IDEAS/orion-port.md` § Data. Only the owner edits a flow
-  (`FJS-D289`), each rule failing its test when removed.
+  (`FJS-D295`), each rule failing its test when removed.
 - Execution on Caravan: `src/runner.ts` starts a run as one job dispatched as
   the flow's owner, resumes a wait by its key exactly once, expires a wait past
   its deadline, re-dispatches a lost run, and schedules a flow's cron triggers

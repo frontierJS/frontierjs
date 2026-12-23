@@ -8,9 +8,9 @@ title: Flow
   // ─── What decides what is offered ─────────────────────────────────────────
   //
   // Every button is an affordance and every call is graded again: activation is
-  // ADMINISTRATOR(5) on the move itself (`FJS-D278`), changing a flow is its
-  // owner's or an administrator's (`FJS-D289`), and so is running it by hand
-  // (`FJS-D292`). The page reads those off the session to decide what to show,
+  // ADMINISTRATOR(5) on the move itself (`FJS-D295`), changing a flow
+  // and running it by hand are its owner's or an administrator's (`FJS-D295`).
+  // The page reads those off the session to decide what to show,
   // and renders the server's refusal where its guess was wrong.
   //
   // ─── The definition ───────────────────────────────────────────────────────

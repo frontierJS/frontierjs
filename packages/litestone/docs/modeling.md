@@ -39,7 +39,7 @@ dropped, until [FJS-395](../../../ISSUES_ARCHIVE.md#fjs-395).
 `@encrypted`, `@secret`, `@scoped`, a field `@allow`, `@@gate`, `@@allow` and
 `@@deny`. A schema declaring any of them refuses every model that declares
 neither a `@@gate` nor an `@@allow`/`@@deny` to every caller below `asSystem()`
-(`FJS-D1206`, `FJS-D1212`), and that includes the model carrying the column. One
+(`FJS-D1212`), and that includes the model carrying the column. One
 `@system` field added to a plain schema therefore turns every unscoped call on
 every ungated model into `AccessDeniedError: … requires SYSTEM access`. A
 model's `@@gate(0)` declares it public:

@@ -315,7 +315,7 @@ the App's `/authorize`.
   the SDK's own `discoverOAuthProtectedResourceMetadata` from the header's URL
   and from the root, and the mcp suite 195/195. Four things the plan did not
   say:
-  - **The issuer is the origin alone** (`FJS-D1945`, Q11). The document is
+  - **The issuer is the origin alone** (`FJS-D1946`, Q11). The document is
     `{ resource, authorization_servers: [publicUrl], bearer_methods_supported:
     ["header"] }`.
   - **The root route is one wildcard**, `/.well-known/oauth-protected-resource/*`,
@@ -331,7 +331,7 @@ the App's `/authorize`.
       `token_endpoint_auth_methods_supported: ["none"]`,
       `client_id_metadata_document_supported: true`, the grant types.
       `auth` mounts it at the root, since it names `auth`'s endpoints (0.4),
-      and its `issuer` is `publicUrl` (`FJS-D1945`). `cli/core/edge.js` adds
+      and its `issuer` is `publicUrl` (`FJS-D1946`). `cli/core/edge.js` adds
       `/.well-known/oauth-*` to the paths it proxies to the API beside
       `apiPaths`. An App behind a front door `edge.js` does not write (a
       hand-written Caddyfile, a Vite proxy) is told per Q12. Check the
@@ -730,7 +730,7 @@ it signed in, until its access token expires, and then handles refresh per Q6.
     (`FJS-1662`). C is a second 401 beside the owner and leaves every other
     one bare. A second header-carrying error, `Retry-After` on a 429, would
     be added the same narrow way.
-- ~~**Q11 — What is the issuer?**~~ **Answered 2026-11-05 (`FJS-D1945`): A — the origin alone, `publicUrl`. The document sits at the root, so 1.3 has `cli/core/edge.js` proxy `/.well-known/oauth-*` to the API beside `apiPaths`, and the App warns at startup only behind a front door `edge.js` does not write.** 1.2 writes it into `authorization_servers`,
+- ~~**Q11 — What is the issuer?**~~ **Answered 2026-11-05 (`FJS-D1946`): A — the origin alone, `publicUrl`. The document sits at the root, so 1.3 has `cli/core/edge.js` proxy `/.well-known/oauth-*` to the API beside `apiPaths`, and the App warns at startup only behind a front door `edge.js` does not write.** 1.2 writes it into `authorization_servers`,
   and 1.3 serves the authorization-server document at a URL derived from it,
   whose `issuer` must equal it (RFC 8414 § 3.3). The MCP client SDK 2.3.1
   tries `/.well-known/oauth-authorization-server<path>`, then

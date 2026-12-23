@@ -42,8 +42,9 @@ import { apply, copyBeforeMigrating }            from '@frontierjs/litestone/mig
 import type { WriteEvent }                       from '@frontierjs/litestone'
 import { createLitestoneAuth, auth as authPlugin, defineProvider } from '@frontierjs/auth'
 import { ssoFromEnv }                            from './core/sso-env.ts'
-import { createBasecampDb, jobsDatabasePath } from './core/db.ts'
+import { createBasecampDb, jobsDatabasePath, SCHEMA_PATH } from './core/db.ts'
 import { openSqlite }                    from './core/sqlite.ts'
+import { migrateBesideMain }             from './core/migrate.ts'
 import { createSecretResolver, hubSigningKeys } from './core/credentials.ts'
 import { createConduitMailer, mailProvider, MAIL_TARGET } from './core/mailer.ts'
 import { registerPushReceivers } from './plugins/git-push.ts'
@@ -144,6 +145,9 @@ export async function buildBasecampApp(
   const migrated      = await apply(rawDb, migrationsDir)
   if (migrated.unmatched || migrated.error)
     throw new Error(`[basecamp] ${migrated.message ?? migrated.error} — db/migrations/main`)
+  // An injected client has its own trail open, and the declared path here would
+  // be the developer's.
+  if (!opts.db) await migrateBesideMain(SCHEMA_PATH, new URL('../../db/migrations', import.meta.url).pathname, logger)
 
   // eslint-disable-next-line -- the injected client is the env's, already typed there
   const db    = (opts.db as Awaited<ReturnType<typeof createBasecampDb>>) ?? await createBasecampDb()
@@ -233,7 +237,7 @@ export async function buildBasecampApp(
   // Omitting it leaves services running against an unscoped client — an option
   // with exactly one correct answer.
   // `principal:` is what makes this app's tenancy work, and it is the whole of
-  // what used to be `withWorkspaceStanding` + `applyStanding` (`FJS-D113`).
+  // what used to be `withWorkspaceStanding` + `applyStanding` (`FJS-D361`).
   //
   // A workspace is the tenant and a person belongs to several, holding a
   // different role in each — so neither the claim nor the level can sit on the

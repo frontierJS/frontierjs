@@ -721,7 +721,7 @@ CREATE TABLE IF NOT EXISTS "audit_event" (
   "diff" TEXT,
   "createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   CHECK ("actorType" IN ('user', 'apiKey', 'system', 'support')),
-  FOREIGN KEY ("workspaceId") REFERENCES "workspace" ("id") ON DELETE CASCADE
+  FOREIGN KEY ("workspaceId") REFERENCES "workspace" ("id") ON DELETE RESTRICT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "idx_audit_event_workspaceId" ON "audit_event" ("workspaceId");
 CREATE INDEX IF NOT EXISTS "idx_audit_event_subjectType_subjectId" ON "audit_event" ("subjectType", "subjectId");

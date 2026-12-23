@@ -41,7 +41,7 @@ Each names its pin. The failure behind each is `docs/internals.md`.
   `test/policy-interpreters.test.ts`.
 - **`upsertMany` is a create and an update at once**, policed by both rules
   (`FJS-720`). A bulk write keeps ragged row shapes, and a transitions field is
-  refused in a bulk update by name (`FJS-D182`, `test/bulk-transitions.test.ts`).
+  refused in a bulk update by name (`FJS-D502`, `test/bulk-transitions.test.ts`).
 - **A write event states `row` or `collection` in `scope`**, never inferred from
   `result` (`FJS-307`, `test/write-events.test.ts`). A zero-row write announces
   nothing; a cross-process announcement stores ids, never the row (`FJS-D173`,

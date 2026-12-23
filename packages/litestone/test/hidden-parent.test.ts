@@ -526,7 +526,7 @@ describe('a template parent is not a hidden one', () => {
 })
 
 // A grant row names the parent its own existence opens: a glass break opens
-// the chart its writer is outside the care team of (FJS-3707, FJS-D1705).
+// the chart its writer is outside the care team of (FJS-3707, FJS-D576).
 // Such a key is graded after the write, inside the unit, so the rule is *a
 // parent you can read once your row exists*. One the row does not open is
 // refused as a missing one, and the trial row is rolled back.

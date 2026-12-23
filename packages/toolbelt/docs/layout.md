@@ -163,7 +163,9 @@ src/match/           does this record still belong in that query's results.
                      not graded as a column, and `/geo` + `/units` for `near`,
                      which is the one operator whose operand is a structure —
                      a distance between two points this side is holding is not
-                     a fact it may plead ignorance of (`FJS-D326`)
+                     a fact it may plead ignorance of (`FJS-D326`). A
+                     column's `@collate` is `query/collate.js` (not an
+                     entry), which `/query` and `/predicate` fold by too
 src/mime/            what a file's bytes ARE, and what may be said about them
                      on a wire. Five questions because the four callers each
                      answered a different subset — the type, its charset,

@@ -158,6 +158,20 @@ describe('thread.js: a scripted turn', () => {
     expect(s.busy).toBe(false)
   })
 
+  test('thinking: shown while a turn runs and nothing else says so', () => {
+    let s = T.afterSend(T.empty(), { thread: THREAD, message: { id: 1, role: 'user', text: 'Find it' } })
+    expect(T.isThinking(s)).toBe(true)
+    s = T.fold(s, ev('tool.started', { toolUseId: 'toolu-1', name: 'notes_find' }))
+    expect(T.isThinking(s)).toBe(false)
+    s = T.fold(s, ev('tool.finished', { toolUseId: 'toolu-1', name: 'notes_find', ok: true }))
+    expect(T.isThinking(s)).toBe(true)
+    expect(T.isThinking(T.fold(s, ev('approval.requested', { approval: approval('pending') })))).toBe(false)
+    s = T.fold(s, ev('text.delta', { text: 'You have ' }))
+    expect(T.isThinking(s)).toBe(false)
+    s = T.fold(s, ev('turn.finished', { status: 'done' }))
+    expect(T.isThinking(s)).toBe(false)
+  })
+
   test('a tool step: running from the channel, done when it finishes, and the server\'s word once the rows have it', () => {
     let s = T.fromGet(T.empty(), getAnswer({ busy: true, messages: [
       { id: 1, role: 'user', text: 'Find it' },

@@ -426,7 +426,8 @@ export interface TestEnv<TClient = RegisteredClient> {
   /**
    * Every tenant-scoped model, actually crossed: a row seeded for tenant A,
    * then tenant B and a caller holding no tenant claim try to read, create,
-   * update, delete and move it. A row they reach is `'leaked'`; a model nothing
+   * update, delete and move it, and to filter and sort by it through each
+   * relation. A row they reach is `'leaked'`; a model nothing
    * scopes is `'unscoped'`; a tenant A that cannot reach its own row is
    * `'unreachable'`, so a model nothing can see never reads as isolated.
    *

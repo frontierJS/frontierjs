@@ -13,7 +13,7 @@
 
 import { test, expect, describe, beforeAll, afterAll } from 'bun:test'
 import { join }               from 'node:path'
-import { createTestEnv }      from '@frontierjs/testing'
+import { createTestEnv, sessionContext } from '@frontierjs/testing'
 import { GatePlugin }         from '@frontierjs/litestone'
 import { basecampGateLevel }  from '../src/core/gate.ts'
 import { buildBasecampApp }   from '../src/app.ts'
@@ -139,6 +139,61 @@ describe('parseCrash and the limiter', () => {
     expect(over('b')).toBeNull()
     now = 1000
     expect(over('a')).toBeNull()
+  })
+})
+
+describe('picking the channels a crash pages (apps.attachChannel)', () => {
+  const inWs = (workspaceId: string) => sys().notificationChannel.create({ data: {
+    workspaceId, name: `pick-${uniq()}`, kind: 'webhook', config: { url: 'https://hooks.example.com/x' } } })
+  const at   = (user: any) => sessionContext({ id: user.id, workspaceId: ws.id })
+  const apps = (who: any = member) => env.as(at(who)).service('apps')
+
+  test('a channel attaches once, detaches, and the answer is the whole detail', async () => {
+    const app = await anApp(), picked = await inWs(ws.id)
+    const attached = await apps().call('attachChannel', app.id, { channelId: picked.id })
+    expect(attached.crashChannels).toEqual([{ channelId: picked.id, name: picked.name, kind: 'webhook', isActive: true }])
+    expect(attached.placement).toEqual([])
+    await expect(apps().call('attachChannel', app.id, { channelId: picked.id })).rejects.toThrow(/already attached/)
+
+    expect((await apps().call('detachChannel', app.id, { channelId: picked.id })).crashChannels).toEqual([])
+    await expect(apps().call('detachChannel', app.id, { channelId: picked.id })).rejects.toThrow(/not attached/)
+  })
+
+  test('a channel of another workspace is not found', async () => {
+    const app = await anApp()
+    const other = await sys().workspace.create({ data: { accountId: ws.accountId, name: 'Other', slug: `o-${uniq()}` } })
+    const foreign = await inWs(other.id)
+    await expect(apps().call('attachChannel', app.id, { channelId: foreign.id })).rejects.toThrow(/not found/i)
+  })
+
+  test('a developer may pick; a viewer reads the picks and may not', async () => {
+    const joined = async (role: string) => {
+      const user = await sys().user.create({ data: { email: `${role}-${uniq()}@x.co`, accountId: ws.accountId, status: 'active' } })
+      await sys().workspaceMember.create({ data: {
+        workspaceId: ws.id, userId: user.id, role, capabilities: grantsFor(role as never), acceptedAt: new Date().toISOString() } })
+      return user
+    }
+    const developer = await joined('developer'), viewer = await joined('viewer')
+    const app = await anApp(), picked = await inWs(ws.id)
+    await expect(apps(viewer).call('attachChannel', app.id, { channelId: picked.id })).rejects.toThrow()
+    await apps(developer).call('attachChannel', app.id, { channelId: picked.id })
+    expect((await apps(viewer).get(app.id)).crashChannels).toHaveLength(1)
+  })
+
+  test('a channel a Monitor pages through refuses to be deleted', async () => {
+    const picked = await inWs(ws.id)
+    const monitor = await sys().monitor.create({ data: { workspaceId: ws.id, name: `m-${uniq()}`, url: 'https://example.com/' } })
+    await sys().monitorChannel.create({ data: { monitorId: monitor.id, channelId: picked.id } })
+    await expect(env.as(at(member)).service('notificationChannels').remove(picked.id)).rejects.toThrow(/1 monitor\(s\) still deliver here/)
+  })
+
+  test('a channel a live App pages through refuses to be deleted, and a trashed App holds nothing', async () => {
+    const app = await anApp(), picked = await inWs(ws.id)
+    await apps().call('attachChannel', app.id, { channelId: picked.id })
+    const channels = env.as(at(member)).service('notificationChannels')
+    await expect(channels.remove(picked.id)).rejects.toThrow(/1 app\(s\) still deliver here/)
+    await apps().remove(app.id)
+    await channels.remove(picked.id)
   })
 })
 

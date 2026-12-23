@@ -52,16 +52,17 @@ Detail: `references/gates-policies-and-claims.md`
 - **A field `@allow` is a PREDICATE and it is compiled into SQL, both ways** (`FJS-D129`)
 - **`@guarded` is not a level**
 - **A column your `getLevel` reads must not be writable by the caller being graded.**
-- **A foreign key is a read: a parent the caller cannot read once the row exists answers as missing** (`FJS-D576`, `FJS-D1705`)
+- **A foreign key is a read: a parent the caller cannot read once the row exists answers as missing** (`FJS-D576`)
+- **A `where` or an `orderBy` through a relation is a read of the related model: its policy narrows and its gate refuses** (`FJS-4919`)
 - **A `9`-gated table cannot be tidied up, by anything**
 - **A policy reading a `@from` aggregate counts every child row that exists, and the read shows the caller's count** (`FJS-D2240`)
 - **A `@@rate` key that is NULL is nobody's count, so a quota over `@createdBy` admits every visitor** (`FJS-3027`)
-- **`rel.every(…)` is TRUE over no children, on `create` included, and a child whose condition is NULL fails it** (`FJS-D2291`)
+- **`rel.every(…)` is TRUE over no children, on `create` included, and a child whose condition is NULL fails it** (`FJS-D566`)
 
 ## `@@transitions`
 Detail: `references/transitions.md`
 
-- **A BULK write may not name a transitions field** (`FJS-D182`)
+- **A BULK write may not name a transitions field** (`FJS-D502`)
 - **A move asked for BY NAME is not the same question as an update carrying the column** (`FJS-611`)
 - **A row that stops counting at a date and is also MOVED at that date has two answers until the move fires, and the date is the one to read** (`FJS-D353`)
 - **`asSystem()` holds the machine, and a row starts at its `@default`** (`FJS-D502`, `FJS-D470`)

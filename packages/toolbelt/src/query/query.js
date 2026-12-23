@@ -66,6 +66,7 @@
  */
 
 import { addToDate, startOfDay } from '../datetime/datetime.js'
+import { collated, integerOf } from './collate.js'
 
 /* ── Guards ────────────────────────────────────────────────────────────────
  *
@@ -469,7 +470,8 @@ export function encodeQueryString(query) {
  * default, which negating gives NULLs last descending), numbers before text,
  * booleans as the 0/1 they are stored as, and ISO-8601 DateTime text comparing
  * as text. A column's `@collate` is reproduced only when the caller passes it
- * (`collations`, read off `x-collate`); without it the column is BINARY.
+ * (`collations`, read off `x-collate`); without it the column is BINARY. A `@big`
+ * column travels as text, so it is `numeric` there or '10' sorts before '9'.
  * JavaScript orders strings by UTF-16 code unit where SQLite orders by byte;
  * the two agree on ASCII and can differ past it. A list whose order matters
  * that much re-reads.
@@ -603,13 +605,11 @@ function pathTree(entries, hop) {
   return result
 }
 
-const foldAscii = (s) => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32))
-
 // SQLite's storage-class order: NULL < INTEGER/REAL < TEXT < BLOB. A Boolean is
 // stored as 0/1 and therefore sorts as a number; a DateTime is ISO-8601 TEXT.
 function rank(v) {
   if (v === null || v === undefined) return 0
-  if (typeof v === 'number' || typeof v === 'boolean') return 1
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') return 1
   if (typeof v === 'string') return 2
   return 3
 }
@@ -619,10 +619,11 @@ function rank(v) {
  *
  * @param {unknown} a
  * @param {unknown} b
- * @param {string} [collation]  `nocase` or `rtrim` for a text pair; anything else is BINARY
+ * @param {string} [collation]  `nocase` or `rtrim` for a text pair, `numeric` for a `@big` column's digits; anything else is BINARY
  * @returns {number}
  */
 export function compareValues(a, b, collation) {
+  if (collation === 'numeric') { a = integerOf(a); b = integerOf(b) }
   const ra = rank(a), rb = rank(b)
   if (ra !== rb) return ra - rb
   if (ra === 0) return 0
@@ -634,9 +635,7 @@ export function compareValues(a, b, collation) {
   }
 
   if (ra === 2) {
-    // SQLite's NOCASE folds ASCII only and RTRIM drops trailing spaces only.
-    if (collation === 'nocase') { a = foldAscii(a); b = foldAscii(b) }
-    else if (collation === 'rtrim') { a = a.replace(/ +$/, ''); b = b.replace(/ +$/, '') }
+    if (collation) { a = collated(a, collation); b = collated(b, collation) }
     return a < b ? -1 : a > b ? 1 : 0
   }
 
@@ -653,7 +652,7 @@ export function compareValues(a, b, collation) {
  * *sort by nothing*.
  *
  * @param {string | Record<string, unknown> | Record<string, unknown>[] | null | undefined} sort
- * @param {Record<string, string>} [collations]  column → its `@collate` (`x-collate`); an unnamed column is BINARY
+ * @param {Record<string, string>} [collations]  column → its `@collate` (`x-collate`), or `numeric` for a `@big` one; an unnamed column is BINARY
  * @returns {((a: Record<string, unknown>, b: Record<string, unknown>) => number) | null}
  */
 export function comparatorFor(sort, collations) {

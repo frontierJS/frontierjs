@@ -60,6 +60,11 @@ tool it was not offered, by level, scope, `narrow`, the caller's narrow or
 class, is answered as an unknown tool and leaves a `refused` row whose
 `meta.withheld` says which: `level`, `scope`, `narrow`, `caller` or `accept`.
 
+`answer()` also takes `mask: (result, tool, principal) => result`, for text the
+person may read and this caller may not (a card number typed into an email). It
+is handed each result and each refusal's body before it is serialized, and one
+that throws withholds the answer. The `/mcp` route never masks.
+
 ## Why the scoping is the interesting half
 
 Exposing tools is mechanical everywhere. Scoping them is not, and the reason is
@@ -124,7 +129,7 @@ Every answer carries what decided it:
 | `transition-floor` | `max(model update, the transition's own @gate)` — a `@system` transition included, since `@system` says whose decision it is and not how senior the caller must be (`FJS-D150`) |
 | `method-gate` | the level the service declared for this custom method (`methods: [{ method, gate }]`) |
 | `method-floor` | a SESSION is required and the level is not compared — the API boundary's rule for a custom verb on a gated model. `needs` is `null`, because naming the read gate would state a requirement nobody is held to |
-| `system` | a custom method over no model that declares no `gate:`, in a schema that declares access rules. Junction refuses it to every session, so it is withheld from every caller; `methods: [{ method, gate: 0 }]` says open (`FJS-D1206`) |
+| `system` | a custom method over no model that declares no `gate:`, in a schema that declares access rules. Junction refuses it to every session, so it is withheld from every caller; `methods: [{ method, gate: 0 }]` says open (`FJS-D1212`) |
 | `ungraded` | nothing says; permissive, and labelled |
 
 **`ungraded` is not grouped with the two that cleared a number.** *Nothing

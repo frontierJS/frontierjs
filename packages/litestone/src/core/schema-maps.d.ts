@@ -191,6 +191,8 @@ export function getCascadeTargets(modelName?: any, shapes?: any, modelToTable?: 
     referencedKeys: any;
     hardDelete: any;
 }[];
+export function cascadeReach(from?: any, shapes?: any): Map<any, any>;
+export function softCascadeReach(from?: any, shapes?: any): Map<any, any>;
 export function relationKeys(rel?: any, targetModel?: any): {
     foreignKeys: any;
     referencedKeys: any;

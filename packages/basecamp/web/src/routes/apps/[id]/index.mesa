@@ -34,6 +34,7 @@ title: App
   import ComputerRelease from '../../../components/ComputerRelease.mesa'
   import AppBackups from '../../../components/AppBackups.mesa'
   import AppEditors from '../../../components/AppEditors.mesa'
+  import CrashAlerts from '../../../components/CrashAlerts.mesa'
   import ReadOnlyCopy from '../../../components/ReadOnlyCopy.mesa'
   import LogView from '../../../components/LogView.mesa'
   import VariablesEditor from '../../../components/VariablesEditor.mesa'
@@ -1174,6 +1175,10 @@ title: App
             Checked {ago(monitor.lastCheckedAt)}{monitor.lastLatencyMs != null ? ` · ${monitor.lastLatencyMs} ms` : ''}
           </p>
         </Card>
+      {/if}
+
+      {#if app.kind !== 'static'}
+        <CrashAlerts app={app} onchange={() => appRow.refresh()} />
       {/if}
 
       <Card>

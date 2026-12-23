@@ -3,10 +3,10 @@
  */
 
 import { test, expect, beforeAll, afterAll } from 'bun:test'
-import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { encodeCwd, findSession, listSessions, titleOf } from '../index.ts'
+import { deleteSession, encodeCwd, findSession, hasTranscript, listSessions, titleOf } from '../index.ts'
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
@@ -74,4 +74,20 @@ test('findSession refuses by name', () => {
 test('a title is the first line, cut at 60', () => {
   expect(titleOf('  one\ntwo')).toBe('one')
   expect(titleOf('x'.repeat(80))).toBe(`${'x'.repeat(59)}…`)
+})
+
+test('deleteSession removes everything under one id, and nothing beside it', () => {
+  const F = '77777777-7777-4777-8777-777777777777', G = '88888888-8888-4888-8888-888888888888'
+  for (const id of [F, G]) {
+    put('-gone', id, line('/gone', 'x'), 5)
+    for (const d of [`projects/-gone/${id}/subagents`, `file-history/${id}`, `session-env/${id}`]) mkdirSync(join(dir, d), { recursive: true })
+  }
+  expect(hasTranscript(F, { configDir: dir })).toBe(true)
+  expect(deleteSession(F, { configDir: dir }).length).toBe(4)
+  expect(hasTranscript(F, { configDir: dir })).toBe(false)
+  expect(existsSync(join(dir, 'file-history', F))).toBe(false)
+  expect(existsSync(join(dir, 'file-history', G))).toBe(true)
+  expect(hasTranscript(G, { configDir: dir })).toBe(true)
+  expect(() => deleteSession('..', { configDir: dir })).toThrow()
+  expect(() => deleteSession('', { configDir: dir })).toThrow()
 })

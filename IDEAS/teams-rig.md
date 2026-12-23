@@ -14,7 +14,7 @@ together. Every stressor app rebuilt members and invitations by hand.
 
 ## What exists (probed 2026-11-14)
 
-- **Membership tenancy (overview 4.18a) is built, not waiting.** `FJS-D113` ruled it and
+- **Membership tenancy (overview 4.18a) is built, not waiting.** `FJS-D361` ruled it and
   `FJS-374` (closed) built `createApp({ principal })` and `membershipClaim()` in junction.
   Four apps call it: basecamp, swatchbook, thod and music. Swatchbook's whole resolver is a
   ten-line `membershipClaim({ tenantFrom, model, subject, tenant, standing })`.

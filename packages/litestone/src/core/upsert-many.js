@@ -147,7 +147,7 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
     }
     const _usHidden = await hiddenParents(data, _usPathStamped, system, true)
     // A row of the insert half whose hidden parent it may open is asked again
-    // once the batch is written, as createMany's is (FJS-D1705). Which rows
+    // once the batch is written, as createMany's is (FJS-D576). Which rows
     // insert is known only under the lock, so the unit awaits when any could.
     const _usDeferrable = _usHidden.map((/** @type {any} */ h, /** @type {number} */ i) => deferrable(h) || ctx.hasPolicies && _usHidden.absent.has(i))
     const _usDeferred   = new Map()

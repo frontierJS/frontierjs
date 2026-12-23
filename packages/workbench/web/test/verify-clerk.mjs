@@ -171,7 +171,12 @@ process.stdin.on('end', () => {
     return out({ type: 'result', subtype: 'success', is_error: false, result: 'Review: stripes form in a day.\n\nNext steps:\n\n- journal: try one' })
   }
   // An ask: a session, a streamed start, then the cited answer.
-  out({ type: 'system', subtype: 'init', session_id: require('crypto').randomUUID() })
+  const sid = require('crypto').randomUUID()
+  const kept = process.env.CLAUDE_CONFIG_DIR + '/projects/-repo/'
+  fs.mkdirSync(kept, { recursive: true })
+  // Workbench also starts claude with no prompt, to ask it about itself.
+  if (input) fs.writeFileSync(kept + sid + '.jsonl', input)
+  out({ type: 'system', subtype: 'init', session_id: sid })
   out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Reading the wiki. ' } } })
   const text = (resumed ? 'Resumed the chat: the older keys are in ' : 'The post says stripes form at night; see ') + '[SSH keys](wiki/keys.md).'
   setTimeout(() => {
@@ -206,11 +211,12 @@ const fingerprint = () => {
 const realBefore = fingerprint()
 
 const CHAT_DB = join(SCRATCH, 'chat.db')
+const CLAUDE_DIR = join(SCRATCH, 'claude')
 children.push(spawn('bun', ['api/index.ts'], {
   cwd: PKG, stdio: 'ignore', detached: true,
   env: { ...process.env, DATABASE_URL: join(SCRATCH, 'workbench.db'), AUDIT_PATH: join(SCRATCH, 'audit.db'),
          FRONTIER_APP_URL: BASE, PORT: String(API_PORT), WORKBENCH_KEY: KEY, CLERK_DIR: REPO,
-         WORKBENCH_DIR: join(SCRATCH, 'workbench'), CLAUDE_BIN: FAKE_CLAUDE, TODOS_BIN: FAKE_BASECAMP, CHAT_DATABASE_URL: CHAT_DB, XDG_CONFIG_HOME: join(SCRATCH, 'xdg') },
+         WORKBENCH_DIR: join(SCRATCH, 'workbench'), CLAUDE_CONFIG_DIR: CLAUDE_DIR, CLAUDE_BIN: FAKE_CLAUDE, TODOS_BIN: FAKE_BASECAMP, CHAT_DATABASE_URL: CHAT_DB, XDG_CONFIG_HOME: join(SCRATCH, 'xdg') },
 }))
 children.push(spawn('bun', ['run', 'web'], {
   cwd: PKG, stdio: 'ignore', detached: true,
@@ -338,6 +344,8 @@ try {
     await click('ingest')
     await until(`!!${tid('ingest-panel')}`, v => v, 'no ingest panel appeared')
     await until(`${tid('ingest-panel')}?.dataset.state ?? ''`, v => v === 'done' || v === 'failed', 'the ingest never finished', 60_000)
+    // The review is read one call after the state says done.
+    await until(`!!${tid('ingest-files')} || ${tid('ingest-panel')}.dataset.state === 'failed'`, v => v, 'the review never arrived')
   }
   const before = commitCount()
   await ingestOnce()
@@ -449,6 +457,42 @@ try {
   await goto('/clerk/')
   await onFile(`journal/${TODAY}.md`, 'the Clerk screen never reopened')
   check('New chat stays empty after a reload', (await turns()).length === 0)
+
+  console.log('\n  past chats — continue one, forget one')
+  const CHAT_LOG = join(SCRATCH, 'workbench', 'logs', 'clerk-chat.ndjson')
+  const saved    = () => readdirSync(join(CLAUDE_DIR, 'projects', '-repo')).length
+  const rows     = () => evaluate(`[...document.querySelectorAll('[data-testid=past-chat]')].map(r => r.querySelector('.title').textContent)`)
+  const confirmForget = async () => {
+    await until(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Forget for good' && getComputedStyle(b).visibility === 'visible')`, v => v, 'Forget never asked')
+    await snap('forget-confirm')
+    await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Forget for good').click()`)
+  }
+  await askOnce('A quiet pelican question', 1)
+  await click('chats-link')
+  await until(`document.querySelectorAll('[data-testid=past-chat]').length`, v => v === 2, 'the two chats were never listed')
+  check('both chats are listed, the last used first', JSON.stringify(await rows()) === JSON.stringify(['A quiet pelican question', 'What does the zebrafish post say?']), JSON.stringify(await rows()))
+  await snap('past-chats')
+  await click('open-chat')
+  await until(`document.querySelectorAll('[data-testid=turn]').length`, v => v === 2, 'Continue never brought the chat back')
+  check('Continue brings the old chat back', JSON.stringify(await turns()) === JSON.stringify(both), JSON.stringify(await turns()))
+  check('its next question finished', await askOnce('One more thing', 3) === 'done')
+  check('and resumed the old session', (await turns())[2].answer.startsWith('Resumed the chat'))
+
+  await click('chats-link')
+  await until(`document.querySelectorAll('[data-testid=past-chat]').length`, v => v === 2, 'the list never came back')
+  const savedBefore = saved()
+  await evaluate(`[...document.querySelectorAll('[data-testid=past-chat]')].find(r => r.textContent.includes('pelican')).querySelector('[data-testid=forget-chat]').click()`)
+  await confirmForget()
+  await until(`document.querySelectorAll('[data-testid=past-chat]').length`, v => v === 1, 'the forgotten chat stayed listed')
+  check('the forgotten chat is out of the log', !readFileSync(CHAT_LOG, 'utf8').includes('pelican'))
+  check('and its Claude Code transcript is deleted', saved() === savedBefore - 1, `${saved()} of ${savedBefore}`)
+  check('the open chat is untouched', (await turns()).length === 3)
+  await click('forget-open')
+  await confirmForget()
+  await until(`document.querySelectorAll('[data-testid=turn]').length`, v => v === 0, 'Forget left the open chat on the screen')
+  check('forgetting the open chat leaves no chat text and no transcript', !readFileSync(CHAT_LOG, 'utf8').includes('zebrafish') && saved() === 0, String(saved()))
+  await until(`!!${tid('chats-empty')}`, v => v, 'the empty list never said so')
+  await click('pane-close')
 
   console.log('\n  action items — Messages: open rooms only, grouped by person')
   const ago = h => new Date(Date.now() - h * 3600_000).toISOString()

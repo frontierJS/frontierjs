@@ -383,8 +383,10 @@ name when it declares none.
 
 ### `apps` · model `App`
 
-- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`, `restore`, `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`, `openStudio`, `closeStudio`
-- **custom methods** — `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`, `openStudio`, `closeStudio`
+- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`, `restore`, `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `attachChannel`, `detachChannel`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`, `openStudio`, `closeStudio`
+- **custom methods** — `logs`, `analytics`, `liveCheck`, `retryLive`, `fromBlueprint`, `export`, `place`, `unplace`, `attachChannel`, `detachChannel`, `restoreVolume`, `restoreReplica`, `dismissFound`, `publish`, `enablePush`, `disablePush`, `connect`, `mintDeployKey`, `importDockerfile`, `readRepoDockerfile`, `dockerfileTemplate`, `preview`, `seedOwner`, `openStudio`, `closeStudio`
+- **input** — `attachChannel` takes `AppChannelRef`
+- **input** — `detachChannel` takes `AppChannelRef`
 - **input** — `fromBlueprint` takes `AppFromBlueprint`
 - **input** — `openStudio` takes `AppStudioOpen`
 - **input** — `place` takes `AppPlace`
@@ -403,6 +405,8 @@ name when it declares none.
   - `export` — **any signed-in caller** — floor, read gate 2; standing not graded; then `sessionScope`
   - `place` — standing 4 or above — declared `gate: 4`
   - `unplace` — standing 4 or above — declared `gate: 4`; body writes as the app
+  - `attachChannel` — standing 4 or above — declared `gate: 4`
+  - `detachChannel` — standing 4 or above — declared `gate: 4`
   - `restoreVolume` — standing 5 or above — declared `gate: 5`
   - `restoreReplica` — standing 5 or above — declared `gate: 5`
   - `dismissFound` — standing 5 or above — declared `gate: 5`
@@ -433,6 +437,8 @@ name when it declares none.
 | before | `fromBlueprint` | `validateInput` |
 | before | `place` | `validateInput` |
 | before | `unplace` | `validateInput` |
+| before | `attachChannel` | `validateInput` |
+| before | `detachChannel` | `validateInput` |
 | before | `restoreVolume` | `validateInput` |
 | before | `restoreReplica` | `validateInput` |
 | before | `publish` | `validateInput` |

@@ -26,20 +26,25 @@
  */
 export function derefFieldSchema(def: object, resolve?: (ref: string) => object | null): object;
 /**
- * What TYPE is this field, and may it hold null?
+ * What TYPE is this field, how does it compare, and may it hold null?
  *
- * Two questions, one walk, because they are read off different places and
+ * One walk, because the answers are read off different places and
  * nothing else can tell them apart afterwards: nullability is on the RAW
  * schema, and `derefFieldSchema` follows the non-null branch of an `anyOf`, so
  * by the time the target is in hand the null branch is gone.
  *
+ * `x-big` and `x-collate` are copied where stated: `/match` reads a column
+ * without them as plain text and drops rows the server returns.
+ *
  * @param {object} raw   the field's schema as the model declares it
  * @param {(ref: string) => object|null} [resolve]
- * @returns {{ type: string|null, nullable: boolean }}
+ * @returns {{ type: string|null, nullable: boolean, 'x-big'?: boolean, 'x-collate'?: string }}
  */
 export function fieldShape(raw: object, resolve?: (ref: string) => object | null): {
     type: string | null;
     nullable: boolean;
+    "x-big"?: boolean;
+    "x-collate"?: string;
 };
 /**
  * The same for every field of a model definition.
@@ -50,11 +55,13 @@ export function fieldShape(raw: object, resolve?: (ref: string) => object | null
  *
  * @param {object} modelDef  `{ properties }`, or the properties bag itself
  * @param {(ref: string) => object|null} [resolve]
- * @returns {Record<string, { type: string|null, nullable: boolean }>}
+ * @returns {Record<string, { type: string|null, nullable: boolean, 'x-big'?: boolean, 'x-collate'?: string }>}
  */
 export function fieldShapes(modelDef: object, resolve?: (ref: string) => object | null): Record<string, {
     type: string | null;
     nullable: boolean;
+    "x-big"?: boolean;
+    "x-collate"?: string;
 }>;
 /**
  * Build a `make()` factory — what a blank record of this model looks like.

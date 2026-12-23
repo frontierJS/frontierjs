@@ -87,7 +87,7 @@ import {
   CheckoutError, StaleDraft, commitAuthor, diffTree, draftFiles, listDrafts, openDraft, readDraftFile, readDraftFolder,
   revertDraft, revertOnDraft, saveDraftFile, saveDraftFiles, shipped, type Author, type FileChange, type GitSite,
 } from '../../domain/site/site-checkout.ts'
-import { PhotoRefused, reencodePhoto } from '../../domain/site/site-photo.ts'
+import { PhotoRefused, checkedSvg, isSvg, reencodePhoto } from '../../domain/site/site-photo.ts'
 import { isSitePreviewOrigin, previewStatuses } from '../../domain/site/site-preview.ts'
 import { queuePreview as queueBuild } from '../../jobs/site-preview.job.ts'
 import { dispatchAsk } from '../../jobs/site-ask.job.ts'
@@ -543,7 +543,8 @@ export default createService({
     let src: string | undefined
     if (data.photo) {
       const upload = data.photo as File
-      const shot = await reencodePhoto(new Uint8Array(await upload.arrayBuffer())).catch((err) => {
+      const bytes = new Uint8Array(await upload.arrayBuffer())
+      const shot = await (async () => isSvg(upload) ? checkedSvg(bytes) : reencodePhoto(bytes))().catch((err) => {
         throw err instanceof PhotoRefused ? new BadRequest(err.message) : err
       })
       const folder = mediaFolder(shot.ext)

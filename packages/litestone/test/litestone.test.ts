@@ -9330,7 +9330,7 @@ describe('GatePlugin', () => {
 
   // ── Models without @@gate are open ─────────────────────────────────────────
 
-  test('a model without @@gate is SYSTEM-only once any model gates (FJS-D1206)', async () => {
+  test('a model without @@gate is SYSTEM-only once any model gates (FJS-D1212)', async () => {
     const { GatePlugin } = await import('../src/plugins/gate.js')
     const db = await makeDb(`
       model OpenTable { id Int @id }
@@ -16272,7 +16272,7 @@ model Asset {
     // Both ways a policy reaches another model, because the grader is blind to
     // them for one reason: it makes ONE row, and what admits that row lives on
     // a different one. `check(team)` delegates a policy; `team.name` reads a
-    // column one hop away (`FJS-D221`). A crossed rule that came back GRADED
+    // column one hop away (`FJS-D1027`). A crossed rule that came back GRADED
     // would mean every seeded row landed on one side, which is what a broken
     // policy looks like — so the two answers have to be told apart by name.
     for (const rule of [`check(team)`, `team.name != null`]) {

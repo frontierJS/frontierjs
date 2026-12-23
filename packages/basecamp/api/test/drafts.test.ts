@@ -324,6 +324,38 @@ describe('drafts', () => {
     expect((await refusal(drafts(stranger).call('photo', undefined, { ...args, blob: third.blob, key: 'hero_image', alt: 'x' }))).status).toBe(404)
     expect(git(remote, 'rev-parse', 'draft/photos')).toBe(last)
   })
+
+  test('an SVG is committed byte for byte, and one that could run script is refused by name (FJS-D2595)', async () => {
+    const work = join(tmp, 'svgs')
+    git(tmp, 'clone', '--quiet', remote, work)
+    git(work, 'checkout', '--quiet', '-b', 'draft/svgs')
+    mkdirSync(join(work, 'site/content/media/images'), { recursive: true })
+    writeFileSync(join(work, 'site/content/media/images/logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+    writeFileSync(join(work, 'site/content/routes/brand.md'), '---\ntitle: Brand\nlogo: /media/images/logo.svg\n---\nHi.\n')
+    git(work, 'add', '.')
+    git(work, '-c', 'user.name=Dev', '-c', 'user.email=dev@x.co', 'commit', '--quiet', '-m', 'Logo')
+    git(work, 'push', '--quiet', 'origin', 'draft/svgs')
+
+    const args = { appId: site.id, draft: 'svgs', path: 'content/routes/brand.md' }
+    const read = () => drafts(editor).call('read', undefined, args)
+    const photo = (extra: Record<string, unknown>) => drafts(editor).call('photo', undefined, { ...args, ...extra })
+    const svg = (text: string, name = 'New Logo.svg') => new File([text], name, { type: 'image/svg+xml' })
+
+    const form = await read()
+    expect(form.keys.find((k: any) => k.key === 'logo').photo).toEqual({ src: '/media/images/logo.svg', alt: '', file: 'content/media/images/logo.svg' })
+    const before = git(remote, 'rev-parse', 'draft/svgs')
+    expect((await refusal(photo({ blob: form.blob, key: 'logo', alt: 'Logo', photo: svg('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>') }))).message)
+      .toBe('that SVG has onload on <svg>, which runs script')
+    expect((await refusal(photo({ blob: form.blob, key: 'logo', alt: 'Logo', photo: svg('<svg xmlns="http://www.w3.org/2000/svg"><script>x</script></svg>', 'logo.SVG') }))).message)
+      .toMatch(/^that SVG holds <script>/)
+    expect(git(remote, 'rev-parse', 'draft/svgs')).toBe(before)
+
+    const drawing = '<?xml version="1.0"?>\n<!-- export -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path d="M0 0h2v2z" fill="#c00"/></svg>\n'
+    const done = await photo({ blob: form.blob, key: 'logo', alt: 'Acme', photo: svg(drawing) })
+    expect(done).toMatchObject({ changed: true, photo: 'content/media/images/new-logo.svg' })
+    expect(git(remote, 'show', 'draft/svgs:site/content/routes/brand.md')).toBe('---\ntitle: Brand\nlogo: /media/images/new-logo.svg?text=Acme\n---\nHi.')
+    expect(execFileSync('git', ['-C', remote, 'show', 'draft/svgs:site/content/media/images/new-logo.svg']).toString()).toBe(drawing)
+  })
 })
 
 // ─── The preview (1.3, FJS-D1251, FJS-D1252) ─────────────────────────────

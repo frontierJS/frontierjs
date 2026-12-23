@@ -7,7 +7,7 @@ model Account {
   leads Lead[]
 
   // A Lead's foreign key is read through the caller, and an ungated model is
-  // SYSTEM-only (FJS-D1206), so a member's create would name no Account.
+  // SYSTEM-only (FJS-D1212), so a member's create would name no Account.
   @@gate(2.7.7.7)
 }
 

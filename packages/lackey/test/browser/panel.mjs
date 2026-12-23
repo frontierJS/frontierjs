@@ -186,9 +186,12 @@ try {
   await sink.arm({ lost: true })
   await ask('Take your time')
   await wait(`[...document.querySelectorAll('.fjs-composer button')].some(b => b.textContent.trim() === 'Stop')`, 'the composer busy')
+  await wait(`document.querySelector('.lackey-thinking')?.textContent.includes('Thinking')`, 'the thinking line')
+  check('a turn with nothing to show yet says it is thinking', true)
   await press('Stop', '.fjs-composer')
   await settled('the composer out of busy after Stop')
   check('Stop ends a turn in flight and the thread leaves busy', !(await busy()))
+  check('… and the thinking line goes with it', !(await ev(`return !!document.querySelector('.lackey-thinking')`)))
 
   // 7 + 9. the thread list, a new thread, a link, back to the old one
   await press('Conversations')

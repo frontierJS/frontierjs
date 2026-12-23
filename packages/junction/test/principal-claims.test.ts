@@ -1,7 +1,7 @@
 // test/principal-claims.test.ts
 //
 // `createApp({ principal })` — claims resolved per REQUEST and put on the
-// principal before the Data boundary scopes the client from it (`FJS-D113`).
+// principal before the Data boundary scopes the client from it (`FJS-D361`).
 //
 // Against a real Litestone client, and it has to be: the whole claim is that a
 // tenancy predicate compiled from the schema filters on a value this seam put

@@ -1,5 +1,5 @@
 // A field `@allow(write, auth().isStaff)` crosses to the client as the claims
-// the caller must hold, beside the bit (`FJS-1671`, `FJS-D578`).
+// the caller must hold, beside the bit (`FJS-1671`, `FJS-D303`).
 //
 // The subset is `auth().<claim>` truthiness, `auth().<claim> == <literal>` and
 // `&&`. Anything else — a row column, `||`, `!=`, a second allow — stays the bare

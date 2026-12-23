@@ -55,7 +55,7 @@ model Flow {
   layout          FlowLayout?
 
   // Drafting is USER(4); activation is the act with reach, ADMINISTRATOR(5)
-  // (`FJS-D278`). Pausing and archiving take reach away, so they stay at the
+  // (`FJS-D295`). Pausing and archiving take reach away, so they stay at the
   // model's level. Delete is 5 and takes the versions and their runs with it —
   // `archived` is the way to retire a flow and keep its history.
   @@gate(4.4.4.5)
@@ -75,7 +75,7 @@ model Flow {
   // `example` grades its shoppers 4 — and `auth().level` is the host's own grade
   // (`FJS-D296`), so a broadcast reaches an administrator the way a query does.
   @@allow(read, ownerId == auth().id || auth().level >= 5)
-  // Only the owner edits, an administrator included (`FJS-D289`): an edit
+  // Only the owner edits, an administrator included (`FJS-D295`): an edit
   // changes what the owner's standing does. An administrator activating or
   // pausing somebody else's flow goes through the flows service, which grades
   // the caller and writes as system — so the `@gate(5)` above grades an owner.
@@ -103,7 +103,7 @@ model FlowVersion {
   runs        Run[]
 
   @@gate(4.4.9.8)
-  // A version is an edit, so it is the owner's (`FJS-D289`), and a definition is
+  // A version is an edit, so it is the owner's (`FJS-D295`), and a definition is
   // read by the owner of its flow, like the flow (`FJS-D295`).
   @@allow(read,   flow.ownerId == auth().id || auth().level >= 5)
   @@allow(create, flow.ownerId == auth().id)
@@ -123,7 +123,7 @@ model FlowLayout {
 
   @@gate(4.4.4.5)
   @@allow(read,                 flow.ownerId == auth().id || auth().level >= 5)   // FJS-D295
-  @@allow(write,                 flow.ownerId == auth().id)                        // FJS-D289
+  @@allow(write,                 flow.ownerId == auth().id)                        // FJS-D295
 }
 
 // ─── Runs ────────────────────────────────────────────────────────────────────

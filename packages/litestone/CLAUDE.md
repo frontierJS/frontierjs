@@ -18,7 +18,7 @@ Each names its pin; the full form, with the failure behind each, is
 - **A relation joins on every column of its key** — `foreignKeys`/`referencedKeys` index-aligned, `pairsOn`/`keyIn`/`tupleOf` in `query.js` (`FJS-377`, `FJS-2790`).
 - **A protected column cannot be named in a `where` or `orderBy`** by a non-system caller (`FJS-393`).
 - **A row policy compiles twice and both halves agree** — SQL and JS; the JS half compares with SQLite's affinity (`FJS-713`, `FJS-719`). A new form gets a row in `test/policy-interpreters.test.ts`.
-- **`upsertMany` is a create and an update at once** (`FJS-720`); a transitions field is refused in a bulk update by name (`FJS-D182`).
+- **`upsertMany` is a create and an update at once** (`FJS-720`); a transitions field is refused in a bulk update by name (`FJS-D502`).
 - **A write event states `row` or `collection` in `scope`** (`FJS-307`); a zero-row write announces nothing; cross-process stores ids, never the row (`FJS-D173`).
 - **`$transaction` decides nesting by async context**, not depth (`FJS-244`). One client per database file per process (`FJS-569`).
 - **A value bound into `bun:sqlite` is a primitive** — a plain object voids every positional binding, silently (`FJS-199`).

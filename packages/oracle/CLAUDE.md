@@ -61,8 +61,9 @@ src/brief.js     brief() → markdown for a model: the contract, the types, the
 - **A role is one relation hop then `.some`, and it replaces a delegation.**
   `roles: { update, delete }` on an entity `via` its membership container,
   and `by: <role>` on a move, emit `<via>.<list>.some(userId == auth().id &&
-  role == '…')` (`FJS-D2280`); litestone refuses a second hop, so a `via`
-  that reaches the container through another entity is refused. A role list
+  role == '…')` (`FJS-D1006`); Oracle writes one hop though litestone allows two
+  (`FJS-D1027`), so a `via` that reaches the container through another entity
+  is refused. A role list
   takes the place of `check(via, 'update')` for that op and sits beside the
   owner/author terms; the op it does not name still delegates, so a
   container no role administers leaves that op to every member who reads it

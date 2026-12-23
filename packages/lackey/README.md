@@ -75,6 +75,13 @@ every answer Lackey asks for, in both doors, so a call to a tool it removed is
 refused there and leaves a `refused` row with `meta.withheld: 'caller'`. It
 only removes: a tool the person's standing does not reach is never offered.
 
+**`mask` is what the model reads of an answer.** `mask(result, tool, principal)`
+returns the result the model is handed, for text the person may read on screen
+and Anthropic must not be sent, such as a card number typed into an email. It
+runs on every result and refusal, in both doors, before the thread stores it;
+one that throws withholds the answer. What the person types to the assistant is
+sent as typed.
+
 ## The service
 
 | Call | Over HTTP | Answers |

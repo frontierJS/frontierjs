@@ -32,8 +32,11 @@
  *
  * ── The fields table ──────────────────────────────────────────────────────
  *
- * `fields` is `{ name: { type } }` — anything richer satisfies it, which is why
- * sierra passes `buildFieldRules()`'s output whole. It is read for ONE reason:
+ * `fields` is `{ name: { type, 'x-big'?, 'x-collate'? } }` — anything richer
+ * satisfies it, which is why sierra passes `buildFieldRules()`'s output whole.
+ * It is read for how the column COMPARES. `@big` is an integer written as text
+ * and `@collate` folds before it compares, so without the two keywords a live
+ * list drops rows the server returns. The type itself is read because
  * the wire is text, so a query built from a URL or a form control sends `'5'`
  * for an Int, and SQLite's affinity makes `WHERE id = '5'` match row 5 where
  * `5 === '5'` does not. `@frontierjs/toolbelt/jsonschema`'s `fieldShapes` builds
@@ -50,6 +53,7 @@ import { DIRECTIVE_PARAMS, CALLER_TOKEN } from '../directives/directives.js'
 import { startOfDay }         from '../datetime/datetime.js'
 import { isPoint, isNear }    from '../geo/geo.js'
 import { parseLength }        from '../units/units.js'
+import { collated, integerOf } from '../query/collate.js'
 
 const _WIRE_OPS = {
   $in: 'in', $nin: 'notIn', $lt: 'lt', $lte: 'lte', $gt: 'gt', $gte: 'gte',
@@ -102,15 +106,14 @@ function _not(v) {
  * client matcher comparing `5 === '5'` would not.
  *
  * It converts the other way too: a String column turns a number to text, so
- * `name = 100` matches `'100'` and `'5' < 100` is false (`FJS-4811`). A
- * `@big` column is typed `string` and stored as an integer, so its operand
- * stays as it came.
+ * `name = 100` matches `'100'` and `'5' < 100` is false (`FJS-4811`).
  *
  * Compared through `_against`, which answers for `_UNSURE`.
  */
 function _operand(rule, v) {
   if (v instanceof Date) return v.toISOString()
-  if (rule?.type === 'string' && !rule['x-big']) return _text(v)
+  if (rule?.['x-big']) return _big(v)
+  if (rule?.type === 'string') return _fold(_text(v), rule['x-collate'])
   if (typeof v !== 'string' || v === '') return v
   if (rule?.type === 'integer') return /^[+-]?\d+$/.test(v.trim()) ? Number(v) : v
   if (rule?.type === 'number')  { const n = Number(v); return Number.isFinite(n) ? n : v }
@@ -134,10 +137,40 @@ function _text(v) {
   return exact ? String(v) : _UNSURE
 }
 
+// A `@big` value is typed `string` and stored as an integer (`FJS-4885`).
+// JavaScript compares a BigInt with a fraction exactly, as SQLite does.
+function _big(given) {
+  const v = integerOf(given)
+  if (v == null || typeof v === 'bigint') return v
+  if (typeof v === 'boolean') return v ? 1n : 0n
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+  if (!Number.isFinite(n)) return _UNSURE
+  return Number.isInteger(n) ? BigInt(n) : n
+}
+
+const _fold = (v, collation) => collation && typeof v === 'string' ? collated(v, collation) : v
+
+/** The stored value as this column compares it, or null where it compares as it is. */
+function _stored(rule) {
+  if (rule?.['x-big']) return _big
+  const collation = rule?.['x-collate']
+  return collation ? v => _fold(v, collation) : null
+}
+
+/** A test of the stored value, given that value as the column compares it. */
+function _reading(rule, test) {
+  const read = _stored(rule)
+  if (!read) return test
+  return actual => {
+    const v = read(actual)
+    return v === _UNSURE ? null : test(v)
+  }
+}
+
 /** The stored value tested against a scalar operand, folded once. */
 function _against(rule, operand, test) {
   const want = _operand(rule, operand)
-  return want === _UNSURE ? () => null : actual => test(actual, want)
+  return want === _UNSURE ? () => null : _reading(rule, actual => test(actual, want))
 }
 
 /** `IN (…)` for a scalar column, `hasSome` for an array one — as the bare-array shorthand compiles. */
@@ -145,20 +178,14 @@ function _inList(rule, list) {
   if (!Array.isArray(list)) return () => null
   const wanted = list.map(v => _operand(rule, v))
   if (wanted.includes(_UNSURE)) return () => null
-  return actual => Array.isArray(actual) ? actual.some(v => wanted.includes(v)) : wanted.includes(actual)
+  const scalar = _reading(rule, actual => wanted.includes(actual))
+  return actual => Array.isArray(actual) ? actual.some(v => wanted.includes(v)) : scalar(actual)
 }
 
 // LIKE is case-insensitive for ASCII in SQLite, which is what makes `$like` and
-// `$ilike` compile to the same `contains` on the server. ONLY for ASCII: a
-// Unicode fold keeps `CAFÉ` in a live list for `contains: 'é'` that the server
-// returns nothing for.
-// A string with nothing past U+007F folds the same under `toLowerCase`, which
-// is several times cheaper than the replace a graded document would pay per cell.
-const _ASCII_ONLY = /^[^\u0080-\uffff]*$/
-const _ascii = s => {
-  const str = String(s)
-  return _ASCII_ONLY.test(str) ? str.toLowerCase() : str.replace(/[A-Z]+/g, m => m.toLowerCase())
-}
+// `$ilike` compile to the same `contains` on the server. It is LIKE's own fold,
+// so a column's `@collate` changes nothing here.
+const _ascii = s => collated(String(s), 'nocase')
 const _like = (operand, test) => {
   const want = _ascii(operand)
   return actual => actual == null ? false : test(_ascii(actual), want)

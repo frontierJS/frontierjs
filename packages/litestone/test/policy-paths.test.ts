@@ -1,9 +1,9 @@
-// policy-paths.test.ts — a row policy naming a column ONE relation away.
+// policy-paths.test.ts — a row policy naming a column across a to-one relation.
 //
 // `@@allow(read, order.userId == auth().id)` used to be `Expected RPAREN, got
 // '.'`, so *the lines of my own orders* had nowhere to live but a copy of the
-// id on the child (`FJS-499`). `FJS-D221` rules the dotted form, the compiler
-// owns the joins, and `FJS-D1027` bounds it at two to-one hops.
+// id on the child (`FJS-499`). `FJS-D1027` rules the dotted form: the compiler
+// owns the joins, and the bound is two to-one hops.
 //
 // The two compilers agreeing is asserted in `policy-interpreters.test.ts`,
 // beside the `check()` block it shares a shape with — one oracle, not two. What
@@ -107,11 +107,12 @@ describe('the hops are bounded at two, and the bound is discoverable from the mi
 
   it('a to-many is refused, in the words check() uses', async () => {
     // Two ways to cross a relation in a policy, and they must not come to
-    // accept different sets. `any child matches` is a different question and
-    // `FJS-D221` leaves it unruled rather than pre-paying for it with syntax.
+    // accept different sets. `any child matches` is a different question,
+    // written `.some(…)` (`FJS-D566`), and the refusal names it.
     const msg = await refusal(S(`@@allow(read, docs.id == auth().id)`, 'Owner'))
     expect(msg).toContain('hasMany')
     expect(msg).toContain('belongsTo')
+    expect(msg).toContain('docs.some(…)')
   })
 
   it('and the to-ONE side of the same relation is accepted', async () => {
@@ -499,7 +500,7 @@ describe('two to-one hops then a column', () => {
   })
 })
 
-describe('one to-one hop then .some (FJS-D2280)', () => {
+describe('one to-one hop then .some (FJS-D1027)', () => {
   it('a finance member updates, support and another org\'s finance are refused', async () => {
     const db: any = await createClient({ schema: ORGS('true'), db: ':memory:', encryptionKey: KEY })
     const sys = db.asSystem()

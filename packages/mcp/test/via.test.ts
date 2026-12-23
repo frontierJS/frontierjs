@@ -253,6 +253,46 @@ describe('answer(request, user, { narrow }) — a guard for this caller alone', 
   })
 })
 
+// ─── mask: what this caller is handed of an answer ───────────────────────────
+//
+// Paired each time with the same call over HTTP, which no caller's mask reaches.
+
+describe('answer(request, user, { mask }) — a result this caller may not read whole', () => {
+  const hide = (r: unknown) => JSON.parse(JSON.stringify(r).replaceAll('ORD-1', '[hidden]'))
+
+  test('the text and the structured answer are both masked, and the outside route answers whole', async () => {
+    const got: unknown[] = []
+    const res = await inProcess(call('orders_get', { id: 1 }), { mask: (r, t, p) => { got.push([t.name, p]); return hide(r) } })
+    const body = JSON.stringify(await bodyOf(res))
+    expect(body).toContain('[hidden]')
+    expect(body).not.toContain('ORD-1')
+    expect(got).toEqual([['orders_get', { id: 'shopper' }]])
+    expect(JSON.stringify(await bodyOf(await overHttp(call('orders_get', { id: 1 }))))).toContain('ORD-1')
+  })
+
+  test('a mask that throws withholds the answer of a call that ran, and the row says done', async () => {
+    const before = await trailSize()
+    ran.length = 0
+    const body = JSON.stringify(await bodyOf(await inProcess(call('notes_stamp'), { mask: () => { throw new Error('bad ORD-1') } })))
+    expect(body).toContain('The call ran')
+    expect(body).not.toContain('ORD-1')
+    expect(ran).toEqual(['stamp'])
+    expect((await trailAfter(before)).map(r => r.meta.outcome)).toEqual(['done'])
+  })
+
+  test('a refusal is masked too', async () => {
+    const seenBy: any[] = []
+    const res = await bodyOf(await inProcess(call('orders_get', { id: 999 }), { mask: r => { seenBy.push(r); return { ...(r as object), detail: 'masked' } } })) as any
+    expect(seenBy[0].status).toBe(404)
+    expect(res.result.content[0].text).toBe('masked')
+  })
+
+  test('an async mask is awaited, and a value that is no function is refused', async () => {
+    expect(JSON.stringify(await bodyOf(await inProcess(call('orders_find'), { mask: async r => hide(r) })))).not.toContain('ORD-1')
+    await expect(inProcess(call('orders_find'), { mask: 'cards' as never })).rejects.toThrow(/mask is a function/)
+  })
+})
+
 // ─── the list and the boundary agree on an undeclared method ──────────────────
 
 describe('a custom method over no model that declares no gate', () => {

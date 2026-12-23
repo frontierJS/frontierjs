@@ -136,3 +136,37 @@ describe('a machine coming back closes the page its going opened', () => {
     } finally { hook.stop(true) }
   })
 })
+
+// Two images of the row every thirty seconds were 1.4 GB of a 1.7 GB audit.db (FJS-4928).
+describe('what a check-in files in the audit trail', () => {
+  const entries = async () => {
+    await Bun.sleep(20)   // an entry lands one event-loop tick after its write
+    return (env.system as any).auditTrail.findMany({ where: { model: 'Server', recordId: machine.id }, orderBy: { id: 'asc' } })
+  }
+
+  test('a routine one keeps the reading and files no image of the row', async () => {
+    await heartbeat({ outpost_version: '0.5.0', health: { cpu: 1 } })
+    const before = await entries()
+    const res = await heartbeat({ outpost_version: '0.5.0', health: { cpu: 42 } })
+    expect(res.status).toBe(200)
+    expect(res.body.id).toBe(machine.id)
+    expect(res.body.health.cpu).toBe(42)
+    const filed = (await entries()).slice(before.length)
+    expect(filed.length).toBe(1)
+    expect([filed[0].before, filed[0].after]).toEqual([null, null])
+  })
+
+  test('one that moves the status or the version keeps its before and after', async () => {
+    const sys = env.system as any
+    let n = (await entries()).length
+    await heartbeat({ outpost_version: '0.5.1', health: { cpu: 1 } })
+    let [e] = (await entries()).slice(n)
+    expect([e.before.outpostVersion, e.after.outpostVersion]).toEqual(['0.5.0', '0.5.1'])
+
+    await sys.server.transition(machine.id, 'loseContact')
+    n = (await entries()).length
+    await heartbeat({ outpost_version: '0.5.1', health: { cpu: 1 } })
+    ;[e] = (await entries()).slice(n)
+    expect([e.before.status, e.after.status]).toEqual(['unreachable', 'online'])
+  })
+})

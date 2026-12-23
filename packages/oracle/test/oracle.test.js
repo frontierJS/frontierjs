@@ -1152,7 +1152,7 @@ describe('the visitor actor', () => {
   })
 })
 
-// FJS-D2280: a role limits a write or a move, named with one relation hop then
+// FJS-D1006: a role limits a write or a move, named with one relation hop then
 // `.some`. Lago's staff roles (fjs-prototypes/charter, runs/2026-10-13): Finance
 // finalizes, Support changes nothing.
 const LAGO = () => ({
@@ -1183,7 +1183,7 @@ const LAGO = () => ({
   ],
 })
 
-describe('a role limits a write or a move (FJS-D2280)', () => {
+describe('a role limits a write or a move (FJS-D1006)', () => {
   test('the Lago answer emits the member test on the op and on each move, and parses', () => {
     const out = emit(LAGO(), { scaffold: SCAFFOLD })
     expect(out.refusals).toEqual([])

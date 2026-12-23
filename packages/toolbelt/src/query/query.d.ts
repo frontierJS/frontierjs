@@ -72,7 +72,8 @@ export function compareValues(a: unknown, b: unknown, collation?: string): numbe
 
 /**
  * A comparator for an `orderBy`, or `null` for *leave the list alone*.
- * `collations` maps a column to its `@collate` (`x-collate`); an unnamed column is BINARY.
+ * `collations` maps a column to its `@collate` (`x-collate`), or to `numeric` for a
+ * `@big` one, whose digits travel as text; an unnamed column is BINARY.
  */
 export function comparatorFor(
   sort: SortParam | undefined | null,

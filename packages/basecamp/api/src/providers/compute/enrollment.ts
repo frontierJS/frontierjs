@@ -319,6 +319,10 @@ apt_update() {
   return 1
 }
 apt_install() { apt-get -o DPkg::Lock::Timeout=300 install -yqq "$@"; }
+# A package that runs a service is installed when it is missing and never moved.
+# This script runs again on a live box each time Basecamp is updated, and an
+# upgrade of Docker there restarts every app on it. A patch run upgrades these.
+apt_install_missing() { apt_install --no-upgrade "$@"; }
 
 apt_update
 apt_install curl ca-certificates openssl chrony nftables unattended-upgrades
@@ -482,7 +486,7 @@ cat > /etc/docker/daemon.json <<'DOCKEREOF'
   "userland-proxy": false
 }
 DOCKEREOF
-apt_install docker-ce docker-ce-cli containerd.io
+apt_install_missing docker-ce docker-ce-cli containerd.io
 
 # Caddy, the machine's ingress (FJS-D564). The Outpost is the only thing that
 # configures it, through the admin API on localhost:2019, so it runs as the
@@ -497,7 +501,7 @@ curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key \\
 curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \\
   > /etc/apt/sources.list.d/caddy-stable.list
 apt_update
-apt_install caddy
+apt_install_missing caddy
 systemctl disable --now caddy.service
 # That unit ran the package's default Caddyfile and autosaved its :80 server,
 # which --resume would load back beside every route the Outpost writes.

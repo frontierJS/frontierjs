@@ -7,9 +7,13 @@
   // At "Direct messages and mentions" it rings for each new bell row, so the API's
   // notice rule (domain/chat/notice.ts) is the only one: a row the API held for
   // quiet hours stays quiet here too. At "All new messages" it also rings for a
-  // post in a room the reader has not muted, judged by the same quiet hours and
-  // excerpt rule (#shared/notices.ts). Both tag a chat post `chat:<id>`, so a DM
+  // post in a room the reader has not muted, judged by the same quiet
+  // hours (#shared/notices.ts). Both tag a chat post `chat:<id>`, so a DM
   // that arrives as a post and then as a row shows once.
+  //
+  // A DM's or private room's bell row holds none of the post's text, because the row
+  // is stored and pushed to a phone's lock screen (`FJS-D2252`). This notification is
+  // neither, so it reads the post as the reader and shows its first line.
   //
   // A post frame also lands for a sync's backfill, so only a post written in the
   // last two minutes rings; the API's notice reads the live socket frame for the
@@ -22,7 +26,7 @@
   import { profiles } from '../resources/Profile.mesa'
   import { me, personName } from '../lib/chat.js'
   import { desktopNotices, showNotice } from '../lib/desktop-notices.js'
-  import { inQuietHours, noticeExcerpt } from '#shared/notices.ts'
+  import { excerpt, inQuietHours } from '#shared/notices.ts'
 
   const FRESH_MS = 120_000
 
@@ -32,10 +36,19 @@
   const mine   = linked ? channelMembers.tethered({ state: 'local', all: true, where: { profileExternalId: me() } }) : null
   const people = linked ? profiles.tethered({ state: 'local', all: true }) : null
 
-  function fromBell(row) {
+  /** The row's own line, or the post's where the row was left without one. An unreadable post still rings. */
+  async function lineOf(row, post) {
+    if (!post || row.data.excerpt) return bodyOf(row)
+    try {
+      const found = (await posts.service.find({ externalId: post })).data?.[0]
+      return (found && !found.deletedAt && excerpt(found.message ?? '')) || bodyOf(row)
+    } catch { return bodyOf(row) }
+  }
+
+  async function fromBell(row) {
     if (desktopNotices.level === 'off' || row?.readAt || row?.data?.held) return
     const post = row.data?.postExternalId
-    showNotice({ title: titleOf(row), body: bodyOf(row), tag: post ? `chat:${post}` : `notice:${row.id}`, link: actionOf(row)?.url ?? null })
+    showNotice({ title: titleOf(row), body: await lineOf(row, post), tag: post ? `chat:${post}` : `notice:${row.id}`, link: actionOf(row)?.url ?? null })
   }
 
   async function fromPost(post) {
@@ -53,7 +66,7 @@
     const author = personName(post.profileExternalId, people.rows)
     showNotice({
       title: `${author} in #${room.name}`,
-      body:  noticeExcerpt(String(room.type), post.message ?? ''),
+      body:  excerpt(post.message ?? ''),
       tag:   `chat:${post.externalId}`,
       link:  `/messages/${post.channelExternalId}/`,
     })

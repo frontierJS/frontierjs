@@ -35,6 +35,12 @@ export default {
     journal: false,
     outpost: true,
 
+    // Boot migrates every database before it answers /health, and a rebuild of
+    // the audit trail took 67 s on a 1.7 GB file. At the default 30 s the deploy
+    // stops the new container mid-migration and puts the old one back. The cost is that a
+    // release that cannot boot is down this long before it is put back.
+    healthTimeout: 300,
+
     api: {
       // 8120 everywhere: the port scheme's backend slot for project 2
       // (packages/cli/core/ports.js), which is what the Dockerfile EXPOSEs, what

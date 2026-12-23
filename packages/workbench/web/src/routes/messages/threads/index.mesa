@@ -62,17 +62,14 @@ title: Threads
   {#if roots.error}<Alert tone="danger">{roots.error.message}</Alert>{/if}
   {#each shown as { t, post } (t.rootExternalId)}
     <div class="thread-item" data-thread-row={t.rootExternalId}>
-      <a class="card thread-row stack gap-xs" class:unread={isNew(t)} href={threadHref(post)}>
+      <a class="card thread-row stack gap-2xs" class:unread={isNew(t)} href={threadHref(post)}>
         <div class="cluster gap-xs text-sm text-muted">
           <span class="thread-where">{where(post.channelExternalId, lists.channels.rows, people)}</span>
-          <span>· {ago(t.lastReplyAt)}</span>
-          {#if isNew(t)}<span class="badge primary thread-new" data-thread-new>New</span>{/if}
+          <span>· {ago(t.lastReplyAt)} ·</span>
+          <span class="thread-count">{post.replyCount} {post.replyCount === 1 ? 'reply' : 'replies'}</span>
+          {#if isNew(t)}<span class="badge primary" data-thread-new>New</span>{/if}
         </div>
-        <div class="stack gap-2xs">
-          <strong>{personName(post.profileExternalId, people)}</strong>
-          <p class="thread-root">{flat(post.message)}</p>
-        </div>
-        <strong class="text-sm thread-count">{post.replyCount} {post.replyCount === 1 ? 'reply' : 'replies'}</strong>
+        <p class="thread-root"><strong>{personName(post.profileExternalId, people)}</strong> {flat(post.message)}</p>
       </a>
       <button type="button" class="btn ghost xs thread-unfollow" title="Stop following: it leaves this page; a mention still reaches you" data-thread-unfollow onclick={() => unfollow(t)}><Icon name="notify" /> Unfollow</button>
     </div>
@@ -95,15 +92,13 @@ title: Threads
   .threads-title { --threads-title-basis: 20rem; flex: 1 1 var(--threads-title-basis); min-inline-size: 0; }
   .threads-head h1, .threads-head p { margin: 0; }
   .threads-head h1 { align-items: center; }
-  .threads { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); }
-  .thread-row { color: inherit; text-decoration: none; }
+  .threads { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-xs); }
+  .thread-row { color: inherit; text-decoration: none; padding: var(--space-xs) var(--space-md); padding-inline-end: calc(8 * var(--rem)); }
   .thread-row:hover, .thread-row:focus-visible { background: var(--surface-sunken); }
   .thread-where { font-weight: var(--label-font-weight); }
-  .thread-new { margin-inline-start: auto; margin-inline-end: calc(var(--space-2xl) * 2); }
-  /* Unfollow sits in the row's top corner, beside the link rather than in it. */
+  /* Unfollow is laid over the row's end, beside the link rather than in it, so the row keeps that end clear. */
   .thread-item { position: relative; }
-  .thread-unfollow { position: absolute; inset-block-start: var(--space-xs); inset-inline-end: var(--space-xs); }
-  .thread-root { margin: 0; }
-  .thread-count { color: var(--ink-mute); font-weight: normal; }
+  .thread-unfollow { position: absolute; inset-block: 0; margin-block: auto; block-size: fit-content; inset-inline-end: var(--space-xs); }
+  .thread-root { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .thread-row.unread .thread-count { color: var(--color-primary); font-weight: var(--label-font-weight); }
 </style>

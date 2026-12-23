@@ -394,6 +394,21 @@ describe('the pick', () => {
     } finally { cleanup() }
   })
 
+  // A fold deletes what it replaces and is itself the newest ruling (`FJS-D2580`),
+  // so the highest id is always one still standing.
+  test('an id a fold deleted is never issued again', () => {
+    const { root, cleanup } = fixture()
+    const heading = n => `### <a id="fjs-d${n}"></a>2026-09-14 · \`FJS-D${n}\` — ruling ${n}.`
+    const write   = ns => writeFileSync(join(root, 'DECISIONS.md'), ['# Decisions', '', '## Naming & vocabulary', '', ...ns.flatMap(n => [heading(n), '', 'Body.', ''])].join('\n'))
+    try {
+      write([52, 51, 50])
+      expect(nextDecisionNumber(root)).toBe(53)
+      write([53])
+      expect(nextDecisionNumber(root)).toBe(54)
+      expect(decide({ root, id: ID, pick: 'a', section: 'Naming & vocabulary', today: TODAY }).ruling).toBe('FJS-D54')
+    } finally { cleanup() }
+  })
+
   test('a pick against the recommendation is refused without a reason, and taken with one', () => {
     const { root, cleanup } = fixture()
     try {

@@ -3531,7 +3531,7 @@ function customGateFloor(levels: Record<GateOp, number>): number {
  *              Data boundary never sees who asked
  *   system     no declaration and no model, in a schema that grades access: only
  *              an internal call with no principal, the app acting for itself,
- *              reaches it; `gate: 0` says open (`FJS-D1206`)
+ *              reaches it; `gate: 0` says open (`FJS-D1212`)
  *   unchecked  no declaration, and the service's model declares no `@@gate`, or
  *              there is no model and the client grades no one (`FJS-D1212`) —
  *              nothing is checked at the API boundary
@@ -3573,7 +3573,7 @@ const SYSTEM_LEVEL = 8
  * What an undeclared custom method is graded from: the model's `@@gate` as four
  * levels, `null` where nothing grades it, or `'system'` where the service is over
  * no model and the client grades access. That last is a method with no access
- * declaration in a schema that declares some, which `FJS-D1206` makes SYSTEM-only
+ * declaration in a schema that declares some, which `FJS-D1212` makes SYSTEM-only
  * as it does an undeclared model. `$declaresAccessRules` is the line `FJS-D1212`
  * draws; `$levelOf` answering is not, since a GatePlugin installed by hand on a
  * plain schema answers it too.
@@ -3894,7 +3894,7 @@ export function toDataPrincipal(user: unknown): unknown {
 //
 // A tenant claim and a per-request standing are the same thing: values put on
 // the PRINCIPAL for this call, one read by a tenancy predicate and one by the
-// gate (`FJS-D113`). Row tenancy reads its claim off the principal, and until
+// gate (`FJS-D361`). Row tenancy reads its claim off the principal, and until
 // this seam existed the only way one got there was `sessionFields` — fixed at
 // sign-in, which is one tenant per session. A person who belongs to several
 // accounts and holds a different authority in each could not be expressed.
@@ -4279,7 +4279,7 @@ export interface RawRouteCaller {
   /** Every claim the request proved, guest or session, as `heldClaims` reads them. */
   claims: PrincipalClaims
   /** The session with its claims merged, or `null` for a guest: a guest's
-   *  claims scope `db` and never become a user (`FJS-D113`). */
+   *  claims scope `db` and never become a user (`FJS-D361`). */
   user:   import('../auth/types.ts').SessionContext | null
 }
 
@@ -4390,7 +4390,7 @@ function guardReadCall(ctx: ServiceContext): void {
 // belongs to several tenants through a membership row, picks one per request,
 // and holds a standing that lives on that row.
 //
-// It is a BATTERY and not seed syntax, and the ruling says why (`FJS-D113`):
+// It is a BATTERY and not seed syntax, and the ruling says why (`FJS-D361`):
 // `@@tenant(via:)` already means *scoped through this parent*, so a second
 // spelling of `via` would be one word with two meanings inside one feature —
 // and a declaration would hard-code that membership is one model with one
@@ -5598,7 +5598,7 @@ function liftRowTenant(ctx: ServiceContext, client: unknown, claims?: PrincipalC
  *
  * A person's claim is a fact about THEM — a membership row, a session field —
  * and the tenant `runAs` names is only where the work points, so it grants a
- * person nothing (`FJS-D113`). The app's own principal is different: nothing
+ * person nothing (`FJS-D361`). The app's own principal is different: nothing
  * can prove it belongs to a tenant, because it belongs to every tenant, and the
  * tenant was stated by the app itself — `runAs(null, { tenant })`, or the
  * `tenant_id` caravan recorded at dispatch and re-binds. Without this a cron job

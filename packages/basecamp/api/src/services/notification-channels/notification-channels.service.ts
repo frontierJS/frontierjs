@@ -41,7 +41,7 @@ import { keyScope } from '../../domain/api-key/scopes.ts'
 
 /** A channel plus how many rules deliver through it. The count is what makes
  *  a channel legible — an unused channel and one carrying every page-out look
- *  identical without it, and it is also what `remove` refuses on. */
+ *  identical without it. `remove` refuses on more: monitors and apps too. */
 async function withRuleCount(channel: Record<string, unknown>) {
   const rule_count = await db().alertRuleChannel.count({ where: { channelId: channel.id } })
   return { ...channel, rule_count }
@@ -193,11 +193,24 @@ export default createService({
     // Refused rather than cascaded — the same call the networks service
     // makes about a populated network. The FK WOULD cascade the join rows,
     // which is right for integrity and wrong as a default: silently
-    // unhooking a rule from the only place it pages anyone is how an alert
+    // unhooking a rule, a monitor or an app from the only place it pages
+    // anyone is how an alert
     // stops reaching a human without anybody deciding it should.
-    const attached = await db().alertRuleChannel.count({ where: { channelId: channel.id } })
-    if (attached > 0)
-      throw new Conflict(`${attached} alert rule(s) still deliver here — detach them first`)
+    //
+    // A trashed App keeps its links, so only live ones count: nobody can
+    // open the page of one in the trash to detach it.
+    const [rules, monitors, apps] = await Promise.all([
+      db().alertRuleChannel.count({ where: { channelId: channel.id } }),
+      db().monitorChannel.count({ where: { channelId: channel.id } }),
+      db().appChannel.count({ where: { channelId: channel.id, app: { is: { deletedAt: null } } } }),
+    ])
+    const attached = [
+      rules    && `${rules} alert rule(s)`,
+      monitors && `${monitors} monitor(s)`,
+      apps     && `${apps} app(s)`,
+    ].filter(Boolean)
+    if (attached.length)
+      throw new Conflict(`${attached.join(', ')} still deliver here — detach them first`)
 
     const removed = await removeScoped('notificationChannel', 'Channel')
 

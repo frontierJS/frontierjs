@@ -17,6 +17,7 @@ export class GatePlugin extends LitestonePlugin {
     _resolver(ctx?: any): any;
     _check(model?: any, op?: any, ctx?: any, lifted?: boolean): Promise<void>;
     onBeforeRead(model?: any, args?: any, ctx?: any): Promise<void>;
+    _checkNamed(model?: any, args?: any, ctx?: any): Promise<void>;
     onBeforeCreate(model?: any, args?: any, ctx?: any): Promise<void>;
     onBeforeUpdate(model?: any, args?: any, ctx?: any): Promise<void>;
     onBeforeDelete(model?: any, args?: any, ctx?: any): Promise<void>;

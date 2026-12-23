@@ -976,7 +976,7 @@ function refuseNonNumber(key, val, op) {
 //   { field: { endsWith: str } }      LIKE %str
 //   { AND: [...] }                    AND group
 //   { OR: [...] }                     OR group
-//   { NOT: {...} }                    NOT (...)
+//   { NOT: {...} }                    (...) IS NOT TRUE
 //   "raw SQL string"                  passed through as-is
 //
 // Typed JSON path pushdown (when typedJsonMap is provided):
@@ -1163,7 +1163,9 @@ export function buildWhere(where, params, fromExprMap = null, tableAlias = null,
     if (key === 'NOT') {
       refuseCombinator(key, val)
       const inner = buildWhere(val, params, fromExprMap, tableAlias, typedJsonMap, relFilter, fieldKinds, columnMap, pointMap)
-      if (inner) clauses.push(`NOT (${inner})`)
+      // A bare NOT is NULL where the filter is, so a row with a NULL column was
+      // in neither the filter nor its opposite (FJS-D2588).
+      if (inner) clauses.push(`(${inner}) IS NOT TRUE`)
       continue
     }
 
@@ -1887,13 +1889,16 @@ export function extractNamedAggs(args) {
  * @param {any} [vectorMap]
  * @param {string | null} [sqlDistanceFn]
  * @param {Record<string, string> | null} [columnMap]
+ * @param {(m: string) => { sql: string, params: any[] }} [sourceOf]  a related model's rows as this caller may read them (`readableSource`)
  */
-export function buildRelationOrderBy(orderBy, modelName, shapes, modelToTable = (m) => m, outParams = [], pointMap = null, vectorMap = null, sqlDistanceFn = null, columnMap = null) {
-  if (!orderBy) return { joinClauses: [], orderParts: [] }
+export function buildRelationOrderBy(orderBy, modelName, shapes, modelToTable = (m) => m, outParams = [], pointMap = null, vectorMap = null, sqlDistanceFn = null, columnMap = null, sourceOf = (m) => ({ sql: quoteIdent(modelToTable(m)), params: [] })) {
+  if (!orderBy) return { joinClauses: [], joinParams: [], orderParts: [] }
 
   const items       = Array.isArray(orderBy) ? orderBy : [orderBy]
   /** @type {string[]} */
   const joinClauses = []   // deduplicated by alias
+  /** @type {any[]} */
+  const joinParams  = []
   const seenAliases = new Set()
   // entries preserves positional order for mixed flat + relation orderBy.
   // Each entry is either:
@@ -1913,55 +1918,20 @@ export function buildRelationOrderBy(orderBy, modelName, shapes, modelToTable = 
         entries.push({ flat: true, raw: true, sql: rawOrderPart(val, outParams) })
         continue
       }
-      // A point ordered by distance is FLAT — it reads two columns of this
-      // table. Without this it looks like a relation hop (an object value under
-      // a name that is not a column) and is refused as a relation that does not
-      // exist, which is the one wrong answer available here.
-      // Same reason as the point below: a vector ordered by similarity reads a
-      // column of THIS table, so it is flat. Without this it looks like a
+      // Everything about this table's own columns is `buildOrderBy`'s. A point or
+      // a vector ordered by distance is one of them: without that it looks like a
       // relation hop and is refused as a relation that does not exist.
       const vec = vectorMap?.[key]
-      if (vec && val && typeof val === 'object' && val.near !== undefined) {
-        entries.push({ flat: true, cols: [columnMap?.[key] ?? key], sql:
-          vectorOrderSql(key, columnMap?.[key] ?? key, val, vec, sqlDistanceFn, outParams) })
-        continue
-      }
-
-      const pt = pointMap?.[key]
-      if (pt && val && typeof val === 'object' && val.near) {
-        const center = centerOf(val.near)
-        if (!center) throw new Error(`orderBy ${key}.near needs a numeric lat and lng`)
-        const [latName, lngName] = pointColumns(key, pt)
-        const d = String(val.dir ?? 'asc').toUpperCase()
-        if (d !== 'ASC' && d !== 'DESC')
-          throw new Error(`orderBy direction must be 'asc' or 'desc', got: ${val.dir}`)
-        entries.push({ flat: true, cols: [latName, lngName], sql:
-          `${haversineSql(quoteIdent(latName), quoteIdent(lngName), center, outParams)} ${d} NULLS LAST` })
-        continue
-      }
-
-      // Flat scalar form:  { col: 'asc'|'desc' }
-      if (val === null || typeof val !== 'object') {
-        const d = String(val).toUpperCase()
-        if (d !== 'ASC' && d !== 'DESC')
-          throw new Error(`orderBy direction must be 'asc' or 'desc', got: ${val}`)
-        entries.push({ flat: true, sql: `${quoteIdent(key)} ${d}` })
-        continue
-      }
-      // Flat object config form:  { col: { dir: 'asc', nulls: 'last' } }
-      // (A relation spec never has a 'dir' key — it has relation/field keys.)
-      if ('dir' in val) {
-        const d = val.dir.toUpperCase()
-        if (d !== 'ASC' && d !== 'DESC')
-          throw new Error(`orderBy direction must be 'asc' or 'desc', got: ${val.dir}`)
-        let s = `${quoteIdent(key)} ${d}`
-        if (val.nulls) {
-          const n = val.nulls.toUpperCase()
-          if (n !== 'FIRST' && n !== 'LAST')
-            throw new Error(`orderBy nulls must be 'first' or 'last', got: ${val.nulls}`)
-          s += ` NULLS ${n}`
-        }
-        entries.push({ flat: true, sql: s })
+      const pt  = pointMap?.[key]
+      if (val === null || typeof val !== 'object' || 'dir' in val || vec || pt) {
+        const near = val && typeof val === 'object' && val.near !== undefined
+        entries.push({
+          flat: true,
+          // A @from is a column of the SELECT list and of no table.
+          raw:  !!shapes[modelName].fromFields?.[key],
+          cols: near && vec ? [columnMap?.[key] ?? key] : near && pt ? pointColumns(key, pt) : null,
+          sql:  buildOrderBy({ [key]: val }, outParams, columnMap, pointMap, vectorMap, sqlDistanceFn),
+        })
         continue
       }
 
@@ -1970,22 +1940,27 @@ export function buildRelationOrderBy(orderBy, modelName, shapes, modelToTable = 
       if (aggKeys.length > 0) {
         /** @type {string[]} */
         const sub = []
-        _buildAggregateOrder(key, val, aggKeys, modelName, shapes, sub, modelToTable)
+        /** @type {any[]} */
+        const binds = []
+        _buildAggregateOrder(key, val, aggKeys, modelName, shapes, sub, sourceOf, binds)
+        outParams.push(...binds)
         for (const s of sub) entries.push({ flat: false, sql: s })
       } else {
         /** @type {string[]} */
         const sub = []
-        _walkRelationOrder(key, val, modelName, 't', shapes, joinClauses, sub, seenAliases, `_ob_${key}`, modelToTable)
+        _walkRelationOrder(key, val, modelName, 't', shapes, joinClauses, sub, seenAliases, `_ob_${key}`, sourceOf, joinParams)
         for (const s of sub) entries.push({ flat: false, sql: s })
       }
     }
   }
 
-  // When JOINs exist, flat entries must be prefixed with `t.` to avoid ambiguous
-  // column references (e.g. `id` exists on both joined tables). We emit the full
-  // ordered list — caller must SKIP calling buildOrderBy() when joinClauses.length > 0.
-  // When there are no JOINs, we return only relation/aggregate parts; the caller
-  // uses buildOrderBy() for the flat parts (which is already positionally fine).
+  // With no relation in it the order is `buildOrderBy`'s alone. With one, the
+  // whole list comes back in the order it was written, flat parts included: the
+  // two emitted apart put every flat part first, so `[{ notes: { _count } },
+  // { id }]` was sorted by id. The caller emits one or the other.
+  if (entries.every(e => e.flat)) return { joinClauses, joinParams, orderParts: [] }
+  // A JOIN brings a second table, whose columns of the same name make a bare one
+  // ambiguous.
   if (joinClauses.length > 0) {
     // A distance order is flat and does NOT begin with its column — it begins
     // with a function call, so the leading-identifier rewrite below never fired
@@ -2001,14 +1976,9 @@ export function buildRelationOrderBy(orderBy, modelName, shapes, modelToTable = 
       for (const c of e.cols) sql = sql.replace(new RegExp(`(?<!\\.)"${c}"`, 'g'), `t."${c}"`)
       return sql
     })
-    return { joinClauses, orderParts }
+    return { joinClauses, joinParams, orderParts }
   }
-  // A raw part is flat and still has to come back here: the caller only falls
-  // through to buildOrderBy for the flat ones when there are no joins, and that
-  // is the same list built twice. Returning it in both places would emit it
-  // twice, so it rides the non-flat channel only when buildOrderBy is skipped.
-  const orderParts = entries.filter(e => !e.flat).map(e => e.sql)
-  return { joinClauses, orderParts }
+  return { joinClauses, joinParams, orderParts: entries.map(e => e.sql) }
 }
 
 // Aggregate orderBy — emits a correlated subquery into ORDER BY.
@@ -2016,6 +1986,7 @@ export function buildRelationOrderBy(orderBy, modelName, shapes, modelToTable = 
 //
 // hasMany:    SELECT COUNT(*) FROM "posts" WHERE "posts"."userId" = t."id"
 // manyToMany: SELECT COUNT(*) FROM "_tags_posts" WHERE "postId" = t."<pk>"
+//             and, where the target is policied, its key among the readable ones
 // _sum etc:   SELECT SUM("amount") FROM "orders" WHERE "orders"."userId" = t."id"
 
 /**
@@ -2025,9 +1996,10 @@ export function buildRelationOrderBy(orderBy, modelName, shapes, modelToTable = 
  * @param {string} modelName
  * @param {Record<string, any>} shapes
  * @param {string[]} orderParts
- * @param {(m: string) => string} modelToTable
+ * @param {(m: string) => { sql: string, params: any[] }} sourceOf
+ * @param {any[]} binds
  */
-function _buildAggregateOrder(relName, spec, aggKeys, modelName, shapes, orderParts, modelToTable) {
+function _buildAggregateOrder(relName, spec, aggKeys, modelName, shapes, orderParts, sourceOf, binds) {
   const tableRels = shapes[modelName].relations
   const rel       = tableRels[relName]
 
@@ -2038,8 +2010,7 @@ function _buildAggregateOrder(relName, spec, aggKeys, modelName, shapes, orderPa
     throw new Error(`orderBy: aggregate on '${relName}' is a belongsTo relation — use a regular field orderBy instead`)
   }
 
-  // Convert rel.targetModel (PascalCase model name) to its SQL table name.
-  const targetTable = modelToTable(rel.targetModel)
+  const source = sourceOf(rel.targetModel)
 
   for (const aggKey of aggKeys) {
     const dirOrSpec = spec[aggKey]
@@ -2050,10 +2021,16 @@ function _buildAggregateOrder(relName, spec, aggKeys, modelName, shapes, orderPa
 
       let subquery
       if (rel.kind === 'manyToMany') {
-        subquery = `(SELECT COUNT(*) FROM "${rel.joinTable}" WHERE "${rel.selfKey}" = t."${rel.selfPk ?? 'id'}")`
+        // A join row says nothing about its target, so a count of them alone
+        // counts the ones this caller may not read.
+        const readable = source.params.length || source.sql.startsWith('(')
+          ? ` AND ${quoteIdent(rel.targetKey)} IN (SELECT ${quoteIdent(rel.targetPk ?? 'id')} FROM ${source.sql})` : ''
+        if (readable) binds.push(...source.params)
+        subquery = `(SELECT COUNT(*) FROM "${rel.joinTable}" WHERE "${rel.selfKey}" = t."${rel.selfPk ?? 'id'}"${readable})`
       } else {
         // hasMany
-        subquery = `(SELECT COUNT(*) FROM "${targetTable}" WHERE ${pairsOn(rel.foreignKeys, '', rel.referencedKeys, 't.')})`
+        binds.push(...source.params)
+        subquery = `(SELECT COUNT(*) FROM ${source.sql} WHERE ${pairsOn(rel.foreignKeys, '', rel.referencedKeys, 't.')})`
       }
       orderParts.push(`${subquery} ${dir}`)
 
@@ -2069,7 +2046,8 @@ function _buildAggregateOrder(relName, spec, aggKeys, modelName, shapes, orderPa
       for (const [field, dir] of Object.entries(dirOrSpec)) {
         const d = dir.toUpperCase()
         if (d !== 'ASC' && d !== 'DESC') throw new Error(`orderBy ${aggKey} direction must be 'asc' or 'desc', got: ${dir}`)
-        const subquery = `(SELECT ${fn}("${field}") FROM "${targetTable}" WHERE ${pairsOn(rel.foreignKeys, '', rel.referencedKeys, 't.')})`
+        binds.push(...source.params)
+        const subquery = `(SELECT ${fn}("${field}") FROM ${source.sql} WHERE ${pairsOn(rel.foreignKeys, '', rel.referencedKeys, 't.')})`
         orderParts.push(`${subquery} ${d}`)
       }
     }
@@ -2086,9 +2064,10 @@ function _buildAggregateOrder(relName, spec, aggKeys, modelName, shapes, orderPa
  * @param {string[]} orderParts
  * @param {Set<string>} seenAliases
  * @param {string} joinAlias
- * @param {(m: string) => string} [modelToTable]
+ * @param {(m: string) => { sql: string, params: any[] }} sourceOf
+ * @param {any[]} joinParams
  */
-function _walkRelationOrder(relName, spec, currentModel, currentAlias, shapes, joinClauses, orderParts, seenAliases, joinAlias, modelToTable = (m) => m) {
+function _walkRelationOrder(relName, spec, currentModel, currentAlias, shapes, joinClauses, orderParts, seenAliases, joinAlias, sourceOf, joinParams) {
   const tableRels = shapes[currentModel].relations
   const rel       = tableRels[relName]
 
@@ -2102,8 +2081,10 @@ function _walkRelationOrder(relName, spec, currentModel, currentAlias, shapes, j
   // Emit the JOIN (deduplicated by alias) — SQL uses the table name, not the model name
   if (!seenAliases.has(joinAlias)) {
     seenAliases.add(joinAlias)
-    const targetTable = modelToTable(rel.targetModel)
-    const joinSql = `LEFT JOIN "${targetTable}" ${joinAlias} ON ${pairsOn(rel.foreignKeys, `${currentAlias}.`, rel.referencedKeys, `${joinAlias}.`)}`
+    // A row the caller may not read joins as no row, so it sorts as a null does.
+    const source  = sourceOf(rel.targetModel)
+    joinParams.push(...source.params)
+    const joinSql = `LEFT JOIN ${source.sql} ${joinAlias} ON ${pairsOn(rel.foreignKeys, `${currentAlias}.`, rel.referencedKeys, `${joinAlias}.`)}`
     joinClauses.push(joinSql)
   }
 
@@ -2111,8 +2092,8 @@ function _walkRelationOrder(relName, spec, currentModel, currentAlias, shapes, j
   for (const [key, val] of Object.entries(spec)) {
     if (val !== null && typeof val === 'object') {
       // Another level of nesting — recurse. currentModel becomes rel.targetModel
-      // (the PascalCase model name); modelToTable converts it for the next JOIN.
-      _walkRelationOrder(key, val, rel.targetModel, joinAlias, shapes, joinClauses, orderParts, seenAliases, `${joinAlias}_${key}`, modelToTable)
+      // (the PascalCase model name); sourceOf converts it for the next JOIN.
+      _walkRelationOrder(key, val, rel.targetModel, joinAlias, shapes, joinClauses, orderParts, seenAliases, `${joinAlias}_${key}`, sourceOf, joinParams)
     } else {
       // Leaf — { field: 'asc'|'desc' }
       const d = val.toUpperCase()

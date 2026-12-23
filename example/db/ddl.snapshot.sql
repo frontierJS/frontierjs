@@ -1372,8 +1372,8 @@ CREATE TABLE IF NOT EXISTS "payment" (
   "settledAt" TEXT,
   CHECK ("status" IN ('pending', 'requiresAction', 'succeeded', 'failed', 'refunded')),
   CHECK ((("orderId" IS NOT NULL) + ("invoiceId" IS NOT NULL)) = 1),
-  FOREIGN KEY ("orderId") REFERENCES "order" ("id") ON DELETE CASCADE,
-  FOREIGN KEY ("invoiceId") REFERENCES "invoice" ("id") ON DELETE CASCADE,
+  FOREIGN KEY ("orderId") REFERENCES "order" ("id") ON DELETE RESTRICT,
+  FOREIGN KEY ("invoiceId") REFERENCES "invoice" ("id") ON DELETE RESTRICT,
   FOREIGN KEY ("paymentMethodId") REFERENCES "payment_method" ("id") ON DELETE RESTRICT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "idx_payment_orderId" ON "payment" ("orderId");

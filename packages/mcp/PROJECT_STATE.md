@@ -94,6 +94,6 @@ four-model `example` and reported a fixture as a regression (`FJS-773`).
 
 Over no model, a custom method that declares no `gate:` is `system` and withheld
 from every caller where the schema declares any access rule, as junction refuses
-it (`FJS-D1206`). `ungraded` is what is left: a CRUD verb over no model that
+it (`FJS-D1212`). `ungraded` is what is left: a CRUD verb over no model that
 declares no level, a custom method on a model with no `@@gate`, and everything
 over no model in a schema with no access rule (`FJS-D1212`).

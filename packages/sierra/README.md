@@ -546,6 +546,10 @@ the page creates its first Resource. A public page that has none, and listens wi
 itself with `$.onMount(() => getClient().connect())`, or no event ever arrives and nothing says
 so. `connect()` does nothing when the socket is already open.
 
+**Signing out closes the socket and opens another with no token**, so a public page keeps its live
+rows. A list still mounted asks again as a stranger, and a refusal leaves it empty. An app with
+nothing public to hear calls `getClient().disconnect()` after `signOut()`.
+
 What a stranger then hears is the server's answer: the app's `channels(setup)` has to join a
 connection with no session to the channel, and each row is graded for that caller.
 

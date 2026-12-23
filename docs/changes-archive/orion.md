@@ -312,15 +312,15 @@ Removing the app's `channels()` fails it, which is what shows the socket was
 spoken to.
 
 **`flows`** saves a version, compiled first and refused a `data.code` node below
-`SYSADMIN(7)` (`FJS-D279`); lists versions; activates, pauses, archives and
+`SYSADMIN(7)` (`FJS-D272`); lists versions; activates, pauses, archives and
 restores, registering or removing the triggers on this instance; runs a flow by
 hand through its `trigger.manual` and dry-runs it, each for the owner or an
-administrator (`FJS-D292`); exports and imports a flow file (`FJS-D277`); and
+administrator (`FJS-D295`); exports and imports a flow file (`FJS-D277`); and
 reads and moves the layout. **`runs`** lists runs and steps, cancels a waiting
 run, and answers metrics over a window. **`flowCredentials`** is the derived
 verbs at ADMINISTRATOR(5). Who may act on a flow is one function: the owner
 through their own client, an administrator through the system client once
-graded, nobody else (`FJS-D289`). An activation whose trigger cannot register
+graded, nobody else (`FJS-D295`). An activation whose trigger cannot register
 puts the status back.
 
 **Named events are the app's own code**: `app.orion.emit(name, payload)` starts
@@ -496,7 +496,7 @@ a run is waiting on, which is what the store reads the key from.
 
 ## 2026-09-14 — only the owner edits a flow
 
-`FJS-D289`. `@@allow('update', ownerId == auth().id)` on `Flow`, and the same test
+`FJS-D295`. `@@allow('update', ownerId == auth().id)` on `Flow`, and the same test
 through the flow on `FlowLayout` and on a version's create. An administrator is
 refused too: acting on somebody else's flow goes through the phase 5 `flows`
 service, so `activate`'s `@gate(5)` now grades an owner. A filtered update
@@ -515,7 +515,7 @@ client.
 its flow's owner (`FJS-D276`), so `Flow.ownerId` is stamped from the creator,
 refused on a create naming anybody else, and `@immutable`; `FlowVersion.authorId`
 records who wrote each definition. Activation is `ADMINISTRATOR(5)` on the
-`activate` move (`FJS-D278`), and two ways around it are closed: a flow created
+`activate` move (`FJS-D295`), and two ways around it are closed: a flow created
 `active` is refused, and `currentVersion` does not move while a flow is active.
 Each rule has a test with real principals, and each test fails with its rule
 deleted. The credential model is `FlowCredential`, because `Credential` is

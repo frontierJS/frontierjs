@@ -1,0 +1,100 @@
+<script>
+  // CrashAlerts.mesa — whether a crash of this App pages anyone, and which
+  // channels hear it beyond the workspace's people (`FJS-D2273`).
+  //
+  // The picks come with `apps.get` as `crashChannels`, so this holds no copy:
+  // each write asks the page to read the App again.
+  import { apps } from '../resources/App.mesa'
+  import { notificationChannels } from '../resources/NotificationChannel.mesa'
+
+  import Alert  from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import Badge  from '@frontierjs/ui/components/display/Badge.mesa'
+  import Button from '@frontierjs/ui/components/forms/Button.mesa'
+  import Card   from '@frontierjs/ui/components/layout/Card.mesa'
+  import Pill   from '@frontierjs/ui/components/display/Pill.mesa'
+  import Select from '@frontierjs/ui/components/forms/Select.mesa'
+  import Switch from '@frontierjs/ui/components/forms/Switch.mesa'
+
+  export let app = null
+  export let onchange = null   // called after a write, to read the App again
+
+  let picked = ''
+  let error  = null
+  let busy   = false
+
+  // Every channel, not a page: one past the page could not be picked.
+  const channelList = notificationChannels.tethered({ state: 'local', all: true })
+
+  $: links    = app?.crashChannels ?? []
+  $: pickable = channelList.rows
+    .filter(c => !links.some(l => l.channelId === c.id))
+    .map(c => ({ value: c.id, label: `${c.name} · ${c.kind}` }))
+
+  async function act(write) {
+    error = null; busy = true
+    try {
+      await write()
+      await onchange?.()
+    } catch (e) {
+      error = e.message
+    } finally {
+      busy = false
+    }
+  }
+
+  const setAlerted = (isCrashAlerted) => act(() => apps.service.patch(app.id, { isCrashAlerted }))
+  const detach     = (channelId) => act(() => apps.service.invoke('detachChannel', app.id, { channelId }))
+  const attach     = () => act(async () => {
+    await apps.service.invoke('attachChannel', app.id, { channelId: picked })
+    picked = ''
+  })
+</script>
+
+<Card id="crash-alerts">
+  <div class="section-header">
+    <h2 class="h4">Crash alerts</h2>
+    <Switch id="crash-alerts-switch" label="On" checked={app.isCrashAlerted}
+            disabled={busy} onchange={setAlerted} />
+  </div>
+  {#if app.isCrashAlerted}
+    <p class="text-sm text-muted">
+      When this app dies of an uncaught error, the workspace's members are told, and so is every channel below.
+      The app reports it through <code>@frontierjs/notifications</code>, from its next release on.
+    </p>
+  {:else}
+    <p class="text-sm text-muted" id="crash-alerts-off">
+      Off: a crash of this app tells nobody. The channels below are kept for when it is on again.
+    </p>
+  {/if}
+
+  {#if error}
+    <Alert tone="danger" id="crash-alerts-error">{error}</Alert>
+  {/if}
+
+  {#if links.length}
+    <ul class="stack" id="crash-channels">
+      {#each links as link (link.channelId)}
+        <li class="cluster">
+          <Pill>{link.name}</Pill>
+          <Badge tone="muted">{link.kind}</Badge>
+          {#if !link.isActive}<Badge tone="warning">channel paused</Badge>{/if}
+          <Button treatment="ghost" disabled={busy} aria-label={`Stop sending crashes to ${link.name}`}
+                  onclick={() => detach(link.channelId)}>Remove</Button>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="text-sm text-muted" id="crash-channels-empty">No channel picked.</p>
+  {/if}
+
+  {#if pickable.length}
+    <div class="cluster">
+      <label class="visually-hidden" for="crash-channel">Add a channel</label>
+      <Select id="crash-channel" placeholder="Add a channel…" value={picked} options={pickable}
+              onchange={(e) => picked = e.target.value} />
+      <Button id="crash-channel-attach" treatment="outlined" disabled={busy || !picked} onclick={attach}>Attach</Button>
+    </div>
+  {:else if !channelList.loading && !channelList.rows.length}
+    <p class="text-sm text-muted">This workspace has no channels yet. <a href="/channels/">Add one</a>.</p>
+  {/if}
+</Card>

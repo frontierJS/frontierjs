@@ -36,7 +36,7 @@ model Product {
   @@gate(0)
 }
 
-// Declares nothing in a schema that declares access: system-only (FJS-D1206).
+// Declares nothing in a schema that declares access: system-only (FJS-D1212).
 model Bare {
   id   Int    @id @default(autoincrement())
   name String

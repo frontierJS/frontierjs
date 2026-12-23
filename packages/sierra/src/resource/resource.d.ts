@@ -373,9 +373,7 @@ export function createResource(serviceName?: any, opts?: {}, ...extra: any[]): {
      */
     cachedAt: any;
     fields: Record<string, any>;
-    collations: {
-        [k: string]: any;
-    };
+    collations: {};
     relations: {};
     gate: {
         read: number;

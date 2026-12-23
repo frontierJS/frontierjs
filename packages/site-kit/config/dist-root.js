@@ -26,6 +26,13 @@ const TYPES = {
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
 }
 
+// Where an owner's upload is served. A drawing opened at its own address is a
+// document, and this keeps a script `svgRefusal` missed from running in the
+// site's origin (FJS-D2595). /media/files/ is left out: sandbox stops Chrome
+// showing a PDF there. A picture shown in a page never reads the header.
+export const MEDIA_IMAGES = '/media/images/*'
+export const MEDIA_IMAGE_POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+
 // The two a crawler fetches. A host file (_redirects, _headers) is configuration
 // and no visitor is served it.
 const SERVED = ROOT_FILES.filter((n) => !n.startsWith('_'))
@@ -136,6 +143,7 @@ export function distRoot({ content, preset }) {
         const file = devFile(path)
         if (!file) return next()
         res.setHeader('Content-Type', TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream')
+        if (path.startsWith(MEDIA_IMAGES.slice(0, -1))) res.setHeader('Content-Security-Policy', MEDIA_IMAGE_POLICY)
         res.end(readFileSync(file))
       })
     },
@@ -144,7 +152,13 @@ export function distRoot({ content, preset }) {
     // also copies would replace one with the other in whichever order runs last.
     generateBundle() {
       const emit = (fileName, file) => this.emitFile({ type: 'asset', fileName, source: readFileSync(file) })
-      for (const [url, file] of claims) if (!file.startsWith(publicDir + sep)) emit(url, file)
+      for (const [url, file] of claims) if (url !== '_headers' && !file.startsWith(publicDir + sep)) emit(url, file)
+      // Ahead of the site's own rules, which Sierra then puts after its cache rule.
+      const own = claims.has('_headers') ? readFileSync(claims.get('_headers'), 'utf8') : ''
+      this.emitFile({
+        type: 'asset', fileName: '_headers',
+        source: `${MEDIA_IMAGES}\n  Content-Security-Policy: ${MEDIA_IMAGE_POLICY}\n\n${own}`,
+      })
       if (!presetDir) return
       for (const file of files(presetDir)) {
         const url = urlOf(presetDir, file)

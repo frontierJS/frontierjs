@@ -193,6 +193,16 @@ export function viewRows(s) {
   return rows
 }
 
+/**
+ * A turn is running and nothing drawn says so: no text arriving, no call in
+ * progress, and no card the turn is waiting on the person to decide.
+ */
+export function isThinking(s, rows = viewRows(s)) {
+  return s.busy && !s.streaming
+    && !rows.some(r => r.calls?.some(c => c.status === 'running'))
+    && !s.approvals.some(a => a.status === 'pending')
+}
+
 /** The words for a decided card. `outcome` says what the call did, when it ran. */
 export function decidedLine(a) {
   switch (a.status) {

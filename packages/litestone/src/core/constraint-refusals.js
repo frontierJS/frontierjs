@@ -10,6 +10,7 @@
 
 import { modelToAccessor, fieldToColumnName, arcCheckExpr, arcDefaultMessage, mapExprCols, pointDefaultMessage, boundChecks } from './ddl.js'
 import { keyIn, tuplesOf } from './query.js'
+import { cascadeReach } from './schema-maps.js'
 import { ValidationError, boundMessage } from './validate.js'
 import { AccessDeniedError } from './plugin.js'
 import { requireGrantSubset } from '../plugins/capability.js'
@@ -408,7 +409,7 @@ export function makeConstraintRefusals(shape, ctx, deps) {
   // can read it: a hidden one answers as hidden, and naming its list would read it.
   //
   // `absent` on the answer holds the rows naming a parent that is not there,
-  // which a deferred create rule needs alike with a hidden one (FJS-D1705).
+  // which a deferred create rule needs alike with a hidden one (FJS-D576).
   // A one-row write asks first and skips the call, whose answer it never
   // mutates: this is an await and an allocation on every update otherwise.
   const gradesParents = () => !ctx.isSystem && _parentKeys.length > 0
@@ -490,7 +491,7 @@ export function makeConstraintRefusals(shape, ctx, deps) {
     }
   }
 
-  // ── a hidden parent the row itself may open (FJS-D1705) ───────────────────
+  // ── a hidden parent the row itself may open (FJS-D576) ───────────────────
   //
   // A grant row — a glass break, an access request — names the parent its own
   // existence opens, so grading the key before the write refused the very
@@ -643,34 +644,56 @@ export function makeConstraintRefusals(shape, ctx, deps) {
   // A model whose `@@gate` locks delete (9) is append-only, and a parent's
   // Cascade is SQLite removing its rows past the gate. The DELETE is refused as
   // a Restrict child would refuse it, whoever asks, asSystem() included
-  // (`FJS-D1281`). The model walk is static and is done once; the row walk runs
-  // only when a locked model sits under a Cascade chain from this one.
-  let _lockedBelow = null
-  function lockedBelowCascade() {
-    if (_lockedBelow) return _lockedBelow
-    const locked = new Set()
-    if (ctx.gateFor) {
-      const seen = new Set([modelName])
-      const queue = [modelName]
-      while (queue.length) {
-        for (const rel of Object.values(ctx.shapes[queue.shift()].relations)) {
-          if (rel.kind !== 'hasMany' || rel.onDelete !== 'Cascade' || seen.has(rel.targetModel)) continue
-          seen.add(rel.targetModel)
-          queue.push(rel.targetModel)
-          if (ctx.gateFor(rel.targetModel, 'delete') === 9) locked.add(rel.targetModel)
-        }
-      }
-    }
-    return (_lockedBelow = locked)
+  // (`FJS-D1281`). The model walk is static and is done once per model asked
+  // from; the row walk runs only when a locked model sits under a Cascade chain.
+  const _lockedBelow = new Map()
+  function lockedBelowCascade(from = modelName) {
+    const known = _lockedBelow.get(from)
+    if (known) return known
+    const locked = new Set(ctx.gateFor
+      ? [...cascadeReach(from, ctx.shapes).keys()].filter(m => ctx.gateFor(m, 'delete') === 9)
+      : [])
+    _lockedBelow.set(from, locked)
+    return locked
   }
 
   function refuseLockedCascade(where) {
     if (!lockedBelowCascade().size) return
     const sel = selectWhere(where)
-    const rows = readAll(readDb.query(sel.sql).all(...sel.params))
+    refuseLocked(lockedUnder(modelName, readAll(readDb.query(sel.sql).all(...sel.params))))
+  }
+
+  // A stamp hides a locked child from every read, which its own remove() is
+  // refused for. Only live rows of the child itself count: a stamp fires no
+  // `onDelete`, and the cascade asks again at each soft level below.
+  function refuseLockedStamp(childModel, foreignKeys, keys) {
+    if (ctx.gateFor?.(childModel, 'delete') !== 9) return
+    const sink = ctx.cascadeSinkFor?.(childModel)
+    const live = (sink?.rowsWhere(foreignKeys, keys) ?? []).filter(r => r.deletedAt == null)
+    if (live.length) refuseLocked([{ model: childModel, idField: sink.idField, ids: live.map(r => r[sink.idField]) }])
+  }
+
+  // A soft remove's cascade DELETEs a @hardDelete child itself, whatever its
+  // `onDelete` says, so the child's own lock is asked as well as the locks below
+  // it. Run BEFORE that DELETE; the throw undoes the stamps already made
+  // (`FJS-4924`).
+  function refuseLockedChild(childModel, foreignKeys, keys) {
+    const locked = ctx.gateFor?.(childModel, 'delete') === 9
+    if (!locked && !lockedBelowCascade(childModel).size) return
+    const sink = ctx.cascadeSinkFor?.(childModel)
+    const rows = sink?.rowsWhere(foreignKeys, keys)
+    if (!rows?.length) return
+    refuseLocked(locked
+      ? [{ model: childModel, idField: sink.idField, ids: rows.map(r => r[sink.idField]) }]
+      : lockedUnder(childModel, rows))
+  }
+
+  // The locked rows a Cascade takes with `rows`, a blocker per model and hop.
+  function lockedUnder(from, rows) {
+    const locked = lockedBelowCascade(from)
     const blockers = []
     const seen = new Set()
-    let frontier = [[modelName, rows]]
+    let frontier = [[from, rows]]
     while (frontier.length) {
       const next = []
       for (const [parent, parentRows] of frontier) {
@@ -684,12 +707,16 @@ export function makeConstraintRefusals(shape, ctx, deps) {
             .filter(r => !seen.has(`${rel.targetModel}\0${r[sink.idField]}`))
           if (!found.length) continue
           for (const r of found) seen.add(`${rel.targetModel}\0${r[sink.idField]}`)
-          if (_lockedBelow.has(rel.targetModel)) blockers.push({ model: rel.targetModel, idField: sink.idField, ids: found.map(r => r[sink.idField]) })
+          if (locked.has(rel.targetModel)) blockers.push({ model: rel.targetModel, idField: sink.idField, ids: found.map(r => r[sink.idField]) })
           next.push([rel.targetModel, found])
         }
       }
       frontier = next
     }
+    return blockers
+  }
+
+  function refuseLocked(blockers) {
     if (!blockers.length) return
     const out = new ForeignKeyError(modelName, { child: { model: blockers[0].model, id: blockers[0].ids[0] } })
     Object.defineProperty(out, 'blockers', { value: blockers, enumerable: false })
@@ -780,7 +807,7 @@ export function makeConstraintRefusals(shape, ctx, deps) {
   return {
     asConstraintError, parentRefusal, movesOnto, requireParentGrants, isArchivedParent, hiddenParents, gradesParents,
     deferrable, holdDenial, heldFor, settleDeferred,
-    checkCreate, firstRefusal, refuseLockedCascade, refusedDelete, refusedChildDelete, nameBlockerForCaller,
+    checkCreate, firstRefusal, refuseLockedCascade, refuseLockedChild, refuseLockedStamp, refusedDelete, refusedChildDelete, nameBlockerForCaller,
     asBatchRowError,
   }
 }

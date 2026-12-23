@@ -456,6 +456,12 @@ const all = await db.asSystem().post.findMany()
 if (posts.length !== 1 || all.length !== 2) throw new Error('expected one post scoped, two as the system')
 ```
 
+### Reaching a model through a filter or a sort
+
+`where: { team: { is: { … } } }` and `orderBy: { team: { … } }` read Team, so its
+row policy narrows them and its `@@gate` refuses them, exactly as below.
+[Filtering § What the caller may not read](filtering.md#what-the-caller-may-not-read).
+
 ### Reaching a model through `include`
 
 A relation is a read of the model it points at, and every rule that model
@@ -615,7 +621,7 @@ model OrderLine {
 Before this the shape had nowhere to live but a **copy** of the id on the child,
 kept in step by whichever transaction wrote both — a second origin for one fact,
 where nothing declares the two are the same fact and the failure when they
-diverge is a row readable by the wrong person (`FJS-D221`). The relation's key
+diverge is a row readable by the wrong person (`FJS-D1027`). The relation's key
 is known at compile time, so the join is derivable and the copy was a
 restatement.
 
@@ -708,7 +714,7 @@ a throwaway index. `litestone advise` names the column (`foreign-key-without-ind
 == auth().id && role == 'finance'))`, or `phoneNumber.org.members.some(userId ==
 this.userId)`. **Inside the parentheses a name is a column of the CHILD**, and
 `.some(…)` ends the chain. **`this.col` is a column of the row the rule is declared
-on** (`FJS-D2239`) — *no reviewer is the author* compares a child with its own
+on** (`FJS-D1027`) — *no reviewer is the author* compares a child with its own
 parent, so it crosses nothing. The `EXISTS` reads it off the outer row; the JS
 half reads the stored parent by the key it already binds, or, past a hop, the row
 in hand.
@@ -729,7 +735,7 @@ model Review { id Int @id  pullRequestId Int  pullRequest PullRequest @relation(
 and so are `this.rel.col`, a column with no storage, an `@encrypted`, `@hashed`
 or `@secret` column on either side, and `this.col in <child array>`.
 
-**`.every(…)` and `.none(…)` are the `where`'s other two words** (`FJS-D2291`),
+**`.every(…)` and `.none(…)` are the `where`'s other two words** (`FJS-D566`),
 and everything above holds for them too: the same chain, the same `this.col`, the
 same refusals. `none` is `NOT EXISTS`. `every` is `NOT EXISTS` over the children
 whose condition is not TRUE, so **a child whose condition is NULL fails

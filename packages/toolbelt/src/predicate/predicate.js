@@ -61,6 +61,7 @@ export { parseText, assertValues, evaluateValues } from './values.js'
 export { templateShape, formatTemplate }       from './template.js'
 
 import { unitInfo } from '../units/units.js'
+import { collated } from '../query/collate.js'
 
 // ─── three-valued logic ───────────────────────────────────────────────────────
 //
@@ -154,13 +155,6 @@ const ARITH = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b
 
 // SQLite's round(): half away from zero, by adding a half and truncating.
 const roundHalfAway = (v) => (v < 0 ? -Math.trunc(-v + 0.5) : Math.trunc(v + 0.5))
-
-// SQLite's NOCASE folds ASCII only and RTRIM drops trailing spaces only; there
-// is no ICU on bun, so `É` and `é` stay two letters on both halves.
-const collated = (s, collation) =>
-  collation === 'nocase' ? s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32))
-  : collation === 'rtrim' ? s.replace(/ +$/, '')
-  : s
 
 /** `collation` is the pair's — `nocase`, `rtrim`, or anything else for BINARY — and applies to text against text only. */
 export function compare(L, op, R, affL = null, affR = null, collation = null) {

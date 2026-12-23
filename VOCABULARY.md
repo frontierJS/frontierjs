@@ -69,6 +69,23 @@ from css's, as Switch does by sitting under its task.
 
 **A name the framework owns on a wire or in an environment carries the one namespace `Frontier`, spelled out.** An env var is `FRONTIER_*` (`FJS-D1102`); an HTTP header the framework itself sends or reads is `X-Frontier-*` (`FJS-D2072`) — the signature kit's `X-Frontier-Signature`, `-Timestamp`, `-Nonce`, `-Credential`, `-Key` and `-Write`, junction's `x-frontier-build`, `-Sent-At`, `-Made-At` and `-Read-Only`. `fjs` stays the abbreviation for things a person types or reads as a tag: an `FJS-###` id, the `fli` command, a `fjs_…` API key token, a `fjs-` element class. The tooling vars still spelled `FJS_*` are the one exception, owed a sweep (`FJS-4153`).
 
+## Subjects
+
+**The words a ruling in `DECISIONS.md` may be filed under** (`FJS-D2582`). A ruling
+names one main subject on a `**Subject:**` line under its heading, and any others it
+affects after `; also`. Each word is defined by its row in § Terms and nowhere
+here. A section joins the list when its rulings are filed; Access control is the only
+one so far.
+
+- **Access control** — Warden, Gate, Standing, Policy, Capability, Transition, Claim,
+  Principal, Bearer, Tenant, Trail, Personal, Episode, Peer, Session, User,
+  Credential, Connection, Authorized app, Protected field, Raw SQL, Prerender,
+  Projection, Event, Litestone Studio.
+
+Three hold less than their name suggests. **Warden** takes only what covers every
+mechanism: the default when nothing is declared, and what `asSystem()` lifts.
+**Personal** includes erasure and anonymity, and **Standing** includes roles.
+
 ## Terms
 
 Seeded from `fli ws:terms` at spread ≥ 4 — a term used in four or more
@@ -105,7 +122,7 @@ before you meet it.
 | Capability | blessed | Data | Warden | a reference to a transition the seed already declares, held by a principal per tenant — `auth().capabilities`, `@@capabilities` | `FJS-D139`, `FJS-D149`, `FJS-D151`. Never what a Plugin adds: that is *extends* (`FJS-D631`) |
 | Invariant | blessed | Framework | | a rule the framework does not break without a ruling — numbered in `CLAUDE.md` § Invariants and graded by `fli ws:invariants` | a CONTRIBUTOR word: cited by number in comments and registers, where the reader has the list. An app developer does not have it, so nothing an app sees cites one by number ([`FJS-1282`](ISSUES_ARCHIVE.md#fjs-1282)) — it states the rule |
 | Owner | blessed | Framework | | the one place with authority over a capability's definition and lifecycle — many may take part, one decides | PHILOSOPHY axiom 3, Invariants 4 and 5. An app's `ownerId` column is not this; who owns a row is an Actor role |
-| Register | blessed | Framework | | a document tier — dated and cited, a row amended in place and never deleted: `DECISIONS.md`, `ISSUES.md` | PHILOSOPHY § VII. Not a list of terms: this file and `css/vocabulary.json` are vocabularies. The verb `register` (the Plugin protocol, `app.registerX`) is a different word |
+| Register | blessed | Framework | | a document tier — dated and cited: `DECISIONS.md`, where a replaced ruling is folded into the one that replaced it, and `ISSUES.md`, where a closed row is archived | PHILOSOPHY § VII. Not a list of terms: this file and `css/vocabulary.json` are vocabularies. The verb `register` (the Plugin protocol, `app.registerX`) is a different word |
 | Ruling | blessed | Framework | Register | one `FJS-D##` entry in `DECISIONS.md`, binding until marked `superseded-by`, `amended-by` or `withdrawn` | Precedence: invariant, then ruling, then map (PHILOSOPHY). A defect is an `FJS-###` row in `ISSUES.md`, not a ruling |
 | State | open | Data | Transition | | |
 | PascalCase | open | | | | |
@@ -272,3 +289,9 @@ before you meet it.
 | Island | blessed | UI | | never bare: *a Sierra island* (a `client:*` component in a prerendered static page, the only JavaScript it runs) or *a jetty island* (a content script — `src/islands/<name>.js`, `defineIsland` — mounted in a shadow root on another site's page) | [`FJS-D1245`](DECISIONS.md#fjs-d1245). The same idea — a live part inside a page you did not otherwise run — and no shared mechanism. Sierra's travels in `mesa-island` comment markers; jetty's is registered by Harbor and built in lib mode |
 | Node | blessed | Automation | | never bare: *a flow node* (one step of an orion Flow — `NodeDefinition`, `src/engine/nodes/`, run by the executor with retry, timeout and cache) or *a DOM node* (what mesa's compiled output creates, and the tree its runtime mounts and tears down) | The two share a graph shape and nothing else — a flow node never touches the DOM and mesa knows no Flow. Junction's third use, the browser client's one copy of a row, is an Entry, not a node |
 | Frame | blessed | API | | never bare: *a wire frame* — one message on the WebSocket (`WSMessage`: `type`, `event`, `data`, `id`, `channel`), and one chunk of a streaming method's answer, which a transport without streaming buffers into one ordinary Envelope ([`FJS-D853`](DECISIONS.md#fjs-d853)) | Not the Frame tier, which is UI's application shell and keeps its qualifier, and not a stack frame (mesa's component stack is a stack of components). A broadcast frame is graded per recipient before it leaves; `wsSend()` is the one owner of a frame going out |
+| Protected field | blessed | Data | Warden | a column whose value the trail logs as `[redacted]` (Invariant 7): `@encrypted`, `@guarded`, `@secret`, `@hashed` or `@redacted` | [`FJS-D2583`](DECISIONS.md#fjs-d2583). *Protected column* is the same thing. A `@system` column is not one: it limits who writes, never who reads |
+| Credential | blessed | Auth | | what proves who somebody is, and the row auth keeps of it — a password, a TOTP secret, an API key, a one-time code | [`FJS-D2584`](DECISIONS.md#fjs-d2584). An API key is one and has its own model. NIST SP 800-63 calls what the person holds an *authenticator* and only the record a credential; here *authenticator* means the phone app. A vendor's key we hold is *a Provider's credential* |
+| Raw SQL | blessed | Data | | SQL an app writes by hand instead of through the ORM, whether limited to what the caller may read or run by `asSystem()` | [`FJS-D2585`](DECISIONS.md#fjs-d2585). *Scoped SQL* is the caller-limited kind |
+| Prerender | blessed | UI | Page | to build a Page ahead of time, so every visitor gets the same copy; `publishes:` names the gated columns that copy may hold | [`FJS-D2586`](DECISIONS.md#fjs-d2586). Not *publish*, which is an npm release or putting a client's site live |
+| Connection | blessed | Auth | Provider | the link between a User and an account at a sign-in Provider — auth's `connections` service | [`FJS-D1950`](DECISIONS.md#fjs-d1950). Where a database or WebSocket connection could be meant, say which. A program let in to act as the person is an Authorized app |
+| Authorized app | blessed | Auth | Session | an outside program a person approved to act as them — a `Session` row with a `clientId` | [`FJS-D1950`](DECISIONS.md#fjs-d1950). Not a Connection, which is our app linked to a Provider |

@@ -39,7 +39,7 @@
   import ApprovalCard from './ApprovalCard.mesa'
   import ThreadList   from './ThreadList.mesa'
   import {
-    afterSend, assertLackey, dropThread, empty, fold, fromGet, isConflict, latest,
+    afterSend, assertLackey, dropThread, empty, fold, fromGet, isConflict, isThinking, latest,
     onReconnect, owesRead, pageContext, subscribe, threadsOf, viewRows,
   } from './thread.js'
 
@@ -65,6 +65,7 @@
   let log
 
   $: rows = viewRows(state)
+  $: thinking = isThinking(state, rows)
 
   async function reread() {
     const id = state.thread?.id
@@ -182,6 +183,9 @@
             <ApprovalCard {approval} deciding={deciding === approval.id}
                           onapprove={(a) => decide('approve', a)} ondecline={(a) => decide('decline', a)} />
           {/each}
+          {#if thinking}
+            <p class="text-sm text-muted lackey-thinking"><span class="spinner" aria-hidden="true"></span> Thinking…</p>
+          {/if}
         </Transcript>
       </div>
       {#if failure}
@@ -207,4 +211,10 @@
     min-height: 0;
   }
   .lackey-note { text-align: center; }
+  .lackey-thinking {
+    display:     flex;
+    align-items: center;
+    gap:         var(--space-sm);
+    margin:      0;
+  }
 </style>

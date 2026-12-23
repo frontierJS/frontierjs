@@ -248,12 +248,19 @@
   .fjs-window.dock-top    { inset-block-start:  0; }
   .fjs-window.dock-bottom { inset-block-end:    0; }
 
+  /* The title gives way, never the buttons after it: without the zero minimum
+     a long one pushes Close past the edge, where `overflow: hidden` cuts it. */
   .fjs-window-title {
-    flex:         1;
+    flex:            1;
+    min-inline-size: 0;
+    overflow:        hidden;
+    text-overflow:   ellipsis;
+    white-space:     nowrap;
     cursor:       grab;
     touch-action: none;
     user-select:  none;
   }
+  .fjs-window-bar > .dialog-close { flex-shrink: 0; }
   .fjs-window-fixed .fjs-window-title { cursor: default; }
 
   .fjs-window-grip {

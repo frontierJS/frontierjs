@@ -41,8 +41,9 @@ let CONNECT_AFTER = 100        // ms until the server's {type:'connected'} arriv
 
 class ScriptedWS {
   static OPEN = 1
-  constructor(url) {
+  constructor(url, protocols) {
     this.url = url
+    this.protocols = protocols
     this.readyState = 0
     sockets.push(this)
     setTimeout(() => {
@@ -76,8 +77,10 @@ function installEnv() {
     location: { origin: 'http://localhost', pathname: '/', search: '' },
     addEventListener() {},
   }
+  // `dispatchEvent` included: without it the token listener throws part way, the
+  // client swallows that, and everything after it goes untested.
   globalThis.document = {
-    addEventListener() {}, querySelectorAll: () => [],
+    addEventListener() {}, dispatchEvent() {}, querySelectorAll: () => [],
     body: { addEventListener() {}, querySelectorAll: () => [] },
   }
   globalThis.MutationObserver = class { observe() {} disconnect() {} }
@@ -235,5 +238,69 @@ describe('a signed-out visitor', () => {
     await vi.advanceTimersByTimeAsync(200)
     expect(sockets).toHaveLength(1)
     expect(mod.status.connected).toBe(true)
+  })
+})
+
+describe('signing out', () => {
+  // The client's emit swallows a listener's throw, so a broken disconnect here
+  // read as a working one (`FJS-4914`). A stranger's socket is what a public
+  // page's live rows arrive on.
+  test('closes the signed-in socket and opens one that carries no token', async () => {
+    store.set('junction_token', 'stored-token')
+    const mod = await freshModule()
+    mod.initJunction(CONFIG)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(JSON.stringify([sockets[0].url, sockets[0].protocols])).toContain('stored-token')
+
+    mod.getClient().setToken(null)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(sockets).toHaveLength(2)
+    expect(sockets[0].readyState).toBe(3)
+    expect(sockets[1].readyState).toBe(1)
+    expect(JSON.stringify([sockets[1].url, sockets[1].protocols ?? null])).not.toContain('stored-token')
+    expect(mod.status.connected).toBe(true)
+  })
+
+  test('a push on the reopened socket still reaches a public page', async () => {
+    store.set('junction_token', 'stored-token')
+    const mod = await freshModule()
+    mod.initJunction(CONFIG)
+    const heard = []
+    mod.getClient().service('garden').on('water', d => heard.push(d))
+    await vi.advanceTimersByTimeAsync(200)
+
+    mod.getClient().setToken(null)
+    await vi.advanceTimersByTimeAsync(200)
+    sockets[1].onmessage({ data: JSON.stringify({ type: 'event', event: 'garden water', data: { id: 1 } }) })
+    expect(heard).toEqual([{ id: 1 }])
+  })
+  // The reopened socket is a reconnect, and a reconnect reloads what is live.
+  // A 401 heard as `unauthorized` would send a public page to sign-in.
+  test('a private list asks once as a stranger, and its refusal is not a second sign-out', async () => {
+    store.set('junction_token', 'stored-token')
+    const asked = []
+    globalThis.WebSocket = class extends ScriptedWS {
+      send(raw) {
+        const msg = JSON.parse(raw)
+        if (msg.type !== 'service_call') return
+        const signedIn = this === sockets[0]
+        if (!signedIn) asked.push(msg.service)
+        this.onmessage({ data: JSON.stringify(signedIn
+          ? { type: 'service_result', id: msg.id, result: [{ id: 1 }] }
+          : { type: 'service_error', id: msg.id, error: { status: 401, message: 'Unauthorized' } }) })
+      }
+    }
+    const mod = await freshModule()
+    mod.initJunction(CONFIG)
+    await vi.advanceTimersByTimeAsync(200)
+    const orders = mod.getClient().resource('orders')
+    await orders.load({})
+
+    let unauthorized = 0
+    mod.getClient().on('unauthorized', () => { unauthorized++ })
+    mod.getClient().setToken(null)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(asked).toEqual(['orders'])
+    expect(unauthorized).toBe(0)
   })
 })

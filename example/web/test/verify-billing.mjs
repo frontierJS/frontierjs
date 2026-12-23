@@ -365,9 +365,10 @@ const mkSub = (suffix, isCancelingAtPeriodEnd) => startSubscription(sys, {
 //
 // Removed in the order the foreign keys allow: `Invoice.subscriptionId` is
 // `onDelete: Restrict` and `CreditNote.invoiceId` is too, so the notes go
-// first, then the invoices (which cascade their lines and any payments), then
-// the subscription. Guarded, because a cleanup that fails must not hide the
-// result of the run it is cleaning up after.
+// first, then any payments, then the invoices (which cascade their lines), then
+// the subscription. A `Payment` is LOCKED on delete, to `asSystem()` too
+// (`FJS-D1281`), so it goes by raw SQL. Guarded, because a cleanup that fails
+// must not hide the result of the run it is cleaning up after.
 try {
   const minted = await sys.subscription.findMany({
     where: { reference: { startsWith: `SUB-B${RUN}` } }, limit: 50,
@@ -376,6 +377,7 @@ try {
     const bills = await sys.invoice.findMany({ where: { subscriptionId: s.id }, limit: 100 })
     for (const b of bills) {
       await sys.creditNote.deleteMany({ where: { invoiceId: b.id } })
+      await sys.sql`DELETE FROM "payment" WHERE invoiceId = ${b.id}`
       await sys.invoice.delete({ where: { id: b.id } })
     }
     await sys.subscriptionPeriod.deleteMany({ where: { subscriptionId: s.id } })

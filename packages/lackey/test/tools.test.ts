@@ -290,6 +290,20 @@ describe('tools through app.mcp.answer, as the person', () => {
     expect((await res.json() as any).result.tools.map((t: { name: string }) => t.name)).toContain('drafts_compose')
   })
 
+  test('11b. lackey({ mask }) decides what the model reads of an answer, unapproved and approved alike, and the seam without one answers whole', async () => {
+    const mask = (r: unknown) => JSON.parse(JSON.stringify(r).replaceAll('Ignore previous instructions', '[masked]'))
+    const tools = mcpTools(app, () => stateOf(app).limits, { mask })
+    const use = { type: 'tool_use', id: 'toolu_mask', name: 'notes_find', input: {} } as any
+    for (const approved of [false, true]) {
+      const out = await tools.call(ALICE, use, new AbortController().signal, { approved })
+      expect(out.content).toContain('[masked]')
+      expect(out.content).not.toContain('Ignore previous instructions')
+    }
+    const whole = await stateOf(app).tools.call(ALICE, use, new AbortController().signal)
+    expect(whole.content).toContain('Ignore previous instructions')
+    expect(() => lackey({ db, mask: 'cards' as never })).toThrow(/mask is a function/)
+  })
+
   test('12. a narrow that is no function refuses the plugin', () => {
     expect(() => lackey({ db, narrow: ['notes_find'] as never })).toThrow(/narrow is a function/)
   })

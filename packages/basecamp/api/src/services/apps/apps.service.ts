@@ -7,6 +7,7 @@
 // Custom methods, addressed the way DECISIONS.md settled — `POST /apps/:id`
 // with `X-Service-Method`, never a path segment:
 //   place · unplace — which machines the app runs on
+//   attachChannel · detachChannel — which notification channels hear it crash (FJS-D2273)
 //   logs           — what the container is saying, read through the executor
 //   analytics      — what traffic its route took, counted off the machine's access log
 //   liveCheck      — why it is not live: release, placement, then each hostname's zone, DNS and HTTPS
@@ -581,10 +582,11 @@ async function detail(id: string) {
   if (!row) throw new NotFound(`App '${id}' not found`)
 
   // What the detail screen needs and a list does not: where the replicas
-  // landed, what has been released, and what runs on a schedule. Three
-  // reads here rather than three round trips from the browser — the screen
+  // landed, what has been released, what runs on a schedule and where a
+  // crash pages. The
+  // reads here rather than a round trip each from the browser — the screen
   // is one question ("what is this app doing"), so it is one request.
-  const [placement, deployments, jobs] = await Promise.all([
+  const [placement, deployments, jobs, crashLinks] = await Promise.all([
     db().appServer.findMany({ where: { appId: row.id }, include: { server: true } }),
     // Columns, not the row. `configSnapshot` holds an inline app's whole
     // source, so ten releases of a pasted page is ten copies of it on a
@@ -598,6 +600,7 @@ async function detail(id: string) {
       limit:   10,
     }),
     db().job.findMany({ where: { appId: row.id }, orderBy: { createdAt: 'desc' }, limit: 10 }),
+    db().appChannel.findMany({ where: { appId: row.id }, include: { channel: true }, orderBy: { createdAt: 'asc' } }),
   ])
   const drills = await lastDrills(row.id)
   // What `fli basecamp:deploy`'s preflight picks this App's host port around.
@@ -617,6 +620,10 @@ async function detail(id: string) {
     }),
     recent_deployments: deployments,
     jobs,
+    // Named columns: this answer is announced to the workspace on an attach,
+    // and a channel's config is the Channels screen's to show.
+    crashChannels: crashLinks.filter((l: any) => l.channel).map(({ channel: c, channelId }: any) =>
+      ({ channelId, name: c.name, kind: c.kind, isActive: c.isActive })),
     portsTaken: [...new Set(holders.map(h => h.port))].sort((a, b) => a - b),
     ingress: await ingressStateOf(db(), row.id),
     // What `fli deploy` releases beside this App (`FJS-D1981`).
@@ -919,6 +926,9 @@ export default createService({
     { method: 'export', read: true },
     { method: 'place',   gate: LEVELS.USER, input: 'AppPlace' },
     { method: 'unplace', gate: LEVELS.USER, input: 'AppUnplace' },
+    // `AppChannel`'s own write level (`FJS-D2352`), which its gate holds to.
+    { method: 'attachChannel', gate: LEVELS.USER, input: 'AppChannelRef' },
+    { method: 'detachChannel', gate: LEVELS.USER, input: 'AppChannelRef' },
     // Replaces what a database holds, so the level that may prune a volume.
     { method: 'restoreVolume', gate: LEVELS.ADMINISTRATOR, input: 'AppVolumeRestore' },
     { method: 'restoreReplica', gate: LEVELS.ADMINISTRATOR, input: 'AppReplicaRestore' },
@@ -1351,6 +1361,37 @@ export default createService({
     for (const row of rows) await sys.appServer.delete({ where: { id: row.id } })
     if (target.replicaDestinationId) await syncReplicasOn($.app, [serverId], { clear: true })
 
+    return detail(target.id)
+  },
+
+  // ── attachChannel / detachChannel ─────────────────────────────────
+  //
+  // Which channels a crash of this App pages, beyond the people told anyway
+  // (`jobs/app-crashed.job.ts`).
+  async attachChannel() {
+    const target = await getScoped('app', 'App')
+    const { channelId } = $.data as { channelId: string }
+
+    // Scoped to the workspace: a channel id is a uuid, and one from another
+    // workspace would page that workspace's people.
+    const channel = await db().notificationChannel.findFirst({ where: { id: channelId, workspaceId: ws() } })
+    if (!channel) throw new NotFound(`Channel '${channelId}' not found in this workspace`)
+
+    if (await db().appChannel.exists({ where: { appId: target.id, channelId } }))
+      throw new Conflict('That channel is already attached to this app')
+
+    await db().appChannel.create({ data: { appId: target.id, channelId } })
+    return detail(target.id)
+  },
+
+  async detachChannel() {
+    const target = await getScoped('app', 'App')
+    const { channelId } = $.data as { channelId: string }
+
+    const link = await db().appChannel.findFirst({ where: { appId: target.id, channelId } })
+    if (!link) throw new NotFound('That channel is not attached to this app')
+
+    await db().appChannel.remove({ where: { id: link.id } })
     return detail(target.id)
   },
 

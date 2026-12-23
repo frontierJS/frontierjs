@@ -681,7 +681,7 @@ function modelToJsonSchema(model, schema, enumDefs, typeDefs, opts) {
     //
     // The FLAG and not the expression: carrying the predicate would put a
     // second reader on the policy language in the browser. What rides beside the
-    // bit is the CALLER-ONLY subset (`writeClaims`, `FJS-D578`), which the
+    // bit is the CALLER-ONLY subset (`writeClaims`, `FJS-D303`), which the
     // session answers without a row; a predicate outside it stays the bare bit.
     //
     // Emitted before the read block below, which `continue`s on a non-optional
@@ -948,7 +948,7 @@ function modelToJsonSchema(model, schema, enumDefs, typeDefs, opts) {
 
   // ── x-determined ───────────────────────────────────────────────────────────
   // `{ hostId: 'auth().id' }` — a column a create policy pins to the caller, so
-  // a form offers no choice for it and the client supplies it (`FJS-D492`). An
+  // a form offers no choice for it and the client supplies it (`FJS-D303`). An
   // affordance like `x-gate`: the policy enforces it regardless (Invariant 6).
   const determined = determinedColumns(model)
   if (Object.keys(determined).length) result['x-determined'] = determined
@@ -956,7 +956,7 @@ function modelToJsonSchema(model, schema, enumDefs, typeDefs, opts) {
   // ── x-pick-where ───────────────────────────────────────────────────────────
   // `{ scheduleId: { hostId: 'auth().id' } }` — the related rows a create
   // policy will accept for a relation column, so a picker lists only those
-  // (`FJS-D669`). An affordance; the policy enforces it regardless.
+  // (`FJS-D303`). An affordance; the policy enforces it regardless.
   const pick = pickWhere(model)
   if (Object.keys(pick).length) result['x-pick-where'] = pick
 
