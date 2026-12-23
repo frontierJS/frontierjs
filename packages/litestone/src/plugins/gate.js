@@ -62,6 +62,7 @@
 import { LitestonePlugin, AccessDeniedError } from '../core/plugin.js'
 import { collectNestedOps, collectIncludedModels, collectNamedModels } from './reach.js'
 import { gatedFromFields } from '../core/from-gate.js'
+import { standingCtxs } from '../core/delegation.js'
 import { schemaDeclaresAccessRules } from '../core/schema-maps.js'
 
 // ─── Level constants ──────────────────────────────────────────────────────────
@@ -317,7 +318,10 @@ export class GatePlugin extends LitestonePlugin {
       // three hand-written ones graded a claims-only guest above STRANGER
       // (`FJS-D515`).
       const auth = ctx.auth ?? null
-      resolver = isIdentified(auth)
+      // With a delegate acting, the lower of the two (`FJS-D2589`).
+      const both = standingCtxs(ctx)?.map(half => this._resolver(half))
+      resolver = both ? (/** @type {any} */ model) => Math.min(both[0](model), both[1](model))
+        : isIdentified(auth)
         ? makeLevelCache(this._getLevel, auth)
         : () => LEVELS.STRANGER
       this._resolvers.set(key, resolver)

@@ -14,6 +14,7 @@ import { cascadeReach } from './schema-maps.js'
 import { ValidationError, boundMessage } from './validate.js'
 import { AccessDeniedError } from './plugin.js'
 import { requireGrantSubset } from '../plugins/capability.js'
+import { standingCtxs } from './delegation.js'
 import { checkCreatePolicy, inCallerTenant, createChains, chainKey } from './policy.js'
 import { untrailed } from './trail-entries.js'
 import {
@@ -379,9 +380,9 @@ export function makeConstraintRefusals(shape, ctx, deps) {
   // gate refusing the whole model, which needs no query to ask. Without this,
   // every write naming a foreign key paid one exists() per key on a schema
   // with nothing to hide.
-  async function hidesNothing(tbl, target) {
+  async function hidesNothing(tbl, target, as = ctx) {
     if (tbl[NARROWED]?.() !== false) return false
-    try { if (plugins?.hasPlugins) await plugins.beforeRead(target, {}, ctx); return true }
+    try { if (plugins?.hasPlugins) await plugins.beforeRead(target, {}, as); return true }
     catch (e) { if (e instanceof AccessDeniedError) return false; throw e }
   }
 
@@ -464,14 +465,24 @@ export function makeConstraintRefusals(shape, ctx, deps) {
   // whose grandparent is hidden.
   let _createChains = null
   async function hiddenGrandparents(rows, stamped, lifted, out) {
-    const chains = out.chains
+    const pair = standingCtxs(ctx)
+    if (!pair) return hiddenChains(rows, stamped, lifted, out, out.chains, ctx, ctx.tables)
+    // A caller with a delegate: which standing the grandparent is hidden from
+    // decides, so each is asked through its own tables.
+    const [person, delegate] = [new Map(), new Map()]
+    for (const [half, chains] of [[pair[0], person], [pair[1], delegate]])
+      await hiddenChains(rows, stamped, lifted, out, chains, half, ctx.tablesAs(half.auth))
+    for (const i of new Set([...person.keys(), ...delegate.keys()])) out.chains.set(i, [person.get(i), delegate.get(i)])
+  }
+
+  async function hiddenChains(rows, stamped, lifted, out, chains, as, tables) {
     for (const { first, second } of (_createChains ??= createChains(modelName, ctx))) {
       const p    = _parentKeys.find(k => k.relation === first)
       const rel  = p && ctx.shapes?.[p.target]?.relations?.[second]
       const sink = p && ctx.cascadeSinkFor?.(p.target)
       if (!sink || rel?.kind !== 'belongsTo') continue
-      const tbl = ctx.tables?.[modelToAccessor(rel.targetModel)]
-      if (!tbl || await hidesNothing(tbl, rel.targetModel)) continue
+      const tbl = tables?.[modelToAccessor(rel.targetModel)]
+      if (!tbl || await hidesNothing(tbl, rel.targetModel, as)) continue
       const verdict = new Map()
       for (const [i, row] of rows.entries()) {
         if (!row || typeof row !== 'object' || out.absent.has(i) || out[i]?.hidden.has(first)) continue

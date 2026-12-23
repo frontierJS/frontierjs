@@ -293,6 +293,29 @@ describe('answer(request, user, { mask }) — a result this caller may not read 
   })
 })
 
+describe('answer(request, user, { probe }) — what a caller may read, asked by no agent', () => {
+  const call = (name: string) => JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } })
+  const ask = async (name: string, how: object) => (await app.mcp.answer(new Request('http://in-process/mcp', { method: 'POST', headers: HEADERS, body: call(name) }), { id: 'shopper' }, how)).json() as Promise<any>
+
+  test('a read is answered and files no row; the same call without probe files one', async () => {
+    const before = await trailSize()
+    expect(JSON.stringify(await ask('orders_find', { probe: true }))).toContain('ORD-1')
+    expect(await trailSize()).toBe(before)
+    await ask('orders_find', {})
+    expect(await trailSize()).toBe(before + 1)
+  })
+
+  test('no other class runs, whatever accept says, and only the argument itself is a probe', async () => {
+    const before = ran.length
+    expect((await ask('notes_stamp', { probe: true, accept: ['read', 'approve'] })).error).toBeTruthy()
+    expect(ran.length).toBe(before)
+    const rows = await trailSize()
+    expect((await ask('notes_stamp', { probe: 'yes' })).error).toBeUndefined()
+    expect(ran.length).toBe(before + 1)
+    expect(await trailSize()).toBe(rows + 1)
+  })
+})
+
 // ─── the list and the boundary agree on an undeclared method ──────────────────
 
 describe('a custom method over no model that declares no gate', () => {

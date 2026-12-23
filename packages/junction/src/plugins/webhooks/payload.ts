@@ -26,7 +26,7 @@ export type ShapeResult =
   | { deliver: false; reason: string }
 
 interface GradingApp {
-  runAs:     <T>(userId: string | null, fn: (user: unknown) => T | Promise<T>) => Promise<T>
+  runAs:     <T>(userId: string | null, opts: { delegate: null }, fn: (user: unknown) => T | Promise<T>) => Promise<T>
   principal: () => unknown
 }
 
@@ -212,11 +212,13 @@ export async function shapeForSubscriber(args: {
   // they hold now. `runAs(null)` is `createApp({ system })`, and an app that
   // declares none gets a stranger — which is the fail-closed answer, not an
   // oversight (`FJS-D193`).
+  // `delegate: null`: the event may come from a bot's own write, and the
+  // subscriber is the person who registered, whoever is acting for them now.
   let principal: unknown
   try {
     // Normalized to a string because that is what `sessionFor` is asked with,
     // and what the store wrote.
-    principal = await app.runAs(subscriber == null ? null : String(subscriber), () => app.principal())
+    principal = await app.runAs(subscriber == null ? null : String(subscriber), { delegate: null }, () => app.principal())
   } catch (err) {
     return { deliver: false, reason: `the subscriber could not be resolved: ${(err as Error)?.message ?? err}` }
   }

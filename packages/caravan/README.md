@@ -284,6 +284,8 @@ long as the retry schedule runs.
 | nothing is in scope — a cron fire, boot | the app's own `createApp({ system })` |
 | `{ actor: 'usr_123' }` | that user, re-resolved |
 | `{ actor: null }` | the app's own `system`, even inside a request |
+| a bot acting for a person (`app.withDelegate`) | both, re-resolved: `delegate_id` is recorded beside the actor, and the job fails for good where either is gone, whatever `onMissingActor` says |
+| `{ delegate: null }` | the person alone, though a bot is in scope |
 | standalone Caravan (no Junction) | nobody — `ctx.user` is `null` |
 
 An actor that cannot be resolved — a deleted user, or an auth provider with no

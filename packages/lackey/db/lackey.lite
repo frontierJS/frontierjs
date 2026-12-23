@@ -88,6 +88,11 @@ model LackeyThread {
   tasks           LackeyTask[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @default(now()) @updatedAt
+  // The User id of the bot this conversation is held with; null is the app's
+  // own assistant. Set when the thread is made and never changed: history is
+  // replayed to the model, so a bot joining later would read results its own
+  // standing would refuse (FJS-D2589).
+  botId           String?
 
   @@db(main)
   @@label(title)

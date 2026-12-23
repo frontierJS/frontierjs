@@ -24,7 +24,7 @@
  * because `/metrics` is junction's own route.
  */
 
-import { BadRequest, Conflict, Forbidden, NotFound, Unauthorized, callerGateLevel, createService, $ } from "@frontierjs/junction"
+import { BadRequest, Conflict, Forbidden, NotFound, Unauthorized, callerGateLevel, createService, refusePair, $ } from "@frontierjs/junction"
 import type { ServiceDefinition, ServiceContext, SessionContext } from "@frontierjs/junction"
 import { LEVELS, levelName, levelPasses } from "@frontierjs/toolbelt/gate"
 
@@ -113,6 +113,8 @@ export function createOrionServices(deps: {
    */
   function writerFor(ctx: ServiceContext, flow: { id: string; ownerId: string }, what: string): Client {
     const user = caller(ctx)
+    // A flow runs as its owner alone, long after the bot has gone.
+    refusePair(user, what)
     if (String(flow.ownerId) === String(user.id)) return clientOf(ctx)
     if (levelPasses(LEVELS.ADMINISTRATOR, levelOf(ctx))) return systemOf(ctx)
     throw new Forbidden(`Only the owner of flow '${flow.id}', or an administrator, may ${what}`)
@@ -171,6 +173,9 @@ export function createOrionServices(deps: {
     // A patch moving the status or the version, and a removal, reach this
     // instance's triggers now; the others catch up on their next poll.
     hooks: {
+      before: {
+        patch:  [(ctx: ServiceContext) => { refusePair(ctx.user, "change a flow") }],
+      },
       after: {
         patch:  [async (ctx: ServiceContext) => { await resync(ctx) }],
         remove: [async (ctx: ServiceContext) => { runner.deactivate(String(ctx.id)) }],

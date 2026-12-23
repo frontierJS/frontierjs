@@ -32,7 +32,7 @@ let base: string
 
 beforeAll(async () => {
   const db = await createClient({ schema: SCHEMA, encryptionKey: '0'.repeat(64) }) as Record<string, never>
-  const auth = createStubAuth({ users: [{ id: 'staff', isAdmin: true }, { id: 'shopper' }] })
+  const auth = createStubAuth({ users: [{ id: 'staff', isAdmin: true }, { id: 'shopper' }, { id: 'helper', kind: 'bot', isAdmin: true }] })
   app = createApp({
     db, auth,
     config:   { port: 0 },
@@ -143,4 +143,14 @@ describe('GET /mcp/calls — what each agent did, for an operator', () => {
     }
     expect(warned).toEqual(['mcp: could not record orders_references in the audit trail: disk full'])
   })
+})
+
+test('a call a bot makes for a person names the bot, and the person beside it', async () => {
+  const pair = await app.withDelegate({ id: 'staff', userType: 'user', authMethod: 'session', isAdmin: true }, 'helper')
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'orders_references', arguments: {} } })
+  await app.mcp.answer(new Request('http://in-process/mcp', { method: 'POST', body,
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' } }), pair)
+  const db   = app.db as unknown as { asSystem(): { auditTrail: { findMany(a: object): Promise<Record<string, unknown>[]> } } }
+  const rows = await db.asSystem().auditTrail.findMany({ where: { actorId: 'helper' } })
+  expect(rows.map(r => [r.actorType, r.subjectId, r.operation])).toEqual([['bot', 'staff', 'mcp.call']])
 })

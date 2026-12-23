@@ -41,7 +41,8 @@ of the five, appends nothing.
 
 The models are copied rather than imported because they are the app's: relate
 `userId` to your own `User`, add a tenant key. `fli check`'s
-`package-model-drift` compares the copy against the shipped file.
+`package-model-drift` compares the copy against the shipped file. An app installed before bots adds
+`botId String?` to its `LackeyThread`, last, and ships the migration.
 
 ## Wire it
 
@@ -82,15 +83,68 @@ runs on every result and refusal, in both doors, before the thread stores it;
 one that throws withholds the answer. What the person types to the assistant is
 sent as typed.
 
+## Bots
+
+An app can offer bots beside its own assistant: each a `User` of `kind: bot`,
+with its own name, job and standing.
+
+```ts
+app.configure(lackey({
+  db,
+  bots: async person => person.isAdmin
+    ? [{ id: books.id, name: 'Penny', about: 'You keep the books.', narrow: tool => tool.service === 'invoices' }]
+    : [],
+}))
+```
+
+`bots(person)` answers the bots that person may ask, and is asked again on every
+send and every decision. `id` is the bot's `User` id, `about` takes the place of
+the app's own in the model's prompt, and `narrow` removes tools from that bot
+after the app's `narrow` has run. The app's `mask` holds for a bot too. An app
+that states no `bots` is unchanged.
+
+**A call a bot makes goes through only where the person and the bot may each
+make it** (`app.withDelegate`). An approved call is held to the same rule. The
+audit trail names the bot as the actor and the person as the subject.
+
+**A conversation is held with one bot for good.** `send` takes `botId` when it
+starts one; the thread keeps it, and a later message naming another is refused,
+because the history is replayed to the model. Where the bot is gone, or no longer
+offered to this person, the conversation can be read and takes no message.
+
+**A refusal says whose limit it is.** A tool or a record the person may read and
+the bot may not is answered to the model as the bot's limit, and says that the
+person can do it themselves. To tell, a refused read is asked once more as the
+person, and only whether it succeeded is kept. A write is never repeated, so a
+refused one names no side.
+
+**A partial view is marked.** Where the same read answers the person with more
+records than the bot, in its rows, its total, an include or a sum, the result
+the model gets opens with a note that some are hidden, with no number. That
+costs a bot a second query for each read; the app's own assistant pays none.
+
+What it does not hold:
+
+- A method declared `ai: 'read'` runs twice for a bot, so it must only read.
+- A service method that reads through `asSystem()`, or a database Litestone does
+  not own, answers a bot and its person alike. Its `gate` is its only limit.
+- A figure that moves between the two reads marks an answer partial that is not.
+- A model that logs its reads files the second one under the person.
+- A service of your own over the Lackey models lets a bot read the person's
+  other conversations. Lackey's own service refuses a bot.
+- A bot is sent the page's path and the record's type and id, never the page's
+  title, the record's name or the filters. A path that spells a name carries it.
+
 ## The service
 
 | Call | Over HTTP | Answers |
 | --- | --- | --- |
-| threads | `GET /lackey` (`?archived=true` for the archived ones) | the person's threads, pinned first, each with `busy` |
+| threads | `GET /lackey` (`?archived=true` for the archived ones) | the person's threads, pinned first, each with `busy` and `bot` (`{ id, name, about }`, `name` null for one no longer offered, or null for the app's assistant) |
 | thread | `GET /lackey/{id}` | `{ thread, messages, approvals, busy, usage }`: tool rows folded into the steps of the answer before (a parked call's step is `waiting`), the thread's approvals pending first, and `usageSummary` |
 | rename · pin · archive | `PATCH /lackey/{id}` with `title`, `isPinned`, `archivedAt` | the thread; an explicit `null` clears, so `{ archivedAt: null }` un-archives |
 | remove | `DELETE /lackey/{id}` | stops its turn and deletes it with its messages |
-| send | `POST /lackey`, `x-service-method: send`, `{ threadId?, text, context? }` | `{ thread, message }` at once; the turn runs detached |
+| bots | `POST /lackey`, `x-service-method: bots` | the bots this person may ask: `[{ id, name, about }]` |
+| send | `POST /lackey`, `x-service-method: send`, `{ threadId?, botId?, text, context? }` | `{ thread, message }` at once; the turn runs detached |
 | stop | `POST /lackey`, `x-service-method: stop`, `{ threadId }` | `{ threadId, stopped }` |
 | approve | `POST /lackey`, `x-service-method: approve`, `{ approvalId }` | the approval at once; the call runs as the person, then the turn resumes detached |
 | decline | `POST /lackey`, `x-service-method: decline`, `{ approvalId }` | the approval at once; the call is answered as declined, then the turn resumes |
@@ -173,6 +227,10 @@ defaults to the path and the title; a record page returns
 browser follows it, and an app with a client router calls
 `event.preventDefault()` and routes in place. `ApprovalCard.mesa` and
 `ThreadList.mesa` are exported too, for an app that lays out its own panel.
+
+Where the app offers bots, a new conversation picks who it is held with, a
+message that opens with `@name` starts a new conversation with that bot, and
+each of a bot's answers carries its name and a "bot" tag.
 
 The boot refuses an app whose schema lacks any of the five models, naming each
 missing one and `fli lackey:install`.

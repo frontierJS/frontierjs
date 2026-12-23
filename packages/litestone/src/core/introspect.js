@@ -17,6 +17,7 @@ import { modelToAccessor } from './ddl.js'
 import { AccessDeniedError } from './plugin.js'
 import { levelPasses } from '../plugins/gate.js'
 import { requireCapability } from '../plugins/capability.js'
+import { standings } from './delegation.js'
 import { capabilityNames } from './capabilities.js'
 import { policyExprToString, policyVerdict, withLiteralDefaults, readReach, readColumns, fromReach, fromColumns } from './policy.js'
 import { resolveTenancy, tenantHops } from './tenancy.js'
@@ -338,6 +339,7 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
     const modelName = model.name
 
     const readCtx = ctxForPrincipal(principal)
+    try { standings(principal) } catch { return null }
 
     // 1. The gate. `levelPasses` is the plugin's own comparison and `gateFor`
     // its own map — 8 and 9 are sentinels rather than rungs, so a `>=` spelled
@@ -636,7 +638,10 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
     const raw = Array.isArray(principal) || principal instanceof Set
       ? principal
       : principal?.capabilities
-    const wanted = raw instanceof Set ? [...raw] : Array.isArray(raw) ? raw : []
+    const listOf = (/** @type {any} */ v) => v instanceof Set ? [...v] : Array.isArray(v) ? v : []
+    const pair   = standings(principal)
+    const both   = pair && new Set(listOf(pair[1].capabilities))
+    const wanted = both ? listOf(raw).filter((/** @type {any} */ n) => both.has(n)) : listOf(raw)
 
     const declared = capabilityNames(schema)
     const held = [], unknown = [], byModel = {}
@@ -670,6 +675,7 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
   async function $claimsFor(/** @type {any} */ principal) {
     const sources = Object.entries(schema.claimSources ?? {})
     const id      = principal?.id ?? null
+    standings(principal)
     if (id == null || !sources.length) return {}
 
     const reads = new Map()

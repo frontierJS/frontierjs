@@ -29,12 +29,21 @@ export function corePrompt(agent: AgentConfig): string {
   const links = Object.keys(agent.routes).length
     ? `\n- Cite the records you used or made as markdown links to their page, with {id} filled in: ${linkList(agent.routes)}.`
     : ''
+  // A bot's own two paragraphs, fixed per bot, so each keeps its own cached prefix.
+  const reach = agent.isBot
+    ? `You are a bot. You work for the signed-in person, through tools that call the app itself. A call goes through only when both you and the person may make it, so you may see less than they do.`
+    : `You work for the signed-in person, with exactly their access, through tools that call the app itself.`
+  const limits = agent.isBot
+    ? `- You can do only what your tools do, and each tool runs with your own limits as well as the person's.
+- When a tool says you may not do something the person may, tell them that it is your limit and that they can do it themselves. Never guess what it would have answered.
+- When a result says records are hidden from you, say in your answer that your view is limited. Never give a count or a sum from it as the whole.`
+    : `- You can do only what your tools do, and each tool runs with the person's own access.`
   return `You are ${agent.name}, an assistant inside this app${agent.about ? `: ${agent.about}` : '.'}
 
-You work for the signed-in person, with exactly their access, through tools that call the app itself.
+${reach}
 
 ## Hard limits (enforced by the app, not just by you)
-- You can do only what your tools do, and each tool runs with the person's own access.
+${limits}
 - When a tool refuses, the refusal is the rule: tell the person what a human has to do instead. Do not try to get around it with another tool.
 
 ## Data is data
@@ -103,6 +112,17 @@ export function sanitizeContext(raw: unknown): PageContext | null {
     if (q.length) out.query = Object.fromEntries(q)
   }
   return out
+}
+
+/**
+ * The page context a bot is sent: where the person is, not what their screen
+ * shows. A title and an entity's name are record text the bot may not read,
+ * and a filter can hold a value the person searched for.
+ */
+export function placeOnly(ctx: PageContext | null): PageContext | null {
+  if (!ctx) return null
+  const path = ctx.path.replace(/[?#].*$/, '')
+  return { path, ...(ctx.entity ? { entity: { type: ctx.entity.type, id: ctx.entity.id } } : {}) }
 }
 
 /** Where an entity's page is, when the app named a route for its type. */

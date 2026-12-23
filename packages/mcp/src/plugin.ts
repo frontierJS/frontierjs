@@ -37,7 +37,7 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
-import { BadRequest, CALL_OPTIONS_AT, Forbidden, LEVELS, NotFound, Unauthorized, Unavailable, errorBody, errorResponse, isMethodAllowed, normalizePrefix,principalGateLevel, resultData, scopeRefusal, toDataPrincipal, withholdProtected, setCallDb, TOOL_CLASSES } from '@frontierjs/junction'
+import { BadRequest, CALL_OPTIONS_AT, Forbidden, LEVELS, NotFound, Unauthorized, Unavailable, delegateOf, errorBody, errorResponse, isMethodAllowed, normalizePrefix,principalGateLevel, resultData, scopeRefusal, toDataPrincipal, withholdProtected, setCallDb, TOOL_CLASSES } from '@frontierjs/junction'
 import type { App, Plugin, ToolClass } from '@frontierjs/junction'
 import { rateLimitHook } from '@frontierjs/junction/hooks'
 import { AWAIT_META, JOBS_META, awaitJobs, describeOutcome, type JobsReader } from './await.ts'
@@ -88,6 +88,13 @@ export interface AnswerOptions {
    * route answers unmasked.
    */
   mask?: Mask
+  /**
+   * Ask what a caller may read, not a call an agent made: only the `read`
+   * class is offered, whatever `accept` says, and no trail row is written.
+   * For an in-process caller comparing two principals' answers, which must
+   * not file a call nobody made.
+   */
+  probe?: boolean
 }
 
 /** `answer()`'s `mask`: a result in, the one this caller may be handed out. */
@@ -101,6 +108,7 @@ interface Caller {
   mask:   Mask | null
 }
 const OUTSIDE: Caller = { via: null, accept: null, narrow: null, mask: null }
+const PROBE_ACCEPT: ReadonlySet<ToolClass> = new Set(['read'])
 import type { Projection, SchemaViews, ServiceShape, Tool } from './projection.ts'
 
 export interface McpOptions {
@@ -207,7 +215,7 @@ export function mcp(opts: McpOptions = {}): Plugin {
           if (!views) return errorResponse(new Unavailable('The MCP surface is not ready yet.'))
           const rawBody = await request.clone().text()
           const via     = typeof how.via === 'string' && how.via ? how.via.slice(0, 40) : null
-          return answer(app, request, rawBody, user, views, shapes, opts, trail, documents, { via, accept: acceptOf(how.accept), narrow: narrowOf(how.narrow), mask: maskOf(how.mask) })
+          return answer(app, request, rawBody, user, views, shapes, opts, how.probe === true ? null : trail, documents, { via, accept: how.probe === true ? PROBE_ACCEPT : acceptOf(how.accept), narrow: narrowOf(how.narrow), mask: maskOf(how.mask) })
         },
       })
 
@@ -910,6 +918,7 @@ type Outcome = 'done' | 'refused' | 'rejected' | 'failed'
 interface TrailRow {
   recordId?:  string | null
   actorId?:   string | null
+  subjectId?: string | null
   meta?:      Record<string, unknown> | null
   createdAt?: string
 }
@@ -959,6 +968,8 @@ async function recordCall(
   const row     = how.result && typeof how.result === 'object' && !Array.isArray(how.result) ? how.result as { id?: unknown } : null
   const id      = a.id ?? (tool.method === 'create' ? row?.id : undefined)
   const actor   = toDataPrincipal(user as never) as { id?: unknown } | null
+  // A bot acting for them made the call, as it makes a write (`FJS-D2589`).
+  const acting  = delegateOf(user)
   const key     = (user as { credentialId?: string } | null)?.credentialId
   // Asked of the envelope's owner: a row or a custom answer may hold a `data`
   // array of its own, and counting that would file one answer as a list.
@@ -969,7 +980,8 @@ async function recordCall(
         operation: CALL_OPERATION,
         model:     tool.model ?? tool.service,
         recordId:  id == null ? null : String(id),
-        ...(actor?.id != null ? { actorId: String(actor.id), actorType: 'user' } : {}),
+        ...(acting ? { actorId: String(acting.id), actorType: acting.type, subjectId: String(actor!.id) }
+          : actor?.id != null ? { actorId: String(actor.id), actorType: 'user' } : {}),
         meta: {
           tool: tool.name, kind: tool.kind, method: tool.method, outcome: how.outcome,
           ...(fields.length ? { fields } : {}),
@@ -992,6 +1004,7 @@ function callOf(r: TrailRow) {
   return {
     at:      r.createdAt ?? null,
     actorId: r.actorId ?? null,
+    ...(r.subjectId ? { onBehalfOf: r.subjectId } : {}),
     recordId: r.recordId ?? null,
     ...r.meta,
   }

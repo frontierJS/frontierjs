@@ -19,6 +19,7 @@
     "reset": "rm -rf db/shops db/audit db/public db/shops-registry.db* db/jobs.db* db/shop.db* && bun run db:seed",
     "verify:ui": "node web/test/verify-ui.mjs",
     "verify:users": "node web/test/verify-users.mjs",
+    "verify:bot": "bun web/test/verify-bot.mjs",
     "verify:support": "node web/test/verify-support.mjs",
     "verify:export": "node web/test/verify-export.mjs",
     "verify:reports": "node web/test/verify-reports.mjs",

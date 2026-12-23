@@ -7,7 +7,9 @@
   // `threads` is what `find` answered; the panel reads it and keeps it. A row
   // with no title is a thread whose first turn has not named it yet.
 
+  import Badge  from '@frontierjs/ui/components/display/Badge.mesa'
   import Button from '@frontierjs/ui/components/forms/Button.mesa'
+  import { botOf } from './thread.js'
 
   export let threads = []         // the service's thread views
   export let current = null       // the open thread's id
@@ -28,6 +30,7 @@
           <Button size="sm" treatment={t.id === current ? 'outlined' : 'ghost'} onclick={() => onopen?.(t)}>
             {t.title || 'New conversation'}
           </Button>
+          {#if t.bot}<span class="text-sm text-muted">{botOf(t).name}</span> <Badge size="xs">bot</Badge>{/if}
           {#if t.busy}<span class="text-sm text-muted">working</span>{/if}
         </li>
       {/each}

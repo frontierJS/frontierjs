@@ -71,6 +71,11 @@ model OutboxMessage {
   /// reports a residue it can never resolve.
   nextAttemptAt DateTime?
 
+  /// A bot acting for `actorId`, recorded with it and re-resolved with it, so
+  /// the work runs where both may do it and never as the person alone. Null on
+  /// every other row. Last, for `nextAttemptAt`'s reason.
+  delegateId    String?
+
   @@db(main)
   @@gate(8)
   @@index([deliveredAt, createdAt])

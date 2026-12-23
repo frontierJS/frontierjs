@@ -20,6 +20,7 @@
 // separate file for the same reason, which is what makes the handoff between
 // them at-least-once — see `deliverOutbox`.
 
+import { delegateOf } from '../../auth/delegation.ts'
 import { occurrenceKey } from '@frontierjs/toolbelt/history'
 import { readFileSync } from 'node:fs'
 
@@ -38,7 +39,7 @@ export const OUTBOX_ACCESSOR = 'outboxMessage'
  * cannot be typed against a generated client that has never heard of it.
  */
 interface OutboxClient {
-  $schema?:        { models?: Array<{ name: string }> }
+  $schema?:        { models?: Array<{ name: string; fields?: Array<{ name: string }> }> }
   $inTransaction?: boolean
   $backupStamp?():      { takenAt: string } | null
   $clearBackupStamp?(): void
@@ -52,6 +53,8 @@ export interface OutboxRow {
   payload:       unknown
   actorId:       string | null
   tenantId:      string | null
+  /** Absent on a database whose outbox was installed before the column. */
+  delegateId?:   string | null
   claimedAt:     string | null
   deliveredAt:   string | null
   nextAttemptAt: string | null
@@ -138,6 +141,19 @@ export async function enqueueOutbox(
     ? opts.actor ?? null
     : ctx.user?.id ?? null
 
+  // The bot acting for that person (`FJS-D2589`). Work recorded for them without
+  // it would run with their whole reach, so a schema with no column refuses.
+  const acting     = delegateOf(ctx.user)
+  if ('delegate' in opts && opts.delegate === undefined)
+    throw new Error(`ctx.enqueue('${name}') in '${at}': delegate is undefined — name the bot, or say null for the person alone.`)
+  const delegateId = 'delegate' in opts ? opts.delegate as string | null
+    : acting && actorId !== null && String(actorId) === String(ctx.user!.id) ? String(acting.id) : null
+  if (delegateId !== null && !db.$schema?.models?.find(m => m.name === OUTBOX_MODEL)?.fields?.some(f => f.name === 'delegateId'))
+    throw new Error(
+      `ctx.enqueue('${name}') in '${at}': a bot is acting for this caller, and this ${OUTBOX_MODEL} has no ` +
+      `delegateId column to record it in, so the work would run as the person alone. ` +
+      `Run 'fli outbox:install' and 'fli db:migrate'.`)
+
   // The call's own tenant under `strategy row` (a claim resolved per call), or
   // the one runAs / a job stated. Recorded for a person too: it is a pointer to
   // rows, never authority, and the relay hands it back as Caravan records it.
@@ -145,7 +161,7 @@ export async function enqueueOutbox(
     ?? ctx.app?.tenant?.() ?? null
 
   const row = await outboxTable(db).create({
-    data: { job: name, payload: data ?? {}, actorId, tenantId },
+    data: { job: name, payload: data ?? {}, actorId, tenantId, ...(delegateId !== null ? { delegateId } : {}) },
   })
 
   // What callService kicks the relay for. A row already committed is the
@@ -489,6 +505,8 @@ async function deliverFrom(
       await jobs.dispatch(row.job, row.payload, {
         id:    occurrenceKey('outbox', row.id),
         actor: row.actorId,
+        // Stated even when null, or the relay's own scope would answer.
+        delegate: row.delegateId ?? null,
         ...(forTenant !== null ? { tenant: forTenant } : {}),
       })
       await table.update({ where: { id: row.id }, data: { deliveredAt: new Date() } })

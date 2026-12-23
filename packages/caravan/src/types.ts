@@ -28,6 +28,8 @@ export interface JobRecord {
   created_at:   number
   /** Who asked for the work. NULL when nobody did — cron, boot, standalone. */
   actor_id:     string | null
+  /** The bot that was acting for `actor_id`. NULL when none was. */
+  delegate_id:  string | null
   correlation_id: string | null
   /** Which tenant the work is for, where the app declares tenancy. NULL for an
    *  app that declares none and for work that is the app's own. */
@@ -94,6 +96,8 @@ export interface JobContext<T = unknown> extends Job<T> {
 
   /** The id recorded at dispatch. null when nobody asked — cron, boot. */
   actorId: string | null
+  /** The bot that was acting for `actorId` when the work was asked for; `user` carries it. */
+  delegateId: string | null
   /** The request this job was dispatched from, or null when there was none —
    *  a cron fire, a boot enqueue, standalone use. */
   correlationId: string | null
@@ -342,6 +346,13 @@ export interface DispatchOptions {
    * when the job runs. See `App.runAs`.
    */
   actor?:    string | null
+
+  /**
+   * WHICH BOT is acting for the actor. Read from `app.principal()` where the
+   * actor is the person in scope, so work a bot queues runs only where both may
+   * do it. State `null` for work that is the person's own whoever caused it.
+   */
+  delegate?: string | null
 
   /**
    * WHICH TENANT the work is for. Read from `app.tenant()`, so a job queued
@@ -761,7 +772,7 @@ export interface CaravanApp {
    */
   runAs?: <T>(
     userId:   string | null,
-    optsOrFn: { tenant?: string | null } | ((user: SessionContext | null) => T | Promise<T>),
+    optsOrFn: { tenant?: string | null; delegate?: string | null } | ((user: SessionContext | null) => T | Promise<T>),
     fn?:      (user: SessionContext | null) => T | Promise<T>,
   ) => Promise<T>
 

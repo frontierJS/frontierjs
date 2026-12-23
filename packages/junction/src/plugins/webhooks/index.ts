@@ -51,6 +51,7 @@
 //   const sub = await app.webhooks.subscribe({ to: 'shop' })
 //   // hand `${origin}${sub.path}` and `sub.secrets[0]` to the far app's register()
 
+import { refusePair } from '../../auth/delegation.ts'
 import type { App, Plugin }    from '../../core/app.ts'
 import type { Database } from 'bun:sqlite'
 import { normalizePrefix }     from '../../core/app.ts'
@@ -940,6 +941,10 @@ export function webhooks(opts: WebhookOptions): Plugin {
           // anything a request can name, and a registration whose subscriber the
           // registrant chose is exactly that: level 5 is the bar for making
           // one, and it would then be the bar for receiving anything.
+          // A delivery is graded on the subscriber alone, long after the bot has gone.
+          const caller = app.principal()
+          if (subscriber === undefined || (subscriber !== null && String(subscriber) === String(caller?.id)))
+            refusePair(caller, 'register a webhook')
           const who = subscriber === undefined
             ? ((app.principal() as { id?: string | number } | null)?.id ?? null)
             : subscriber

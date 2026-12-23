@@ -29,6 +29,7 @@
 import { LitestonePlugin, AccessDeniedError } from '../core/plugin.js'
 import { collectNestedOps, collectIncludedModels, collectNamedModels } from './reach.js'
 import { capabilityDeclarations } from '../core/capabilities.js'
+import { standingCtxs } from '../core/delegation.js'
 
 // The caller's set. `FJS-D151` names it `auth().capabilities`, and `FJS-D149` makes
 // it per tenant — so no principal is an empty set rather than a bypass, which is
@@ -49,6 +50,14 @@ function heldBy(/** @type {any} */ auth, /** @type {any} */ model) {
 }
 
 const EMPTY = new Set()
+
+// What the caller holds. With a delegate acting, only what both hold.
+function heldIn(/** @type {any} */ ctx, /** @type {any} */ model) {
+  const pair = standingCtxs(ctx)
+  if (!pair) return heldBy(ctx.auth, model)
+  const [person, delegate] = pair.map(half => heldBy(half.auth, model))
+  return new Set([...person].filter(name => delegate.has(name)))
+}
 
 // By brand, as `isGatePlugin`: a second litestone copy's plugin is another class.
 const CAPABILITY_PLUGIN = Symbol.for('litestone.capabilityPlugin')
@@ -161,7 +170,7 @@ export class CapabilityPlugin extends LitestonePlugin {
  */
 export function requireCapability(/** @type {any} */ model, /** @type {any} */ action, /** @type {any} */ ctx) {
   const name = `${model}.${action}`
-  if (heldBy(ctx.auth, model).has(name)) return
+  if (heldIn(ctx, model).has(name)) return
   throw new AccessDeniedError(
     `You do not hold the "${name}" capability`,
     { model, operation: action, capability: name })
@@ -190,7 +199,7 @@ export function requireCapability(/** @type {any} */ model, /** @type {any} */ a
  * security rule is the worse of the two.
  */
 export function requireGrantSubset(/** @type {any} */ model, /** @type {any} */ field, /** @type {any} */ values, /** @type {any} */ ctx) {
-  const held   = heldBy(ctx.auth, model)
+  const held   = heldIn(ctx, model)
   const wanted = Array.isArray(values) ? values : values == null ? [] : [values]
   const over   = wanted.filter(v => !held.has(String(v)))
   if (!over.length) return

@@ -12,7 +12,8 @@
  * could have caught either one.
  */
 
-import { LEVELS, levelName, levelPasses, gradeStanding, canAtLevel, STANDING_FIELDS }
+import { LEVELS, levelName, levelPasses, gradeStanding, canAtLevel, STANDING_FIELDS,
+         delegated, delegateOf, isDelegated, standingsOf }
   from '../../src/gate/gate.js'
 
 // ─── the scale ────────────────────────────────────────────────────────────────
@@ -285,4 +286,76 @@ test('gate: STANDING_FIELDS names every field gradeStanding reads (FJS-770)', fu
   const identity = new Set(['id'])
   const read = [...touched].filter(k => !identity.has(k)).sort()
   assert.deepEqual([...STANDING_FIELDS].sort(), read)
+})
+
+// ─── one principal acting for another ─────────────────────────────────────────
+
+const ADA = Object.freeze({ id: 'ada', role: 'member', isAdmin: true, teamId: 7 })
+const BOT = Object.freeze({ id: 'bot-1', userType: 'bot', role: 'helper', isField: true })
+const DELEGATE = Symbol.for('frontierjs.delegate')
+
+test('gate: a delegated principal is the person, with the delegate beside them', function () {
+  const pair = delegated(ADA, BOT)
+  assert.deepEqual(Object.keys(pair), Object.keys(ADA))
+  assert.deepEqual(JSON.parse(JSON.stringify(pair)), { ...ADA })
+  assert.equal(isDelegated(pair), true)
+  assert.equal(isDelegated(ADA), false)
+  assert.equal(delegateOf(ADA), null)
+  assert.equal(standingsOf(ADA), null)
+  for (const nobody of [null, undefined, 'ada', 4]) assert.equal(delegateOf(nobody), null)
+
+  const entry = delegateOf(pair)
+  assert.equal(entry.id, 'bot-1')
+  assert.equal(entry.type, 'bot')
+  assert.deepEqual(entry.standing, { id: 'ada', userType: 'bot', role: 'helper', isField: true, type: 'bot' })
+  assert.equal(delegateOf(delegated(ADA, { id: 1 })).type, 'bot')
+  assert.equal(delegateOf(delegated(ADA, { id: 1, type: 'peer' })).type, 'peer')
+
+  const [person, standing] = standingsOf(pair)
+  assert.deepEqual(person, { ...ADA })
+  assert.equal(isDelegated(person), false)
+  assert.equal(standing, entry.standing)
+})
+
+test('gate: a spread keeps the delegate, and one that changes the person is malformed', function () {
+  const pair = delegated(ADA, BOT)
+  assert.equal(delegateOf({ ...pair, cartId: 3 }).id, 'bot-1')
+  assert.throws(() => delegateOf({ ...pair, id: 'grace' }), /malformed/)
+})
+
+test('gate: delegated refuses a side it cannot grade', function () {
+  const pair = delegated(ADA, BOT)
+  for (const bad of [null, undefined, {}, { role: 'x' }, 'bot']) {
+    assert.throws(() => delegated(bad, BOT), /person has no id/)
+    assert.throws(() => delegated(ADA, bad), /delegate has no id/)
+  }
+  assert.throws(() => delegated(pair, BOT), /person already carries/)
+  assert.throws(() => delegated(ADA, pair), /delegate already carries/)
+  for (const app of [{ id: 'app', type: 'service' }, { id: 'app', userType: 'service' }, { id: 1, isSystem: true }]) {
+    assert.throws(() => delegated(app, BOT), /application itself/)
+    assert.throws(() => delegated(ADA, app), /application itself/)
+  }
+})
+
+test('gate: a malformed delegate throws rather than answering as nobody', function () {
+  const good = delegateOf(delegated(ADA, BOT))
+  for (const entry of [undefined, null, true, 'bot', {}, { ...good, id: null }, { ...good, type: '' },
+    { ...good, standing: null }, { ...good, standing: { id: 'bot-1' } }, { ...good, standing: delegated(ADA, BOT) }]) {
+    const principal = { ...ADA, [DELEGATE]: entry }
+    assert.equal(isDelegated(principal), true)
+    assert.throws(() => delegateOf(principal), /malformed/)
+    assert.throws(() => standingsOf(principal), /malformed/)
+  }
+})
+
+test('gate: a pair grades at the lower of its two halves, and a malformed one a stranger', function () {
+  const admin  = { id: 'a', isAdmin: true }
+  const member = { id: 'm', role: 'member' }
+  const bot    = (fields) => ({ id: 'bot-1', userType: 'bot', ...fields })
+  assert.equal(gradeStanding(delegated(admin,  bot({ role: 'office' }))), LEVELS.USER)
+  assert.equal(gradeStanding(delegated(member, bot({ isAdmin: true }))),  LEVELS.USER)
+  assert.equal(gradeStanding(delegated(admin,  bot({ isAdmin: true }))),  LEVELS.ADMINISTRATOR)
+  assert.equal(gradeStanding(delegated(admin,  bot({}))),                 LEVELS.CREATOR)
+  assert.equal(gradeStanding({ ...admin, [DELEGATE]: null }),             LEVELS.STRANGER)
+  assert.equal(gradeStanding({ ...delegated(admin, bot({ isAdmin: true })), id: 'b' }), LEVELS.STRANGER)
 })

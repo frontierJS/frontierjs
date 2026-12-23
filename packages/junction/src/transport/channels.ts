@@ -32,6 +32,7 @@
 //   // 3. Client receives:
 //   //   { type: 'event', event: 'deployments created', data: { id: '...', ... } }
 
+import { delegateAsItself, delegateOf, isDelegated, standingsOf, withClaims } from '../auth/delegation.ts'
 import { DEV_ENV }            from '@frontierjs/toolbelt/devline'
 import { createPresenceTracker } from './presence.ts'
 import { AUTO_EVENT_MAP, isRemovalEvent, markAnnounceHook } from '../core/events.ts'
@@ -270,7 +271,7 @@ const ANON = Symbol('anonymous')
 interface Cohort { conns: Connection[]; frame: string }
 
 /** One principal, one claim set, and every connection that shares both. */
-interface ClaimGroup { claims: Record<string, unknown> | null; conns: Connection[] }
+interface ClaimGroup { claims: SideClaims | null; conns: Connection[] }
 
 /**
  * What a recipient holds IN THIS CHANNEL — the one fact grading cannot derive.
@@ -376,7 +377,37 @@ function tenancyHint(db: unknown, claimsFor?: ChannelClaimsFn): string {
 // exists to close.
 const _claimsThrew = new Set<string>()
 
+/** What each side of a recipient holds; `delegate` only where a bot is acting for them. */
+interface SideClaims { claims: Record<string, unknown>; delegate?: Record<string, unknown> | null }
+
+const REFUSED = Symbol('claims.refused')
+
+/** A recipient with those claims on them, each side its own. */
+const carry = (principal: unknown, held: SideClaims): unknown =>
+  withClaims((principal ?? {}) as object, held.claims, held.delegate)
+
 async function resolveClaims(
+  claimsFor:   ChannelClaimsFn,
+  channelName: string,
+  conn:        Connection,
+): Promise<SideClaims | typeof REFUSED | null> {
+  // A bot is asked about as itself, on a view of the same connection. A throw
+  // for it refuses: a claim may narrow, so graded without one it could read more.
+  let pair
+  try { pair = standingsOf(conn.user) } catch { return REFUSED }
+  if (!pair) {
+    const claims = await askClaims(claimsFor, channelName, conn)
+    return claims && { claims }
+  }
+  const as = (user: unknown) => Object.create(conn, { user: { value: user, enumerable: true } }) as Connection
+  const claims = await askClaims(claimsFor, channelName, as(pair[0]))
+  try {
+    const delegate = await claimsFor(channelName, as(delegateAsItself(conn.user))) ?? null
+    return claims || delegate ? { claims: claims ?? {}, delegate } : null
+  } catch { return REFUSED }
+}
+
+async function askClaims(
   claimsFor:   ChannelClaimsFn,
   channelName: string,
   conn:        Connection,
@@ -549,7 +580,11 @@ function principalKey(user: unknown): unknown {
   const memo = _cohortKeys.get(user)
   if (memo !== undefined) return memo
   const k   = stableKey(user)
-  const key = k === null ? user : `p:${k}`
+  // A bot acting for this person hangs off a symbol, which `Object.keys` never
+  // sees, and what it may read is less than the person may.
+  let as: string | null = ''
+  try { const acting = delegateOf(user); if (acting) as = stableKey(acting) } catch { as = null }
+  const key = k === null || as === null ? user : `p:${k}${as && `|as:${as}`}`
   _cohortKeys.set(user, key)
   return key
 }
@@ -671,6 +706,8 @@ export async function gradeRecipients(
   // three tabs are one person, and a resolver that reads the database would
   // otherwise read it three times for one answer (`FJS-D472`).
   const byPrincipal = new Map<unknown, { user: unknown; byClaims: Map<string, ClaimGroup> }>()
+  // A cohort whose bot could not be asked what it holds: sent nothing.
+  const refused     = new Set<unknown>()
   const byChannel   = new Map<unknown, Map<string, Connection[]>>()
   const seen = new Set<Connection>()
   let live = 0
@@ -694,14 +731,25 @@ export async function gradeRecipients(
       else chans.set(ch.name, [conn])
     }
   }
-  const fromSchema = new Map<unknown, Record<string, unknown> | null>()
+  const fromSchema = new Map<unknown, SideClaims | null>()
   await Promise.all([...byPrincipal].map(async ([key, group]) => {
     // The resolver is handed a principal already carrying the schema's claims,
     // as a request hands it one.
-    const schema   = await resolveSchemaClaims(db, group.user, src.label)
+    let person = group.user
+    let bot: Record<string, unknown> | null = null
+    try { person = standingsOf(person)?.[0] ?? person; bot = delegateAsItself(group.user) }
+    catch { refused.add(key); return }
+    const schema   = await resolveSchemaClaims(db, person, src.label)
     const resolved = await resolveResolverClaims(resolverFor, db,
-      schema && group.user ? { ...(group.user as object), ...schema } : group.user, src.label)
-    fromSchema.set(key, schema || resolved ? { ...schema, ...resolved } : null)
+      schema && person ? { ...(person as object), ...schema } : person, src.label)
+    let delegate: Record<string, unknown> | null = null
+    // The bot is asked as itself, and refused where it cannot be: a claim may
+    // narrow, so graded without one it could read more.
+    if (bot) try {
+      const mine = declaresClaims(db) ? await db.$claimsFor(toDataPrincipal(bot)) : null
+      delegate = { ...mine, ...(resolverFor ? await resolverFor({ ...bot, ...mine }, db) : null) }
+    } catch { refused.add(key); return }
+    fromSchema.set(key, schema || resolved || delegate ? { claims: { ...schema, ...resolved }, delegate } : null)
   }))
   const asked = [...byChannel].flatMap(([key, chans]) => [...chans].map(([name, conns]) => ({ key, name, conns })))
   const answers = claimsFor
@@ -709,6 +757,7 @@ export async function gradeRecipients(
     : null
   asked.forEach(({ key, conns }, i) => {
     const claims = answers ? answers[i] : null
+    if (claims === REFUSED) { refused.add(key); return }
     const sig    = claims ? JSON.stringify(claims) : ''
     const group  = byPrincipal.get(key)!
     const entry  = group.byClaims.get(sig)
@@ -733,7 +782,7 @@ export async function gradeRecipients(
   // another's writes.
   const tenantClaim = mode === 'gate' && claimsFor && src.tenants?.length ? rowTenancyClaim(db) : null
   const wantedTenants = new Set((src.tenants ?? []).map(String))
-  const elsewhere = new Map<unknown, Record<string, unknown>[]>()
+  const elsewhere = new Map<unknown, SideClaims[]>()
   if ((mode === 'row' || tenantClaim) && claimsFor && channelsOf) {
     for (const [key, group] of byPrincipal) {
       const bare = group.byClaims.get('')
@@ -743,8 +792,8 @@ export async function gradeRecipients(
       for (const conn of bare.conns) for (const name of channelsOf(conn))
         if (!graded.has(name) && !names.has(name)) names.set(name, conn)
       const held = await Promise.all([...names].map(([name, conn]) => resolveClaims(claimsFor, name, conn)))
-      const bySig = new Map<string, Record<string, unknown>>()
-      for (const c of held) if (c) bySig.set(JSON.stringify(c), c)
+      const bySig = new Map<string, SideClaims>()
+      for (const c of held) if (c && c !== REFUSED) bySig.set(JSON.stringify(c), c)
       if (bySig.size) elsewhere.set(key, [...bySig.values()])
     }
   }
@@ -760,7 +809,7 @@ export async function gradeRecipients(
   const readAsOf = async (row: unknown, who: unknown, key: unknown, claims: unknown): Promise<unknown> => {
     let seen: unknown = await db.$readAs!(accessor, row, who)
     if (!seen && !claims) for (const held of elsewhere.get(key) ?? []) {
-      try { seen = await db.$readAs!(accessor, row, { ...(who as object ?? {}), ...held }) }
+      try { seen = await db.$readAs!(accessor, row, carry(who, held)) }
       catch { seen = null }
       if (seen) break
     }
@@ -771,6 +820,7 @@ export async function gradeRecipients(
 
   const out: Cohort[] = []
   for (const [key, group] of byPrincipal) for (const { claims, conns } of group.byClaims.values()) {
+    if (refused.has(key)) continue
     // `toDataPrincipal` is the one translation between a session and the
     // Data boundary's principal; the grade here and the grade on the service
     // path must go through the same one.
@@ -778,8 +828,8 @@ export async function gradeRecipients(
     // channel, and the principal was built where the channel was not known.
     const own  = key === ANON ? null : toDataPrincipal(group.user as never)
     const declared = fromSchema.get(key)
-    const base = declared ? { ...(own as object ?? {}), ...declared } : own
-    const who  = claims ? { ...(base as object ?? {}), ...claims } : base
+    const base = declared ? carry(own, declared) : own
+    const who  = claims ? carry(base, claims) : base
 
     if (mode === 'gate') {
       // The gate alone. Nothing here is a row, so there is no policy to ask and
@@ -796,10 +846,12 @@ export async function gradeRecipients(
       // refused.
       const standings = tenantClaim
         ? [...(claims ? [claims] : elsewhere.get(key) ?? [])]
-            .filter(held => wantedTenants.has(String(held[tenantClaim])))
-            .map(held => ({ ...(base as object ?? {}), ...held }))
+            // Of both, where a bot is acting: in another tenant it is in none of these.
+            .filter(held => wantedTenants.has(String(held.claims[tenantClaim])) &&
+              (!isDelegated(group.user) || String(held.delegate?.[tenantClaim]) === String(held.claims[tenantClaim])))
+            .map(held => carry(base, held))
         : [who]
-      if (!standings.some(s => principalGateLevel(db, accessor, s, group.user) >= (readLevel as number))) continue
+      if (!standings.some(s => principalGateLevel(db, accessor, s, s ?? group.user) >= (readLevel as number))) continue
       admitted++
       out.push({ conns, frame: encodeEventFrame(event, payload) })
       continue
@@ -1271,7 +1323,7 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
     hasVisibleConnection(userId: string | number): boolean {
       const id = String(userId)
       for (const conn of connections.values()) {
-        if (conn.visible && conn.user?.id != null && String(conn.user.id) === id) return true
+        if (conn.visible && conn.user?.id != null && !isDelegated(conn.user) && String(conn.user.id) === id) return true
       }
       return false
     },
@@ -1532,7 +1584,8 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
     localConnectionsOf(userId: string | number): Connection[] {
       const out: Connection[] = []
       for (const conn of connections.values()) {
-        if (conn.user?.id === userId && conn.socket.readyState === 1) out.push(conn)
+        // Not a bot's: what is sent here is meant for the person.
+        if (conn.user?.id === userId && !isDelegated(conn.user) && conn.socket.readyState === 1) out.push(conn)
       }
       return out
     },

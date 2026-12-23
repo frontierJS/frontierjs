@@ -21,6 +21,7 @@
 // request — and a caller with NO principal gets no entry at all, because
 // `anonymous` is not an identity, it is everybody.
 
+import { callerKey } from '../auth/delegation.ts'
 import { createHash } from 'node:crypto'
 import { occurrenceKey } from '@frontierjs/toolbelt/history'
 import { Conflict, Unprocessable } from './errors.ts'
@@ -104,7 +105,7 @@ function cacheKey(ctx: ServiceContext, principal: string, key: string): string {
  * which is the safe reading of an ambiguous request.
  */
 function principalOf(ctx: ServiceContext): string | null {
-  return ctx.user?.id ?? null
+  return callerKey(ctx.user)
 }
 
 function cacheOf(ctx: ServiceContext): ICache | null {

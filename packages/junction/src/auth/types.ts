@@ -66,6 +66,15 @@ export interface SessionContext {
     endsAt:     Date | string
   } | null
 
+  // A BOT ACTING FOR THIS PERSON (`FJS-D2589`) is carried here too, and has no
+  // field: it is a symbol-keyed entry `delegated()` in `@frontierjs/toolbelt/gate`
+  // adds, so no schema names it, no JSON carries it and no request can state it.
+  // `app.withDelegate(session, botId)` is what builds one, and `delegateOf(user)`
+  // reads it: `{ id, type, standing }`. The Data boundary, a method's `gate:` and
+  // its `claims:` ask both halves. A field read off `ctx.user` in app code is the
+  // person's alone, so grade through those. `{ ...user, x }` keeps the bot; a
+  // principal built field by field, JSON or `structuredClone` drops it.
+
   /**
    * AN AUTHORIZED APP — this principal is the person, reached through a client
    * they approved at `/authorize` (`FJS-D1950`) and holding its access token.

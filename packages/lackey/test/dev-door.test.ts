@@ -11,7 +11,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { createClient } from '@frontierjs/litestone'
-import { createApp, createService, normalizePrefix } from '@frontierjs/junction'
+import { createApp, createService, delegateOf, normalizePrefix } from '@frontierjs/junction'
 import { createStubAuth } from '@frontierjs/junction/testing'
 import { mcp } from '@frontierjs/mcp'
 import { anthropicTarget } from '@frontierjs/conduit-anthropic'
@@ -114,21 +114,23 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
 chmodSync(fake, 0o755)
 
 const sink = startAnthropicSink()
-let db: any, dev: any, keyed: any, prod: any, narrowed: any, masking: any
+let db: any, dev: any, keyed: any, prod: any, narrowed: any, masking: any, botty: any
+let bots: Array<{ id: string; name: string; narrow?: (t: { service: string }) => boolean }> = []
+const as: unknown[] = []
 const ran: string[] = []
 const devTypes = new Set<string>()
 const keyedTypes = new Set<string>()
 
-function build(conduit: unknown, narrow?: (tool: { service: string }) => boolean, mask?: (result: unknown) => unknown) {
-  const app: any = createApp({ db, auth: createStubAuth({ users: [ALICE, BOB] }), config: { port: 0 }, logLevel: 'silent' })
+function build(conduit: unknown, narrow?: (tool: { service: string }) => boolean, mask?: (result: unknown) => unknown, withBots = false) {
+  const app: any = createApp({ db, auth: createStubAuth({ users: [ALICE, BOB, { id: 'bot-penny', kind: 'bot', role: 'member' }, { id: 'bot-rook', kind: 'bot', verifiedAt: null }] as never }), config: { port: 0 }, logLevel: 'silent' })
   app.services.register(createService({ name: 'notes', model: 'Note', methods: ['find', 'get'] }))
   app.services.register(createService({
     name: 'drafts', model: null,
     methods: [{ method: 'stamp', gate: 4, ai: 'approve' }],
-    stamp: async () => { ran.push('stamp'); return { ok: true } },
+    stamp: async (ctx: any) => { ran.push('stamp'); as.push(delegateOf(ctx.user)?.id ?? null); return { ok: true } },
   }))
   app.configure(mcp({ name: 'notes' }))
-  app.configure(lackey({ db, name: 'Scout', ...(narrow ? { narrow } : {}), ...(mask ? { mask } : {}) }))
+  app.configure(lackey({ db, name: 'Scout', ...(narrow ? { narrow } : {}), ...(mask ? { mask } : {}), ...(withBots ? { bots: () => bots } : {}) }))
   if (conduit) app.own('conduit', conduit)
   return app
 }
@@ -143,11 +145,12 @@ beforeAll(async () => {
   // Lackey offers no notes here (`FJS-4765`); the app's /mcp route still does.
   narrowed = build(null, t => t.service !== 'notes')
   masking = build(null, undefined, r => JSON.parse(JSON.stringify(r).replaceAll('milk', '[masked]')))
+  botty = build(null, undefined, undefined, true)
   keyed = build(conduit)
   const was = process.env.NODE_ENV
   process.env.NODE_ENV = 'production'
   try { prod = build(null) } finally { process.env.NODE_ENV = was }
-  for (const app of [dev, keyed, prod, narrowed, masking]) {
+  for (const app of [dev, keyed, prod, narrowed, masking, botty]) {
     await app.start()
     Object.assign(stateOf(app).dev, { command: fake, cwd: dir })
   }
@@ -158,7 +161,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  for (const app of [dev, keyed, prod, narrowed, masking]) await app?.stop?.()
+  for (const app of [dev, keyed, prod, narrowed, masking, botty]) await app?.stop?.()
   sink.stop()
 })
 
@@ -507,5 +510,57 @@ describe('approvals through the dev door', () => {
     expect(cardSummary('notes_publish', { id: 12 })).toBe('notes: publish #12')
     expect(cardSummary('productVariants_remove', { id: 3 })).toBe('Remove product variant #3')
     expect(cardSummary('addresses_create', {})).toBe('Create an address')
+  })
+})
+
+describe('a bot through the dev door', () => {
+  const PENNY = { id: 'bot-penny', name: 'Penny' }, ROOK = { id: 'bot-rook', name: 'Rook' }
+  const decideIn = (verb: string, approvalId: number) => fetch(`http://127.0.0.1:${botty.http.port}/lackey`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer test-token-alice', 'x-service-method': verb }, body: JSON.stringify({ approvalId }),
+  })
+
+  test('20. the route answers as the pair: Penny runs the read, Rook is refused it as its own limit, and the prompt is the bot\'s', async () => {
+    bots = [PENNY, ROOK]
+    const before = (await trail()).length
+    const ok = await startTurn(botty, { user: ALICE, text: 'CALL notes_find {}', botId: PENNY.id })
+    expect((await ok.done).status).toBe('done')
+    expect(JSON.stringify((await rowsIn(ok.threadId))[2].blocks)).toContain('Alice buys milk')
+    expect(JSON.stringify(argvs().at(-1))).toContain('You are Penny')
+    const no = await startTurn(botty, { user: ALICE, text: 'CALL notes_find {}', botId: ROOK.id })
+    await no.done
+    expect((await rowsIn(no.threadId))[2].blocks[0]).toMatchObject({ is_error: true, content: expect.stringContaining('This bot may not use notes_find') })
+    expect((await trail()).slice(before).map(r => [r.actorId, r.meta.outcome])).toEqual([['bot-penny', 'done'], ['bot-rook', 'refused']])
+  })
+
+  test('21. an approved card runs as both, a gone bot\'s does not run, and the next message is refused too', async () => {
+    bots = [PENNY]
+    as.length = 0
+    const asks = async () => {
+      const requested = next(botty, 'approval.requested')
+      const turn = await startTurn(botty, { user: ALICE, text: 'CALL drafts_stamp {"data":{"n":1}} ASK', botId: PENNY.id })
+      return { turn, approval: (await requested).approval }
+    }
+    const one = await asks()
+    expect((await decideIn('approve', one.approval.id)).status).toBe(200)
+    await one.turn.done
+    expect(as).toEqual(['bot-penny'])
+    const two = await asks()
+    bots = []
+    expect((await decideIn('approve', two.approval.id)).status).toBe(403)
+    stop(botty, two.turn.threadId)
+    await two.turn.done
+    expect(as).toEqual(['bot-penny'])
+    await expect(startTurn(botty, { user: ALICE, threadId: two.turn.threadId, text: 'again' })).rejects.toThrow(/not available to you/)
+  })
+
+  test('22. on a bot\'s bearer a batch is refused, and a narrowed name is the bot\'s own limit', async () => {
+    bots = [{ ...PENNY, narrow: t => t.service !== 'notes' }]
+    const turn = await startTurn(botty, { user: ALICE, text: 'CALL notes_find {} SLOW', botId: PENNY.id })
+    for (let i = 0; i < 300 && !(await rowsIn(turn.threadId)).length; i++) await new Promise(r => setTimeout(r, 5))
+    await next(botty, 'tool.started')
+    const batch = await fetch(routeOf(botty), { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: lastBearer() }, body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'notes_find', arguments: {} } }]) })
+    expect(batch.status).toBe(400)
+    await turn.done
+    expect((await rowsIn(turn.threadId))[2].blocks[0].content).toContain('This bot may not use notes_find')
   })
 })

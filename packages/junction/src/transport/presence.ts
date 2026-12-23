@@ -4,6 +4,7 @@
 // ~750 lines of unrelated concerns); the manager injects its own send
 // primitives so this module owns state + protocol only.
 
+import { isDelegated } from '../auth/delegation.ts'
 import type { Connection, PresenceMember } from './channels.ts'
 
 export interface PresenceDeps {
@@ -125,7 +126,7 @@ export function createPresenceTracker(deps: PresenceDeps) {
 
   function presenceJoin(conn: Connection, channelId: string): void {
     const session = conn.user
-    if (!session?.id) return   // anonymous — not tracked
+    if (!session?.id || isDelegated(session)) return   // anonymous, or a bot rather than the person: not tracked
 
     const meta = conn.__joinMeta ?? {}
     const member: PresenceMember = {

@@ -4,7 +4,7 @@
 import type { App, Plugin } from '@frontierjs/junction'
 import { LEVELS } from '@frontierjs/junction'
 import { DEFAULT_MODEL } from '@frontierjs/conduit-anthropic'
-import { LIMITS, setState, stateOf, type AgentConfig, type LackeyMask, type LackeyNarrow } from './state.ts'
+import { LIMITS, setState, stateOf, type AgentConfig, type LackeyBots, type LackeyMask, type LackeyNarrow } from './state.ts'
 import { mcpTools } from './tools.ts'
 import { onEvent } from './loop.ts'
 import { isProduction, mountDevRoute } from './dev.ts'
@@ -58,6 +58,16 @@ export interface LackeyOptions {
    * lackey({ db, mask: result => redactCards(result) })
    */
   mask?:     LackeyMask
+  /**
+   * The bots this person may ask, beside the app's own assistant. Each answers
+   * its own conversations, and a call it makes goes through only where both
+   * the person and the bot's `User` may make it (`FJS-D2589`). The app's
+   * `narrow` and `mask` hold for a bot too.
+   *
+   * @example
+   * lackey({ db, bots: person => person.isAdmin ? [{ id: 'bot-books', name: 'Penny', about: 'You keep the books.' }] : [] })
+   */
+  bots?:     LackeyBots
 }
 
 /**
@@ -100,6 +110,8 @@ export function lackey(opts: LackeyOptions): Plugin {
     throw new TypeError(`[lackey] narrow is a function (tool, principal) => boolean, got ${typeof opts.narrow}`)
   if (opts.mask !== undefined && typeof opts.mask !== 'function')
     throw new TypeError(`[lackey] mask is a function (result, tool, principal) => result, got ${typeof opts.mask}`)
+  if (opts.bots !== undefined && typeof opts.bots !== 'function')
+    throw new TypeError(`[lackey] bots is a function (person) => { id, name, about?, narrow? }[], got ${typeof opts.bots}`)
   const narrow = opts.narrow ?? null
   const mask   = opts.mask ?? null
   return {
@@ -116,6 +128,7 @@ export function lackey(opts: LackeyOptions): Plugin {
         tools:     mcpTools(app, () => stateOf(app).limits, { narrow, mask }),
         narrow,
         mask,
+        bots:      opts.bots ?? null,
         turns:     new Map(),
         slots:     new Map(),
         inflight:  new Set(),

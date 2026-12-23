@@ -35,12 +35,13 @@ import { CRUD_METHODS } from './methods.ts'
 import type { ServiceContext, QueryDirectives, CallDb } from './context.ts'
 import { clampPagination, pageBounds, type PageBounds } from './directives.ts'
 import { columnsUnmoved } from './write-narrowing.ts'
-import { coveredWrite, freezeUser, setPrincipal, requestMeta, currentCall, callDb, setCallDb, enterCall } from './context.ts'
+import { coveredWrite, freezeUser, setPrincipal, requestMeta, currentCall, callDb, setCallDb, enterCall, reenterAs } from './context.ts'
 import { toBulkFailure, partitionBulk, BULK_FAILURES, list, type BulkFailure } from './envelope.ts'
 import { singularize } from '@frontierjs/toolbelt/inflect'
 import { CALLER_TOKEN, COMBINATORS, parseDirectives, resolveCallerTokens } from '@frontierjs/toolbelt/directives'
 import { gradeStanding, levelPasses } from '@frontierjs/toolbelt/gate'
 import type { GradableUser } from '@frontierjs/toolbelt/gate'
+import { delegateAsItself, delegateOf, isDelegated, standingsOf, withClaims } from '../auth/delegation.ts'
 import { BEARER, type ResolvedBearer } from './bearer.ts'
 import { normalizeOrderBy, normalizeSelect, parsePopulate, type SortParam, type SelectParam, type OrderBy, type IncludeTree } from '@frontierjs/toolbelt/query'
 
@@ -3771,8 +3772,8 @@ export function gateAuthAround(
       }
       const required = claims[method]
       if (required) {
-        const held = heldClaims(ctx)
-        const missing = required.filter(c => held[c] == null)
+        const both    = isDelegated(ctx.user) ? [HELD_CLAIMS, DELEGATE_CLAIMS] : [HELD_CLAIMS]
+        const missing = required.filter(c => both.some(k => (ctx.locals?.[k] as PrincipalClaims | undefined)?.[c] == null))
         if (missing.length) {
           // A guest with no claim is a stranger to this method; a session
           // lacking one is known and not entitled, and must keep its token.
@@ -3977,14 +3978,22 @@ const RESOLVED = 'principal.resolved'
 // Every claim merged this request, guest or session: a guest's never reach
 // `ctx.user`, and `gateAuth` grades a method's `claims:` against them.
 const HELD_CLAIMS = 'principal.claims'
+// The bot's own, where one is acting for the caller.
+const DELEGATE_CLAIMS = 'principal.delegateClaims'
 const NO_CLAIM = 'principal.noClaim'
 
 /**
  * The claims this request proved, guest or session, as `applyClaims` merged
  * them. A method that re-scopes one write (`$.db.$setAuth(heldClaims($))`)
  * reads them here: the key they are stored under is not an API.
+ *
+ * Refused where a bot is acting for the caller: these are the person's, and a
+ * client scoped by them would drop the bot (`FJS-D2589`).
  */
 export function heldClaims(ctx: ServiceContext): PrincipalClaims {
+  if (isDelegated(ctx.user)) throw new Forbidden(
+    'heldClaims() answers one caller, and a bot is acting for this one — what it returns ' +
+    'would re-scope a client to the person alone. Read a claim off ctx.user, and keep $.db.')
   return { ...(ctx.locals?.[HELD_CLAIMS] as PrincipalClaims | undefined) }
 }
 
@@ -4009,6 +4018,12 @@ export function applyClaims(
   db:     unknown,
   claims: PrincipalClaims,
 ): void {
+  // One set of claims cannot say what each side of a pair holds, and the bot
+  // would keep the ones it had for the tenant this call just left.
+  if (isDelegated(ctx.user)) throw new Forbidden(
+    'applyClaims() names one caller\'s claims, and a bot is acting for this one. ' +
+    'Resolve them in createApp({ principal }), which is asked for each side.')
+
   // Refused by name rather than stripped in silence. A resolver answering
   // `{ id: someoneElse }` is not a claim about what this caller holds, it
   // is a different caller — and a framework that quietly dropped the key would
@@ -4109,6 +4124,44 @@ async function applySchemaClaims(ctx: ServiceContext, db: unknown): Promise<void
   if (!user || typeof client?.$claimsFor !== 'function') return
   const claims = await client.$claimsFor(toDataPrincipal(user))
   if (Object.keys(claims).length) mergeClaims(ctx, db, claims)
+}
+
+/**
+ * Every claim this call's caller holds: the schema's, then the app's.
+ *
+ * Where a bot is acting for the caller (`FJS-D2589`), each side is asked as
+ * itself and under its own id, so a membership or a `claim … from` row is the
+ * one that side has. The bot is asked in a context of its own, since a resolver
+ * writes to the one it is handed. The pair goes back on the call last, with
+ * both sides' claims, and also when a resolver throws.
+ */
+async function establishClaims(ctx: ServiceContext, db: unknown, principal: PrincipalSetting | undefined): Promise<void> {
+  const resolve = async (call: ServiceContext) => {
+    await applySchemaClaims(call, db)
+    if (principal) applyClaims(call, db, await resolveAppClaims(call, db, principal))
+  }
+  const pair = ctx.user
+  const bot  = delegateAsItself(pair)
+  if (!pair || !bot) return resolve(ctx)
+
+  const scopeTo = (call: ServiceContext, user: NonNullable<ServiceContext['user']>) => {
+    setPrincipal(call, user)
+    const client = db as LitestoneClient
+    if (typeof client?.$setAuth === 'function') setCallClient(call, client.$setAuth(toDataPrincipal(user)))
+  }
+  const person = freezeUser(standingsOf(pair)![0]) as unknown as typeof pair
+  const own    = { ...ctx, user: null, locals: { ...ctx.locals } } as unknown as ServiceContext
+  let whole    = pair
+  try {
+    scopeTo(ctx, person)
+    await reenterAs(person, () => resolve(ctx))
+    scopeTo(own, freezeUser(bot) as unknown as typeof pair)
+    await reenterAs(own.user, () => enterCall(own, () => resolve(own)))
+    whole = freezeUser(withClaims(pair, { ...ctx.user }, { ...own.user })) as unknown as typeof pair
+    ctx.locals[DELEGATE_CLAIMS] = own.locals[HELD_CLAIMS]
+  } finally {
+    scopeTo(ctx, whole)
+  }
 }
 
 /** What `createApp({ principal })` takes: one resolver, or a list run in order
@@ -4258,9 +4311,7 @@ export function withLitestoneDb(
     // most is exactly the one with no `auth().id`. A resolver written before
     // this is now called with `null`, which is why `membershipClaim` refuses by
     // name rather than reading `userId` off nothing.
-    await applySchemaClaims(ctx, db)
-    if (principal)
-      applyClaims(ctx, db, await resolveAppClaims(ctx, db, principal))
+    await establishClaims(ctx, db, principal)
     resolveCallerFilter(ctx)
 
     // After the claims, because under `strategy row` the tenant IS a claim and
@@ -4942,10 +4993,12 @@ export function installLogContext(db: unknown): (() => void) | null {
       // failure the feature exists to prevent.
       // An attester and a console's operator name themselves the same way;
       // `runAs` holds them apart, since one needs a person and the other none.
-      operatorId:    meta?.user?.support?.operatorId ?? meta?.attestedBy?.id ?? meta?.operator?.id ?? null,
+      // A bot acting for somebody is the actor on a write whose client carries
+      // no principal too; where it does, litestone reads the bot off it.
+      operatorId:    meta?.user?.support?.operatorId ?? delegateOf(meta?.user)?.id ?? meta?.attestedBy?.id ?? meta?.operator?.id ?? null,
       episodeId:     meta?.user?.support?.episodeId  ?? null,
       // An attester and a console name their kind; support mode is `support` to litestone.
-      operatorType:  meta?.user?.support ? null : (meta?.attestedBy?.type ?? meta?.operator?.type ?? null),
+      operatorType:  meta?.user?.support ? null : (delegateOf(meta?.user)?.type ?? meta?.attestedBy?.type ?? meta?.operator?.type ?? null),
       // A bearer. `ctx.user` is null for one — that is what keeps the gate
       // at STRANGER(0) — so the principal carries no id and the trail would
       // record the write as a caller with no name. The GRANT is the actor
@@ -5747,9 +5800,7 @@ export function withTenantDb(registry: TenantRegistryLike, principal?: Principal
       // `example` that is a shopper with no account — the cart token is a claim
       // and nothing else can carry it — so every basket call answered 404 under
       // `strategy database` and only under it (`FJS-490`).
-      await applySchemaClaims(ctx, client)
-      if (principal)
-        applyClaims(ctx, client, await resolveAppClaims(ctx, client, principal))
+      await establishClaims(ctx, client, principal)
       resolveCallerFilter(ctx)
 
       await warmTenantConfig(ctx)
@@ -5812,10 +5863,19 @@ export function tenantClaimGuard(db: unknown): (ctx: ServiceContext) => void {
     if (!user) return
 
     const principal = toDataPrincipal(user) as Record<string, unknown>
-    if (principal[tenancy.claim] != null) return
-    if (tenancy.admission && principal[tenancy.admission] != null) return
+    const tenantIn  = (p: Record<string, unknown>) =>
+      p[tenancy.claim!] ?? (tenancy.admission ? p[tenancy.admission] : undefined)
+    const held   = tenantIn(principal)
+    const acting = delegateOf(user)
+    const theirs = acting ? tenantIn(acting.standing) : held
+    if (held != null && theirs != null && String(held) === String(theirs)) return
 
     if (!isRowScoped(db, ctx.service)) return
+
+    // The person belongs here and the bot acting for them does not.
+    if (held != null) throw new Forbidden(
+      `The ${acting!.type} acting for you does not belong to the '${tenancy.claim}' this request names, and ` +
+      `'${ctx.service}' is scoped to it by the schema. Add it there, or do this yourself.`)
 
     // Never 401 in any branch. The caller PROVED who they are — a 401 is what a
     // client is built to answer by discarding the token and bouncing to

@@ -26,20 +26,20 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5050 source file(s) read
+36 package(s) · 5057 source file(s) read
 399 entry point(s), 39 imported by nothing outside their package, 15 emitted
-2090 value export(s), 764 reached by nothing outside, 218 emitted
-594 type export(s), 416 reached by nothing outside
+2097 value export(s), 762 reached by nothing outside, 220 emitted
+596 type export(s), 417 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `litestone` | 41 | 5 | 288 | 141 | 39 | 1 | 1 |
 | `mesa` | 34 | 4 | 376 | 130 | 93 | 0 | 0 |
-| `junction` | 28 | 3 | 289 | 121 | 14 | 285 | 220 |
+| `junction` | 28 | 3 | 292 | 119 | 16 | 285 | 220 |
 | `sierra` | 49 | 5 | 206 | 86 | 22 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
-| `toolbelt` | 96 | 1 | 359 | 42 | 16 | 0 | 0 |
+| `toolbelt` | 96 | 1 | 363 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
@@ -50,10 +50,10 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `conduit` | 5 | 1 | 30 | 11 | 0 | 61 | 32 |
 | `mcp` | 5 | 1 | 25 | 8 | 0 | 38 | 22 |
 | `email-kit` | 5 | 0 | 10 | 4 | 1 | 0 | 0 |
-| `lackey` | 3 | 1 | 7 | 3 | 0 | 8 | 7 |
+| `lackey` | 3 | 1 | 7 | 3 | 0 | 10 | 9 |
 | `notifications` | 4 | 0 | 16 | 4 | 0 | 30 | 22 |
 | `oracle` | 1 | 0 | 19 | 3 | 2 | 0 | 0 |
-| `caravan` | 1 | 0 | 5 | 1 | 1 | 27 | 24 |
+| `caravan` | 1 | 0 | 5 | 1 | 1 | 27 | 23 |
 | `css` | 15 | 1 | 1 | 0 | 0 | 0 | 0 |
 | `print-kit` | 4 | 0 | 6 | 1 | 1 | 0 | 0 |
 | `testing` | 2 | 0 | 10 | 1 | 0 | 16 | 13 |
@@ -99,7 +99,7 @@ Every entry is imported and every name reached.
 
 **Emitted (1):** `PAYLOAD_MAX_BYTES`
 
-**Unreached types (24):** `BulkDispatchOptions` `CaravanOptions` `CaravanStats` `CronEntry` `DispatchOptions` `HandlerOptions` `JobDefinition` `JobHandler` `JobRecord` `JobRef` `JobRegistrar` `JobSpec` `JobStatus` `NotJson` `OperatorOptions` `PayloadGuard` `QueueConfig` `QueueEvent` `QueueHandle` `QueuePause` `QueueStats` `RetentionClient` `RetentionRow` `RowSchedules`
+**Unreached types (23):** `BulkDispatchOptions` `CaravanOptions` `CaravanStats` `CronEntry` `DispatchOptions` `HandlerOptions` `JobDefinition` `JobHandler` `JobRecord` `JobRef` `JobRegistrar` `JobSpec` `NotJson` `OperatorOptions` `PayloadGuard` `QueueConfig` `QueueEvent` `QueueHandle` `QueuePause` `QueueStats` `RetentionClient` `RetentionRow` `RowSchedules`
 
 ## `@frontierjs/claude`
 
@@ -241,21 +241,21 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/junction`
 
-`packages/junction` · 28 entry point(s) · 289 value, 285 type export(s)
+`packages/junction` · 28 entry point(s) · 292 value, 285 type export(s)
 
 **Entries imported by nothing outside (3):** `./cache` `./otlp` `./webhooks`
 
 **Entries not source (3, not graded):** `./outbox.lite` `./backfill.lite` `./metrics.lite`
 
-**Unreached values (121):** `accessorIfModel` `announcementPayload` `applyClaims` `assertAuditModel` `assertBackfillField` `AuthClient` `autoloadServices` `autoSort` `backfillSchemaFragment` `bodyLimit` `BULK_FAILURES` `CacheValueError` `checkPrincipalSetting` `checkUnknownKeys` `clampCols` `clampRows` `collectMethodInputs` `collectMethodOutputs` `collectMetrics` `combineOrigins` `COMMITMENT_SWEEP_JOB` `consoleWriter` `createCaptureMailer` `createChannelManager` `createEventBus` `createLitestoneBase` `createLogMailer` `createMemoryCache` `createSchema` `createSmtpMailer` `createSqliteCache` `createStats` `cronMatcher` `currentCall` `customMethodNames` `dataRealmFacts` `declaredTransitionMethods` `declaresNoSoftDelete` `decodeValue` `defaultCsp` `deriveModelName` `describeDataRealm` `describedOf` `describePrincipalRealm` `encodeValue` `extractIP` `fetchPublicText` `generateEnvExample` `heldClaims` `inAfterCommitDrain` `installLogContext` `installMadeAt` `installQueryTelemetry` `isCrudGatedMethod` `isCustomMethod` `isDeclaredTransition` `isDerivedHook` `isFrameHook` `isServiceResult` `jsonResponse` `jsonSchemaToJunctionSchema` `JunctionClient` `liftReservedQuery` `loadServiceFile` `logTiming` `markDerived` `markFrameHook` `mergeHookMaps` `methodEntryName` `methodGateBasis` `mirrorClaimFor` `multiWriter` `nextDelayMs` `noopLogger` `outboxSchemaFragment` `parseAggregate` `parseCookies` `parseListQuery` `parseQuery` `partitionBulk` `PaymentRequired` `printEnvExample` `PROBLEM_MEDIA_TYPE` `PublicFetchError` `READ_ONLY_METHODS` `readGateLevel` `readReplyTag` `redirectResponse` `refuseStream` `registerAuditMetrics` `renderPrometheus` `replyAddress` `requiredScope` `resetAnnouncementWarnings` `resetReservedQueryChecks` `resolveAccessor` `resolveDefsKey` `resolveMethodSelection` `resolvePipelines` `resolveRawCaller` `resolverClaimsFor` `ResultShapeError` `runPipeline` `serializeHookMap` `serveStatic` `SERVICE_OPTION_KEYS` `SERVICE_RUNTIME_KEYS` `ServiceProxy` `ServiceRegistry` `shellArgv` `splitAddress` `TENANT_CLIENT_OBSERVERS` `TENANT_REGISTRY` `tenantClaimGuard` `toBulkFailure` `traceIdOf` `unknownKeys` `validateInput` `watchFilterReads` `withTenantDb` `WRITE_VERBS`
+**Unreached values (119):** `accessorIfModel` `announcementPayload` `assertAuditModel` `assertBackfillField` `AuthClient` `autoloadServices` `autoSort` `backfillSchemaFragment` `bodyLimit` `BULK_FAILURES` `CacheValueError` `checkPrincipalSetting` `checkUnknownKeys` `clampCols` `clampRows` `collectMethodInputs` `collectMethodOutputs` `collectMetrics` `combineOrigins` `COMMITMENT_SWEEP_JOB` `consoleWriter` `createCaptureMailer` `createChannelManager` `createEventBus` `createLitestoneBase` `createLogMailer` `createMemoryCache` `createSchema` `createSmtpMailer` `createSqliteCache` `createStats` `cronMatcher` `currentCall` `customMethodNames` `dataRealmFacts` `declaredTransitionMethods` `declaresNoSoftDelete` `decodeValue` `defaultCsp` `deriveModelName` `describeDataRealm` `describedOf` `describePrincipalRealm` `encodeValue` `extractIP` `fetchPublicText` `generateEnvExample` `inAfterCommitDrain` `installLogContext` `installMadeAt` `installQueryTelemetry` `isCrudGatedMethod` `isCustomMethod` `isDeclaredTransition` `isDerivedHook` `isFrameHook` `isServiceResult` `jsonResponse` `jsonSchemaToJunctionSchema` `JunctionClient` `liftReservedQuery` `loadServiceFile` `logTiming` `markDerived` `markFrameHook` `mergeHookMaps` `methodEntryName` `methodGateBasis` `mirrorClaimFor` `multiWriter` `nextDelayMs` `noopLogger` `outboxSchemaFragment` `parseAggregate` `parseCookies` `parseListQuery` `parseQuery` `partitionBulk` `PaymentRequired` `printEnvExample` `PROBLEM_MEDIA_TYPE` `PublicFetchError` `READ_ONLY_METHODS` `readGateLevel` `readReplyTag` `redirectResponse` `refuseStream` `registerAuditMetrics` `renderPrometheus` `replyAddress` `requiredScope` `resetAnnouncementWarnings` `resetReservedQueryChecks` `resolveAccessor` `resolveDefsKey` `resolveMethodSelection` `resolvePipelines` `resolveRawCaller` `resolverClaimsFor` `ResultShapeError` `runPipeline` `serializeHookMap` `serveStatic` `SERVICE_OPTION_KEYS` `SERVICE_RUNTIME_KEYS` `ServiceProxy` `ServiceRegistry` `shellArgv` `splitAddress` `TENANT_CLIENT_OBSERVERS` `TENANT_REGISTRY` `tenantClaimGuard` `toBulkFailure` `traceIdOf` `unknownKeys` `validateInput` `watchFilterReads` `withTenantDb` `WRITE_VERBS`
 
-**Emitted (14):** `allowedMethodNames` `appJsonSchema` `assertContentId` `assertMailbox` `AUDIT_ACTOR_KINDS` `createSqliteWebhookStore` `describeShape` `describeStream` `fireDue` `generateOpenAPI` `LOCAL_PART_MAX` `otlp` `serviceMethodNames` `SUBSCRIPTION_PATH`
+**Emitted (16):** `allowedMethodNames` `appJsonSchema` `applyClaims` `assertContentId` `assertMailbox` `AUDIT_ACTOR_KINDS` `createSqliteWebhookStore` `describeShape` `describeStream` `fireDue` `generateOpenAPI` `heldClaims` `LOCAL_PART_MAX` `otlp` `serviceMethodNames` `SUBSCRIPTION_PATH`
 
 **Unreached types (220):** `AIDoors` `AnnounceFn` `AnyMethod` `AppAI` `AppCache` `AppCommitments` `AppMail` `AppManifest` `AppMeta` `AppOptions` `AppOutbox` `AppScheduler` `AppWebhooks` `AroundHook` `AuditColumn` `AuditPluginOptions` `AuthChallenge` `AuthResult` `AuthServiceNames` `BackfillApi` `BackfillDefinition` `BackfillOptions` `BackfillPluginOptions` `BackfillRow` `BearerSource` `BridgeHook` `BulkFailure` `CacheDeclaration` `CacheStats` `CallContext` `CallError` `CallStartEvent` `CaptureMailer` `CaptureMailerOptions` `ChannelClaimsFn` `ChannelManifest` `ChunkResult` `CircuitBreakerOptions` `CombinedOrigins` `CommitmentAround` `CommitmentHook` `CommitmentHookContext` `CommitmentsApi` `CommitmentsPluginOptions` `CommitmentSweepResult` `CompiledSchema` `ConnectionEntry` `CorrelationIdOptions` `CorsOptions` `CredentialAnswer` `CredentialSource` `CsrfOptions` `CustomMethodGrade` `DeepPartial` `DeliverOptions` `DeliverResult` `DeliveryStatus` `DescribedResolver` `DevMailerOptions` `DevService` `DevtoolsOptions` `EmailVerified` `EnqueueOnOptions` `EnqueueOptions` `EnqueueRef` `EnvFieldSpec` `EnvOutput` `ErrorMapper` `EventEntry` `EventHandler` `ExportPluginOptions` `FieldDef` `FieldErrorBuilder` `FireDueOptions` `FireDueResult` `FireOutcome` `FirePayload` `FramedCall` `GateOp` `GradableUser` `GradedUrl` `HealthPluginOptions` `HealthResponse` `HelmetOptions` `HookManifest` `HookMap` `HookTelemetryEvent` `ICache` `IEventBus` `IWebhookStore` `JobFn` `JobsView` `JunctionCaravanConfig` `JunctionClientOptions` `JunctionMiddlewareConfig` `JunctionPluginsConfig` `KnownMethod` `KnownService` `ListResult` `LitestoneClientApi` `LitestoneJsonSchema` `LitestoneQueryEvent` `LitestoneServiceOptions` `LitestoneWriteEvent` `LoggerOptions` `LogLevel` `LogMailerOptions` `LogWriter` `ManifestPluginOptions` `MembershipClaimOptions` `MemoryCacheOptions` `MethodAnswer` `MethodContext` `MethodEntry` `MethodSelection` `MetricsApi` `MetricsPluginOptions` `MetricsResponse` `MiddlewareFn` `MintedGrant` `NoClaim` `OAuthConnection` `OpenAPIOptions` `OriginList` `OtlpOptions` `OtlpStats` `OutboxApi` `OutboxCounts` `OutboxPluginOptions` `OutboxRow` `PaginateResponse` `ParsedQuery` `PinnedRequest` `PluginFn` `PresenceMember` `PrincipalClaims` `PrincipalDescription` `PrincipalRealm` `PrincipalSetting` `ProblemBody` `ProblemEntry` `PublicJson` `PublicText` `QueryDirectives` `RateLimitOptions` `RawRequest` `RawRouteCaller` `ReceivedWebhook` `ReceiveHandler` `ReceiveOutcome` `RecordError` `RecordOptions` `RecordResult` `RedeemContext` `RedeemOptions` `RegistrationPending` `RelayedCall` `ReplyReading` `RequestEntry` `RequestMeta` `ResendOptions` `ResolvedBearer` `ResolvedPipeline` `ResolvedTenancy` `ResourceOptions` `ResourceResult` `ResultKind` `RouteManifest` `ScalarOptions` `SchedulerStats` `SchemaOptions` `SearchHit` `SearchServiceOptions` `SeedTypeName` `SelfDescribedResolver` `SentMail` `ServiceContextLocals` `ServiceDefinitionValue` `ServiceEvent` `ServiceManifest` `ServiceMethod` `ServiceMethods` `ServiceResult` `ServiceSchemas` `ServiceScope` `SessionVerifier` `SignedRequestOptions` `SignInResult` `SingleResult` `SmtpMailerOptions` `SqliteCacheOptions` `SseEvent` `SseSendFn` `StubUser` `TelemetryEvent` `TenantRegistryLike` `TenantResolution` `TerminalRefusal` `TestApp` `TestAppOptions` `TestRequest` `TestResponse` `TetherBinding` `TokenStore` `TotpStatus` `TransportStats` `UnwrapOptions` `ValidationResult` `WebhookDelivery` `WebhookDeliveryResult` `WebhookManager` `WebhookOptions` `WebhookReceipt` `WebhookRegistration` `WebhookSubscription` `WindowResult` `WsContext` `WsHandlerSet` `WSMessage` `WsRouteOptions`
 
 ## `@frontierjs/lackey`
 
-`packages/lackey` · 3 entry point(s) · 7 value, 8 type export(s)
+`packages/lackey` · 3 entry point(s) · 7 value, 10 type export(s)
 
 **Entries imported by nothing outside (1):** `./resource/*.mesa`
 
@@ -265,7 +265,7 @@ Every entry is imported and every name reached.
 
 **Unreached values (3):** `channelFor` `createLackeyService` `LackeyError`
 
-**Unreached types (7):** `LackeyErrorKind` `LackeyEvent` `LackeyListener` `LackeyOptions` `LackeyState` `PageContext` `RenderedRow`
+**Unreached types (9):** `LackeyBot` `LackeyBots` `LackeyErrorKind` `LackeyEvent` `LackeyListener` `LackeyOptions` `LackeyState` `PageContext` `RenderedRow`
 
 ## `@frontierjs/litestone`
 
@@ -403,7 +403,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/toolbelt`
 
-`packages/toolbelt` · 96 entry point(s) · 359 value, 0 type export(s)
+`packages/toolbelt` · 96 entry point(s) · 363 value, 0 type export(s)
 
 **Entries imported by nothing outside (1):** `./grammars`
 

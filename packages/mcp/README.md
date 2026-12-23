@@ -65,6 +65,10 @@ person may read and this caller may not (a card number typed into an email). It
 is handed each result and each refusal's body before it is serialized, and one
 that throws withholds the answer. The `/mcp` route never masks.
 
+`probe: true` asks what a principal may read without filing a call nobody made:
+only the `read` class runs, whatever `accept` says, and no trail row is
+written. Lackey compares a bot's answer with its person's by it.
+
 ## Why the scoping is the interesting half
 
 Exposing tools is mechanical everywhere. Scoping them is not, and the reason is

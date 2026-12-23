@@ -4,6 +4,7 @@
 // The registry builds it — buildService() composes hooks + base + custom
 // methods, over buildBase()'s CRUD. Called by the transport.
 
+import { delegateOf, isDelegated, standingsOf } from '../auth/delegation.ts'
 import type { ServiceContext, ServiceMethod, Transport } from './context.ts'
 import { CRUD_METHODS, TRANSPORTS, requestMeta,reenterAs, enterCall, currentCall, runInServiceCall, settleCoverage, withCallEffects, commitScope, runInCommitScope, runAfterCommitEffect, callSlots, callDb, setCallDb } from './context.ts'
 import type { CommitScope, CallCoverage, OutboxRelay } from './context.ts'
@@ -147,7 +148,10 @@ function buildCacheHooks(
   const getKey = (ctx: ServiceContext) => {
     const base   = customKey ? customKey(ctx) : buildCacheKey(ctx)
     const tenant = shared ? null : ctx.locals?.tenantId
-    return tenant ? `${base}:t=${tenant}` : base
+    // Outside the custom key for the tenant's reason: what a bot is answered for
+    // a person is less than the person is.
+    const acting = delegateOf(ctx.user)
+    return `${base}${tenant ? `:t=${tenant}` : ''}${acting ? `:as=${String(acting.id)}` : ''}`
   }
 
   // Isolation is the CACHE's contract, not this hook's: after-hooks (protect(),
@@ -494,6 +498,8 @@ export interface CallStartEvent {
   method:      string
   transport:   string
   userId:      string | null
+  /** The bot acting for `userId`, on such a call only. */
+  delegateId?: string
   id:          string | number | null
 }
 
@@ -715,6 +721,7 @@ function emitCallStart(t: EventEmitter, service: Service, ctx: ServiceContext): 
     method:      ctx.method as string,
     transport:   ctx.transport ?? 'internal',
     userId:      ctx.user?.id ?? null,
+    ...(isDelegated(ctx.user) ? { delegateId: String(delegateOf(ctx.user)!.id) } : {}),
     id:          ctx.id,
   } satisfies CallStartEvent)
 }
@@ -2194,6 +2201,10 @@ export function scopeRefusal(
   method:  string,
   user:    { scopes?: string[] } | null | undefined,
 ): string | null {
+  for (const side of standingsOf(user) ?? []) {
+    const refused = scopeRefusal(svc, method, side as { scopes?: string[] })
+    if (refused) return refused
+  }
   const held = user?.scopes
   if (!held?.length) return null
   const need = requiredScope(svc, method)

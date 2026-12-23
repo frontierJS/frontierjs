@@ -159,7 +159,7 @@ ablation.mjs access.js advise.js aggregate.js args.js assistant.js audit-log.js 
 browser.js bun-sqlite.js capabilities.js capability.js cardinality.js cases.mjs 
 catalog-reference.js catalog-snapshot.js catalog.js cli-helpers.js cli.js client.js 
 commitment.js computed.js cross-process.js databases.js db-path.js ddl-snapshot.js ddl.js 
-device-schema.js eject.js encryption.js engine.js errors.js export.js extensible.js 
+delegation.js device-schema.js eject.js encryption.js engine.js errors.js export.js extensible.js 
 external-ref.js fake.js field-policy.js file-storage.js find-many-cursor.js framework.js 
 frappe.js gate.js group-by.js hooks.js ids.js include.js index.d.ts index.js introspect.js 
 jsonl-index.js jsonl.js jsonschema-snapshot.js jsonschema.js local.js locks.js migrate.js 

@@ -102,7 +102,10 @@ src/gate/            the access LADDER — the 0-9 scale, `levelPasses` (8 and 9
                      enforces, junction grades the caller, sierra renders a
                      screen from it in plain node — and the dependency
                      direction forbids two of the three from asking the first.
-                     Ships a `.d.ts`: junction re-exports the type
+                     Ships a `.d.ts`: junction re-exports the type.
+                     Also `delegated(person, delegate)`: the pair on one
+                     principal, read back by `delegateOf` and split by
+                     `standingsOf` (`FJS-D2589`)
 src/directives/      the `$` convention — which params are directives, how a
                      bag of them splits into filters + directives, and the way
                      back. Two boundaries read it (junction's bridge, sierra's

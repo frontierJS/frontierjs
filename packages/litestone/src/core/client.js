@@ -37,6 +37,7 @@ import {
   buildPolicyFilter, readableSource, checkPostUpdatePolicy, policyVerdict, 
   compileFieldPredicate, delegationProblems, buildClaimSet, checkFieldPolicies,
   authClaimsUsed, compileMoveGuard } from './policy.js'
+import { standings, sharedClaim } from './delegation.js'
 import { normalizeKey, makeKeyring } from './encryption.js'
 import { makeJsonlTable } from '../drivers/jsonl.js'
 import { RETENTION_BATCH } from './retention.js'
@@ -439,7 +440,11 @@ function makeTable(readDb, writeDb, shape, ctx) {
   // policy does (FJS-519).
   if (shape.tenantShadows) {
     const { claim } = shape.tenantShadows
-    readDb = narrowedDb(readDb, shape.tenantShadows, () => ctx.auth?.[claim] ?? null)
+    readDb = narrowedDb(readDb, shape.tenantShadows, () => {
+      // Two standings in two tenants read nothing: a value no tenant has.
+      const tenant = sharedClaim(ctx.auth, claim, ctx.isSystem)
+      return tenant === undefined ? '\u0000no-tenant' : tenant
+    })
   }
   // The table's name as a fragment, quoted once here rather than at each of the
   // statements below that splice it.
@@ -7402,7 +7407,7 @@ export async function createClient({
   // password, a token or a key in it. Field-level redaction protects columns the
   // SCHEMA declared protected, and this has no schema behind it.
 
-  const AUDIT_KEYS = ['operation', 'model', 'field', 'recordId', 'before', 'after', 'actorId', 'actorType', 'meta']
+  const AUDIT_KEYS = ['operation', 'model', 'field', 'recordId', 'before', 'after', 'actorId', 'actorType', 'subjectId', 'meta']
 
   async function auditWith(principal, entry, opts = {}) {
     if (typeof entry?.operation !== 'string' || !entry.operation)
@@ -7452,6 +7457,7 @@ export async function createClient({
     // about it than the enricher does. Same rule as sessionFields.
     if (entry.actorId   != null) built.actorId   = entry.actorId
     if (entry.actorType != null) built.actorType = entry.actorType
+    if (entry.subjectId != null) built.subjectId = entry.subjectId
     if (entry.meta      != null) built.meta      = JSON.stringify(entry.meta)
 
     // An explicit event lines up with an @@anonymous row by clock exactly as a
@@ -7838,9 +7844,23 @@ export async function createClient({
   //   db.asSystem()                  // bypasses field policies + gate (system level 7)
   //   db.$setAuth(user).asSystem()   // auth set but system still bypasses gate
 
+  // The tables as one standing of a delegated caller, for the create check that
+  // has to know which of the two a row is hidden from.
+  const _standingTables = new WeakMap()
+  ctx.tablesAs = (auth) => {
+    const hit = _standingTables.get(auth)
+    if (hit) return hit
+    const flavor = { auth, isSystem: false, scopedBy: ctx.scopedBy, tables: null }
+    _standingTables.set(auth, flavor.tables = makeLazyTables(flavor))
+    return flavor.tables
+  }
+
   const _authClients = new WeakMap()
   function $setAuth(user) {
     if (user != null && typeof user === 'object' && _authClients.has(user)) return _authClients.get(user)
+    // Refuses a malformed delegate here, where a schema with no access rule
+    // would never ask.
+    standings(user)
 
     const authCtx = { ...ctx, auth: user }
     // Tables are built lazily on first access — $setAuth per request is
@@ -8067,6 +8087,7 @@ export async function createClient({
   // The runtime reads ctx.scopedBy in edge resolve/read/filter, so binding is just
   // building tables from a ctx that carries the dimension bag.
   function _makeScopedProxy(overrides) {
+    standings(overrides.auth)
     const sCtx = { ...ctx, ...overrides }
     const scopedFlavor = {
       auth:      overrides.auth ?? ctx.auth ?? null,

@@ -17,6 +17,7 @@
 
 import type { App } from '@frontierjs/junction'
 import type { ToolUseBlock } from '@frontierjs/conduit-anthropic'
+import { answererFor, type Answerer } from './bots.ts'
 import { LackeyError, notConfigured } from './errors.ts'
 import type { Block } from './history.ts'
 import { emit, resumeTurn, runCall, streamFor, takeSlot, track, type LoopCtx } from './loop.ts'
@@ -154,6 +155,12 @@ export function approvalsOf(rows: ApprovalRow[]): ApprovalView[] {
 export async function decide(app: App, user: Principal, found: ApprovalRow, approve: boolean): Promise<ApprovalView> {
   const st = stateOf(app)
   if (found.status !== 'pending') throw new LackeyError(`This was already ${found.status}.`, 'conflict')
+  // Read once here: the thread's bot, and who a stale card's sentence names.
+  const thread = await sys(st).lackeyThread.findFirst({ where: { id: found.threadId } }) as { botId?: string | null } | null
+  if (!thread) throw new LackeyError('That conversation was not found.', 'conflict')
+  // Before anything changes, and before the marks below, which allow no await after them. The approved call runs as both (`FJS-D2592`).
+  const who  = await answererFor(app, st, user, thread.botId ?? null)
+  const name = who.agent.name
   const held = st.dev.held.get(found.id)
   if (stale(st, found)) {
     if (held) {
@@ -161,23 +168,23 @@ export async function decide(app: App, user: Principal, found: ApprovalRow, appr
       try { held.answer('deny') } catch { /* the CLI already dropped the request */ }
     }
     await expire(st, found, EXPIRED_RESULT)
-    throw new LackeyError(`This approval expired. Ask ${st.agent.name} again if it is still needed.`, 'conflict')
+    throw new LackeyError(`This approval expired. Ask ${name} again if it is still needed.`, 'conflict')
   }
   // The held turn is what keeps the thread busy, and `claude` asks the model itself, so neither check below applies.
-  if (held) return decideHeld(st, found, held, approve)
+  if (held) return decideHeld(st, found, held, approve, who)
   if (await orphaned(st, found)) {
     await expire(st, found, LOST_RESULT)
-    throw new LackeyError(`This card was lost when the dev server restarted or its turn ended, so it can no longer run. Ask ${st.agent.name} again if it is still needed.`, 'conflict')
+    throw new LackeyError(`This card was lost when the dev server restarted or its turn ended, so it can no longer run. Ask ${name} again if it is still needed.`, 'conflict')
   }
-  if (st.turns.has(found.threadId)) throw new LackeyError(`${st.agent.name} is still working in this conversation. Wait for it to finish, then decide.`, 'busy')
+  if (st.turns.has(found.threadId)) throw new LackeyError(`${name} is still working in this conversation. Wait for it to finish, then decide.`, 'busy')
   // The loop resumes after either decision, so a thread with no way to ask the model is refused before anything changes.
   const stream = await streamFor(app)
-  if (!stream) throw notConfigured(st.agent.name)
+  if (!stream) throw notConfigured(name)
 
   // The check above and this set have no await between them, so two decisions
   // cannot both take the thread; the re-read catches one that finished between.
-  if (st.turns.has(found.threadId)) throw new LackeyError(`${st.agent.name} is still working in this conversation. Wait for it to finish, then decide.`, 'busy')
-  const release = takeSlot(st, found.userId)
+  if (st.turns.has(found.threadId)) throw new LackeyError(`${name} is still working in this conversation. Wait for it to finish, then decide.`, 'busy')
+  const release = takeSlot(st, found.userId, name)
   const abort = new AbortController()
   st.turns.set(found.threadId, abort)
   let decided: ApprovalRow
@@ -200,7 +207,7 @@ export async function decide(app: App, user: Principal, found: ApprovalRow, appr
   }
   resolved(st, decided)
 
-  const c: LoopCtx = { app, st, stream, user, userId: decided.userId, threadId: decided.threadId, signal: abort.signal }
+  const c: LoopCtx = { app, st, stream, ...who, userId: decided.userId, threadId: decided.threadId, signal: abort.signal }
   track(st, decided.threadId, abort, release, async () => {
     try {
       if (approve) await runApproved(c, decided)
@@ -220,7 +227,8 @@ export async function decide(app: App, user: Principal, found: ApprovalRow, appr
  * card's own input back, and the dev route lets exactly that call through once.
  * Never Always: a rule would let every later call of the tool skip its card.
  */
-async function decideHeld(st: LackeyState, found: ApprovalRow, held: HeldCard, approve: boolean): Promise<ApprovalView> {
+async function decideHeld(st: LackeyState, found: ApprovalRow, held: HeldCard, approve: boolean, who: Answerer): Promise<ApprovalView> {
+  const name = who.agent.name
   if (held.deciding || held.status !== 'pending') throw new LackeyError('This was already decided.', 'conflict')
   held.deciding = true
   let decided: ApprovalRow
@@ -235,6 +243,8 @@ async function decideHeld(st: LackeyState, found: ApprovalRow, held: HeldCard, a
     throw e
   }
   // Before the answer: the call `claude` makes on an allow can reach the route before `answer` returns.
+  // The turn's bearer answers as who was resolved for THIS decision, not at the turn's start.
+  if (approve && who.bot && st.dev.tokens.has(held.key)) st.dev.tokens.set(held.key, { user: who.user, bot: who.bot })
   held.status = approve ? 'approved' : 'declined'
   if (!approve) st.dev.held.delete(found.id)
   resolved(st, decided)
@@ -245,7 +255,7 @@ async function decideHeld(st: LackeyState, found: ApprovalRow, held: HeldCard, a
     st.dev.held.delete(found.id)
     held.status = 'declined'
     await expire(st, decided, LOST_RESULT)
-    throw new LackeyError(`This card was lost when its turn ended, so it can no longer run. Ask ${st.agent.name} again if it is still needed.`, 'conflict')
+    throw new LackeyError(`This card was lost when its turn ended, so it can no longer run. Ask ${name} again if it is still needed.`, 'conflict')
   }
   return approvalView(decided)
 }

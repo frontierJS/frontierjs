@@ -19,7 +19,7 @@ import { occurrenceKey } from '@frontierjs/toolbelt/history'
 import { jsonLoss, jsonLossAdvice } from '@frontierjs/toolbelt/json'
 import { REDACTED } from '@frontierjs/toolbelt/redact'
 import { DEV_ENV } from '@frontierjs/toolbelt/devline'
-import { LEVELS, levelPasses, levelName, gradeStanding } from '@frontierjs/toolbelt/gate'
+import { LEVELS, levelPasses, levelName, gradeStanding, delegateOf } from '@frontierjs/toolbelt/gate'
 import type { Database }                            from 'bun:sqlite'
 import { openDb, buildStatements, aggregateStats, reclaimFreePages, isPrimaryKeyCollision, isUniqueKeyCollision } from './db.ts'
 import type { Statements, PauseRow }                from './db.ts'
@@ -274,8 +274,13 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
 
   // Absent is not null: an unstated actor is whoever is in scope, a stated
   // `null` is nobody. The same rule `dispatch` makes about the same column.
-  const operatorOf = (o: OperatorOptions = {}): string | null =>
-    'actor' in o ? o.actor ?? null : host?.principal?.()?.id ?? null
+  const operatorOf = (o: OperatorOptions = {}): string | null => {
+    if ('actor' in o) return o.actor ?? null
+    const user = host?.principal?.() ?? null
+    // The bot did it, where one is acting for them.
+    const acting = delegateOf(user)
+    return acting ? String(acting.id) : user?.id ?? null
+  }
 
   const recordEvent = (queue: string, verb: QueueEvent['verb'], actor: string | null, detail: Record<string, unknown> | null) => {
     const at = Date.now()
@@ -1081,6 +1086,19 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       ? dispatchOpts.actor ?? null
       : host?.principal?.()?.id ?? null
 
+    // THROUGH WHOM. A bot acting for the person in scope goes on the row beside
+    // them, or the work would run with the person's whole reach (`FJS-D2589`). A
+    // stated actor who is somebody else is the app's own statement of who.
+    const scoped     = host?.principal?.() ?? null
+    const acting     = delegateOf(scoped)
+    if ('delegate' in dispatchOpts && dispatchOpts.delegate === undefined)
+      throw new Error(`[Caravan] dispatch('${name}') — delegate is undefined. Name the bot, or say null for the person alone.`)
+    const delegateId = 'delegate' in dispatchOpts
+      ? dispatchOpts.delegate as string | null
+      : acting && actorId !== null && String(actorId) === String(scoped!.id) ? String(acting.id) : null
+    if (delegateId !== null && actorId === null)
+      throw new Error(`[Caravan] dispatch('${name}') — delegate '${delegateId}' acts for a person, and this job names none.`)
+
     // WHERE, on the same absent-is-not-null rule. A job queued inside a
     // request is for the tenant that asked for it and nothing has to be
     // said; `tenant: null` is work that belongs to no tenant, stated.
@@ -1114,6 +1132,7 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       run_at:       now + delay,
       created_at:   now,
       actor_id:     actorId,
+      delegate_id:  delegateId,
       tenant_id:    tenantId,
       correlation_id: correlationId,
     }

@@ -44,7 +44,7 @@ src/
   client/
     index.ts — the browser client: WS first, HTTP fallback, client.auth, resource()
     entries.ts — one entry per row, keyed by model (FJS-D138)
-  auth/ — types.ts (IAuth, SessionVerifier) · credentials.ts (signedRequest)
+  auth/ — types.ts (IAuth, SessionVerifier) · delegation.ts (a caller acting for somebody: refuseDelegated, refusePair, callerKey, withClaims) · credentials.ts (signedRequest)
   plugins/
     manifest/index.ts · openapi/index.ts · devtools/index.ts (read by `fli gui`'s `:live`; no page)
     webhooks/ — index.ts · payload.ts (what a subscriber may receive)

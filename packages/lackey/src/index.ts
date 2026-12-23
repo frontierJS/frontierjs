@@ -1,7 +1,7 @@
 export { lackey, channelFor, MODELS } from './plugin.ts'
 export type { LackeyOptions } from './plugin.ts'
 export { STATE, stateOf } from './state.ts'
-export type { LackeyState, LackeyEvent, LackeyListener } from './state.ts'
+export type { LackeyBot, LackeyBots, LackeyState, LackeyEvent, LackeyListener } from './state.ts'
 export { LackeyError } from './errors.ts'
 export type { LackeyErrorKind } from './errors.ts'
 export type { PageContext } from './prompt.ts'

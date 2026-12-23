@@ -5,6 +5,7 @@
 // pipeline engine; circuitBreaker and rateLimitHook are hooks-resilience.ts,
 // forwarded here so the subpath is every built-in hook.
 
+import { standingsOf } from '../auth/delegation.ts'
 import type { ServiceContext } from './context.ts'
 import { resultData } from './envelope.ts'
 import { Unauthorized, Forbidden } from './errors.ts'
@@ -29,8 +30,9 @@ export function authenticate(ctx: ServiceContext): void {
 /** Require specific role */
 export function requireRole(...roles: string[]): Hook {
   return (ctx: ServiceContext): void => {
-    const userRole = ctx.user?.role
-    if (!userRole || !roles.includes(userRole))
+    // Of both where a bot is acting for somebody.
+    const sides = standingsOf(ctx.user) ?? [ctx.user]
+    if (!sides.every(u => u?.role && roles.includes(u.role as string)))
       throw new Forbidden(`Role required: ${roles.join(' | ')}`)
   }
 }

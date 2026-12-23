@@ -43,8 +43,8 @@ export function buildLogEntry({ operation, model, field, transition, recordId, b
     recordId: string;
     before: string;
     after: string;
-    actorId: unknown;
-    actorType: string;
+    actorId: any;
+    actorType: any;
     subjectId: unknown;
     episodeId: string;
     correlationId: string;

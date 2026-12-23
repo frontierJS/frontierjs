@@ -5,6 +5,7 @@
 import { ValidationError } from './validate.js'
 import { referencesRow, evalJs, atOneInstant } from './policy.js'
 import { decryptField } from './encryption.js'
+import { everyStanding } from './delegation.js'
 
 // ─── Field policy ─────────────────────────────────────────────────────────────
 // Strip and decrypt fields according to @omit/@guarded/@encrypted/@allow rules.
@@ -164,9 +165,10 @@ export function applyFieldPolicyTo(row, modelName, fieldPolicy, ctx, { mode = 'l
       //
       // The interpreter reads the clock off the context it is handed, and a
       // bare one has none: `now()` answered NULL and the field vanished.
-      visible = hoistedFieldRead(ctx, allow.read) ?? allow.read.some(expr =>
-        evalJs(expr, atOneInstant(ctx), out, modelName, 'read')
-      )
+      const exprs = allow.read
+      visible = everyStanding(ctx, as => hoistedFieldRead(as, exprs) ?? exprs.some(expr =>
+        evalJs(expr, atOneInstant(as), out, modelName, 'read')
+      ))
     }
 
     if      (omit === 'all')   included = !!explicitlySelected

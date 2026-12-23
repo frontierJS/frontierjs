@@ -100,6 +100,78 @@ export function isIdentified(user) {
   return !!user && user.id != null
 }
 
+// ─── one principal acting for another ─────────────────────────────────────────
+//
+// A bot asked by a person is two callers, and a call goes through only when both
+// may make it (`FJS-D2589`). The pair is ONE principal, the person's, carrying
+// the bot under a symbol, so everything that hands a principal on carries both.
+// It is never one merged set of claims: a claim can narrow, and a policy may
+// negate one, so no merge is the intersection.
+//
+// Enumerable, so `{ ...user, ...claims }` keeps it. A symbol, so no schema can
+// name it as `auth().x` and JSON drops it.
+const DELEGATE = Symbol.for('frontierjs.delegate')
+
+const isObject = (v) => v !== null && typeof v === 'object'
+
+// `type` is the Data half's word for the kind of caller and `userType` a
+// session's. `service` is the app itself (`createApp({ system })`).
+const isSystemPrincipal = (p) =>
+  p.isSystem === true || [p.type, p.userType].some((t) => t === 'system' || t === 'service')
+
+/** Does this principal carry a delegate, well-formed or not? */
+export function isDelegated(principal) {
+  return isObject(principal) && DELEGATE in principal
+}
+
+/**
+ * `person`, with `delegate` acting for them. A new principal: the person's own
+ * fields, plus the delegate's id, type and STANDING, which is the delegate's
+ * fields under the person's id, so `ownerId == auth().id` means the person's
+ * rows in both.
+ *
+ * Throws where either side has no id, already carries a delegate, or is the
+ * application itself.
+ */
+export function delegated(person, delegate) {
+  for (const [side, p] of [['person', person], ['delegate', delegate]]) {
+    if (!isObject(p) || !isIdentified(p)) throw new TypeError(`delegated: the ${side} has no id`)
+    if (isDelegated(p))       throw new TypeError(`delegated: the ${side} already carries a delegate`)
+    if (isSystemPrincipal(p)) throw new TypeError(`delegated: the ${side} is the application itself, which no pair can hold`)
+  }
+  const type     = String(delegate.type ?? delegate.userType ?? 'bot')
+  const standing = Object.freeze({ ...delegate, type, id: person.id })
+  return { ...person, [DELEGATE]: Object.freeze({ id: delegate.id, type, standing }) }
+}
+
+/**
+ * Who is acting for this principal: `{ id, type, standing }`, or null when
+ * nobody is. A malformed entry throws, because answering null would leave the
+ * person's whole reach. So does one whose standing is under another id: a
+ * spread that replaced the person left somebody else's delegate behind.
+ */
+export function delegateOf(principal) {
+  if (!isDelegated(principal)) return null
+  const entry = principal[DELEGATE]
+  const ok = isObject(entry) && entry.id != null && typeof entry.type === 'string' && entry.type !== '' &&
+    isObject(entry.standing) && isIdentified(principal) && entry.standing.id === principal.id &&
+    !isDelegated(entry.standing)
+  if (!ok) throw new TypeError('delegateOf: the delegate on this principal is malformed')
+  return entry
+}
+
+/**
+ * The two ordinary principals a delegated one is graded as, `[person, standing]`,
+ * or null when nobody is acting. Each question is asked whole of the first, then
+ * whole of the second, and both must pass.
+ */
+export function standingsOf(principal) {
+  const entry = delegateOf(principal)
+  if (!entry) return null
+  const { [DELEGATE]: _, ...person } = principal
+  return [person, entry.standing]
+}
+
 // ─── the grader ───────────────────────────────────────────────────────────────
 
 /**
@@ -136,8 +208,16 @@ export const STANDING_FIELDS = Object.freeze([
  * A caller who can WRITE the column they are graded from is a ladder that grades
  * nothing, which is why auth ships `@allow(write, auth().isAdmin)` on both
  * `role` and `isEmailVerified`.
+ *
+ * A principal with a delegate grades at the LOWER of its two halves
+ * (`FJS-D2589`), and STRANGER where the delegate is malformed.
  */
 export function gradeStanding(user) {
+  if (isDelegated(user)) {
+    let pair
+    try { pair = standingsOf(user) } catch { return LEVELS.STRANGER }
+    return Math.min(...pair.map(gradeStanding))
+  }
   if (!isIdentified(user)) return LEVELS.STRANGER
 
   // `=== true`: a string claim from a JWT or a header is truthy, and 'false' is

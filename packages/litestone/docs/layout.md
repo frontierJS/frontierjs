@@ -36,6 +36,7 @@ src/
     ledger-notes.js — what a write tells the two commit-time grades: noteCardinality/noteCardinalityBySql (both ends of a relation count; the BySql form reads the parents a WHERE names before it runs, aliased back to field names under @map), noteExclusion/noteExclusionBySql (a landed row's key, the pre-update key with the payload laid over it, and the parents a member range @from's, `FJS-D989`), exclTouched (an update naming no key/range/where/via field keeps its fast path); a delete is never noted; makeLedgerNotes(shape, deps), built once per table by makeTable
     stamps.js — what a write fills in: generated defaults, @createdBy/@updatedBy, @sequence
     computed.js — @computed: load, normalize, apply to a read row
+    delegation.js — a principal with a delegate graded as two: standingCtxs splits the ctx at each outermost check (FJS-D2589)
     field-policy.js — field @allow(read) applied to read rows
     include.js — include, and @from on a path that builds its own SQL
     hooks.js — the hooks, onEvent, onQuery and announce options

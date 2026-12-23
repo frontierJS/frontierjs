@@ -2,6 +2,8 @@
 // audit-log.js — `@trail` and `@@trail`: which reads and writes are recorded,
 // the entry each one writes, and the fire-and-forget write of it.
 
+import { delegateOf } from '@frontierjs/toolbelt/gate'
+
 /** @import { LitestoneSchema, ModelDef, LogEntry, LogRequestContext } from '../index.d.ts' */
 /** @import { Ctx } from './field-policy.js' */
 
@@ -210,6 +212,11 @@ export function buildLogEntry({ operation, model, field, transition, recordId, b
   const provide = ctx._logContext?.fn
   if (provide) { try { from = provide({ isSystem: !!ctx.isSystem }) ?? null } catch { from = null } }
 
+  // Somebody acting for the principal made the write, and the principal is who
+  // it was made for (`FJS-D2589`): the episode's shape, read off the principal.
+  // Inside an episode too, where `episodeId` still leads to the operator.
+  const acting = delegateOf(ctx.auth)
+
   const entry = {
     operation,
     model,
@@ -235,9 +242,9 @@ export function buildLogEntry({ operation, model, field, transition, recordId, b
     // row this package never read. A person holding a grant as well is the
     // actor over it: the grant is a thing they held, and `actorType` already
     // files the row as a user (`FJS-D832`).
-    actorId:   from?.operatorId ?? ctx.auth?.id ?? from?.bearerId ?? null,
-    actorType: from?.operatorId ? (from.operatorType ?? 'support') : actorTypeOf(ctx),
-    subjectId: from?.operatorId ? (ctx.auth?.id ?? null)
+    actorId:   acting?.id ?? from?.operatorId ?? ctx.auth?.id ?? from?.bearerId ?? null,
+    actorType: acting ? acting.type : from?.operatorId ? (from.operatorType ?? 'support') : actorTypeOf(ctx),
+    subjectId: acting || from?.operatorId ? (ctx.auth?.id ?? null)
              : from?.bearerId  ? (from?.bearerSubject ?? null)
              : null,
     episodeId: from?.episodeId ?? null,

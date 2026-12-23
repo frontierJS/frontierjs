@@ -261,6 +261,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | `attempts` | `integer` = `0` | — | — | — | — |
 | `lastError` | `string`? | — | — | — | — |
 | `nextAttemptAt` | `string`? | — | — | `format: "date-time"` | — |
+| `delegateId` | `string`? | — | — | — | — |
 
 **On create**: required — `job`, `payload` · not accepted — `id`
 

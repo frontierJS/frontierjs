@@ -58,6 +58,29 @@ export interface GradableUser {
 /** Does this principal name somebody — does it carry an `id`? No identity grades STRANGER (`FJS-D515`). */
 export function isIdentified(user?: GradableUser | null): boolean
 
+/** Who is acting for a principal: their own id and kind, and their fields under the person's id. */
+export interface Delegate {
+  readonly id:       unknown
+  readonly type:     string
+  readonly standing: Readonly<{ id: unknown, type: string, [key: string]: unknown }>
+}
+
+/** Does this principal carry a delegate, well-formed or not? */
+export function isDelegated(principal: unknown): boolean
+
+/**
+ * `person`, with `delegate` acting for them: a new principal every check grades
+ * twice, and both must pass (`FJS-D2589`). Throws where either side has no id,
+ * already carries a delegate, or is the application itself.
+ */
+export function delegated<P extends object>(person: P, delegate: object): P
+
+/** Who is acting for this principal, or null when nobody is. A malformed entry throws. */
+export function delegateOf(principal: unknown): Delegate | null
+
+/** `[person, standing]`, the two ordinary principals to grade, or null when nobody is acting. */
+export function standingsOf(principal: unknown): [Record<string, unknown>, Record<string, unknown>] | null
+
 /** The principal fields `gradeStanding` reads beyond identity; Litestone admits `auth().<field>` for each. */
 export const STANDING_FIELDS: readonly ['isSystemAdmin', 'isOwner', 'isAdmin', 'verifiedAt', 'activatedAt', 'role']
 

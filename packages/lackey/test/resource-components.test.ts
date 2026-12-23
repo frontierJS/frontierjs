@@ -140,6 +140,21 @@ describe('thread.js: the service proxy', () => {
   })
 })
 
+describe('thread.js: who a message is for', () => {
+  const bots = [{ id: 'a', name: 'Penny' }, { id: 'b', name: 'Penny Lane' }]
+  test('@name at the start names a bot, the longest first; anywhere else, or part of a word, names none', () => {
+    expect(T.addressed('@penny what is due?', bots)).toEqual({ bot: bots[0], text: 'what is due?' })
+    expect(T.addressed('@Penny Lane, hello', bots)).toEqual({ bot: bots[1], text: 'hello' })
+    expect(T.addressed('@penny', bots)).toEqual({ bot: bots[0], text: '' })
+    for (const text of ['ask @penny', '@pennywise hi', '@nobody hi', 'penny hi', '']) expect(T.addressed(text, bots)).toBeNull()
+    expect(T.addressed('@penny hi', [])).toBeNull()
+  })
+  test('a thread keeps its bot tag when the bot can no longer be asked', () => {
+    expect(T.botOf(THREAD)).toBeNull()
+    expect(T.botOf({ ...THREAD, bot: { id: 'a', name: null } })).toEqual({ id: 'a', name: 'Unavailable' })
+  })
+})
+
 describe('thread.js: a scripted turn', () => {
   test('a streamed answer: the person\'s row at once, the deltas as a last row, the row once written, idle at the end', () => {
     let s = T.afterSend(T.empty(), { thread: THREAD, message: { id: 1, role: 'user', text: 'Find my milk note' } })

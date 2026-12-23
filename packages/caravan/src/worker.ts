@@ -2,6 +2,7 @@
 // In-process polling worker. One polling loop per queue, each loop
 // claiming and executing up to `concurrency` jobs concurrently.
 
+import { delegateOf } from '@frontierjs/toolbelt/gate'
 import type { Database } from 'bun:sqlite'
 import type { Statements } from './db.ts'
 import type { JobContext, RegisteredHandler, QueueConfig, CaravanTelemetry, CaravanApp } from './types.ts'
@@ -275,7 +276,13 @@ export class QueueWorker {
     // being handed anything. Standalone, there is no runAs and no principal;
     // the handler is called directly and ctx.user is null.
     const runAs = this._app?.runAs
+    const delegate = record.delegate_id ?? null
     const run = async (user: unknown | null) => {
+      // A host that does not know the option hands back the person alone.
+      if (runAs && delegate !== null && String(delegateOf(user)?.id) !== delegate) throw Object.assign(new Error(
+        `[Caravan] job '${record.name}' (${record.id}) was queued by '${delegate}' acting for ` +
+        `'${record.actor_id}', and this app resolved the person without it. Upgrade @frontierjs/junction.`
+      ), { retryable: false })
       const ctx: JobContext = {
         id:       record.id,
         queue:    record.queue,
@@ -283,6 +290,7 @@ export class QueueWorker {
         data,
         attempts: record.attempts,
         actorId:  record.actor_id ?? null,
+        delegateId: record.delegate_id ?? null,
         tenantId: record.tenant_id ?? null,
         correlationId: record.correlation_id ?? null,
         signal:   controller.signal,
@@ -313,12 +321,17 @@ export class QueueWorker {
 
     try {
       const as = (actor: string | null) =>
-        runAs!.call(this._app, actor, { tenant: record.tenant_id ?? null }, run) as Promise<void>
+        runAs!.call(this._app, actor, { tenant: record.tenant_id ?? null, delegate: actor === null ? null : delegate }, run) as Promise<void>
       // A departed actor is permanent, so it never climbs the ladder: it
       // fails now naming the job, or runs as the app where the job said so.
       const invoke = runAs
         ? () => as(record.actor_id ?? null).catch((e: unknown) => {
             if ((e as { code?: string })?.code !== 'PRINCIPAL_MISSING') throw e
+            // Never as the app: a bot's work is held to what the bot may do.
+            if (delegate !== null) throw Object.assign(new Error(
+              `[Caravan] job '${record.name}' (${record.id}) — '${record.actor_id}', or '${delegate}' ` +
+              `acting for them, no longer resolves, so it failed without retrying.`
+            ), { retryable: false })
             if (handler.onMissingActor === 'system') return as(null)
             throw Object.assign(new Error(
               `[Caravan] job '${record.name}' (${record.id}) — its actor '${record.actor_id}' ` +

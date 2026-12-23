@@ -18,6 +18,7 @@
 // what the seed says.
 
 import { resolve, dirname, basename, envVar } from '#host'
+import { sharedClaim } from './delegation.js'
 
 const DEFAULTS = {
   dir:      'tenants',
@@ -172,7 +173,7 @@ export function tenantFrom(resolution, { host = null, headers = null, principal 
       return null
     }
     case 'claim': {
-      const v = principal?.[resolution.name]
+      const v = sharedClaim(principal, resolution.name)
       return v == null ? null : String(v)
     }
     default:

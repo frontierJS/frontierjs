@@ -61,8 +61,11 @@ describe('the schema fragment', () => {
 
   test('LackeyThread carries what the loop and the dev door write', () => {
     // claudeSessionId is the dev door's `--resume` handle (FJS-D2441, step 1.7).
-    for (const column of ['userId', 'title', 'isPinned', 'archivedAt', 'lastContext', 'lastMessageAt', 'claudeSessionId'])
+    for (const column of ['userId', 'title', 'isPinned', 'archivedAt', 'lastContext', 'lastMessageAt', 'claudeSessionId', 'botId'])
       expect(columns('LackeyThread').has(column), column).toBe(true)
+    // Last and optional: an installed app adds it with one ALTER, and null is the app's own assistant.
+    const bot = model('LackeyThread').fields.at(-1)!
+    expect([bot.name, bot.type.optional]).toEqual(['botId', true])
     const session = model('LackeyThread').fields.find(f => f.name === 'claudeSessionId')!
     expect(session.type.optional, 'a deployed thread has no Claude session').toBe(true)
   })

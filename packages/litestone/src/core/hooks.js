@@ -2,6 +2,8 @@
 // hooks.js — what watches a client: the `hooks`, `onEvent` and `onQuery`
 // options, and `announce`, what a bulk write tells the world.
 
+import { delegateOf } from '@frontierjs/toolbelt/gate'
+
 /** @import { HookContext } from '../index.d.ts' */
 /** @import { Ctx } from './field-policy.js' */
 
@@ -70,7 +72,11 @@ export function emitQuery(ctx, model, database, event) {
   // `system` because `actorId` cannot say it: a bare client and `asSystem()`
   // both report null, and only the second returns @guarded and @encrypted
   // values — so a watcher grading what a read EXPOSED could not tell them apart.
-  const e = { model, database, actorId: ctx.auth?.id ?? null, system: !!ctx.isSystem, ...event }
+  // `actorId` is the trail's word and means what it means there: a delegate
+  // acting for the principal is the actor, and only then is there a subject.
+  const acting = delegateOf(ctx.auth)
+  const who    = acting ? { actorId: acting.id, subjectId: ctx.auth?.id } : { actorId: ctx.auth?.id ?? null }
+  const e = { model, database, ...who, system: !!ctx.isSystem, ...event }
   if (ctx.onQuery) { try { const r = ctx.onQuery(e); if (r?.catch) r.catch(() => {}) } catch {} }
   if (ctx._queryListeners.size) for (const fn of ctx._queryListeners) { try { const r = fn(e); if (r?.catch) r.catch(() => {}) } catch {} }
 }

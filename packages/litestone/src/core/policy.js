@@ -40,7 +40,8 @@ import { DERIVED_NOW_ARG, rawClause, sqliteShiftModifier }  from './query.js'
 // holds together (`verifyRowPolicies`, `test/policy-interpreters.test.ts`), and
 // the browser runs these same bytes.
 import { evaluate as evalPredicate, truth, shiftInstant, compare, and3, or3, not3 } from '@frontierjs/toolbelt/predicate'
-import { STANDING_FIELDS } from '@frontierjs/toolbelt/gate'
+import { STANDING_FIELDS, isDelegated } from '@frontierjs/toolbelt/gate'
+import { standingCtxs } from './delegation.js'
 
 // ─── Debug logger ─────────────────────────────────────────────────────────────
 // policyDebug: true     — logs SQL filters + denials
@@ -199,10 +200,16 @@ const FRAMEWORK_CLAIMS = [
 // resolver there is no level, and a schema naming one installs the gate for
 // that reason (`client.js`).
 export function claimValue(ctx, field, modelName) {
+  if (isDelegated(ctx.auth)) throw undividedError()
   if (field == null)     return ctx.auth?.id ?? null
   if (field === 'level') return typeof ctx.levelFor === 'function' ? ctx.levelFor(modelName, ctx) : null
   return ctx.auth?.[field] ?? null
 }
+
+// A caller with a delegate is graded as two (`standingCtxs`), and an evaluation
+// that skipped the split would answer for the person alone.
+const undividedError = () => new Error(
+  'policy: a delegated principal reached a policy evaluation that did not split it — grade it through standingCtxs()')
 
 export function buildClaimSet(schema, declared = null) {
   const names     = new Map()
@@ -1182,8 +1189,11 @@ export function compileScope(modelName, name, ctx) {
   // looked up in this table and is never interpolated into anything.
   if (expr.__raw) return rawClause(expr.__raw)
 
+  const at   = atOneInstant(ctx)
+  const both = eachStanding(at, half => compileScope(modelName, name, half))
+  if (both !== undefined) return rawClause(both.sql, both.params)
+
   const params = []
-  const at     = atOneInstant(ctx)
   const sql    = compileSql(expr, params, at, modelName, 'read', new Set())
   return rawClause(sql, params)
 }
@@ -1707,11 +1717,13 @@ export function atOneInstant(ctx) {
 // everywhere else. Returns null when there is nothing to apply — no predicate,
 // or a system context, which bypasses field policy exactly as it bypasses a
 // row one.
-/** @param {string} modelName @param {unknown[] | null | undefined} exprs @param {string} op @param {any} ctx */
+/** @param {string} modelName @param {unknown[] | null | undefined} exprs @param {string} op @param {any} ctx @returns {{ sql: any, params: any[] } | null} */
 export function compileFieldPredicate(modelName, exprs, op, ctx) {
   if (!exprs?.length) return null
   ctx = atOneInstant(ctx)
   if (ctx.isSystem) return null
+  const both = eachStanding(ctx, half => compileFieldPredicate(modelName, exprs, op, half))
+  if (both !== undefined) return both
 
   const params = []
   const parts  = exprs.map(expr =>
@@ -1722,8 +1734,24 @@ export function compileFieldPredicate(modelName, exprs, op, ctx) {
   return { sql: parts.length === 1 ? parts[0] : `(${parts.join(' OR ')})`, params }
 }
 
+// A caller with a delegate, compiled whole as each of the two and ANDed, the
+// person's half first so the binds stay in text order (`FJS-262`). `undefined`
+// where there is one caller and the ordinary path answers. A half that is null
+// narrows nothing. Two halves that came out the same are one: a rule naming no
+// claim, or only the id, costs what it costs an ordinary caller.
+function eachStanding(ctx, compile) {
+  const pair = standingCtxs(ctx)
+  if (!pair) return undefined
+  const [a, b] = pair.map(compile)
+  if (!a || !b) return a ?? b ?? null
+  if (a.sql === b.sql && a.params.length === b.params.length && a.params.every((p, i) => Object.is(p, b.params[i]))) return a
+  return { sql: `((${a.sql}) AND (${b.sql}))`, params: [...a.params, ...b.params] }
+}
+
 export function buildPolicyFilter(modelName, op, ctx) {
   ctx = atOneInstant(ctx)
+  const both = eachStanding(ctx, half => buildPolicyFilter(modelName, op, half))
+  if (both !== undefined) return both && sqlFragment(both.sql, both.params)
   if (!rulesFor(modelName, op, ctx)) {
     if (ctx.policyDebug === 'verbose')
       plog(ctx, op, modelName, ctx.isSystem ? '[2mskipped (asSystem)[0m' : '[2mno policy[0m')
@@ -1769,6 +1797,8 @@ export function readableSource(modelName, table, ctx) {
 // either way, and a move is the thing being asked to happen.
 export function compileMoveGuard(modelName, guard, ctx) {
   ctx = atOneInstant(ctx)
+  const both = eachStanding(ctx, half => compileMoveGuard(modelName, guard, half))
+  if (both !== undefined) return sqlFragment(both.sql, both.params)
   const params = []
   const sql    = compileSql(guard.expr, params, ctx, modelName, 'update', new Set())
   return sqlFragment(guard.when === 'unless' ? `COALESCE(NOT (${sql}), 0)` : `COALESCE((${sql}), 0)`, params)
@@ -1793,9 +1823,16 @@ export function compileMoveGuard(modelName, guard, ctx) {
  * pass — so the throw belongs to the caller. The affordance catches it and
  * answers permissively, which is what every other `x-*` affordance does and is
  * exactly the decision this function must not make on anyone's behalf.
+ * @returns {{ ok: boolean, message?: any, rule?: string, parent?: any }}
  */
 export function policyVerdict(modelName, row, ctx, op) {
   ctx = atOneInstant(ctx)
+  // Both standings, and a `parent` refusal from either is still answered last.
+  const pair = standingCtxs(ctx)
+  if (pair) {
+    const [person, delegate] = pair.map(half => policyVerdict(modelName, row, half, op))
+    return [person, delegate].find(v => !v.ok && !v.parent) ?? (person.ok ? delegate : person)
+  }
   const rules = rulesFor(modelName, op, ctx)
   if (!rules) {
     if (ctx.policyDebug === 'verbose')
@@ -1848,7 +1885,21 @@ export function policyVerdict(modelName, row, ctx, op) {
 // `hidden` names the relations whose parent the caller cannot read, and
 // `chains` the `chainKey`s whose grandparent it cannot; a path or a check()
 // across either answers as across a missing parent (FJS-1712).
+//
+// `chains` is a pair of Sets where the caller has a delegate: a grandparent one
+// standing reads and the other does not is absent for that one alone, or a rule
+// asking `== null` passes for a standing that would have been refused.
 export function checkCreatePolicy(modelName, data, ctx, hidden = null, chains = null) {
+  if (Array.isArray(chains)) {
+    ctx = atOneInstant(ctx)
+    const [person, delegate] = standingCtxs(ctx).map((half, i) => {
+      try { return { parent: checkCreatePolicy(modelName, data, half, hidden, chains[i]) } }
+      catch (error) { return { error } }
+    })
+    const refused = person.error ?? delegate.error
+    if (refused) throw refused
+    return person.parent ?? delegate.parent
+  }
   if (hidden?.size || chains?.size)
     ctx = Object.assign(Object.create(ctx), { _hiddenParents: new Set([...(hidden ?? []), ...(chains ?? [])]) })
   const v = policyVerdict(modelName, withLiteralDefaults(data, shapeOf(ctx, modelName).literalDefaults), ctx, 'create')
@@ -1873,6 +1924,8 @@ export function withLiteralDefaults(data, list) {
 // own tenant fails that too (FJS-1319).
 export function inCallerTenant(modelName, row, ctx) {
   ctx = atOneInstant(ctx)
+  const pair = standingCtxs(ctx)
+  if (pair) return pair.every(half => inCallerTenant(modelName, row, half))
   const rules = rulesFor(modelName, 'read', ctx, true)
   return !rules || !rules.denies.some(({ expr }) => denyFires(evalJs(expr, ctx, row, modelName, 'read')))
 }
@@ -2689,6 +2742,7 @@ function withAggregates(node, ctx, data, modelName) {
 
 /** @param {string | null} [op] the verb asking — `null` for a field predicate */
 export function evalJs(node, ctx, data, modelName, op = null) {
+  if (isDelegated(ctx.auth)) throw undividedError()
   return evalPredicate(node, {
     record: withAggregates(node, ctx, data, modelName),
     auth:   ctx.auth,

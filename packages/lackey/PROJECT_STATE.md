@@ -80,6 +80,11 @@
   card with the row checked over HTTP, stops a held turn, switches threads,
   hands a Markdown link to `onnavigate`, and proves a reconnect re-reads `get`
   (through the proxy's `onReconnected`).
+- Bots (`src/bots.ts`, Phase 2 of `IDEAS/bot-principal.md`): `lackey({ bots })`,
+  `LackeyThread.botId`, the pair at both doors and at a decision, the refusal
+  that names a side, the partial-view note, and the panel's picker, `@name` and
+  tag. `test/bots.test.ts`, `test/dev-door.test.ts` 20–22, and two bots in the
+  browser drive.
 - Typecheck clean with no baseline.
 
 ## What is not

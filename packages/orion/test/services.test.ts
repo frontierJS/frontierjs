@@ -56,6 +56,7 @@ beforeAll(async () => {
           { id: "u-sys",   role: "admin", isSystemAdmin: true },
           // An administrator by the APP's mapping alone, as `example`'s shop roles are.
           { id: "u-manager", role: "manager" },
+          { id: "u-bot", kind: "bot", role: "admin", isAdmin: true },
         ] }),
       })
       built.configure(caravan({ db: join(dir, "jobs.db"), pollInterval: 20, heartbeat: 100, lease: 2_000, cleanupAfter: 0 }))
@@ -493,4 +494,15 @@ describe("transport parity", () => {
     expect(found).toEqual([])
     runner.deactivate(hookId)
   }, 60_000)
+})
+
+test("a bot acting for the owner reads a flow and starts, saves or changes none (FJS-D2589)", async () => {
+  const id = await draft(TOKEN.admin, manual({ id: "n1", type: "test.count", config: {} }))
+  const as = (delegate: string | null, method: string, data: unknown = {}) =>
+    app.runAs("u-admin", { delegate }, () => app.service("flows").call(method, id, data))
+  expect((await as("u-bot", "get") as any).id).toBe(id)
+  await as(null, "activate")
+  for (const method of ["save", "run", "dryRun", "pause", "patch"])
+    await expect(as("u-bot", method, { name: "x" })).rejects.toThrow(/as a bot acting for somebody/)
+  expect(await as(null, "run")).toHaveProperty("runId")
 })

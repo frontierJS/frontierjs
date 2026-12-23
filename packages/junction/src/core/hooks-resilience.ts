@@ -4,6 +4,7 @@
 // their imports previously sat mid-file at line ~513. hooks.ts re-exports
 // everything here, so existing imports are unaffected.
 
+import { callerKey } from '../auth/delegation.ts'
 import type { ServiceContext } from './context.ts'
 import type { TransportContext } from '../transport/types.ts'
 import type { AroundHook } from './hooks.ts'
@@ -158,7 +159,7 @@ export function rateLimit(opts: RateLimitHookOptions): BridgeHook {
   // second app in the process — every test builds its own — finds its user 1's
   // budget already spent by another app's user 1 (FJS-D1079).
   const keyOf = (opts.key as ((ctx: ServiceContext) => string) | undefined)
-    ?? ((ctx: ServiceContext) => (ctx.user?.id as string) ?? clientIp(ctx))
+    ?? ((ctx: ServiceContext) => callerKey(ctx.user) ?? clientIp(ctx))
   const limiter = createRateLimiter<ServiceContext>(
     { ...opts, key: (ctx) => `${appKey((ctx as { app?: object }).app)}:${keyOf(ctx)}` } as RateLimitOptions<ServiceContext>,
     keyOf,

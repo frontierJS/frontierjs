@@ -1393,6 +1393,38 @@ must never be wired to anything a request can name.
 `@frontierjs/caravan` is the first caller: it records `app.principal()?.id`
 at dispatch and runs the handler inside `app.runAs(actorId, …)`.
 
+### A bot acting for a person
+
+`await app.withDelegate(session, botId)` answers a principal to pass as a call's
+`user`, and `app.runAs(personId, { delegate: botId }, fn)` opens a scope for one.
+
+A call made this way goes through only where the person **and** the bot may each
+make it (`FJS-D2589`). The bot is a `User` of kind `bot`, read afresh through
+`sessionFor`. Every `@@gate`, row and field policy, method `gate:`, `claims:`,
+`scope:` and live frame asks both, the bot under the person's id, so
+`ownerId == auth().id` means the person's rows for either. The trail files the
+bot as actor and the person as subject.
+
+- **`createApp({ principal })` runs once for each**, with `ctx.user` that side
+  itself, so a membership is the bot's own. A throw for the bot refuses the call.
+- **`ctx.user` is still the person.** `delegateOf(ctx.user)` is
+  `{ id, type, standing }`, or null. A check your code makes on `ctx.user.role`
+  reads the person alone; put it in the schema, in `gate:`, or ask both.
+- **`{ ...user, x }` keeps the bot.** A principal built field by field, through
+  JSON or `structuredClone` loses it and is the person again.
+- **`asSystem()` skips both**, as it does for a person. Give the method a `gate:`.
+- **A job or outbox row carries the bot** and resolves both when it runs. An
+  outbox installed before the `delegateId` column refuses a pair until
+  `fli db:migrate`. `{ delegate: null }` on a dispatch or on `runAs` states the
+  person alone; saying nothing for the same person keeps the bot.
+- **What cannot carry it refuses**: `refuseDelegated`, a webhook registration,
+  `heldClaims()`, `applyClaims()`, and starting or changing an orion flow.
+
+`withDelegate` throws `PRINCIPAL_MISSING` for a bot that does not resolve, and 403
+for an account that is not a bot, a session that already has one, or a support
+session. No header, body or query makes a pair. Whether this person may ask this
+bot is yours to decide before you call it.
+
 ## Schema validation
 
 ```typescript

@@ -50,11 +50,11 @@ export function readColumns(modelName?: any, ctx?: any, op?: string): {};
 export function fromReach(modelName?: any, ctx?: any): any[];
 export function fromColumns(modelName?: any, ctx?: any): {};
 export function atOneInstant(ctx?: any): any;
-/** @param {string} modelName @param {unknown[] | null | undefined} exprs @param {string} op @param {any} ctx */
+/** @param {string} modelName @param {unknown[] | null | undefined} exprs @param {string} op @param {any} ctx @returns {{ sql: any, params: any[] } | null} */
 export function compileFieldPredicate(modelName: string, exprs: unknown[] | null | undefined, op: string, ctx: any): {
     sql: any;
     params: any[];
-};
+} | null;
 export function buildPolicyFilter(modelName?: any, op?: any, ctx?: any): import("./query.js").SqlFragment;
 export function readableSource(modelName?: any, table?: any, ctx?: any): import("./query.js").SqlFragment;
 export function compileMoveGuard(modelName?: any, guard?: any, ctx?: any): import("./query.js").SqlFragment;
@@ -77,41 +77,17 @@ export function compileMoveGuard(modelName?: any, guard?: any, ctx?: any): impor
  * pass — so the throw belongs to the caller. The affordance catches it and
  * answers permissively, which is what every other `x-*` affordance does and is
  * exactly the decision this function must not make on anyone's behalf.
+ * @returns {{ ok: boolean, message?: any, rule?: string, parent?: any }}
  */
 export function policyVerdict(modelName?: any, row?: any, ctx?: any, op?: any): {
     ok: boolean;
-    message?: undefined;
-    rule?: undefined;
-    parent?: undefined;
-} | {
-    ok: boolean;
-    message: any;
-    rule: string;
-    parent?: undefined;
-} | {
-    ok: boolean;
-    message: any;
-    rule: string;
-    parent: any;
+    message?: any;
+    rule?: string;
+    parent?: any;
 };
-export function checkCreatePolicy(modelName?: any, data?: any, ctx?: any, hidden?: any, chains?: any): {
-    ok: boolean;
-    message?: undefined;
-    rule?: undefined;
-    parent?: undefined;
-} | {
-    ok: boolean;
-    message: any;
-    rule: string;
-    parent?: undefined;
-} | {
-    ok: boolean;
-    message: any;
-    rule: string;
-    parent: any;
-};
+export function checkCreatePolicy(modelName?: any, data?: any, ctx?: any, hidden?: any, chains?: any): any;
 export function withLiteralDefaults(data?: any, list?: any): any;
-export function inCallerTenant(modelName?: any, row?: any, ctx?: any): boolean;
+export function inCallerTenant(modelName?: any, row?: any, ctx?: any): any;
 export function checkPostUpdatePolicy(modelName?: any, row?: any, ctx?: any): void;
 /** @param {string | null} [op] the verb asking — `null` for a field predicate */
 export function evalJs(node: any, ctx: any, data: any, modelName: any, op?: string | null): any;

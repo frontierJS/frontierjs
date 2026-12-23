@@ -812,11 +812,11 @@ name when it declares none.
 | Phase | Method | Chain |
 | --- | --- | --- |
 | around | `all` | `gateAuth` |
+| before | `patch` | `anonymous` → `autoValidate` |
 | before | `find` | `autoFilter` → `autoSort` |
 | before | `get` | `autoFilter` |
 | before | `aggregate` | `autoFilter` |
 | before | `create` | `autoValidate` |
-| before | `patch` | `autoValidate` |
 | before | `update` | `autoValidate` |
 | after | `patch` | `anonymous` |
 | after | `remove` | `anonymous` |

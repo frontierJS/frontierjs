@@ -1349,6 +1349,54 @@ anything. **The line worth holding is between 1 and 2**: above it a refusal is s
 loud, because it discloses only the shape of the schema; below it a refusal would
 disclose the contents of the database, so it has to be silent.
 
+## A caller acting for another — `delegated()`
+
+A bot a person asks is two callers, and a call goes through only when both may
+make it (`FJS-D2589`). `delegated(person, bot)` puts the bot on the person's
+principal, and every scoped client built from it grades both:
+
+```js
+import { createClient } from '@frontierjs/litestone'
+import { delegated } from '@frontierjs/toolbelt/gate'
+
+const db  = await createClient({ db: ':memory:', schema: `
+  model User   { id Int @id  isOffice Boolean?  @@auth  @@gate(3) }
+  model Ticket {
+    id Int @id  title String  ownerId Int
+    @@gate(3)
+    @@allow(all, auth().isOffice || ownerId == auth().id)
+  }
+` })
+const ada = { id: 1, role: 'member', isOffice: true }
+const bot = { id: 9, role: 'member', type: 'bot' }
+
+const both = db.$setAuth(delegated(ada, bot))
+await both.ticket.findMany()          // ada's own tickets: the bot is not office
+```
+
+The bot is graded on its own fields under the **person's id**, so
+`ownerId == auth().id` means the person's rows for both.
+
+| Asked | Answer for the pair |
+| --- | --- |
+| `@@gate`, a move's `@gate`, `$levelOf` | the lower of the two levels |
+| `@@allow` / `@@deny`, a field `@allow`, `while:`, `@@scope` | asked whole of each, and both must pass |
+| `@@capabilities` | held when both hold it |
+| the tenant | the one both name; two different ones read nothing |
+| `@createdBy`, `@updatedBy`, `@default(auth().x)`, `@scoped` edges | the person |
+| the trail | `actorId` and `actorType` the bot, `subjectId` the person |
+
+The two are not merged into one set of claims, because a claim can narrow: with
+`@@deny(read, auth().isField == true)` a merge that dropped the bot's `isField`
+would let it read.
+
+`asSystem()` skips policy for a pair as it does for anyone, and the trail still
+names the bot. The pair survives `{ ...principal, ...claims }`, and the claims
+added that way are the person's alone, so a claim the bot needs goes on the bot
+before the two are paired. It does not survive `JSON` or `structuredClone`,
+which leave the person by themselves: never send a principal that way. A
+delegate that is present and malformed is refused, never ignored.
+
 ## @default(auth().id)
 
 Stamp a field from `ctx.auth` at create time — no SQL DEFAULT emitted:

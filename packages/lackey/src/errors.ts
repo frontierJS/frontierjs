@@ -15,6 +15,7 @@ export type LackeyErrorKind =
   | 'aborted'          // the person stopped the turn
   | 'busy'             // a turn is already running in the thread
   | 'too_many'         // the person has as many turns running as one person may
+  | 'refused'          // a bot this person may not ask, or a bot asking
   | 'conflict'         // an approval already decided or expired
 
 export class LackeyError extends Error {

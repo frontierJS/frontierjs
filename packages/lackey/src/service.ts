@@ -5,7 +5,8 @@
 //   get    id          one thread rendered from rows, with its cost        (`thread`)
 //   patch  id          title, isPinned, archivedAt; an explicit null clears  (rename · pin · archive)
 //   remove id          stops its turn, deletes it and its rows
-//   send   { threadId?, text, context? }  answers with the thread and the user message; the turn runs detached
+//   bots                                  the bots this person may ask: id, name, about
+//   send   { threadId?, botId?, text, context? }  answers with the thread and the user message; the turn runs detached
 //   stop   { threadId }                   { stopped }
 //   approve { approvalId }                runs a parked call as the caller; answers the view, the loop resumes detached
 //   decline { approvalId }                answers a parked call as declined; same
@@ -19,8 +20,9 @@
 // app's services, and a model that could call this one could start its own
 // turns or read the threads another surface keeps.
 
-import { $, Conflict, NotFound, TooManyRequests, Unauthorized, Unavailable, createService, fieldError } from '@frontierjs/junction'
+import { $, Conflict, Forbidden, NotFound, TooManyRequests, Unauthorized, Unavailable, createService, fieldError } from '@frontierjs/junction'
 import type { App, ServiceContext, ServiceDefinition } from '@frontierjs/junction'
+import { botView, botsFor, refuseBotCaller } from './bots.ts'
 import { LackeyError } from './errors.ts'
 import { emitEvent, isBusy, settled, startTurn, stop } from './loop.ts'
 import { approvalsOf, decide, expireStale, type ApprovalRow } from './approvals.ts'
@@ -37,11 +39,15 @@ const TRANSPORTS = ['http', 'websocket', 'internal'] as const
 
 const PATCHABLE = ['title', 'isPinned', 'archivedAt'] as const
 
-type Thread = { id: number; userId: string; title: string; isPinned: boolean; archivedAt: string | null; lastContext: unknown; lastMessageAt: string | null; createdAt: string; updatedAt: string }
+type Thread = { id: number; userId: string; title: string; isPinned: boolean; archivedAt: string | null; lastContext: unknown; lastMessageAt: string | null; createdAt: string; updatedAt: string; botId?: string | null }
 
-const threadView = (app: App, t: Thread) => ({
+type Bots = Awaited<ReturnType<typeof botsFor>>
+
+/** `bot` names who the thread is held with, null for the app's own assistant; its `name` is null where the person may no longer ask it. */
+const threadView = (app: App, t: Thread, bots: Bots) => ({
   id: t.id, title: t.title, isPinned: !!t.isPinned, archivedAt: t.archivedAt ?? null, lastContext: t.lastContext ?? null,
   lastMessageAt: t.lastMessageAt ?? null, createdAt: t.createdAt, updatedAt: t.updatedAt, busy: isBusy(app, t.id),
+  bot: t.botId ? bots.filter(b => b.id === t.botId).map(botView)[0] ?? { id: t.botId, name: null, about: null } : null,
 })
 
 /** A turn's refusal as Junction's own error, so its one mapper sets the status (Invariant 4). */
@@ -50,6 +56,7 @@ function refusal(e: unknown): unknown {
   switch (e.kind) {
     case 'busy':
     case 'conflict':       return new Conflict(e.message)
+    case 'refused':        return new Forbidden(e.message)
     case 'too_many':       return new TooManyRequests(e.message)
     case 'bad_request':    return fieldError([{ path: ['text'], message: e.message }], e.message)
     case 'not_configured': return new Unavailable(e.message)
@@ -61,6 +68,8 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
   const me = (ctx: ServiceContext): Principal => {
     const user = ctx.user as Principal | null
     if (!user || user.id == null || user.id === '') throw new Unauthorized('Sign in to use the assistant.')
+    // A bot reading its person's conversations would read what the assistant was answered with their whole reach.
+    try { refuseBotCaller(user) } catch (e) { throw refusal(e) }
     return user
   }
   const sys  = () => (stateOf(app).db as { asSystem(): any }).asSystem()
@@ -79,6 +88,13 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
     if (!t) throw new NotFound('That conversation was not found.')
     return t as Thread
   }
+
+  /** The bots a view names. Read only where a thread has one, and an old thread stays readable whatever the app's function does. */
+  const botsOf = async (user: Principal, threads: Thread[]): Promise<Bots> => {
+    if (!threads.some(t => t.botId)) return []
+    try { return await botsFor(stateOf(app), user) } catch (e) { console.error('[lackey] bots could not be read', e); return [] }
+  }
+  const view = async (user: Principal, t: Thread) => threadView(app, t, await botsOf(user, [t]))
 
   const method = (m: string) => ({ method: m, gate, transports: [...TRANSPORTS] })
 
@@ -104,10 +120,10 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
     // Progress goes to the person's own channel from the loop; a write here
     // announced on a service channel would reach whoever joined it.
     channel: false,
-    methods: ['find', 'get', 'patch', 'remove', 'send', 'stop', 'approve', 'decline'].map(method),
+    methods: ['find', 'get', 'patch', 'remove', 'send', 'stop', 'approve', 'decline', 'bots'].map(method),
 
     async find(ctx: ServiceContext) {
-      me(ctx)
+      const user = me(ctx)
       const q = (ctx.query ?? {}) as Record<string, unknown>
       const archived = q.archived === true || q.archived === 'true'
       const rows = await mine(ctx).lackeyThread.findMany({
@@ -115,7 +131,8 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
         orderBy: [{ isPinned: 'desc' }, { lastMessageAt: 'desc' }, { id: 'desc' }],
         limit:   100,
       }) as Thread[]
-      return rows.map(t => threadView(app, t))
+      const bots = await botsOf(user, rows)
+      return rows.map(t => threadView(app, t, bots))
     },
 
     async get(ctx: ServiceContext) {
@@ -130,11 +147,11 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
       const usage = await usageSummary(stateOf(app).db, { userId: String(user.id), timeZone: stateOf(app).agent.timeZone, threadId: id })
       const approvals = await mine(ctx).lackeyApproval.findMany({ where: { threadId: id, taskId: null }, orderBy: { id: 'asc' } }) as ApprovalRow[]
       const held = new Set(approvals.filter(a => a.status === 'pending').map(a => a.toolUseId))
-      return { thread: threadView(app, t), messages: renderRows(rows, busy, held), approvals: approvalsOf(approvals), busy, usage }
+      return { thread: await view(user, t), messages: renderRows(rows, busy, held), approvals: approvalsOf(approvals), busy, usage }
     },
 
     async patch(ctx: ServiceContext) {
-      me(ctx)
+      const user = me(ctx)
       const id   = idOf(ctx.id)
       const body = (ctx.data ?? {}) as Record<string, unknown>
       const unknown = Object.keys(body).filter(k => !(PATCHABLE as readonly string[]).includes(k))
@@ -152,8 +169,8 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
       }
       // The server's clock: any non-null value archives now.
       if ('archivedAt' in body) data.archivedAt = body.archivedAt === null ? null : new Date().toISOString()
-      if (!Object.keys(data).length) return threadView(app, await ownThread(ctx, id))
-      return threadView(app, await sys().lackeyThread.update({ where: { id }, data }) as Thread)
+      if (!Object.keys(data).length) return view(user, await ownThread(ctx, id))
+      return view(user, await sys().lackeyThread.update({ where: { id }, data }) as Thread)
     },
 
     async remove(ctx: ServiceContext) {
@@ -172,10 +189,12 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
       const body = (ctx.data ?? {}) as Record<string, unknown>
       const given = body.threadId === undefined || body.threadId === null || body.threadId === '' ? null : idOf(body.threadId, 'threadId')
       if (given !== null) await ownThread(ctx, given)
+      if (body.botId != null && typeof body.botId !== 'string') throw fieldError([{ path: ['botId'], message: 'Text or null' }], 'Name the bot by its id.')
+      const botId = body.botId as string | null | undefined
       let started
       try {
         // The principal whole: one rebuilt from its id loses the claims the gate reads.
-        started = await startTurn(app, { user, threadId: given, text: String(body.text ?? ''), context: body.context })
+        started = await startTurn(app, { user, threadId: given, botId, text: String(body.text ?? ''), context: body.context })
       } catch (e) {
         throw refusal(e)
       }
@@ -183,7 +202,11 @@ export function createLackeyService(app: App, name: string, gate: number): Servi
         ownThread(ctx, started.threadId),
         mine(ctx).lackeyMessage.findFirst({ where: { id: started.messageId } }),
       ])
-      return { thread: threadView(app, t), message: renderRows([msg as StoredRow], true)[0] }
+      return { thread: await view(user, t), message: renderRows([msg as StoredRow], true)[0] }
+    },
+
+    async bots(ctx: ServiceContext) {
+      return (await botsFor(stateOf(app), me(ctx))).map(botView)
     },
 
     approve: (ctx: ServiceContext) => decision(ctx, true),

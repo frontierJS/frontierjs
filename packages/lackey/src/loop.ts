@@ -8,14 +8,15 @@
 
 import type { App } from '@frontierjs/junction'
 import { ANTHROPIC_TARGET, COMPACTION_BETA, FALLBACK_BETA, assemble, bindStream, streamMessage, type MessagesRequest, type StreamEvent, type TextBlock, type Tool, type ToolUseBlock } from '@frontierjs/conduit-anthropic'
+import { answererFor, refuseBotCaller } from './bots.ts'
 import { LackeyError, errorOf, notConfigured, stopped, tooLong } from './errors.ts'
 import { buildMessages, rowsOf, toolUsesOf, type Block, type WireMessage } from './history.ts'
-import { MAIN_ROLE, SUMMARY_INSTRUCTIONS, clean, corePrompt, sanitizeContext } from './prompt.ts'
+import { MAIN_ROLE, SUMMARY_INSTRUCTIONS, clean, corePrompt, placeOnly, sanitizeContext } from './prompt.ts'
 import { addUsage, costMicrosOf, countsOf } from './usage.ts'
-import { devDoor, devLoop, devRefusal } from './dev.ts'
+import { devDoor, devLoop, devRefusal, type DevThread } from './dev.ts'
 import { PENDING_RESULT, approvalView, expireForNewMessage, recoverInterrupted, type ApprovalRow } from './approvals.ts'
 import { cardSummary } from './render.ts'
-import { stateOf, type LackeyEvent, type LackeyListener, type LackeyState, type OfferedTool, type Principal, type ToolOutcome } from './state.ts'
+import { stateOf, type AgentConfig, type LackeyBot, type LackeyEvent, type LackeyListener, type LackeyState, type OfferedTool, type Principal, type ToolOutcome } from './state.ts'
 
 type Stream = Parameters<typeof streamMessage>[0]
 type Answer = ReturnType<typeof assemble> & { model: string | null }
@@ -25,7 +26,11 @@ export interface LoopCtx {
   st:       LackeyState
   /** Null on a dev turn, which runs through `claude` instead of a request. */
   stream:   Stream | null
+  /** What every call in the turn runs as: the person, or the pair where a bot answers. */
   user:     Principal
+  /** Who answers: the app's assistant, or the thread's bot. Never `st.agent`, which is the assistant alone. */
+  agent:    AgentConfig
+  bot:      LackeyBot | null
   userId:   string
   threadId: number
   signal:   AbortSignal
@@ -57,15 +62,15 @@ export function emit(st: LackeyState, event: LackeyEvent): void {
 
 const BREAKPOINT = { type: 'ephemeral', ttl: '1h' } as const
 
-function systemFor(st: LackeyState): TextBlock[] {
+function systemFor(agent: AgentConfig): TextBlock[] {
   return [
-    { type: 'text', text: corePrompt(st.agent), cache_control: BREAKPOINT },
+    { type: 'text', text: corePrompt(agent), cache_control: BREAKPOINT },
     { type: 'text', text: MAIN_ROLE,            cache_control: BREAKPOINT },
   ]
 }
 
 /** The system prompt as one string, for a door that takes no blocks. */
-export const systemText = (st: LackeyState) => systemFor(st).map(b => b.text).join('\n\n')
+export const systemText = (agent: AgentConfig) => systemFor(agent).map(b => b.text).join('\n\n')
 
 /** Sorted by name so the order a source answers in cannot move the cached prefix. */
 function toolList(offered: OfferedTool[]): Tool[] {
@@ -77,11 +82,11 @@ function toolList(offered: OfferedTool[]): Tool[] {
 }
 
 /** The whole body of one model call. */
-export function requestBody(st: LackeyState, tools: Tool[], messages: WireMessage[]): MessagesRequest {
+export function requestBody(st: LackeyState, agent: AgentConfig, tools: Tool[], messages: WireMessage[]): MessagesRequest {
   return {
-    model:         st.agent.model,
+    model:         agent.model,
     max_tokens:    st.limits.maxTokens,
-    system:        systemFor(st),
+    system:        systemFor(agent),
     ...(tools.length ? { tools } : {}),
     messages,
     output_config: { effort: 'medium' },
@@ -117,7 +122,7 @@ async function ask(c: LoopCtx, body: MessagesRequest): Promise<Answer> {
   let model: string | null = null
   try {
     for await (const ev of streamMessage(c.stream as Stream, body, { signal: c.signal })) {
-      if (ev.type === 'stream_error') throw errorOf(ev.failure, c.st.agent.name)
+      if (ev.type === 'stream_error') throw errorOf(ev.failure, c.agent.name)
       if (ev.type === 'error') throw new LackeyError(`Claude stopped with an error (${clean(ev.error.type, 60)}). Try again in a moment.`, 'unavailable')
       if (ev.type === 'message_start') model = ev.message.model
       if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta')
@@ -158,7 +163,7 @@ export async function addAnswer(c: LoopCtx, res: Pick<Answer, 'content' | 'usage
         role: 'assistant', content: text, blocks: res.content, model, ...countsOf(res.usage), costMicros,
       },
     })
-    await addUsage(tx, c.userId, c.st.agent.timeZone, countsOf(res.usage), costMicros)
+    await addUsage(tx, c.userId, c.agent.timeZone, countsOf(res.usage), costMicros)
     return made
   })
   announce(c, row)
@@ -195,7 +200,7 @@ export async function runCall(c: LoopCtx, use: ToolUseBlock, opts?: { approved?:
   else c.signal.addEventListener('abort', onStop, { once: true })
   // Caught here and not around the race: a call abandoned above may still
   // reject later, with nobody left to handle it.
-  const answered = (async () => tools.call(c.user, use, AbortSignal.any([c.signal, expired.signal]), opts))()
+  const answered = (async () => tools.call(c.user, use, AbortSignal.any([c.signal, expired.signal]), { ...opts, bot: c.bot }))()
     .catch((e): ToolOutcome => ({ content: clean((e as Error)?.message ?? 'The tool failed.', 2_000), isError: true }))
   try {
     return await Promise.race([answered, givenUp])
@@ -276,18 +281,18 @@ async function loop(c: LoopCtx): Promise<LoopEnd> {
   const end = (status: LoopEnd['status']) => ({ status, text: lastText })
   // Listed once per turn: a list that moved between two requests of one turn
   // would miss the cache on the second.
-  const offered = await c.st.tools.list(c.user)
+  const offered = await c.st.tools.list(c.user, c.bot)
   const classes: Classes = new Map(offered.map(t => [t.name, t.class]))
   const tools   = toolList(offered)
   for (let n = 0; n < c.st.limits.turnIterations; n++) {
-    const body = requestBody(c.st, tools, buildMessages(await rowsOf(c.st.db, c.threadId), c.st.agent))
+    const body = requestBody(c.st, c.agent, tools, buildMessages(await rowsOf(c.st.db, c.threadId), c.agent))
     const res  = await ask(c, body)
     if (res.text.trim()) lastText = res.text.trim()
     // Priced as the model that answered, which a server-side fallback may change.
     await addAnswer(c, res, res.model ?? body.model, res.text.trim())
 
     // The next message would reach the trigger and be refused the same way.
-    if (res.stopReason === 'refusal' && res.content.some(b => b.type === 'compaction' && b.content === null)) throw tooLong(c.st.agent.name)
+    if (res.stopReason === 'refusal' && res.content.some(b => b.type === 'compaction' && b.content === null)) throw tooLong(c.agent.name)
     if (res.stopReason === 'refusal')    return end('refused')
     if (res.stopReason === 'max_tokens' || res.stopReason === 'model_context_window_exceeded') return end('cut_off')
     if (res.stopReason === 'pause_turn') continue
@@ -303,7 +308,7 @@ async function loop(c: LoopCtx): Promise<LoopEnd> {
 
 async function mainTurn(c: LoopCtx, messageId: number, run: () => Promise<LoopEnd>): Promise<TurnEnd> {
   const { st, userId, threadId } = c
-  const name = st.agent.name
+  const name = c.agent.name
   emit(st, { type: 'turn.started', userId, threadId, messageId })
   try {
     const end = await run()
@@ -334,6 +339,8 @@ export interface TurnInput {
   /** Absent or null starts a new thread. */
   threadId?: number | null
   text:      string
+  /** The bot a NEW thread is held with; absent or null is the app's own assistant. On an existing thread it may only name the thread's own. */
+  botId?:    string | null
   /** The page the message was sent from, as the panel sent it. */
   context?:  unknown
 }
@@ -380,10 +387,10 @@ export async function idle(app: App): Promise<void> {
  * turn's first write, so many sends at once cannot all pass; answers the
  * release, which gives the slot back once however often it is called.
  */
-export function takeSlot(st: LackeyState, userId: string): () => void {
+export function takeSlot(st: LackeyState, userId: string, name: string): () => void {
   const running = st.slots.get(userId) ?? 0
   if (running >= st.limits.activeTurns)
-    throw new LackeyError(`${st.agent.name} is already working in ${running} of your conversations. Wait for one to finish or stop one.`, 'too_many')
+    throw new LackeyError(`${name} is already working in ${running} of your conversations. Wait for one to finish or stop one.`, 'too_many')
   st.slots.set(userId, running + 1)
   let held = true
   return () => {
@@ -427,31 +434,42 @@ export async function startTurn(app: App, input: TurnInput): Promise<TurnStarted
   const text   = String(input.text ?? '').trim()
   if (!text) throw new LackeyError('Write a message.', 'bad_request')
   if (text.length > st.limits.messageChars) throw new LackeyError(`Keep a message under ${st.limits.messageChars} characters.`, 'bad_request')
+  // A thread's bot is fixed when it is made: history is replayed to the model,
+  // so a bot joining later would read results its own standing would refuse.
+  let found: (DevThread & { title: string; botId?: string | null }) | null = null
+  let botId = input.botId == null || input.botId === '' ? null : String(input.botId)
+  refuseBotCaller(user)
+  if (input.threadId !== undefined && input.threadId !== null) {
+    // asSystem() reads every person's rows, so ownership is checked here.
+    found = await db.lackeyThread.findFirst({ where: { id: Number(input.threadId), userId } })
+    if (!found) throw new LackeyError('That conversation was not found.', 'bad_request')
+    if (botId !== null && botId !== (found.botId ?? null)) throw new LackeyError('This conversation is held with somebody else. Start a new one to ask that bot.', 'bad_request')
+    botId = found.botId ?? null
+  }
+  const who     = await answererFor(app, st, user, botId)
   const stream  = await streamFor(app)
   // Production, or no `@frontierjs/claude`: the same sentence a missing key always gave.
   const claude  = stream ? null : await devDoor()
-  if (!stream && !claude) throw notConfigured(st.agent.name)
-  const context = sanitizeContext(input.context)
+  if (!stream && !claude) throw notConfigured(who.agent.name)
+  const sent    = sanitizeContext(input.context)
+  const context = who.bot ? placeOnly(sent) : sent
 
-  const release = takeSlot(st, userId)
+  const release = takeSlot(st, userId, who.agent.name)
   const abort   = new AbortController()
   let thread!: { id: number; title: string; claudeSessionId?: string | null }
   let c: LoopCtx
   let msg: { id: number }
   try {
-    if (input.threadId !== undefined && input.threadId !== null) {
-      // asSystem() reads every person's rows, so ownership is checked here.
-      const found = await db.lackeyThread.findFirst({ where: { id: Number(input.threadId), userId } })
-      if (!found) throw new LackeyError('That conversation was not found.', 'bad_request')
+    if (found) {
       await devRefusal(st, found, !!claude)
       thread = found
     } else {
-      thread = await db.lackeyThread.create({ data: { userId, title: clean(text, 80) } })
+      thread = await db.lackeyThread.create({ data: { userId, title: clean(text, 80), ...(botId === null ? {} : { botId }) } })
     }
-    if (st.turns.has(thread.id)) throw new LackeyError(`${st.agent.name} is still working in this conversation. Stop it or wait for it to finish.`, 'busy')
+    if (st.turns.has(thread.id)) throw new LackeyError(`${who.agent.name} is still working in this conversation. Stop it or wait for it to finish.`, 'busy')
 
     st.turns.set(thread.id, abort)
-    c = { app, st, stream, user, userId, threadId: thread.id, signal: abort.signal }
+    c = { app, st, stream, ...who, userId, threadId: thread.id, signal: abort.signal }
     // Before the user row: a placeholder left standing would reach the model as the call's answer.
     await recoverInterrupted(st, thread.id, abort)
     await expireForNewMessage(st, thread.id)

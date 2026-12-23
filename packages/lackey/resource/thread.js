@@ -55,6 +55,22 @@ export function pageContext() {
 /** `find`'s answer, the list envelope or the bare array. */
 export const threadsOf = (answer) => Array.isArray(answer) ? answer : Array.isArray(answer?.data) ? answer.data : []
 
+/**
+ * Who a message opening with `@name` is for, and the rest of it; null where it
+ * names none of `bots`. The longest name wins, so "@Penny Lane" is not Penny.
+ */
+export function addressed(text, bots) {
+  const typed = String(text ?? '').trimStart()
+  if (!typed.startsWith('@')) return null
+  const said = typed.slice(1)
+  const bot = [...(bots ?? [])].sort((a, b) => b.name.length - a.name.length).find(b =>
+    said.slice(0, b.name.length).toLowerCase() === b.name.toLowerCase() && !/^[\p{L}\p{N}_-]/u.test(said.slice(b.name.length)))
+  return bot ? { bot, text: said.slice(bot.name.length).replace(/^[\s,:]+/, '') } : null
+}
+
+/** The bot a conversation is held with, or null for the app's own assistant. One this person may no longer ask keeps its tag. */
+export const botOf = (thread) => thread?.bot ? { ...thread.bot, name: thread.bot.name ?? 'Unavailable' } : null
+
 export const dropThread = (threads, id) => threads.filter(t => t.id !== id)
 
 /** A turn's end or error is when the rows changed under the panel; `get` is read again then. */

@@ -151,10 +151,14 @@ export function orion(options: OrionOptions = {}): Plugin {
       const names  = schema.models.map(m => m.name)
 
       const actorOf  = (actor: unknown) => actor as JunctionActor
+      // A run is its owner's, whoever's write started it, so every principal here
+      // states `delegate: null` rather than inherit a bot in scope (`FJS-D2589`).
+      // A bot may not start or activate a flow itself: services.ts refuses.
+      //
       // Inside a run, as its owner in its tenant, so a service, an adapter or a
       // job reached from a node is graded as the flow's owner too.
       const asOwner  = <T>(actor: unknown, fn: () => T | Promise<T>) =>
-        app.runAs(actorOf(actor).userId, { tenant: actorOf(actor).tenant }, fn)
+        app.runAs(actorOf(actor).userId, { tenant: actorOf(actor).tenant, delegate: null }, fn)
       const systemOf = (actor: unknown) => (actorOf(actor).db as { asSystem(): any }).asSystem()
 
       // A flow calling flows.pause ends the run making the call, so orion's own
@@ -182,7 +186,7 @@ export function orion(options: OrionOptions = {}): Plugin {
       // the owner and the tenant are stated rather than read from the scope.
       const jobs: IJobDispatcher = {
         dispatch: (actor, job, data, { id }) =>
-          app.jobs.dispatch(job, data, { id, actor: actorOf(actor).userId, tenant: actorOf(actor).tenant }),
+          app.jobs.dispatch(job, data, { id, actor: actorOf(actor).userId, delegate: null, tenant: actorOf(actor).tenant }),
       }
 
       const notifier: INotifier = {
@@ -238,7 +242,7 @@ export function orion(options: OrionOptions = {}): Plugin {
         // call of theirs would get — the tenant's database, the resolver's claims.
         withActor: (actorId, tenant, fn) => {
           if (actorId === null) return Promise.reject(new Error("the run records no owner"))
-          return app.runAs(actorId, { tenant }, (session) => {
+          return app.runAs(actorId, { tenant, delegate: null }, (session) => {
             if (!session) throw new Error(`no user "${actorId}"`)
             return app.withDb((client, user) => fn({ db: client, userId: String(actorId), tenant, user: user ?? session } satisfies JunctionActor))
           })

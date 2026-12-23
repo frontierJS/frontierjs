@@ -27,7 +27,12 @@
   // launcher opens this panel, or something else, binds `open` and sets it.
   //
   //   <LackeyPanel lackey={...} launcher={false} bind:open={assistantOpen} />
+  //
+  // Where the app offers bots (`lackey({ bots })`), a new conversation picks who
+  // it is held with, `@name` at the start of a message starts one with that bot,
+  // and a bot's answers carry its name and a "bot" tag.
 
+  import Badge      from '@frontierjs/ui/components/display/Badge.mesa'
   import Button     from '@frontierjs/ui/components/forms/Button.mesa'
   import Callout    from '@frontierjs/ui/components/display/Callout.mesa'
   import Composer   from '@frontierjs/ui/components/display/Composer.mesa'
@@ -39,7 +44,7 @@
   import ApprovalCard from './ApprovalCard.mesa'
   import ThreadList   from './ThreadList.mesa'
   import {
-    afterSend, assertLackey, dropThread, empty, fold, fromGet, isConflict, isThinking, latest,
+    addressed, afterSend, assertLackey, botOf, dropThread, empty, fold, fromGet, isConflict, isThinking, latest,
     onReconnect, owesRead, pageContext, subscribe, threadsOf, viewRows,
   } from './thread.js'
 
@@ -58,6 +63,8 @@
 
   let state    = empty()
   let threads  = []
+  let bots     = []
+  let picked   = null    // the bot a new conversation will be held with
   let showList = false
   let sending  = false
   let deciding = null
@@ -65,6 +72,7 @@
   let log
 
   $: rows = viewRows(state)
+  $: bot = state.thread ? botOf(state.thread) : picked
   $: thinking = isThinking(state, rows)
 
   async function reread() {
@@ -81,6 +89,12 @@
     catch (e) { failure = e }
   }
 
+  async function readBots() {
+    // Without the list the panel still holds the app's own assistant.
+    try { bots = threadsOf(await lackey.invoke('bots', null, {})) }
+    catch { bots = [] }
+  }
+
   function heard(e) {
     if (e.type === 'thread.removed') threads = dropThread(threads, e.threadId)
     const next = fold(state, e)
@@ -90,10 +104,20 @@
   }
 
   async function send(text) {
+    const named = addressed(text, bots)
+    if (named && !named.text) {
+      newThread()
+      picked = named.bot
+      return true
+    }
+    const threadId = named ? null : state.thread?.id ?? null
+    const asked = named ? named.bot : threadId === null ? picked : null
     sending = true
     failure = null
     try {
-      const answer = await lackey.invoke('send', null, { threadId: state.thread?.id ?? null, text, context: context?.() ?? null })
+      const answer = await lackey.invoke('send', null, {
+        threadId, text: named ? named.text : text, context: context?.() ?? null, ...(asked ? { botId: asked.id } : {}),
+      })
       state = afterSend(state, answer)
       log?.scrollToEnd()
       reread()
@@ -130,6 +154,7 @@
   function toggleList() {
     showList = !showList
     if (showList) list()
+    readBots()
   }
 
   function openThread(t) {
@@ -142,10 +167,12 @@
   function newThread() {
     showList = false
     failure = null
+    picked = null
     state = empty()
   }
 
   $.onMount(() => {
+    readBots()
     offs = [
       subscribe(lackey, heard),
       onReconnect(lackey, () => { reread(); if (showList) list() }),
@@ -172,6 +199,7 @@
               <Message side="mine">{row.text}</Message>
             {:else if row.role === 'assistant'}
               <Message>
+                {#if bot}<p class="cluster text-sm lackey-who"><strong>{bot.name}</strong> <Badge>bot</Badge></p>{/if}
                 {#if row.calls.length}<ToolCalls calls={row.calls} />{/if}
                 {#if row.text}<Markdown text={row.text} breaks headingBase={4} {onnavigate} />{/if}
               </Message>
@@ -188,6 +216,15 @@
           {/if}
         </Transcript>
       </div>
+      {#if !state.thread && bots.length}
+        <div class="cluster lackey-bots" role="group" aria-label="Who to ask">
+          <Button size="xs" treatment={picked ? 'ghost' : 'outlined'} aria-pressed={picked ? 'false' : 'true'} onclick={() => { picked = null }}>{title}</Button>
+          {#each bots as b (b.id)}
+            <Button size="xs" treatment={picked?.id === b.id ? 'outlined' : 'ghost'} aria-pressed={picked?.id === b.id ? 'true' : 'false'}
+                    title={b.about ?? undefined} data-bot={b.id} onclick={() => { picked = b }}>{b.name} <Badge size="xs">bot</Badge></Button>
+          {/each}
+        </div>
+      {/if}
       {#if failure}
         <Callout tone="danger">{failure.message}</Callout>
       {:else if state.error}
@@ -210,6 +247,7 @@
     flex:       1;
     min-height: 0;
   }
+  .lackey-who { margin: 0 0 var(--space-sm); }
   .lackey-note { text-align: center; }
   .lackey-thinking {
     display:     flex;

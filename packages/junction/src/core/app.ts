@@ -3,6 +3,8 @@
 // Lifecycle: configure → start → ready → (running) → shutdown
 // Plugin system: Option C hybrid — simple fn or full lifecycle object.
 
+import { delegated } from '@frontierjs/toolbelt/gate'
+import { delegateOf, isDelegated } from '../auth/delegation.ts'
 import { HttpTransport }            from '../transport/http.ts'
 import type { WsRouteOptions, HttpTransportOptions } from '../transport/http.ts'
 import { resolveTrustProxy }        from '../transport/forwarded.ts'
@@ -25,7 +27,7 @@ import { resolveAppRoot, configDirOf, resolveServicesDir, resolveRoutesDir, desc
 import { checkAttachments, formatAttachmentRefusal, formatAttachmentSkips } from './attachments.ts'
 import { resolveBuildId } from './build-id.ts'
 import { mergeHookMaps, type HookMap } from './hooks.ts'
-import { NotFound, toFrameworkError, type ErrorMapper } from './errors.ts'
+import { Forbidden, NotFound, toFrameworkError, type ErrorMapper } from './errors.ts'
 import { helmet, cors, csrf, bodyLimit, correlationId, requestLogger, rateLimit, originListed, schemeEntry } from '../transport/middleware.ts'
 import type { HelmetOptions } from '../transport/middleware.ts'
 import { defaultConfig, deepMerge, loadConfig, publicUrlMisfit, shutdownBudgets, unknownKeys, unknownSections } from '../config/index.ts'
@@ -299,6 +301,15 @@ export interface RunAsOptions {
    * person is the actor, and an attester already names who stood behind them.
    */
   operator?: RequestMeta['operator']
+
+  /**
+   * A bot acting for this person (`FJS-D2589`): the work goes through only where
+   * both may do it. Resolved now, as the person is, by `withDelegate`. Absent
+   * inherits the bot in scope where it is acting for this same person; `null`
+   * runs the work as the person alone, and a stated `undefined` throws. Needs a userId, and is held apart from
+   * `attestedBy` and `operator`, which name another actor.
+   */
+  delegate?: string | null
 }
 
 /**
@@ -537,6 +548,20 @@ export interface App {
     optsOrFn: RunAsOptions | ((user: import('../auth/types.ts').SessionContext | null) => T | Promise<T>),
     fn?: (user: import('../auth/types.ts').SessionContext | null) => T | Promise<T>,
   ) => Promise<T>
+
+  /**
+   * `session` with a bot acting for it: a new principal that every gate, policy
+   * and `claims:` asks twice, once as the person and once as the bot under the
+   * person's id, and refuses unless both pass (`FJS-D2589`). Pass it as a call's
+   * `user`, or use `runAs(personId, { delegate }, fn)`.
+   *
+   * The bot is read afresh through `auth.sessionFor`. Throws `PRINCIPAL_MISSING`
+   * where it does not resolve, and 403 where it is not a `bot`, where the session
+   * already has one, or inside a support episode. Whether this person may ask
+   * this bot is the caller's to decide.
+   */
+  withDelegate: (session: import('../auth/types.ts').SessionContext, botId: string) =>
+    Promise<import('../auth/types.ts').SessionContext>
 
   /**
    * Run `fn` with the client a service call made right now would read and
@@ -1581,6 +1606,25 @@ export function createApp(opts: AppOptions = {}): App {
       return configFor(app, tenantId === undefined ? app.tenant() : tenantId)
     },
 
+    async withDelegate(session, botId) {
+      if (session?.id == null) throw new Error(
+        '[Junction] app.withDelegate — a bot acts for a person, and this session names nobody.')
+      if (isDelegated(session)) throw new Forbidden(
+        'A bot is already acting for this person, and one bot cannot call another.')
+      if (session.support) throw new Forbidden(
+        'A bot cannot act inside a support session — the trail has room for one actor. End the episode first.')
+      const resolve = 'auth' in app ? app.auth.sessionFor : undefined
+      if (!resolve) throw new Error(
+        `[Junction] app.withDelegate('${botId}') — the auth provider has no sessionFor(), ` +
+        `so a bot's standing cannot be read. Implement IAuth.sessionFor.`)
+      const bot = botId == null || botId === '' ? null : await resolve.call(app.auth, String(botId))
+      if (!bot) throw Object.assign(new Error(
+        `[Junction] app.withDelegate('${botId}') — no such principal, so nothing can act through it.`
+      ), { code: 'PRINCIPAL_MISSING', userId: String(botId) })
+      if (bot.userType !== 'bot') throw new Forbidden('Only a bot can act for somebody, and that account is not one.')
+      return freezeUser(delegated(session, bot))
+    },
+
     async runAs<T>(
       userId: string | null,
       optsOrFn: RunAsOptions | ((user: import('../auth/types.ts').SessionContext | null) => T | Promise<T>),
@@ -1616,6 +1660,17 @@ export function createApp(opts: AppOptions = {}): App {
           'and the type as its kind, and a blank of either is a row nobody can read.'
         )
       }
+
+      if (runOpts.delegate != null && (userId === null || attester || operator)) throw new Error(
+        `[Junction] app.runAs — delegate '${runOpts.delegate}' acts for a person, so it needs a userId and ` +
+        'neither attestedBy nor operator, which name another actor.')
+      // An id the app looked up and did not find, which read as `null` would run as the person alone.
+      if ('delegate' in runOpts && runOpts.delegate === undefined) throw new Error(
+        `[Junction] app.runAs('${userId}', { delegate: undefined }) — name the bot, or say \`null\` for the person alone.`)
+      const inScope = requestMeta()?.user
+      const delegate = 'delegate' in runOpts ? runOpts.delegate
+        : userId !== null && !attester && String(inScope?.id) === String(userId) ? delegateOf(inScope)?.id as string | undefined
+        : null
 
       let user: import('../auth/types.ts').SessionContext | null = null
 
@@ -1667,6 +1722,8 @@ export function createApp(opts: AppOptions = {}): App {
       // A copy: `sessionFor` may hand back a shared object, and how THIS call
       // proved the person is not a fact about the person.
       if (attester?.method && user) user = { ...user, authMethod: attester.method }
+
+      if (user && delegate != null) user = await app.withDelegate(user, delegate)
 
       const frozen = user ? freezeUser(user) : null
       const tenant = 'tenant' in runOpts ? runOpts.tenant : requestMeta()?.tenant

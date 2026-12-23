@@ -8,6 +8,7 @@
 // The one remaining upward reference is `raw`'s TransportContext type — a
 // type-only escape hatch (erased at compile time, no runtime coupling).
 
+import { delegateOf, isDelegated } from '../auth/delegation.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { parseTraceparent } from '@frontierjs/toolbelt/trace'
 import type { FrameworkError } from './errors.ts'
@@ -28,6 +29,9 @@ export interface EnqueueOptions {
    * State `null` for work that is the app's own.
    */
   actor?: string | null
+
+  /** The bot acting for that actor. Default: the one on the call, where the actor is the caller. `null` runs it as the person alone. */
+  delegate?: string | null
 }
 
 /** A definition carries its own name; a string is the caller restating it. */
@@ -1027,6 +1031,7 @@ function callLogger(ctx: ServiceContext): import('./logger.ts').ILogger {
   const bound: Record<string, unknown> = {}
   if (meta?.correlationId)        bound.correlationId = meta.correlationId
   if (ctx.user?.id)         bound.userId        = ctx.user.id
+  if (isDelegated(ctx.user)) bound.delegateId   = delegateOf(ctx.user)!.id
   if (ctx.locals?.tenantId)       bound.tenantId      = ctx.locals.tenantId
 
   const ns  = ctx.service ? `${ctx.service}.${ctx.method ?? '?'}` : 'call'

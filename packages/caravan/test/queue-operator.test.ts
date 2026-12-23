@@ -140,7 +140,7 @@ describe('a paused queue', () => {
       st.insert.run({
         id: `j-${queue}`, queue, name: 'x', data: '{}', status: 'pending', priority: 0,
         max_attempts: 3, retry_delay: null, unique_key: null, run_at: now - 1, created_at: now,
-        actor_id: null, tenant_id: null, correlation_id: null,
+        actor_id: null, delegate_id: null, tenant_id: null, correlation_id: null,
       })
     st.pauseQueue.run({ queue: 'mail', at: now, actor: null, reason: null, holder: null })
 
@@ -248,7 +248,7 @@ describe('a pause over every queue', () => {
     st.insert.run({
       id: 'j-late', queue: 'late', name: 'x', data: '{}', status: 'pending', priority: 0,
       max_attempts: 3, retry_delay: null, unique_key: null, run_at: now - 1, created_at: now,
-      actor_id: null, tenant_id: null, correlation_id: null,
+      actor_id: null, delegate_id: null, tenant_id: null, correlation_id: null,
     })
     const claim = () => st.claimNextNamed(1).get({ queue: 'late', now, owner: 'o', n0: 'x' })
     expect(st.anyPending.get({ queue: 'late', now })).toBeNull()

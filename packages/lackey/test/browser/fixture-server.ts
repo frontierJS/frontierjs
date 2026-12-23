@@ -119,11 +119,15 @@ const db: any = await createClient({ schema: `database main { path "${join(work,
 const conduit: any = createConduit({ credentials: createStaticResolver({ ANTHROPIC_API_KEY: sink.key }), timeout_ms: 30_000, retry_limit: 0, deadline_ms: 60_000 })
 await conduit.register({ ...anthropicTarget({ address: sink.url }), resilience: { timeout_ms: 30_000 } })
 
-const app: any = createApp({ db, auth: createStubAuth({ users: [{ id: 'alice', role: 'member' }] }), config: { port: 0 }, logLevel: 'silent' })
+const app: any = createApp({ db, auth: createStubAuth({ users: [{ id: 'alice', role: 'member' }, { id: 'bot-penny', kind: 'bot', role: 'member' }, { id: 'bot-rook', kind: 'bot', verifiedAt: null as never }] }), config: { port: 0 }, logLevel: 'silent' })
 app.services.register(createService({ name: 'notes', model: 'Note', methods: ['find', 'get', 'create'] }))
 app.configure(channels())
 app.configure(mcp({ name: 'notes' }))
-app.configure(lackey({ db, name: 'Scout' }))
+// Penny stands where alice does; Rook is unverified, so Note's gate of 4 refuses it.
+app.configure(lackey({ db, name: 'Scout', bots: () => [
+  { id: 'bot-penny', name: 'Penny', about: 'You keep the notes.' },
+  { id: 'bot-rook',  name: 'Rook',  about: 'You answer the door.' },
+] }))
 app.own('conduit', conduit)
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })

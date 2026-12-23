@@ -718,6 +718,7 @@ table `outbox_message` · db `main` · gate `8`
 | `attempts` | `Int` | no | `0` | — |
 | `claimedAt` | `DateTime` | yes | — | — |
 | `createdAt` | `DateTime` | no | `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | — |
+| `delegateId` | `String` | yes | — | — |
 | `deliveredAt` | `DateTime` | yes | — | — |
 | `id` | `String` | no | `(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))))` | id |
 | `job` | `String` | no | — | **required on write** |

@@ -459,6 +459,16 @@ Pinned by `test/principal-claims.test.ts`, `test/principal-list.test.ts` and `te
 
 ---
 
+### A bot acting for a person
+
+`await app.withDelegate(session, botId)` answers a principal both must pass
+(`FJS-D2589`); `app.runAs(personId, { delegate: botId }, fn)` opens a scope for
+one. Gates, policies, `gate:` and `claims:` ask each. `ctx.user` reads as the
+person, so a check on `ctx.user.role` in a service misses the bot: declare it, or
+read `delegateOf(ctx.user)`. Hand the principal on whole or as `{ ...user, x }`;
+one rebuilt field by field is the person alone. Work kept past the call that
+stores only a user id takes `refusePair(ctx.user, 'do that')`.
+
 ## Effects that must happen once — idempotency and the outbox
 
 **A mutating call carrying an `Idempotency-Key` runs once.** A repeat under the

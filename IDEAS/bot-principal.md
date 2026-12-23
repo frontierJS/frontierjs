@@ -6,8 +6,10 @@ dated: 2026-12-22
 
 # A bot acts for a person — a call goes through only when both may make it
 
-**Status: PROPOSED.** Dated 2026-12-22. Nothing here is built. Do not cite this
-file as describing behavior — see `VERIFYING.md`.
+**Status: phases 1 and 2 are built, unreleased (2026-12-22).** What holds is in
+`packages/litestone/docs/access-control.md`, junction's README and lackey's README.
+A Lackey thread is held with one bot for good: history is replayed to the model,
+so a bot joining later would read what the assistant was answered.
 
 ELA wants a team of bots: each a `User` of `kind: bot` (`FJS-D1198`) with its
 own job, voice and standing, talked to in the app's chat. The person asking and
@@ -125,14 +127,14 @@ Done when: the property test in 1.4 passes, and an access test on `example/`
 shows a person reading a row their bot is refused, and a bot refused a row its
 person is refused.
 
-- [ ] 1.1 The session names the bot beside `support`, set only in process.
-- [ ] 1.2 The gate takes the lower level, and a policy passes both, reads and
+- [x] 1.1 The session names the bot beside `support`, set only in process.
+- [x] 1.2 The gate takes the lower level, and a policy passes both, reads and
   writes, fields, `@@transitions` and nested includes.
-- [ ] 1.3 The trail files the bot as actor and the person as subject, and
+- [x] 1.3 The trail files the bot as actor and the person as subject, and
   `refuseDelegated` refuses it.
-- [ ] 1.4 The property test: over generated principals and every model of
+- [x] 1.4 The property test: over generated principals and every model of
   `example/`, what the pair may do is a subset of what each may.
-- [ ] 1.5 Frames and channels: a live update to a bot's turn is graded the same.
+- [x] 1.5 Frames and channels: a live update to a bot's turn is graded the same.
 
 ## Phase 2 — Lackey answers as more than one agent
 
@@ -140,13 +142,13 @@ Goal: a thread is held with a bot, and its tools, words and limits are that bot'
 Done when: two bots in the browser drive answer in one app, and one refuses a
 call the other runs.
 
-- [ ] 2.1 The agent is resolved per message rather than fixed at boot: name,
+- [x] 2.1 The agent is resolved per message rather than fixed at boot: name,
   `about`, `narrow`, and the bot's principal.
-- [ ] 2.2 Both doors, the API key's and the local `claude`'s, run the pair.
-- [ ] 2.3 The refusal says which side refused (Q3), and an answer over hidden rows
+- [x] 2.2 Both doors, the API key's and the local `claude`'s, run the pair.
+- [x] 2.3 The refusal says which side refused (Q3), and an answer over hidden rows
   is marked (Q4).
-- [ ] 2.4 The panel shows who answered, marked as a bot, and takes an `@name`.
-- [ ] 2.5 A card's Approve runs as both (Q5).
+- [x] 2.4 The panel shows who answered, marked as a bot, and takes an `@name`.
+- [x] 2.5 A card's Approve runs as both (Q5).
 
 ## Phase 3 — ELA is the first caller
 

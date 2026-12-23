@@ -37,19 +37,9 @@ export function makeIntrospection(ctx?: any, { schemaFilePath, asSystem, readFor
     $levelOfAs: (ownCtx: any) => (/** @type {any} */ accessor: any, ...principal: any[]) => any;
     $checkWriteAs: (ownCtx: any) => (/** @type {any} */ accessor: any, /** @type {any} */ op: any, /** @type {any} */ row: any, changes?: any) => Promise<{
         ok: boolean;
-        message?: undefined;
-        rule?: undefined;
-        parent?: undefined;
-    } | {
-        ok: boolean;
-        message: any;
-        rule: string;
-        parent?: undefined;
-    } | {
-        ok: boolean;
-        message: any;
-        rule: string;
-        parent: any;
+        message?: any;
+        rule?: string;
+        parent?: any;
     }>;
     $capabilitiesFor: (principal: any) => {
         held: string[];

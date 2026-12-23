@@ -125,7 +125,10 @@ export interface QueryEvent {
   /** The call's own arguments. Absent on `include`/`include:count`, which have
    *  no caller arguments of their own — the arguments are the parent read's. */
   args?:     Record<string, unknown>
+  /** The caller, or the delegate acting for them. */
   actorId:   number | string | null
+  /** The person a delegate is acting for; absent where nobody is. */
+  subjectId?: number | string
   /** The read ran as `asSystem()`, so a `@guarded` or `@encrypted` column it
    *  selected came back as its value rather than stripped. */
   system:    boolean
@@ -846,6 +849,8 @@ export interface LitestoneClient {
     after?: unknown
     actorId?: unknown
     actorType?: string
+    /** Who it was done for, where the actor is somebody acting for them. */
+    subjectId?: unknown
     meta?: Record<string, unknown>
   }, opts?: { database?: string }): Promise<Record<string, unknown>>
   /**

@@ -27,6 +27,7 @@ plugin joins each signed-in connection to. Tool classes (2.1) are mcp's: Lackey 
 | `src/plugin.ts` | `lackey()` and `MODELS`, the list the boot check and the install command both name |
 | `src/state.ts` | the plugin's state, `LIMITS`, `Principal`, and `LackeyTools`, the tools seam |
 | `src/tools.ts` | `mcpTools`, `LACKEY_ACCEPT`, `LACKEY_OFFER`: the person's offered tools and a call as them, through `app.mcp.answer` with `via: 'lackey'` and the app's `narrow` |
+| `src/bots.ts` | `answererFor` (the pair, the prompt's agent and the bot, for one turn or decision), `botsFor`, `narrowOf`, `hidesRecords`, and the sentences a bot is told |
 | `src/approvals.ts` | `decide`, `PENDING_RESULT`, `approvalView`, the expiries: a parked call waiting for the person |
 | `src/loop.ts` | the turn: request, store, run tools, repeat; the events; which door a turn takes |
 | `src/dev.ts` | the dev door: `devDoor`, `devLoop` (a `Session` per turn, rows from `onMessage`), `mountDevRoute` (`DEV_PATH`), `devRefusal`, `isProduction` |
@@ -40,6 +41,28 @@ plugin joins each signed-in connection to. Tool classes (2.1) are mcp's: Lackey 
 | `docs/` | `kos-split.md` (what the loop ports from kos), `rig-shape.md` (the build list), `dev-door.md` (step 1.7) |
 
 ## What bites here
+
+- **A bot's turn runs as `c.user`, which is the pair, and every failure to build
+  it refuses** (`FJS-D2589`). `answererFor` is its only builder, called by
+  `startTurn` and `decide`; nothing stores the pair, and JSON, a clone or a copy
+  field by field leaves the person alone. `c.agent` is who answers; `st.agent`
+  is the app's assistant alone, and no turn reads it. `test/bots.test.ts` records
+  every principal mcp is handed.
+- **The person alone is asked two things for a bot, both in `answerForBot`**
+  (`src/tools.ts`): their tool list, and a read again with mcp's `probe` and
+  `accept: ['read']`. Both, because an mcp without `probe` ignores it, and
+  `accept` alone is what stops a write running twice. Nothing of that answer
+  leaves the function, and a failure there is not logged.
+- **Both doors pass a bot's `tools/call` through `answerForBot`**, so a mark or a
+  refusal's wording cannot differ. The dev route takes off the request's
+  `_meta` and refuses a batch for a bot: either would answer past the marks.
+- **A pair's tool list is never cached.** `cacheKey` is JSON and the bot is under
+  a symbol, so the pair would be served its person's list.
+- **A thread's bot is set at `create` and never written again**: the history is
+  replayed to the model, so a bot joining the assistant's thread would read
+  results its own standing refuses.
+- **A bot's page context is `placeOnly`, applied before the row is written**, so
+  the row, `lastContext`, the replay and the dev door all hold the short form.
 
 - **A column renamed in `db/lackey.lite` is a schema change in every app that
   installed it**, and the loop rebuilds requests from those columns by name.

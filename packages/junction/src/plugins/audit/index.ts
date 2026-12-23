@@ -24,6 +24,7 @@
 // never break the request, and a required column the app forgot would
 // otherwise fail every row in silence.
 
+import { delegateOf } from '../../auth/delegation.ts'
 import { isReadMethod, serviceAccessor } from '../../core/service.ts'
 import { accessorCandidates }  from '../../core/litestone.ts'
 import { resultData }          from '../../core/envelope.ts'
@@ -45,7 +46,12 @@ export interface AuditPluginOptions {
   columns?: Record<string, AuditColumn>
 }
 
-/** What `actorType` holds. A string column takes any; an enum must declare all four. */
+/**
+ * What `actorType` holds. A string column takes any; an enum must declare all
+ * four. A bot acting for somebody is filed under its own type (`bot`), or as
+ * `support` by an enum that has no such value, since a row the column refuses
+ * is no row at all.
+ */
 export const AUDIT_ACTOR_KINDS = ['user', 'apiKey', 'support', 'system'] as const
 
 /** The columns this plugin writes. `optional` ones are null for a system actor or a create with no diff. */
@@ -134,6 +140,15 @@ export function assertAuditModel(db: unknown, model: string, columns: readonly s
     if (f.attributes?.some(a => a.kind === 'default' || a.kind === 'id' || a.kind === 'updatedAt')) continue
     throw new Error(`${where}: '${f.name}' is required and nothing writes it. Name it in columns, give it a default, or make it optional.`)
   }
+}
+
+/** `type` where the trail's `actorType` can hold it, else `support`. */
+function actorKind(db: unknown, model: string, type: string): string {
+  const schema = (db as AuditClient | undefined)?.$schema
+  const f      = schema?.models?.find(m => m.name === model)?.fields?.find(f => f.name === 'actorType')
+  if (f?.type?.kind !== 'enum') return type
+  const values = schema?.enums?.find(e => e.name === f.type?.name)?.values ?? []
+  return values.some(v => v.name === type) ? type : 'support'
 }
 
 // ─── What changed ────────────────────────────────────────────────────────────
@@ -241,16 +256,18 @@ export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOpt
       // Inside a support episode the principal is the SUBJECT, so `user.id`
       // is who the write was made AS; the operator is the one who made it.
       const support = user?.support ?? null
+      // A bot acting for the principal made the write, and it was made for them.
+      const acting  = delegateOf(user)
       const extra: Row = {}
       for (const [name, fn] of Object.entries(columns)) extra[name] = fn(ctx, subject) ?? null
 
       await (tableOf(sys, model) as Table).create({
         data: {
           ...extra,
-          actorId:      support?.operatorId ?? user?.id ?? null,
-          onBehalfOfId: support ? user?.id ?? null : null,
+          actorId:      acting ? String(acting.id) : support?.operatorId ?? user?.id ?? null,
+          onBehalfOfId: acting || support ? user?.id ?? null : null,
           // No principal is a job or a machine acting for itself, not an anonymous person.
-          actorType:    user ? (support ? 'support' : user.authMethod === 'apiKey' ? 'apiKey' : 'user') : 'system',
+          actorType:    acting ? actorKind(app.db, model, acting.type) : user ? (support ? 'support' : user.authMethod === 'apiKey' ? 'apiKey' : 'user') : 'system',
           action:       `${ctx.service}.${ctx.method}`,
           subjectType:  ctx.service,
           subjectId:    String(result?.id ?? before?.id ?? ctx.id ?? 'unknown'),

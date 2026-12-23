@@ -53,7 +53,7 @@ export interface OrionJob<T> {
 
 export interface OrionJobs {
   handle<T>(name: string, handler: (job: OrionJob<T>) => Promise<void>, opts?: { queue?: string; maxAttempts?: number; cron?: string }): void
-  dispatch<T>(name: string, data: T, opts?: { id?: string; actor?: string | null; tenant?: string | null; queue?: string }): Promise<string>
+  dispatch<T>(name: string, data: T, opts?: { id?: string; actor?: string | null; delegate?: null; tenant?: string | null; queue?: string }): Promise<string>
   schedule(name: string, cron: string, handler: (job: OrionJob<unknown>) => Promise<void>, opts?: { queue?: string; timeZone?: string }): void
   unschedule(name: string): boolean
 }
@@ -249,7 +249,7 @@ export function createRunner(opts: RunnerOptions) {
   }
 
   function dispatchRun(runId: string, ownerId: string, tenant: string | null) {
-    return jobs.dispatch<RunJobData>(RUN_JOB, { runId }, { id: `run:${runId}`, actor: ownerId, tenant, queue })
+    return jobs.dispatch<RunJobData>(RUN_JOB, { runId }, { id: `run:${runId}`, actor: ownerId, delegate: null, tenant, queue })
   }
 
   // ─── the run job ───────────────────────────────────────────────────────────
@@ -354,6 +354,7 @@ export function createRunner(opts: RunnerOptions) {
     await jobs.dispatch(RUN_JOB, { runId: wait.runId, resumeKey, payload }, {
       id:    `resume:${resumeKey}`,
       actor: wait.run.actorId,
+      delegate: null,
       tenant,
       queue,
     })
@@ -787,7 +788,7 @@ export function createRunner(opts: RunnerOptions) {
         // when the flow is.
         if (wait.run.flowVersion.flow.status !== "active") continue
         await jobs.dispatch(RUN_JOB, { runId: wait.runId, resumeKey: wait.resumeKey, payload: { timedOut: true } }, {
-          id: `resume:${wait.resumeKey}`, actor: wait.run.actorId, tenant, queue,
+          id: `resume:${wait.resumeKey}`, actor: wait.run.actorId, delegate: null, tenant, queue,
         })
       }
       expired++

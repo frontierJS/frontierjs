@@ -12,17 +12,18 @@ import { join } from 'node:path'
 import type { App, ToolClass } from '@frontierjs/junction'
 import { normalizePrefix } from '@frontierjs/junction'
 import { DECLINED_RESULT, approvalView, expireHeld, resolved, type ApprovalRow } from './approvals.ts'
+import { narrowOf } from './bots.ts'
 import { LackeyError, stopped } from './errors.ts'
 import { rowsOf, type Block } from './history.ts'
 import { addAnswer, addRow, emit, systemText, type LoopCtx, type LoopEnd } from './loop.ts'
 import { clean, dayIn, turnNote, type PageContext } from './prompt.ts'
-import { LACKEY_ACCEPT, LACKEY_OFFER, VIA, capResult, mcpOf } from './tools.ts'
-import { stateOf, type HeldCard, type LackeyState, type Principal } from './state.ts'
+import { LACKEY_ACCEPT, LACKEY_OFFER, VIA, answerForBot, capResult, mcpOf, type RpcAnswer } from './tools.ts'
+import { stateOf, type HeldCard, type LackeyBot, type LackeyState, type Principal } from './state.ts'
 import { cardSummary, contentText } from './render.ts'
 
 type ClaudeModule = typeof import('@frontierjs/claude')
 type Session      = InstanceType<ClaudeModule['Session']>
-type DevThread    = { id: number; claudeSessionId?: string | null }
+export type DevThread =  { id: number; claudeSessionId?: string | null }
 
 /**
  * Lackey's MCP route, under the app's API prefix. Hyphenated because a service
@@ -70,12 +71,12 @@ const digest = (token: string) => createHash('sha256').update(token).digest('hex
  * The live turn a bearer belongs to. A Map lookup on the token's hash, so no
  * string compare can leak how much of a guess was right.
  */
-function bearerOf(st: LackeyState, authorization: unknown): { key: string; user: Principal } | null {
+function bearerOf(st: LackeyState, authorization: unknown): { key: string; user: Principal; bot: LackeyBot | null } | null {
   const m = typeof authorization === 'string' ? /^Bearer\s+(\S+)$/i.exec(authorization) : null
   if (!m) return null
   const key  = digest(m[1])
-  const user = st.dev.tokens.get(key)
-  return user ? { key, user } : null
+  const who  = st.dev.tokens.get(key)
+  return who ? { key, ...who } : null
 }
 
 /** Key order is not meaning: the card's input and the call's arguments compare as values. */
@@ -107,6 +108,18 @@ function classesFor(st: LackeyState, key: string, body: string | undefined): rea
   return LACKEY_ACCEPT
 }
 
+/** A bot's `tools/call`, with the `_meta` that asks for a streamed answer taken off; null for any other request. */
+function calledIn(body: string | undefined): { name: string; args: Record<string, unknown>; body: string } | 'unreadable' | null {
+  if (!body) return null
+  try {
+    const rpc = JSON.parse(body)
+    if (!rpc || typeof rpc !== 'object' || Array.isArray(rpc)) return 'unreadable'
+    if (rpc.method !== 'tools/call') return null
+    const { name, arguments: args = {} } = rpc.params ?? {}
+    return { name: String(name), args, body: JSON.stringify({ ...rpc, params: { name, arguments: args } }) }
+  } catch { return 'unreadable' }
+}
+
 /**
  * The route `claude` calls the app's tools on. It answers only a live dev
  * turn's token, as that turn's whole principal, with the same `answer` call
@@ -123,8 +136,18 @@ export function mountDevRoute(app: App): void {
     // The token is this route's alone; nothing mcp records should hold it.
     headers.delete('authorization')
     headers.delete('cookie')
-    const body = req.method === 'POST' ? ctx.rawBody ?? '' : undefined
-    return mcpOf(app).answer(new Request(req.url, { method: req.method, headers, body }), bearer.user, { via: VIA, accept: classesFor(st, bearer.key, body), ...(st.narrow ? { narrow: st.narrow } : {}), ...(st.mask ? { mask: st.mask } : {}) })
+    let body = req.method === 'POST' ? ctx.rawBody ?? '' : undefined
+    const { user, bot } = bearer
+    const narrow  = narrowOf(st.narrow, bot)
+    const call    = bot ? calledIn(body) : null
+    // One call a request, answered whole: a batch or a streamed answer would carry a result past the marks below.
+    if (bot && call === 'unreadable') return new Response(null, { status: 400 })
+    if (call && call !== 'unreadable') body = call.body
+    const res = await mcpOf(app).answer(new Request(req.url, { method: req.method, headers, body }), user, { via: VIA, accept: classesFor(st, bearer.key, body), ...(narrow ? { narrow } : {}), ...(st.mask ? { mask: st.mask } : {}) })
+    if (!bot || !call || call === 'unreadable') return res
+    const answer = await res.json().catch(() => null) as RpcAnswer | null
+    if (!answer) return new Response(null, { status: 502 })
+    return Response.json(await answerForBot(app, { user, bot, narrow: st.narrow, mask: st.mask }, call, answer))
   }
   app.post(DEV_PATH, handler as never)
   app.get(DEV_PATH, handler as never)
@@ -151,7 +174,7 @@ async function noteFor(c: LoopCtx, context: PageContext | null): Promise<string>
   const rows  = await rowsOf(c.st.db, c.threadId)
   const notes: string[] = []
   for (let i = rows.length - 2; i >= 0 && rows[i].role === 'systemNote'; i--) notes.unshift(rows[i].content)
-  return turnNote(context, dayIn(c.st.agent.timeZone, new Date()), c.st.agent, notes)
+  return turnNote(context, dayIn(c.agent.timeZone, new Date()), c.agent, notes)
 }
 
 function failureOf(text: string | null, name: string): LackeyError {
@@ -169,12 +192,12 @@ export async function devLoop(c: LoopCtx, claude: ClaudeModule, thread: DevThrea
   const { st, app } = c
   // The list is the deployed offer. `claude` is allowed only what the route's
   // narrow accept runs; an approve-class call is asked for, and its card held.
-  const listed  = await st.tools.list(c.user)
+  const listed  = await st.tools.list(c.user, c.bot)
   const offered = listed.filter(t => t.class !== undefined && LACKEY_ACCEPT.includes(t.class))
   const asks    = new Set(listed.filter(t => t.class === 'approve').map(t => t.name))
   const token   = randomBytes(32).toString('base64url')
   const key     = digest(token)
-  st.dev.tokens.set(key, c.user)
+  st.dev.tokens.set(key, { user: c.user, bot: c.bot })
 
   let session: Session | null = null
   let sessionId = thread.claudeSessionId ?? null
@@ -208,7 +231,7 @@ export async function devLoop(c: LoopCtx, claude: ClaudeModule, thread: DevThrea
     const first = p.wrote === undefined
     p.wrote = blocks.length
     // The day row counted this answer when the row was made; a later frame of it changes only its blocks.
-    if (first) queue(async () => { p.rowId = (await addAnswer(c, { content: blocks as never, usage: p.usage as never }, p.model ?? st.agent.model, said, false)).id })
+    if (first) queue(async () => { p.rowId = (await addAnswer(c, { content: blocks as never, usage: p.usage as never }, p.model ?? c.agent.model, said, false)).id })
     else queue(() => sys(st).lackeyMessage.update({ where: { id: p.rowId }, data: { content: said, blocks } }))
   }
   const flushAnswer = () => {
@@ -333,14 +356,14 @@ export async function devLoop(c: LoopCtx, claude: ClaudeModule, thread: DevThrea
         cwd:     devCwd(st),
         command: st.dev.command,
         session: sessionId,
-        model:   st.agent.model,
-        host:    st.agent.name,
+        model:   c.agent.model,
+        host:    c.agent.name,
         agent:   {
           server:  SERVER,
           url:     `http://127.0.0.1:${app.http.port}${normalizePrefix(app.config.apiPrefix)}${DEV_PATH}`,
           headers: { authorization: `Bearer ${token}` },
           allow:   offered.map(t => t.name),
-          system:  systemText(st),
+          system:  systemText(c.agent),
         },
         // A decline reads to the model as the deployed door's decline does.
         deny:      DECLINED_RESULT,
@@ -351,7 +374,7 @@ export async function devLoop(c: LoopCtx, claude: ClaudeModule, thread: DevThrea
       })
     } catch (e) {
       console.error('[lackey] the dev door could not start claude', e)
-      throw failureOf(null, st.agent.name)
+      throw failureOf(null, c.agent.name)
     }
     c.signal.addEventListener('abort', abort, { once: true })
     if (c.signal.aborted) abort()
@@ -386,8 +409,8 @@ export async function devLoop(c: LoopCtx, claude: ClaudeModule, thread: DevThrea
 
   if (c.signal.aborted) throw stopped()
   const done = result as { ok: boolean; stop: string | null } | null
-  if (!done) throw failureOf(failure, st.agent.name)
+  if (!done) throw failureOf(failure, c.agent.name)
   if (done.stop === 'error_max_turns') return { status: 'max_steps', text: lastText }
-  if (!done.ok) throw failureOf(null, st.agent.name)
+  if (!done.ok) throw failureOf(null, c.agent.name)
   return { status: 'done', text: lastText }
 }

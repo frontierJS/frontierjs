@@ -19,6 +19,7 @@ import { AccessDeniedError } from './plugin.js'
 import { GATE_LIFT } from '../plugins/gate.js'
 import { requireCapability, requireGrantSubset } from '../plugins/capability.js'
 import { evalJs } from './policy.js'
+import { everyStanding } from './delegation.js'
 import { encryptField, encryptDeterministic, hashField, parseEnvelope, verifiesAs } from './encryption.js'
 import { isServerAssignedId, isServerFilled } from './ids.js'
 import { validate, applyTransforms, applyTypedDefaults, ValidationError } from './validate.js'
@@ -562,9 +563,9 @@ export function makeWriteData(shape, ctx, {
     for (const [fieldName, policy] of Object.entries(fieldPolicy)) {
       if (!policy.allow?.write?.length) continue
       if (!(fieldName in transformed)) continue
-      const permitted = policy.allow.write.some(expr =>
-        evalJs(expr, ctx, transformed, modelName, 'create')
-      )
+      const permitted = everyStanding(ctx, as => policy.allow.write.some(expr =>
+        evalJs(expr, as, transformed, modelName, 'create')
+      ))
       if (permitted) continue
       delete transformed[fieldName]
       // A dropped column nothing else fills leaves the INSERT without a value

@@ -22,6 +22,21 @@ export type LackeyMask = NonNullable<AnswerOptions['mask']>
  */
 export const STATE = Symbol.for('frontierjs.lackey.state')
 
+/** One of the app's bots, as `lackey({ bots })` answers it. */
+export interface LackeyBot {
+  /** The bot's `User` id: whose standing is graded beside the person's. */
+  id:      string
+  /** As the person sees it, and as they type it after `@`. */
+  name:    string
+  /** What it does, in one sentence the model reads first in place of the app's `about`. */
+  about?:  string
+  /** Which of its tools it is offered, after the app's own `narrow`. It only removes. */
+  narrow?: LackeyNarrow
+}
+
+/** `lackey({ bots })`: the bots this person may ask. Asked on every send and every decision. */
+export type LackeyBots = (person: Principal) => LackeyBot[] | Promise<LackeyBot[]>
+
 /** What the prompt and the request read from the app's options, defaults filled. */
 export interface AgentConfig {
   name:     string
@@ -29,6 +44,8 @@ export interface AgentConfig {
   model:    string
   timeZone: string
   routes:   Record<string, string>
+  /** This is one of the app's bots, whose reach is not the person's. */
+  isBot?:   boolean
 }
 
 /** Every cap the loop reads. Tests shrink them on the state; no app option sets them. */
@@ -72,9 +89,10 @@ export interface ToolOutcome {
 
 /** The tools a person sees and the call that runs one as them; `src/tools.ts` answers it over mcp. */
 export interface LackeyTools {
-  list(user: Principal): Promise<OfferedTool[]>
+  /** `bot` is who is acting where `user` is a pair, for its own `narrow`. */
+  list(user: Principal, bot?: LackeyBot | null): Promise<OfferedTool[]>
   /** `approved` only on the run that follows the person's Approve: it widens the classes mcp accepts to the offered ones. */
-  call(user: Principal, use: ToolUseBlock, signal: AbortSignal, opts?: { approved?: boolean }): Promise<ToolOutcome>
+  call(user: Principal, use: ToolUseBlock, signal: AbortSignal, opts?: { approved?: boolean; bot?: LackeyBot | null }): Promise<ToolOutcome>
 }
 
 export type LackeyEvent = { type: string; userId: string; threadId: number; [k: string]: unknown }
@@ -102,8 +120,8 @@ export interface HeldCard {
 
 /** The dev door's own state (`src/dev.ts`); never set by an app option. */
 export interface DevState {
-  /** sha256 of a live dev turn's bearer token -> that turn's principal. Deleted when the turn ends, however it ends. */
-  tokens:  Map<string, Principal>
+  /** sha256 of a live dev turn's bearer token -> that turn's principal, and the bot in it. Deleted when the turn ends, however it ends. */
+  tokens:  Map<string, { user: Principal; bot: LackeyBot | null }>
   /** The program `Session` spawns. Tests point it at a fake; nothing else sets it. */
   command: string
   /** The folder `claude` runs in; null is the per-app cache folder `devCwd` names. */
@@ -121,6 +139,8 @@ export interface LackeyState {
   narrow:    LackeyNarrow | null
   /** `lackey({ mask })`, or null, passed the same way. */
   mask:      LackeyMask | null
+  /** `lackey({ bots })`, or null for an app with its own assistant alone. */
+  bots:      LackeyBots | null
   /** threadId -> the abort of the turn running there. One turn per thread. */
   turns:     Map<number, AbortController>
   /** userId -> how many turns that person has running or starting, against `activeTurns`. */
