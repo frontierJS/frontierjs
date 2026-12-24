@@ -69,18 +69,18 @@ title: Scheduled
           {#if editing?.id === r.id}
             <textarea class="field" rows="3" aria-label="Message" bind:value={editing.message} data-scheduled-edit></textarea>
             <div class="cluster gap-xs">
-              <button type="button" class="btn sm" data-scheduled-save onclick={() => saveEdit(r)}>Save</button>
-              <button type="button" class="btn ghost sm" onclick={() => editing = null}>Cancel</button>
+              <button type="button" class="btn dense text-sm" data-scheduled-save onclick={() => saveEdit(r)}>Save</button>
+              <button type="button" class="btn ghost dense text-sm" onclick={() => editing = null}>Cancel</button>
             </div>
           {:else}
             <p class="later-body" data-scheduled-body>{flat(r.message) || 'Files only'}</p>
             <div class="cluster gap-xs">
               {#if r.status === 'scheduled'}
-                <button type="button" class="btn ghost sm" data-scheduled-edit-open onclick={() => startEdit(r)}><Icon name="edit" /> Edit text</button>
+                <button type="button" class="btn ghost dense text-sm" data-scheduled-edit-open onclick={() => startEdit(r)}><Icon name="edit" /> Edit text</button>
               {/if}
               {#if r.status === 'scheduled' || r.status === 'failed' || r.status === 'cancelled'}
                 <DropdownMenu placement="bottom-start">
-                  {#snippet trigger()}<button type="button" class="btn ghost sm" data-scheduled-reschedule><Icon name="clock" /> {r.status === 'scheduled' ? 'Reschedule' : 'Schedule again'}</button>{/snippet}
+                  {#snippet trigger()}<button type="button" class="btn ghost dense text-sm" data-scheduled-reschedule><Icon name="clock" /> {r.status === 'scheduled' ? 'Reschedule' : 'Schedule again'}</button>{/snippet}
                   {#each laterChoices(new Date()) as c (c.key)}
                     <DropdownItem onclick={() => act(() => rescheduleScheduled(r, c.at))}><span data-reschedule-choice={c.key}>{c.label}</span></DropdownItem>
                   {/each}
@@ -88,9 +88,9 @@ title: Scheduled
                 </DropdownMenu>
               {/if}
               {#if r.status === 'scheduled'}
-                <button type="button" class="btn ghost sm" data-scheduled-cancel onclick={() => act(() => cancelScheduled(r))}>Cancel</button>
+                <button type="button" class="btn ghost dense text-sm" data-scheduled-cancel onclick={() => act(() => cancelScheduled(r))}>Cancel</button>
               {/if}
-              <button type="button" class="btn ghost sm" data-scheduled-delete onclick={() => act(() => dropScheduled(r))}><Icon name="trash" /> Delete</button>
+              <button type="button" class="btn ghost dense text-sm" data-scheduled-delete onclick={() => act(() => dropScheduled(r))}><Icon name="trash" /> Delete</button>
             </div>
           {/if}
         </article>

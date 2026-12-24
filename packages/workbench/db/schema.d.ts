@@ -32,6 +32,8 @@ export type ActionKind = 'asked' | 'promised' | 'todo'
 
 export type ActionStatus = 'open' | 'done' | 'dismissed'
 
+export type ReminderStatus = 'pending' | 'raised' | 'cleared' | 'cancelled'
+
 export type ComputeProvider = 'hetzner' | 'digitalocean'
 
 export type TeamType = 'open' | 'invite'
@@ -582,6 +584,7 @@ export interface ActionItemCreate {
   settledAt?: string | Date | null
   todoUrl?: string | null
   journaledAt?: string | Date | null
+  reminders?: __HasManyWrite<ReminderWhere, __OmitEach<ReminderCreate, 'actionItemId'>, ReminderUpdate>
 }
 
 export interface ActionItemUpdate {
@@ -602,6 +605,7 @@ export interface ActionItemUpdate {
   settledAt?: string | Date | null
   todoUrl?: string | null
   journaledAt?: string | Date | null
+  reminders?: __HasManyWrite<ReminderWhere, __OmitEach<ReminderCreate, 'actionItemId'>, ReminderUpdate>
 }
 
 export interface ActionItemWhere extends WhereBase {
@@ -623,6 +627,7 @@ export interface ActionItemWhere extends WhereBase {
   todoUrl?: string | WhereOp<string> | null
   journaledAt?: string | Date | WhereOp<string | Date> | null
   createdAt?: string | Date | WhereOp<string | Date> | null
+  reminders?: { some?: ReminderWhere; every?: ReminderWhere; none?: ReminderWhere }
   AND?: ActionItemWhere[]
   OR?:  ActionItemWhere[]
   NOT?: ActionItemWhere
@@ -633,6 +638,99 @@ export type ActionItemOrderBy =
   | Array<{ [K in keyof Omit<ActionItem, never>]?: OrderDir }>
 
 export interface ActionItemRelations {
+  reminders: Reminder[]
+}
+
+// ─── Reminder ────────────────────────────────────────────────────
+
+export interface Reminder {
+  id: number
+  memberId: number
+  note: string
+  remindAt: string
+  actionItemId?: number | null
+  status: ReminderStatus
+  createdAt: string
+}
+
+export interface ReminderCreate {
+  id?: number
+  note: string
+  remindAt: string | Date
+  actionItemId?: number | null
+  actionItem?: __BelongsToWrite<ActionItemWhere, ActionItemCreate>
+  status?: ReminderStatus
+}
+
+export interface ReminderUpdate {
+  id?: number
+  note?: string
+  remindAt?: string | Date
+  actionItemId?: number | null
+  actionItem?: __BelongsToWrite<ActionItemWhere, ActionItemCreate>
+  status?: ReminderStatus
+}
+
+export interface ReminderSystem {
+  memberId?: number
+}
+
+export interface ReminderWhere extends WhereBase {
+  id?: number | WhereOp<number> | null
+  memberId?: number | WhereOp<number> | null
+  note?: string | WhereOp<string> | null
+  remindAt?: string | Date | WhereOp<string | Date> | null
+  actionItemId?: number | WhereOp<number> | null
+  actionItem?: { is?: ActionItemWhere; isNot?: ActionItemWhere }
+  status?: ReminderStatus | WhereOp<ReminderStatus> | null
+  createdAt?: string | Date | WhereOp<string | Date> | null
+  AND?: ReminderWhere[]
+  OR?:  ReminderWhere[]
+  NOT?: ReminderWhere
+}
+
+export type ReminderOrderBy =
+  | { [K in keyof Omit<Reminder, never>]?: OrderDir }
+  | Array<{ [K in keyof Omit<Reminder, never>]?: OrderDir }>
+
+export interface ReminderRelations {
+  actionItem: ActionItem | null
+}
+
+// ─── Recap ───────────────────────────────────────────────────────
+
+export interface Recap {
+  id: number
+  text: string
+  writtenAt: string
+}
+
+export interface RecapCreate {
+  id?: number
+  text: string
+  writtenAt?: string | Date
+}
+
+export interface RecapUpdate {
+  id?: number
+  text?: string
+  writtenAt?: string | Date
+}
+
+export interface RecapWhere extends WhereBase {
+  id?: number | WhereOp<number> | null
+  text?: string | WhereOp<string> | null
+  writtenAt?: string | Date | WhereOp<string | Date> | null
+  AND?: RecapWhere[]
+  OR?:  RecapWhere[]
+  NOT?: RecapWhere
+}
+
+export type RecapOrderBy =
+  | { [K in keyof Omit<Recap, never>]?: OrderDir }
+  | Array<{ [K in keyof Omit<Recap, never>]?: OrderDir }>
+
+export interface RecapRelations {
 }
 
 // ─── ActionCheck ─────────────────────────────────────────────────
@@ -1761,6 +1859,8 @@ export interface ServiceTypes {
   notifications: Notification
   providerAccounts: ProviderAccount
   actionItems: ActionItem
+  reminders: Reminder
+  recaps: Recap
   actionChecks: ActionCheck
   teams: Team
   profiles: Profile
@@ -1827,7 +1927,9 @@ export interface __Models {
   ClaudeWrite: { rel: ClaudeWriteRelations; hop: {  } }
   Notification: { rel: NotificationRelations; hop: { member: 'Member' } }
   ProviderAccount: { rel: ProviderAccountRelations; hop: {  } }
-  ActionItem: { rel: ActionItemRelations; hop: {  } }
+  ActionItem: { rel: ActionItemRelations; hop: { reminders: 'Reminder' } }
+  Reminder: { rel: ReminderRelations; hop: { actionItem: 'ActionItem' } }
+  Recap: { rel: RecapRelations; hop: {  } }
   ActionCheck: { rel: ActionCheckRelations; hop: {  } }
   Team: { rel: TeamRelations; hop: { channels: 'Channel' } }
   Profile: { rel: ProfileRelations; hop: { memberships: 'ChannelMember'; posts: 'Post'; threads: 'Thread'; reactions: 'Reaction'; files: 'FileInfo' } }
@@ -1986,7 +2088,7 @@ type __PackageLitestoneClient = import('@frontierjs/litestone').LitestoneClient
 type __NamedKeys<T> = keyof { [K in keyof T as string extends K ? never : number extends K ? never : K]: unknown }
 
 export interface LitestoneClient extends Pick<__PackageLitestoneClient, Exclude<__NamedKeys<__PackageLitestoneClient>,
-  'member' | 'session' | 'claudeTranscript' | 'claudeMessage' | 'claudeWrite' | 'notification' | 'providerAccount' | 'actionItem' | 'actionCheck' | 'team' | 'profile' | 'channel' | 'channelMember' | 'post' | 'thread' | 'reaction' | 'fileInfo' | 'draft' | 'savedPost' | 'chatSection' | 'scheduledPost' | 'followUp' | 'chatGroup' | 'quietSchedule' | 'asSystem' | '$setAuth' | '$scopedBy' | '$checkWhere' | '$checkOrderBy' | '$protectedFields' | '$trailMarks' | '$transaction' | 'sql' | '$tapQuery' | '$tapEvents' | '$backup' | '$attach' | '$detach' | '$rotateKey' | '$close' | '$schema' | '$databases' | '$softDelete' | '$commitments' | '$enums' | '$cacheSize' | '$attached' | '$rawDbs' | '$walStatus' | '$backupStamp' | '$clearBackupStamp' | '$ping' | '$schemaGaps' | '$inTransaction' | '$now'>> {
+  'member' | 'session' | 'claudeTranscript' | 'claudeMessage' | 'claudeWrite' | 'notification' | 'providerAccount' | 'actionItem' | 'reminder' | 'recap' | 'actionCheck' | 'team' | 'profile' | 'channel' | 'channelMember' | 'post' | 'thread' | 'reaction' | 'fileInfo' | 'draft' | 'savedPost' | 'chatSection' | 'scheduledPost' | 'followUp' | 'chatGroup' | 'quietSchedule' | 'asSystem' | '$setAuth' | '$scopedBy' | '$checkWhere' | '$checkOrderBy' | '$protectedFields' | '$trailMarks' | '$transaction' | 'sql' | '$tapQuery' | '$tapEvents' | '$backup' | '$attach' | '$detach' | '$rotateKey' | '$close' | '$schema' | '$databases' | '$softDelete' | '$commitments' | '$enums' | '$cacheSize' | '$attached' | '$rawDbs' | '$walStatus' | '$backupStamp' | '$clearBackupStamp' | '$ping' | '$schemaGaps' | '$inTransaction' | '$now'>> {
   readonly member: TableClient<Member, MemberCreate, MemberUpdate, MemberWhere, MemberRelations, never, 'chatToken' | 'profileExternalId' | 'chatSyncedAt' | '@@gate', MemberSystem, {}, 'Member'>
   readonly session: TableClient<Session, SessionCreate, SessionUpdate, SessionWhere, SessionRelations, never, 'tokenHash' | 'lastUsedAt' | '@@gate', SessionSystem, {}, 'Session'>
   readonly claudeTranscript: TableClient<ClaudeTranscript, ClaudeTranscriptCreate, ClaudeTranscriptUpdate, ClaudeTranscriptWhere, ClaudeTranscriptRelations, never, '@@gate', {}, {}, 'ClaudeTranscript'>
@@ -1995,6 +2097,8 @@ export interface LitestoneClient extends Pick<__PackageLitestoneClient, Exclude<
   readonly notification: TableClient<Notification, NotificationCreate, NotificationUpdate, NotificationWhere, NotificationRelations, never, '@@gate', {}, {}, 'Notification'>
   readonly providerAccount: TableClient<ProviderAccount, ProviderAccountCreate, ProviderAccountUpdate, ProviderAccountWhere, ProviderAccountRelations, never, 'token' | '@@gate', {}, {}, 'ProviderAccount'>
   readonly actionItem: TableClient<ActionItem, ActionItemCreate, ActionItemUpdate, ActionItemWhere, ActionItemRelations, never, '@@gate', {}, {}, 'ActionItem'>
+  readonly reminder: TableClient<Reminder, ReminderCreate, ReminderUpdate, ReminderWhere, ReminderRelations, never, 'memberId' | '@@gate', ReminderSystem, {}, 'Reminder'>
+  readonly recap: TableClient<Recap, RecapCreate, RecapUpdate, RecapWhere, RecapRelations, never, '@@gate', {}, {}, 'Recap'>
   readonly actionCheck: TableClient<ActionCheck, ActionCheckCreate, ActionCheckUpdate, ActionCheckWhere, ActionCheckRelations, never, '@@gate', {}, {}, 'ActionCheck'>
   readonly team: TableClient<Team, TeamCreate, TeamUpdate, TeamWhere, TeamRelations, never, 'externalId' | 'name' | 'displayName' | 'description' | 'type' | 'allowOpenInvite' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'missingSince' | '@@gate', TeamSystem, {}, 'Team'>
   readonly profile: TableClient<Profile, ProfileCreate, ProfileUpdate, ProfileWhere, ProfileRelations, never, 'externalId' | 'username' | 'firstName' | 'lastName' | 'nickname' | 'email' | 'roles' | 'locale' | 'isBot' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'status' | 'statusManual' | 'lastActivityAt' | 'dndEndAt' | 'customEmoji' | 'customText' | 'customExpiresAt' | 'missingSince' | '@@gate', ProfileSystem, {}, 'Profile'>

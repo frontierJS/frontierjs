@@ -67,4 +67,5 @@ export function createSchemaReaders({ model, modelDef, readModel, fields, update
     }[];
     sealedFields: (record: any) => any[];
     requiredFields: (record: any, mode: any) => string[];
+    inapplicableFields: (record: any) => string[];
 };

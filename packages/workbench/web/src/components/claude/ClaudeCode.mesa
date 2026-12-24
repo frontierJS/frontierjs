@@ -533,7 +533,7 @@
                 {:else}<code>{m.path}</code>{/if}
               </td>
               <td>{#if m.exists}<Pill tone="success">yes</Pill>{:else}<Pill>no</Pill>{/if}</td>
-              <td class="text-right">{m.bytes ?? '—'}</td>
+              <td class="align-end">{m.bytes ?? '—'}</td>
             </tr>
           {/snippet}
         </Table>

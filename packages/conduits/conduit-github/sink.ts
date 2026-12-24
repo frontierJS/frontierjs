@@ -17,6 +17,8 @@
 // the PRIMARY one as measured on api.github.com, a 403 with
 // `x-ratelimit-remaining: 0`, a reset and no `retry-after`.
 
+import { createSink } from '@frontierjs/conduit/testing'
+
 export interface GhSinkOptions {
   /** Default 0: the OS picks one. Basecamp's dev sink asks for 8126. */
   port?:          number
@@ -51,8 +53,11 @@ export function startGhSink(opts: GhSinkOptions = {}) {
   const hooks: Record<string, Rec[]> = Object.fromEntries(repos.map(r => [r, []]))
   let made = 0, used = 0
   const seen: { method: string; path: string; status: number; userAgent: string | null; apiVersion: string | null; accept: string | null }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, primaryLimit: null as null | { resetInSeconds: number } }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, primaryLimit: null as null | { resetInSeconds: number } }, {
+    seen:  () => ({ requests: seen, keys, hooks }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
 
   const rate = (remaining = LIMIT - used, reset = Math.floor(Date.now() / 1000) + 3600) => ({
     'x-ratelimit-limit': String(LIMIT), 'x-ratelimit-remaining': String(Math.max(0, remaining)),
@@ -67,15 +72,14 @@ export function startGhSink(opts: GhSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url)
-      if (url.pathname === '/_sink/seen')  return Response.json({ requests: seen, keys, hooks })
-      if (url.pathname === '/_sink/reset') { seen.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, primaryLimit: null }); return Response.json({ ok: true }) }
-      if (url.pathname === '/_sink/arm')   { Object.assign(armed, await req.json()); return Response.json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const entry = { method: req.method, path: url.pathname + url.search, status: 0,
         userAgent: req.headers.get('user-agent'), apiVersion: req.headers.get('x-github-api-version'), accept: req.headers.get('accept') }
       seen.push(entry)
       used++
-      const record = async (r: Response) => { if (armed.lost && req.method !== 'GET') { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = async (r: Response) => { if (req.method !== 'GET') await sink.lose(); entry.status = r.status; return r }
 
       const auth = req.headers.get('authorization') ?? ''
       if (auth !== `Bearer ${TOKEN}` && auth !== `Bearer ${NO_HOOKS}`) return record(fail(401, 'Bad credentials'))
@@ -156,7 +160,7 @@ export function startGhSink(opts: GhSinkOptions = {}) {
     /** A repository's hooks as stored, secret and all — what a test reads to prove a secret was rewritten, which GitHub never answers. */
     hooksOf: (repo: string) => hooks[repo] ?? [],
     keysOf:  (repo: string) => keys[repo] ?? [],
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

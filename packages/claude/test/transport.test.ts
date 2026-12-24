@@ -167,6 +167,11 @@ describe('askArgv', () => {
     ])
   })
 
+  test('read-only: addDirs is one --add-dir per folder, and none without it', () => {
+    expect(askArgv({ addDirs: ['/a', '/b'] })).toEqual([...askArgv(), '--add-dir', '/a', '--add-dir', '/b'])
+    expect(askArgv({ addDirs: [] })).toEqual(askArgv())
+  })
+
   test('read-only: bash replaces ASK_BASH rather than adding to it, and budget replaces ASK_BUDGET_USD', () => {
     const argv = askArgv({ bash: ['basecamp todos list:*'], budget: 1 })
     expect(argv).toEqual([
@@ -223,7 +228,10 @@ describe('askArgv', () => {
       '--no-session-persistence',
       '--effort', 'low', '--model', 'haiku',
     ])
+    const denied = askArgv({ answer: { allow: ['Read'], deny: ['Read(//**/.env)', 'Read(~/.*)'] } })
+    expect(denied.slice(denied.indexOf('--disallowedTools')).slice(0, 3)).toEqual(['--disallowedTools', 'Read(//**/.env)', 'Read(~/.*)'])
     const bare = askArgv({ answer: {} })
+    expect(bare).not.toContain('--disallowedTools')
     expect(bare[bare.indexOf('--tools') + 1]).toBe('')
     expect(bare).not.toContain('--allowedTools')
     expect(bare[bare.indexOf('--max-budget-usd') + 1]).toBe(String(ASK_BUDGET_USD))

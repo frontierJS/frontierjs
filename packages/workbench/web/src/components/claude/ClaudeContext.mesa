@@ -77,8 +77,8 @@
       {#snippet row(p)}
         <tr>
           <td>{p.name}</td>
-          <td class="text-right">{count(p.tokens)}</td>
-          <td class="text-right">{p.share}</td>
+          <td class="align-end">{count(p.tokens)}</td>
+          <td class="align-end">{p.share}</td>
         </tr>
       {/snippet}
     </Table>

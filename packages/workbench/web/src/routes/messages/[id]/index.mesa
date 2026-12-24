@@ -1,5 +1,6 @@
 ---
 title: Messages
+remount: false
 ---
 <script>
   // /messages/<channelExternalId>/ -- one channel: its header, its posts and the
@@ -24,10 +25,13 @@ title: Messages
   import { resizeHandle } from '@frontierjs/ui/resize'
 
   const lists = getLists()
-  // Read once: the router remounts this page when the id changes, and on the way to
-  // another route the params change under it before it goes.
-  var id = page.params.id
+  // `remount: false` above: one page serves every channel, so PostList can keep the last
+  // few rooms built. What holds one channel's state (the header, the composer, a thread)
+  // is keyed on `id` below and made again. On the way to another route the params lose
+  // their id before this page goes, and the last channel is held until it does.
+  let id = page.params.id
   $: page.query
+  $: page.params, () => { if (page.params.id && page.params.id !== id) enter(page.params.id) }
   $: threadId = page.query.thread ? String(page.query.thread) : null
   $: people = lists.people.rows
   $: channel = lists.channels.rows.find(c => c.externalId === id) ?? null
@@ -48,12 +52,22 @@ title: Messages
   $: members = memberList.rows
 
   let error = null
+  let markId = null
   const open = (channelId) => openChannel(channelId).catch(e => { error = e.message })
   $.onMount(() => open(id))
+  function enter(next) {
+    release(id)
+    // Not sent as the channel being left: the server reads that one too, and undoes a Mark unread.
+    chat.activeChannelId = null
+    error = null
+    markId = null
+    id = next
+    watchMembers(next)
+    open(next)
+  }
   $.onDestroy(() => { release(id); chat.activeChannelId = null })
 
   // A pin's click: the post is scrolled to and marked when the window holds it.
-  let markId = null
   function jump(postId) {
     error = document.getElementById(`post-${postId}`) ? null : 'That post is older than what is loaded here.'
     markId = null
@@ -101,16 +115,22 @@ title: Messages
 {:else if channel}
   <div class="room" class:has-thread={!!threadId} class:resizing={resizing} style:--thread-side={threadWidth + 'px'} data-channel-page={id}>
     <div class="room-col">
-      <RoomHeader {channel} {members} {people} {self} muted={!!counts[id]?.muted} {favorite} inRoom={id in counts} onjump={jump} onleave={leave} />
-      {#if error}<Alert tone="danger">{error}</Alert>{/if}
+      <!-- In an element of its own: a node added or removed beside the rooms makes WebKit
+           restyle every sibling after it, which is every post in every kept room. -->
+      <div class="room-top">
+        {#key id}<RoomHeader {channel} {members} {people} {self} muted={!!counts[id]?.muted} {favorite} inRoom={id in counts} onjump={jump} onleave={leave} />{/key}
+        {#if error}<Alert tone="danger">{error}</Alert>{/if}
+      </div>
       <PostList channelId={id} {people} {threadId} {markId} />
+      {#key id}
       <TypingLine channelId={id} {people} />
       <Composer channelId={id} placeholder={`Message ${channelLabel(channel, people, self).slice(2)}`} onsent={sent} />
+      {/key}
     </div>
     {#if threadId}
       <div class="thread-resize" aria-label="Resize the thread" title="Drag to resize, double-click to reset"
            data-thread-resize {@attach resizeHandle(paneEdge)}></div>
-      <ThreadPane {channel} rootId={threadId} {people} label={channelLabel(channel, people, self)} onclose={closeThread} />
+      {#key id}<ThreadPane {channel} rootId={threadId} {people} label={channelLabel(channel, people, self)} onclose={closeThread} />{/key}
     {/if}
   </div>
 {:else}
@@ -127,6 +147,7 @@ title: Messages
   .thread-resize { position: absolute; inset-block: 0; inset-inline-end: calc(var(--thread-side, 400px) - var(--space-xs) / 2); inline-size: var(--space-xs); cursor: col-resize; z-index: 2; touch-action: none; }
   .thread-resize:hover, .thread-resize:focus-visible, .room.resizing .thread-resize { background: var(--ring-color); opacity: 0.6; outline: none; }
   .room-col { --chat-gutter: max(var(--space-2xl), calc((100% - var(--container-narrow)) / 2)); display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; }
+  .room-top { flex-shrink: 0; }
   .room.has-thread .room-col { --chat-gutter: var(--space-lg); }
   @media (max-width: 1023px) {
     .room.has-thread { grid-template-columns: minmax(0, 1fr); }

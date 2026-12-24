@@ -4,16 +4,18 @@
 // Run: `bun run drive`. Starts and stops its own sink on an ephemeral port.
 // `FIXTURE_URL=http://127.0.0.1:11434 FIXTURE_MODEL=qwen2.5:0.5b bun run drive`
 // adds the protocol rows against Ollama or llama.cpp (`test/fixture/README.md`);
-// chaos rows stay on the sink.
+// chaos rows stay on the sink. A reasoning model spends the cap before it answers:
+// `FIXTURE_EXTRA='{"reasoning_effort":"none"}'` rides on every fixture completion.
 //
 // The negative control is `translate.readsBothDialects`: the sink switched to
 // Ollama's bare-string envelope must still read as `model_gone`, so a reader
 // of OpenAI's object shape alone fails the row.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
-import { startOpenAISink } from '../sink.ts'
-import { openaiTarget, bindSend, bindStream, chatCompletion, embeddings, listModels, runToolLoop, streamChatCompletion, assemble, translate, type Send, type ChatChunk, type ChatRequest, type Usage } from '../src/index.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
+import { checkReply, type Question, type Reply } from '@frontierjs/toolbelt/ask'
+import { ROUTED_MODEL, startOpenAISink } from '../sink.ts'
+import { openaiDoor, openaiTarget, bindSend, bindStream, chatCompletion, embeddings, listModels, runToolLoop, streamChatCompletion, assemble, translate, type Send, type ChatChunk, type ChatRequest, type Usage } from '../src/index.ts'
 
 const { got, t } = results()
 const KEY = 'sk-dev-key'
@@ -147,6 +149,74 @@ try {
   const refused = await chatCompletion(bindSend(conduit, wrong.id), ask('x'))
   t('auth.wrongKeyFails', { kind: refused.error?.kind, code: refused.error?.code, id: wrong.id })
 
+  // A deadline under the timeout would end every attempt first (FJS-4959).
+  const slow = openaiTarget({ name: 'slow' }).resilience
+  t('target.deadlineCoversTheTimeout', { covers: (slow?.deadline_ms ?? 0) >= (slow?.timeout_ms ?? Infinity) })
+
+  // ── the door ───────────────────────────────────────────────────────────
+  const door = openaiDoor({ send, model: 'gpt-4o-mini' })
+  const view = async (r: Reply, question: Question, extra: Record<string, unknown> = {}) =>
+    ({ ok: r.ok, reason: r.ok ? null : r.failure.reason, problems: checkReply(r, question), sends: await seenCount(), ...extra })
+  const bodyOf = async () => JSON.parse((await seen()).requests[0].body)
+  const plainQ: Question = { prompt: 'hello', system: 'Be terse.' }
+  const person = { type: 'object', properties: { name: { type: 'string' }, age: { type: 'integer' } }, required: ['name'] }
+  const schemaQ: Question = { prompt: 'who', schema: person }
+
+  await ctl.reset()
+  const d1 = await door(plainQ)
+  const b1 = await bodyOf()
+  t('door.textAnswerWithSystem', await view(d1, plainQ, { answer: d1.ok && d1.answer, door: d1.door, model: d1.model, counted: d1.ok && (d1.usage?.inputTokens ?? 0) > 0 && (d1.usage?.outputTokens ?? 0) > 0, costUsd: d1.ok ? d1.costUsd : 'failed', messages: b1.messages, noCapSent: !('max_tokens' in b1), noFormat: !('response_format' in b1) }))
+
+  await ctl.reset()
+  const d2 = await door(schemaQ)
+  const b2 = await bodyOf()
+  t('door.schemaAnswer', await view(d2, schemaQ, { answer: d2.ok && d2.answer, type: b2.response_format?.type, schemaAsWritten: JSON.stringify(b2.response_format?.json_schema?.schema) === JSON.stringify(person) }))
+
+  await ctl.reset()
+  const routed = await openaiDoor({ send, model: 'gpt-4o-mini', extra: { routing_preference: 'budget', max_completion_tokens: 500 } })(plainQ, { model: 'inference-router' })
+  const b3 = await bodyOf()
+  t('door.routerNamesTheModelThatAnswered', await view(routed, plainQ, { asked: b3.model, answeredBy: routed.model, preference: b3.routing_preference, cap: b3.max_completion_tokens }))
+
+  await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 1 } })
+  const w0 = Date.now()
+  t('door.rateLimitedThenAnswered', await view(await door(plainQ), plainQ, { waited: Date.now() - w0 >= 1000 }))
+  await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 60 } })
+  t('door.retryAfterOverTheCapIsNotWaited', await view(await door(plainQ), plainQ))
+  await ctl.reset(); await ctl.arm({ quota: true })
+  t('door.spentQuotaIsNotResent', await view(await door(plainQ), plainQ))
+  await ctl.reset(); await ctl.arm({ failNext: true })
+  t('door.serverErrorIsNotResent', await view(await door(plainQ), plainQ))
+  await ctl.reset(); await ctl.arm({ lost: true })
+  t('door.lostAnswerIsNotResent', await view(await door(plainQ), plainQ))
+
+  await ctl.reset()
+  t('door.badKeyIsSignedOut', await view(await openaiDoor({ send: bindSend(conduit, wrong.id), model: 'm' })(plainQ), plainQ))
+  const unkeyed = openaiTarget({ name: 'nokey', ref: 'NOBODY_SET_THIS', address: sink.url })
+  await conduit.register(unkeyed)
+  await ctl.reset()
+  t('door.noKeyIsNotSetUp', await view(await openaiDoor({ send: bindSend(conduit, unkeyed.id), model: 'm' })(plainQ), plainQ))
+  await ctl.reset()
+  t('door.retiredModelIsModelGone', await view(await door(plainQ, { model: 'retired-davinci' }), plainQ))
+  await ctl.reset()
+  t('door.capReachedIsCutOff', await view(await openaiDoor({ send, model: 'm', extra: { max_tokens: 1 } })(plainQ), plainQ))
+  await ctl.reset(); await ctl.arm({ reply: 'refusal' })
+  const declined = await door(schemaQ)
+  t('door.refusalIsRefused', await view(declined, schemaQ, { message: declined.ok ? null : declined.failure.message }))
+  await ctl.reset(); await ctl.arm({ reply: 'filtered' })
+  t('door.contentFilterIsRefused', await view(await door(plainQ), plainQ))
+  await ctl.reset(); await ctl.arm({ reply: 'prose' })
+  t('door.proseWithASchemaIsNoAnswer', await view(await door(schemaQ), schemaQ))
+
+  await ctl.reset(); await ctl.arm({ rateLimit: { retryAfter: 20 } })
+  const stopWait = new AbortController(); setTimeout(() => stopWait.abort(), 100)
+  t('door.abortWhileWaitingIsAborted', await view(await door(plainQ, { signal: stopWait.signal }), plainQ))
+  await ctl.reset(); await ctl.arm({ lost: true })
+  const stopCall = new AbortController(); setTimeout(() => stopCall.abort(), 50)
+  t('door.abortMidRequestIsAborted', await view(await door(plainQ, { signal: stopCall.signal }), plainQ))
+  await ctl.reset()
+  t('door.alreadyAbortedSendsNothing', await view(await door(plainQ, { signal: AbortSignal.abort() }), plainQ))
+  t('door.aThrowIsLost', await view(await openaiDoor({ send: (() => { throw new Error('send blew up') }) as never, model: 'm' })(plainQ), plainQ))
+
   // ── fixture: the same protocol rows against a real implementation ──────
   if (process.env.FIXTURE_URL) {
     const fx = createStaticResolver({ FIXTURE_KEY: process.env.FIXTURE_KEY ?? 'none' })
@@ -154,15 +224,19 @@ try {
     const fxTarget  = openaiTarget({ name: 'fixture', ref: 'FIXTURE_KEY', address: process.env.FIXTURE_URL })
     await fxConduit.register(fxTarget)
     const fxSend  = bindSend(fxConduit, fxTarget.id)
+    const extra   = JSON.parse(process.env.FIXTURE_EXTRA ?? '{}') as Record<string, unknown>
     const fxModels = await listModels(fxSend)
     const model    = process.env.FIXTURE_MODEL ?? fxModels.models?.data[0]?.id ?? ''
     t('fixture.listModels', { ok: !fxModels.error, hasModel: !!model })
-    const fxChat = await chatCompletion(fxSend, { model, messages: [{ role: 'user', content: 'Reply with the single word: pong' }], max_tokens: 8 })
+    const fxChat = await chatCompletion(fxSend, { model, messages: [{ role: 'user', content: 'Reply with the single word: pong' }], max_tokens: 8, extra })
     t('fixture.chat', { ok: !fxChat.error, answered: (fxChat.completion?.choices[0].message.content ?? '').length > 0, finish: !!fxChat.completion?.choices[0].finish_reason, usage: !!fxChat.completion?.usage, error: fxChat.error?.message ?? null })
-    const fxStream = assemble(await collect(streamChatCompletion(bindStream(fxConduit, fxTarget.id), { model, messages: [{ role: 'user', content: 'Reply with the single word: pong' }], max_tokens: 8, stream_options: { include_usage: true } })))
+    const fxStream = assemble(await collect(streamChatCompletion(bindStream(fxConduit, fxTarget.id), { model, messages: [{ role: 'user', content: 'Reply with the single word: pong' }], max_tokens: 8, extra, stream_options: { include_usage: true } })))
     t('fixture.stream', { answered: fxStream.text.length > 0, finished: !!fxStream.finishReason, error: fxStream.error?.message ?? null })
     const fxEmb = await embeddings(fxSend, { model: process.env.FIXTURE_EMBED_MODEL ?? model, input: 'pong' })
     t('fixture.embeddings', { ok: !fxEmb.error, dims: (fxEmb.embeddings?.data[0].embedding.length ?? 0) > 0, error: fxEmb.error?.message ?? null })
+    const fxQ: Question = { prompt: 'Name one city in France.', schema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } }
+    const fxDoor = await openaiDoor({ send: fxSend, model, extra })(fxQ)
+    t('fixture.doorSchema', { ok: fxDoor.ok, problems: checkReply(fxDoor, fxQ), failure: fxDoor.ok ? null : fxDoor.failure.detail ?? fxDoor.failure.message })
     await fxConduit.destroy()
   }
 } catch (e) {
@@ -196,12 +270,33 @@ const expected: Record<string, unknown> = {
   'finishReason.length':               { finish: 'length', cut: true },
   'extra.cannotSmuggleProtocolField':  { kind: 'refused', sent: 0 },
   'auth.wrongKeyFails':                { kind: 'auth_failed', code: 'invalid_api_key', id: 'provider:openai:wrong' },
+  'target.deadlineCoversTheTimeout':   { covers: true },
+  'door.textAnswerWithSystem':         { ok: true, reason: null, problems: [], sends: 1, answer: 'You said: hello', door: 'openai', model: 'gpt-4o-mini', counted: true, costUsd: null, messages: [{ role: 'system', content: 'Be terse.' }, { role: 'user', content: 'hello' }], noCapSent: true, noFormat: true },
+  'door.schemaAnswer':                 { ok: true, reason: null, problems: [], sends: 1, answer: { name: 'x', age: 1 }, type: 'json_schema', schemaAsWritten: true },
+  'door.routerNamesTheModelThatAnswered': { ok: true, reason: null, problems: [], sends: 1, asked: 'inference-router', answeredBy: ROUTED_MODEL, preference: 'budget', cap: 500 },
+  'door.rateLimitedThenAnswered':      { ok: true, reason: null, problems: [], sends: 2, waited: true },
+  'door.retryAfterOverTheCapIsNotWaited': { ok: false, reason: 'rate_limited', problems: [], sends: 1 },
+  'door.spentQuotaIsNotResent':        { ok: false, reason: 'rate_limited', problems: [], sends: 1 },
+  'door.serverErrorIsNotResent':       { ok: false, reason: 'model_error', problems: [], sends: 1 },
+  'door.lostAnswerIsNotResent':        { ok: false, reason: 'timeout', problems: [], sends: 1 },
+  'door.badKeyIsSignedOut':            { ok: false, reason: 'signed_out', problems: [], sends: 1 },
+  'door.noKeyIsNotSetUp':              { ok: false, reason: 'not_set_up', problems: [], sends: 0 },
+  'door.retiredModelIsModelGone':      { ok: false, reason: 'model_gone', problems: [], sends: 1 },
+  'door.capReachedIsCutOff':           { ok: false, reason: 'cut_off', problems: [], sends: 1 },
+  'door.refusalIsRefused':             { ok: false, reason: 'refused', problems: [], sends: 1, message: "I can't help with that." },
+  'door.contentFilterIsRefused':       { ok: false, reason: 'refused', problems: [], sends: 1 },
+  'door.proseWithASchemaIsNoAnswer':   { ok: false, reason: 'no_answer', problems: [], sends: 1 },
+  'door.abortWhileWaitingIsAborted':   { ok: false, reason: 'aborted', problems: [], sends: 1 },
+  'door.abortMidRequestIsAborted':     { ok: false, reason: 'aborted', problems: [], sends: 1 },
+  'door.alreadyAbortedSendsNothing':   { ok: false, reason: 'aborted', problems: [], sends: 0 },
+  'door.aThrowIsLost':                 { ok: false, reason: 'lost', problems: [], sends: 0 },
 }
 if (process.env.FIXTURE_URL) Object.assign(expected, {
   'fixture.listModels': { ok: true, hasModel: true },
   'fixture.chat':       { ok: true, answered: true, finish: true, usage: true, error: null },
   'fixture.stream':     { answered: true, finished: true, error: null },
   'fixture.embeddings': { ok: true, dims: true, error: null },
+  'fixture.doorSchema': { ok: true, problems: [], failure: null },
 })
 
 process.exit(report(got, expected))

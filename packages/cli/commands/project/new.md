@@ -115,13 +115,19 @@ flags:
   source:
     type: string
     choices: [local, url, npm]
-    description: "Where @frontierjs packages install from: local develops (symlink to <root>/packages, live edits; a build packs them into the image), url installs (tarballs from packages.frontierjs.com, no registry), npm upgrades (published ranges a package manager can move, FJS-D988). Default: $FRONTIER_SOURCE, else local from a framework checkout and npm from an install"
+    description: "Where @frontierjs packages install from: local develops (symlink to <root>/packages, live edits; a build packs them into the image), url installs (tarballs from packages.frontierjs.com, no registry), npm upgrades (published ranges a package manager can move, FJS-D988). Default: $FRONTIER_SOURCE, else local from a framework checkout and url from an install"
     defaultValue: ''
 ---
 
 <script>
 import { mkdirSync } from 'fs'
 import { join } from 'path'
+
+// A fli the person can type. `npm create` and `bunx` put a node_modules/.bin on
+// PATH for the length of this run, and that one is gone when it ends.
+const fliOnPath = () => !!Bun.which('fli', {
+  PATH: (process.env.PATH ?? '').split(':').filter(p => !p.includes('node_modules/.bin')).join(':'),
+})
 
 // `existsSync, readFileSync, readdirSync, writeFileSync` come from _module.md
 // `resolve, basename` come from _module.md
@@ -350,6 +356,8 @@ else if (flag.minimal) useAuth = false
 else if (flag.full)    useAuth = true
 else if (flag.yes)     useAuth = true
 else if (skipPrompts)  useAuth = true   // --dry treats prompts as accepted
+// An agent or a script has nobody to ask, and Enter at the prompt means yes.
+else if (!tty.interactive) useAuth = true
 else {
   // Interactive prompt
   const answer = await tty.line(`\n  Install @frontierjs/auth? (sessions, password reset, email verify) [Y/n] › `)
@@ -394,16 +402,17 @@ if (useWorkspace) {
 
 // ─── 6.5 FJS package source — npm (published) or local (symlink) ──────────────
 // Default resolves from the flag, then $FRONTIER_SOURCE, then the cli's own layout:
-// local from a framework checkout, npm from an install. GitHub is not
-// supported yet.
+// local from a framework checkout, the release host from an install.
 //
 // A checkout's templates are written against the checkout's packages, and the
 // published ones can be behind them: the scaffold's `work()` hook typechecked
 // against the tree and failed `bun run check` on day one against npm's junction
-// (FJS-1637, FJS-D579). A published cli has no such tree, so it keeps npm.
+// (FJS-1637, FJS-D579). A published cli has no such tree, so it takes the host
+// that holds every version it pins: a release often skips npm (FJS-D1613), and
+// a scaffold of those pins from npm cannot install.
 //
-// npm is the default elsewhere because published packages are what a starting point
-// should be made of, not because a local scaffold cannot ship. It could not, for
+// Published packages are the default elsewhere because they are what a starting
+// point should be made of, not because a local scaffold cannot ship. It could not, for
 // a while: a `link:` spec resolves to the workspace on the machine that made it
 // and to nothing inside a container, so `bun install` failed on every linked
 // package and `fli deploy:local` — the command that proves an image before it
@@ -415,7 +424,8 @@ if (useWorkspace) {
 // machine's working tree, which is the right thing while testing a change to a
 // package and the wrong thing to hand somebody as a starting point.
 const { isFrameworkCheckout } = await import(resolve(global.fliRoot, 'core/utils.js'))
-const fjsSource = (flag.source || process.env.FRONTIER_SOURCE || (isFrameworkCheckout(global.fliRoot) ? 'local' : 'npm')).toLowerCase()
+const { INSTALL_COMMAND } = await import(resolve(global.fliRoot, 'core/install-host.js'))
+const fjsSource = (flag.source || process.env.FRONTIER_SOURCE || (isFrameworkCheckout(global.fliRoot) ? 'local' : 'url')).toLowerCase()
 
 if (!['local', 'url', 'npm'].includes(fjsSource)) {
   const hint = fjsSource === 'github'
@@ -877,7 +887,15 @@ if (useApi && !keySet) {
   // when taken is worse than none.
   echo(chalk`  {cyan fli keygen aes --format hex --name ENCRYPTION_KEY --env}   {dim # .env needs a key before the API starts}`)
 }
-echo(chalk.cyan('  fli dev'))
+// `npm create` reaches here on a machine with no fli, where every line below
+// would answer "command not found".
+if (fliOnPath()) echo(chalk.cyan('  fli dev'))
+else {
+  echo(chalk.cyan('  bun run dev'))
+  echo(chalk`
+  {dim The commands below need fli:}
+    {cyan ${INSTALL_COMMAND}}`)
+}
 
 // A scaffold with --auth has an empty `user` table, so the login page it just
 // wrote can sign nobody in and every screen behind a gate answers

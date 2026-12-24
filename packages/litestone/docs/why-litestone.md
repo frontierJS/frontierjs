@@ -56,6 +56,22 @@ Litestone's `@@allow` and `@@deny` compile to SQL `WHERE` clauses at query time.
 
 This is the same design as ZenStack (which is built on top of Prisma) — but it's built into Litestone natively, with no separate layer.
 
+## What the schema refuses to say
+
+A `.lite` file states what data is and who may touch it. Seven things look like they belong there and are deliberately left out, each because putting it in the schema would give it a second home that drifts from the first.
+
+| Left out | Why | Where it lives instead |
+| --- | --- | --- |
+| Behavior (methods on a model) | A method on a model is callable with no hook pipeline, no transaction and no write announcement | A Service method |
+| Presentation (widgets, field order, grouping) | The control is derived from the rule; a second source for it would drift | The Resource |
+| Open polymorphism (`subjectType` + `subjectId` to any model) | The target feeds the access compiler, and an unresolvable one returns half a list as a success (`FJS-D189`) | `@@arc` for a closed set, two plain columns otherwise |
+| General recurrence rules (RRULE) | Implementations disagree on the edge cases, and Temporal shipped without one | A cron schedule on a job |
+| Rules a tenant edits | A rule a tenant can change is data, not schema | A model |
+| Orchestration (do X, then Y) | The schema says what is legal; a flow says what happens automatically | Orion |
+| Invariants that span rows at the last child write | They need a transaction and a lock at a moment only the application knows (`FJS-D168`) | A Service transaction, or a derivation with `@from` |
+
+The last row is narrower than "nothing across rows": `@@exclude`, `@@rate` and `@minItems` already enforce bounded cross-row rules in SQL. What stays out is the invariant whose moment is the final write of a set.
+
 ## When to choose something else
 
 - **You need Postgres, MySQL, or multi-database** — use Drizzle or Prisma

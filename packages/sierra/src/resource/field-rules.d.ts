@@ -1280,6 +1280,23 @@ export function blankRefused(rule?: any, mode?: any): boolean;
  */
 export function requiredFor(rule: object, record?: object, mode?: "create" | "patch" | "update"): boolean;
 /**
+ * Must this column be EMPTY for this row?
+ *
+ * `requiredFor`'s mirror. `@check("type = 'todo' OR checked IS NULL")` lets one
+ * type hold the column, so in a row of another type any value is refused and a
+ * control offers something that cannot be saved.
+ *
+ * Only a condition answering FALSE says so. UNKNOWN passes a CHECK, and no
+ * record, a condition this client cannot read, and a column that is not nullable
+ * are all permissive: hiding a box the boundary would accept leaves the person
+ * with no way to fill it.
+ *
+ * @param {object} rule     a field rule from buildFieldRules
+ * @param {string} name     the field the rule is for
+ * @param {object} [record] the record as it stands now
+ */
+export function inapplicableFor(rule: object, name: string, record?: object): boolean;
+/**
  * The value a `@generated` column will hold once this record is written.
  *
  * A live total over unsaved lines is the generated column's own rule, and an

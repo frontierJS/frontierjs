@@ -39,7 +39,8 @@ function stylesheetsIn(dir) {
   return out
 }
 
-export function siteDialect() {
+/** @param {{ settings?: Record<string, unknown> }} [site] — the live object: `vite dev` updates it in place */
+export function siteDialect({ settings = {} } = {}) {
   const words = new Map()
 
   const check = {
@@ -63,7 +64,7 @@ export function siteDialect() {
   return {
     // Dividers clear a file's words before recording them, so decorators run after.
     remarkPlugins: [[remarkDividers, { words }], [remarkDecorators, { words }]],
-    rehypePlugins: [rehypeProse],
+    rehypePlugins: [[rehypeProse, { settings }]],
     check,
   }
 }

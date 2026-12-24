@@ -380,3 +380,34 @@ export function evaluate(node, env = {}) {
       throw new Error(`Unknown policy AST node type: ${node?.type}`)
   }
 }
+
+/** Whether an expression reads this column of the record. */
+const reads = (node, name) =>
+  !!node && typeof node === 'object' &&
+  ((node.type === 'field' && node.name === name) || Object.values(node).some(v => reads(v, name)))
+
+/**
+ * The condition under which a column may hold a value, read off a rule written
+ * `<condition> OR <column> IS NULL`: a row failing it has to leave the column
+ * empty. Litestone's types and a form both ask it, so neither splits a CHECK
+ * its own way.
+ *
+ * `null` for any other rule. `qty > 0 OR qty IS NULL` is about WHICH value the
+ * column holds, so a condition that reads the column itself is not one.
+ *
+ * @param {object | null | undefined} node  the rule's AST
+ * @param {string} name  the column the rule is declared on
+ * @returns {object | null}
+ */
+export function onlyWhen(node, name) {
+  const disjuncts = []
+  const split = (n) => { if (n?.type === 'or') { split(n.left); split(n.right) } else disjuncts.push(n) }
+  split(node)
+
+  const isNull = (n) => n?.type === 'compare' && n.op === '==' &&
+    n.left.type === 'field' && n.left.name === name &&
+    n.right.type === 'literal' && n.right.value === null
+  const rest = disjuncts.filter(n => !isNull(n))
+  if (!rest.length || rest.length === disjuncts.length || reads(rest, name)) return null
+  return rest.reduce((left, right) => ({ type: 'or', left, right }))
+}

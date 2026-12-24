@@ -189,12 +189,12 @@ title: Plan
   <Table {columns} rows={versions} striped compact>
     {#snippet row(v)}
       <tr data-version={v.id} data-open={String(v.effectiveTo == null)}>
-        <td class="text-right" data-price={v.price}>{money(v.price)}</td>
+        <td class="align-end" data-price={v.price}>{money(v.price)}</td>
         <td>{day(v.effectiveFrom)}</td>
         <!-- An open window is the state a price is in for almost all of its
              life, so it reads as a word rather than as an empty cell. -->
         <td>{v.effectiveTo ? day(v.effectiveTo) : 'now'}</td>
-        <td class="text-right" data-holders={held.get(v.id) ?? 0}>{held.get(v.id) ?? 0}</td>
+        <td class="align-end" data-holders={held.get(v.id) ?? 0}>{held.get(v.id) ?? 0}</td>
       </tr>
     {/snippet}
   </Table>

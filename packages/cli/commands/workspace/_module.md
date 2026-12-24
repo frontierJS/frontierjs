@@ -22,7 +22,7 @@ const bumpVersion = (version, bump) => {
 // ─── releaseTag ───────────────────────────────────────────────────────────────
 // `<name>@<version>`, spelled once in `core/publish-hosts.js` because the GUI's
 // publish walk asks the release host by the same tag.
-const { releaseTag } = await import(new URL('file://' + global.fliRoot + '/core/publish-hosts.js'))
+const { releaseTag } = await import(new URL('file://' + global.fliRoot + '/core/package-host.js'))
 
 // ─── releaseSubject ───────────────────────────────────────────────────────────
 // Commit subject for a release. Names the packages while that stays readable,

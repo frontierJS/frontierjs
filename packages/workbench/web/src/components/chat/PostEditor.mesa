@@ -87,8 +87,8 @@
   <MentionList {picker} below onpick={pick} />
   {#if error}<p class="text-sm text-danger post-edit-note" role="alert">{error}</p>{/if}
   <div class="cluster gap-xs">
-    <button type="button" class="btn sm" data-edit-save onclick={save} disabled={saving}>Save</button>
-    <button type="button" class="btn ghost sm" onclick={() => ondone?.()}>Cancel</button>
+    <button type="button" class="btn dense text-sm" data-edit-save onclick={save} disabled={saving}>Save</button>
+    <button type="button" class="btn ghost dense text-sm" onclick={() => ondone?.()}>Cancel</button>
     <span class="text-xs text-muted">Enter saves · Esc cancels</span>
   </div>
 </div>

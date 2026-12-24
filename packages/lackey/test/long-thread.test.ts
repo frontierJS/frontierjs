@@ -118,8 +118,8 @@ describe('a thread past the trigger', () => {
     expect(requests.length).toBe(2)
     const [summarized, result] = requests[1].messages
     expect(requests[1].messages.length).toBe(2)
-    expect(summarized.content.map((b: any) => b.type)).toEqual(['compaction', 'text', 'tool_use'])
-    expect(result.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: summarized.content[2].id, content: 'sunny' })
+    expect(summarized.content.map((b: any) => b.type)).toEqual(['compaction', 'thinking', 'text', 'tool_use'])
+    expect(result.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: summarized.content[3].id, content: 'sunny' })
   })
 
   test('5. when no summary was written, nothing is cut and the next request tries again', async () => {

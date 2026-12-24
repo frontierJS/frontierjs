@@ -102,6 +102,7 @@
 // wants a `User-Agent`.
 
 import { readFileSync } from 'node:fs'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface BasecampSinkOptions { port?: number; token?: string; projects?: number; refreshToken?: string; people?: Record<string, number>; tokenLife?: number; feedPage?: number; ticketLife?: number; beatMs?: number; codeLife?: number; accounts?: { product: string; id: number; name: string }[] }
 type Answer = { status: number; body?: unknown; headers?: Record<string, string>; times?: number }
@@ -147,7 +148,7 @@ type Cable = { ticket: string; identifier?: string; filters?: Filters; beat: Ret
 export function startBasecampSink(opts: BasecampSinkOptions = {}) {
   const TOKEN = opts.token ?? 'bc_dev'
   const seen: { method: string; path: string; userAgent: string | null; authorization: string | null; ifNoneMatch: string | null; body: unknown; status: number }[] = []
-  let answer: Answer | null = null, lost = false, inactive = false
+  let answer: Answer | null = null, inactive = false
   /** Live refresh token → the person it is a grant of; null is the profile's own. */
   const grants = new Map<string, number | null>()
   const regrant = () => { grants.clear(); grants.set(opts.refreshToken ?? 'bc_refresh', null); for (const [r, id] of Object.entries(opts.people ?? {})) grants.set(r, id) }
@@ -164,7 +165,6 @@ export function startBasecampSink(opts: BasecampSinkOptions = {}) {
   const codes = new Map<string, { client: string; redirectUri: string; challenge: string; until: number; person: number | null }>()
   let codeLife = opts.codeLife ?? 60, codeSeq = 0, authorize: Armed['authorize'] = undefined
   const hidden = new Set<number>()
-  const hanging: (() => void)[] = []
   /** Rows made by a create or a seed, per list path. */
   const made = new Map<string, Json[]>()
   let nextId = 3_000_000
@@ -278,6 +278,37 @@ export function startBasecampSink(opts: BasecampSinkOptions = {}) {
     return tagged(req, body, { 'x-feed-position': body.position, ...(more ? { link: `<${body.next}>; rel="next"` } : {}) })
   }
 
+  const sink = createSink({ lost: false }, {
+    seen: () => ({ requests: seen, cable: cableSent, open: cables.size }),
+    reset() {
+      seen.length = 0; answer = null; inactive = false; hidden.clear(); rows = null; made.clear()
+      clients.clear(); codes.clear(); codeSeq = 0; codeLife = opts.codeLife ?? 60; authorize = undefined
+      minted.clear(); regrant(); refuseRefresh = false; rotate = false; tokenLife = opts.tokenLife ?? 3600
+      feed = null; epoch = 0; feedPage = opts.feedPage ?? 100
+      cableSent.length = 0; ticketsMinted = 0; tickets.clear(); ticketLife = opts.ticketLife ?? 120; beatMs = opts.beatMs ?? 3000
+    },
+    arm(a: Armed) {
+      inactive = !!a.inactive
+      if (a.expire) for (const m of minted.values()) m.until = 0
+      if (a.revoke) grants.delete(a.revoke)
+      if (a.refuseRefresh) refuseRefresh = true
+      if (a.rotate) rotate = true
+      if (a.tokenLife !== undefined) tokenLife = a.tokenLife
+      if (a.codeLife !== undefined) codeLife = a.codeLife
+      if (a.authorize !== undefined) authorize = a.authorize
+      if (a.epoch !== undefined) epoch = a.epoch
+      if (a.feedPage !== undefined) feedPage = a.feedPage
+      if (a.ticketLife !== undefined) ticketLife = a.ticketLife
+      if (a.beatMs !== undefined) beatMs = a.beatMs
+      if (a.hangUp) for (const ws of cables) ws.close(1011, 'sink hang-up')
+      answer = a.answer ?? (a.rateLimit ? { status: 429, body: { status: 429, error: 'Too Many Requests' }, headers: { 'retry-after': String(a.rateLimit.retryAfter), ...rateLimit(0, a.rateLimit.retryAfter * 1000) } }
+        : a.failNext ? { status: 500, body: { status: 500, error: 'Internal Server Error' } }
+        : a.forbidden ? { status: 403 }
+        : null)
+      return { lost: !!a.lost }
+    },
+  })
+
   const server = Bun.serve<Cable>({
     port: opts.port ?? 0,
     async fetch(req, srv) {
@@ -287,37 +318,8 @@ export function startBasecampSink(opts: BasecampSinkOptions = {}) {
         if (url.pathname !== `/cable/${ACCOUNT}` || !((tickets.get(ticket) ?? 0) > Date.now())) return new Response('Unauthorized', { status: 401 })
         return srv.upgrade(req, { data: { ticket } as Cable }) ? undefined : new Response('Upgrade Required', { status: 426 })
       }
-      if (url.pathname === '/_sink/seen')    return Response.json({ requests: seen, cable: cableSent, open: cables.size })
-      if (url.pathname === '/_sink/reset')   {
-        seen.length = 0; answer = null; lost = false; inactive = false; hidden.clear(); rows = null; made.clear()
-        clients.clear(); codes.clear(); codeSeq = 0; codeLife = opts.codeLife ?? 60; authorize = undefined
-        minted.clear(); regrant(); refuseRefresh = false; rotate = false; tokenLife = opts.tokenLife ?? 3600
-        feed = null; epoch = 0; feedPage = opts.feedPage ?? 100
-        cableSent.length = 0; ticketsMinted = 0; tickets.clear(); ticketLife = opts.ticketLife ?? 120; beatMs = opts.beatMs ?? 3000
-        return Response.json({ ok: true })
-      }
-      if (url.pathname === '/_sink/arm') {
-        const a = (await req.json()) as Armed
-        lost = !!a.lost
-        inactive = !!a.inactive
-        if (a.expire) for (const m of minted.values()) m.until = 0
-        if (a.revoke) grants.delete(a.revoke)
-        if (a.refuseRefresh) refuseRefresh = true
-        if (a.rotate) rotate = true
-        if (a.tokenLife !== undefined) tokenLife = a.tokenLife
-        if (a.codeLife !== undefined) codeLife = a.codeLife
-        if (a.authorize !== undefined) authorize = a.authorize
-        if (a.epoch !== undefined) epoch = a.epoch
-        if (a.feedPage !== undefined) feedPage = a.feedPage
-        if (a.ticketLife !== undefined) ticketLife = a.ticketLife
-        if (a.beatMs !== undefined) beatMs = a.beatMs
-        if (a.hangUp) for (const ws of cables) ws.close(1011, 'sink hang-up')
-        answer = a.answer ?? (a.rateLimit ? { status: 429, body: { status: 429, error: 'Too Many Requests' }, headers: { 'retry-after': String(a.rateLimit.retryAfter), ...rateLimit(0, a.rateLimit.retryAfter * 1000) } }
-          : a.failNext ? { status: 500, body: { status: 500, error: 'Internal Server Error' } }
-          : a.forbidden ? { status: 403 }
-          : null)
-        return Response.json({ ok: true })
-      }
+      const own = await sink.control(req)
+      if (own) return own
       if (url.pathname === '/_sink/hide') {
         const { id } = (await req.json()) as { id: number }
         if (madeRow(id)) hidden.add(id)
@@ -442,12 +444,7 @@ export function startBasecampSink(opts: BasecampSinkOptions = {}) {
       const text = req.method === 'GET' ? '' : await req.text()
       const entry = { method: req.method, path: `${url.pathname}${url.search}`, userAgent: req.headers.get('user-agent'), authorization: req.headers.get('authorization'), ifNoneMatch: req.headers.get('if-none-match'), body: text ? JSON.parse(text) : null, status: 0 }
       seen.push(entry)
-      // A lost answer: the request is applied below and its answer is never sent.
-      const record = async (r: Response) => {
-        if (lost) { lost = false; await new Promise<void>(res => hanging.push(res)) }
-        entry.status = r.status
-        return r
-      }
+      const record = (r: Response) => sink.answer(entry, r)
       if (!entry.userAgent?.trim()) return record(new Response(NO_UA, { status: 400, headers: { 'content-type': 'text/plain; charset=utf-8', ...rateLimit() } }))
       const bearer = entry.authorization?.match(/^Bearer (.+)$/)?.[1]
       const spent = minted.get(bearer ?? '')
@@ -534,6 +531,6 @@ export function startBasecampSink(opts: BasecampSinkOptions = {}) {
     },
   })
   origin = `http://127.0.0.1:${server.port}`
-  return { port: server.port, url: origin, account: ACCOUNT, token: TOKEN, refreshToken: opts.refreshToken ?? 'bc_refresh', people: opts.people ?? {}, stop() { hanging.splice(0).forEach(res => res()); for (const ws of cables) clearInterval(ws.data.beat); server.stop(true) } }
+  return { port: server.port, url: origin, account: ACCOUNT, token: TOKEN, refreshToken: opts.refreshToken ?? 'bc_refresh', people: opts.people ?? {}, stop() { sink.release(); for (const ws of cables) clearInterval(ws.data.beat); server.stop(true) } }
 }
 if (import.meta.main) console.log(`[basecamp-sink] ${startBasecampSink({ port: Number(process.env.BASECAMP_SINK_PORT ?? 0) }).url}`)

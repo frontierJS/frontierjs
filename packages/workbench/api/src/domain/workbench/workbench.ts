@@ -134,6 +134,9 @@ export const PLACES = ['intake', 'review', 'finished'] as const
 
 const REF_ID = /^[\w:.-]{1,80}$/
 
+// Where this API and its surfaces answer, as `fli dev`, a deploy or the desktop shell stated it.
+const OWN_ADDRESS = /^FRONTIER_(PORT_\w+|PUBLIC_\w+|CORS_ORIGINS|API_URL|APP_URL)$/
+
 /** A row reference off the wire, or null where none was given. A malformed one
  *  throws rather than reading as none, so a typo never opens an untied chat. */
 export function refOf(input: unknown): Ref | null {
@@ -1115,7 +1118,7 @@ export function createWorkbench({ dir, bin = 'claude', env = {}, portsLock, conf
     // The log keeps the count, not the bytes: it is reread on every poll.
     appendLine(file, { type: 'prompt', text: prompt, ...(images.length ? { images: images.length } : {}), at: new Date().toISOString() })
     const run = runAsk({
-      ...profile, root: cwd, prompt, images, bin, env: childEnv(env), effort: null, log: file, onExit: onEnd,
+      ...profile, root: cwd, prompt, images, bin, env: shellEnv(), effort: null, log: file, onExit: onEnd,
       // A plain line: the fold reads anything not JSON as an error to show.
       onEvent: e => { if (e.type === 'error') appendFileSync(file, `${e.text}\n`) },
     })
@@ -1161,12 +1164,14 @@ export function createWorkbench({ dir, bin = 'claude', env = {}, portsLock, conf
   // not a chat run: Stop on the chat leaves it up, and a new message does not
   // touch it. Unpin and Archive stop it, since the folder it serves goes.
 
-  /** Without this API's own variables and the ports `fli dev` handed it: a
-   *  server that read `FRONTIER_PORT_BE` would bind this API's port. The terminal
-   *  tab's shell gets the same, so a `fli dev` typed there is not handed them. */
+  /** Without this API's own variables, ports and addresses: a server that read
+   *  `FRONTIER_PORT_BE` would bind this API's port, a page built with
+   *  `FRONTIER_PUBLIC_API_URL` would call this API, and an app started with the
+   *  desktop shell's `FRONTIER_CORS_ORIGINS` installs a cors() it never declared.
+   *  A chat, a terminal tab and a fix loop all run other apps' servers and suites. */
   function shellEnv() {
     const out = childEnv(env)
-    for (const key of Object.keys(out)) if (key.startsWith('FRONTIER_PORT_')) delete out[key]
+    for (const key of Object.keys(out)) if (OWN_ADDRESS.test(key)) delete out[key]
     return out
   }
 

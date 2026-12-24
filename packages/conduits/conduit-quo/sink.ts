@@ -93,6 +93,7 @@
 // the message types and the website.
 
 import { randomBytes } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 import { signQuo, signQuoLegacy } from './src/verify.ts'
 import { QUO_EVENT_TYPES } from './src/types.ts'
 
@@ -218,9 +219,12 @@ export async function startQuoSink(opts: QuoSinkOptions = {}) {
     files.set(name, { bytes: new Uint8Array(randomBytes(n)), type, sig })
     return `http://127.0.0.1:${server.port}/_files/${name}?X-Amz-Signature=${sig}`
   }
-  const fresh = () => ({ lost: false, expireFiles: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false, deliverFirst: false, failDelivery: null as null | FailDelivery, refuse: null as null | SinkRefusal, forbidAfter: null as null | number, openTasksFull: false, paymentFails: false, autofilling: false })
-  const armed = fresh()
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, expireFiles: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false, deliverFirst: false, failDelivery: null as null | FailDelivery, refuse: null as null | SinkRefusal, forbidAfter: null as null | number, openTasksFull: false, paymentFails: false, autofilling: false }, {
+    seen: () => ({ requests: seen, deliveries, messages, contacts, tasks, hooks: [...hooks.values()], inbox: Object.fromEntries(inbox), a2p: { registration: reg, payments },
+      files: Object.fromEntries([...files].map(([n, f]) => [n, Buffer.from(f.bytes).toString('base64')])), fileHits }),
+    reset: () => { seen.length = 0; fileHits.length = 0 },
+  })
+  const { armed } = sink
 
   let reg: Reg | null = null, payments = 0, autofillRun = 0, autofilling = false
   const A2P_TOP = ['name', 'alternateName', 'businessType', 'companyType', 'industry', 'employeeCount', 'avgDailyCallVolume', 'regionsOfOperation', 'websiteUrl', 'idType', 'idNumber', 'ticker', 'exchange']
@@ -523,8 +527,8 @@ export async function startQuoSink(opts: QuoSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, deliveries, messages, contacts, tasks, hooks: [...hooks.values()], inbox: Object.fromEntries(inbox), a2p: { registration: reg, payments },
-        files: Object.fromEntries([...files].map(([n, f]) => [n, Buffer.from(f.bytes).toString('base64')])), fileHits })
+      const own = await sink.control(req)
+      if (own) return own
       // Storage, not the API: the signature in the URL is the credential.
       if (path.startsWith('/_files/') && req.method === 'GET') {
         const name = path.slice('/_files/'.length), f = files.get(name)
@@ -537,14 +541,12 @@ export async function startQuoSink(opts: QuoSinkOptions = {}) {
         hit.status = 200
         return new Response(f.bytes as unknown as BodyInit, { headers: { 'content-type': f.type } })
       }
-      if (path === '/_sink/reset') { seen.length = 0; fileHits.length = 0; Object.assign(armed, fresh()); return json({ ok: true }) }
       // Quo's overdue check running: each open task past its due date, the owner as its actor.
       if (path === '/_sink/overdue') {
         for (const t of tasks) if (t.status === 'open' && t.dueDate && Date.parse(t.dueDate) < Date.now()) await deliverTask('task.overdue', t, { dueDate: t.dueDate }, t, t.assignedTo ?? t.createdBy)
         return json({ ok: true })
       }
       if (path === '/_sink/exhaust') { for (const d of deliveries) if (d.status === 'sending') { d.status = 'failed'; d.nextAttemptAt = null } return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
       // The carrier's verdict on a submitted registration.
       if (path === '/_sink/a2p' && req.method === 'POST') {
         const verdict = await req.json()
@@ -1042,7 +1044,7 @@ export async function startQuoSink(opts: QuoSinkOptions = {}) {
         else if (!v1 && one && req.method === 'DELETE') answer = hooks.delete(one[1]) ? new Response(null, { status: 204 }) : refuse(404, 'Not Found', 'Webhook not found.')
         else answer = refuse(404, 'Not Found', 'No such route.')
       }
-      if (armed.lost) { armed.lost = false; await new Promise<void>(r => hanging.push(r)) }
+      await sink.lose()
       return record(answer)
     },
   })
@@ -1057,7 +1059,7 @@ export async function startQuoSink(opts: QuoSinkOptions = {}) {
     port: server.port, url: `http://127.0.0.1:${server.port}`, numbers,
     /** The key a webhook signs with now — what the app would have stored from create or rotate. */
     keyOf: (hookId: string) => hooks.get(hookId)?.key,
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

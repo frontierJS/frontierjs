@@ -18,6 +18,7 @@
   import Icon from '../Icon.mesa'
   import { emojify, glyphOf } from '../../lib/emoji.js'
   import { goto } from '@frontierjs/sierra/router'
+  import { whenDrawn } from '../../lib/idle.js'
   import { posts } from '../../resources/Post.mesa'
   import { ago } from '../../lib/datetime.js'
   import { getLists, linkMentions, markUnread, me, mentionsMe, personName, nudgeIfNoReply, remindAt, REMINDERS, todosConfigured, rootOf, setFollowing, setPinned, setSaved, statusOf, threadHref } from '../../lib/chat.js'
@@ -42,6 +43,12 @@
   export let fileRows = undefined       // and its FileInfo rows
   export let onnudge = undefined   // () => void, after a reminder is set, for a screen that lists them
   export let pending = false       // still on its way to the server: faded, with nothing to act on yet
+
+  // The hover bar is two menus and five buttons, most of what a post costs to build, and a
+  // room is fifty posts. It is built once the room has drawn, or at once under the pointer;
+  // never only on hover, or a post would hold nothing for Tab to reach.
+  let barBuilt = false
+  $.onDestroy(whenDrawn(() => { barBuilt = true }))
 
   const BAR_REACTIONS = ['eyes', '+1', 'fire']
   const lists = getLists()
@@ -106,7 +113,7 @@
   }
 </script>
 
-<article class="post" class:continuation class:selected class:marked class:pending class:pinned={post.isPinned} class:named aria-busy={pending ? 'true' : null} data-post-sending={pending ? 'true' : null} data-post-named={named ? 'true' : null} id={`post-${post.externalId}`} data-post={post.externalId} data-post-mine={mine ? 'true' : null} onclick={onClick} {@attach upToEdit}>
+<article class="post" class:continuation class:selected class:marked class:pending class:pinned={post.isPinned} class:named aria-busy={pending ? 'true' : null} data-post-sending={pending ? 'true' : null} data-post-named={named ? 'true' : null} id={`post-${post.externalId}`} data-post={post.externalId} data-post-mine={mine ? 'true' : null} onclick={onClick} onpointerenter={() => barBuilt = true} {@attach upToEdit}>
   {#if post.isPinned}
     <p class="post-flag text-xs cluster gap-2xs" data-post-pinned><Icon name="pushpin" /> Pinned</p>
   {/if}
@@ -146,19 +153,19 @@
       </a>
     {/if}
   </div>
-  {#if !editing && !pending}
+  {#if barBuilt && !editing && !pending}
     <div class="post-bar card" role="toolbar" aria-label="Post actions">
       {#each BAR_REACTIONS as name (name)}
-        <button type="button" class="btn ghost square xs post-bar-emoji" aria-label={`React ${name}`} title={`React ${name}`} data-post-quick={name} onclick={() => reactions?.toggle(name)}>{glyphOf(name)}</button>
+        <button type="button" class="btn ghost square dense text-xs post-bar-emoji" aria-label={`React ${name}`} title={`React ${name}`} data-post-quick={name} onclick={() => reactions?.toggle(name)}>{glyphOf(name)}</button>
       {/each}
       <ReactionPicker onpick={(name) => reactions?.toggle(name)}>
-        {#snippet trigger()}<button type="button" class="btn ghost square xs" aria-label="Add a reaction" title="React" data-post-react><Icon name="smile" /></button>{/snippet}
+        {#snippet trigger()}<button type="button" class="btn ghost square dense text-xs" aria-label="Add a reaction" title="React" data-post-react><Icon name="smile" /></button>{/snippet}
       </ReactionPicker>
       {#if !inThread && isRoot}
-        <button type="button" class="btn ghost square xs" aria-label="Reply in thread" title="Reply in thread" data-post-reply onclick={() => goto(threadHref(post))}><Icon name="thread" /></button>
+        <button type="button" class="btn ghost square dense text-xs" aria-label="Reply in thread" title="Reply in thread" data-post-reply onclick={() => goto(threadHref(post))}><Icon name="thread" /></button>
       {/if}
       <DropdownMenu placement="bottom-end">
-        {#snippet trigger()}<button type="button" class="btn ghost square xs" aria-label="More actions" title="More" data-post-more><Icon name="more" /></button>{/snippet}
+        {#snippet trigger()}<button type="button" class="btn ghost square dense text-xs" aria-label="More actions" title="More" data-post-more><Icon name="more" /></button>{/snippet}
         {#if mine}<DropdownItem onclick={() => editing = true}>Edit</DropdownItem>{/if}
         <DropdownItem onclick={save}>{saved ? 'Unsave' : 'Save'}</DropdownItem>
         {#if inRoom}<DropdownItem onclick={pin}>{post.isPinned ? 'Unpin from the channel' : 'Pin to the channel'}</DropdownItem>{/if}

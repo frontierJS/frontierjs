@@ -16,7 +16,7 @@ artifacts, so `fli decisions` can list them:
 - the `.lite` vocabulary audit (2026-11-24/25), which read the catalog's 138
   words as a data-modeling spec and drafted the four-axes-and-questions tree
 
-The working view is the Vocabulary Ledger artifact; this file is the record.
+This file is the only record; the draft tree is its appendix.
 Questions are ordered as they should be worked: Q1–Q4 cleared the small calls,
 Q5–Q9 set the structure every later `.lite` word fits into, and Q10–Q14 are
 placements inside that structure, so ruling one early risks ruling it twice.
@@ -105,7 +105,8 @@ packages/litestone/docs` shows only mentions of the drivers as parked.
 - **Q5 — Do questions replace the catalog's groups?** The groups were written
   as the question an author arrives with and have drifted: `shape` holds 28
   words, and `@label` sits under "Refuse a bad value" though it refuses
-  nothing. The audit's draft tree has 19 questions under the four axes.
+  nothing. The audit's draft tree has 19 questions under the four axes
+  (§ Appendix — the draft question tree).
   - **A** — replace `GROUPS` with one question per row, each question under
     one axis.
   - **B** — keep the groups and add a question column beside them.
@@ -196,6 +197,26 @@ packages/litestone/docs` shows only mentions of the drivers as parked.
 - **Q14 — A Combinations table printed from the parser's refusals**, listing
   every contradiction the parser accepts silently today. Built after Q5–Q13,
   from the settled words.
+- **Q16 — Which question does `@@fts` answer: Storage or Reads?** The draft
+  files it under Storage and notes it also reaches Reads: it builds an index
+  and adds a way to read. Placed in the word-by-word audit.
+  - **A** — Storage.
+  - **B** — Reads.
+- **Q17 — Is `@@rate` a Data word at all?** It caps how many rows may share a
+  key, over a time window or as a live count (`FJS-D2295`). The draft files it
+  under Rule. Placed in the word-by-word audit.
+  - **A** — a Data word: it stays in the language, under a question.
+  - **B** — not a Data word: the limit moves out of `.lite`, which reopens
+    `FJS-D2295`.
+- **Q18 — `on:` means three things.** `@@commitment(on:)` names a clock column,
+  `@@sync(on:)` names operations, and `@stale(on:)` names relation paths.
+  - **A** — rename them apart, so `on:` has one sense.
+  - **B** — keep all three; the word it sits on tells them apart.
+- **Q19 — `by:` means three things.** On `@stamps` it names the column that
+  records who, on `@@retention` the keys a rollup groups by, and on
+  `@@relator` the column that tells repeats apart.
+  - **A** — rename the senses apart.
+  - **B** — keep `by:`; each reads as "keyed by" where it sits.
 
 - ~~**Q15 — The parked drivers in the catalog's `database` row.**~~ **Answered 2026-12-06 (`FJS-D2497`): C — keep both values and label each one parked (`FJS-D936`) wherever the catalog prints them, so `explain` and the editor steer a new schema to sqlite. `example/db/schema.lite` still declares `driver trail` until `FJS-2912` gives a fleet-wide SQLite trail a spelling; C keeps the catalog agreeing with it.** Its `driver`
   values still list `jsonl` and `trail`; the parser accepts both with a
@@ -221,3 +242,88 @@ Nothing above depends on these; each waits for a use that forces it.
   Inbound integration shipped (`FJS-D899`, `FJS-D1087`).
 - `FJS-D678`'s qualify rules (origin of truth / HTTP origin, business domain /
   DNS domain) and Signal's telemetry sense have no check.
+
+## Appendix — the draft question tree
+
+The draft Q5 decides on, dated 2026-11-24. **It is not adopted**, and no
+ruling in `DECISIONS.md` covers the questions; the axis of each word is ruled
+(`FJS-D733`, `FJS-D2494`) and lives in `AXES` in
+`packages/litestone/src/core/catalog.js`. It places 140 of the catalog's 148
+rows. The eight scalar-type rows (`String`, `Int`, `Float`, `Boolean`,
+`DateTime`, `Json`, `Bytes`, `File`, added 2026-12-22, shape axis) have no
+question yet. A dagger marks a battery word. A word written "(move)" is the
+word at move grain, and "(field)" its field form.
+
+The owner's calls on the draft, 2026-11-25, provisional on Q5:
+
+1. The cleaners `@trim` `@lower` `@upper` `@slug` sit under Format. Format
+   tidies values as well as refusing them, and Derivation covers only values
+   something other than the caller supplies.
+2. Conflict stays its own question.
+3. `@regex` stays in Format. Rule's test reads "The author writes the rule as
+   an expression or code".
+4. Value stays one question. `enum` is a fixed list of literal values written
+   in the schema; `valueset` takes its values from another model's rows, with
+   an optional `where`; `@values(S)` is how a column uses a `valueset`, the
+   same declare-then-use pair as `type T {}` and `Json @type(T)`.
+
+### shape
+
+Read in three parts. Meaning (Identity, Value, Relation, Derivation): changing
+the word changes what is true about the data. Validation (Format, Bound, Rule):
+it governs future writes and rewrites no stored row. Form (the other four): it
+changes nothing that is true about a row.
+
+| Question — asks | Definition | Test | Words |
+| --------------- | ---------- | ---- | ----- |
+| **Identity** — which row is this? | How a row is keyed and told apart from its siblings, including its number or position within a scope. | It changes how a row is found, numbered or ordered. | `@id` `@unique` `@sequence` `@rank` `@@id` `@@unique` |
+| **Value** — what kind of value does this field hold? | The domain beyond the SQL scalar: money, units, coordinates, embeddings, closed and open sets, typed JSON. | It changes what the value means or how it is represented. | `enum` `valueset` `type` `@big` `@scale` `@money` `@unit` `@point` `@vector` `@zoned` `@values` `@type` `@@extensible` |
+| **Relation** — which other rows does it reach? | Links between rows and their shape: foreign keys, exclusive arcs, relators, edges. | It names or constrains a link to another model. | `@relation` `@edge` `@scoped` `@@arc` `@@relator` |
+| **Derivation** — who produces this value? | Value flow: a default, the database, app code, another row, or a caller value with no column. | Something other than the caller supplies the value. | `function` `@default` `@from` `@stale` `@computed` `@transient` `@derived` `@generated` `@digest` |
+| **Format** — what form must the value take? | Text tidied into form, or a named or written pattern it has to match. | It rewrites a value into a form, or refuses one by its form, whatever its size. | `@trim` `@lower` `@upper` `@slug` `@email` `@url` `@phone` `@accept` `@date` `@datetime` `@time` `@zone` `@cron` `@regex` `@startsWith` `@endsWith` `@contains` |
+| **Bound** — what size, range or count must it fall within? | Presence, length, numeric and date ranges, and the number and uniqueness of items in a list. | It refuses a value for being missing, too small or too large. | `@required` `@length` `@lt` `@lte` `@gt` `@gte` `@minItems` `@maxItems` `@uniqueItems` |
+| **Rule** — what written rule must the row or rows satisfy? | An expression or a function over one value, one row, or a set of rows. A field word and its `@@` form are one fact (`FJS-D1094`). | The author writes the rule as an expression or code. | `scope` `@check` `@validate` `@@exclude` `@@rate` `@@check` `@@validate` |
+| **Storage** — where and how is it stored? | Database file, physical names, indexes, collation, full-text search, strictness, tables the app does not create. | It changes the file or the physical layout, not the meaning. | `database` `@map` `@collate` `@@index` `@@map` `@@external` `@@noStrict` `@@fts` `@@db` |
+| **Reads** — what does a read return, by default and by name? | Views and their refresh, named filters, and what a plain read leaves out unless asked. | It changes a read's result without depending on the caller or the clock. | `view` `@omit` `@@hasTemplates` `@@scope` |
+| **Presentation** — how is it shown to a person? | Captions, the column a picker shows, the editor a form uses. | It changes no stored value and refuses nothing. | `@label` `@syntax` `@@label` |
+| **Composition** — how is the schema put together? | Models, traits and their splicing, extensions, imports, overrides. | It adds or rearranges schema, not rows. | `import` `model` `trait` `extend` `@override` `@@trait` |
+
+Exclusions: Identity not the physical column name (Storage). Value not whether
+one value is acceptable (Validation) or its caption (Presentation). Relation not
+a value read across a link (Derivation). Derivation not who and when stamps
+(Record) or the caller's own value tidied (Format). Format not how long or big
+(Bound). Bound not a rule written as an expression (Rule). Rule not how a row
+changes over time (Change) or rules keyed to the caller (Permissions). Storage
+not what happens to existing rows when the shape changes (Migration). Reads not
+visibility keyed to the caller (Permissions) or time (Lifetime). Presentation
+not what the value means (Value). Composition not typed JSON shapes (Value) or
+functions (Derivation).
+
+### access
+
+| Question — asks | Definition | Test | Not | Words |
+| --------------- | ---------- | ---- | --- | ----- |
+| **Permissions** — who may read, write or move it? | Rules keyed to the caller: gates, policies, tenancy, capabilities, system-only columns, claims, bulk export. | The answer changes with who is asking. | The form a value is held in (Protection). | `tenancy` `claim` `@guarded` `@system` `@capability` `@allow` `@@capabilities` `@@gate` `@@export` `@@allow` `@@deny` `@@require` `@@tenant` `@@auth` `@gate` (move) `@allow` (move) `@system` (move) |
+| **Protection** — in what form is the value held, and logged? | Encryption, one-way hashing, digests, and the form a value takes in the trail. | The stored or logged bytes are not the value. | Who may read it (Permissions), though `@encrypted` reaches both. | `@encrypted` `@hashed` `@opaque` `@redacted` `@secret` |
+| **Privacy** — is this about a person, and what does that oblige? | Personal-data categories, models whose rows are people, models that must never be attributed. | It states a legal fact that drives forgetting, export or redaction. | The mechanism that redacts (Protection). | `@personal` `@@person` `@@anonymous` |
+
+### life
+
+| Question — asks | Definition | Test | Not | Words |
+| --------------- | ---------- | ---- | --- | ----- |
+| **Change** — how may the row change? | Stages and the moves between them, seals, moves the system owes at a time, columns that never change or only grow. | It constrains the next write by the row's current state. | A refusal of one value on its own (Validation). | `@immutable` `@monotonic` `@sealed` `@@commitment` `@@transitions` `@seals` (move) |
+| **Lifetime** — when does a row stop being seen, and what goes with it? | Soft delete, expiry, effective windows, retention, the fate of children and stored files. | Time or deletion decides whether a plain read sees the row. | Read defaults with no clock (Reads). | `@hardDelete`† `@keep` `@@softDelete` `@@expires` `@@effective` `@@retention` |
+| **Record** — what is remembered about a write? | On the row (who and when), beside the row (earlier versions), or in another database (the trail). | It keeps a fact about a write that the write did not ask to store. | The form a logged value takes (Protection). | `@updatedAt` `@updatedBy` `@createdBy` `@keepVersions`† `@history` `@trail` `@@trail` `@@createdBy` `@@updatedBy` `@stamps` (move) |
+| **Conflict** — when two writes collide, which one wins? | The other writer is a source: another session, an offline device, a Provider of record, or the app's own column on a mirror. | It decides between writes made without seeing each other. | A refusal any single writer could trip (Validation). | `@local` `@version` `@@sync` `@@mirror` |
+
+### evolution
+
+| Question — asks | Definition | Test | Not | Words |
+| --------------- | ---------- | ---- | --- | ----- |
+| **Migration** — what carries a change of shape? | What happens to the rows a schema change reshapes, and which columns are on their way out. The migration operations `rename`, `backfill` and `split` carry it (`FJS-D603`). | It decides which values survive a rename, a new required column, or a dropped one. | Where a table lives or who creates it (Storage). | `@deprecated` |
+
+### Not catalog words
+
+The draft also places six spellings that parse and have no catalog row:
+`@@sql`, `@@materialized`, `@@refreshOn` under Reads (Q13); `while:` and
+`unless:` under Change; `@@expr` under Derivation.

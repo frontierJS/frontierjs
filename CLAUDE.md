@@ -52,7 +52,7 @@ Don't violate without an explicit decision; record it in `DECISIONS.md` if you d
 
 Match the file you are in first. The code rules load from `.claude/rules/code-style.md` when a source file is read; these are the ones a new file needs before any read.
 
-- **No semicolons**, single quotes, 2-space indent. TypeScript in junction, auth, caravan, conduit and every `conduit-*` connector (`FJS-D890`), notifications, mcp, claude, lackey (`FJS-D2440`) and testing; plain ESM JavaScript in every other package.
+- **No semicolons**, single quotes, 2-space indent. TypeScript in junction, auth, caravan, conduit and every `conduit-*` connector (`FJS-D890`), notifications, mcp, claude, lackey (`FJS-D2440`), site-kit's `server/` (`FJS-D2602`) and testing; plain ESM JavaScript in every other package.
 - **A comment explains the failure, not the mechanism, and must be load-bearing.** Edit history and narration of your own change belong in `DECISIONS.md` and git (`FJS-D675`). Inside a template literal a comment uses plain words or `--` quoting — a backtick there closes the literal.
 - **A fli command's body reads like a doc** — steps as named helpers, output in `packages/cli/README.md` § Printing a line; the rest loads from `.claude/rules/cli-commands.md`.
 - **American spelling** in prose and identifiers (`FJS-D192`); `cancelled`, a persisted enum value, is the one exception.
@@ -128,7 +128,7 @@ Match the file you are in first. The code rules load from `.claude/rules/code-st
 | conduit-microsoft | API / D4 | Microsoft identity platform + Graph mail: delegated grant, delta sync, change notifications, send | Prototyped. 33 drive rows green from this tree. | conduits |
 | conduit-n8n | API / D4 | n8n: the public REST API (workflows, executions) and the webhook trigger | Prototyped. 52 drive rows green from this tree. | conduits |
 | conduit-oidc | API / D4 | OpenID Connect: discovery, JWKS, token (code+PKCE, refresh), userinfo, the id_token verifier | Prototyped. 38 drive rows green from this tree. | conduits |
-| conduit-openai | API / D4 | The OpenAI chat-completions protocol: chat, embeddings, models, a tool loop, SSE streaming | Prototyped. 23 drive rows green from this tree. | conduits |
+| conduit-openai | API / D4 | The OpenAI chat-completions protocol: chat, embeddings, models, a tool loop, SSE streaming, a door for `app.ai` | Prototyped. 43 drive rows green from this tree, 48 with Ollama. | conduits |
 | conduit-plausible | API / D4 | Plausible Analytics: the read-only, rate-limited stats query | Prototyped. 8 drive rows green from this tree. | conduits |
 | conduit-postmark | API / D4 | Postmark: send, batch, an IMail adapter, the unsigned inbound webhook | Prototyped. 11 drive rows green from this tree. | conduits |
 | conduit-quo | API / D4 | Quo (formerly OpenPhone): texts on v1, webhooks on the dated API, both webhook signatures | Prototyped. 115 drive rows green from this tree. | conduits |

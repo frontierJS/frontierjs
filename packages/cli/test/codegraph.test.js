@@ -16,8 +16,9 @@ import {
   tileBands, badgeCells, renderBadge, renderMap, regionReader, gridFor, AGE_DAYS, HALF_LIFE_DAYS, SCORE_RAMP, SCORE_WARN,
   themeTokens, mixOklab, turnOklch, deltaOklab, scoreRamp, paletteFrom, paletteCss, isHotspot, bandLabels, MIX, TONES, STRONG, QUADRANTS, MORE,
   exportTarget, packageIndex, referenceGraph, coreRegions, coreLayout, packageGrid, depthLayout, unpublishedDirs, isCode,
-  importGraph, layerGraph, stripComments, CYCLE_SIZE, COGNITIVE,
+  importGraph, layerGraph, CYCLE_SIZE, COGNITIVE,
 } from '../core/codegraph.js'
+import { stripComments } from '../core/strip-comments.js'
 import { renderPage } from '../core/codegraph-page.js'
 import { typeScriptAt, measureFunctions, worstFunction, PARSABLE } from '../core/functions.js'
 import { ownStyleBundle, themesIn } from '../core/assets.js'

@@ -207,8 +207,8 @@ title: Stocktake
               bind:value={cVariant} id="count-variant" />
       <NumberInput label="Counted" name="counted" bind:value={cCounted} id="count-counted" min={0} />
       <Input label="Note" name="note" bind:value={cNote} id="count-note" />
-      <label class="field-group">
-        <span class="field-label">Photograph the damage</span>
+      <div class="field-group">
+        <label for="count-damage">Photograph the damage</label>
         <!--
           Read on CHANGE rather than out of the DOM at submit. A file input is
           re-created whenever this form re-renders — which it does after every
@@ -218,7 +218,7 @@ title: Stocktake
         <input type="file" id="count-damage" name="damage"
                accept="image/png,image/jpeg,image/webp"
                onchange={(e) => { cDamage = e.target.files?.[0] ?? null }} />
-      </label>
+      </div>
       <Button type="submit" id="add-count" disabled={busy || cVariant == null}>Record the count</Button>
     </form>
 
@@ -227,9 +227,9 @@ title: Stocktake
         {#snippet row(r)}
           <tr class="count-row" data-sku={r.sku} data-sheet={r.sheetId}>
             <td><Mono>{r.sku}</Mono></td>
-            <td class="num">{r.expected}</td>
-            <td class="num">{r.counted}</td>
-            <td class="num"><strong>{r.counted - r.expected}</strong></td>
+            <td class="align-end">{r.expected}</td>
+            <td class="align-end">{r.counted}</td>
+            <td class="align-end"><strong>{r.counted - r.expected}</strong></td>
             <td data-shot={r.shot ? 'yes' : 'no'}>
               {#if r.held}<Pill tone="warning">held</Pill>{/if}
               {#if r.shot}<Pill tone="info">photo</Pill>{/if}

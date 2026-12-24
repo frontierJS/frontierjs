@@ -11,6 +11,7 @@
 // The stylesheet itself is `assets.js`. The Web GUI and the console are served
 // pages with heads of their own and are not built here.
 
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 import { CDN_STYLESHEET, themesIn } from './assets.js'
 
 // One key, so a theme picked on one page is the theme of the next.
@@ -34,10 +35,7 @@ export function themePair(themes) {
     : { light: 'default', dark: 'dark' }
 }
 
-export function esc(value) {
-  return String(value ?? '').replace(/[&<>"']/g, c => ESCAPES[c])
-}
-const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+export const esc = escapeHTML
 
 // The same function for a page's own script, for the pages whose client is a
 // string. A client written as a real function (rings, work) carries its own.

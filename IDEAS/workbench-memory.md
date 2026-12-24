@@ -147,6 +147,12 @@ Links are quoted wikilinks by file name (`"[[ssh-keys]]"`).
   - **A** — A kept list, routed one by one.
   - **B** — Proposed lines in the journal, one Accept for the batch.
   - **C** — Shown once and kept nowhere.
+- ~~**Q15 — Where the recap lives.**~~ **Answered 2026-12-23 (owner): A — its own page, `/clerk/recap/`, linked from Clerk's sidebar and the nav.**
+  - Not taken: the first thing `/clerk/` shows; a panel on Home.
+- ~~**Q16 — What the summary is.**~~ **Answered 2026-12-23 (owner): A — live lists from saved rows, plus a "Write recap" button that has Claude write a short paragraph over them, saved with its time.**
+  - Not taken: lists with no Claude call; a recap written by a job every morning.
+- ~~**Q17 — What a reminder may be about.**~~ **Answered 2026-12-23 (owner): A — an action item or a free note; it rings the bell and the phone.**
+  - Not taken: action items only; no reminders yet.
 
 ---
 
@@ -240,4 +246,20 @@ one to the journal as a commit, and makes one to-do.
 - [x] 7.7 The chat fills the screen: the question box stays at the bottom, the thread scrolls above it, and a file, a review, the search results or the action items open in a pane beside it (over it on a narrow screen)
   - Built 2026-12-21, uncommitted, on `@frontierjs/ui`'s Transcript, Composer and Message
 - [x] 7.8 The chat runs every verb of the `basecamp` program, writes included, on the prompt's rule that only the owner's message asks for a write (owner, 2026-12-22, over a read-only list)
+- [x] 7.11 Search my computer: a toggle by the question box. Off, an answer comes from what Clerk knows (the repo and the chosen folders); on, that question searches the whole machine with Read, Grep and Glob only, no Basecamp, hidden files and common key files denied by rule. A search keeps its own Claude session, so a later question gets the chat's words and not the files (owner, 2026-12-23)
+- [x] 7.10 Folders: the owner picks folders on the machine and the chat reads them (`--add-dir`, read-only); the home folder and hidden folders are refused. The chat no longer writes `not in the repo:` (owner, 2026-12-23)
 - [x] 7.9 Past chats: New chat closes a thread, Continue reopens it, and Forget deletes it from `logs/clerk-chat.ndjson` and from Claude Code's own files
+
+### Phase 8 — Recap and reminders
+
+Goal: one page says what needs the owner, what they wait on others for and what they asked to be reminded of,
+and a reminder reaches them at its time (`Q15`–`Q17`).
+Done when: `verify:clerk` opens `/clerk/recap/` over the seeded items, sees the counts and both lists, marks one
+done, sets a reminder on an item and one as a free note, cancels one, and presses Write recap and reads the saved
+paragraph after a reload; a test shows a due reminder raising one notification and never a second.
+
+- [ ] 8.1 `Reminder` (`note`, `remindAt`, an optional action item, `pending | raised | cleared | cancelled`), its member's alone by row policy, and a `reminders` service: create, list, cancel; a past time is refused
+- [ ] 8.2 `clerk-reminder`, a job every minute, raises due rows through the bell and the phone, keyed on the row so a cut-off pass never rings twice; a reminder whose action item is no longer `open` is cleared in silence, and one that only "looks done" (`settledAt`) still rings. A failed send leaves the row `pending`, so the next pass tries again. Quiet hours do not hold it: the owner chose the time
+- [ ] 8.3 `/clerk/recap/`: counts (overdue, on you, on others, looks done), Needs you, Waiting on others, Reminders with a box for a free note (the pending chat follow-ups listed beside them, read and never copied), and the last days' journal; the two checks can be pressed from here, and each list says how old its check is
+- [ ] 8.4 Remind me on an action item, in the recap and in Clerk's action-item pane: later today, tomorrow morning, next Monday, or a time picked
+- [ ] 8.5 Write recap: one tool-less `claudeDoor` call over the saved items, reminders and recent journal, never a direct message; the paragraph is a row with its time and is drawn as plain text

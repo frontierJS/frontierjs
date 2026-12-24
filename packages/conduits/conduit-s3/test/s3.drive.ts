@@ -9,7 +9,7 @@
 // drifting from the protocol, and the sink is what gets fixed.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startS3Sink } from '../sink.ts'
 import { s3Target, s3Signer, S3_SIGNER, bindSend, putObject, getObject, headObject, deleteObject, listObjects, presign, objectPath,
   contentMd5, fileMd5, parseListing, getObjectLock, listObjectVersions, deleteEveryVersion } from '../src/index.ts'

@@ -6,7 +6,7 @@
 // answers.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startTwilioSink } from '../sink.ts'
 import { twilioTarget, bindSend, sendMessage, getMessage, verifyTwilioSignature, toE164 } from '../src/index.ts'
 

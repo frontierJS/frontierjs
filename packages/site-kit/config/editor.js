@@ -12,12 +12,11 @@
 // skips minifying a bundle it expects no page to reach, and refuses one that is.
 
 import { fileURLToPath } from 'node:url'
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 
 const ENTRY = 'virtual:site-kit/editor'
 const FILE  = 'assets/fjs-editor.js'
 const MAIN  = fileURLToPath(new URL('../src/editor/main.js', import.meta.url))
-
-const attr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
 /**
  * The editor's script tag, for `document.bodyEnd`, or '' with no editor.
@@ -27,7 +26,7 @@ const attr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
 export function editorTag(editor, base = '/') {
   if (!editor) return ''
   if (!/^https?:\/\//.test(editor)) throw new Error(`[site-kit] the editor is basecamp's page for this draft, an http(s) address — got ${JSON.stringify(editor)}`)
-  return `<script type="module" src="${attr(base.replace(/\/$/, '') + '/' + FILE)}" data-fjs-editor="${attr(editor)}"></script>`
+  return `<script type="module" src="${escapeHTML(base.replace(/\/$/, '') + '/' + FILE)}" data-fjs-editor="${escapeHTML(editor)}"></script>`
 }
 
 /** The editor's one import a site without basecamp never needs: an optional peer. */

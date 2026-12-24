@@ -8,7 +8,7 @@
 // micros, never a cent rounded to nothing.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startDataforseoSink } from '../sink.ts'
 import { dataforseoTarget, bindSend, postTasks, live, tasksReady, getTask, toMicros, DATAFORSEO_TARGET } from '../src/index.ts'
 

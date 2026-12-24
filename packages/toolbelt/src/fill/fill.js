@@ -28,9 +28,7 @@
 
 import { parseText, assertValues, evaluateValues } from '../predicate/predicate.js'
 import { holeEnd } from '../predicate/tokenize.js'
-
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ESC[c])
+import { escapeHTML } from '../html/html.js'
 
 const DOTTED = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/
 
@@ -92,9 +90,9 @@ function holeValue(hole, ctx) {
 
 function render(value, mode) {
   if (value === null || value === undefined) return ''
-  if (typeof value === 'string') return mode === 'html' ? escapeHtml(value) : value
+  if (typeof value === 'string') return mode === 'html' ? escapeHTML(value) : value
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value)
-  if (value instanceof Date) return mode === 'html' ? escapeHtml(value.toISOString()) : value.toISOString()
+  if (value instanceof Date) return mode === 'html' ? escapeHTML(value.toISOString()) : value.toISOString()
   if (own(value, 'html') && own(value, 'text') && typeof value.html === 'string' && typeof value.text === 'string') {
     return mode === 'html' ? value.html : value.text
   }

@@ -45,7 +45,7 @@
   import ThreadList   from './ThreadList.mesa'
   import {
     addressed, afterSend, assertLackey, botOf, dropThread, empty, fold, fromGet, isConflict, isThinking, latest,
-    onReconnect, owesRead, pageContext, stepsLine, subscribe, threadsOf, turnRows, viewRows,
+    failedIn, nowLine, onReconnect, owesRead, pageContext, stepsLine, subscribe, threadsOf, turnRows, viewRows,
   } from './thread.js'
 
   export let lackey     = null         // getClient().service('lackey') -- required
@@ -69,6 +69,7 @@
   let sending  = false
   let deciding = null
   let failure  = null
+  let opened   = {}      // the turns whose steps the person has unfolded, by row id
   let log
 
   $: rows = viewRows(state)
@@ -199,15 +200,26 @@
             {#if row.role === 'user'}
               <Message side="mine">{row.text}</Message>
             {:else if row.role === 'turn'}
-              {#if row.calls.length}
-                <details class="text-sm text-muted lackey-steps">
-                  <summary>{stepsLine(row.calls)}</summary>
-                  <ToolCalls calls={row.calls} plain />
-                </details>
-              {/if}
-              {#if row.texts.length}
+              {@const now = nowLine(row.calls)}
+              {#if row.calls.length || row.texts.length}
                 <Message>
-                  {#if bot}<p class="cluster text-sm lackey-who"><strong>{bot.name}</strong> <Badge>bot</Badge></p>{/if}
+                  {#if bot || row.calls.length}
+                    <div class="cluster text-sm lackey-who">
+                      <strong>{bot ? bot.name : title}</strong>
+                      {#if bot}<Badge>bot</Badge>{/if}
+                      {#if row.calls.length}
+                        <!-- What it looked up or did, as a count beside the name: the steps themselves are a press away. -->
+                        <button type="button" class="badge" class:danger={failedIn(row.calls) > 0} data-steps
+                                aria-expanded={opened[row.id] ? 'true' : 'false'} aria-label={stepsLine(row.calls)} title={stepsLine(row.calls)}
+                                onclick={() => { opened = { ...opened, [row.id]: !opened[row.id] } }}>{row.calls.length}</button>
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if opened[row.id]}
+                    <div class="text-sm text-muted lackey-steps"><ToolCalls calls={row.calls} plain /></div>
+                  {:else if now}
+                    <p class="text-sm text-muted lackey-now">{now}</p>
+                  {/if}
                   {#each row.texts as said (said.id)}<Markdown text={said.text} breaks headingBase={4} {onnavigate} />{/each}
                 </Message>
               {/if}
@@ -257,9 +269,8 @@
   }
   .lackey-who { margin: 0 0 var(--space-sm); }
   .lackey-note { text-align: center; }
-  .lackey-steps { align-self: stretch; }
-  .lackey-steps > summary { inline-size: fit-content; cursor: pointer; }
-  .lackey-steps[open] > summary { margin-block-end: var(--space-xs); }
+  .lackey-steps { margin-block-end: var(--space-sm); }
+  .lackey-now { margin: 0; }
   .lackey-thinking {
     display:     flex;
     align-items: center;

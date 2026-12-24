@@ -8,6 +8,7 @@
 // event with two secrets. An address under `bounce.example` bounces.
 
 import { createHmac } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface ResendSinkOptions { port?: number; key?: string; webhookSecret?: string; oldSecret?: string; hookUrl?: string }
 
@@ -25,8 +26,11 @@ export function startResendSink(opts: ResendSinkOptions = {}) {
   const sent: { id: string; to: string[]; subject: string; attachments: unknown[] }[] = []
   const seen: { method: string; path: string; headers: Record<string, string>; body: string }[] = []
   const events: { id: string; type: string; status: number | null }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, quota: false, deliverTwice: false, rotatedSecret: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, quota: false, deliverTwice: false, rotatedSecret: false }, {
+    seen:  () => ({ requests: seen, sent, events }),
+    reset: () => { seen.length = 0; events.length = 0; sent.length = 0 },
+  })
+  const { armed } = sink
 
   const sign = (secret: string, svixId: string, ts: number, body: string) =>
     `v1,${createHmac('sha256', Buffer.from(secret.replace(/^whsec_/, ''), 'base64')).update(`${svixId}.${ts}.${body}`).digest('base64')}`
@@ -62,9 +66,8 @@ export function startResendSink(opts: ResendSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, sent, events })
-      if (path === '/_sink/reset') { seen.length = 0; events.length = 0; sent.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, quota: false, deliverTwice: false, rotatedSecret: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const text = req.method === 'POST' ? await req.text() : ''
       seen.push({ method: req.method, path, headers: Object.fromEntries(req.headers), body: text })
@@ -86,11 +89,11 @@ export function startResendSink(opts: ResendSinkOptions = {}) {
         answer = json({ data: out })
       } else return fail('not_found', `No route for ${req.method} ${path}`, 404)
 
-      if (armed.lost) { armed.lost = false; await new Promise<void>(r => hanging.push(r)) }
+      await sink.lose()
       return answer
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, secret: SECRET, oldSecret: OLD, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, secret: SECRET, oldSecret: OLD, stop() { sink.release(); server.stop(true) } }
 }
 
 if (import.meta.main) console.log(`[resend-sink] ${startResendSink({ port: Number(process.env.RESEND_SINK_PORT ?? 0), hookUrl: process.env.RESEND_HOOK_URL }).url}`)

@@ -44,6 +44,7 @@
 // app closes is `streaming.stopped`.
 
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 import { decodeClientState } from './src/calls.ts'
 import { BYTES_PER_MS, FRAME_MS, silence, toneAudio } from './src/stream.ts'
 
@@ -189,8 +190,15 @@ export function startTelnyxSink(opts: TelnyxSinkOptions = {}): TelnyxSink {
   const CREDENTIALS  = opts.credentialConnection ?? 'dev-credentials'
   const hook = () => typeof opts.hookUrl === 'function' ? opts.hookUrl() : opts.hookUrl
   const messages = new Map<string, Record<string, unknown>>()
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false, finalizeFirst: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false, finalizeFirst: false }, {
+    seen: () => ({
+      requests: log.map(r => ({ method: r.method, path: r.path, body: r.raw, status: r.status })),
+      events:   sent.map(e => ({ id: e.id, type: e.type, status: e.status || null })),
+      messages: [...messages.values()],
+    }),
+    reset: () => { log.length = 0; sent.length = 0 },
+  })
+  const { armed } = sink
   const log: TelnyxSink['log'] = []
   const sent: TelnyxSink['sent'] = []
   const commands = new Map<string, number>()
@@ -402,17 +410,8 @@ export function startTelnyxSink(opts: TelnyxSinkOptions = {}): TelnyxSink {
       const url = new URL(req.url)
 
       // ── The drive's own doors ──
-      if (url.pathname === '/_sink/seen') return Response.json({
-        requests: log.map(r => ({ method: r.method, path: r.path, body: r.raw, status: r.status })),
-        events:   sent.map(e => ({ id: e.id, type: e.type, status: e.status || null })),
-        messages: [...messages.values()],
-      })
-      if (url.pathname === '/_sink/reset') {
-        log.length = 0; sent.length = 0
-        Object.assign(armed, { lost: false, failNext: false, rateLimit: null, deliverTwice: false, finalizeFirst: false })
-        return Response.json({ ok: true })
-      }
-      if (url.pathname === '/_sink/arm') { Object.assign(armed, await req.json()); return Response.json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (url.pathname === '/_sink/inbound' && req.method === 'POST') {
         const b = await req.json() as { from: string; to: string; text: string }
         await handle.inboundText(b.from, b.to, b.text)
@@ -436,7 +435,7 @@ export function startTelnyxSink(opts: TelnyxSinkOptions = {}): TelnyxSink {
     if (armed.rateLimit) { const { retryAfter } = armed.rateLimit; armed.rateLimit = null; return Response.json({ errors: [{ code: '10011', title: 'Too many requests' }] }, { status: 429, headers: { 'retry-after': String(retryAfter) } }) }
     if (armed.failNext)  { armed.failNext = false; return fail(500, '10007', 'Unexpected error') }
     const answer = await dispatch(req, url, body)
-    if (armed.lost) { armed.lost = false; await new Promise<void>(r => hanging.push(r)) }
+    await sink.lose()
     return answer
   }
 
@@ -667,7 +666,7 @@ export function startTelnyxSink(opts: TelnyxSinkOptions = {}): TelnyxSink {
     url: sinkUrl,
     port: server.port!,
     publicKey,
-    stop: () => { for (const r of hanging) r(); server.stop(true) },
+    stop: () => { sink.release(); server.stop(true) },
     log,
     sent,
     idle: () => new Promise<void>((resolve) => {

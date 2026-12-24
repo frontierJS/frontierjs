@@ -56,6 +56,10 @@ async function drive(t) {
   await t.mount('virtual-each')
 
   t.ok((await t.evaluate(rowText)).startsWith('0,1,2'), 'the window is drawn from the top')
+  // Mounted detached, the list draws for the page's height until its connect
+  // frame finds #vl. A change before that frame reads the scroller, rightly, so
+  // the counters wait for the ten rows in view and the overscan (FJS-4737).
+  await t.eventually(`document.querySelectorAll('#vl .vrow').length`, 15, 'and is sized by the scroller once connected')
 
   await t.evaluate(`
     const el = document.getElementById('vl');

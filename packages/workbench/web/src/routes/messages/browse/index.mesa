@@ -49,7 +49,7 @@ title: Browse channels
             <span class="cluster gap-xs"><span aria-hidden="true">#</span><strong>{c.displayName || c.name}</strong></span>
             {#if c.purpose}<span class="text-sm text-muted">{c.purpose}</span>{/if}
           </a>
-          <button type="button" class="btn sm" data-browse-join disabled={!!joining} onclick={() => join(c)}>Join</button>
+          <button type="button" class="btn dense text-sm" data-browse-join disabled={!!joining} onclick={() => join(c)}>Join</button>
         </li>
       {:else}
         <EmptyState title="You are in every open channel" />

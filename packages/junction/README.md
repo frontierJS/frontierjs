@@ -1627,6 +1627,27 @@ createService({ name: 'tickets', methods: ['find', 'create', 'approve'] })
   from an internal route or a job; HTTP, the socket and an agent's tool call
   (`'mcp'`) answer 405, and `/manifest`, OpenAPI and MCP leave it out. The
   values are `ctx.transport`'s: `http`, `websocket`, `internal`, `mcp`.
+- **A method that spans tenants declares `tenant: false`** —
+  `methods: ['find', { method: 'run', tenant: false }]` (`FJS-D1431`), for a
+  weekly payout over every shop or opening a new account under `tenancy { strategy
+  row }`. The call names no tenant, and `$.db` and `$.user` carry no tenant
+  claim even when the caller holds one: `$.db.asSystem()` reaches every tenant,
+  `$.db` alone reaches none, and `$.db.$setAuth({ ...$.user, shopId }).asSystem()`
+  narrows to one. Only a caller holding `<claim>Platform` may call it
+  (`FJS-D2320`), since a shop's own admin can stand at any level; the `gate:`
+  grades them as well. A resolver answers that claim and names it in `describe()`,
+  and an app with none is refused at boot:
+
+  ```typescript
+  const operator = Object.assign(
+    (ctx, user) => ({ shopIdPlatform: user?.isSystemAdmin === true }),
+    { describe: () => ({ kind: 'platform', claims: ['shopIdPlatform'], model: null, subject: null,
+                         tenant: null, standing: null, include: [], namedBy: null }) })
+  createApp({ db, principal: [operator] })   // beside the resolver that answers the tenant
+  ```
+
+  A cron calling it under `app.runAs(null, …)` is the `createApp({ system })`
+  principal, which holds the claim only if the resolver answers it for that id.
 - **A method that answers in frames declares `stream: true`** —
   `methods: [{ method: 'draft', stream: true }]` on an `async *draft(ctx)`
   (`FJS-D1031`). Each value it yields is a frame, and every frame goes through
@@ -2944,7 +2965,7 @@ expect(stubs['provider:hetzner'].calls).toHaveLength(1)
 |---|---|---|
 | Auth         | `IAuth`        | `@frontierjs/auth`, custom |
 | Mail         | `IMail`        | Resend, Postal, SMTP       |
-| AI           | a toolbelt `Door` | `claudeDoor`, `anthropicDoor` |
+| AI           | a toolbelt `Door` | `claudeDoor`, `anthropicDoor`, `openaiDoor` |
 | Cache        | `ICache`       | memory, SQLite, Redis       |
 | Events       | `IEventBus`    | in-process (`on`, `once`, `onAny`), Redis pub/sub  |
 

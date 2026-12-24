@@ -95,8 +95,8 @@ title: Scratchpad
   <span class="text-sm text-muted" data-testid="status" aria-live="polite">{status}</span>
   <span class="grow"></span>
   <div class="cluster" role="group" aria-label="View">
-    <button type="button" class="btn sm outlined" aria-pressed={!preview} onclick={() => (preview = false)} data-testid="edit">Edit</button>
-    <button type="button" class="btn sm outlined" aria-pressed={preview} onclick={() => { save(); preview = true }} data-testid="preview">Preview</button>
+    <button type="button" class="btn dense text-sm outlined" aria-pressed={!preview} onclick={() => (preview = false)} data-testid="edit">Edit</button>
+    <button type="button" class="btn dense text-sm outlined" aria-pressed={preview} onclick={() => { save(); preview = true }} data-testid="preview">Preview</button>
   </div>
 </header>
 
@@ -110,8 +110,8 @@ title: Scratchpad
       <div class="alert-content">
         The scratchpad changed somewhere else since this page loaded it, and what you typed here is not saved.
         <span class="cluster pad-actions">
-          <button type="button" class="btn sm" onclick={keepMine} data-testid="keep-mine">Keep mine</button>
-          <button type="button" class="btn sm outlined" onclick={takeTheirs} data-testid="take-theirs">Load the other version</button>
+          <button type="button" class="btn dense text-sm" onclick={keepMine} data-testid="keep-mine">Keep mine</button>
+          <button type="button" class="btn dense text-sm outlined" onclick={takeTheirs} data-testid="take-theirs">Load the other version</button>
         </span>
       </div>
     </div>

@@ -14,7 +14,7 @@
 
 import { Database } from 'bun:sqlite'
 import { join } from 'node:path'
-import { migrationStatus } from '@frontierjs/litestone/migrations'
+import { migrationStatus, stalePending } from '@frontierjs/litestone/migrations'
 import { checksum } from '@frontierjs/litestone/migrate'
 import { containerName } from '@frontierjs/outpost/docker'
 import { shWord } from './swap.js'
@@ -28,7 +28,10 @@ export const JOURNAL_TABLE = '_litestone_migrations'
  * `rows` is `[{ name, checksum }]` as the box's journal holds them. Answers
  * `[{ file, applied, local }]`: `local` is the checksum of the file as it is
  * now, or `null` where the file is gone. A file the journal has not seen yet is
- * a pending migration, not a disagreement.
+ * a pending migration, not a disagreement -- unless it rebuilds a table from
+ * before a migration the box has already run (`FJS-4951`), which is answered as
+ * `{ file, stale }`, the refusal itself. `rows` is in the order they ran, since
+ * that order is what decides it and `litestone migrate check` cannot see it.
  */
 export function journalDisagreements(rows, dir) {
   const db = new Database(':memory:')
@@ -37,13 +40,15 @@ export function journalDisagreements(rows, dir) {
     const put = db.query(`INSERT INTO "${JOURNAL_TABLE}" (name, applied_at, checksum) VALUES (?, ?, ?)`)
     for (const r of rows) put.run(r.name, '', r.checksum)
     const applied = new Map(rows.map(r => [r.name, r.checksum]))
-    return migrationStatus(db, dir)
+    const edited = migrationStatus(db, dir)
       .filter(r => r.state === 'modified' || r.state === 'orphaned')
       .map(r => ({
         file:    r.file,
         applied: applied.get(r.file),
         local:   r.state === 'orphaned' ? null : checksum(r.sql),
       }))
+    const stale = edited.length ? null : stalePending(dir, rows.map(r => r.name))
+    return stale ? [{ file: stale.file, stale: stale.message }] : edited
   } finally { db.close() }
 }
 
@@ -55,6 +60,7 @@ export function journalRefusal(bad) {
   const lines = ['The migration files in this release disagree with the database running on the box:']
   for (const [database, list] of Object.entries(bad)) {
     for (const d of list) {
+      if (d.stale) { lines.push(`  ${database}/${d.stale}`); continue }
       lines.push(d.local === null
         ? `  ${database}/${d.file} -- applied on the box (checksum ${d.applied}), but this release has no such file`
         : `  ${database}/${d.file} -- edited after it was applied (box ${d.applied}, release ${d.local})`)
@@ -62,7 +68,9 @@ export function journalRefusal(bad) {
   }
   lines.push(
     'The new container would refuse to start on this, after the image was built.',
-    'Restore the applied text of each file and put the change in a new migration (litestone migrate create <label>), or, if the box holds nothing worth keeping, reinstall it.')
+    Object.values(bad).flat().every(d => d.stale)
+      ? 'Create each named migration again over the merged history, then deploy.'
+      : 'Restore the applied text of each file and put the change in a new migration (litestone migrate create <label>), or, if the box holds nothing worth keeping, reinstall it.')
   return lines.join('\n')
 }
 
@@ -90,7 +98,7 @@ for (const [name, path] of targets) {
   let db
   try {
     db = new Database(resolve(path), { readonly: true })
-    journals[name] = db.query("SELECT name, checksum FROM ${JOURNAL_TABLE} ORDER BY name").all()
+    journals[name] = db.query("SELECT name, checksum FROM ${JOURNAL_TABLE} ORDER BY id").all()
   } catch {} finally { db?.close() }
 }
 console.log(JSON.stringify({ multi: dbs.length > 0, journals }))

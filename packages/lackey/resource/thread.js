@@ -230,13 +230,22 @@ export function turnRows(rows) {
   return out
 }
 
-/** The one line a turn's calls fold into: what is happening now, or how many there were and how many did not work. */
-export function stepsLine(calls) {
+/** How many of a turn's calls did not work. */
+export const failedIn = (calls) => calls.filter(c => c.status === 'failed' || c.status === 'interrupted').length
+
+/** What a turn is doing now, or null when nothing runs or waits. */
+export function nowLine(calls) {
   const running = calls.findLast(c => c.status === 'running')
   if (running) return `${running.name}…`
   const waiting = calls.findLast(c => c.status === 'waiting')
-  if (waiting) return `${waiting.name}: waiting for you`
-  const failed = calls.filter(c => c.status === 'failed' || c.status === 'interrupted').length
+  return waiting ? `${waiting.name}: waiting for you` : null
+}
+
+/** What a turn's count badge says in words: what is happening now, or how many there were and how many did not work. */
+export function stepsLine(calls) {
+  const now = nowLine(calls)
+  if (now) return now
+  const failed = failedIn(calls)
   const steps = calls.length === 1 ? '1 step' : `${calls.length} steps`
   return failed ? `${steps}, ${failed} did not work` : steps
 }

@@ -50,7 +50,7 @@ import { join, relative }                                  from 'node:path'
 import { read }                                            from './fs.js'
 import { packageMembers }                                   from './workspace-members.js'
 
-import { stripComments }                                   from './codegraph.js'
+import { stripComments }                                   from './strip-comments.js'
 import { treePaths }                                       from './tree.js'
 
 

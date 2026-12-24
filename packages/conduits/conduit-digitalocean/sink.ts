@@ -12,6 +12,8 @@
 // policy until `settleBackups`, as a real DO answers before it applies. A drive that needs a machine to arrive on its own sets `bootMs`; it is
 // 0 by default so nothing in-process depends on a timer.
 
+import { createSink } from '@frontierjs/conduit/testing'
+
 export interface DoSinkOptions { port?: number; token?: string; /** a created droplet comes up after this long; 0 is never */ bootMs?: number }
 
 const REGIONS = [
@@ -32,8 +34,6 @@ export function startDoSink(opts: DoSinkOptions = {}) {
   const DROPLETS = new Map<string, Record<string, unknown>>([['901', SEED()]])
   const created: Record<string, unknown>[] = []
   const seen: { method: string; path: string; status: number }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, createNoId: false }
-  const hanging: Array<() => void> = []
   let nextId = 1000
   // Fingerprints are made up from the id: nothing here computes one, and a caller only hands it back.
   const KEYS: Record<string, unknown>[] = [], TAGS = new Set<string>()
@@ -48,25 +48,33 @@ export function startDoSink(opts: DoSinkOptions = {}) {
   const NOT_FOUND = () => json({ id: 'not_found', message: 'The resource you requested could not be found.' }, 404)
   const boot = (id: string, ip = '203.0.113.50') => { const d = DROPLETS.get(id); if (d) { d.status = 'active'; d.networks = { v4: [{ ip_address: ip, type: 'public' }] } } return !!d }
   // A stand-in that accumulates across a suite makes *how many machines did this create* unanswerable.
-  const reset = () => {
-    seen.length = 0; created.length = 0; nextId = 1000; DROPLETS.clear(); DROPLETS.set('901', SEED()); Object.assign(armed, { lost: false, failNext: false, rateLimit: null, createNoId: false })
-    KEYS.length = 0; TAGS.clear(); RESERVED.clear(); BACKUPS.clear(); TAKEN.clear(); ACTIONS.clear(); unsettled.length = 0
-    nextBackupId = 7000; nextActionId = 1; missingScope = null; holding = false
-  }
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, createNoId: false }, {
+    seen: () => ({ requests: seen, created, droplets: [...DROPLETS.values()] }),
+    reset() {
+      seen.length = 0; created.length = 0; nextId = 1000; DROPLETS.clear(); DROPLETS.set('901', SEED())
+      KEYS.length = 0; TAGS.clear(); RESERVED.clear(); BACKUPS.clear(); TAKEN.clear(); ACTIONS.clear(); unsettled.length = 0
+      nextBackupId = 7000; nextActionId = 1; missingScope = null; holding = false
+    },
+    arm({ scope, holdBackups, ...rest }) {
+      if (scope !== undefined) missingScope = scope
+      if (holdBackups !== undefined) holding = Boolean(holdBackups)
+      return rest
+    },
+  })
+  const { armed } = sink
 
   const server = Bun.serve({
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, created, droplets: [...DROPLETS.values()] })
-      if (path === '/_sink/reset') { reset(); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { const { scope, holdBackups, ...rest } = await req.json() as Record<string, unknown>; if (scope !== undefined) missingScope = scope as string | null; if (holdBackups !== undefined) holding = Boolean(holdBackups); Object.assign(armed, rest); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (path === '/_sink/settle') { settleBackups(); return json({ ok: true }) }
       /** Bring a droplet up, as the vendor would a minute later. */
       if (path === '/_sink/boot' && req.method === 'POST') { const { id, ip } = await req.json() as { id: string; ip?: string }; return json({ ok: boot(id, ip) }) }
 
       const entry = { method: req.method, path, status: 0 }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
       const auth = req.headers.get('authorization') ?? ''
       if (auth !== `Bearer ${TOKEN}`) {
         // Named, so a credential mistake is legible here rather than only as the vendor's opaque 401.
@@ -212,8 +220,8 @@ export function startDoSink(opts: DoSinkOptions = {}) {
       return record(json({ id: 'not_found', message: `no route for ${path}` }, 404))
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, created, boot, reset, settleBackups,
-    refuseScope(scope: string | null) { missingScope = scope }, holdBackups(on = true) { holding = on }, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, created, boot, reset: sink.reset, settleBackups,
+    refuseScope(scope: string | null) { missingScope = scope }, holdBackups(on = true) { holding = on }, stop() { sink.release(); server.stop(true) } }
 }
 if (import.meta.main) {
   const env = process.env

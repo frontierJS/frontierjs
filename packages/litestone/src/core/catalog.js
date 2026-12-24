@@ -681,8 +681,9 @@ const FIELD = [
     'field',
     'protect',
     '("sql expression"[, "message"])',
-    'A SQL CHECK constraint on the column. Enforced by SQLite, so it holds against raw statements too. The optional message is the sentence a form shows under the control; without it a refusal reads `is not valid`.',
-    'age Int @check("age >= 0", "must not be negative")'
+    'A SQL CHECK constraint on the column. Enforced by SQLite, so it holds against raw statements too. The optional message is the sentence a form shows under the control; without it a refusal reads `is not valid`. Written as `<condition> OR <this column> IS NULL` it says which rows may hold the column at all, and a condition over this row\'s own columns reaches the client as `x-litestone-check-where`: a form hides the box in every other row. Beside a `@required(where: …)` naming the same rows, that is how a type column selects its columns, and `litestone types` emits one shape per type.',
+    'age Int @check("age >= 0", "must not be negative")',
+    { seeAlso: ['required', 'model:check'] }
   ),
   t(
     'validate',

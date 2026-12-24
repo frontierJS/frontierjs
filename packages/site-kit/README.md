@@ -140,7 +140,10 @@ Two files that reach one URL, from different groups or not, stop the build.
 
 **Settings** are `content/settings/site.md`'s front-matter, and every key is a
 name a page uses bare: `company_name: Acme` makes `{company_name}` in prose
-read *Acme*. A key that is not a JavaScript name stops the build by name. In
+read *Acme*, and `[Call us](tel:{company_phone})` a link that dials. In a
+page's own front-matter a `{key}` is plain text, unless the block that reads it
+calls `fill` from `@frontierjs/toolbelt/fill`, or `fillHref` from
+`@frontierjs/site-kit/fill-href` for an address. A key that is not a JavaScript name stops the build by name. In
 `vite dev` an edited value shows on reload; a key added or removed needs the
 server restarted, and the log says so. A block reads the whole object as
 `import { frontmatter as settings } from '@content/settings/site.md'`.
@@ -159,3 +162,29 @@ const reviews = collection(import.meta.glob('/content/collections/reviews/*.md',
 
 Items come in file-name order by code unit, so `9-grant.md` comes before
 `91-alison.md`. A folder that does not exist is an empty list.
+
+## Letting an app edit its sites
+
+`@frontierjs/site-kit/server` is the half of the on-page editor an app runs. A
+site never imports it. The app is a Junction app with `caravan`, `auth` and
+`claude` installed, and it names its sites, where they build and who is told:
+
+```ts fragment
+import { siteDrafts } from '@frontierjs/site-kit/server'
+
+const drafts = siteDrafts({
+  sites,                          // which sites exist, who may edit them, their releases
+  dir: '/data/sites',             // clones, and the state of each draft
+  env,                            // the app's declared environment, kept out of git's
+  publicUrl: 'https://app.example',
+  builder: async ({ site, commit, preview, exportTree }) => { /* build it, upload it, answer its url */ },
+})
+
+app.configure(caravan())
+app.configure(drafts)
+```
+
+- **A preview writes from its own origin.** Put `drafts.isPreviewOrigin(origin)` in the app's `cors.origins`.
+- **A photo is one request.** Set `http.maxBodySize` to 10 MB; the default refuses it.
+- **Edit opens `/sites/<id>/edit/` on `publicUrl`.** That page signs the person in and calls `drafts.handoff`.
+- The types in `server/sites.ts` and `server/engine.ts` say what each part must answer.

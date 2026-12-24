@@ -117,7 +117,7 @@ t('samples.highlighted', /<code language="lite"><sup>\/\/ db\/schema\.lite/.test
 // The seed's own attributes and the shell's own command word — the two the
 // generic pass could not reach, and the reason glow learned both languages.
 t('samples.liteAttrs',  html.includes('<label>@@gate</label>') && html.includes('<label>@id</label>'))
-t('samples.shellCmd',   /<code language="sh">[\s\S]*?<strong>npx<\/strong>/.test(html))
+t('samples.shellCmd',   /<code language="sh">[\s\S]*?<strong>curl<\/strong>/.test(html))
 
 // FJS-500 — the sample's `&lt;script&gt;` must still be four characters. Under
 // happy-dom 14 the prerender turned escaped markup back into live markup, so
@@ -166,10 +166,7 @@ t('samples.textUnchanged', (() => {
   for (const [page, samples] of Object.entries(was)) {
     const now = (readFileSync(join(DIST, page, 'index.html'), 'utf8')
       .match(/<pre[^>]*>[\s\S]*?<\/pre>/g) ?? [])
-      .map((p) => textOf(p).replace(/\u00a0/g, ' ').replace(/[ \t]+$/gm, '')
-        // An install range is read off a manifest (pin.js) and moves with every
-        // minor, which is not the sample changing.
-        .replace(/((?:@frontierjs\/[\w-]+|frontier)@)\d+(?:\.\d+)?\b/g, '$1<range>'))
+      .map((p) => textOf(p).replace(/\u00a0/g, ' ').replace(/[ \t]+$/gm, ''))
       .filter((t) => t.trim())
     const same = samples.length === now.length && samples.every((t, i) => t === now[i])
     out[page] = same ? samples.length : false
@@ -239,6 +236,12 @@ t('devShell.noBodyTheme', readFileSync(join(KIT, 'index.html'), 'utf8')
 t('island.markers', (html.match(/mesa-island \{/g) ?? []).length, (n) => n === 1)
 t('island.chunks',  readdirSync(join(DIST, 'assets')).filter(f => /^island-/.test(f)), (l) => l.length > 0)
 
+// The first command on the Start page fetches this file off this site.
+t('install.script', {
+  served:  readFileSync(join(DIST, 'install.sh'), 'utf8').startsWith('#!/bin/sh'),
+  started: allHtml.replace(/<[^>]+>/g, '').includes('https://frontierjs.com/install.sh | sh'),
+})
+
 // Every package the site tells a visitor to install is one npm has.
 //
 // This is the `registry` CI phase's question asked of the MARKETING copy, and
@@ -274,12 +277,10 @@ t('install.published', await (async () => {
   // publish — a third-party typo is a different check and this cannot make it.
   const named = [...new Set([...text.matchAll(/npm i(?:nstall)? (?:-g )?([^\n#]+)|npx (\S+)|npm create (frontier@\S+)/g)]
     .flatMap((m) => (m[1] ?? m[2] ?? `create-${m[3]}`).split(/\s+/))
-    .filter((w) => /^(?:@frontierjs\/[\w-]+|create-frontier)(?:@[\d.]+)?$/.test(w)))].sort()
+    .filter((w) => /^(?:@frontierjs\/[\w-]+|create-frontier)(?:@(?:[\d.]+|latest))?$/.test(w)))].sort()
   const out = { named, missing: [] }
   for (const spec of named) {
-    // A pinned `npx` or `npm create` reads its range off the local manifest
-    // (pin.js), so a version bumped here and not yet published renders a range
-    // npm has nothing in. The package exists and the command still fails.
+    // The package exists and a pinned range of it may still hold nothing.
     const [, pkg, range] = spec.match(/^(@?[^@]+)(?:@(.+))?$/)
     const res = await fetch(`https://registry.npmjs.org/${pkg.replace('/', '%2f')}`)
       .catch(() => null)
@@ -289,7 +290,7 @@ t('install.published', await (async () => {
       return out
     }
     if (res.status === 404) { out.missing.push(spec); continue }
-    if (range && !Object.keys((await res.json()).versions ?? {}).some((v) => v.startsWith(range + '.'))) {
+    if (range && range !== 'latest' && !Object.keys((await res.json()).versions ?? {}).some((v) => v.startsWith(range + '.'))) {
       out.missing.push(spec)
     }
   }

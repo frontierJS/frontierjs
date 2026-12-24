@@ -26,6 +26,7 @@ import {
 } from '@frontierjs/conduit-37signals'
 import { withCache, type CredentialResolver } from '@frontierjs/conduit'
 import type { App, TransportContext } from '@frontierjs/junction'
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 import { workbenchDir } from '../../core/env.ts'
 
 const USER_AGENT = 'Workbench (https://frontierjs.dev)'
@@ -205,8 +206,6 @@ export async function landSignIn (app: App, params: URLSearchParams): Promise<La
   return { status: 200, message: `Connected to Basecamp account ${bc3[0].name}. You can close this tab and go back to Workbench.` }
 }
 
-const esc = (t: string) => t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-
 /** GET TODOS_CONNECTED_PATH: no session, and no code, token or verifier in anything it answers. */
 export const todosConnectedRoute = (app: App) => async (ctx: TransportContext): Promise<Response> => {
   // `ctx.query` is parsed, and a code of digits would arrive as a number.
@@ -217,7 +216,7 @@ export const todosConnectedRoute = (app: App) => async (ctx: TransportContext): 
   })
   const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>Basecamp</title><body style="font:16px system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem">` +
-    `<h1 style="font-size:1.25rem">Basecamp</h1><p>${esc(out.message)}</p>`
+    `<h1 style="font-size:1.25rem">Basecamp</h1><p>${escapeHTML(out.message)}</p>`
   const res = ctx.html(page, out.status)
   res.headers.set('cache-control', 'no-store')
   res.headers.set('referrer-policy', 'no-referrer')

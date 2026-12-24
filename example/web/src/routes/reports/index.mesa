@@ -111,8 +111,8 @@ title: Reports
       {#snippet row(r)}
         <tr data-status={r.status}>
           <td><Badge>{r.status}</Badge></td>
-          <td class="tabular" data-orders>{r.orders}</td>
-          <td class="tabular" data-total>{money(r.total)}</td>
+          <td class="align-end" data-orders>{r.orders}</td>
+          <td class="align-end" data-total>{money(r.total)}</td>
         </tr>
       {/snippet}
     </Table>

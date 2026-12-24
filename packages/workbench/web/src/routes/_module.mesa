@@ -118,7 +118,7 @@ siteName: Workbench
 
 <!-- Messages and Clerk scroll inside themselves (a list, a chat), so the
      shell is one viewport tall there; every other page scrolls the document. -->
-<div class="shell" class:viewport={page.pathname.startsWith('/messages') || page.pathname.startsWith('/clerk')}>
+<div class="shell" class:viewport={page.pathname.startsWith('/messages') || (page.pathname.startsWith('/clerk') && !page.pathname.startsWith('/clerk/recap'))}>
   <header class="topbar" onmousedown={dragFromBar} ondblclick={maximizeFromBar}>
     <span class="cluster wb-head">
       {#if session.user}
@@ -158,7 +158,7 @@ siteName: Workbench
       {#if session.user}
         <span class="cluster wb-tools">
           <Button treatment="ghost" size="sm" id="palette-open" onclick={() => commandPalette.show()}>
-            <span class="spare">Search</span> <kbd class="kbd hide-sm">⌘K</kbd>
+            <span class="spare">Search</span> <kbd class="kbd spare">⌘K</kbd>
           </Button>
           {#if session.user.profileExternalId}<UnreadBadge />{/if}
           <TrayUnread />

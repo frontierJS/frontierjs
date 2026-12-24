@@ -8,7 +8,7 @@
 
 import { execFile } from 'node:child_process'
 import { compareVersions } from './doctor.js'
-import { tarballStem } from './vendor.js'
+import { tarballStem } from './package-host.js'
 
 export const RELEASE_REPO = 'https://github.com/frontierJS/frontierjs'
 

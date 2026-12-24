@@ -40,6 +40,7 @@ Detail: `references/resources-and-forms.md`
 - **A `File` column's control sends the bytes WITH the record, and there is no upload step.**
 - **`createResource` coerces, blank-strips and validates by default.**
 - **`@system` is the column an application writes and its caller does not**
+- **A field `@check` ending in `OR <column> IS NULL` takes the column off the form in every row its condition refuses, and the form sends `null` for it.**
 - **`<Form {resource} />` with no children IS the form**
 - **`find()` answers the list envelope; `invoke()` answers exactly what the method returned** (`FJS-D937`)
 - **`tethered()` is the one door a screen lists rows through; a route that calls `service.find` itself owns keeping it current.**
@@ -88,7 +89,7 @@ Detail: `references/build-output-and-frontierjs-css.md`
 
 - **Vite injects the built `<script>` at the first textual match for the body tag and does not skip comments.**
 - **A `var()` naming a token nothing defines drops the whole DECLARATION**
-- **A class name is not checked by anything**
+- **A class nothing defines draws nothing, and only `fli check` says so**
 - **A code sample highlighted with `prefix: true` loses its first character.**
 - **An inline `style=` carries a custom property and the `<style>` block reads it.**
 - **A size is `calc(N * var(--rem))`, never `Nrem`, in `css/src` and `ui/components`.**

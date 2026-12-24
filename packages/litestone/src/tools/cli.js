@@ -26,7 +26,7 @@ import { create, apply, migrationStatus, verify,
          createForDatabase, listMigrationFiles, migrationStatements,
          describeSkipped, appliedMigrations,
          baseline, accept, historyGap, driftAgainstLive,
-         unacceptedLoss, unresolvedBlocks, renameCandidates } from '../core/migrations.js'
+         unacceptedLoss, unresolvedBlocks, renameCandidates, stalePending } from '../core/migrations.js'
 import { parseRenameFlag, readOperations, askRenames, resolveOperations,
          checkAgainstHistory, renameStatements, carryStatements, describeOperation, trailOperations } from '../core/operations.js'
 import { backupSqliteTo, writeBackupStamp }            from '../core/backup.js'
@@ -1126,13 +1126,14 @@ async function cmdApply(cfg) {
       const pageCount = rawDb.query('PRAGMA page_count').get()
       if (pageCount && pageCount.page_count <= 1) rawDb.run('PRAGMA page_size = 8192')
 
-      const appliedSet = new Set(appliedMigrations(rawDb).map(m => m.name))
+      const recorded   = appliedMigrations(rawDb).sort((a, b) => a.id - b.id).map(m => m.name)
+      const appliedSet = new Set(recorded)
       const pending    = listMigrationFiles(migrationsDir).filter(f => !appliedSet.has(f))
 
       if (!wantsBackup) {
         // A file apply is about to refuse runs nothing, so it is no risk of this run.
         const held  = new Set([...unacceptedLoss(migrationsDir, pending), ...unresolvedBlocks(migrationsDir, pending)])
-        const risky = held.size ? [] : irreversibleMigrations(migrationsDir, pending)
+        const risky = held.size || stalePending(migrationsDir, recorded, rawDb) ? [] : irreversibleMigrations(migrationsDir, pending)
         if (risky.length) {
           console.warn(`  ${yellow('!')}  no way back from this run without a copy of the database:`)
           for (const r of risky) console.warn(`       ${r}`)
@@ -1184,7 +1185,7 @@ async function cmdApply(cfg) {
     // path above — including the one that applies nothing and `continue`s.
     for (const { name, migrationsDir } of dbs) {
       const gap = historyGap(parseResult, migrationsDir, { pluralize: cfg.pluralize, dbName: name })
-      if (gap.unknown) continue   // apply refused it above and names the files
+      if (gap.unknown) continue   // apply refused what this database cannot run; the rest is `migrate check`'s
       if (!gap.ok) missingByDb.push({ name, summary: gap.summary })
     }
   } finally {

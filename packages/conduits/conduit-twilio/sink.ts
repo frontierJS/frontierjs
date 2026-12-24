@@ -8,6 +8,7 @@
 // `{ failNext }`, `{ deliverTwice }`; `POST /_sink/inbound` texts the app.
 
 import { createHmac } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface TwilioSinkOptions { port?: number; accountSid?: string; authToken?: string }
 const json = (b: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json', ...headers } })
@@ -20,8 +21,11 @@ export function startTwilioSink(opts: TwilioSinkOptions = {}) {
   const messages = new Map<string, Record<string, unknown>>()
   const seen: { path: string; headers: Record<string, string>; body: string; status: number }[] = []
   const events: { type: string; status: number | null }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }, {
+    seen:  () => ({ requests: seen, events, messages: [...messages.values()] }),
+    reset: () => { seen.length = 0; events.length = 0 },
+  })
+  const { armed } = sink
 
   async function post(url: string, params: Record<string, string>, type: string) {
     const body = new URLSearchParams(params).toString()
@@ -37,9 +41,8 @@ export function startTwilioSink(opts: TwilioSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, events, messages: [...messages.values()] })
-      if (path === '/_sink/reset') { seen.length = 0; events.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, deliverTwice: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (path === '/_sink/inbound' && req.method === 'POST') {
         const m = await req.json() as { url: string; from: string; to: string; body: string }
         await post(m.url, { MessageSid: sid('SM'), AccountSid: SID, From: m.from, To: m.to, Body: m.body, NumMedia: '0' }, 'inbound')
@@ -47,7 +50,7 @@ export function startTwilioSink(opts: TwilioSinkOptions = {}) {
       }
       const text = await req.text()
       const entry = { path, headers: Object.fromEntries(req.headers), body: text, status: 0 }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
       if (req.headers.get('authorization') !== `Basic ${Buffer.from(`${SID}:${TOKEN}`).toString('base64')}`) return record(refuse(20003, 'Authenticate', 401))
       if (armed.rateLimit) { const { retryAfter } = armed.rateLimit; armed.rateLimit = null; return record(refuse(20429, 'Too Many Requests', 429, { 'retry-after': String(retryAfter) })) }
       if (armed.failNext) { armed.failNext = false; return record(refuse(20500, 'Internal Server Error', 500)) }
@@ -70,6 +73,6 @@ export function startTwilioSink(opts: TwilioSinkOptions = {}) {
       return record(json(msg, 201))
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, accountSid: SID, authToken: TOKEN, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, accountSid: SID, authToken: TOKEN, stop() { sink.release(); server.stop(true) } }
 }
 if (import.meta.main) console.log(`[twilio-sink] ${startTwilioSink({ port: Number(process.env.TWILIO_SINK_PORT ?? 0) }).url}`)

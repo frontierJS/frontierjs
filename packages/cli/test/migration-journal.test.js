@@ -5,8 +5,10 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync } from 'node:fs'
 import { checksum } from '@frontierjs/litestone/migrate'
+import { create } from '@frontierjs/litestone/migrations'
+import { parse } from '@frontierjs/litestone/parser'
 import {
   journalDisagreements, journalRefusal, journalProbeScript, parseProbe, checkJournal, journalFindings,
 } from '../core/migration-journal.js'
@@ -75,6 +77,26 @@ describe('journalDisagreements', () => {
     rmSync(join(DIR, 'main/20260802000000_evolve.sql'))
     expect(journalDisagreements(journalOf(FILES), join(DIR, 'main')))
       .toEqual([{ file: '20260802000000_evolve.sql', applied: checksum(EVOLVE), local: null }])
+  })
+
+  // The box ran a later-stamped file first, so only its journal shows that the
+  // pending rebuild would delete what that file added (FJS-4951).
+  test('a pending rebuild planned before what the box has run is refused by name', () => {
+    const dir   = join(TMP, 'db/merged')
+    const model = (body) => parse(`model Lead {\n  id Int @id\n${body}\n}`)
+    create(null, model('  name String?'), 'init', dir)
+    const base = readdirSync(dir)
+    create(null, model('  name String'), 'required', dir)
+    const rebuild = readdirSync(dir).find(f => !base.includes(f))
+    const add = '29990101000000_note.sql'
+    writeFileSync(join(dir, add), 'ALTER TABLE "lead" ADD COLUMN "note" TEXT;\n')
+
+    const ran = (...files) => files.map(name => ({ name, checksum: checksum(readFileSync(join(dir, name), 'utf8')) }))
+    expect(journalDisagreements(ran(...base), dir)).toEqual([])
+    const bad = journalDisagreements(ran(...base, add), dir)
+    expect(bad.map(d => d.file)).toEqual([rebuild])
+    expect(bad[0].stale).toContain('note')
+    expect(journalRefusal({ main: bad })).toContain('Create each named migration again')
   })
 })
 

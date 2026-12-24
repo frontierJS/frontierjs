@@ -11,6 +11,8 @@
 // whose envelope fails — the C4 case), `{ failTasks }` (n tasks of an accepted
 // post refused one by one), `{ noFunds }`.
 
+import { createSink } from '@frontierjs/conduit/testing'
+
 export interface DataforseoSinkOptions { port?: number; /** login → password */ accounts?: Record<string, string>; readyAfterMs?: number; costUsd?: number }
 
 const OK = 20000, CREATED = 20100
@@ -26,8 +28,11 @@ export function startDataforseoSink(opts: DataforseoSinkOptions = {}) {
   const cost = opts.costUsd ?? 0.0006
   const seen: { method: string; path: string; login: string | null; tasks: number; status: number }[] = []
   const tasks = new Map<string, { id: string; login: string; path: string; data: Record<string, unknown>; readyAt: number; collected: boolean }>()
-  const armed = { lost: false, failNext: false, rateLimit: false, refuseWith: null as null | number, failTasks: 0, noFunds: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: false, refuseWith: null as null | number, failTasks: 0, noFunds: false }, {
+    seen:  () => ({ requests: seen, tasks: [...tasks.values()].map(t => ({ id: t.id, tag: t.data.tag, collected: t.collected })) }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
 
   const login = (req: Request): string | null => {
     const h = req.headers.get('authorization') ?? ''
@@ -41,9 +46,8 @@ export function startDataforseoSink(opts: DataforseoSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, tasks: [...tasks.values()].map(t => ({ id: t.id, tag: t.data.tag, collected: t.collected })) })
-      if (path === '/_sink/reset') { seen.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: false, refuseWith: null, failTasks: 0, noFunds: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const text = req.method === 'POST' ? await req.text() : ''
       const posted = text ? (JSON.parse(text) as Record<string, unknown>[]) : []
@@ -87,11 +91,11 @@ export function startDataforseoSink(opts: DataforseoSinkOptions = {}) {
         else { t.collected = true; answer = env(OK, 'Ok.', [{ id: t.id, status_code: OK, status_message: 'Ok.', cost: 0, data: t.data, result: result(t.data) }], 0) }
       } else answer = env(40400, 'Not Found.', [], 0, 404)
 
-      if (armed.lost) { armed.lost = false; await new Promise<void>(r => hanging.push(r)) }
+      await sink.lose()
       return record(answer)
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, stop() { sink.release(); server.stop(true) } }
 }
 
 if (import.meta.main) { const s = startDataforseoSink({ port: Number(process.env.DATAFORSEO_SINK_PORT ?? 0) }); console.log(`[dataforseo-sink] ${s.url}`) }

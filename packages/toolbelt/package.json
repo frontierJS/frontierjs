@@ -90,6 +90,10 @@
       "types": "./src/hooks/hooks.d.ts",
       "default": "./src/hooks/hooks.js"
     },
+    "./html": {
+      "types": "./src/html/html.d.ts",
+      "default": "./src/html/html.js"
+    },
     "./ids": {
       "types": "./src/ids/ids.d.ts",
       "default": "./src/ids/ids.js"

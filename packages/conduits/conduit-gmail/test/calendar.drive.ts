@@ -13,7 +13,7 @@
 // `quota` although Google's guide words it "usage limits exceeded".
 
 import { createConduit, type CredentialResolver, type ConduitError } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startGmailSink, type SeenRequest } from '../sink.ts'
 import { OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET } from '../sink-oauth.ts'
 import { createHash } from 'node:crypto'

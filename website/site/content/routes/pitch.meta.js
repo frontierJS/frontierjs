@@ -17,7 +17,6 @@
 // page ships marked-up HTML and no highlighter.
 
 import { block } from '../data/code.js'
-import { pinned } from '../data/pin.js'
 
 const SAMPLES = {
   SCHEMA: ['lite', `// db/schema.lite — the seed
@@ -102,16 +101,17 @@ const auth: IAuth = {
 }
 
 createApp({ db, auth })`],
-  SCAFFOLD: ['sh', `# scaffold a new app
-$ npx ${pinned('@frontierjs/cli')} new my-app
+  SCAFFOLD: ['sh', `# install fli, then scaffold a new app
+$ curl -fsSL https://frontierjs.com/install.sh | sh
+$ fli new my-app
 $ cd my-app
 
 # add a model, apply it, run both halves
 $ fli scaffold Note --fields "title:string done:boolean"
 $ fli db:push
-$ bun run dev
+$ fli dev
 
-  → api :3000   web :5173`],
+  → api :8100   web :8000`],
   PIECEMEAL: ['sh', `# or add pieces to an existing project
 $ npm i @frontierjs/litestone   # Data
 $ npm i @frontierjs/junction    # API

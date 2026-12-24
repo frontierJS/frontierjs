@@ -1,0 +1,77 @@
+<script>
+  // components/clerk/Folders.mesa -- the folders on this machine Clerk may
+  // read, and a picker that walks the disk to add one. The browser cannot hand
+  // over a real path, so the API lists the folders.
+  export let folders = null       // [{ path, missing }], null until read
+  export let ask                  // (method, data) => the clerk service
+  export let onchange = () => {}  // the new list, after an add or a remove
+
+  let at    = null    // { path, parent, dirs: [{ name, path }], refusal }: the folder the picker is in
+  let typed = ''
+  let busy  = false
+  let error = null
+
+  async function run(work) {
+    busy = true
+    try { await work(); error = null } catch (err) { error = err.message } finally { busy = false }
+  }
+
+  const go     = (path) => run(async () => { at = await ask('browseFolder', { path }); typed = at.path })
+  const add    = () => run(async () => { onchange((await ask('addFolder', { path: at.path })).folders) })
+  const remove = (path) => run(async () => { onchange((await ask('removeFolder', { path })).folders) })
+
+  $: covered = at && (folders ?? []).some(f => at.path === f.path || at.path.startsWith(`${f.path}/`))
+
+  go('')
+</script>
+
+<section class="stack" data-testid="folders" aria-label="Folders">
+  <h2 class="h5">Folders Clerk can read</h2>
+  <p class="text-sm text-muted">Clerk reads these when you ask about them. It cannot change anything in them.</p>
+
+  {#if error}
+    <div class="alert danger" role="alert" data-testid="folders-error"><div class="alert-content">{error}</div></div>
+  {/if}
+
+  {#if folders?.length}
+    <ul class="rows" data-testid="folders-list">
+      {#each folders as f (f.path)}
+        <li class="row cluster">
+          <span class="path grow"><code>{f.path}</code>{#if f.missing}<span class="text-sm text-muted"> · not there any more</span>{/if}</span>
+          <button type="button" class="btn dense text-sm ghost danger" disabled={busy} onclick={() => remove(f.path)} aria-label={`Remove ${f.path}`} data-testid="folder-remove">Remove</button>
+        </li>
+      {/each}
+    </ul>
+  {:else if folders}
+    <p class="text-muted" data-testid="folders-empty">None yet: Clerk reads only its own repo.</p>
+  {/if}
+
+  <h3 class="h6">Add a folder</h3>
+  <div class="cluster">
+    <input class="field grow" placeholder="~/code" aria-label="Folder path" bind:value={typed}
+           onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(typed) } }} data-testid="folder-path" />
+    <button type="button" class="btn ghost" disabled={busy} onclick={() => go(typed)} data-testid="folder-go">Go</button>
+  </div>
+  {#if at}
+    <div class="cluster">
+      <button type="button" class="btn" disabled={busy || covered || !!at.refusal} onclick={add} data-testid="folder-add">{covered ? 'Clerk can read this' : `Let Clerk read ${at.path.split('/').pop() || '/'}`}</button>
+      <button type="button" class="btn ghost" disabled={busy || !at.parent} onclick={() => go(at.parent)} data-testid="folder-up">Up a level</button>
+    </div>
+    {#if at.refusal}<p class="text-sm text-muted" data-testid="folder-refusal">{at.refusal}.</p>{/if}
+    <ul class="navlist" data-testid="folder-dirs">
+      {#each at.dirs as d (d.path)}
+        <li><button type="button" class="navlink" disabled={busy} onclick={() => go(d.path)}>{d.name}</button></li>
+      {:else}
+        <li class="text-sm text-muted">No folders inside this one.</li>
+      {/each}
+    </ul>
+  {/if}
+</section>
+
+<style>
+  h2, h3, p { margin: 0 }
+  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs) }
+  .row { flex-wrap: nowrap; padding: var(--space-xs) var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--card-radius) }
+  .path { overflow-wrap: anywhere }
+  .grow { flex: 1; min-inline-size: 0 }
+</style>

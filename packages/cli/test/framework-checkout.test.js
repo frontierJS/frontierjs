@@ -2,7 +2,7 @@
  * test/framework-checkout.test.js
  *
  * FJS-1637 / FJS-D579 — `fli new` defaults `--source local` from a framework
- * checkout and npm anywhere else. The probe is a checkout marker, not a
+ * checkout and the release host anywhere else. The probe is a checkout marker, not a
  * sibling: in an npm install `fliRoot/..` is `node_modules/@frontierjs/`,
  * where `junction/package.json` exists whenever junction is installed too.
  */
@@ -59,5 +59,5 @@ test('this very cli, run from the repo, is a checkout', () => {
 
 test('fli new defaults --source from the probe, with the flag and env still winning', () => {
   const md = readFileSync(join(import.meta.dir, '../commands/project/new.md'), 'utf8')
-  expect(md).toMatch(/isFrameworkCheckout\(global\.fliRoot\)\s*\?\s*'local'\s*:\s*'npm'/)
+  expect(md).toMatch(/isFrameworkCheckout\(global\.fliRoot\)\s*\?\s*'local'\s*:\s*'url'/)
 })

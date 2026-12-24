@@ -19,6 +19,7 @@ description: Learn FrontierJS by building an app that really runs, one lesson at
 const { createPrompts } = await import(new URL('file://' + global.fliRoot + '/core/prompt.js'))
 const probe             = await import(new URL('file://' + global.fliRoot + '/core/probe.js'))
 const T                 = await import(new URL('file://' + global.fliRoot + '/core/tutor.js'))
+const { isFrameworkCheckout } = await import(new URL('file://' + global.fliRoot + '/core/utils.js'))
 const B                 = await import(new URL('file://' + global.fliRoot + '/core/browser.js'))
 const DC                = await import(new URL('file://' + global.fliRoot + '/core/docker-context.js'))
 
@@ -250,13 +251,15 @@ const remember = ($, stepName, facts) => T.note($, stepName, facts)
 // ─── where a scaffold comes from ──────────────────────────────────────────────
 //
 // Inside this workspace the framework is the tree beside you and `--source
-// local` is the only honest answer; anywhere else it is what npm serves. Stated
+// local` is the only honest answer; anywhere else it is what the release host
+// serves. A `sierra` beside fli is no test of that: sierra is one of fli's own
+// dependencies, so every install has it and read as a checkout. Stated
 // rather than guessed, because the two fail in opposite directions: `local`
-// outside the repo resolves nothing, and `npm` inside it silently tests the
+// outside the repo resolves nothing, and `url` inside it silently tests the
 // PUBLISHED framework against a tree you are editing.
 
 const defaultSource = () =>
-  existsSync(resolve(global.fliRoot, '..', 'sierra', 'package.json')) ? 'local' : 'npm'
+  isFrameworkCheckout(global.fliRoot) ? 'local' : 'url'
 
 // ─── the servers ──────────────────────────────────────────────────────────────
 //

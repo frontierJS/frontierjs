@@ -8,6 +8,8 @@
 // `{ unauthorized }` (a 401), `{ failNext }` (a 500), `{ echoKey }` (a vendor body
 // that quotes the request URL, token and all, on a 404).
 
+import { createSink } from '@frontierjs/conduit/testing'
+
 export interface EsriSinkOptions { port?: number; key?: string }
 
 export const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...Array.from({ length: 256 }, (_, i) => i), 0xff, 0x00, 0xfe])
@@ -16,15 +18,18 @@ export const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ leng
 export function startEsriSink(opts: EsriSinkOptions = {}) {
   const KEY = opts.key ?? 'AAPK_dev'
   const seen: { path: string; query: string; headers: Record<string, string> }[] = []
-  const armed = { json200: false, markup200: false, unauthorized: false, failNext: false, echoKey: false }
+  const sink = createSink({ json200: false, markup200: false, unauthorized: false, failNext: false, echoKey: false }, {
+    seen:  () => ({ requests: seen }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } })
   const server = Bun.serve({
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url)
-      if (url.pathname === '/_sink/seen')  return Response.json({ requests: seen })
-      if (url.pathname === '/_sink/reset') { seen.length = 0; Object.assign(armed, { json200: false, markup200: false, unauthorized: false, failNext: false, echoKey: false }); return Response.json({ ok: true }) }
-      if (url.pathname === '/_sink/arm')   { Object.assign(armed, await req.json()); return Response.json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       seen.push({ path: url.pathname, query: url.search, headers: Object.fromEntries(req.headers) })
 
       const m = /^\/arcgis\/rest\/services\/(World_Imagery|USGSImageryOnly)\/MapServer\/tile\/(\d+)\/(\d+)\/(\d+)$/.exec(url.pathname)

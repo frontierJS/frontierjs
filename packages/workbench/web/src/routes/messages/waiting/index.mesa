@@ -91,7 +91,7 @@ title: Waiting
         {#if o.followUpId}
           <p class="cluster gap-xs text-sm text-muted waiting-reminder" data-waiting-reminder={o.followUpId}>
             <Icon name="clock" /> Reminder {minute(o.remindAt)}
-            <button type="button" class="btn ghost sm" data-waiting-cancel onclick={() => cancel(o)}>Cancel</button>
+            <button type="button" class="btn ghost dense text-sm" data-waiting-cancel onclick={() => cancel(o)}>Cancel</button>
           </p>
         {/if}
       </div>

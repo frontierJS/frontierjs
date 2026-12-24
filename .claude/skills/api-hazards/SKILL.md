@@ -28,6 +28,7 @@ Detail: `references/the-hook-pipeline.md`
 
 - **A custom method takes the model's READ gate as a floor, and declares anything above it** (`FJS-826`)
   - **A method authenticated by something that is NOT a session states `gate: 0`**
+- **A `tenant: false` method holds no tenant claim, so `$.db` alone answers an empty list and `$.db.asSystem()` answers every tenant** (`FJS-D1431`, `FJS-D2320`)
 - **A `stream: true` method's frames leave before the transaction commits, and only `protect()` runs on each** (`FJS-D1031`, `FJS-D854`)
   - **Declaring one gate means naming the whole surface**
 - **The gate runs before anything an app wrote, and `validated:` is the phase after the derived layer.**
@@ -102,6 +103,7 @@ Detail: `references/auth-and-the-principal.md`
 
 - **`IAuth.sessionFor(userId)` is how a principal is rebuilt without a credential**
 - **A bearer token is the credentials list's last entry: `verifySession`, then `verifyApiKey` when that answers null**
+- **`membershipClaim` over a place that is not the tenant takes `scope`/`scopeFrom`, never `tenant`** — spelled `tenant`, a queued job's workspace id is looked up as a course id, and the course's refusal is quoted as the workspace's (`FJS-D1279`)
 - **`signedRequest` remembers a nonce in ITS OWN process, twice the window, unless `seenNonce` is passed**
 - **`bearerClaim` refuses a presented token that does not work (401); no token stays anonymous**
 - **A socket reads its cookies from the upgrade; a changed cookie reaches it by a reconnect** — the client cycles only on a response it read, so a redeem goes through `client.fetch`

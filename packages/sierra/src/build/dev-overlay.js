@@ -11,6 +11,8 @@
  * with inline styles so it works regardless of app CSS state.
  */
 
+import { escapeHTML } from '@frontierjs/toolbelt/html'
+
 /**
  * Generate the client-side overlay script as a string.
  * Injected into virtual:sierra in dev mode.
@@ -28,11 +30,7 @@ if (import.meta.env.DEV && import.meta.hot) {
   // put in it. Text and attribute positions take the same escape rather than a
   // per-site one, because the per-site version is what let the file field
   // through while the message beside it was covered.
-  const _esc = (v) => String(v ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+  const _esc = ${escapeHTML}
 
   function sierraShowError({ message, file, stack, type = 'error' }) {
     // Dismiss existing

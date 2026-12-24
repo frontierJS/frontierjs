@@ -49,7 +49,7 @@ import { portAnswering }                        from './probe.js'
 import { onPath }                               from './doctor.js'
 import { appPorts, describeProcess, pidsOnPort, processCwd } from './ports.js'
 import { writeApiOrigin, FJS_PACKAGES, VITE_VERSION } from './app-config.js'
-import { packageHostUrl }                   from './publish-hosts.js'
+import { packageHostUrl }                   from './package-host.js'
 import { SHELL_ORIGINS }                       from './shell-origins.js'
 import { scaffoldPort, writeAbsent, viteScript, surfaceViteConfig, surfaceIndexHtml } from './scaffold/surface.js'
 import {

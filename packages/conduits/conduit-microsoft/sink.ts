@@ -48,6 +48,7 @@
 //   bun run sink     serve on SINK_PORT (default 8794)
 
 import { randomUUID } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export const CLIENT_ID = 'standin-graph-client'
 export const CLIENT_SECRET = 'standin-graph-secret'
@@ -362,6 +363,22 @@ export function startMicrosoftSink(options: { port?: number; mailboxes?: string[
 
   // ─── The server ───────────────────────────────────────────────────────────
 
+  const sink = createSink({}, {
+    seen:  () => received,
+    reset: () => api.reset(),
+    arm(what) {
+      const match = (m: { method?: string; path?: string }) => ({ method: m.method, path: m.path ? new RegExp(m.path) : undefined })
+      if (what.failNext) api.failNext(match(what.failNext), what.failNext.status, what.failNext)
+      if (what.dropNext) api.dropNext(match(what.dropNext), what.dropNext.times)
+      if (what.expireAccessTokens) api.expireAccessTokens()
+      if (what.expireDeltaTokens) api.expireDeltaTokens()
+      if (what.revoke) api.revoke()
+      if (what.lapse) api.lapse()
+      if (what.knobs) Object.assign(knobs, what.knobs)
+      return {}
+    },
+  })
+
   const server = Bun.serve({
     port: options.port ?? 0,
     async fetch(req): Promise<Response> {
@@ -376,20 +393,8 @@ export function startMicrosoftSink(options: { port?: number; mailboxes?: string[
 
       if (path === '/__received') return Response.json(received)
       // CONTRACT C10: the control endpoints a drive out of process reaches.
-      if (path === '/_sink/seen') return Response.json(received)
-      if (req.method === 'POST' && path === '/_sink/reset') { api.reset(); return Response.json({ ok: true }) }
-      if (req.method === 'POST' && path === '/_sink/arm') {
-        const what = (await req.json()) as Record<string, any>
-        const match = (m: { method?: string; path?: string }) => ({ method: m.method, path: m.path ? new RegExp(m.path) : undefined })
-        if (what.failNext) api.failNext(match(what.failNext), what.failNext.status, what.failNext)
-        if (what.dropNext) api.dropNext(match(what.dropNext), what.dropNext.times)
-        if (what.expireAccessTokens) api.expireAccessTokens()
-        if (what.expireDeltaTokens) api.expireDeltaTokens()
-        if (what.revoke) api.revoke()
-        if (what.lapse) api.lapse()
-        if (what.knobs) Object.assign(knobs, what.knobs)
-        return Response.json({ ok: true })
-      }
+      const own = await sink.control(req)
+      if (own) return own
       // What the app sent, to read as its recipient would (PLAN ruling 144):
       // a drive opens a survey email here and clicks a rating.
       if (path === '/__sent.json') return Response.json(sentMail())

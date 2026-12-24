@@ -223,7 +223,7 @@ title: Users
       <td>
         <div class="cluster" style="align-items: center; gap: .5rem">
           <Avatar name={u.name || u.email} size="sm" />
-          <div class="stack-3xs">
+          <div class="stack gap-3xs">
             <span data-name>{u.name || '—'}</span>
             <Mono size="xs">{u.email}</Mono>
           </div>

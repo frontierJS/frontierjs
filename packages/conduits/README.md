@@ -8,7 +8,7 @@ This folder is the live home (`FJS-D1559`, which superseded `FJS-D1185`). Every 
 
 - **The directory is the package name minus its scope**, so `@frontierjs/conduit-stripe` lives at `packages/conduits/conduit-stripe/`. The `conduit-` prefix stays on the folder (aws-sdk-js-v3 `clients/client-s3`, Airbyte `connectors/source-postgres`).
 - **Each connector is a full package** with its own `README.md`, `CLAUDE.md` and `PROJECT_STATE.md` (Invariant 17), TypeScript (`FJS-D890`), and a drive against a stub under `test/`.
-- **A connector's suite is its drive.** `test/<x>.drive.ts` runs over the shared harness `lib/drive.ts` (a folder with no manifest, so not a member), and `bun run test` is `bun run drive`. It needs no server, credential or network.
+- **A connector's suite is its drive.** `test/<x>.drive.ts` and `sink.ts` run over the shared harness `@frontierjs/conduit/testing` (`results`, `report`, `control`; `createSink`), and `bun run test` is `bun run drive`. It needs no server, credential or network.
 - **A connector built on another imports it as a package**: gmail imports `@frontierjs/conduit-oidc` as `workspace:*`, and s3 peers on `@frontierjs/toolbelt/sigv4`.
 - **Held out of releases** until each is on npm; `DRIVES.md` has one row for the group and `docs/TESTING.md` one runner row.
 
@@ -33,7 +33,7 @@ This folder is the live home (`FJS-D1559`, which superseded `FJS-D1185`). Every 
 | Automation | `conduit-n8n` | REST API (workflows, executions) and the webhook trigger (`FJS-D1489`) |
 | | `conduit-zapier` | Posting to a pasted hook URL, reverse unsubscribe, the host-pinned subscribe reader (`FJS-D1528`) |
 | AI | `conduit-anthropic` | Messages, token counting, a tool loop, SSE streaming |
-| | `conduit-openai` | The chat-completions protocol, one target per implementation (OpenAI, Ollama, llama.cpp, Groq, vLLM) |
+| | `conduit-openai` | The chat-completions protocol, one target per implementation (OpenAI, DigitalOcean, Ollama, llama.cpp, Groq, vLLM), and a door for `app.ai` |
 | Infrastructure | `conduit-cloudflare` | DNS: zones, records, the all-or-nothing batch; Configuration Rules; Workers reads |
 | | `conduit-digitalocean` | Compute: catalog, droplets, money as minor units |
 | | `conduit-hetzner` | Compute: catalog, servers, per-location prices |

@@ -259,6 +259,8 @@ export interface ServiceDescription {
   readMethods: string[]
   /** The custom methods declared `stream: true`, which answer in frames (`FJS-D1031`). */
   streamMethods: string[]
+  /** The custom methods declared `tenant: false`, which span tenants and answer a platform principal alone (`FJS-D1431`). */
+  platformMethods: string[]
   /** The model each method declared it answers, where not the service's own (`FJS-D914`). */
   answers: Record<string, string>
   /**
@@ -384,6 +386,8 @@ export interface Service {
   _readMethods?: string[]
   /** The custom methods DECLARED `stream: true` in `methods:`. Read through `isStreamMethod`. */
   _streamMethods?: string[]
+  /** The custom methods DECLARED `tenant: false` in `methods:`. */
+  _platformMethods?: string[]
   /** The custom methods DECLARED `log: false` in `methods:`. Read through `isUnloggedMethod`. */
   _unloggedMethods?: string[]
   /** The `transports:` each `methods:` entry DECLARED, keyed by name. Read through `isMethodAllowed`. */
@@ -842,6 +846,9 @@ async function _callService(
   const isCustom = !CRUD_METHOD_SET.has(method as string)
   const isRead   = isReadMethod(service, method as string)
   if (isCustom && isRead && ctx.locals) ctx.locals.readCall = true
+  // Assigned either way: `locals` is a caller's to state on an in-process call,
+  // and the method's own declaration is the only thing that may say this.
+  if (ctx.locals) ctx.locals.platformCall = !!service._platformMethods?.includes(method as string)
 
   admitCall(service, ctx, method as string, isCustom)
 
@@ -1845,6 +1852,19 @@ export interface MethodDeclaration {
    */
   scope?: string | false
   /**
+   * `false` says the method spans tenants under `tenancy { strategy row }`
+   * (`FJS-D1431`, `FJS-D2320`): a weekly run over every shop, or opening a new
+   * account. The call names no tenant and is not refused for it; `$.db` and
+   * `$.user` carry no tenant claim, so `$.db.asSystem()` reaches every tenant
+   * and `$.db` alone reaches none.
+   *
+   * The caller must hold `<claim>Platform`, which the principal resolver
+   * answers for the app's own operators. A level is not enough: a shop's own
+   * admin can hold the top one. The gate still grades them as well. A custom
+   * method only, and refused at boot where no resolver describes that claim.
+   */
+  tenant?: boolean
+  /**
    * The method answers without writing a record, so its answer is kept and
    * announced as `find`'s is: never (`FJS-D505`). Without it a custom method is
    * a write, and a search whose answer echoes its query had that query kept
@@ -2101,6 +2121,30 @@ export function collectReadMethods(
         `[Junction] service '${serviceName}': ${name} declares read, but ${name} is a CRUD verb, ` +
         `whose name already says whether it reads. read: is for a custom method.`)
     if (entry.read) out.push(name)
+  }
+  return out
+}
+
+/** The custom methods a `methods:` list declares `tenant: false`. */
+export function collectPlatformMethods(
+  declared:    MethodSelection | undefined,
+  serviceName: string,
+): string[] {
+  const out: string[] = []
+  if (!declared || declared === 'readOnly') return out
+
+  for (const entry of declared) {
+    if (typeof entry === 'string' || entry?.tenant === undefined) continue
+    const name = methodEntryName(entry, serviceName)
+    if (typeof entry.tenant !== 'boolean')
+      throw new TypeError(
+        `[Junction] service '${serviceName}': ${name} declares tenant ${JSON.stringify(entry.tenant)}, ` +
+        `which is not true or false.`)
+    if (CRUD_METHOD_SET.has(name) || name === DECLARED_FIELDS)
+      throw new TypeError(
+        `[Junction] service '${serviceName}': ${name} declares tenant, but ${name} is a CRUD verb, ` +
+        `and every CRUD call is one tenant's. tenant: is for a custom method.`)
+    if (!entry.tenant) out.push(name)
   }
   return out
 }
@@ -3312,6 +3356,7 @@ export function buildService(def: ServiceDefinition): Service {
         methodClaims:  Object.fromEntries(Object.entries(service._methodClaims ?? {}).map(([k, v]) => [k, [...v]])),
         readMethods:   [...(service._readMethods ?? [])],
         streamMethods: [...(service._streamMethods ?? [])],
+        platformMethods: [...(service._platformMethods ?? [])],
         answers:       { ...(service._answers ?? {}) },
         transports:    Object.fromEntries(Object.entries(service._methodTransports ?? {}).map(([k, v]) => [k, [...v]])),
         scopes:      Object.fromEntries(allowedMethodNames(service)
@@ -3447,6 +3492,7 @@ export function buildService(def: ServiceDefinition): Service {
   ;(service as Service)._methodClaims = declaredClaims
   ;(service as Service)._readMethods = declaredReads
   ;(service as Service)._streamMethods = declaredStreams
+  ;(service as Service)._platformMethods = collectPlatformMethods(def.methods, defName ?? '(unnamed)')
   ;(service as Service)._unloggedMethods = declaredUnlogged
   ;(service as Service)._methodTransports = declaredTransports
   ;(service as Service)._answers = collectMethodAnswers(def.methods, defName ?? '(unnamed)')

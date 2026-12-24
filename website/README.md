@@ -238,11 +238,10 @@ Do not write a version number on this page. The root README's
 marketing copy is a second origin nothing regenerates — this file is where the
 last one rotted for months.
 
-**The install commands pin.** An `npx` or `npm create` names the minor read
-off that package's manifest at build time (`site/content/data/pin.js`), so the copy
-carries no number and a visitor never runs whatever landed this morning.
-`install.published` fails a range npm has no version in — a manifest bumped and
-not yet published.
+**The install commands carry no version.** `fli` comes from `install.sh`
+(`site/content/public/install.sh`), which asks GitHub for the newest release, so a
+release needs no site deploy. `create-frontier` is `@latest` and never a range: npm
+resolves a range by engine too, so `@0.1` on Node 22 installs 0.1.1.
 
 One thing still to check on the way out, the kind that goes stale without
 rendering wrong:

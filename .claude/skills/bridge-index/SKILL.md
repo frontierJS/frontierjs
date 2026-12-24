@@ -24,7 +24,7 @@ Detail: `references/data-api.md`
 - `toDataPrincipal(user)` — a session → the principal `auth()` reads (`userId` → `id`) — `junction/src/core/litestone.ts`
 - `bearerClaim({ from, model, column, claims, key, subject, session })` / `BEARER` / `bearerOf(ctx, model)` — from `@frontierjs/junction/bearer`, the resolver for a caller with no session who still owns rows; `ctx.locals[BEARER]` is the first grant resolved in the app's stated order and `bearerOf` reads any; a session beside the grant is a 400 before the grant is read unless `session: 'merge'` (`FJS-D832`) — `junction/src/core/bearer.ts`
 - `bearerClaim(...).mint(db, data)` / `.mintOnCreate()` / `.redeem(db)` — a grant minted by the caller's own create (the digest named in `system:`, `FJS-D1133`) and a link redeemed for the httpOnly cookie `from: cookie()` reads (`FJS-D340`); the one place the key, purpose, model and column are stated — `junction/src/core/bearer.ts`
-- `resolveTenancy(schema)` / `registry.tenantFor({host, headers, principal})` — the one reading of `tenancy { }` — `litestone/src/core/tenancy.js`, `litestone/src/tenant.js` (the registry)
+- `resolveTenancy(schema)` / `registry.tenantFor({host, headers, principal})` — the one reading of `tenancy { }`, and the owner of its derived claim names (`admission`, `platform`) — `litestone/src/core/tenancy.js`, `litestone/src/tenant.js` (the registry)
 - `accessorCandidates()` — `model Post` ⇄ service `posts` ⇄ `db.post` — `junction/src/core/litestone.ts`
 - `db.$checkWhere(accessor, where)` — is this a valid filter key; throws — `litestone/src/core/introspect.js`
 - `db.$checkOrderBy(accessor, orderBy)` — is this a sortable key, with the reason when it is not; throws — `litestone/src/core/introspect.js`

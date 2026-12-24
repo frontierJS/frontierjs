@@ -43,7 +43,7 @@ description: What a standing order costs, and what each one includes.
     </p>
   </header>
 
-  <ul class="cards" id="plans">
+  <ul class="grid plans" id="plans">
     {#each plans as p}
       <!--
         `data-baked` is the number this file was built with, kept beside the
@@ -90,6 +90,8 @@ description: What a standing order costs, and what each one includes.
 </div>
 
 <style>
+  .plans { list-style: none; padding: 0; margin: 0; }
+
   /*
    * A price is the thing this page exists to say, so it is not a muted chip:
    * the Badge term is a categorical STATUS, which is the wrong vocabulary and

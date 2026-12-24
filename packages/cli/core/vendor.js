@@ -44,6 +44,7 @@ import { existsSync, readFileSync, writeFileSync, copyFileSync, statSync,
 import { join, resolve, dirname, relative }                       from 'node:path'
 import { releasableMembers, memberByName, packageMembers, isHeldOut } from './workspace-members.js'
 import { readRuns, retryPlan }                               from './ci-log.js'
+import { tarballStem }                                       from './package-host.js'
 
 // Where the generated build context lands, relative to the app root. The
 // Dockerfile `fli make:deploy` writes names the same path, and the `file:` specs
@@ -168,10 +169,6 @@ function namesIn(dir) {
 
 const scopeOf  = (name) => (name.startsWith('@') ? name.slice(0, name.indexOf('/')) : null)
 const escapeRe = (s)    => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/** `@scope/x` → `scope-x`: the tarball's name, and the path segment a hosted
- *  copy is fetched by. */
-export const tarballStem = (name) => name.replace('@', '').replace('/', '-')
 
 // ─── packPackage ──────────────────────────────────────────────────────────────
 // One pack for every destination — the build context here, npm and the release

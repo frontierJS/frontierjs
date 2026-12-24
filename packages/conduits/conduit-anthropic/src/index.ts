@@ -74,7 +74,9 @@ export function anthropicTarget(opts: { ref?: string; address?: string; id?: str
     encoding:      'json',
     auth:          { type: 'api_key', ref: opts.ref ?? 'ANTHROPIC_API_KEY', header: 'x-api-key' },
     headers:       { 'anthropic-version': ANTHROPIC_VERSION },
-    resilience:    { timeout_ms: ANTHROPIC_TIMEOUT_MS },
+    // Both: conduit ends a whole call at 45 s by default, which would cut a
+    // slow completion before its own timeout, billed and unread (FJS-4959).
+    resilience:    { timeout_ms: ANTHROPIC_TIMEOUT_MS, deadline_ms: ANTHROPIC_TIMEOUT_MS },
     registered_at: Date.now(),
     last_seen_at:  null,
   }
@@ -103,6 +105,9 @@ export const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 
 /** The beta `context_management`'s `compact_20260112` edit needs, and every request that carries a `compaction` block. */
 export const COMPACTION_BETA = 'compact-2026-01-12'
+
+/** The beta `thinking.block_binding` needs: sent with it in `betas`, or the API refuses the field as an extra input. */
+export const BINDING_BETA = 'thinking-binding-controls-2026-08-01'
 
 /** What the vendor would refuse after a round trip, refused here in our words. `null` means send it. */
 export function checkRequest(req: MessagesRequest): AnthropicFailure | null {

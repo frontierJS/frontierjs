@@ -511,23 +511,34 @@ push: (monitor) => push()
 
 ### The crash ping
 
-When a process dies of an uncaught throw or an unhandled rejection, junction emits `app:crash` and waits for its listeners before it drains. This package listens at boot and sends one `ntfy()` push at priority 5, tagged `rotating_light`, titled `<app name> crashed on <hostname>`. The body is the error message, the first five stack lines and, when earlier crashes sent nothing, a count of them. The settings come from the environment:
+When a process dies of an uncaught throw or an unhandled rejection, junction emits `app:crash` and waits for its listeners before it drains. This package listens at boot and sends the crash to one of two places, read from the environment:
 
-| Setting | Meaning |
-| ------- | ------- |
-| `NTFY_BASE_URL` | The ntfy server. |
-| `NTFY_TOPIC` | The topic the ping is published to. |
-| `NTFY_TOKEN` | Optional; sent as the bearer token. |
+| Destination | Settings | Who hears it |
+| ----------- | -------- | ------------ |
+| **Basecamp**, the relay | `BASECAMP_URL` and `BASECAMP_APP_ID`, which a Basecamp release sets | The workspace's people and the channels picked on the App's page: [crash alerts](../basecamp/docs/crash-alerts.md). |
+| **ntfy**, direct | `NTFY_BASE_URL` and `NTFY_TOPIC`; `NTFY_TOKEN` is optional, sent as the bearer token | Whoever subscribes to the topic. |
 
-`NTFY_BASE_URL` and `NTFY_TOPIC` together turn it on. With either missing it is off, and the boot line says `crash ping off` and names what is missing; boot proceeds. The boot line of a running ping names the server and never the topic, because on a public server whoever knows the topic reads the pings.
+Either pair turns the ping on, and a half-set pair is ignored. An app Basecamp did not deploy sets the ntfy pair. An app it did deploy needs no settings, and sets the ntfy pair as Variables to be heard while Basecamp is down.
 
-**One ping per 10 minutes.** The time of the last ping and a count of the crashes since live in a `.crash-ping` file in the main database's directory, else the working directory (`:memory:` or no `db`). A file survives `--restart unless-stopped`, where a counter in memory would ring once per restart, and the database is the likeliest thing to be broken at a crash. A crash inside the window sends nothing and is counted into the next ping. A failed send writes one `[notifications]` line to stderr, counts as missed and does not open the window, so the next crash tries again. Under `tenancy { strategy database }` the main database is a tenant's file, so the record lands beside it: in `example`, `db/shops/.crash-ping`.
+**With both, Basecamp is tried first and ntfy is the fallback**, so a crash reaches both only when Basecamp took it and answered too late. The report is a POST to `${BASECAMP_URL}/hooks/crash/${BASECAMP_APP_ID}`:
+
+| Basecamp answers | What the app does |
+| ---------------- | ----------------- |
+| Any 2xx, including the one for an App with crash alerts off | Nothing more. |
+| 429 | Nothing more: Basecamp already has the crash loop. |
+| Any other status, or nothing within 1.5 s | Sends to ntfy, and says so on stderr. With no ntfy pair, the crash counts as a failed send. |
+
+The ntfy push is priority 5, tagged `rotating_light`, titled `<app name> crashed on <hostname>`. Its body is the error message, the first five stack lines and, when earlier crashes sent nothing, a count of them. Basecamp gets the message, the whole stack, the hostname and the same count, and words its own notices.
+
+The boot line says `crash ping` and names each server, or `crash ping off` and the settings that are missing; boot proceeds either way. It never names the topic, because on a public server whoever knows the topic reads the pings.
+
+**One ping per 10 minutes, wherever it goes.** The time of the last ping and a count of the crashes since live in a `.crash-ping` file in the main database's directory, else the working directory (`:memory:` or no `db`). A file survives `--restart unless-stopped`, where a counter in memory would ring once per restart, and the database is the likeliest thing to be broken at a crash. A crash inside the window sends nothing and is counted into the next ping. A failed send writes one `[notifications]` line to stderr, counts as missed and does not open the window, so the next crash tries again. Under `tenancy { strategy database }` the main database is a tenant's file, so the record lands beside it: in `example`, `db/shops/.crash-ping`.
 
 **The ping holds the exit for at most 3 s**, taken out of the shutdown budget (`shutdown.timeout`) and not added to it; a listener that has not finished by then is abandoned and the drain proceeds.
 
 **It does not cover a process that hangs, or dies before `boot()` has run.** Those send nothing. An app that is down is Basecamp's `Monitor`.
 
-`example`'s `bun run verify:crash` drives it: a real API process crashes with the settings pointed at a local listener, rings once, and a second crash inside the window rings nothing.
+`example`'s `bun run verify:crash` drives it: a real API process crashes with the settings pointed at a local listener, rings once, and a second crash inside the window rings nothing. `basecamp`'s `bun run verify:crash` drives the relay: a container a real Basecamp released crashes, and ntfy hears it only once Basecamp is stopped.
 
 ---
 

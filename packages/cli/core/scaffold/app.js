@@ -12,7 +12,7 @@ import { APP_DEV_DEPS, FJS_PACKAGES, FJS_TRANSITIVE, VITE_VERSION, appCheckScrip
 import { widgetScripts }                      from '../widget-surface.js'
 import { siteScripts, siteDevDeps }           from '../site-surface.js'
 import { extensionScripts, extensionDevDeps } from '../extension-surface.js'
-import { packageHostUrl }                     from '../publish-hosts.js'
+import { hostedOverrides, packageHostUrl }    from '../package-host.js'
 
 // ─── Root template builders ───────────────────────────────────────────────────
 
@@ -146,9 +146,7 @@ export function makePackageJson(spec) {
   // resolves from npm beside the hosted copy. Every framework package, named
   // or not, so a transitive one has the one source too (as vendor.js does).
   const overrides = source === 'url'
-    ? Object.fromEntries(Object.keys({ ...FJS_PACKAGES, ...APP_DEV_DEPS, ...FJS_TRANSITIVE })
-        .filter(key => key.startsWith('@frontierjs/'))
-        .map(key => [key, specFor(key)]))
+    ? hostedOverrides(FJS_PACKAGES, APP_DEV_DEPS, FJS_TRANSITIVE)
     : undefined
 
   return JSON.stringify({

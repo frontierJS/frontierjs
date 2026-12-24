@@ -27,10 +27,10 @@
           <span class="text-sm text-muted">{when(c.at)} · {c.questions === 1 ? '1 question' : `${c.questions} questions`}{c.open ? ' · open now' : ''}</span>
           <div class="cluster">
             {#if !c.open}
-              <button type="button" class="btn sm outlined" disabled={busy || running} onclick={() => onopen(c)} title={running ? 'An answer is still being written' : undefined} data-testid="open-chat">Continue</button>
+              <button type="button" class="btn dense text-sm outlined" disabled={busy || running} onclick={() => onopen(c)} title={running ? 'An answer is still being written' : undefined} data-testid="open-chat">Continue</button>
             {/if}
             <ConfirmationPopover {...FORGET} onconfirm={() => onforget(c)}>
-              {#snippet trigger()}<button type="button" class="btn sm ghost danger" disabled={busy} data-testid="forget-chat">Forget</button>{/snippet}
+              {#snippet trigger()}<button type="button" class="btn dense text-sm ghost danger" disabled={busy} data-testid="forget-chat">Forget</button>{/snippet}
             </ConfirmationPopover>
           </div>
         </li>

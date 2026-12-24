@@ -112,8 +112,9 @@ guess changes what the app does, not only what the schema says:
   and never read back; a `where` on the plaintext finds no legacy row, so
   every existing user stops matching at sign-in; and writing the digest itself
   stores an HMAC of the digest (`src/core/write-data.js:497-520`).
-  `@frontierjs/auth` keeps its own bcrypt (`auth/crypto.ts:14`) in a plain
-  `String` behind `@@gate(8)` (`auth/db/auth.lite:73`).
+  `@frontierjs/auth` keeps its own bcrypt (`auth/crypto.ts:14`) in
+  `value String @guarded` (`auth/db/auth.lite:43`) behind `@@gate(8)`, and the
+  catalog sends `password`, `bcrypt` and `argon` to `@guarded` (`FJS-4807`).
   - **A** — never generate `@hashed` on a password digest: report it `noted`,
     naming the column, the digest prefix and that verification stays in app
     code, as auth's `Credential.value` does.
@@ -125,8 +126,9 @@ guess changes what the app does, not only what the schema says:
   - **D** — teach `@hashed` to verify a bcrypt digest. Cost: bcrypt salts each
     row, so the equality lookup `@hashed` promises cannot exist for one.
   - **Recommend A** — the probe shows `@hashed` breaks every existing sign-in,
-    and the tree's own password column, auth's, is a plain gated `String`, so
-    the importer has nothing truer to write. Confidence 3.
+    and the tree's own password column, auth's, is a `String @guarded` that app
+    code verifies. A does not say whether the generated column carries
+    `@guarded` too; the ruling should. Confidence 3.
 - **Q5 — Tenancy: does the importer generate a `tenancy { strategy row }`
   block, or report the candidate only?** The question first said `@@scope`,
   which is a named filter (`packages/litestone/docs/spec.snapshot.md:190`);

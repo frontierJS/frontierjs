@@ -2,7 +2,7 @@
 //
 // The PROTOCOL's fields only (FJS-D889): what OpenAI, Ollama, Groq, Mistral,
 // llama.cpp and vLLM all answer the same way. A field one of them adds
-// (`response_format: json_schema`, Ollama's `options`) rides in `extra` and is
+// (Ollama's `options`, a router's `routing_preference`) rides in `extra` and is
 // the app's.
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool'
@@ -44,10 +44,12 @@ export interface ChatRequest {
   /** Only honored by `streamChatCompletion`; a stream yields the `usage` chunk when `include_usage` is set. */
   stream_options?: { include_usage?: boolean }
   /**
-   * A vendor's extension, spread into the body as-is. OpenAI's
-   * `response_format: { type: 'json_schema', … }`, Ollama's `options: { num_ctx }`,
-   * vLLM's `guided_json`: none is the protocol's until a second implementation
-   * shares it, so the connector carries it and does not name it.
+   * Anything outside the fields above, spread into the body as-is: Ollama's
+   * `options: { num_ctx }`, vLLM's `guided_json`, DigitalOcean's
+   * `routing_preference`. A vendor's extension is not the protocol's until a
+   * second implementation shares it, so the connector carries it unnamed.
+   * `response_format: { type: 'json_schema' }` is shared by several; the door
+   * sets it for a question with a schema, and any other caller passes it here.
    */
   extra?:         Record<string, unknown>
 }
@@ -62,7 +64,8 @@ export interface Usage {
 
 export interface ChatChoice {
   index:         number
-  message:       { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
+  /** `refusal` is the model declining, in its own words, beside a null `content` and a plain `stop`. */
+  message:       { role: 'assistant'; content: string | null; refusal?: string | null; tool_calls?: ToolCall[] }
   finish_reason: FinishReason | null
 }
 

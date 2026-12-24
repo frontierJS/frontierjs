@@ -23,11 +23,15 @@ framework's.
 ## Install
 
 ```bash
-npm install -g @frontierjs/cli     # global
+curl -fsSL https://frontierjs.com/install.sh | sh
 fli new my-app
 ```
 
-`npm create frontier@latest my-app` is the same scaffold through the front door
+`install.sh` puts the newest release in `~/.local/share/fli/cli` and links `fli`
+beside Bun's other global commands; `fli update` runs it again. The npm copy
+(`npm install -g @frontierjs/cli`) can be a release or more behind.
+
+`npm create frontier@latest my-app` is the same scaffold for a machine with no `fli`
 — `create-frontier` resolves this package and runs `fli new`, so there is one
 implementation of what an application looks like.
 

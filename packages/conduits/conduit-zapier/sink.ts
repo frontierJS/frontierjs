@@ -13,6 +13,8 @@
 // `{ failNext }` is one 500. Zapier sends this package no events, so there is
 // no duplicate to arm.
 
+import { createSink } from '@frontierjs/conduit/testing'
+
 export interface ZapierSinkOptions {
   port?:         number
   /** The Zapier user id every URL carries. */
@@ -36,9 +38,11 @@ export function startZapierSink(opts: ZapierSinkOptions = {}) {
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
   const hooks: { hook: string; payload: unknown; silent: boolean }[] = []
   const subscribed = new Set(KEYS)
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number } }
-  const hanging: Array<() => void> = []
-  const disarm = () => Object.assign(armed, { lost: false, failNext: false, rateLimit: null })
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number } }, {
+    seen:  () => ({ requests: seen, hooks, subscribed: [...subscribed] }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
   let counter = 0
   const ulid = () => `01J${(++counter).toString(36).toUpperCase().padStart(23, '0')}`
   const receipt = () => json({ attempt: ulid(), id: ulid(), request_id: ulid(), status: 'success' })
@@ -71,9 +75,8 @@ export function startZapierSink(opts: ZapierSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const path = new URL(req.url).pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, hooks, subscribed: [...subscribed] })
-      if (path === '/_sink/reset') { seen.length = 0; disarm(); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const raw = await req.text()
       seen.push({ method: req.method, path, headers: Object.fromEntries(req.headers), body: raw, at: Date.now() })
@@ -86,7 +89,7 @@ export function startZapierSink(opts: ZapierSinkOptions = {}) {
 
       // A lost response: the hook is TAKEN and the answer never leaves. Zapier
       // runs the Zap either way, which is why a replay here is a second run.
-      if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+      await sink.lose()
       return answer
     },
   })
@@ -102,7 +105,7 @@ export function startZapierSink(opts: ZapierSinkOptions = {}) {
     offUrl:      `${url}/hooks/catch/${USER}/${OFF}/`,
     standardUrl: `${url}/hooks/standard/${USER}/${KEYS[0]}/`,
     standardUrlFor: (key: string) => `${url}/hooks/standard/${USER}/${key}/`,
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

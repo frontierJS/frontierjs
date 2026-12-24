@@ -64,7 +64,7 @@ surgery on the core:
 | [`@frontierjs/testing`](./packages/testing) | Testing | `createTestEnv`'s API tier — a real Junction app over the environment's own client |
 | [`@frontierjs/toolbelt`](./packages/toolbelt) | substrate | Pure functions, zero dependencies, importable from anywhere. One kit per subpath |
 | [`@frontierjs/config`](./packages/config) | tooling | The tooling opinion an app extends in one line — tsconfig, biome, editorconfig |
-| [`create-frontier`](./packages/create-frontier) | tooling | `npm create frontier@latest` — the front door |
+| [`create-frontier`](./packages/create-frontier) | tooling | `npm create frontier@latest` — `fli new`, for a machine without `fli` |
 
 ---
 
@@ -87,13 +87,15 @@ The packages are the application layer. The FJS World is the operational environ
 ## Getting Started
 
 ```bash
-npm create frontier@latest my-app
+curl -fsSL https://frontierjs.com/install.sh | sh
+fli new my-app
 cd my-app
-bun run dev
+fli dev
 ```
 
-`npm create` is the front door; `npm install -g @frontierjs/cli && fli new my-app`
-is the same scaffold from the CLI directly. API runs on `:8100`, web on `:8000` —
+`fli` is the front door, installed from the newest release; it needs
+[Bun](https://bun.sh). `npm create frontier@latest my-app` runs the same scaffold
+from npm, which can be a release or more behind. API runs on `:8100`, web on `:8000` —
 the FJS port scheme, `packages/cli/core/ports.js`.
 
 > **Alpha.** Every publishable package is on npm — see [Publishing status](#publishing-status) — but the surface still

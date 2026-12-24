@@ -9,8 +9,9 @@
 // would sit in front of every junction user (`FJS-D153`: the boundary owns the
 // mechanism, never the vendor). The adapters are doors built elsewhere:
 // `claudeDoor` (`@frontierjs/claude`, the local program signed in as the
-// developer) and `anthropicDoor` (`@frontierjs/conduit-anthropic`, the Messages
-// API with a key). An app moves between them without changing a call.
+// developer), `anthropicDoor` (`@frontierjs/conduit-anthropic`, the Messages
+// API with a key) and `openaiDoor` (`@frontierjs/conduit-openai`, any
+// chat-completions server). An app moves between them without changing a call.
 //
 //   app.configure(ai({ doors: {
 //     claude: claudeDoor(),

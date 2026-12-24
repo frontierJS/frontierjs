@@ -86,7 +86,7 @@ title: Catch-up
     <h1 class="h4 cluster gap-xs"><Icon name="check" /> Catch-up</h1>
     <p class="text-sm text-muted">Everything unread, a room at a time, oldest first.</p>
   </div>
-  <button type="button" class="btn ghost sm catchup-refresh" data-catchup-refresh onclick={load}>Refresh</button>
+  <button type="button" class="btn ghost dense text-sm catchup-refresh" data-catchup-refresh onclick={load}>Refresh</button>
 </header>
 
 <div class="catchup stack gap-lg" data-catchup>

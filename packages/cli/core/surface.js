@@ -45,7 +45,8 @@ import { readdirSync, existsSync }              from 'node:fs'
 import { join, posix }                           from 'node:path'
 import { read }                                     from './fs.js'
 
-import { stripComments, importGraph, packageIndex } from './codegraph.js'
+import { importGraph, packageIndex } from './codegraph.js'
+import { stripComments } from './strip-comments.js'
 import { treePaths }                                from './tree.js'
 
 

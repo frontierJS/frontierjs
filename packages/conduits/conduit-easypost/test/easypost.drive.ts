@@ -7,7 +7,7 @@
 
 import { createHmac } from 'node:crypto'
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startEasyPostSink } from '../sink.ts'
 import { easypostTarget, bindSend, verifyAddress, createShipment, buyLabel, refundLabel, createTracker, verifyEasyPostSignature } from '../src/index.ts'
 

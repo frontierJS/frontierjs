@@ -93,7 +93,7 @@ export function renderPrincipalSnapshot(
     // under `strategy row` nothing consults it and the resolver decides.
     const named = p.tenancy.strategy === 'database'
       ? (p.tenancy.resolve ?? '**nothing declared** — no `resolve` in the block')
-      : (allDescribed(p).find(d => d.namedBy)?.namedBy
+      : (allDescribed(p).find(d => d.namedBy && !d.scope)?.namedBy
           ?? (p.resolvers ? `the resolver's \`tenantFrom\` — a function, so not committed here` : null)
           ?? '**nothing** — the claim must already be on the session (`sessionFields`)')
     out.push(`| A request names its tenant by | ${named} |`)
@@ -145,7 +145,7 @@ export function renderPrincipalSnapshot(
         if (d.model) {
           out.push(`| ${d.kind === 'bearer' ? 'Grant read from' : 'Membership proved by'} | \`${d.model}\` |`)
           out.push(`| Caller column | ${d.subject ? `\`${d.subject}\`` : '—'} |`)
-          out.push(`| Tenant column | ${d.tenant ? `\`${d.tenant}\`` : '—'} |`)
+          out.push(d.scope ? `| Scope column | \`${d.scope}\` |` : `| Tenant column | ${d.tenant ? `\`${d.tenant}\`` : '—'} |`)
           out.push(`| Standing column | ${d.standing ? `\`${d.standing}\`` : '— (no standing on the row)'} |`)
           out.push(`| Capability grants | ${d.capabilities ? `\`${d.capabilities}\`` : '— (the grid grades nobody, or grades them from elsewhere)'} |`)
           out.push(`| Read alongside | ${d.include.length ? d.include.map(i => `\`${i}\``).join(', ') : '—'} |`)
@@ -164,6 +164,9 @@ export function renderPrincipalSnapshot(
           out.push('**The grant decides which rows, never the standing.** A bearer is STRANGER(0);')
           out.push('the row a token digests to is read, and a dead one is a 401 — forged, expired,')
           out.push('revoked and already redeemed are one sentence (`FJS-D696`).')
+        } else if (d.scope) {
+          out.push('**No row is no claim.** A scope is not a tenant: a caller naming one they hold no')
+          out.push('row in keeps their tenant and carries none of the claims below for the scope.')
         } else if (d.model) {
           out.push('**No row is no claim.** A caller naming a tenant they do not belong to comes out')
           out.push('holding nothing — an empty screen and a gate that grades them a stranger — rather')

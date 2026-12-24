@@ -84,7 +84,7 @@
 
     {#if file.transcript}
       <div class="stack gap-xs">
-        <button type="button" class="btn ghost sm" aria-expanded={showText} onclick={() => (showText = !showText)} data-testid="transcript-toggle">
+        <button type="button" class="btn ghost dense text-sm" aria-expanded={showText} onclick={() => (showText = !showText)} data-testid="transcript-toggle">
           {showText ? 'Hide transcript' : 'Show transcript'}
         </button>
         {#if showText}<pre class="transcript text-sm" data-testid="transcript">{file.transcript}</pre>{/if}
@@ -94,7 +94,7 @@
     {#if link}
       <p class="text-sm link-row" data-testid="link">
         <a class="link" href={link} target="_blank" rel="noopener">{link}</a>
-        <button type="button" class="btn ghost sm" onclick={copyLink}>{linkCopied ? 'Copied' : 'Copy link'}</button>
+        <button type="button" class="btn ghost dense text-sm" onclick={copyLink}>{linkCopied ? 'Copied' : 'Copy link'}</button>
       </p>
     {/if}
 
@@ -102,17 +102,17 @@
       {#if confirming}
         <span class="text-sm text-muted">Delete this file?</span>
         <span class="push"></span>
-        <button type="button" class="btn ghost sm" onclick={() => (confirming = false)} disabled={!!busy}>Keep</button>
-        <button type="button" class="btn danger sm" onclick={remove} disabled={!!busy} aria-busy={busy === 'removeFile' ? 'true' : null} data-testid="confirm-delete">Delete</button>
+        <button type="button" class="btn ghost dense text-sm" onclick={() => (confirming = false)} disabled={!!busy}>Keep</button>
+        <button type="button" class="btn danger dense text-sm" onclick={remove} disabled={!!busy} aria-busy={busy === 'removeFile' ? 'true' : null} data-testid="confirm-delete">Delete</button>
       {:else}
-        <button type="button" class="btn ghost sm square" onclick={open} disabled={!!busy} aria-busy={busy === 'open' ? 'true' : null} aria-label="Open" title="Open" data-testid="open"><Icon name="external" /></button>
-        <button type="button" class="btn ghost sm square" onclick={reveal} disabled={!!busy} aria-busy={busy === 'reveal' ? 'true' : null} aria-label="Show in folder" title="Show in folder" data-testid="reveal"><Icon name="folder" /></button>
-        <button type="button" class="btn ghost sm square" onclick={share} disabled={!!busy} aria-busy={busy === 'share' ? 'true' : null} aria-label="Share" title="Share a link" data-testid="share"><Icon name="share" /></button>
+        <button type="button" class="btn ghost dense text-sm square" onclick={open} disabled={!!busy} aria-busy={busy === 'open' ? 'true' : null} aria-label="Open" title="Open" data-testid="open"><Icon name="external" /></button>
+        <button type="button" class="btn ghost dense text-sm square" onclick={reveal} disabled={!!busy} aria-busy={busy === 'reveal' ? 'true' : null} aria-label="Show in folder" title="Show in folder" data-testid="reveal"><Icon name="folder" /></button>
+        <button type="button" class="btn ghost dense text-sm square" onclick={share} disabled={!!busy} aria-busy={busy === 'share' ? 'true' : null} aria-label="Share" title="Share a link" data-testid="share"><Icon name="share" /></button>
         {#if file.kind === 'image'}
-          <button type="button" class="btn ghost sm square" class:success={copied} onclick={copy} disabled={!!busy || failed} aria-label={copied ? 'Copied' : 'Copy image'} title={copied ? 'Copied' : 'Copy image'} data-testid="copy"><Icon name={copied ? 'check' : 'copy'} /></button>
+          <button type="button" class="btn ghost dense text-sm square" class:success={copied} onclick={copy} disabled={!!busy || failed} aria-label={copied ? 'Copied' : 'Copy image'} title={copied ? 'Copied' : 'Copy image'} data-testid="copy"><Icon name={copied ? 'check' : 'copy'} /></button>
         {/if}
         <span class="push"></span>
-        <button type="button" class="btn ghost danger sm square" onclick={() => (confirming = true)} disabled={!!busy} aria-label="Delete" title="Delete" data-testid="delete"><Icon name="trash" /></button>
+        <button type="button" class="btn ghost danger dense text-sm square" onclick={() => (confirming = true)} disabled={!!busy} aria-label="Delete" title="Delete" data-testid="delete"><Icon name="trash" /></button>
       {/if}
     </div>
   </article>

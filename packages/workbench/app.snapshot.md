@@ -295,8 +295,8 @@ name when it declares none.
 
 ### `clerk` · model `clerk`
 
-- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
-- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
+- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
+- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
 - **who may call** —
   - `overview` — standing 5 or above — declared `gate: 5`
   - `today` — standing 5 or above — declared `gate: 5`
@@ -316,6 +316,10 @@ name when it declares none.
   - `openChat` — standing 5 or above — declared `gate: 5`
   - `forgetChat` — standing 5 or above — declared `gate: 5`
   - `keep` — standing 5 or above — declared `gate: 5`
+  - `folders` — standing 5 or above — declared `gate: 5`
+  - `browseFolder` — standing 5 or above — declared `gate: 5`
+  - `addFolder` — standing 5 or above — declared `gate: 5`
+  - `removeFolder` — standing 5 or above — declared `gate: 5`
   - `actions` — standing 5 or above — declared `gate: 5`
   - `checkActions` — standing 5 or above — declared `gate: 5`
   - `settleAction` — standing 5 or above — declared `gate: 5`

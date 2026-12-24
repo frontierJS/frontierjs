@@ -103,6 +103,17 @@ button:is(.badge, .pill) { appearance: none; cursor: pointer }
 }
 
 /*
+ * ── A Table reads from the start, and a cell may say otherwise ───────
+ *
+ * The UA centers a `<th>`, and a cell inside a centered region would inherit
+ * the centering. Said in the Table's own layer, the default beat
+ * `.align-end` on the cell, so a money column stayed at the start edge with
+ * the class written on every cell (FJS-4945).
+ */
+:where(.table)    { text-align: start; }
+:where(.table th) { text-align: inherit; }
+
+/*
  * ── A page with a Band does not scroll sideways ──────────────────────
  *
  * Outside any container `.bleed` and `.band` reach the viewport edge, and a

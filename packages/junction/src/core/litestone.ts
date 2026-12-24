@@ -4312,6 +4312,7 @@ export function withLitestoneDb(
     // this is now called with `null`, which is why `membershipClaim` refuses by
     // name rather than reading `userId` off nothing.
     await establishClaims(ctx, db, principal)
+    if (ctx.locals.platformCall) dropTenantClaim(ctx, db)
     resolveCallerFilter(ctx)
 
     // After the claims, because under `strategy row` the tenant IS a claim and
@@ -4455,58 +4456,85 @@ function guardReadCall(ctx: ServiceContext): void {
 // forgets the membership check scopes a stranger INTO the tenant and every read
 // answers 200 — no error, no empty list, nothing to notice.
 
-export interface MembershipClaimOptions {
-  /** Where the tenant comes from — a header, a param, a subdomain. Transport
-   *  convention, so it is a function and never a declaration (Invariant 10).
-   *  May answer a promise: a credential bound to one tenant names it only
-   *  through a row the app has to read. */
-  tenantFrom: ((ctx: ServiceContext) => string | null | undefined | Promise<string | null | undefined>) & {
-    /** Set by `header()`. Carried into `describe().headers`, so the CORS preflight
-     *  and the socket frame allow-list pass the header on without a restatement
-     *  in `http.callHeaders`. */
-    readonly headerName?: string
-  }
+/** Where a request names the tenant or the scope — a header, a param, a subdomain.
+ *  Transport convention, so it is a function and never a declaration
+ *  (Invariant 10). May answer a promise: a credential bound to one tenant names
+ *  it only through a row the app has to read. */
+type NamedByRequest = ((ctx: ServiceContext) => string | null | undefined | Promise<string | null | undefined>) & {
+  /** Set by `header()`. Carried into `describe().headers`, so the CORS preflight
+   *  and the socket frame allow-list pass the header on without a restatement
+   *  in `http.callHeaders`. */
+  readonly headerName?: string
+}
+
+/** The membership row is the caller's place in a TENANT, or in a SCOPE that is
+ *  not one: a teacher in course A and a student in course B (`FJS-D1279`). */
+export type MembershipClaimOptions = MembershipRow & (TenantMembership | ScopeMembership)
+
+interface MembershipRow {
   /** The membership accessor — `workspaceMember` for `model WorkspaceMember`. */
   model:      string
   /** The column holding the caller: matched against the principal's `id`. */
   subject:    string
-  /** The column holding the tenant. Also the CLAIM's name on the principal,
-   *  unless `as` says otherwise — it has to agree with `tenancy { claim }`. */
-  tenant:     string
   /** The column holding the standing, if the row carries one. */
   standing?:  string
   /** What the standing is called on the principal. Default `<standing>`. */
   standingAs?: string
+  /** The column holding this member's capability grants, if the row carries one.
+   *  Emitted as `auth().capabilities` (`FJS-D151`), which is the name litestone's
+   *  own grid reads — so it is not renameable the way a tenant claim is.
+   *
+   *  It is read HERE rather than off the session for the reason the standing is:
+   *  a capability is always per membership (`FJS-D149`), and the same person holds
+   *  a different set in each. Resolved per request from the row already in hand,
+   *  cached nowhere. */
+  capabilities?: string
+  /** What the claim is called on the principal. Default `<tenant>` or `<scope>`. */
+  as?:        string
+  /** How a caller names the tenant or the scope, as the app words it —
+   *  `'the X-Workspace-Id header or ?workspace_id='`. Quoted into the refusal
+   *  when a request names no tenant: `tenantFrom` is the only thing that knows,
+   *  and *this request names no workspace* is not actionable without it. */
+  namedBy?:   string
+}
+
+interface TenantMembership {
+  /** Where the tenant comes from. Work with no request behind it falls back to
+   *  the tenant it was enqueued for. */
+  tenantFrom: NamedByRequest
+  /** The column holding the tenant. Also the CLAIM's name on the principal,
+   *  unless `as` says otherwise — it has to agree with `tenancy { claim }`. */
+  tenant:     string
   /** Standings that are admitted to the tenant without being members of it —
    *  `['guest']`. A row holding one emits the tenant under litestone's admission
    *  claim, so the schema's tenant deny passes it and `workspaceId ==
    *  auth().workspaceId` answers false until the app writes the guest a
    *  narrower rule (`FJS-D1100`). Needs `standing`, and `tenancy { strategy row }`. */
   guests?:    string[]
-  /** The column holding this member's capability grants, if the row carries one.
-   *  Emitted as `auth().capabilities` (`FJS-D151`), which is the name litestone's
-   *  own grid reads — so it is not renameable the way a tenant claim is.
-   *
-   *  It is read HERE rather than off the session for the reason the standing is:
-   *  a capability is always per tenant (`FJS-D149`), and the same person holds a
-   *  different set in each. Resolved per request from the row already in hand,
-   *  cached nowhere. */
-  capabilities?: string
-  /** What the tenant claim is called on the principal. Default `<tenant>`. */
-  as?:        string
   /** Relations to read alongside the row — `['workspace']` puts the tenant's
    *  own row one join away rather than one query away, which is what a status
    *  check on it costs otherwise. */
   include?:   string[]
-  /** How a caller names the tenant, quoted into the refusal when they named
-   *  none — `'the X-Workspace-Id header or ?workspace_id='`. `tenantFrom` is
-   *  the only thing that knows, and *this request names no workspace* is not
-   *  actionable without it. */
-  namedBy?:   string
+  scope?:     never
+  scopeFrom?: never
 }
 
-/** Where this call's resolved membership row is parked, so a caller can read
- *  the rest of it without a second query. */
+interface ScopeMembership {
+  /** Where the scope comes from. Nothing stands in for it: work with no request
+   *  behind it holds no scope claim. */
+  scopeFrom:   NamedByRequest
+  /** The column holding the scope — `courseId`. Also the CLAIM's name on the
+   *  principal, unless `as` says otherwise; the schema declares it bare,
+   *  `claim courseId`. */
+  scope:       string
+  tenant?:     never
+  tenantFrom?: never
+  guests?:     never
+  include?:    never
+}
+
+/** Where this call's resolved TENANT membership row is parked, so a caller can
+ *  read the rest of it without a second query. A scope's row is not parked. */
 export const MEMBERSHIP = 'membership'
 
 /** A grant column reaches here as a JSON array, as `null`, or absent. All three
@@ -4523,8 +4551,32 @@ function asCapabilityList(v: unknown): string[] {
 }
 
 export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedResolver {
-  const claimName    = opts.as ?? opts.tenant
+  // The types refuse each of these; a caller in plain JavaScript has none, and
+  // every one would otherwise resolve to no claim or to the wrong row.
+  if ((opts.tenant || opts.tenantFrom) && (opts.scope || opts.scopeFrom)) throw new Error(
+    `membershipClaim: \`tenant\`/\`tenantFrom\` and \`scope\`/\`scopeFrom\` are two memberships, and one resolver ` +
+    `reads one row. List two: createApp({ principal: [membershipClaim({ tenant, … }), membershipClaim({ scope, … })] }).`)
+  const scoped = !!(opts.scope || opts.scopeFrom)
+  const column = opts.scope ?? opts.tenant
+  const from   = opts.scopeFrom ?? opts.tenantFrom
+  if (!column || typeof from !== 'function') throw new Error(
+    `membershipClaim: name the column and where a request names its value — \`tenant\` with \`tenantFrom\`, ` +
+    `or \`scope\` with \`scopeFrom\` where the row is not a tenant's.`)
+  const tenantOnly = (['guests', 'include'] as const).filter(k => opts[k]?.length)
+  if (scoped && tenantOnly.length) throw new Error(
+    `membershipClaim: ${tenantOnly.map(k => `\`${k}\``).join(' and ')} belongs to a tenant membership, and this one ` +
+    `reads the scope '${column}'. Only a tenant admits a guest, and only a tenant's row is parked for a caller to read.`)
+
+  const claimName    = opts.as ?? column
   const standingName = opts.standingAs ?? opts.standing
+
+  // Read by `tenantClaimGuard` as the reason there is no TENANT. A scope
+  // resolver writing it answered a stranger to the workspace with *name one
+  // with the X-Course header*.
+  const noClaim = (ctx: ServiceContext, why: NoClaim): PrincipalClaims => {
+    if (!scoped) ctx.locals[NO_CLAIM] = why
+    return {}
+  }
 
   if (opts.guests?.length && !opts.standing) throw new Error(
     `membershipClaim: \`guests\` names standings and this resolver reads none — add \`standing: '<column>'\`. ` +
@@ -4536,10 +4588,7 @@ export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedReso
     // so this refuses by name rather than reading `userId` off nothing and
     // querying `where: { userId: undefined }`, which matches the first row with
     // a null column and would hand a stranger someone else's standing.
-    if (!user) {
-      ctx.locals[NO_CLAIM] = { reason: 'refused' } satisfies NoClaim
-      return {}
-    }
+    if (!user) return noClaim(ctx, { reason: 'refused' })
 
     // A request names its tenant however the app says; work with no request
     // behind it named one when it was enqueued, and that is the fallback.
@@ -4551,15 +4600,15 @@ export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedReso
     // (`FJS-384`). The membership row is still READ HERE, for this actor and
     // this tenant, so a caller who lost the membership between asking and
     // running is refused rather than replayed.
-    const tenant = (await opts.tenantFrom(ctx)) ?? requestMeta()?.tenant ?? null
+    //
+    // A tenant's id is not a scope's, so a scope has no fallback: a job queued
+    // for workspace 1 would otherwise act in course 1.
+    const named = (await from(ctx)) ?? (scoped ? null : requestMeta()?.tenant) ?? null
 
     // Not the same answer as the one below, and collapsing them produces a
     // refusal that names nothing: *you do not belong to the tenant this
     // request names*, to a request that named none.
-    if (!tenant) {
-      ctx.locals[NO_CLAIM] = { reason: 'unnamed', namedBy: opts.namedBy } satisfies NoClaim
-      return {}
-    }
+    if (!named) return noClaim(ctx, { reason: 'unnamed', namedBy: opts.namedBy })
 
     // asSystem(): membership is what DECIDES this caller's access, so it cannot
     // be read through a client already scoped by that access — and under a
@@ -4583,7 +4632,7 @@ export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedReso
     )
 
     const row = await table.findFirst({
-      where: { [opts.tenant]: tenant, [opts.subject]: (user as { id?: string }).id },
+      where: { [column]: named, [opts.subject]: (user as { id?: string }).id },
       ...(opts.include?.length
         ? { include: Object.fromEntries(opts.include.map(r => [r, true])) }
         : {}),
@@ -4593,23 +4642,24 @@ export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedReso
     // they do not belong to comes out of here holding nothing, which is an
     // empty screen and a gate that grades them a stranger, rather than a full
     // one belonging to somebody else.
-    if (!row) { ctx.locals[NO_CLAIM] = { reason: 'refused' } satisfies NoClaim; return {} }
+    if (!row) return noClaim(ctx, { reason: 'refused' })
 
-    ctx.locals[MEMBERSHIP] = row
+    // One slot, and its readers ask it about the tenant.
+    if (!scoped) ctx.locals[MEMBERSHIP] = row
 
     const guest = !!opts.standing && !!opts.guests?.includes(String(row[opts.standing]))
-    let tenantClaim = claimName
+    let placeClaim = claimName
     if (guest) {
       const t = tenancyOf(sys)
       if (t?.strategy !== 'row' || t.claim !== claimName || !t.admission) throw new BadRequest(
         `membershipClaim: \`guests\` admits a standing to the tenant without making it a member, and that is ` +
         `a tenancy { strategy row } claim named '${claimName}'. This schema declares ` +
         (t?.strategy === 'row' ? `claim '${t.claim}'.` : 'no row tenancy.'))
-      tenantClaim = t.admission
+      placeClaim = t.admission
     }
 
     return {
-      [tenantClaim]: tenant,
+      [placeClaim]: named,
       ...(standingName && opts.standing ? { [standingName]: row[opts.standing] } : {}),
       // An absent column and an empty grant are the same answer and both are
       // legitimate — a membership that holds no capabilities is what a fresh
@@ -4629,7 +4679,7 @@ export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedReso
   // called are the four that decide who a request turns out to be, and all four
   // are in this closure.
   //
-  // `tenantFrom` is deliberately absent — a function, which a diff cannot grade;
+  // `tenantFrom`/`scopeFrom` is deliberately absent — a function, which a diff cannot grade;
   // only the header name `header()` stamps on it is carried, as `headers`.
   // `namedBy` is NOT: it is a constant the app wrote, and once a resolver is
   // installed it is the only static answer to *how does a request name its
@@ -4641,7 +4691,8 @@ export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedReso
     kind:       'membership',
     model:      opts.model,
     subject:    opts.subject,
-    tenant:     opts.tenant,
+    tenant:     opts.tenant     ?? null,
+    ...(scoped ? { scope: column } : {}),
     standing:   opts.standing   ?? null,
     standingClaim: (standingName && opts.standing) ? standingName : null,
     capabilities: opts.capabilities ?? null,
@@ -4651,7 +4702,7 @@ export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedReso
     include:    opts.include    ?? [],
     namedBy:    opts.namedBy    ?? null,
     ...(opts.guests?.length ? { guests: opts.guests } : {}),
-    ...(opts.tenantFrom.headerName ? { headers: [opts.tenantFrom.headerName] } : {}),
+    ...(from.headerName ? { headers: [from.headerName] } : {}),
   })
 
   return described
@@ -4714,6 +4765,8 @@ export interface PrincipalDescription {
   model:    string | null
   subject:  string | null
   tenant:   string | null
+  /** The column naming a scope that is not a tenant — `courseId` (`FJS-D1279`). */
+  scope?:   string
   standing: string | null
   /** What the standing is CALLED on the principal. Stated rather than read off
    *  the end of `claims`, which was only the standing while a resolver emitted
@@ -4725,7 +4778,7 @@ export interface PrincipalDescription {
   /** The claim NAMES this resolver can emit. Never values — a value is a caller. */
   claims:   string[]
   include:  string[]
-  /** How a caller names the tenant, as the app words it. Constant, so committable. */
+  /** How a caller names the tenant or the scope, as the app words it. Constant, so committable. */
   namedBy:  string | null
   /** The request headers a caller names this principal with. */
   headers?: string[]
@@ -4815,10 +4868,10 @@ export function describePrincipalRealm(app: unknown, db: unknown): PrincipalReal
   if (!t && !installed) return null
 
   const resolvers = installed ? describedOf(installed) : null
-  // The standing is one column on one row, so the first description that
-  // names one is the one graded — two memberships on one app is a shape
-  // nothing here has met.
-  const described = resolvers?.flatMap(r => r.described).find(d => d.standing && d.model) ?? null
+  // The standing is one column on one row. Beside a scope's membership the
+  // tenant's is the one reported, wherever it sits in the list.
+  const standings = resolvers?.flatMap(r => r.described).filter(d => d.standing && d.model) ?? []
+  const described = standings.find(d => !d.scope) ?? standings[0] ?? null
 
   const exempt: string[] = []
   const delegated: string[] = []
@@ -5550,6 +5603,9 @@ export interface ResolvedTenancy {
   /** Row tenancy: the claim a caller admitted without being a member carries
    *  in place of `claim` (`FJS-D1100`). Named by litestone, never derived here. */
   admission?: string
+  /** Row tenancy: the claim an operator of the app carries, which a method
+   *  declared `tenant: false` requires (`FJS-D2320`). Named by litestone. */
+  platform?: string
   resolve?: TenantResolution | null
 }
 
@@ -5643,6 +5699,59 @@ function liftRowTenant(ctx: ServiceContext, client: unknown, claims?: PrincipalC
   const value      = held(claims) ?? (user ? held(toDataPrincipal(user) as Record<string, unknown>) : undefined)
 
   if (value != null) ctx.locals.tenantId = String(value)
+}
+
+/**
+ * Take the tenant off a call whose method declared `tenant: false`.
+ *
+ * Off `ctx.user` and not only off the client: `getTable()` re-derives its
+ * scoped copy from `ctx.user`, and an operator whose session holds a tenant
+ * would have `$.db.asSystem()` keep it and pay one shop out of every shop.
+ */
+function dropTenantClaim(ctx: ServiceContext, db: unknown): void {
+  const t = tenancyOf(db)
+  if (t?.strategy !== 'row' || !t.claim) return
+  delete ctx.locals.tenantId
+
+  const client = db as LitestoneClient
+  const user   = ctx.user
+  if (!user) return setCallClient(ctx, client)
+
+  // Cleared rather than deleted, since a pair is rebuilt by laying claims over
+  // each side.
+  const none      = { [t.claim]: undefined, ...(t.admission ? { [t.admission]: undefined } : {}) }
+  const principal = freezeUser(withClaims(user, none, none)) as unknown as typeof user
+  setPrincipal(ctx, principal)
+  setCallClient(ctx, client.$setAuth(toDataPrincipal(principal)))
+}
+
+/**
+ * What is wrong with an app's `tenant: false` declarations, one sentence per
+ * service, for `check-authoring`. A resolver is a function, so what it answers
+ * is read off its `describe()`: one that describes nothing is refused, since a
+ * method that spans tenants must not open on a claim nobody states.
+ */
+export function platformMethodFindings(
+  services:  Iterable<{ name?: string; _platformMethods?: string[] }>,
+  db:        unknown,
+  principal: PrincipalSetting | undefined,
+): string[] {
+  const spanning = [...services].filter(s => s._platformMethods?.length)
+  if (!spanning.length) return []
+
+  const t = tenancyOf(db)
+  if (t?.strategy !== 'row' || !t.platform) return spanning.map(s =>
+    `service '${s.name}': ${s._platformMethods!.join(', ')} declares tenant: false, which lifts the tenant guard of ` +
+    `\`tenancy { strategy row }\`, and this app declares no row tenancy. Drop it.`)
+
+  const sources = (db as { $schema?: { claimSources?: Record<string, unknown> } }).$schema?.claimSources ?? {}
+  if (t.platform in sources) return []
+  if (describedOf(principal).some(r => r.described.some(d => d.claims.includes(t.platform!)))) return []
+  return spanning.map(s =>
+    `service '${s.name}': ${s._platformMethods!.join(', ')} declares tenant: false, which only a caller holding ` +
+    `'${t.platform}' may call, and no principal resolver describes that claim. Add a resolver to ` +
+    `createApp({ principal: [...] }) that answers { ${t.platform}: true } for the app's own operators, and ` +
+    `carries a describe() naming it in \`claims\`.`)
 }
 
 /**
@@ -5860,6 +5969,19 @@ export function tenantClaimGuard(db: unknown): (ctx: ServiceContext) => void {
     if (!tenancy || tenancy.strategy !== 'row' || !tenancy.claim) return
 
     const user = ctx.user
+
+    // Ahead of every return below: a caller holding a tenant is the one this
+    // must stop, since the gate grades a shop's own admin as high as the
+    // platform's operator (`FJS-D2320`). Both sides of a pair must hold it.
+    if (ctx.locals.platformCall) {
+      if (!user) throw new Unauthorized('Authentication required')
+      const sides = standingsOf(user) ?? [user as unknown as Record<string, unknown>]
+      if (sides.every(side => (side as Record<string, unknown>)[tenancy.platform!])) return
+      throw new Forbidden(
+        `'${ctx.service}.${ctx.method}' spans every tenant, and this caller does not hold ` +
+        `'${tenancy.platform}'. A standing inside one tenant does not admit to it, however high.`)
+    }
+
     if (!user) return
 
     const principal = toDataPrincipal(user) as Record<string, unknown>

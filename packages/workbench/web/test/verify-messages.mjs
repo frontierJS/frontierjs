@@ -281,6 +281,8 @@ try {
   check('the channel on screen shows no pill for it', (await pillOf(ids.open)) === null, await pillOf(ids.open))
 
   console.log('\n  Unread: a channel that is not open')
+  // Marked, so the way back can tell the same post from one built again.
+  await evaluate(`document.querySelector('[data-post-list] [data-post]').__built = true`)
   await evaluate(`document.querySelector('[data-chat-sidebar] [data-channel="${ids.secret}"]').click()`)
   await until(`location.pathname`, p => p === `/messages/${ids.secret}/`, 'the sidebar link never opened ops')
   await until(`document.querySelector('[data-room-title]')?.textContent.trim()`, t => t === 'Ops', 'the header never moved to ops')
@@ -298,6 +300,12 @@ try {
   ok('opening the channel (chat.view) clears the pill')
   await until(`[...document.querySelectorAll('[data-post-list] [data-post-text]')].map(e => e.textContent).join('|')`, t => t.includes(away) && t.includes(named), 'the unread posts never drew')
   ok('and its posts are there')
+  check('a room gone back to is the one already built, not built again', await evaluate(`[...document.querySelectorAll('[data-post-list] [data-post]')].some(p => p.__built)`))
+  check('the room under it takes no focus and is not the one on top', await poll(() => evaluate(`(() => {
+    const at = document.querySelector('[data-post-list]').getBoundingClientRect()
+    const under = [...document.querySelectorAll('[role=log]')].filter(l => !l.hasAttribute('data-post-list'))
+    return under.length === 1 && under[0].inert && !document.querySelector('[data-post-list]').inert
+      && !!document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.closest('[data-post-list]') })()`)))
 
   // ── 2.4 The thread pane ──
   console.log('\n  Threads: a pane beside the channel, replies, a reply arriving, read, follow')
@@ -505,7 +513,7 @@ try {
   await click(`[data-post="${P}"] [data-reaction="+1"]`)
   await until(`document.querySelector('[data-post="${P}"] [data-reaction="+1"]')?.getAttribute('aria-pressed')`, v => v === 'false', 'clicking my chip never took my reaction back', 15_000)
   check('un-reacting leaves bob\'s and the sink agrees', await poll(async () => (await reactionsOn(P)).join() === 'bob:+1,bob:zz_not_in_the_map'), await reactionsOn(P))
-  check('the hover bar carries eyes and +1 as one-click buttons', (await evaluate(`[...document.querySelectorAll('[data-post="${P}"] [data-post-quick]')].map(b => b.dataset.postQuick).join()`)) === 'eyes,+1')
+  check('the hover bar carries eyes, +1 and fire as one-click buttons', (await evaluate(`[...document.querySelectorAll('[data-post="${P}"] [data-post-quick]')].map(b => b.dataset.postQuick).join()`)) === 'eyes,+1,fire')
   await click(`[data-post="${P}"] [data-post-quick="eyes"]`)
   await until(`document.querySelector('[data-post="${P}"] [data-reaction="eyes"]')?.getAttribute('aria-pressed')`, v => v === 'true', 'the bar\'s eyes never drew a chip as mine', 15_000)
   check('the sink holds alice\'s eyes', await poll(async () => (await reactionsOn(P)).includes('alice:eyes')), await reactionsOn(P))

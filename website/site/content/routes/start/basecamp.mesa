@@ -177,7 +177,7 @@ fli eset CLOUDFLARE_TOKEN <token> --global`
       <h2>Before you run it</h2>
       <div class="goal">
         <p class="goal-head"><span class="badge warning">not yet</span> Where this is going</p>
-        <p class="goal-cmd"><span class="success">$</span> npm i -g @frontierjs/cli</p>
+        <p class="goal-cmd"><span class="success">$</span> curl -fsSL https://frontierjs.com/install.sh | sh</p>
         <p>That one install, then the command above, with no checkout. Today <code>basecamp:create</code> runs Basecamp from the framework's own source, so it needs a checkout beside <code>fli</code>. Basecamp is to ship as an image the box pulls by digest (<a href="https://github.com/frontierjs/frontierjs/blob/main/DECISIONS.md#fjs-d1526">FJS-D1526</a>); until it does, this is the path:</p>
       </div>
       <ul>

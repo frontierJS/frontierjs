@@ -18,6 +18,8 @@
  * reach by accident.
  */
 
+import { escapeHTML } from '@frontierjs/toolbelt/html'
+
 class Html {
   constructor(value) { this.value = value }
   toString() { return this.value }
@@ -25,12 +27,7 @@ class Html {
 
 function escapeValue(v) {
   if (v instanceof Html) return v.value
-  return String(v ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+  return escapeHTML(v)
 }
 
 /** Tagged template. Every `${}` is escaped unless it is itself an `html` result. */

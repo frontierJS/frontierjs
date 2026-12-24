@@ -84,10 +84,10 @@ Renders many pages, in order, and answers all the HTML.
 ## `escapeHTML`
 
 ```js
-escapeHTML(value: any): string
+escapeHTML(value: unknown): string
 ```
 
-Escapes `& < > " '`. Use it for any value going into HTML by hand.
+Escapes `& < > " '`; `null` and `undefined` are the empty string. Use it for any value going into HTML by hand. It is `@frontierjs/toolbelt/html`'s, re-exported.
 
 ## `resetRenderer`
 

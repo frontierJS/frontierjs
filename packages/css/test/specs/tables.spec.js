@@ -253,3 +253,12 @@ test('table: a .field in a toned row takes the row tint, not the surface', funct
   var t = el(ROWS.replace('<tr id="r2"><td>2</td>', '<tr id="r2" class="danger"><td id="c2"><input class="field" id="f2"></td>'));
   assert.differentColor(style(t.querySelector('#f2'), 'background-color'), rootProp('--surface'), 'a .field in a toned row kept the surface');
 });
+
+test('table: a cell reads from the start, and .align-end on it wins (FJS-4945)', function () {
+  var region = el('<div class="align-center"><table class="table"><thead><tr><th id="h">a</th><th id="he" class="align-end">b</th></tr></thead>' +
+    '<tbody><tr><td id="d">1</td><td id="de" class="align-end">2</td></tr></tbody></table></div>');
+  assert.equal(style(region.querySelector('#h'), 'text-align'), 'start', 'a head cell is not at the start');
+  assert.equal(style(region.querySelector('#d'), 'text-align'), 'start', 'a cell takes the region\'s centering');
+  assert.equal(style(region.querySelector('#he'), 'text-align'), 'end', 'a head cell ignores .align-end');
+  assert.equal(style(region.querySelector('#de'), 'text-align'), 'end', 'a cell ignores .align-end');
+});

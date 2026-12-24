@@ -15,7 +15,7 @@
 //                  add/drop/reorder a UNIQUE the table declares itself
 
 import { SEARCH_TABLE, createSearchIndex, searchBackfillSql,
-         generateDDL, generateDDLForDatabase, schemaForDatabase, generateTableDDL, generateIndexDDL, generateModelDDL, generateViewDDL, modelToTableName , detectM2MPairs, generateJoinTableDDL, planEdgeStorage, generateEdgeSideTableDDL, isStoredField, readScaleConstraint } from './ddl.js'
+         generateDDL, generateDDLForDatabase, schemaForDatabase, generateTableDDL, generateIndexDDL, generateModelDDL, generateViewDDL, modelToTableName, fieldToColumnName, columnMapFor, detectM2MPairs, generateJoinTableDDL, planEdgeStorage, generateEdgeSideTableDDL, isStoredField, readScaleConstraint } from './ddl.js'
 // `#host`, for the reason `drivers/jsonl.js` says: a bare node builtin in this
 // graph throws when the module is merely imported in a browser (`FJS-1179`).
 import { createHash } from '#host'
@@ -85,6 +85,33 @@ function createTableParts(sql) {
   }
   lastParts = { sql, parts }
   return parts
+}
+
+/**
+ * What a rebuild or a drop of `table` was planned over, or null where there is
+ * no such table: `columns` in order, and a `digest` a migration file carries.
+ *
+ * The digest is written into files that are never rewritten, so a change to what
+ * it covers refuses every migration already stamped. It sorts its parts because
+ * two branches' ADD COLUMNs land in either order. A trigger counts by name: its
+ * body is restated whole by each file that touches it, so two databases holding
+ * the same columns can hold different text.
+ */
+export function tableShape(db, table) {
+  const rows = db.query(`SELECT type, name, sql FROM sqlite_master WHERE lower(tbl_name) = lower(?) AND sql IS NOT NULL`).all(table)
+  const own  = rows.find(r => r.type === 'table')
+  if (!own) return null
+  const flat  = text => text.replace(/["\s]/g, '').toLowerCase()
+  const parts = [
+    ...createTableParts(own.sql).map(p => `col ${flat(p)}`),
+    `tail ${flat(own.sql.slice(own.sql.lastIndexOf(')') + 1))}`,
+    ...rows.filter(r => r.type === 'index').map(r => `index ${flat(r.sql)}`),
+    ...rows.filter(r => r.type === 'trigger').map(r => `trigger ${flat(r.name)}`),
+  ]
+  return {
+    columns: db.query(`PRAGMA table_xinfo(${quoteIdent(own.name)})`).all().map(c => c.name),
+    digest:  checksum(parts.sort().join('\n')),
+  }
 }
 
 /**
@@ -1411,18 +1438,20 @@ function blockedRebuildHint(tableName, blockedCols) {
 // column unique, so there is no error. Litestone does not pick the order the
 // existing rows are numbered in; the primary key is the stand-in to replace.
 function sequenceRecipe(model, tableName, blockedCols) {
+  const mapped = columnMapFor(model)
+  const column = name => quoteIdent(mapped[name] ?? name)
   const seqs = (model?.fields ?? []).flatMap(f => {
     const a = f.attributes?.find(a => a.kind === 'sequence')
-    return a && blockedCols.some(c => c.name === f.name) ? [{ field: f.name, scope: a.scope }] : []
+    return a && blockedCols.some(c => c.name === fieldToColumnName(f)) ? [{ field: f.name, scope: a.scope }] : []
   })
   if (!seqs.length) return []
   const pk = model.attributes?.find(a => a.kind === 'id')?.fields
           ?? model.fields.filter(f => f.attributes?.some(a => a.kind === 'id')).map(f => f.name)
-  const order = pk.length ? pk.map(quoteIdent).join(', ') : 'rowid'
+  const order = pk.length ? pk.map(column).join(', ') : 'rowid'
   const lines = []
   for (const { field, scope } of seqs) {
-    const f    = quoteIdent(field)
-    const cols = scope.map(quoteIdent)
+    const f    = column(field)
+    const cols = scope.map(column)
     // The counter key is the bare value for one column and a JSON list for a pair
     // (`applySequences`), so the seed has to build the same text.
     const key  = cols.length === 1 ? `CAST(${cols[0]} AS TEXT)` : `json_array(${cols.map(c => `CAST(${c} AS TEXT)`).join(', ')})`
@@ -1481,7 +1510,7 @@ function rebuildSQL(model, parseResult, pluralize = false, diff = null) {
   // Must match createTable's physical columns exactly — implicit m2m and @edge
   // fields have no host column, so they can't appear in the INSERT ... SELECT.
   const targetFields   = model.fields.filter(isStoredField)
-  const targetColNames = targetFields.map(f => f.name)
+  const targetColNames = targetFields.map(fieldToColumnName)
   const tableName      = modelToTableName(model, pluralize)
   const tmp            = `${tableName}__new`
 
@@ -1506,7 +1535,7 @@ function rebuildSQL(model, parseResult, pluralize = false, diff = null) {
   const generatedNames = new Set(
     targetFields
       .filter(f => f.attributes?.some(a => a.kind === 'generated' || a.kind === 'funcCall'))
-      .map(f => f.name),
+      .map(fieldToColumnName),
   )
 
   // A NOT NULL column with no DEFAULT has no value for the rows already there.

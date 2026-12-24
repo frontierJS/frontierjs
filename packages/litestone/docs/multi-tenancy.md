@@ -266,7 +266,11 @@ Consequences worth stating:
 - **So reaching for the app-level client inside a request is the wrong reach.**
   `app.data.asSystem()` in a service handler is unscoped by construction,
   because the app client has no principal to take a claim from. The request's
-  own client is the one to elevate.
+  own client is the one to elevate. A Junction operation that is meant to span
+  tenants is a custom method declared `tenant: false`: its `$.db` carries no
+  tenant claim, so `$.db.asSystem()` is the unscoped tier there, and only a
+  principal holding `<claim>Platform` (`resolveTenancy(...).platform` names it)
+  may call it (`FJS-D2320`).
 - **A stated wrong tenant is refused by name** (`AccessDeniedError`), not
   written and then hidden.
 - **Raw SQL enforces none of it** — `db.sql` requires `asSystem()` once a schema

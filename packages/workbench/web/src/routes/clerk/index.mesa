@@ -22,6 +22,7 @@ title: Clerk
   import ConfirmationPopover from '@frontierjs/ui/components/overlay/ConfirmationPopover.mesa'
   import ActionItems from '../../components/clerk/ActionItems.mesa'
   import PastChats   from '../../components/clerk/PastChats.mesa'
+  import Folders     from '../../components/clerk/Folders.mesa'
   import { FORGET }  from '../../components/clerk/forget.js'
 
   let info     = null   // { dir, exists, today, days, index }
@@ -36,13 +37,15 @@ title: Clerk
   let run      = null   // ingestStatus while an ingest is open: { state, url, title, source, elapsedMs, error, reply }
   let review   = null   // { files: [{ path, status, diff, content, truncated, stray }], stray }
   let acting   = false
-  let chat     = null   // the open thread: { id, running, turns: [{ id, question, state, answer, error, steps, elapsedMs }] }
+  let chat     = null   // the open thread: { id, running, turns: [{ id, question, computer, state, answer, error, steps, elapsedMs }] }
   let chats    = null   // every chat: [{ id, title, questions, at, open }], read when the pane shows them
+  let folders  = null   // what the chat may read beside the repo: [{ path, missing }]
   let forgetting = false
   let question = ''
+  let computer = false  // the next question searches the whole computer, not only what Clerk knows
   let log      = null   // the Transcript, told to follow again when a question is sent
   let acts     = null   // the action items: { items, checks, status, me }, drawn when the pane shows them
-  let view     = null   // what the pane beside the chat shows: 'file' | 'hits' | 'actions' | 'chats' | 'run'; null is no pane
+  let view     = null   // what the pane beside the chat shows: 'file' | 'hits' | 'actions' | 'chats' | 'folders' | 'run'; null is no pane
   let sideOpen = false  // on a phone the side list covers the chat while this is on
   let undo     = null   // { id, was } while the notice offers to put an item back
 
@@ -196,7 +199,7 @@ title: Clerk
   async function send(q) {
     notice = null
     try {
-      chat = await ask('ask', { question: q })
+      chat = await ask('ask', { question: q, computer })
       error = null
       log?.scrollToEnd()
       chatTick()
@@ -204,6 +207,7 @@ title: Clerk
   }
 
   async function newChat() {
+    computer = false
     try { chat = await ask('newChat'); error = null } catch (err) { error = err.message }
     if (view === 'chats') loadChats()
   }
@@ -214,10 +218,15 @@ title: Clerk
 
   function showChats() { show('chats'); loadChats() }
 
+  async function loadFolders() {
+    try { folders = (await ask('folders')).folders } catch (err) { error = err.message }
+  }
+
   async function openChat(c) {
     notice = null
     try {
       chat = await ask('openChat', { id: c.id })
+      computer = false
       error = null
       show(null)
       log?.scrollToEnd()
@@ -299,12 +308,13 @@ title: Clerk
   const failedTitle = (r) => r.kind === 'ask' ? 'Filing the answer failed' : 'The ingest failed'
 
   boot()
+  loadFolders()
   loadActions()
 </script>
 
 <div class="clerk-page">
   <header class="cluster clerk-head">
-    <button type="button" class="btn sm ghost phone-only" aria-expanded={sideOpen} onclick={() => sideOpen = !sideOpen} data-testid="side-toggle">{sideOpen ? 'Close' : 'Menu'}</button>
+    <button type="button" class="btn dense text-sm ghost phone-only" aria-expanded={sideOpen} onclick={() => sideOpen = !sideOpen} data-testid="side-toggle">{sideOpen ? 'Close' : 'Menu'}</button>
     <h1 class="h5">Clerk</h1>
     {#if info}<span class="text-sm text-muted clerk-dir">Reads <code>{info.dir}</code></span>{/if}
   </header>
@@ -335,7 +345,9 @@ title: Clerk
           <li><button type="button" class="navlink" aria-current={openPath === `journal/${info.today}.md` ? 'page' : 'false'} onclick={showToday} data-testid="today">Today<span class="text-sm text-muted">{info.today}</span></button></li>
           <li><button type="button" class="navlink" aria-current={openPath === 'index.md' ? 'page' : 'false'} onclick={() => open('index.md')} data-testid="index">Index</button></li>
           <li><button type="button" class="navlink" aria-current={view === 'actions' ? 'page' : 'false'} onclick={showActions} data-testid="actions-link">Action items<span class="text-sm text-muted" data-testid="actions-count">{acts?.items.length ?? 0}</span></button></li>
+          <li><a class="navlink" href="/clerk/recap/" data-testid="recap-link">Recap</a></li>
           <li><button type="button" class="navlink" aria-current={view === 'chats' ? 'page' : 'false'} onclick={showChats} data-testid="chats-link">Past chats</button></li>
+          <li><button type="button" class="navlink" aria-current={view === 'folders' ? 'page' : 'false'} onclick={() => show('folders')} data-testid="folders-link">Folders<span class="text-sm text-muted" data-testid="folders-count">{folders?.length ?? 0}</span></button></li>
           {#if run}
             <li><button type="button" class="navlink" aria-current={view === 'run' ? 'page' : 'false'} onclick={() => show('run')} data-testid="run-link">{runName(run)}<span class="text-sm text-muted run-name">{run.title || run.url}</span></button></li>
           {/if}
@@ -377,15 +389,16 @@ title: Clerk
           <div class="column">
             {#if chat?.turns.length}
               <div class="cluster chat-head">
-                <button type="button" class="btn sm ghost" onclick={newChat} data-testid="new-chat">New chat</button>
+                <button type="button" class="btn dense text-sm ghost" onclick={newChat} data-testid="new-chat">New chat</button>
                 <ConfirmationPopover {...FORGET} onconfirm={() => forgetChat(chat.id)}>
-                  {#snippet trigger()}<button type="button" class="btn sm ghost danger" disabled={forgetting} data-testid="forget-open">Forget</button>{/snippet}
+                  {#snippet trigger()}<button type="button" class="btn dense text-sm ghost danger" disabled={forgetting} data-testid="forget-open">Forget</button>{/snippet}
                 </ConfirmationPopover>
               </div>
             {:else if chat}
               <div class="chat-empty">
                 <p class="h5">Ask Clerk</p>
                 <p class="text-muted">Answers come from what you have read, asked and decided, with a link to each page.</p>
+                <button type="button" class="btn dense text-sm outlined" onclick={() => show('folders')} data-testid="folders-open">{folders?.length ? 'Folders Clerk can read' : 'Let Clerk read a folder'}</button>
               </div>
             {/if}
             {#each chat?.turns ?? [] as t (t.id)}
@@ -395,14 +408,15 @@ title: Clerk
                   <div class="turn-answer" data-testid="turn-answer"><Markdown text={t.answer} headingBase={3} onnavigate={followAnswer} /></div>
                 {/if}
                 {#if t.state === 'running'}
-                  <p class="text-sm text-muted step" data-testid="chat-running">Reading the repo · {seconds(t.elapsedMs)}s{#if t.steps.length} · {t.steps[t.steps.length - 1]}{/if}</p>
+                  <p class="text-sm text-muted step" data-testid="chat-running">{t.computer ? 'Searching your computer' : 'Reading'} · {seconds(t.elapsedMs)}s{#if t.steps.length} · {t.steps[t.steps.length - 1]}{/if}</p>
                 {/if}
                 {#if t.error}
                   <div class="alert danger" role="alert" data-testid="turn-error"><div class="alert-content">{t.error}</div></div>
                 {/if}
                 {#if t.state === 'done' && t.answer}
                   <div class="cluster">
-                    <button type="button" class="btn sm ghost" onclick={() => keep(t)} disabled={!!run} title={run ? 'Accept or discard the open review first' : undefined} data-testid="keep">Keep this</button>
+                    {#if t.computer}<span class="text-sm text-muted" data-testid="turn-computer">Searched your computer</span>{/if}
+                    <button type="button" class="btn dense text-sm ghost" onclick={() => keep(t)} disabled={!!run} title={run ? 'Accept or discard the open review first' : undefined} data-testid="keep">Keep this</button>
                   </div>
                 {/if}
               </div>
@@ -411,7 +425,11 @@ title: Clerk
         </Transcript>
         <div class="chat-box">
           <div class="column">
-            <Composer bind:value={question} onsend={send} sending={!!chat?.running} label="Ask" placeholder="Ask the repo a question" inputLabel="Question" data-testid="composer" />
+            <Composer bind:value={question} onsend={send} sending={!!chat?.running} label="Ask" placeholder={computer ? 'What should Clerk find on this computer?' : 'Ask Clerk a question'} inputLabel="Question" data-testid="composer" />
+            <label class="field-check text-sm">
+              <input type="checkbox" role="switch" class="switch" bind:checked={computer} data-testid="computer" />
+              <span>Search my computer <span class="text-muted">{computer ? '· looks through all your files; slower, and no Basecamp' : folders?.length ? '· off: answers from its notes and your folders' : '· off: answers from its notes'}</span></span>
+            </label>
           </div>
         </div>
       </section>
@@ -420,13 +438,15 @@ title: Clerk
         <section class="clerk-pane" aria-label="Beside the chat" data-testid="pane" data-view={view}>
           <div class="cluster pane-head">
             <span class="grow text-sm text-muted">{#if view === 'file' && current}<code>{current.path}</code>{/if}</span>
-            <button type="button" class="btn sm ghost" onclick={() => show(null)} data-testid="pane-close">Close</button>
+            <button type="button" class="btn dense text-sm ghost" onclick={() => show(null)} data-testid="pane-close">Close</button>
           </div>
           <div class="pane-body stack">
             {#if view === 'actions'}
               <ActionItems data={acts} busy={acting} {ask} onsettle={settleAction} onjournal={journalAction} />
             {:else if view === 'chats'}
               <PastChats {chats} busy={forgetting} running={!!chat?.running} onopen={openChat} onforget={(c) => forgetChat(c.id)} />
+            {:else if view === 'folders'}
+              <Folders {folders} {ask} onchange={(next) => folders = next} />
             {:else if view === 'run' && run}
               <section class="ingest stack" data-testid="ingest-panel" data-state={run.state}>
                 {#if running(run)}
@@ -479,20 +499,20 @@ title: Clerk
               <section class="plex" aria-label="Neighbors" data-testid="plex">
                 <div class="plex-up cluster" data-testid="plex-up">
                   {#each plex.up as n (n.name)}
-                    <button type="button" class="btn sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
+                    <button type="button" class="btn dense text-sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
                             data-testid="up-{n.name}">{n.title}</button>
                   {/each}
                 </div>
                 <div class="plex-same stack tight" data-testid="plex-same">
                   {#each plex.same as n (n.name)}
-                    <button type="button" class="btn sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
+                    <button type="button" class="btn dense text-sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
                             data-testid="same-{n.name}">{n.title}</button>
                   {/each}
                 </div>
                 <div class="plex-here"><strong data-testid="plex-here">{plex.title}</strong>{#if plex.type}<span class="text-sm text-muted"> · {plex.type}</span>{/if}</div>
                 <div class="plex-down cluster" data-testid="plex-down">
                   {#each plex.down as n (n.name)}
-                    <button type="button" class="btn sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
+                    <button type="button" class="btn dense text-sm ghost" disabled={n.missing} onclick={() => open(n.path)} title={n.missing ? `${n.name} has no page` : n.type}
                             data-testid="down-{n.name}">{n.title}</button>
                   {/each}
                 </div>
@@ -542,8 +562,9 @@ title: Clerk
   .chat > :global(.fjs-transcript) { flex: 1; min-block-size: 0; padding: var(--space-md) }
   .column { inline-size: 100%; max-inline-size: calc(48 * var(--rem)); margin-inline: auto }
   .chat-head { justify-content: flex-end }
-  .chat-empty { display: grid; gap: var(--space-xs); padding-block: var(--space-2xl); text-align: center }
+  .chat-empty { display: grid; justify-items: center; gap: var(--space-xs); padding-block: var(--space-2xl); text-align: center }
   .chat-box { padding: var(--space-sm) var(--space-md) var(--space-md); border-block-start: var(--border-width) solid var(--rule) }
+  .chat-box .column { display: grid; gap: var(--space-sm) }
   .turn { display: flex; flex-direction: column; gap: var(--space-md); padding-block-end: var(--space-xl) }
   .turn-answer, .step { overflow-wrap: anywhere }
 

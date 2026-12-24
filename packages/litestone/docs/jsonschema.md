@@ -255,6 +255,7 @@ before you build on one** — several are emitted and nothing yet reads them.
 | `x-litestone-write-policy` | field | `true` when a field-level `@allow(write, …)` may DROP the value written to it | sierra (`buildFieldRules` → `declinedFields`), `<Form>` |
 | `x-litestone-write-claims` | field | `{ isStaff: true }` — beside the write flag, when the whole predicate is `auth().<claim>` truthiness, `auth().<claim> == <literal>` and `&&` and the field has one write allow; `true` means truthy, any other value strictly equal. A predicate reading the row, `\|\|` or `!=` stays the bare flag | sierra (`buildFieldRules` → `refusedFor`) freezes the control for a session failing it (`FJS-D303`) |
 | `x-litestone-required-where` | field | the AST of `@required(where: …)` — the predicate deciding whether this column needs a value | sierra (`buildFieldRules` → `requiredFor`), `<Form>` |
+| `x-litestone-check-where` | field | the AST of a field `@check` that reads only this row's own columns; absent where the SQL is outside that subset, and `x-opaque` lists the rule either way | sierra (`inapplicableFor` → `resource.inapplicableFields(record)`), `<Form>`, `litestone types` |
 | `x-litestone-generated` | field | an unquoted `@generated` as `{ expr }`, its AST, or a backtick one as `{ template }`; absent for quoted SQL. `full` mode only, beside `readOnly` | sierra (`generatedFor` → `resource.preview(draft)`) |
 | `x-litestone-secret` | field | `true` — `audience: 'system'` only | nothing yet |
 | `x-litestone-guarded` | field | `true` — `audience: 'system'` only | nothing yet |
@@ -394,6 +395,15 @@ litestone's own `evalJs` with a different environment passed in, so the
 affordance and the boundary cannot read the rule differently. Sierra's
 `requiredFor(rule, record)` is the reader; UNKNOWN is not required and no record
 is not required, both matching what the CHECK does.
+
+**`x-litestone-check-where` is its mirror** (`FJS-D1046`). Written
+`<condition> OR <this column> IS NULL`, a field `@check` says which rows may hold
+the column at all, and sierra's `inapplicableFields(record)` answers the columns
+the row on screen must leave empty: `<Form>` does not draw those and sends
+`null` for them. The SQL is translated into the policy language only where the
+two would answer alike. A function, a clock, division, `= NULL`, a text literal
+over a number, and a column that is guarded, read-policied or `@generated` leave
+the keyword off, and the rule stays the server's.
 
 `audience: 'system'` keeps them all and annotates instead:
 

@@ -50,10 +50,10 @@
     </label>
     <fieldset class="stack gap-xs group-people">
       <legend class="text-sm">People <span class="text-muted" data-group-count>{picked.length}</span></legend>
-      {#if lists.people.rows.length > 8}<input class="field sm" type="search" bind:value={filter} placeholder="Find a person" aria-label="Find a person" />{/if}
+      {#if lists.people.rows.length > 8}<input class="field dense text-sm" type="search" bind:value={filter} placeholder="Find a person" aria-label="Find a person" />{/if}
       <ul class="group-list">
         {#each shown as p (p.externalId)}
-          <li><label class="cluster gap-xs text-sm"><input type="checkbox" class="check" checked={picked.includes(p.externalId)} data-group-person={p.username} onchange={() => toggle(p.externalId)} /> {nameOf(p)} <span class="text-muted text-xs">@{p.username}</span></label></li>
+          <li><label class="field-check text-sm"><input type="checkbox" checked={picked.includes(p.externalId)} data-group-person={p.username} onchange={() => toggle(p.externalId)} /> {nameOf(p)} <span class="text-muted text-xs">@{p.username}</span></label></li>
         {/each}
       </ul>
     </fieldset>

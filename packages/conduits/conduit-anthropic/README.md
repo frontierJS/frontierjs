@@ -24,7 +24,7 @@ The door and `streamMessage` send once more on a 429 or a 529 and nothing else
 | sink | `sink.ts`, `startAnthropicSink()` on `port: 0` |
 | door | `anthropicDoor({ send, model?, maxTokens?, effort? })` — one question, one `Reply`, priced from the table below it |
 | prices | `PRICES`, `priceOf(model)`, `costOf({ model, input, cacheWrite, cacheWrite1h?, cacheRead, output })`, `pricedUsage(model, usage)`, `PRICES_SOURCE_URL`, `PRICES_READ_ON` — list prices per million tokens; an unnamed model is `null` |
-| drive | `bun run drive` — 62 rows, sink only |
+| drive | `bun run drive` — 63 rows, sink only |
 
 `send` is `bindSend(conduit)`: the connector never holds an app.
 
@@ -132,6 +132,6 @@ is not text. Its echo repeats the last message that is not a `system` one.
   would arrive as one unparsed text body. Use `streamMessage`.
 - **`maxTurns` is a bill cap, not a safety net**; the capped result carries
   `messages` so the loop can be resumed with a larger budget.
-- **The target's 120 s timeout is per attempt**; a drive or a probe overrides it
+- **The target's 120 s timeout is per attempt**, with a 120 s deadline for the whole call; a drive or a probe overrides it
   on the descriptor, not by a per-call `timeout_ms`, which conduit grades as the
   caller's patience and does not count against the target.

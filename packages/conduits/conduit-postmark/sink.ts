@@ -7,6 +7,8 @@
 // under `@bounce.example` produces a `Bounce` webhook with `Inactive: true`.
 // Chaos: `{ lost }`, `{ rateLimit }`, `{ failNext }`, `{ deliverTwice }`.
 
+import { createSink } from '@frontierjs/conduit/testing'
+
 export interface PostmarkSinkOptions { port?: number; token?: string; hookUrl?: string; bounceHookUrl?: string }
 const json = (b: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json', ...headers } })
 const refuse = (ErrorCode: number, Message: string, status = 422, headers: Record<string, string> = {}) => json({ ErrorCode, Message }, status, headers)
@@ -18,8 +20,11 @@ export function startPostmarkSink(opts: PostmarkSinkOptions = {}) {
   const sent: { MessageID: string; To: string }[] = []
   const seen: { path: string; headers: Record<string, string>; body: string; status: number }[] = []
   const events: { type: string; status: number | null }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }, {
+    seen:  () => ({ requests: seen, sent, events }),
+    reset: () => { seen.length = 0; events.length = 0; sent.length = 0 },
+  })
+  const { armed } = sink
 
   async function deliver(url: string | undefined, type: string, payload: unknown) {
     const times = armed.deliverTwice ? 2 : 1; armed.deliverTwice = false
@@ -48,9 +53,8 @@ export function startPostmarkSink(opts: PostmarkSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, sent, events })
-      if (path === '/_sink/reset') { seen.length = 0; events.length = 0; sent.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, deliverTwice: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (path === '/_sink/inbound' && req.method === 'POST') {
         const m = await req.json() as Record<string, string>
         await deliver(opts.hookUrl, 'Inbound', { MessageID: guid(), From: m.from, FromName: m.fromName ?? '', FromFull: { Email: m.from, Name: m.fromName ?? '' }, To: m.to, OriginalRecipient: m.to, Subject: m.subject, Date: new Date().toUTCString(), TextBody: m.text, MailboxHash: m.hash ?? '', Headers: m.messageId ? [{ Name: 'Message-ID', Value: m.messageId }] : [], Attachments: [] })
@@ -58,7 +62,7 @@ export function startPostmarkSink(opts: PostmarkSinkOptions = {}) {
       }
       const text = await req.text()
       const entry = { path, headers: Object.fromEntries(req.headers), body: text, status: 0 }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
       if (req.headers.get('x-postmark-server-token') !== TOKEN) return record(refuse(10, 'No Account or Server API tokens were supplied, or the tokens were invalid.', 401))
       if (armed.rateLimit) { const { retryAfter } = armed.rateLimit; armed.rateLimit = null; return record(refuse(429, 'Rate limit exceeded', 429, { 'retry-after': String(retryAfter) })) }
       if (armed.failNext) { armed.failNext = false; return record(json({ ErrorCode: 0, Message: 'Internal error' }, 500)) }
@@ -75,6 +79,6 @@ export function startPostmarkSink(opts: PostmarkSinkOptions = {}) {
       return record(refuse(0, `No route for ${req.method} ${path}`, 404))
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, token: TOKEN, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, token: TOKEN, stop() { sink.release(); server.stop(true) } }
 }
 if (import.meta.main) console.log(`[postmark-sink] ${startPostmarkSink({ port: Number(process.env.POSTMARK_SINK_PORT ?? 0), hookUrl: process.env.POSTMARK_HOOK_URL }).url}`)

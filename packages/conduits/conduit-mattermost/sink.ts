@@ -64,6 +64,7 @@
 // person's followed threads (`since`, `before`, `per_page`) and `PUT
 // .../threads/{id}/read/{at}` reads one and pushes `thread_read_changed`.
 
+import { createSink } from '@frontierjs/conduit/testing'
 import type { Channel, ChannelMember, Draft, FileInfo, Post, Preference, Reaction, SidebarCategory, Team, User, UserStatus, UserThread } from './src/types.ts'
 
 export interface MattermostSinkOptions { port?: number }
@@ -154,8 +155,17 @@ export function startMattermostSink(opts: MattermostSinkOptions = {}) {
   const secret  = channel('ops', 'P', alice.id, [alice.id])
 
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; status: number }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { reset: number }, deliverTwice: false, socketHeader: true, frameTwice: false, sinceLimit: SINCE_LIMIT, slowPost: 0 }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { reset: number }, deliverTwice: false, socketHeader: true, frameTwice: false, sinceLimit: SINCE_LIMIT, slowPost: 0 }, {
+    seen:  () => ({ requests: seen, posts: Object.values(posts).length, reactions: reactions.length, members: members.length, deliveries, replies, reminders, allPosts: Object.values(posts), sockets: socketLog }),
+    reset: () => { seen.length = 0; deliveries.length = 0; replies.length = 0 },
+    arm({ dropSockets, silenceSocket, skipSeq, ...rest }) {
+      if (dropSockets) for (const ws of sockets) ws.close(1001, 'going away')
+      if (silenceSocket) for (const ws of sockets) if (ws.data.connectionId === silenceSocket) ws.data.silent = true
+      if (skipSeq) for (const ws of sockets) ws.data.seq += skipSeq
+      return rest
+    },
+  })
+  const { armed } = sink
 
   // ─── The socket ────────────────────────────────────────────
   type Sock = import('bun').ServerWebSocket<SocketData>
@@ -403,21 +413,13 @@ export function startMattermostSink(opts: MattermostSinkOptions = {}) {
         for (const ws of sockets) if (ws.data.caller) b.raw !== undefined ? ws.send(b.raw) : frame(ws, { event: b.event, data: b.data ?? {}, broadcast: b.broadcast ?? {} })
         return json({ ok: true })
       }
-      if (path === '/_sink/seen')  return json({ requests: seen, posts: Object.values(posts).length, reactions: reactions.length, members: members.length, deliveries, replies, reminders, allPosts: Object.values(posts), sockets: socketLog })
-      if (path === '/_sink/reset') { seen.length = 0; deliveries.length = 0; replies.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, deliverTwice: false, socketHeader: true, frameTwice: false, sinceLimit: SINCE_LIMIT, slowPost: 0 }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   {
-        const { dropSockets, silenceSocket, skipSeq, ...rest } = await req.json() as { dropSockets?: boolean; silenceSocket?: string; skipSeq?: number } & Record<string, unknown>
-        Object.assign(armed, rest)
-        if (dropSockets) for (const ws of sockets) ws.close(1001, 'going away')
-        if (silenceSocket) for (const ws of sockets) if (ws.data.connectionId === silenceSocket) ws.data.silent = true
-        if (skipSeq) for (const ws of sockets) ws.data.seq += skipSeq
-        return json({ ok: true })
-      }
+      const controlled = await sink.control(req)
+      if (controlled) return controlled
       if (path === '/_sink/seed')  return json({ team: team.id, open: open.id, secret: secret.id, bot: bot.id, alice: alice.id, bob: bob.id })
 
       const raw = new Uint8Array(await req.arrayBuffer()), text = new TextDecoder().decode(raw)
       const entry = { method: req.method, path, headers: Object.fromEntries(req.headers), body: text, status: 0 }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
 
       // A command's response URL: unauthenticated, on this origin, five uses inside 30 minutes.
       let hookMatch: RegExpMatchArray | null
@@ -992,7 +994,7 @@ export function startMattermostSink(opts: MattermostSinkOptions = {}) {
     port: server.port, url: `http://127.0.0.1:${server.port}`,
     tokens: { service: 'svc-token-dev', alice: 'alice-token-dev', bob: 'bob-token-dev' },
     ids:    { team: team.id, open: open.id, secret: secret.id, bot: bot.id, alice: alice.id, bob: bob.id },
-    stop() { for (const r of hanging) r(); for (const ws of sockets) ws.close(); server.stop(true) },
+    stop() { sink.release(); for (const ws of sockets) ws.close(); server.stop(true) },
   }
 }
 if (import.meta.main) console.log(`[mattermost-sink] ${startMattermostSink({ port: Number(process.env.MATTERMOST_SINK_PORT ?? 0) }).url}`)

@@ -7,7 +7,7 @@
 // `validate` flips only once DNS has had time.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startSendgridSink } from '../sink.ts'
 import { sendgridTarget, bindSend, sendEmail, toSendgridPayload, createSendgridMailer, verifySendgridSignature, authenticateDomain, validateDomain, listDomains, dnsRecordsOf } from '../src/index.ts'
 

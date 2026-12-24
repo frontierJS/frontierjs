@@ -108,6 +108,7 @@ Covered: **19 of 19**.
 | `fli check` | `css-raw-literal` | a .mesa <style> holds no raw color, size or spacing value |
 | `fli check` | `css-width-off-scale` | a .mesa <style> changes layout only at a width on the @frontierjs/css scale |
 | `fli check` | `css-raw-utility` | an app's markup holds more raw color utilities than semantic classes |
+| `fli check` | `css-class-undefined` | a class written in markup is one some stylesheet defines or some script selects |
 | `fli check` | `css-class-collision` | a .mesa <style> names no class the kit already owns |
 | test | `packages/css/test/specs/anatomy.spec.js` | the vocabulary against the real CSSOM, both directions — a class the vocabulary does not name fails the suite |
 

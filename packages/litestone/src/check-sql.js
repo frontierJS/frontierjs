@@ -1,9 +1,10 @@
 // @ts-check
 // check-sql.js — the SQL subset a `@@check` is written in, read as SQL.
 //
-// The seeder reads a rule's shape to decide which parents a row needs, and the
-// test factory evaluates it to move a row until it passes; two readers of one
-// expression that disagreed would build a row one of them refuses.
+// The seeder reads a rule's shape to decide which parents a row needs, the test
+// factory evaluates it to move a row until it passes, and the client's schema
+// carries it as an AST; two readers of one expression that disagreed would build
+// a row one of them refuses.
 
 // The SQL subset, as a tree. Booleans are 1/0 and NULL is null, as SQLite has them.
 export function parseSql(/** @type {string} */ src) {
@@ -107,6 +108,84 @@ export function parseSql(/** @type {string} */ src) {
   const ast = orExpr()
   if (i < toks.length) throw new Error('trailing input')
   return ast
+}
+
+// What a column's text of a comparison is worth to a reader with no affinities:
+// 'num' and 'text' compare here as SQLite compares them, 'opaque' answers only
+// whether it is set. A column absent from the answer is one the caller may not
+// hold, or holds stale.
+function columnKind(/** @type {any} */ f, /** @type {any} */ schema) {
+  const has = (/** @type {string[]} */ ...kinds) => f.attributes.some((/** @type {any} */ a) => kinds.includes(a.kind))
+  if (f.type.kind === 'relation' || f.type.kind === 'implicitM2M' || f.edge || f.extKind) return null
+  if (has('guarded', 'secret', 'hashed', 'transient', 'computed', 'from', 'derived', 'generated', 'funcCall')) return null
+  if (f.attributes.some((/** @type {any} */ a) => a.kind === 'fieldAllow' && a.operations.includes('read'))) return null
+  if (f.type.array || has('encrypted', 'big', 'collate')) return 'opaque'
+  if (['Int', 'Float', 'Boolean'].includes(f.type.name)) return 'num'
+  if (['String', 'DateTime'].includes(f.type.name) || schema.enums?.some((/** @type {any} */ e) => e.name === f.type.name)) return 'text'
+  return 'opaque'
+}
+
+/**
+ * A field `@check`'s SQL as the policy language's AST, for a reader holding the
+ * record rather than the table (`FJS-D1046`). `null` where the expression is
+ * outside the subset, names a column the client is not sent, or compares two
+ * kinds of value: SQLite would apply an affinity the evaluator does not have,
+ * and a form that disagreed with the CHECK would hide a box somebody needs.
+ *
+ * @param {any} field   the field the `@check` is declared on
+ * @param {any} model
+ * @param {any} schema
+ * @returns {any}
+ */
+export function checkPredicate(field, model, schema) {
+  const expr = field.attributes.find((/** @type {any} */ a) => a.kind === 'check')?.expr
+  if (!expr) return null
+  const kinds = new Map(model.fields.map((/** @type {any} */ f) =>
+    [f.name, columnKind(f, schema) ?? (f === field ? 'opaque' : null)]))
+  const refuse = () => { throw new Error('server only') }
+
+  /** @type {(n: any) => any} the node, and what kind of value it answers */
+  const walk = (n) => {
+    const num = (/** @type {any} */ node) => ({ node, kind: 'num' })
+    /** @type {(a: any) => any} */
+    const operand = (a) => { const v = walk(a); return v.kind === 'num' ? v.node : refuse() }
+    switch (n.t) {
+      case 'num': return num({ type: 'literal', value: n.v })
+      case 'str': return { node: { type: 'literal', value: n.v }, kind: 'text' }
+      case 'col': {
+        const kind = kinds.get(n.name)
+        return kind ? { node: { type: 'field', name: n.name }, kind } : refuse()
+      }
+      case 'neg':
+        return num(n.a.t === 'num'
+          ? { type: 'literal', value: -n.a.v }
+          : { type: 'arith', op: '-', left: { type: 'literal', value: 0 }, right: operand(n.a) })
+      case 'bin':
+        // SQLite's `/` truncates two integers and the language has no such word.
+        if (n.op === '/') return refuse()
+        return num({ type: 'arith', op: n.op, left: operand(n.a), right: operand(n.b) })
+      case 'cmp': {
+        const l = walk(n.a), r = walk(n.b)
+        if (l.kind !== r.kind || l.kind === 'opaque') return refuse()
+        const op = n.op === '=' ? '==' : n.op === '<>' ? '!=' : n.op
+        return num({ type: 'compare', op, left: l.node, right: r.node })
+      }
+      case 'isnull':
+        return num({ type: 'compare', op: n.not ? '!=' : '==', left: walk(n.a).node, right: { type: 'literal', value: null } })
+      case 'in': {
+        const l = walk(n.a), items = n.list.map(walk)
+        if (l.kind === 'opaque' || items.some((/** @type {any} */ i) => i.kind !== l.kind || i.node.type !== 'literal')) return refuse()
+        const node = { type: 'compare', op: 'in', left: l.node, right: { type: 'list', items: items.map((/** @type {any} */ i) => i.node.value) } }
+        return num(n.not ? { type: 'not', expr: node } : node)
+      }
+      case 'not': return num({ type: 'not', expr: operand(n.a) })
+      case 'and': case 'or': return num({ type: n.t, left: operand(n.a), right: operand(n.b) })
+    }
+    // A bare NULL: `x = NULL` is UNKNOWN in SQL and *is absent* in this language.
+    return refuse()
+  }
+
+  try { return walk(parseSql(expr)).node } catch { return null }
 }
 
 function sqlCompare(/** @type {any} */ a, /** @type {any} */ b) {

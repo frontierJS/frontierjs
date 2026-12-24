@@ -26,34 +26,34 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5057 source file(s) read
-399 entry point(s), 39 imported by nothing outside their package, 15 emitted
-2097 value export(s), 762 reached by nothing outside, 220 emitted
-596 type export(s), 417 reached by nothing outside
+36 package(s) · 5101 source file(s) read
+404 entry point(s), 42 imported by nothing outside their package, 15 emitted
+2117 value export(s), 775 reached by nothing outside, 219 emitted
+625 type export(s), 432 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `litestone` | 41 | 5 | 288 | 141 | 39 | 1 | 1 |
+| `litestone` | 41 | 5 | 291 | 144 | 38 | 1 | 1 |
 | `mesa` | 34 | 4 | 376 | 130 | 93 | 0 | 0 |
-| `junction` | 28 | 3 | 292 | 119 | 16 | 285 | 220 |
-| `sierra` | 49 | 5 | 206 | 86 | 22 | 0 | 0 |
+| `junction` | 28 | 3 | 293 | 120 | 16 | 285 | 220 |
+| `sierra` | 49 | 5 | 207 | 85 | 22 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
-| `toolbelt` | 96 | 1 | 363 | 42 | 16 | 0 | 0 |
+| `toolbelt` | 98 | 1 | 365 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
+| `site-kit` | 14 | 9 | 58 | 20 | 5 | 27 | 16 |
 | `outpost` | 26 | 2 | 77 | 26 | 5 | 0 | 0 |
 | `claude` | 1 | 0 | 74 | 20 | 2 | 99 | 54 |
-| `site-kit` | 11 | 6 | 46 | 10 | 5 | 0 | 0 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
-| `conduit` | 5 | 1 | 30 | 11 | 0 | 61 | 32 |
+| `conduit` | 5 | 1 | 31 | 11 | 0 | 63 | 33 |
 | `mcp` | 5 | 1 | 25 | 8 | 0 | 38 | 22 |
 | `email-kit` | 5 | 0 | 10 | 4 | 1 | 0 | 0 |
 | `lackey` | 3 | 1 | 7 | 3 | 0 | 10 | 9 |
 | `notifications` | 4 | 0 | 16 | 4 | 0 | 30 | 22 |
 | `oracle` | 1 | 0 | 19 | 3 | 2 | 0 | 0 |
-| `caravan` | 1 | 0 | 5 | 1 | 1 | 27 | 23 |
+| `caravan` | 1 | 0 | 5 | 1 | 1 | 27 | 21 |
 | `css` | 15 | 1 | 1 | 0 | 0 | 0 | 0 |
 | `print-kit` | 4 | 0 | 6 | 1 | 1 | 0 | 0 |
 | `testing` | 2 | 0 | 10 | 1 | 0 | 16 | 13 |
@@ -99,7 +99,7 @@ Every entry is imported and every name reached.
 
 **Emitted (1):** `PAYLOAD_MAX_BYTES`
 
-**Unreached types (23):** `BulkDispatchOptions` `CaravanOptions` `CaravanStats` `CronEntry` `DispatchOptions` `HandlerOptions` `JobDefinition` `JobHandler` `JobRecord` `JobRef` `JobRegistrar` `JobSpec` `NotJson` `OperatorOptions` `PayloadGuard` `QueueConfig` `QueueEvent` `QueueHandle` `QueuePause` `QueueStats` `RetentionClient` `RetentionRow` `RowSchedules`
+**Unreached types (21):** `BulkDispatchOptions` `CaravanOptions` `CaravanStats` `CronEntry` `HandlerOptions` `JobHandler` `JobRecord` `JobRef` `JobRegistrar` `JobSpec` `NotJson` `OperatorOptions` `PayloadGuard` `QueueConfig` `QueueEvent` `QueueHandle` `QueuePause` `QueueStats` `RetentionClient` `RetentionRow` `RowSchedules`
 
 ## `@frontierjs/claude`
 
@@ -123,13 +123,13 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/conduit`
 
-`packages/conduit` · 5 entry point(s) · 30 value, 61 type export(s)
+`packages/conduit` · 5 entry point(s) · 31 value, 63 type export(s)
 
 **Entries imported by nothing outside (1):** `./stores/memory`
 
 **Unreached values (11):** `assertBrokerReceiver` `assertClaim` `assertReceiver` `CONDUIT_ERROR_KINDS` `createMemoryStore` `createNullResolver` `createTestConduit` `createTraceContext` `CredentialError` `RECEIVE_RESULTS` `traceIdFrom`
 
-**Unreached types (32):** `BreakerState` `BrokerGap` `BrokerHandler` `BrokerHealth` `BrokerKeepalive` `BrokerLink` `BrokerReceiver` `ClaimedModel` `ConduitErrorKind` `ConduitErrorResponse` `ConduitObservers` `ConduitResponse` `ConduitStats` `ConduitStore` `CredentialRefusal` `MirrorRow` `MirrorVerb` `ReceiveResult` `RefusedAnswer` `ResilienceOptions` `ResponseMeta` `SignInput` `SignOutput` `StubMocks` `TargetAuth` `TargetInput` `TargetKind` `TargetResilience` `TestConduit` `TestConduitOptions` `TraceContextOptions` `VerifyContext`
+**Unreached types (33):** `BreakerState` `BrokerGap` `BrokerHandler` `BrokerHealth` `BrokerKeepalive` `BrokerLink` `BrokerReceiver` `ClaimedModel` `ConduitErrorKind` `ConduitErrorResponse` `ConduitObservers` `ConduitResponse` `ConduitStats` `ConduitStore` `CredentialRefusal` `MirrorRow` `MirrorVerb` `ReceiveResult` `RefusedAnswer` `ResilienceOptions` `ResponseMeta` `SignInput` `SignOutput` `SinkOptions` `StubMocks` `TargetAuth` `TargetInput` `TargetKind` `TargetResilience` `TestConduit` `TestConduitOptions` `TraceContextOptions` `VerifyContext`
 
 ## `@frontierjs/conduit-37signals`
 
@@ -241,13 +241,13 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/junction`
 
-`packages/junction` · 28 entry point(s) · 292 value, 285 type export(s)
+`packages/junction` · 28 entry point(s) · 293 value, 285 type export(s)
 
 **Entries imported by nothing outside (3):** `./cache` `./otlp` `./webhooks`
 
 **Entries not source (3, not graded):** `./outbox.lite` `./backfill.lite` `./metrics.lite`
 
-**Unreached values (119):** `accessorIfModel` `announcementPayload` `assertAuditModel` `assertBackfillField` `AuthClient` `autoloadServices` `autoSort` `backfillSchemaFragment` `bodyLimit` `BULK_FAILURES` `CacheValueError` `checkPrincipalSetting` `checkUnknownKeys` `clampCols` `clampRows` `collectMethodInputs` `collectMethodOutputs` `collectMetrics` `combineOrigins` `COMMITMENT_SWEEP_JOB` `consoleWriter` `createCaptureMailer` `createChannelManager` `createEventBus` `createLitestoneBase` `createLogMailer` `createMemoryCache` `createSchema` `createSmtpMailer` `createSqliteCache` `createStats` `cronMatcher` `currentCall` `customMethodNames` `dataRealmFacts` `declaredTransitionMethods` `declaresNoSoftDelete` `decodeValue` `defaultCsp` `deriveModelName` `describeDataRealm` `describedOf` `describePrincipalRealm` `encodeValue` `extractIP` `fetchPublicText` `generateEnvExample` `inAfterCommitDrain` `installLogContext` `installMadeAt` `installQueryTelemetry` `isCrudGatedMethod` `isCustomMethod` `isDeclaredTransition` `isDerivedHook` `isFrameHook` `isServiceResult` `jsonResponse` `jsonSchemaToJunctionSchema` `JunctionClient` `liftReservedQuery` `loadServiceFile` `logTiming` `markDerived` `markFrameHook` `mergeHookMaps` `methodEntryName` `methodGateBasis` `mirrorClaimFor` `multiWriter` `nextDelayMs` `noopLogger` `outboxSchemaFragment` `parseAggregate` `parseCookies` `parseListQuery` `parseQuery` `partitionBulk` `PaymentRequired` `printEnvExample` `PROBLEM_MEDIA_TYPE` `PublicFetchError` `READ_ONLY_METHODS` `readGateLevel` `readReplyTag` `redirectResponse` `refuseStream` `registerAuditMetrics` `renderPrometheus` `replyAddress` `requiredScope` `resetAnnouncementWarnings` `resetReservedQueryChecks` `resolveAccessor` `resolveDefsKey` `resolveMethodSelection` `resolvePipelines` `resolveRawCaller` `resolverClaimsFor` `ResultShapeError` `runPipeline` `serializeHookMap` `serveStatic` `SERVICE_OPTION_KEYS` `SERVICE_RUNTIME_KEYS` `ServiceProxy` `ServiceRegistry` `shellArgv` `splitAddress` `TENANT_CLIENT_OBSERVERS` `TENANT_REGISTRY` `tenantClaimGuard` `toBulkFailure` `traceIdOf` `unknownKeys` `validateInput` `watchFilterReads` `withTenantDb` `WRITE_VERBS`
+**Unreached values (120):** `accessorIfModel` `announcementPayload` `assertAuditModel` `assertBackfillField` `AuthClient` `autoloadServices` `autoSort` `backfillSchemaFragment` `bodyLimit` `BULK_FAILURES` `CacheValueError` `checkPrincipalSetting` `checkUnknownKeys` `clampCols` `clampRows` `collectMethodInputs` `collectMethodOutputs` `collectMetrics` `combineOrigins` `COMMITMENT_SWEEP_JOB` `consoleWriter` `createCaptureMailer` `createChannelManager` `createEventBus` `createLitestoneBase` `createLogMailer` `createMemoryCache` `createSchema` `createSmtpMailer` `createSqliteCache` `createStats` `cronMatcher` `currentCall` `customMethodNames` `dataRealmFacts` `declaredTransitionMethods` `declaresNoSoftDelete` `decodeValue` `defaultCsp` `deriveModelName` `describeDataRealm` `describedOf` `describePrincipalRealm` `encodeValue` `extractIP` `fetchPublicText` `generateEnvExample` `inAfterCommitDrain` `installLogContext` `installMadeAt` `installQueryTelemetry` `isCrudGatedMethod` `isCustomMethod` `isDeclaredTransition` `isDerivedHook` `isFrameHook` `isServiceResult` `jsonResponse` `jsonSchemaToJunctionSchema` `JunctionClient` `liftReservedQuery` `loadServiceFile` `logTiming` `markDerived` `markFrameHook` `mergeHookMaps` `methodEntryName` `methodGateBasis` `mirrorClaimFor` `multiWriter` `nextDelayMs` `noopLogger` `outboxSchemaFragment` `parseAggregate` `parseCookies` `parseListQuery` `parseQuery` `partitionBulk` `PaymentRequired` `platformMethodFindings` `printEnvExample` `PROBLEM_MEDIA_TYPE` `PublicFetchError` `READ_ONLY_METHODS` `readGateLevel` `readReplyTag` `redirectResponse` `refuseStream` `registerAuditMetrics` `renderPrometheus` `replyAddress` `requiredScope` `resetAnnouncementWarnings` `resetReservedQueryChecks` `resolveAccessor` `resolveDefsKey` `resolveMethodSelection` `resolvePipelines` `resolveRawCaller` `resolverClaimsFor` `ResultShapeError` `runPipeline` `serializeHookMap` `serveStatic` `SERVICE_OPTION_KEYS` `SERVICE_RUNTIME_KEYS` `ServiceProxy` `ServiceRegistry` `shellArgv` `splitAddress` `TENANT_CLIENT_OBSERVERS` `TENANT_REGISTRY` `tenantClaimGuard` `toBulkFailure` `traceIdOf` `unknownKeys` `validateInput` `watchFilterReads` `withTenantDb` `WRITE_VERBS`
 
 **Emitted (16):** `allowedMethodNames` `appJsonSchema` `applyClaims` `assertContentId` `assertMailbox` `AUDIT_ACTOR_KINDS` `createSqliteWebhookStore` `describeShape` `describeStream` `fireDue` `generateOpenAPI` `heldClaims` `LOCAL_PART_MAX` `otlp` `serviceMethodNames` `SUBSCRIPTION_PATH`
 
@@ -269,15 +269,15 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/litestone`
 
-`packages/litestone` · 41 entry point(s) · 288 value, 1 type export(s)
+`packages/litestone` · 41 entry point(s) · 291 value, 1 type export(s)
 
 **Entries imported by nothing outside (5):** `./engines/sqlite-wasm` `./device-schema` `./import` `./transform` `./external-ref`
 
 **Entries not source (21, not graded):** `.` `./engine` `./browser` `./browser/worker` `./engines/sqlite-wasm` `./migrate` `./migrations` `./parser` `./device-schema` `./import` `./jsonschema` `./export` `./ddl` `./testing` `./types` `./storage` `./replicate` `./repl` `./transform` `./external-ref` `./references/*`
 
-**Unreached values (141):** `appliedMigrations` `arcDefaultMessage` `blockedRefusal` `boundChecks` `buildEdgeMap` `buildFKGraph` `buildNamedAggExpr` `buildPristine` `buildPristineForDatabase` `buildShadow` `buildWindowCols` `BulkTransitionError` `canStoreBesideReplica` `clearEngine` `collectEdges` `columnCollation` `columnDefaultExpr` `compactJsonl` `compileFormat` `createForDatabase` `createProvider` `createSearchIndex` `createSqliteWasmEngine` `currentEngine` `declarationCollisions` `declaredRedactColumns` `deriveAccess` `describeStanding` `detectFormat` `detectM2MPairs` `driftAgainstLive` `expectedVerdict` `ExternalRefPlugin` `extractNamedAggs` `fakeFor` `fileHeader` `FILES_ENV` `findLitestream` `FoldedSpanError` `ForeignKeyError` `gateLadder` `generateEdgeSideTableDDL` `generateFactory` `generateGateMatrix` `generateIndexDDL` `generateJoinTableDDL` `generateLiteSchema` `generateMigrationSQL` `generateModelDDL` `generateTableDDL` `generateValidationCases` `generateViewDDL` `getReplicaFile` `gradedKinds` `indexPredicate` `inlineImportsFromDisk` `introspectSQL` `isNamedAgg` `isSearchModel` `isSoftDelete` `isSoftDeleteCascade` `isStrict` `isUpdatedAtField` `jsRefusal` `labelColumn` `layoutManifest` `LEVEL_INTERVALS` `LITESTREAM_MIN` `LITESTREAM_PIN` `litestreamVersion` `loadSource` `lossRefusal` `mapIdentifiers` `META_KEYS` `migrationStatements` `modifiedRefusal` `MonotonicError` `mutationScore` `nextMigrationName` `normalizeTableDdl` `normalizeTriggerSql` `ON_DELETE_ACTIONS` `openDatabase` `OverlapConflictError` `parseChecks` `parseCollations` `parseGateString` `parseGeneratedColumns` `parseIndexColumns` `parseIndexSorts` `parseLayoutManifest` `parseLimit` `parseRef` `parseScales` `parseSize` `planEdgeStorage` `PluginRunner` `pointColumns` `pointDefaultMessage` `PRE_MIGRATE_KEEP` `preMigrateDir` `putReplicaFile` `RateLimitError` `REACHABLE_LEVELS` `readScaleConstraint` `recordReplayed` `renameCandidates` `renderAccessSnapshot` `REPEATABLE_FIELD_ATTRS` `REPEATABLE_MODEL_ATTRS` `replCommands` `requireLitestream` `resolveAllRowCounts` `resolveRedactColumns` `resolveRowCount` `restoreFile` `runSqliteRetention` `scaleConstraintName` `schemaForDatabase` `schemaMutants` `searchBackfillSql` `searchColumnsFor` `searchModels` `searchTriggerNames` `stripParens` `summarizeDiff` `SYNC_NEEDS_VERSION` `tenantAdmission` `TRAIT_FORBIDDEN_FIELD_ATTRS` `TRAIT_FORBIDDEN_MODEL_ATTRS` `TransitionGuardError` `TransitionSystemError` `TYPE_DEFAULT_FORBIDDEN_KINDS` `TYPE_FORBIDDEN_FIELD_ATTRS` `TYPE_FORBIDDEN_FIELD_TYPES` `unacceptedLoss` `unmatchedMigrationFiles` `unresolvedBlocks` `updatedAtFields` `ValueSetExtendError` `VersionRequiredError`
+**Unreached values (144):** `appliedMigrations` `arcDefaultMessage` `blockedRefusal` `boundChecks` `buildEdgeMap` `buildFKGraph` `buildNamedAggExpr` `buildPristine` `buildPristineForDatabase` `buildShadow` `buildWindowCols` `BulkTransitionError` `canStoreBesideReplica` `clearEngine` `collectEdges` `columnCollation` `columnDefaultExpr` `compactJsonl` `compileFormat` `createForDatabase` `createProvider` `createSearchIndex` `createSqliteWasmEngine` `currentEngine` `declarationCollisions` `declaredRedactColumns` `deriveAccess` `describeStanding` `detectFormat` `detectM2MPairs` `driftAgainstLive` `expectedVerdict` `ExternalRefPlugin` `extractNamedAggs` `fakeFor` `fileHeader` `FILES_ENV` `findLitestream` `FoldedSpanError` `ForeignKeyError` `gateLadder` `generateEdgeSideTableDDL` `generateFactory` `generateGateMatrix` `generateIndexDDL` `generateJoinTableDDL` `generateLiteSchema` `generateMigrationSQL` `generateModelDDL` `generateTableDDL` `generateValidationCases` `generateViewDDL` `getReplicaFile` `gradedKinds` `indexPredicate` `inlineImportsFromDisk` `introspectSQL` `isNamedAgg` `isSearchModel` `isSoftDelete` `isSoftDeleteCascade` `isStrict` `isUpdatedAtField` `jsRefusal` `labelColumn` `layoutManifest` `LEVEL_INTERVALS` `LITESTREAM_MIN` `LITESTREAM_PIN` `litestreamVersion` `loadSource` `lossRefusal` `mapIdentifiers` `META_KEYS` `migrationStatements` `modifiedRefusal` `MonotonicError` `mutationScore` `nextMigrationName` `normalizeDdl` `normalizeTableDdl` `normalizeTriggerSql` `ON_DELETE_ACTIONS` `openDatabase` `OverlapConflictError` `parseChecks` `parseCollations` `parseGateString` `parseGeneratedColumns` `parseIndexColumns` `parseIndexSorts` `parseLayoutManifest` `parseLimit` `parseRef` `parseScales` `parseSize` `planEdgeStorage` `PluginRunner` `pointColumns` `pointDefaultMessage` `PRE_MIGRATE_KEEP` `preMigrateDir` `putReplicaFile` `RateLimitError` `REACHABLE_LEVELS` `readScaleConstraint` `recordReplayed` `renameCandidates` `renderAccessSnapshot` `REPEATABLE_FIELD_ATTRS` `REPEATABLE_MODEL_ATTRS` `replCommands` `requireLitestream` `resolveAllRowCounts` `resolveRedactColumns` `resolveRowCount` `restoreFile` `runSqliteRetention` `scaleConstraintName` `schemaForDatabase` `schemaMutants` `searchBackfillSql` `searchColumnsFor` `searchModels` `searchTriggerNames` `stripParens` `summarizeDiff` `SYNC_NEEDS_VERSION` `tableShape` `tenantAdmission` `tenantPlatform` `TRAIT_FORBIDDEN_FIELD_ATTRS` `TRAIT_FORBIDDEN_MODEL_ATTRS` `TransitionGuardError` `TransitionSystemError` `TYPE_DEFAULT_FORBIDDEN_KINDS` `TYPE_FORBIDDEN_FIELD_ATTRS` `TYPE_FORBIDDEN_FIELD_TYPES` `unacceptedLoss` `unmatchedMigrationFiles` `unresolvedBlocks` `updatedAtFields` `ValueSetExtendError` `VersionRequiredError`
 
-**Emitted (39):** `ALLOWED_TOKENIZERS` `arcCheckExpr` `COLLATIONS` `columnMapFor` `defineFactory` `describeSkipped` `factoryFrom` `fieldToColumnName` `fromStream` `FrontierGateGetLevel` `isIndexExpression` `isStoredField` `L0_CHECK_INTERVAL` `L0_RETENTION` `LAYOUT_FILE` `levelLabel` `loadFixture` `makeTestClient` `mapCol` `mapExprCols` `maskStrategies` `modelToTableName` `MONITOR_INTERVAL` `normalizeDdl` `placeModels` `pointColumnNames` `policyExprToString` `predicateToLite` `SEARCH_COLUMNS` `SEARCH_TABLE` `SEARCH_WEIGHTS` `searchRankExpr` `setEngine` `sqlType` `SYNC_OPERATIONS` `SYNC_POLICIES` `TransitionConflictError` `typedAttr` `VIEW_COLUMN_ATTRS`
+**Emitted (38):** `ALLOWED_TOKENIZERS` `arcCheckExpr` `COLLATIONS` `columnMapFor` `defineFactory` `describeSkipped` `factoryFrom` `fieldToColumnName` `fromStream` `FrontierGateGetLevel` `isIndexExpression` `isStoredField` `L0_CHECK_INTERVAL` `L0_RETENTION` `LAYOUT_FILE` `levelLabel` `loadFixture` `makeTestClient` `mapCol` `mapExprCols` `maskStrategies` `modelToTableName` `MONITOR_INTERVAL` `placeModels` `pointColumnNames` `policyExprToString` `predicateToLite` `SEARCH_COLUMNS` `SEARCH_TABLE` `SEARCH_WEIGHTS` `searchRankExpr` `setEngine` `sqlType` `SYNC_OPERATIONS` `SYNC_POLICIES` `TransitionConflictError` `typedAttr` `VIEW_COLUMN_ATTRS`
 
 **Unreached types (1):** `CursorResult`
 
@@ -369,7 +369,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/sierra`
 
-`packages/sierra` · 49 entry point(s) · 206 value, 0 type export(s)
+`packages/sierra` · 49 entry point(s) · 207 value, 0 type export(s)
 
 **Entries imported by nothing outside (5):** `./fetch` `./components/RouterView` `./components/ChainRenderer` `./check` `./tui`
 
@@ -377,21 +377,23 @@ Every entry is imported and every name reached.
 
 **Entries not source (23, not graded):** `.` `./scanner` `./build` `./router` `./router/internals` `./analytics` `./resource` `./field-rules` `./islands` `./fetch` `./theme` `./postbuild` `./presence` `./devtools` `./widget` `./widget/serve` `./widget-headers` `./mcp` `./site/serve` `./site/compile` `./site/cloudflare` `./check` `./tui`
 
-**Unreached values (86):** `_deepMerge` `_findCatchAll` `_resetInternals` `_resetMcpApp` `_resetPage` `_resetPresenceHolders` `_scrollMemoryHas` `_scrollMemorySize` `affectedPages` `afterNavigate` `allSchemas` `appFailed` `applyHostContext` `buildCommitments` `buildGate` `buildLayoutMap` `buildRelations` `buildTransitions` `buildVersion` `ChainRenderer` `columnList` `commitmentsAt` `COMMITTED_MESSAGE` `COMPATIBILITY_DATE` `configureFetch` `createMemoryHistory` `defaultControlFor` `defaultDisplayFor` `fromFor` `generatedFor` `generateRouteTable` `generateWidgetOrigin` `getComponents` `getLayoutChainForNode` `gitBranch` `hasFileComponent` `hasSchemas` `hmrInvalidate` `isPublicRoute` `isSameDocumentOrigin` `isStaleWrite` `labelFieldInfo` `linkHrefOf` `loadLayoutChain` `mountIsland` `mountView` `normalizeBlanks` `oauthErrorMessage` `offlineStatus` `PAGE_RESERVED` `pathAliases` `pickFilter` `previewAlias` `readFrontmatter` `refusedFor` `registeredDisplays` `registerFileComponent` `registerModule` `renderRouteTable` `resolveHtmlClass` `ResourceHookError` `runPostBuild` `scanAndWrite` `seedDetermined` `setScheme` `sierraFetch` `siteEntry` `STALE_WRITE_MESSAGE` `stampedPage` `stripReadOnly` `submitInPlace` `suggestModel` `toConflict` `toolAnswer` `toolCall` `trackEvent` `transitionsAt` `unregisterDisplay` `updateParams` `whenReady` `WORKER_ENTRY` `workerDeployed` `workerName` `WRANGLER_CONFIG` `writeCloudflare` `zoneOnAccount`
+**Unreached values (85):** `_deepMerge` `_findCatchAll` `_resetInternals` `_resetMcpApp` `_resetPage` `_resetPresenceHolders` `_scrollMemoryHas` `_scrollMemorySize` `affectedPages` `afterNavigate` `allSchemas` `appFailed` `applyHostContext` `buildCommitments` `buildGate` `buildLayoutMap` `buildRelations` `buildTransitions` `buildVersion` `ChainRenderer` `columnList` `commitmentsAt` `COMMITTED_MESSAGE` `COMPATIBILITY_DATE` `configureFetch` `createMemoryHistory` `defaultControlFor` `defaultDisplayFor` `fromFor` `generatedFor` `generateRouteTable` `generateWidgetOrigin` `getComponents` `getLayoutChainForNode` `gitBranch` `hasFileComponent` `hasSchemas` `hmrInvalidate` `isPublicRoute` `isSameDocumentOrigin` `isStaleWrite` `labelFieldInfo` `linkHrefOf` `loadLayoutChain` `mountIsland` `mountView` `normalizeBlanks` `oauthErrorMessage` `offlineStatus` `PAGE_RESERVED` `pathAliases` `pickFilter` `previewAlias` `readFrontmatter` `refusedFor` `registeredDisplays` `registerFileComponent` `registerModule` `renderRouteTable` `resolveHtmlClass` `ResourceHookError` `runPostBuild` `scanAndWrite` `seedDetermined` `setScheme` `sierraFetch` `siteEntry` `STALE_WRITE_MESSAGE` `stampedPage` `stripReadOnly` `submitInPlace` `suggestModel` `toConflict` `toolAnswer` `toolCall` `trackEvent` `transitionsAt` `unregisterDisplay` `updateParams` `whenReady` `WORKER_ENTRY` `workerDeployed` `WRANGLER_CONFIG` `writeCloudflare` `zoneOnAccount`
 
 **Emitted (22):** `_setStaticPage` `armHeldWrites` `buildThemeScript` `columnLabel` `configureAnalytics` `configureLocalDb` `CSS_MARK` `generateSchemas` `hmrReload` `hydrateIslands` `initAnalytics` `initRouter` `initTheme` `INTERACTION_TASKS` `mcpApp` `paletteSource` `pendingQueue` `registerSchemas` `remountKey` `resolveChain` `resourceIn` `startView`
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · 11 entry point(s) · 46 value, 0 type export(s)
+`packages/site-kit` · 14 entry point(s) · 58 value, 27 type export(s)
 
-**Entries imported by nothing outside (6):** `./tel` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa`
+**Entries imported by nothing outside (9):** `./tel` `./fill-href` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa` `./server` `./server/cloudflare`
 
 **Entries not source (1, not graded):** `./package.json`
 
-**Unreached values (10):** `frontMatter` `healthFindings` `lockedKeysChanged` `makePage` `mergeRules` `photoOf` `progressOf` `redirectRules` `TRAILING_SLASH` `withSchema`
+**Unreached values (20):** `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `defaultGitUsername` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `lockedKeysChanged` `makePage` `MARKER_FILE` `mergeRules` `photoOf` `progressOf` `redirectRules` `remoteOf` `repoUrl` `siteDrafts` `TRAILING_SLASH` `withSchema`
 
 **Emitted (5):** `NOTES_KEY` `STATUS_KEY` `STATUS_PATH` `SVG_MAX_BYTES` `telHref`
+
+**Unreached types (16):** `AskBox` `AskFor` `BuildRequest` `BuildResult` `CloudflareCheck` `DraftWaiting` `GitLogin` `Previewed` `ReleaseEnd` `ReleaseOutcome` `RepositoryCheck` `SiteCloudflare` `SiteDraftsOptions` `SiteDraftsPlugin` `SiteRole` `SystemSite`
 
 ## `@frontierjs/testing`
 
@@ -403,11 +405,11 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/toolbelt`
 
-`packages/toolbelt` · 96 entry point(s) · 363 value, 0 type export(s)
+`packages/toolbelt` · 98 entry point(s) · 365 value, 0 type export(s)
 
 **Entries imported by nothing outside (1):** `./grammars`
 
-**Entries not source (48, not graded):** `./ask` `./aria` `./bearer` `./cells` `./cron` `./datetime` `./devline` `./directives` `./fill` `./fault` `./gate` `./frontier` `./geo` `./docfences` `./env` `./frontmatter` `./glow` `./grammars` `./history` `./hooks` `./ids` `./inflect` `./json` `./jsonschema` `./keys` `./markdown` `./match` `./mailbox` `./mime` `./predicate` `./qr` `./query` `./transforms` `./rank` `./redact` `./seal` `./search` `./share` `./signature` `./sigv4` `./sse` `./sugar` `./textbox` `./textedit` `./trace` `./tty` `./typo` `./units`
+**Entries not source (49, not graded):** `./ask` `./aria` `./bearer` `./cells` `./cron` `./datetime` `./devline` `./directives` `./fill` `./fault` `./gate` `./frontier` `./geo` `./docfences` `./env` `./frontmatter` `./glow` `./grammars` `./history` `./hooks` `./html` `./ids` `./inflect` `./json` `./jsonschema` `./keys` `./markdown` `./match` `./mailbox` `./mime` `./predicate` `./qr` `./query` `./transforms` `./rank` `./redact` `./seal` `./search` `./share` `./signature` `./sigv4` `./sse` `./sugar` `./textbox` `./textedit` `./trace` `./tty` `./typo` `./units`
 
 **Unreached values (42):** `assertValues` `baseUnit` `canonicalRequest` `CONTENT_TYPES` `DIGITS` `divRound` `editDoc` `encodeShare` `escapeLine` `evaluateValues` `extensionOf` `extensionsFor` `getIn` `invalidDirectives` `IRREGULAR` `isNear` `keepUnchanged` `knownCurrencies` `listedDirectives` `matchesFingerprint` `mergeKeys` `mergeRanges` `parseChord` `parseKeys` `patchText` `qrMatrix` `qrTerminal` `RECORDING` `resolveWall` `RUNNABLE_LANGS` `sealFile` `SECRET_KEY_NAMES` `SHARE_INFLATED_MAX` `SHARE_MAX` `shiftMarks` `signMessage` `stateStack` `stringDoc` `STRUCTURE` `TRANSFORM_NAMES` `transportFlags` `visualRange`
 

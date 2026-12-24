@@ -16,7 +16,7 @@ import { execFile, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { tarballStem } from './vendor.js'
+import { releaseTag, tarballStem } from './package-host.js'
 
 export const DESTINATIONS = ['npm', 'tarballs']
 
@@ -24,16 +24,6 @@ export const DESTINATIONS = ['npm', 'tarballs']
 // GUI leaves the default unsaid in argv because it trusts this to be `ws:pub`'s
 // default too, so it is spelled once.
 export const DEFAULT_TO = ['tarballs']
-
-// `<name>@<version>`. A monorepo shares one tag namespace, so a tag has to name
-// the package: nine members sitting at 0.1.0 all want `v0.1.1` otherwise, and
-// only the first one gets it.
-export const releaseTag = (name, version) => `${name}@${version}`
-
-// The path mirrors the release path, so the host is one redirect rule and no
-// code (`FJS-D1620`, core/package-host-rule.json).
-export const packageHostUrl = (name, version) =>
-  `https://packages.frontierjs.com/${releaseTag(name, version)}/${tarballStem(name)}-${version}.tgz`
 
 const run = (cmd, args, cwd) => new Promise(done =>
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => done({ err, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })))
@@ -108,6 +98,30 @@ export function pinsBehind(shipped = [], installed = {}) {
     .map(entry => ({ name: entry.slice(0, entry.lastIndexOf('@')), shipped: entry.slice(entry.lastIndexOf('@') + 1) }))
     .filter(({ name, shipped }) => name in installed && installed[name] !== shipped)
     .map(p => ({ ...p, installed: installed[p.name] }))
+}
+
+/**
+ * Install fli from the cli tarball this run shipped, the way `install.sh` does,
+ * into a home that holds nothing. Its own pins come off the package host here,
+ * and npm may hold none of them, so nothing before the publish can grade this.
+ */
+export function installFreshFli({ tarball, version, base = tmpdir(), timeoutMs = 120_000 }) {
+  const home = mkdtempSync(join(base, 'fjs-fresh-fli-'))
+  const env  = { ...process.env, HOME: home, BUN_INSTALL: join(home, '.bun'), XDG_DATA_HOME: join(home, 'data') }
+  const run  = (cmd, args) => spawnSync(cmd, args, { cwd: home, env, encoding: 'utf8', timeout: timeoutMs })
+  const fail = (step, r) => ({ ok: false, step, detail: tail(`${r.stdout ?? ''}${r.stderr ?? ''}${r.error?.message ?? ''}`) })
+
+  try {
+    const unpacked = run('tar', ['-xzf', tarball, '-C', home])
+    if (unpacked.status !== 0) return fail('tar', unpacked)
+    const installed = run(process.execPath, [join(home, 'package', 'core', 'install-host.js')])
+    if (installed.status !== 0) return fail('install-host', installed)
+    const said = run(join(home, '.bun', 'bin', 'fli'), ['--version'])
+    if (said.status !== 0 || !said.stdout.includes(version)) return fail('fli --version', said)
+    return { ok: true, step: 'fli --version', detail: said.stdout.trim() }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
 }
 
 // `--no-install`: the install is run by installFreshApp so its exit status is

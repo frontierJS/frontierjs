@@ -16,7 +16,6 @@ export function initRenderer(options?: {
  * Reset the render environment (useful for testing).
  */
 export function resetRenderer(): void;
-export function escapeHTML(str?: any): string;
 export function renderFailure(cause?: any, label?: any): Error;
 /**
  * Render a compiled Mesa component to an HTML string.

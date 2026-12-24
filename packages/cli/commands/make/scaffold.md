@@ -88,7 +88,9 @@ const SCHEMA_TYPE = {
 // ─── Template: schema.lite stanza ────────────────────────────────────────────
 
 function makeSchemaStanza(name, fields, softDelete) {
-  const col = 10  // column width for field names
+  // Past the longest name, or the type runs into it: a ten-letter field in a
+  // ten-wide column wrote `isFinishedBoolean` and the app would not start.
+  const col = Math.max(10, ...fields.map(f => f.name.length + 1))
 
   const lines = [
     '',

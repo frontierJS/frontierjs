@@ -12,7 +12,7 @@ import { createClient, parse, generateDDLForDatabase } from '@frontierjs/litesto
 import { splitStatements } from '@frontierjs/litestone/migrate'
 import { createTestApp } from '@frontierjs/junction'
 import { mcp } from '@frontierjs/mcp'
-import { COMPACTION_BETA, FALLBACK_BETA, anthropicTarget, type Tool } from '@frontierjs/conduit-anthropic'
+import { BINDING_BETA, COMPACTION_BETA, FALLBACK_BETA, anthropicTarget, type Tool } from '@frontierjs/conduit-anthropic'
 import { startAnthropicSink } from '@frontierjs/conduit-anthropic/sink'
 import { Database } from 'bun:sqlite'
 // Relative: the same module conduit-anthropic resolves, so its instanceof
@@ -120,7 +120,7 @@ describe('the turn loop', () => {
     // The sink refuses `fallbacks` without its beta header and any `betas` field in the body.
     expect(firstSent.fallbacks).toBe('default')
     expect(firstSent).not.toHaveProperty('betas')
-    expect((await ctl.seenHeaders())[0]['anthropic-beta']).toBe(`${FALLBACK_BETA},${COMPACTION_BETA}`)
+    expect((await ctl.seenHeaders())[0]['anthropic-beta']).toBe(`${FALLBACK_BETA},${COMPACTION_BETA},${BINDING_BETA}`)
     expect(rows[1].tokensOut).toBeGreaterThan(0)
     expect(rows[1].cacheWrite).toBeGreaterThan(0)
     expect(events).toContain('text.delta')
@@ -143,6 +143,29 @@ describe('the turn loop', () => {
     const sent = await ctl.sent()
     expect(sent.length).toBe(2)
     expect((sent[0].tools as Tool[]).map(t => t.name)).toEqual(['get_weather'])
+  })
+
+  // A rule taught to a bot between two messages, or a release that changes a tool (FJS-4961).
+  test('2b. a thread goes on after the system prompt and the tools change under it', async () => {
+    await ctl.reset()
+    const app  = await appOn(db, { tools: stubTools() })
+    const turn = await startTurn(app, { user: { id: ME }, text: 'Lisbon', context: PAGE })
+    expect((await turn.done).status).toBe('done')
+    expect((await rowsIn(db, turn.threadId))[1].blocks[0].type).toBe('thinking')
+
+    stateOf(app).agent.about = 'taught something new'
+    stateOf(app).tools = noTools
+    const next = await startTurn(app, { user: { id: ME }, threadId: turn.threadId, text: 'and Porto?', context: PAGE })
+    expect((await next.done).status).toBe('done')
+
+    // The sink refuses the same history without the setting, as the API does.
+    const body = (await ctl.sent()).at(-1) as any
+    const bare = await fetch(`${sink.url}/v1/messages`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': sink.key, 'anthropic-version': '2023-06-01', 'anthropic-beta': `${FALLBACK_BETA},${COMPACTION_BETA}` },
+      body: JSON.stringify({ ...body, thinking: { type: 'adaptive' }, stream: false }),
+    })
+    expect(bare.status).toBe(400)
+    expect(((await bare.json()) as any).error.message).toContain('bound to a different conversation')
   })
 
   test('3. a second turn is rebuilt from rows, with the page note after the latest user message', async () => {

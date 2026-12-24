@@ -13,6 +13,7 @@
 
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 import { isUnoCSSInstalled } from './uno-plugin.js'
 
 export function autoGenForPage({ page, cacheDir, packageRoot, dev = null, extRoot = null }) {
@@ -134,7 +135,7 @@ if (${hmrFirstRunGuard || ''}true) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${escapeHtml(titleFor(page))}</title>
+  <title>${escapeHTML(titleFor(page))}</title>
 </head>
 <body>
   <div id="app"></div>
@@ -157,12 +158,6 @@ function titleFor(page) {
 
 function ensureDir(dir) {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[c])
 }
 
 /**

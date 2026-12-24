@@ -17,6 +17,8 @@
 // is none); `{ unitsLimit }` and `{ forbidden }` each one 403 of the two kinds.
 
 export interface AhrefsSinkOptions { port?: number; key?: string }
+import { createSink } from '@frontierjs/conduit/testing'
+
 export const SINK_KEY = 'ahrefs_dev'
 const FREE_TARGETS = ['ahrefs.com', 'yep.com', 'firehose.com']
 
@@ -35,8 +37,11 @@ export function startAhrefsSink(opts: AhrefsSinkOptions = {}) {
   const projects = seedProjects()
   let made = 1002
   const seen: { method: string; path: string; status: number; accept: string | null; hasAuth: boolean; body: unknown }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: 0, retryAfter: undefined as number | undefined, unitsLimit: false, forbidden: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: 0, retryAfter: undefined as number | undefined, unitsLimit: false, forbidden: false }, {
+    seen: () => ({ requests: seen, projects }),
+    reset() { seen.length = 0; projects.splice(0, projects.length, ...seedProjects()); made = 1002 },
+  })
+  const { armed } = sink
 
   const costs = (total: number, actual: number, rows = 1, perRow = 0) => ({
     'x-api-rows': String(rows), 'x-api-units-cost-row': String(perRow), 'x-api-units-cost-total': String(total),
@@ -49,13 +54,8 @@ export function startAhrefsSink(opts: AhrefsSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url)
-      if (url.pathname === '/_sink/seen')  return Response.json({ requests: seen, projects })
-      if (url.pathname === '/_sink/reset') {
-        seen.length = 0; projects.splice(0, projects.length, ...seedProjects()); made = 1002
-        Object.assign(armed, { lost: false, failNext: false, rateLimit: 0, retryAfter: undefined, unitsLimit: false, forbidden: false })
-        return Response.json({ ok: true })
-      }
-      if (url.pathname === '/_sink/arm')   { Object.assign(armed, await req.json()); return Response.json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const text = await req.text()
       let parsed: unknown = null; try { parsed = text ? JSON.parse(text) : null } catch { /* a body is only read where a route wants one */ }
@@ -64,7 +64,7 @@ export function startAhrefsSink(opts: AhrefsSinkOptions = {}) {
       seen.push(entry)
       // A write the sink applied and never answered: the caller learns it by reading.
       const record = async (r: Response, applied = false) => {
-        if (armed.lost && applied) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) }
+        if (applied) await sink.lose()
         entry.status = r.status; return r
       }
 
@@ -126,7 +126,7 @@ export function startAhrefsSink(opts: AhrefsSinkOptions = {}) {
     key:  KEY,
     /** The projects as stored, which is what proves a lost add made one and not two. */
     projectsNow: () => projects.map(p => ({ ...p })),
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

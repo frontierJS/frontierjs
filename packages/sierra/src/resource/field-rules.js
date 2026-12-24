@@ -22,7 +22,7 @@ import { humanize }                    from '@frontierjs/toolbelt/inflect'
 import { transform }                   from '@frontierjs/toolbelt/transforms'
 // The evaluator litestone's own `evalJs` is, so an affordance and the boundary
 // cannot disagree about a row (`FJS-D259`).
-import { evaluate as evaluatePredicate, truth, formatTemplate } from '@frontierjs/toolbelt/predicate'
+import { evaluate as evaluatePredicate, truth, formatTemplate, onlyWhen } from '@frontierjs/toolbelt/predicate'
 import { dueAt }                     from '@frontierjs/toolbelt/datetime'
 
 // `derefFieldSchema` is `@frontierjs/toolbelt/jsonschema`'s — the same walk
@@ -132,6 +132,10 @@ const _CARRIED = [
   // is *not unconditionally required*, so a form that never asked would behave
   // exactly as it did before.
   'x-litestone-required-where',
+  // `x-litestone-check-where` is a field `@check`, the same kind of AST, and
+  // `inapplicableFor` reads one shape of it: `<condition> OR <column> IS NULL`,
+  // which says the rows that may hold the column at all.
+  'x-litestone-check-where',
   // `x-litestone-generated` is a `@generated` a screen can answer: `{ expr }`,
   // the arithmetic AST, or `{ template }`, the backtick text. A quoted SQL
   // `@generated` carries none and has no preview. `generatedFor` is the reader.
@@ -2273,22 +2277,49 @@ export function blankRefused(rule, mode) {
 export function requiredFor(rule, record, mode) {
   if (rule?.required || blankRefused(rule, mode)) return true
   const where = rule?.['x-litestone-required-where']
-  if (!where || !record) return false
+  return !!where && !!record && rowAnswer(where, record) === true
+}
+
+/** A rule's answer for this record: true, false, or `null` for UNKNOWN. */
+function rowAnswer(node, record) {
   try {
-    // `truth()` and not `=== true`: `evaluate` is an EXPRESSION evaluator, so a
-    // bare column predicate — `where: active` — answers the column's stored
+    // `truth()` and not the raw value: `evaluate` is an EXPRESSION evaluator, so
+    // a bare column predicate — `where: active` — answers the column's stored
     // value, and SQLite stores a boolean as 1. The SQL half treats 1 as true,
     // so without this the CHECK fires while the form says the column is
     // optional, which is the two halves disagreeing rather than a missing
     // affordance. Litestone's own policy layer wraps every predicate the same
     // way (`allowHolds`/`denyFires`).
-    return truth(evaluatePredicate(where, { record })) === true
+    return truth(evaluatePredicate(node, { record }))
   } catch {
     // An expression this evaluator does not know is a schema newer than this
-    // client. Permissive, which is every other `x-*` affordance's answer and is
-    // what Invariant 6 requires: the server enforces regardless.
-    return false
+    // client. UNKNOWN is permissive in both callers, which is every other `x-*`
+    // affordance's answer and is what Invariant 6 requires: the server enforces
+    // regardless.
+    return null
   }
+}
+
+/**
+ * Must this column be EMPTY for this row?
+ *
+ * `requiredFor`'s mirror. `@check("type = 'todo' OR checked IS NULL")` lets one
+ * type hold the column, so in a row of another type any value is refused and a
+ * control offers something that cannot be saved.
+ *
+ * Only a condition answering FALSE says so. UNKNOWN passes a CHECK, and no
+ * record, a condition this client cannot read, and a column that is not nullable
+ * are all permissive: hiding a box the boundary would accept leaves the person
+ * with no way to fill it.
+ *
+ * @param {object} rule     a field rule from buildFieldRules
+ * @param {string} name     the field the rule is for
+ * @param {object} [record] the record as it stands now
+ */
+export function inapplicableFor(rule, name, record) {
+  if (!record || !rule?.nullable) return false
+  const condition = onlyWhen(rule['x-litestone-check-where'], name)
+  return !!condition && rowAnswer(condition, record) === false
 }
 
 /**

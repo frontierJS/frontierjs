@@ -1,0 +1,52 @@
+<script>
+  // components/clerk/RemindMe.mesa -- set a reminder on one action item. Every
+  // time is the viewer's own zone: the presets are worked out here and sent as
+  // an instant.
+  import { reminders } from '../../resources/Reminder.mesa'
+  import { toasts } from '@frontierjs/ui/stores/toastStore'
+
+  export let item
+  export let onset = () => {}
+
+  let open = false
+  let picked = ''
+  let error = null
+  let busy = false
+
+  const at = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d }
+  function presets() {
+    const later = new Date(Date.now() + 3 * 3_600_000)
+    return [
+      ...(later.getDate() === new Date().getDate() ? [['later', 'Later today', later]] : []),
+      ['tomorrow', 'Tomorrow morning', at(1, 9)],
+      ['monday', 'Next Monday', at(((8 - new Date().getDay()) % 7) || 7, 9)],
+    ]
+  }
+
+  async function set(when) {
+    busy = true
+    try {
+      await reminders.service.create({ note: item.title.slice(0, 500), remindAt: when.toISOString(), actionItemId: item.id })
+      error = null; open = false; picked = ''
+      toasts.success(`Reminder set for ${when.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`)
+      onset()
+    } catch (err) { error = err.message } finally { busy = false }
+  }
+</script>
+
+<button type="button" class="btn dense text-sm ghost" aria-expanded={open} onclick={() => open = !open} data-testid="remind">Remind me</button>
+{#if open}
+  <div class="cluster tight remind" data-testid="remind-choices">
+    {#each presets() as [key, label, when] (key)}
+      <button type="button" class="btn dense text-sm outlined" disabled={busy} onclick={() => set(when)} data-testid="remind-{key}">{label}</button>
+    {/each}
+    <input class="field dense text-sm" type="datetime-local" bind:value={picked} aria-label="Remind me at" data-testid="remind-at" />
+    <button type="button" class="btn dense text-sm outlined" disabled={busy || !picked} onclick={() => set(new Date(picked))} data-testid="remind-set">Set</button>
+    {#if error}<span class="text-sm text-danger" role="alert">{error}</span>{/if}
+  </div>
+{/if}
+
+<style>
+  .remind { flex-basis: 100% }
+  .remind input { inline-size: auto }
+</style>

@@ -9,7 +9,7 @@
 // GETs, and a `target` only when it is one of Ahrefs' three free test targets.
 
 import { createConduit, createStaticResolver, type ConduitError } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startAhrefsSink } from '../sink.ts'
 import {
   ahrefsTarget, bindSend, verify, listProjects, findProject, addProject, removeProject, siteAudit,

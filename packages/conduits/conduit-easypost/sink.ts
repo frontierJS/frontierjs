@@ -11,6 +11,7 @@
 // `{ failNext }`, `{ deliverTwice }`, `{ noFunds }` (402 on the next buy).
 
 import { createHmac } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface EpSinkOptions { port?: number; apiKey?: string; webhookSecret?: string; hookUrl?: string }
 const json = (b: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json', ...headers } })
@@ -23,8 +24,11 @@ export function startEasyPostSink(opts: EpSinkOptions = {}) {
   const shipments = new Map<string, Record<string, any>>()
   const seen: { path: string; headers: Record<string, string>; body: string; status: number }[] = []
   const events: { type: string; status: number | null }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false, noFunds: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false, noFunds: false }, {
+    seen:  () => ({ requests: seen, events, shipments: [...shipments.values()] }),
+    reset: () => { seen.length = 0; events.length = 0 },
+  })
+  const { armed } = sink
 
   async function deliver(description: string, result: unknown) {
     const body = JSON.stringify({ id: id('evt'), object: 'Event', description, result, created_at: new Date().toISOString() })
@@ -57,13 +61,12 @@ export function startEasyPostSink(opts: EpSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, events, shipments: [...shipments.values()] })
-      if (path === '/_sink/reset') { seen.length = 0; events.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, deliverTwice: false, noFunds: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (path === '/_sink/track' && req.method === 'POST') { const { code } = await req.json() as { code: string }; await deliver('tracker.updated', { id: id('trk'), object: 'Tracker', tracking_code: code, carrier: 'USPS', status: 'in_transit', est_delivery_date: null, tracking_details: [{ status: 'in_transit', message: 'Arrived at facility', datetime: new Date().toISOString() }] }); return json({ ok: true }) }
       const text = await req.text()
       const entry = { path, headers: Object.fromEntries(req.headers), body: text, status: 0 }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
       if (req.headers.get('authorization') !== `Basic ${Buffer.from(`${KEY}:`).toString('base64')}`) return record(refuse('UNAUTHORIZED', 'Invalid API key', 401))
       if (armed.rateLimit) { const { retryAfter } = armed.rateLimit; armed.rateLimit = null; return record(refuse('RATE_LIMITED', 'Too many requests', 429, [], { 'retry-after': String(retryAfter) })) }
       if (armed.failNext) { armed.failNext = false; return record(refuse('INTERNAL_SERVER_ERROR', 'Unexpected', 500)) }
@@ -100,6 +103,6 @@ export function startEasyPostSink(opts: EpSinkOptions = {}) {
       return record(refuse('NOT_FOUND', `no route for ${req.method} ${path}`, 404))
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, apiKey: KEY, webhookSecret: SECRET, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, apiKey: KEY, webhookSecret: SECRET, stop() { sink.release(); server.stop(true) } }
 }
 if (import.meta.main) console.log(`[easypost-sink] ${startEasyPostSink({ port: Number(process.env.EASYPOST_SINK_PORT ?? 0), hookUrl: process.env.EASYPOST_HOOK_URL }).url}`)

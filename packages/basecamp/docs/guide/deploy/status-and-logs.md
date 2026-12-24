@@ -19,5 +19,6 @@ fli deploy:doctor --remote
 - `deploy:status` prints what the journal says and what the edge is doing, and flags a difference between them
 - `fli deploy:retire` takes the app off the server, container, images, Caddy routes, Outpost and the deploy root with its database
 - `deploy:retire --keep-data` leaves the database directory and the env file, and a person confirms every run
+- An app Basecamp released reports its own crashes, and the App's page picks which channels hear them
 
-**In depth:** [deploy:status](../../../../cli/commands/deploy/status.md), [deploy:logs](../../../../cli/commands/deploy/logs.md), [deploy:doctor](../../../../cli/commands/deploy/doctor.md), [deploy:pause](../../../../cli/commands/deploy/pause.md), [deploy:unpause](../../../../cli/commands/deploy/unpause.md), [deploy:retire](../../../../cli/commands/deploy/retire.md)
+**In depth:** [deploy:status](../../../../cli/commands/deploy/status.md), [deploy:logs](../../../../cli/commands/deploy/logs.md), [deploy:doctor](../../../../cli/commands/deploy/doctor.md), [deploy:pause](../../../../cli/commands/deploy/pause.md), [deploy:unpause](../../../../cli/commands/deploy/unpause.md), [deploy:retire](../../../../cli/commands/deploy/retire.md), [Crash alerts](../../crash-alerts.md)

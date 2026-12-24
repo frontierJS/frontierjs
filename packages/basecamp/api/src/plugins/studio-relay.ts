@@ -24,6 +24,7 @@
 // proxies answer the navigation with the SPA shell.
 
 import { errorResponse, BadGateway }  from '@frontierjs/junction'
+import { escapeHTML }                 from '@frontierjs/toolbelt/html'
 import { relayStudio, relayStudioStream, studioSession } from '../domain/studio/studio-sessions.ts'
 import type { App, TransportContext } from '@frontierjs/junction'
 import type { StudioRequest, StudioSession } from '../domain/studio/studio-sessions.ts'
@@ -58,11 +59,9 @@ function isolated(res: Response): Response {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
 }
 
-const escapeText = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
-
 /** One page for an ended and an unknown link: the remedy is the same. */
 export function endedPage(why: string | null): Response {
-  const said = why ? `${escapeText(why)}.` : 'This Studio link has ended, or it never was one.'
+  const said = why ? `${escapeHTML(why)}.` : 'This Studio link has ended, or it never was one.'
   return new Response(`<!doctype html><meta charset="utf-8"><title>Studio has ended</title>
 <body style="font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem">
 <h1 style="font-size:1.25rem">This Studio session has ended</h1>

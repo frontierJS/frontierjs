@@ -19,6 +19,7 @@
     "./vite": "./config/vite.js",
     "./collection": "./src/collection.js",
     "./tel": "./src/tel.js",
+    "./fill-href": "./src/fill-href.js",
     "./editable": "./src/editable.js",
     "./status": "./src/status/keys.js",
     "./check": "./check/run.js",
@@ -26,6 +27,8 @@
     "./blocks/*.mesa": "./src/blocks/*.mesa",
     "./layouts/*.mesa": "./src/layouts/*.mesa",
     "./site/*.mesa": "./src/site/*.mesa",
+    "./server": "./server/index.ts",
+    "./server/cloudflare": "./server/cloudflare.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -33,13 +36,14 @@
     "check",
     "config",
     "fetch",
+    "server",
     "src",
     "index.html",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "node ../../scripts/tmp-run.mjs 'node test/blocks.mjs && node test/preset.mjs && node test/content.mjs && bun test/editor.mjs && node test/dialect.mjs && bun test/images.mjs && node test/words-build.mjs && node test/content-build.mjs && bun test/check.mjs && bun test/fetch.mjs && bun test/status.mjs && node test/shots.mjs'",
+    "test": "node ../../scripts/tmp-run.mjs 'node test/blocks.mjs && node test/preset.mjs && node test/content.mjs && bun test/editor.mjs && node test/dialect.mjs && bun test/images.mjs && node test/words-build.mjs && node test/content-build.mjs && bun test/check.mjs && bun test/fetch.mjs && bun test/status.mjs && node test/shots.mjs && bun test test/server/'",
     "typecheck": "node ../../scripts/typecheck.mjs"
   },
   "dependencies": {
@@ -53,6 +57,10 @@
     "unified": "^11.0.5"
   },
   "peerDependencies": {
+    "@frontierjs/caravan": "workspace:^",
+    "@frontierjs/claude": "workspace:^",
+    "@frontierjs/conduit": "workspace:^",
+    "@frontierjs/conduit-cloudflare": "workspace:^",
     "@frontierjs/css": "workspace:^",
     "@frontierjs/junction": "workspace:^",
     "@frontierjs/mesa": "workspace:^",
@@ -62,12 +70,30 @@
     "vite": "^8.3.2"
   },
   "peerDependenciesMeta": {
+    "@frontierjs/caravan": {
+      "optional": true
+    },
+    "@frontierjs/claude": {
+      "optional": true
+    },
+    "@frontierjs/conduit": {
+      "optional": true
+    },
+    "@frontierjs/conduit-cloudflare": {
+      "optional": true
+    },
     "@frontierjs/junction": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@frontierjs/auth": "workspace:*",
+    "@frontierjs/caravan": "workspace:*",
+    "@frontierjs/claude": "workspace:*",
+    "@frontierjs/conduit": "workspace:*",
+    "@frontierjs/conduit-cloudflare": "workspace:*",
     "@frontierjs/junction": "workspace:*",
+    "@frontierjs/testing": "workspace:*",
     "acorn": "^8.0.0"
   }
 }

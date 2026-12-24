@@ -36,6 +36,7 @@
 // `is:` and bare words over subject and body, and nothing else.
 
 import { generateKeyPairSync, randomBytes, sign as cryptoSign, type KeyObject } from 'node:crypto'
+import { createSink, type Sink } from '@frontierjs/conduit/testing'
 import { createCalendarSink, type CalendarSinkOptions, type CalendarSinkState } from './sink-calendar.ts'
 import { createOAuthSink, type OAuthSinkOptions, type OAuthSinkState } from './sink-oauth.ts'
 
@@ -153,11 +154,10 @@ export interface GmailSinkState {
   seen:       SeenRequest[]
   pushes:     SeenPush[]
   units:      Record<string, number>
-  armed:      Armed
-  calendar:   CalendarSinkState
+  sink:       Sink<Armed>
+  calendar:  CalendarSinkState
   oauth:      OAuthSinkState
-  hanging:    Array<() => void>
-  publisher:  string
+  publisher: string
   pushToken(o: PushOptions): string
   rotateKeys(): void
   deliver(input: SinkSeedMessage & { mailbox?: string; push?: PushOptions }): Promise<{ id: string; threadId: string; historyId: string; pushes: SeenPush[] }>
@@ -291,11 +291,18 @@ export function createGmailSinkState(opts: GmailSinkOptions = {}): GmailSinkStat
   const seen: SeenRequest[] = []
   const pushes: SeenPush[] = []
   const units: Record<string, number> = {}
-  const armed: Armed = { ...ARMED_OFF }
-  const hanging: Array<() => void> = []
+  const sink = createSink(ARMED_OFF, {
+    seen: () => ({ requests: seen, pushes, units, mailboxes: [...mailboxes.values()].map(b => ({ emailAddress: b.emailAddress, historyId: b.historyId.toString(), watch: b.watch, messages: b.messages.size })) }),
+    reset() {
+      seen.length = 0; pushes.length = 0
+      for (const k of Object.keys(units)) delete units[k]
+      sink.release()
+    },
+  })
+  const { armed } = sink
   const window = opts.historyWindow ?? 1_000
   const PUBLISHER = opts.publisher ?? DEFAULT_PUBLISHER
-  const calendar = createCalendarSink({ seen, armed, hanging, json }, opts.calendar)
+  const calendar = createCalendarSink({ seen, sink, json }, opts.calendar)
   const oauth    = createOAuthSink({
     seen, json, aliases: calendar.aliases,
     accountToken: email => [...calendar.accounts.values()].find(a => a.email === email)?.token ?? null,
@@ -421,16 +428,11 @@ export function createGmailSinkState(opts: GmailSinkOptions = {}): GmailSinkStat
   }
 
   return {
-    opts, mailboxes, seen, pushes, units, armed, hanging, publisher: PUBLISHER, calendar, oauth,
+    opts, mailboxes, seen, pushes, units, sink, publisher: PUBLISHER, calendar, oauth,
     pushToken, record,
     rotateKeys() { signing = newKey() },
     deliver, push,
-    reset() {
-      seen.length = 0; pushes.length = 0
-      for (const k of Object.keys(units)) delete units[k]
-      Object.assign(armed, ARMED_OFF)
-      for (const r of hanging.splice(0)) r()
-    },
+    reset: sink.reset,
     // The certs endpoint reads the live key through the closure.
     get jwks() { return { keys: [jwkOf(signing)] } },
   } as GmailSinkState & { jwks: { keys: unknown[] } }
@@ -493,16 +495,16 @@ function formatted(m: GmailMessage, format: string, metadataHeaders: string[]): 
 
 /** Answers the sink's paths; null for anything else, so a host can mount it beside other Google paths. */
 export function gmailSinkHandler(state: GmailSinkState): (req: Request) => Promise<Response | null> {
-  const { mailboxes, seen, pushes, units, armed, hanging } = state
+  const { mailboxes, seen, units, sink } = state
+  const { armed } = sink
 
   return async function handle(req) {
     const url  = new URL(req.url)
     const path = url.pathname
 
     // ── controls ───────────────────────────────────────────────────────────
-    if (path === '/_sink/seen')  return json({ requests: seen, pushes, units, mailboxes: [...mailboxes.values()].map(b => ({ emailAddress: b.emailAddress, historyId: b.historyId.toString(), watch: b.watch, messages: b.messages.size })) })
-    if (path === '/_sink/reset') { state.reset(); return json({ ok: true }) }
-    if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+    const own = await sink.control(req)
+    if (own) return own
     if (path === '/_sink/rotate') { state.rotateKeys(); return json({ ok: true }) }
     if (path === '/_sink/mail' && req.method === 'POST') {
       try { return json(await state.deliver(await req.json())) } catch (e) { return json({ error: (e as Error).message }, 400) }
@@ -699,7 +701,7 @@ export function gmailSinkHandler(state: GmailSinkState): (req: Request) => Promi
 
     // A lost answer: applied, never answered. The caller times out with the
     // send possibly landed, which is the `indeterminate` case.
-    if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+    await sink.lose()
     return answer
   }
 
@@ -741,7 +743,7 @@ export function startGmailSink(opts: GmailSinkOptions = {}) {
     port:  server.port,
     url:   `http://127.0.0.1:${server.port}`,
     state,
-    stop() { for (const r of state.hanging.splice(0)) r(); server.stop(true) },
+    stop() { state.sink.release(); server.stop(true) },
   }
 }
 

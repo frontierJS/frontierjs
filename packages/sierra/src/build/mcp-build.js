@@ -49,6 +49,7 @@
 import { mkdir, writeFile, rm, readdir, readFile, stat } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 import { ENV_PREFIX } from './env-prefix.js'
 
 // The parser that decides whether a resource file has a markup half. Mesa's
@@ -241,7 +242,7 @@ export function viewDocument({ name, htmlClass = '', css = '', script = '' }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(name)}</title>
+<title>${escapeHTML(name)}</title>
 <style>${safeCss}</style>
 </head>
 <body class="app">
@@ -249,10 +250,6 @@ export function viewDocument({ name, htmlClass = '', css = '', script = '' }) {
 </body>
 </html>
 `
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 }
 
 /**

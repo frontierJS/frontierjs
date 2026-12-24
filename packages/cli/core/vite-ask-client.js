@@ -715,17 +715,40 @@
   }
 
   // The corner is shared with the app's own fixed widgets (a support chat's
-  // launcher): the button stands above whatever the app keeps there.
-  function doorBottom() {
-    const x = innerWidth - 43, y = innerHeight - 43
-    let top = innerHeight
-    for (const el of document.elementsFromPoint?.(x, y) ?? []) {
-      if (el === door || host().contains(el) && host() !== document.body || panel?.contains(el) || tab?.contains(el)) continue
-      for (let a = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
-        if (getComputedStyle(a).position === 'fixed') { top = Math.min(top, a.getBoundingClientRect().top); break }
+  // launcher, the menu it opens): the button stands above whatever the app keeps
+  // there, or to the left of a panel that leaves no room above it, and answers
+  // null when neither fits. Its whole footprint is probed, since a small launcher
+  // can miss any one point of it, and again after each move. A layer as wide as
+  // the window (a backdrop, a fixed shell) is the page, not a widget.
+  function doorSpot() {
+    const SIZE = 54, GAP = 12, EDGE = 16
+    const ours = el => el === door || host() !== document.body && host().contains(el) || panel?.contains(el) || tab?.contains(el)
+    let right = EDGE, bottom = EDGE
+    for (let moves = 0; moves < 8; moves++) {
+      const met = new Set()
+      for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+        const x = innerWidth - right - 1 - i * (SIZE - 2) / 4, y = innerHeight - bottom - 1 - j * (SIZE - 2) / 4
+        for (const el of document.elementsFromPoint?.(x, y) ?? []) {
+          if (ours(el)) continue
+          for (let a = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+            if (getComputedStyle(a).position === 'fixed') { met.add(a); break }
+          }
+        }
       }
+      const boxes = [...met].map(a => a.getBoundingClientRect())
+      const tall = r => r.top < SIZE + GAP
+      const across = r => r.left <= 0 && r.right >= document.documentElement.clientWidth
+      const widgets = boxes.filter(r => !(tall(r) && across(r)))
+      if (!widgets.length) return { right, bottom }
+      const beside = widgets.filter(tall)
+      if (beside.length) {
+        const left = Math.min(...beside.map(r => r.left))
+        if (left < SIZE + GAP) return null
+        right = innerWidth - left + GAP
+        bottom = EDGE
+      } else bottom = innerHeight - Math.min(...widgets.map(r => r.top)) + GAP
     }
-    return top < innerHeight ? innerHeight - top + 12 : 16
+    return null
   }
 
   // Asked again whenever the token changes, so a sign-in or sign-out without a
@@ -751,7 +774,11 @@
     }
     if (door.parentNode !== host()) host().append(door)
     door.style.display = !admitted || (panel && !closed) ? 'none' : 'flex'
-    if (!TOUCH && admitted) door.style.bottom = `calc(${doorBottom()}px + env(safe-area-inset-bottom, 0px))`
+    if (TOUCH || door.style.display === 'none') return
+    const spot = doorSpot()
+    if (!spot) return void (door.style.display = 'none')
+    door.style.right = `calc(${spot.right}px + env(safe-area-inset-right, 0px))`
+    door.style.bottom = `calc(${spot.bottom}px + env(safe-area-inset-bottom, 0px))`
   }
 
   function fit(small) {
@@ -1178,6 +1205,8 @@
   if (shown.get() && entries.length) { build(); render(); show() }
   else drawDoor()
   if (RULED) { checkAdmit(); setInterval(() => { checkAdmit(); if (door && admitted) drawDoor() }, 2000) }
+  // A press may open the app's own menu or panel in that corner.
+  if (DOOR) addEventListener('click', () => setTimeout(() => { if (door && admitted) drawDoor() }, 50), true)
 
   // The inspector may load after this module; it is a sibling script tag.
   let tries = 0

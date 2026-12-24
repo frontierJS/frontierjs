@@ -1,0 +1,68 @@
+<script>
+  // form-inapplicable.mesa — a type column that selects its columns.
+  //
+  // `MODEL` is what litestone emits for `@required(where: type == 'todo')` beside
+  // `@check("type = 'todo' OR checked IS NULL")`, and it goes through the rule
+  // module `createResource` uses. What is stubbed is the network alone.
+  import Form from '../../../components/forms/Form.mesa'
+  import Input from '../../../components/forms/Input.mesa'
+  import { buildFieldRules, formFieldList, coerceToSchema, requiredFor, inapplicableFor, validateAgainstFields } from '@frontierjs/sierra/field-rules'
+
+  const is   = (name, value) => ({ type: 'compare', op: '==', left: { type: 'field', name }, right: { type: 'literal', value } })
+  const only = (type, name) => ({
+    'x-litestone-required-where': is('type', type),
+    'x-litestone-check-where': { type: 'or', left: is('type', type), right: is(name, null) },
+  })
+  const MODEL = {
+    type: 'object',
+    required: ['type'],
+    properties: {
+      id:    { type: 'string', readOnly: true, title: 'Id' },
+      type:  { type: 'string', title: 'Type', enum: ['heading', 'todo'] },
+      size:  { type: ['integer', 'null'], title: 'Size', minimum: 1, ...only('heading', 'size') },
+      owner: { type: ['string', 'null'], title: 'Owner', default: 'me', ...only('todo', 'owner') },
+      note:  { type: ['string', 'null'], title: 'Note' },
+    },
+  }
+
+  const FIELDS = buildFieldRules(MODEL)
+
+  let sent = []
+  window.kitSent = () => sent
+
+  const RESOURCE = {
+    context: { model: 'Block', service: 'blocks', idField: 'id' },
+    fields:  FIELDS,
+    formFields: (opts) => formFieldList(FIELDS, opts),
+    options: () => Promise.resolve([]),
+    make: () => ({ type: 'todo', size: null, owner: 'me', note: '' }),
+    coerce: (data) => coerceToSchema(FIELDS, data),
+    validate: (data, mode) => validateAgainstFields(FIELDS, data, mode),
+    fieldErrors: () => ({ fields: {}, message: '' }),
+    requiredFields: (record) =>
+      Object.entries(FIELDS).filter(([, r]) => requiredFor(r, record)).map(([n]) => n),
+    inapplicableFields: (record) =>
+      Object.entries(FIELDS).filter(([n, r]) => inapplicableFor(r, n, record)).map(([n]) => n),
+    save: (data) => {
+      sent = [...sent, data]
+      return Promise.resolve({ ...data })
+    },
+    service: {},
+  }
+</script>
+
+<div id="edit">
+  <Form resource={RESOURCE} record={{ id: 'b-1', type: 'heading', size: 2, owner: null, note: 'hi' }}
+    sections={[{ title: 'Heading', fields: ['size'] }]} />
+</div>
+
+<div id="create">
+  <Form resource={RESOURCE} record={{ type: 'heading', size: 1 }} method="create" />
+</div>
+
+<div id="hand">
+  <Form resource={RESOURCE} record={{ id: 'b-2', type: 'heading', size: 2, owner: null, note: 'hi' }}>
+    <Input name="size" value="2" />
+    <Input name="owner" value="" />
+  </Form>
+</div>

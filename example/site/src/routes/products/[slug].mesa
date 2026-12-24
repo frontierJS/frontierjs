@@ -38,7 +38,7 @@ render: static
 </script>
 
 <article class="container product switcher">
-  <div class="product-media stack" style="--side: 22rem">
+  <div class="stack" style="--side: 22rem">
     {#if hero}
       <img class="product-hero" src={hero.src} alt={hero.alt} />
     {/if}

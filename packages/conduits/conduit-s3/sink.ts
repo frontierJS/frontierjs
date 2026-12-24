@@ -23,6 +23,7 @@
 // deleting it by id is `AccessDenied`, the code that does not say why.
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface S3SinkOptions { port?: number; accessKeyId?: string; secretAccessKey?: string; region?: string }
 
@@ -57,9 +58,11 @@ export function startS3Sink(opts: S3SinkOptions = {}) {
   const objects  = new Map<string, Stored>()
   const versions = new Map<string, Version[]>()
   const seen: { method: string; path: string; status: number }[] = []
-  const unarmed = () => ({ lost: false, slowDown: null as null | { retryAfter: number }, skew: 0, scope: null as null | string, lockDays: null as null | number, versioned: false })
-  const armed = unarmed()
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, slowDown: null as null | { retryAfter: number }, skew: 0, scope: null as null | string, lockDays: null as null | number, versioned: false }, {
+    seen:  () => ({ requests: seen, keys: [...objects.keys()] }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
 
   function signingKey(dateStamp: string, region: string, service: string) {
     return hmac(hmac(hmac(hmac(`AWS4${SK}`, dateStamp), region), service), 'aws4_request')
@@ -153,9 +156,8 @@ export function startS3Sink(opts: S3SinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return Response.json({ requests: seen, keys: [...objects.keys()] })
-      if (path === '/_sink/reset') { seen.length = 0; Object.assign(armed, unarmed()); return Response.json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return Response.json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const body = new Uint8Array(await req.arrayBuffer())
       // Recorded on ARRIVAL, so a request held open by `lost` still counts as
@@ -224,11 +226,11 @@ export function startS3Sink(opts: S3SinkOptions = {}) {
         else { objects.delete(id); answer = new Response(null, { status: 204 }) }
       } else answer = xml('MethodNotAllowed', req.method, 405)
 
-      if (armed.lost) { armed.lost = false; await new Promise<void>(r => hanging.push(r)) }
+      await sink.lose()
       return record(answer)
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, region: REGION, credential: `${AK}:${SK}`, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, region: REGION, credential: `${AK}:${SK}`, stop() { sink.release(); server.stop(true) } }
 }
 
 if (import.meta.main) console.log(`[s3-sink] ${startS3Sink({ port: Number(process.env.S3_SINK_PORT ?? 0) }).url}`)

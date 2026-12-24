@@ -161,7 +161,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | --- | --- | --- | --- |
 | exports | `./core/ports.js (types)` | `core/ports.d.ts` | yes |
 | exports | `./core/ports.js (default)` | `core/ports.js` | yes |
-| exports | `./*` | `*` | 730 files |
+| exports | `./*` | `*` | 727 files |
 | bin | `fli` | `bin/fli.js` | yes |
 
 ## `@frontierjs/conduit`
@@ -612,13 +612,14 @@ lists the pair, and a rename that removes one drops it on the next write.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · ships `LICENSE` `README.md` `bin/` `check/` `config/` `fetch/` `index.html` `package.json` `src/`
+`packages/site-kit` · ships `LICENSE` `README.md` `bin/` `check/` `config/` `fetch/` `index.html` `package.json` `server/` `src/`
 
 | Kind | Name | Target | Published |
 | --- | --- | --- | --- |
 | exports | `./vite` | `config/vite.js` | yes |
 | exports | `./collection` | `src/collection.js` | yes |
 | exports | `./tel` | `src/tel.js` | yes |
+| exports | `./fill-href` | `src/fill-href.js` | yes |
 | exports | `./editable` | `src/editable.js` | yes |
 | exports | `./status` | `src/status/keys.js` | yes |
 | exports | `./check` | `check/run.js` | yes |
@@ -626,10 +627,12 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./blocks/*.mesa` | `src/blocks/*.mesa` | 1 files |
 | exports | `./layouts/*.mesa` | `src/layouts/*.mesa` | 1 files |
 | exports | `./site/*.mesa` | `src/site/*.mesa` | 2 files |
+| exports | `./server` | `server/index.ts` | yes |
+| exports | `./server/cloudflare` | `server/cloudflare.ts` | yes |
 | exports | `./package.json` | `package.json` | yes |
 | bin | `site-kit` | `bin/site-kit.js` | yes |
 
-- peers — `@frontierjs/css`: `^0.16.16` · `@frontierjs/junction`: `^0.1.19` · `@frontierjs/mesa`: `^0.1.17` · `@frontierjs/sierra`: `^0.1.18` · `@frontierjs/toolbelt`: `^0.1.18` · `@frontierjs/ui`: `^0.1.16`
+- peers — `@frontierjs/caravan`: `^0.1.13` · `@frontierjs/claude`: `^0.0.3` · `@frontierjs/conduit`: `^0.1.13` · `@frontierjs/conduit-cloudflare`: `^0.1.2` · `@frontierjs/css`: `^0.16.16` · `@frontierjs/junction`: `^0.1.19` · `@frontierjs/mesa`: `^0.1.17` · `@frontierjs/sierra`: `^0.1.18` · `@frontierjs/toolbelt`: `^0.1.18` · `@frontierjs/ui`: `^0.1.16`
 
 ## `@frontierjs/testing`
 
@@ -688,6 +691,8 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./history (default)` | `src/history/history.js` | yes |
 | exports | `./hooks (types)` | `src/hooks/hooks.d.ts` | yes |
 | exports | `./hooks (default)` | `src/hooks/hooks.js` | yes |
+| exports | `./html (types)` | `src/html/html.d.ts` | yes |
+| exports | `./html (default)` | `src/html/html.js` | yes |
 | exports | `./ids (types)` | `src/ids/ids.d.ts` | yes |
 | exports | `./ids (default)` | `src/ids/ids.js` | yes |
 | exports | `./inflect (types)` | `src/inflect/inflect.d.ts` | yes |

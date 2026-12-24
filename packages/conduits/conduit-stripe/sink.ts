@@ -86,6 +86,7 @@
 // 4242 is the decline.
 
 import { createHmac } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface StripeSinkOptions {
   port?:         number
@@ -165,8 +166,11 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
   const keys    = new Map<string, { body: string; response: { status: number; body: unknown } }>()
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
   const events: { id: string; type: string; status: number | null }[] = []
-  const armed = { failNext: false, lost: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ failNext: false, lost: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }, {
+    seen:  () => ({ requests: seen, intents: [...intents.values()], events, transactions: [...txns.values()] }),
+    reset: () => { seen.length = 0; events.length = 0 },
+  })
+  const { armed } = sink
   const customers = new Map<string, Record<string, any>>()
   const setups    = new Map<string, Record<string, any>>()
   const methods   = new Map<string, Record<string, any>>()
@@ -264,9 +268,8 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
       const url  = new URL(req.url)
       const path = url.pathname
 
-      if (path === '/_sink/seen')  return json({ requests: seen, intents: [...intents.values()], events, transactions: [...txns.values()] })
-      if (path === '/_sink/reset') { seen.length = 0; events.length = 0; Object.assign(armed, { failNext: false, lost: false, rateLimit: null, deliverTwice: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
       const onboard = path.match(/^\/_sink\/onboard\/([^/]+)$/)
       if (onboard) {
         const a = accounts.get(onboard[1])
@@ -656,7 +659,7 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
       // A lost response: the write is APPLIED and the answer never leaves. The
       // caller sees a timeout with the money possibly moved, which is the
       // `indeterminate` case and the reason an unkeyed POST is never replayed.
-      if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)); }
+      await sink.lose()
       return answer
     },
   })
@@ -664,7 +667,7 @@ export function startStripeSink(opts: StripeSinkOptions = {}) {
   return {
     port: server.port,
     url:  `http://127.0.0.1:${server.port}`,
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

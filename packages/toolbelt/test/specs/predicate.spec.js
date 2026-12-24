@@ -28,7 +28,7 @@
 
 import { tokenize } from '../../src/predicate/tokenize.js'
 import { parseFlowExpression } from '../../src/predicate/parse.js'
-import { evaluate, shiftInstant, compare, truth, and3, or3, not3, parseText, assertValues, evaluateValues, ParseError, templateShape, formatTemplate } from '../../src/predicate/predicate.js'
+import { evaluate, shiftInstant, compare, truth, and3, or3, not3, parseText, assertValues, evaluateValues, ParseError, templateShape, formatTemplate, onlyWhen } from '../../src/predicate/predicate.js'
 
 // The AST shapes here are hand-written, because toolbelt depends on nothing and
 // cannot reach litestone's parser to build one. What holds them to what the
@@ -439,4 +439,25 @@ test('template: a brace holding no field name, or no field at all, is refused', 
 
 test('template: a name inherited from Object is not a field', function () {
   assert.equal(formatTemplate('{toString} {a}', { a: 'x' }), 'x')
+})
+
+// ── the condition half of `<condition> OR <column> IS NULL` (FJS-D1046) ──────
+
+test('onlyWhen: the disjuncts left once the column\'s own null test is taken out', function () {
+  const field = (name) => ({ type: 'field', name })
+  const is    = (name, value) => ({ type: 'compare', op: '==', left: field(name), right: { type: 'literal', value } })
+  const or    = (left, right) => ({ type: 'or', left, right })
+  const todo  = is('type', 'todo'), head = is('type', 'heading'), empty = is('checked', null)
+
+  assert.deepEqual(onlyWhen(or(todo, empty), 'checked'), todo)
+  assert.deepEqual(onlyWhen(or(empty, todo), 'checked'), todo)
+  assert.deepEqual(onlyWhen(or(or(todo, empty), head), 'checked'), or(todo, head))
+  // Another column's null test is part of the condition.
+  assert.deepEqual(onlyWhen(or(is('size', null), empty), 'checked'), is('size', null))
+
+  assert.equal(onlyWhen(todo, 'checked'), null)
+  assert.equal(onlyWhen(empty, 'checked'), null)
+  assert.equal(onlyWhen({ type: 'and', left: todo, right: empty }, 'checked'), null)
+  assert.equal(onlyWhen(or(is('checked', true), empty), 'checked'), null, 'a rule about the value itself')
+  assert.equal(onlyWhen(undefined, 'checked'), null)
 })

@@ -1,0 +1,210 @@
+---
+title: Recap
+---
+<script>
+  // What needs the owner, what they wait on others for and what they asked to be
+  // reminded of, worked out from saved rows on every read, and Claude's written
+  // recap on top. Item and reminder words are other people's or saved from
+  // elsewhere, so all of it is plain text. A chat follow-up is read here and
+  // never copied into a reminder.
+  import { clerk }         from '../../../resources/Clerk.mesa'
+  import { reminders }     from '../../../resources/Reminder.mesa'
+  import { followUps }     from '../../../resources/FollowUp.mesa'
+  import RemindMe          from '../../../components/clerk/RemindMe.mesa'
+  import StatCard          from '@frontierjs/ui/components/display/StatCard.mesa'
+  import { safe, late, age, needsYou, waiting, checkOf } from '../../../components/clerk/items.js'
+
+  let acts = null      // { items, checks, status, me }
+  let saved = null     // { recap, status }
+  let notes = null     // pending reminders
+  let nudges = null    // pending chat follow-ups
+  let days = null      // recent journal days: [{ date, text }]
+  let errors = {}      // panel → message
+  let acting = false
+  let note = ''
+  let noteAt = ''
+
+  const ask = (method, data) => clerk.service.invoke(method, null, data)
+  const SOURCES = [['messages', 'Messages'], ['basecamp', 'Basecamp']]
+  const when = (at) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+  const seconds = (ms) => Math.round(ms / 1000)
+
+  async function read(panel, fn) {
+    try { await fn(); errors = { ...errors, [panel]: null } }
+    catch (err) { errors = { ...errors, [panel]: err.message } }
+  }
+  const pending = (r) => r.service.find({ status: 'pending' }, { orderBy: { remindAt: 'asc' } }).then(res => res.data ?? res)
+
+  const loadActions = () => read('actions', async () => { acts = await ask('actions') })
+  const loadRecap   = () => read('recap', async () => { saved = await ask('recap') })
+  const loadNotes   = () => read('reminders', async () => { notes = await pending(reminders) })
+  const loadNudges  = () => read('nudges', async () => { nudges = await pending(followUps) })
+  const loadDays    = () => read('journal', async () => {
+    const info = await ask('overview')
+    days = await Promise.all((info.days ?? []).slice(0, 3).map(date => ask('day', { date })))
+  })
+  const load = () => Promise.all([loadActions(), loadRecap(), loadNotes(), loadNudges(), loadDays()])
+
+  $: writing = saved?.status?.state === 'running'
+  $: checking = acts?.status?.state === 'running'
+  $.every(1000, loadRecap, { when: writing })
+  $.every(1000, loadActions, { when: checking })
+  $.every(30000, load)
+
+  $: items = acts?.items ?? []
+  $: mine = needsYou(acts)
+  $: others = waiting(acts)
+  $: counts = [
+    ['overdue', 'Overdue', items.filter(late).length],
+    ['you', 'On you', mine.length],
+    ['others', 'On others', others.reduce((n, g) => n + g.items.length, 0)],
+    ['done', 'Looks done', items.filter(i => i.settledAt).length],
+  ]
+
+  async function act(panel, fn) {
+    acting = true
+    try { await fn(); errors = { ...errors, [panel]: null } }
+    catch (err) { errors = { ...errors, [panel]: err.message } }
+    finally { acting = false }
+  }
+  const settle = (i, to) => act('actions', async () => { await ask('settleAction', { id: i.id, to }); acts = await ask('actions') })
+  const check  = (source) => act('actions', async () => { await ask('checkActions', { source }); acts = await ask('actions') })
+  const write  = () => act('recap', async () => { await ask('writeRecap'); saved = await ask('recap') })
+  const cancel = (r) => act('reminders', async () => { await reminders.service.patch(r.id, { status: 'cancelled' }); await loadNotes() })
+  const addNote = () => act('reminders', async () => {
+    await reminders.service.create({ note, remindAt: new Date(noteAt).toISOString() })
+    note = ''; noteAt = ''
+    await loadNotes()
+  })
+
+  load()
+</script>
+
+<div class="container stack recap" data-testid="recap">
+  <header class="cluster">
+    <h1 class="h4 grow">Recap</h1>
+    <a class="btn dense text-sm ghost" href="/clerk/">Back to Clerk</a>
+  </header>
+
+  <div class="counts">
+    {#each counts as [key, label, value] (key)}
+      <div data-testid="count-{key}"><StatCard {label} value={acts ? value : '…'} /></div>
+    {/each}
+  </div>
+
+  <section class="card stack tight" aria-label="Written recap">
+    <div class="cluster">
+      <h2 class="h6 grow">Written recap</h2>
+      <button type="button" class="btn dense text-sm primary" disabled={writing || acting} onclick={write} data-testid="write-recap">{writing ? `Writing ${seconds(saved.status.elapsedMs)}s` : 'Write recap'}</button>
+    </div>
+    {#if errors.recap || saved?.status?.state === 'failed'}<div class="alert danger" role="alert" data-testid="recap-error"><div class="alert-content">{errors.recap ?? saved.status.error}</div></div>{/if}
+    {#if saved?.recap}
+      <p class="words" data-testid="recap-text">{saved.recap.text}</p>
+      <p class="text-sm text-muted">Written {when(saved.recap.writtenAt)}</p>
+    {:else if saved}
+      <p class="text-muted">None written yet.</p>
+    {/if}
+  </section>
+
+  <div class="cluster">
+    {#each SOURCES as [source, label] (source)}
+      <button type="button" class="btn dense text-sm outlined" disabled={checking || acting} onclick={() => check(source)} data-testid="recap-check-{source}">Check {label}</button>
+      <span class="text-sm text-muted" data-testid="checked-{source}">{#if checking && acts.status.source === source}checking, {seconds(acts.status.elapsedMs)}s{:else if checkOf(acts, source)}checked {age(checkOf(acts, source).finishedAt)}{:else}not checked yet{/if}</span>
+    {/each}
+  </div>
+  {#if errors.actions || acts?.status?.state === 'failed'}<div class="alert danger" role="alert"><div class="alert-content">{errors.actions ?? acts.status.error}</div></div>{/if}
+
+  <div class="columns">
+    <section class="card stack tight" data-testid="needs-you" aria-label="Needs you">
+      <h2 class="h6">Needs you</h2>
+      {#if acts && !mine.length}<p class="text-muted">Nothing needs you.</p>{/if}
+      <ul class="rows">
+        {#each mine as i (i.id)}
+          <li class="stack tight" data-testid="mine" data-id={i.id}>
+            <div class="cluster"><span class="grow">{i.title}</span>{#if i.dueOn}<span class="text-sm" class:text-danger={late(i)}>{late(i) ? 'Overdue, ' : 'Due '}{i.dueOn}</span>{/if}</div>
+            <p class="text-sm text-muted">{i.place}{#if i.settledAt}, looks done{/if}</p>
+            <div class="cluster tight">
+              {#if i.kind !== 'todo'}<button type="button" class="btn dense text-sm outlined" disabled={acting} onclick={() => settle(i, 'done')} data-testid="done">Done</button>{/if}
+              <button type="button" class="btn dense text-sm ghost" disabled={acting} onclick={() => settle(i, 'dismissed')} data-testid="dismiss">Dismiss</button>
+              <RemindMe item={i} onset={loadNotes} />
+              {#if safe(i.url)}<a class="btn dense text-sm ghost" href={safe(i.url)} target={i.url.startsWith('/') ? '_self' : '_blank'} rel="noopener">Open</a>{/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+
+    <section class="card stack tight" data-testid="waiting" aria-label="Waiting on others">
+      <h2 class="h6">Waiting on others</h2>
+      {#if acts && !others.length}<p class="text-muted">You are not waiting on anyone.</p>{/if}
+      {#each others as g (g.name)}
+        <div class="stack tight" data-testid="waiting-person" data-person={g.name}>
+          <h3 class="h6">{g.name} <span class="text-sm text-muted">{g.items.length}</span></h3>
+          <ul class="rows">
+            {#each g.items as i (i.id)}
+              <li class="stack tight" data-testid="theirs" data-id={i.id}>
+                <div class="cluster"><span class="grow">{i.title}</span>{#if i.dueOn}<span class="text-sm" class:text-danger={late(i)}>Due {i.dueOn}</span>{/if}</div>
+                <p class="text-sm text-muted">{i.place}, {age(i.saidAt)}{#if i.settledAt}, looks done{/if}</p>
+                <div class="cluster tight">
+                  <button type="button" class="btn dense text-sm outlined" disabled={acting} onclick={() => settle(i, 'done')} data-testid="done">Done</button>
+                  <button type="button" class="btn dense text-sm ghost" disabled={acting} onclick={() => settle(i, 'dismissed')} data-testid="dismiss">Dismiss</button>
+                  <RemindMe item={i} onset={loadNotes} />
+                  {#if safe(i.url)}<a class="btn dense text-sm ghost" href={safe(i.url)} target={i.url.startsWith('/') ? '_self' : '_blank'} rel="noopener">Open</a>{/if}
+                </div>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/each}
+    </section>
+
+    <section class="card stack tight" data-testid="reminders" aria-label="Reminders">
+      <h2 class="h6">Reminders</h2>
+      {#if errors.reminders}<div class="alert danger" role="alert" data-testid="reminder-error"><div class="alert-content">{errors.reminders}</div></div>{/if}
+      <div class="cluster tight">
+        <input class="field grow" type="text" maxlength="500" placeholder="Remind me to…" aria-label="Note" bind:value={note} data-testid="note" />
+        <input class="field when" type="datetime-local" aria-label="At" bind:value={noteAt} data-testid="note-at" />
+        <button type="button" class="btn dense text-sm outlined" disabled={acting || !note.trim() || !noteAt} onclick={addNote} data-testid="note-add">Add</button>
+      </div>
+      {#if notes && nudges && !notes.length && !nudges.length}<p class="text-muted">No reminders set.</p>{/if}
+      <ul class="rows">
+        {#each notes ?? [] as r (r.id)}
+          <li class="cluster" data-testid="reminder" data-id={r.id}>
+            <span class="grow">{r.note}</span><span class="text-sm text-muted">{when(r.remindAt)}</span>
+            <button type="button" class="btn dense text-sm ghost" disabled={acting} onclick={() => cancel(r)} data-testid="cancel">Cancel</button>
+          </li>
+        {/each}
+        {#each nudges ?? [] as f (f.id)}
+          <li class="cluster" data-testid="nudge">
+            <a class="grow" href="/messages/waiting/">A chat post with no reply yet</a><span class="text-sm text-muted">{when(f.remindAt)}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+
+    <section class="card stack tight" data-testid="journal-days" aria-label="Recent journal days">
+      <h2 class="h6">Recent journal days</h2>
+      {#if errors.journal}<p class="text-sm text-danger">{errors.journal}</p>{/if}
+      {#if days && !days.length}<p class="text-muted">No journal days yet.</p>{/if}
+      {#each days ?? [] as d (d.date)}
+        <div>
+          <h3 class="h6">{d.date}</h3>
+          <pre class="words text-sm text-muted">{d.text}</pre>
+        </div>
+      {/each}
+    </section>
+  </div>
+</div>
+
+<style>
+  .recap { padding-block: var(--space-lg) }
+  h1, h2, h3, p, pre { margin: 0 }
+  .grow { flex: 1; min-inline-size: 0; overflow-wrap: anywhere }
+  .tight { gap: var(--space-xs) }
+  .counts { display: grid; gap: var(--space-md); grid-template-columns: repeat(auto-fit, minmax(calc(9 * var(--rem)), 1fr)) }
+  .columns { display: grid; gap: var(--space-md); align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(22 * var(--rem))), 1fr)) }
+  .card { padding: var(--space-md); min-inline-size: 0 }
+  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md) }
+  .words { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit }
+  .when { inline-size: auto }
+</style>

@@ -114,7 +114,7 @@
       <span class="text-sm text-muted">{label}{#if following}<span title="Replies here show on your Threads page" data-thread-following> · Following</span>{/if}</span>
     </div>
     <div class="cluster gap-xs">
-      <button type="button" class="btn ghost sm" aria-pressed={following} data-thread-follow onclick={follow} title={following ? 'Stop following: it leaves Threads' : 'Follow: replies collect in Threads'}>
+      <button type="button" class="btn ghost dense text-sm" aria-pressed={following} data-thread-follow onclick={follow} title={following ? 'Stop following: it leaves Threads' : 'Follow: replies collect in Threads'}>
         <Icon name="notify" /> {following ? 'Unfollow' : 'Follow'}
       </button>
       <button type="button" class="btn ghost square" aria-label="Close thread" title="Close (Esc)" data-thread-close onclick={() => onclose?.()}><Icon name="close" /></button>

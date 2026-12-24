@@ -64,6 +64,8 @@ export interface ServiceManifest {
   methods:    string[]      // CRUD + custom methods, after the `methods:` policy
   /** The advertised methods declared `stream: true`, whose answer is frames (`FJS-D1031`). */
   streamMethods: string[]
+  /** The advertised methods declared `tenant: false`, which span tenants (`FJS-D1431`). */
+  platformMethods: string[]
   hooks:      HookManifest
   softDelete: boolean
   cache:      boolean
@@ -177,6 +179,7 @@ function buildServices(app: App): ServiceManifest[] {
       model:      d.model,
       methods,
       streamMethods: d.streamMethods.filter(m => methods.includes(m)),
+      platformMethods: d.platformMethods.filter(m => methods.includes(m)),
       hooks:      serializeHookMap(d.hooks),
       softDelete: !!d.softDelete,
       cache:      d.cache,

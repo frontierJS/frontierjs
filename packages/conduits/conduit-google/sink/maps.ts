@@ -33,6 +33,7 @@
 // `{ markup200 }` arms a 200 HTML body, which conduit refuses as invalid_response.
 
 import { createHmac } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 interface KnownPlace { id: string; formattedAddress: string; location: { latitude: number; longitude: number }; displayName: { text: string; languageCode: string }; types: string[]; aliases: string[] }
 
@@ -117,20 +118,22 @@ export function mapsSink(opts: MapsSinkOptions = {}): ModuleSink {
   const KEY = opts.key ?? 'AIza-sink-dev'
   const SECRET = opts.signingSecret ?? SIGNING_SECRET
   const seen: { api: 'places' | 'routes' | 'geocoding' | 'static' | 'unknown'; query?: string; signed?: boolean | null; method: string; path: string; headers: Record<string, string>; body: string; fieldMask: string | null; sku: string; at: number; keyInQuery?: boolean }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter?: number; times?: number }, denyApi: null as null | 'places' | 'routes', markup200: false }
-  const disarm = () => Object.assign(armed, { lost: false, failNext: false, rateLimit: null, denyApi: null, markup200: false })
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter?: number; times?: number }, denyApi: null as null | 'places' | 'routes', markup200: false }, {
+    prefix: '/maps/_sink',
+    seen:   () => ({ requests: seen }),
+    reset:  () => { seen.length = 0 },
+  })
+  const { armed } = sink
 
   return {
-    reset() { seen.length = 0; disarm() },
-    stop() { for (const r of hanging) r() },
+    reset: sink.reset,
+    stop:  sink.release,
     async handle(req) {
       const url  = new URL(req.url)
       const path = url.pathname
 
-      if (path === '/maps/_sink/seen')  return json({ requests: seen })
-      if (path === '/maps/_sink/reset') { seen.length = 0; disarm(); return json({ ok: true }) }
-      if (path === '/maps/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       // Legacy Geocoding: the key ONLY as `?key=`, and every answer a 200 whose
       // `status` says what happened — a wrong key is REQUEST_DENIED, not a 4xx.
@@ -234,7 +237,7 @@ export function mapsSink(opts: MapsSinkOptions = {}): ModuleSink {
       if (!answer) answer = googleError(404, 'NOT_FOUND', `Method not found: ${req.method} ${path}`)
 
       // A lost response: recorded (it would have been billed), never answered.
-      if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+      await sink.lose()
       return answer
     },
   }

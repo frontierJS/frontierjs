@@ -34,7 +34,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer as createHttp } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { Database } from 'bun:sqlite'
 import { homedir, tmpdir } from 'node:os'
@@ -110,6 +110,10 @@ git('commit', '-qm', 'seed')
 const commitCount = () => Number(git('rev-list', '--count', 'HEAD').trim())
 const porcelain   = () => git('status', '--porcelain').trim()
 
+// Realpath: the API answers a folder's real path, and a temp dir may sit behind a link.
+const OPENED = join(realpathSync(SCRATCH), 'opened')
+mkdirSync(join(OPENED, 'inner'), { recursive: true })
+
 const BCDIR = join(SCRATCH, 'bc')
 mkdirSync(BCDIR)
 const FAKE_BASECAMP = join(SCRATCH, 'basecamp')
@@ -170,6 +174,7 @@ process.stdin.on('end', () => {
     fs.appendFileSync('index.md', '- [Zebrafish](wiki/zebrafish.md)\n')
     return out({ type: 'result', subtype: 'success', is_error: false, result: 'Review: stripes form in a day.\n\nNext steps:\n\n- journal: try one' })
   }
+  if (input) fs.appendFileSync(__DIR__ + '/asks.ndjson', JSON.stringify(argv) + '\n')
   // An ask: a session, a streamed start, then the cited answer.
   const sid = require('crypto').randomUUID()
   const kept = process.env.CLAUDE_CONFIG_DIR + '/projects/-repo/'
@@ -456,6 +461,47 @@ try {
   await goto('/clerk/')
   await onFile(`journal/${TODAY}.md`, 'the Clerk screen never reopened')
   check('New chat stays empty after a reload', (await turns()).length === 0)
+
+  console.log('\n  folders — walk to one, give it, take it back')
+  await click('folders-link')
+  await until(`document.querySelectorAll('[data-testid=folder-dirs] button').length`, v => v > 0, 'the picker listed nothing')
+  check('the home folder itself cannot be given', await evaluate(`${tid('folder-add')}.disabled && !!${tid('folder-refusal')}`))
+  const goFolder = async path => {
+    await evaluate(`(() => { const el = ${tid('folder-path')}; el.value = ${JSON.stringify(path)}; el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await click('folder-go')
+  }
+  await goFolder(OPENED)
+  await until(`document.querySelector('[data-testid=folder-dirs] button')?.textContent.trim() ?? ''`, v => v === 'inner', 'a typed path never opened')
+  await evaluate(`document.querySelector('[data-testid=folder-dirs] button').click()`)
+  await until(`${tid('folder-path')}.value`, v => v === join(OPENED, 'inner'), 'pressing a folder never went into it')
+  await click('folder-up')
+  await until(`${tid('folder-path')}.value`, v => v === OPENED, 'Up a level never went up')
+  await click('folder-add')
+  await until(`${tid('folders-count')}.textContent`, v => v === '1', 'the folder was never added')
+  check('the folder is listed', (await evaluate(`${tid('folders-list')}.textContent`)).includes(OPENED))
+  await snap('folders')
+  await askOnce('What is in my folder?', 1)
+  const lastArgv = () => JSON.parse(readFileSync(join(BCDIR, 'asks.ndjson'), 'utf8').trim().split('\n').pop())
+  const given = lastArgv()
+  check('the next question is given the folder', given[given.indexOf('--add-dir') + 1] === OPENED, JSON.stringify(given))
+  await click('folder-remove')
+  await until(`${tid('folders-count')}.textContent`, v => v === '0', 'Remove left the folder')
+  await askOnce('And now?', 2)
+  check('and the one after Remove is not', !lastArgv().includes('--add-dir'))
+  check('a plain question searches nothing wider', !lastArgv().includes('--disallowedTools'))
+  await click('computer')
+  await askOnce('Find my lease', 3)
+  const wide = lastArgv()
+  check('the toggle makes the next question a computer search, with no Bash', wide.includes('--disallowedTools') && wide[wide.indexOf('--tools') + 1] === 'Read,Grep,Glob', JSON.stringify(wide))
+  check('and the answer says so', await evaluate(`document.querySelectorAll('[data-testid=turn-computer]').length`) === 1)
+  await snap('computer')
+  await click('computer')
+  await askOnce('And in your notes?', 4)
+  check('off again, the next question is a plain one', !lastArgv().includes('--disallowedTools'))
+  await click('forget-open')
+  await until(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Forget for good' && getComputedStyle(b).visibility === 'visible')`, v => v, 'Forget never asked')
+  await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Forget for good').click()`)
+  await until(`document.querySelectorAll('[data-testid=turn]').length`, v => v === 0, 'the folder chat was never forgotten')
 
   console.log('\n  past chats — continue one, forget one')
   const CHAT_LOG = join(SCRATCH, 'workbench', 'logs', 'clerk-chat.ndjson')

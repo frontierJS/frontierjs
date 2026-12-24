@@ -554,6 +554,13 @@ by a browser gets the shell too; a `fetch` or a missing asset stays a 404.
   is how the app's own actionable sentence — *pass X-Workspace-Id or
   ?workspace_id=* — reaches a framework refusal that could not otherwise know
   it; `tenantFrom` is the only thing that knows where a tenant is named.
+- **`scope`/`scopeFrom` is the same read for a place that is not a tenant**
+  (`FJS-D1279`): teacher in course A, student in course B. It sits in a list
+  beside the tenant's resolver, so it leaves alone everything that answers for
+  the tenant: it does not fall back to the tenant a job was queued for, writes no
+  reason for `tenantClaimGuard` to quote, and does not park its row at
+  `ctx.locals.membership`. Two standings on one principal need two names, so give
+  each a `standingAs`.
 - **`createApp({ tenants })` replaces `createApp({ db })`, it does not join it.**
   A schema declaring `tenancy { strategy database }` has one SQLite file per
   tenant, so the CLIENT is per request: `withTenantDb` resolves the tenant and

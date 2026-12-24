@@ -81,7 +81,7 @@ this section exists to show.
 - `/home/` — siteName: `Workbench` · title: `Home`
 - `/login/` — siteName: `Workbench` · title: `Sign in`
 - `/messages/` — siteName: `Workbench` · title: `Messages`
-- `/messages/:id/` — siteName: `Workbench` · title: `Messages`
+- `/messages/:id/` — remount: `false` · siteName: `Workbench` · title: `Messages`
 - `/messages/activity/` — siteName: `Workbench` · title: `Activity`
 - `/messages/browse/` — siteName: `Workbench` · title: `Browse channels`
 - `/messages/catch-up/` — siteName: `Workbench` · title: `Catch-up`

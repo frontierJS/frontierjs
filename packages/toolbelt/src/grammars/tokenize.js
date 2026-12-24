@@ -214,7 +214,7 @@ function noop() {}
 // The parser turns a bare CR into LF, a line break in a `pre` row, and drops
 // NUL, which would move every column after it; a reference keeps one code unit.
 // Quotes pass through: this is a row's text, never an attribute value, which is
-// mesa's escapeHTML.
+// `/html`'s escapeHTML.
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\r': '&#13;', '\0': '&#xFFFD;' }
 export const escapeLine = (s) => s.replace(/[&<>\r\0]/g, (c) => ESC[c])
 

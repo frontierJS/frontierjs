@@ -14,7 +14,7 @@
 // process that lost.
 
 import { createConduit, type CredentialCaller, type CredentialResolver, type Delivery } from '@frontierjs/conduit'
-import { results, report, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startMicrosoftSink, CLIENT_ID, CLIENT_SECRET, MAILBOX } from '../sink.ts'
 import {
   microsoftTargets, bindMicrosoft, me, listFolders, folder, createFolder, deltaNext, walkDelta, conversation, message, attachmentBytes,

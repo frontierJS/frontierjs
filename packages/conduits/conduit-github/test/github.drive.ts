@@ -6,7 +6,7 @@
 
 import { createHmac } from 'node:crypto'
 import { createConduit, createStaticResolver, type ConduitError } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startGhSink, NO_HOOKS_TOKEN } from '../sink.ts'
 import { githubTarget, bindSend, verify, repository, setDeployKey, setPushHook, readFile, translate, verifyGithubSignature, parsePush, GithubError, DEFAULT_WAIT_MS } from '../src/index.ts'
 

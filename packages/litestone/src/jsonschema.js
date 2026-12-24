@@ -140,6 +140,7 @@ const MESSAGE_KEYWORDS = {
  * @param {string}  [options.title]                       — top-level $schema title
  * @returns {object}  JSON Schema object (not stringified)
  */
+import { checkPredicate } from './check-sql.js'
 import { parseGateString } from './plugins/gate.js'
 import { LEVELS } from '@frontierjs/toolbelt/gate'
 import { unitInfo } from '@frontierjs/toolbelt/units'
@@ -665,6 +666,14 @@ function modelToJsonSchema(model, schema, enumDefs, typeDefs, opts) {
     const reqWhere = field.attributes.find(a => a.kind === 'required' && a.where)
     if (reqWhere && audience === 'client') {
       fieldSchema['x-litestone-required-where'] = reqWhere.where
+    }
+
+    // @check — the other half of the same sentence. `type = 'todo' OR checked IS
+    // NULL` says which rows may hold the column at all, and with only the
+    // message crossing, a form offered a heading a checkbox the table refuses.
+    if (audience === 'client') {
+      const predicate = checkPredicate(field, model, schema)
+      if (predicate) fieldSchema['x-litestone-check-where'] = predicate
     }
 
     // @allow(write, expr) — whether this caller may write this column depends

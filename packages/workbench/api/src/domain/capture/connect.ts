@@ -19,6 +19,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { hostname } from 'node:os'
 import type { TransportContext } from '@frontierjs/junction'
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 
 import { setCaptureConfig, shareCredentials, shareUrlRefusal, type Where } from './config.ts'
 
@@ -129,15 +130,13 @@ export async function landed(params: URLSearchParams, where: Where = {}): Promis
   return { status: 200, message: `Connected${got.email ? ` as ${got.email}` : ''}. You can close this tab and go back to Workbench.` }
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-
 /** GET CONNECTED_PATH: no session, no key in anything it answers. */
 export const connectedRoute = (where: Where = {}) => async (ctx: TransportContext): Promise<Response> => {
   // `ctx.query` is parsed, and a code of digits would arrive as a number.
   const out = await landed(new URL(ctx.$raw.url).searchParams, where)
   const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>Capture</title><body style="font:16px system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem">` +
-    `<h1 style="font-size:1.25rem">Capture</h1><p>${esc(out.message)}</p>`
+    `<h1 style="font-size:1.25rem">Capture</h1><p>${escapeHTML(out.message)}</p>`
   const res = ctx.html(page, out.status)
   res.headers.set('cache-control', 'no-store')
   res.headers.set('referrer-policy', 'no-referrer')

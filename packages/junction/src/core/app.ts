@@ -16,7 +16,7 @@ import { hookContext } from '@frontierjs/toolbelt/hooks'
 import { DEV_ENV, formatDevLine } from '@frontierjs/toolbelt/devline'
 import { ServiceRegistry, callService, isStreamMethod, serviceOffers } from './service.ts'
 import { unwrapResult } from './envelope.ts'
-import { declaredCallHeaders, checkPrincipalSetting, withLitestoneDb, withTenantDb, tenantClaimGuard, describeDataRealm, dataRealmFacts, announceDataWrites, installLogContext, installMadeAt,installQueryTelemetry, registerAuditMetrics, PRINCIPAL_RESOLVER, TENANT_REGISTRY, TENANT_CLIENT_OBSERVERS, accessorIfModel, resolveRawCaller } from './litestone.ts'
+import { declaredCallHeaders, checkPrincipalSetting, withLitestoneDb, withTenantDb, tenantClaimGuard, platformMethodFindings, describeDataRealm, dataRealmFacts, announceDataWrites, installLogContext, installMadeAt,installQueryTelemetry, registerAuditMetrics, PRINCIPAL_RESOLVER, TENANT_REGISTRY, TENANT_CLIENT_OBSERVERS, accessorIfModel, resolveRawCaller } from './litestone.ts'
 import { configFor, createTenantConfigStore } from './config-scope.ts'
 import type { TenantConfigOptions, TenantConfigStore } from './config-scope.ts'
 import { createEventBus }           from '../events/index.ts'
@@ -2301,6 +2301,8 @@ export function createApp(opts: AppOptions = {}): App {
                   `service '${s.name}': ${method} declares answers '${model}', which is not a model in this schema.`)
           }
         }
+        _authoringFindings.push(...platformMethodFindings(
+          services.values() as Iterable<{ name?: string; _platformMethods?: string[] }>, app.db, opts.principal))
         // A schema that owes a transition at a time, with nothing installed to
         // keep the clock, owes it forever and nothing says so. A tenanted app
         // has no `app.db`, so its registry's parsed schema is asked instead —

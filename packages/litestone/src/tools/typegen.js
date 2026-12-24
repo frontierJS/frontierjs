@@ -16,6 +16,8 @@ import { pluralize as pluralizeWord } from '@frontierjs/toolbelt/inflect'
 // two would part company on the day a verb is added — which is exactly the shape
 // that left a view without `findManyAndCount` (`FJS-997`).
 import { VIEW_REFUSED } from '../core/args.js'
+import { evaluate, truth, onlyWhen } from '@frontierjs/toolbelt/predicate'
+import { checkPredicate } from '../check-sql.js'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -239,7 +241,8 @@ export function generateTypeScript(schema, opts = {}) {
       for (const c of model.comments) lines.push(` * ${c}`)
       lines.push(` */`)
     }
-    lines.push(`export interface ${pascal(model.name)} {`)
+    const arms = rowArms(model, schema, audience, modelNames)
+    lines.push(arms ? `export type ${pascal(model.name)} = {` : `export interface ${pascal(model.name)} {`)
     for (const field of model.fields) {
       if (isRelation(field)) continue
       const spec = fieldRowSpec(field, schema, audience, modelNames)
@@ -247,7 +250,8 @@ export function generateTypeScript(schema, opts = {}) {
       if (includeComments) pushDoc(lines, fieldDocLines(field, spec.comment))
       lines.push(`  ${spec.name}${spec.optional ? '?' : ''}: ${spec.tsType}`)
     }
-    lines.push(`}`)
+    if (arms) lines.push(`} & (`, ...arms.map(a => `  | ${a}`), `)`)
+    else      lines.push(`}`)
     lines.push(``)
 
     // ── Create type ──────────────────────────────────────────────────────────
@@ -1085,6 +1089,49 @@ function fieldWhereSpec(field, schema, modelNames) {
 }
 
 // ─── TypeScript type string for a field ──────────────────────────────────────
+
+/**
+ * The per-type shapes of a model whose enum column decides which columns a row
+ * holds, or `null` for an ordinary model.
+ *
+ * A column belongs to a type when its two conditions agree: `@required(where:)`
+ * needs it in exactly the rows its `@check` lets it hold a value. Both are
+ * CHECKs on the table, so the arm is a fact about every stored row. A pair that
+ * disagrees, or half a pair, is right in no arm and stays as the flat type
+ * states it. Values owning the same columns share an arm.
+ *
+ * @returns {string[] | null}
+ */
+function rowArms(model, schema, audience, modelNames) {
+  for (const by of model.fields) {
+    const values = schema.enums.find(e => e.name === by.type.name)?.values.map(v => v.name)
+    if (!values || by.type.optional || by.type.array || !fieldRowSpec(by, schema, audience, modelNames)) continue
+
+    const owned = []
+    for (const field of model.fields) {
+      const need = field.attributes.find(a => a.kind === 'required')?.where
+      const may  = need && onlyWhen(checkPredicate(field, model, schema), field.name)
+      const spec = may && fieldRowSpec(field, schema, audience, modelNames)
+      if (!spec) continue
+      // Graded with the enum column alone, so a condition reading any other
+      // column answers UNKNOWN somewhere and is not one the type decides.
+      const at = (node, value) => truth(evaluate(node, { record: { [by.name]: value } }))
+      const types = values.filter(v => at(need, v) === true)
+      if (!types.length || types.length === values.length) continue
+      if (values.some(v => at(need, v) === null || at(may, v) !== at(need, v))) continue
+      owned.push({ name: spec.name, types, tsType: fieldToTs(field, schema, modelNames, /* nullable */ false) })
+    }
+    if (!owned.length) continue
+
+    const arms = new Map()
+    for (const v of values) {
+      const shape = owned.map(o => o.types.includes(v) ? `${o.name}: ${o.tsType}` : `${o.name}?: null`).join('; ')
+      arms.set(shape, [...(arms.get(shape) ?? []), `'${v}'`])
+    }
+    return [...arms].map(([shape, of]) => `{ ${by.name}: ${of.join(' | ')}; ${shape} }`)
+  }
+  return null
+}
 
 // `input` types a value a caller SENDS: the client turns a Date into its ISO text on a
 // write and in a where, so a DateTime takes either there and reads back a string.

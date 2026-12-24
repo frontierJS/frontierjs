@@ -10029,7 +10029,9 @@ function validateClaimSources(schema, errors) {
     if (!unique) {
       errors.push(
         `${at}: '${subject}' is not unique on ${modelName}, so one caller could match two rows and the claim would hold ` +
-        `whichever SQLite returned first. Declare '${subject}' @unique`)
+        `whichever SQLite returned first. Declare '${subject}' @unique if one person has one ${modelName}; if they have ` +
+        `several and the request names which, declare the claim bare and resolve it with ` +
+        `createApp({ principal: membershipClaim({ scope, scopeFrom, … }) })`)
       continue
     }
 

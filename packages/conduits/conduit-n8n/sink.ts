@@ -13,6 +13,7 @@
 // with n8n's "still being unpublished" sentence, as the real one does while
 // it tears the webhooks down. Chaos: `{ lost }`, `{ rateLimit: { retryAfter } }`, `{ failNext }`.
 
+import { createSink } from '@frontierjs/conduit/testing'
 import { WEBHOOK_NODE, type N8nExecution, type N8nTag, type N8nWorkflow, type N8nWorkflowDefinition } from './src/types.ts'
 
 export interface N8nSinkOptions { port?: number; key?: string; hookHeader?: string; hookKey?: string; hookBasic?: string }
@@ -28,8 +29,11 @@ export function startN8nSink(opts: N8nSinkOptions = {}) {
   const KEY = opts.key ?? 'n8n_api_dev', HOOK_HEADER = (opts.hookHeader ?? 'X-Hook-Key').toLowerCase(), HOOK_KEY = opts.hookKey ?? 'hook_dev'
   const HOOK_BASIC = opts.hookBasic ?? 'hookuser:hook:pass%1'
   const seen: { method: string; path: string; status: number; keyed: boolean }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number } }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number } }, {
+    seen:  () => ({ requests: seen }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
   const workflows = new Map<string, N8nWorkflow>()
   const executions: N8nExecution[] = []
   const unpublishing = new Set<string>()
@@ -62,14 +66,13 @@ export function startN8nSink(opts: N8nSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), method = req.method
-      if (url.pathname === '/_sink/seen')  return json({ requests: seen })
-      if (url.pathname === '/_sink/reset') { seen.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null }); return json({ ok: true }) }
-      if (url.pathname === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (url.pathname === '/healthz')     return json({ status: 'ok' })
       const text = await req.text()
       const body = text ? (() => { try { return JSON.parse(text) } catch { return text } })() : undefined
       const entry = { method, path: url.pathname, status: 0, keyed: req.headers.has("x-n8n-api-key") }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
       if (armed.rateLimit) { const { retryAfter } = armed.rateLimit; armed.rateLimit = null; return record(json({ message: 'Too many requests' }, 429, { 'retry-after': String(retryAfter) })) }
       if (armed.failNext) { armed.failNext = false; return record(json({ message: 'Internal server error' }, 500)) }
 
@@ -193,6 +196,6 @@ export function startN8nSink(opts: N8nSinkOptions = {}) {
       return record(json({ message: 'Not Found' }, 404))
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, key: KEY, hookHeader: opts.hookHeader ?? 'X-Hook-Key', hookKey: HOOK_KEY, hookBasic: HOOK_BASIC, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, key: KEY, hookHeader: opts.hookHeader ?? 'X-Hook-Key', hookKey: HOOK_KEY, hookBasic: HOOK_BASIC, stop() { sink.release(); server.stop(true) } }
 }
 if (import.meta.main) console.log(`[n8n-sink] ${startN8nSink({ port: Number(process.env.N8N_SINK_PORT ?? 0) }).url}`)

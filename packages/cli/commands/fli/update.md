@@ -1,6 +1,6 @@
 ---
 title: fli:update
-description: Bring this fli up to date — from npm when it was installed, from the checkout when it was linked
+description: Bring this fli up to date — from the newest release when install.sh put it there, from npm when npm did, from the checkout when it was linked
 alias: update
 examples:
   - fli update
@@ -71,8 +71,9 @@ const installedVersion = (dir) => {
 }
 </script>
 
-Bring this fli up to date. There are two ways one gets onto a machine and the
-command reads which it is rather than being told: **a linked checkout**, where
+Bring this fli up to date. There are three ways one gets onto a machine and the
+command reads which it is rather than being told: **an install from
+`install.sh`**, where the same script fetches the newest release; **a linked checkout**, where
 fli lives inside a git repo (the FJS monorepo, at `packages/cli`) — pull at the
 repo root, install there so workspace hoisting works, and re-link the global
 binary from fli's own directory; or **an install from npm**, where the upgrade
@@ -87,6 +88,16 @@ not.
 ```js
 const fliRoot = global.fliRoot
 const repoRoot = findRepoRoot(fliRoot)
+
+// ─── installed by install.sh ──────────────────────────────────────────────────
+// Asked first: a home directory that is itself a git repo makes every install
+// under it look like a checkout.
+const { isHostInstall, INSTALL_COMMAND } = await import(resolve(fliRoot, 'core/install-host.js'))
+if (isHostInstall(fliRoot)) {
+  echo(chalk`  {dim now} fli ${installedVersion(fliRoot)}`)
+  await $.exec({ command: INSTALL_COMMAND, dry: flag.dry })
+  return
+}
 
 // ─── installed from npm ───────────────────────────────────────────────────────
 // No git above fli means nobody linked it: this copy came from the registry and

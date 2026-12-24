@@ -8,7 +8,7 @@
 // before anything leaves, the row slack's webhook target proves too.
 
 import { createConduit, type ConduitError } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startZapierSink } from '../sink.ts'
 import { zapierTarget, bindSend, postHook, unsubscribe, subscriptionFrom, hookEnvelope, translate, MAX_PAYLOAD_BYTES } from '../src/index.ts'
 

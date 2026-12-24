@@ -5,7 +5,7 @@
 // that is not a tile never reaches the wire.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startEsriSink, PNG, JPEG } from '../sink.ts'
 import { esriImageryTarget, naipTarget, bindSend, esriTile, naipTile, basemap, ESRI_TARGET, NAIP_TARGET } from '../src/index.ts'
 

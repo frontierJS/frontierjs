@@ -12,7 +12,7 @@
 // (FJS-2721).
 
 import { byRef, createConduit, withCache, type ConduitError } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startApnsSink } from '../sink.ts'
 import {
   apnsTarget, bindApns, apnsTokenResolver, sendApns, payloadBytes, apnsSigners, translate, decodeJwt, APNS_TOKEN_TTL_MS, type ApnsPayload,

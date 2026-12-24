@@ -22,12 +22,16 @@
 //   GET /clerk  review     the finished proposal's changed files, each { path, status, diff, content, truncated, stray }, beside its reply
 //   POST /clerk accept     one commit of the changed paths and the source -> { commit, files }; 400 on a stray path or a refused commit (the hook's output); the subject is `ingest: <title>` or `ask: <question>`
 //   POST /clerk discard    restore tracked changes, delete the proposal's new files -> { clean, left }
-//   POST /clerk ask        { question } ask the repo, answering at once; the first question starts the thread and a follow-up resumes it -> the chat; 400 for an empty question or an answer still being written
-//   GET /clerk  chat       the open thread -> { running, turns: [{ id, question, state: running | done | failed | interrupted, answer, error, steps, elapsedMs }] }; read from logs/clerk-chat.ndjson, so it survives a restart
+//   POST /clerk ask        { question, computer } ask the repo and the chosen folders, or with computer: true search the whole machine without Basecamp, answering at once; the first question starts the thread and a follow-up resumes it -> the chat; 400 for an empty question or an answer still being written
+//   GET /clerk  chat       the open thread -> { running, turns: [{ id, question, computer, state: running | done | failed | interrupted, answer, error, steps, elapsedMs }] }; read from logs/clerk-chat.ndjson, so it survives a restart
 //   POST /clerk newChat    close the thread (stopping an answer in progress) and start empty -> the chat
 //   GET /clerk  chats      every chat, the last used first -> { chats: [{ id, title, questions, at, open }] }
 //   POST /clerk openChat   { id } put a past chat back on the screen; the next question continues it -> the chat; 400 while an answer is being written
 //   POST /clerk forgetChat { id } delete a chat for good, from the log and from Claude Code's own files -> { chats }; 400 while a kept answer waits for review
+//   GET /clerk  folders      the folders the chat may read beside the repo -> { folders: [{ path, missing }] }
+//   GET /clerk  browseFolder { path } a folder's subfolders for the picker, the home folder without a path -> { path, parent, dirs: [{ name, path }], refusal }
+//   POST /clerk addFolder    { path } let the chat read a folder -> { folders }; 400 for the home folder, a hidden one, or one already covered
+//   POST /clerk removeFolder { path } take it back -> { folders }
 //   POST /clerk keep       { turn } file that turn's answer: a run resuming its session proposes a journal line and maybe a wiki page -> the open proposal; reviewed and Accepted as an ingest; 400 for a dirty tree or a proposal already open
 //   GET /clerk  actions    the open action items, the last check of each source, the running check, and `me`, the caller's name -> { items, checks, status, me }; people's words, drawn as plain text
 //   POST /clerk checkActions  { source: messages | basecamp } start a check and answer at once -> { state, source, elapsedMs, ... }; 400 while one runs, 502 is a failure read from `actions.status`
@@ -36,13 +40,17 @@
 //   GET /clerk  actionTodoPlaces  Basecamp's projects -> { projects: [{ id, name }] }
 //   GET /clerk  actionTodoLists   { projectId } -> { lists: [{ id, name }] }
 //   POST /clerk actionTodo   { id, projectId, listId, title } one Basecamp to-do holding the link; made once per item -> { appUrl }
+//   GET /clerk  recap        the newest saved recap and the running write -> { recap, status, me }
+//   POST /clerk writeRecap   one tool-less run over the saved items, reminders and recent journal, answering at once -> status; 400 while one runs, a failed run saves nothing and is read from `recap.status`
 
 import { createService, BadRequest, NotFound, $ } from '@frontierjs/junction'
 import { LEVELS }                                  from '@frontierjs/litestone'
 import { neighbors, overview, readDay, readPage, readToday, search } from '../../domain/clerk/clerk.ts'
 import { createChat }                                                   from '../../domain/clerk/chat.ts'
 import { createIngest }                                                from '../../domain/clerk/ingest.ts'
+import { createFolders }                                               from '../../domain/clerk/folders.ts'
 import { createActions, personName }                                    from '../../domain/clerk/actions.ts'
+import { createRecap }                                                 from '../../domain/clerk/recap.ts'
 import { permalinkOf }                                                  from '../../providers/chat/index.ts'
 
 // A GET carries its arguments as data or as reserved query keys, as the git service reads them.
@@ -61,11 +69,15 @@ const READ  = { read: true, gate: LEVELS.ADMINISTRATOR } as const
 const WRITE = { gate: LEVELS.ADMINISTRATOR } as const
 
 const ingest = createIngest()
+const folders = createFolders()
 const chat   = createChat({
+  folders: () => folders.readable(),
   keep:   input => ingest.keep(input),
   filing: () => { const s = ingest.status(); return s.state !== 'idle' && s.kind === 'ask' },
 })
 const actions = createActions({ journal: line => ingest.journalLine(line) })
+
+const recap = createRecap()
 
 const db = (): any => $.db
 
@@ -104,6 +116,10 @@ export default createService({
     { method: 'openChat',     ...WRITE },
     { method: 'forgetChat',   ...WRITE },
     { method: 'keep',         ...WRITE },
+    { method: 'folders',      ...READ },
+    { method: 'browseFolder', ...READ },
+    { method: 'addFolder',    ...WRITE },
+    { method: 'removeFolder', ...WRITE },
     { method: 'actions',          ...READ },
     { method: 'checkActions',      ...WRITE },
     { method: 'settleAction',      ...WRITE },
@@ -111,6 +127,8 @@ export default createService({
     { method: 'actionTodoPlaces',  ...READ },
     { method: 'actionTodoLists',   ...READ },
     { method: 'actionTodo',        ...WRITE },
+    { method: 'recap',             ...READ },
+    { method: 'writeRecap',        ...WRITE },
   ],
 
   async overview ()  { return overview() },
@@ -126,7 +144,7 @@ export default createService({
   async accept ()       { return answer(await ingest.accept()) },
   async discard ()      { return answer(await ingest.discard()) },
 
-  async ask ()     { return answer(await chat.ask(arg('question'))) },
+  async ask ()     { return answer(await chat.ask(arg('question'), arg('computer') === true)) },
   async chat ()    { return chat.status() },
   async newChat () { return chat.reset() },
   async chats ()   { return chat.list() },
@@ -134,11 +152,18 @@ export default createService({
   async forgetChat () { return answer(await chat.forget(arg('id'))) },
   async keep ()    { return answer(await chat.keep(arg('turn')) as object) },
 
+  async folders ()      { return folders.list() },
+  async browseFolder () { return answer(folders.browse(arg('path'))) },
+  async addFolder ()    { return answer(folders.add(arg('path'))) },
+  async removeFolder () { return folders.remove(arg('path')) },
+
   async actions ()         { return { ...(await actions.list(db())), me: await me() } },
   async checkActions ()    { return answer(await actions.check(arg('source'), db())) },
   async settleAction ()    { return answer(await actions.settle(db(), arg('id'), arg('to'))) },
   async actionToJournal () { return answer(await actions.toJournal(db(), arg('id'))) },
   async actionTodoPlaces () { return { projects: await viaProgram(actions.todoPlaces()) } },
   async actionTodoLists ()  { return { lists: await viaProgram(actions.todoLists(arg('projectId'))) } },
+  async recap ()      { return { ...(await recap.read(db())), me: await me() } },
+  async writeRecap () { return answer(await recap.write(db())) },
   async actionTodo ()       { return answer(await actions.makeTodo(db(), arg('id'), { projectId: arg('projectId'), listId: arg('listId'), title: arg('title') }, linkOf)) },
 })

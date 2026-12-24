@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { htmlFiles } from '@frontierjs/sierra/postbuild'
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 import { slug } from '@frontierjs/toolbelt/inflect'
 
 export const WIDTHS = [480, 1080, 1920]
@@ -231,7 +232,7 @@ function applyEdits(html, edits) {
   let out = ''
   let at = 0
   for (const { tag, add } of edits) {
-    const extra = Object.entries(add).map(([k, v]) => ` ${k}="${escapeAttr(v)}"`).join('')
+    const extra = Object.entries(add).map(([k, v]) => ` ${k}="${escapeHTML(v)}"`).join('')
     // Before a self-closing slash, keep a space so `/` never joins the value.
     const slash = html[tag.close] === '/'
     out += html.slice(at, tag.close).replace(/\s+$/, '') + extra + (slash ? ' ' : '')
@@ -262,8 +263,4 @@ function urlOf(outDir, file) {
 
 function decode(v) {
   return v.replace(/&(amp|quot|#39|lt|gt);/g, (_, e) => ({ amp: '&', quot: '"', '#39': "'", lt: '<', gt: '>' })[e])
-}
-
-function escapeAttr(v) {
-  return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
 }

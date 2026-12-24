@@ -199,6 +199,11 @@ something that is not a session (a signed webhook, an invitation link) states
 pass, a token), add `claims: ['passId']`: without it `gate: 0` admits every
 stranger, because a method touching no row is seen by no `@@allow`.
 
+**A custom method that spans tenants declares `tenant: false`** under `tenancy {
+strategy row }`, and reads through `$.db.asSystem()`, never `$.app.db`. Only a
+caller holding `<claim>Platform` may call it, so the app adds a principal
+resolver that answers that claim for its operators and names it in `describe()`.
+
 **The hook order is `around → before → validated → method → after`, and the
 derived gate wraps all of it.** A stranger is refused before any hook an app
 wrote runs. `before` shapes the raw payload; the schema validator runs after it;
@@ -336,6 +341,7 @@ policy reads as `auth().x`, and every name must be declared in `db/schema.lite`
 | The caller holds | Resolver |
 |---|---|
 | a session, and a role that differs per account | `membershipClaim({ … })` — reads the membership row |
+| a session, and a role that differs per course, project or anything else that is not the tenant | `membershipClaim({ scope: 'courseId', scopeFrom: header('X-Course'), … })`, listed after the tenant's; the schema declares `claim courseId` bare |
 | no session, only a token — a cart, an emailed link, a portal | `bearerClaim({ … })` |
 | two of the above, with disjoint claims | `principal: [a, b]` — a claim name both emit is refused by name (`FJS-D522`) |
 | two sources where one WINS a shared claim | `async (ctx, user) => …` applying the precedence, with `describe: () => [a.describe(), b.describe()]` (`FJS-D694`) |

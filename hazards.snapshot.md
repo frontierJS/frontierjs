@@ -10,9 +10,9 @@ are the source of the list; a `fli check` rule declares the hazard it grades wit
 **`none` is an answer.** A hazard no rule grades reads exactly like one that is
 graded, and lives only in prose — so every new session re-learns it by failing.
 
-Graded: **14 of 223**.
+Graded: **14 of 228**.
 
-## data — 4 of 83
+## data — 4 of 85
 
 ### Schema and parse
 
@@ -52,6 +52,7 @@ Graded: **14 of 223**.
 | `$setAuth(user)` RETURNS a scoped client, it does not mutate. | `set-auth-discarded` |
 | A CAPABILITY is a grid beside the ladder, and a finer grant REPLACES the coarse one rather than adding to it | `capability-ladder` |
 | A `CHECK` fails only on FALSE, so a NULL passes it | **none** |
+| A field `@check` reaches the client only where its SQL and the policy language answer alike | **none** |
 | A bare `check(rel)` over an optional parent is TRUE for a row naming no parent — beside another scope, that row is the other scope's | **none** |
 | `asSystem()` does not bypass a `@check`, a `@@check` or an `@@arc`, and it bypasses everything else. | **none** |
 | `@gt` `@gte` `@lt` `@lte` are column CHECKs as well as validators, so adding one is a rebuild a stored row can stop | **none** |
@@ -107,6 +108,7 @@ Graded: **14 of 223**.
 | The migration differ compares an ENUMERATED list of dimensions, so *in sync* means *in sync on every dimension it reads*. | **none** |
 | A rename is a statement, never an inference | **none** |
 | A table in the database and not in the schema is a loss, not a leftover | **none** |
+| A generated rebuild runs only over the table it was planned from, and a hand-written one is not checked | **none** |
 | A new column with an EXPRESSION default costs a table rebuild, and one with no default at all is refused. | **none** |
 | A record kept as a directory of files lives under `db/`, and the same directory beside `db/` is in neither the backup nor the release volume, without a word | **none** |
 
@@ -147,7 +149,7 @@ Graded: **14 of 223**.
 | ↳ A sort key carries WHERE ITS NULLS SIT, and a cursor compares against that | **none** |
 | ↳ `buildCursorWhere` never answers `''` when it was given a cursor. | **none** |
 
-## api — 6 of 79
+## api — 6 of 81
 
 ### `ctx` and the call
 
@@ -170,6 +172,7 @@ Graded: **14 of 223**.
 | --- | --- |
 | A custom method takes the model's READ gate as a floor, and declares anything above it | **none** |
 | ↳ A method authenticated by something that is NOT a session states `gate: 0` | **none** |
+| A `tenant: false` method holds no tenant claim, so `$.db` alone answers an empty list and `$.db.asSystem()` answers every tenant | **none** |
 | A `stream: true` method's frames leave before the transaction commits, and only `protect()` runs on each | **none** |
 | ↳ Declaring one gate means naming the whole surface | **none** |
 | The gate runs before anything an app wrote, and `validated:` is the phase after the derived layer. | **none** |
@@ -249,6 +252,7 @@ Graded: **14 of 223**.
 | --- | --- |
 | `IAuth.sessionFor(userId)` is how a principal is rebuilt without a credential | **none** |
 | A bearer token is the credentials list's last entry: `verifySession`, then `verifyApiKey` when that answers null | **none** |
+| `membershipClaim` over a place that is not the tenant takes `scope`/`scopeFrom`, never `tenant` | **none** |
 | `signedRequest` remembers a nonce in ITS OWN process, twice the window, unless `seenNonce` is passed | **none** |
 | `bearerClaim` refuses a presented token that does not work (401); no token stays anonymous | **none** |
 | A socket reads its cookies from the upgrade; a changed cookie reaches it by a reconnect | **none** |
@@ -273,7 +277,7 @@ Graded: **14 of 223**.
 | `createTestEnv` starts no worker and arms no scheduler | **none** |
 | The shutdown budgets live inside the container's stop grace, and a stated one that reaches it refuses the boot | **none** |
 
-## ui — 4 of 61
+## ui — 4 of 62
 
 ### Routes, prerender and static
 
@@ -309,6 +313,7 @@ Graded: **14 of 223**.
 | A `File` column's control sends the bytes WITH the record, and there is no upload step. | **none** |
 | `createResource` coerces, blank-strips and validates by default. | **none** |
 | `@system` is the column an application writes and its caller does not | `required-system-unfilled` |
+| A field `@check` ending in `OR <column> IS NULL` takes the column off the form in every row its condition refuses, and the form sends `null` for it. | **none** |
 | `<Form {resource} />` with no children IS the form | **none** |
 | `find()` answers the list envelope; `invoke()` answers exactly what the method returned | `envelope-hedge` |
 | `tethered()` is the one door a screen lists rows through; a route that calls `service.find` itself owns keeping it current. | **none** |
@@ -360,7 +365,7 @@ Graded: **14 of 223**.
 | --- | --- |
 | Vite injects the built `<script>` at the first textual match for the body tag and does not skip comments. | `body-tag-in-comment` |
 | A `var()` naming a token nothing defines drops the whole DECLARATION | `css-token-undefined` |
-| A class name is not checked by anything | **none** |
+| A class nothing defines draws nothing, and only `fli check` says so | **none** |
 | A code sample highlighted with `prefix: true` loses its first character. | **none** |
 | An inline `style=` carries a custom property and the `<style>` block reads it. | **none** |
 | A size is `calc(N * var(--rem))`, never `Nrem`, in `css/src` and `ui/components`. | **none** |

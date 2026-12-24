@@ -31,6 +31,7 @@ if (!refused) throw new Error('the role hook did not run')
 - It starts from the model's read gate and states any higher `gate:` itself
 - `{ method: 'convert', answers: 'Invoice' }` in `methods:` names the model of the row it answers when that is not the service's own, so the event carries that row
 - `{ method: 'search', read: true }` marks a method that writes nothing: a keyed retry runs it again, no event is announced, and a write through `$.db` is refused
+- `{ method: 'run', tenant: false }` marks a method that spans tenants under row tenancy: the call names none, and only a caller holding the platform claim may make it
 - An in-process caller catches a `FrameworkError` holding the status and message; the error the method threw is its `cause`, so a class's own field is `err.cause.reason`
 - A key named like a protected column is dropped from the answer, so a minted secret goes under another name
 - The case it is written in is the case that dispatches

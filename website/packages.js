@@ -20,8 +20,9 @@
  * A package entry may carry `repl`, the URL of an in-browser playground for it;
  * its page links it beside the install line.
  *
- * `range(name)` is supplied by the reader: the minor an `npm create` pins, read
- * off that package's manifest so no version number is written here.
+ * `create-frontier` is installed by `@latest`, not a range. npm resolves a range
+ * by engine too, so `@0.1` on Node 22 installs 0.1.1, the last release that
+ * accepted it.
  */
 
 ;(function () {
@@ -974,7 +975,7 @@ const PKGS = [
   },
   {
     id: 'cli',
-    install: 'npm i -g @frontierjs/cli',
+    install: 'curl -fsSL https://frontierjs.com/install.sh | sh',
     slug: 'fli',
     name: 'fli',
     realm: 'Tooling',
@@ -1036,7 +1037,7 @@ const PKGS = [
   },
   {
     id: 'create',
-    install: 'npm create frontier@' + range('create-frontier') + ' my-app',
+    install: 'npm create frontier@latest my-app',
     slug: 'create-frontier',
     name: 'create-frontier',
     realm: 'Tooling',

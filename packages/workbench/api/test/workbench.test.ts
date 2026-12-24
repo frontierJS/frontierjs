@@ -1601,6 +1601,37 @@ describe('the Run tab', () => {
     } finally { delete process.env.FRONTIER_PORT_FE; delete process.env.PORT; delete process.env.ENCRYPTION_KEY_FILE }
   })
 
+  test('a run, a shell and a chat get none of the addresses this API was started with', async () => {
+    const mine: Record<string, string> = {
+      FRONTIER_CORS_ORIGINS:   'tauri://localhost,http://tauri.localhost',
+      FRONTIER_PUBLIC_API_URL: 'http://localhost:5501',
+      FRONTIER_API_URL:        'http://localhost:5501',
+      FRONTIER_APP_URL:        'http://localhost:5508',
+    }
+    const before = Object.fromEntries(Object.keys(mine).map(k => [k, process.env[k]]))
+    Object.assign(process.env, mine, { FRONTIER_CHROME: '/opt/chrome' })
+    try {
+      const seen = join(tmp, 'addresses-seen')
+      const bin  = join(tmp, 'addresses-claude')
+      writeFileSync(bin, `#!/bin/sh\nenv > '${seen}.part'\nmv '${seen}.part' '${seen}'\n`, { mode: 0o755 })
+      const wb  = createWorkbench({ dir: join(tmp, 'wb-addresses'), bin })
+      const out = wb.shellEnv()
+      expect(Object.keys(mine).filter(k => k in out)).toEqual([])
+      // A setting of the person's own is not this API's address.
+      expect(out.FRONTIER_CHROME).toBe('/opt/chrome')
+
+      const id = await pinned(wb, runnableRepo('addresses'))
+      await wb.send(id, 'hello')
+      await until(async () => existsSync(seen))
+      const chat = readFileSync(seen, 'utf8')
+      expect(Object.keys(mine).filter(k => chat.includes(`${k}=`))).toEqual([])
+      expect(chat).toContain('FRONTIER_CHROME=/opt/chrome')
+    } finally {
+      delete process.env.FRONTIER_CHROME
+      for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v
+    }
+  })
+
   test("fli dev is the checkout's own fli, and a checkout without one is told to install", async () => {
     const wb = createWorkbench({ dir: join(tmp, 'wb-run-fli') })
     const dir = runnableRepo('run-fli')

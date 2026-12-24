@@ -64,7 +64,7 @@
     <a class="h5" {href} data-catchup-jump>{label}{group.rootExternalId ? ' · thread' : ''} <Icon name="external" /></a>
     <span class="badge" data-catchup-count>{rows.length}{group.more ? '+' : ''}</span>
     {#if passed}<span class="text-sm text-muted" data-catchup-read><Icon name="check" /> Read</span>{/if}
-    <button type="button" class="btn ghost sm catchup-summarize" disabled={summarizing} data-catchup-summarize onclick={summarize}>
+    <button type="button" class="btn ghost dense text-sm catchup-summarize" disabled={summarizing} data-catchup-summarize onclick={summarize}>
       {summarizing ? 'Summarizing…' : 'Summarize'}
     </button>
   </header>

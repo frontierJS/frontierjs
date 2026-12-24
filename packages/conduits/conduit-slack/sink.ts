@@ -18,6 +18,7 @@
 // does and POSTs it to `hookUrl`, so the drive's receiver meets a real request.
 
 import { createHmac } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface SlackSinkOptions {
   port?:          number
@@ -49,9 +50,11 @@ export function startSlackSink(opts: SlackSinkOptions = {}) {
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
   const messages: { channel: string; ts: string; text?: string; blocks?: unknown; thread_ts?: string; via: 'api' | 'webhook' }[] = []
   const events: { id: string; type: string; retry: number | null; status: number | null }[] = []
-  const armed = { failNext: false, lost: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }
-  const hanging: Array<() => void> = []
-  const disarm = () => Object.assign(armed, { failNext: false, lost: false, rateLimit: null, deliverTwice: false })
+  const sink = createSink({ failNext: false, lost: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }, {
+    seen:  () => ({ requests: seen, messages, events }),
+    reset: () => { seen.length = 0; events.length = 0 },
+  })
+  const { armed } = sink
 
   async function deliver(body: Record<string, unknown>) {
     const id   = typeof body.event_id === 'string' ? body.event_id : `Ev${(++counter).toString(36).toUpperCase().padStart(8, '0')}`
@@ -78,9 +81,8 @@ export function startSlackSink(opts: SlackSinkOptions = {}) {
     async fetch(req) {
       const path = new URL(req.url).pathname
 
-      if (path === '/_sink/seen')  return json({ requests: seen, messages, events })
-      if (path === '/_sink/reset') { seen.length = 0; events.length = 0; disarm(); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (path === '/_sink/event') { await deliver(await req.json() as Record<string, unknown>); return json({ ok: true, events }) }
 
       const raw = req.method === 'POST' ? await req.text() : ''
@@ -105,7 +107,7 @@ export function startSlackSink(opts: SlackSinkOptions = {}) {
       // A lost response: the message is POSTED and the answer never leaves.
       // Slack collapses nothing, so a replay here is a second message, which is
       // why the connector hands `indeterminate` to the caller instead.
-      if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+      await sink.lose()
       return answer
     },
   })
@@ -144,7 +146,7 @@ export function startSlackSink(opts: SlackSinkOptions = {}) {
     url:  `http://127.0.0.1:${server.port}`,
     webhookUrl:        `http://127.0.0.1:${server.port}/services/T000/B000/${HOOK}`,
     deletedWebhookUrl: `http://127.0.0.1:${server.port}/services/T000/B000/deleted`,
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

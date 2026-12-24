@@ -93,7 +93,7 @@ title: Subscriptions
       <td><a href={'/subscriptions/' + s.id + '/'} data-open><Mono size="xs">{s.reference}</Mono></a></td>
       <td class="text-muted">#{s.customerId}</td>
       <td><Pill tone={toneFor(s.status)} data-status={s.status}>{s.status}</Pill></td>
-      <td class="text-right" data-quantity={s.quantity}>{s.quantity}</td>
+      <td class="align-end" data-quantity={s.quantity}>{s.quantity}</td>
       <td data-renews={s.currentPeriodEnd ?? ''} data-stopping={s.isCancelingAtPeriodEnd ? '1' : ''}>
         {day(s.currentPeriodEnd)}
         {#if s.isCancelingAtPeriodEnd && s.status !== 'cancelled'}

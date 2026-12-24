@@ -1779,6 +1779,8 @@ export interface RowTenancy {
   claim:    string
   /** The claim a caller admitted without being a member carries instead of `claim`. */
   admission: string
+  /** The claim an operator of the app carries, required by a junction method declared `tenant: false`. */
+  platform: string
 }
 
 export type ResolvedTenancy = DatabaseTenancy | RowTenancy
@@ -1791,6 +1793,9 @@ export declare function resolveTenancy(
 
 /** The claim name a caller admitted without being a member carries (`FJS-D1100`). */
 export declare function tenantAdmission(claim: string): string
+
+/** The claim name an operator of the app carries (`FJS-D2320`). */
+export declare function tenantPlatform(claim: string): string
 
 /** Which tenant a request names, per the declared `resolve`. */
 export declare function tenantFrom(

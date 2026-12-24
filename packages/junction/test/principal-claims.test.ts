@@ -16,6 +16,7 @@ import { createApp, createService, membershipClaim, applyClaims, heldClaims, MEM
 import type { PrincipalResolver } from '../index.ts'
 import type { SessionContext } from '../src/auth/types.ts'
 import type { ServiceContext } from '../src/core/context.ts'
+import { header } from '../src/core/bearer.ts'
 import { $ } from '../index.ts'
 
 /** find() answers the list envelope; the rows are `.data`. */
@@ -526,5 +527,139 @@ describe('membershipClaim({ guests })', () => {
   test('`guests` with no `standing` is refused by name', () => {
     expect(() => membershipClaim({ tenantFrom: () => '1', model: 'member', subject: 'userId', tenant: 'workspaceId', guests: ['guest'] }))
       .toThrow(/guests.*standing/)
+  })
+})
+
+// FJS-3282 / FJS-D1279 — a person is a teacher in course A and a student in B,
+// and a course is not a tenant. The scope resolver sits beside the tenant's on
+// the same request, so nothing it does may answer the tenant's question.
+describe('membershipClaim({ scope })', () => {
+  const COURSES = `
+    tenancy { strategy row  column workspaceId  claim workspaceId }
+    claim courseId
+    claim courseRole
+
+    model Member {
+      id          Int    @id @default(autoincrement())
+      workspaceId String
+      userId      String
+      role        String
+      @@tenant(none)
+    }
+
+    model Enrollment {
+      id       Int    @id @default(autoincrement())
+      courseId String
+      userId   String
+      role     String
+      @@tenant(none)
+    }
+
+    model Submission {
+      id          Int    @id @default(autoincrement())
+      workspaceId String
+      courseId    String
+      title       String
+      @@allow(read, courseId == auth().courseId && auth().courseRole == 'teacher')
+    }
+  `
+  const workspace = (named: string | null) => membershipClaim({
+    tenantFrom: () => named, model: 'member', subject: 'userId', tenant: 'workspaceId',
+    standing: 'role', standingAs: 'memberRole', namedBy: 'the X-Workspace-Id header',
+  })
+  const course = (named: string | null) => membershipClaim({
+    scopeFrom: () => named, model: 'enrollment', subject: 'userId', scope: 'courseId',
+    standing: 'role', standingAs: 'courseRole', namedBy: 'the X-Course header',
+  })
+
+  async function open(principal: PrincipalResolver | PrincipalResolver[]) {
+    const db: any = await createClient({ db: ':memory:', schema: COURSES, claims: ['memberRole'] })
+    const sys = db.asSystem()
+    await sys.member.create({ data: { workspaceId: 'w1', userId: 'u1', role: 'member' } })
+    // 'w1' is a course too: ids of two nouns may collide, and the job test reads it.
+    for (const [courseId, role] of [['a', 'teacher'], ['b', 'student'], ['w1', 'teacher']])
+      await sys.enrollment.create({ data: { courseId, userId: 'u1', role } })
+    for (const courseId of ['a', 'b', 'c', 'w1'])
+      await sys.submission.create({ data: { workspaceId: 'w1', courseId, title: `in ${courseId}` } })
+    const seen: { user?: any; row?: any } = {}
+    const auth = { sessionFor: async (id: string) => ({ id, userType: 'user', authMethod: 'created' }) } as any
+    const app = createApp({ db, auth, principal })
+    app.services.register(createService({
+      name: 'submissions',
+      async find(ctx: ServiceContext) {
+        seen.user = ctx.user
+        seen.row  = ctx.locals[MEMBERSHIP]
+        return ($.db as any).submission.findMany({})
+      },
+    }))
+    const titles = async () => (await rowsOf(await app.service('submissions').find({}, AS_U1))).map(r => r.title)
+    return { app, titles, seen }
+  }
+
+  test('the standing is the one held in the course the request names', async () => {
+    const a = await open([workspace('w1'), course('a')])
+    expect(await a.titles()).toEqual(['in a'])
+    expect(a.seen.user).toMatchObject({ workspaceId: 'w1', memberRole: 'member', courseId: 'a', courseRole: 'teacher' })
+
+    const b = await open([workspace('w1'), course('b')])
+    expect(await b.titles()).toEqual([])
+    expect(b.seen.user).toMatchObject({ courseId: 'b', courseRole: 'student' })
+  })
+
+  test('a course the caller is not in is no claim, and the tenant still stands', async () => {
+    const { titles, seen } = await open([workspace('w1'), course('c')])
+    expect(await titles()).toEqual([])
+    expect(seen.user.workspaceId).toBe('w1')
+    expect(seen.user).not.toHaveProperty('courseId')
+    expect(seen.user).not.toHaveProperty('courseRole')
+  })
+
+  test('the parked row stays the tenant\'s, in either order', async () => {
+    for (const principal of [[workspace('w1'), course('a')], [course('a'), workspace('w1')]]) {
+      const { titles, seen } = await open(principal)
+      await titles()
+      expect(seen.row).toMatchObject({ workspaceId: 'w1', role: 'member' })
+    }
+  })
+
+  test('the tenant refusal is the tenant\'s, whatever the scope answered', async () => {
+    // A 403 for a workspace the caller is not in, not a 400 naming X-Course.
+    const stranger = await open([workspace('w2'), course(null)])
+    const refused: any = await stranger.titles().then(() => null, (e: unknown) => e)
+    expect(refused.status).toBe(403)
+
+    // And a 400 naming the workspace header, not a 403 off the course.
+    const unnamed = await open([workspace(null), course('c')])
+    const missing: any = await unnamed.titles().then(() => null, (e: unknown) => e)
+    expect(missing.status).toBe(400)
+    expect(missing.message).toMatch(/the X-Workspace-Id header/)
+  })
+
+  test('work queued for a tenant does not name that tenant as its course', async () => {
+    const { app, seen } = await open([workspace(null), course(null)])
+    const rows = await app.runAs('u1', { tenant: 'w1' }, () => app.service('submissions').find({}))
+    expect(await rowsOf(rows)).toEqual([])
+    expect(seen.user.workspaceId).toBe('w1')
+    expect(seen.user).not.toHaveProperty('courseId')
+  })
+
+  test('describes the scope as itself, and passes its header on', () => {
+    const named = membershipClaim({
+      scopeFrom: header('X-Course'), model: 'enrollment', subject: 'userId', scope: 'courseId', standing: 'role',
+    })
+    expect(named.describe()).toMatchObject({
+      kind: 'membership', tenant: null, scope: 'courseId', claims: ['courseId', 'role'], headers: ['X-Course'],
+    })
+  })
+
+  test('a mix of the two spellings, half of one, and a tenant-only option are refused by name', () => {
+    const base = { model: 'enrollment', subject: 'userId' }
+    const from = () => 'a'
+    const make = (o: Record<string, unknown>) => () => membershipClaim({ ...base, ...o } as any)
+    expect(make({ scope: 'courseId', scopeFrom: from, tenant: 'workspaceId', tenantFrom: from })).toThrow(/tenant.*scope/)
+    expect(make({ scope: 'courseId', tenantFrom: from })).toThrow(/scopeFrom/)
+    expect(make({ tenant: 'workspaceId' })).toThrow(/tenantFrom/)
+    expect(make({ scope: 'courseId', scopeFrom: from, standing: 'role', guests: ['guest'] })).toThrow(/guests/)
+    expect(make({ scope: 'courseId', scopeFrom: from, include: ['course'] })).toThrow(/include/)
   })
 })

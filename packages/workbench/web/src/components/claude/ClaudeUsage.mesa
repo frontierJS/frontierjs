@@ -102,13 +102,13 @@
 </div>
 
 {#snippet cells(r)}
-  <td class="text-right">{count(r.messages)}</td>
-  <td class="text-right">{count(r.input)}</td>
-  <td class="text-right">{count(r.cacheWrite)}</td>
-  <td class="text-right">{count(r.cacheRead)}</td>
-  <td class="text-right">{count(r.output)}</td>
-  <td class="text-right">{usd(r.cost)}</td>
-  <td class="text-right">{r.unpricedTokens > 0 ? count(r.unpricedTokens) : '—'}</td>
+  <td class="align-end">{count(r.messages)}</td>
+  <td class="align-end">{count(r.input)}</td>
+  <td class="align-end">{count(r.cacheWrite)}</td>
+  <td class="align-end">{count(r.cacheRead)}</td>
+  <td class="align-end">{count(r.output)}</td>
+  <td class="align-end">{usd(r.cost)}</td>
+  <td class="align-end">{r.unpricedTokens > 0 ? count(r.unpricedTokens) : '—'}</td>
 {/snippet}
 
 <style>

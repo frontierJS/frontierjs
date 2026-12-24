@@ -108,7 +108,7 @@ title: People
           <Pill tone="muted" data-status="left">left {day(e.endedOn)}</Pill>
         {/if}
       </td>
-      <td class="text-right" data-annual={annual(open.get(e.id)) ?? ''}>
+      <td class="align-end" data-annual={annual(open.get(e.id)) ?? ''}>
         {#if open.get(e.id)}
           {money(annual(open.get(e.id)))}<span class="text-muted"> a year</span>
         {:else}

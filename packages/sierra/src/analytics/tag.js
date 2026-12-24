@@ -10,6 +10,7 @@
  * from analytics/.
  */
 
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 import { refusal } from '../build/refusal.js'
 
 /**
@@ -117,12 +118,8 @@ export function vendorTagHtml(config) {
       `a prerendered page has nothing to run a provider's functions`)
   }
   const attrs = Object.entries(tag.attrs)
-    .map(([k, v]) => v === true ? ` ${k}` : ` ${k}="${escapeAttr(v)}"`)
+    .map(([k, v]) => v === true ? ` ${k}` : ` ${k}="${escapeHTML(v)}"`)
     .join('')
   const inline = tag.before ? `<script>(${tag.before})()</script>` : ''
-  return `${inline}<script id="sierra-analytics"${attrs} src="${escapeAttr(tag.src)}"></script>`
-}
-
-function escapeAttr(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+  return `${inline}<script id="sierra-analytics"${attrs} src="${escapeHTML(tag.src)}"></script>`
 }

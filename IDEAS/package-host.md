@@ -305,6 +305,20 @@ the dev road first.
   the latest tree with no npm, and 3.2 deletes that machine's only other road.
   Phase 4 is the build.
 
+- ~~**Q3 — What does a newcomer install first, and from where?**~~ **Answered 2026-12-24 (`FJS-D2604`): A — `fli`, by `curl -fsSL https://frontierjs.com/install.sh | sh`, from the newest release on the package host, and an installed `fli new` defaults to `--source url`.** Asked 2026-12-23,
+  after a clean-machine run: npm held cli 0.1.17 against a released 0.1.20, and
+  `bun add -g <cli url>` fails because bun asks npm for the cli's own pins.
+  - **A** — `fli`, by `curl -fsSL https://frontierjs.com/install.sh | sh`, from the
+    newest release on the package host, and an installed `fli new` defaults to
+    `--source url`.
+  - **B** — `npm create frontier@latest`, from npm, with `fli` a devDependency of
+    the app it makes.
+  - **Recommend A** — a fix reaches a tester the moment it is released, with no npm
+    publish, and `fli` is what every later step is typed into. The install carries
+    `overrides` built from the scaffold's own pin tables, so no second list exists.
+    It narrows `FJS-D579`: an installed cli takes `url`, not npm. What must stay
+    true is that every released cli installs itself; `04-verify-assets` runs it.
+
 ## See also
 
 - `deploy-plane.md` § Ring 0 — the distribution problem this is the answer to.

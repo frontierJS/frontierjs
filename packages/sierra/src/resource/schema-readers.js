@@ -1,8 +1,8 @@
 /**
  * @frontierjs/sierra — the schema readers behind a resource
  *
- * `columns`, `filters`, `summary`, `children`, `sealedFields` and
- * `requiredFields` are questions a screen asks of a model's schema, not steps
+ * `columns`, `filters`, `summary`, `children`, `sealedFields`, `requiredFields`
+ * and `inapplicableFields` are questions a screen asks of a model's schema, not steps
  * of a call, so they take the schema's pieces and close over nothing else of
  * `createResource`. The resource hands them what it resolved (`modelDef`, the
  * three field tables, `relations`) and the three things it owns that they
@@ -11,7 +11,7 @@
 
 import {
   buildFieldRules, buildRelations, columnList, columnLabel, displayFor, filterOpFor,
-  sealedFor, refusedFor, requiredFor, blankRefused,
+  sealedFor, refusedFor, requiredFor, blankRefused, inapplicableFor, coerceToSchema,
 } from './field-rules.js'
 import { serviceNameFor } from './schema-registry.js'
 
@@ -372,5 +372,21 @@ export function createSchemaReaders({
     return out
   }
 
-  return { columns, summary, children, filters, throughFilters, sealedFields, requiredFields }
+  /**
+   * Which columns must be empty for the record as it stands NOW, because the
+   * row is of a type that does not have them. `requiredFields`' mirror, graded
+   * against the record being assembled for the same reason.
+   *
+   * Coerced first, as the write will be: a control hands back `'1'` for an
+   * `Int`, and `level = 1` is false of the text and true of the number stored.
+   * A blank is no answer whether or not the column is nullable: a required type
+   * nobody has picked yet is `''`, and read as a value it hides every column.
+   */
+  function inapplicableFields(record) {
+    const row = { ...coerceToSchema(fields, record) }
+    for (const name in row) if (row[name] === '') row[name] = null
+    return Object.keys(fields).filter((name) => inapplicableFor(fields[name], name, row))
+  }
+
+  return { columns, summary, children, filters, throughFilters, sealedFields, requiredFields, inapplicableFields }
 }

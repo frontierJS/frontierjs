@@ -31,7 +31,7 @@ title: Groups
 <header class="later-head">
   <div class="cluster gap-sm later-title">
     <h1 class="h4 cluster gap-xs"><Icon name="group" /> Groups</h1>
-    <button type="button" class="btn sm" data-group-new onclick={make}><Icon name="plus" /> New group</button>
+    <button type="button" class="btn dense text-sm" data-group-new onclick={make}><Icon name="plus" /> New group</button>
   </div>
   <p class="text-sm text-muted" data-groups-note>Groups exist only in Workbench. @design in a post becomes @design (@ana @bo), so people on other clients see who was called.</p>
 </header>
@@ -48,8 +48,8 @@ title: Groups
       <p class="text-sm text-muted later-members" data-group-members>{idsOf(g.profileExternalIds).length ? idsOf(g.profileExternalIds).map(id => personName(id, people)).join(', ') : 'Nobody yet'}</p>
       {#if mine(g)}
         <div class="cluster gap-xs">
-          <button type="button" class="btn ghost sm" data-group-edit onclick={() => edit(g)}><Icon name="edit" /> Edit</button>
-          <button type="button" class="btn ghost sm" data-group-delete onclick={() => drop(g)}><Icon name="trash" /> Delete</button>
+          <button type="button" class="btn ghost dense text-sm" data-group-edit onclick={() => edit(g)}><Icon name="edit" /> Edit</button>
+          <button type="button" class="btn ghost dense text-sm" data-group-delete onclick={() => drop(g)}><Icon name="trash" /> Delete</button>
         </div>
       {/if}
     </article>

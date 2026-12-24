@@ -396,7 +396,7 @@ title: Subscription
         <td><a href={'/invoices/' + inv.id + '/'}><Mono size="xs">{inv.number}</Mono></a></td>
         <td><Pill tone={toneFor(inv.status)} data-status={inv.status}>{inv.status}</Pill></td>
         <td class="text-muted">{span(inv.periodStart, inv.periodEnd)}</td>
-        <td class="text-right" data-total={inv.total}>{money(inv.total)}</td>
+        <td class="align-end" data-total={inv.total}>{money(inv.total)}</td>
         <td class="text-muted">{day(inv.dueOn)}</td>
       </tr>
     {/snippet}

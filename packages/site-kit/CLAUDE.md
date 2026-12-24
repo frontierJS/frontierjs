@@ -190,6 +190,11 @@ what they mean in any app.
   the one owner of a number as an E.164 `tel:` href, used by the prose pass
   and by a preset's blocks that link `company_phone`. The check's
   `tel-format` rule flags any other spelling on every page.
+- `src/fill-href.js` — `fillHref(href, settings)`, exported as
+  `@frontierjs/site-kit/fill-href`: toolbelt's `fill` for an address, with the
+  braces Markdown percent-encodes and a phone through `telHref`. `config/prose.js`
+  runs it on every Markdown link and image; a preset's block runs it, or `fill`
+  itself, on a front-matter value.
 - `src/editable.js` — `pathRefusal(path)`, `lockedKeysChanged(before,
   after)` and `changeRefusal(path, beforeText, afterText)`, the two together
   over a file's texts (null for absent), exported as `@frontierjs/site-kit/editable`: what a site's owner may
@@ -274,6 +279,33 @@ what they mean in any app.
   stylesheet never reaches it (`FJS-4269`); a lookup of its own elements goes
   through its root, never `document`. The host and everything inside carry
   `data-fjs-editor-ui`, which is how a click on it is not taken for a pick.
+- `server/` — the server half of the owner's editor, which an app installs and
+  runs itself (`FJS-D2597`, `FJS-D2598`), exported as
+  `@frontierjs/site-kit/server`. TypeScript, alone in this package
+  (`FJS-D2602`). A site's build must never import it. Mojo runs on it;
+  basecamp still runs its own copy, so a fix here is owed there until it moves
+  (`IDEAS/site-kit-server.md` Phase 3).
+  - `plugin.ts` is `siteDrafts(options)`, the Junction plugin: the drafts
+    service, its three jobs, and `/drafts` at the origin, where the editor posts
+    whatever the app's `apiPrefix`. `engine.ts` holds the options and the types
+    an app fills in, `Builder` and `AskBox` among them, and the one build a
+    preview and a publish both run. It waits for the address to serve the commit
+    (`await-address.ts`), so a builder never does.
+  - `sites.ts` is `Sites`, the contract an app implements over its own rows.
+    Every service method starts at `Sites.open`; nothing here reads an app's tables.
+  - `drafts.ts` is the service, `jobs.ts` the queued runs, `previews.ts`,
+    `publish.ts` and `ask.ts` the work of each, `editable.ts` the files an owner
+    may change with `components` on or off.
+  - `checkout.ts` is `siteCheckout({ dir, env })`, the git core: drafts as
+    branches, saves, merge, revert, an ask's copy. `repository.ts` is the
+    address, the login and the one place a token is bound to an origin.
+  - `cloudflare.ts` is an entry of its own, so an app that does not check a
+    pasted token installs no conduit.
+  - **The editor on a preview is older than this folder**: a site carries the
+    site-kit it was built with, so a method the editor calls keeps accepting the
+    last released editor's arguments. Nothing tests that yet (step 1.6).
+  - An ask's words (`ask-prompt.ts`) are also in `cli/core/edit-prompt.js`, which basecamp's
+    ask imports; `test/server/ask-prompt.test.ts` fails when they differ.
 - `src/block-look.js` — the one owner of what a look word may be and where its
   class lands, imported by both `Block.mesa` and `config/dividers.js`.
 - `config/shell.js` — `siteShell({ html, entry })`, the kit's own pair or a
@@ -330,6 +362,10 @@ what they mean in any app.
   (gitignored; nothing is committed as a baseline); a plain run compares bytes
   by hash and writes both PNGs of a difference to `.site-kit/shots/diff/`,
   exit 1. `test/shots.mjs` proves a #F0F4F8 → white stripe is seen.
+- `test/server/` — `bun test`: the git core over a real remote, a login against
+  a real authenticated server, and the drafts service with real auth, a real
+  queue and a `Sites` held in memory. What an app decides is proven in the app:
+  Mojo's `api/test/drafts.test.ts` and `ask.test.ts`, and its `verify:edit`.
 - `test/fetch.mjs` — `site-kit fetch` against a site it serves: a sitemap
   index, the image swap and download, `--prefix`/`--strip`, and a bad config
   refused.

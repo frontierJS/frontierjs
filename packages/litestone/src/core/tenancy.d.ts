@@ -13,7 +13,7 @@
  * database → { strategy, dir, registry, maxOpen, key, resolve, places }
  *            places is { [name]: absolute dir }, empty when none is declared
  *            backups is { [name]: absolute dir or url } for each place declaring one
- * row      → { strategy, column, claim, admission }
+ * row      → { strategy, column, claim, admission, platform }
  */
 export function resolveTenancy(schema: any, { schemaPath, overrides }?: {
     schemaPath?: string | null;
@@ -68,4 +68,5 @@ export function tenantHops(schema: any, shapes: Record<string, any>, modelName: 
     refs: string[];
 }> | null;
 export function tenantAdmission(claim?: any): string;
+export function tenantPlatform(claim?: any): string;
 export function isUrl(s?: string): boolean;

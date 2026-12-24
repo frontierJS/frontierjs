@@ -7,7 +7,7 @@
 // generations land one row shape through conduit's own order.
 
 import { createConduit, createStaticResolver, type Delivery } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startQuoSink } from '../sink.ts'
 import {
   quoTargets, bindQuo, sendMessage, findSent, getMessage, retryMessage, createWebhook, listWebhooks, getWebhook, updateWebhook, rotateWebhookKey, deleteWebhook, listDeliveries, getDelivery, retryDelivery, healDeliveries, sendTestEvent, QUO_MAX_PAGE,

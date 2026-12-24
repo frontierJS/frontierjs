@@ -5,7 +5,7 @@
 // WITHOUT one is handed back; a token for another hostname is refused here.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startTurnstileSink } from '../sink.ts'
 import { turnstileTarget, signers, bindSend, siteverify } from '../src/index.ts'
 

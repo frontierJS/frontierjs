@@ -42,6 +42,7 @@ export const entries = [
   row('config', 'autopilot.json', 'The schedule and caps for the unattended loops.',                         'core/autopilot.js'),
 
   // ─── data ────────────────────────────────────────────────────────────────
+  row('data', 'cli',      'fli itself, as install.sh put it here.', 'core/install-host.js'),
   row('data', 'basecamp', 'Backups pulled from each Basecamp, one directory per box, never pruned.', 'core/basecamp.js'),
   row('data', 'top',      'The fli top recorder\'s samples, one file per day under history/.', 'core/top-history.js'),
 

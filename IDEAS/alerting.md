@@ -1,14 +1,16 @@
 ---
 id: alerting
-status: proposed
+status: partial
 dated: 2026-09-07
 ---
 
 # Idea — Alerting and error tracking: an app that fails at 3am tells nobody
 
-**Status: IDEA.** Probed against the tree 2026-09-07 (`VERIFYING.md`). The probe
-changed this record before it was written: **both halves have more built than
-the gap implies, and neither is reachable from an app.**
+**Status: PARTIAL.** A crash now reaches a person (§ Phases, all three built).
+The alerting half, an app that evaluates its own readings, is not built. The
+sections up to § Phases are the probe of 2026-09-07 (`VERIFYING.md`), from before
+the crash ping: **both halves had more built than the gap implied, and neither
+was reachable from an app.**
 
 ---
 
@@ -158,8 +160,10 @@ Done when: an app deployed by a local Basecamp, with a webhook channel picked an
 - [x] 2.3 basecamp: find the seam that writes an app's env at release, and mint the per-app crash credential there. A raw route takes the crash (typed body, the credential, a rate limit after `FJS-D2183`), queues the fan-out and answers 202 — the app holds its exit for at most 3 s (`FJS-D2185`), so nothing is delivered inline. **Built 2026-11-23:** no credential (`FJS-D2358`): `startBody` in `deployment-run.job.ts` spreads `basecampIdentity(appId)` (`BASECAMP_URL`, `BASECAMP_APP_ID`) after the Variables, so a stored pair cannot redirect it. `POST /hooks/crash/{appId}` (`plugins/app-crash.ts`): 202 `{queued:true}`, 202 `{queued:false}` with alerts off, 400 a bad body, 404 no live App, 429 + Retry-After past 12 an hour per App, 503 the queue refused. The `app:crashed` job tells the members (`AppCrashed`, which also pushes the critical topic) and every picked channel, trigger only. Proved by `test/crash.test.ts` (9) and a `rollback.test.ts` case. **2.4 reads:** `${BASECAMP_URL}/hooks/crash/${BASECAMP_APP_ID}`; a 202 of either kind is final, a 404, a 503 or no answer falls back to the trio, and a 429 does not (the hub has the crash loop already).
 - [x] 2.4 notifications `crash.ts`: the destination is the relay when its settings are present, else the Q1 trio, else off; a relay that fails falls back to the trio; the window stays here (`FJS-D2186`), so a crash loop POSTs once. The boot line names the destination. `crash-ping.test.ts` gains the relay and the fallback. **Built 2026-11-25:** `crashPingSettings` reads two pairs, `BASECAMP_URL` + `BASECAMP_APP_ID` (the relay) and `NTFY_BASE_URL` + `NTFY_TOPIC` (the trio); either alone turns the ping on, and off names every missing key. The relay POSTs `{ message, stack, host, missed }` with a `RELAY_TIMEOUT_MS` of 1.5 s, half the hold, so a Basecamp that hangs leaves the trio time to send. Any 2xx and a 429 are final and open the window; anything else, or no answer, falls back to the trio with a stderr line, and with no trio the crash is counted, not windowed. The boot line names `basecamp` and `ntfy` servers. `crash-ping.test.ts` 15 pass, one a real process whose Basecamp never answers.
 - [x] 2.5 basecamp web: the switch and the channel picker on the App page. **Built 2026-12-22:** `components/CrashAlerts.mesa` on the overview tab of every App but a static one; `apps.attachChannel` / `detachChannel` (gate 4, `AppChannelRef`); `apps.get` answers `crashChannels` (`channelId`, `name`, `kind`, `isActive`, never the config). Deleting a channel is refused while a live App or a Monitor delivers through it, as it already was for an alert rule. Proved by `crash.test.ts` (13) and `verify.mjs` § 13c-ii-b.
-- [ ] 2.6 The Done line as a drive, extending `example` `verify:crash`.
-- [ ] 2.7 `packages/notifications/README.md` § The crash ping and Basecamp's alerting docs name the relay.
+- [x] 2.6 The Done line as a drive. **Built 2026-12-23:** `basecamp` `verify:crash` (`api/test/verify-crash.mjs`), 20 checks. A drive of its own rather than an extension of `example`'s, because an app Basecamp deployed is a container released through a real Outpost, and `example`'s drive needs no docker. The app is `api/test/fixtures/crash-app.ts`, bundled into an image. Run with the window at 0 and the release handing out `localhost`, 11 of the 20 fail.
+- [x] 2.7 `packages/notifications/README.md` § The crash ping and Basecamp's alerting docs name the relay. **Written 2026-12-23:** Basecamp had no alerting page, so the operator's half is a new `packages/basecamp/docs/crash-alerts.md`, linked from the guide's *Status and logs*; the route's status codes are a `hazards.md` entry.
+
+**Done 2026-12-23.** A deployed app's crash reaches the channels its operator picked, once per window, and its own ntfy topic when Basecamp is down (`basecamp` `verify:crash`). Open: `FJS-4938`, a Basecamp on its default address hands containers `localhost`. In-app rules (§ The shape) and a dead man's switch for apps stay unplanned.
 
 ## Open questions
 

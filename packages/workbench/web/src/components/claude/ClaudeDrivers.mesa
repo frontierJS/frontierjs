@@ -109,9 +109,9 @@
 </div>
 
 {#snippet cells(r)}
-  <td class="text-right">{share(r.share)}</td>
-  <td class="text-right">{usd(r.cost)}</td>
-  <td class="text-right">{count(Math.round(r.messages))}</td>
+  <td class="align-end">{share(r.share)}</td>
+  <td class="align-end">{usd(r.cost)}</td>
+  <td class="align-end">{count(Math.round(r.messages))}</td>
 {/snippet}
 
 <style>

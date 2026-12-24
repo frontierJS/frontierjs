@@ -10,6 +10,7 @@
 // Chaos: `{ lost }`, `{ rateLimit }`, `{ failNext }`, `{ deliverTwice }`.
 
 import { createSign, generateKeyPairSync } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface SendgridSinkOptions { port?: number; key?: string; hookUrl?: string; /** validate calls before a domain reads valid */ dnsAfter?: number }
 
@@ -28,8 +29,11 @@ export async function startSendgridSink(opts: SendgridSinkOptions = {}) {
   const seen: { method: string; path: string; body: string; status: number }[] = []
   const events: { type: string; status: number | null }[] = []
   const domains = new Map<number, Record<string, unknown> & { validations: number }>()
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }, {
+    seen:  () => ({ requests: seen, events, domains: [...domains.values()] }),
+    reset: () => { seen.length = 0; events.length = 0 },
+  })
+  const { armed } = sink
   let domainSeq = 1000
 
   async function deliver(batch: Record<string, unknown>[], to = opts.hookUrl) {
@@ -51,9 +55,8 @@ export async function startSendgridSink(opts: SendgridSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, events, domains: [...domains.values()] })
-      if (path === '/_sink/reset') { seen.length = 0; events.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, deliverTwice: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const text = req.method === 'POST' ? await req.text() : ''
       const entry = { method: req.method, path, body: text, status: 0 }; seen.push(entry)
@@ -109,11 +112,11 @@ export async function startSendgridSink(opts: SendgridSinkOptions = {}) {
         else if (req.method === 'DELETE')           { domains.delete(d.id as number); answer = new Response(null, { status: 204 }) }
         else                                        answer = refuse(405, 'method not allowed')
       }
-      if (armed.lost) { armed.lost = false; await new Promise<void>(r => hanging.push(r)) }
+      await sink.lose()
       return record(answer)
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, publicKey, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, publicKey, stop() { sink.release(); server.stop(true) } }
 }
 
 const strip = ({ validations: _v, ...d }: Record<string, unknown>) => d

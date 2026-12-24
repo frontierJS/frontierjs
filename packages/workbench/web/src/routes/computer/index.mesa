@@ -835,7 +835,7 @@ title: Computer
           <Button size="sm" treatment="outlined" tone="danger" disabled={linkBusy} onclick={disconnectLink}>Disconnect</Button>
         {:else if link}
           <form class="cluster gap-sm" onsubmit={(e) => { e.preventDefault(); if (linkToken.trim()) connectLink() }}>
-            <input class="input" type="password" autocomplete="off" placeholder="Personal access token" aria-label="Team chat personal access token" bind:value={linkToken} />
+            <input class="field dense text-sm" type="password" autocomplete="off" placeholder="Personal access token" aria-label="Team chat personal access token" bind:value={linkToken} />
             <Button size="sm" type="submit" disabled={linkBusy || !linkToken.trim()}>Connect</Button>
           </form>
           <p class="text-sm text-muted">The token is checked against the server, then kept encrypted on this computer and never shown again.</p>

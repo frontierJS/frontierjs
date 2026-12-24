@@ -1,5 +1,12 @@
 # Changes — @frontierjs/site-kit
 
+## 2026-12-23 — an app runs the site editor's server (`FJS-D2597`)
+
+- **`@frontierjs/site-kit/server` exports `siteDrafts()`**, a Junction plugin: the drafts service the editor calls, its preview, publish and ask jobs, and the `/drafts` path the editor posts to. An app fills in which sites exist and who may edit them (`Sites`), where a build runs (`Builder`) and where Claude does (`AskBox`).
+- **`@frontierjs/site-kit/server/cloudflare`** checks a pasted Cloudflare token against its account.
+- **`caravan`, `claude`, `conduit` and `conduit-cloudflare` are optional peers.** A site installs none of them.
+- A builder that wants "ready" to mean "served" uploads `site-build.txt` holding the commit and answers it as `marker`.
+
 ## 2026-12-09 — publishable
 
 - **No longer `private`.** The manifest carries what every published FrontierJS package does: `publishConfig.access: public`, `license`, `repository`, a `LICENSE` and a `files` list (`bin`, `check`, `config`, `fetch`, `src`, `index.html`, `README.md`). Tests stay out of the tarball.

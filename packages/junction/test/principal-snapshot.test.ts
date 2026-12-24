@@ -163,6 +163,18 @@ describe('the rendered page', () => {
     expect(page).toContain('| `cartToken` | a capability')
   })
 
+  test('a scope listed first is not the page\'s tenant, nor its standing', () => {
+    const course = membershipClaim({
+      scopeFrom: header('X-Course'), model: 'enrollment', subject: 'userId', scope: 'courseId',
+      standing: 'role', standingAs: 'courseRole', namedBy: 'the X-Course header',
+    })
+    const realm = describePrincipalRealm(appWith([course, claim]), db)!
+    expect(realm.standing?.claim).toBe('memberRole')
+    const page = render(realm)
+    expect(page).toContain('| Scope column | `courseId` |')
+    expect(page).toContain('| A request names its tenant by | the X-Workspace-Id header |')
+  })
+
   test('a claim the schema reads and the resolver does not emit is called out', () => {
     const wrong = Object.assign(function wrongClaim() { return {} }, {
       describe: () => ({ kind: 'membership', model: 'member', subject: 'userId', tenant: 'orgId',

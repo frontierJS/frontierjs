@@ -29,6 +29,7 @@
 // appends rows; `/_sink/rename` (`{ id, name }`) renames a field; `/_sink/seen` is every request, recorded on ARRIVAL.
 
 import { readFileSync } from 'node:fs'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export const BASE_ID = 'appM9ah85uDdYnwCC'
 export const T = { clients: 'tblXOKo8QVlaAbSRo', projects: 'tbl7lWGJOf1ERTEOv', tasks: 'tblb9QlowzztTU60L', milestones: 'tbl4G2A7EcMx89xMV' } as const
@@ -121,9 +122,10 @@ export function startAirtableSink(opts: AirtableSinkOptions = {}) {
   const TOKEN = opts.token ?? 'pat_dev'
   const seen: { method: string; path: string; authorization: string | null; body: unknown; status: number }[] = []
   let rows: Record<string, Row[]> = {}, counter = 0
-  let armed: { rateLimit?: boolean; failNext?: boolean; lost?: boolean; offsetDies?: number; partial?: string } = {}
+  const sink = createSink({ rateLimit: false, failNext: false, lost: false, offsetDies: 0, partial: undefined as string | undefined }, { seen: () => seen, reset: () => reset() })
+  const { armed } = sink
   const reset = () => {
-    seen.length = 0; armed = {}; counter = 0
+    seen.length = 0; counter = 0
     loadSchema()
     const idOfName = (t: string, name: string) => tableOf(t)!.fields.find(f => f.name === name)?.id ?? name
     const ingest = (t: string, rec: { id: string; createdTime: string; fields: Cells }) => {
@@ -276,9 +278,8 @@ export function startAirtableSink(opts: AirtableSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url)
-      if (url.pathname === '/_sink/seen') return Response.json(seen)
-      if (url.pathname === '/_sink/reset') { reset(); return Response.json({ ok: true }) }
-      if (url.pathname === '/_sink/arm') { armed = { ...armed, ...(await req.json()) }; return Response.json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       // The base's owner renames a field whenever they like; a read keyed by id must not notice.
       if (url.pathname === '/_sink/rename') {
         const { id, name } = await req.json() as { id: string; name: string }
@@ -301,19 +302,20 @@ export function startAirtableSink(opts: AirtableSinkOptions = {}) {
       if (entry.authorization !== `Bearer ${TOKEN}`) return answer(401, { error: { type: 'AUTHENTICATION_REQUIRED', message: 'Authentication required' } })
       if (armed.rateLimit) { armed.rateLimit = false; return answer(429, fixture('rate-limit-429')) }
       if (armed.failNext) { armed.failNext = false; return answer(500, {}) }
-      const lost = armed.lost, partial = armed.partial
-      armed.lost = false; armed.partial = undefined
+      const partial = armed.partial
+      armed.partial = undefined
       try {
         const r = route(req, url, body)
         if (partial) (r.body as Json).details = { message: partial, ...(partial === 'partialSuccess' ? { reasons: ['someRecordsFailed'] } : {}) }
-        if (lost) { entry.status = -1; await Bun.sleep(4000) }
+        if (armed.lost) { entry.status = -1; await sink.lose() }
         return answer(r.status, r.body)
       } catch (e) {
+        armed.lost = false
         if (e instanceof Refusal) return answer(e.status, { error: { type: e.type, message: e.message } })
         throw e
       }
     },
   })
   const origin = `http://localhost:${server.port}`
-  return { port: server.port, url: origin, token: TOKEN, baseId: BASE_ID, tables: T, stop: () => server.stop(true) }
+  return { port: server.port, url: origin, token: TOKEN, baseId: BASE_ID, tables: T, stop() { sink.release(); server.stop(true) } }
 }

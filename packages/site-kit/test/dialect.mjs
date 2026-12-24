@@ -254,6 +254,27 @@ Not A Kicker
     JSON.stringify(dialect.remarkPlugins[0][1].words.get(PAGE)))
 }
 
+// ── A setting named in an address ────────────────────────────────────────────
+{
+  const settings = { company_phone: '(512) 694-1497', company_email: 'hi@acme.test', site_url: 'https://acme.test', logo: '/media/logo.png', empty: null, hours: { mon: 9 } }
+  const html = await compile(`
+[{company_phone}](tel:{company_phone}) or [email](mailto:{company_email}), on [us]({site_url}/about/).
+
+![Logo]({logo})
+
+[none](tel:{company_fax}) [list](/x/{hours}) [bare](tel:{empty}) [typed](tel:512-694-1497)
+
+\`[x](tel:{company_phone})\`
+`, siteDialect({ settings }))
+  check('a phone setting in a link dials, in E.164, and its label still binds',
+    html.includes('<a href="tel:+15126941497">{company_phone}</a>'), html)
+  check('an email, a URL and an image address fill too',
+    html.includes('href="mailto:hi@acme.test"') && html.includes('href="https://acme.test/about/"') && html.includes('src="/media/logo.png"'), html)
+  check('a key site.md does not hold, or one holding a map, stays as written',
+    html.includes('href="tel:%7Bcompany_fax%7D"') && html.includes('href="/x/%7Bhours%7D"') && html.includes('href="tel:512-694-1497"'), html)
+  check('an address in inline code is left alone', /<code>\[x\]\(tel:/.test(html), html)
+}
+
 // ── The build's check ────────────────────────────────────────────────────────
 {
   const css = '/* .commented {} */ .band{} .duo .x, a.prose:hover{background:url(a.png)} .md\\:flex{} @media (min-width:1.5rem){.night{}}'

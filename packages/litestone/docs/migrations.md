@@ -106,6 +106,33 @@ further id becomes an entry of its own, and there is no DESTRUCTIVE box.
 `--rename AuditTrail.records=recordId` is refused. It applies to the model a
 `database` block names as its `model`, and to no other.
 
+### Two branches, one table
+
+A rebuild copies the columns its author's branch knew. Merge it beside a branch
+that added a column to the same table and it would drop that column's values, so
+`migrate create` writes what each rebuilt or dropped table looked like into the
+file's header:
+
+```sql fragment
+-- Planned from:
+--   "post" 3f2a9c0157be4d11 (id, title, body)
+```
+
+`migrate check`, `create` and `apply` replay the files and refuse one whose table
+is no longer that, naming the column at risk, before any statement runs. The way
+out is to **delete the refused file and run `litestone migrate create` again on
+the merged tree**. Copy across any backfill you wrote in it by hand, and remove
+its row from `db/migrations.snapshot.md` if it was already locked.
+
+`check` reads the files in name order, which is the order a fresh database runs
+them. A deployed database may have run the later file first, and only `apply`, or
+the deploy preflight that reads the box's journal, can see that. `apply` also
+refuses when the database itself holds a column in that table no migration added.
+
+A file with no `Planned from` lines, written by hand or before the stamp existed,
+is not checked. Take a copy first (`migrate apply --backup`) when one rebuilds a
+table.
+
 ### A rebuild SQLite refuses is graded, not thrown
 
 A rebuild copies surviving values through `INSERT … SELECT`, and a STRICT table

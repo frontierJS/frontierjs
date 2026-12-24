@@ -558,8 +558,9 @@ export const CHECKS = {
                    ` — under row tenancy it reads and writes EVERY tenant, with a 200. ` +
                    `The request's own client is the one to elevate: $.db.asSystem(), ` +
                    `which crosses the gate and every policy and stays in the caller's tenant. If crossing ` +
-                   `tenants is what you mean — a hub or admin tier — this is correct and this warning is ` +
-                   `the place to say so.`,
+                   `tenants is what you mean — a hub or admin tier — declare the custom method ` +
+                   `{ method, tenant: false }, where $.db.asSystem() reaches every tenant and only a ` +
+                   `platform principal may call it.`,
         })
       }
     }

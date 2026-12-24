@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { dateOf, neighbors, overview, parseFrontMatter, readDay, readPage, readToday, resolveInRepo, search, wikilinkName } from '../src/domain/clerk/clerk.ts'
@@ -14,6 +14,7 @@ import { clerkDir } from '../src/core/env.ts'
 import { checkUrl, extract, MIN_KEPT_SHARE, slugOf, sourceText } from '../src/domain/clerk/fetch.ts'
 import { allowed, createIngest } from '../src/domain/clerk/ingest.ts'
 import { createChat } from '../src/domain/clerk/chat.ts'
+import { createFolders } from '../src/domain/clerk/folders.ts'
 import { createActions, fit, localStamp, PROMPT_CHARS } from '../src/domain/clerk/actions.ts'
 import { openEntry, withOpenLine } from '../src/domain/clerk/ingest.ts'
 import { nameOf, plain } from '../src/providers/bc3/cli.ts'
@@ -457,6 +458,7 @@ chmodSync(chatBin, 0o755)
 const claudeDir = mkdtempSync(join(tmpdir(), 'wb-clerk-claude-'))
 const transcripts = () => readdirSync(join(claudeDir, 'projects', '-repo'))
 const chatLog  = () => join(mkdtempSync(join(tmpdir(), 'wb-clerk-chatlog-')), 'clerk-chat.ndjson')
+const chatLogOnce = () => { const file = chatLog(); return () => file }
 const runsOf   = (log: string) => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) as { argv: string[], cwd: string, input: string }[]
 const resumeOf = (argv: string[]) => argv.includes('--resume') ? argv[argv.indexOf('--resume') + 1] : null
 const chatOver = (repo: string, file: string, log: string, extra: Record<string, string> = {}, keep?: (i: any) => Promise<unknown>) =>
@@ -495,6 +497,84 @@ describe('an open proposal and a restart', () => {
     await settle(first)
     expect(await again.discard()).toMatchObject({ clean: true })
     expect(ingestOver(repo).status()).toEqual({ state: 'idle' })
+  })
+})
+
+describe('the folders the chat may read', () => {
+  const setup = () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'wb-clerk-home-')))
+    for (const d of ['code/app/src', 'code/.git', 'notes', '.ssh']) mkdirSync(join(home, d), { recursive: true })
+    symlinkSync(join(home, '.ssh'), join(home, 'keys'))
+    return { home, f: createFolders({ home: () => home, file: () => join(home, 'folders.json') }) }
+  }
+
+  test('home, above it, a hidden folder and a link to one are refused', () => {
+    const { home, f } = setup()
+    for (const p of ['~', home, '/', join(home, '.ssh'), '~/keys', '~/code/.git', 'code', '~/nowhere', 7])
+      expect(f.add(p)).toHaveProperty('refused')
+    expect(f.list()).toEqual({ folders: [] })
+  })
+
+  test('a folder is kept, a parent replaces it, one inside is already covered, and a deleted one is not given to a run', () => {
+    const { home, f } = setup()
+    f.add('~/code/app')
+    expect(f.add('~/code')).toEqual({ folders: [{ path: join(home, 'code'), missing: false }] })
+    expect(f.add('~/code/app')).toHaveProperty('refused')
+    f.add('~/notes')
+    rmSync(join(home, 'notes'), { recursive: true })
+    expect(f.list().folders[1]).toEqual({ path: join(home, 'notes'), missing: true })
+    symlinkSync(join(home, '.ssh'), join(home, 'notes'))
+    expect(f.readable()).toEqual([join(home, 'code')])
+    expect(f.remove(join(home, 'code')).folders).toHaveLength(1)
+  })
+
+  test('the picker lists subfolders without the hidden ones', () => {
+    const { home, f } = setup()
+    expect(f.browse('')).toMatchObject({ path: home, dirs: [{ name: 'code' }, { name: 'keys' }, { name: 'notes' }] })
+    expect(f.browse('~/code')).toEqual({ path: join(home, 'code'), parent: home, dirs: [{ name: 'app', path: join(home, 'code/app') }], refusal: null })
+  })
+
+  test('each question is given the folders as they stand, and none when there are none', async () => {
+    const repo = scratchRepo(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
+    let given: string[] = []
+    const c = createChat({ root: () => repo, bin: () => chatBin, file: chatLogOnce(), basecamp: () => 'basecamp', folders: () => given, environ: () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeDir, FAKE_LOG: log }) })
+    await c.ask('one'); await answered(c, 1)
+    given = ['/some/code']
+    await c.ask('two'); await answered(c, 2)
+    const [one, two] = runsOf(log)
+    expect(one.argv).not.toContain('--add-dir')
+    expect(two.argv[two.argv.indexOf('--add-dir') + 1]).toBe('/some/code')
+    expect(two.input).toContain('`/some/code`')
+    expect(two.input).not.toContain('Mark anything')
+  })
+})
+
+describe('searching the computer', () => {
+  test('only the question that asks for it: no Bash, no Basecamp, key files denied; the next one is back to what Clerk knows', async () => {
+    const repo = scratchRepo(), file = chatLog(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
+    const c = chatOver(repo, file, log)
+    await c.ask('find the lease', true); await answered(c, 1)
+    await c.ask('thanks'); await answered(c, 2)
+    await c.ask('look again', true); await answered(c, 3)
+    const [one, two, three] = runsOf(log)
+    expect(one.argv[one.argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob')
+    expect(one.argv[one.argv.indexOf('--setting-sources') + 1]).toBe('')
+    expect(one.argv.some(a => a.startsWith('Bash('))).toBe(false)
+    expect(one.argv).not.toContain('--no-session-persistence')
+    const deny = one.argv.slice(one.argv.indexOf('--disallowedTools'))
+    expect(deny).toContain(`Read(/${homedir()}/snap/**)`)
+    expect(deny).toContain('Read(//**/.*)')
+    expect(deny).toContain('Read(//**/.*/**)')
+    expect(two.argv).not.toContain('--disallowedTools')
+    expect(two.argv).toContain('Bash(basecamp:*)')
+    // What the search read never reaches a run with Basecamp: only the words of the chat do.
+    expect(resumeOf(two.argv)).toBeNull()
+    expect(two.input).toContain('Owner: find the lease')
+    const sessions = readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(r => r.type === 'end').map(r => r.session)
+    expect(resumeOf(three.argv)).toBe(sessions[0])
+    expect(three.input).toContain('Owner: thanks')
+    expect(three.input).not.toContain('Owner: find the lease')
+    expect(chatOver(repo, file, log).status().turns.map(t => t.computer)).toEqual([true, false, true])
   })
 })
 

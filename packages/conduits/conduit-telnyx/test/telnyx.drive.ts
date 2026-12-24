@@ -10,7 +10,7 @@
 // into a WebSocket this drive serves, and two tenants whose keys never cross.
 
 import { createConduit, createStaticResolver, type ConduitError } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startTelnyxSink } from '../sink.ts'
 import {
   telnyxTarget, bindSend, sendMessage, toE164, isE164, verifyTelnyxSignature, keywordOf, translate,

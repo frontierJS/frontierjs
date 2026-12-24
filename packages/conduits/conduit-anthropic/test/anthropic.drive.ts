@@ -21,7 +21,7 @@
 // the socket dying between two deltas.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startAnthropicSink, MAX_BODY_BYTES } from '../sink.ts'
 import { checkReply, type Question, type Reply } from '@frontierjs/toolbelt/ask'
 import { anthropicTarget, anthropicDoor, normalizeSchema, bindSend, bindStream, createMessage, countTokens, runToolLoop, streamMessage, assemble, type AssistantBlock, type MessagesRequest, type StreamEvent } from '../src/index.ts'
@@ -258,6 +258,10 @@ try {
   ])
   t('stream.truncatedToolInputIsKeptNotThrown', { stop: truncated.stopReason, input: truncated.toolUse[0]?.input, raw: truncated.invalidInput })
 
+  // A deadline under the timeout would end every attempt first (FJS-4959).
+  const slow = anthropicTarget().resilience
+  t('target.deadlineCoversTheTimeout', { covers: (slow?.deadline_ms ?? 0) >= (slow?.timeout_ms ?? Infinity) })
+
   // ── the door ───────────────────────────────────────────────────────────
   const door = anthropicDoor({ send })
   const sent = async () => (await seen()).requests
@@ -407,6 +411,7 @@ process.exit(report(got, {
   'toolLoop.resumesPauseTurn':             { turns: 2, requests: 2, ok: true, text: 'Searched.', roles: ['user', 'assistant', 'assistant'] },
   'stream.frameCutAcrossReadsAssembles':   { text: 'Let me check.', input: { location: 'Paris' }, stop: 'tool_use' },
   'stream.truncatedToolInputIsKeptNotThrown': { stop: 'max_tokens', input: {}, raw: { toolu_cut: '{"location":"Par' } },
+  'target.deadlineCoversTheTimeout':       { covers: true },
   'door.schemaAnswer':                     { ok: true, reason: null, retryable: null, problems: [], sends: 1, answer: { name: 'x', age: 1, address: { city: 'x' } }, door: 'anthropic', model: 'claude-sonnet-5-5', costPriced: true, usageCounted: true },
   'door.schemaNormalizedOnTheWire':        { type: 'json_schema', topClosed: false, nestedClosed: false, minLengthGone: true, minimumGone: true, maxLengthGone: true, callerSchemaUntouched: true, effort: false },
   'door.textAnswerWithSystem':             { ok: true, reason: null, retryable: null, problems: [], sends: 1, answer: 'You said: hello', system: 'Be terse.', messages: [{ role: 'user', content: 'hello' }], maxTokens: 16000, model: 'claude-sonnet-5-5', outputConfig: false },

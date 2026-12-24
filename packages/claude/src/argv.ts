@@ -68,6 +68,8 @@ export type Answer = {
   system?:    string | null
   /** `--allowedTools` rules, e.g. `Read`, `Bash(rg:*)`; `--tools` is derived from their tool names. */
   allow?:     readonly string[]
+  /** `--disallowedTools` rules; one beats any `allow`. A `Read(<path>)` rule also hides the path from Grep and Glob, and from nothing a Bash command runs. */
+  deny?:      readonly string[]
   /** One MCP server, allowed as `mcp__<server>`. */
   agent?:     Agent | null
   /** The PATH of the `--mcp-config` file the door wrote; never inline JSON. */
@@ -115,6 +117,8 @@ export type AskProfile = {
   answer?:  Answer | null
   /** The read-only profile's Bash patterns: they REPLACE `ASK_BASH`, so a caller that adds one spreads it in. A pattern for a program that writes makes the run no longer read-only. */
   bash?:    readonly string[]
+  /** Folders beside the working directory the read-only profile may read; without one every read there is denied. */
+  addDirs?: readonly string[]
   /** The read-only profile's budget; `ASK_BUDGET_USD` without it. */
   budget?:  number
 }
@@ -134,8 +138,8 @@ export type AskArgvOptions = AskProfile & {
 // which is what lets `claude --resume` from a workbench branch's folder find it;
 // a plain resume from there answers but stays filed under the old directory.
 // No `effort` leaves it to the account, which is what the workbench passes.
-export function askArgv({ session = null, edit = null, reads = [], work = null, agent = null, draw = null, answer = null, bash, budget, fork = false, images = false, effort = null, model = null, partial = false, appendSystem = null }: AskArgvOptions = {}): string[] {
-  const argv = askFlags({ session, edit, reads, work, agent, draw, answer, bash, budget, fork })
+export function askArgv({ session = null, edit = null, reads = [], work = null, agent = null, draw = null, answer = null, bash, addDirs, budget, fork = false, images = false, effort = null, model = null, partial = false, appendSystem = null }: AskArgvOptions = {}): string[] {
+  const argv = askFlags({ session, edit, reads, work, agent, draw, answer, bash, addDirs, budget, fork })
   if (effort) argv.push('--effort', effort)
   if (model)  argv.push('--model', model)
   if (partial && !argv.includes('--include-partial-messages')) argv.push('--include-partial-messages')
@@ -219,7 +223,7 @@ function agentRules(agent: SessionAgent): string[] {
   })
 }
 
-function askFlags({ session, edit, reads = [], work, agent, draw, answer, bash, budget, fork }: AskProfile & { fork: boolean }): string[] {
+function askFlags({ session, edit, reads = [], work, agent, draw, answer, bash, addDirs, budget, fork }: AskProfile & { fork: boolean }): string[] {
   // DRAW is `project:diagram`: no tool at all and the whole system prompt
   // replaced, so stdin is the only thing it reads and one input gives one page.
   if (draw) return [
@@ -254,6 +258,7 @@ function askFlags({ session, edit, reads = [], work, agent, draw, answer, bash, 
     ]
     const rules = [...allow, ...(answer.agent ? [`mcp__${answer.agent.server}`] : [])]
     if (rules.length) argv.push('--allowedTools', ...rules)
+    if (answer.deny?.length) argv.push('--disallowedTools', ...answer.deny)
     if (answer.mcpConfig) argv.push('--mcp-config', answer.mcpConfig)
     if (answer.schema) argv.push('--json-schema', JSON.stringify(answer.schema))
     if (answer.system) argv.push('--system-prompt', answer.system)
@@ -336,6 +341,7 @@ function askFlags({ session, edit, reads = [], work, agent, draw, answer, bash, 
     '--allowedTools',  ...(bash ?? ASK_BASH).map(p => `Bash(${p})`),
     '--max-budget-usd', String(Number(budget) > 0 ? Number(budget) : ASK_BUDGET_USD),
   ]
+  for (const d of addDirs ?? []) argv.push('--add-dir', d)
   if (session) argv.push('--resume', session)
   return argv
 }

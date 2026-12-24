@@ -19,7 +19,7 @@ import { slug } from '@frontierjs/toolbelt/inflect'
 import { openDatabase } from './engine.js'
 import {
   introspect, buildPristineForDatabase, diffSchemas,
-  generateMigrationSQL, summarizeDiff, checksum, splitStatements, normalizeTableDdl, normalizeDdl,
+  generateMigrationSQL, summarizeDiff, checksum, tableShape, splitStatements, normalizeTableDdl, normalizeDdl,
 } from './migrate.js'
 import { quoteIdent } from './query.js'
 import { derivedOnce } from './schema-maps.js'
@@ -149,6 +149,55 @@ function migrationClass(diff, operations) {
   let grade = derivedObjectsClass(diff)
   for (const t of diff.tableDiffs ?? []) grade = worseClass(grade, tableDiffClass(t))
   return grade
+}
+
+// ─── What a rebuild was planned from ──────────────────────────────────────────
+// A rebuild copies the columns its author's branch knew. Merged beside a branch
+// that added one, it runs over a table holding a column it does not name, and
+// the values go with the old table in silence (`FJS-4951`). So `create` writes
+// each table a file rebuilds or drops into its header, and every replay compares.
+// A file with no such line was written by hand or before the stamp, and passes.
+
+const PLANNED_FROM = /^--\s*"(.+)" ([0-9a-f]{16}) \((.*)\)$/
+
+const plannedLine = (table, shape) => `--   ${quoteIdent(table)} ${shape.digest} (${shape.columns.join(', ')})`
+
+function plannedFrom(filePath) {
+  const out = []
+  for (const line of loadMigrationSql(filePath).sql.split('\n')) {
+    const text = line.trim()
+    if (text && !text.startsWith('--')) break
+    const hit = PLANNED_FROM.exec(text)
+    if (hit) out.push({ table: hit[1], digest: hit[2], columns: hit[3].split(', ') })
+  }
+  return out
+}
+
+// The first table `file` rebuilds or drops that is not, in `db`, what it was
+// planned from.
+function staleStart(db, filePath) {
+  for (const { table, digest, columns } of plannedFrom(filePath)) {
+    const now = tableShape(db, table)
+    if (now?.digest === digest) continue
+    const known = new Set(columns.map(c => c.toLowerCase()))
+    return {
+      ok: false, reason: 'stale-start', file: basename(filePath), table, schema: null,
+      unknownTo: (now?.columns ?? []).filter(c => !known.has(c.toLowerCase())),
+      line: now && plannedLine(table, now),
+    }
+  }
+  return null
+}
+
+function staleRefusal({ file, table, unknownTo, line }) {
+  const change = unknownTo.length
+    ? `another migration has since added ${unknownTo.join(', ')}, whose values it would delete`
+    : line ? `another migration has since changed that table, which it would undo`
+    : `there is no such table where it runs`
+  return `${file} rebuilds or drops ${quoteIdent(table)} as it was when the file was written, and ${change}. ` +
+    `Delete ${file} and run \`litestone migrate create\` again, which plans it over every migration here. ` +
+    `If a database you keep has already run it, delete and recreate the migration it clashes with instead` +
+    (line ? `. If you correct the file by hand, its header line becomes: ${line}` : '')
 }
 
 // ─── Naming a new migration ───────────────────────────────────────────────────
@@ -286,13 +335,23 @@ export function describeSkipped(skipped) {
 // what carries a column's indexes, constraints and views to its new name.
 export function buildShadow(dir = './migrations', only = null, after = []) {
   const files = listMigrationFiles(dir).filter(f => !only || only.has(f))
-  const js    = files.filter(f => f.endsWith('.js'))
+  return replay(dir, files, { after })
+}
+
+// The files in the order given. `before` sees the database ahead of each file and
+// may answer a refusal; by default every file is graded against what it was
+// planned from, so no caller can plan over a history that loses a column.
+function replay(dir, files, { before = staleStart, after = [], read = introspect } = {}) {
+  const js = files.filter(f => f.endsWith('.js'))
   if (js.length) return { ok: false, reason: 'js-migrations', files: js, schema: null }
 
   const db = openDatabase(':memory:')
   try {
     for (const file of files) {
-      for (const stmt of migrationStatements(join(resolve(dir), file))) {
+      const filePath = join(resolve(dir), file)
+      const refusal  = before(db, filePath)
+      if (refusal) return refusal
+      for (const stmt of migrationStatements(filePath)) {
         try { db.run(stmt + ';') }
         catch (e) {
           return { ok: false, reason: 'replay-failed', file, error: e.message, schema: null }
@@ -305,11 +364,70 @@ export function buildShadow(dir = './migrations', only = null, after = []) {
         return { ok: false, reason: 'replay-failed', file: 'the requested operations', error: e.message, schema: null }
       }
     }
-    return { ok: true, schema: introspect(db), files }
+    return { ok: true, schema: read(db), files }
   } finally {
     db.close()
   }
 }
+
+// tenants.migrate() asks this once per tenant over one directory, so the last
+// answer is kept.
+let lastOrder = null
+function replayPending(dir, recorded, pending) {
+  const order = [...recorded, ...pending]
+  const key   = JSON.stringify([resolve(dir), recorded.length, order.map(f => [f, migrationChecksum(join(resolve(dir), f))])])
+  if (lastOrder?.key === key) return lastOrder.answer
+
+  const tables  = new Set(pending.flatMap(f => plannedFrom(join(resolve(dir), f)).map(p => p.table)))
+  const columns = new Map()
+  const result  = replay(dir, order, {
+    read: () => null,
+    before: (db, filePath) => {
+      const file = basename(filePath)
+      if (file === pending[0])
+        for (const t of tables) columns.set(t, tableShape(db, t)?.columns)
+      // What already ran is past refusing.
+      return pending.includes(file) ? staleStart(db, filePath) : null
+    },
+  })
+  lastOrder = { key, answer: { result, columns } }
+  return lastOrder.answer
+}
+
+/**
+ * The refusal `apply` owes the pending files of a database that has run
+ * `applied` (names, in the order they ran), or null. The order is the database's
+ * and not the directory's: a branch merged late runs its older file last.
+ *
+ * `live`, where there is one, is read for a column no migration added.
+ */
+export function stalePending(dir, applied, live = null) {
+  const files    = listMigrationFiles(dir)
+  const present  = new Set(files)
+  const ran      = new Set(applied)
+  const pending  = files.filter(f => !ran.has(f))
+  const stamped  = pending.filter(f => plannedFrom(join(resolve(dir), f)).length)
+  if (!stamped.length || files.some(f => f.endsWith('.js'))) return null
+
+  const { result, columns } = replayPending(dir, applied.filter(f => present.has(f)), pending)
+  if (!result.ok) return { file: result.file, reason: result.reason, message: shadowRefusal(result) }
+
+  for (const file of live ? stamped : []) {
+    for (const { table } of plannedFrom(join(resolve(dir), file))) {
+      const known  = columns.get(table)
+      const extras = known ? (tableShape(live, table)?.columns ?? []).filter(c => !known.some(k => k.toLowerCase() === c.toLowerCase())) : []
+      if (extras.length) return {
+        file, reason: 'stale-start',
+        message: `${file} rebuilds or drops ${quoteIdent(table)}, and this database holds ${extras.map(c => `${table}.${c}`).join(', ')}, ` +
+          `which no migration here added, so its values would be deleted. Declare it in the schema and create that migration ` +
+          `before this one, or drop the column from the database if it is not wanted`,
+      }
+    }
+  }
+  return null
+}
+
+const appliedInOrder = applied => [...applied].sort((a, b) => a.id - b.id).map(m => m.name)
 
 // What the history does NOT build that the schema declares — the deploy's
 // question, asked of the repo alone. No database, no container, no network, so
@@ -543,10 +661,20 @@ function createAgainstHistory(parseResult, dbName, label, dir, { pluralize = fal
     `-- ╚${'═'.repeat(74)}╝`,
   ].join('\n') : ''
 
+  // Read before the operations run, since a rename is part of the file.
+  const replaced = [
+    ...(diffResult.droppedTables ?? []),
+    ...diffResult.tableDiffs.filter(t => t.needsRebuild || t.blockedAdds.length).map(t => t.name),
+  ]
+  const startsFrom = replaced.length
+    ? replay(dir, planned.files, { read: db => replaced.map(t => [t, tableShape(db, t)]).filter(([, shape]) => shape) }).schema
+    : []
+
   const header = [
     `-- Litestone migration${dbName === 'main' ? '' : ` (database: ${dbName})`}`,
     `-- Created:   ${new Date().toISOString()}`,
     `-- Class:     ${migrationClass(diffResult, ops)}`,
+    ...(startsFrom.length ? [`-- Planned from:`, ...startsFrom.map(([t, shape]) => plannedLine(t, shape))] : []),
     ...(ops.length ? [`-- Operations:`, ...ops.map(o => `--   ${describeOperation(o)}`)] : []),
     ...(diffSummary ? [`-- Changes:`, diffSummary.split('\n').map(l => `--   ${l}`).join('\n')] : []),
     ``,
@@ -619,7 +747,7 @@ export function modifiedRefusal(files) {
 
 // One sentence for every caller that could not build a shadow, so create, the
 // guard and the doctor say the same thing about the same directory.
-export // An older image's boot, past a migration only a newer release has (`FJS-D2041`).
+// An older image's boot, past a migration only a newer release has (`FJS-D2041`).
 // An `expand` is left through: the older release serves it, and a start-first
 // swap's old container restarts on exactly this database.
 function unservableOrphans(applied, files) {
@@ -663,6 +791,8 @@ export function accept(db, file, dir = './migrations') {
 function shadowRefusal(shadow) {
   if (shadow.reason === 'js-migrations')
     return jsRefusal(shadow.files)
+  if (shadow.reason === 'stale-start')
+    return staleRefusal(shadow)
   if (shadow.reason === 'replay-failed')
     return `the migration history does not replay — "${shadow.file}" failed: ${shadow.error}. ` +
            `A deploy applies these files in this order, so it would fail the same way`
@@ -887,6 +1017,13 @@ export async function apply(db, dir = './migrations') {
     return { applied: [], pending: 0, skipped, message: '✓ all migrations already applied' }
   }
 
+  // Ahead of the loss and BLOCKED answers, since a file to be created again is
+  // not worth editing first. A history that does not replay waits for them: the
+  // section still BLOCKED is the likelier reason.
+  const stale        = stalePending(absDir, appliedInOrder(applied), db)
+  const refusedStale = () => ({ applied: [], pending: pending.length, skipped, refused: true, failed: stale.file, error: stale.message, message: stale.message, stale: stale.file })
+  if (stale?.reason === 'stale-start') return refusedStale()
+
   // Refused for the whole run, not from that file on: the files before it would
   // apply and leave the database between two schemas nobody declared.
   const held = unacceptedLoss(absDir, pending)
@@ -899,6 +1036,7 @@ export async function apply(db, dir = './migrations') {
     const message = blockedRefusal(blocked)
     return { applied: [], pending: pending.length, skipped, refused: true, failed: blocked[0], error: message, message, held: blocked }
   }
+  if (stale) return refusedStale()
 
   const results = []
   // `pending` was read before the write lock, so a peer process applying the

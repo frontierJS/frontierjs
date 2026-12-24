@@ -44,8 +44,9 @@ compose by different rules.
 
 **Modifiers are the trap.** They read like Treatments and are not. `striped` on
 a Card does nothing — no error, no warning, the page just looks slightly wrong.
-There is no build step here to catch it. The scoping table below is the only
-place this is written down.
+`fli check` reports a class no stylesheet defines, and a real modifier on the
+wrong Element is not one. The scoping table below is the only place this is
+written down.
 
 ---
 
@@ -61,22 +62,22 @@ carried by an HTML element and has no class of its own.
 `app`<sup>body</sup> · `topbar`<sup>header</sup> · `sidebar`<sup>nav</sup> · `shell`<sup>div</sup>
 
 **Page** — what changes when you navigate
-`screen`<sup>main</sup> · `pane`<sup>section aria-labelledby</sup> · `view`<sup>article role=tabpanel</sup> · `tabs`
+`screen`<sup>main</sup> · `aside`<sup>aside, beside a Screen's content</sup> · `pane`<sup>section aria-labelledby</sup> · `view`<sup>article role=tabpanel</sup> · `tabs`
 
 **Region** — grouping and wayfinding
-Section (element) · Group (element) · `prose` · `bar` · `toolbar` · `band`<sup>section</sup> · `kicker` · `lead`<sup>p</sup> · `divider`<sup>hr</sup> · `navlist`<sup>Nav</sup> · `breadcrumb` · `pagination`
+`section` · `group` (one line, never wraps) · `prose` · `bar` · `toolbar` · `band`<sup>section</sup> · `kicker` · `lead`<sup>p</sup> · `divider`<sup>hr</sup> · `navlist`<sup>Nav</sup> · `breadcrumb` · `pagination`
 
 **Block** — the main content citizens
-`card` · `tile` · `item` · `list-row`<sup>Row</sup> · `feed` · `alert` · `steps` · `facts`<sup>dl</sup> · `code`<sup>pre</sup> · `table` · `disclosure`<sup>details</sup> · `empty`
+`card` · `tile` · `lane` (one column of a board) · `item` · `list-row`<sup>Row</sup> · `feed` · `alert` · `steps` · `facts`<sup>dl</sup> · `code`<sup>pre</sup> · `table` · `disclosure`<sup>details</sup> · `empty`
 
 **Inline** — chip lineage
-`btn` · `link` · `pill` · `badge` · `field` · `switch` · Heading (`h1`–`h6`) · Text (`p`) · `icon` · `avatar` · `kbd` · `progress` · `spinner` · `skeleton`
+`btn` · `link` · `pill` · `badge` · `field` · `switch` · Heading (`h1`–`h6`) · Text (`p`) · `icon` · `avatar` · `kbd` · `progress` · `meter` (how full) · `rating`<sup>fieldset of radios</sup> · `spinner` · `skeleton`
 
 **Overlay** — top layer, animated by `overlays.css`
 `dialog` · `drawer` · `popover` · `tooltip`<sup>span</sup> · `toast`
 
 **Layout** — the only classes that are purely spatial
-`stack` (vertical) · `cluster` (horizontal, wraps) · `center` · `split` · `grid` (equal columns, `--grid-min`) · `container`
+`stack` (vertical) · `cluster` (horizontal, wraps) · `center` · `split` · `grid` (equal columns, `--grid-min`) · `switcher` (side by side, stacked when its own box is narrow: `--switch-at`, `--fr`, `--side`) · `container`
 
 **The parent owns the space between its children.** `card`, `screen`,
 `container` and `pane` space bare sibling blocks at Stack's rung (`--space-2xl`), so a page
@@ -105,7 +106,7 @@ Tones are element-scoped (`inherits: false`) — an untoned button inside a
 
 ## Treatments — chain onto anything
 
-**Surface look** `raised` · `outlined` · `ghost` · `glass` · `bordered` · `edge` (a toned rule on the start edge of a Surface)
+**Surface look** `raised` · `outlined` · `ghost` · `glass` · `bordered` · `edge` (a toned rule on the start edge of a Surface) · `solid` (the tone as a Surface's ground) · `tinted` (a quiet wash of the tone, on a Button or a chip)
 **Density** `dense` · `roomy` — these **inherit**, unlike tones. `dense` on a
 Pane reaches every Card, Row and Field inside it. That asymmetry is deliberate:
 a tone is a fact about one element, density is a fact about a region.
@@ -114,32 +115,60 @@ a tone is a fact about one element, density is a fact about a region.
 it. `align-start` is the default, so it undoes an ancestor's centering. Overlays
 do not inherit it.
 
+**Size** is density plus a type step: a compact button is `btn dense text-sm`,
+and `<Button size="sm">` is the component's spelling for the type. `btn sm`
+draws a plain `btn`.
+
 **Escape** `bleed` — reaches both viewport edges from inside a held-width
 parent (an image in Prose, a table on a phone). A `band` does the same by
 itself; they are one rule.
 
 ---
 
+## Utilities — the whole list
+
+| Need | Class |
+|---|---|
+| Text size | `text-2xs` `text-xs` `text-sm` `text-md` (body) `text-lg` `text-xl` — louder is a heading: `<h1>`–`<h6>`, or `h1` `h2` `h3` `h4` `h5` `h6` on another element |
+| Text color | `text-body` `text-muted` `text-primary` `text-info` `text-success` `text-warning` `text-danger` |
+| Text to one edge, a number column | `align-end` · `align-center` · `align-start` |
+| Space between children, set on the parent | `gap-0` `gap-3xs` `gap-2xs` `gap-xs` `gap-sm` `gap-md` `gap-lg` `gap-xl` `gap-2xl` `gap-3xl` `gap-4xl` `gap-5xl` `gap-6xl` |
+| Cut text to N lines | `clamp-1` `clamp-2` `clamp-3` |
+| Hold an absolutely placed child | `relative` |
+| Drop where the box is narrow | `spare` |
+| For a screen reader only | `visually-hidden`, and `skip-link` for the jump to the content |
+| Inline code without the tag | `code-inline` |
+
+Padding, margin, width and flex have no utility: pick the term that owns the
+arrangement, or write the rule in the component's `<style>`.
+
+---
+
 ## Modifiers — scoped, and silent when misapplied
 
 The register in `vocabulary.js` lists these as modifiers but does **not** record
-which term each belongs to. This table is that missing half, every modifier in the
-register, each row read out of the selector that implements it. The selector is
+which term each belongs to. This table is that missing half, each row read out of
+the selector that implements it. The selector is
 the authority where the two disagree.
 
 | Modifier | Selector it is written against |
 |---|---|
 | `square` | `.btn` — and `disabled`, where the attribute is the first choice; busy is `aria-busy="true"` and has no class |
-| `striped` `compact` `hover` | `.table` |
+| `striped` `compact` `hover` `top` | `.table` — `top` aligns cells to the top |
 | `divided` `hover` | `.rows` — `divided` also on `.facts` |
 | `pills` `stretch` | `.tablist` *(not `.tabs`)* |
 | `vertical` | `.tabs` — and separately `.steps` |
 | `complete` | `.step` *(the item, not `.steps`)* |
 | `removable` | `.pill` — makes room for `.pill-close` |
+| `segmented` | `.field-row` of radios or checkboxes — a joined row of choices |
+| `readonly` | `.rating` — draws `--rating` as a score |
+| `sheet` `sheet-narrow` | `.popover` — a bottom sheet, or one only on a screen under 768px |
 | `circle` `text` | `.skeleton` *(not `.avatar`)* — `text` is a line of placeholder text |
 | `narrow` `wide` | `.container` — and separately `.bar` |
 | `viewport` `sidebar-first` | `.shell` |
+| `flush` | `.screen` — no padding |
 | `rail` | `.sidebar` — its labels go in `.navlink-text` |
+| `peek` | `.sidebar.rail` — opens over the page on hover or focus |
 | `menu` | `.items` *(not `.popover`)* |
 | `start` `center` `end` | `.bar` / `.toolbar` — justification |
 | `start` `end` `bottom` `wrap` | `.tooltip` — placement |
@@ -156,7 +185,7 @@ the CSS keys off both.
 
 ---
 
-## Anatomy — 26 terms have named parts
+## Anatomy — the terms with named parts
 
 Anatomy **nests**, never chains. The critical rule: **a part is owned once and
 borrowed after.** Card, Dialog, Drawer and Popover are all Surface lineage, so
@@ -186,12 +215,17 @@ they share `surface-header` / `surface-body` / `surface-footer`.
 | Section | `section-body` *(the `section` class is the Section itself; a `.section` in a body is the sub-section)* `section-header` |
 | Toast | `toast-stack` *(one per app, not one per Toast)* |
 | Tooltip | `tooltip-anchor` |
-| Shell | `sidebar-footer` `sidebar-toggle` |
+| Shell | `sidebar-footer` `sidebar-toggle` `topbar-nav` |
+| Aside | `aside-toggle` |
+| Lane | `lane-title` |
+| Band | `band-media` |
+| Drawer | `drawer-handle` *(plus Surface parts)* |
+| Popover | `popover-anchor` `popover-backdrop` *(plus Surface parts)* |
 | Facts | `dt` `dd` — real elements, no class, on purpose |
 | Code | `code` inside `<pre class="code">` |
 
 **Containers** — a plural class wrapping repeated children, not anatomy:
-`items` (wraps Item) · `rows` (wraps `list-row`) · `tiles` (wraps Tile) ·
+`items` (wraps Item) · `lanes` (wraps Lane) · `rows` (wraps `list-row`) · `tiles` (wraps Tile) ·
 `avatars` (wraps Avatar).
 
 ---
@@ -247,9 +281,9 @@ For one-off spacing, either write the unlayered rule above or run UnoCSS
 alongside (supported — see README §Using it with UnoCSS for the layer position,
 the reset trap, and three colliding names).
 
-Do **not** invent a class hoping it exists. There is no build step and no
-validation in a consuming app: an unknown class is silently inert, and the page
-will look almost right.
+A class nothing defines is silently inert, and the page looks almost right.
+`fli check`'s `css-class-undefined` lists them and names the kit's spelling of
+the common guesses.
 
 ---
 
@@ -286,7 +320,8 @@ deliberately not vocabulary, grouped by what it is instead).
 
 Both directions are held by `test/specs/vocabulary.spec.js` and `anatomy.spec.js`
 against the real CSSOM: a term with no CSS fails, and a class with no term fails.
-So the vocabulary cannot drift from the stylesheet.
+So the vocabulary cannot drift from the stylesheet, and `test/agents.test.js`
+holds this file to the vocabulary.
 
 **One term — its meaning and its canonical markup — from an app:**
 
@@ -308,7 +343,7 @@ vocab.terms.find(t => t.term === 'Card')
 vocab.anatomy.Surface.parts    // [['.surface-header', 'A title strip…'], …]
 vocab.anatomy.Surface.markup   // the canonical markup block
 vocab.notATerm.tone            // ['primary', 'secondary', … ]
-vocab.notATerm.modifier        // the 23 scoped modifiers
+vocab.notATerm.modifier        // the scoped modifiers
 ```
 
 `class` is `null` where the term has no class of its own (Heading is `<h1>`–`<h6>`;

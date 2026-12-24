@@ -78,7 +78,7 @@ title: Plans
         `currentPrice` is null for a plan whose windows are all closed — a plan
         with nothing on offer. A dash rather than a zero: nothing is not free.
       -->
-      <td class="text-right" data-price={p.currentPrice ?? ''}>
+      <td class="align-end" data-price={p.currentPrice ?? ''}>
         {p.currentPrice == null ? '—' : money(p.currentPrice)}
       </td>
       <td><Pill tone={p.isActive ? 'success' : 'muted'} data-active={String(p.isActive)}>

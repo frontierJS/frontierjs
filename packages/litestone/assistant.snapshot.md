@@ -1089,9 +1089,9 @@ apiKey String @secret
 
 #### `@check` ("sql expression"[, "message"])
 
-tier: **situational** · legal in: on a model's field, on a type's field, on a trait's field · also called: invariant
+tier: **situational** · legal in: on a model's field, on a type's field, on a trait's field · also called: invariant · see also: `required`, `check`
 
-A SQL CHECK constraint on the column. Enforced by SQLite, so it holds against raw statements too. The optional message is the sentence a form shows under the control; without it a refusal reads `is not valid`.
+A SQL CHECK constraint on the column. Enforced by SQLite, so it holds against raw statements too. The optional message is the sentence a form shows under the control; without it a refusal reads `is not valid`. Written as `<condition> OR <this column> IS NULL` it says which rows may hold the column at all, and a condition over this row's own columns reaches the client as `x-litestone-check-where`: a form hides the box in every other row. Beside a `@required(where: …)` naming the same rows, that is how a type column selects its columns, and `litestone types` emits one shape per type.
 
 ```lite
 age Int @check("age >= 0", "must not be negative")

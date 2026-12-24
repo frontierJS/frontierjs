@@ -1407,6 +1407,60 @@ export const CHECKS = {
     }
   },
 
+  'css-class-undefined': ({ root }) => {
+    // A class nothing defines is not an error to a browser: `btn sm` draws a
+    // plain button and `text-right` leaves a money column on the left, on a page
+    // that otherwise looks right (FJS-4940).
+    if (!existsSync(join(root, 'node_modules/@frontierjs/css/vocabulary.json'))) return { skipped: '@frontierjs/css is not installed' }
+    const engine = utilityEngine(root)
+    if (engine) return { skipped: `${engine} makes classes at build time, which no stylesheet here shows` }
+    const files = sources(root, ['.mesa'], ...CLIENT_SURFACES)
+    if (!files.length) return { skipped: 'no client surface' }
+
+    const known = shippedClasses(root)
+    for (const name of appClasses(root)) known.add(name)
+    for (const name of selectorNames(root)) known.add(name)
+    const scoped = new Map(files.map(file => [file, new Set(styleBlocks(readFileSync(file, 'utf8')).flatMap(classesIn))]))
+
+    const findings = []
+    const labels   = new Map()
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8')
+      const seen = new Set()
+      for (const { name, index } of markupClasses(markupOnly(text))) {
+        if (known.has(name) || scoped.get(file).has(name) || seen.has(name)) continue
+        seen.add(name)
+        const line     = lineOf(text, index)
+        const instead  = kitSpelling(name)
+        const neighbor = instead ? null : files.find(f => scoped.get(f).has(name))
+        if (!instead && !neighbor) {
+          if (!labels.has(name)) labels.set(name, { file, line })
+          continue
+        }
+        findings.push({
+          file, line,
+          message: `class="${name}" draws nothing here — ` + (instead
+            ? `no stylesheet defines it. The kit's spelling is ${instead}.`
+            : `${relative(root, neighbor)} styles that name, and a component's <style> reaches only its own markup. ` +
+              `Move the rule to a stylesheet both load, or use a class @frontierjs/css ships.`),
+        })
+      }
+    }
+
+    // A name that is neither may be a label nobody meant to style, so the rest
+    // are one line for the app: listed, because `spread` and `cols-2` hide among them.
+    if (labels.size) {
+      const [first] = labels.values()
+      const names   = [...labels.keys()]
+      findings.push({
+        ...first,
+        message: `${names.length} class name${names.length === 1 ? '' : 's'} nothing defines and no script selects by: ` +
+                 `${names.slice(0, 20).join(', ')}${names.length > 20 ? ', …' : ''}. Style each, or delete it.`,
+      })
+    }
+    return { findings }
+  },
+
   'css-class-collision': ({ root }) => {
     let doc
     try { doc = JSON.parse(readFileSync(join(root, 'node_modules/@frontierjs/css/vocabulary.json'), 'utf8')) }
@@ -1627,6 +1681,125 @@ function closingBracket(code, start) {
     else if (c === ']' && --depth === 0) return i + 1
   }
   return code.length
+}
+
+// ─── css-class-undefined ───────────────────────────────────────────────────
+
+// What another framework calls a thing this kit has its own word for. Each value
+// is prose; the classes inside its `class="…"` are real ones, held to the
+// shipped CSS by checks.test.js.
+export const KIT_SPELLING = {
+  'sm':          'class="dense" for the smaller box and class="text-sm" for the smaller text, or <Button size="sm">',
+  'xs':          'class="dense" for the smaller box and class="text-xs" for the smaller text, or <Button size="xs">',
+  'lg':          'class="roomy" for the larger box and class="text-lg" for the larger text, or <Button size="lg">',
+  'text-left':   'class="align-start"',
+  'text-start':  'class="align-start"',
+  'text-center': 'class="align-center"',
+  'text-right':  'class="align-end"',
+  'text-end':    'class="align-end"',
+  'text-base':   'class="text-md"',
+  'sr-only':     'class="visually-hidden"',
+  'truncate':    'class="clamp-1"',
+  'hidden':      'the hidden attribute',
+  'input':       'class="field"',
+  'button':      'class="btn"',
+  'list':        'class="rows divided" for records, class="items" for lightweight entries',
+  'field-label': 'a <label> inside class="field-group", which the kit already styles',
+  'active':      'ARIA state: aria-current, aria-selected or aria-pressed',
+  'selected':    'ARIA state: aria-current, aria-selected or aria-pressed',
+  'current':     'ARIA state: aria-current',
+}
+
+const kitSpelling = name =>
+  (Object.hasOwn(KIT_SPELLING, name) ? KIT_SPELLING[name] : null) ??
+  (/^text-\dxl$/.test(name) ? 'class="text-xl" at most; louder than that is a heading, an <h1>–<h6> or class="h1"' : null) ??
+  (/^(?:card|dialog|drawer|modal)-(?:header|body|footer)$/.test(name) ? `class="surface-${name.split('-')[1]}"` : null)
+
+/** The package that writes utility classes at build time, or null. */
+function utilityEngine(root) {
+  for (const dir of ['', ...CLIENT_SURFACES]) {
+    let pkg
+    try { pkg = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')) } catch { continue }
+    const found = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).find(n => /^(?:@unocss\/|unocss$|@tailwindcss\/|tailwindcss$)/.test(n))
+    if (found) return found
+  }
+  return null
+}
+
+/** Every class a stylesheet's selectors name. A declaration's value (`1.5em`, `url(a.png)`) is not one. */
+function classesIn(css) {
+  const out = []
+  for (const rule of css.replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(/([^{};]+)\{/g))
+    for (const m of rule[1].matchAll(/\.([A-Za-z_][\w-]*)/g)) out.push(m[1])
+  return out
+}
+
+function styleBlocks(text) {
+  return [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1])
+}
+
+function shippedClasses(root) {
+  const out = new Set()
+  eachShippedCss(root, css => { for (const name of classesIn(css)) out.add(name) })
+  return out
+}
+
+/**
+ * The classes an app defines for every screen: its stylesheets, a page's inline
+ * `<style>`, and what a component's style reaches through `:global()`. A
+ * component's scoped class is its own file's only, so it is not one of these.
+ */
+function appClasses(root) {
+  const out = new Set()
+  for (const file of sources(root, ['.css', '.scss', '.html', '.mesa'], ...CLIENT_SURFACES)) {
+    const text = readFileSync(file, 'utf8')
+    const kind = extname(file)
+    if (kind === '.css' || kind === '.scss') for (const name of classesIn(text)) out.add(name)
+    else for (const css of styleBlocks(text)) {
+      if (kind === '.html' || /:global\s*\{/.test(css)) for (const name of classesIn(css)) out.add(name)
+      else for (const m of css.matchAll(/:global\(/g)) {
+        for (const c of spanFrom(css, m.index + m[0].length - 1).matchAll(/\.([A-Za-z_][\w-]*)/g)) out.add(c[1])
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * Every class a script or a drive finds an element by. It styles nothing on
+ * purpose, so it is not a mistake. A dot is read as a selector where it opens
+ * one (after a quote, a space, a combinator), never as `row.name`, and a name
+ * followed by `(` is a method call.
+ */
+function selectorNames(root) {
+  const out  = new Set()
+  const text = sources(root, new Set([...SCRIPT_EXT, '.mesa']), ...SURFACES, 'test', 'tests', 'scripts', 'shared')
+  for (const file of text) {
+    const code = readFileSync(file, 'utf8').replace(/<style\b[\s\S]*?<\/style>/g, ' ')
+    for (const m of code.matchAll(/(?:['"`][a-z][\w-]*|['"`\s>+~,(])((?:\.[A-Za-z_][\w-]*)+)(?![\w(-])/g))
+      for (const name of m[1].slice(1).split('.')) out.add(name)
+    for (const m of code.matchAll(/(?:classList\.contains|getElementsByClassName)\(\s*['"`]([\w -]+)['"`]/g))
+      for (const name of m[1].split(' ')) out.add(name)
+  }
+  return out
+}
+
+/**
+ * Every class the markup writes as text, as `{ name, index }`: the words of a
+ * quoted `class` and each `class:name`. A word touching a `{…}` is half a name,
+ * and what an expression answers is decided at runtime; both are left alone.
+ */
+function markupClasses(markup) {
+  const out = []
+  for (const open of markup.matchAll(/<([A-Za-z][\w.-]*)(?=[\s/>])/g)) {
+    for (const { name, index, literal } of readAttributes(markup, open.index + open[0].length).attrs) {
+      if (name.startsWith('class:')) out.push({ name: name.slice(6), index })
+      if (name !== 'class' || typeof literal !== 'string') continue
+      for (const word of literal.replace(/\{[^}]*(?:\}|$)/g, '\0').split(/\s+/))
+        if (/^[A-Za-z_][\w-]*$/.test(word)) out.push({ name: word, index })
+    }
+  }
+  return out
 }
 
 // ─── kit-prop-unknown ──────────────────────────────────────────────────────
@@ -1956,8 +2129,15 @@ function appTokens(root) {
 
 function shippedTokens(root) {
   const out = new Set()
+  eachShippedCss(root, css => {
+    for (const m of css.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)) out.add(m[1])
+  })
+  return out
+}
+
+function eachShippedCss(root, read) {
   let pkg
-  try { pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) } catch { return out }
+  try { pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) } catch { return }
 
   for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
     const dir = join(root, 'node_modules', name)
@@ -1974,14 +2154,10 @@ function shippedTokens(root) {
     walk(dir, 4, (sub) => {
       for (const file of safeRead(sub)) {
         if (!file.endsWith('.css')) continue
-        try {
-          for (const m of readFileSync(join(sub, file), 'utf8').matchAll(/(--[A-Za-z0-9_-]+)\s*:/g))
-            out.add(m[1])
-        } catch { /* unreadable is not a definition */ }
+        try { read(readFileSync(join(sub, file), 'utf8')) } catch { /* unreadable is not a definition */ }
       }
     })
   }
-  return out
 }
 
 /**

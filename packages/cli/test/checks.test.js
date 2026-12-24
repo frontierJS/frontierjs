@@ -15,7 +15,7 @@ import { spawnSync } from 'child_process'
 import { RULES, runChecks, findApps, applyFixes, verdictOf, blindSkips, formatFindings,
          BASELINE_FILE, readBaseline, gradeBaseline, writeBaseline, AUTH_SERVICES, workspaceChecks } from '../core/checks.js'
 import { API_SRC_KINDS, WEB_SRC_KINDS } from '../core/checks/app.js'
-import { proseAssembly, isShipped, CHECKS } from '../core/checks/ui.js'
+import { proseAssembly, isShipped, CHECKS, KIT_SPELLING } from '../core/checks/ui.js'
 import { scaffoldWidgetSurface } from '../core/widget-surface.js'
 import { scaffoldExtensionSurface } from '../core/extension-surface.js'
 
@@ -161,7 +161,7 @@ const CLEAN = {
   'node_modules/@acme/skin/package.json':
     JSON.stringify({ name: '@acme/skin', exports: { './index.css': './src/index.css' } }),
   'node_modules/@acme/skin/src/index.css':
-    ':root { --gap: 1rem; --rule: #ddd; }\n',
+    ':root { --gap: 1rem; --rule: #ddd; }\n.toolbar { gap: 0 }\n',
   // The vocabulary `css-raw-utility` counts semantic classes against, and the
   // width scale `css-width-off-scale` grades a condition against.
   'node_modules/@frontierjs/css/vocabulary.json':
@@ -3828,6 +3828,18 @@ describe('service-as-system', () => {
     expect(only(root, 'service-as-system').findings).toHaveLength(1)
   })
 
+  // FJS-D2320. A method declared `tenant: false` spans tenants through the
+  // request client, so the app client has no reason left inside one.
+  test('a tenant: false method elevates the request client, and the app client still warns', () => {
+    const run = client => 'export default createService({\n' +
+      "  methods: ['find', { method: 'run', tenant: false }],\n" +
+      `  run: () => ${client}.asSystem().lead.findMany({ where: {} }),\n})\n`
+    expect(only(tree('sas-platform', svc(run('$.db'))), 'service-as-system').findings).toEqual([])
+    const { findings } = only(tree('sas-platform-app', svc(run('$.app.db'))), 'service-as-system')
+    expect(findings.map(f => f.line)).toEqual([4])
+    expect(findings[0].message).toMatch(/tenant: false/)
+  })
+
   test('a local bound to the request client is the same shape', () => {
     const root = tree('sas-local', svc('export default createService({\n' +
       '  find: (ctx) => {\n    const db = $.db\n' +
@@ -7052,6 +7064,72 @@ describe('a .mesa <style> names no class the kit already owns (FJS-2512)', () =>
 
   test('an app without @frontierjs/css is skipped', () => {
     expect(only(tree('collide-skip', CLEAN), 'css-class-collision').skipped).toBeTruthy()
+  })
+})
+
+// FJS-4940: a browser says nothing about a class no stylesheet defines.
+describe('a class written in markup is defined or selected somewhere (FJS-4940)', () => {
+  const screen = (name, page, files = {}) => tree(name, {
+    ...CLEAN,
+    'package.json': JSON.stringify({ name: 'app', dependencies: { '@frontierjs/css': '*' } }),
+    'node_modules/@frontierjs/css/package.json': JSON.stringify({ name: '@frontierjs/css', exports: { './index.css': './index.css' } }),
+    'node_modules/@frontierjs/css/index.css': '.btn { padding: 0.5em } .ghost, .align-end { color: red } .toolbar { gap: 0 }',
+    'web/src/pages/panel.mesa': page,
+    ...files,
+  })
+  const named = root => only(root, 'css-class-undefined').findings.map(f => [f.line, f.message])
+
+  test('a spelling from another framework is one finding per file, at its line, naming the kit\'s', () => {
+    const found = named(screen('undef-sm', '<button class="btn ghost sm">x</button>\n<td class="text-right">1</td>\n<td class="text-right">2</td>\n'))
+    expect(found).toHaveLength(2)
+    expect(found[0]).toEqual([1, expect.stringMatching(/class="sm".*class="dense"/)])
+    expect(found[1]).toEqual([2, expect.stringMatching(/class="text-right".*class="align-end"/)])
+  })
+
+  test('a class another component scopes is reported, naming that component', () => {
+    const found = named(screen('undef-scoped', '<b class="chipset">x</b>\n',
+      { 'web/src/components/other.mesa': '<b class="chipset">y</b>\n<style>\n  .chipset { color: red }\n</style>\n' }))
+    expect(found).toEqual([[1, expect.stringMatching(/other\.mesa styles that name/)]])
+  })
+
+  test('names nothing defines share one finding', () => {
+    const found = named(screen('undef-labels', '<p class="alpha">x</p>\n<p class="beta">y</p>\n'))
+    expect(found).toEqual([[1, expect.stringMatching(/^2 class names .*alpha, beta/)]])
+  })
+
+  test('its own style, an app stylesheet, a :global() and a selector in a drive each count as defined', () => {
+    const root = screen('undef-ok',
+      '<p class="own sheet reached picked held" class:lit={on}>x</p>\n<style>\n  .own, .lit { color: red }\n</style>\n', {
+        'web/src/app.css': '.sheet { color: red }',
+        'web/src/components/other.mesa': '<b></b>\n<style>\n  .own :global(.x:has(.y) .reached) { color: red }\n</style>\n',
+        'web/test/verify-panel.mjs': "await t.click('.picked')\nel.classList.contains('held')\n",
+      })
+    expect(named(root)).toEqual([])
+  })
+
+  test('a property read is not a selector, so it excuses nothing', () => {
+    const root = screen('undef-prop', '<b class="btn sm">x</b>\n', { 'web/src/sizes.js': 'export const f = (SIZES) => SIZES.sm\nlist.sm(1)\n' })
+    expect(named(root)).toHaveLength(1)
+  })
+
+  test('half a name beside a {…}, and a class an expression answers, are left alone', () => {
+    const root = screen('undef-dyn', '<b class="feed-{kind} {on ? \'zeta\' : \'\'} btn">x</b>\n<b class={pick()}>y</b>\n')
+    expect(named(root)).toEqual([])
+  })
+
+  test('an app with no kit, or with a utility engine, is skipped', () => {
+    expect(only(tree('undef-skip', { 'package.json': '{}', 'web/src/a.mesa': '<b class="sm"></b>' }), 'css-class-undefined').skipped).toHaveLength(1)
+    const uno = screen('undef-uno', '<b class="sm">x</b>\n', { 'web/package.json': JSON.stringify({ devDependencies: { unocss: '*' } }) })
+    expect(only(uno, 'css-class-undefined').skipped).toHaveLength(1)
+  })
+
+  test('every spelling it offers is one @frontierjs/css ships', () => {
+    const src = join(import.meta.dir, '..', '..', 'css', 'src')
+    const css = [...new Bun.Glob('**/*.css').scanSync(src)].map(f => readFileSync(join(src, f), 'utf8')).join('\n')
+    const shipped = new Set([...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([A-Za-z_][\w-]*)/g)].map(m => m[1]))
+    const offered = Object.values(KIT_SPELLING).flatMap(a => [...a.matchAll(/class="([^"]+)"/g)]).flatMap(m => m[1].split(' '))
+    expect(offered.filter(name => !shipped.has(name))).toEqual([])
+    expect(Object.keys(KIT_SPELLING).filter(name => shipped.has(name))).toEqual([])
   })
 })
 

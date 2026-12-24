@@ -15,7 +15,7 @@
 // brings its own.
 
 import { createConduit, withCache, type CredentialResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startGmailSink, type SeenRequest, type SeenPush } from '../sink.ts'
 import {
   gmailTarget, bindSend, getProfile, getThread, getMessage, listHistory, walkHistory, listThreadIds, watch, sendMessage, findByMessageId,

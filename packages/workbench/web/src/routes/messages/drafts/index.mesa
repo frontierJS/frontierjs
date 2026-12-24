@@ -45,10 +45,10 @@ title: Drafts
     {#if rows.length > 1}
       <div class="cluster gap-xs">
         {#if confirming}
-          <button type="button" class="btn sm danger" data-drafts-clear-yes disabled={clearing} onclick={clearAll}>{clearing ? 'Deleting…' : `Delete all ${rows.length}`}</button>
-          <button type="button" class="btn ghost sm" disabled={clearing} onclick={() => { confirming = false }}>Cancel</button>
+          <button type="button" class="btn dense text-sm danger" data-drafts-clear-yes disabled={clearing} onclick={clearAll}>{clearing ? 'Deleting…' : `Delete all ${rows.length}`}</button>
+          <button type="button" class="btn ghost dense text-sm" disabled={clearing} onclick={() => { confirming = false }}>Cancel</button>
         {:else}
-          <button type="button" class="btn ghost sm" data-drafts-clear onclick={() => { confirming = true }}>Delete all…</button>
+          <button type="button" class="btn ghost dense text-sm" data-drafts-clear onclick={() => { confirming = true }}>Delete all…</button>
         {/if}
       </div>
     {/if}
@@ -67,8 +67,8 @@ title: Drafts
       </div>
       <p class="draft-body" data-draft-body>{flat(d.message)}</p>
       <div class="cluster gap-xs">
-        <button type="button" class="btn sm" data-draft-open onclick={() => goto(href(d))}>Open</button>
-        <button type="button" class="btn ghost sm" data-draft-delete onclick={() => discard(d)}>Delete</button>
+        <button type="button" class="btn dense text-sm" data-draft-open onclick={() => goto(href(d))}>Open</button>
+        <button type="button" class="btn ghost dense text-sm" data-draft-delete onclick={() => discard(d)}>Delete</button>
       </div>
     </article>
   {:else}

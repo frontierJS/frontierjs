@@ -175,9 +175,9 @@ describe('injectAnalyticsTag', () => {
   })
 
   test('escapes what the config puts in an attribute', () => {
-    const html = vendorTagHtml({ provider: 'plausible', domain: 'a"><script>x</script>' })
+    const html = vendorTagHtml({ provider: 'plausible', domain: `a'"><script>x</script>` })
     expect(html).not.toContain('"><script>x')
-    expect(html).toContain('data-domain="a&quot;>&lt;script>x&lt;/script>"')
+    expect(html).toContain('data-domain="a&#39;&quot;&gt;&lt;script&gt;x&lt;/script&gt;"')
   })
 
   test('runPostBuild writes it on a static target and not on an SPA, whose runtime loads its own', async () => {

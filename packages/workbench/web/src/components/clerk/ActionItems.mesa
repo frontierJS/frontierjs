@@ -6,6 +6,8 @@
   // own path. Items group by person, the owner's own group first and "Unclear"
   // last; the owner's own Basecamp to-dos are their own group, overdue first.
   import ActionTodoDialog from './ActionTodoDialog.mesa'
+  import RemindMe from './RemindMe.mesa'
+  import { safe, today, dayOf, late, age, groups, todos, checkOf } from './items.js'
   import { toasts } from '@frontierjs/ui/stores/toastStore'
 
   export let data = null        // { items, checks, status, me }
@@ -18,28 +20,7 @@
   let todoOpen = false
 
   const SOURCES = [['messages', 'Messages'], ['basecamp', 'Basecamp']]
-  const safe = (url) => /^https?:\/\/\S+$/i.test(url ?? '') || /^\/(?!\/)\S*$/.test(url ?? '') ? url : null
   const seconds = (ms) => Math.round(ms / 1000)
-  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-
-  function age(at) {
-    const mins = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60000))
-    if (mins < 60) return `${mins}m ago`
-    if (mins < 1440) return `${Math.round(mins / 60)}h ago`
-    return `${Math.round(mins / 1440)}d ago`
-  }
-
-  function groups(d) {
-    const found = (d?.items ?? []).filter(i => i.kind !== 'todo')
-    const by = new Map()
-    for (const i of found) {
-      const k = i.person.toLowerCase()
-      if (!by.has(k)) by.set(k, { name: i.person, mine: k === (d.me ?? '').toLowerCase(), unclear: k === 'unclear', items: [] })
-      by.get(k).items.push(i)
-    }
-    const rank = (g) => g.mine ? 0 : g.unclear ? 2 : 1
-    return [...by.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-  }
 
   // A person's color is who they are, not how the panel looks (FJS-D2432). It
   // follows the group's place in the list, not a hash of the name: a hash put
@@ -49,12 +30,9 @@
   const personColor = (n) => `oklch(0.72 0.13 ${HUES[n % HUES.length]})`
   const initial = (name) => [...name.trim()][0]?.toUpperCase() ?? '?'
 
-  const todos = (d) => (d?.items ?? []).filter(i => i.kind === 'todo').sort((a, b) => (a.dueOn ?? '9').localeCompare(b.dueOn ?? '9'))
-  const checkOf = (d, source) => (d?.checks ?? []).find(c => c.source === source)
   const checkedLine = (label, c) => c.posts === 1
     ? `${label}: checked ${age(c.finishedAt)}, read 1 post, found ${c.found}.`
     : `${label}: checked ${age(c.finishedAt)}, read ${c.posts} posts, found ${c.found}.`
-  const late = (i) => i.dueOn && i.dueOn < today()
 
   function makeTodo(item) { todoFor = item; todoOpen = true }
 
@@ -63,7 +41,6 @@
   // `<img onerror>` or `[x](javascript:)` must arrive as words, not markup.
   // A relative age would be wrong by the time it is read, so the copy dates.
   const md = (s) => String(s ?? '').replace(/[\\`*_[\]<>]/g, '\\$&')
-  const dayOf = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
   const linkOut = (url) => { const u = safe(url); return !u ? null : u.startsWith('/') ? location.origin + u : u }
   const mdLink = (label, url) => linkOut(url) ? ` · [${label}](${linkOut(url)})` : ''
 
@@ -90,11 +67,11 @@
   }
 </script>
 
-<section class="actions stack" data-testid="actions" aria-label="Action items">
+<section class="stack" data-testid="actions" aria-label="Action items">
   <div class="cluster">
     <h2 class="h5 grow">Action items</h2>
     {#if data?.items?.length}
-      <button type="button" class="btn sm ghost" class:success={copied} onclick={copyMarkdown} data-testid="copy-markdown">{copied ? 'Copied' : 'Copy as Markdown'}</button>
+      <button type="button" class="btn dense text-sm ghost" class:success={copied} onclick={copyMarkdown} data-testid="copy-markdown">{copied ? 'Copied' : 'Copy as Markdown'}</button>
     {/if}
   </div>
 
@@ -132,8 +109,9 @@
             <div class="cluster"><span class="grow">{i.title}</span>{#if i.dueOn}<span class="text-sm" class:text-danger={late(i)} data-testid="due">{late(i) ? 'Overdue, ' : 'Due '}{i.dueOn}</span>{/if}</div>
             <p class="text-sm text-muted">{i.place}</p>
             <div class="cluster">
-              {#if safe(i.url)}<a class="btn sm ghost" href={safe(i.url)} target="_blank" rel="noopener">Open in Basecamp</a>{/if}
-              <button type="button" class="btn sm ghost" disabled={busy} onclick={() => onsettle(i, 'dismissed')} data-testid="dismiss">Dismiss</button>
+              {#if safe(i.url)}<a class="btn dense text-sm ghost" href={safe(i.url)} target="_blank" rel="noopener">Open in Basecamp</a>{/if}
+              <button type="button" class="btn dense text-sm ghost" disabled={busy} onclick={() => onsettle(i, 'dismissed')} data-testid="dismiss">Dismiss</button>
+              <RemindMe item={i} />
             </div>
           </li>
         {/each}
@@ -159,11 +137,12 @@
             {#if i.quote}<p class="text-sm text-muted quote" data-testid="quote">{i.quote}</p>{/if}
             {#if i.settledAt}<span class="text-sm" data-testid="looks-done">Looks done{#if safe(i.settledUrl)}: <a href={safe(i.settledUrl)} target={i.settledUrl.startsWith('/') ? '_self' : '_blank'} rel="noopener">see the post</a>{/if}</span>{/if}
             <div class="cluster tight">
-              <button type="button" class="btn sm outlined" disabled={busy} onclick={() => onsettle(i, 'done')} data-testid="done">Done</button>
-              <button type="button" class="btn sm ghost" disabled={busy} onclick={() => onsettle(i, 'dismissed')} data-testid="dismiss">Dismiss</button>
-              <button type="button" class="btn sm ghost" disabled={busy} onclick={() => onjournal(i)} data-testid="journal">Add to journal</button>
-              <button type="button" class="btn sm ghost" disabled={busy} onclick={() => makeTodo(i)} data-testid="make-todo">Make a to-do</button>
-              {#if safe(i.url)}<a class="btn sm ghost" href={safe(i.url)} target={i.url.startsWith('/') ? '_self' : '_blank'} rel="noopener" data-testid="source-link">Open the message</a>{/if}
+              <button type="button" class="btn dense text-sm outlined" disabled={busy} onclick={() => onsettle(i, 'done')} data-testid="done">Done</button>
+              <button type="button" class="btn dense text-sm ghost" disabled={busy} onclick={() => onsettle(i, 'dismissed')} data-testid="dismiss">Dismiss</button>
+              <button type="button" class="btn dense text-sm ghost" disabled={busy} onclick={() => onjournal(i)} data-testid="journal">Add to journal</button>
+              <button type="button" class="btn dense text-sm ghost" disabled={busy} onclick={() => makeTodo(i)} data-testid="make-todo">Make a to-do</button>
+              <RemindMe item={i} />
+              {#if safe(i.url)}<a class="btn dense text-sm ghost" href={safe(i.url)} target={i.url.startsWith('/') ? '_self' : '_blank'} rel="noopener" data-testid="source-link">Open the message</a>{/if}
             </div>
           </li>
         {/each}

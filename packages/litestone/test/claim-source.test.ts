@@ -78,6 +78,8 @@ describe('a claim that would resolve to the wrong value is refused', () => {
   test('a subject that is not unique — one caller, two rows', () => {
     const loose = USER + employee('', 'userId Int')
     expect(errorsOf('claim siteId from Employee(userId).siteId\n' + loose)).toContain("'userId' is not unique on Employee")
+    // @unique is the wrong advice for a person with several rows (FJS-3282).
+    expect(errorsOf('claim siteId from Employee(userId).siteId\n' + loose)).toContain('membershipClaim({ scope, scopeFrom')
     ok('claim siteId from Employee(userId).siteId')
   })
 

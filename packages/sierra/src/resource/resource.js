@@ -1904,7 +1904,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
   }
 
   // `options` is bound further down, so it is handed over as a call.
-  const { columns, summary, children, filters, throughFilters, sealedFields, requiredFields } = createSchemaReaders({
+  const { columns, summary, children, filters, throughFilters, sealedFields, requiredFields, inapplicableFields } = createSchemaReaders({
     model, modelDef, readModel, fields, updateFields, readFields, relations, versionOf,
     registry, columnDefaults, formFields, relatedResource,
     declaredRules: _declaredRules,
@@ -2454,7 +2454,7 @@ export function createResource(serviceName, opts = {}, ...extra) {
     cachedAt: null,
     fields, collations, relations, gate, can, offers, transitions, commitments, validate, normalize, coerce,
     version, versionField: versionOf, templateField, conflict,
-    formFields, columns, declaredFields, summary, children, filters, options, sealedFields, requiredFields, preview, declined,
+    formFields, columns, declaredFields, summary, children, filters, options, sealedFields, requiredFields, inapplicableFields, preview, declined,
     withheld: withheldFor,
     labelField: labelInfo.field, labelSource: labelInfo.source, labelAlt: labelInfo.alt, labelParts: labelInfo.parts,
     fieldErrors, context, hooks: addHooks,
@@ -2533,6 +2533,7 @@ function _emptyResource(name) {
     // `initJunction` — a prerendered island, an SSR pass (`FJS-823`).
     sealedFields: () => [],
     requiredFields: () => [],
+    inapplicableFields: () => [],
     generated: () => ({}),
     declined: () => ({}),
     withheld: () => [],

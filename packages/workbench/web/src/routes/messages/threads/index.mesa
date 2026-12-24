@@ -71,7 +71,7 @@ title: Threads
         </div>
         <p class="thread-root"><strong>{personName(post.profileExternalId, people)}</strong> {flat(post.message)}</p>
       </a>
-      <button type="button" class="btn ghost xs thread-unfollow" title="Stop following: it leaves this page; a mention still reaches you" data-thread-unfollow onclick={() => unfollow(t)}><Icon name="notify" /> Unfollow</button>
+      <button type="button" class="btn ghost dense text-xs thread-unfollow" title="Stop following: it leaves this page; a mention still reaches you" data-thread-unfollow onclick={() => unfollow(t)}><Icon name="notify" /> Unfollow</button>
     </div>
   {:else}
     {#if !loading && unreadOnly && followed.length}

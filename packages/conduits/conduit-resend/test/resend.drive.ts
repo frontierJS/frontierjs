@@ -7,7 +7,7 @@
 
 import { createHmac } from 'node:crypto'
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startResendSink } from '../sink.ts'
 import { resendTarget, bindSend, sendEmail, sendBatch, createResendMailer, toResendPayload, verifyResendSignature, suppressionFor } from '../src/index.ts'
 

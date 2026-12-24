@@ -12,7 +12,7 @@
 
 import { createHmac } from 'node:crypto'
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startSlackSink } from '../sink.ts'
 import {
   slackTargets, bindSlack, postMessage, postWebhook, okEnvelope,

@@ -158,7 +158,7 @@ render: static
       <table>
         <tbody>
           <tr><td><a href="/packages/fli/"><code>fli</code></a></td><td>The command line. It scaffolds an app, runs it in development, checks it, migrates it, and deploys and releases it.</td></tr>
-          <tr><td><a href="/packages/create-frontier/"><code>npm create frontier</code></a></td><td>Starts a new app. It runs <code>fli new</code>, so there is one definition of what an app looks like.</td></tr>
+          <tr><td><a href="/packages/create-frontier/"><code>npm create frontier@latest</code></a></td><td>Starts a new app. It runs <code>fli new</code>, so there is one definition of what an app looks like.</td></tr>
           <tr><td><a href="/packages/config/">config</a></td><td>The TypeScript and Biome settings an app extends in one line.</td></tr>
           <tr><td><a href="/packages/vscode/">The editor extension</a></td><td>Language support for <code>.lite</code> and <code>.mesa</code> files. Not yet published.</td></tr>
         </tbody>

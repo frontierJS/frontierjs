@@ -1,0 +1,153 @@
+<script>
+  // components/chat/RoomPosts.mesa -- one room's root posts, oldest at the bottom, in a
+  // scroller of its own. PostList keeps several of these mounted and shows one, so
+  // going back to a room is a change of `z-index` and not fifty posts built again.
+  import { byPost, outbox, unsent } from '../../lib/chat.js'
+  import { whenDrawn } from '../../lib/idle.js'
+  import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import PostItem from './PostItem.mesa'
+
+  export let room = null       // { id, posts, reactions, files }, PostList's
+  export let shown = false     // the one on screen
+  export let people = []
+  export let threadId = null   // the thread open beside the room, marked in the list
+  export let markId = null     // a post a pin jumped to: scrolled to and marked
+
+  // A screenful is drawn first and the rest above it after, a few a task: the reader
+  // lands on the newest, and in WebKitGTK the whole window at once is a visible wait.
+  const FIRST = 16
+  const STEP  = 6
+
+  let el     = null
+  let pinned = true   // the view follows the newest post until the reader scrolls up
+  let anchor = null   // { node, fromBottom } -- the first post in view, while scrolled up
+
+  $: ready = (!room.posts.loading || room.posts.rows.length > 0)
+    && (!room.reactions.loading || room.reactions.rows.length > 0) && (!room.files.loading || room.files.rows.length > 0)
+
+  // The tether holds the newest first, as loaded and as a push places one.
+  $: all = room.posts.rows.filter(p => !p.deletedAt && !p.rootExternalId).slice().reverse()
+  let count = FIRST
+  let cancel = null
+  $: count, all.length, () => {
+    cancel?.()
+    cancel = count < all.length ? whenDrawn(() => { count = count + STEP }) : null
+  }
+  $.onMount(() => { if (count < all.length) cancel = whenDrawn(() => { count = count + STEP }) })
+  $.onDestroy(() => cancel?.())
+  $: rows = ready ? all.slice(-count) : []
+  $: error = room.posts.error ?? room.reactions.error ?? room.files.error
+  $: reactionsBy = byPost(room.reactions.rows)
+  $: filesBy = byPost(room.files.rows)
+  const NONE = []
+  $: outbox.posts   // standalone: a read inside an expression is not a subscription to an import's field
+  $: sending = unsent(outbox.posts, room.posts.rows, room.id)
+
+  // A room comes back at its newest post, wherever it was left. Scrolled as it goes, not
+  // as it comes: a scroll lays the room out on the spot, which the switch would wait for.
+  // Out of Tab's and a screen reader's way while it is under another. Set after the switch has
+  // painted: `inert` reaches every post in the room, as the CSS below avoids doing.
+  let asleep = !shown
+  let settle = null
+  $: shown, () => {
+    settle?.()
+    settle = whenDrawn(() => { asleep = !shown })
+  }
+  $.onDestroy(() => settle?.())
+  $: shown, () => {
+    if (shown || pinned) return
+    pinned = true
+    anchor = null
+    if (el) el.scrollTop = 0
+  }
+
+  // ─── Scroll ─────────────────────────────────────────────────────────────
+
+  // .posts is column-reverse, so scrollTop is 0 at the newest post and negative
+  // above it, and a post's files, reactions and images growing it keep the
+  // bottom where it is with no script. Scrolled up, the reverse holds: growth
+  // BELOW the view moves what is being read, and WebKit has no scroll anchoring
+  // to undo it, so `anchor` is the first post in view and a resize puts it back.
+  // Chrome's own anchoring is off (overflow-anchor) so one mechanism holds in every engine.
+  //
+  // The anchor is the post's distance from the body's bottom, which a scroll does
+  // not change, so only growth below it moves it. A frame delivers its scroll
+  // events BEFORE its ResizeObserver, so a scroll landing in the frame a post grew
+  // would record the grown place as the one to hold: `onScroll` leaves the anchor
+  // alone while a resize is still unreported.
+  let body = null
+  let reported = 0   // the body's height the ResizeObserver last saw
+  const fromBottom = (node) => body.getBoundingClientRect().bottom - node.getBoundingClientRect().top
+  function remember() {
+    anchor = null
+    if (!el || !body || pinned) return
+    const top = el.getBoundingClientRect().top
+    for (const node of body.querySelectorAll('article[id^="post-"]')) {
+      if (node.getBoundingClientRect().bottom > top) { anchor = { node, fromBottom: fromBottom(node) }; return }
+    }
+  }
+  function onScroll() {
+    if (!el) return
+    pinned = el.scrollTop > -40
+    if (body && body.offsetHeight !== reported) return
+    remember()
+  }
+  const hold = (node) => {
+    body = node
+    reported = node.offsetHeight
+    const ro = new ResizeObserver(() => {
+      const grown = !pinned && anchor?.node.isConnected ? fromBottom(anchor.node) - anchor.fromBottom : 0
+      if (grown) el.scrollTop -= grown
+      reported = node.offsetHeight
+      remember()
+    })
+    ro.observe(node)
+    return () => { ro.disconnect(); if (body === node) body = null }
+  }
+  // A jump to a post the window holds; an older one is not loaded, and the caller is told.
+  $: markId, () => {
+    if (!markId || !shown) return
+    const node = document.getElementById(`post-${markId}`)
+    if (node) { pinned = false; node.scrollIntoView({ block: 'center' }); remember() }
+  }
+
+  const dayOf = (t) => new Date(t).toDateString()
+  const dayLabel = (t) => {
+    const d = new Date(t), now = new Date()
+    if (d.toDateString() === now.toDateString()) return 'Today'
+    const y = new Date(now); y.setDate(now.getDate() - 1)
+    if (d.toDateString() === y.toDateString()) return 'Yesterday'
+    return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+  }
+  const continues = (prev, p) => !!prev && prev.profileExternalId === p.profileExternalId
+    && dayOf(prev.createdAt) === dayOf(p.createdAt)
+    && new Date(p.createdAt) - new Date(prev.createdAt) < 5 * 60_000
+</script>
+
+<div class="posts" class:away={!shown} inert={asleep} bind:this={el} onscroll|passive={onScroll} role="log" aria-live={shown ? 'polite' : 'off'} aria-label="Messages" data-post-list={shown ? room.id : null}>
+  <div class="posts-body" {@attach hold}>
+  {#if error}<Alert tone="danger">{error.message}</Alert>{/if}
+  {#each rows as p, i (p.externalId)}
+    {#if i === 0 || dayOf(rows[i - 1].createdAt) !== dayOf(p.createdAt)}
+      <div class="posts-day" role="separator">{dayLabel(p.createdAt)}</div>
+    {/if}
+    <PostItem post={p} {people} reactionRows={reactionsBy.get(p.externalId) ?? NONE} fileRows={filesBy.get(p.externalId) ?? NONE}
+              continuation={continues(rows[i - 1], p)} selected={p.externalId === threadId} marked={p.externalId === markId} />
+  {:else}
+    {#if !sending.length}<p class="text-muted center posts-empty">{ready ? 'Nothing yet. Say something.' : '…'}</p>{/if}
+  {/each}
+  {#each sending as p, i (p.externalId)}
+    <PostItem post={p} {people} reactionRows={NONE} fileRows={NONE} pending continuation={continues(i ? sending[i - 1] : rows.at(-1), p)} />
+  {/each}
+  </div>
+</div>
+
+<style>
+  .posts { position: absolute; inset: 0; contain: strict; overflow-y: auto; display: flex; flex-direction: column-reverse; overflow-anchor: none; background: var(--surface); padding-block: var(--space-lg) var(--space-xl); padding-inline: calc(var(--chat-gutter, var(--space-md)) - var(--space-md)); }
+  .posts-body { display: flex; flex-direction: column; }
+  /* Under the shown room, whose ground covers it. display: none drops the room's layout, and visibility
+     is inherited, so either one makes WebKit work through every post in both rooms on a switch. */
+  .posts.away { z-index: -1; pointer-events: none; }
+  .posts-empty { padding-block: var(--space-4xl) var(--space-sm); margin: 0; }
+  .posts-day { align-self: center; margin-block: var(--space-xl) var(--space-sm); color: var(--ink-mute); font-size: var(--text-xs); font-weight: var(--label-font-weight); }
+</style>

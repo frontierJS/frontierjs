@@ -1,42 +1,123 @@
 ---
 title: "Start — FrontierJS"
-description: "From an empty directory to a running FrontierJS app: install, run, add a model, then take the tutorial."
+description: "From an empty directory to a running FrontierJS app: install fli, run, add a model, then take the tutorial."
 render: static
 ---
 <script>
-  import StubPage from '../../components/StubPage.mesa'
+  export let data = null
+
+  const sample = data?.samples ?? {}
 </script>
 
-<StubPage eyebrow="Start" title="An empty directory to a running app." lede="Install, run, add a model of your own, and see the API and the form arrive without writing them.">
+<article id="top" class="container start">
+  <p class="eyebrow">Start</p>
+  <h1>An empty directory to a running app.</h1>
+  <p class="lede">
+    Create an app, run it, and add a model of your own. The API and the form for it
+    arrive without you writing them.
+  </p>
+  <p class="fineprint alpha-note">
+    <span class="badge warning">Pre-alpha</span>
+    <span>Things still change between releases. Try it, but don't build your business on it yet.</span>
+  </p>
+
   <section>
     <h2>What you need</h2>
-    <p>Bun and its minimum version. Chrome for the UI lessons, Docker for the deploy lesson. Nothing else.</p>
+    <p>
+      <a href="https://bun.sh">Bun</a> 1.4 or newer, on Linux or macOS. There is no database to
+      install: the app keeps its data in a SQLite file.
+    </p>
   </section>
+
   <section>
-    <h2>Create an app</h2>
-    <p>The front door command, run verbatim, and the tree it writes: <code>db/</code>, <code>api/</code>, <code>web/</code>. Every command here is a transcript of a real run, the rule the tutorial page already keeps.</p>
-    <p class="from">From: <a href="/packages/create-frontier/">create-frontier</a></p>
+    <h2>1. Install fli</h2>
+    <pre class="code">{@html sample.INSTALL}</pre>
+    <p>
+      <code>fli</code> is the FrontierJS command line, and you will use it for everything:
+      creating an app, running it, changing the database, deploying. Run <code>fli update</code>
+      to get the newest one.
+    </p>
   </section>
+
   <section>
-    <h2>Run it</h2>
-    <p>The dev command, the ports it answers on, and what to open first.</p>
+    <h2>2. Create an app</h2>
+    <pre class="code">{@html sample.CREATE}</pre>
+    <p>
+      Press Enter when it asks about auth. This page uses the sign-in it adds.
+    </p>
+    <p>Three folders matter first:</p>
+    <ul>
+      <li><code>db/</code> holds <code>schema.lite</code>, which describes your data and who may touch it.</li>
+      <li><code>api/</code> is the server.</li>
+      <li><code>web/</code> is the browser app. Each file in <code>web/src/routes/</code> is a page.</li>
+    </ul>
   </section>
+
   <section>
-    <h2>Your first model</h2>
-    <p>Add a model to <code>db/schema.lite</code>, migrate, and read a row back over HTTP. Then the form that nobody wrote.</p>
+    <h2>3. Run it</h2>
+    <pre class="code">{@html sample.RUN}</pre>
+    <p>
+      Open <code>http://localhost:8000</code>. The API is on port 8100. Have a look
+      around, then stop the app with Ctrl+C.
+    </p>
   </section>
+
   <section>
-    <h2>Take the tutorial</h2>
-    <p>Thirteen lessons that run the real commands and check that they worked.</p>
-    <p class="from">From: <a href="/start/tutorial/">The tutorial</a> · <a href="https://github.com/frontierjs/frontierjs/blob/main/docs/QUICKSTART.md">docs/QUICKSTART.md</a></p>
+    <h2>4. Add your first model</h2>
+    <p>Say the app keeps a list of books. The first command writes the files, and the second updates the database.</p>
+    <pre class="code">{@html sample.SCAFFOLD}</pre>
+    <p>This is what it added to <code>db/schema.lite</code>:</p>
+    <pre class="code">{@html sample.MODEL}</pre>
+    <p>
+      <code>@@gate</code> says who may read, create, update and delete, in that order.
+      Here anyone may read, a signed-in person may create and update, and only an owner
+      may delete. <a href="/docs/litestone/access/gates/">More about gates →</a>
+    </p>
   </section>
+
   <section>
-    <h2>Put Basecamp on a box</h2>
-    <p>Name a hostname and get the one command that buys a box at DigitalOcean, installs Basecamp, points Cloudflare at it and makes your first admin, with a preview of everything it prints.</p>
-    <p class="from">From: <a href="/start/basecamp/">The Basecamp quickstart</a></p>
+    <h2>5. Add a book</h2>
+    <p>Start the app again with <code>fli dev</code>, then:</p>
+    <ol>
+      <li>Create an account at <code>http://localhost:8000/register/</code>.</li>
+      <li>
+        Find the verification link in the terminal running the app. A new app sends no
+        email yet, so it prints the link there. Open it and press <strong>Confirm email</strong>.
+      </li>
+      <li>
+        Go to <code>http://localhost:8000/books/create/</code>. Nobody wrote that form:
+        its fields come from the schema. Fill it in and save.
+      </li>
+    </ol>
+    <p>Your book is now at <code>http://localhost:8000/books/</code>, and it is still there after a restart.</p>
+    <p>Now try to add one without signing in:</p>
+    <pre class="code">{@html sample.REFUSED}</pre>
+    <p>You didn't write that check either. The API took it from the <code>@@gate</code> line.</p>
   </section>
+
   <section>
     <h2>Where next</h2>
-    <p>Doors out to <a href="/docs/">Docs</a>, <a href="/packages/">Packages</a> and <a href="/why/">Why</a>.</p>
+    <ul>
+      <li><a href="/start/tutorial/">Take the tutorial</a>: thirteen lessons that run the real commands and check that they worked.</li>
+      <li><a href="/docs/">Read the docs</a>, starting with <a href="/docs/concepts/">the concepts</a>.</li>
+      <li><a href="/start/basecamp/">Put Basecamp on a server</a> when you are ready to deploy.</li>
+    </ul>
   </section>
-</StubPage>
+
+  <p class="fineprint">The output on this page comes from a real run, with long paths shortened and some lines left out.</p>
+</article>
+
+<style>
+  .start { max-width: 48rem; padding: 4rem 1.25rem 5rem; font-family: var(--font-primary); }
+  .eyebrow { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-mute); margin: 0; }
+  h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.08; letter-spacing: -.03em; margin: .3em 0 .5em; }
+  h2 { font-size: 1.25rem; letter-spacing: -.01em; margin: 0 0 .75rem; }
+  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); }
+  .fineprint { font-size: .875rem; color: var(--ink-mute); margin: 1.5rem 0; }
+  .alpha-note { display: flex; gap: .6rem; align-items: center; }
+  .alpha-note .badge { flex: none; }
+  section { border-top: 1px solid var(--rule); padding: 1.75rem 0; }
+  section p, section li { line-height: 1.65; color: var(--ink-soft); }
+  section ul, section ol { padding-left: 1.25rem; }
+  pre { margin: 1rem 0; }
+</style>

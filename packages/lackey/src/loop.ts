@@ -7,7 +7,7 @@
 // through asSystem(), because no person may write one (db/lackey.lite).
 
 import type { App } from '@frontierjs/junction'
-import { ANTHROPIC_TARGET, COMPACTION_BETA, FALLBACK_BETA, assemble, bindStream, streamMessage, type MessagesRequest, type StreamEvent, type TextBlock, type Tool, type ToolUseBlock } from '@frontierjs/conduit-anthropic'
+import { ANTHROPIC_TARGET, BINDING_BETA, COMPACTION_BETA, FALLBACK_BETA, assemble, bindStream, streamMessage, type MessagesRequest, type StreamEvent, type TextBlock, type Tool, type ToolUseBlock } from '@frontierjs/conduit-anthropic'
 import { answererFor, refuseBotCaller } from './bots.ts'
 import { LackeyError, errorOf, notConfigured, stopped, tooLong } from './errors.ts'
 import { buildMessages, rowsOf, toolUsesOf, type Block, type WireMessage } from './history.ts'
@@ -90,6 +90,11 @@ export function requestBody(st: LackeyState, agent: AgentConfig, tools: Tool[], 
     ...(tools.length ? { tools } : {}),
     messages,
     output_config: { effort: 'medium' },
+    // The model's reasoning is tied to the system prompt and the tools it was
+    // written under, and both may change under a stored thread: a rule taught to
+    // a bot, a permission, a release. Without this the API refuses every later
+    // message of that thread; with it, it drops the old reasoning and answers.
+    thinking:      { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
     // A request the safety classifier declines is re-run on another model
     // instead of ending the person's turn; the API refuses `fallbacks` sent
     // without its beta.
@@ -98,7 +103,7 @@ export function requestBody(st: LackeyState, agent: AgentConfig, tools: Tool[], 
     // On every request, not only a long one: a history holding a summary is
     // refused without it.
     context_management: { edits: [{ type: 'compact_20260112', instructions: SUMMARY_INSTRUCTIONS }] },
-    betas:         [FALLBACK_BETA, COMPACTION_BETA],
+    betas:         [FALLBACK_BETA, COMPACTION_BETA, BINDING_BETA],
   }
 }
 

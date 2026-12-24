@@ -35,6 +35,7 @@
 // `POST /_sink/calendar/event` adds one mid-test: `{ token, calendarId?,
 // start, end, summary?, transparency?, status?, id? }`.
 
+import type { Sink } from '@frontierjs/conduit/testing'
 import type { Armed, SeenRequest } from './sink.ts'
 
 // ─── Options and state ────────────────────────────────────────────────────
@@ -89,8 +90,7 @@ interface Account {
 /** What `sink.ts` hands over: its own list, chaos and response helpers, so this file imports nothing at run time. */
 export interface CalendarHost {
   seen:    SeenRequest[]
-  armed:   Armed
-  hanging: Array<() => void>
+  sink:    Sink<Armed>
   json(body: unknown, status?: number, headers?: Record<string, string>): Response
 }
 
@@ -129,7 +129,8 @@ const iso = (v: string | number) => typeof v === 'number' ? new Date(v).toISOStr
 // ─── The state and the handler ────────────────────────────────────────────
 
 export function createCalendarSink(host: CalendarHost, opts: CalendarSinkOptions = {}): CalendarSinkState {
-  const { seen, armed, hanging, json } = host
+  const { seen, sink, json } = host
+  const { armed } = sink
   const accounts = new Map<string, Account>()
   const aliases  = new Map<string, string>()
 
@@ -196,11 +197,7 @@ export function createCalendarSink(host: CalendarHost, opts: CalendarSinkOptions
     const rest = m[1]
     const text = req.method === 'POST' || req.method === 'PATCH' ? await req.text() : ''
     seen.push({ method: req.method, path, query: url.search, headers: Object.fromEntries(req.headers), body: text, at: Date.now(), units: 0 })
-    if (armed.delay > 0) await new Promise<void>(resolveWait => {
-      const release = () => { clearTimeout(timer); resolveWait() }
-      const timer = setTimeout(() => { hanging.splice(hanging.indexOf(release) >>> 0, 1); resolveWait() }, armed.delay)
-      hanging.push(release)
-    })
+    if (armed.delay > 0) await sink.hold(armed.delay)
 
     const bearer = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
     const acct = accounts.get(bearer) ?? accounts.get(aliases.get(bearer) ?? '')
@@ -338,7 +335,7 @@ export function createCalendarSink(host: CalendarHost, opts: CalendarSinkOptions
 
     // A lost answer: applied, never answered. The caller times out with the
     // write possibly landed, which is the `indeterminate` case.
-    if (armed.lost) { armed.lost = false; await new Promise<void>(resolveHang => hanging.push(resolveHang)) }
+    await sink.lose()
     return answer
   }
 

@@ -134,7 +134,7 @@ title: Payroll
       <td><a href={'/payroll/' + r.id + '/'} data-open><Mono size="xs">{r.reference}</Mono></a></td>
       <td>{span(r.periodStart, r.periodEnd)}</td>
       <td data-run-status={r.status}><Pill tone={toneFor(r.status)} data-status={r.status}>{r.status}</Pill></td>
-      <td class="text-right" data-headcount={r.headcount ?? ''}>{r.headcount ?? '—'}</td>
+      <td class="align-end" data-headcount={r.headcount ?? ''}>{r.headcount ?? '—'}</td>
       <td>
         <div class="cluster">
           <Button treatment="ghost" href={'/payroll/' + r.id + '/'}>Open</Button>
@@ -187,8 +187,8 @@ title: Payroll
   {#snippet row(b)}
     <tr data-rate={b.id} data-kind={b.kind}>
       <td>{b.kind}</td>
-      <td class="text-right">{slice(b)}</td>
-      <td class="text-right" data-percent={b.percent}>{(b.percent / 100).toFixed(2)}%</td>
+      <td class="align-end">{slice(b)}</td>
+      <td class="align-end" data-percent={b.percent}>{(b.percent / 100).toFixed(2)}%</td>
       <td>{day(b.effectiveFrom)}</td>
     </tr>
   {/snippet}

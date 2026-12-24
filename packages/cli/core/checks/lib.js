@@ -150,7 +150,7 @@ export function readCode(path, { strings = false } = {}) {
 
 // Blanked to spaces, not deleted, so `lineOf` still lands on the right line; and
 // string-aware, because a regex also eats the `//` inside 'http://…' and '//'.
-export { stripComments } from '../codegraph.js'
+export { stripComments } from '../strip-comments.js'
 
 export function schemaFile(root) {
   const path = join(root, 'db', 'schema.lite')

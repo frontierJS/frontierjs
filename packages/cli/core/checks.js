@@ -210,6 +210,8 @@ export const RULES = [
     title: 'a .mesa <style> changes layout only at a width on the @frontierjs/css scale' },
   { id: 'css-raw-utility',      scope: 'app',  severity: 'warn',  invariant: 13,
     title: 'an app\'s markup holds more raw color utilities than semantic classes' },
+  { id: 'css-class-undefined', scope: 'app',  severity: 'warn',  invariant: 13,
+    title: 'a class written in markup is one some stylesheet defines or some script selects' },
   { id: 'css-class-collision', scope: 'app',  severity: 'warn',  invariant: 13,
     title: 'a .mesa <style> names no class the kit already owns' },
   { id: 'kit-prop-unknown',    scope: 'app',  severity: 'warn',  invariant: null,

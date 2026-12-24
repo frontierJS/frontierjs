@@ -111,6 +111,9 @@ somebody else. *(Stripe, Telnyx, Hetzner.)*
 
 ## C10 — The sink is a separate listener on `port: 0` and parses the wire by hand
 
+`createSink(idle, { seen, reset, arm })` from `@frontierjs/conduit/testing`
+answers the control routes and holds a lost answer; the sink calls
+`control(req)` first and `release()` on stop, and writes only the vendor.
 Chaos switches under `/_sink/arm`, what arrived under `/_sink/seen` (recorded
 on ARRIVAL, so a held request counts as an attempt), `/_sink/reset` clears
 what arrived and what is armed and keeps the state later sections need. The
@@ -122,7 +125,7 @@ verifier) so a drift in the encoder is a refusal rather than an agreement.
 
 ## C11 — The drive is a table of claims, with a negative control
 
-`results()` / `report()` from `lib/drive.ts`; one row per claim; expected
+`results()` / `report()` from `@frontierjs/conduit/testing`; one row per claim; expected
 values beside the drive, not inside it. A fixture is the same rows against
 `FIXTURE_URL`, chaos rows excluded. At least one row must FAIL when the
 feature is removed (Stripe's form encoding, S3's wrong secret).

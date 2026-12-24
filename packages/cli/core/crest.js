@@ -12,6 +12,8 @@
 // redraws every member's crest on every newer fli.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { escapeHTML } from '@frontierjs/toolbelt/html'
+
 /** Gold and silver. */
 export const METALS = [
   { name: 'or',      hex: '#e8b730' },
@@ -60,8 +62,6 @@ const TALL  = SIDE + 2 * PAD
 const ADVANCE = 7.2
 const FRAME = '#24292f'
 
-const escapeXml = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-
 /**
  * The crest for `root` as an SVG badge, `label` (`#0042 sam`) written on its
  * frame — 2.7's `GET /badge/<number>.svg`. The label is not in the crest, so
@@ -71,7 +71,7 @@ const escapeXml = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 export const crestSvg = (root, label) => {
   const { rows, field, charge } = crest(root)
   const cells = rows.flatMap((row, r) => row.map((on, c) => on ? `M${PAD + c * CELL} ${PAD + r * CELL}h${CELL}v${CELL}h-${CELL}z` : '')).join('')
-  const text  = label ? escapeXml(label) : ''
+  const text  = label ? escapeHTML(label) : ''
   const width = text ? Math.round(String(label).length * ADVANCE) : 0
   const wide  = text ? TALL + 6 + width + 8 : TALL
   return [

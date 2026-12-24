@@ -33,6 +33,7 @@ import type { CompiledSchema, Schema, FieldDef } from '../../core/schema.ts'
 import { isMethodAllowed } from '../../core/service.ts'
 import { appJsonSchema }                  from '../../core/litestone.ts'
 import { FAULT_KINDS }                       from '@frontierjs/toolbelt/fault'
+import { escapeHTML }                        from '@frontierjs/toolbelt/html'
 
 // ─── Options ──────────────────────────────────────────────────────────────
 
@@ -79,11 +80,6 @@ function docsCsp(boot: string): string {
     "form-action 'self'",
     "frame-ancestors 'none'",
   ].join('; ')
-}
-
-function escapeHtml(v: string): string {
-  return String(v).replace(/[&<>"']/g, c =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 }
 
 /**
@@ -792,7 +788,7 @@ export function openapi(opts: OpenAPIOptions): Plugin {
           const html = `<!DOCTYPE html>
 <html>
 <head>
-  <title>${escapeHtml(opts.title)} — API Docs</title>
+  <title>${escapeHTML(opts.title)} — API Docs</title>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 </head>

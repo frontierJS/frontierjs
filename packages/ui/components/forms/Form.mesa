@@ -240,6 +240,12 @@
   // necessary too, because blanking it is refused (`FJS-2065`).
   $: _required = resource?.requiredFields?.(record, _writeKind(record, method, idField)) ?? []
 
+  // Its mirror: the columns this row must leave EMPTY, because the type picked
+  // beside them does not have them. A generated control is not drawn and a
+  // hand-written one is locked, and `_applicable` sends null for each, since any
+  // value a previous type left in the record is one the boundary refuses.
+  $: _inapplicable = resource?.inapplicableFields?.(record) ?? []
+
   // `upsert` is an alias of `auto` in the resource's `save`, so it asks the
   // same question here: answering `create` for it graded an existing row as a
   // draft and sealed nothing, required nothing and armed no autosave.
@@ -335,6 +341,7 @@
     sealed: _sealed,
     withheld: _withheld,
     required: _required,
+    inapplicable: _inapplicable,
     submitted,
     // `record` goes with it: a dependent set is narrowed by a sibling field's
     // value, and the form is the only thing here holding the draft. A control
@@ -518,7 +525,8 @@
     // none is revealed until the first blur — so every keystroke before it
     // validated the whole record to keep nothing.
     if (_revealed.length === 0) return {}
-    const coerced = resource.coerce ? resource.coerce(record) : record
+    const draft   = _applicable(record)
+    const coerced = resource.coerce ? resource.coerce(draft) : draft
     const payload = resource.normalize ? resource.normalize(coerced) : coerced
     const out = {}
     for (const e of resource.validate(payload, _mode())) {
@@ -586,6 +594,21 @@
     if (!frozen.length || !data || _mode() === 'create') return data
     const out = { ...data }
     for (const name of frozen) delete out[name]
+    return out
+  }
+
+  /**
+   * The record with the columns its type does not have set to null.
+   *
+   * Only in what is sent and checked, never in `record`: a person who picks
+   * another type and comes back finds what they typed. A create names
+   * every one of them, because the database fills a defaulted column left out.
+   */
+  function _applicable(data) {
+    if (!_inapplicable.length || !data) return data
+    const out = { ...data }
+    for (const name of _inapplicable)
+      if (name in out || _mode() === 'create') out[name] = null
     return out
   }
 
@@ -725,7 +748,7 @@
     try {
       const asSent = { ...record }
       const wasNew = _mode() === 'create'
-      const sent   = _writable(record)
+      const sent   = _writable(_applicable(record))
       const result = onsubmit ? await onsubmit(record) : await _send(sent)
       dirty = false
       _adoptVersion(result)
@@ -1164,6 +1187,7 @@
     comes back — the three things the schema does not say.
   -->
   {#snippet control(f)}
+    {#if !_inapplicable.includes(f.name)}
     <FormField
       field={f}
       value={record?.[f.name]}
@@ -1173,10 +1197,11 @@
       total={totals[f.name]}
       write={(v) => writeField(f.name, v)}
     />
+    {/if}
   {/snippet}
 
   {#each _grouped.groups as g (g.title)}
-    {#if g.fields.length}
+    {#if g.fields.some((f) => !_inapplicable.includes(f.name))}
       <Fieldset legend={g.title}>
         {#each g.fields as f (f.name)}
           {@render control(f)}

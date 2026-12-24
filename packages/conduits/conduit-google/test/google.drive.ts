@@ -20,7 +20,7 @@
 // node:crypto, so a wrong secret is refused there and nowhere earlier.
 
 import { byRef, createConduit, createStaticResolver, withCache, type ConduitError } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startGoogleSink, KNOWN_PLACES, SIGNING_SECRET, STATIC_PNG } from '../sink.ts'
 import { maps as googleMaps, fcm as googleFcm } from '../src/index.ts'
 

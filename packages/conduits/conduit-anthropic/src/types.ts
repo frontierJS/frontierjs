@@ -68,7 +68,8 @@ export interface MessagesRequest {
   metadata?:       { user_id?: string }
   /** Structured output and the effort the model spends; each absent means the account's default. */
   output_config?:  OutputConfig
-  thinking?:       { type: 'adaptive' } | { type: 'enabled'; budget_tokens: number } | { type: 'disabled' }
+  /** `block_binding` needs `BINDING_BETA`: what the API does with a thinking block whose `system`, `tools` or earlier messages have changed since. */
+  thinking?:       { type: 'adaptive'; block_binding?: { prefix_mismatch_behavior: 'error' | 'drop_block' } } | { type: 'enabled'; budget_tokens: number } | { type: 'disabled' }
   /** Re-run a request the safety classifier declines on another model; needs the `server-side-fallback-2026-07-01` beta. */
   fallbacks?:      'default'
   /** Summarize a conversation that reached `trigger` (150,000 input tokens when absent); needs `COMPACTION_BETA`, as does any request carrying a `compaction` block. */

@@ -40,7 +40,7 @@ import { gitOut }                 from './git.js'
 import { stateDir } from './paths.js'
 import { basename, dirname, join, relative, resolve } from 'path'
 import { fileURLToPath } from 'url'
-import { stripComments } from './codegraph.js'
+import { stripComments } from './strip-comments.js'
 import { findProjectRoot } from './utils.js'
 import { acquireGuard } from './guard.js'
 

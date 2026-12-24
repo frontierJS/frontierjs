@@ -127,3 +127,46 @@ describe('{#virtual each} lazy source', () => {
     })
   }
 })
+
+// FJS-4737 -- a list mounts in a detached fragment, where no ancestor scrolls
+// and the window stands in. An array change before the connect frame found the
+// real scroller but left the rows drawn for the window's scroll and height.
+describe('{#virtual each} first render detached', () => {
+  it('an array change before the connect frame draws the scroller\'s window, not the page\'s', () => {
+    const frames = []
+    const prev = clock.use({
+      now: () => 0,
+      after: () => () => {},
+      every: () => () => {},
+      frame: (fn) => { frames.push(fn); return () => {} },
+    })
+    const winScroll = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    Object.defineProperty(window, 'scrollY', { value: 3000, configurable: true })
+    try {
+      const scroller = document.createElement('div')
+      // The longhand: happy-dom's computed style leaves overflowY empty for the
+      // shorthand, which reads as an element that does not scroll.
+      scroller.style.cssText = 'overflow-y: auto'
+      Object.defineProperty(scroller, 'clientHeight', { value: 200 })
+      const rows = Array.from({ length: 1000 }, (_, i) => ({ id: i }))
+      const [get, set] = createSignal(rows)
+      $$virtualEach(scroller, get, (r) => r.id, (getItem) => {
+        const el = document.createElement('div')
+        el.dataset.id = String(getItem().id)
+        return el
+      }, { height: 20, viewport: '200px' })
+      flushSync()
+      document.body.appendChild(scroller)
+      set([...rows])
+      flushSync()
+      for (const fn of frames.splice(0)) fn()
+      const drawn = [...scroller.querySelectorAll('[data-id]')].map((e) => Number(e.dataset.id))
+      expect(drawn[0]).toBe(0)
+      expect(drawn.length).toBe(15)
+    } finally {
+      clock.use(prev)
+      if (winScroll) Object.defineProperty(window, 'scrollY', winScroll)
+      else delete window.scrollY
+    }
+  })
+})

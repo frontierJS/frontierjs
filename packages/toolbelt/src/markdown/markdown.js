@@ -36,25 +36,12 @@
  */
 
 import { glow } from '../glow/glow.js'
-
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c])
+import { escapeHTML as esc } from '../html/html.js'
 
 // In TEXT an entity may stand: `&lt;` decodes to a character, never to a tag.
 // Everything else that starts with `&` is escaped.
-const ENTITY = /^&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/
-const escText = (s) => {
-  let out = ''
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i]
-    if (c === '&') {
-      const m = ENTITY.exec(s.slice(i, i + 40))
-      if (m) { out += m[0]; i += m[0].length - 1; continue }
-    }
-    out += ESC[c] ?? c
-  }
-  return out
-}
+const ENTITY_OR_SPECIAL = /&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});|[&<>"']/g
+const escText = (s) => s.replace(ENTITY_OR_SPECIAL, (m) => m.length > 1 ? m : esc(m))
 
 /*
  * The scheme is read off the URL with every control character and space

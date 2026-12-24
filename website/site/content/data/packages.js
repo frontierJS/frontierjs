@@ -15,7 +15,6 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { dirname, resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { range } from './pin.js'
 import { realmStyle } from '@frontierjs/cli/console/map-model.js'
 
 // A realm label is written for people (`API · Jobs`, `Ops · Fleet`); its color
@@ -80,10 +79,8 @@ export async function loadFJS() {
   // `document` is referenced by the `theme` helper's body, which is never
   // called here. Declared so the IIFE's own top level cannot trip over it if
   // that ever changes.
-  // `range` is the one thing the script cannot know for itself: the version an
-  // install command pins, which lives in the package's manifest (see pin.js).
-  const run = new Function('window', 'document', 'range', `${src}\nreturn window.FJS`)
-  cached = run(win, undefined, range)
+  const run = new Function('window', 'document', `${src}\nreturn window.FJS`)
+  cached = run(win, undefined)
 
   if (!cached?.PKGS?.length) {
     throw new Error(

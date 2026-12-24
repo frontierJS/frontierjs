@@ -216,9 +216,9 @@ title: Pay run
           </a>
         </td>
         <td>{people.get(s.employeeId)?.name ?? '#' + s.employeeId}</td>
-        <td class="text-right" data-gross={s.gross}>{money(s.gross)}</td>
-        <td class="text-right" data-deductions={s.deductions}>{money(s.deductions)}</td>
-        <td class="text-right" data-net={s.net}>{money(s.net)}</td>
+        <td class="align-end" data-gross={s.gross}>{money(s.gross)}</td>
+        <td class="align-end" data-deductions={s.deductions}>{money(s.deductions)}</td>
+        <td class="align-end" data-net={s.net}>{money(s.net)}</td>
         <td>
           {#if s.sentAt}<Pill tone="success" data-sent>{day(s.sentAt)}</Pill>
           {:else}<span class="text-muted">—</span>{/if}
@@ -238,10 +238,10 @@ title: Pay run
       {#snippet row(l)}
         <tr data-account={l.account}>
           <td>{l.account}</td>
-          <td class="text-right" data-debit={l.amount > 0 ? l.amount : ''}>
+          <td class="align-end" data-debit={l.amount > 0 ? l.amount : ''}>
             {#if l.amount > 0}{money(l.amount)}{/if}
           </td>
-          <td class="text-right" data-credit={l.amount < 0 ? -l.amount : ''}>
+          <td class="align-end" data-credit={l.amount < 0 ? -l.amount : ''}>
             {#if l.amount < 0}{money(-l.amount)}{/if}
           </td>
         </tr>
@@ -280,7 +280,7 @@ title: Pay run
               </Badge>
             {/if}
           </td>
-          <td class="text-right" data-amount={l.amount}>{money(l.amount)}</td>
+          <td class="align-end" data-amount={l.amount}>{money(l.amount)}</td>
           <td>
             {#if !l.isCounted}<Badge tone="muted">employer</Badge>{/if}
           </td>

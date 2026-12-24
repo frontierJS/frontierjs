@@ -42,7 +42,7 @@ title: Captures
   <h1 class="h3">Captures</h1>
   <p class="text-sm text-muted">
     What the Capture tool has saved{#if view}, in <code>{view.dir}</code>{/if}. Newest first.
-    <button type="button" class="btn ghost sm" onclick={load} data-testid="refresh">Refresh</button>
+    <button type="button" class="btn ghost dense text-sm" onclick={load} data-testid="refresh">Refresh</button>
   </p>
 </header>
 
@@ -53,7 +53,7 @@ title: Captures
 {:else}
   <div class="cluster" role="group" aria-label="Kind of capture">
     {#each FILTERS as f (f.id)}
-      <button type="button" class="btn sm outlined" aria-pressed={filter === f.id} onclick={() => (filter = f.id)} data-testid={`filter-${f.id}`}>
+      <button type="button" class="btn dense text-sm outlined" aria-pressed={filter === f.id} onclick={() => (filter = f.id)} data-testid={`filter-${f.id}`}>
         {f.label} ({countOf(view.files, f)})
       </button>
     {/each}

@@ -6,7 +6,7 @@
 // comes back `indeterminate` and is resolved by reading executions.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startN8nSink, STOP_AND_ERROR_NODE, WAIT_NODE } from '../sink.ts'
 import { n8nTargets, bindN8n, workflows, allWorkflows, workflow, createWorkflow, deleteWorkflow, activate, deactivate, executions, execution, waitForExecution, stopExecution, retryExecution, tags, createTag, updateTag, deleteTag, workflowTags, setWorkflowTags, trigger, WEBHOOK_NODE, type N8nSend, type N8nWorkflowDefinition, type TriggerOptions } from '../src/index.ts'
 

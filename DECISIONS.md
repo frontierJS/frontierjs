@@ -2039,6 +2039,12 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2599"></a>2026-12-23 · `FJS-D2599` — Q4 — Who in ELA may edit and publish the website — An administrator does both, and nobody else sees it.
+
+Asked in [`IDEAS/site-kit-server.md`](IDEAS/site-kit-server.md) § Open questions. **A** was picked over **B** (a grant per person, `edit` or `publish`, as Mojo has).
+
+The paper's recommendation, taken as written: Elite has one site and few administrators. `roleOf` is one function, so B is added later without touching the engine.
+
 ### <a id="fjs-d2592"></a>2026-12-22 · `FJS-D2592` — Q5 — What does Approve run as — Both, the same as any call.
 
 Asked in [`IDEAS/bot-principal.md`](IDEAS/bot-principal.md) § Open questions. **A** was picked over **B** (the person alone, since a person pressed it).
@@ -24834,6 +24840,48 @@ the file puts the judgement where judgement lives.
 
 ## Dependencies & the ecosystem
 
+### <a id="fjs-d2604"></a>2026-12-24 · `FJS-D2604` — Q3 — What does a newcomer install first, and from where — `fli`, by `curl -fsSL https://frontierjs.com/install.sh | sh`, from the newest release on the package host, and an installed `fli new` defaults to `--source url`.
+
+Asked in [`IDEAS/package-host.md`](IDEAS/package-host.md) § Open questions. **A** was picked over **B** (`npm create frontier@latest`, from npm, with `fli` a devDependency of the app it makes).
+
+The paper's recommendation, taken as written: a fix reaches a tester the moment it is released, with no npm publish, and `fli` is what every later step is typed into. The install carries `overrides` built from the scaffold's own pin tables, so no second list exists. It narrows `FJS-D579`: an installed cli takes `url`, not npm. What must stay true is that every released cli installs itself; `04-verify-assets` runs it.
+
+### <a id="fjs-d2603"></a>2026-12-23 · `FJS-D2603` — Q7 — Where Elite's repository lives — A private GitHub repository under `kobamisites`, with a token that reaches only it.
+
+Asked in [`IDEAS/site-kit-server.md`](IDEAS/site-kit-server.md) § Open questions. **A** was picked over **B** (held by ELA, as Mojo holds Alpine's. Mojo's backup and restore then move into site-kit too), **C** (Cloudflare Artifacts, git hosting in Elite's own Cloudflare account, generally available since 2026-12-10. The free plan caps a repository at 32 MB, and Elite's content is 133 MB, so it needs Workers Paid. A push is capped at 64 MiB, so the first load is split. A git token lasts a year at most, so ELA would have to renew it. A's token may expire too: `kobamisites`' own policy sets how long it lasts, and it has not been read).
+
+The paper's recommendation, taken as written: The owner leaned to it on 2026-12-23 and asked about C. The engine takes any https git address, so C stays open for later, when a client should own their own repository.
+
+### <a id="fjs-d2602"></a>2026-12-23 · `FJS-D2602` — Q6 — Whether the server half is TypeScript in a JavaScript package — TypeScript, in site-kit's server folder only; the rest of site-kit stays JavaScript.
+
+Asked in [`IDEAS/site-kit-server.md`](IDEAS/site-kit-server.md) § Open questions. **A** was picked over **B** (converted to JavaScript).
+
+The paper's recommendation, taken as written: `FJS-D2440` ruled Lackey the same way: the move stays a move. B rewrites about 4,100 lines whose behavior must not change.
+
+### <a id="fjs-d2601"></a>2026-12-23 · `FJS-D2601` — Q5 — Which Claude credential ELA's Ask runs on — An Anthropic API key.
+
+Asked in [`IDEAS/site-kit-server.md`](IDEAS/site-kit-server.md) § Open questions. **A** was picked over **B** (a Claude Code login, as Mojo has), **C** (none: ELA starts without Ask).
+
+The paper's recommendation, taken as written: It is paid per use and separate from a person's login, on a server that holds a client's customers. Mojo's one recorded real Ask cost 1.3 cents, and it is a key of its own with its own spend limit, not the one ELA's other features use.
+
+### <a id="fjs-d2600"></a>2026-12-23 · `FJS-D2600` — Q3 — Where ELA's site builds run — B, proven in Phase 0 first.
+
+Asked in [`IDEAS/site-kit-server.md`](IDEAS/site-kit-server.md) § Open questions. **B** was picked as the recommendation qualifies it (*B, proven in Phase 0 first*) over **A** (Mojo's arrangement: the host's Docker socket relayed into ELA's volume. Whoever can write that socket is root on the server, so a hole in ELA is a hole in everything beside it), **C** (the Outpost already on that server, which builds sites for Basecamp today. It takes orders signed by its Basecamp only, so ELA would ask Basecamp, which is Q2's remote call by another route).
+
+the owner, 2026-12-23: try it. ELA's builds run on a rootless Docker daemon under a user of its own, on condition that Phase 0.1 shows the build box works there; if it does not, the choice comes back to the owner rather than falling to A.
+
+### <a id="fjs-d2598"></a>2026-12-23 · `FJS-D2598` — Q2 — Whether ELA runs the engine or calls Mojo's — Each app runs it locally.
+
+Asked in [`IDEAS/site-kit-server.md`](IDEAS/site-kit-server.md) § Open questions. **A** was picked over **B** (a remote mode: ELA shows the screens and passes calls to Mojo).
+
+Against the recommendation (**B**): the owner, 2026-12-23: not concerned with a remote mode right now, and fine with Basecamp, Mojo and ELA each installing the package and running it locally for now.
+
+### <a id="fjs-d2597"></a>2026-12-23 · `FJS-D2597` — Q1 — Where the server half of the editor lives — In `@frontierjs/site-kit`, as entry points of its own.
+
+Asked in [`IDEAS/site-kit-server.md`](IDEAS/site-kit-server.md) § Open questions. **B** was picked over **A** (copied per app, as `FJS-D2465` has it), **C** (a new package, `@frontierjs/site-editor`).
+
+The paper's recommendation, taken as written: site-kit already owns the editor, its sign-in and the editable set, so the owner exists. `FJS-D2465`'s argument for one owner stands, and its case against a package was a missing second consumer: ELA is the third. C splits one protocol across two packages, so a method and the button that calls it would be two releases.
+
 ### <a id="fjs-d2593"></a>2026-12-23 · `FJS-D2593` — Q33 — How an admin adds an editor to a site — From the workspace's members or by the email of an existing account; an unknown address is refused, and nobody is invited from the card.
 
 Asked in [`IDEAS/owner-editing.md`](IDEAS/owner-editing.md) § Open questions. **A** was picked over **B** (the members dropdown only), **C** (by email only), **D** (both, and an unknown address is sent an invitation).
@@ -25056,6 +25104,8 @@ The paper's recommendation, taken as written: One more tenant is a row, not a se
 Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. **C** was picked over **A** (**move it.** maid.tech takes the drafts API, the grant, the handoff, Ask and the git core, and Basecamp deletes them. Basecamp keeps releasing its own static Apps (`releaseSite`), which never needed an editor. Kobami's own sites become portal sites like any client's, and frontierjs.com is edited in git by developers), **B** (**extract the git core** (draft branch, save, merge, revert through a temporary index) into a framework package that maid.tech and Basecamp both mount, with each app keeping its own API and grant).
 
 Against the recommendation (**A**): the owner chose to copy: maid.tech writes its own server half from Basecamp's as a reference (owner: 'might just reference the code'), and Basecamp keeps its copy; the drift risk was named in the question.
+
+**Superseded 2026-12-23 by `FJS-D2597`, by the owner:** the server half moves into `@frontierjs/site-kit`, and Basecamp, Mojo and ELA each install and run it (`FJS-D2598`). Until the move lands (`IDEAS/site-kit-server.md`), the two copies stay as they are, and a fix in one is still owed to the other.
 
 ### <a id="fjs-d2464"></a>2026-12-03 · `FJS-D2464` — Q9 — Where a client's Cloudflare credential lives, and the deploy code beside it — **the deploy code moves to maid.tech**, beside the token, and Basecamp keeps only the git checkout and the build machine.
 

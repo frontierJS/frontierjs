@@ -28,13 +28,14 @@ export function ruleLabel(name?: any, rule?: any): any;
 /**
  * Is this control locked by the form above it?
  *
- * Four reasons and one answer, because a control that spelled them out
+ * Five reasons and one answer, because a control that spelled them out
  * separately would have to be told about the next one. The caller disabled the
  * form, a save is in flight, the column is FROZEN for the row being edited —
  * an `@immutable` field on a model that seals, once the row has reached a
- * sealed state — or the column was WITHHELD from the read. The last two are in
- * the row rather than the schema, so no `readOnly` keyword can carry either and
- * the form resolves them and passes the lists.
+ * sealed state — the column was WITHHELD from the read, or the row is of a type
+ * that must leave the column empty. The last three are in the row rather than
+ * the schema, so no `readOnly` keyword can carry them and the form resolves them
+ * and passes the lists.
  *
  * Withheld is the one that is not about permission to WRITE. A field
  * `@allow(read, …)` strips the key, so the form holds no value for it, and an
@@ -42,7 +43,7 @@ export function ruleLabel(name?: any, rule?: any): any;
  * the boundary accepts, because a read policy is not a write policy. Locking it
  * is not an affordance stricter than the rule: there is no value here to send.
  *
- * A stated `disabled` still wins over all three: the seal is an affordance
+ * A stated `disabled` still wins over all of them: the seal is an affordance
  * here, and the Data boundary refuses the write whatever this renders
  * (Invariant 6). What a `disabled={false}` cannot do is put the value back in
  * the payload — `<Form>` drops a frozen key on the way out.

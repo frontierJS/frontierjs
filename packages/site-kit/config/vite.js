@@ -113,9 +113,9 @@ export async function resolveSite({ root }) {
  */
 export async function siteKit({ root, port, host = false, preview = false, editor, site }) {
   site ??= await resolveSite({ root })
-  const { content, keys, preset, sierra } = site
+  const { content, settings, keys, preset, sierra } = site
   root = site.root
-  const dialect = siteDialect()
+  const dialect = siteDialect({ settings })
   const publicDir = resolve(content, 'public')
   const presetPublicDir = preset.root && resolve(preset.root, 'public')
   const mesa = sierra.mesa ?? {}
@@ -164,7 +164,7 @@ export async function siteKit({ root, port, host = false, preview = false, edito
       ...(base.plugins ?? []),
       ...(preset.plugins ?? []),
       distRoot({ content, preset: presetPublicDir }),
-      siteContent({ root, content, keys }),
+      siteContent({ root, content, settings, keys }),
       status.vite,
       ...(preview && editor ? [siteEditor()] : []),
       siteShell({

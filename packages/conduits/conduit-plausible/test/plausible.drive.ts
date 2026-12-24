@@ -6,7 +6,7 @@
 // connector hands those back; a 429 with no header is the hourly quota.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startPlausibleSink } from '../sink.ts'
 import { plausibleTarget, bindSend, query, queryAll } from '../src/index.ts'
 

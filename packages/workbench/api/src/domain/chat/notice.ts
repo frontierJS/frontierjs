@@ -56,13 +56,16 @@ export const postLink = (p: { channelExternalId: string, rootExternalId?: string
  * ping would land on the owner's lock screen, and a push with no topic fails
  * the whole notify, so the recipient carries the topic only when it is theirs.
  */
+export async function phoneOf (app: App, sys: any, memberId: number) {
+  const owner = await sys.member.findFirst({ orderBy: { id: 'asc' }, select: { id: true } })
+  return { phone: owner?.id === memberId, recipient: { id: memberId, pushTopic: (app as any).push?.topic } }
+}
+
 async function deliveryOf (app: App, sys: any, memberId: number, profile: string, now: Date) {
-  const owner    = await sys.member.findFirst({ orderBy: { id: 'asc' }, select: { id: true } })
   const schedule = await sys.quietSchedule.findFirst({ where: { profileExternalId: profile } })
   return {
-    held:      inQuietHours(schedule, now),
-    phone:     owner?.id === memberId,
-    recipient: { id: memberId, pushTopic: (app as any).push?.topic },
+    held: inQuietHours(schedule, now),
+    ...await phoneOf(app, sys, memberId),
   }
 }
 

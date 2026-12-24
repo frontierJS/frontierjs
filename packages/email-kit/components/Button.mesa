@@ -1,4 +1,5 @@
 <script>
+  import { escapeHTML as esc } from '@frontierjs/toolbelt/html'
   import { refuseCell } from './slot-guard.js'
   // The label is `text`, never a child: it also goes into the Outlook VML, which
   // is built as a STRING, and slot content is DOM. A child would label the anchor
@@ -54,12 +55,6 @@
    * `-->`, so a `text` of `... <![endif]--> ...` closes the block and the rest
    * becomes live markup on EVERY client rather than Outlook.
    */
-  const esc = (v) => String(v ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-
   const msoHTML = `<!--[if mso]>
 <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${esc(href)}" style="height:44px;v-text-anchor:middle;width:200px;" arcsize="${Math.round(radius * 2)}%" stroke="f" fillcolor="${esc(bgcolor)}">
 <w:anchorlock/>

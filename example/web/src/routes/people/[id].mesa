@@ -239,7 +239,7 @@ title: Person
   <Table columns={columns} rows={history} striped compact>
     {#snippet row(w)}
       <tr data-window={w.id} data-open={w.effectiveTo ? null : 'true'}>
-        <td class="text-right" data-rate={w.rate}>{money(w.rate)}</td>
+        <td class="align-end" data-rate={w.rate}>{money(w.rate)}</td>
         <td>{w.basis}{#if w.basis === 'hourly'} <span class="text-muted">· {w.hoursPerWeek}h/wk</span>{/if}</td>
         <td>{day(w.effectiveFrom)}</td>
         <td>
@@ -279,8 +279,8 @@ title: Person
         <tr data-payslip={s.id}>
           <td><Mono size="xs">{s.reference}</Mono></td>
           <td>{span(s.periodStart, s.periodEnd)}</td>
-          <td class="text-right" data-gross={s.gross}>{money(s.gross)}</td>
-          <td class="text-right" data-net={s.net}>{money(s.net)}</td>
+          <td class="align-end" data-gross={s.gross}>{money(s.gross)}</td>
+          <td class="align-end" data-net={s.net}>{money(s.net)}</td>
         </tr>
       {/snippet}
     </Table>

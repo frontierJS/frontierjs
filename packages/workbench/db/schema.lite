@@ -281,9 +281,39 @@ model ActionItem {
   todoUrl    String?
   journaledAt DateTime?
   createdAt  DateTime     @default(now())
+  reminders  Reminder[]
 
   @@gate(5.8)
   @@index([source, status])
+}
+
+enum ReminderStatus { pending raised cleared cancelled }
+
+// Something the member asked to be told at a time: an action item or a free
+// note. The clerk-reminder job raises it on the bell and the phone, keyed
+// reminder:<id>, and clears it silently if its item is no longer open.
+model Reminder {
+  id           Int            @id
+  memberId     Int            @system
+  note         String         @trim @length(1, 500)
+  remindAt     DateTime
+  actionItemId Int?
+  actionItem   ActionItem?    @relation(fields: [actionItemId], references: [id])
+  status       ReminderStatus @default(pending)
+  createdAt    DateTime       @default(now())
+
+  @@index([status, remindAt])
+  @@gate(3.3.3.3)
+  @@allow(all, memberId == auth().id)
+}
+
+// Clerk's written recap; the page reads the newest.
+model Recap {
+  id        Int      @id
+  text      String
+  writtenAt DateTime @default(now())
+
+  @@gate(5.8)
 }
 
 model ActionCheck {

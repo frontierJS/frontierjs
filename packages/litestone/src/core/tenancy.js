@@ -36,6 +36,12 @@ const DEFAULTS = {
 // and the app grants a guest something narrower on purpose (`FJS-D1100`).
 export const tenantAdmission = (/** @type {any} */ claim) => `${claim}Admitted`
 
+// The claim a PLATFORM principal carries: an operator of the app rather than
+// somebody holding a role in one tenant, however high (`FJS-D2320`). No policy
+// reads it, so it reaches no row; junction asks for it at a method that spans
+// tenants.
+export const tenantPlatform = (/** @type {any} */ claim) => `${claim}Platform`
+
 export const isUrl = (/** @type {string} */ s) => /^[a-z][a-z0-9+.-]*:\/\//i.test(s)
 
 // { kind:'literal', value } | { kind:'env', var, default } → string | null
@@ -63,7 +69,7 @@ function readValue(/** @type {any} */ def, /** @type {any} */ what) {
  * database → { strategy, dir, registry, maxOpen, key, resolve, places }
  *            places is { [name]: absolute dir }, empty when none is declared
  *            backups is { [name]: absolute dir or url } for each place declaring one
- * row      → { strategy, column, claim, admission }
+ * row      → { strategy, column, claim, admission, platform }
  */
 export function resolveTenancy(schema, { schemaPath = null, overrides = {} } = {}) {
   const t = schema?.tenancy
@@ -80,6 +86,7 @@ export function resolveTenancy(schema, { schemaPath = null, overrides = {} } = {
       column:   overrides.column ?? t.column,
       claim:    overrides.claim  ?? t.claim,
       admission: tenantAdmission(overrides.claim ?? t.claim),
+      platform:  tenantPlatform(overrides.claim ?? t.claim),
     }
   }
 

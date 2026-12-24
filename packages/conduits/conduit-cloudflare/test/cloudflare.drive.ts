@@ -7,7 +7,7 @@
 // Rule kept last, a 403 naming the grant, the Workers an account runs.
 
 import { createConduit, createStaticResolver } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startCfSink, EMPTY_TOKEN, BROKEN_ZONE, ACCOUNT_ID, ACCOUNT_NAME, USER_TOKEN, EXPIRED_TOKEN, NO_READ_TOKEN } from '../sink.ts'
 import { cloudflareTarget, bindSend, verify, account, tokenStatus, checkToken, zones, zone, records, batch, setRecords, deleteRecords, strictOrigin, verifyWorkers, accounts, workers, workerVersions, workerDeployments, CloudflareError, type Send } from '../src/index.ts'
 

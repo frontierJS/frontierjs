@@ -399,7 +399,7 @@ title: Product
                       {cellFor(variants, c, s).stock > 0 ? 'all held' : 'sold out'}
                     </Pill>
                   {:else}
-                    <span class="text-sm text-muted cell-avail">{availOf(cellFor(variants, c, s), levels)} available</span>
+                    <span class="text-sm text-muted">{availOf(cellFor(variants, c, s), levels)} available</span>
                     {#if cellFor(variants, c, s).stock > availOf(cellFor(variants, c, s), levels)}
                       <span class="text-xs text-muted">{cellFor(variants, c, s).stock - availOf(cellFor(variants, c, s), levels)} held</span>
                     {/if}

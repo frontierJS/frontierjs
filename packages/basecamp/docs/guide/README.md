@@ -33,7 +33,7 @@ and is not repeated here: [Health and metrics](../../../junction/docs/guide/runn
 - [Secrets and environment](deploy/secrets-and-environment.md)
 <!-- from: packages/cli/commands/deploy/setup.md, packages/cli/commands/env -->
 - [Status and logs](deploy/status-and-logs.md)
-<!-- from: packages/cli/commands/deploy/status.md, logs.md, doctor.md, pause.md, retire.md -->
+<!-- from: packages/cli/commands/deploy/status.md, logs.md, doctor.md, pause.md, retire.md; docs/crash-alerts.md -->
 
 ## Fleet
 

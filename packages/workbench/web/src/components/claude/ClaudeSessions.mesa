@@ -138,10 +138,10 @@
             </td>
             <td class="text-sm" title={at(s.startedAt)}>{s.startedAt ? at(s.startedAt) : '—'}</td>
             <td class="text-sm text-muted" title={at(s.lastAt)}>{ago(s.lastAt)}</td>
-            <td class="text-right">{count(s.messages)}</td>
-            <td class="text-right">{count(s.tokens)}</td>
-            <td class="text-right">{usd(s.cost)}</td>
-            <td class="text-right">{s.subagents || '—'}</td>
+            <td class="align-end">{count(s.messages)}</td>
+            <td class="align-end">{count(s.tokens)}</td>
+            <td class="align-end">{usd(s.cost)}</td>
+            <td class="align-end">{s.subagents || '—'}</td>
           </tr>
         {/snippet}
       </Table>

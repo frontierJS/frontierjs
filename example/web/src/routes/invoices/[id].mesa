@@ -217,9 +217,9 @@ title: Invoice
           ordinary full-period line, which is most of them.
         -->
         <td class="text-muted">{span(l.periodStart, l.periodEnd)}</td>
-        <td class="text-right">{l.quantity}</td>
-        <td class="text-right">{money(l.unitAmount)}</td>
-        <td class="text-right" data-amount={l.amount}>{money(l.amount)}</td>
+        <td class="align-end">{l.quantity}</td>
+        <td class="align-end">{money(l.unitAmount)}</td>
+        <td class="align-end" data-amount={l.amount}>{money(l.amount)}</td>
       </tr>
     {/snippet}
   </Table>

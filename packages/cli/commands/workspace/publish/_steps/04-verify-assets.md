@@ -1,6 +1,6 @@
 ---
 title: 04-verify-assets
-description: Fetch each uploaded release asset through packages.frontierjs.com and compare it to the tarball shipped, then install a fresh app from each host the run shipped to
+description: Fetch each uploaded release asset through packages.frontierjs.com and compare it to the tarball shipped, then install fli and a fresh app from each host the run shipped to
 ---
 
 <script>
@@ -36,7 +36,7 @@ function shippedTo(host, { released, uploaded = [], published = [], to, missing 
 const config = $.config
 if (!config.released?.length) return
 
-const { freshAppChecks, installFreshApp, pinsBehind, REGISTRY_LAG } = await import(new URL('file://' + global.fliRoot + '/core/publish-hosts.js'))
+const { freshAppChecks, installFreshApp, installFreshFli, pinsBehind, REGISTRY_LAG } = await import(new URL('file://' + global.fliRoot + '/core/publish-hosts.js'))
 const { pinsToMove } = await import(new URL('file://' + global.fliRoot + '/core/tags-on-npm.js'))
 const { FJS_PACKAGES, APP_DEV_DEPS, FJS_TRANSITIVE } = await import(new URL('file://' + global.fliRoot + '/core/app-config.js'))
 
@@ -55,10 +55,13 @@ const owed   = freshAppChecks({
 
 const bad    = flag.dry ? [] : await assetsNotServed()
 const failed = installFreshApps()
+const noFli  = installFliFromRelease()
 remindPinsToMove()
 
 if (bad.length)    throw new Error(`${bad.length} asset(s) not served as uploaded: ${bad.join(', ')} — the release shipped; the package host does not answer with it`)
 if (failed.length) throw new Error(`a fresh app did not install from ${failed.join(' + ')} — the release shipped; the host does not give an app what it published`)
+
+if (noFli)         throw new Error(`the cli did not install from its release (${noFli}) — the release shipped; install.sh fails for everyone until the next one`)
 
 async function assetsNotServed() {
   const shipped = new Set(config.uploaded ?? [])
@@ -93,6 +96,18 @@ function remindPinsToMove() {
     if (flag.dry) log.dry(`  A real run leaves a pin to move: ${line}`)
     else echo(chalk`  {yellow move the pin} ${line}`)
   }
+}
+
+// `install.sh` hands a newcomer the newest cli release, so a release that cannot
+// install itself closes the front door.
+function installFliFromRelease() {
+  const cli = config.released.find(r => r.name === '@frontierjs/cli')
+  if (!cli || !shippedTo('tarballs', config, flag.dry).includes(`${cli.name}@${cli.newVersion}`)) return null
+  if (flag.dry) { log.dry('  Would install fli from its release, as install.sh does'); return null }
+  const got = installFreshFli({ tarball: cli.tarball, version: cli.newVersion })
+  if (got.ok) { echo(chalk`  {green ✓} fli ${cli.newVersion} installs from its release`); return null }
+  log.error(`  ✗ fli from its release failed at ${got.step}:\n${got.detail}`)
+  return got.step
 }
 
 function installFreshApps() {

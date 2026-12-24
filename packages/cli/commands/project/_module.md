@@ -309,7 +309,7 @@ const buildProjectMap = async ($, { layer = '', atlas = true, log } = {}) => {
 
   let resources = []
   if (want('ui')) {
-    const { stripComments } = await import(new URL('file://' + global.fliRoot + '/core/codegraph.js'))
+    const { stripComments } = await import(new URL('file://' + global.fliRoot + '/core/strip-comments.js'))
     resources = scanFiles(resourcesDir, '.js', '.mesa')
       .map(f => extractResourceMeta(stripComments(readFileSync(f, 'utf8')), f))
   }

@@ -44,6 +44,7 @@
     "verify:sso": "bun web/test/verify-sso.mjs",
     "verify:caddy": "bun deploy/test/verify-caddy.mjs",
     "verify:outpost": "bun api/test/verify-outpost.mjs",
+    "verify:crash": "bun api/test/verify-crash.mjs",
     "verify:dns": "bun api/test/verify-dns.mjs",
     "verify:advisories": "bun api/test/verify-advisories.mjs",
     "verify:mcp": "bun api/test/verify-mcp.mjs",

@@ -25,6 +25,7 @@
 // no PKCE `plain` (the spec says S256 or nothing), no client registration.
 
 import { createHash, randomBytes } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 import { generateKeyPair, publicJwk, signJwt } from './src/jwt.ts'
 import type { Jwk } from './src/types.ts'
 
@@ -78,8 +79,11 @@ export async function startOidcSink(opts: OidcSinkOptions = {}) {
   const burned   = new Set<string>()            // rotated away; a reuse is invalid_grant
   const access   = new Map<string, Access>()
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, wrongIssuer: false, invalidGrant: null as null | string, expiresIn: null as null | number }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, wrongIssuer: false, invalidGrant: null as null | string, expiresIn: null as null | number }, {
+    seen:  () => ({ requests: seen, kids: keys.map(k => k.kid), live: refresh.size, burned: burned.size }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
   let server!: ReturnType<typeof Bun.serve>
   const issuer = () => `http://127.0.0.1:${server.port}`
 
@@ -116,9 +120,8 @@ export async function startOidcSink(opts: OidcSinkOptions = {}) {
       const url  = new URL(req.url)
       const path = url.pathname
 
-      if (path === '/_sink/seen')   return json({ requests: seen, kids: keys.map(k => k.kid), live: refresh.size, burned: burned.size })
-      if (path === '/_sink/reset')  { seen.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, wrongIssuer: false, invalidGrant: null, expiresIn: null }); return json({ ok: true }) }
-      if (path === '/_sink/arm')    { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (path === '/_sink/rotate') return json({ kid: await rotate() })
       // A token signed by this sink's CURRENT key with any claims the drive asks
       // for, so the verifier's refusals are tested against real signatures. A
@@ -231,7 +234,7 @@ export async function startOidcSink(opts: OidcSinkOptions = {}) {
 
       // Applied and never answered: a refresh here has already rotated the
       // token, which is what makes a lost refresh a lost grant.
-      if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+      await sink.lose()
       return answer
     },
   })
@@ -241,7 +244,7 @@ export async function startOidcSink(opts: OidcSinkOptions = {}) {
     url:    issuer(),
     issuer: issuer(),
     client: { id: CLIENT, secret: SECRET },
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

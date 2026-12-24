@@ -23,8 +23,8 @@ import { join, resolve }  from 'node:path'
 import { fileURLToPath }  from 'node:url'
 
 import { workspaceMembers }                     from '../packages/cli/core/publish-view.js'
-import { hosts, releaseTag }                    from '../packages/cli/core/publish-hosts.js'
-import { tarballStem }                          from '../packages/cli/core/vendor.js'
+import { hosts }                                from '../packages/cli/core/publish-hosts.js'
+import { releaseTag, tarballStem }              from '../packages/cli/core/package-host.js'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const argv = process.argv.slice(2)

@@ -247,7 +247,7 @@
           <li data-sub={sub.reference}>
             <div class="row static">
               <span class="ref">{sub.reference}</span>
-              <span class="when text-muted">
+              <span class="text-muted">
                 {sub.status === 'cancelled' ? 'ended'
                  : sub.isCancelingAtPeriodEnd    ? 'ends'
                  :                            'renews'} {when(sub.currentPeriodEnd, calendar)}
@@ -287,29 +287,31 @@
       collect the one thing this whole app is arranged not to see.
     -->
     {#if needy.length}
-      <div class="notice" data-action-required={needy.length}>
-        <h3>One moment — your bank wants to check</h3>
-        <p>
-          {needy.length === 1 ? 'A payment could not' : 'Some payments could not'}
-          be taken without you. Nothing has been charged yet.
-        </p>
-        <ul class="orders">
-          {#each needy as p (p.id)}
-            <li data-needs={p.id}>
-              <div class="row static">
-                <span class="ref">{money(p.amount)}</span>
-                <span class="when text-muted">{when(p.createdAt, calendar)}</span>
-                <span class="total">
-                  {#if p.actionUrl}
-                    <a class="btn primary" data-confirm={p.id} href={p.actionUrl} rel="noopener">Confirm it</a>
-                  {:else}
-                    <span class="text-muted">waiting for your bank</span>
-                  {/if}
-                </span>
-              </div>
-            </li>
-          {/each}
-        </ul>
+      <div class="alert warning" data-action-required={needy.length}>
+        <div class="alert-content stack">
+          <h3>One moment — your bank wants to check</h3>
+          <p>
+            {needy.length === 1 ? 'A payment could not' : 'Some payments could not'}
+            be taken without you. Nothing has been charged yet.
+          </p>
+          <ul class="orders">
+            {#each needy as p (p.id)}
+              <li data-needs={p.id}>
+                <div class="row static">
+                  <span class="ref">{money(p.amount)}</span>
+                  <span class="text-muted">{when(p.createdAt, calendar)}</span>
+                  <span class="total">
+                    {#if p.actionUrl}
+                      <a class="btn primary" data-confirm={p.id} href={p.actionUrl} rel="noopener">Confirm it</a>
+                    {:else}
+                      <span class="text-muted">waiting for your bank</span>
+                    {/if}
+                  </span>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        </div>
       </div>
     {/if}
 
@@ -322,7 +324,7 @@
           <li data-bill={bill.number}>
             <button class="row" onclick={() => showBill(bill)} data-open-bill={bill.number}>
               <span class="ref">{bill.number}</span>
-              <span class="when text-muted">{when(bill.issuedAt, calendar)}</span>
+              <span class="text-muted">{when(bill.issuedAt, calendar)}</span>
               <span class="status" data-bill-status={bill.status}>{bill.status}</span>
               <span class="total" data-bill-total={bill.total}>{money(bill.total)}</span>
             </button>
@@ -358,7 +360,7 @@
           <li data-order={order.reference}>
             <button class="row" onclick={() => show(order)} data-open={order.reference}>
               <span class="ref">{order.reference}</span>
-              <span class="when text-muted">{when(order.createdAt, calendar)}</span>
+              <span class="text-muted">{when(order.createdAt, calendar)}</span>
               <span class="status" data-status={order.status}>{order.status}</span>
               <span class="total">{money(order.total)}</span>
             </button>

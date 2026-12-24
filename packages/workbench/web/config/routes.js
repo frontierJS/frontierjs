@@ -270,7 +270,7 @@ export const tree = {
           file: "src/routes/messages/[id]/index.mesa",
           companion: null,
           layout: "src/routes/messages/_module.mesa",
-          meta: JSON.parse("{\"siteName\":\"Workbench\",\"title\":\"Messages\",\"dynamic\":true,\"isIndex\":true}"),
+          meta: JSON.parse("{\"siteName\":\"Workbench\",\"title\":\"Messages\",\"remount\":false,\"dynamic\":true,\"isIndex\":true}"),
           params: ["id"],
           children: [],
         }

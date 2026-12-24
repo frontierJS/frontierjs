@@ -260,6 +260,7 @@ export function createResource(serviceName?: any, opts?: {}, ...extra: any[]): {
     commitments: () => any[];
     sealedFields: () => any[];
     requiredFields: () => any[];
+    inapplicableFields: () => any[];
     generated: () => {};
     declined: () => {};
     withheld: () => any[];
@@ -460,6 +461,7 @@ export function createResource(serviceName?: any, opts?: {}, ...extra: any[]): {
     }) => any;
     sealedFields: (record: any) => any[];
     requiredFields: (record: any, mode: any) => string[];
+    inapplicableFields: (record: any) => string[];
     preview: (record: any) => {};
     declined: (sent: any, saved: any) => Record<string, string>;
     withheld: (record: any) => string[];

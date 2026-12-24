@@ -20,13 +20,20 @@
 // for one 500, `{ dieMidStream }` to close the socket after the first content
 // delta and `{ noDone }` to end a stream cleanly without `[DONE]`. `/_sink/seen`
 // is what arrived, recorded on arrival; `/_sink/reset` clears it and what is
-// armed.
+// armed. `{ reply }` shapes one completion: `prose` ignores the schema it was
+// asked for, `refusal` declines in `message.refusal`, `filtered` finishes as
+// `content_filter`.
+//
+// Under `response_format: json_schema` the answer is the smallest object that
+// fits the schema. The model `inference-router` answers under the name of the
+// model it picked, `ROUTED_MODEL`, as a server's router does.
 //
 // It does NOT pretend to be a model: a model id starting `retired-` is the
 // 404, a prompt over `MAX_PROMPT_CHARS` is the 400 `context_length_exceeded`,
 // a token is four characters, and `max_tokens` truncates the echo with
 // `finish_reason: 'length'`.
 
+import { createSink } from '@frontierjs/conduit/testing'
 import type { ChatMessage, ChatRequest, ChatResponse, EmbeddingsRequest, ToolCall, Usage } from './src/types.ts'
 
 export interface OpenAISinkOptions {
@@ -38,6 +45,20 @@ export interface OpenAISinkOptions {
 
 export const MAX_PROMPT_CHARS = 8 * 1024
 export const EMBEDDING_DIMS   = 8
+export const ROUTED_MODEL     = 'routed-small'
+
+/** The smallest value a JSON Schema admits, for the subset a drive asks with. */
+function exampleOf(schema: any): unknown {
+  if (schema?.enum) return schema.enum[0]
+  switch (schema?.type) {
+    case 'object':  return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([k, v]) => [k, exampleOf(v)]))
+    case 'array':   return []
+    case 'integer':
+    case 'number':  return 1
+    case 'boolean': return true
+    default:        return 'x'
+  }
+}
 
 let counter = 0
 const id     = (prefix: string) => `${prefix}-${(++counter).toString().padStart(4, '0')}${Math.random().toString(36).slice(2, 8)}`
@@ -61,8 +82,11 @@ export function startOpenAISink(opts: OpenAISinkOptions = {}) {
   const KEY    = opts.key ?? 'sk-dev'
   const MODELS = opts.models ?? ['gpt-4o-mini', 'text-embedding-3-small']
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
-  const armed = { lost: false, rateLimit: null as null | { retryAfter: number }, quota: false, failNext: false, dieMidStream: false, noDone: false, ollamaErrors: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, rateLimit: null as null | { retryAfter: number }, quota: false, failNext: false, dieMidStream: false, noDone: false, ollamaErrors: false, reply: null as null | 'prose' | 'refusal' | 'filtered' }, {
+    seen:  () => ({ requests: seen }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
 
   /** The refusal in whichever dialect is armed. Ollama carries no `type`/`code` and no `param`: the sentence is all a reader gets. */
   const refuse = (type: string, code: string | null, message: string, status: number, headers: Record<string, string> = {}) =>
@@ -71,7 +95,12 @@ export function startOpenAISink(opts: OpenAISinkOptions = {}) {
       : json({ error: { message, type, param: null, code } }, status, headers)
 
   /** The canned answer. Decides between a `tool_calls` turn, the echo of a tool result, and the echo of the last user turn. */
-  function answer(req: ChatRequest): { content: string | null; tool_calls?: ToolCall[]; finish_reason: ChatResponse['choices'][0]['finish_reason'] } {
+  function answer(req: ChatRequest & { response_format?: { type?: string; json_schema?: { schema?: unknown } } }): { content: string | null; refusal?: string; tool_calls?: ToolCall[]; finish_reason: ChatResponse['choices'][0]['finish_reason'] } {
+    const { reply } = armed
+    armed.reply = null
+    if (reply === 'refusal')  return { content: null, refusal: "I can't help with that.", finish_reason: 'stop' }
+    if (reply === 'filtered') return { content: null, finish_reason: 'content_filter' }
+    if (req.response_format?.type === 'json_schema' && reply !== 'prose') return { content: JSON.stringify(exampleOf(req.response_format.json_schema?.schema)), finish_reason: 'stop' }
     const toolMsgs = req.messages.filter(m => m.role === 'tool')
     const weather  = req.tools?.find(t => t.function.name === 'get_weather')
     if (weather && toolMsgs.length === 0) {
@@ -130,9 +159,8 @@ export function startOpenAISink(opts: OpenAISinkOptions = {}) {
     async fetch(req) {
       const path = new URL(req.url).pathname
 
-      if (path === '/_sink/seen')  return json({ requests: seen })
-      if (path === '/_sink/reset') { seen.length = 0; Object.assign(armed, { lost: false, rateLimit: null, quota: false, failNext: false, dieMidStream: false, noDone: false, ollamaErrors: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const text = req.method === 'POST' ? await req.text() : ''
       seen.push({ method: req.method, path, headers: Object.fromEntries(req.headers), body: text, at: Date.now() })
@@ -162,10 +190,10 @@ export function startOpenAISink(opts: OpenAISinkOptions = {}) {
           if (!Array.isArray(body.messages) || !body.messages.length) return refuse('invalid_request_error', null, "[] is too short - 'messages'", 400)
           const prompt = promptText(body)
           if (prompt.length > MAX_PROMPT_CHARS) return refuse('invalid_request_error', 'context_length_exceeded', `This model's maximum context length is ${tokens(' '.repeat(MAX_PROMPT_CHARS))} tokens. However, your messages resulted in ${tokens(prompt)} tokens.`, 400)
-          const { content, tool_calls, finish_reason } = answer(body)
+          const { content, refusal, tool_calls, finish_reason } = answer(body)
           const completion: ChatResponse = {
-            id: id('chatcmpl'), object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: body.model,
-            choices: [{ index: 0, message: { role: 'assistant', content, ...(tool_calls ? { tool_calls } : {}) }, finish_reason }],
+            id: id('chatcmpl'), object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: body.model === 'inference-router' ? ROUTED_MODEL : body.model,
+            choices: [{ index: 0, message: { role: 'assistant', content, ...(refusal ? { refusal } : {}), ...(tool_calls ? { tool_calls } : {}) }, finish_reason }],
             usage: usageFor(body, (content ?? '') + (tool_calls ?? []).map(c => c.function.arguments).join('')),
           }
           if (body.stream) {
@@ -177,7 +205,7 @@ export function startOpenAISink(opts: OpenAISinkOptions = {}) {
       } else return refuse('invalid_request_error', null, `Invalid URL (${req.method} ${path})`, 404)
 
       // A lost response: the completion is BILLED and the answer never leaves.
-      if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+      await sink.lose()
       return response
     },
   })
@@ -187,7 +215,7 @@ export function startOpenAISink(opts: OpenAISinkOptions = {}) {
     url:  `http://127.0.0.1:${server.port}`,
     key:  KEY,
     models: MODELS,
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

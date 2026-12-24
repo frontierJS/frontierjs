@@ -1,0 +1,6 @@
+<script module>
+  // src/resources/Reminder.mesa -- what the person asked to be told at a time; a job on the API raises it on the bell and the phone.
+  import { createResource } from '@frontierjs/sierra/resource'
+
+  export const reminders = createResource('reminders', { model: 'Reminder' })
+</script>

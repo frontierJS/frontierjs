@@ -38,6 +38,7 @@ import { existsSync, readFileSync } from 'fs'
 import { createHash } from 'crypto'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
+import { escapeHTML as esc } from '@frontierjs/toolbelt/html'
 import { appSrcDir } from './app-alias-plugin.js'
 import { explainModuleInitFailure } from './warnings.js'
 import { importAppModule }           from './app-import.js'
@@ -275,10 +276,6 @@ export function composeWrapper(pageFile, layoutChain) {
   return `<script>\n${imports.join('\n')}\n  export let data = null\n` +
     `  export let staticPage = null\n  if (staticPage) _setStaticPage(staticPage)\n</script>\n${template}\n`
 }
-
-const esc = (v) => String(v ?? '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
 
 // `meta`, `links` and `bodyAttrs` carry values read from a row, so every
 // value is escaped. A NAME is written bare, and one holding a space or `=`

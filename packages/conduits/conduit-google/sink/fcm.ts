@@ -14,6 +14,7 @@
 // `/token` 503 until reset).
 
 import { generateKeyPairSync, randomBytes, verify as verifySig } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 import type { ModuleSink } from './maps.ts'
 
 export interface FcmSinkOptions { projectId?: string }
@@ -48,9 +49,12 @@ export function fcmSink(opts: FcmSinkOptions = {}): ModuleSink & {
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
   const pushes: { id: string; to: string; body: string }[] = []
   const issued = new Set<string>()
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, expireAccessToken: false, invalidGrant: false, tokenUnavailable: false }
-  const disarm = () => Object.assign(armed, { lost: false, failNext: false, rateLimit: null, expireAccessToken: false, invalidGrant: false, tokenUnavailable: false })
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, expireAccessToken: false, invalidGrant: false, tokenUnavailable: false }, {
+    prefix: '/fcm/_sink',
+    seen:   () => ({ requests: seen, pushes }),
+    reset:  () => { seen.length = 0; pushes.length = 0 },
+  })
+  const { armed } = sink
   let counter = 0
   const mint = (p: string) => `${p}${(++counter).toString().padStart(4, '0')}${randomBytes(4).toString('hex')}`
   let tokenUrl = ''
@@ -68,14 +72,13 @@ export function fcmSink(opts: FcmSinkOptions = {}): ModuleSink & {
     projectId: PROJECT,
     setTokenUrl(url) { tokenUrl = url },
     serviceAccount,
-    reset() { seen.length = 0; pushes.length = 0; disarm() },
-    stop() { for (const r of hanging) r() },
+    reset: sink.reset,
+    stop:  sink.release,
     async handle(req) {
       const path = new URL(req.url).pathname
 
-      if (path === '/fcm/_sink/seen')  return json({ requests: seen, pushes })
-      if (path === '/fcm/_sink/reset') { seen.length = 0; pushes.length = 0; disarm(); return json({ ok: true }) }
-      if (path === '/fcm/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const fcm = path.match(/^\/v1\/projects\/([^/]+)\/messages:send$/)
       if (path !== '/token' && !fcm) return null
@@ -124,7 +127,7 @@ export function fcmSink(opts: FcmSinkOptions = {}): ModuleSink & {
         }
         const id = mint('')
         pushes.push({ id, to, body: text })
-        if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+        await sink.lose()
         return json({ name: `projects/${PROJECT}/messages/${id}` })
       }
 

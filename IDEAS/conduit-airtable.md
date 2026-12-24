@@ -35,7 +35,7 @@ a reason weighed at promotion rather than a bar to scope, and `FJS-D1559` made
 | --- | --- | --- |
 | The contract | `packages/conduit/docs/CONTRACT.md` | C1–C13 and every amendment. This connector is graded against it |
 | The shape to copy | `packages/conduits/conduit-37signals/` | `src/{index,errors,types}.ts`, `sink.ts`, `test/*.drive.ts`, one target per account, a feed walked by cursor, `findCreated` matching rather than keying (C6 — 37signals) |
-| The drive harness | `packages/conduits/lib/drive.ts` | `results()` / `report()`, one row per claim (C11) |
+| The drive harness | `@frontierjs/conduit/testing` | `results()` / `report()`, one row per claim (C11) |
 | A refresh token that rotates | `conduit-oidc`'s `exchangeCode` / `refreshTokens`, which take a bare `{ token_endpoint }` | `grant_lost` on a burned refresh (C6 — oidc, `FJS-D795`) |
 | A body key that collapses a write | C5 — mattermost | the caller's key in the body makes a write `replayable: true` |
 | A 429 with no `Retry-After` | C5 — google-maps | the connector supplies the vendor's documented wait |

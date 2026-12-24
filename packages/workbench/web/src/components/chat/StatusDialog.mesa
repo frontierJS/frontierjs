@@ -62,7 +62,7 @@
     </div>
     <div class="cluster gap-2xs" role="group" aria-label="Pick an emoji">
       {#each OFFER as n (n)}
-        <button type="button" class="btn ghost square sm" aria-pressed={emoji === n} title={n} data-status-pick={n} onclick={() => emoji = emoji === n ? '' : n}>{EMOJI[n]}</button>
+        <button type="button" class="btn ghost square dense text-sm" aria-pressed={emoji === n} title={n} data-status-pick={n} onclick={() => emoji = emoji === n ? '' : n}>{EMOJI[n]}</button>
       {/each}
     </div>
     <label class="stack gap-2xs">

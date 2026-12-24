@@ -64,10 +64,14 @@ export function writeSettingsModule(root, settings) {
  * fixed when siteKit() made the config, and Vite's own `server.restart()`
  * reuses that config rather than calling siteKit() again.
  *
- * @param {{ root: string, content: string, keys: string[] }} site
+ * A link's address holds the value rather than the name (src/fill-href.js), so the
+ * settings object the dialect reads is updated in place and every compiled page
+ * is dropped; without both, prose showed the new phone and its link dialled the old.
+ *
+ * @param {{ root: string, content: string, settings: Record<string, unknown>, keys: string[] }} site
  * @returns {import('vite').Plugin}
  */
-export function siteContent({ root, content, keys }) {
+export function siteContent({ root, content, settings: live, keys }) {
   const file = resolve(root, SETTINGS)
   return {
     name: 'site-kit:content',
@@ -84,6 +88,9 @@ export function siteContent({ root, content, keys }) {
           return
         }
         writeSettingsModule(root, settings)
+        for (const k of Object.keys(live)) delete live[k]
+        Object.assign(live, settings)
+        for (const env of Object.values(server.environments ?? {})) env.moduleGraph?.invalidateAll()
         const now = Object.keys(settings)
         const added = now.filter((k) => !keys.includes(k))
         const removed = keys.filter((k) => !now.includes(k))

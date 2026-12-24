@@ -44,6 +44,7 @@ Detail: `references/gates-policies-and-claims.md`
 - **`$setAuth(user)` RETURNS a scoped client, it does not mutate.**
 - **A CAPABILITY is a grid beside the ladder, and a finer grant REPLACES the coarse one rather than adding to it** (`FJS-D146`)
 - **A `CHECK` fails only on FALSE, so a NULL passes it**
+- **A field `@check` reaches the client only where its SQL and the policy language answer alike**
 - **A bare `check(rel)` over an optional parent is TRUE for a row naming no parent — beside another scope, that row is the other scope's** (`FJS-3130`)
 - **`asSystem()` does not bypass a `@check`, a `@@check` or an `@@arc`, and it bypasses everything else.**
 - **`@gt` `@gte` `@lt` `@lte` are column CHECKs as well as validators, so adding one is a rebuild a stored row can stop** (`FJS-D506`)
@@ -95,6 +96,7 @@ Detail: `references/migrations-and-release.md`
 - **The migration differ compares an ENUMERATED list of dimensions, so *in sync* means *in sync on every dimension it reads*.**
 - **A rename is a statement, never an inference** (`FJS-D603`)
 - **A table in the database and not in the schema is a loss, not a leftover** (`FJS-2758`)
+- **A generated rebuild runs only over the table it was planned from, and a hand-written one is not checked** (`FJS-4951`)
 - **A new column with an EXPRESSION default costs a table rebuild, and one with no default at all is refused.**
 - **A record kept as a directory of files lives under `db/`, and the same directory beside `db/` is in neither the backup nor the release volume, without a word** (`FJS-D493`, `FJS-D2297`)
 

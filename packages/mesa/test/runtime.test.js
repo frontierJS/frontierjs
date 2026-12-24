@@ -975,6 +975,15 @@ describe('addStyles', () => {
     expect(adopted(id).length).toBe(1)
   })
 
+  it('parses the CSS once, however many instances ask for it', () => {
+    const id = 'mesa-once-' + Date.now()
+    const parse = vi.spyOn(CSSStyleSheet.prototype, 'replaceSync')
+    for (let i = 0; i < 50; i++) addStyles(id, 'body {}')
+    const times = parse.mock.calls.length
+    parse.mockRestore()
+    expect(times).toBe(1)
+  })
+
   it('adopts nothing when the document already carries the id as a prerendered style', () => {
     const id = 'mesa-prerendered-' + Date.now()
     const el = document.createElement('style')

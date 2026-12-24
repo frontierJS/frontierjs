@@ -439,6 +439,10 @@ export interface ServiceContextLocals {
   /** Set by `callService` on a custom method declared `read: true`, so
    *  `withLitestoneDb` hands that call a client that refuses writes (`FJS-D581`). */
   readCall?: boolean
+  /** Set by `callService` on a custom method declared `tenant: false`, so
+   *  `withLitestoneDb` drops the tenant claim and `tenantClaimGuard` asks for
+   *  the platform one instead (`FJS-D1431`). */
+  platformCall?: boolean
   [key: string]: unknown
 }
 

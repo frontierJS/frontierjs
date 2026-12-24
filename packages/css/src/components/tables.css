@@ -37,13 +37,11 @@
   font-weight:    var(--label-font-weight);
   text-transform: var(--label-text-transform);
   letter-spacing: var(--label-letter-spacing);
-  text-align:     left;
   padding:        var(--space-md) var(--space-xl);
 }
 
 .table td {
-  padding:    var(--space-md) var(--space-xl);
-  text-align: left;
+  padding: var(--space-md) var(--space-xl);
 }
 
 .table tbody tr + tr td {

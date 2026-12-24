@@ -16,6 +16,8 @@ These pages are read in different situations rather than in order.
 - [backups.md](backups.md) — the operator's recipe for archives that leave the box:
   a B2 bucket and key, the destination form and what each refusal means,
   retention, `location`, the key escrow, and a restore by hand
+- [crash-alerts.md](crash-alerts.md) — who hears an app Basecamp released crash, what
+  happens when Basecamp is down, and where to look when nothing arrives
 - [provisioning.md](provisioning.md) — buying a machine at a cloud: the compute
   connector boundary, the spend guard, cloud-init and enrollment, phase by phase
 - [footprint.md](footprint.md) — what a Basecamp box spends in memory, measured on

@@ -18,6 +18,8 @@
 //
 //   HZ_SINK_PORT=8124 bun packages/conduits/conduit-hetzner/sink.ts
 
+import { createSink } from '@frontierjs/conduit/testing'
+
 export interface HzSinkOptions { port?: number; token?: string; /** a created server comes up after this long; 0 is never */ bootMs?: number }
 
 type Row = Record<string, unknown>
@@ -56,8 +58,6 @@ export function startHzSink(opts: HzSinkOptions = {}) {
   const BACKUPS: Row[] = [], unsettled: { server: string; action: Row; apply: () => void }[] = []
   const created: Row[] = []
   const seen: { method: string; path: string; status: number }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, createNoId: false, capacity: false, readOnly: false }
-  const hanging: Array<() => void> = []
   let nextId = 8000, nextKeyId = 500, nextIpId = 900, nextActionId = 1, nextBackupId = 300000, holding = false
   const boot = (id: string, ip = '198.51.100.50') => {
     const s = SERVERS.get(id); if (!s) return false
@@ -67,13 +67,17 @@ export function startHzSink(opts: HzSinkOptions = {}) {
   }
   const settleBackups = () => { for (const { action, apply } of unsettled.splice(0)) { apply(); action.status = 'success' } }
   // A stand-in that accumulates across a suite makes *how many machines did this create* unanswerable.
-  const reset = () => {
-    seen.length = 0; created.length = 0; BACKUPS.length = 0; unsettled.length = 0
-    nextId = 8000; nextKeyId = 500; nextIpId = 900; nextActionId = 1; nextBackupId = 300000; holding = false
-    for (const m of [SERVERS, KEYS, PRIMARY, HELD, ACTIONS]) m.clear()
-    SERVERS.set('7701', SEED())
-    Object.assign(armed, { lost: false, failNext: false, rateLimit: null, createNoId: false, capacity: false, readOnly: false })
-  }
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, createNoId: false, capacity: false, readOnly: false }, {
+    seen: () => ({ requests: seen, created, servers: [...SERVERS.values()] }),
+    reset() {
+      seen.length = 0; created.length = 0; BACKUPS.length = 0; unsettled.length = 0
+      nextId = 8000; nextKeyId = 500; nextIpId = 900; nextActionId = 1; nextBackupId = 300000; holding = false
+      for (const m of [SERVERS, KEYS, PRIMARY, HELD, ACTIONS]) m.clear()
+      SERVERS.set('7701', SEED())
+    },
+    arm({ holdBackups, ...rest }) { if (holdBackups !== undefined) holding = Boolean(holdBackups); return rest },
+  })
+  const { armed } = sink
 
   async function createServer(req: Request): Promise<Response> {
     const spec = await body(req)
@@ -203,14 +207,13 @@ export function startHzSink(opts: HzSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')   return json({ requests: seen, created, servers: [...SERVERS.values()] })
-      if (path === '/_sink/reset')  { reset(); return json({ ok: true }) }
-      if (path === '/_sink/arm')    { const { holdBackups, ...rest } = await req.json() as Row; if (holdBackups !== undefined) holding = Boolean(holdBackups); Object.assign(armed, rest); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (path === '/_sink/settle') { settleBackups(); return json({ ok: true }) }
       if (path === '/_sink/boot' && req.method === 'POST') { const { id, ip } = await req.json() as { id: string; ip?: string }; return json({ ok: boot(id, ip) }) }
 
       const entry = { method: req.method, path, status: 0 }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
       const auth = req.headers.get('authorization') ?? ''
       if (auth !== `Bearer ${TOKEN}`) {
         // Named, so a credential mistake is legible here rather than only as the vendor's opaque 401.
@@ -223,8 +226,8 @@ export function startHzSink(opts: HzSinkOptions = {}) {
       return record(await route(req, url, path))
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, created, boot, reset, settleBackups,
-    holdBackups(on = true) { holding = on }, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, created, boot, reset: sink.reset, settleBackups,
+    holdBackups(on = true) { holding = on }, stop() { sink.release(); server.stop(true) } }
 }
 if (import.meta.main) {
   const env = process.env

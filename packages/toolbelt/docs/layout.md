@@ -158,6 +158,10 @@ src/cells/           one cell of a file somebody else wrote, read as the type
                      its query reader
 src/history/         `occurrenceKey` — the one definition of *this unit of work
                      already happened*
+src/html/            `escapeHTML` — the five characters, safe as text and in an
+                     attribute quoted either way. Mesa's `/render` re-exports it.
+                     It reads nothing outside its body, because sierra's error
+                     overlay writes its source into a page script
 src/match/           does this record still belong in that query's results.
                      Three answers, `null` meaning *ask the server*, because a
                      matcher forced to return a boolean has to guess. Read by

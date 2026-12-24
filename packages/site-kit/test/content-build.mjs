@@ -39,7 +39,7 @@ const write = (path, text) => {
 }
 
 try {
-  write(join(SITE, 'content/settings/site.md'), ['---', 'company_name: Acme Cleaning', '---', ''].join('\n'))
+  write(join(SITE, 'content/settings/site.md'), ['---', 'company_name: Acme Cleaning', 'company_phone: (512) 694-1497', '---', ''].join('\n'))
   write(join(SITE, 'content/menus/main.md'), [
     '---',
     'items:',
@@ -94,7 +94,7 @@ try {
   write(join(SITE, 'content/settings/_redirects'), '/cbf-live/ /?utm_source=cbf\n/cbf-live /?utm_source=cbf\n')
   write(join(SITE, 'content/settings/_headers'), '/*\n  X-Site-Own: 1\n')
   write(join(SITE, 'content/routes/old-reviews.md'), ['---', 'redirect: /reviews/', '---', ''].join('\n'))
-  write(join(SITE, 'content/routes/index.md'), ['---', 'render: static', 'layout: Steps', '---', '', 'Welcome to {company_name}.', ''].join('\n'))
+  write(join(SITE, 'content/routes/index.md'), ['---', 'render: static', 'layout: Steps', '---', '', 'Welcome to {company_name}.', '', '[Call {company_phone}](tel:{company_phone})', ''].join('\n'))
   write(join(SITE, 'content/routes/reviews.md'),
     ['---', 'render: static', 'layout: Block', 'name: Testimonials', '---', '',
       "<script>import Block from '@frontierjs/site-kit/layouts/Block.mesa'</script>", '',
@@ -122,6 +122,7 @@ try {
   if (built.status === 0) {
     const html = readFileSync(join(SITE, 'dist/index.html'), 'utf8')
     check('a settings key is bound bare in prose', /Welcome to Acme Cleaning\./.test(html), html.slice(0, 600))
+    check('a setting in a link\'s address dials', /href="tel:\+15126941497"[^>]*>Call \(512\) 694-1497</.test(html), html.slice(0, 900))
     check('a nested menu reads from .md, the sub-item included',
       /<a href="\/services\/"[^>]*>Services<\/a>/.test(html) && /<a href="\/services\/deep\/"[^>]*>Deep Cleaning<\/a>/.test(html))
     const slugs = [...html.matchAll(/data-slug="([^"]+)"/g)].map((m) => m[1])

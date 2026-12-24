@@ -14,6 +14,7 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 import { isHashedAsset } from './hashed-asset.js'
 import { IMMUTABLE } from './headers.js'
 
@@ -87,7 +88,7 @@ export async function generateWidgetOrigin(outDir, entries, { origin = '*' } = {
 const INDEX_MARK = '<!-- written by sierra widgets -->'
 
 function indexPage(entries) {
-  const items = [...entries].sort().map(e => `<li><a href="${encodeURI(e)}">${escapeHtml(e)}</a></li>`).join('\n')
+  const items = [...entries].sort().map(e => `<li><a href="${encodeURI(e)}">${escapeHTML(e)}</a></li>`).join('\n')
   return `<!doctype html>
 ${INDEX_MARK}
 <meta charset="utf-8">
@@ -99,8 +100,6 @@ ${items}
 </ul>
 `
 }
-
-const escapeHtml = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 async function filesUnder(dir, rel) {
   let entries

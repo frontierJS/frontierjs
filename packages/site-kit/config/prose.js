@@ -6,11 +6,13 @@
 //   (512) 555-0134        a tel: link; an email address, a mailto: link
 //   - [ ] Call the CRM    the checkbox is labelled with its item's words, since
 //                         GFM writes an <input> with no <label>
+//   [Call](tel:{company_phone})   the address names a setting from site.md
 //
 // Each is the element or css term an author would have written by hand
 // (FJS-D614), so a site styles `.kicker` and `mark` the way any app does.
 // Code, preformatted text and an existing link are left as written.
 
+import { fillHref } from '../src/fill-href.js'
 import { telHref } from '../src/tel.js'
 
 const VERBATIM = new Set(['code', 'pre', 'script', 'style', 'textarea'])
@@ -90,17 +92,21 @@ function labelCheckbox(li) {
   if (box && words && !box.properties.ariaLabel) box.properties.ariaLabel = words
 }
 
-function walk(node, inLink) {
+function walk(node, inLink, settings) {
   if (isElement(node) && VERBATIM.has(node.tagName)) return
+  for (const name of ['href', 'src']) {
+    if (typeof node.properties?.[name] === 'string') node.properties[name] = fillHref(node.properties[name], settings)
+  }
   if (isElement(node) && node.tagName === 'li') labelCheckbox(node)
   const linked = inLink || (isElement(node) && node.tagName === 'a')
   if (node.children?.some((c) => c.type === 'text')) rewriteText(node, linked)
   for (const child of node.children ?? []) {
     if (isElement(child) && isKicker(child)) addClass(child, 'kicker')
-    walk(child, linked)
+    walk(child, linked, settings)
   }
 }
 
-export default function rehypeProse() {
-  return (tree) => walk(tree, false)
+/** @param {{ settings?: Record<string, unknown> }} [options] — site.md's keys, for a link or image address */
+export default function rehypeProse({ settings = {} } = {}) {
+  return (tree) => walk(tree, false, settings)
 }

@@ -12,6 +12,7 @@
 // Chaos: `{ lost }`, `{ rateLimit }`, `{ failNext }`, `{ deliverTwice }`.
 
 import { createHmac, randomBytes } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface MailgunSinkOptions { port?: number; key?: string; signingKey?: string; hookUrl?: string }
 export interface InboundSpec {
@@ -86,8 +87,11 @@ export function startMailgunSink(opts: MailgunSinkOptions = {}) {
   const sent: { id: string; domain: string; to: string; tag: string | null; variables: Record<string, string> }[] = []
   const seen: { path: string; headers: Record<string, string>; body: string; status: number }[] = []
   const events: { type: string; status: number | null }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, deliverTwice: false }, {
+    seen:  () => ({ requests: seen, sent, events }),
+    reset: () => { seen.length = 0; events.length = 0; sent.length = 0 },
+  })
+  const { armed } = sink
 
   async function forward(spec: InboundSpec): Promise<string> {
     const times = armed.deliverTwice ? 2 : 1; armed.deliverTwice = false
@@ -109,13 +113,12 @@ export function startMailgunSink(opts: MailgunSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url), path = url.pathname
-      if (path === '/_sink/seen')  return json({ requests: seen, sent, events })
-      if (path === '/_sink/reset') { seen.length = 0; events.length = 0; sent.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, deliverTwice: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       if (path === '/_sink/inbound' && req.method === 'POST') return json({ ok: true, raw: await forward(await req.json() as InboundSpec) })
       const text = await req.text()
       const entry = { path, headers: Object.fromEntries(req.headers), body: text, status: 0 }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
       if (req.headers.get('authorization') !== BASIC) return record(new Response('Forbidden', { status: 401 }))
       if (armed.rateLimit) { const { retryAfter } = armed.rateLimit; armed.rateLimit = null; return record(refuse('Too many requests', 429, { 'retry-after': String(retryAfter) })) }
       if (armed.failNext) { armed.failNext = false; return record(refuse('Internal server error', 500)) }
@@ -145,6 +148,6 @@ export function startMailgunSink(opts: MailgunSinkOptions = {}) {
       return record(refuse(`No route for ${req.method} ${path}`, 404))
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}`, key: KEY, signingKey: SIGNING, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}`, key: KEY, signingKey: SIGNING, stop() { sink.release(); server.stop(true) } }
 }
 if (import.meta.main) console.log(`[mailgun-sink] ${startMailgunSink({ port: Number(process.env.MAILGUN_SINK_PORT ?? 0), hookUrl: process.env.MAILGUN_HOOK_URL }).url}`)

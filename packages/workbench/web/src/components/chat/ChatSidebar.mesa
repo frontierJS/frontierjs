@@ -184,10 +184,10 @@
       <DropdownItem onclick={() => quietOpen = true}><span data-set-quiet>Quiet hours…</span></DropdownItem>
     </DropdownMenu>
     <span class="cluster chat-text-size" role="group" aria-label="Text size">
-      <button type="button" class="btn ghost square xs" aria-label="Smaller text" title={`Smaller text (now ${Math.round(textScale * 100)}%)`} disabled={textScale <= SCALES[0]} onclick={() => nudge(-1)} data-text-smaller>A−</button>
-      <button type="button" class="btn ghost square xs chat-text-up" aria-label="Larger text" title={`Larger text (now ${Math.round(textScale * 100)}%), double-click to reset`} disabled={textScale >= SCALES[SCALES.length - 1]} onclick={() => nudge(1)} ondblclick={() => textScale = 1} data-text-larger>A+</button>
+      <button type="button" class="btn ghost square dense text-xs" aria-label="Smaller text" title={`Smaller text (now ${Math.round(textScale * 100)}%)`} disabled={textScale <= SCALES[0]} onclick={() => nudge(-1)} data-text-smaller>A−</button>
+      <button type="button" class="btn ghost square dense text-xs chat-text-up" aria-label="Larger text" title={`Larger text (now ${Math.round(textScale * 100)}%), double-click to reset`} disabled={textScale >= SCALES[SCALES.length - 1]} onclick={() => nudge(1)} ondblclick={() => textScale = 1} data-text-larger>A+</button>
     </span>
-    <button type="button" class="btn ghost square xs chat-rail-toggle" aria-label={rail ? 'Expand the sidebar' : 'Collapse the sidebar'} title={rail ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={rail} onclick={() => rail = !rail} data-sidebar-rail><Icon name="collapse" /></button>
+    <button type="button" class="btn ghost square dense text-xs chat-rail-toggle" aria-label={rail ? 'Expand the sidebar' : 'Collapse the sidebar'} title={rail ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={rail} onclick={() => rail = !rail} data-sidebar-rail><Icon name="collapse" /></button>
   </div>
   {#if error}<p class="text-xs text-danger" role="alert" data-sidebar-error>{error}</p>{/if}
   <form role="search" onsubmit|preventDefault={search} data-chat-search>
@@ -248,7 +248,7 @@
   </ul>
   {#each rest as h (h.key)}{@render section(h)}{/each}
   {#if mySections.length}
-    <button type="button" class="btn ghost sm chat-new-section" data-new-section onclick={addSection}><Icon name="plus" /> New section</button>
+    <button type="button" class="btn ghost dense text-sm chat-new-section" data-new-section onclick={addSection}><Icon name="plus" /> New section</button>
   {/if}
 </nav>
 {#snippet section(h)}
@@ -260,13 +260,13 @@
       <span class="cluster gap-2xs">
         {#if h.kind === 'custom'}
           <DropdownMenu placement="bottom-end">
-            {#snippet trigger()}<button type="button" class="btn ghost square xs chat-add" aria-label={`${h.label} actions`} title="Section actions" data-section-menu={h.id}><Icon name="more" /></button>{/snippet}
+            {#snippet trigger()}<button type="button" class="btn ghost square dense text-xs chat-add" aria-label={`${h.label} actions`} title="Section actions" data-section-menu={h.id}><Icon name="more" /></button>{/snippet}
             <DropdownItem onclick={() => rename(h)}>Rename</DropdownItem>
             <DropdownItem tone="danger" data-confirm="Delete this section? Its rooms move back to Channels." data-confirm-label="Delete" onclick={() => drop(h)}>Delete</DropdownItem>
           </DropdownMenu>
         {/if}
         {#if h.add}
-          <button type="button" class="btn ghost square xs chat-add" aria-label={h.add} title={h.add} data-add={h.key} onclick={() => h.kind === 'direct' ? dmOpen = true : roomOpen = true}><Icon name="plus" /></button>
+          <button type="button" class="btn ghost square dense text-xs chat-add" aria-label={h.add} title={h.add} data-add={h.key} onclick={() => h.kind === 'direct' ? dmOpen = true : roomOpen = true}><Icon name="plus" /></button>
         {/if}
       </span>
     </li>
@@ -305,7 +305,7 @@
           {#if n}
             <span class="chat-row-menu">
               <DropdownMenu placement="bottom-end">
-                {#snippet trigger()}<button type="button" class="btn ghost square xs" aria-label={`${label(c, people, self).slice(2)} actions`} title="Room actions" data-room-actions={c.externalId}><Icon name="more" /></button>{/snippet}
+                {#snippet trigger()}<button type="button" class="btn ghost square dense text-xs" aria-label={`${label(c, people, self).slice(2)} actions`} title="Room actions" data-room-actions={c.externalId}><Icon name="more" /></button>{/snippet}
                 <DropdownItem onclick={() => act(() => setFavorite(c.externalId, !favIds.has(c.externalId)))}>{favIds.has(c.externalId) ? 'Remove from favorites' : 'Add to favorites'}</DropdownItem>
                 <DropdownSubmenu heading="Move to…">
                   {#each targets(c, mySections) as r (r.externalId)}

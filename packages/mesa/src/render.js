@@ -42,6 +42,7 @@ import { setRenderEnvironment, createRoot, flushSync, settleAwaits, startRender 
 import { missingPeer, NO_LOADING } from './optional-peer.js'
 import { isAnchorComment, collectState, takeState } from './runtime-server.js'
 import { clock, quietSource } from './clock.js'
+import { escapeHTML } from '@frontierjs/toolbelt/html'
 
 const { Window } = await import('happy-dom').catch(missingPeer('happy-dom', 'renderToHTML'))
 
@@ -175,17 +176,7 @@ function _serializeWithoutAnchors(container) {
   return html.trim()
 }
 
-// The one owner of "this value is going into HTML". `'` is in the set because
-// the name promises safety anywhere and an attribute may be single-quoted; a
-// caller that has to remember which sinks this covers is a sink somebody forgets.
-export function escapeHTML(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
+export { escapeHTML } from '@frontierjs/toolbelt/html'
 
 // ─── Render failures ──────────────────────────────────────────────────────────
 

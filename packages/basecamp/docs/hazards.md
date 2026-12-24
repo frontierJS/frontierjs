@@ -414,9 +414,9 @@ The full hazard catalog for `@frontierjs/basecamp`, moved out of `CLAUDE.md`. Th
   preference is per person, so two recipients of one send legitimately differ;
   and **email is a capability, not a preference** — `notify()` throws on a
   transport with no driver BEFORE delivering any of them, so on an app with no
-  mailer a person who asked for email would get neither. Every one of the seven
+  mailer a person who asked for email would get neither. Every kind
   therefore implements both formatters: `kinds.ts` holds defaults, not a ceiling.
-- **The file name of a `*.notification.ts` IS the persisted type**, so the seven
+- **The file name of a `*.notification.ts` IS the persisted type**, so the files
   are named for `NotificationKind`'s own values. Renaming one renames a value
   already written to `notifications.type`. `api/test/notify.test.ts` holds the
   enum, `kinds.ts` and the directory together in both directions — any two of
@@ -440,6 +440,12 @@ The full hazard catalog for `@frontierjs/basecamp`, moved out of `CLAUDE.md`. Th
   incident an outage just opened. `forMinutes` also needs the window to be
   COVERED — every point breaching is not the same claim as *it has been bad for
   five minutes*, and one reading after a restart satisfies the first.
+- **An app's crash report is trigger only, and its route never delivers.** The
+  app holds its exit for 3 s and gives Basecamp half of that, so
+  `plugins/app-crash.ts` queues `app:crashed` and answers; delivering inline
+  times out and the app pages its own ntfy topic as well. Any 2xx and a 429 are
+  final to the app and everything else is a fallback, so changing a status there
+  changes who is paged. What an operator sees is [crash-alerts.md](crash-alerts.md).
 - **Zero raw SQL against the live data, on purpose** — everything the app reads
   or writes goes through accessors, which is what keeps policies enforceable.
   `db.asSystem().sql` is the only bypass and it enforces nothing. The backup

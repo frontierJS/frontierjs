@@ -22,7 +22,9 @@
 //
 // What a host must send back unchanged, it checks: a request carrying `thinking`
 // gets a signed thinking block before a tool call, and a thinking block whose
-// text no longer matches its signature is the API's 400. A 'pause' answer is a
+// text no longer matches its signature is the API's 400. So is one whose `system`,
+// `tools` or earlier messages changed since it was signed, unless the request asks
+// for `drop_block` under its beta (`FJS-4961`). A 'pause' answer is a
 // web search stopped at `pause_turn`; the resume (the paused turn as the last
 // message) is refused unless that turn came back as it was sent. `fallbacks`
 // without the `server-side-fallback-2026-07-01` beta header, or a `betas` field
@@ -40,7 +42,8 @@
 // It does NOT pretend to be a model: a model id starting `retired-` is the
 // 404, a body over 32 MiB is the 413, and a token is four characters.
 
-import { COMPACTION_BETA, FALLBACK_BETA, systemNoteProblem } from './src/index.ts'
+import { createSink } from '@frontierjs/conduit/testing'
+import { BINDING_BETA, COMPACTION_BETA, FALLBACK_BETA, systemNoteProblem } from './src/index.ts'
 import type { AssistantBlock, ContentBlock, MessagesRequest, MessagesResponse, StreamEvent, Usage } from './src/types.ts'
 
 export interface AnthropicSinkOptions {
@@ -120,27 +123,47 @@ function cacheable(req: MessagesRequest): string[] {
   return out
 }
 
+/** What a thinking block is tied to: the system prompt, the tools and every message before it. A cache mark and the tools' order are not part of it. */
+function boundTo(req: MessagesRequest, before: number): string {
+  const blocks = (v: unknown) => typeof v === 'string' ? [{ type: 'text', text: v }] : v
+  return JSON.stringify([
+    blocks(req.system ?? []),
+    [...(req.tools ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    req.messages.slice(0, before).map(m => [m.role, blocks(m.content)]),
+  ], (k, v) => k === 'cache_control' ? undefined : v)
+}
+
 export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
   const KEY       = opts.key ?? 'sk-ant-dev'
   const FORBIDDEN = opts.forbiddenKey ?? 'sk-ant-forbidden'
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
-  const disarmed = () => ({ lost: false, rateLimit: null as null | { retryAfter?: number; times?: number }, overloaded: false, failNext: false, dieMidStream: false, chop: false, reply: null as null | 'refusal' | 'max_tokens' | 'prose' | 'pause', toolUse: null as null | { name: string; input?: unknown }, noSummary: null as null | 'tool' | 'refusal' })
-  const armed = disarmed()
+  const sink = createSink({ lost: false, rateLimit: null as null | { retryAfter?: number; times?: number }, overloaded: false, failNext: false, dieMidStream: false, chop: false, reply: null as null | 'refusal' | 'max_tokens' | 'prose' | 'pause', toolUse: null as null | { name: string; input?: unknown }, noSummary: null as null | 'tool' | 'refusal' }, {
+    seen:  () => ({ requests: seen }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
   const cache = new Set<string>()
-  /** signature → the thinking it signed. */
-  const signed = new Map<string, string>()
+  /** signature → the thinking it signed and what came before it. */
+  const signed = new Map<string, { thinking: string; bound: string }>()
   /** Every paused turn's content, as JSON, for the resume check. */
   const paused = new Set<string>()
-  const sign = (thinking: string) => { const sig = `sig_${Buffer.from(thinking).toString('base64url').slice(0, 24)}${id('')}`; signed.set(sig, thinking); return sig }
-  const hanging: Array<() => void> = []
+  const sign = (thinking: string, req: MessagesRequest) => { const sig = `sig_${Buffer.from(thinking).toString('base64url').slice(0, 24)}${id('')}`; signed.set(sig, { thinking, bound: boundTo(req, req.messages.length) }); return sig }
 
   /** What the API refuses in the history a host sent back; null when it would accept it. */
   function badHistory(req: MessagesRequest): string | null {
     for (const [i, m] of req.messages.entries()) {
       if (m.role !== 'assistant' || typeof m.content === 'string') continue
       for (const [j, b] of m.content.entries()) {
-        if (b.type === 'thinking' && signed.get(b.signature) !== b.thinking) return `messages.${i}.content.${j}: thinking blocks cannot be modified. These blocks must remain as they were in the original response.`
+        if (b.type === 'thinking' && signed.get(b.signature)?.thinking !== b.thinking) return `messages.${i}.content.${j}: thinking blocks cannot be modified. These blocks must remain as they were in the original response.`
       }
+    }
+    // Read from the latest summary on, as the API does. A turn that wrote one was signed before it, so it is not compared.
+    const live = applied(req), skipped = req.messages.length - live.messages.length
+    const drops = req.thinking?.type === 'adaptive' && req.thinking.block_binding?.prefix_mismatch_behavior === 'drop_block'
+    if (!drops) for (const [i, m] of live.messages.entries()) {
+      if (m.role !== 'assistant' || typeof m.content === 'string' || m.content.some(b => b.type === 'compaction')) continue
+      const j = m.content.findIndex(b => b.type === 'thinking' && signed.get(b.signature)?.bound !== boundTo(live, i))
+      if (j >= 0) return `messages.${i + skipped}.content.${j}: Invalid \`signature\` in \`thinking\` block. The block is bound to a different conversation. Remove the block, or set \`thinking.block_binding.prefix_mismatch_behavior\` to "drop_block".`
     }
     const last = req.messages[req.messages.length - 1]
     if (last.role === 'assistant' && !paused.has(JSON.stringify(last.content))) return `messages.${req.messages.length - 1}: a paused turn is resumed by sending it back unchanged`
@@ -179,7 +202,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
       const thinks  = req.thinking && req.thinking.type !== 'disabled'
       const thought = `The person asked about ${asked}; get_weather answers that.`
       return { stop_reason: 'tool_use', content: [
-        ...(thinks ? [{ type: 'thinking' as const, thinking: thought, signature: sign(thought) }] : []),
+        ...(thinks ? [{ type: 'thinking' as const, thinking: thought, signature: sign(thought, req) }] : []),
         { type: 'text', text: 'Let me check.' },
         { type: 'tool_use', id: id('toolu'), name: 'get_weather', input: { location: asked } },
       ] }
@@ -248,9 +271,8 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
     async fetch(req) {
       const path = new URL(req.url).pathname
 
-      if (path === '/_sink/seen')  return json({ requests: seen })
-      if (path === '/_sink/reset') { seen.length = 0; Object.assign(armed, disarmed()); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const text = req.method === 'POST' ? await req.text() : ''
       seen.push({ method: req.method, path, headers: Object.fromEntries(req.headers), body: text, at: Date.now() })
@@ -281,6 +303,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
       const betas = (req.headers.get('anthropic-beta') ?? '').split(',').map(b => b.trim())
       if ('fallbacks' in body && !betas.includes(FALLBACK_BETA)) return refuse('invalid_request_error', 'fallbacks: Extra inputs are not permitted', 400)
       if ('context_management' in body && !betas.includes(COMPACTION_BETA)) return refuse('invalid_request_error', 'context_management: Extra inputs are not permitted', 400)
+      if (body.thinking && 'block_binding' in body.thinking && !betas.includes(BINDING_BETA)) return refuse('invalid_request_error', 'thinking.adaptive.block_binding: Extra inputs are not permitted', 400)
       const edit = body.context_management?.edits.find(e => e.type === 'compact_20260112')
       if (!edit && body.messages.some(m => Array.isArray(m.content) && m.content.some(b => b.type === 'compaction'))) return refuse('invalid_request_error', 'compaction blocks require the compact_20260112 edit in context_management', 400)
       if (edit?.trigger && edit.trigger.value < 50_000) return refuse('invalid_request_error', 'context_management.edits.0.trigger.value: must be at least 50000', 400)
@@ -323,7 +346,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
       } else return refuse('not_found_error', `Not found: ${req.method} ${path}`, 404)
 
       // A lost response: the completion is BILLED and the answer never leaves.
-      if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+      await sink.lose()
       return response
     },
   })
@@ -333,7 +356,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
     url:  `http://127.0.0.1:${server.port}`,
     key:  KEY,
     forbiddenKey: FORBIDDEN,
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

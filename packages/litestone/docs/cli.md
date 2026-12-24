@@ -84,12 +84,12 @@ Create, then apply, in one verb — the one a developer runs constantly. It refu
 ```bash
 litestone migrate apply [--backup[=dir]]
 ```
-Apply all pending migration files in chronological order. Records applied migrations in `_litestone_migrations`. Before applying, it asks the same question `migrate check` asks and refuses when the history does not build the declared schema, so a container does not start over a database holding litestone's bookkeeping table and nothing else. `--backup` copies every database first — there is no down. A file whose DESTRUCTIVE box still says `Accept data loss: no` is refused.
+Apply all pending migration files in chronological order. Records applied migrations in `_litestone_migrations`. Before applying, it asks the same question `migrate check` asks and refuses when the history does not build the declared schema, so a container does not start over a database holding litestone's bookkeeping table and nothing else. `--backup` copies every database first — there is no down. A file whose DESTRUCTIVE box still says `Accept data loss: no` is refused, and so is one that rebuilds a table another migration has changed since the file was written ([Two branches, one table](migrations.md#two-branches-one-table)).
 
 ```bash
 litestone migrate check
 ```
-Does the migration history build the schema this app declares? Asked of the repo alone — the files are replayed into a shadow database and diffed against the schema, no database of yours is opened — which is what lets CI and `fli deploy:doctor` ask it before an image exists. Exits 1 when the history falls short.
+Does the migration history build the schema this app declares? Asked of the repo alone — the files are replayed into a shadow database and diffed against the schema, no database of yours is opened — which is what lets CI and `fli deploy:doctor` ask it before an image exists. Exits 1 when the history falls short, or when a file rebuilds a table an earlier one changed without knowing it.
 
 ```bash
 litestone migrate lock [--check]

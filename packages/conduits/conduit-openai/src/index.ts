@@ -32,11 +32,15 @@ import type { ChatChunk, ChatMessage, ChatRequest, ChatResponse, EmbeddingsReque
 
 export * from './types.ts'
 export * from './errors.ts'
+export * from './door.ts'
 
 export const OPENAI_ADDRESS = 'https://api.openai.com'
 
 /** A completion can run for minutes; conduit's 10 s default times out a long answer and bills it anyway. */
 export const OPENAI_TIMEOUT_MS = 120_000
+
+/** Conduit's own default for a whole call. A longer attempt needs a longer deadline, or conduit cuts it here and the answer is billed unread. */
+const CONDUIT_DEADLINE_MS = 45_000
 
 export const openaiTargetId = (name: string) => `provider:openai:${name}`
 
@@ -73,6 +77,7 @@ export interface OpenAITargetOptions {
  * makes a replayed request look collapsed.
  */
 export function openaiTarget(opts: OpenAITargetOptions): TargetDescriptor {
+  const timeout_ms = opts.timeoutMs ?? OPENAI_TIMEOUT_MS
   if (!opts.name || /[\s:]/.test(opts.name)) throw new Error(`openai: a target name is one word with no colon, got ${JSON.stringify(opts.name)}`)
   return {
     id:            openaiTargetId(opts.name),
@@ -83,7 +88,7 @@ export function openaiTarget(opts: OpenAITargetOptions): TargetDescriptor {
     auth:          { type: 'bearer', ref: opts.ref ?? 'OPENAI_API_KEY' },
     ...(opts.headers ? { headers: opts.headers } : {}),
     // A completion is the slowest request an app makes; a drive overrides this.
-    resilience:    { timeout_ms: opts.timeoutMs ?? OPENAI_TIMEOUT_MS },
+    resilience:    { timeout_ms, deadline_ms: Math.max(timeout_ms, CONDUIT_DEADLINE_MS) },
     registered_at: Date.now(),
     last_seen_at:  null,
   }
@@ -149,10 +154,10 @@ const isModels = {
  * with `retryAfterMs`, a 5xx as `server_error`, and the caller decides when to
  * spend again.
  */
-export async function chatCompletion(send: Send, req: ChatRequest): Promise<{ completion?: ChatResponse; error?: OpenAIFailure }> {
+export async function chatCompletion(send: Send, req: ChatRequest, opts: { signal?: AbortSignal } = {}): Promise<{ completion?: ChatResponse; error?: OpenAIFailure }> {
   const bad = checkChatRequest(req)
   if (bad) return { error: bad }
-  const result = await send<ChatResponse>({ method: 'POST', path: '/v1/chat/completions', body: chatBody(req), validate: isChat })
+  const result = await send<ChatResponse>({ method: 'POST', path: '/v1/chat/completions', body: chatBody(req), validate: isChat, ...(opts.signal ? { signal: opts.signal } : {}) })
   if (result.error) return { error: translate(result.error, result.meta.status) }
   return { completion: result.data }
 }

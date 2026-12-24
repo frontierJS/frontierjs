@@ -18,7 +18,7 @@
 
 import { createHmac } from 'node:crypto'
 import { createConduit, createStaticResolver, withCache } from '@frontierjs/conduit'
-import { results, report, control, DRIVE_RESILIENCE } from '../../lib/drive.ts'
+import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startOidcSink } from '../sink.ts'
 import {
   oidcTargets, bindOidc, discover, fetchJwks, exchangeCode, refreshTokens, userInfo, pkce, authorizationUrl,

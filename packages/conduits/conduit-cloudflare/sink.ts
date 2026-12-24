@@ -28,6 +28,8 @@
 //
 //   CF_SINK_PORT=8127 bun packages/conduits/conduit-cloudflare/sink.ts
 
+import { createSink } from '@frontierjs/conduit/testing'
+
 export interface CfSinkOptions { port?: number; token?: string }
 
 export const EMPTY_TOKEN = 'cfat_nozones'
@@ -100,8 +102,11 @@ export function startCfSink(opts: CfSinkOptions = {}) {
   const versionsOf = (name: string): Rec[] => [2, 1].map(n => ({ id: `v-${n}`, number: n, metadata: { created_on: `2026-10-2${n}T00:00:00Z`, source: 'wrangler', author_email: 'dev@sink.test' },
     annotations: n === 2 ? { 'workers/message': `${name} two`, 'workers/triggered_by': 'upload' } : {} }))
   const seen: { method: string; path: string; status: number }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, lyingPages: false, down: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, lyingPages: false, down: false }, {
+    seen:  () => ({ requests: seen, records: zoneRecords }),
+    reset: () => { seen.length = 0 },
+  })
+  const { armed } = sink
 
   const verified = (status: string) => json({ success: true, errors: [], messages: [{ code: 10000, message: 'This API Token is valid and active' }], result: { id: 'tok-1', status, ...(status === 'expired' ? { expires_on: '2026-01-01T00:00:00Z' } : {}) } })
 
@@ -116,12 +121,11 @@ export function startCfSink(opts: CfSinkOptions = {}) {
     port: opts.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url)
-      if (url.pathname === '/_sink/seen')  return json({ requests: seen, records: zoneRecords })
-      if (url.pathname === '/_sink/reset') { seen.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, lyingPages: false, down: false }); return json({ ok: true }) }
-      if (url.pathname === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true }) }
+      const own = await sink.control(req)
+      if (own) return own
       const path = url.pathname.replace(/^\/client\/v4/, '')
       const entry = { method: req.method, path, status: 0 }; seen.push(entry)
-      const record = async (r: Response) => { if (armed.lost) { armed.lost = false; await new Promise<void>(res => hanging.push(res)) } entry.status = r.status; return r }
+      const record = (r: Response) => sink.answer(entry, r)
 
       const auth = req.headers.get('authorization') ?? ''
       const bearer = auth.replace(/^Bearer /, '')
@@ -215,7 +219,7 @@ export function startCfSink(opts: CfSinkOptions = {}) {
       return record(fail(7000, `No route for that URI: ${url.pathname}`, 404))
     },
   })
-  return { port: server.port, url: `http://127.0.0.1:${server.port}/client/v4`, stop() { for (const r of hanging) r(); server.stop(true) } }
+  return { port: server.port, url: `http://127.0.0.1:${server.port}/client/v4`, stop() { sink.release(); server.stop(true) } }
 }
 
 if (import.meta.main) console.log(`[cf-sink] ${startCfSink({ port: Number(process.env.CF_SINK_PORT ?? 0) }).url}`)

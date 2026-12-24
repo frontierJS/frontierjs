@@ -15,6 +15,7 @@
 // `expireProviderToken` (next call 403 once).
 
 import { generateKeyPairSync, verify as verifySig } from 'node:crypto'
+import { createSink } from '@frontierjs/conduit/testing'
 
 export interface ApnsSinkOptions { port?: number; keyId?: string; teamId?: string }
 
@@ -42,8 +43,11 @@ export function startApnsSink(opts: ApnsSinkOptions = {}) {
 
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
   const pushes: { id: string; to: string; body: string }[] = []
-  const armed = { lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, expireProviderToken: false }
-  const hanging: Array<() => void> = []
+  const sink = createSink({ lost: false, failNext: false, rateLimit: null as null | { retryAfter: number }, expireProviderToken: false }, {
+    seen:  () => ({ requests: seen, pushes }),
+    reset: () => { seen.length = 0; pushes.length = 0 },
+  })
+  const { armed } = sink
 
   const server = Bun.serve({
     port: opts.port ?? 0,
@@ -51,9 +55,8 @@ export function startApnsSink(opts: ApnsSinkOptions = {}) {
       const url  = new URL(req.url)
       const path = url.pathname
 
-      if (path === '/_sink/seen')  return json({ requests: seen, pushes })
-      if (path === '/_sink/reset') { seen.length = 0; pushes.length = 0; Object.assign(armed, { lost: false, failNext: false, rateLimit: null, expireProviderToken: false }); return json({ ok: true }) }
-      if (path === '/_sink/arm')   { Object.assign(armed, await req.json()); return json({ ok: true, armed }) }
+      const own = await sink.control(req)
+      if (own) return own
 
       const text = req.method === 'POST' ? await req.text() : ''
       seen.push({ method: req.method, path, headers: Object.fromEntries(req.headers), body: text, at: Date.now() })
@@ -83,7 +86,7 @@ export function startApnsSink(opts: ApnsSinkOptions = {}) {
 
         // The same apns-id twice is one notification; the second answer is the same 200.
         if (!pushes.some(p => p.id === apnsId)) pushes.push({ id: apnsId, to: token, body: text })
-        if (armed.lost) { armed.lost = false; await new Promise<void>(resolve => hanging.push(resolve)) }
+        await sink.lose()
         return new Response(null, { status: 200, headers: echo })
       }
 
@@ -95,7 +98,7 @@ export function startApnsSink(opts: ApnsSinkOptions = {}) {
     port: server.port,
     url:  `http://127.0.0.1:${server.port}`,
     apns: { keyId: KEY_ID, teamId: TEAM_ID, p8: ec.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string },
-    stop() { for (const r of hanging) r(); server.stop(true) },
+    stop() { sink.release(); server.stop(true) },
   }
 }
 

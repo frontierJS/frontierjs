@@ -1554,6 +1554,10 @@ const _guardRange = (dom) => {
 // alike, with a <style> tag fallback for older environments.
 
 const _styleRoots = new Map()    // styleRoot → Set<id> (already-injected style ids)
+// WebKit collects a sheet's JS object while the document still applies the sheet, and
+// `__mesaId` goes with it: the next instance adopts the CSS again, restyling the whole
+// page, and the list grows for as long as the page is open. A reference here keeps it.
+const _heldSheets = new Set()
 const STYLE_ROOT  = Symbol('mesa.styleRoot')
 
 function _styleRootHere() {
@@ -1587,14 +1591,15 @@ function _injectStyle(target, id, css) {
   // document adopts the sheet exactly as a shadow root does.
   const owner = target instanceof ShadowRoot ? target : (target === document.head ? document : null)
   if (owner && typeof CSSStyleSheet !== 'undefined' && owner.adoptedStyleSheets) {
+    // Asked before a sheet is made: every INSTANCE comes through here, and parsing
+    // the CSS again for each row of a list is most of what the row costs.
+    if (owner.adoptedStyleSheets.some(s => s.__mesaId === id)) return
     try {
       const sheet = new CSSStyleSheet()
       sheet.replaceSync(css)
-      // Tag it so we can deduplicate
       sheet.__mesaId = id
-      if (!owner.adoptedStyleSheets.some(s => s.__mesaId === id)) {
-        owner.adoptedStyleSheets = [...owner.adoptedStyleSheets, sheet]
-      }
+      _heldSheets.add(sheet)
+      owner.adoptedStyleSheets = [...owner.adoptedStyleSheets, sheet]
       return
     } catch { /* fall through to <style> tag */ }
   }
@@ -1619,7 +1624,11 @@ export function _registerStyleRoot(root) {
     if (ids) {
       // Remove adoptedStyleSheets we added
       if (root instanceof ShadowRoot) {
-        root.adoptedStyleSheets = root.adoptedStyleSheets.filter(s => !ids.has(s.__mesaId))
+        root.adoptedStyleSheets = root.adoptedStyleSheets.filter(s => {
+          if (!ids.has(s.__mesaId)) return true
+          _heldSheets.delete(s)
+          return false
+        })
       } else {
         for (const id of ids) root.querySelector(`style#${id}`)?.remove()
       }
@@ -3988,24 +3997,24 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   // Reactive effect — re-renders when array changes
   const disposeEffect = createEffect(() => {
     const arr = getArray()
+    // Attached before drawing: a detached first render cached the window's
+    // scroll and height, and a change that lands before the connect frame would
+    // draw from them with nothing left to redraw it (FJS-4737).
+    if (!detachScroll && parent.isConnected) attachScroll()
     render(arr)
     // Attach scroll listener lazily once the container is in the live DOM.
     // On first render the element is typically in a detached fragment (inside
     // makeBlock/ifBlock), so parent.isConnected is false. Retry via rAF —
     // by then ifBlock will have inserted the element into the live DOM.
     if (!detachScroll) {
-      if (parent.isConnected) {
-        attachScroll()
-      } else {
-        cancelConnectFrame?.()
-        cancelConnectFrame = clock.frame(() => {
-          cancelConnectFrame = null
-          if (!detachScroll && parent.isConnected) {
-            attachScroll()
-            render(getArray())  // re-render with real viewHeight now available
-          }
-        }, 'virtual list connect')
-      }
+      cancelConnectFrame?.()
+      cancelConnectFrame = clock.frame(() => {
+        cancelConnectFrame = null
+        if (!detachScroll && parent.isConnected) {
+          attachScroll()
+          render(getArray())  // re-render with real viewHeight now available
+        }
+      }, 'virtual list connect')
     }
   })
 

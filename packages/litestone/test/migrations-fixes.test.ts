@@ -1360,3 +1360,59 @@ describe('apply run by two processes at once (FJS-4762)', () => {
     db.close()
   }, 60_000)
 })
+
+// The copy names COLUMNS, as the DDL beside it does. Naming fields failed every
+// rebuild of a model carrying a field-level @map (FJS-4876).
+describe('a rebuild over @map\'d fields', () => {
+  const fee = (note: string, more = '') => `
+model Fee {
+  id     Int     @id @map("fee_id")
+  units  Int     @map("u_n")
+  note   ${note}
+  twice  Int?    @generated("{units} * 2", stored) @map("dbl")
+${more}}
+`
+  const seedFee = async (db: Database, dir: string, src = fee('String')) => {
+    create(db, parse(src), 'initial', dir)
+    await apply(db, dir)
+    db.run(`INSERT INTO fee (fee_id, u_n, note) VALUES (4, 500, 'a'), (9, 7, 'b')`)
+  }
+
+  it('copies the rows, by file and by autoMigrate', async () => {
+    for (const run of [
+      async (db: Database, dir: string, pr: any) => { create(db, pr, 'optional', dir); await apply(db, dir) },
+      async (db: Database, _dir: string, pr: any) => { autoMigrate({ $db: db }, pr) },
+    ]) {
+      const { dir, db } = freshLab()
+      await seedFee(db, dir)
+      const pr = parse(fee('String?'))
+      expect(pr.errors).toEqual([])
+      await run(db, dir, pr)
+      expect(db.query('SELECT fee_id, u_n, note, dbl FROM fee ORDER BY fee_id').all()).toEqual([
+        { fee_id: 4, u_n: 500, note: 'a', dbl: 1000 }, { fee_id: 9, u_n: 7, note: 'b', dbl: 14 },
+      ])
+      expect(db.query('PRAGMA table_info(fee)').all().find((c: any) => c.name === 'note')).toMatchObject({ notnull: 0 })
+      db.close()
+    }
+  })
+
+  it('leaves an added mapped column to its DEFAULT', async () => {
+    const { dir, db } = freshLab()
+    await seedFee(db, dir)
+    create(db, parse(fee('String?', `  kind   String  @default("flat") @map("k_d")\n`)), 'kind', dir)
+    await apply(db, dir)
+    expect(db.query('SELECT fee_id, u_n, k_d FROM fee ORDER BY fee_id').all()).toEqual([
+      { fee_id: 4, u_n: 500, k_d: 'flat' }, { fee_id: 9, u_n: 7, k_d: 'flat' },
+    ])
+    db.close()
+  })
+
+  it('a @sequence recipe names columns, and keys the counter by the field', async () => {
+    const { dir, db } = freshLab()
+    await seedFee(db, dir)
+    const sql = create(db, parse(fee('String?', `  seq    Int     @sequence(scope: units) @map("s_q")\n`)), 'seq', dir).sql
+    expect(sql).toContain('ROW_NUMBER() OVER (PARTITION BY "u_n" ORDER BY "fee_id") AS "s_q"')
+    expect(sql).toContain(`SELECT 'Fee', 'seq', CAST("u_n" AS TEXT), MAX("s_q")`)
+    db.close()
+  })
+})

@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseFrontmatter } from '@frontierjs/toolbelt/frontmatter'
+import { escapeHTML as esc } from '@frontierjs/toolbelt/html'
 import { routeOf, walk } from '../../check/context.js'
 import { NOTES_KEY, STATUS_KEY, STATUSES, progressOf, statusOf } from './keys.js'
 
@@ -18,8 +19,6 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 
 // The two files the page loads, by the name it loads them under.
 export const ASSETS = { 'status.css': join(HERE, 'status.css'), 'status.js': join(HERE, 'status.js') }
-
-const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /** A route file a visitor never opens: `_module.md` and anything under a `_` folder. */
 const notPage = (rel) => /(^|\/)_/.test(rel)

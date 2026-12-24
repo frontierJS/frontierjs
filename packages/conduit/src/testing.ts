@@ -155,3 +155,77 @@ export const control = (base: string) => ({
 
 /** The resilience a drive runs a connector under: short, so a lost response costs a second rather than the default ten. */
 export const DRIVE_RESILIENCE = { timeout_ms: 800, retry_limit: 2, deadline_ms: 6_000 }
+
+// ─── A connector's sink ───────────────────────────────────────
+// The other end of `control()`: the chaos switches and the held answers every
+// `sink.ts` needs, and nothing the vendor's wire says. A sink still parses its
+// own requests by hand, so a drift in conduit's encoder is refused there
+// rather than agreed with (`docs/CONTRACT.md` § C10).
+
+export interface SinkOptions<A> {
+  /** The body of `/_sink/seen`. */
+  seen:    () => unknown
+  /** Clears what arrived. The switches are put back by the sink itself. */
+  reset?:  () => void
+  /** Takes the switches that are not in `armed` and returns the rest. */
+  arm?:    (what: Record<string, any>) => Partial<A> | Record<string, unknown>
+  /** Where the control routes sit, for one server standing in for two vendors. Default `/_sink`. */
+  prefix?: string
+}
+
+/** `idle` is every switch at rest, which is what `/_sink/reset` puts back. */
+export function createSink<A extends object>(idle: A, opts: SinkOptions<A>) {
+  const armed: A & { lost?: boolean } = { ...idle }
+  const holding = new Set<() => void>()
+  const prefix  = opts.prefix ?? '/_sink'
+
+  /** Waits `ms`, or without it until `release()`, which ends either wait. */
+  const hold = (ms?: number) => new Promise<void>(resolve => {
+    const timer = ms === undefined ? undefined : setTimeout(done, ms)
+    function done() { clearTimeout(timer); holding.delete(done); resolve() }
+    holding.add(done)
+  })
+
+  /** Holds the caller when `lost` is armed. Call it after the write is applied: a lost answer is a request that landed. */
+  async function lose(): Promise<void> {
+    if (!armed.lost) return
+    armed.lost = false
+    await hold()
+  }
+
+  function reset(): void {
+    opts.reset?.()
+    // A switch armed without an idle value would outlive the reset.
+    for (const key of Object.keys(armed)) if (!(key in idle)) delete (armed as Record<string, unknown>)[key]
+    Object.assign(armed, idle)
+  }
+
+  return {
+    armed,
+    hold,
+    lose,
+    reset,
+    /** Answers `/_sink/seen`, `/_sink/reset` and `/_sink/arm`; undefined for the vendor's own routes. */
+    async control(req: Request): Promise<Response | undefined> {
+      const path = new URL(req.url).pathname
+      if (path === `${prefix}/seen`)  return Response.json(opts.seen())
+      if (path === `${prefix}/reset`) { reset(); return Response.json({ ok: true }) }
+      if (path === `${prefix}/arm`) {
+        const what = await req.json() as Record<string, unknown>
+        Object.assign(armed, opts.arm ? opts.arm(what) : what)
+        return Response.json({ ok: true, armed })
+      }
+      return undefined
+    },
+    /** Sends `res`, or loses it, and writes the status that went out on the request's `seen` entry. */
+    async answer(entry: { status: number }, res: Response): Promise<Response> {
+      await lose()
+      entry.status = res.status
+      return res
+    },
+    /** Lets every held answer go. A server stopped without it waits on them. */
+    release(): void { for (const done of [...holding]) done() },
+  }
+}
+
+export type Sink<A extends object> = ReturnType<typeof createSink<A>>

@@ -52,7 +52,7 @@ Whether a session is already a chat is each host's own check; `findSession` only
 
 ## The profiles
 
-- **read-only** (the default) — `Read`, `Grep`, `Glob` and an allow-listed Bash (`bash` replaces the list), `dontAsk`, hooks off, no MCP, `$2` unless `budget` says otherwise.
+- **read-only** (the default) — `Read`, `Grep`, `Glob` and an allow-listed Bash (`bash` replaces the list; `addDirs` names folders beside the root it may also read), `dontAsk`, hooks off, no MCP, `$2` unless `budget` says otherwise.
 - **edit** — `Edit`/`Write` scoped to one path, every settings source dropped, `dontAsk`.
 - **work** — every tool, `bypassPermissions`, a budget, hooks off unless asked.
 - **agent** — no built-in tool, one MCP server the caller names.

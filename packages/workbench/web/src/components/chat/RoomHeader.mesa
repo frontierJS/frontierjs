@@ -85,7 +85,7 @@
     <div class="cluster gap-xs room-tools">
       {#if error}<span class="text-sm text-danger" role="alert" data-room-error>{error}</span>{/if}
       <DropdownMenu placement="bottom-end">
-        {#snippet trigger()}<button type="button" class="btn ghost sm" aria-label="Pinned posts" title="Pinned posts" data-room-pins><Icon name="pushpin" /> <span data-room-pin-count>{pinned.length}</span></button>{/snippet}
+        {#snippet trigger()}<button type="button" class="btn ghost dense text-sm" aria-label="Pinned posts" title="Pinned posts" data-room-pins><Icon name="pushpin" /> <span data-room-pin-count>{pinned.length}</span></button>{/snippet}
         {#each pinned as p (p.externalId)}
           <DropdownItem onclick={() => onjump?.(p.externalId)}><span data-pin-item={p.externalId}>{personName(p.profileExternalId, people)}: {excerpt(p)}</span></DropdownItem>
         {:else}
@@ -94,16 +94,16 @@
       </DropdownMenu>
       {#if inRoom}
         <DropdownMenu placement="bottom-end">
-          {#snippet trigger()}<button type="button" class="btn ghost square sm" aria-label="Channel actions" title="Channel actions" data-room-menu><Icon name="more" /></button>{/snippet}
+          {#snippet trigger()}<button type="button" class="btn ghost square dense text-sm" aria-label="Channel actions" title="Channel actions" data-room-menu><Icon name="more" /></button>{/snippet}
           <DropdownItem onclick={() => editingHeader = true}><span data-room-edit-header>Edit header</span></DropdownItem>
           {#if !isDm && onleave}<DropdownItem tone="danger" data-confirm="Leave this channel? A private channel needs someone to add you back." data-confirm-label="Leave" onclick={onleave}>Leave channel</DropdownItem>{/if}
         </DropdownMenu>
         <HeaderDialog bind:open={editingHeader} value={channel.header ?? ''} onsave={saveHeader} />
       {/if}
       {#if inRoom}
-        <button type="button" class="btn ghost square sm" class:warning={favorite} aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} title={favorite ? 'Favorite: click to remove' : 'Add to favorites'} data-room-star onclick={star}><Icon name="star" /></button>
+        <button type="button" class="btn ghost square dense text-sm" class:warning={favorite} aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} title={favorite ? 'Favorite: click to remove' : 'Add to favorites'} data-room-star onclick={star}><Icon name="star" /></button>
       {/if}
-      <button type="button" class="btn ghost sm" aria-pressed={muted} aria-label={muted ? 'Unmute channel' : 'Mute channel'} title={muted ? 'Unmute: its unread counts again' : 'Mute: only a mention counts'} data-room-mute onclick={mute}>
+      <button type="button" class="btn ghost dense text-sm" aria-pressed={muted} aria-label={muted ? 'Unmute channel' : 'Mute channel'} title={muted ? 'Unmute: its unread counts again' : 'Mute: only a mention counts'} data-room-mute onclick={mute}>
         <Icon name={muted ? 'muted' : 'notify'} /> {muted ? 'Unmute' : 'Mute'}
       </button>
     </div>

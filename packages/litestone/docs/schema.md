@@ -415,8 +415,21 @@ validator above runs in this package and is emitted to the client, so a form can
 refuse a value before sending it; a CHECK is in the table, so it holds against a
 job writing through `db.`, a migration, `asSystem()`, a seed and `fli db:repl` —
 every writer that does not pass through a service. The cost of that reach is
-that it cannot be evaluated in a browser, so it arrives as a refusal rather than
-as an affordance.
+that most of them arrive in a browser as a refusal rather than as an affordance.
+
+**A type column that selects its columns is two attributes on each of them**
+(`FJS-D1046`): `@required(where:)` says which rows need the column, and a
+`@check` ending in `OR <column> IS NULL` says which may hold it.
+
+```
+checked Boolean? @required(where: type == 'todo')
+                 @check("type = 'todo' OR checked IS NULL", "Only a to-do is checked")
+```
+
+Both cross to the client, so `<Form>` draws `checked` for a to-do alone and
+`litestone types` emits the row as a union that narrows on `type`. The row type
+only: `Create` stays flat, and so does a column whose two conditions name
+different types. A `@@check` does not cross.
 
 **`@gt` `@gte` `@lt` `@lte` are both** (`FJS-D506`). A form reads them as its
 `min` and `max`, and each is also a CHECK on its `Int` or `Float` column, so

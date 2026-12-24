@@ -177,7 +177,9 @@ Refused at parse, because each would resolve to the WRONG value rather than to
 none: a subject that is not a key to the `@@auth` model, a subject that is not
 unique (one caller, two rows), a subject unique only per tenant (that claim
 depends on which tenant the request names — `membershipClaim` is the resolver
-for it), a column that is not one stored value, and a protected column, since a
+for it, and a person with several rows where the request names which, a teacher in
+one course and a student in another, is the same resolver with `scope` and
+`scopeFrom` over a bare `claim`), a column that is not one stored value, and a protected column, since a
 claim is copied onto every principal. A name that is one of the framework's is
 refused when the client is built. **A caller with no such row holds `null`** —
 not refused, because a signed-in customer who is not an employee is a legitimate
