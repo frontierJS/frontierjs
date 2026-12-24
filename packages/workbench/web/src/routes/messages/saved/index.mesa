@@ -12,6 +12,7 @@ title: Saved
   import Icon from '../../../components/Icon.mesa'
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -47,10 +48,9 @@ title: Saved
   const href = (p) => p.rootExternalId ? `/messages/${p.channelExternalId}/?thread=${p.rootExternalId}` : `/messages/${p.channelExternalId}/`
 </script>
 
-<header class="saved-head">
-  <h1 class="h4 cluster gap-xs"><Icon name="bookmark" /> Saved</h1>
+<PageHead title="Saved" icon="bookmark">
   <p class="text-sm text-muted">Posts you saved, newest first.</p>
-</header>
+</PageHead>
 
 <div class="saved" data-saved>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -69,9 +69,6 @@ title: Saved
 </div>
 
 <style>
-  .saved-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .saved-head h1, .saved-head p { margin: 0; }
-  .saved-head h1 { align-items: center; }
   .saved { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); }
   .saved-jump { display: inline-flex; align-items: center; gap: var(--space-2xs); padding-inline: var(--space-lg); inline-size: fit-content; }
 </style>

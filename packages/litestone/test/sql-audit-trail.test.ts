@@ -819,3 +819,100 @@ describe('an entry names one row, so a reader filters by one indexed column (FJS
     db.$close()
   })
 })
+
+// FJS-4992 — SQLite holds one transaction per connection, so an entry written on
+// a connection the transaction holds went with its rollback. Something is awaited
+// after each entry: without that the entry was still queued and landed after.
+for (const [where, blocks, target] of [
+  ['in main', (d: string) => `database main { path "${d}/main.db" model AuditRow }`, 'main'],
+  ['in a database of its own', (d: string) => `database main { path "${d}/main.db" }\n      database audit { path "${d}/audit.db" model AuditRow }`, 'audit'],
+] as const) describe(`what a rollback leaves on a SQLite trail ${where} (FJS-4992)`, () => {
+  async function open() {
+    const dir = mkdtempSync(join(tmpdir(), 'fjs-4992-'))
+    const db: any = await createClient({ schema: `
+      ${blocks(dir)}
+      model AuditRow { ${TRAIL} ${target === 'audit' ? '@@db(audit)' : ''} }
+      model Patient { id Int @id  name String  careId Int  @@trail(${target}, reads: true)  @@allow(all, careId == auth().id) }
+      model Ballot { id String @id @default(uuid())  choice String  @@anonymous }
+    ` })
+    await autoMigrate(db)
+    const sys = db.asSystem()
+    await sys.patient.create({ data: { id: 1, name: 'Kestrel', careId: 5 } })
+    await tick()
+    await sys.auditRow.deleteMany({})
+    const trail = async () => {
+      await tick(); await tick()
+      return (await sys.auditRow.findMany({ orderBy: { id: 'asc' } })).map((r: any) => `${r.operation} ${r.recordId}`)
+    }
+    return { db, sys, trail, close: async () => { await db.$close(); rmSync(dir, { recursive: true, force: true }) } }
+  }
+  const undo = () => { throw new Error('undo') }
+  const settle = () => new Promise((r) => setTimeout(r, 5))
+
+  test('a $audit event stays, once, and is there when the transaction rejects', async () => {
+    const { sys, trail, close } = await open()
+    await expect(sys.$transaction(async (tx: any) => {
+      const row = await tx.$audit({ operation: 'login.failed', model: 'Patient', recordId: '1' })
+      expect(row.operation).toBe('login.failed')
+      expect(await tx.auditRow.count()).toBe(1)
+      await tx.patient.create({ data: { id: 2, name: 'gone', careId: 5 } })
+      undo()
+    })).rejects.toThrow('undo')
+    expect(await sys.auditRow.count()).toBe(1)
+    expect(await trail()).toEqual(['login.failed 1'])
+    await close()
+  })
+
+  test('a commit files the event once, and a rolled-back savepoint does not take it', async () => {
+    const { sys, trail, close } = await open()
+    await sys.$transaction(async (tx: any) => {
+      await tx.$audit({ operation: 'outer', model: 'Patient' })
+      await tx.$transaction(async (inner: any) => {
+        await inner.$audit({ operation: 'inner', model: 'Patient' })
+        undo()
+      }).catch(() => {})
+    })
+    expect((await trail()).sort()).toEqual(['inner null', 'outer null'])
+    await close()
+  })
+
+  test('a refusal and a read stay, and the rolled-back write files nothing', async () => {
+    const { db, trail, close } = await open()
+    await expect(db.$setAuth({ id: 9 }).$transaction(async (tx: any) => {
+      await tx.patient.update({ where: { id: 1 }, data: { name: 'x' } })
+      await settle()
+      undo()
+    })).rejects.toThrow('undo')
+    expect(await trail()).toEqual(['denied 1'])
+    await expect(db.$setAuth({ id: 5 }).$transaction(async (tx: any) => {
+      await tx.patient.findMany({})
+      await tx.patient.update({ where: { id: 1 }, data: { name: 'x' } })
+      await settle()
+      undo()
+    })).rejects.toThrow('undo')
+    expect(await trail()).toEqual(['denied 1', 'read 1'])
+    await close()
+  })
+
+  test('an entry kept from one transaction does not join the next one waiting', async () => {
+    const { sys, trail, close } = await open()
+    const first = sys.$transaction(async (tx: any) => {
+      await tx.$audit({ operation: 'first', model: 'Patient' })
+      await settle()
+      undo()
+    }).catch(() => {})
+    const second = sys.$transaction(async () => { await settle(); await settle(); undo() }).catch(() => {})
+    await Promise.all([first, second])
+    expect(await trail()).toEqual(['first null'])
+    await close()
+  })
+
+  test('an event a savepoint rolled back still refuses an @@anonymous write beside it (FJS-D349)', async () => {
+    const { sys, close } = await open()
+    await expect(sys.$transaction(async (tx: any) => {
+      await tx.$transaction(async (inner: any) => { await inner.$audit({ operation: 'vote', model: 'Patient' }); undo() }).catch(() => {})
+      await tx.ballot.create({ data: { choice: 'a' } })
+    })).rejects.toThrow('@@anonymous')
+    await close()
+  })
+})

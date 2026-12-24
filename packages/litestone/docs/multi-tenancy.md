@@ -187,11 +187,11 @@ A tenant's file holds every **sqlite** database the schema declares, so a
 SQLite trail (`database audit { path "./audit.db"  model AuditTrail }`) is a table
 inside each tenant's own file and moves with its place, one trail per tenant.
 
-**A fleet-wide trail under `strategy database` is open.** Nothing spells a
-SQLite database shared by every tenant: the redirect into the tenant's file
-applies to every sqlite database, so a trail declared this way splits per
-tenant. That is `FJS-2912`, waiting on `FJS-D2318`, which decides whether
-`strategy database` gets a fleet-wide sqlite database at all.
+**A fleet-wide trail under `strategy database` has no spelling yet.** The
+redirect into the tenant's file applies to every sqlite database, so a trail
+declared this way splits per tenant. The word is ruled, `scope global` on the
+database block (`FJS-D1295`), and not built (`FJS-3032`). A shared trail is
+then one file per place (`FJS-D1727`).
 
 ---
 
@@ -339,6 +339,8 @@ Four ways to answer it, and a fifth for a model that has the column:
 @@tenant(admit: buyerId == auth().id)  // scoped, plus the rows one non-member reads
 workspaceId Int                 // declare the column and it is scoped like the rest
 ```
+
+`db.$tenantPath(accessor)` answers which of these a model got, as the steps from a row to its tenant: `['workspaceId']`, `['accountId']` for a model naming its own column, `['order', 'workspaceId']` through a parent, and `null` where nothing scopes it. Read the column from its last step rather than from `$tenancy.column`, which is the block's alone.
 
 A trail model is an ordinary model, so it is scoped like one: where the trail spans tenants on purpose, the model says `@@tenant(none)`, and without it the parser warns that the model is not scoped to a tenant.
 

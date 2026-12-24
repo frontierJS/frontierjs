@@ -47,7 +47,7 @@ others.
 | `remark-rehype` | `11.1.2` | @frontierjs/mesa (dev) `^11.1.2`<br>@frontierjs/mesa (optional peer) `^11.1.2`<br>@frontierjs/site-kit `^11.1.2` |
 | `turndown` | `7.2.4` | @frontierjs/site-kit `^7.2.4`<br>@frontierjs/workbench `^7.2.4` |
 | `unified` | `11.0.5` | @frontierjs/mesa (dev) `^11.0.5`<br>@frontierjs/mesa (optional peer) `^11.0.5`<br>@frontierjs/site-kit `^11.0.5` |
-| `vite` | `8.3.2` | @frontierjs/basecamp (dev) `^8.3.2`<br>@frontierjs/example (dev) `^8.3.2`<br>@frontierjs/haven (dev) `^8.3.2`<br>@frontierjs/jetty (dev) `^8.3.2`<br>@frontierjs/jetty (optional peer) `^8.3.2`<br>@frontierjs/mesa (dev) `^8.3.2`<br>@frontierjs/mesa (optional peer) `^8.3.2`<br>@frontierjs/sierra (dev) `^8.3.2`<br>@frontierjs/sierra (optional peer) `^8.3.2`<br>@frontierjs/sierra-example (dev) `^8.3.2`<br>@frontierjs/site-kit (peer) `^8.3.2`<br>@frontierjs/website (dev) `^8.3.2`<br>@frontierjs/workbench (dev) `^8.3.2` |
+| `vite` | `8.4.6` | @frontierjs/basecamp (dev) `^8.4.6`<br>@frontierjs/example (dev) `^8.4.6`<br>@frontierjs/haven (dev) `^8.4.6`<br>@frontierjs/jetty (dev) `^8.4.6`<br>@frontierjs/jetty (optional peer) `^8.4.6`<br>@frontierjs/mesa (dev) `^8.4.6`<br>@frontierjs/mesa (optional peer) `^8.4.6`<br>@frontierjs/sierra (dev) `^8.4.6`<br>@frontierjs/sierra (optional peer) `^8.4.6`<br>@frontierjs/sierra-example (dev) `^8.4.6`<br>@frontierjs/site-kit (peer) `^8.4.6`<br>@frontierjs/website (dev) `^8.4.6`<br>@frontierjs/workbench (dev) `^8.4.6` |
 | `vscode-languageclient` | `9.0.1` | vscode-frontierjs `^9.0.1` |
 | `vscode-languageserver` | `9.0.1` | vscode-frontierjs `^9.0.1` |
 | `vscode-languageserver-textdocument` | `1.0.12` | vscode-frontierjs `^1.0.11` |

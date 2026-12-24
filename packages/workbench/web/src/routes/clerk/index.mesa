@@ -530,11 +530,8 @@ title: Clerk
 
 <style>
   h1, h2, p { margin: 0 }
-
   /* One screen tall: the side list, the chat and the pane each scroll themselves, so the
-     question box never leaves the bottom. The page frame pads and scrolls for every other page. */
-  :global(.screen:has(.clerk-page)) { padding: 0; overflow: hidden }
-  :global(.screen-body:has(.clerk-page)) { max-inline-size: none; padding: 0; block-size: 100% }
+     question box never leaves the bottom. */
   .clerk-page { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0 }
   .clerk-page > :global(.alert) { margin: var(--space-sm) var(--space-md) 0 }
   .clerk-head { align-items: baseline; flex-wrap: nowrap; padding: var(--space-sm) var(--space-md); border-block-end: var(--border-width) solid var(--rule) }
@@ -577,7 +574,6 @@ title: Clerk
     .clerk-pane { border-inline-start: 0 }
   }
 
-  .grow { flex: 1; min-inline-size: 0 }
   .clerk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs) }
   .clerk-list li { display: grid; gap: var(--space-3xs) }
   .text-link { background: none; border: 0; padding: 0; text-align: start; cursor: pointer; text-decoration: underline; color: inherit; font: inherit }

@@ -13,6 +13,7 @@ title: Restore drill
   import EmptyState          from '@frontierjs/ui/components/display/EmptyState.mesa'
   import ConfirmationPopover from '@frontierjs/ui/components/overlay/ConfirmationPopover.mesa'
   import { toasts }          from '@frontierjs/ui/stores/toastStore'
+  import RunStages from '../../../components/charter/RunStages.mesa'
 
   const POLL   = 2000
   const LABELS = {
@@ -66,6 +67,14 @@ title: Restore drill
   }
 
   const secs     = (ms) => ms ? `${Math.round(ms / 1000)} s` : ''
+  const stageOf  = (id, s, on) => ({
+    id, name: LABELS[id],
+    outcome: on ? 'running' : s.outcome,
+    tone:    on ? 'info' : (TONES[s.outcome] ?? ''),
+    pulse:   on,
+    detail:  on ? 'Running…' : (s.detail || s.outcome),
+    figures: [secs(s.ms)],
+  })
   const names    = () => (fleet?.apps ?? []).map(a => a.hostnames[0] ?? a.name).join(', ') || 'the Apps it manages'
   const blocked  = !view?.basecamp ? 'no Basecamp runs Charter' : !view.basecamp.host ? 'needs an ssh Host'
     : !view.basecamp.hasKey ? 'needs an admin API key' : going(view) ? 'a drill is going' : ''
@@ -139,16 +148,7 @@ title: Restore drill
           <span class="text-sm text-muted">{d.state} · {d.startedAt}</span>
         </span>
       </div>
-      <ol class="drill-stages text-sm" data-stages>
-        {#each Object.entries(d.stages) as [name, s] (name)}
-          <li class="drill-stage" data-stage={name} data-outcome={d.current === name ? 'running' : s.outcome}>
-            <Dot tone={d.current === name ? 'info' : (TONES[s.outcome] ?? '')} pulse={d.current === name} label={d.current === name ? 'running' : s.outcome} />
-            <span class="text-muted">{LABELS[name]}</span>
-            <span class={`drill-detail drill-wrap ${s.outcome === 'not reached' ? 'text-muted' : ''}`}>{d.current === name ? 'Running…' : (s.detail || s.outcome)}</span>
-            <span class="drill-num text-muted">{secs(s.ms)}</span>
-          </li>
-        {/each}
-      </ol>
+      <RunStages stages={Object.entries(d.stages).map(([id, s]) => stageOf(id, s, d.current === id))} />
       {#if view.lines.length}
         <pre id="drill-log" class="code drill-log"><code>{view.lines.join('\n')}</code></pre>
       {/if}
@@ -188,25 +188,4 @@ title: Restore drill
   .drill-wrap { min-inline-size: 0; overflow-wrap: anywhere; }
   .drill-log  { max-block-size: 50vh; overflow: auto; }
 
-  /* One grid across the stages, so a long detail wraps in its own column. */
-  .drill-stages {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    gap: var(--space-xs) var(--space-lg);
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .drill-stage {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: baseline;
-  }
-  .drill-num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
-
-  @media (max-width: 639px) {
-    .drill-stages { grid-template-columns: auto minmax(0, 1fr) auto; }
-    .drill-detail { grid-column: 2 / -1; grid-row: 2; }
-  }
 </style>

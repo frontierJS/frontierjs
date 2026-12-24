@@ -42,6 +42,9 @@
 
 .table td {
   padding: var(--space-md) var(--space-xl);
+  /* Equal-width digits, so a column of figures lines up; `.align-end` puts it
+     to one edge. */
+  font-variant-numeric: tabular-nums;
 }
 
 .table tbody tr + tr td {
@@ -100,6 +103,18 @@
 
 .table.hover tbody tr:hover {
   --row-base: color-mix(in srgb, var(--ring, var(--color-primary)) 5%, var(--table-bg));
+}
+
+/*
+ * The chosen row. `aria-current` marks the open record in any table;
+ * `aria-selected` is only valid on a row of a grid, so only there does it draw.
+ * It sets the base, so a tone still tints over it, and follows `.hover` so a
+ * hovered chosen row stays chosen.
+ */
+.table tbody tr[aria-current]:not([aria-current="false"]),
+.table[role="grid"] tbody tr[aria-selected="true"] {
+  --row-base: color-mix(in srgb, var(--color-primary) 12%, var(--table-bg));
+  --ink-mute: var(--ink-soft);
 }
 
 /*

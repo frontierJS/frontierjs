@@ -99,6 +99,7 @@ export function makeWriteEvents(/** @type {any} */ shape, /** @type {any} */ ctx
 
   function emitTransitionEvent(/** @type {any} */ transitionResult, /** @type {any} */ record) {
     if (!transitionResult || !hasAudience()) return
+    const tenants = record ? tenantsOf([record]) : null
     fireEvent('transition', {
       // `modelName`, like every other event this client fires. It used to be
       // `tableName`, so a subscriber handling both kinds got `Order` from an
@@ -114,6 +115,7 @@ export function makeWriteEvents(/** @type {any} */ shape, /** @type {any} */ ctx
       // third case. A transition is always one row's.
       scope:      'row',
       count:      1,
+      ...(tenants ? { tenants } : {}),
     })
   }
 
@@ -180,10 +182,10 @@ export function makeWriteEvents(/** @type {any} */ shape, /** @type {any} */ ctx
   }
 
   function tenantsOf(/** @type {any} */ rows) {
-    const path = tenantPath()
-    if (!path || !rows?.length) return null
+    const found = tenantPath()
+    if (!found || !rows?.length) return null
+    const { hops: path, column } = found
     const distinct = (/** @type {any[]} */ vs) => [...new Set(vs.filter((/** @type {any} */ v) => v != null))]
-    const column = ctx.schema.tenancy.column
     if (!path.length) return distinct(rows.map((/** @type {any} */ r) => r?.[column]))
     // Each hop carries a key of one or more columns, as tuples (`FJS-2790`).
     let keys = tuplesOf(rows, path[0].fks)

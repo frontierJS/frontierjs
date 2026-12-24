@@ -92,13 +92,13 @@ import { makeRestore } from './restore.js'
 import { makeWriteEvents } from './write-events.js'
 import { makeTrailEntries, UNTRAILED } from './trail-entries.js'
 import { makeConstraintRefusals, NARROWED } from './constraint-refusals.js'
-import { applyFieldPolicyTo } from './field-policy.js'
+import { applyFieldPolicyTo, gradedRow } from './field-policy.js'
 import { fromSelectExpr, resolveFromRowRefs, coerceEdgeValue, resolveIncludes } from './include.js'
 import { gatedFromFields } from './from-gate.js'
 import { refuseUntrustedSchema } from './untrusted.js'
 import {
   checkAnnounce, emitQuery, queryTapped, buildHookRunner, installHooks, buildEventEmitter, } from './hooks.js'
-import { makeLoggerAutoModel, trailModelName, buildLogMap, buildLogEntry, trailRowValues, drainPendingLogs } from './audit-log.js'
+import { makeLoggerAutoModel, trailModelName, buildLogMap, buildLogEntry, trailRowValues, drainPendingLogs, refileLog } from './audit-log.js'
 // buildRelationMap is part of this module's published surface — junction and the
 // tools import it from here.
 export { buildRelationMap } from './schema-maps.js'
@@ -2910,7 +2910,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
       const q = selectWhere(where)
       const raw = readDb.query(q.sql).get(...q.params)
       if (!raw) return undefined
-      const v = policyVerdict(modelName, read(raw, { mode: 'single' }), ctx, 'update')
+      const v = policyVerdict(modelName, gradedRow(read(raw, { mode: 'single' }), raw, modelName, ctx), ctx, 'update')
       return v.ok ? undefined : v.message
     } catch { return undefined }
   }
@@ -3172,10 +3172,10 @@ function makeTable(readDb, writeDb, shape, ctx) {
       row = rows?.length ? read(rows[0], { mode: 'single', hydrateFrom: true }) : wantRow ? affected[0] ?? null : null
       image = trailImage(rows?.length ? rows[0] : wantRow ? affectedRaw[0] : null, row)
       // The throw is the rollback: the refused write is never visible.
-      if (plan.post && row) checkPostUpdatePolicy(modelName, row, ctx)
+      if (plan.post && row) checkPostUpdatePolicy(modelName, gradedRow(row, rows?.[0] ?? affectedRaw[0], modelName, ctx), ctx)
     }
     // One refused row refuses the batch: the throw rolls the unit back.
-    else if (plan.post) for (const r of rows) checkPostUpdatePolicy(modelName, read(r, { mode: 'single', hydrateFrom: true }), ctx)
+    else if (plan.post) for (const r of rows) checkPostUpdatePolicy(modelName, gradedRow(read(r, { mode: 'single', hydrateFrom: true }), r, modelName, ctx), ctx)
     if (notes.after === 'rows') {
       if (row) noteCardinality(row)
       else if (rows) for (const r of rows) noteCardinality(read(r))
@@ -5477,11 +5477,9 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // principal holds no claim and the tenancy deny hides the row it moves.
       // A model scoped through its parent carries no column; its tenant is the
       // parent's, read along the relation its generated tenancy deny follows.
-      const t = ctx.schema?.tenancy
-      const tenantRel = tenantPath()?.map(hop => hop.field) ?? null
-      const nest = (path) => path.length
-        ? { [path[0]]: { select: nest(path.slice(1)) } }
-        : { [t.column]: true }
+      const found    = tenantPath()
+      const tenantAt = found ? [...found.hops.map(hop => hop.field), found.column] : null
+      const nest = ([head, ...rest]) => ({ [head]: rest.length ? { select: nest(rest) } : true })
       const graft = (into, from) => {
         for (const [k, v] of Object.entries(from)) {
           into[k] = into[k] && typeof v === 'object' && typeof into[k] === 'object'
@@ -5515,7 +5513,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
         const keep = [idField, d.on, ...(d.offset?.field ? [d.offset.field] : [])]
         const select = Object.fromEntries(keep.map(k => [k, true]))
         if (d.via) select[d.via] = { select: { [targetId]: true } }
-        if (tenantRel) graft(select, nest(tenantRel))
+        if (tenantAt) graft(select, nest(tenantAt))
         if (d.zone) graft(select, d.zone.length === 1
           ? { [d.zone[0]]: true }
           : { [d.zone[0]]: { select: { [d.zone[1]]: true } } })
@@ -5527,7 +5525,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
             transition: d.name,
             id:         row[idField],
             dueAt:      dueAt(d, row),
-            ...(tenantRel ? { tenant: [...tenantRel, t.column].reduce((v, k) => v?.[k], row) ?? null } : {}),
+            ...(tenantAt ? { tenant: tenantAt.reduce((v, k) => v?.[k], row) ?? null } : {}),
             target:     { model: d.target, accessor: modelToAccessor(d.target), transition: d.transition,
                           id: d.via ? row[d.via][targetId] : row[idField] },
           })
@@ -5545,7 +5543,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
     // The legal next states for this record at this caller's level — the thing
     // a UI needs to render exactly the right buttons and nothing else.
     //
-    // Accepts a row (no round trip) or an id (one read). Returns every move
+    // Accepts a row or an id (one more read). Returns every move
     // legal from the record's current value, each flagged with `allowed`:
     // a gated move the caller can't make is reported, not hidden, because a
     // grayed-out button is usually better UI than a missing one. Callers that
@@ -5566,31 +5564,46 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       const levelFor = async () => (level ??= ctx.isSystem ? 8 : await transitionLevel())
 
       // ── the policy half ─────────────────────────────────────────────────
-      // A move is an update, so a row policy refuses it exactly as a gate does
-      // — and until FJS-495 this method consulted only the gate, so a caller
-      // holding the level and failing the policy was shown a button that
-      // answered 403 the moment they pressed it.
-      //
-      // TWO questions, and only one of them varies per move. The `update`
-      // policy is about the row as it IS, so it is one evaluation for the whole
-      // call. `post-update` is about the row as it WOULD BE, so it is one per
-      // distinct TARGET — a machine's moves usually share few of those, and
-      // both are memoized, which is what keeps this off the per-row cost the
-      // issue was worried about.
-      //
-      // The would-be row is the current one with the column moved. That is what
-      // the transition writes and nothing else, `@updatedAt` aside.
+      // A move is an update, so a row policy refuses it exactly as a gate does.
+      // `update` is about the row as it IS, one answer for the whole call, asked
+      // of the STORED row in SQL as the write asks it: `row` is this caller's
+      // view, and a column withheld from them is still one the policy reads.
+      // `post-update` is about the row as it WOULD BE, one answer per distinct
+      // target: the stored row with the column moved, which is what the
+      // transition writes, `@updatedAt` aside.
       //
       // Undecidable is PERMISSIVE here and nowhere else. `evalJs` throws on a
       // `check()` over a relation it cannot walk, and this is an affordance:
       // the Data boundary refuses regardless, so the honest failure is to offer
       // a button that gets refused rather than to hide one that would work.
-      // `policyVerdict` deliberately does not catch — see its own note.
       const policies = ctx.hasPolicies ? shape.policy : null
-      const admits   = (op, r) => {
-        if (!policies?.[op]) return true
-        try { return policyVerdict(modelName, r, ctx, op).ok }
-        catch { return true }
+      const byId     = sqlFragment(`${ident(col(idField)).sql} = ?`, [row[idField]])
+      const admitsUpdate = () => {
+        if (!policies?.update) return true
+        try {
+          const rule = buildPolicyFilter(modelName, 'update', ctx)
+          return !rule || guardHolds({ sql: `(${rule.sql})`, params: rule.params }, byId.sql, byId.params)
+        } catch { return true }
+      }
+      let stored = null
+      const admitsMoved = (field, to) => {
+        if (!policies?.postUpdate) return true
+        try {
+          if (!stored) {
+            const q   = selectWhere(byId)
+            const raw = readDb.query(q.sql).get(...q.params)
+            stored = raw ? gradedRow(read(raw, { mode: 'single' }), raw, modelName, ctx) : row
+          }
+          return policyVerdict(modelName, { ...stored, [field]: to }, ctx, 'postUpdate').ok
+        } catch { return true }
+      }
+
+      // The model's own `update` gate is the floor under every move, whatever
+      // the move's @gate says (`FJS-D511`).
+      let floorOk = null
+      const clearsFloor = async () => {
+        try { await ctx.gateCheck?.(modelName, 'update', ctx); return true }
+        catch (e) { if (!(e instanceof AccessDeniedError)) throw e; return false }
       }
 
       let updateOk = null
@@ -5618,8 +5631,8 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
           let allowed   = !(system && !ctx.isSystem)
           let refusedBy = allowed ? null : 'system'
 
-          if (allowed && gate != null) {
-            allowed   = levelPasses(gate, await levelFor())
+          if (allowed) {
+            allowed   = (floorOk ??= await clearsFloor()) && (gate == null || levelPasses(gate, await levelFor()))
             refusedBy = allowed ? null : 'gate'
           }
 
@@ -5644,8 +5657,8 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
           }
 
           if (allowed && policies) {
-            updateOk ??= admits('update', row)
-            if (!postOk.has(to)) postOk.set(to, admits('postUpdate', { ...row, [fieldName]: to }))
+            updateOk ??= admitsUpdate()
+            if (!postOk.has(to)) postOk.set(to, admitsMoved(fieldName, to))
             allowed   = updateOk && postOk.get(to)
             refusedBy = allowed ? null : 'policy'
           }
@@ -7471,7 +7484,14 @@ export async function createClient({
         `the respondent, or not at all (FJS-D349)`)
     }
 
-    return await table.create({ data: trailRowValues(built) })
+    const values = trailRowValues(built)
+    const row = await table.create({ data: values })
+    // On a SQLite trail the row just written is inside the caller's transaction.
+    // It is written there so the call can throw and answer the row, and again if
+    // a rollback takes it (`FJS-4992`).
+    if (target.kind === 'sql' && tx.owns())
+      tx.keepLog({ within: dbRegistry[dbName].rawWriteDb, fire: () => refileLog(table, values, ctx._logStats) })
+    return row
   }
 
   // $transaction — wraps async callback in BEGIN IMMEDIATE / COMMIT

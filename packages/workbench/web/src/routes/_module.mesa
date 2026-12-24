@@ -114,11 +114,14 @@ siteName: Workbench
     e.preventDefault()
     commandPalette.toggle()
   }
+
+  const panes = (path) => path.startsWith('/messages') || (path.startsWith('/clerk') && !path.startsWith('/clerk/recap'))
 </script>
 
 <!-- Messages and Clerk scroll inside themselves (a list, a chat), so the
-     shell is one viewport tall there; every other page scrolls the document. -->
-<div class="shell" class:viewport={page.pathname.startsWith('/messages') || (page.pathname.startsWith('/clerk') && !page.pathname.startsWith('/clerk/recap'))}>
+     shell is one viewport tall there and the Screen hands them its height;
+     every other page scrolls the document in a reading column. -->
+<div class="shell" class:viewport={panes(page.pathname)}>
   <header class="topbar" onmousedown={dragFromBar} ondblclick={maximizeFromBar}>
     <span class="cluster">
       {#if session.user}
@@ -174,8 +177,8 @@ siteName: Workbench
     </span>
   </header>
 
-  <main class="screen" id="main" tabindex="-1">
-    <div class="container stack screen-body">
+  <main class="screen" class:flush={panes(page.pathname)} class:fill={panes(page.pathname)} id="main" tabindex="-1">
+    <div class="screen-body" class:container={!panes(page.pathname)} class:stack={!panes(page.pathname)}>
       <slot />
     </div>
   </main>

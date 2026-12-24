@@ -19,7 +19,7 @@ const { compileSource } = await import(join(root, '..', 'mesa', 'src', 'compiler
 const transpiler = new Bun.Transpiler({ loader: 'js' })
 const T: any = await import(join(root, 'resource', 'thread.js'))
 
-const COMPONENTS = ['LackeyPanel', 'ApprovalCard', 'ThreadList']
+const COMPONENTS = ['LackeyPanel', 'ApprovalCard', 'MessageMenu', 'ThreadList']
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
 describe('resource/ export map', () => {
@@ -191,6 +191,11 @@ describe('thread.js: a scripted turn', () => {
     expect(T.stepsLine([{ name: 'Searching notes', status: 'done' }])).toBe('1 step')
     expect(T.stepsLine([{ name: 'A', status: 'done' }, { name: 'Searching notes', status: 'running' }])).toBe('Searching notes…')
     expect(T.stepsLine([{ name: 'Creating notes', status: 'waiting' }])).toBe('Creating notes: waiting for you')
+  })
+
+  test('copying a turn takes its answers in order and none of its steps; a person\'s message is their words', () => {
+    expect(T.copyOf({ role: 'turn', calls: [{ name: 'Reading notes' }], texts: [{ id: 1, text: 'Let me look.' }, { id: 2, text: '**Two** notes.' }] })).toBe('Let me look.\n\n**Two** notes.')
+    expect(T.copyOf({ role: 'user', text: 'What notes?' })).toBe('What notes?')
   })
 
   test('thinking: shown while a turn runs and nothing else says so', () => {

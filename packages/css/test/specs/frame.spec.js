@@ -599,3 +599,13 @@ test('aside: the main child takes no flow margin in the grid', function () {
   assert.equal(style(screen.querySelector('.stack'), 'margin-top'), '0px');
   cleanup();
 });
+
+test('screen: .fill holds the page still and hands its one child the height (FJS-D2611)', function () {
+  var s = el('<div class="shell viewport"><header class="topbar">t</header><main class="screen flush fill">' +
+    '<div id="page" style="overflow-y: auto"><div style="block-size: 5000px"></div></div></main></div>');
+  var screen = s.querySelector('.screen'), page = s.querySelector('#page');
+  assert.equal(style(screen, 'overflow-y'), 'hidden', 'the Screen still scrolls');
+  assert.ok(Math.abs(page.getBoundingClientRect().height - screen.getBoundingClientRect().height) < 1, 'the child is not the Screen\'s height');
+  assert.ok(page.scrollHeight > page.clientHeight, 'the pane does not scroll');
+  cleanup();
+});

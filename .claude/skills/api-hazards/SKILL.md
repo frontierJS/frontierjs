@@ -107,7 +107,7 @@ Detail: `references/auth-and-the-principal.md`
 - **`signedRequest` remembers a nonce in ITS OWN process, twice the window, unless `seenNonce` is passed**
 - **`bearerClaim` refuses a presented token that does not work (401); no token stays anonymous**
 - **A socket reads its cookies from the upgrade; a changed cookie reaches it by a reconnect** — the client cycles only on a response it read, so a redeem goes through `client.fetch`
-- **`bearerClaim` refuses a session beside a grant (400), BEFORE the grant is read** — a dead token beside a session is the same 400, so the request's shape is not an oracle for which tokens exist. A store whose signed-in shoppers still send the basket header states `session: 'merge'` or every one of them is refused (`FJS-D832`).
+- **`bearerClaim` refuses a session beside a `header()` grant (400), BEFORE the grant is read; beside a session cookie an `authorization()` key wins and a `cookie()` grant is passed over; a signed-in `redeem()` is a 400 and the link stays live** — a dead token beside a session is the same 400, so the request's shape is not an oracle for which tokens exist. A store whose signed-in shoppers still send the basket header states `session: 'merge'` or every one of them is refused (`FJS-D832`).
 
 ## Jobs and the clock
 Detail: `references/jobs-and-the-clock.md`

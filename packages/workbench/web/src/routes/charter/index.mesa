@@ -26,6 +26,7 @@ title: Charter
   import EmptyState          from '@frontierjs/ui/components/display/EmptyState.mesa'
   import ConfirmationPopover from '@frontierjs/ui/components/overlay/ConfirmationPopover.mesa'
   import { toasts }          from '@frontierjs/ui/stores/toastStore'
+  import RunStages from '../../components/charter/RunStages.mesa'
 
   const POLL = 2000
 
@@ -325,17 +326,7 @@ title: Charter
           {#if row.refused}
             <div class="text-sm text-danger" data-refused>{row.refused}</div>
           {:else if row.record}
-            <ol class="charter-stages text-sm" data-stages>
-              {#each Object.entries(row.record.stages) as [stage, s] (stage)}
-                <li class="charter-stage" data-stage={stage} data-outcome={s.outcome}>
-                  <Dot tone={TONES[s.outcome] ?? ''} label={s.outcome} />
-                  <span class="text-muted">{stage}</span>
-                  <span class={`charter-detail charter-wrap ${s.outcome === 'not reached' ? 'text-muted' : ''}`}>{s.detail || s.outcome}</span>
-                  <span class="charter-num text-muted">{secs(s.ms)}</span>
-                  <span class="charter-num text-muted">{usd(s.costUsd)}</span>
-                </li>
-              {/each}
-            </ol>
+            <RunStages stages={Object.entries(row.record.stages).map(([id, s]) => ({ id, name: id, outcome: s.outcome, tone: TONES[s.outcome] ?? '', detail: s.detail || s.outcome, figures: [secs(s.ms), usd(s.costUsd)] }))} />
           {:else if row.state === 'stopped' && row.lines.length}
             <pre class="code charter-log"><code>{row.lines.join('\n')}</code></pre>
           {/if}
@@ -389,29 +380,6 @@ title: Charter
   .charter-meta  { font-weight: normal; }
   .charter-wrap  { min-inline-size: 0; overflow-wrap: anywhere; }
   .charter-log   { max-block-size: 50vh; overflow: auto; }
-
-  /* One grid across a record's stages, so a long detail wraps in its own column
-     and the timings line up down the card instead of dropping to a new line. */
-  .charter-stages {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
-    gap: var(--space-xs) var(--space-lg);
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .charter-stage {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: baseline;
-  }
-  .charter-num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
-
-  @media (max-width: 639px) {
-    .charter-stages { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-    .charter-detail { grid-column: 2 / -1; grid-row: 2; }
-  }
 
   /* Holds a short form's footer to the card's bottom beside a taller neighbor. */
   .charter-pinned { display: flex; flex-direction: column; }

@@ -1053,6 +1053,7 @@
       "disabled",
       "divided",
       "end",
+      "fill",
       "flush",
       "focusable",
       "hover",
@@ -1100,7 +1101,8 @@
     "utility": [
       "relative",
       "bleed",
-      "spare"
+      "spare",
+      "grow"
     ]
   },
   "breakpoints": {

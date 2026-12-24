@@ -1,0 +1,22 @@
+<script>
+  // components/chat/PickerList.mesa -- the box a typed picker draws its options in: over the
+  // composer, or `below` an edit box in the flow. The caller puts one <li> per option inside.
+  // Not a Popover: focus stays in the text box, so it owes no dialog role.
+  export let label  = ''
+  export let below  = false
+  export let capped = false   // scroll past eight rungs, for a list with no limit of its own
+</script>
+
+<ul class="surface picker-list items menu" class:below class:capped role="listbox" aria-label={label} {...$attributes}>
+  <slot />
+</ul>
+
+<style>
+  .picker-list { --picker-max: 280px; max-inline-size: var(--picker-max); box-shadow: var(--shadow-md); font-size: var(--text-sm); animation: popover-in var(--motion-fast) var(--motion-ease-out); position: absolute; inset-block-end: 100%; inset-inline-start: 0; margin-block-end: var(--space-xs); min-inline-size: calc(var(--space-2xl) * 8); list-style: none; padding: var(--space-2xs); z-index: 2; }
+  .picker-list.capped { max-block-size: calc(var(--space-2xl) * 8); overflow-y: auto; }
+  /* Under the edit box, in the flow: it pushes Save and Cancel down rather than covering them. */
+  .picker-list.below { position: static; inline-size: fit-content; margin-block: var(--space-xs) 0; }
+  .picker-list > :global(li) { display: contents; }
+  .picker-list :global(.item) { inline-size: 100%; text-align: start; }
+  .picker-list :global(.item)[aria-selected="true"] { background: var(--surface-sunken); }
+</style>

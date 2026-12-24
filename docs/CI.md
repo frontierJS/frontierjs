@@ -6,7 +6,7 @@
 
 | Phase | What fails it |
 | ----- | -------------- |
-| `hygiene` | a source file `.gitignore` hides, and **a dependency or a clock inside the substrate package** — `@frontierjs/toolbelt` may be imported by litestone and mesa only because it depends on nothing, so a non-relative import under its `src/` fails the build; and **an import between `packages/basecamp` and `packages/workbench`** in either direction, by path or by package name — the two apps are strangers and cross only by a signed call (`IDEAS/workbench-package.md`) |
+| `hygiene` | a source file `.gitignore` hides, and **a dependency or a clock inside the substrate package** — `@frontierjs/toolbelt` may be imported by litestone and mesa only because it depends on nothing, so a non-relative import under its `src/` fails the build; and **an import between `packages/basecamp` and `packages/workbench`** in either direction, by path or by package name — the two apps are strangers and cross only by a signed call (`IDEAS/workbench-package.md`); and **a copy of the Bun version that differs from `.bun-version`** (§ The Bun version) |
 | `lint` | any Biome finding, warnings included — the whole tree, under the root `biome.json`, which extends `@frontierjs/config/biome` and adds only what this repo vendors or tests on purpose (`vendor`, `mockup`, `.html`, `.svelte`; a few rules off under `test/`). An intentional exception is a `biome-ignore` comment with its reason; `packages/config/README.md` says why each rule the shipped set turns off is off |
 | `structure` | an architecture rule broken in this repo's own apps, or a rule above its ceiling in an app's `check-baseline.json` (the exit `fli check` gives). It runs `packages/cli/core/checks.js`, the same engine `fli check` gives a client app, because two implementations of one rule is how a framework ends up breaking rules it publishes It also notes, without failing, a package within 10% of its source-size limit in `scripts/size-limits.json` (`scripts/package-size.mjs` prints every package's number) |
 | `registers` | an id a register issued twice, a citation pointing at nothing, a ruling nobody named — `packages/cli/core/register-check.js`, the engine behind `fli register:check` |
@@ -23,6 +23,10 @@
 | `perf` | a timing case that THREW, one declaring no ceiling, fewer run than its package declares, or a case file the base ref has and this tree lost — never a time. **It reports like `access`**: each `packages/*/bench/cases.mjs` runs on this tree and on the base ref in a worktree, alternated round by round, and prints each case's ratio to its in-process floor against the ceiling it declares and its min against the base's, `~` where the two spreads overlap. Over a ceiling or slower outside both spreads is a `!` line. `node scripts/bench-ab.mjs --from <ref>` is the same run by hand |
 | `tests` | a suite. A suite known to fail is named, so a NEW failure is loud. Suites run in lanes like `typecheck` and `mutate`; one that cannot share the machine is named in `SOLO_SUITES` with its reason and runs alone after the rest |
 | `conduits` | a connector drive under `packages/conduits/` that exits non-zero. **Set apart from `tests`** (`FJS-D1913`): `tests` leaves the group out, and this phase runs `bun run drive` in each of the 26 — no credential, no network — **only when a path under `packages/conduits/` or `packages/conduit/` changed against the base ref** (committed or not), and is otherwise SKIPPED by name. `--phase conduits` runs it anyway; `--tests-only` runs it beside `tests`; `--only <connector>` narrows it |
+
+## The Bun version
+
+`.bun-version` at the root is the one place it is chosen. `fli ws:bun <version>` moves it and every copy — the `oven/bun` image tags with their digests, and the Bun a Basecamp machine is installed with — and `fli ws:bun` lists them. `engines.bun` and `fli doctor`'s `MIN_BUN` are the oldest Bun supported, a separate number.
 
 ## The newest bun
 

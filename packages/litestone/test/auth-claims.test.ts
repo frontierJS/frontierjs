@@ -150,7 +150,7 @@ model Note {
 
 // ─── what makes the set exist at all ─────────────────────────────────────────
 
-describe('the four sources of a claim', () => {
+describe('the sources of a claim', () => {
   const note = (expr: string) => `
 model Note {
   id      Int @id @default(autoincrement())
@@ -158,13 +158,13 @@ model Note {
   @@allow(read, ${expr})
 }`
 
-  test('the framework fixes nine names, and this package reads all nine', async () => {
-    // `id`, `capabilities` and `userType` are the three the engine spells; the
-    // other six are what `FrontierGateGetLevel` grades a caller by
-    // (src/plugins/gate.js), so a standing is a claim even on an app whose User
+  test('the framework fixes ten names, and this package reads all ten', async () => {
+    // `id`, `capabilities` and `userType` are the three the engine spells; six
+    // are what `FrontierGateGetLevel` grades a caller by
+    // (src/plugins/gate.js), and `level` is that grade, so a standing is a claim even on an app whose User
     // has no such column.
     for (const claim of ['id', 'capabilities', 'userType', 'role', 'isAdmin', 'isOwner',
-                         'isSystemAdmin', 'verifiedAt', 'activatedAt'])
+                         'isSystemAdmin', 'verifiedAt', 'activatedAt', 'level'])
       expect(await build(AUTH_USER + note(`auth().${claim} != null`))).toBeTruthy()
   })
 

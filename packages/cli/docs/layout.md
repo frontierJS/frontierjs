@@ -180,6 +180,8 @@ core/
   pin-bump.js   an app's hosted pins raised to the newest SERVED release —
                 read from the repo's tags, since the host has no `latest`;
                 `fli install --force` asks and `--bump` does not
+  bun-pin.js    the repo's one Bun version: `.bun-version`, and every copy found by
+                its spelling — `ws:bun` writes them, CI's hygiene phase grades them
   latency.js    request latency as a tail at a constant arrival rate, counted from the
                 scheduled instant so a stall lengthens it. A case with a failed request
                 or no samples is an error, never a fast p99. Reported, never gated;

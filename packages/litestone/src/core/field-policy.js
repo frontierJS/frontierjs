@@ -235,3 +235,29 @@ export function applyFieldPolicyTo(row, modelName, fieldPolicy, ctx, { mode = 'l
 
   return out
 }
+
+// ─── The row a policy is graded on ────────────────────────────────────────────
+
+/**
+ * `row` with the stored value of every column the read withheld from this
+ * caller. A row policy is about the STORED row: the SQL half reads every column,
+ * so the JS half handed a caller's own view refused the owner named by an
+ * `@guarded` column and admitted `lockedBy == null` on a locked row.
+ *
+ * For grading only — the answer holds what the caller may not see. An encoded
+ * column stays absent: its bytes compare equal to nothing, and createClient
+ * refuses a `postUpdate` rule naming one.
+ */
+export function gradedRow(/** @type {any} */ row, /** @type {any} */ raw, /** @type {string} */ modelName, /** @type {any} */ ctx) {
+  const { fieldPolicy, boolFields, jsonFields } = ctx.shapes[modelName]
+  if (!row || !raw || !fieldPolicy) return row
+  const out = { ...row }
+  for (const name in fieldPolicy) {
+    if (name in row || !(name in raw) || fieldPolicy[name].hashed || fieldPolicy[name].encrypted) continue
+    const held = raw[name]
+    out[name] = held
+    if (boolFields.has(name) && held != null) out[name] = !!held
+    if (jsonFields.has(name) && typeof held === 'string') { try { out[name] = JSON.parse(held) } catch {} }
+  }
+  return out
+}

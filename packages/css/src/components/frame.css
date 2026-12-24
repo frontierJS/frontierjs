@@ -78,6 +78,14 @@
   font-size:        var(--text-md);
   line-height:      var(--leading-body);
   letter-spacing:   var(--body-letter-spacing);
+  /*
+   * A path or a URL with no break in it otherwise runs out of the Card or the
+   * Stack that holds it. `break-word`, not `anywhere`: `anywhere` lowers every
+   * box's minimum width, so a short label beside the path in a row is crushed
+   * to three lines and table columns split mid-word (FJS-D2609). In a row the
+   * long text takes `.grow`.
+   */
+  overflow-wrap:    break-word;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -336,6 +344,21 @@
  */
 .screen.flush {
   padding: 0;
+}
+
+/*
+ * A Screen whose panes scroll themselves: a list beside a chat, a tree beside
+ * an editor. Under `.shell.viewport` the Screen is one viewport less the frame
+ * and scrolls as a whole; this stops it and gives its one child that height,
+ * so the panes inside can each scroll and a message box never leaves the
+ * bottom. Three classes, to beat the `overflow-y: auto` above it. The panes
+ * write their own columns and `overflow` (FJS-D2611).
+ */
+.shell.viewport > .screen.fill {
+  overflow: hidden;
+}
+.shell.viewport > .screen.fill > :only-child {
+  block-size: 100%;
 }
 
 /*

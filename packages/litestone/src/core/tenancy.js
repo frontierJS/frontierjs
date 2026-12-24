@@ -216,27 +216,30 @@ export function tenantColumnOf(schema, model) {
 // `$tenantPath` all read it here, so a second walk cannot pick another parent.
 
 /**
- * The belongsTo hops from `modelName` to the model carrying the tenant column:
- * `[]` when the model carries it itself, null under no row tenancy or when no
- * path reaches one.
+ * The belongsTo hops from `modelName` to the model carrying a tenant column,
+ * and the column that model carries it in (`tenantColumnOf`), which need not be
+ * the block's. No hops when the model carries it itself; null under no row
+ * tenancy or when no path reaches one.
  * @param {any} schema
  * @param {Record<string, any>} shapes
  * @param {string} modelName
- * @returns {Array<{ field: string, fks: string[], target: string, refs: string[] }> | null}
+ * @returns {{ hops: Array<{ field: string, fks: string[], target: string, refs: string[] }>, column: string } | null}
  */
 export function tenantHops(schema, shapes, modelName) {
-  const t = schema?.tenancy
-  if (t?.strategy !== 'row' || !shapes[modelName]) return null
-  const carries = (/** @type {string} */ m) => !!shapes[m]?.model.fields.some((/** @type {any} */ f) => f.name === t.column)
+  if (schema?.tenancy?.strategy !== 'row' || !shapes[modelName]) return null
   /** @type {(m: string, seen: Set<string>) => any} */
   const walk = (m, seen) => {
-    if (carries(m)) return []
+    const column = tenantColumnOf(schema, shapes[m]?.model)
+    if (column) return { hops: [], column }
     for (const a of shapes[m]?.model.attributes ?? []) {
       const ref = a.generated === 'tenancy' && a.expr?.type === 'not' && a.expr.expr?.type === 'check' ? a.expr.expr : null
       const rel = ref && shapes[m].relations?.[ref.field]
       if (rel?.kind !== 'belongsTo' || seen.has(rel.targetModel)) continue
       const rest = walk(rel.targetModel, new Set([...seen, rel.targetModel]))
-      if (rest) return [{ field: ref.field, fks: rel.foreignKeys, target: rel.targetModel, refs: rel.referencedKeys }, ...rest]
+      if (rest) return {
+        hops:   [{ field: ref.field, fks: rel.foreignKeys, target: rel.targetModel, refs: rel.referencedKeys }, ...rest.hops],
+        column: rest.column,
+      }
     }
     return null
   }

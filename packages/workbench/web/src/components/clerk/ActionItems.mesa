@@ -157,7 +157,6 @@
 
 <style>
   h2, h3, p { margin: 0 }
-  .grow { flex: 1; min-inline-size: 0; overflow-wrap: anywhere }
   .tight { gap: var(--space-xs) }
   .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md) }
   .row { padding: var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--card-radius) }

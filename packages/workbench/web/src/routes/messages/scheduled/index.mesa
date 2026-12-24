@@ -19,6 +19,7 @@ title: Scheduled
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
   import DropdownMenu from '@frontierjs/ui/components/overlay/DropdownMenu.mesa'
   import DropdownItem from '@frontierjs/ui/components/overlay/DropdownItem.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -48,10 +49,9 @@ title: Scheduled
   const custom = (r) => { moving = r; whenOpen = true }
 </script>
 
-<header class="later-head">
-  <h1 class="h4 cluster gap-xs"><Icon name="clock" /> Scheduled</h1>
+<PageHead title="Scheduled" icon="clock">
   <p class="text-sm text-muted" data-scheduled-note>Scheduled posts live on this computer and send only while Workbench is running. A post that comes due while it is closed is sent the next time it opens.</p>
-</header>
+</PageHead>
 
 <div class="later" data-scheduled>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -106,9 +106,6 @@ title: Scheduled
 <WhenDialog bind:open={whenOpen} title="Pick a time" initial={moving?.sendAt} onpick={(at) => rescheduleScheduled(moving, at)} />
 
 <style>
-  .later-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .later-head h1, .later-head p { margin: 0; }
-  .later-head h1 { align-items: center; }
   .later { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md); }
   .later-where { font-weight: var(--label-font-weight); }
   .later-body, .later-error { margin: 0; overflow-wrap: anywhere; }

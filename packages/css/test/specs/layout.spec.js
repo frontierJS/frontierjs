@@ -317,3 +317,24 @@ test('spare: the viewport branch is the sm step', function () {
   });
   assert.equal(media.length, 1, 'expected one `@media (max-width: 639px) { .spare { display: none } }`, found ' + media.length);
 });
+
+var GROW_PATH = '/srv/apps/averyveryverylongreleasename-without-any-breaks-in-it-at-all.tar.gz';
+
+test('app: a path with no break in it wraps inside a Card and a Stack (FJS-D2609)', function () {
+  ['card', 'stack'].forEach(function (cls) {
+    var a = el('<div class="app"><div class="' + cls + '" style="inline-size: 200px"><p>' + GROW_PATH + '</p></div></div>');
+    assert.ok(a.firstChild.scrollWidth <= a.firstChild.clientWidth, 'the path runs out of the ' + cls);
+  });
+});
+
+test('app: a short label beside a long path is not crushed by the wrap (FJS-D2609)', function () {
+  var a = el('<div class="app"><div class="group" style="inline-size: 260px"><span id="l">Delivered</span><span>' + GROW_PATH + '</span></div></div>');
+  assert.ok(a.querySelector('#l').getClientRects().length === 1 && a.querySelector('#l').getBoundingClientRect().width > 40, 'the label broke');
+});
+
+test('grow: takes the leftover width and wraps, so the button stays in the row (FJS-D2596)', function () {
+  var a = el('<div class="app"><div class="group" style="inline-size: 260px"><span class="grow">' + GROW_PATH + '</span><button class="btn">Open</button></div></div>');
+  var row = a.firstChild, btn = row.lastChild.getBoundingClientRect();
+  assert.ok(row.scrollWidth <= row.clientWidth, 'the row overflows');
+  assert.ok(Math.abs(btn.right - row.getBoundingClientRect().right) < 1, 'grow left width unused');
+});

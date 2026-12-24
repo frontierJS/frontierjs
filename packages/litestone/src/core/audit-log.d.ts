@@ -78,6 +78,14 @@ export function trailRowValues(entry: Record<string, any>): {
 export function fireLog(logTable: LogTable | null | undefined, entry: {
     model?: string;
 } & Record<string, unknown>, stats: LogStats | null | undefined): void;
+/**
+ * @param {LogTable} logTable
+ * @param {{ model?: string }} entry
+ * @param {LogStats | null | undefined} stats
+ */
+export function refileLog(logTable: LogTable, entry: {
+    model?: string;
+}, stats: LogStats | null | undefined): Promise<void>;
 export function flushPendingLogs(): void;
 /** @returns {Promise<void> | null} */
 export function drainPendingLogs(): Promise<void> | null;

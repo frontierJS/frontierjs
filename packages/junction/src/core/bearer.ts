@@ -30,10 +30,10 @@ const mintToken = () => generateNanoid(43)
 // **One form: the row is read** (`FJS-D343`). The alternative — comparing the
 // token to the column it lives on, which is what `example`'s basket did — needs
 // no read and cannot answer the three questions a link asks: has it expired,
-// was it revoked, and WHICH of several links is this. It also forces the
-// token's value onto every child row a policy has to reach, because a policy
-// cannot traverse a relation; resolving to an id instead means the children are
-// already scoped by the id they carry.
+// was it revoked, and WHICH of several links is this. It also puts the token's
+// value in every policy that scopes by it, and on each child row one compares;
+// resolving to an id instead means the children are already scoped by the id
+// they carry.
 //
 // What travels is the SUBJECT, never the token. `@@allow(read, clientId ==
 // auth().portalClientId)` compares an id to an id, so the secret stops at this
@@ -48,6 +48,10 @@ export type BearerSource = ((ctx: ServiceContext) => string | null) & {
   readonly headerName?: string
   /** The cookie this source reads, where it reads one — what `redeem()` sets. */
   readonly cookieName?: string
+  /** Who the caller is when a session is on the request too, where the source
+   *  settles that itself. `bearerClaim` refuses a stated `session:` over one
+   *  that does, since nothing would read it (`FJS-D832`). */
+  readonly besideSession?: 'session-wins' | 'token-wins'
 }
 
 /**
@@ -109,7 +113,7 @@ export function authorization(): BearerSource {
     const token = value.slice(7).trim()
     return token || null
   }
-  return Object.assign(source, { headerName: 'authorization' })
+  return Object.assign(source, { headerName: 'authorization', besideSession: 'token-wins' as const })
 }
 
 /** Read the token from a cookie — what a redeemed link leaves behind. */
@@ -118,8 +122,8 @@ export function cookie(name: string): BearerSource {
     // A cookie is ambient — the browser sends it on every request to the origin
     // — so a seller who once opened a customer's link carries it on every call
     // of their own session, and once that link is replaced, reading it refuses
-    // the seller as a dead link for the cookie's life (`FJS-2175`). A session
-    // and a grant are not held together (`FJS-D344`); the session wins.
+    // the seller as a dead link for the cookie's life (`FJS-2175`). The
+    // session wins (`FJS-D832`).
     if (ctx.user) return null
     const direct = (ctx as { cookies?: Record<string, string> }).cookies?.[name]
                 ?? (ctx.caller as { cookies?: Record<string, string> } | undefined)?.cookies?.[name]
@@ -140,7 +144,7 @@ export function cookie(name: string): BearerSource {
     }
     return null
   }
-  return Object.assign(source, { cookieName: name })
+  return Object.assign(source, { cookieName: name, besideSession: 'session-wins' as const })
 }
 
 export interface BearerClaimOptions {
@@ -179,7 +183,10 @@ export interface BearerClaimOptions {
    *  a `@default(auth().x)` then stamps the grant's value on a row the
    *  person's own rule admitted (`FJS-1987`). `merge`: the grant's claims join
    *  the session's and the person is the trail's actor — a basket a signed-in
-   *  shopper still holds. */
+   *  shopper still holds. Refused at construction over `cookie()` and
+   *  `authorization()`, which settle it themselves: beside a session the
+   *  person wins over a cookie, and a key in `Authorization` wins over the
+   *  person. */
   session?: 'refuse' | 'merge'
 }
 
@@ -234,8 +241,10 @@ export interface RedeemOptions {
   where?: (body: Record<string, string>) => Record<string, unknown>
 }
 
-/** The slice of a raw route's context the redeem reads and answers through. */
-export type RedeemContext = Pick<TransportContext, 'body' | 'json' | 'setCookie'>
+/** The slice of a raw route's context the redeem reads and answers through.
+ *  `user` is required, so a context built by hand states who is calling: left
+ *  off, a signed-in caller spends the link (`FJS-D832`). */
+export type RedeemContext = Pick<TransportContext, 'body' | 'json' | 'setCookie' | 'user'>
 
 /**
  * `bearerClaim()`'s answer: the resolver, and the two acts that go with a grant
@@ -260,13 +269,14 @@ export interface BearerResolver extends SelfDescribedResolver {
    * A raw-route handler for the redeem (`FJS-D340`): `{ token }` in the body,
    * the grant's digest rotated to a fresh token's, that token set as the
    * httpOnly cookie `from` reads, and `{ subject }` answered so the page can
-   * open what the link was for. Only a `cookie()` bearer has one.
+   * open what the link was for. Only a `cookie()` bearer has one. A signed-in
+   * caller is a 400 and the link stays live (`FJS-D832`).
    */
   redeem(db: unknown, opts?: RedeemOptions): (ctx: RedeemContext) => Promise<Response>
   /**
    * Spend one open of the grant this call resolved (`FJS-D1132`): the third act
    * beside `mint` and `redeem`. Call it once, from the service method that IS
-   * the open — the resolver stays a pure read, so a Send's open and its later
+   * the open — the resolver never spends, so a Send's open and its later
    * file fetch are not two spends. The grant's `accessCount` rises by one only
    * while it is under `maxAccessCount` (null is no maximum), in one conditional
    * UPDATE, so the (max+1)th open under concurrency is refused with the same
@@ -286,6 +296,13 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
       `bearerClaim: \`model\` is the client's accessor, not the model's name — ` +
       `\`model ${opts.model}\` is \`'${accessor}'\`.`)
   }
+  const { besideSession } = opts.from
+  if (opts.session && besideSession) throw new Error(
+    `bearerClaim: \`session: '${opts.session}'\` on the \`${opts.model}\` grant does nothing, because ` +
+    (besideSession === 'session-wins'
+      ? `a grant read from a cookie is passed over when the request is signed in. `
+      : `a key in Authorization is the caller even when a session cookie came with it. `) +
+    `Remove it; only a grant in a header of its own, header('x-…'), takes \`session\`.`)
   const purpose = opts.purpose ?? `${opts.model}.${opts.column}`
   // A link and the cookie it is redeemed for digest under different purposes,
   // so an unredeemed link presented as the cookie matches nothing and a
@@ -330,9 +347,7 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
     // own rule admitted (`FJS-1987`). An app whose signed-in callers still
     // hold a grant states `session: 'merge'` (`FJS-D832`).
     if (user && (opts.session ?? 'refuse') !== 'merge') throw new BadRequest(
-      opts.from.headerName === 'authorization'
-        ? `This request is signed in and also carries a key. Send one or the other.`
-        : `This request is signed in and also carries a link. Sign out to use the link, or drop it.`,
+      `This request is signed in and also carries a link. Sign out to use the link, or drop it.`,
     )
 
     const db  = callDb(ctx) as LitestoneClient | undefined
@@ -473,6 +488,14 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
       `A header bearer is handed its token directly; the redeem is for a link that arrives by email (FJS-D340).`)
     const name = opts.from.cookieName as string
     return async (ctx: RedeemContext): Promise<Response> => {
+      // `cookie()` reads nothing on a signed-in request, so this caller would
+      // rotate the only digest for a cookie they cannot use, and whoever the
+      // link was sent to then reads a dead one (`FJS-D832`). Before the lookup:
+      // the refusal says nothing about whether the token works.
+      if (ctx.user) throw new BadRequest(
+        `You are signed in, so this link was not opened and still works. ` +
+        `Sign out to open it here, or open it in a private window.`)
+
       const token = (ctx.body as { token?: unknown } | null)?.token
       if (typeof token !== 'string' || !token) throw new BadRequest('A link token is required')
 
@@ -548,7 +571,7 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
     include:  [],
     namedBy:  opts.namedBy ?? null,
     headers:  opts.from.headerName ? [opts.from.headerName] : [],
-    session:  opts.session ?? 'refuse',
+    session:  besideSession ?? opts.session ?? 'refuse',
   })
   described.mint         = mint
   described.mintOnCreate = mintOnCreate

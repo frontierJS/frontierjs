@@ -45,7 +45,7 @@ measured table of every declaration against every verb is
 ## The layers
 
 - **1 · Principal.** `db.$setAuth(user)` returns a new client, and every rule below reads
-   `auth()` off it. A claim is declared, never guessed (`FJS-D181`). The value can come
+   `auth()` off it. A claim is declared, never guessed (`FJS-D359`). The value can come
    from another row: `claim membershipRole from Membership(userId).role` (`FJS-D359`) —
    under a name of the app's own, since `role` and the other standing fields are the
    framework's and a row may not decide how the caller is graded. A tenant
@@ -122,7 +122,7 @@ question comes up, one of these usually answers it.
 
 - **Declared, never inferred.** A declared gate always holds. A schema with no
   access rule is open, and once it has one, a model that declares none is system-only. Sharing is declared on the model, never
-  read off a null (`FJS-D1212`, `FJS-D141`, `FJS-D181`).
+  read off a null (`FJS-D1212`, `FJS-D141`, `FJS-D359`).
 - **Refuse by name.** SQLite reads an unknown identifier as a string and matches
   nothing, so silence would be a wrong answer that looks like a right one (`FJS-D169`,
   `FJS-D421`).

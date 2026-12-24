@@ -100,6 +100,15 @@ h6, .h6 {
   cursor:          pointer;
 }
 .link:hover { text-decoration: underline; }
+/* A link that acts rather than navigates is a <button>, and the UA's box, border
+   and font are no part of a word in a sentence. A `.btn.link` keeps its own. */
+:where(button:not(.btn)).link {
+  padding:    0;
+  background: none;
+  border:     none;
+  font:       inherit;
+  text-align: start;
+}
 /* Ring in focus.css; the small radius here is just the shape it traces
    around what is otherwise a square run of inline text. */
 .link:focus-visible {

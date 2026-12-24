@@ -1,0 +1,168 @@
+<!--
+  One edition of a report, drawn the same for the newest and for a dated one.
+  It is read by skimming: the open text is the steps and each topic's point,
+  next step and figure, and the evidence is folded under it.
+-->
+<script>
+  export let d
+</script>
+
+<nav class="subnav" aria-label="Report sections">
+  <div class="container group">
+    <a href="/reports/">All reports</a>
+    <a href="#steps">What to do</a>
+    <a href="#board">Verdicts</a>
+    {#each d.parts as p}<a href={'#' + p.id}>{p.nav}</a>{/each}
+    <a href="#method">Method</a>
+  </div>
+</nav>
+
+<article id="top" class="container page">
+  <header>
+    <p class="eyebrow">{d.title} · <time datetime={d.date}>{d.when}</time></p>
+    <h1>{d.headline}</h1>
+    <p class="lede">{d.summary}</p>
+    {#if d.since}<p class="note">{d.since}</p>{/if}
+    {#if !d.latest}<p class="note">This is an older edition. <a href={`/reports/${d.id}/`}>Read the newest one</a>.</p>{/if}
+  </header>
+
+  <section id="steps">
+    <h2>{d.stepsTitle}</h2>
+    <div class="steps">
+      {#each d.parts as p}
+        <div class="stepcard">
+          <h3>{p.name}</h3>
+          <ol>
+            {#each p.actions as a}<li><strong>{a.do}</strong><span>{a.text}</span></li>{/each}
+          </ol>
+        </div>
+      {/each}
+    </div>
+  </section>
+
+  <section id="board">
+    <h2>{d.boardTitle}</h2>
+    <div class="board">
+      {#each d.board as v}
+        <div>
+          <h3><span class={`badge ${v.tone}`}>{v.name}</span></h3>
+          <ul>
+            {#each v.topics as t}
+              <li><a href={'#' + t.id}>{t.name}</a>{#if t.moved}<small>{t.moved}</small>{/if}</li>
+            {:else}
+              <li class="none">None this edition</li>
+            {/each}
+          </ul>
+        </div>
+      {/each}
+    </div>
+  </section>
+
+  {#each d.parts as p}
+    <section id={p.id}>
+      <h2>{p.name}</h2>
+      {#each p.topics as t}
+        <div class="topic" id={t.id}>
+          <div class="who">
+            <h3>{t.name}</h3>
+            <span class={`badge ${t.tone}`}>{t.mark}</span>
+          </div>
+          <div class="say">
+            <p class="point">{t.point}</p>
+            {#if t.step}<p class="next"><strong>Next step:</strong> {t.step}</p>{/if}
+            {#if t.moved}<p class="note">{t.moved}{t.why ? `: ${t.why}` : ''}</p>{/if}
+            <details>
+              <summary>Evidence and limits</summary>
+              <p>{t.finding}</p>
+              {#if t.catch}<p><strong>The catch:</strong> {t.catch}</p>{/if}
+              <ul>
+                {#each t.sources as s}
+                  <li><a href={s.url}>{s.title}</a> ({s.year}). {s.says} <em>{s.how}.</em></li>
+                {:else}
+                  <li>No source found.</li>
+                {/each}
+              </ul>
+            </details>
+          </div>
+          {#if t.figure}
+            <div class="figure"><strong>{t.figure}</strong><span>{t.label}</span></div>
+          {/if}
+        </div>
+      {/each}
+    </section>
+  {/each}
+
+  <section id="method" class="method">
+    <h2>Method and gaps</h2>
+    <p>{d.window} {d.evidence}</p>
+    <p>{d.rule}</p>
+    <ul>{#each d.notes as n}<li>{n}</li>{/each}</ul>
+    <h3>Editions</h3>
+    <ul class="editions">
+      {#each d.editions as e}
+        <li><a href={`/reports/${d.id}/${e.date}/`} aria-current={e.current ? 'page' : undefined}>{e.when}</a> {e.headline}</li>
+      {/each}
+    </ul>
+  </section>
+</article>
+
+<style>
+  .page { padding: 4rem 1.25rem 5rem; font-family: var(--font-primary); }
+  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
+  h1 { font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.05; letter-spacing: -.03em; margin: .3em 0; max-width: 20ch; text-wrap: balance; }
+  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); max-width: 60ch; margin: 0; }
+  .note { font-size: .9rem; line-height: 1.6; color: var(--ink-mute); margin: .75rem 0 0; }
+
+  section { margin-top: 4rem; }
+  h2 { font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.02em; line-height: 1.15; margin: 0 0 1.25rem; }
+  /* The display face loses its letters to its texture at this size. */
+  h3 { font-family: var(--font-primary); font-weight: 600; font-size: 1.05rem; line-height: 1.3; letter-spacing: -.01em; margin: 0; }
+
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 1rem; }
+  .stepcard { padding: 1.5rem; border: 1px solid var(--rule); border-radius: var(--radius, 10px); background: var(--surface-raised); }
+  .stepcard h3 { color: var(--ink-mute); font-size: .95rem; font-weight: 500; }
+  .stepcard ol { margin: 1rem 0 0; padding-left: 1.4rem; display: grid; gap: 1rem; }
+  .stepcard li::marker { color: var(--ink-mute); font-weight: 600; }
+  .stepcard strong { display: block; font-size: 1.1rem; line-height: 1.35; }
+  .stepcard li span { color: var(--ink-soft); line-height: 1.55; }
+
+  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 2rem 1.5rem; }
+  .board ul { list-style: none; padding: 0; margin: .75rem 0 0; }
+  .board li { border-top: 1px solid var(--rule); padding: .6rem 0; line-height: 1.4; }
+  .board a { color: var(--ink); text-decoration: none; }
+  .board a:hover { text-decoration: underline; }
+  .board small { display: block; color: var(--ink-mute); }
+  .none { color: var(--ink-mute); }
+
+  .topic {
+    display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) minmax(0, 12rem); gap: .75rem 2rem;
+    border-top: 1px solid var(--rule); padding: 1.75rem 0 1.25rem;
+  }
+  .who { display: grid; gap: .6rem; justify-items: start; align-content: start; }
+  .point { font-size: 1.3rem; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; margin: 0; text-wrap: pretty; }
+  .next { line-height: 1.6; color: var(--ink-soft); margin: .6rem 0 0; }
+  .next strong, details strong { color: var(--ink); }
+  .figure strong { display: block; font-size: 1.9rem; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .figure span { display: block; font-size: .85rem; line-height: 1.45; color: var(--ink-mute); margin-top: .4rem; }
+
+  details { margin-top: .4rem; }
+  summary { cursor: pointer; width: fit-content; padding: .6rem 0; font-size: .9rem; color: var(--ink-mute); }
+  summary:hover { color: var(--ink); }
+  details p, details li { line-height: 1.6; color: var(--ink-soft); max-width: 65ch; }
+  details p { margin: 0 0 .75rem; }
+  details ul { padding-left: 1.1rem; margin: 0 0 .75rem; font-size: .92rem; }
+  details li { margin-bottom: .6rem; overflow-wrap: anywhere; }
+  details a, .method a, .note a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); }
+  details a:hover, .method a:hover, .note a:hover { text-decoration-color: currentColor; }
+  details em { font-style: normal; color: var(--ink-mute); }
+
+  .method { border-top: 1px solid var(--rule); padding-top: 2.5rem; }
+  .method p, .method li { line-height: 1.65; color: var(--ink-soft); max-width: 70ch; }
+  .method ul { padding-left: 1.1rem; }
+  .method h3 { margin-top: 2rem; }
+
+  @media (max-width: 52rem) {
+    .topic { grid-template-columns: minmax(0, 1fr); }
+    .who { grid-template-columns: 1fr auto; align-items: baseline; }
+  }
+</style>

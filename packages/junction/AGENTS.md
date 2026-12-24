@@ -399,25 +399,30 @@ token from the URL fragment, the grant's digest is rotated to a fresh token's
 under the resolver's purpose, that token is set as the httpOnly
 `SameSite=Strict` cookie `from: cookie()` reads, and `{ subject }` comes back so
 the page knows what the link opens. The emailed link is dead from that moment.
+A signed-in caller's redeem is a 400 and the link still works (`FJS-D832`): the
+page shows that `detail` instead of calling the link dead. A context built by
+hand for `redeem()` states `user`, `null` for a visitor.
 **A grant that spends a budget is spent by the open** (`FJS-D1132`): the model
 declares `accessCount Int @default(0)` and `maxAccessCount Int?`, and the
 service method that IS the open calls `await send.spend($.db, ctx)`
-once. The resolver stays a read, so a later fetch riding the same token does not
+once. The resolver never spends, so a later fetch riding the same token does not
 spend. The increment is one conditional UPDATE, so the (max+1)th open under
 concurrency is the 401 a dead link gets; a null maximum counts and refuses
 none. A path that never calls `spend()` is a free open — nothing else counts.
 Only a `cookie()` bearer has a `redeem()`; a `header()` or `authorization()`
 bearer is handed its token directly. Over the socket the cookie is the one the
-UPGRADE carried, so a page that redeems after its socket opened reloads
-(`FJS-1503`, `FJS-D548` open). **An API key sent as `Authorization: Bearer <key>` is
+UPGRADE carried; a response that changes it cycles the socket when the client
+read that response, so redeem through `client.fetch`, not a bare `fetch`
+(`FJS-D548`). **An API key sent as `Authorization: Bearer <key>` is
 `authorization()`**, never `header('authorization')`, which throws: that header
 also carries every signed-in person's session, and `authorization()` passes on a
 token the request already signed in with rather than refusing it as a dead link.
 A policy compares ids, never the token:
 `@@allow(read, clientId == auth().portalClientId)`. Two grants on one request
 each keep their row: `$.locals[BEARER]` is the first in the list's order and
-`bearerOf($, 'csatLink')` reads the other. **A session beside a grant is a 400**,
-before the grant is read: a person who also presents a link is two standings,
+`bearerOf($, 'csatLink')` reads the other. **A session beside a `header()` grant is a 400**,
+before the grant is read (beside a session cookie an `authorization()` key wins
+and a `cookie()` grant is passed over, and `session:` over either refuses to start): a person who also presents a link is two standings,
 and merged, a `@default(auth().contactId)` stamps the link's contact on a row
 the person's own rule admitted. An app whose signed-in callers still hold a
 grant — a basket the shopper opened before signing in — states

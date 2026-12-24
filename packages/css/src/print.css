@@ -43,8 +43,12 @@
     overflow:   visible;
   }
   .shell.viewport > .screen,
+  .shell.viewport > .screen.fill,
   .table-wrap {
     overflow: visible;
+  }
+  .shell.viewport > .screen.fill > :only-child {
+    block-size: auto;
   }
   .screen {
     padding: 0;

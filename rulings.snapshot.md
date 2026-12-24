@@ -17,15 +17,15 @@ holds.
 | Section | enforced | fails | none | no line | retired | all |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Naming & vocabulary | 1 | 0 | 0 | 168 | 2 | 171 |
-| Access control | 11 | 0 | 2 | 290 | 0 | 303 |
-| Query & write semantics (Litestone) | 0 | 0 | 0 | 232 | 0 | 232 |
+| Access control | 32 | 0 | 2 | 268 | 0 | 302 |
+| Query & write semantics (Litestone) | 0 | 0 | 0 | 230 | 0 | 230 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
-| API design (Junction) | 3 | 0 | 0 | 487 | 1 | 491 |
-| UI substrate (Mesa) | 6 | 0 | 1 | 307 | 1 | 315 |
-| Design system (`@frontierjs/css`) | 2 | 0 | 0 | 47 | 0 | 49 |
-| Repo conventions | 13 | 0 | 2 | 543 | 2 | 560 |
+| API design (Junction) | 3 | 0 | 0 | 485 | 1 | 489 |
+| UI substrate (Mesa) | 7 | 0 | 1 | 306 | 1 | 315 |
+| Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
+| Repo conventions | 14 | 0 | 2 | 543 | 2 | 561 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 61 | 0 | 14 | 2308 | 7 | 2390 |
+| **All** | 84 | 0 | 14 | 2285 | 7 | 2390 |
 
 ## Naming & vocabulary
 
@@ -107,12 +107,29 @@ holds.
 | [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/junction/test/can-directive.test.ts` § unasked costs nothing and answers no _can | opt-in |
 | [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/sierra/test/resource-tethered.test.js` § $can rides the read; a push drops it and can() goes permissive, a composed list keeps it | a push |
 | [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/sierra/test/resource-save-composed.test.js` § save() sends no _can, with a read to compare against or without one | save |
+| [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/litestone/test/graded-row.test.ts` § postUpdate over a hidden Boolean | the stored row |
+| [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/junction/test/can-directive.test.ts` § a policy over a @guarded column, and a move under the model's update gate | the gate floor |
+| [FJS-D1744](DECISIONS.md#fjs-d1744) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a bulk write and a read of three rows each file one entry per row | an entry per row |
+| [FJS-D1744](DECISIONS.md#fjs-d1744) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a call that names no row still files one entry, with no recordId | no row named |
+| [FJS-D2218](DECISIONS.md#fjs-d2218) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a single-row write throws the rule's message and names the id it tried | both |
+| [FJS-D2218](DECISIONS.md#fjs-d2218) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a bulk write that reaches no row throws; one that narrows, and a miss, do not | a bulk write |
+| [FJS-D1288](DECISIONS.md#fjs-d1288) | test | `packages/litestone/test/litestone.test.ts` § @redacted logs [redacted] in before and after and leaves the column readable | before and after, the read |
+| [FJS-D1745](DECISIONS.md#fjs-d1745) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a system write and a system read file under the row's tenant; a per-model column is read too | the fallback |
+| [FJS-D1745](DECISIONS.md#fjs-d1745) | test | `packages/litestone/test/sql-audit-trail.test.ts` § the caller's tenant wins, and each row of two tenants names its own | the caller |
+| [FJS-D1745](DECISIONS.md#fjs-d1745) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a model with @@tenant(none) and a protected tenant column file no tenant | null |
+| [FJS-D1740](DECISIONS.md#fjs-d1740) | test | `packages/litestone/test/trail-gate.test.ts` § a $audit event inside a rolled-back transaction is still filed | a rollback, on the parked `driver trail` only |
+| [FJS-D1740](DECISIONS.md#fjs-d1740) | test | `packages/litestone/test/litestone.test.ts` § $audit throws rather than dropping the row | the refusals by name |
+| [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a read the policy empties names the id the caller named, and a list names none | the id, a list |
+| [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a named id is logged only as the id field's type, and a refusal inside a rolled-back transaction stays filed | the length cap, a rollback with nothing awaited after the refusal |
+| [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a refused write files the verb it tried; a model without reads files no refused read | which log hears it |
+| [FJS-D2038](DECISIONS.md#fjs-d2038) | test | `packages/basecamp/api/test/services.test.ts` § an agent loses the destroy-class methods and keeps the rest of the service | the refusal |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § STYLE_HASH is the sha256 of the one inlined style | the style hash |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § a hostile App name, client host, error and field come out escaped | the page's own strings |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-route.test.ts` § form-action names self and the checked redirect origin, port included | the policy names no other origin |
 | [FJS-D1931](DECISIONS.md#fjs-d1931) | test | `packages/auth/test/token-route.test.ts` § a refresh does not move expiresAt: day 29 refreshes, day 31 is invalid_grant | the fixed expiry |
 | [FJS-D1931](DECISIONS.md#fjs-d1931) | test | `packages/auth/test/token-route.test.ts` § the previous token inside 30 s answers again and does not revoke; at 31 s it deletes the row | the window |
 | [FJS-D1931](DECISIONS.md#fjs-d1931) | test | `packages/auth/test/conformance.test.ts` § a refresh on the copy is invalid_grant, and the live App's app is untouched (6.3, FJS-D1931) | the refusal on the copy, not the sign-in after it |
+| [FJS-D1727](DECISIONS.md#fjs-d1727) | test | `packages/litestone/test/tenancy.test.ts` § writes a placed tenant's trail in its place, and an unplaced one at the root | the parked driver, a file per placement; the unplaced path is overridden by the test |
 | [FJS-D1674](DECISIONS.md#fjs-d1674) | test | `packages/litestone/test/capabilities.test.ts` § refuses at parse a key that hands out a grant two rows away, which the guard cannot see | the refusal |
 | [FJS-D1674](DECISIONS.md#fjs-d1674) | test | `packages/litestone/test/capabilities.test.ts` § admits the list on the row the key names, and a key to the principal | the exemption |
 | [FJS-D1575](DECISIONS.md#fjs-d1575) | test | `packages/cli/test/deploy-helpers.test.js` § no app_id refuses by name before anything resolves | the key being required |
@@ -125,8 +142,46 @@ holds.
 | [FJS-D1357](DECISIONS.md#fjs-d1357) | test | `packages/auth/test/expiry.test.ts` § a plain-method challenge is refused at issue | the challenge method |
 | [FJS-D1357](DECISIONS.md#fjs-d1357) | test | `packages/auth/test/expiry.test.ts` § lapses on the clock, and the sweep takes it | the code's expiry |
 | [FJS-D1357](DECISIONS.md#fjs-d1357) | test | `packages/junction/test/derived-origins.test.ts` § csrf borrows a cors predicate whole | the preview's origin passing csrf by the cors answer |
+| [FJS-D1132](DECISIONS.md#fjs-d1132) | test | `packages/junction/test/bearer-claim.test.ts` § the (max+1)th concurrent open is refused and the count holds at max | the conditional update |
+| [FJS-D1132](DECISIONS.md#fjs-d1132) | test | `packages/junction/test/bearer-claim.test.ts` § a spent grant is refused in the sentence a dead link gets | the refusal |
+| [FJS-D1100](DECISIONS.md#fjs-d1100) | test | `packages/junction/test/principal-claims.test.ts` § a guest row passes the tenant deny and is no member to the common policy | a guest is no member |
+| [FJS-D1100](DECISIONS.md#fjs-d1100) | test | `packages/junction/test/principal-claims.test.ts` § the narrower rule the app writes for the guest reads their tenant and no other | a guest passes the deny |
+| [FJS-D1100](DECISIONS.md#fjs-d1100) | test | `packages/junction/test/bearer-claim.test.ts` § the tenant claim is emitted as the admission twin, beside the grant's own claims | a bearer |
+| [FJS-D1100](DECISIONS.md#fjs-d1100) | test | `packages/litestone/test/tenancy.test.ts` § a create that omits the column is stamped from the admitted tenant; another tenant is still refused | the stamp |
+| [FJS-D1140](DECISIONS.md#fjs-d1140) | test | `packages/junction/test/bearer-claim.test.ts` § null stamps, a fresh stamp stays, an old one is renewed | the window |
+| [FJS-D1140](DECISIONS.md#fjs-d1140) | test | `packages/junction/test/bearer-claim.test.ts` § a model without the column is read as before | a model that declares no such column still reads |
+| [FJS-D1158](DECISIONS.md#fjs-d1158) | test | `packages/litestone/test/litestone.test.ts` § model-level snapshot writes [opaque:<digest>] for an @opaque field, and the digest moves with the bytes | the token, a change |
+| [FJS-D1158](DECISIONS.md#fjs-d1158) | test | `packages/litestone/test/litestone.test.ts` § opaqueMark equals SHA-256 of the labeled bytes, whatever the length | the digest |
+| [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § is refused 400 by default, before the grant is read | the refusal, a dead token |
+| [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § session: 'merge' joins the grant's claims to the person | merge |
+| [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § a dead cookie on a signed-in request passes; signed out it is refused | a cookie |
+| [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § the key after the scheme resolves, and a session in the same header passes through | a session in `Authorization` |
+| [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § a key beside a session cookie: the key wins, and a dead one is refused rather than read as the person | a key in `Authorization` |
+| [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § redeem() refuses a signed-in caller before the link is spent, and the same link still opens signed out | the redeem |
+| [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § session: is refused over a source that settles it, and describe() says who wins | `session:` over a cookie or a key |
+| [FJS-D514](DECISIONS.md#fjs-d514) | test | `packages/junction/test/method-claims.test.ts` § a guest holding the claim is admitted, and one holding nothing is refused 401 before the body | a guest |
+| [FJS-D514](DECISIONS.md#fjs-d514) | test | `packages/junction/test/method-claims.test.ts` § a session lacking the claim is refused 403, and holding it is admitted | a session |
+| [FJS-D490](DECISIONS.md#fjs-d490) | test | `packages/junction/test/attested-by.test.ts` § actorId is the device and subjectId is the person | the trail |
+| [FJS-D490](DECISIONS.md#fjs-d490) | test | `packages/junction/test/attested-by.test.ts` § the standing is still re-resolved: someone disabled this morning does not clock in | the standing |
+| [FJS-D490](DECISIONS.md#fjs-d490) | test | `packages/junction/test/attested-by.test.ts` § `method` is the principal's authMethod, so a policy can grade it | the method |
 | [FJS-D432](DECISIONS.md#fjs-d432) | test | `packages/litestone/test/transition-race.test.ts` § a @gate(5) move is refused at level 4 even where the row is already there | the gate |
 | [FJS-D432](DECISIONS.md#fjs-d432) | test | `packages/litestone/test/transition-race.test.ts` § a @system move is refused for an ordinary caller where the row is already there | `@system` |
+| [FJS-D359](DECISIONS.md#fjs-d359) | test | `packages/litestone/test/auth-claims.test.ts` § @@allow — and the same schema spelled right builds | an unknown name |
+| [FJS-D359](DECISIONS.md#fjs-d359) | test | `packages/litestone/test/claim-source.test.ts` § a name that is the framework's — a row may not decide who the caller is | the framework's names |
+| [FJS-D359](DECISIONS.md#fjs-d359) | test | `packages/junction/test/claim-source.test.ts` § is read per REQUEST — the row moving moves the next call | per request |
+| [FJS-D359](DECISIONS.md#fjs-d359) | test | `packages/junction/test/claim-source.test.ts` § a resolver answering a claim the schema reads off a row is refused by name | one origin |
+| [FJS-D343](DECISIONS.md#fjs-d343) | test | `packages/junction/test/bearer-claim.test.ts` § a live token scopes the caller to the subject it resolved to | the row is read and an id comes back |
+| [FJS-D342](DECISIONS.md#fjs-d342) | test | `packages/litestone/test/actor-type.test.ts` § a bearer names the GRANT as its actor, and what it was for as the subject | the grant alone |
+| [FJS-D342](DECISIONS.md#fjs-d342) | test | `packages/litestone/test/actor-type.test.ts` § a person holding a grant as well is the actor, and the grant's subject is the subject | a person and a grant |
+| [FJS-D342](DECISIONS.md#fjs-d342) | test | `packages/litestone/test/actor-type.test.ts` § an operator still wins over a bearer, and keeps the principal as subject | the operator |
+| [FJS-D342](DECISIONS.md#fjs-d342) | test | `packages/junction/test/audit-provenance.test.ts` § a bearer's write names the GRANT, not nobody | the grant reaching the trail |
+| [FJS-D340](DECISIONS.md#fjs-d340) | test | `packages/junction/test/bearer-claim.test.ts` § redeem() rotates the digest, sets the httpOnly cookie, answers the subject, and the link dies | once, the httpOnly cookie |
+| [FJS-D340](DECISIONS.md#fjs-d340) | test | `packages/junction/test/bearer-claim.test.ts` § redeem() is refused on a bearer that reads no cookie | a header token has no redeem |
+| [FJS-D290](DECISIONS.md#fjs-d290) | test | `packages/orion/test/plugin.test.ts` § job.dispatch queues any job the app registers, run as the owner, once per node per run | any job, as the owner |
+| [FJS-D290](DECISIONS.md#fjs-d290) | test | `packages/orion/test/plugin.test.ts` § a job the app does not register, or one of orion's own, does not compile | orion's own |
+| [FJS-D276](DECISIONS.md#fjs-d276) | test | `packages/orion/test/plugin.test.ts` § a USER owner is refused by the ADMINISTRATOR gate — through junction's own resolver | a model node |
+| [FJS-D276](DECISIONS.md#fjs-d276) | test | `packages/orion/test/plugin.test.ts` § a service call runs as the owner too | a service call |
+| [FJS-D276](DECISIONS.md#fjs-d276) | test | `packages/orion/test/plugin.test.ts` § a sync run acts as its owner, not as the anonymous request that started it | an anonymous request that caused the run |
 | [FJS-D141](DECISIONS.md#fjs-d141) | test | `packages/litestone/test/tenancy.test.ts` § hides a row holding no tenant — a read is not a create | a null column |
 | [FJS-D141](DECISIONS.md#fjs-d141) | test | `packages/litestone/test/tenancy-delegation.test.ts` § is read by asSystem() and by no tenant, and a grandchild follows it | the only parent null |
 | [FJS-D141](DECISIONS.md#fjs-d141) | test | `packages/litestone/test/tenancy-delegation.test.ts` § a tenant can neither create one nor detach a row into one | writing an orphan |
@@ -146,7 +201,7 @@ holds.
 - 2026-12-23: FJS-D2599
 - 2026-12-22: FJS-D2592 FJS-D2591 FJS-D2590 FJS-D2589
 - 2026-12-18: FJS-D2560
-- 2026-12-14: FJS-D2557 FJS-D1055 FJS-D2549 FJS-D2548 FJS-D2471 FJS-D2547 FJS-D2546 FJS-D1263 FJS-D1279 FJS-D2542 FJS-D1659 FJS-D1430 FJS-D2276
+- 2026-12-14: FJS-D2557 FJS-D1055 FJS-D2549 FJS-D2548 FJS-D2471 FJS-D2547 FJS-D2546 FJS-D1263 FJS-D1279 FJS-D1659 FJS-D1430 FJS-D2276
 - 2026-12-10: FJS-D2519 FJS-D2518 FJS-D2514 FJS-D2513
 - 2026-12-04: FJS-D2481
 - 2026-12-03: FJS-D2467 FJS-D2461
@@ -156,17 +211,16 @@ holds.
 - 2026-11-21: FJS-D566 FJS-D2293
 - 2026-11-20: FJS-D1006 FJS-D1027 FJS-D1013 FJS-D861
 - 2026-11-19: FJS-D1768 FJS-D1662 FJS-D1971
-- 2026-11-16: FJS-D576 FJS-D2240 FJS-D2228 FJS-D2222 FJS-D2218 FJS-D2205 FJS-D2201
+- 2026-11-16: FJS-D576 FJS-D2240 FJS-D2228 FJS-D2222 FJS-D2205 FJS-D2201
 - 2026-11-15: FJS-D2196 FJS-D2195 FJS-D2194
-- 2026-11-14: FJS-D2170 FJS-D2169 FJS-D2166 FJS-D1288 FJS-D1296 FJS-D1007 FJS-D1025 FJS-D1745 FJS-D1740 FJS-D1707 FJS-D2155 FJS-D2154 FJS-D2153 FJS-D2151
+- 2026-11-14: FJS-D2170 FJS-D2169 FJS-D2166 FJS-D1296 FJS-D1007 FJS-D1025 FJS-D2155 FJS-D2154 FJS-D2153 FJS-D2151
 - 2026-11-13: FJS-D1313 FJS-D2111
 - 2026-11-11: FJS-D2070
-- 2026-11-08: FJS-D2038 FJS-D2037
+- 2026-11-08: FJS-D2037
 - 2026-11-07: FJS-D2005 FJS-D2004 FJS-D2002 FJS-D2003
 - 2026-11-06: FJS-D1987 FJS-D1984 FJS-D1978 FJS-D1976 FJS-D1975 FJS-D1974 FJS-D1973
 - 2026-11-05: FJS-D1962 FJS-D1957 FJS-D1956 FJS-D1955 FJS-D1954 FJS-D1953 FJS-D1952 FJS-D1951 FJS-D1950 FJS-D1949 FJS-D1948 FJS-D1947 FJS-D1946 FJS-D1936 FJS-D1935 FJS-D1930 FJS-D1929 FJS-D1927 FJS-D1926 FJS-D1924 FJS-D1922
 - 2026-11-03: FJS-D1832 FJS-D1831 FJS-D1821 FJS-D1791
-- 2026-11-01: FJS-D1727
 - 2026-10-31: FJS-D1747 FJS-D1704 FJS-D1700 FJS-D1698
 - 2026-10-30: FJS-D1010 FJS-D1379 FJS-D1682 FJS-D1673 FJS-D1672 FJS-D1671
 - 2026-10-28: FJS-D1608 FJS-D1566 FJS-D1565 FJS-D1564 FJS-D1563
@@ -176,31 +230,30 @@ holds.
 - 2026-10-21: FJS-D1101 FJS-D1243 FJS-D1133 FJS-D1134
 - 2026-10-20: FJS-D1336
 - 2026-10-19: FJS-D1334 FJS-D1311 FJS-D1310 FJS-D1261 FJS-D1281
-- 2026-10-18: FJS-D1045 FJS-D893 FJS-D1047 FJS-D1038 FJS-D1132 FJS-D1100 FJS-D1212
-- 2026-10-17: FJS-D1114 FJS-D1209 FJS-D1208 FJS-D1140 FJS-D1201 FJS-D1200 FJS-D1149 FJS-D1198 FJS-D1196 FJS-D1194
-- 2026-10-16: FJS-D1190 FJS-D1189 FJS-D1182 FJS-D1158 FJS-D1161 FJS-D1126 FJS-D1008 FJS-D1011 FJS-D1117 FJS-D1116
+- 2026-10-18: FJS-D1045 FJS-D893 FJS-D1047 FJS-D1038 FJS-D1212
+- 2026-10-17: FJS-D1114 FJS-D1209 FJS-D1208 FJS-D1201 FJS-D1200 FJS-D1149 FJS-D1198 FJS-D1196 FJS-D1194
+- 2026-10-16: FJS-D1190 FJS-D1189 FJS-D1182 FJS-D1161 FJS-D1126 FJS-D1008 FJS-D1011 FJS-D1117 FJS-D1116
 - 2026-10-15: FJS-D1018 FJS-D944 FJS-D886 FJS-D623
 - 2026-10-13: FJS-D303 FJS-D981 FJS-D960 FJS-D670 FJS-D847
 - 2026-10-12: FJS-D923 FJS-D916
 - 2026-10-11: FJS-D915
 - 2026-10-10: FJS-D888 FJS-D880 FJS-D685 FJS-D862 FJS-D511 FJS-D855
-- 2026-10-09: FJS-D845 FJS-D619 FJS-D616 FJS-D615 FJS-D835 FJS-D834 FJS-D832 FJS-D830 FJS-D801 FJS-D800 FJS-D799 FJS-D798 FJS-D797 FJS-D796 FJS-D795 FJS-D781 FJS-D779 FJS-D778 FJS-D754 FJS-D753 FJS-D752 FJS-D721 FJS-D720 FJS-D719
+- 2026-10-09: FJS-D845 FJS-D619 FJS-D616 FJS-D615 FJS-D835 FJS-D834 FJS-D830 FJS-D801 FJS-D800 FJS-D799 FJS-D798 FJS-D797 FJS-D796 FJS-D795 FJS-D781 FJS-D779 FJS-D778 FJS-D754 FJS-D753 FJS-D752 FJS-D721 FJS-D720 FJS-D719
 - 2026-10-06: FJS-D612 FJS-D611
 - 2026-10-04: FJS-D575 FJS-D574
 - 2026-10-03: FJS-D570
-- 2026-09-29: FJS-D550 FJS-D515 FJS-D514
-- 2026-09-28: FJS-D478 FJS-D491 FJS-D540 FJS-D538 FJS-D536 FJS-D361 FJS-D472 FJS-D519 FJS-D517 FJS-D516 FJS-D496 FJS-D504 FJS-D470 FJS-D502
+- 2026-09-29: FJS-D550 FJS-D515
+- 2026-09-28: FJS-D478 FJS-D491 FJS-D538 FJS-D536 FJS-D361 FJS-D472 FJS-D519 FJS-D517 FJS-D516 FJS-D496 FJS-D504 FJS-D470 FJS-D502
 - 2026-09-26: FJS-D426 FJS-D427
-- 2026-09-23: FJS-D360 FJS-D359
+- 2026-09-23: FJS-D360
 - 2026-09-22: FJS-D349
-- 2026-09-20: FJS-D344 FJS-D343 FJS-D342 FJS-D341 FJS-D340 FJS-D322
+- 2026-09-20: FJS-D344 FJS-D341 FJS-D322
 - 2026-09-16: FJS-D309 FJS-D310 FJS-D308
 - 2026-09-15: FJS-D295 FJS-D296 FJS-D293
-- 2026-09-14: FJS-D291 FJS-D290 FJS-D276 FJS-D272
+- 2026-09-14: FJS-D291 FJS-D272
 - 2026-09-12: FJS-D265 FJS-D264
 - 2026-09-04: FJS-D205 FJS-D204 FJS-D197
 - 2026-09-03: FJS-D183
-- 2026-09-02: FJS-D181
 - 2026-08-26: FJS-D150 FJS-D151
 - 2026-08-25: FJS-D148 FJS-D149 FJS-D146 FJS-D147 FJS-D139
 - 2026-08-23: FJS-D131 FJS-D129
@@ -223,7 +276,7 @@ holds.
 - 2026-11-22: FJS-D2299 FJS-D2302
 - 2026-11-21: FJS-D2301 FJS-D2297 FJS-D2294 FJS-D2296 FJS-D2295 FJS-D2298
 - 2026-11-20: FJS-D1429 FJS-D1434
-- 2026-11-19: FJS-D1744 FJS-D1731 FJS-D999
+- 2026-11-19: FJS-D1731 FJS-D999
 - 2026-11-17: FJS-D2250
 - 2026-11-16: FJS-D2241 FJS-D2227
 - 2026-11-15: FJS-D1285 FJS-D1104
@@ -250,7 +303,7 @@ holds.
 - 2026-10-05: FJS-D366
 - 2026-09-29: FJS-D556 FJS-D513 FJS-D506 FJS-D521 FJS-D543 FJS-D542
 - 2026-09-28: FJS-D365 FJS-D488
-- 2026-09-26: FJS-D420 FJS-D421 FJS-D422 FJS-D424 FJS-D425 FJS-D430 FJS-D431 FJS-D434 FJS-D435 FJS-D455
+- 2026-09-26: FJS-D420 FJS-D421 FJS-D422 FJS-D424 FJS-D425 FJS-D430 FJS-D431 FJS-D434 FJS-D455
 - 2026-09-23: FJS-D370 FJS-D367 FJS-D362
 - 2026-09-22: FJS-D357 FJS-D356 FJS-D355 FJS-D353 FJS-D352 FJS-D351 FJS-D350 FJS-D348
 - 2026-09-21: FJS-D347 FJS-D346
@@ -367,14 +420,14 @@ holds.
 - 2026-10-14: FJS-D986
 - 2026-10-13: FJS-D624 FJS-D955 FJS-D602 FJS-D679 FJS-D580 FJS-D947 FJS-D907 FJS-D910 FJS-D912 FJS-D914 FJS-D938 FJS-D937
 - 2026-10-10: FJS-D883 FJS-D882 FJS-D881 FJS-D688 FJS-D597 FJS-D596 FJS-D581 FJS-D548 FJS-D848 FJS-D854 FJS-D853
-- 2026-10-09: FJS-D820 FJS-D686 FJS-D787 FJS-D784 FJS-D782 FJS-D776 FJS-D775 FJS-D774 FJS-D773 FJS-D772 FJS-D765 FJS-D764 FJS-D763 FJS-D762 FJS-D758 FJS-D757 FJS-D751 FJS-D750 FJS-D749 FJS-D748 FJS-D747 FJS-D746 FJS-D745 FJS-D744 FJS-D737 FJS-D736 FJS-D735 FJS-D734 FJS-D703 FJS-D702 FJS-D617 FJS-D695 FJS-D697 FJS-D696 FJS-D694
+- 2026-10-09: FJS-D820 FJS-D686 FJS-D787 FJS-D784 FJS-D782 FJS-D776 FJS-D775 FJS-D773 FJS-D772 FJS-D765 FJS-D764 FJS-D763 FJS-D762 FJS-D758 FJS-D757 FJS-D751 FJS-D750 FJS-D749 FJS-D748 FJS-D747 FJS-D746 FJS-D745 FJS-D744 FJS-D737 FJS-D736 FJS-D735 FJS-D734 FJS-D703 FJS-D702 FJS-D617 FJS-D695 FJS-D697 FJS-D696 FJS-D694
 - 2026-10-08: FJS-D662 FJS-D660 FJS-D646 FJS-D647 FJS-D645 FJS-D644 FJS-D643 FJS-D642 FJS-D641 FJS-D640
 - 2026-10-07: FJS-D628
 - 2026-10-06: FJS-D610 FJS-D609
 - 2026-10-05: FJS-D587 FJS-D586 FJS-D585
 - 2026-10-03: FJS-D573
 - 2026-09-29: FJS-D553 FJS-D551 FJS-D509 FJS-D520 FJS-D522 FJS-D541 FJS-D507 FJS-D505 FJS-D487 FJS-D312 FJS-D479 FJS-D480 FJS-D471 FJS-D482 FJS-D483 FJS-D475
-- 2026-09-28: FJS-D490 FJS-D539 FJS-D503 FJS-D369 FJS-D484 FJS-D489 FJS-D485 FJS-D364 FJS-D468 FJS-D469 FJS-D486 FJS-D473
+- 2026-09-28: FJS-D539 FJS-D503 FJS-D369 FJS-D484 FJS-D489 FJS-D485 FJS-D364 FJS-D468 FJS-D469 FJS-D486 FJS-D473
 - 2026-09-26: FJS-D429 FJS-D433 FJS-D436 FJS-D437 FJS-D438 FJS-D439 FJS-D440 FJS-D441 FJS-D442 FJS-D444 FJS-D445 FJS-D446 FJS-D447 FJS-D448 FJS-D449 FJS-D450 FJS-D451 FJS-D452 FJS-D454 FJS-D458 FJS-D459 FJS-D460 FJS-D461 FJS-D465 FJS-D466
 - 2026-09-25: FJS-D402 FJS-D408 FJS-D407 FJS-D406 FJS-D400 FJS-D399 FJS-D398
 - 2026-09-23: FJS-D363 FJS-D368 FJS-D358
@@ -414,6 +467,7 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D1090](DECISIONS.md#fjs-d1090) | test | `packages/ui/test/browser/specs/button.spec.mjs` § a small Button is a smaller box than an md one | sm, xs, a caller's own type class, and the link branch |
 | [FJS-D2607](DECISIONS.md#fjs-d2607) | test | `packages/css/test/specs/components.spec.js` § defaults: a button, a field and a segmented row are 34px | the control height |
 | [FJS-D2607](DECISIONS.md#fjs-d2607) | test | `packages/css/test/specs/components.spec.js` § defaults: a dialog title and a drawer title are --text-lg whatever level they are | the overlay titles |
 | [FJS-D2606](DECISIONS.md#fjs-d2606) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § the switch draws the bar as chips | both looks, the swap and a stated `look` winning |
@@ -433,7 +487,6 @@ holds.
 
 **No line**
 
-- 2026-12-24: FJS-D1090
 - 2026-12-23: FJS-D2605
 - 2026-12-10: FJS-D2522 FJS-D2521 FJS-D2516 FJS-D2510
 - 2026-12-05: FJS-D2490
@@ -511,6 +564,7 @@ holds.
 
 **No line**
 
+- 2026-12-24: FJS-D2596 FJS-D2611 FJS-D2610 FJS-D2609
 - 2026-11-29: FJS-D2432
 - 2026-11-23: FJS-D2315 FJS-D2314
 - 2026-11-22: FJS-D1236 FJS-D1237 FJS-D1173 FJS-D1164 FJS-D1000 FJS-D2133
@@ -534,6 +588,7 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2608](DECISIONS.md#fjs-d2608) | `bun run ci` | `hygiene` | a copy that differs from `.bun-version` |
 | [FJS-D1907](DECISIONS.md#fjs-d1907) | test | `packages/cli/test/done.test.js` § a kept report answers while the tree stands still, and an edit, an untracked file or --fresh builds it again | when a kept report answers |
 | [FJS-D1904](DECISIONS.md#fjs-d1904) | test | `packages/cli/test/outline.test.js` § a register read as a file is refused; a command that only names one is not | the refusal, not the cached parse |
 | [FJS-D1906](DECISIONS.md#fjs-d1906) | test | `packages/outpost/test/outpost.test.js` § a stop-first after a start-first keeps the route on the live container until the new one answers (FJS-4018) | the route before the swap |

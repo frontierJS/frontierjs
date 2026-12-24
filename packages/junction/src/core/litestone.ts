@@ -4782,10 +4782,10 @@ export interface PrincipalDescription {
   namedBy:  string | null
   /** The request headers a caller names this principal with. */
   headers?: string[]
-  /** A bearer: what a request carrying a session as well is — refused, or
-   *  merged onto the person (`FJS-D832`). Stated so the snapshot shows a
-   *  `merge` where a reviewer reads it. */
-  session?: 'refuse' | 'merge'
+  /** A bearer: what a request carrying a session as well is (`FJS-D832`) —
+   *  refused, merged onto the person, or settled by where the token rides.
+   *  Stated so the snapshot shows a `merge` where a reviewer reads it. */
+  session?: 'refuse' | 'merge' | 'session-wins' | 'token-wins'
 }
 
 /**
@@ -5228,9 +5228,18 @@ export function announceDataWrites(
   // tenants Litestone says it touched, each handed over as `{ [column]: id }`.
   type Target = string | { name?: string; send?: (event: string, data: unknown) => void }
   type ChannelFn = (data: unknown, ctx: null) => Target | Target[] | null | false | undefined
-  const tenantColumn = (): string | null => {
-    try { return (db as { $tenancy?: { strategy?: string; column?: string } | null }).$tenancy?.column ?? null }
-    catch { return null }
+  // The column a model's tenant is read from: its own, or its parent's. The
+  // block's column answers only for a service over no scoped model.
+  const tenantColumn = (accessor: string | null | undefined): string | null => {
+    try {
+      const client = db as { $tenancy?: { column?: string } | null; $tenantPath?: (a: string) => string[] | null }
+      if (accessor && typeof client.$tenantPath === 'function')
+        for (const candidate of accessorCandidates(accessor)) {
+          const path = client.$tenantPath(candidate)
+          if (path) return path.at(-1) ?? null
+        }
+      return client.$tenancy?.column ?? null
+    } catch { return null }
   }
   const warnOnce = (name: string, message: string): void => {
     if (warned.has(name)) return
@@ -5263,7 +5272,7 @@ export function announceDataWrites(
       // A row of a model scoped through its parent carries no tenant column;
       // the function is handed it with the parent's tenant stamped on, and
       // the frame still carries the row as written.
-      const column = tenantColumn()
+      const column = tenantColumn(serviceAccessor({ name, model: svc?.model }))
       const row    = payload as Record<string, unknown> | null
       const rows   = mode === 'row'
         ? (column && row && typeof row === 'object' && !(column in row) && tenants?.length
@@ -5428,7 +5437,7 @@ export function announceDataWrites(
   // A dependent is in the written row's tenant, so its regrade is routed there.
   const tenantsOf = (e: LitestoneWriteEvent): unknown[] => {
     if (e.tenants) return e.tenants
-    const column = tenantColumn()
+    const column = tenantColumn(e.model)
     const row = (e.event === 'transition' ? e.record : e.result) as Record<string, unknown> | null | undefined
     return column && row && row[column] != null ? [row[column]] : []
   }
@@ -5441,7 +5450,7 @@ export function announceDataWrites(
     if (e.event !== 'update' || e.scope !== 'row') return false
     const read = readColumnsOf.get(`${name}\0${e.model.toLowerCase()}`)
     if (!read) return false
-    const tenant = tenantColumn()
+    const tenant = tenantColumn(e.model)
     return columnsUnmoved(tenant ? [...read, tenant] : read, e.before, e.result)
   }
 

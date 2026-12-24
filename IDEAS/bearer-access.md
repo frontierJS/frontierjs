@@ -16,8 +16,8 @@ the trail naming a grant, and `example`'s basket re-modelled onto all three
 (`verify:cart` 32 · `verify:money` 107 · `verify:stock` 41 · `verify:widget` 40
 · `verify:pay` 24). Built 2026-10-09 (`FJS-D1133`): the cookie redemption (`FJS-D340`) as
 `bearerClaim(...).redeem()`, the mint as `.mint()` / `.mintOnCreate()` over a
-`@guarded` digest named in `system:`, `lastUsedAt` stamped once per redeem rather
-than per request, and the `Grant` trait imported from litestone (`FJS-2176`). Ruled 2026-10-09 (`FJS-D832`): a session beside a grant is refused before the grant is read unless the grant states `session: 'merge'`, and merged the person is the trail's actor.
+`@guarded` digest named in `system:`, `lastUsedAt` stamped by the redeem and then at
+most every four minutes of use (`FJS-D1140`), and the `Grant` trait imported from litestone (`FJS-2176`). Ruled 2026-10-09 (`FJS-D832`): a session beside a header grant is refused before the grant is read unless the grant states `session: 'merge'`, and merged the person is the trail's actor; beside a session cookie an `Authorization` key wins, a cookie grant is passed over, and a signed-in redeem is refused (2026-12-24).
 NOT built: the portal schema below, which is maid.tech's own app, and the
 emailed one-time code (`FJS-D341`). **The portal half was first built by the jazzhr
 stressor's Phase 3 (2026-09-29), in app code** (`fjs-prototypes/jazzhr/api/src/lib/portal.ts`,
@@ -52,7 +52,7 @@ that need it wrote it twice, differently.
 | Piece | Where | What it settles |
 | --- | --- | --- |
 | A claim resolved per request, for a caller with no session | `createApp({ principal })`; `example/api/src/domain/shop/cart-claim.ts` | a stranger stays STRANGER(0); the claim decides *which rows*, never *what kind of caller* |
-| The claim is declared | `FJS-D181` — `claims: [...]` at `createClient` | a policy naming `auth().cartTokn` is refused rather than matching nothing |
+| The claim is declared | `FJS-D359` — a top-level `claim cartToken` | a policy naming `auth().cartTokn` is refused rather than matching nothing |
 | The policy is in the schema | `example/db/schema.lite` § `Cart`, `CartLine` | `@@allow(read, token == auth().cartToken)` — Invariant 6, no hook |
 | The secret never comes back | `Cart.token @guarded` | the only way to hold one is to have been handed it |
 | It is visible to review | `cartClaim.describe()` → `kind: 'bearer'`; `principal.snapshot.md` § Claims | *bearer* against *membership* is stated where access is reviewed |
@@ -136,7 +136,7 @@ the subject it resolved to.
 // the portal
 principal: bearerClaim({
   from:    cookie('portal'),      // redeemed from the emailed link — `FJS-D340`
-  model:   'PortalLink',
+  model:   'portalLink',
   column:  'tokenHash',           // presented token is HMAC'd before the read
   claims:  { portalClientId: 'clientId', portalScope: 'scope' },
 })
@@ -259,14 +259,14 @@ one that exists drifted from the schema it guards.
 
 **Derived instead of restated?** The token shape from `@default`, the refusal
 columns from the model, `describe()` from the options. The claim names stay
-declared, per `FJS-D181`.
+declared, per `FJS-D359`.
 
 **One owner?** Resolution: junction's `principal:` seam. HMAC: one of three
 candidates (§ Open questions) — it must not be a copy of `auth/crypto.ts`.
 Establishing a session stays auth's.
 
 **Boundary explicit?** `kind: 'bearer'` in `principal.snapshot.md`; a policy's
-claim checked by `FJS-D181`; `verifyRowPolicies` graded with a claims-only
+claim checked by `FJS-D359`; `verifyRowPolicies` graded with a claims-only
 principal.
 
 **Failure proportional?** A wrong bearer policy is an empty screen with a 200

@@ -67,6 +67,7 @@ here renders as an empty heading.
 - **ws:version** `<bump>` — bump versions, commit and tag, no publish
 - **ws:pub** `<bump>` — bump, publish to npm, push; `-i` walks it one package
   at a time, which is the pacing npm's browser 2FA needs
+- **ws:bun** `[version]` — the one Bun version the repo runs; moves it and every copy
 - **ws:verify** — ask again whether the last release is served and installs
 - **ws:clean** — delete build artifacts
 

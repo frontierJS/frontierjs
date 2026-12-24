@@ -20,6 +20,7 @@ render: static
     FrontierJS is not out yet. This is where we write down what got built, what
     broke, and what we decided on the way there.
   </p>
+  <p class="aside">What we research along the way is in <a href="/reports/">the reports</a>.</p>
 </section>
 
 <section class="container">
@@ -43,6 +44,9 @@ render: static
   .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
   h1 { font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.05; letter-spacing: -.03em; margin: .3em 0; }
   .lede { font-size: 1.15rem; color: var(--ink-soft); max-width: 50ch; margin: 0; }
+
+  .aside a { color: var(--ink); }
+  .aside { color: var(--ink-soft); margin: 1rem 0 0; }
 
   .posts { list-style: none; padding: 0; margin: 0 0 5rem; display: grid; gap: 1rem; max-width: 46rem; }
   .post {

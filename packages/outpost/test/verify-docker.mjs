@@ -126,7 +126,7 @@ const ALSO     = 'also.verify-docker.test'
 const WILD     = 'shop.wild.test'
 const IMAGE    = 'traefik/whoami:v1.10.3'
 const BUSYBOX  = 'busybox:1.36'
-const BUN_IMAGE   = 'oven/bun:1.4.4-slim'
+const BUN_IMAGE   = 'oven/bun:1.4.5-slim'
 const PIVOT_IMAGE = 'fjs-verify-docker-pivot'
 // v2 adds an optional column, an expand; v2 back to v1 drops it, a contract.
 const SCHEMAS  = {

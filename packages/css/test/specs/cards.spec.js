@@ -238,3 +238,54 @@ test('cards: a Section spaces its header from its body, the body\'s blocks from 
   cleanup();
   assert.equal(top, 0, 'a Section that leads its body takes no space above');
 });
+
+/* ── The UA margin on a paragraph and a list ───────────────────────── */
+
+test('cards: a p, ul or ol under a term that spaces its children keeps no UA margin', function () {
+  /*
+   * Every Layout term that draws a gap, off the vocabulary, plus the flow
+   * owners and Field Group. Measured as distance against two divs, because a
+   * margin inside a gap adds to it (FJS-D2610).
+   */
+  var owners = FLOW_OWNERS.map(function (o) { return o[0]; }).concat('field-group');
+  VOCAB.forEach(function (tier) {
+    if (tier[0] !== 'Layout') return;
+    tier[2].forEach(function (row) {
+      var cls = vocabClass(row);
+      if (!cls || owners.indexOf(cls) !== -1) return;
+      var probe = el('<div class="' + cls + '"><i>a</i><i>b</i></div>');
+      if (parseFloat(style(probe, 'row-gap')) > 0) owners.push(cls);
+      cleanup();
+    });
+  });
+  assert.ok(owners.length > 8, 'the Layout tier gave no gap terms: ' + owners.join(', '));
+
+  var bad = [];
+  owners.forEach(function (cls) {
+    ['p', 'ul', 'ol'].forEach(function (tag) {
+      var box = el('<div class="' + cls + '"></div>');
+      ['div', tag, 'div'].forEach(function (t) { box.appendChild(document.createElement(t)); });
+      var want = style(box.children[2], 'margin-block-start');
+      var top = style(box.children[1], 'margin-block-start');
+      var end = style(box.children[1], 'margin-block-end');
+      cleanup();
+      if (top !== want || end !== '0px') bad.push('.' + cls + ' > ' + tag + ' — ' + top + ' / ' + end + ', a div has ' + want);
+    });
+  });
+  assert.equal(bad.length, 0, 'UA margin added to the parent\'s spacing:\n        ' + bad.join('\n        '));
+});
+
+test('cards: a p in a plain div keeps the margin the browser gave it', function () {
+  var box = el('<div class="stack"><div><p>a</p></div></div>');
+  assert.ok(parseFloat(style(box.querySelector('p'), 'margin-block-end')) > 0, 'the reset reached past a direct child');
+  cleanup();
+});
+
+test('cards: a paragraph under a heading in a Card that is a Stack sits at the gap', function () {
+  var box = el('<article class="card stack"><h4>t</h4><p>a</p></article>');
+  assert.equal(style(box.querySelector('p'), 'margin-block-start'), '0px');
+  cleanup();
+  box = el('<article class="card"><h4>t</h4><p>a</p></article>');
+  assert.equal(style(box.querySelector('p'), 'margin-block-start'), rungPx('--space-xs') + 'px');
+  cleanup();
+});

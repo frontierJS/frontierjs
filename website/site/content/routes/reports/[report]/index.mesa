@@ -1,0 +1,12 @@
+---
+render: static
+---
+<script>
+  import ReportPage from '../../../components/ReportPage.mesa'
+
+  export let data = null
+</script>
+
+{#if data}
+  <ReportPage d={data} />
+{/if}

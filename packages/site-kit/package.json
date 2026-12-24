@@ -72,7 +72,7 @@
     "@frontierjs/sierra": "workspace:^",
     "@frontierjs/toolbelt": "workspace:^",
     "@frontierjs/ui": "workspace:^",
-    "vite": "^8.3.2"
+    "vite": "^8.4.6"
   },
   "peerDependenciesMeta": {
     "@frontierjs/caravan": {

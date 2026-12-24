@@ -11,6 +11,7 @@ title: Groups
   import GroupDialog from '../../../components/chat/GroupDialog.mesa'
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -28,13 +29,12 @@ title: Groups
   }
 </script>
 
-<header class="later-head">
-  <div class="cluster gap-sm later-title">
-    <h1 class="h4 cluster gap-xs"><Icon name="group" /> Groups</h1>
+<PageHead title="Groups" icon="group">
+  {#snippet actions()}
     <button type="button" class="btn dense text-sm" data-group-new onclick={make}><Icon name="plus" /> New group</button>
-  </div>
+  {/snippet}
   <p class="text-sm text-muted" data-groups-note>Groups exist only in Workbench. @design in a post becomes @design (@ana @bo), so people on other clients see who was called.</p>
-</header>
+</PageHead>
 
 <div class="later" data-groups>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -63,10 +63,6 @@ title: Groups
 <GroupDialog bind:open {group} />
 
 <style>
-  .later-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .later-head h1, .later-head p { margin: 0; }
-  .later-head h1 { align-items: center; }
-  .later-title { justify-content: space-between; align-items: center; }
   .later { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); }
   .later-members { margin: 0; }
 </style>

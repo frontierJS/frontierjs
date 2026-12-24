@@ -17,6 +17,7 @@ help pages and the source of two open-source apps.
 - **IN** is Invoice Ninja, `github.com/invoiceninja/invoiceninja/blob/v5-stable/`.
 - **IS** is InvoiceShelf, `github.com/InvoiceShelf/InvoiceShelf/blob/master/`, a fork of Crater.
 - **FB** is FreshBooks' help pages.
+- **BC** is BigCapital, `github.com/bigcapitalhq/bigcapital` at `ff460d4` (§ 11). Its paths are under `packages/server/src/modules/`.
 
 Paths are relative to each repo.
 
@@ -112,3 +113,50 @@ Paths are relative to each repo.
 - **Recurring.** IS's skipped period, in § 5.
 
 **Recommended:** one rounding rule, tested: round each line to the currency's precision, then sum. Payments are the source of truth. Put unique keys on the invoice number, on (schedule, period) and on the payment's idempotency key.
+
+## 11. What BigCapital does that ours do not (read 2026-12-24)
+
+BC is a full double-entry accounting product. It was read, not run, and set
+beside Dueday and thod.
+
+**License:** AGPL, and every `EE/` folder is under a separate commercial
+license. Take the idea, never the code. The `EE/` files were not opened.
+
+### 11.1 A closing date
+
+- **BC:** `TransactionsLocking/guards/TransactionsLockingGuard.ts` holds a `lockToDate`, for everything or per group (sales, purchases, financial), with an optional unlocked window inside it. Creating, editing and deleting a dated document all ask it, and an edit asks for the **old date and the new one**, so nothing is moved out of a closed month.
+- **Dueday:** a sent invoice stays editable (its Q3) and the accountant's export reads live columns, so a quarter's figures can change after they were handed over.
+- **thod:** an expense's reversal is dated on the expense's own day (2026-12-24), so an edit or void of an old expense rewrites that month.
+
+**Recommended:** one "books closed through" day on the business row. Every write that carries a business date is refused on or before it, on the old date and the new. In thod a correction to a closed month is then a reversal dated today.
+
+### 11.2 Stripe's fee and the payout
+
+- **BC:** `StripePayment/CreatePaymentReceivedStripePayment.ts` deposits a card payment in a "Stripe clearing" account, not in the bank, because Stripe pays out days later and net of its fee. No code recording the fee itself was found.
+- **Dueday:** `Payment.amount` is the gross and the fee is recorded nowhere, so the exported payments never add up to a bank deposit.
+
+**Recommended:** record the fee of each card payment and refund, and the payout it left in, from Stripe's balance transactions. Export both.
+
+### 11.3 Bank reconciliation
+
+- **BC, matching:** `BankingMatching/` ties one or more bank lines to one or more documents whose amounts agree, best guess first by amount and then by date. A pending bank line cannot be matched, because the feed replaces it when it posts.
+- **BC, rules:** `BankRules/` is an ordered list of conditions on description, payee and amount that suggests a category. The first match wins.
+- **BC, finishing:** `BankingReconciliation/commands/FinishBankReconciliation.service.ts` takes the statement's ending balance, requires the difference to be zero, and links each cleared entry to one reconciliation. A linked entry cannot be changed until the reconciliation is undone.
+- **thod:** its Q22, unanswered.
+
+**Recommended:** start with a statement CSV, not a bank feed. Compare whole cents exactly: BC sums floats and accepts a match up to 0.01 off.
+
+### 11.4 Cash and accrual reports
+
+- **BC:** each ledger row carries a `basis`, and one that is both carries none. `PaymentReceived/commands/PaymentReceivedCashGL.ts` recognizes the invoice's income, tax and discount in the proportion that was paid, on the day of the payment.
+- **Ours:** thod's reports are accrual only. Dueday's tax export goes by the invoice's issue date, which is accrual.
+
+**Recommended:** ask the accountant which basis they file on before building anything. In whole cents a proportional split needs a remainder rule: the last payment takes what is left.
+
+### 11.5 Ours is already the better one
+
+- **Money:** whole cents, where BC has `decimal(13,3)` columns, float sums and tolerances.
+- **History:** thod's entries are immutable and corrected by reversal. BC deletes and rewrites a document's entries when it is edited (`Ledger/LedgerStorage.service.ts` `deleteByReference`).
+- **Balance:** thod's `postEntry` refuses an entry that does not sum to zero. BC's shared `commit` does not check. Its manual journals are checked on their own.
+- **Not needed yet:** multi-currency gain and loss, inventory cost layers, warehouses, branches.
+- **Small, worth a look:** BC pauses a recurring schedule after five failures in a row. Dueday tries again every hour with no end.

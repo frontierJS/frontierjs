@@ -72,6 +72,21 @@
 }
 
 /*
+ * The chosen Item: the open page in a menu, a picked option. `aria-pressed` is
+ * a button's, so only a control answers it. Same tint as a current Row. The
+ * two `:hover` selectors hold the tint against `.items.menu .item:hover`.
+ */
+.items .item[aria-current]:not([aria-current="false"]),
+.items button.item[aria-pressed="true"],
+.items.menu .item[aria-current]:not([aria-current="false"]):hover,
+.items.menu button.item[aria-pressed="true"]:hover {
+  background:    color-mix(in srgb, var(--bg-mix, var(--color-primary)) 12%, var(--surface));
+  border-radius: var(--btn-radius);
+  /* Muted text is under AA on this tint in half the themes, as on `.glass`. */
+  --ink-mute:    var(--ink-soft);
+}
+
+/*
  * Menu variant — interactive-looking entries with padding + hover.
  *
  * ⚠ For anything navigable, use `.navlink` (nav.css) instead. This styles
@@ -177,6 +192,20 @@
   padding:         var(--space-sm) var(--space-2xs);
 }
 
+/*
+ * A Row that IS the control. The UA's button background, border and font are
+ * no part of a row; `:where` keeps every rule here and below ahead of it.
+ */
+:where(button).list-row {
+  inline-size: 100%;
+  background:  none;
+  border:      none;
+  font:        inherit;
+  color:       inherit;
+  text-align:  start;
+  cursor:      pointer;
+}
+
 /* Divided variant — hairline rules between rows */
 .rows.divided .list-row + .list-row {
   border-top: var(--border-width) solid var(--rule);
@@ -194,6 +223,7 @@
  * current row stays tinted. Same tint as `.navlink[aria-current]`.
  */
 .list-row[aria-current]:not([aria-current="false"]) {
+  --ink-mute:    var(--ink-soft);
   background:    color-mix(in srgb, var(--bg-mix, var(--color-primary)) 12%, var(--surface));
   border-radius: var(--btn-radius);
 }

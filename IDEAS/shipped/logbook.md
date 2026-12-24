@@ -418,7 +418,7 @@ rather than assuming.
     Junction's logger, so the CLI case is hypothetical. An export with no caller
     is a road nobody takes and an invitation to grow rotation onto it. When `fli`
     needs a file sink it writes the four lines itself.
-- ~~**What is the trail's tenant column under `strategy database`?**~~ **Answered 2026-10-09 (`FJS-D774`): A — one fleet-shared logger file, its model unscoped, with a nullable `tenant` String column stamped from the call (`litestone/src/core/audit-log.js`).** One file per
+- ~~**What is the trail's tenant column under `strategy database`?**~~ **Answered 2026-10-09 (`FJS-D1727`): A — one fleet-shared logger file, its model unscoped, with a nullable `tenant` String column stamped from the call (`litestone/src/core/audit-log.js`).** One file per
   tenant makes it obvious; one fleet-shared logger database makes it a real
   question, and the answer decides whether phase 2's `logModel` is
   `@@tenant(none)` or scoped.

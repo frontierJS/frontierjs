@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   verify:
-    # The pinned bun runs every phase. `latest` is the bun a newcomer gets from
+    # The pinned bun (`.bun-version`) runs every phase. `latest` is the bun a newcomer gets from
     # bun.sh, and runs only the phases whose work happens under bun: 1.5.0
     # published a gated page that 1.4.5 refused, and nothing here ran on it
     # (FJS-4969, FJS-4970). The same run on a laptop: docs/CI.md § The newest bun.
@@ -34,9 +34,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - bun: 1.4.4
+          - bun: pinned
             phases: ''
           - bun: latest
+            version: latest
             phases: --phase scaffold --phase deploy --phase tutor --phase tests
     runs-on: ubuntu-latest
     # A full run is ~45 min serial on a 12-core laptop and slower here; a cap
@@ -53,7 +54,9 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: ${{ matrix.bun }}
+          # An empty `bun-version` falls through to the file.
+          bun-version: ${{ matrix.version }}
+          bun-version-file: .bun-version
 
       # packages/frontierjs-vscode is the one package that runs on npm — its own
       # scripts shell out to `npm run build`, and `scripts/ci.mjs` is plain node.

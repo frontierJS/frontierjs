@@ -11,11 +11,12 @@ import { fileURLToPath } from 'node:url'
 import { parseFrontmatter } from '@frontierjs/toolbelt/frontmatter'
 import { docsNav } from '../data/docs-nav.js'
 import { loadFJS, hrefFor } from '../data/packages.js'
+import { loadReports } from '../data/reports.js'
 
 const ROUTES = dirname(fileURLToPath(import.meta.url))
 
 // Folders in reading order. One not named here still shows, after these.
-const ORDER = ['', 'start', 'tour', 'why', 'docs', 'packages', 'direction', 'journey']
+const ORDER = ['', 'start', 'tour', 'why', 'docs', 'packages', 'direction', 'journey', 'reports']
 
 // A page whose title is a slogan rather than a name.
 const LABELS = { '/': 'Home', '/pitch/': 'The pitch', '/sitemap/': null }
@@ -66,6 +67,7 @@ export async function load() {
   const pages = await staticPages()
   const { areas, trees } = docsNav()
   const { PKGS } = await loadFJS()
+  const reports = await loadReports()
 
   const guides = areas
     .filter((a) => a.id !== 'learn' && trees[a.id])
@@ -84,6 +86,11 @@ export async function load() {
       .map((p) => ({ ...p, index: p.href === `/${folder}/` }))
     if (folder === 'packages')
       own.push(...PKGS.map((p) => ({ href: hrefFor(p), title: p.name, index: false })))
+    if (folder === 'reports')
+      own.push(...reports.flatMap(({ id, conf, editions }) => [
+        { href: `/reports/${id}/`, title: conf.title, index: false },
+        ...editions.map((e) => ({ href: `/reports/${id}/${e.date}/`, title: `${conf.title}, ${e.date}`, index: false })),
+      ]))
     if (!own.length) return null
     own.sort(byTitle)
     const door = own.find((p) => p.index)

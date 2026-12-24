@@ -42,6 +42,14 @@ import type { App }                                         from '../src/core/ap
 
 // ─── rendering ────────────────────────────────────────────────────────────────
 
+// Required per value, so a new one cannot print as `undefined`.
+const BESIDE_SESSION: Record<NonNullable<PrincipalRealm['resolvers']>[number]['described'][number]['session'] & string, string> = {
+  'refuse':       'refused, 400 — one caller per request (`FJS-D832`)',
+  'merge':        "merged onto the person, who is the trail's actor (`session: 'merge'`)",
+  'session-wins': 'the session wins and the grant is not read (`FJS-D832`)',
+  'token-wins':   'the key wins over a session cookie (`FJS-D832`)',
+}
+
 const allDescribed = (p: PrincipalRealm) => (p.resolvers ?? []).flatMap(r => r.described)
 
 export function renderPrincipalSnapshot(
@@ -151,9 +159,7 @@ export function renderPrincipalSnapshot(
           out.push(`| Read alongside | ${d.include.length ? d.include.map(i => `\`${i}\``).join(', ') : '—'} |`)
         }
         if (d.headers?.length) out.push(`| Named by header | ${d.headers.map(h => `\`${h}\``).join(', ')} |`)
-        if (d.session) out.push(`| Beside a session | ${d.session === 'merge'
-          ? 'merged onto the person, who is the trail\'s actor (`session: \'merge\'`)'
-          : 'refused, 400 — one caller per request (`FJS-D832`)'} |`)
+        if (d.session) out.push(`| Beside a session | ${BESIDE_SESSION[d.session]} |`)
         out.push('')
 
         // The rows above are a row-reading resolver's, and their absence is the

@@ -134,7 +134,6 @@ title: Scratchpad
 <style>
   h1, p { margin: 0 }
   .pad-head { align-items: center; margin-bottom: var(--space-md) }
-  .grow { flex: 1 }
   .pad-text {
     width: 100%;
     min-height: 70vh;

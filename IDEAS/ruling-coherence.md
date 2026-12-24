@@ -296,11 +296,15 @@ Done when: the section's ruling count is recorded before and after, and
       confirmed replacements are folded (§ What the first folds measured), and so are
       Policy (§ What the Policy folds measured), Gate (§ What the Gate folds measured),
       Authorized app (§ What the Authorized app folds measured), Tenant (§ What the
-      Tenant folds measured), Capability (§ What the Capability folds measured) and
-      Transition (§ What the Transition folds measured); the remaining subjects are open.
+      Tenant folds measured), Capability (§ What the Capability folds measured),
+      Transition (§ What the Transition folds measured), Claim (§ What the Claim folds
+      measured), Principal (§ What the Principal folds measured), Bearer (§ What the
+      Bearer folds measured) and Trail (§ What the Trail folds measured); the remaining
+      subjects are open.
 - [ ] 1.3 A second agent, given only the old rulings and the new one, lists any rule
       the fold lost. Done for the first seven, Policy, Gate, Authorized app,
-      Tenant, Capability and Transition; it runs again for each batch.
+      Tenant, Capability, Transition, Claim, Principal, Bearer
+      and Trail; it runs again for each batch.
 - [x] 1.4 Count how many of the section's seven confirmed replacements the subject line
       brings together. Six of seven.
 - [ ] 1.5 Decide from the counts whether the other sections follow.
@@ -442,9 +446,93 @@ their own question and stay; `FJS-D511`, `FJS-D470` and `FJS-D502` needed no cha
 - Probing the answer `FJS-D2283` gives found it wrong both ways: `transitions()` offers a
   move to a caller below the model's update level (`FJS-4977`), and refuses one the write
   admits where the policy reads a column hidden from the caller (`FJS-4979`). The generated
-  spec leaves out one of the five reasons (`FJS-4978`).
+  spec leaves out one of the five reasons (`FJS-4978`). All three are fixed.
 - The two reviewers found three claims wider than the code in the draft, and lost
   reasons. All were fixed before anything was deleted.
+
+### What the Claim folds measured
+
+Claim was folded on 2026-12-24. Access control went from 303 rulings to 302, and the
+register from 2,391 to 2,390: one deleted (a policy may name only a declared claim, into
+`FJS-D359`). The other five each answer their own question and stay; `FJS-D1279` needed
+no change.
+
+- Citations moved in 8 files besides `DECISIONS.md`.
+- The deleted ruling and the documents that copied it counted the framework's claims
+  wrong. There are ten, and the documents now say so.
+- `FJS-D514` left out the two refusals: 401 for a guest and 403 for a signed-in caller.
+  `FJS-D1013` described the system claim as one an app must remember, and `createApp`
+  stamps it. `FJS-D1134` read as though the rule graded a claim it never grades.
+- Probing the sentence on a claim the caller does not hold found it false for `in`: a
+  missing list read as an empty one, so a deny over it let the row through
+  (`FJS-4983`, fixed the same day).
+- The second agent found a heading wider than the code and a reason that was lost. Both
+  were fixed before anything was deleted.
+
+### What the Principal folds measured
+
+Principal was folded on 2026-12-24. Access control went from 302 rulings to 301, and the
+register from 2,391 to 2,389: two deleted (an agent step's standing, into `FJS-D276`; a
+kiosk clock-in, into `FJS-D490`), and `FJS-D490` moved in from API design. The other
+seven each answer their own question and stay.
+
+- Citations moved in 2 files besides `DECISIONS.md`.
+- The deleted kiosk ruling named the device as the principal and said the trail was
+  right without an attester. The person is the principal, and a write with no attester
+  is filed under the person alone. `FJS-D490` gave `runAs`'s arguments in the wrong order.
+- The deleted agent-step ruling cited `FJS-D283`, which is about run limits, for *every
+  node runs as the owner*.
+- Not every node does. A `store` node, and the credential an `http.request` node uses,
+  are read as the system, and no ruling said so. `FJS-D276` now does.
+- `FJS-D290` left out that Orion's own jobs are refused. `FJS-D1430` and `FJS-D2547` now
+  say they are not built.
+- The second agent found three sentences wider than the code and two lost reasons. All
+  were fixed before anything was deleted.
+
+### What the Bearer folds measured
+
+Bearer was read on 2026-12-24 and nothing was deleted. Access control stays at 301 rulings
+and the register at the count it had: each ruling on the subject answers its own question.
+Ten were corrected in place. `FJS-D1134`, `FJS-D1133`, `FJS-D515` and `FJS-D1430` were
+read and needed nothing.
+
+- `FJS-D832` said a session beside any grant is refused. A probe over a real port showed
+  that only a grant in a header of its own is. Seven documents and comments repeated the
+  wider sentence. The first correction was wrong too: it said a key in `Authorization` is
+  passed over, and beside a session cookie the key wins. That probe had used a cookie name
+  the app did not read. The owner then ruled both sources, and the redeem now refuses a
+  signed-in caller.
+- `session: 'merge'` on a cookie grant is accepted and did nothing (`FJS-4987`). It now refuses to start.
+- Who the trail's actor is was spread over `FJS-D342`, `FJS-D832` and `FJS-D1133`.
+  `FJS-D342` now holds the whole order.
+- `FJS-D1132` called the resolver a pure read where `FJS-D1140` has it stamp a time.
+  `FJS-D1140` left cookies open and they are built. `FJS-D344` named a callback since
+  renamed. `FJS-D341` is not built and did not say so.
+- `FJS-D1100` is now under Tenant. `FJS-D2205`, on group chat, is a product choice and
+  has no subject.
+- The two reviewers found four additions not marked as built rather than ruled, a sentence
+  that let any grant merge, and three test citations that proved less than they claimed.
+  All were fixed before the register was written.
+
+### What the Trail folds measured
+
+Trail was read on 2026-12-24. Two rulings were deleted and one moved in, so Access control
+went from 301 rulings to 302 and the register lost two.
+
+- The tenant-column ruling folded into `FJS-D1727`, which holds both where a fleet's trail lives and what
+  its `tenant` column says. The ruling that `$audit()` throws
+  folded into `FJS-D1740`, which holds everything
+  `$audit()` does that a write line does not. `FJS-D1744` moved in from another section.
+- Two rulings described things that are not built and did not say so: reads logged inside a
+  support episode (`FJS-D834`, `FJS-4990`) and `history(id)` (`FJS-D1055`, `FJS-4991`).
+- Probing the claims found three defects. On a SQLite trail, a rolled-back transaction takes
+  the `$audit()`, `denied` and read entries made inside it (`FJS-4992`). Two system verbs
+  skip the entry or the throw when `@@require` refuses them (`FJS-4993`). A read that does
+  not select the tenant column loses the tenant (`FJS-4994`).
+- `FJS-4992` stayed hidden because the rollback test for `$audit()` runs only the parked
+  driver, and the one for `denied` awaits nothing between the refusal and the throw.
+- The rulings were not narrowed to match the code. Each states the limit and cites its id.
+- `FJS-D1707`, `FJS-D2218`, `FJS-D1745`, `FJS-D1158` and `FJS-D1288` were corrected in place.
 
 ## Phase 2 — The answers land
 

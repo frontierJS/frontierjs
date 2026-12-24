@@ -45,15 +45,22 @@ import { AsyncLocalStorage } from '#host'
  * @property {number}        wmark
  * @property {number}        lmark
  * @property {number}        hmark
+ * @property {number}        kmark
  * @property {boolean}       [settled]
  */
 
 /** @typedef {{ grade: (db: DbHandle) => void, truncate: (n: number) => void, length: number }} Ledger */
 /** @typedef {{ grade: () => void, truncate: (n: number) => void, length: number }} Exclusions */
 
-// The txState objects the CURRENT async context has an open transaction on.
-// A Set because a callback may hold transactions on more than one client.
-/** @type {AsyncLocalStorage<Set<TxState>>} */
+/** @typedef {{ state: TxState, open: boolean }} Holding */
+
+// The transactions the CURRENT async context was started inside, one per client
+// at most. A context outlives its transaction: a timer or an unawaited write
+// begun in the callback still carries this list afterwards, and reading it as
+// ownership put that write inside whichever transaction was open by then, to be
+// lost on a stranger's rollback (`FJS-4995`). So a holding is closed when its
+// transaction ends.
+/** @type {AsyncLocalStorage<Holding[]>} */
 const _txOwned = new AsyncLocalStorage()
 
 // Does the calling context own this client's open transaction? The only honest
@@ -62,7 +69,7 @@ const _txOwned = new AsyncLocalStorage()
 // holder. Every transaction here is opened through `exclusive`/`wrapExclusive`,
 // which establish ownership before `begin`, so an open transaction always has an
 // owning context and this can be asked instead of the counter.
-const ownsTx = (/** @type {TxState} */ state) => _txOwned.getStore()?.has(state) ?? false
+const ownsTx = (/** @type {TxState} */ state) => _txOwned.getStore()?.some(h => h.open && h.state === state) ?? false
 
 // ── Every file a write can reach, not main's alone ───────────────────────────
 //
@@ -78,7 +85,7 @@ const ownsTx = (/** @type {TxState} */ state) => _txOwned.getStore()?.has(state)
 // unwritten — and a refusal part way is thrown naming what committed and what
 // rolled back, the one thing a caller cannot find out afterwards.
 /**
- * @param {{ name: string, db: DbHandle }[]} conns  main first
+ * @param {{ name: string, db: DbHandle, raw?: unknown }[]} conns  main first
  * @param {TxState} [state]
  * @param {Ledger | null} [ledger]
  * @param {Exclusions | null} [exclusions]
@@ -103,10 +110,10 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
 
   const isReentrant = () => ownsTx(state)
 
-  const withOwnership = (/** @type {() => any} */ fn) => {
-    const store = new Set(_txOwned.getStore() ?? [])
-    store.add(state)
-    return _txOwned.run(store, fn)
+  const withOwnership = (/** @type {(done: () => void) => any} */ fn) => {
+    const holding = { state, open: true }
+    const outer = (_txOwned.getStore() ?? []).filter(h => h.open)
+    return _txOwned.run([...outer, holding], () => fn(() => { holding.open = false }))
   }
 
   // ── Announcements held until the write is real ────────────────────────────
@@ -149,6 +156,21 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
   /** @param {() => void} fire */
   function queueLog(fire) { logs.push(fire) }
 
+  // ── Trail entries a rollback must not take ────────────────────────────────
+  //
+  // A refusal, a read and a `$audit()` event happened whether or not the
+  // transaction around them survives. On a SQLite trail the entry is a row on a
+  // connection this transaction holds, so the rollback took it (`FJS-4992`).
+  // `fire` runs once the outermost transaction has ended and let go of the lock.
+  // `within` is the raw connection an entry was already inserted on: that one is
+  // fired only if its row was rolled back, and otherwise it stands.
+  /** @typedef {{ fire: () => any, within?: unknown }} Kept */
+  /** @type {Kept[]} */
+  const kept = []
+  /** @param {Kept} k */
+  function keepLog(k) { kept.push(k) }
+  const owedLogs = () => kept.splice(0, kept.length).filter(k => !k.within)
+
   // ── Which side of an @@anonymous pairing this transaction has written ──────
   //
   // An anonymous row and a logged row written together are re-attributable:
@@ -156,7 +178,7 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
   // order, and the logged row usually names the person (`FJS-D349`). Returns
   // the model on the OTHER side already written, which the caller refuses.
   // Marked per frame like `pending`, so a savepoint rolled back takes its
-  // writes out of the pairing.
+  // writes out of the pairing. A `$audit` stays in it, because its entry does.
   /** @type {{ model: string, anonymous: boolean }[]} */
   const wrote = []
   /** @param {string} model @param {boolean} anonymous */
@@ -223,7 +245,7 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
     }
     else { spCount++; each(`SAVEPOINT sp_${spCount}`) }
     state.depth++
-    return { sp: state.depth === 1 ? null : spCount, mark: pending.length, cmark: ledger?.length ?? 0, xmark: exclusions?.length ?? 0, wmark: wrote.length, lmark: logs.length, hmark: holds.length }
+    return { sp: state.depth === 1 ? null : spCount, mark: pending.length, cmark: ledger?.length ?? 0, xmark: exclusions?.length ?? 0, wmark: wrote.length, lmark: logs.length, hmark: holds.length, kmark: kept.length }
   }
 
   /** @param {Frame} frame */
@@ -239,7 +261,7 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
     if (sp != null) { each(`RELEASE sp_${sp}`); return }
     const held = heldEvents()
     const filed = logs.splice(0, logs.length)
-    const kept = holds.splice(0, holds.length)
+    const effects = holds.splice(0, holds.length)
     for (const p of held) p.record()
     const order = [...conns.slice(1), conns[0]]
     for (let i = 0; i < order.length; i++) {
@@ -249,8 +271,10 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
         // moved, and the files committed before this one cannot be rolled back.
         frame.settled = true
         wrote.length = 0
-        for (const c of order.slice(i)) { try { c.db.run('ROLLBACK') } catch {} }
-        fire(kept, 'rollback')
+        const undone = order.slice(i)
+        for (const c of undone) { try { c.db.run('ROLLBACK') } catch {} }
+        for (const k of kept) if (undone.some(c => c.raw === k.within)) k.within = undefined
+        fire(effects, 'rollback')
         if (conns.length === 1) throw e
         const names = (/** @type {{ name: string }[]} */ cs) => cs.map(c => c.name).join(', ') || 'none'
         throw Object.assign(new Error(
@@ -263,16 +287,19 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
     wrote.length = 0
     for (const p of held) p.dispatch?.()
     for (const log of filed) log()
-    fire(kept, 'commit')
+    fire(effects, 'commit')
   }
 
   /** @param {Frame} frame */
   function rollback(frame) {
     if (frame.settled) return
-    const { sp, mark, cmark, xmark, wmark, lmark, hmark } = frame
+    const { sp, mark, cmark, xmark, wmark, lmark, hmark, kmark } = frame
     state.depth--
     pending.length = mark
+    const audited = sp == null ? [] : wrote.slice(wmark).filter(w => w.model === '$audit')
     wrote.length = wmark
+    wrote.push(...audited)
+    for (const k of kept.slice(kmark)) k.within = undefined
     logs.length = lmark
     fire(holds.splice(hmark, holds.length), 'rollback')
     if (ledger) ledger.truncate(cmark)
@@ -308,13 +335,21 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
       finally { await drain() }
     }
     const release = await acquire()
+    /** @type {Kept[]} */
+    let owed = []
     try {
-      return await withOwnership(async () => {
-        const frame = begin()
-        try { const r = await fn(); commit(frame); return r }
-        catch (e) { rollback(frame); throw e }
+      return await withOwnership(async (done) => {
+        try {
+          const frame = begin()
+          try { const r = await fn(); commit(frame); return r }
+          catch (e) { rollback(frame); throw e }
+        } finally { owed = owedLogs(); done() }
       })
-    } finally { release(); await drain() }
+    } finally {
+      release()
+      await drain()
+      for (const k of owed) await k.fire()
+    }
   }
 
   // The sync-body entry point, for bulk writes. The BODY stays synchronous —
@@ -325,11 +360,11 @@ export function makeTxManager(conns, state = { depth: 0 }, ledger = null, exclus
   async function wrapExclusive(fn) {
     if (isReentrant()) return wrap(fn)
     const release = await acquire()
-    try { return withOwnership(() => wrap(fn)) }
+    try { return withOwnership((done) => { try { return wrap(fn) } finally { done() } }) }
     finally { release() }
   }
 
-  return { begin, commit, rollback, wrap, exclusive, wrapExclusive, queueEvent, queueLog, noteWrite, hold, ledger, exclusions, owns: () => ownsTx(state), state }
+  return { begin, commit, rollback, wrap, exclusive, wrapExclusive, queueEvent, queueLog, keepLog, noteWrite, hold, ledger, exclusions, owns: () => ownsTx(state), state }
 }
 
 // ─── Read routing ─────────────────────────────────────────────────────────────

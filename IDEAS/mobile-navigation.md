@@ -24,6 +24,48 @@ and gesture rules must run in a WKWebView and on the native host.
 
 ---
 
+## Where mobile stands (2026-12-24)
+
+**No FJS mobile app can be built yet.** This section is the one place that
+says where the whole mobile effort is; the rest of the file is one part of it,
+navigation. [`FJS-D689`](../DECISIONS.md#fjs-d689) set the order in five steps:
+
+| Step | State |
+| --- | --- |
+| 1 Wrap `web/` in a Tauri 2 shell | **Not started.** `mobile/` is a ruled surface (`FJS-D691`) and `fli` reserves `MOBILE_DIR`. There is no scaffold, `fli` verb, port or `example/mobile` |
+| 2 Navigation from Sierra's route table | Research only: this file. Q1–Q6 open, no step ticked |
+| 3 The Mesa IR | Built with the terminal backend: [`mesa-ir.md`](mesa-ir.md) |
+| 4 The Lynx spike | Done, on Lynx for Web and the Android emulator: `mesa-ir.md` § 9–11 |
+| 5 Does FJS own Swift and Kotlin hosts | Ruled no, Lynx stays borrowed (`FJS-D1069`). The backend is `target: 'native'` in mesa (`FJS-D1074`) |
+
+**The native backend** (`mesa-ir.md` § 12) is done through 5.4. Text, color,
+layout, `$.measure`, `$.focus`, `$.viewport` and one-finger drag were each
+shown on the emulator. 347 of 712 corpus files lowered on 2026-10-16. What
+holds it:
+
+- **A native screen has no network on a device** (`FJS-4671`): mesa runs only
+  on Lynx's main thread, which has no `fetch`, `WebSocket` or
+  `XMLHttpRequest`. Lynx for Web has all three, so mesa's native drive cannot
+  see it. Found 2026-11-27 by the etsy prototype's seller screen
+  (`fjs-prototypes/etsy`, `mobile/Sales.mesa` and `measure/phone.mjs`).
+- 5.5, what `onkeydown` means on a phone, waits on `mesa-ir.md`'s open
+  question about whether a handler names a DOM event or a Gesture. 5.6 is
+  `touch-action`. `@media` and `<canvas>` have no step.
+
+**A store release waits for offline-first** (`FJS-D689`). Building and running
+on a device does not.
+
+**Recommended next, not ruled: step 1, on Android first.** An `example/mobile`
+that wraps `example/web`, signs in and reads the API. It reuses the web app,
+avoids `FJS-4671`, and needs no Mac. Then measure 0.2; 0.1 needs a Mac and an
+iPhone. If native comes first instead, fix `FJS-4671` before 5.5.
+
+**On the laptop:** `~/Android/Sdk` has the emulator, platform-tools and the
+`lynx34` AVD. A Tauri Android build also needs an SDK platform, build-tools,
+the NDK and Rust's Android targets, and none of those is installed.
+
+---
+
 ## What exists
 
 - **Sierra re-renders on back.** `packages/sierra/src/router/index.js` sets

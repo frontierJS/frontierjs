@@ -1,8 +1,8 @@
 # Backups — the operator's recipe
 
 How a Basecamp hub and every app it runs get their archives off the machine,
-with Backblaze B2 as the worked example and the recommended default
-(`FJS-D1506`); Cloudflare R2 is the runner-up. Any S3-compatible bucket works the
+with Cloudflare R2 as the recommended default (`FJS-D2572`) and Backblaze B2 as
+the worked example, because B2 is the one a live hub has used. Any S3-compatible bucket works the
 same way: the hub speaks SigV4 through `@frontierjs/conduit`'s `storage:s3` target
 and nothing here is B2-specific but the console steps and the prices.
 

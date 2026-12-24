@@ -123,9 +123,10 @@ test('layers: a .text-* utility beats a component that sets its own font-size', 
 
   /* Color is the other axis, and it has the same problem to avoid. */
   var delta = el('<div class="tile"><div class="tile-delta text-danger">d</div></div>');
+  var alone = el('<span class="text-danger">d</span>');
   assert.sameColor(
     style(delta.firstChild, 'color'),
-    'rgb(244, 64, 58)',
+    style(alone, 'color'),
     '.text-danger lost to .tile-delta'
   );
 });

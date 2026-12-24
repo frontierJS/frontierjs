@@ -256,7 +256,7 @@ Graded: **14 of 228**.
 | `signedRequest` remembers a nonce in ITS OWN process, twice the window, unless `seenNonce` is passed | **none** |
 | `bearerClaim` refuses a presented token that does not work (401); no token stays anonymous | **none** |
 | A socket reads its cookies from the upgrade; a changed cookie reaches it by a reconnect | **none** |
-| `bearerClaim` refuses a session beside a grant (400), BEFORE the grant is read | **none** |
+| `bearerClaim` refuses a session beside a `header()` grant (400), BEFORE the grant is read; beside a session cookie an `authorization()` key wins and a `cookie()` grant is passed over; a signed-in `redeem()` is a 400 and the link stays live | **none** |
 
 ### Jobs and the clock
 

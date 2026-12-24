@@ -422,7 +422,9 @@ value in list             — membership. The list is ALWAYS the right operand:
                             `status in ['draft', 'review']` (written literally).
                             An array column compiles to the json_each EXISTS a
                             `where: { col: { has } }` produces; the other two to
-                            `IN (?, …)`, and an empty list admits nothing.
+                            `IN (?, …)`. Nothing is in an empty list, and a claim
+                            the caller does not hold is UNKNOWN on either side,
+                            which is not the same answer: a deny over it fires.
                             What the schema can refuse is refused at startup
 cond ? a : b              — a value chosen by a condition. Looser than `||` and
                             RIGHT-associative, so `a ? x : b ? y : z` nests into
@@ -435,9 +437,9 @@ expr1 && expr2  expr1 || expr2  !expr
 ### What `auth().x` may name
 
 Refused at client build unless the claim is one of five things (`FJS-666`, ruled
-`FJS-D181`):
+`FJS-D359`):
 
-  the framework's nine    `id` · `capabilities` · the six `FrontierGateGetLevel`
+  the framework's ten     `id` · `capabilities` · `userType` · the six `FrontierGateGetLevel`
                           reads — `role` `isAdmin` `isOwner` `isSystemAdmin`
                           `verifiedAt` `activatedAt` — and `level`, the grade
                           itself. A standing is not a column
@@ -450,7 +452,7 @@ Refused at client build unless the claim is one of five things (`FJS-666`, ruled
                           model needs no resolver. `db.$claimsFor(p)` is the read
   `createClient({ claims })`  the same names, stated in code
 
-**It grades only when there is a set.** No `@@auth` and no `claims:` means
+**It grades only when there is a set.** No `@@auth`, no `claim` and no `claims:` means
 nothing to compare against, and that silence is announced once per distinct set
 of names rather than assumed. `claims: []` is a statement; absent is silence.
 
@@ -746,7 +748,8 @@ await db.$checkWrite('repo', 'update', row, changes)
                            // principal be let make this write, asked without
                            // making it: a raw route grading a git push, a
                            // mirror's forward (FJS-3147). 'create' grades row
-                           // as the payload, 'update' the stored row then
+                           // as the payload, 'update' the row the table holds
+                           // (hidden columns included) then
                            // changes over it, 'delete' the stored row; the gate
                            // and @@capabilities first. Field @allow(write) and
                            // @@transitions are not graded. Fails closed: an

@@ -293,10 +293,12 @@ export function orion(options: OrionOptions = {}): Plugin {
           ;(client as { $tapEvents(fn: (e: any) => void): unknown }).$tapEvents((event) => runner.onWrite(event, { tenant }))
         })
       } else {
-        const column = (() => { try { return db.$tenancy?.strategy === "row" ? db.$tenancy.column as string : null } catch { return null } })()
+        const byRow = (() => { try { return db.$tenancy?.strategy === "row" } catch { return false } })()
         db.$tapEvents((event: any) => {
-          const row    = (event.result ?? event.record ?? null) as Record<string, unknown> | null
-          const tenant = column === null ? null : row?.[column] != null ? String(row[column]) : app.tenant()
+          // Litestone names the row's tenant: only it knows which column, or
+          // which parent, the model carries it in. A count may name several.
+          const named  = event.scope === "row" ? event.tenants?.[0] : null
+          const tenant = !byRow ? null : named != null ? String(named) : app.tenant()
           runner.onWrite(event, { tenant })
         })
       }

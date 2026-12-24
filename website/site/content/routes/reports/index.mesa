@@ -1,0 +1,61 @@
+---
+title: "Reports — FrontierJS"
+description: "Recurring research reports from the people building FrontierJS: a verdict on each topic, what to do about it, and the evidence."
+render: static
+---
+<!--
+  The reports' index. Each entry is a folder in website/reports/, read by the
+  companion, so publishing an edition is adding its file.
+-->
+<script>
+  export let data = null
+
+  const reports = data?.reports ?? []
+</script>
+
+<section id="top" class="container head">
+  <p class="eyebrow">Reports</p>
+  <h1>What the evidence says.</h1>
+  <p class="lede">
+    Questions we keep coming back to. Every topic gets a verdict, a next step
+    and its sources, and each new edition says what changed.
+  </p>
+</section>
+
+<section class="container">
+  <ol class="reports">
+    {#each reports as r}
+      <li>
+        <a class="report" href={`/reports/${r.id}/`}>
+          <span class="meta">{r.title} · <time datetime={r.date}>{r.when}</time></span>
+          <h2>{r.headline}</h2>
+          <p>{r.about}</p>
+          <span class="counts">
+            {#each r.counts as c}<span class={`badge ${c.tone}`}>{c.n} {c.name}</span>{/each}
+          </span>
+        </a>
+      </li>
+    {/each}
+  </ol>
+</section>
+
+<style>
+  section { padding-inline: 1.25rem; font-family: var(--font-primary); }
+  .head { padding-block: 5rem 2rem; }
+  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
+  h1 { font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.05; letter-spacing: -.03em; margin: .3em 0; }
+  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); max-width: 50ch; margin: 0; }
+
+  .reports { list-style: none; padding: 0; margin: 0 0 5rem; display: grid; gap: 1rem; max-width: 46rem; }
+  .report {
+    display: grid; gap: .5rem; padding: 1.5rem; text-decoration: none; color: var(--ink);
+    border: 1px solid var(--rule); border-radius: var(--radius, 10px); background: var(--surface-raised);
+    transition: border-color .15s, transform .15s;
+  }
+  .report:hover { border-color: var(--rule-strong); transform: translateY(-2px); }
+  .meta { font-size: .85rem; color: var(--ink-mute); }
+  .report h2 { font-size: 1.5rem; line-height: 1.2; letter-spacing: -.01em; margin: 0; text-wrap: balance; }
+  .report p { color: var(--ink-soft); line-height: 1.6; margin: 0; }
+  .counts { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
+  @media (prefers-reduced-motion: reduce) { .report { transition: none; } .report:hover { transform: none; } }
+</style>

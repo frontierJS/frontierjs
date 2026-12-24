@@ -122,6 +122,10 @@ const FORMS = [
   `qty in [1, 5, 9]`,
   `ownerId in auth().teamIds`,
   `auth().id in editorIds`,
+  // …and negated, where UNKNOWN and FALSE part (`FJS-4983`)
+  `!(status in ['published', 'review'])`,
+  `!(ownerId in auth().teamIds)`,
+  `!(auth().id in editorIds)`,
   // a list claim's presence binds its nullness, never the list (`FJS-4200`)
   `auth().teamIds == null`,
   `auth().teamIds != null`,
@@ -1079,7 +1083,7 @@ describe('a scalar where a claim is read as a LIST', () => {
   // half silently forgave by wrapping the scalar, while the JS half read a
   // string as a JSON document and a number as a one-item list.
   for (const [label, claim] of [['a string', 'u1'], ['a number', 7]] as const) {
-    it(`reads ${label} in a list claim as an empty list, in both halves`, async () => {
+    it(`admits nobody over ${label} in a list claim, in both halves`, async () => {
       const { readable, creatable } = await verdicts(
         DOC(`ownerId in auth().teamIds`, ''),
         [{ id: 'r1', ownerId: 'u1' }, { id: 'r2', ownerId: '7' }],
@@ -1098,6 +1102,62 @@ describe('a scalar where a claim is read as a LIST', () => {
       { claims: ['teamIds'] })
     expect([...readable]).toEqual(['r1'])
     expect([...creatable]).toEqual(['r1'])
+  })
+})
+
+describe('`in` over a claim the caller does not hold', () => {
+  // `FJS-4983`: a missing list was read as an empty one, so `@@deny(…, x in
+  // auth().list)` never fired and the row was let through. Named by value,
+  // because two halves that both let it through agree.
+  const ALL  = { id: 'r1', ownerId: 'u1', editorIds: ['u1'] }
+  const NONE = { id: 'r2', ownerId: null, editorIds: [] }
+  const DENY = (expr: string) => `
+model Doc {
+  id        String  @id
+  ownerId   String?
+  editorIds String[]
+  @@allow(read, true) @@allow(create, true)
+  @@deny(read,   ${expr})
+  @@deny(create, ${expr})
+}
+`
+  const ask = async (schema: string, p: unknown) => {
+    const v = await verdicts(schema, [ALL, NONE], p, { claims: ['teamIds'] })
+    return { read: [...v.readable].sort(), create: [...v.creatable].sort() }
+  }
+  const nobody = { read: [], create: [] }
+  const both   = (...ids: string[]) => ({ read: ids, create: ids })
+
+  for (const [label, p] of [
+    ['absent',   { id: 'u9' }],
+    ['null',     { id: 'u9', teamIds: null }],
+    ['a scalar', { id: 'u9', teamIds: 'u1' }],
+  ] as const) {
+    it(`a deny over a list claim that is ${label} refuses, in both halves`, async () => {
+      expect(await ask(DENY('ownerId in auth().teamIds'), p)).toEqual(nobody)
+    })
+    it(`a negated allow over a list claim that is ${label} admits nobody`, async () => {
+      expect(await ask(DOC('!(ownerId in auth().teamIds)'), p)).toEqual(nobody)
+    })
+  }
+
+  // The other side of the pair: a list the caller DOES hold and that is empty
+  // is an answer, and nothing is in it, a NULL column included.
+  it('a deny over a list the caller holds, and which is empty, does not fire', async () => {
+    expect(await ask(DENY('ownerId in auth().teamIds'), { id: 'u9', teamIds: [] })).toEqual(both('r1', 'r2'))
+  })
+  it('a deny over a list the caller holds fires on a member, and on a NULL column', async () => {
+    expect(await ask(DENY('ownerId in auth().teamIds'), { id: 'u9', teamIds: ['u1'] })).toEqual(nobody)
+    expect(await ask(DENY('ownerId in auth().teamIds'), { id: 'u9', teamIds: ['u2'] })).toEqual(both('r1'))
+  })
+
+  it('a deny asking whether an absent claim is in a column refuses, in both halves', async () => {
+    expect(await ask(DENY('auth().id in editorIds'), { teamIds: [] })).toEqual(nobody)
+    expect(await ask(DENY('auth().id in editorIds'), { id: 'u1' })).toEqual(both('r2'))
+  })
+
+  it('a presence test still says what an absent list means', async () => {
+    expect(await ask(DENY('auth().teamIds != null && ownerId in auth().teamIds'), { id: 'u9' })).toEqual(both('r1', 'r2'))
   })
 })
 

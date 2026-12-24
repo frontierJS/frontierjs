@@ -1634,6 +1634,29 @@ try {
   await send('Emulation.clearDeviceMetricsOverride')
   }
 
+  console.log('\n  Thread width')
+  {
+  await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 800, deviceScaleFactor: 1, mobile: false })
+  await evaluate(`localStorage.setItem('workbench.messages.threadWidth', '760')`)
+  await goto(`/messages/${ids.open}/?thread=${rootId}`)
+  await until(`!!document.querySelector('[data-thread-pane]') && !!document.querySelector('[data-room-members]')`, v => v, 'the thread never opened beside its channel')
+  const fit = await evaluate(`(() => {
+    const box = (s) => document.querySelector(s).getBoundingClientRect()
+    const pane = box('[data-thread-pane]'), handle = box('[data-thread-resize]')
+    const over = [...document.querySelectorAll('[data-room-header] *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && !e.closest('.room-topic, h1') && r.right > pane.left + 1 })
+    return { room: Math.round(box('.room-col').width), pane: Math.round(pane.width), edge: Math.round(handle.left + handle.width / 2 - pane.left), over: over.map(e => e.className) }
+  })()`)
+  check('a thread kept wide leaves the channel room in a narrow window', fit.room >= 280, fit)
+  check('nothing in the channel header runs under the thread', fit.over.length === 0, fit)
+  check('the resize handle sits on the edge the pane is drawn at', Math.abs(fit.edge) <= 2, fit)
+  if (process.env.THREAD_SHOT) {
+    const { data } = await send('Page.captureScreenshot', { format: 'png' })
+    await Bun.write(process.env.THREAD_SHOT, Buffer.from(data, 'base64'))
+  }
+  await evaluate(`localStorage.removeItem('workbench.messages.threadWidth')`)
+  await send('Emulation.clearDeviceMetricsOverride')
+  }
+
   console.log('\n  Chrome')
   check('the nav carries Messages', await evaluate(`[...document.querySelectorAll('a[href="/messages/"]')].some(a => /Messages/.test(a.textContent))`))
   if (process.env.FRONTIER_DRIVE_SHOT) {

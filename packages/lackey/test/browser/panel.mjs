@@ -149,6 +149,39 @@ try {
   check('opened, a step has no box of its own', plain[0] === '0px' && plain[1] === 'none', JSON.stringify(plain))
   await browser.shot(join(WORK, 'steps.png')).catch(() => {})
   check('the answer shows and the composer leaves busy', !(await busy()) && (await transcript()).includes('The weather is'))
+
+  // 2b. the three dots: hidden until hovered or reached, and Copy takes the answer without its steps
+  await ev(`globalThis.__copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { globalThis.__copied = t } } }); return true`)
+  const dots = await ev(`return [...document.querySelectorAll('.lackey-more')].map(e => { const b = e.querySelector('button').getBoundingClientRect(), m = e.closest('.fjs-message').getBoundingClientRect(); return { side: e.dataset.side, clear: b.left >= m.right - 1 || b.right <= m.left + 1, inView: b.left >= 0 && b.right <= innerWidth } })`)
+  check('each message has its dots, beside the bubble and on the screen', dots.map(d => d.side).join() === 'mine,theirs' && dots.every(d => d.clear && d.inView), JSON.stringify(dots))
+  for (const [side, want] of [['theirs', /^The weather is/], ['mine', /^What notes do I have\?$/]]) {
+    await browser.clickAt(`.lackey-more[data-side=${side}] button`)
+    await wait(`!!document.querySelector('[data-message-copy]')`, 'the menu open')
+    await browser.shot(process.env.LACKEY_MENU_SHOT || join(WORK, 'menu.png')).catch(() => {})
+    await browser.clickAt('[data-message-copy]')
+    await wait(`!!document.querySelector('.lackey-more[data-side=${side}][data-copied]')`, 'the check mark')
+    const got = await ev(`return __copied`)
+    check(`Copy on a message of side ${side} takes its words alone`, want.test(got) && !got.includes('notes_find'), JSON.stringify(got))
+    check('the menu closes after it', !(await ev(`return !!document.querySelector('[data-message-copy]')`)))
+  }
+  await ev(`delete navigator.clipboard; return true`)
+  // A headless Chrome has no mouse, so it answers `(hover: none)`: that is the phone, dots always drawn. Then a mouse.
+  const shown = () => ev(`return getComputedStyle(document.querySelector('.lackey-more[data-side=theirs]')).opacity`)
+  await wait(`!document.querySelector('.lackey-more[data-copied]')`, 'the check mark gone')
+  const noMouse = await ev(`document.activeElement?.blur(); return matchMedia('(hover: none)').matches`)
+  check('where nothing can hover the dots are always drawn', noMouse && await shown() === '1', JSON.stringify({ noMouse, opacity: await shown() }))
+  const sheets = await ev(`
+    let n = 0
+    for (const s of [...document.styleSheets, ...document.adoptedStyleSheets]) for (const r of s.cssRules)
+      if (r.media?.mediaText === '(hover: none)' && r.cssText.includes('lackey-more')) { r.media.mediaText = 'not all'; n++ }
+    return n`)
+  const bubble = await ev(`const r = document.querySelector('.fjs-message[data-side=theirs]').getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }`)
+  await browser.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 })
+  const away = await shown()
+  await browser.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', ...bubble })
+  const over = await shown()
+  check('with a mouse they are drawn only over the message', sheets > 0 && away === '0' && over === '1', JSON.stringify({ sheets, away, over }))
+
   const frames = await ev(`return __page.frames`)
   check('the answer arrived as socket events', frames['text.delta'] + frames['message.added'] > 0, JSON.stringify(frames))
 

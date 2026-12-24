@@ -86,14 +86,14 @@ Zapier's [AI by Zapier](https://zapier.com/blog/zapier-agents-is-now-ai-by-zapie
     has, and the step only narrows. Zapier and n8n both have the author pick each
     tool. Reopen B alone if the mcp dependency is too heavy for a first build.
     Confidence 2.
-- ~~**Q3 — Standing.**~~ **Answered 2026-12-14 (`FJS-D2542`): A — the flow's owner, through `app.runAs` as every node runs, narrowed only by Q2's declared tools. Cost: a prompt injected through a tool result reaches whatever those tools reach at the owner's level.** The flow's owner, as every other node runs, or a narrowed
+- ~~**Q3 — Standing.**~~ **Answered 2026-12-14 (`FJS-D276`): A — the flow's owner, through `app.runAs` as every node runs, narrowed only by Q2's declared tools. Cost: a prompt injected through a tool result reaches whatever those tools reach at the owner's level.** The flow's owner, as every other node runs, or a narrowed
   principal the step declares (`narrow` only removes).
   - **A** — the flow's owner, through `app.runAs` as every node runs, narrowed only
     by Q2's declared tools. Cost: a prompt injected through a tool result reaches
     whatever those tools reach at the owner's level.
   - **B** — a narrowed principal the step declares (a lower level, read-only), on
     `narrow`'s only-removes rule. Cost: a new field, and a rule for who may set it.
-  - **Recommend A** — every node runs as the owner (`FJS-D283`), an agent is at
+  - **Recommend A** — every node runs as the owner (`FJS-D276`), an agent is at
     most the person (`FJS-D258`), and the declared tool list already removes what
     the step does not name. B is the reopen path when a tool list proves too
     coarse. Confidence 2.

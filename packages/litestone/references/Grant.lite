@@ -36,12 +36,13 @@
 /// principal, and those are the host schema's to write, because they name
 /// the host's own key:
 ///
-///     claim bookingId
+///     claim bookingId bearer
 ///     @@allow(read,   id == auth().bookingId)
 ///     @@allow(update, id == auth().bookingId)
 ///
-/// The claim is minted by the app when it issues the token, lands in the
-/// session, and is what the row policy compares against. Nothing in this
+/// The claim is read off this row on every request, by junction's
+/// `bearerClaim`, and is what the row policy compares against. It lands in no
+/// session, so a revoked grant stops at the next request. Nothing in this
 /// trait can state it, because a trait cannot know what the host's id is
 /// called. The one instance that forgot the policy (portal `Pass`) is a
 /// table of tokens nothing reads by.

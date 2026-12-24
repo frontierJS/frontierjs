@@ -354,6 +354,25 @@ t('pkg.titlesDiffer',  titleOf(pkgHtml) !== titleOf(mesaHtml))
 t('pkg.titleNamesPkg', titleOf(pkgHtml))
 t('pkg.hasDescription', /<meta name="description" content="[^"]{10}/.test(pkgHtml))
 
+// Each report's newest edition is at its own address and at a dated one, and a
+// field the loader does not name is refused: a report's private half names our
+// own open gaps, and this repo is public.
+const { loadReports, checkEdition } = await import('../site/content/data/reports.js')
+const reports = await loadReports()
+const reportIndex = readFileSync(join(DIST, 'reports', 'index.html'), 'utf8')
+t('reports.everyEdition', {
+  some:   reports.length > 0,
+  listed: reports.every((r) => reportIndex.includes(`href="/reports/${r.id}/"`)),
+  newest: reports.every((r) => existsSync(join(DIST, 'reports', r.id, 'index.html'))),
+  dated:  reports.every((r) => r.editions.every((e) => existsSync(join(DIST, 'reports', r.id, e.date, 'index.html')))),
+})
+t('reports.refusePrivate', (() => {
+  const ed = structuredClone(reports[0].editions[0])
+  Object.values(ed.topics)[0].ours = 'a gap of ours'
+  try { checkEdition(ed, 'probe') } catch (e) { return /ours may not be published/.test(e.message) }
+  return false
+})())
+
 // Every prerendered page is in the sitemap — `indexed` drops dynamic routes,
 // which on this target is every package page (`FJS-502`).
 const sitemap = readFileSync(join(DIST, 'sitemap.xml'), 'utf8')

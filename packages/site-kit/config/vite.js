@@ -161,6 +161,10 @@ export async function siteKit({ root, port, host = false, preview = false, edito
     configFile: false,
     root,
     publicDir,
+    // Vite scans every .html under the root for dependencies to pre-bundle. A
+    // page in public/ is a file to copy, and one whose script holds the text
+    // `<!--` fails the whole scan with a parse error at the top of `dev`.
+    optimizeDeps: { ...base.optimizeDeps, entries: ['**/*.html', '!content/public/**'] },
     plugins: [
       ...(base.plugins ?? []),
       ...(preset.plugins ?? []),

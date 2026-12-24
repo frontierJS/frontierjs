@@ -344,6 +344,20 @@ describe('@@commitment — due()', () => {
     env.close?.()
   })
 
+  // The block's column is an ordinary field here, so reading it names a wrong
+  // tenant rather than none (FJS-4976).
+  test('under row tenancy a model naming its own tenant column answers that one', async () => {
+    const schema = `tenancy { strategy row  column workspaceId  claim workspaceId }
+model Project { id Int @id  workspaceId String }
+` + ORDERS.replace('  label     String', '  label     String\n  storeId String\n  workspaceId String @default("other")\n  @@tenant(column: "storeId")')
+    const env = await createTestEnv({ schema, now: T0 })
+    const sys = env.db.asSystem()
+    for (const s of ['acme', 'globex'])
+      await sys.order.create({ data: { label: s, storeId: s, createdAt: '2025-12-01T00:00:00.000Z' } })
+    expect((await sys.order.due()).map(d => d.tenant).sort()).toEqual(['acme', 'globex'])
+    env.close?.()
+  })
+
   // A model scoped through its parent holds no tenant column, so its tenant is
   // the parent's, read along the relation the generated deny follows (FJS-2284).
   test('under row tenancy a model scoped through its parent answers the parent’s tenant', async () => {

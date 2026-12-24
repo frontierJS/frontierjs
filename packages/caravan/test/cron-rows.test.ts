@@ -334,4 +334,24 @@ ${SCHEMA.replace('  id ', '  siteId Int\n  site   Site @relation(fields: [siteId
       [occurrenceKey('cron', JOB, rows.globex.id, wall(2026, 6, 1, 3, 0)), 'globex'],
     ].sort())
   })
+
+  // FJS-4976: the model names its own column, which is not the block's.
+  it('fires a model scoped by its own tenant column in that tenant', async () => {
+    const rows: Record<string, any> = {}
+    const t = await bootRow(ROW_TENANCY + `
+model Site { id Int @id  workspaceId String }
+${SCHEMA.replace('  id ', '  storeId String\n  id ').replace(/\n}\n$/, '\n  @@tenant(column: "storeId")\n}\n')}
+`, async sys => {
+      for (const w of ['acme', 'globex'])
+        rows[w] = await sys.window.create({ data: { storeId: w, name: w, rule: '0 3 * * *', timeZone: 'UTC' } })
+    })
+    await t.start()
+    await t.walk(new Date('2026-06-01T04:00:00Z'))
+
+    const fired = t.queue.list({ limit: 50 }).filter(r => r.name === JOB)
+    expect(fired.map(r => [r.id, r.tenant_id]).sort()).toEqual([
+      [occurrenceKey('cron', JOB, rows.acme.id,   wall(2026, 6, 1, 3, 0)), 'acme'],
+      [occurrenceKey('cron', JOB, rows.globex.id, wall(2026, 6, 1, 3, 0)), 'globex'],
+    ].sort())
+  })
 })

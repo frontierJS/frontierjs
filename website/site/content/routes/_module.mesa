@@ -44,6 +44,10 @@
               <li><a class="navlink" href="/junction/">Junction</a></li>
               <li><a class="navlink" href="/basecamp/">Basecamp</a></li>
             </ul>
+            <div class="navlist-label">Research</div>
+            <ul class="navlist">
+              <li><a class="navlink" href="/reports/">Reports</a></li>
+            </ul>
             <div class="navlist-label">Direction</div>
             <ul class="navlist">
               <li><a class="navlink" href="/direction/">Where this is going</a></li>
@@ -216,6 +220,7 @@
     position: sticky; top: var(--sticky-offset); z-index: 45;
     background: color-mix(in srgb, var(--surface) 92%, transparent);
     backdrop-filter: blur(8px); border-bottom: 1px solid var(--rule);
+    font-family: var(--font-primary);
   }
   /* An anchor jump has to clear the topbar AND the subnav, so a page with one
      gets the offset here rather than a scroll-margin it would tune by hand. */
@@ -234,6 +239,6 @@
     font-size: .85rem; color: var(--ink-mute);
   }
 
-  .site-footer { border-top: 1px solid var(--rule); padding: 2.5rem 0 3.5rem; color: var(--ink-mute); font-size: .875rem; }
+  .site-footer { border-top: 1px solid var(--rule); padding: 2.5rem 0 3.5rem; color: var(--ink-mute); font-size: .875rem; font-family: var(--font-primary); }
   .site-footer a { color: inherit; }
 </style>

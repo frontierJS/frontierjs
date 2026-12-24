@@ -15,6 +15,7 @@ title: Waiting
   import Icon from '../../../components/Icon.mesa'
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -62,10 +63,9 @@ title: Waiting
   async function cancel(o) { try { await cancelNudge(o.followUpId); error = null; await load() } catch (e) { error = e.message } }
 </script>
 
-<header class="waiting-head">
-  <h1 class="h4 cluster gap-xs"><Icon name="clock" /> Waiting</h1>
+<PageHead title="Waiting" icon="clock">
   <p class="text-sm text-muted">Who owes whom a reply, oldest first.</p>
-</header>
+</PageHead>
 
 <div class="waiting stack gap-lg" data-waiting>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -104,9 +104,6 @@ title: Waiting
 </div>
 
 <style>
-  .waiting-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .waiting-head h1, .waiting-head p { margin: 0; }
-  .waiting-head h1 { align-items: center; }
   .waiting { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); }
   .waiting h2 { margin: 0; }
   .waiting-jump { display: inline-flex; align-items: center; gap: var(--space-2xs); padding-inline: var(--space-lg); inline-size: fit-content; }

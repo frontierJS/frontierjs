@@ -459,6 +459,57 @@ describe('a count reaches a per-tenant function channel (FJS-1741)', () => {
     expect('agencyId' in wire.find(w => w.event === 'notes created').data).toBe(false)
     expect(heard.a2).toEqual([])
   })
+
+  // The function reads the column the model's own rows carry, so a count and a
+  // regrade have to be handed over under that name (FJS-4976).
+  test('a model naming its own tenant column routes a count and a regrade by it', async () => {
+    const OWN = `
+      claim agencyId
+      tenancy { strategy row  column agencyId  claim agencyId }
+      model Leg { id String @id  agencyId String }
+      model Odd {
+        id      String @id
+        storeId String
+        parts   Part[]
+        n       Int    @default(0)
+        @@tenant(column: "storeId")
+        @@allow(read, parts.some(body != 'hidden'))
+      }
+      model Part {
+        id    String @id
+        oddId String
+        odd   Odd    @relation(fields: [oddId], references: [id])
+        body  String @default("")
+        @@tenant(via: odd)
+      }
+    `
+    const db  = await createClient({ db: ':memory:', schema: OWN })
+    const app = createApp({ db: db as never })
+    const routed: unknown[] = []
+    app.services.register(createService({
+      name: 'odds', db: db as never,
+      channel: ((row: { storeId?: string }) => {
+        routed.push(row)
+        return row?.storeId ? app.channels.channel(`store:${row.storeId}`) : null
+      }) as never,
+    }))
+    app.configure(channels(() => {}))
+    await app._startForTest()
+
+    const sys = (db as never as { asSystem(): Record<string, Record<string, (a: unknown) => Promise<unknown>>> }).asSystem()
+    await sys.odd!.createMany!({ data: [{ id: 'o1', storeId: 's1' }, { id: 'o2', storeId: 's2' }] })
+    await tick(); await tick()
+    routed.length = 0
+
+    await sys.odd!.updateMany!({ where: { storeId: 's1' }, data: { n: 1 } })
+    await tick(); await tick()
+    expect(routed).toEqual([{ storeId: 's1' }])
+    routed.length = 0
+
+    await sys.part!.create!({ data: { id: 'x1', oddId: 'o2' } })
+    await tick(); await tick()
+    expect(routed).toEqual([{ storeId: 's2' }])
+  })
 })
 
 // ─── FJS-464 ────────────────────────────────────────────────────────────────

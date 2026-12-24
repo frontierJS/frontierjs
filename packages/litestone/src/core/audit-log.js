@@ -411,8 +411,21 @@ function writeLog(write, entries, stats, fallback) {
       .catch(swallow)
       .finally(() => _inFlightLog.delete(settled))
     _inFlightLog.add(settled)
+    return settled
   }
   catch (err) { swallow(err) }   // a driver that throws before its first await
+}
+
+// A `$audit()` row its own transaction rolled back, written again. The caller
+// was already answered, so a failure here is counted and warned like a lost
+// write line, never thrown over the error that rolled the transaction back.
+/**
+ * @param {LogTable} logTable
+ * @param {{ model?: string }} entry
+ * @param {LogStats | null | undefined} stats
+ */
+export function refileLog(logTable, entry, stats) {
+  return writeLog(() => logTable.create({ data: entry }), [entry], stats)
 }
 
 /**

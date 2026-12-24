@@ -203,8 +203,8 @@ Pinned by `test/system-transitions.test.ts` and `test/transition-entry.test.ts`.
 ## Claims — what `auth().x` may name
 
 **Every `auth().x` in a policy must be a claim the principal is known to carry**,
-or it is refused at startup naming the set. That set is the framework's nine
-(`id`, `capabilities`, `level` and the six standing fields above), the `@@auth`
+or it is refused at startup naming the set. That set is the framework's ten
+(`id`, `capabilities`, `userType`, `level` and the six standing fields above), the `@@auth`
 model's columns, the `tenancy` claim and its admission twin (`workspaceId` and
 `workspaceIdAdmitted`), and what the schema declares. A member carries the
 claim; a caller admitted without membership — a roster guest, a `bearerClaim`

@@ -736,10 +736,12 @@ export interface LitestoneClient {
    */
   $mirrorKey(accessor: string): string | null
   /**
-   * The relation fields from this model to the one carrying the tenant column
-   * under `tenancy { strategy row }` — `[]` when the model carries it, `null`
-   * under no row tenancy, for an unknown accessor, or when no path reaches one.
-   * A model scoped through its parent (`@@tenant(via:)`) answers its hops.
+   * The steps from a row of this model to its tenant under
+   * `tenancy { strategy row }`: `['agencyId']` when the model carries the
+   * column, `['leg', 'agencyId']` when it is scoped through its parent
+   * (`@@tenant(via:)`). The last step is always the column, the model's own
+   * where it names one (`@@tenant(column:)`). `null` under no row tenancy, for
+   * an unknown accessor, or when no path reaches one.
    */
   $tenantPath(accessor: string): string[] | null
   /**
@@ -803,8 +805,9 @@ export interface LitestoneClient {
    * Would this client's caller be let make this write — for a write that does
    * not reach this table first, as a claimed mirror's forward does not.
    *
-   * `create` grades `row` as the payload; `update` grades `row` as stored, then
-   * with `changes` over it under `post-update`; `delete` grades `row` as stored.
+   * `create` grades `row` as the payload; `update` grades the row the table
+   * holds, columns hidden from the caller included, then with `changes` over it
+   * under `post-update`; `delete` grades the stored row.
    * The gate and the `@@capabilities` grid first. Field `@allow(write)` and
    * `@@transitions` are not graded. A refusal is a verdict; an undecidable
    * policy throws.

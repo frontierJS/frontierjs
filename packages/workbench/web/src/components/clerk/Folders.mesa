@@ -73,5 +73,4 @@
   .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs) }
   .row { flex-wrap: nowrap; padding: var(--space-xs) var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--card-radius) }
   .path { overflow-wrap: anywhere }
-  .grow { flex: 1; min-inline-size: 0 }
 </style>

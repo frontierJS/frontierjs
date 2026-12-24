@@ -27,8 +27,8 @@
         </li>
         <li>
           <strong>A bucket you own, checked when you save it.</strong>
-          Any S3-compatible bucket works; Backblaze B2 is the worked example and
-          Cloudflare R2 the runner-up. Adding one writes and deletes a probe key at
+          Any S3-compatible bucket works; Cloudflare R2 is the recommended default
+          and Backblaze B2 the worked example. Adding one writes and deletes a probe key at
           once, so a wrong key fails at the form, in words, not at 2 a.m. The hub
           keeps seven archives on disk and seven in the bucket by default, with an
           optional age limit, and never prunes the newest good one.

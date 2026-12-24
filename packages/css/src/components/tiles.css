@@ -52,7 +52,7 @@
 }
 
 /*
- * Reads --bg-mix, so `class="tile-delta success"` tints it like anything
+ * Reads --tone-ink, so `class="tile-delta success"` tints it like anything
  * else. Untoned it falls back to muted rather than inheriting the tile's
  * tone — tones are element-scoped (see tones.css).
  */
@@ -62,6 +62,6 @@
   gap:         var(--space-2xs);
   font-size:   var(--text-sm);
   font-weight: 600;
-  color:       var(--bg-mix, var(--ink-mute));
+  color:       var(--tone-ink, var(--ink-mute));
   font-variant-numeric: tabular-nums;
 }

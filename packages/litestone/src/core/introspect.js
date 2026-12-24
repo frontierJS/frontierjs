@@ -13,20 +13,20 @@
 // OWN caller ($levelOf, $checkWrite) take the flavor's ctx at the proxy, since
 // `ctx.auth` refuses outside a table method (`FJS-722`).
 
-import { modelToAccessor } from './ddl.js'
+import { modelToAccessor, columnMapFor } from './ddl.js'
 import { AccessDeniedError } from './plugin.js'
 import { levelPasses } from '../plugins/gate.js'
 import { requireCapability } from '../plugins/capability.js'
 import { standings } from './delegation.js'
 import { capabilityNames } from './capabilities.js'
-import { policyExprToString, policyVerdict, withLiteralDefaults, readReach, readColumns, fromReach, fromColumns } from './policy.js'
+import { policyExprToString, policyVerdict, buildPolicyFilter, withLiteralDefaults, readReach, readColumns, fromReach, fromColumns } from './policy.js'
 import { resolveTenancy, tenantHops } from './tenancy.js'
 import { schemaDeclaresAccessRules, shapesRead, nowISO } from './schema-maps.js'
-import { sortableKeysFor } from './query.js'
+import { sortableKeysFor, quoteIdent } from './query.js'
 import { pointFieldsOf, liftNearOrders, sortHopFor, _guardedNames, _shownSet,
          collectWhereKeyProblems, collectOrderByKeyProblems, whereKeysFor } from './args.js'
 import { nearest } from '@frontierjs/toolbelt/typo'
-import { applyFieldPolicyTo } from './field-policy.js'
+import { applyFieldPolicyTo, gradedRow } from './field-policy.js'
 import { trailMarksOf, markOf, untrailed } from './trail-entries.js'
 import { zonedDayOf } from './zoned.js'
 import { staleSources } from './stale.js'
@@ -264,10 +264,13 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
 
   // ─── $tenantPath ────────────────────────────────────────────────────────
   //
-  // $tenantPath(accessor) → the relation fields from this model to the one
-  // carrying the tenant column under strategy row: [] when the model carries it
-  // itself, null under no row tenancy, for an unknown accessor, or when no path
-  // reaches one. A sibling of $primaryKey on the same contract.
+  // $tenantPath(accessor) → the steps from a row to its tenant under strategy
+  // row: the relation fields to the model carrying the tenant column, then that
+  // column. One step when the model carries it itself, null under no row tenancy,
+  // for an unknown accessor, or when no path reaches one. The column is in the
+  // answer because a model may name its own (`@@tenant(column:)`), so a caller
+  // appending `$tenancy.column` reads the wrong one (`FJS-4976`). A sibling of
+  // $primaryKey on the same contract.
   //
   // A layer that reads rows past policy and acts in each row's tenant -- a
   // job's row-bound schedules -- has no column to read for a model scoped
@@ -276,7 +279,8 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
   function $tenantPath(/** @type {any} */ accessor) {
     const model = modelForAccessor(accessor)
     if (!model) return null
-    return tenantHops(schema, shapes, model.name)?.map(hop => hop.field) ?? null
+    const found = tenantHops(schema, shapes, model.name)
+    return found ? [...found.hops.map(hop => hop.field), found.column] : null
   }
 
   // ─── $declaresAccessRules ────────────────────────────────────────────
@@ -574,6 +578,10 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
   // with `changes` over it under `post-update`. `delete` grades `row` as stored.
   // The gate and the `@@capabilities` grid first, as the write's own plugins do.
   //
+  // `update` and `delete` ask the policy of the table's row in SQL, as the write
+  // does: `row` is what this caller was shown, and a column withheld from them is
+  // still one the policy reads. A row the table does not hold is graded as given.
+  //
   // Field `@allow(write)` and `@@transitions` are not graded here. On a mirror
   // the first is refused by the parser on every Provider column, and a `@local`
   // one is written through the table; a claim on a model declaring the second
@@ -598,10 +606,47 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
       }
       if (op === 'create')
         return policyVerdict(modelName, withLiteralDefaults(row, shapes[modelName].literalDefaults), ownCtx, 'create')
-      const before = policyVerdict(modelName, row, ownCtx, op)
+      const policy = shapes[modelName].policy
+      if (!policy?.[op] && !(op === 'update' && policy?.postUpdate)) return { ok: true }
+      const at     = keyedAt(accessor, modelName, row)
+      const raw    = at && storedRaw(modelName, at)
+      const full   = gradedRow(row, raw, modelName, ownCtx)
+      const before = raw ? storedVerdict(modelName, at, full, ownCtx, op) : policyVerdict(modelName, row, ownCtx, op)
       if (!before.ok || op === 'delete') return before
-      return policyVerdict(modelName, { ...row, ...(changes ?? {}) }, ownCtx, 'postUpdate')
+      return policyVerdict(modelName, { ...full, ...(changes ?? {}) }, ownCtx, 'postUpdate')
     }
+  }
+
+  // Where the row a caller handed back is stored, or null where it carries no
+  // whole key.
+  function keyedAt(/** @type {any} */ accessor, /** @type {string} */ modelName, /** @type {any} */ row) {
+    const keys = $primaryKey(accessor)
+    if (!keys.length || keys.some(k => row?.[k] == null)) return null
+    const cols = /** @type {Record<string, string>} */ (columnMapFor(modelForAccessor(accessor)))
+    return {
+      cols,
+      sql:    `FROM ${quoteIdent(shapes[modelName].tableName)} WHERE ${keys.map(k => `${quoteIdent(cols[k] ?? k)} = ?`).join(' AND ')}`,
+      params: keys.map(k => row[k]),
+    }
+  }
+
+  function storedRaw(/** @type {string} */ modelName, /** @type {NonNullable<ReturnType<typeof keyedAt>>} */ at) {
+    const got = readFor(modelName).query(`SELECT * ${at.sql}`).get(...at.params)
+    if (!got) return null
+    const fieldOf = Object.fromEntries(Object.entries(at.cols).map(([f, c]) => [c, f]))
+    return Object.fromEntries(Object.entries(got).map(([c, v]) => [fieldOf[c] ?? c, v]))
+  }
+
+  // The policy's own SQL over the stored row decides; the JS half only finds the
+  // sentence the refusing rule was given.
+  function storedVerdict(/** @type {string} */ modelName, /** @type {NonNullable<ReturnType<typeof keyedAt>>} */ at, /** @type {any} */ full, /** @type {any} */ ownCtx, /** @type {any} */ op) {
+    const rule = buildPolicyFilter(modelName, op, ownCtx)
+    if (!rule || readFor(modelName).query(`SELECT 1 ${at.sql} AND (${rule.sql})`).get(...at.params, ...rule.params)) return { ok: true }
+    try {
+      const v = policyVerdict(modelName, full, ownCtx, op)
+      if (!v.ok) return v
+    } catch {}
+    return { ok: false, rule: 'allow' }
   }
 
   // ─── $capabilitiesFor ───────────────────────────────────────────────────

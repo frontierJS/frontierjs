@@ -170,3 +170,50 @@ model Application {
     expect(Object.values(recruiter.body._can.moves).every((m: any) => m.allowed)).toBe(true)
   })
 })
+
+describe('$can agrees with the write where the caller holds less than the row does', () => {
+  test('a policy over a @guarded column, and a move under the model\'s update gate', async () => {
+    const db2 = await createClient({ databases: ':memory:', claims: ['id', 'role', 'isAdmin'], schema: `
+      enum S { draft  sent }
+      model Note {
+        id    Int @id @default(autoincrement())
+        owner String? @guarded
+        s     S @default(draft)
+        @@allow(read, true)
+        @@allow(update, owner == auth().id)
+        @@allow(postUpdate, owner == auth().id)
+        @@transitions(s, go: draft -> sent)
+      }
+      model Slip {
+        id Int @id @default(autoincrement())
+        s  S @default(draft)
+        @@gate(0.1.5.5)
+        @@transitions(s, go: draft -> sent @gate(4))
+      }` } as never) as any
+    const { createApp, defaultConfig } = await import('../index.ts')
+    const app2 = createApp({ db: db2, config: { port: 0, http: { ...defaultConfig.http, drainTimeout: 50 } } } as never) as any
+    app2.services.register(buildService({ name: 'notes' }))
+    app2.services.register(buildService({ name: 'slips' }))
+    app2.setAuth({ verifySession: async (t: string) => ({ id: t, userType: 'user', role: 'user', isAdmin: t === 'admin' }) })
+    await app2.start()
+    const call = async (who: string, method: string, path: string, body?: unknown) => {
+      const res = await app2.http.fetch(new Request(`http://localhost${path}`, {
+        method, headers: { authorization: `Bearer ${who}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }))
+      return { status: res.status, body: await res.json() as any }
+    }
+    try {
+      await db2.asSystem().note.create({ data: { owner: 'u1' } })
+      await db2.asSystem().slip.create({ data: {} })
+
+      for (const [who, path, allowed, refusedBy] of [
+        ['u2', '/notes/1', false, 'policy'], ['u1', '/notes/1', true, null],
+        ['u1', '/slips/1', false, 'gate'],   ['admin', '/slips/1', true, null],
+      ] as const) {
+        const { _can, owner } = (await call(who, 'GET', `${path}?$can=true`)).body
+        expect([who, path, _can.update, _can.moves.go]).toEqual([who, path, allowed, { allowed, refusedBy }])
+        expect(owner).toBeUndefined()
+        expect((await call(who, 'PATCH', path, { s: 'sent' })).status).toBe(allowed ? 200 : 403)
+      }
+    } finally { await app2.stop() }
+  })
+})

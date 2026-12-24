@@ -1338,6 +1338,19 @@ test('defaults: a Card ending in a paragraph keeps no UA margin under it', funct
   cleanup();
 });
 
+test('alert: a strong is a title before a block, and stays in its sentence before text', function () {
+  var shown = function (html) {
+    var node = el('<div class="alert"><div class="alert-content">' + html + '</div></div>');
+    var out = [].map.call(node.querySelectorAll('strong'), function (s) { return style(s, 'display'); }).join();
+    cleanup();
+    return out;
+  };
+  assert.equal(shown('<strong>Title</strong><p>Body</p>'), 'block');
+  assert.equal(shown('<strong>Title</strong><div>On <strong>$19</strong> now</div>'), 'block,inline');
+  assert.equal(shown('On <strong>$19</strong>; now <strong>$24</strong>.'), 'inline,inline');
+  assert.equal(shown('<strong>overdue</strong> is not a status.'), 'inline');
+});
+
 test('defaults: a pagination-link <button> wears no UA chrome', function () {
   var node = el('<nav class="pagination"><button class="pagination-link">2</button></nav>').firstElementChild;
   assert.equal(style(node, 'border-top-style'), 'solid');

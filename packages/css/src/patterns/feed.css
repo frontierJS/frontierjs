@@ -48,6 +48,18 @@
   flex-shrink:   0;
 }
 
+/* A whole entry that is a control drops the UA's button look. */
+:where(button).feed-item {
+  inline-size: 100%;
+  padding:     0;
+  background:  none;
+  border:      none;
+  font:        inherit;
+  color:       inherit;
+  text-align:  start;
+  cursor:      pointer;
+}
+
 /* Connecting line: runs down the dot column from below one dot toward
    the next. Hidden on the last entry. */
 .feed > li:not(:last-child) .feed-item::after {

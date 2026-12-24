@@ -148,7 +148,7 @@ const _ALL_OPS = ['read', 'create', 'update', 'postUpdate', 'delete']
 // JS half's `null === true` excludes NO ONE. One misspelling is a lockout on
 // read and an open door on create, and neither reads as a mistake (`FJS-666`).
 //
-// The set has four sources and no fifth is possible:
+// The set has five sources:
 //
 //   the fixed ten      names this package itself reads, so no app spells them:
 //                      `id` (`auth()` bare IS the id), `capabilities` (the
@@ -161,18 +161,15 @@ const _ALL_OPS = ['read', 'create', 'update', 'postUpdate', 'delete']
 //                      has no such field on `User` and auth puts it on the session
 //   the @@auth model   whatever an app puts on the session out of its own
 //                      principal row — `isStaff`, `role`
-//   tenancy { claim }  the one claim the schema itself declares
-//   claims: [...]      a claim resolved PER REQUEST, which is on no row and in
-//                      no schema — a cart token, an impersonation — and is
-//                      therefore the one source that has to be stated
+//   tenancy { claim }  the tenant claim, and the admission claim beside it
+//   claim <name>       a claim resolved PER REQUEST, which is on no row — a cart
+//                      token, an impersonation — or, with `from`, on a row
+//                      pointing at the caller (`FJS-D359`)
+//   claims: [...]      the same statement in code, for a schema the app does
+//                      not own
 //
-// The fourth is why this is a client option and not a `.lite` keyword: junction
-// already declares that list (its `principal.snapshot.md` § Claims is generated
-// from the resolver's own `describe()`), so the names come from the one place
-// that has them rather than being restated in a second file that goes stale.
-//
-// It only grades when there IS a set — a schema declaring no `@@auth` and an
-// app passing no `claims` have said nothing to compare against, and inventing a
+// It only grades when there IS a set — a schema declaring no `@@auth` and
+// no `claim`, and an app passing no `claims`, have said nothing to compare against, and inventing a
 // floor there would refuse `auth().isStaff` on every app in the world. That
 // silence is announced once rather than assumed.
 
@@ -246,7 +243,7 @@ export function buildClaimSet(schema, declared = null) {
 
   return {
     // Nothing to compare against unless the app said something. `claims: []` is
-    // a statement — the principal carries the framework's two and nothing else —
+    // a statement — the principal carries the framework's names and nothing else —
     // where absent is silence, so the empty array is deliberately not falsy here.
     active: !!authModel || schemaClaims.length > 0 || Array.isArray(declared),
     names,
@@ -2366,9 +2363,14 @@ function compileSql(node, params, ctx, modelName, op, visited) {
       // ── membership ────────────────────────────────────────────────────────
       // `X in LIST`: the right operand is always the list, whichever side it
       // lives on. Three sources, three shapes of SQL, and the empty case is the
-      // one that has to be said out loud — `IN ()` is a syntax error, and a
-      // policy whose list is empty admits nothing.
+      // one that has to be said out loud — `IN ()` is a syntax error, and
+      // nothing is in a list that is empty.
+      //
+      // A claim the caller does not hold is UNKNOWN on either side, never the
+      // empty list: read as `0`, a deny over it did not fire and the row was
+      // let through (`FJS-4983`).
       if (node.op === 'in') {
+        if (left.type === 'auth' && claimValue(ctx, left.field, modelName) == null) return 'NULL'
         // the list is an array column one hop away — json_each takes an
         // expression, so the correlated subquery goes where the column went.
         if (right.type === 'path') {
@@ -2392,6 +2394,7 @@ function compileSql(node, params, ctx, modelName, op, visited) {
         // A claim is a list only when it IS an array: a scalar named where a
         // list is read is a principal built wrong, and wrapping it admits the
         // one row the JS half refuses.
+        if (right.type === 'auth' && !Array.isArray(items)) return 'NULL'
         const list = Array.isArray(items) ? items : []
         if (!list.length) return '0'
         const L = column(left)
@@ -2703,7 +2706,7 @@ function evalChain(node, ctx, data, modelName, kind, op) {
 
 // Which half refused a transition: `client.js` `transitions()` returns one of these, or null
 // when allowed. Listed here for readers that must name the set (`litestone spec`).
-export const REFUSED_BY = ['system', 'gate', 'policy', 'guard']
+export const REFUSED_BY = ['system', 'gate', 'capability', 'policy', 'guard']
 
 // Does this rule fire? An ALLOW is a whitelist and only TRUE admits; a DENY
 // excludes on TRUE and on UNKNOWN alike, because `AND NOT (NULL)` keeps no row.

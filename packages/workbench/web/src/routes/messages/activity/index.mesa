@@ -15,6 +15,7 @@ title: Activity
   import Icon from '../../../components/Icon.mesa'
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -62,10 +63,9 @@ title: Activity
   const flat = (s, n = 160) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 </script>
 
-<header class="activity-head">
-  <h1 class="h4 cluster gap-xs"><Icon name="notify" /> Activity</h1>
+<PageHead title="Activity" icon="notify">
   <p class="text-sm text-muted">Posts that name you, and threads you follow with replies you have not read.</p>
-</header>
+</PageHead>
 
 <div class="activity stack gap-lg" data-activity>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -103,9 +103,6 @@ title: Activity
 </div>
 
 <style>
-  .activity-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .activity-head h1, .activity-head p { margin: 0; }
-  .activity-head h1 { align-items: center; }
   .activity { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); }
   .activity h2 { margin: 0; }
   .activity-jump { display: inline-flex; align-items: center; gap: var(--space-2xs); padding-inline: var(--space-lg); inline-size: fit-content; }

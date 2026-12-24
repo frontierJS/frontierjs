@@ -25,6 +25,12 @@ button:is(.badge, .pill) { appearance: none; cursor: pointer }
 }
 
 
+:where(.stack, .cluster, .group, .split, .grid, .switcher, .field-group,
+       .card, .screen, .container, .pane) > :where(p, ul, ol) {
+  margin-block: 0;
+}
+
+
 :where(.table)    { text-align: start; }
 :where(.table th) { text-align: inherit; }
 
@@ -1636,6 +1642,8 @@ dialog:where(.dialog, .drawer, .surface):not([open]) {
   font-size:        var(--text-md);
   line-height:      var(--leading-body);
   letter-spacing:   var(--body-letter-spacing);
+  
+  overflow-wrap:    break-word;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -1778,6 +1786,14 @@ dialog:where(.dialog, .drawer, .surface):not([open]) {
 }
 
 
+.shell.viewport > .screen.fill {
+  overflow: hidden;
+}
+.shell.viewport > .screen.fill > :only-child {
+  block-size: 100%;
+}
+
+
 .pane {
   margin-block-end: calc(2 * var(--rem));
 }
@@ -1876,6 +1892,14 @@ h6, .h6 {
   cursor:          pointer;
 }
 .link:hover { text-decoration: underline; }
+
+:where(button:not(.btn)).link {
+  padding:    0;
+  background: none;
+  border:     none;
+  font:       inherit;
+  text-align: start;
+}
 
 .link:focus-visible {
   border-radius: calc(var(--btn-radius) * 0.33);
@@ -2368,12 +2392,23 @@ code[language] > span::before {
 }
 
 
-.card > :is(h1, h2, h3, h4, h5, h6) + p {
-  margin-block-start: var(--space-xs);
+:where(button):is(.card, .tile) {
+  inline-size: 100%;
+  text-align:  start;
 }
 
-.card > p:last-child {
-  margin-block-end: 0;
+
+.card[aria-current]:not([aria-current="false"]),
+button.card[aria-pressed="true"] {
+  background:   color-mix(in srgb, var(--bg-mix, var(--color-primary)) 12%, var(--surface));
+  border-color: var(--bg-mix, var(--color-primary));
+  
+  --ink-mute:   var(--ink-soft);
+}
+
+
+.card:where(:not(.stack, .cluster, .group, .split, .grid, .switcher)) > :is(h1, h2, h3, h4, h5, h6) + p {
+  margin-block-start: var(--space-xs);
 }
 
 
@@ -2422,7 +2457,7 @@ code[language] > span::before {
   gap:         var(--space-2xs);
   font-size:   var(--text-sm);
   font-weight: 600;
-  color:       var(--bg-mix, var(--ink-mute));
+  color:       var(--tone-ink, var(--ink-mute));
   font-variant-numeric: tabular-nums;
 }
 }
@@ -2637,9 +2672,14 @@ img.avatar {
   min-inline-size: 0;
   line-height:     1.5;
 }
-.alert-content > strong { display: block; margin-bottom: 2px; }
 
-.alert-content > p      { margin: 0; text-wrap: pretty; }
+.alert-content > strong:first-child:has(+ :is(p, div, ul, ol, dl, pre)) {
+  display:       block;
+  margin-bottom: 2px;
+}
+
+.alert-content > p,
+.alert-content > div > p { margin: 0; text-wrap: pretty; }
 
 
 .alert > :is(button, .btn, a.btn) {
@@ -3181,7 +3221,7 @@ input[type="file"]:disabled::file-selector-button {
 
 .field-hint {
   font-size: var(--text-xs);
-  color:     var(--bg-mix, var(--ink-mute));
+  color:     var(--tone-ink, var(--ink-mute));
 }
 
 .field-check {
@@ -3466,6 +3506,8 @@ input[type="file"]:disabled::file-selector-button {
 
 .table td {
   padding: var(--space-md) var(--space-xl);
+  
+  font-variant-numeric: tabular-nums;
 }
 
 .table tbody tr + tr td {
@@ -3497,6 +3539,13 @@ input[type="file"]:disabled::file-selector-button {
 
 .table.hover tbody tr:hover {
   --row-base: color-mix(in srgb, var(--ring, var(--color-primary)) 5%, var(--table-bg));
+}
+
+
+.table tbody tr[aria-current]:not([aria-current="false"]),
+.table[role="grid"] tbody tr[aria-selected="true"] {
+  --row-base: color-mix(in srgb, var(--color-primary) 12%, var(--table-bg));
+  --ink-mute: var(--ink-soft);
 }
 
 
@@ -3755,6 +3804,17 @@ hr, .divider {
 }
 
 
+.items .item[aria-current]:not([aria-current="false"]),
+.items button.item[aria-pressed="true"],
+.items.menu .item[aria-current]:not([aria-current="false"]):hover,
+.items.menu button.item[aria-pressed="true"]:hover {
+  background:    color-mix(in srgb, var(--bg-mix, var(--color-primary)) 12%, var(--surface));
+  border-radius: var(--btn-radius);
+  
+  --ink-mute:    var(--ink-soft);
+}
+
+
 .items.menu .item {
   padding:       var(--space-xs) var(--space-md);
   border-radius: var(--btn-radius);
@@ -3808,6 +3868,17 @@ hr, .divider {
 }
 
 
+:where(button).list-row {
+  inline-size: 100%;
+  background:  none;
+  border:      none;
+  font:        inherit;
+  color:       inherit;
+  text-align:  start;
+  cursor:      pointer;
+}
+
+
 .rows.divided .list-row + .list-row {
   border-top: var(--border-width) solid var(--rule);
 }
@@ -3820,6 +3891,7 @@ hr, .divider {
 
 
 .list-row[aria-current]:not([aria-current="false"]) {
+  --ink-mute:    var(--ink-soft);
   background:    color-mix(in srgb, var(--bg-mix, var(--color-primary)) 12%, var(--surface));
   border-radius: var(--btn-radius);
 }
@@ -3859,6 +3931,18 @@ hr, .divider {
   border-radius: 9999px;
   background:    var(--bg-mix, var(--color-muted));
   flex-shrink:   0;
+}
+
+
+:where(button).feed-item {
+  inline-size: 100%;
+  padding:     0;
+  background:  none;
+  border:      none;
+  font:        inherit;
+  color:       inherit;
+  text-align:  start;
+  cursor:      pointer;
 }
 
 
@@ -4646,9 +4730,13 @@ hr, .divider {
 
 
 
+
 .navlink:is([aria-current="page"], [aria-current="true"]) {
   background:  var(--navlink-current-bg, color-mix(in srgb, var(--bg-mix, var(--color-primary)) 12%, var(--surface)));
-  color:       var(--navlink-current-ink, var(--bg-mix, var(--color-primary)));
+  color:       var(--navlink-current-ink,
+                 oklch(from var(--bg-mix, var(--color-primary))
+                   clamp(calc(var(--tone-l-min) + var(--_tone-inset, 0) + 0.02), l,
+                         calc(var(--tone-l-max) - var(--_tone-inset, 0) - 0.02)) c h));
   font-weight: 600;
 }
 
@@ -4764,6 +4852,15 @@ details[open]:has(> summary.navlist-label)::details-content {
 :where(.prose) :where(pre) {
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+
+:where(.prose) :where(pre:not(.code)) {
+  padding-block-end: var(--space-md);
+}
+
+:where(.prose) :where(pre:not(.code) > code[language]) {
+  overflow: visible;
 }
 
 :where(.prose) :where(ul, ol) {
@@ -4934,6 +5031,12 @@ details[open]:has(> summary.navlist-label)::details-content {
 .relative { position: relative; }
 
 
+.grow {
+  flex:            1;
+  min-inline-size: 0;
+}
+
+
 @media (max-width: 639px) {
   .spare { display: none; }
 }
@@ -4944,11 +5047,22 @@ details[open]:has(> summary.navlist-label)::details-content {
 
 .text-body    { color: var(--ink); }
 .text-muted   { color: var(--ink-mute); }
-.text-primary { color: var(--color-primary); }
-.text-info    { color: var(--color-info); }
-.text-success { color: var(--color-success); }
-.text-warning { color: var(--color-warning); }
-.text-danger  { color: var(--color-danger); }
+
+.text-primary { --_text-tone: var(--color-primary); }
+.text-info    { --_text-tone: var(--color-info); }
+.text-success { --_text-tone: var(--color-success); }
+.text-warning { --_text-tone: var(--color-warning); }
+.text-danger  { --_text-tone: var(--color-danger); }
+
+.text-primary,
+.text-info,
+.text-success,
+.text-warning,
+.text-danger {
+  color: oklch(from var(--_text-tone)
+           clamp(calc(var(--tone-l-min) + var(--_tone-inset, 0)), l,
+                 calc(var(--tone-l-max) - var(--_tone-inset, 0))) c h);
+}
 }
 @layer utilities {
 @media print {
@@ -4976,8 +5090,12 @@ details[open]:has(> summary.navlist-label)::details-content {
     overflow:   visible;
   }
   .shell.viewport > .screen,
+  .shell.viewport > .screen.fill,
   .table-wrap {
     overflow: visible;
+  }
+  .shell.viewport > .screen.fill > :only-child {
+    block-size: auto;
   }
   .screen {
     padding: 0;
@@ -5199,7 +5317,7 @@ try {
   <div class="kicker">frontierjs · generated by fli ws:atlas --as=report</div>
   <h1>Repo map</h1>
   <p class="lede">Every row on this page was read out of the tree it describes — the snapshot walker, <code>main()</code> in the CI script, each package.json and the port registry. Regenerate it rather than editing it.</p>
-  <div class="counters"><div class="counter"><b>62</b><span>packages</span></div><div class="counter"><b>46</b><span>snapshots</span></div><div class="counter"><b>17</b><span>ci phases</span></div><div class="counter"><b>105</b><span>drives</span></div><div class="counter"><b>280</b><span>commands</span></div></div>
+  <div class="counters"><div class="counter"><b>62</b><span>packages</span></div><div class="counter"><b>46</b><span>snapshots</span></div><div class="counter"><b>17</b><span>ci phases</span></div><div class="counter"><b>105</b><span>drives</span></div><div class="counter"><b>281</b><span>commands</span></div></div>
 </header>
 <section id="run">
   <div class="head"><h2>Run it</h2><div class="rule"></div><span class="kicker">scripts declared at the workspace root</span></div>
@@ -9842,8 +9960,8 @@ try {
   </tr></tbody></table></div>
 </section>
 <section id="commands">
-  <div class="head"><h2>Command namespaces</h2><div class="rule"></div><span class="kicker">280 invokable commands</span></div>
-  <p class="note">A command is a markdown file compiled to JavaScript, so this count is the tree itself. Namespace modules (<code>_module.md</code>) and step files are not invokable and are not counted.</p><div class="tallies"><span class="tally" data-row><b>workspace</b>26</span><span class="tally" data-row><b>db</b>21</span><span class="tally" data-row><b>deploy</b>19</span><span class="tally" data-row><b>make</b>17</span><span class="tally" data-row><b>basecamp</b>16</span><span class="tally" data-row><b>utils</b>16</span><span class="tally" data-row><b>npm</b>14</span><span class="tally" data-row><b>tutor</b>14</span><span class="tally" data-row><b>register</b>13</span><span class="tally" data-row><b>fli</b>9</span><span class="tally" data-row><b>test</b>9</span><span class="tally" data-row><b>env</b>8</span><span class="tally" data-row><b>git</b>8</span><span class="tally" data-row><b>dev</b>7</span><span class="tally" data-row><b>frontier</b>7</span><span class="tally" data-row><b>auth</b>6</span><span class="tally" data-row><b>cloudflare</b>6</span><span class="tally" data-row><b>project</b>6</span><span class="tally" data-row><b>completion</b>4</span><span class="tally" data-row><b>server</b>4</span><span class="tally" data-row><b>tell</b>4</span><span class="tally" data-row><b>app</b>3</span><span class="tally" data-row><b>github</b>3</span><span class="tally" data-row><b>outpost</b>3</span><span class="tally" data-row><b>profile</b>3</span><span class="tally" data-row><b>site</b>3</span><span class="tally" data-row><b>ai</b>2</span><span class="tally" data-row><b>api</b>2</span><span class="tally" data-row><b>desktop</b>2</span><span class="tally" data-row><b>extension</b>2</span><span class="tally" data-row><b>fetch</b>2</span><span class="tally" data-row><b>haven</b>2</span><span class="tally" data-row><b>ports</b>2</span><span class="tally" data-row><b>release</b>2</span><span class="tally" data-row><b>widgets</b>2</span><span class="tally" data-row><b>admin</b>1</span><span class="tally" data-row><b>backfill</b>1</span><span class="tally" data-row><b>browser</b>1</span><span class="tally" data-row><b>cli</b>1</span><span class="tally" data-row><b>crypto</b>1</span><span class="tally" data-row><b>lackey</b>1</span><span class="tally" data-row><b>literate</b>1</span><span class="tally" data-row><b>mcp</b>1</span><span class="tally" data-row><b>mesa</b>1</span><span class="tally" data-row><b>notifications</b>1</span><span class="tally" data-row><b>outbox</b>1</span><span class="tally" data-row><b>site-kit</b>1</span><span class="tally" data-row><b>web</b>1</span></div>
+  <div class="head"><h2>Command namespaces</h2><div class="rule"></div><span class="kicker">281 invokable commands</span></div>
+  <p class="note">A command is a markdown file compiled to JavaScript, so this count is the tree itself. Namespace modules (<code>_module.md</code>) and step files are not invokable and are not counted.</p><div class="tallies"><span class="tally" data-row><b>workspace</b>27</span><span class="tally" data-row><b>db</b>21</span><span class="tally" data-row><b>deploy</b>19</span><span class="tally" data-row><b>make</b>17</span><span class="tally" data-row><b>basecamp</b>16</span><span class="tally" data-row><b>utils</b>16</span><span class="tally" data-row><b>npm</b>14</span><span class="tally" data-row><b>tutor</b>14</span><span class="tally" data-row><b>register</b>13</span><span class="tally" data-row><b>fli</b>9</span><span class="tally" data-row><b>test</b>9</span><span class="tally" data-row><b>env</b>8</span><span class="tally" data-row><b>git</b>8</span><span class="tally" data-row><b>dev</b>7</span><span class="tally" data-row><b>frontier</b>7</span><span class="tally" data-row><b>auth</b>6</span><span class="tally" data-row><b>cloudflare</b>6</span><span class="tally" data-row><b>project</b>6</span><span class="tally" data-row><b>completion</b>4</span><span class="tally" data-row><b>server</b>4</span><span class="tally" data-row><b>tell</b>4</span><span class="tally" data-row><b>app</b>3</span><span class="tally" data-row><b>github</b>3</span><span class="tally" data-row><b>outpost</b>3</span><span class="tally" data-row><b>profile</b>3</span><span class="tally" data-row><b>site</b>3</span><span class="tally" data-row><b>ai</b>2</span><span class="tally" data-row><b>api</b>2</span><span class="tally" data-row><b>desktop</b>2</span><span class="tally" data-row><b>extension</b>2</span><span class="tally" data-row><b>fetch</b>2</span><span class="tally" data-row><b>haven</b>2</span><span class="tally" data-row><b>ports</b>2</span><span class="tally" data-row><b>release</b>2</span><span class="tally" data-row><b>widgets</b>2</span><span class="tally" data-row><b>admin</b>1</span><span class="tally" data-row><b>backfill</b>1</span><span class="tally" data-row><b>browser</b>1</span><span class="tally" data-row><b>cli</b>1</span><span class="tally" data-row><b>crypto</b>1</span><span class="tally" data-row><b>lackey</b>1</span><span class="tally" data-row><b>literate</b>1</span><span class="tally" data-row><b>mcp</b>1</span><span class="tally" data-row><b>mesa</b>1</span><span class="tally" data-row><b>notifications</b>1</span><span class="tally" data-row><b>outbox</b>1</span><span class="tally" data-row><b>site-kit</b>1</span><span class="tally" data-row><b>web</b>1</span></div>
 </section>
 <section id="root-docs">
   <div class="head"><h2>Which file answers which question</h2><div class="rule"></div><span class="kicker">each one holds a single kind of statement</span></div>

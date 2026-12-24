@@ -77,6 +77,9 @@ var TEXTUAL = [
   { name: '.btn.tinted', html: '<button class="btn tinted TONE">Save</button>' },
   { name: '.pill.tinted', html: '<span class="pill tinted TONE">Due</span>' },
   { name: '.badge', html: '<span class="badge TONE">Paid</span>' },
+  { name: '.navlink[aria-current]', html: '<a class="navlink TONE" href="#x" aria-current="page">Leads</a>' },
+  { name: '.field-hint', html: '<p class="field-hint TONE">Required</p>' },
+  { name: '.tile-delta', html: '<div class="tile-delta TONE">+4%</div>' },
 ];
 
 /*
@@ -212,6 +215,37 @@ TEXTUAL.forEach(function (subject) {
       );
     });
   });
+});
+
+/*
+ * The .text-<tone> utilities name a tone with no tone class on the element,
+ * so they cannot read --tone-ink and are not reached by the grid above.
+ */
+var TEXT_TONES = ['primary', 'info', 'success', 'warning', 'danger'];
+
+TEXTUAL_THEMES.forEach(function (theme) {
+  test('contrast: the .text-<tone> utilities in ' + theme + ' clear AA and match .link of their tone', function () {
+    var failures = [];
+    TEXT_TONES.forEach(function (tone) {
+      var link = getComputedStyle(themed(theme, '<a class="link ' + tone + '" href="#x">x</a>')).color;
+      cleanup();
+      var node = themed(theme, '<span class="text-' + tone + '">x</span>');
+      var color = getComputedStyle(node).color;
+      var ratio = contrast(color, groundOf(node));
+      if (ratio < AA) failures.push('.text-' + tone + ' ' + ratio.toFixed(2) + ':1');
+      if (color !== link) failures.push('.text-' + tone + ' ' + color + ', .link.' + tone + ' ' + link);
+      cleanup();
+    });
+    assert.equal(failures.length, 0, 'theme-' + theme + ':\n        ' + failures.join('\n        '));
+  });
+});
+
+test('contrast: a .text-<tone> utility colors the text and leaves the fill alone', function () {
+  var plain = getComputedStyle(el('<button class="btn">x</button>')).backgroundColor;
+  cleanup();
+  var toned = getComputedStyle(el('<button class="btn text-danger">x</button>')).backgroundColor;
+  cleanup();
+  assert.equal(toned, plain, '.btn.text-danger repainted its fill');
 });
 
 /*
@@ -626,5 +660,27 @@ THEMES.forEach(function (theme) {
     var ratio = contrast(cs.borderTopColor, cs.backgroundColor);
     assert.ok(ratio >= AA_NON_TEXT, ratio.toFixed(2) + ':1');
     cleanup();
+  });
+});
+
+/* The chosen Row, Item, Card and table row share one tint, and what sits on it
+   is as often a muted sub-line as body text (FJS-D2596). */
+THEMES.forEach(function (theme) {
+  test('contrast: text and muted text on a chosen Row, Item, Card and table row in ' + theme + ' clear AA', function () {
+    var failures = [];
+    [
+      ['.list-row', '<div class="list-row" id="g" aria-current="true"><span id="t">a</span><span id="m" class="text-muted">b</span></div>'],
+      ['.item', '<ul class="items"><li class="item" id="g" aria-current="true"><span id="t">a</span><span id="m" class="item-sub">b</span></li></ul>'],
+      ['.card', '<article class="card" id="g" aria-current="true"><span id="t">a</span><span id="m" class="text-muted">b</span></article>'],
+      ['tr', '<table class="table"><tbody><tr aria-current="true"><td id="g"><span id="t">a</span><span id="m" class="text-muted">b</span></td></tr></tbody></table>'],
+    ].forEach(function (c) {
+      var box = themed(theme, '<div class="app">' + c[1] + '</div>');
+      ['t', 'm'].forEach(function (id) {
+        var ratio = contrast(getComputedStyle(box.querySelector('#' + id)).color, getComputedStyle(box.querySelector('#g')).backgroundColor);
+        if (ratio < AA) failures.push(c[0] + ' ' + (id === 't' ? 'text' : 'muted') + ' ' + ratio.toFixed(2) + ':1');
+      });
+      cleanup();
+    });
+    assert.equal(failures.length, 0, failures.join(', '));
   });
 });

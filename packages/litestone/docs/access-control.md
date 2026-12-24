@@ -118,7 +118,7 @@ refused by name:
 Note: 'isStff' is not a claim the principal carries — in @@allow/@@deny
 'auth().isStff == true'.
   Claims: activatedAt, capabilities, id, isAdmin, isOwner, isStaff (@@auth User),
-          isSystemAdmin, role, verifiedAt
+          isSystemAdmin, level, role, userType, verifiedAt
   A claim that is on no row is declared in the schema — a top-level `claim isStff`.
   The app still resolves the VALUE per request.
 ```
@@ -132,7 +132,7 @@ The set has six sources:
 
 | | |
 | --- | --- |
-| **the framework's nine** | `id` and `capabilities`, the six the default gate resolver grades a caller by — `role`, `isAdmin`, `isOwner`, `isSystemAdmin`, `verifiedAt`, `activatedAt` — and `level`, the grade itself. A standing is not a column: an app whose ladder tops out at `isAdmin` has no such field on `User`, because auth puts it on the session |
+| **the framework's ten** | `id`, `capabilities` and `userType` (the caller's kind), the six the default gate resolver grades a caller by — `role`, `isAdmin`, `isOwner`, `isSystemAdmin`, `verifiedAt`, `activatedAt` — and `level`, the grade itself. A standing is not a column: an app whose ladder tops out at `isAdmin` has no such field on `User`, because auth puts it on the session |
 | **the `@@auth` model's columns** | whatever your app carries onto the session out of its own principal row — `isStaff`, `plan` |
 | **`tenancy { claim }`** | the tenant claim, named by the tenancy block |
 | **a top-level `claim`** | a claim resolved PER REQUEST — a cart token, an impersonation. It is on no row, so nothing can derive it: the schema names it, the app resolves the value |
@@ -210,7 +210,7 @@ createClient() was passed no claims. …
 ```
 
 Mark your principal model `@@auth` to switch it on, or declare a `claim`. Either
-one is a statement about what the principal carries, and so is `claims: []` — the framework's nine and nothing else — where leaving the option
+one is a statement about what the principal carries, and so is `claims: []` — the framework's ten and nothing else — where leaving the option
 off is silence.
 
 ### An absent claim is UNKNOWN, in both halves
@@ -306,6 +306,11 @@ value = ?)` — the same SQL `where: { memberIds: { has: … } }` produces, so
 membership has one definition. The other two compile to `IN (?, …)`. **An empty
 list admits nothing** and is answered before any SQL is built, because `IN ()`
 is a syntax error.
+
+A list the caller does not hold is not an empty one. With no `ownedIds` on the
+principal the answer is UNKNOWN, so an `@@allow` admits nobody and a `@@deny`
+refuses. Where a missing list means *none*, say so:
+`auth().blockedIds != null && ownerId in auth().blockedIds`.
 
 A literal list also replaces the shape that had to be written as
 `status == 'draft' || status == 'review'`.

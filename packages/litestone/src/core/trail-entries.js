@@ -115,9 +115,14 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
     // The entry is BUILT now, so its clock and actor are the write's own; only
     // its filing waits. A write's line goes with its transaction (`FJS-3712`);
     // a read or a refusal happened whether or not the transaction that asked
-    // for it did.
-    if (entry.operation !== 'read' && entry.operation !== 'denied' && tx.owns()) tx.queueLog(() => fireLog(table, values, ctx._logStats))
-    else fireLog(table, values, ctx._logStats)
+    // for it did. A jsonl trail files those now; a SQL one is a table on a
+    // connection the transaction holds, so it files them once that has ended,
+    // however it ended (`FJS-4992`).
+    const fire = () => fireLog(table, values, ctx._logStats)
+    if (!tx.owns()) return fire()
+    if (entry.operation !== 'read' && entry.operation !== 'denied') tx.queueLog(fire)
+    else if (ctx.trailDbMap[dbName].kind === 'sql') tx.keepLog({ fire })
+    else fire()
   }
 
   // ── Audit redaction ─────────────────────────────────────────────────────
@@ -340,7 +345,7 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
     return null
   }
 
-  // Filed now rather than at commit: the refusal happened whether or not the
+  // Not held for the commit: the refusal happened whether or not the
   // transaction that tried it commits, and a refused write is usually why it
   // rolls back.
   function emitDenied(/** @type {string} */ attempted, /** @type {any} */ where) {

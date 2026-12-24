@@ -65,9 +65,6 @@
 {/if}
 
 <style>
-  /* The frame fills the screen: it pads and scrolls for every other page, but a chat column scrolls itself. */
-  :global(.screen:has(.chat)) { padding: 0; overflow: hidden; }
-  :global(.screen-body:has(.chat)) { max-inline-size: none; padding: 0; block-size: 100%; }
   .chat { position: relative; display: grid; grid-template-columns: var(--chat-side, 260px) minmax(0, 1fr); block-size: 100%; min-block-size: 0; }
   .chat.resizing { cursor: col-resize; user-select: none; }
   /* The text scale: each rung read from the theme on .chat, then multiplied one level down. A rung

@@ -2085,13 +2085,15 @@ Asked in [`IDEAS/declared-method-contract.md`](IDEAS/declared-method-contract.md
 
 Against the recommendation (**B**): a named @@scope(name, expr) block is already built in litestone, so C reuses an existing word instead of coining one, and it lets a method declare a reach narrower than a whole model, which is what catches the over-broad declaration that decision rule 9 names as the quiet failure.
 
-### <a id="fjs-d1055"></a>2026-12-14 · `FJS-D1055` — How does a member read one row's trail: what is the subject key, and who may read it — A `recordId` column (indexed) written one trail row per written id, plus a graded verb `db.<accessor>.history(id)`: it reads the row through the CALLER's principal first (an unreadable row answers as absent, a banned member's empty room stays empty), then reads the trail as system and returns entries with `before`/`after` cut to the fields the caller may read (`$readAs`). One column, one verb, and "whoever may read the row" is the row's own read policy by construction, so no second policy to write. Cost: a multi-record `updateMany` writes N rows instead of one, and a DELETED row has no row left to read through, so its history is system-only unless the model's gate level alone decides.
+### <a id="fjs-d1055"></a>2026-12-14 · `FJS-D1055` — How does a member read one row's trail: what is the subject key, and who may read it — A graded verb, `db.<accessor>.history(id)`: it reads the row through the CALLER's principal first (an unreadable row answers as absent, a banned member's empty room stays empty), then reads the trail as system and returns entries with `before`/`after` cut to the fields the caller may read (`$readAs`). "Whoever may read the row" is the row's own read policy by construction, so no second policy to write. Cost: a DELETED row has no row left to read through, so its history is system-only unless the model's gate level alone decides.
 
 **Subject:** Trail
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep one trail row per write and add a `subjects` index over the ids in `records` (a side table or a jsonl index keyed by id), same graded verb as A. Write amplification stays at one entry, but it is a second structure the trail driver must keep in step with the entry and no flavor has one today), **C** (open the trail model: let the schema declare `@@allow`/`@@gate` on `<Db>Trail` (`FJS-2148` refuses an `@@allow` on it today) with the subject column added as in A, and the app writes the policy ("a member reads trail rows whose model they can read"). Smallest engine surface, but a trail row's policy cannot see the row it is about, so the app re-derives row visibility by hand: the second copy of access that Invariant 6 forbids).
 
-The paper's recommendation, taken as written: Invariant 6 puts access at the Data boundary and the row's read policy already says who may know the row exists; A reuses it, so a banned member reads nothing and a field-level `@guarded` stays redacted in the image (Invariant 7). The deleted-row case is the one departure and falls to the gate level, stated in `packages/litestone/docs/trail.md`.
+The paper's recommendation, taken as written: Invariant 6 puts access at the Data boundary and the row's read policy already says who may know the row exists; A reuses it, so a banned member reads nothing and a field-level `@guarded` stays redacted in the image (Invariant 7). The deleted-row case is the one departure and falls to the gate level, to be stated in `packages/litestone/docs/trail.md` with the build.
+
+As picked, **A** also named the subject key: `recordId`, an indexed column with one entry per written id. `FJS-D1744` rules that half and it is built. The verb is not built (`FJS-4991`).
 
 ### <a id="fjs-d2549"></a>2026-12-14 · `FJS-D2549` — Q9 — How two owners agree on who a person is — The person presents a signed consent at each door (Account Aggregator's shape), so the person does the joining.
 
@@ -2125,6 +2127,8 @@ Asked in [`IDEAS/orion-agent-step.md`](IDEAS/orion-agent-step.md) § Open questi
 
 The paper's recommendation, taken as written: mcp's projection stays the one owner of *offered to this principal* (`FJS-D258`), the catalog keeps the author-time check `service.call` has, and the step only narrows. Zapier and n8n both have the author pick each tool. Reopen B alone if the mcp dependency is too heavy for a first build. Confidence 2.
 
+Not built: the `ai` node answers one message and calls no tool. What an agent step may do with its tools is its owner's standing (`FJS-D276`).
+
 ### <a id="fjs-d2546"></a>2026-12-14 · `FJS-D2546` — Do writes ever arrive — Never: scoped SQL is `SELECT` only, and a write goes through the ORM or `asSystem().sql`.
 
 **Subject:** Raw SQL
@@ -2149,14 +2153,6 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B
 
 The paper's recommendation, taken as written: the row is chosen by a request value only app code reads, so a `.lite` spelling would describe a resolver it cannot run; `FJS-D1134` already owes the word that makes the bare claim honest, and one word serving both rows is the simpler cut. Precedent splits on whether the schema names the row. Confidence 2: A is the reopen path if a drive shows the schema must name the row. - **Prior art** (read 2026-11-01) — Hasura picks the role per request from an `x-hasura-role` header, checked against an allowed-roles list in the token, and the permission schema never names the row ([docs](https://hasura.io/docs/latest/auth/authentication/jwt/)). OpenFGA declares the relation on the type and takes the object at check time, so the model names the relation but not the instance ([docs](https://openfga.dev/docs/modeling/getting-started)). Hasura matches B and OpenFGA sits nearer A.
 
-### <a id="fjs-d2542"></a>2026-12-14 · `FJS-D2542` — Q3 — Standing — The flow's owner, through `app.runAs` as every node runs, narrowed only by Q2's declared tools. Cost: a prompt injected through a tool result reaches whatever those tools reach at the owner's level.
-
-**Subject:** Principal
-
-Asked in [`IDEAS/orion-agent-step.md`](IDEAS/orion-agent-step.md) § Open questions. **A** was picked over **B** (a narrowed principal the step declares (a lower level, read-only), on `narrow`'s only-removes rule. Cost: a new field, and a rule for who may set it).
-
-The paper's recommendation, taken as written: every node runs as the owner (`FJS-D283`), an agent is at most the person (`FJS-D258`), and the declared tool list already removes what the step does not name. B is the reopen path when a tool list proves too coarse. Confidence 2.
-
 ### <a id="fjs-d1659"></a>2026-12-14 · `FJS-D1659` — Outside row tenancy, who hears a gate-mode frame (the `FJS-D597` regrade, a bulk count): every reader of the model's gate, only readers of the written row's images, or only readers of a named workspace claim — Admit a gate-mode recipient outside row tenancy only when `$readAs` reads the WRITTEN row's before- or after-image for them, so `gate` mode carries the row (or both images) like `row` mode does. The image is graded under the SOURCE model's accessor (a `FJS-D597` regrade counts a DEPENDENT model, so the written Share is graded as a Share, not as the dependent). Cost: a revoke whose Share the grantee cannot read never heals their screen, the stale-screen case `FJS-D597` turned down, and the tap threads two images to the gate branch. Row tenancy (`FJS-D1038`) is unchanged.
 
 **Subject:** Event; also Tenant
@@ -2172,6 +2168,8 @@ As recommended: graded under the written model's accessor; the heal case (a revo
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Attribution only: a host getter reads the call's grant, the jobs row gains `bearer_id` and `bearer_subject`, the worker passes `runAs(null, { tenant, bearer })`, `RequestMeta` carries it and `installLogContext` falls back to it. The trail matches the direct path; the job still runs with the app's full standing, which `FJS-D69` rejected by name ("SYSTEM by default"), and a revoked key's queued work still runs), **C** (Carry it as data: `JobContext` gains the grant (`ctx.bearer`) and the app writes the key into its own rows; the trail keeps naming `system`. Smallest, and leaves the stolen-key search `FJS-3076` names to every app).
 
 The paper's recommendation, taken as written: (confidence 2) — A files the right name over the wrong authority, which is the `FJS-D69` hazard exactly and for exactly the caller a public key is; A is B's first half (the row records the grant either way), so it is the reopen path if re-entry proves too heavy. Precedent splits: Rails re-resolves at run time, Hasura snapshots; `FJS-D69` decides it. - **Prior art** (read 2026-11-01) — Rails ActiveJob serializes a record as a GlobalID and re-fetches it at run time, raising `ActiveJob::DeserializationError` if it was deleted ([guide](https://guides.rubyonrails.org/active_job_basics.html)). That is B's shape. Hasura event triggers carry a snapshot of `session_variables`, including `x-hasura-role`, in the payload with no re-check at delivery ([payload docs](https://hasura.io/docs/2.0/event-triggers/payload/)). That is A's shape. Neither runs the job at the grant's standing.
+
+Not built (`FJS-3076`): such a job still runs as the app's system and the trail names `system`.
 
 ### <a id="fjs-d2276"></a>2026-12-14 · `FJS-D2276` — Does a workspace role column state its grant ladder in the schema, or is `refuseGrantAboveOwn()` its owner — State the ladder on the column: WorkspaceMember.role and Invitation.role take `@allow(write, role != 'owner' || auth().level >= 6)`. A column write policy reads the PAYLOAD, which is the wrong reading for whose row it is (FJS-410's comment) and the right one for which role is being written. The hook keeps the grid half, which no expression can state. AppEditor.role (`edit`/`publish`, a per-site grant inside an admin's own reach) goes under `allow`. The expression names `owner` only because the gate's write level is 5, so the proof runs over `ROLE_LEVEL`: a `db/test/schema.test.ts` case where an admin's scoped client sets another member to every role above level 5 and is refused, so a role added above 6 or a gate lowered to 4 fails it.
 
@@ -2403,28 +2401,41 @@ Against the recommendation (**A**), asked in [`IDEAS/owed-rulings.md`](IDEAS/owe
 
 **Prior art** (read 2026-11-20): GitHub GraphQL's `Issue.viewerCanUpdate` is asked only when the query names it and is answered on every node of a list ([reference](https://docs.github.com/en/graphql/reference/issues)). Jira's Get issue takes `expand=transitions,operations` and its Bulk fetch refuses them ([docs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)), so Jira priced the list and declined it. Directus answers one item at `GET /permissions/me/{collection}/{id}` ([docs](https://docs.directus.io/reference/system/permissions)).
 
-**Not yet true in two places:** `transitions()` offers a move to a caller below the model's own update level (`FJS-4977`), and both graders refuse where the policy reads a column hidden from the caller (`FJS-4979`).
+**The graders read the stored row, not the caller's view of it**, so a policy over a hidden column answers as the write does (`FJS-4979`), and a move is graded under the model's own update level (`FJS-4977`).
 
 The paper's recommendations, taken as written: ask the server, then how to ask it. `FJS-2997` was a list, which is why the ask rides a read. Both asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions.
 
 *Lives in:* `packages/toolbelt/src/directives/directives.js` · `packages/junction/src/core/litestone.ts` (`withCan`) · `packages/litestone/src/core/client.js` (`transitions`) · `packages/litestone/src/core/introspect.js` (`$checkWrite`) · `packages/sierra/src/resource/resource.js` (`can`, `transitions`)
-*Enforced by:* `packages/junction/test/can-directive.test.ts` § a reader the update policy refuses is told so on the row (covers: the policy) · `packages/junction/test/can-directive.test.ts` § a move the caller does not hold is refused by the grid, and one it holds is offered (covers: the grid) · `packages/junction/test/can-directive.test.ts` § unasked costs nothing and answers no _can (covers: opt-in) · `packages/sierra/test/resource-tethered.test.js` § $can rides the read; a push drops it and can() goes permissive, a composed list keeps it (covers: a push) · `packages/sierra/test/resource-save-composed.test.js` § save() sends no _can, with a read to compare against or without one (covers: save)
+*Enforced by:* `packages/junction/test/can-directive.test.ts` § a reader the update policy refuses is told so on the row (covers: the policy) · `packages/junction/test/can-directive.test.ts` § a move the caller does not hold is refused by the grid, and one it holds is offered (covers: the grid) · `packages/junction/test/can-directive.test.ts` § unasked costs nothing and answers no _can (covers: opt-in) · `packages/sierra/test/resource-tethered.test.js` § $can rides the read; a push drops it and can() goes permissive, a composed list keeps it (covers: a push) · `packages/sierra/test/resource-save-composed.test.js` § save() sends no _can, with a read to compare against or without one (covers: save) · `packages/litestone/test/graded-row.test.ts` § postUpdate over a hidden Boolean (covers: the stored row) · `packages/junction/test/can-directive.test.ts` § a policy over a @guarded column, and a move under the model's update gate (covers: the gate floor)
 
-### <a id="fjs-d1013"></a>2026-11-20 · `FJS-D1013` — Which claim does Oracle's emitter write into an update policy so the app's system principal can make a `@system` move on an owner-only model — A dedicated claim, `auth().isSystem`, that the app's `SYSTEM` principal states and nothing else carries. Narrowest: exactly the principal that makes the move. Cost: a new noun every app must put on its principal, and a missing claim is the same silent no-row, so it needs the `fli check` half (`FJS-1884`) to be safe.
+### <a id="fjs-d1013"></a>2026-11-20 · `FJS-D1013` — Which claim does Oracle's emitter write into an update policy so the app's system principal can make a `@system` move on an owner-only model — A dedicated claim, `auth().isSystem`, that `createApp({ system })` stamps on the app's own principal and the framework puts on nobody else. Narrowest: exactly the principal that makes the move.
 
 **Subject:** Claim; also Policy
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (`auth().level >= 7` appended to `update` on a model holding a `by: 'system'` move: SYSADMIN is the one level the framework itself names (`gate.js`), and `FJS-D296` plus orion's `level >= 5` reads are the precedent. Cost: every SYSADMIN, not only the system principal, may then update those rows by plain `update`, past the owner-only rule; and an app whose `getLevel` grades its system principal lower stays silent-broken), **C** (emit nothing and have the emitter refuse (or `checkAnswer` name) a `by: 'system'` move on an owner-only entity until the answer states who else may update it, so the person approves the widening in the answer rather than the emitter inventing it).
 
-The paper's recommendation, taken as written: the move is the application's and `@system` already says so; naming the one principal that makes it widens nothing for a human SYSADMIN, and `FJS-1884`'s check is the same claim's other half.
+The paper's recommendation, taken as written: the move is the application's and `@system` already says so; naming the one principal that makes it widens nothing for a human SYSADMIN.
 
-**Built as.** Two things the paper did not name turned out to be required. The emitter declares `claim isSystem` at the top of the schema, because litestone refuses a policy that reads an undeclared claim. The claim goes on the model's `read` policy as well as its `update`, because a move reads the row as the caller first (`callerReadScope`, `state-guards.js`); with `update` alone the move still answered null. postUpdate ORs the claim too, so the principal is not asked to read the parent. Where nobody else holds the update, it is gate 4 with `@@allow(update, auth().isSystem)`, kept out of the policies a child delegates to. Proved in `packages/oracle/test/oracle.test.js` on a real client: the principal moves an owner-only `Booking` and a stranger cannot update it. The claim is not each app's to remember (owner, 2026-11-20): `createApp({ system })` stamps `isSystem: true` on the principal it is given (`packages/junction/src/core/app.ts`, pinned in `test/request-scope.test.ts`), so it cannot be missing. A `User` column named `isSystem` would carry the same claim into a session; nothing refuses one yet.
+**Built as.** Two things the paper did not name turned out to be required. The emitter declares `claim isSystem` at the top of the schema, because litestone refuses a policy that reads an undeclared claim. The claim goes on the model's `read` policy as well as its `update`, because a move reads the row as the caller first (`callerReadScope`, `state-guards.js`); with `update` alone the move still answered null. postUpdate ORs the claim too, so the principal is not asked to read the parent. Where nobody else holds the update, it is gate 4 with `@@allow(update, auth().isSystem)`, kept out of the policies a child delegates to. Proved in `packages/oracle/test/oracle.test.js` on a real client: the principal moves an owner-only `Booking` and a stranger cannot update it. The claim is not each app's to remember (owner, 2026-11-20): `createApp({ system })` stamps `isSystem: true` on the principal it is given (`packages/junction/src/core/app.ts`, pinned in `test/request-scope.test.ts`), so it cannot be missing. The paper had priced it as a claim every app must remember, where forgetting is a silent no-row. An app that declares a gated `@@commitment` and no `system` principal is refused at boot (`FJS-1884`). A `User` column named `isSystem` would carry the same claim into a session; nothing refuses one yet.
 
 ### <a id="fjs-d861"></a>2026-11-20 · `FJS-D861` — Does `FJS-D291` still hold once the in-app row is weighed — D291 holds: activation at 5 is the line, and a 5 that lies in a bell is a 5 that lies in mail.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (a definition declares its payload shape and `define()` refuses a payload off it; orion compiles a `notify` node's payload against the same declaration. Owned by notifications, derived by orion), **C** (a flow-authored row is marked (`source: flow`, rendered as such), so a bell entry says who wrote it. A new column and a new noun).
 
 Against the recommendation (**B**): The type is the loader's (the file name), not the flow's, and a definition's formatter already receives (payload, recipient) and chooses what reaches data, so the definition already grades its payload. A declared payload shape would be a new schema vocabulary in notifications with no existing owner to derive it from, and mail carries the same payload risk D291 priced with activation at 5. The artefact is a hazard line: a formatter is its payload's grader and never spreads payload into data unchecked. B is the reopen path if a second formatter needs validation.
+
+### <a id="fjs-d1744"></a>2026-11-19 · `FJS-D1744` — What shape lets a service filter trail reads per chart: one entry per record id, an indexed column naming the record, or the id array kept and a side table beside it — One entry per id on a read (and a bulk write): a scalar `recordId` column holds the id as text, with `@@index([model, recordId])`. A policy and a service filter then name one column. Cost: a 200-row list read writes 200 entries (`FJS-2317` measured 100–170 µs per audited write), the trail grows by the page size, and a write's `correlationId` is what ties a bulk write back together.
+
+**Subject:** Trail
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Keep one entry per operation and add an indexed `recordId String?` for the single-row case only, null on a multi-row entry. Cheap and indexed, but a list read stays invisible to a per-chart reader — the privacy officer's commonest question ("who looked at this chart") misses every list that included it, a gate that fails closed on the wrong rows), **C** (Keep `records` as the array and let the engine fan out a side model `AuditTrailRecord(entryId, model, recordId)` with `@@index([model, recordId])`, written in the same statement batch. One entry per operation stays one, a policy anti-joins the side table, and the trail entry's shape is unchanged. Cost: a second model in the trait, a second append-only gate (Invariant 6), and a writer that must keep both in step).
+
+The paper's recommendation, taken as written: the question a reader asks is per chart, and one row per (operation, record) is the only shape both a row policy and an `EXPLAIN` over an index can answer without a join; a read of a page is what `FJS-3708`/`FJS-3714` already log row by row for the field entries. Prior art to check before ruling: Postgres `pgaudit` object-level logging and FHIR `AuditEvent.entity` (an array on one event) keep the array, while Rails `paper_trail` and Django `simple_history` write one row per record — none of them filters by policy. - **Prior art** (read 2026-11-19) — IHE's Basic Audit Log Patterns makes it a rule for a patient query: "When multiple patient results are returned, one AuditEvent is created for every Patient identified in the resulting search set", and its Volume 1 gives the reason, segmenting the details "so as to limit the Privacy impact", calling it a best practice that policy drives ([PatientQuery](https://profiles.ihe.net/ITI/BALP/StructureDefinition-IHE.BasicAudit.PatientQuery.html), [Volume 1 § 1:52.4.1.6](https://profiles.ihe.net/ITI/BALP/volume-1.html)). FHIR R5 adopted it with a top-level `AuditEvent.patient` and the same one-per-patient sentence ([AuditEvent](https://www.hl7.org/fhir/auditevent.html)), so the privacy officer's `GET /AuditEvent?patient=…` is one indexed column. `pgaudit` keeps one entry per statement and relation, with only a row count (`pgaudit.log_rows`), and answers no per-record question ([README](https://github.com/pgaudit/pgaudit)). The healthcare standard is A, split per patient; the database-level tool is the shape this row replaces.
+
+As built, the column is the scalar one of the two shapes the ruling allowed, and a call that names no row files one entry with a null `recordId`. A member's graded read of one row's entries is `FJS-D1055`.
+
+*Lives in:* `packages/litestone/src/core/trail-entries.js` (`perRow`) · `packages/litestone/references/AuditTrail.lite`
+*Enforced by:* `packages/litestone/test/sql-audit-trail.test.ts` § a bulk write and a read of three rows each file one entry per row (covers: an entry per row) · `packages/litestone/test/sql-audit-trail.test.ts` § a call that names no row still files one entry, with no recordId (covers: no row named)
 
 ### <a id="fjs-d1768"></a>2026-11-19 · `FJS-D1768` — How does the schema answer the `litestone advise` rules baselined at 7 basecamp, 1 haven and 2 example (FJS-3816) — Every sub-recommendation, as one bundle: (1) A, `token` `@system` and the `asSystem()` dropped; (2) B, `@allow(write, auth().level >= N)` on `WorkspaceMember.role` and haven `Member.role`, and `@@auth` on the identity model for the three warns; (3) A, the index; (4) A and A, the `optionsQuery` and the client-minted `uuid`. One schema pass across the three apps.
 
@@ -2503,17 +2514,24 @@ The paper's recommendation, taken as written: no caller's meaning moves.
 
 ### <a id="fjs-d2218"></a>2026-11-16 · `FJS-D2218` — When `asSystem()` is refused by `@@require` (e.g. deleting a signed Note), what does the system caller get — Both: the denied trail entry and the throw.
 
+**Subject:** Trail
+
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (a denied trail entry with actor `system`, the answer unchanged), **B** (throw only).
 
 The paper's recommendation, taken as written: a non-system refused write already throws (`FJS-D1707`), so the system caller should not be the odd one out.
 
-### <a id="fjs-d2205"></a>2026-11-16 · `FJS-D2205` — Q6 — Chat — Basic group chat to match Heylo.
+That reason holds for a create or a gate. A scoped caller's update or delete that a row policy or `@@require` empties answers `null` or `{ count: 0 }` and files `denied`, so on those the system caller is told more than a scoped one. The owner has not been asked again; the ruling stands.
 
-**Subject:** Bearer
+As built, a bulk write throws only when it reaches no row; one that narrows does not, and neither does a real miss. `transition()` throws and files nothing, and `upsertMany` does neither (`FJS-4993`).
+
+*Lives in:* `packages/litestone/src/core/client.js` (`refusalsFiled`)
+*Enforced by:* `packages/litestone/test/sql-audit-trail.test.ts` § a single-row write throws the rule's message and names the id it tried (covers: both) · `packages/litestone/test/sql-audit-trail.test.ts` § a bulk write that reaches no row throws; one that narrows, and a miss, do not (covers: a bulk write)
+
+### <a id="fjs-d2205"></a>2026-11-16 · `FJS-D2205` — Q6 — Chat — Basic group chat to match Heylo.
 
 Asked in [`IDEAS/group-kit.md`](IDEAS/group-kit.md) § Open questions. **B** was picked over **A** (defer; members stay in WhatsApp, GroupMe or Discord).
 
-Against the recommendation (**A**): Against the recommendation (A): the owner wants group chat in the kit, reusing what chat (fjs-prototypes/chat) and serpgrid already built rather than writing a new one. A member chats as a bearerClaim guest under the name they gave, with no account, so the no-account promise holds; organizers moderate by revoking a link, and 3.1's report link covers chat.
+Against the recommendation (**A**): the owner wants group chat in the kit, reusing what chat (fjs-prototypes/chat) and serpgrid already built rather than writing a new one. A member chats as a bearerClaim guest under the name they gave, with no account, so the no-account promise holds; organizers moderate by revoking a link, and 3.1's report link covers chat.
 
 ### <a id="fjs-d2201"></a>2026-11-16 · `FJS-D2201` — Q3 — Require nonprofit status to take payments — No; Stripe's own identity checks are the gate.
 
@@ -2569,13 +2587,16 @@ Asked in [`IDEAS/rigs.md`](IDEAS/rigs.md) § Open questions. **B** was picked ov
 
 The paper's recommendation, taken as written: it is the shape both seams already compose by, so it adds no concept, and the composition order sits in the one file the app owns, where a reader can see it. C makes the framework a second owner of an order that only the app knows.
 
-### <a id="fjs-d1288"></a>2026-11-14 · `FJS-D1288` — What word keeps a readable column's value out of the audit trail when the value is not a person: a new attribute, an argument on an existing one, or no spelling — A new field attribute that is only a trail mark, the shape `@personal` already is: `url String @redacted` logs `[redacted]` in field entries and in `before`/`after`, changes nothing about who reads it (`@omit` and the gate stay that question), and lands as one more flag in `buildFieldPolicyMap` (`src/core/schema-maps.js`), the owner `export.js`, `testing.js` and `query.js` already read. The data map reports it as kept from the trail. It collides with nothing: `@personal` + `@redacted` logs `[redacted]`, as protected + personal already does.
+### <a id="fjs-d1288"></a>2026-11-14 · `FJS-D1288` — What word keeps a readable column's value out of the audit trail when the value is not a person: a new attribute, an argument on an existing one, or no spelling — A new field attribute that is only a trail mark, the shape `@personal` already is: `url String @redacted` logs `[redacted]` in field entries and in `before`/`after`, changes nothing about who reads it (`@omit` and the gate stay that question), and lands as one more flag in `buildFieldPolicyMap` (`src/core/schema-maps.js`), the owner `export.js`, `testing.js` and `query.js` already read. The data map reports it as kept from the trail (no data map is built yet). It collides with nothing: `@personal` + `@redacted` logs `[redacted]`, as protected + personal already does.
 
 **Subject:** Trail; also Protected field
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (an argument on the trail's own field attribute: `url String @trail(audit, value: false)` (alongside `reads:`/`writes:`), so the trail's whole grammar stays in the one word and nothing is coined; the entry still names the field and the mark is `[redacted]`. Cost: `@trail` is today synthesized for protected fields and parsed only to name a database, so the argument is a second meaning for a word `@@trail(audit)` also carries at the model grain, and a model with `@@trail` and no field `@trail` has no place to write it), **C** (no spelling: `data-hazards` § audit trail names the split as THE spelling (the key goes in `secret String @encrypted`, the URL stays clean, as the statuspage draft already does), and `FJS-1485`'s second instance is closed as an app-modeling rule. Nothing coined; a URL with an inline key still reaches the trail the first time an app forgets, and nothing reports it).
 
 The paper's recommendation, taken as written: `@personal` is the sibling that decided this shape (a flag in the field-policy owner, a mark in the trail, no effect on who reads), and the word has to be a plain description of what the trail does because `@sensitive` is refused by name (`IDEAS/data-classification.md`, graded levels carry no behavior); C leaves the leak silent, which is the question-9 failure. django-auditlog's `mask_fields` is the same split. Confidence 3: if the owner would rather not add an attribute whose only effect is `[redacted]`, B is the same behavior inside an existing word. - **Prior art** (read 2026-11-01) — django-auditlog keeps a field tracked but hides its value with `mask_fields`, and `exclude_fields` drops it from the log, with neither changing who can read the model ([docs](https://django-auditlog.readthedocs.io/en/latest/usage.html)). Rails `filter_attributes` hides listed columns in `inspect` output while the attribute stays readable ([API docs](https://api.rubyonrails.org/classes/ActiveRecord/Core/ClassMethods.html)). Both are per-field marks independent of read access, which is A's shape. Auditlog declares them in the audit config rather than as a column word *(inference)*, which is nearer B.
+
+*Lives in:* `packages/litestone/src/core/schema-maps.js` (`buildFieldPolicyMap`) · `packages/litestone/src/core/trail-entries.js`
+*Enforced by:* `packages/litestone/test/litestone.test.ts` § @redacted logs [redacted] in before and after and leaves the column readable (covers: before and after, the read)
 
 ### <a id="fjs-d1296"></a>2026-11-14 · `FJS-D1296` — Under `strategy row`, how does a model say a row is the tenant's AND a non-member's (an Order the shop and the buyer both read): a `@@tenant` option, an exemption on the generated deny, or no spelling — A third `@@tenant` mode, `@@tenant(admit: buyerId == auth().id)`: the stamp and the create refusal stay, and the read/update/delete deny becomes `<tenant test> && !(<expr>)`, i.e. the shop's rows PLUS the rows the expression admits. One expression per model, written where the row is, and the deny is still generated (Invariant 6, enforced at the Data boundary). Coins one word, `admit`, on an attribute that already has `none`/`column`/`via`.
 
@@ -2609,21 +2630,33 @@ The paper's recommendation, taken as written, asked in [`IDEAS/owed-rulings.md`]
 
 *Lives in:* `packages/litestone/src/core/state-guards.js` (`gradeMove`) · `packages/litestone/src/core/parser.js` · `packages/oracle/src/emit.js` · `packages/litestone/test/transition-allow.test.ts`
 
-### <a id="fjs-d1745"></a>2026-11-14 · `FJS-D1745` — Does an audit-trail entry with no tenant on the call take the tenant of the row it describes, or stay null — Fall back to the described row's own tenant column (`after ?? before` image, the model's `@@tenant` field) when the call carries none, in `audit-log.js` beside the `from?.tenant` line. Names the tenant the data belongs to, which is what a tenant's reader asks; a model with `@@tenant(none)` and a write with no row stay null. Changes the column's meaning from "the caller's tenant" (FJS-D774) to "the data's tenant when the caller has none".
+### <a id="fjs-d1745"></a>2026-11-14 · `FJS-D1745` — Does an audit-trail entry with no tenant on the call take the tenant of the row it describes, or stay null — Fall back to the described row's own tenant column (the model's `@@tenant` column) when the call carries none. Names the tenant the data belongs to, which is what a tenant's reader asks; a model with `@@tenant(none)` and a call that names no row stay null. The column means the caller's tenant, else the data's.
 
 **Subject:** Trail; also Tenant
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Leave null and keep the documented limit (`trail.md` § reader). Costs a review queue silently omitting system and seed rows, which the guide already tells the host to read as `asSystem()`), **C** (Stamp the data's tenant always, even when the call carries a different one, so a support write across tenants files under the tenant it touched. Wider than the row asks and loses the caller's tenant).
 
-The paper's recommendation, taken as written: it closes the 442 rows without changing any entry that already has a tenant, and the model already knows its tenant field. - **Under A, settle before building** — a support write across tenants keeps the caller's tenant, so the data's own tenant reader still misses it (reopen path: C, or an `actorTenant` column); and probe that an Invariant-7-redacted image still yields the tenant scalar. A also makes `tenant` read "the caller's tenant, else the data's", so `trail.md` § reader loses its limit bullet in the same change.
+The paper's recommendation, taken as written: it closes the 442 rows without changing any entry that already has a tenant, and the model already knows its tenant field. A support write across tenants keeps the caller's tenant, so the data's own tenant reader still misses it (reopen path: C, or an `actorTenant` column).
 
-### <a id="fjs-d1740"></a>2026-11-14 · `FJS-D1740` — Should a `$audit()` event inside a transaction be held to commit like a `@@trail` write line, or file at call time — Keep call-time filing, ruled as intended: an event is true whether or not the transaction around it survives. Close FJS-3786 as not-a-defect and make the hazard skill and README say why `$audit` differs from a write line. Smallest; D435 stays whole.
+How it is built, and nobody was asked: the fallback runs under `strategy row` only, and three more cases stay null. They are a model scoped through a parent (`@@tenant(via:)`), which has no column of its own; a tenant column that carries a trail mark, since the entry's `tenant` is never redacted; and an entry that names no stored row's tenant, which is a `denied` one and a `$audit()` event. A read whose `select` leaves out the tenant column is null too, and that is a defect (`FJS-4994`).
+
+*Lives in:* `packages/litestone/src/core/trail-entries.js` (`rowTenantOf`) · `packages/litestone/src/core/audit-log.js` (`buildLogEntry`)
+*Enforced by:* `packages/litestone/test/sql-audit-trail.test.ts` § a system write and a system read file under the row's tenant; a per-model column is read too (covers: the fallback) · `packages/litestone/test/sql-audit-trail.test.ts` § the caller's tenant wins, and each row of two tenants names its own (covers: the caller) · `packages/litestone/test/sql-audit-trail.test.ts` § a model with @@tenant(none) and a protected tenant column file no tenant (covers: null)
+
+### <a id="fjs-d1740"></a>2026-11-14 · `FJS-D1740` — How `db.$audit()` differs from a `@@trail` write line — It files at call time and stays through a rollback, awaits its write, and throws when the event cannot be recorded. A write line waits for the commit, is not awaited, and never fails the write.
 
 **Subject:** Trail
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Hold it to commit via `tx.queueLog`, as a write's line is. One rule for everything in the trail; but an event recorded inside a transaction that then aborts is lost (a failed login inside a refused transaction leaves no trace), the call returns the built values rather than the written row, and a commit-time write failure can no longer throw to the caller (breaks D435)), **C** (Call-time by default, `$audit(entry, { heldToCommit: true })` for an event that describes a write in the same transaction. Answers both uses, but adds an option (and a noun) to a call that has had none).
+**It throws, ruled 2026-09-26.** For `@@trail` the record is a side effect of a write that already succeeded and must not fail it; for `$audit` the record is what the caller asked for. A missing `operation`, an unknown key and a database that is no trail are each refused by name, and so, as built, is a missing `model`. Refused: sharing `fireLog`'s swallow, under which a security event could go unrecorded with nothing said. *Ergonomics vs. strictness*: the failure is loud where losing the row is the loss. Built first and graded on § V after the fact, from `FJS-276` and `FJS-277`; picked by the owner in session.
+
+**It files at call time, ruled 2026-11-14.** An event is true whether or not the transaction around it survives, so `FJS-3786` is not a defect. Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Hold it to commit via `tx.queueLog`, as a write's line is. One rule for everything in the trail; but an event recorded inside a transaction that then aborts is lost (a failed login inside a refused transaction leaves no trace), the call returns the built values rather than the written row, and a commit-time write failure can no longer throw to the caller), **C** (Call-time by default, `$audit(entry, { heldToCommit: true })` for an event that describes a write in the same transaction. Answers both uses, but adds an option (and a noun) to a call that has had none).
 
 The paper's recommendation, taken as written: the trail's two writers differ on purpose (write line = consequence of a write, event = the point), and holding events would lose the failed-attempt rows the call exists for; revisit C if a caller shows an event that must follow its transaction.
+
+On a SQLite trail an event inside a rolled-back transaction is lost with it (`FJS-4992`). Only the parked `driver trail` keeps it.
+
+*Lives in:* `packages/litestone/src/core/client.js` (`auditWith`)
+*Enforced by:* `packages/litestone/test/trail-gate.test.ts` § a $audit event inside a rolled-back transaction is still filed (covers: a rollback, on the parked `driver trail` only) · `packages/litestone/test/litestone.test.ts` § $audit throws rather than dropping the row (covers: the refusals by name)
 
 ### <a id="fjs-d1707"></a>2026-11-14 · `FJS-D1707` — What does a REFUSED access leave in an audit trail, and may the entry name the id it tried — `denied` carries the id the caller NAMED (`findUnique`/`update` `where` on the id field), as supplied by the caller, never read from storage. The caller already holds that id, so it discloses nothing new; it answers the privacy officer. Lists and `where` filters log no ids. Risk: an unbounded caller-chosen string lands in the trail, so it is length-capped and logged as an id only when it parses as the id field's type.
 
@@ -2632,6 +2665,11 @@ The paper's recommendation, taken as written: the trail's two writers differ on 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (one new operation, `denied`, for reads AND writes: an entry per refused call, `records: []`, with the attempted verb and the `where` KEYS (never values) in a `note`. No id ever, so the entry leaks nothing about the row and nothing needs redacting. Cost: a privacy officer sees "someone tried a chart" but not which), **C** (as B, plus system callers: a `@@require`/state-guard refusal under `asSystem()` that today answers `null` / `{count: 0}` also writes a `denied` row (actor = system), because a job that tried to delete a signed note is evidence too. A and B leave system silent), **D** (leave reads unlogged and log only refused WRITES (a refusal there is a thrown error, so the call site is unambiguous). Cost: the 404-vs-empty read, the case a privacy officer most needs, stays dark).
 
 The paper's recommendation, taken as written: the id is the caller's own input, so it is not a new disclosure under Invariant 7 and it is the whole value of the entry; C's system half is a separate defect (`@@require` answering null silently) and should be its own row after this ruling.
+
+As built, the cap is 128 characters, `reads: true` hears a refused read and the write log a refused write, and the refusal is not held for the commit. On a SQLite trail a rollback can still take it (`FJS-4992`). **C**'s system half was then ruled for a write `@@require` refuses (`FJS-D2218`): it files `denied` and throws, but for two verbs (`FJS-4993`). Any other system caller files none.
+
+*Lives in:* `packages/litestone/src/core/trail-entries.js` (`namedId`, `emitDenied`) · `packages/litestone/src/core/client.js` (`refusalsFiled`)
+*Enforced by:* `packages/litestone/test/sql-audit-trail.test.ts` § a read the policy empties names the id the caller named, and a list names none (covers: the id, a list) · `packages/litestone/test/sql-audit-trail.test.ts` § a named id is logged only as the id field's type, and a refusal inside a rolled-back transaction stays filed (covers: the length cap, a rollback with nothing awaited after the refusal) · `packages/litestone/test/sql-audit-trail.test.ts` § a refused write files the verb it tried; a model without reads files no refused read (covers: which log hears it)
 
 ### <a id="fjs-d2155"></a>2026-11-14 · `FJS-D2155` — Q2 — Does a `fli`-bought box record the key it carried — A, if 0.2 finds a Server row to write.
 
@@ -2704,7 +2742,10 @@ Against the recommendation (**C**), asked in [`IDEAS/app-peering.md`](IDEAS/app-
 
 Asked in [`IDEAS/basecamp-safety.md`](IDEAS/basecamp-safety.md) § Open questions. **A** was picked over **B** (only the first four), **C** (keep them, and have an owner approve each call).
 
-The paper's recommendation, taken as written: sessions drive Basecamp over `/mcp`, and each of these has a screen for a person.
+The paper's recommendation, taken as written: sessions drive Basecamp over `/mcp`, and each of these has a screen for a person. An admin key holds every scope, so a scope cannot withhold them.
+
+*Lives in:* `packages/basecamp/api/src/domain/api-key/scopes.ts` (`DESTROY_CLASS`)
+*Enforced by:* `packages/basecamp/api/test/services.test.ts` § an agent loses the destroy-class methods and keeps the rest of the service (covers: the refusal)
 
 ### <a id="fjs-d2037"></a>2026-11-08 · `FJS-D2037` — Q14 — How does the use stage get its owner, now that a seeded owner skips the app's sign-up — The use stage signs the owner up through `POST /api/auth/register` on both paths and the deploy stage only mints the owner; on a 202 it seeds instead (`auth:dev-admin` on the local copy, Q9's `apps.seedOwner` on a deployed App) and the login detail says so.
 
@@ -3045,13 +3086,20 @@ The paper's recommendation, taken as written: one header and a CORS answer, no n
 
 Asked on [`FJS-3870`](ISSUES.md#fjs-3870) once the fix met the browser drive. Register is verify-first (`FJS-D1310`), so the mailbox has to answer before any row exists — but the password is the registrant's, so somebody who knew an invited address could register it and wait for the invitee to click a *verify your address* mail, then sign in with the password they chose. **Keep the refusal** was picked over reverting it (the click proves the mailbox, accept the planted password) and over dropping the password from the click (an auth change). `refuseUninvited` admits an invited address only inside `invitationPresented`, the frame `invitations.accept` opens after it verified the token; register still answers 202 for every address. `web/test/verify.mjs` signs Pat in through the invitation link, and asserts the verify click for an invited address makes no account.
 
-### <a id="fjs-d1727"></a>2026-11-01 · `FJS-D1727` — Where does a tenant's audit trail live once a tenant can be placed: one shared logger file, one trail file per placement, or one per tenant beside its own file — One trail file per placement: every tenant under `data/eu/` writes to `data/eu/audit.db`. The trail follows the same declaration `FJS-3722` adds, and backup and replication of it are governed with that placement. A cross-tenant trail read in studio becomes a read across the placement's files. System writes with no tenant stay in the default root's file.
+### <a id="fjs-d1727"></a>2026-11-01 · `FJS-D1727` — A trail the fleet shares under `strategy database`: how many files, and what does its `tenant` column hold — One trail file per placement, its model unscoped, with a nullable `tenant` column stamped from the call. Every tenant under `data/eu/` writes to `data/eu/audit.db`. The trail follows the same declaration `FJS-3722` adds, and backup and replication of it are governed with that placement. A cross-tenant trail read in studio becomes a read across the placement's files. System writes with no tenant stay in the default root's file.
 
 **Subject:** Trail; also Tenant
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (keep `FJS-D774`: one fleet file. Residency is then a property of the app, not the tenant, and a resident deployment runs its own fleet. Nothing to build, but a mixed EU + US fleet can never be compliant), **C** (one trail file per tenant (`<id>.audit.db` beside `<id>.db`): it moves, gets deleted and is backed up with the tenant's own file, so erasure and retention are per tenant. The cost is N more open handles and no single file for a fleet-wide query).
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (one fleet file, as first ruled on 2026-10-09. Residency is then a property of the app, not the tenant, and a resident deployment runs its own fleet. Nothing to build, but a mixed EU + US fleet can never be compliant), **C** (one trail file per tenant (`<id>.audit.db` beside `<id>.db`): it moves, gets deleted and is backed up with the tenant's own file, so erasure and retention are per tenant. The cost is N more open handles and no single file for a fleet-wide query).
 
 The paper's recommendation, taken as written: placement is the unit a regulator draws the line at. It follows the declaration `FJS-3722` adds without a second noun, and it keeps one file per jurisdiction rather than N. Strategy row (one app.db) gets no placement under any option, so it stays A until rows can be placed.
+
+**The model is unscoped**, asked in [`IDEAS/shipped/logbook.md`](IDEAS/shipped/logbook.md) and ruled 2026-10-09. Reading the trail across the fleet is an operator act, and a file per tenant would cost a second file each and the cross-tenant query. Scoping the model by the `tenant` column, so a tenant reads only its own rows, was refused then and belongs to the day a tenant reads its own trail in the app. Where the call carries no tenant the column is null: `FJS-D1745`'s fallback is `strategy row`'s.
+
+**Built for the parked `driver trail` only** (`FJS-D936`), where a tenant in no place shares the declared file. A SQLite trail, the one kind a schema may start with, is a table inside each tenant's own file, placed or not (probed 2026-12-24). That keeps a placed tenant's entries in its place, and it leaves no trail the fleet shares. The spelling for one is `FJS-D1295`'s `scope global`, which is not built (`FJS-3032`), and `example` keeps its `driver trail` until it is (`FJS-2912`).
+
+*Lives in:* `packages/litestone/src/core/tenancy.js` (`placedTrails`) · `packages/litestone/src/tenant.js` (`#doOpen`) · `packages/litestone/src/core/audit-log.js` (`buildLogEntry`, the column)
+*Enforced by:* `packages/litestone/test/tenancy.test.ts` § writes a placed tenant's trail in its place, and an unplaced one at the root (covers: the parked driver, a file per placement; the unplaced path is overridden by the test)
 
 ### <a id="fjs-d1747"></a>2026-10-31 · `FJS-D1747` — Does `PHILOSOPHY.md` § III's *never activates machinery no declaration asked for* survive `FJS-D1212`'s deny-by-default — Reworded: the framework never activates machinery the schema gives no sign of wanting.
 
@@ -3387,7 +3435,7 @@ Against the recommendation (**A**), asked in [`IDEAS/owed-rulings.md`](IDEAS/owe
 
 *Lives in:* `packages/litestone/src/core/write-data.js` (`refuseGuardedWrite`, `refuseSystemEntries`) · `packages/litestone/references/Grant.lite` · `packages/junction/src/core/bearer.ts` (`bearerClaim`, `bearerOf`) · `packages/junction/src/core/litestone.ts` (`checkPrincipalSetting`, `describedOf`) · `packages/junction/test/bearer-claim.test.ts` · `packages/junction/test/principal-list.test.ts` · `packages/litestone/test/references.test.ts` · `packages/litestone/test/gate-lift.test.ts`
 
-### <a id="fjs-d1134"></a>2026-10-21 · `FJS-D1134` — How does `advise` tell a bearer's bare claim from one a `membershipClaim` resolver supplies — a marker on the claim, a quieter rule, or no rule — The claim says who carries it: a word on the declaration (`claim contactId bearer`), and the rule fires only for a claim so marked. A bare `claim` stays "the app resolves it" and is never graded. Costs one `.lite` word (catalog row, tier, axis, reference); keeps `FJS-1954`'s catch for the help-desk shape.
+### <a id="fjs-d1134"></a>2026-10-21 · `FJS-D1134` — How does `advise` tell a bearer's bare claim from one a `membershipClaim` resolver supplies — a marker on the claim, a quieter rule, or no rule — The claim says who carries it: a word on the declaration (`claim contactId bearer`), and the rule fires only for a claim so marked. A bare `claim` stays "the app resolves it", and this rule never grades one. Costs one `.lite` word (catalog row, tier, axis, reference); keeps `FJS-1954`'s catch for the help-desk shape.
 
 **Subject:** Claim; also Bearer
 
@@ -3499,7 +3547,7 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: the leak is a grading gap, not a default one: `FJS-D175` says a broadcast is graded per recipient by the Data boundary, the tenants are already on the event, and B pays the cost of per-row announcements to answer a question the count can answer itself.
 
-### <a id="fjs-d1132"></a>2026-10-18 · `FJS-D1132` — How does a bearer read declare that it spends a budget — A third act beside `mint`/`redeem`: `bearer.spend(db, ctx)` is the same conditional update, called once by the service method that IS the open, and the resolver stays a pure read. The count lands where the app means it, but a path that forgets to call it is still a free open, which is the defect the row names.
+### <a id="fjs-d1132"></a>2026-10-18 · `FJS-D1132` — How does a bearer read declare that it spends a budget — A third act beside `mint`/`redeem`: `bearer.spend(db, ctx)` is the same conditional update, called once by the service method that IS the open, and the resolver never spends. The count lands where the app means it, but a path that forgets to call it is still a free open, which is the defect the row names.
 
 **Subject:** Bearer
 
@@ -3507,13 +3555,23 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B
 
 Precedent runs against A: Vaultwarden's register_access is the same atomic conditional UPDATE but is called from the open action (post_access), and its file download rides a short-lived JWT that does not spend again; Bitwarden counts a file Send only where the download URL is minted. Neither spends in the token resolver, and A would charge a Send's open and its download twice. spend() sits beside mint() and redeem() as the third act. A follow-up token so later fetches do not spend (Vaultwarden's JWT) waits for an app that needs it.
 
-### <a id="fjs-d1100"></a>2026-10-18 · `FJS-D1100` — Under `tenancy { strategy row }` does the framework name the difference between a MEMBER and an ADMITTED caller (a roster row with a lesser role, a bearer link holder who must carry the tenant claim), or does each app keep a role list in every policy — Roles `membershipClaim` marks admitted-only: `membershipClaim({ …, standing: 'role', guests: ['guest'] })`. A guest row emits NO tenant claim as a policy-visible claim but still passes the tenant deny, by carrying the tenant on a second, admission-only claim the desugared `@@deny` reads; `auth().workspaceId` is then null for a guest and every `workspaceId == auth().workspaceId` policy answers false until the app grants the guest a narrower rule. A bearer link is admitted-only by construction (`bearerClaim` emits the tenant on the admission claim). Fail-closed: the common policy stays correct, the fix is one declaration, and widening for guests is opt-in. Cost: two claim names for the tenant (admission vs. membership) in the desugar and the principal, and the `tenancy { claim }` declaration must say which is which.
+The count is `accessCount` and the maximum `maxAccessCount`, on the grant model; a null maximum counts and refuses nothing. The one write the resolver makes is the last-used stamp (`FJS-D1140`), which is not a spend.
 
-**Subject:** Bearer; also Tenant
+*Lives in:* `packages/junction/src/core/bearer.ts` (`spend`)
+*Enforced by:* `packages/junction/test/bearer-claim.test.ts` § the (max+1)th concurrent open is refused and the count holds at max (covers: the conditional update) · `packages/junction/test/bearer-claim.test.ts` § a spent grant is refused in the sentence a dead link gets (covers: the refusal)
+
+### <a id="fjs-d1100"></a>2026-10-18 · `FJS-D1100` — Under `tenancy { strategy row }` does the framework name the difference between a MEMBER and an ADMITTED caller (a roster row with a lesser role, a bearer link holder who must carry the tenant claim), or does each app keep a role list in every policy — Roles `membershipClaim` marks admitted-only: `membershipClaim({ …, standing: 'role', guests: ['guest'] })`. A guest row emits NO tenant claim as a policy-visible claim but still passes the tenant deny, by carrying the tenant on a second, admission-only claim the desugared `@@deny` reads; `auth().workspaceId` is then null for a guest and every `workspaceId == auth().workspaceId` policy answers false until the app grants the guest a narrower rule. A bearer link is admitted-only by construction (`bearerClaim` emits the tenant on the admission claim). Fail-closed: the common policy stays correct, the fix is one declaration, and widening for guests is opt-in. Cost: two claim names for the tenant (admission vs. membership) in the desugar and the principal, the second derived from the first as `<claim>Admitted`, so the schema declares nothing more (the option as picked had the declaration say which is which).
+
+**Subject:** Tenant; also Bearer
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (A named standing on the principal: `membershipClaim` emits `auth().isMember` (true unless the row's role is in `guests`), and `fli advise` flags a bare `<tenant> == auth().<tenant>` comparison on a scoped model with no `isMember`. Policies stay as written, the app adds `&& auth().isMember`. Fail-open until the advice is followed, which is the failure the row measured three times), **C** (Keep it the app's: close the row as a measurement, document the role-list policy in `access-control.md` § Tenancy and add only an `fli advise` rule for `memberRole != null` and a read-gate-less scoped model. Zero language change; every app still restates the list in every policy, and a policy added later defaults to the guest's).
 
 The paper's recommendation, taken as written: admission and membership are two facts and the claim carries one, so a guest or link holder is read as a member by construction; A makes the default policy correct and the widening explicit (Invariant 6, access declared in the schema), where B and C leave the unsafe spelling as the default and rely on an advisory.
+
+As built: a create by an admitted-only caller that omits the tenant column is stamped from the admission claim, and a column naming another tenant is refused.
+
+*Lives in:* `packages/litestone/src/core/tenancy.js` (`tenantAdmission`) · `packages/junction/src/core/litestone.ts` (`membershipClaim`) · `packages/junction/src/core/bearer.ts` (`bearerClaim`)
+*Enforced by:* `packages/junction/test/principal-claims.test.ts` § a guest row passes the tenant deny and is no member to the common policy (covers: a guest is no member) · `packages/junction/test/principal-claims.test.ts` § the narrower rule the app writes for the guest reads their tenant and no other (covers: a guest passes the deny) · `packages/junction/test/bearer-claim.test.ts` § the tenant claim is emitted as the admission twin, beside the grant's own claims (covers: a bearer) · `packages/litestone/test/tenancy.test.ts` § a create that omits the column is stamped from the admitted tenant; another tenant is still refused (covers: the stamp)
 
 ### <a id="fjs-d1212"></a>2026-10-18 · `FJS-D1212` — A declared gate is enforced with nothing installed, and once a schema declares any access rule, whatever declares none is refused below the system principal, reads included; a schema with no access rule is a plain ORM and stays open.
 
@@ -3565,13 +3623,18 @@ Asked in [`IDEAS/pen-testing.md`](IDEAS/pen-testing.md) § Open questions. **A**
 
 Precedent ran against automatic revocation: ASVS V7.4.3 asks only to offer it, and Laravel Fortify and Better Auth revoke nothing on 2FA enable. Picked for agreement with changePassword, which already revokes every other session and keeps the current one.
 
-### <a id="fjs-d1140"></a>2026-10-17 · `FJS-D1140` — When does a header-resolved Grant get its `lastUsedAt` stamped — The resolver stamps when the column is null or older than a fixed window (four minutes, a constant, no option), so a key in use shows a recent time and a hot key costs one write every four minutes. Cookie bearers inherit it too, or stay redeem-only. Answers "is this stolen key in use" to within four minutes, not the call.
+### <a id="fjs-d1140"></a>2026-10-17 · `FJS-D1140` — When does a header-resolved Grant get its `lastUsedAt` stamped — The resolver stamps when the column is null or older than a fixed window (four minutes, a constant, no option), so a key in use shows a recent time and a hot key costs one write every four minutes. A cookie bearer is stamped the same way, and by its redeem as well (the question left that half open, and this is how it is built). Answers "is this stolen key in use" to within four minutes, not the call.
 
 **Subject:** Bearer
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (the resolver stamps on every resolved request, when the row declares the column (`IDEAS/bearer-access.md` § lookup form says "touches `lastUsedAt` when it declares that"). Simplest and exact, but one `asSystem()` write per request on the read path — 50,000 calls are 50,000 writes, and a read-only replica or a GET inside a transaction now writes), **C** (a third act beside `mint`/`redeem`: the app calls `bearer.touch(db, ctx)` where it means "used". The resolver stays a pure read, but a path that forgets leaves the column null, which is this row's defect moved into app code). As recommended.
 
 owner amended the window to four minutes for now: GitLab refreshes a token's last-used every 10 minutes (24 hours before 16.1), so four minutes still answers 'is this key in use' at a quarter of the one-minute write rate.
+
+Only a grant model that declares `lastUsedAt` is stamped. A refused stamp, on a read-only replica for one, does not fail the request.
+
+*Lives in:* `packages/junction/src/core/bearer.ts` (`LAST_USED_WINDOW_MS`)
+*Enforced by:* `packages/junction/test/bearer-claim.test.ts` § null stamps, a fresh stamp stays, an old one is renewed (covers: the window) · `packages/junction/test/bearer-claim.test.ts` § a model without the column is read as before (covers: a model that declares no such column still reads)
 
 ### <a id="fjs-d1201"></a>2026-10-17 · `FJS-D1201` — Who ends an open socket whose session is revoked or whose principal changes after the upgrade — The transport re-verifies: the socket keeps its upgrade credential, and `IAuth.verifySession` is asked again on every incoming frame (HTTP's cost per request) and on an interval for a socket that only receives. A refused answer or a changed principal closes the socket through `disconnectSession`'s path, and the reconnect re-resolves it. One owner covers revocation, expiry, level change and a write from another process, but it adds one number (the interval), and a push-only socket stays stale for up to that interval.
 
@@ -3673,7 +3736,10 @@ The nine, answered BEFORE the edit: 1 origin — the token URL is one default in
 
 Asked in [`fjs-prototypes/vaultwarden/PLAN.md`](../fjs-prototypes/vaultwarden/PLAN.md) § Q11 (`FJS-3065`), after `FJS-D1157`. **B** was picked over **A** (a token alone, as now: measured in 2.4, an edit's row reads `[personal]` before and after, so nobody can tell whether an item field changed — the one thing a vault's trail is for) and **C** (the byte length, which reveals the plaintext's length class under CBC padding, and for a password that is a fact about the password). Ciphertext under a random IV says nothing about its plaintext through its digest. `FJS-D183` is the precedent for the shape: a truncated domain-separated HMAC that identifies a key without being one is safe in a column, a log line and an error. `FJS-D657` is the precedent for a new token beside `[redacted]` when a new word joins Invariant 7.
 
-Owed with the build, not before it: Invariant 7's text names `@opaque` and its token, and the audit-redaction test gains the row — `CLAUDE.md` states only what is live. The nine: origin — one token, in the trail's redaction; concept — none beyond `FJS-D1157`'s word; complexity — the problem's; predictability — a sibling of `[redacted]` and `[personal]`; derived — from the word; owner — the trail's redaction, Invariant 7's owner; boundary — a reader of the trail needs nothing new; failure — none is destructive; silence — the audit-redaction test row, owed with the build, and `none` until then. No adjudication is in tension. Tier: Register.
+Built, and Invariant 7 names the token. The nine: origin — one token, in the trail's redaction; concept — none beyond `FJS-D1157`'s word; complexity — the problem's; predictability — a sibling of `[redacted]` and `[personal]`; derived — from the word; owner — the trail's redaction, Invariant 7's owner; boundary — a reader of the trail needs nothing new; failure — none is destructive; silence — the test below. No adjudication is in tension. Tier: Register.
+
+*Lives in:* `packages/litestone/src/core/encryption.js` (`opaqueMark`) · `packages/litestone/src/core/trail-entries.js`
+*Enforced by:* `packages/litestone/test/litestone.test.ts` § model-level snapshot writes [opaque:<digest>] for an @opaque field, and the digest moves with the bytes (covers: the token, a change) · `packages/litestone/test/litestone.test.ts` § opaqueMark equals SHA-256 of the labeled bytes, whatever the length (covers: the digest)
 
 ### <a id="fjs-d1161"></a>2026-10-16 · `FJS-D1161` — A tenant's read whose filter names another tenant — Empty, with a 200, as shipped: a filter only narrows what the caller may already read. A request that NAMES a tenant (the principal's header) is still refused by name, and a create naming another tenant still answers *Outside your projectId*.
 
@@ -3954,7 +4020,9 @@ Asked in [`IDEAS/shipped/support-mode.md`](IDEAS/shipped/support-mode.md) § Ope
 
 The paper's recommendation, taken as written: the condition already reaches the logger, so the rule's home is the one read-logging check that exists, not a new seat. Under A an operator reading a record leaves nothing, and the DSAR answer is incomplete without anything saying so. C writes a trail for models the app never declared one for.
 
-### <a id="fjs-d832"></a>2026-10-09 · `FJS-D832` — A request carrying a session AND a bearer grant is refused unless the grant states `session: 'merge'`; merged, the person is the trail's actor.
+Not built (`FJS-4990`): a read inside an episode is logged only where the model says `reads: true`, so **A** is what runs.
+
+### <a id="fjs-d832"></a>2026-10-09 · `FJS-D832` — A request carrying a session AND a bearer grant in a header of its own is refused unless the grant states `session: 'merge'`; merged, the person is the trail's actor. Beside a session cookie, a key in `Authorization` wins and a grant cookie is passed over; a signed-in caller cannot redeem a link.
 
 **Subject:** Bearer; also Session
 
@@ -3962,15 +4030,24 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions as `
 
 The paper's recommendation, taken as written. `bearerClaim` merged a grant's claims onto whatever session the request also carried, so an org-A agent presenting an org-B widget token was one principal holding both standings, and `@default(auth().contactId)` stamped B's contact on a thread A's own rule admitted — a 201 where typing the same id is a 422 (`FJS-1987`). A merged principal is two standings under one name, which is the confused deputy, and the mistake it allows breaks tenant separation, so the default refuses (*ergonomics vs. strictness*). A junction-wide refusal breaks the other real lane: `example`'s store sends `x-cart-token` on every call, signed in or not, so under **A** every shopper who signs in mid-basket is a 400. *Paved road vs. the workaround* asks for a flag only where the road has two lanes, and chatwoot's and ela's hand-written refusals are the measurement that it does.
 
-**The refusal runs BEFORE the grant is read**, so it says nothing about whether the token works — a dead token beside a session is the same 400 as a live one, and the shape of a request is not an oracle for which tokens exist (`FJS-D696`'s reason one step earlier). `describe()` carries `session`, and `junction principal` prints *Beside a session* for every bearer, so a `merge` is on the committed snapshot where a reviewer reads it (the silence question).
+**A key in `Authorization` and a grant in a cookie are never refused for the session beside them.** They were built this way for `FJS-2150` and `FJS-2175`, and the owner ruled it 2026-12-24 after the reading below. `session:` stated over either is refused at construction, since nothing would read it (`FJS-4987`).
 
-**Under `merge` the person is the actor.** `FJS-D342` made the grant row the actor because a bearer principal carries no id; a person holding a grant as well has one, and `actorType` already filed that row as `user` while `actorId` named the link. Litestone's precedence is now operator, then the principal's id, then the grant (`audit-log.js`), with the grant's subject kept as `subjectId`. Two grants on one request were settled by `FJS-D1133` the same way: first in the app's stated order.
+- **`Authorization` wins over a session cookie.** The caller attaches a header and the browser attaches a cookie, so the header is who is calling: a live key answers alone, and a dead one is a 401 that never falls back to the person. A session token rides the same header, so one the request signed in with is a session and not a grant (`FJS-2150`).
+- **The session wins over a grant cookie.** The browser sends that cookie on every call, so refusing would lock a seller who once opened a customer's link out of their own session (`FJS-2175`).
+- **A signed-in caller is refused at the redeem**, a 400 before the token is looked up. The redeem rotates the only digest, so they would spend the link for a cookie nothing reads and its recipient would get a dead one. Refused there, the link still works. There is no opt-out: `session: 'merge'` never merges a cookie. Two calls it cannot see: a page whose session is a script-held token and whose redeem sends none is a signed-out caller, and it opens the link; and an app calling `redeem()` with a context it built states `user` itself.
+
+What others do, read 2026-12-24: [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750) § 2 forbids sending one token by two methods and § 3.1 answers it 400, and Spring Security's `DefaultBearerTokenResolver` refuses two tokens, which is the `header()` refusal's shape. Sentry's `SessionNoAuthTokenAuthentication` steps aside when `Authorization` is present, as here; Laravel Sanctum reads the cookie first, the other way round. Django REST Framework and Kubernetes refuse a credential that was sent and failed. No standard or documented precedent was found for a session cookie beside a link's cookie: that half is judgment.
+
+**The refusal runs BEFORE the grant is read**, so it says nothing about whether the token works — a dead token beside a session is the same 400 as a live one, and the shape of a request is not an oracle for which tokens exist (`FJS-D696`'s reason one step earlier). `describe()` carries `session`, and `junction principal` prints *Beside a session* for every bearer: who wins, for a cookie or `Authorization` one, and for a header one a `merge` is on the committed snapshot where a reviewer reads it (the silence question).
+
+**Under `merge` the person is the actor.** `FJS-D342` made the grant row the actor because a bearer principal carries no id; a person holding a grant as well has one, and `actorType` already filed that row as `user` while `actorId` named the link. The whole order is `FJS-D342`'s.
 
 **Not changed:** `ctx.locals[BEARER]` and `bearerOf()` are set under `merge` exactly as for a guest, so a service reading the grant reads it either way. The stressor copies that refuse by hand (chatwoot `visitor.ts`, ela and sstime `principal.ts`) are retired on each app's re-drive, not here.
 
-The nine, answered after the code (late, and named as such): one origin — the option, read by `describe()`, read by the snapshot; no new noun; the problem's own complexity, both lanes measured in the tree; one declared behavior for every bearer; not derivable, since whether a signed-in caller legitimately holds a grant is an app fact; owned inside `bearerClaim` and inside litestone's one `actorId` line; a 400 that names the shape; a refusal because the mistake breaks tenant separation; and the test below plus the committed snapshot row are what turn a silent merge red.
+The nine, answered after the code (late, and named as such): one origin — the option, read by `describe()`, read by the snapshot; no new noun; the problem's own complexity, both lanes measured in the tree; one declared behavior for every bearer read from a header of its own; not derivable, since whether a signed-in caller legitimately holds a grant is an app fact; owned inside `bearerClaim` and inside litestone's one `actorId` line; a 400 that names the shape; a refusal because the mistake breaks tenant separation; and the test below plus the committed snapshot row are what turn a silent merge red.
 
-*Pinned:* `packages/junction/test/bearer-claim.test.ts` § a session beside a grant · `packages/litestone/test/actor-type.test.ts`.
+*Lives in:* `packages/junction/src/core/bearer.ts` (`bearerClaim`, `cookie`, `authorization`, `redeem`) · `packages/junction/src/transport/http.ts` (`extractToken`)
+*Enforced by:* `packages/junction/test/bearer-claim.test.ts` § is refused 400 by default, before the grant is read (covers: the refusal, a dead token) · `packages/junction/test/bearer-claim.test.ts` § session: 'merge' joins the grant's claims to the person (covers: merge) · `packages/junction/test/bearer-claim.test.ts` § a dead cookie on a signed-in request passes; signed out it is refused (covers: a cookie) · `packages/junction/test/bearer-claim.test.ts` § the key after the scheme resolves, and a session in the same header passes through (covers: a session in `Authorization`) · `packages/junction/test/bearer-claim.test.ts` § a key beside a session cookie: the key wins, and a dead one is refused rather than read as the person (covers: a key in `Authorization`) · `packages/junction/test/bearer-claim.test.ts` § redeem() refuses a signed-in caller before the link is spent, and the same link still opens signed out (covers: the redeem) · `packages/junction/test/bearer-claim.test.ts` § session: is refused over a source that settles it, and describe() says who wins (covers: `session:` over a cookie or a key)
 
 ### <a id="fjs-d830"></a>2026-10-09 · `FJS-D830` — Should `capabilities { }` also NARROW — No: the block carries labels only, and the grantable set narrows by derivation. A move marked `@system` or `@gate(8)` is already left out by `packages/litestone/src/core/capabilities.js`.
 
@@ -4288,13 +4365,18 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: `auth().id` is Litestone's documented identity, and a principal without one cannot satisfy a single `auth().id` policy. So *no identity is a stranger* is a fact of the Data boundary, not a choice each app makes, and one owner beats three hand-copied checks (Invariant 4).
 
-### <a id="fjs-d514"></a>2026-09-29 · `FJS-D514` — How does a custom method whose work touches no row require a caller to hold a claim — `claims:` on a methods entry (`{ method, gate: 0, claims: ['passId'] }`), graded in `gateAuth` where the floor is. A caller without a claim is refused 401, and `svc.describe()` reports the requirement.
+### <a id="fjs-d514"></a>2026-09-29 · `FJS-D514` — How does a custom method whose work touches no row require a caller to hold a claim — `claims:` on a methods entry (`{ method, gate: 0, claims: ['passId'] }`), graded in `gateAuth` where the floor is. A guest without the claim is refused 401 and a signed-in caller without it 403, and `svc.describe()` reports the requirement.
 
 **Subject:** Claim
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Nothing new in Junction: the method grades itself (`if (!ctx.auth.claims?.passId) throw Unauthorized`), and we write down that a method touching no row owns its own entitlement check).
 
 The paper's recommendation, taken as written: it keeps entitlement declared rather than hand-coded in the method (Invariant 6's spirit), and it grades where the floor already sits, so there is still one owner.
+
+**Built as** (`FJS-1437`). The two refusals differ because a browser client answers a 401 by discarding its token, and a signed-in caller who is not entitled must keep theirs. A claim held as `null` is not held. `claims:` on a CRUD verb is refused where it is written, because which rows a claim reaches is the schema's `@@allow`.
+
+*Lives in:* `packages/junction/src/core/litestone.ts` (`gateAuthAround`) · `packages/junction/src/core/service.ts` (`collectMethodClaims`)
+*Enforced by:* `packages/junction/test/method-claims.test.ts` § a guest holding the claim is admitted, and one holding nothing is refused 401 before the body (covers: a guest) · `packages/junction/test/method-claims.test.ts` § a session lacking the claim is refused 403, and holding it is admitted (covers: a session)
 
 ### <a id="fjs-d478"></a>2026-09-28 · `FJS-D478` — What spells a server-verified credential: one-way, matchable in a `where`, logged, rotatable by reissue — Allow `@hashed` beside `@secret`: the digest replaces the `@encrypted` half, `$rotateKey` skips it the way it skips `@secret(rotate: false)`, and `@guarded` plus logging stay. No new word.
 
@@ -4312,13 +4394,25 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: the monotonic argument never covered create, and B coins a noun to excuse a rule that was over-applied.
 
-### <a id="fjs-d540"></a>2026-09-28 · `FJS-D540` — Can an act be attested by somebody who holds no session — The device is the principal, and `app.runAs(userId, fn)` is the seam that already exists: the kiosk service grades a weak factor against a `@guarded` column on `Employee` and runs one call as that person. No session is ever minted, and the audit trail attributes the row correctly.
+### <a id="fjs-d490"></a>2026-09-28 · `FJS-D490` — A person who holds no session may still act, vouched for by a device: the app checks a weak factor and runs one call as that person with `app.runAs(userId, { attestedBy: { id, type, method } }, fn)`, and the trail names the device as actor and the person as subject.
 
 **Subject:** Principal
 
-Asked in [`IDEAS/field-workforce.md`](IDEAS/field-workforce.md) § Open questions. **A** was picked over **B** (a real session per clock-in, short-lived), **C** (out of scope; a kiosk is the app's concern).
+**No session is minted.** Running as somebody was already possible (`app.runAs`), so what this rules is that a weak factor may open it. A kiosk service grades a PIN against a `@guarded` column on the person's row and runs one call as them. A session would hand a credential to somebody who by construction cannot keep one safe, on a device forty people touch.
 
-The paper's recommendation, taken as written: the seam is built and named (`app.runAs`, `reenterAs`), so the question is whether a weak factor may open it, not whether a mechanism exists. B hands a credential to somebody who by construction cannot keep one safe, on a device forty people touch.
+**The person is the principal and the device is the attester.** Junction keeps the attester in the call scope, and `installLogContext` reads it, so litestone files `actorId` = device and `subjectId` = person through the branch a support episode already uses. The log context keeps its one owner (Invariant 4), and the standing and the trail are both answered at the one call the kiosk makes. Without `attestedBy` the same write is filed under the person alone, and the device is lost.
+
+**The standing is still the person's, re-resolved through `sessionFor`**, so one disabled this morning does not clock in. `method` becomes the principal's `authMethod`, so a gate can grade a PIN below a password.
+
+**Tried before:**
+- A real session per clock-in, short-lived.
+- Out of scope, a kiosk being the app's concern.
+- A composable `$logContext`, a stack of providers per call. Litestone would gain a general layering mechanism for one caller, and the standing half would stay unanswered.
+
+Both halves are the papers' recommendations, asked in [`IDEAS/field-workforce.md`](IDEAS/field-workforce.md) and [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions.
+
+*Lives in:* `packages/junction/src/core/app.ts` (`runAs`) · `packages/junction/src/core/litestone.ts` (`installLogContext`)
+*Enforced by:* `packages/junction/test/attested-by.test.ts` § actorId is the device and subjectId is the person (covers: the trail) · `packages/junction/test/attested-by.test.ts` § the standing is still re-resolved: someone disabled this morning does not clock in (covers: the standing) · `packages/junction/test/attested-by.test.ts` § `method` is the principal's authMethod, so a policy can grade it (covers: the method)
 
 ### <a id="fjs-d538"></a>2026-09-28 · `FJS-D538` — `@encrypted` columns — Omit them from the view, and report the omission to the caller.
 
@@ -4513,21 +4607,42 @@ Asked while tracing whether `membershipClaim` can be derived from the schema ([`
 
 **Adjudication in tension** (§ IV): *coherence vs. convention*. One spelling for *where is my tenant* would be more coherent on paper; the measured convention is a function per app, and the declaration that tried to be the one spelling was the half nobody executed. **What this does NOT rule**: whether the rest of `membershipClaim` — the model, the subject, the standing — can be read off the schema. [`FJS-D361`](#fjs-d361) rules it for one shape, and that half waits for a second app of it.
 
-### <a id="fjs-d359"></a>2026-09-23 · `FJS-D359` — Where does a claim's VALUE come from when it lives on another row — The schema says: `claim <name> from <Model>(<subject>)[.<column>]`, read per request inside junction's principal seam. Gap 06 of the `.lite` surface survey closes here without a `Role` word.
+### <a id="fjs-d359"></a>2026-09-23 · `FJS-D359` — Once a schema has an `@@auth` model or declares a claim, a policy may name only a declared one, and an unknown name is refused when the client is built. A claim whose value lives on another row is declared with where to read it: `claim <name> from <Model>(<subject>)[.<column>]`, read per request inside junction's principal seam.
 
 **Subject:** Claim
 
-Gap 06 asked for *role against kind* — one human, two capacities. [`FJS-D350`](#fjs-d350) set the test a kind-word must pass: it lands only if it generates or refuses something, and a `@@role` that labelled would not. **What was missing was never the label, it was the VALUE.** A role row is a relator whose one relatum is the signed-in user (`WorkspaceMember` already declares `@@relator([workspaceId, userId], once)`), and the fact a policy needs about the caller is on it. The schema could name the claim (`claim employeeId`) and could not say where it was, so three apps gave three answers: `example` copies `userId` onto every row a customer owns, basecamp resolves `WorkspaceMember` in JS through `membershipClaim`, and the connectteam stressor declared `claim employeeId` and `claim siteId`, spent them in eight policies, and resolved them nowhere — an async `sessionFields` spread to nothing and took `isAdmin` with it ([`FJS-1251`](ISSUES_ARCHIVE.md#fjs-1251)).
+**Why a name is checked.** Every identifier on the row side of a policy is refused by name at startup. The one on the `auth()` side was resolved against nothing, and a misspelling gave two opposite wrong answers: `NOT (NULL = 1)` excludes every caller and `null === true` excludes none, so one typo was a lockout on read and an open door on create, and the side that refused read like a policy doing its job (`FJS-666`).
 
-**A claim is needed exactly where the fact is about the CALLER rather than the row.** *My own rows* already works with no claim, through a one-hop policy (`employee.userId == auth().id`). *Rows at my site* does not: nothing on the row reaches the caller's site, so it has to be read from the caller's side and brought into the request.
+**What declares a claim**, and nothing else does:
+- **The framework**, for the names this package itself reads, such as `id`, `capabilities` and the standing the gate grades a caller by. `FRAMEWORK_CLAIMS` in `packages/litestone/src/core/policy.js` is the list, and an app does not declare them. A standing is not a column: `example`'s ladder tops out at `isAdmin` and its `User` has no such field, because auth puts it on the session. A set read off the model alone would refuse the most common predicate an app writes.
+- **The `@@auth` model's own columns**, which is what `sessionFields` carries.
+- **`tenancy { claim }`**, with the admission claim beside it (`FJS-D1100`).
+- **A top-level `claim`**, for a value resolved per request. Declared bare, the app resolves it: a cart token, an impersonation, a value `membershipClaim` answers. With `from`, the schema says which row it is on and nothing is written in the app.
+- **`claims: [...]` at `createClient`**, the same statement in code, for a schema the app does not own.
 
-**Per request, never at sign-in, and that is the answer to the objection `FJS-1251` raised** — a query on the hottest path for a value that changes rarely. Measured: an indexed unique lookup in `bun:sqlite` is 1.5 µs, which basecamp already pays through `membershipClaim`. A value fixed on the session is wrong for the rest of the session once the row moves, and nothing reports it: a manager moved to another site keeps reading the old one.
+**It grades only when there is a set.** With no `@@auth`, no `claim` and no `claims:` there is nothing to compare against, and an invented floor would refuse `auth().isStaff` on every app. That silence is announced once per distinct set of names, which separates a stated degradation from a check that quietly does not run. `claims: []` is a statement, the framework's names and nothing else, where leaving it out is silence.
 
-**Refused at parse, because each would resolve to the WRONG value rather than to none**: a subject that is not a key to the `@@auth` model, a subject that is not unique, a subject unique only per TENANT (that claim depends on which tenant a request names, which is `membershipClaim`'s shape and stays its), a column that is not one stored value, a protected column (a claim is copied onto every principal), a name the `@@auth` model or the tenancy block already answers, and two files reading one claim off two rows. A name among the framework's own is refused when the client is built, since a row may not decide who the caller is or how they are graded. **A caller with no such row holds `null` and is not refused**; a null claim denies in both policy interpreters ([`FJS-668`](ISSUES_ARCHIVE.md)).
+**A claim is needed exactly where the fact is about the CALLER rather than the row.** *My own rows* already works with no claim, through a one-hop policy (`employee.userId == auth().id`). *Rows at my site* does not: nothing on the row reaches the caller's site, so it has to be read from the caller's side and brought into the request. A role row is a relator whose one relatum is the signed-in user, and the fact is on it. A schema that could name the claim and not say where it was got three answers from three apps: `example` copied `userId` onto every row a customer owns, basecamp resolved `WorkspaceMember` in JS, and the connectteam stressor spent `employeeId` and `siteId` in eight policies and resolved them nowhere (`FJS-1251`).
 
-**One owner each, both existing.** Litestone's parser owns the declaration and `db.$claimsFor(principal)` owns the read — as the system, because the row decides access, and with the model's own exclusions intact, so a soft-deleted or expired role row resolves to nothing without a rule restating it. Junction's principal seam ([`FJS-D361`](#fjs-d361)) is the only route onto the principal and the read happens inside it, before the app's `principal:` resolver, which is handed a principal already carrying it. **A resolver answering a claim the schema reads off a row is refused by name**: one claim, one origin. The other half of the pair is in auth — `sessionFields` returning a promise is refused, naming this spelling.
+**Read per request, never at sign-in.** A value fixed on the session is wrong for the rest of the session once the row moves, and nothing reports it: a manager moved to another site keeps reading the old one. The objection was a query on the hottest path. Measured, an indexed unique lookup in `bun:sqlite` is 1.5 µs, which basecamp already pays through `membershipClaim`.
 
-**Adjudication in tension** (§ IV): *paved road vs. the workaround*. The same hand-written resolver in the same place, three times, is a measurement of the road, and the road changes. **What this does NOT rule**: the tenant-keyed shape (one row per tenant per person) stays with `membershipClaim`, and whether it can be derived from a `@@relator(once)` over the tenant and the subject is the next question rather than this one. `FJS-D181`'s heading, *a claim is a client option rather than a `.lite` keyword*, was overtaken by `FJS-772`'s top-level `claim` before this; the keyword is where the name lives, and now where the source does. Prior record: [`FJS-1288`](ISSUES_ARCHIVE.md#fjs-1288) is the build.
+**`claim … from` is refused where it would resolve to the WRONG value rather than to none**: a subject that is not a key to the `@@auth` model, a subject that is not unique, a subject unique only per TENANT, a column that is not one stored value, a column marked `@guarded`, `@secret`, `@encrypted` or `@hashed` (a claim is copied onto every principal), a name the `@@auth` model or the tenancy block already answers, and two files reading one claim off two rows. A name among the framework's own is refused when the client is built, since a row may not decide who the caller is or how they are graded; `FJS-D361` rules the one shape where it may.
+
+**A caller with no such row holds `null` and is not refused.** A comparison with a null claim is UNKNOWN in both policy interpreters, so an allow admits nobody and a deny refuses (`FJS-668`). `auth().x == null` answers a boolean instead: it is how a rule asks whether the caller holds none. `in` follows the rule on either side: a list the caller does not hold is UNKNOWN, and an empty one they do hold is an answer, with nothing in it (`FJS-4983`).
+
+**One owner each.** Litestone's parser owns the declaration and `db.$claimsFor(principal)` owns the read. It reads as the system, because the row decides access, and with the model's own exclusions intact, so a soft-deleted or expired role row resolves to nothing without a rule restating it. Junction's principal seam (`FJS-D361`) is the only route onto the principal, and the read happens before the app's `principal:` resolver, which is handed a principal already carrying it. A resolver answering a claim the schema reads off a row is refused by name: one claim, one origin. In auth, `sessionFields` returning a promise is refused, naming this spelling, because an async one spread to nothing and took `isAdmin` with it.
+
+**What stays with `membershipClaim`:** a value that depends on which row the REQUEST names. One row per tenant per person is `FJS-D361`, and a place that is not a tenant is `FJS-D1279`.
+
+**Tried before:**
+- The claim's name as a client option only, with no `.lite` keyword, on the ground that junction's resolver `describe()` already lists the names and a second list goes stale. A tool that opens the schema and not the app, such as `fli studio` or `litestone repl`, could not see the option and refused the schema (`FJS-772`).
+- Inferring the set from the policies that use it. A claim's only appearance is inside the policy that names it, so the set would contain the typo. That is why an app declares `@@auth`.
+- A `@@role` word for *one human, two capacities*. It would label and neither generate nor refuse anything, which is the test `FJS-D350` sets. What was missing was the value.
+
+**Adjudication in tension** (§ IV): *paved road vs. the workaround*. The same hand-written resolver in the same place, three times, is a measurement of the road, and the road changes.
+
+*Lives in:* `packages/litestone/src/core/policy.js` (`buildClaimSet`, `authClaimSites`) · `packages/litestone/src/core/client.js` (the option and the notice) · `packages/litestone/src/core/parser.js` (`validateClaimSources`) · `packages/litestone/src/core/introspect.js` (`$claimsFor`) · `packages/junction/src/core/litestone.ts` (`establishClaims`) · `packages/auth/auth.ts` (`appSessionFields`)
+*Enforced by:* `packages/litestone/test/auth-claims.test.ts` § @@allow — and the same schema spelled right builds (covers: an unknown name) · `packages/litestone/test/claim-source.test.ts` § a name that is the framework's — a row may not decide who the caller is (covers: the framework's names) · `packages/junction/test/claim-source.test.ts` § is read per REQUEST — the row moving moves the next call (covers: per request) · `packages/junction/test/claim-source.test.ts` § a resolver answering a claim the schema reads off a row is refused by name (covers: one origin)
 
 ### <a id="fjs-d349"></a>2026-09-22 · `FJS-D349` — Can a write be anonymous, when every write has an actor — Yes, and it has to be a DECLARATION on the model, because the absence that protects it is not on the model it protects.
 
@@ -4553,7 +4668,9 @@ Asked in [`IDEAS/field-workforce.md`](IDEAS/field-workforce.md) § Open question
 
 Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. **A** was picked over **B** (auth grows a `Verification` purpose beside `oauthLink`, so redeeming a link during registration attaches the subject).
 
-The paper's recommendation, taken as written: *which row is this person* is an application fact (`User.clientId` here, a supplier or a patient elsewhere), and a shipped purpose would have to name a model auth cannot know. What the framework owes is the seam that already exists — auth's four awaited callbacks, `onRegister` among them, each running BEFORE the thing it can refuse. **And the grant is REVOKED on attach**, which was the second half of the same question: after it the person reaches their rows through their session, so a link left live is a second door onto them, and the commonest way one is still reachable is a forwarded email nobody remembers sending. The cost is a person who registered on one device and then clicks the old link on another, who is asked to sign in — which is the answer that surface is for.
+The paper's recommendation, with its stale facts corrected: *which row is this person* is an application fact (`User.clientId` here, a supplier or a patient elsewhere), and a shipped purpose would have to name a model auth cannot know. What the framework owes is the seam that already exists: auth's `onRegistered({ user, db })`, which runs inside the registration's own transaction (`FJS-D520`), so the attach, the revoke and the new `User` land together or not at all. **And the grant is REVOKED on attach**, which was the second half of the same question: after it the person reaches their rows through their session, so a link left live is a second door onto them, and the commonest way one is still reachable is a forwarded email nobody remembers sending. The cost is a person who registered on one device and then clicks the old link on another, who is asked to sign in — which is the answer that surface is for.
+
+This is about a link the person no longer needs. A grant a signed-in person goes on holding in a header of its own, such as a basket's, is `FJS-D832`'s `merge`.
 
 ### <a id="fjs-d343"></a>2026-09-20 · `FJS-D343` — Does a by-construction bearer (`Cart`) move to the lookup form — Ship the lookup form only; `Cart` gets a grant row, the claim becomes the cart's id, and `CartLine.token` goes.
 
@@ -4563,13 +4680,27 @@ Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. *
 
 The paper's recommendation, taken as written: one form is one set of hazards, one `describe()` kind and one thing to document, and the read it costs is an indexed hit on a unique column, which an authenticated call already pays for its session. It also deletes a documented wart rather than preserving it: the guarded-on-the-parent / not-guarded-on-the-child asymmetry is in the schema with a paragraph explaining itself. The honest cost is that a guest's every basket call now reads a row, and that `Cart` is drive-proven code being re-modelled for consistency rather than for a defect.
 
-### <a id="fjs-d342"></a>2026-09-20 · `FJS-D342` — What does the audit trail record for a bearer — `actorType: 'bearer'`, `actorId` the link row's id, `subjectId` the subject's.
+Built: `CartGrant` holds the digest, `Cart`'s and `CartLine`'s policies compare the basket's id, and `cart-claim.ts` is now `cart-grant.ts`.
+
+*Lives in:* `packages/junction/src/core/bearer.ts` (`bearerClaim`) · `example/db/schema.lite` (`CartGrant`) · `example/api/src/domain/shop/cart-grant.ts`
+*Enforced by:* `packages/junction/test/bearer-claim.test.ts` § a live token scopes the caller to the subject it resolved to (covers: the row is read and an id comes back)
+
+### <a id="fjs-d342"></a>2026-09-20 · `FJS-D342` — What does the audit trail record for a bearer — `actorType: 'bearer'`, `actorId` the link row's id, `subjectId` the subject's. A person who holds a grant as well is the actor over it.
 
 **Subject:** Trail; also Bearer
 
 Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. **A** was picked over **B** (`actorType: 'bearer'`, `actorId` the subject's id).
 
 The paper's recommendation, taken as written: revoking one link has to be answerable by *which link did this*, and `subjectId` already exists for support mode.
+
+**Who the actor is when a grant is not alone.** The order is somebody acting for the principal (`FJS-D2589`), then a support operator, then the principal's own id, then the grant.
+
+- **A person and a grant** (`session: 'merge'`, `FJS-D832`): the person is the actor, filed as `user`, and what the grant was for stays as `subjectId`.
+- **Two grants:** the first in the app's stated order is the actor (`FJS-D1133`).
+- **A delegate or an operator:** the principal they act for is `subjectId` where it has an id, and the grant is not named on the row. This is how it is built; no ruling was asked where a delegate comes in the order.
+
+*Lives in:* `packages/litestone/src/core/audit-log.js` (`actorId`, `subjectId`) · `packages/junction/src/core/litestone.ts` (`bearerId`, `bearerSubject`)
+*Enforced by:* `packages/litestone/test/actor-type.test.ts` § a bearer names the GRANT as its actor, and what it was for as the subject (covers: the grant alone) · `packages/litestone/test/actor-type.test.ts` § a person holding a grant as well is the actor, and the grant's subject is the subject (covers: a person and a grant) · `packages/litestone/test/actor-type.test.ts` § an operator still wins over a bearer, and keeps the principal as subject (covers: the operator) · `packages/junction/test/audit-provenance.test.ts` § a bearer's write names the GRANT, not nobody (covers: the grant reaching the trail)
 
 ### <a id="fjs-d341"></a>2026-09-20 · `FJS-D341` — Does the more sensitive strength need proof of the inbox, or only a live link — `full` scope is minted only by redeeming an emailed one-time code.
 
@@ -4579,13 +4710,20 @@ Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. *
 
 The paper's recommendation, taken as written: a forwarded email otherwise hands over the whole conversation, and the client hubs converged on it.
 
+Not built: nothing in the framework mints a stronger scope or sends a code.
+
 ### <a id="fjs-d340"></a>2026-09-20 · `FJS-D340` — Does the link travel as a header, a cookie, or the path — Redeem the link once for an httpOnly cookie scoped to the link row.
 
 **Subject:** Bearer
 
 Asked in [`IDEAS/bearer-access.md`](IDEAS/bearer-access.md) § Open questions. **B** was picked over **A** (header only; the page reads the link once from the URL fragment and holds it), **C** (any of the three, named by `from:`).
 
-The paper's recommendation, taken as written: the fragment is never sent to a server and the cookie keeps the secret out of history, `Referer` and logs; `from:` stays a single choice per app, and the CSRF concern `cart-claim.ts` raises is a `SameSite=Strict` cookie on a surface with no cross-site writes. **B has a precedent rather than needing a mechanism**: `LoginChallenge` is already a single-use, expiring ticket a POST trades for a session, and a portal link is the same act with a different question answered first.
+The paper's recommendation, with its stale facts corrected: the fragment is never sent to a server and the cookie keeps the secret out of history, `Referer` and logs; `from:` is one choice per `bearerClaim`, though an app may list several, and the CSRF concern `cart-grant.ts` raises is a `SameSite=Strict` cookie on a surface with no cross-site writes. **B has a precedent rather than needing a mechanism**: `LoginChallenge` is already a single-use, expiring ticket a POST trades for a session, and a portal link is the same act with a different question answered first.
+
+As built, this covers a link that arrives by email. A token the app hands straight to its own client, such as a basket's or an API key, is read from a header and is never redeemed.
+
+*Lives in:* `packages/junction/src/core/bearer.ts` (`cookie`, `redeem`)
+*Enforced by:* `packages/junction/test/bearer-claim.test.ts` § redeem() rotates the digest, sets the httpOnly cookie, answers the subject, and the link dies (covers: once, the httpOnly cookie) · `packages/junction/test/bearer-claim.test.ts` § redeem() is refused on a bearer that reads no cookie (covers: a header token has no redeem)
 
 ### <a id="fjs-d322"></a>2026-09-20 · `FJS-D322` — Does `@@geo` imply `@guarded` — No. Declare it, and the parser warns when a point is ungated on a model whose `@@gate` is above STRANGER.
 
@@ -4712,7 +4850,7 @@ Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **B** w
 
 Picked by the owner against the paper's recommendation: the content is the app's own declared notification, so reaching an arbitrary recipient sends nothing the app did not write. The cost A named stands — anyone who can draft a flow that an administrator activates can send the app's mail to any address — and the activation at `ADMINISTRATOR(5)` (`FJS-D295`) is what is between them.
 
-### <a id="fjs-d290"></a>2026-09-14 · `FJS-D290` — An orion flow's `job.dispatch` node dispatches any job the app registers, with the flow's owner as Caravan's actor and nothing further.
+### <a id="fjs-d290"></a>2026-09-14 · `FJS-D290` — An orion flow's `job.dispatch` node dispatches any job the app registers except orion's own, with the flow's owner as Caravan's actor and nothing further.
 
 **Subject:** Principal
 
@@ -4720,13 +4858,28 @@ Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **C** w
 
 Picked by the owner against the paper's recommendation: a job handler runs as its actor and grades its own input, so an allow-list in orion would be a second copy of that grading. What this puts on a handler is stated rather than hidden: one that writes through `asSystem()` with data it did not check is reachable by any flow an administrator activates.
 
-### <a id="fjs-d276"></a>2026-09-14 · `FJS-D276` — An orion flow runs as its owner, re-resolved at run time through Caravan's actor.
+*Lives in:* `packages/orion/src/engine/compiler/index.ts` (`validateAppActions`)
+*Enforced by:* `packages/orion/test/plugin.test.ts` § job.dispatch queues any job the app registers, run as the owner, once per node per run (covers: any job, as the owner) · `packages/orion/test/plugin.test.ts` § a job the app does not register, or one of orion's own, does not compile (covers: orion's own)
+
+### <a id="fjs-d276"></a>2026-09-14 · `FJS-D276` — An orion flow runs as its owner, re-resolved at run time, and an agent step in it does too.
 
 **Subject:** Principal
 
-Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) § Open questions. **A** was picked over **B** (the user who caused the run where there is one, the owner otherwise), **C** (declared per flow, owner or system, with system gated high).
+**A flow reaches the app's own data exactly as its owner can.** Every model, service, AI and notification node, and every job it dispatches, acts as the owner. The standing is what they hold now and not what they held when they wrote the flow (`FJS-D69`), for a run off the queue, a sync run and a dry run alike. A demoted owner's flows lose the access with them, and a deleted owner's run fails by name. Whoever caused the run, a request, a bot or a timer, lends it nothing.
 
-The paper's recommendation, taken as written: a flow can do exactly what its owner can, and a demoted owner's flows lose the access with them. B makes one flow's reach vary by trigger, and C puts `asSystem()` behind a checkbox.
+**Orion's own two tables are read as the system.** A `store` node's keys are gated at 8, and an `http.request` node uses a `FlowCredential` its owner may be too low to read. What a flow may do with a stored credential is therefore decided by who may activate it.
+
+**An agent step is narrowed by its declared tools and by nothing else** (`FJS-D2547`). An agent is at most the person (`FJS-D258`), and the tool list already removes what the step does not name. The cost: a prompt injected through a tool result reaches whatever those tools reach at the owner's level. The agent step is not built.
+
+**Tried before:**
+- The user who caused the run where there is one, the owner otherwise. One flow's reach would vary by trigger.
+- Declared per flow, owner or system, with system gated high. It puts `asSystem()` behind a checkbox.
+- For the agent step, a narrower principal it declares (a lower level, read-only), on `narrow`'s only-removes rule. It costs a new field and a rule for who may set it, and is the way back if a tool list proves too coarse.
+
+Both halves are the papers' recommendations, taken as written, the agent step's at confidence 2. Asked in [`IDEAS/orion-port.md`](IDEAS/orion-port.md) and [`IDEAS/orion-agent-step.md`](IDEAS/orion-agent-step.md) § Open questions.
+
+*Lives in:* `packages/orion/src/plugin.ts` (`withActor`, `asOwner`)
+*Enforced by:* `packages/orion/test/plugin.test.ts` § a USER owner is refused by the ADMINISTRATOR gate — through junction's own resolver (covers: a model node) · `packages/orion/test/plugin.test.ts` § a service call runs as the owner too (covers: a service call) · `packages/orion/test/plugin.test.ts` § a sync run acts as its owner, not as the anonymous request that started it (covers: an anonymous request that caused the run)
 
 ### <a id="fjs-d272"></a>2026-09-14 · `FJS-D272` — Orion keeps its code node as an escape hatch rather than a sandbox, so the `flows` service saves a flow holding one only at `SYSADMIN(7)`, the level that already implies server access.
 
@@ -5070,63 +5223,6 @@ ciphertext, since a non-system read strips or decrypts.
 `src/core/client.js` (the ring, the write guard, the widened operand,
 `$rotateKey`) · `test/key-rotation.test.ts` · `FJS-714` · `FJS-715` ·
 `FJS-716` · closes `F18` of the foundation audit
-
-### <a id="fjs-d181"></a>2026-09-02 · `FJS-D181` — a claim is DECLARED, and the declaration is a client option rather than a `.lite` keyword. The eight names this package itself reads are the framework's and no app spells them.
-
-**Status:** amended-by [`FJS-D359`](#fjs-d359) — the clause *rather than a `.lite` keyword*. `FJS-772` added the top-level `claim`, so the schema names a claim, and `claim … from` now says where its value is. That a claim is DECLARED and graded at startup is unchanged.
-
-**Subject:** Claim
-
-Every identifier on the ROW side of a policy is refused by name at startup —
-`@@allow('read', ownerIdd == 1)` names the model, the expression and the columns
-it could have meant. The identifier on the AUTH side of the same comparison was
-resolved against nothing, ever, and the cost is not a wrong answer but two
-opposite ones: `NOT (NULL = 1)` excludes every caller and `null === true`
-excludes none, so one misspelling is a lockout on read and an open door on
-create, and the side that refused reads exactly like a policy doing its job
-(`FJS-666`).
-
-**What a claim can be has four sources and there is no fifth.**
-
-**The eight the framework fixes.** `id`, because `auth()` bare IS the id, and
-`capabilities`, because the grid reads it (`FJS-D151`) — plus the ones
-`FrontierGateGetLevel` grades a caller by. `FRAMEWORK_CLAIMS` in
-`src/core/policy.js` is the list; naming them again here would make a third copy
-of a set that already has two. **A standing is not a
-column** — `example`'s ladder tops out at `isAdmin` and its `User` has no such
-field, because auth puts it on the session — so deriving the set from the model
-alone would refuse the most common predicate an app writes.
-
-**The `@@auth` model's own columns**, which is what `sessionFields` carries.
-
-**The `tenancy { claim }`**, the one claim the schema itself declares.
-
-**And `claims: [...]` at `createClient`**, for a value resolved PER REQUEST: a
-cart token, an impersonation. It is on no row and in no schema, so nothing can
-derive it, and it is the reason this is a client option and not a `.lite`
-keyword. The alternative — a `claims { }` block beside `tenancy { }` — would put
-the list in a second file, and **junction already declares it**: a `principal:`
-resolver carries a `describe()` and `principal.snapshot.md` § Claims is
-generated from it. One place has the names; a keyword would make two, and the
-one that goes stale is the one nothing executes.
-
-**It grades only when there is a set.** A schema declaring no `@@auth` and an
-app passing no `claims` have said nothing to compare against. Inventing a floor
-there would refuse `auth().isStaff` on every app in the world, so the check is
-silent — and that silence is **announced once per distinct set of names**, which
-is the difference between a stated degradation and a check that quietly does not
-run. `claims: []` is a statement (the framework's eight and nothing else) where
-absent is silence, so the empty array is deliberately not falsy.
-
-**The rejected alternative was inference.** A claim's only appearance is inside
-the policy that names it, so a set derived from usage contains the typo — the
-one shape that cannot work, and the reason `@@auth` had to become something an
-app declares. Both apps here adopted it, which is what makes the check live
-where the bug was.
-
-*Lives in:* `packages/litestone/src/core/policy.js` (`buildClaimSet`,
-`checkExpr`, `authClaimsUsed`) · `src/core/client.js` (the option and the
-notice) · `test/auth-claims.test.ts` · `FJS-666` · `FJS-667` · `FJS-668`
 
 ### <a id="fjs-d150"></a>2026-08-26 · `FJS-D150` — a move can say the APPLICATION makes it, with `@system`, and the escape is the column's own. `@gate(8)` keeps meaning *asSystem() and nothing else*.
 
@@ -6223,12 +6319,6 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: `FJS-D963` already spelled it and the last-argument-is-the-zone reading is one sentence, so the three-argument form is the same declaration (*this column is tied to the zone at the end of its path*) rather than a second one; with `compatible` fixed, because a zone change cannot be allowed to fail a child write. Temporal, `java.time` and RFC 5545 all resolve a gap to the later side and an overlap to the earlier. Confidence 3 — the disambiguation has precedent, and B is the stronger name if a reader meets both forms in one model and misreads which one writes. - **Prior art** (read 2026-11-01) — Temporal's default `compatible` mode takes the later side of a gap and the earlier of an overlap ([MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/ZonedDateTime)). `java.time` shifts a gap time forward by the gap and keeps the earlier offset in an overlap ([ZonedDateTime](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/ZonedDateTime.html)). RFC 5545 reads a gap time with the offset before the gap and an overlap as the first occurrence ([§3.3.5](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.5)). All three give `02:30` on the gap day as `03:30` local. No outside analogue exists for the `@zoned` spelling.
 
-### <a id="fjs-d1744"></a>2026-11-19 · `FJS-D1744` — What shape lets a service filter trail reads per chart: one entry per record id, an indexed column naming the record, or the id array kept and a side table beside it — One entry per id on a read (and a bulk write): `records` stays a one-element array or becomes a scalar `recordId` column with `@@index([model, recordId])`. A policy and a service filter then name one column. Cost: a 200-row list read writes 200 entries (`FJS-2317` measured 100–170 µs per audited write), the trail grows by the page size, and a write's `correlationId` is what ties a bulk write back together.
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Keep one entry per operation and add an indexed `recordId String?` for the single-row case only, null on a multi-row entry. Cheap and indexed, but a list read stays invisible to a per-chart reader — the privacy officer's commonest question ("who looked at this chart") misses every list that included it, a gate that fails closed on the wrong rows), **C** (Keep `records` as the array and let the engine fan out a side model `AuditTrailRecord(entryId, model, recordId)` with `@@index([model, recordId])`, written in the same statement batch. One entry per operation stays one, a policy anti-joins the side table, and the trail entry's shape is unchanged. Cost: a second model in the trait, a second append-only gate (Invariant 6), and a writer that must keep both in step).
-
-The paper's recommendation, taken as written: the question a reader asks is per chart, and one row per (operation, record) is the only shape both a row policy and an `EXPLAIN` over an index can answer without a join; a read of a page is what `FJS-3708`/`FJS-3714` already log row by row for the field entries. Prior art to check before ruling: Postgres `pgaudit` object-level logging and FHIR `AuditEvent.entity` (an array on one event) keep the array, while Rails `paper_trail` and Django `simple_history` write one row per record — none of them filters by policy. - **Prior art** (read 2026-11-19) — IHE's Basic Audit Log Patterns makes it a rule for a patient query: "When multiple patient results are returned, one AuditEvent is created for every Patient identified in the resulting search set", and its Volume 1 gives the reason, segmenting the details "so as to limit the Privacy impact", calling it a best practice that policy drives ([PatientQuery](https://profiles.ihe.net/ITI/BALP/StructureDefinition-IHE.BasicAudit.PatientQuery.html), [Volume 1 § 1:52.4.1.6](https://profiles.ihe.net/ITI/BALP/volume-1.html)). FHIR R5 adopted it with a top-level `AuditEvent.patient` and the same one-per-patient sentence ([AuditEvent](https://www.hl7.org/fhir/auditevent.html)), so the privacy officer's `GET /AuditEvent?patient=…` is one indexed column. `pgaudit` keeps one entry per statement and relation, with only a row count (`pgaudit.log_rows`), and answers no per-record question ([README](https://github.com/pgaudit/pgaudit)). The healthcare standard is A, split per patient; the database-level tool is the shape this row replaces.
-
 ### <a id="fjs-d1731"></a>2026-11-19 · `FJS-D1731` — How is the engine-kept last-mover column (FJS-D1699 § B, FJS-3694) declared — A named argument of the machine: `@@transitions(status, lastMover: lastMovedById, submit: draft -> submitted @stamps(submittedAt, by: submittedById), …)`. One declaration per machine, every move of it writes `ctx.auth.id` into that column in the move's own UPDATE (same `@system`/`@guarded` requirement and payload refusal as `by:`; no principal leaves it as it was). Sits beside `declaredBy:`/`scope:`, the existing named arguments; no new attribute.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (A field attribute on the column: `lastMovedById String? @system @lastMover(status)`. Same behavior; the declaration lives with the column a policy names, a new attribute noun in the catalog), **C** (No new spelling: let `by:` take several columns (`@stamps(approvedAt, by: approvedBy1Id, lastMovedById)`) and have each move name `lastMovedById` itself. Zero new surface, but a move that omits it leaves the column stale and rule 3 silently permissive (a gate that fails open)).
@@ -7034,12 +7124,6 @@ Ratified as built: graded on § V after the fact, not before the first edit. No 
 Ratified as built: graded on § V after the fact, not before the first edit. *Ergonomics vs. strictness*: one declared model against an ungated audit table.  **§ V's ninth question**: *a SQLite trail with no declared model does not parse* — `test/sql-audit-trail.test.ts` › "the parser says which mistake was made" › "a SQLite target with no `model` key names the two ways out". No register row originates it; the design is `IDEAS/shipped/logbook.md`. Picked by the owner in session.
 
 ---
-
-### <a id="fjs-d435"></a>2026-09-26 · `FJS-D435` — `db.$audit()` awaits its write and throws, where the `@@log` write log is fire-and-forget
-
-**For `@@log`, the record is a side effect of a write that already succeeded and must not fail it; for `$audit`, the record is what the caller asked for**, so a failure is thrown rather than leaving a security event unrecorded. A missing `operation`, an unknown key and a database that is no trail are each refused by name. Lives in `packages/litestone/src/core/client.js` (`auditWith`). Refused alternative: sharing `fireLog`'s swallow, under which a security event could go unrecorded with nothing said.
-
-Ratified as built: graded on § V after the fact, not before the first edit. *Ergonomics vs. strictness*: the failure is loud where losing the row is the loss.  **§ V's ninth question**: *`$audit` never drops a row in silence* — `test/litestone.test.ts` › "onLog callback" › "$audit throws rather than dropping the row". Originates in `FJS-276` and `FJS-277` (archived, no anchor). Picked by the owner in session.
 
 ### <a id="fjs-d455"></a>2026-09-26 · `FJS-D455` — `extend model X { … }` only adds, and is applied once the whole import tree has merged.
 
@@ -11653,7 +11737,7 @@ The paper's recommendation, taken as written. SeaweedFS is the only candidate al
 
 *Lives in:* `example/web/test/verify-replicate.mjs` (`S3_IMAGE`).
 
-### <a id="fjs-d1506"></a>2026-10-24 · `FJS-D1506` — Q1 — Which vendor Basecamp recommends as the default backup destination — Backblaze B2, with Cloudflare R2 as the runner-up. A recommendation in `BACKUPS.md`, not a code default: `FJS-D1488`/`FJS-D1491` still take any S3-compatible bucket, and a vendor preset on `BackupDestination` would be a new option needing its own ruling.
+### <a id="fjs-d1506"></a>2026-10-24 · `FJS-D1506` — Q1 — Which vendor Basecamp recommends as the default backup destination — Backblaze B2, with Cloudflare R2 as the runner-up. A recommendation in `BACKUPS.md`, not a code default: `FJS-D1488`/`FJS-D1491` still take any S3-compatible bucket, and a vendor preset on `BackupDestination` would be a new option needing its own ruling. Superseded by `FJS-D2572`: the default is Cloudflare R2.
 
 Asked in [`IDEAS/third-party.md`](IDEAS/third-party.md) § Open questions. **A** was picked over **B** (R2: egress is free and `If-None-Match` is documented, but it needs one bucket per app, Class A is metered, and Litestream #1171 measured about 480 PUTs an hour from an idle database) and **C** (no default).
 
@@ -12198,12 +12282,6 @@ Asked in [`IDEAS/shipped/logbook.md`](IDEAS/shipped/logbook.md) § Open question
 
 The paper's recommendation, taken as written: this paper shipped Phase 2 without it, so *decided here* has lapsed. One argument with one owner, and the only consumer that needs contents is replay. B writes a million snapshots for a million-row update for provenance nobody has asked to read.
 
-### <a id="fjs-d774"></a>2026-10-09 · `FJS-D774` — What is the trail's tenant column under `strategy database` — One fleet-shared logger file, its model unscoped, with a nullable `tenant` String column stamped from the call (`litestone/src/core/audit-log.js`).
-
-Asked in [`IDEAS/shipped/logbook.md`](IDEAS/shipped/logbook.md) § Open questions. **A** was picked over **B** (one logger file per tenant, redirected by `tenant.js` the way every sqlite database already is), **C** (fleet-shared file, the model scoped by the tenant column so a tenant reads only its own rows).
-
-The paper's recommendation, taken as written: A is what ships in `audit-log.js` and `tenant.js`. Reading the trail across the fleet is an operator act, and B would cost a second file per tenant and the cross-tenant query. C belongs to the day a tenant reads its own trail in the app.
-
 ### <a id="fjs-d773"></a>2026-10-09 · `FJS-D773` — Should `fileWriter` be deleted or kept — Delete it from `junction/src/core/logger.ts` and the `index.ts` export, with its test.
 
 Asked in [`IDEAS/shipped/logbook.md`](IDEAS/shipped/logbook.md) § Open questions. **A** was picked over **B** (keep it, documented as not for a served app, never grown rotation).
@@ -12675,12 +12753,6 @@ The paper's recommendation, taken as written: The reader is the only honest owne
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (an optional `IAuth.verifyRequest(req, rawBody)` beside `verifySession`. There are fewer nouns, but every auth provider now owns machine identity, and a signature scheme has nothing to do with the session store).
 
 The paper's recommendation, taken as written: a credential kind is not an auth provider's concern. A declared list is one owner (transport) with one order, and the app states its machine identity once instead of guarding each route.
-
-### <a id="fjs-d490"></a>2026-09-28 · `FJS-D490` — How does a non-User attester (a kiosk device) reach the audit trail's `actorId`/`subjectId` pair, and narrow the standing of the principal it vouches for — `app.runAs(userId, fn, { tenant, attestedBy: { id, type, method } })`: junction keeps it in the call scope, and `installLogContext` reads it into `operatorId`/`actorType`, so litestone's existing support branch files `actorId` = device and `subjectId` = person. `method` feeds the principal's `authMethod`, so a gate can grade it. The standing is still re-resolved through `sessionFor`.
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (A composable `$logContext` (a stack of providers per call): litestone gains a general layering mechanism for one caller, and the standing half is still unanswered).
-
-The paper's recommendation, taken as written: it rides on the support branch `buildLogEntry` already has, keeps one owner of the log context (Invariant 4), and answers both halves at the one call site the kiosk already uses.
 
 ### <a id="fjs-d539"></a>2026-09-28 · `FJS-D539` — Does a create on a repeatable relator have to carry an idempotency key, and what says so — An advisory rule. `opportunities.js` or `fli check` asks it: *this service creates a model declaring `@@relator(…, many)` and no idempotency config, so a retry writes a second occurrence*. Confidence, never severity. Costs nothing to anyone who ignores it.
 
@@ -15901,7 +15973,7 @@ Against the recommendation (**A**): The owner's pick: dense is already the word 
 
 Built narrower than the paper's B: the shipped `.dense` (0.8) for both, not a multiplier per size. **Amends** [`FJS-D1782`](#fjs-d1782) for Button alone; Badge, Pill, Kbd and Mono still write type only. A caller's `class="text-*"` replaces the type and keeps the box. `dense` is absolute, so inside a `.dense` region `sm` and `md` pad alike, and inside a `.roomy` one `sm` is still compact. A `square` button pads in em and does not move.
 
-*Lives in:* `packages/ui/components/forms/Button.mesa`. *Enforced by:* `packages/ui/test/browser/specs/button.spec.mjs` § is a smaller box than md (covers: sm, xs, a caller's own type class, and the link branch).
+*Lives in:* `packages/ui/components/forms/Button.mesa`. *Enforced by:* `packages/ui/test/browser/specs/button.spec.mjs` § a small Button is a smaller box than an md one (covers: sm, xs, a caller's own type class, and the link branch).
 
 ### <a id="fjs-d2605"></a>2026-12-23 · `FJS-D2605` — A page's own search title and description are site-kit's `seo_title`, `seo_description` and `seo_titleAll` front-matter; site-kit maps them through `document.page`, a new Sierra function answering `head()`'s keys for every page, under a route's own `head()`.
 
@@ -18952,6 +19024,30 @@ hash is the only thing keeping one component's rules off another's markup.
 
 ## Design system (`@frontierjs/css`)
 
+### <a id="fjs-d2596"></a>2026-12-24 · `FJS-D2596` — Does css ship a word for a numeric cell, for growing into leftover width, and a selected look for Item, Card and table row — The ARIA states, `grow`, and `tabular-nums` as every Table cell's default, so a numeric cell is `align-end` and needs no word. Cost: one new class, the first about a child's own size, and digits change width in every table.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (all three words: `num` on Table and Facts, `grow` as a utility, and the ARIA states drawn. Cost: two new classes, and `num` works on two terms where a modifier is defined as belonging to one), **C** (the ARIA states and the tabular default, no `grow`. Cost: 21 apps keep a two-line rule).
+
+The paper's recommendation, taken as written: `spare` and `relative` came in because apps kept rewriting one rule, and `grow` has more of them than either. Each state names its element: `aria-current` on all three, `aria-pressed` on a button Item or Card, `aria-selected` on a `<tr>` inside `role="grid"`.
+
+### <a id="fjs-d2611"></a>2026-12-24 · `FJS-D2611` — Does css ship a word for a Screen whose panes scroll themselves — `fill` on `.screen`, beside `flush`: the Screen stops scrolling and hands its height down. Cost: one modifier; panes still write their own columns and scrolling.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`fill` and a split-pane layout that folds on a phone. Cost: the two pages fold differently, so its shape is a guess), **C** (nothing. Cost: each page overrides the kit's Screen).
+
+The paper's recommendation, taken as written: four pages need the height and no two share the split. `FJS-D2027` keeps a fixed-height split out of the Switcher, and this leaves that standing.
+
+### <a id="fjs-d2610"></a>2026-12-24 · `FJS-D2610` — Where does css remove the browser's block margin from paragraphs and lists — On `p`, `ul` and `ol` directly inside a term that spaces its children (Stack, Cluster, Card, Screen, Container, Pane). Cost: every app's spacing tightens, so it owes a visual pass.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (on every `p`, `ul` and `ol`, Prose restoring its own. Cost: paragraphs in a plain `div` touch, and `reset.css` starts styling bare elements), **C** (nowhere. Cost: the rule stays in 50 apps).
+
+The paper's recommendation, taken as written: the parent owns the space between its children, and `reset.css` refuses to style a bare `p` or `ul`. Every Layout's Stack zeroes its children the same way.
+
+### <a id="fjs-d2609"></a>2026-12-24 · `FJS-D2609` — Does css wrap long unbroken text by default — `overflow-wrap: break-word` on `.app`. Cost: a row's text still needs `grow` (`FJS-D2596`).
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (`overflow-wrap: anywhere` on `.app`. Cost: short labels and table columns split mid-word), **C** (a class and no default. Cost: every app remembers it. Tailwind's `wrap-anywhere`).
+
+The paper's recommendation, taken as written: body copy is already `.app`'s opt-in, so the reset keeps its refusal to style bare elements, and `break-word` never changes a box's minimum width. Josh Comeau's reset sets the same value on `p` and headings.
+
 ### <a id="fjs-d2432"></a>2026-11-29 · `FJS-D2432` — Does Invariant 13 cover a color held as data, such as haven's scene palettes — Art is content: a color is content when it is the thing drawn (a scene palette, pixels, a chart's series) and sits outside Invariant 13; it is styling when it sets how the app's own interface looks, even when held in a script variable. Nothing flags a content color, on purpose. Mixer.mesa's `<style>` theme is styling and gets an issue to move onto `@frontierjs/css` tokens.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (scenes name colors from tokens too: a haven scene palette defined as custom properties the scenes read. Cost: about 450 colors rewritten), **C** (no ruling; the checker does not fire on script data).
@@ -19700,6 +19796,15 @@ verified admin 5. Invariant 6 has no exceptions. Basecamp's gates are outstandin
 work, not a decision.)*
 
 ## Repo conventions
+
+### <a id="fjs-d2608"></a>2026-12-24 · `FJS-D2608` — The repo's one Bun version is chosen in `.bun-version` at the root; every other place reads that file or is a copy `fli ws:bun` writes.
+
+Jordan: *"it'd be nice to just have a place to update it once and it controls the whole repo"*. The version was written by hand in 13 places, 11 at 1.4.4 and 2 at 1.4.5. `packageManager` in `package.json` was not taken: it reads as a rule for a consumer. `BUN_VERSION` in Basecamp was not taken as the owner: one app's install script would set the toolchain for the whole repo.
+
+- **Amends** [`FJS-D931`](#fjs-d931) for Bun alone: `BUN_VERSION` stays in `enrollment.ts`, where the install script reads it, as a copy.
+- **Not the same number:** `engines.bun` and `MIN_BUN` are the oldest Bun supported, and CI's second run is on `latest`.
+
+*Lives in:* `packages/cli/core/bun-pin.js`. *Enforced by:* phase `hygiene` (covers: a copy that differs from `.bun-version`).
 
 ### <a id="fjs-d2582"></a>2026-12-22 · `FJS-D2582` — Q3 — What stops it happening again — By subject. A ruling names one main subject and any others it affects, from a fixed list based on `VOCABULARY.md`. The list is built one section at a time as Q1 folds, and a section not yet folded falls back to similar wording.
 

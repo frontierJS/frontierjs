@@ -34,10 +34,17 @@
   min-inline-size: 0;
   line-height:     1.5;
 }
-.alert-content > strong { display: block; margin-bottom: 2px; }
+/* A <strong> is the title only where it opens the alert and a block follows it.
+   One followed by text is emphasis: on every <strong>, a sentence with a bold
+   price in it broke into a line per word. */
+.alert-content > strong:first-child:has(+ :is(p, div, ul, ol, dl, pre)) {
+  display:       block;
+  margin-bottom: 2px;
+}
 /* `pretty` avoids a one-word last line; an alert is short enough that
    a widow is a large share of it. */
-.alert-content > p      { margin: 0; text-wrap: pretty; }
+.alert-content > p,
+.alert-content > div > p { margin: 0; text-wrap: pretty; }
 
 /* An action beside the content centers on it; at the row's flex-start it
    sits a button-height below a one-line message's baseline and reads as

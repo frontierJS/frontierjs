@@ -38,9 +38,10 @@ import { litestreamInstall } from '@frontierjs/litestone/replicate'
  *  GitHub Release HOLDS and moved by hand after a publish, never to the tree's
  *  (`FJS-D1773`: that is the one version no host has at every graded commit),
  *  and `fli ws:pub` prints the move once a host holds the new one
- *  (`FJS-D1941`, `FJS-D1989`); Docker and Caddy come from signed apt
+ *  (`FJS-D1941`, `FJS-D1989`); Bun is a copy of the root `.bun-version` that
+ *  `fli ws:bun` writes; Docker and Caddy come from signed apt
  *  repositories. */
-export const BUN_VERSION     = '1.4.4'
+export const BUN_VERSION     = '1.4.5'
 export const OUTPOST_VERSION = '0.1.20'
 /** The first Outpost that mounts `volumes` (`FJS-D2529`). One before it reads
  *  only `volumePath` and starts the app with its other volumes unmounted, so

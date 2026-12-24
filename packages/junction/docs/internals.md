@@ -176,7 +176,8 @@ and not here. Read the section for a path before changing code under it.
   when there is one; one that throws on null warns once and the write reaches
   the bus alone. Under row tenancy every Litestone event carries `tenants`: a
   count is routed by calling the function once per tenant with
-  `{ [column]: id }`, and a row of a `@@tenant(via:)` model, which has no column,
+  `{ [column]: id }`, the column being the model's own (`@@tenant(column:)`) or
+  its parent's, off the last step of `$tenantPath` (`FJS-4976`), and a row of a `@@tenant(via:)` model, which has no column,
   is handed over with its parent's tenant stamped on (the frame carries the row
   as written). A count on a model with no tenant still reaches no function
   channel, and says so once.

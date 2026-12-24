@@ -206,6 +206,12 @@ model Lead {
   workspaceId String
   @@gate(4.4.4.4)
 }
+model Stock {
+  id      Int    @id
+  storeId String
+  @@tenant(column: "storeId")
+  @@gate(4.4.4.4)
+}
 `
 
   beforeAll(async () => {
@@ -255,5 +261,26 @@ model Lead {
     expect(leads.map((l: any) => l.workspaceId)).toEqual(["w1"])
     expect((await http().get("/runs").set("x-workspace", "w2").auth(TOKEN.user)).body).toMatchObject({ data: [] })
     expect(((await http().get("/runs").set("x-workspace", "w1").auth(TOKEN.user)).body as any).data.map((r: any) => r.id)).toContain(runId)
+  })
+
+  // The write is made as the system with no tenant in scope, so the row is the
+  // only thing naming one, under the model's own column (FJS-4976).
+  test("a model trigger hears a row of a model naming its own tenant column", async () => {
+    const created = await http().post("/flows").set("x-workspace", "w1").auth(TOKEN.user).send({ name: "stock" })
+    const flowId  = (created.body as any).id
+    const flow    = chain([create("c", "Lead", obj({ name: "restock" }))])
+    flow.nodes.t  = { id: "t", type: "trigger.model", config: { model: lit("Stock"), on: lit(["create"]) } }
+    expect((await call("w1", TOKEN.user, `/flows/${flowId}`, "save", { definition: flow })).status).toBe(200)
+    expect((await call("w1", TOKEN.admin, `/flows/${flowId}`, "activate")).status).toBe(200)
+    const runs = () => db.asSystem().run.count({ where: { flowVersion: { is: { flowId } } } })
+
+    await db.asSystem().stock.create({ data: { storeId: "w2" } })
+    await Bun.sleep(150)
+    expect(await runs()).toBe(0)
+
+    await db.asSystem().stock.create({ data: { storeId: "w1" } })
+    const until = Date.now() + 3_000
+    while (await runs() === 0 && Date.now() < until) await Bun.sleep(20)
+    expect(await runs()).toBe(1)
   })
 })

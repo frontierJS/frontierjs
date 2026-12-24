@@ -230,6 +230,9 @@ export function turnRows(rows) {
   return out
 }
 
+/** What Copy takes from a drawn row: the person's words, or a turn's answer as it was written (Markdown), without its steps. */
+export const copyOf = (row) => row.texts ? row.texts.map(t => t.text).join('\n\n') : row.text ?? ''
+
 /** How many of a turn's calls did not work. */
 export const failedIn = (calls) => calls.filter(c => c.status === 'failed' || c.status === 'interrupted').length
 

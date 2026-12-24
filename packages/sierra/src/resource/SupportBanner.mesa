@@ -44,8 +44,10 @@
   <div role="alert" class="alert warning">
     <div class="alert-content">
       <strong>You are acting as another user</strong>
-      Everything you do is recorded against your own name, and this ends
-      automatically. Reason: {support.reason}
+      <p>
+        Everything you do is recorded against your own name, and this ends
+        automatically. Reason: {support.reason}
+      </p>
       <button type="button" class="btn warning" disabled={busy} onclick={stop}>
         {busy ? 'Stopping…' : 'Stop'}
       </button>

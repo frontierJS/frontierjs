@@ -142,7 +142,7 @@ export const FJS_PACKAGES = {
 }
 
 // The Vite every UI surface builds with; jetty's peer range is the narrower one.
-export const VITE_VERSION = '^8.0.0'
+export const VITE_VERSION = '^8.4.6'
 
 export const APP_DEV_DEPS = {
   '@frontierjs/cli':    '0.1.21',

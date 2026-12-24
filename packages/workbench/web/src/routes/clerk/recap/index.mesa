@@ -238,7 +238,6 @@ title: Recap
 <style>
   .recap { padding-block: var(--space-lg) }
   h1, h2, h3, p { margin: 0 }
-  .grow { flex: 1; min-inline-size: 0; overflow-wrap: anywhere }
   .tight { gap: var(--space-xs) }
   .counts { display: grid; gap: var(--space-md); grid-template-columns: repeat(auto-fit, minmax(calc(9 * var(--rem)), 1fr)) }
   .columns { display: grid; gap: var(--space-md); align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(22 * var(--rem))), 1fr)) }

@@ -161,7 +161,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | --- | --- | --- | --- |
 | exports | `./core/ports.js (types)` | `core/ports.d.ts` | yes |
 | exports | `./core/ports.js (default)` | `core/ports.js` | yes |
-| exports | `./*` | `*` | 730 files |
+| exports | `./*` | `*` | 732 files |
 | bin | `fli` | `bin/fli.js` | yes |
 
 ## `@frontierjs/conduit`
@@ -364,7 +364,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | --- | --- | --- | --- |
 | exports | `.` | `src/index.ts` | yes |
 | exports | `./schema.lite` | `db/lackey.lite` | yes |
-| exports | `./resource/*.mesa` | `resource/*.mesa` | 3 files |
+| exports | `./resource/*.mesa` | `resource/*.mesa` | 4 files |
 | main | `main` | `src/index.ts` | yes |
 
 - peers — `@frontierjs/junction`: `^0.1.20` · `@frontierjs/mcp`: `^0.0.10` · `@frontierjs/conduit-anthropic`: `^0.0.4` · `@frontierjs/toolbelt`: `^0.1.19` · `@frontierjs/claude`: `^0.0.4` · `@frontierjs/mesa`: `^0.1.18` · `@frontierjs/ui`: `^0.1.17`

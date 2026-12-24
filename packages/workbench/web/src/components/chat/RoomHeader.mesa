@@ -114,9 +114,10 @@
 {/if}
 
 <style>
-  .room-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding-inline: var(--chat-gutter, var(--space-md)); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
+  .room-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md); padding-inline: var(--chat-gutter, var(--space-md)); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
   .room-tools { margin-inline-start: auto; }
-  .room-name { min-inline-size: 0; }
+  /* A basis, so a long topic truncates and only a narrow room sends the tools to a second line. */
+  .room-name { flex: 1 1 12rem; min-inline-size: 0; }
   .room-head h1 { margin: 0; align-items: center; font-weight: var(--label-font-weight); }
   .room-head h1 .text-muted { font-weight: normal; }
   .room-mood { font-weight: normal; }

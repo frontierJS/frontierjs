@@ -1,0 +1,123 @@
+{
+  "title": "State of AI",
+  "about": "What AI measurably helps with and what is hype, both in writing software and inside the apps a business uses.",
+  "rhythm": "Quarterly",
+  "steps": "What to do about it",
+  "board": "Where each idea stands",
+  "rule": "\"Works\" and \"Not worth it\" each need a randomized trial or measured study that we opened ourselves. Vendor figures, surveys and press alone can reach \"Works if\" at most.",
+  "verdicts": [
+    {
+      "id": "works",
+      "name": "Works",
+      "rank": 3,
+      "tone": "success"
+    },
+    {
+      "id": "conditional",
+      "name": "Works if",
+      "rank": 2,
+      "tone": "info"
+    },
+    {
+      "id": "unproven",
+      "name": "Unproven",
+      "rank": 1,
+      "tone": ""
+    },
+    {
+      "id": "no",
+      "name": "Not worth it",
+      "rank": 0,
+      "tone": "danger"
+    }
+  ],
+  "parts": [
+    {
+      "id": "dev",
+      "name": "Building software with AI",
+      "nav": "Building with AI"
+    },
+    {
+      "id": "app",
+      "name": "Putting AI in an app",
+      "nav": "AI in an app"
+    }
+  ],
+  "topics": [
+    {
+      "id": "coding-agents",
+      "part": "dev",
+      "name": "Command-line coding agents"
+    },
+    {
+      "id": "migrations",
+      "part": "dev",
+      "name": "Mechanical migrations"
+    },
+    {
+      "id": "ai-review",
+      "part": "dev",
+      "name": "AI code review"
+    },
+    {
+      "id": "context-files",
+      "part": "dev",
+      "name": "Long agent instruction files"
+    },
+    {
+      "id": "output-targets",
+      "part": "dev",
+      "name": "More pull requests as the goal"
+    },
+    {
+      "id": "no-cleanup",
+      "part": "dev",
+      "name": "Shipping agent code without cleanup"
+    },
+    {
+      "id": "draft-replies",
+      "part": "app",
+      "name": "Drafts for staff to edit"
+    },
+    {
+      "id": "documents",
+      "part": "app",
+      "name": "Reading documents into fields"
+    },
+    {
+      "id": "summaries",
+      "part": "app",
+      "name": "Summaries and first drafts"
+    },
+    {
+      "id": "voice-intake",
+      "part": "app",
+      "name": "Structured voice intake"
+    },
+    {
+      "id": "receptionist",
+      "part": "app",
+      "name": "AI phone receptionists"
+    },
+    {
+      "id": "automations",
+      "part": "app",
+      "name": "Automations from plain words"
+    },
+    {
+      "id": "support-bots",
+      "part": "app",
+      "name": "Support bots that answer customers"
+    },
+    {
+      "id": "ask-data",
+      "part": "app",
+      "name": "Ask your data"
+    },
+    {
+      "id": "chat-panel",
+      "part": "app",
+      "name": "A general chat panel"
+    }
+  ]
+}

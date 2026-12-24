@@ -1,0 +1,24 @@
+<script>
+  // components/chat/PageHead.mesa -- the head of a Messages page: its icon and title, an
+  // `actions` snippet at the end of that line, and under them whatever the page puts inside.
+  import Icon from '../Icon.mesa'
+
+  export let title   = ''
+  export let icon    = ''
+  export let actions = undefined   // snippet
+</script>
+
+<header class="page-head stack gap-2xs">
+  <div class="page-head-line cluster gap-sm">
+    <h1 class="h4 cluster gap-xs">{#if icon}<Icon name={icon} /> {/if}{title}</h1>
+    {#if actions}{@render actions()}{/if}
+  </div>
+  <slot />
+</header>
+
+<style>
+  .page-head { padding: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
+  .page-head-line { justify-content: space-between; align-items: center; }
+  .page-head-line h1 { margin: 0; align-items: center; }
+  .page-head > :global(p) { margin: 0; }
+</style>

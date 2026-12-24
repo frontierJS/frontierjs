@@ -43,9 +43,10 @@
   import Transcript from '@frontierjs/ui/components/display/Transcript.mesa'
   import Window     from '@frontierjs/ui/components/overlay/Window.mesa'
   import ApprovalCard from './ApprovalCard.mesa'
+  import MessageMenu  from './MessageMenu.mesa'
   import ThreadList   from './ThreadList.mesa'
   import {
-    addressed, afterSend, assertLackey, botOf, dropThread, empty, fold, fromGet, isConflict, isThinking, latest,
+    addressed, afterSend, assertLackey, botOf, copyOf, dropThread, empty, fold, fromGet, isConflict, isThinking, latest,
     failedIn, nowLine, onReconnect, owesRead, pageContext, stepsLine, subscribe, threadsOf, turnRows, viewRows,
   } from './thread.js'
 
@@ -206,11 +207,11 @@
         <Transcript bind:this={log} style="height: 100%">
           {#each shown as row (row.id)}
             {#if row.role === 'user'}
-              <Message side="mine">{row.text}</Message>
+              <Message side="mine" style="position: relative">{row.text}<MessageMenu side="mine" text={copyOf(row)} onfail={(e) => { failure = e }} /></Message>
             {:else if row.role === 'turn'}
               {@const now = nowLine(row.calls)}
               {#if row.calls.length || row.texts.length}
-                <Message>
+                <Message style="position: relative">
                   {#if bot || row.calls.length}
                     <div class="cluster text-sm lackey-who">
                       <strong>{bot ? bot.name : title}</strong>
@@ -229,6 +230,7 @@
                     <p class="text-sm text-muted lackey-now">{now}</p>
                   {/if}
                   {#each row.texts as said (said.id)}<Markdown text={said.text} breaks headingBase={4} {onnavigate} />{/each}
+                  {#if row.texts.length}<MessageMenu text={copyOf(row)} onfail={(e) => { failure = e }} />{/if}
                 </Message>
               {/if}
             {:else}

@@ -89,8 +89,11 @@ Each names its pin. The failure behind each is `docs/internals.md`, by path.
   (`FJS-D522`, `FJS-D694`, `test/principal-list.test.ts`). **A grant is minted by
   the caller's own create and a link redeemed for a cookie through `bearerClaim`'s
   `mint`/`redeem`**, never a second write below the boundary (`FJS-D1133`,
-  `test/bearer-claim.test.ts`). **A session beside a grant is a 400 before the
-  grant is read, unless the grant states `session: 'merge'`** (`FJS-D832`, same
+  `test/bearer-claim.test.ts`). **A session beside a `header()` grant is a 400 before
+  the grant is read, unless the grant states `session: 'merge'`; beside a session
+  cookie an `authorization()` key wins and a `cookie()` grant is passed over, and a
+  signed-in caller's `redeem()` is a 400 that leaves the link live; `session:` stated
+  over either of those two sources throws at construction** (`FJS-D832`, same
   file § a session beside a grant).
 - **A claimed mirror's generated write lands at the Provider first, here
   second** (`FJS-D1125`): `create`/`update`/`patch`/`remove` ask

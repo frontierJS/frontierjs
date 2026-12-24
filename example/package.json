@@ -98,7 +98,7 @@
     "@frontierjs/cli": "workspace:*",
     "@modelcontextprotocol/client": "^2.3.1",
     "@modelcontextprotocol/ext-apps": "^2.0.3",
-    "vite": "^8.3.2",
+    "vite": "^8.4.6",
     "ws": "^8.23.0"
   }
 }

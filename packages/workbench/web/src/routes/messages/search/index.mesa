@@ -13,6 +13,7 @@ title: Search
   import Icon from '../../../components/Icon.mesa'
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -52,8 +53,7 @@ title: Search
   const href = (p) => p.rootExternalId ? `/messages/${p.channelExternalId}/?thread=${p.rootExternalId}` : `/messages/${p.channelExternalId}/`
 </script>
 
-<header class="search-head stack gap-xs">
-  <h1 class="h4 cluster gap-xs"><Icon name="search" /> Search</h1>
+<PageHead title="Search" icon="search">
   <form role="search" onsubmit|preventDefault={refine} data-search-form>
     <label class="visually-hidden" for="search-page-box">Search messages</label>
     <div class="field-row">
@@ -62,7 +62,7 @@ title: Search
     </div>
   </form>
   {#if q && !loading && !error}<p class="text-sm text-muted" data-search-count>{shown.length} {shown.length === 1 ? 'match' : 'matches'} for “{q}”</p>{/if}
-</header>
+</PageHead>
 
 <div class="search" data-search>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -83,9 +83,6 @@ title: Search
 </div>
 
 <style>
-  .search-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .search-head h1, .search-head p { margin: 0; }
-  .search-head h1 { align-items: center; }
   .search { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); }
   .search-jump { display: inline-flex; align-items: center; gap: var(--space-2xs); padding-inline: var(--space-lg); inline-size: fit-content; }
 </style>

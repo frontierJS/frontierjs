@@ -49,6 +49,13 @@ const PAGINATION = 'components/display/Pagination.mesa'
     `maxItems={1} shows only the current page: ${(html.match(/<li/g) ?? []).length} crumbs`)
 }
 
+// The title and the body are two blocks: css reads a <strong> beside bare text as
+// emphasis, so a body not wrapped would pull the title onto its first line.
+for (const file of ['components/feedback/Alert.mesa', 'components/display/Callout.mesa']) {
+  const html = await render(file, { title: 'Save failed' })
+  check(/<strong[^>]*>Save failed<\/strong>\s*(<!--.*?-->\s*)*<div/.test(html), `${file} puts a block after its title: ${html.slice(-300)}`)
+}
+
 // FJS-2120: a size writes a type-scale rung, never a literal rem -- a theme that
 // rescales --text-* has to reach a sized control. The rung is a .text-* class,
 // never an inline font-size, which no caller's class could override.

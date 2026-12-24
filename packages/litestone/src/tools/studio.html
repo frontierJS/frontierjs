@@ -4477,9 +4477,9 @@ function acClaims() {
           : `<span class="text-muted">all graded</span>`}
       </div>
       <div class="alert info"><div class="alert-content">
-        A claim resolved per request — <code>createClient({ claims })</code> — is on no row and in
-        no file, so <b>ungraded</b> here means this schema cannot say, not that the claim does not
-        exist. Junction's <code>principal.snapshot.md</code> § Claims is where that list lives.
+        A claim an app states only in <code>createClient({ claims })</code> is not in the schema
+        file, so <b>ungraded</b> here means this schema cannot say, not that the claim does not
+        exist. A top-level <code>claim</code> line declares it where this screen can read it.
       </div></div>
       <table class="table">
         <thead><tr><th>Claim</th><th></th><th>Declared by</th><th>Named in</th></tr></thead>

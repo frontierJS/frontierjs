@@ -6048,7 +6048,7 @@ path would otherwise have been the one silent bypass of the two.
 
 ## 2026-09-02 — a claim is graded, and an absent one means one thing
 
-`FJS-666`, `FJS-667`, `FJS-668`, ruled `FJS-D181`. 3963 pass (22 new), typecheck
+`FJS-666`, `FJS-667`, `FJS-668`, ruled `FJS-D359`. 3963 pass (22 new), typecheck
 clean.
 
 `F11` of the foundation audit. Every identifier on the ROW side of a policy is

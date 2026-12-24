@@ -28781,6 +28781,24 @@ describe('$transaction under concurrency', () => {
     db.$close()
   })
 
+  // The async context outlives the transaction it was started in, so a timer set
+  // in one still read as inside it and joined whichever was open by then.
+  test('a write landing after its own transaction ended is not lost on a stranger\'s rollback (FJS-4995)', async () => {
+    const db  = await makeDb(S, 'tx-late')
+    const sys = db.asSystem()
+    let late: Promise<unknown>
+    await sys.$transaction(async () => {
+      late = new Promise(r => setTimeout(r, 15)).then(() => sys.row.create({ data: { tag: 'late' } }))
+    })
+    await sys.$transaction(async () => {
+      await new Promise(r => setTimeout(r, 50))
+      throw new Error('stranger rolls back')
+    }).catch(() => {})
+    await late!
+    expect((await sys.row.findMany({})).map((r: any) => r.tag)).toEqual(['late'])
+    db.$close()
+  })
+
   test('a genuinely nested $transaction still takes a SAVEPOINT rather than waiting', async () => {
     // If re-entrancy were decided by the lock instead of the async context this
     // would deadlock — which is what basecamp's /setup does, four models deep.

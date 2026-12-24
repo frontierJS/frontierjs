@@ -82,7 +82,8 @@ carried by an HTML element and has no class of its own.
 **The parent owns the space between its children.** `card`, `screen`,
 `container` and `pane` space bare sibling blocks at Stack's rung (`--space-2xl`), so a page
 or a card body needs no `.stack` to keep its blocks apart, and one with `.stack`
-draws the same. Any other box that holds blocks — a plain `<div>`, a component's
+draws the same. A `p`, `ul` or `ol` directly inside one of those, a Layout term or a
+`field-group` has no margin of its own, so write no `margin: 0` on it. Any other box that holds blocks — a plain `<div>`, a component's
 root — spaces nothing; give it `stack`. A row of StatCards is `tiles`, not
 `cluster`.
 
@@ -136,10 +137,11 @@ itself; they are one rule.
 | Cut text to N lines | `clamp-1` `clamp-2` `clamp-3` |
 | Hold an absolutely placed child | `relative` |
 | Drop where the box is narrow | `spare` |
+| Take a row's leftover width, long text included | `grow` |
 | For a screen reader only | `visually-hidden`, and `skip-link` for the jump to the content |
 | Inline code without the tag | `code-inline` |
 
-Padding, margin, width and flex have no utility: pick the term that owns the
+Padding, margin and width have no utility, nor does flex past `grow`: pick the term that owns the
 arrangement, or write the rule in the component's `<style>`.
 
 ---
@@ -167,6 +169,7 @@ the authority where the two disagree.
 | `narrow` `wide` | `.container` — and separately `.bar` |
 | `viewport` `sidebar-first` | `.shell` |
 | `flush` | `.screen` — no padding |
+| `fill` | `.screen`, one child, under `.shell.viewport` — the page stops scrolling and its panes scroll themselves |
 | `rail` | `.sidebar` — its labels go in `.navlink-text` |
 | `peek` | `.sidebar.rail` — opens over the page on hover or focus |
 | `menu` | `.items` *(not `.popover`)* |
@@ -239,6 +242,9 @@ Write correct ARIA and the styling is free. Do **not** invent `.active`,
 <button class="tab" role="tab" aria-selected="true">…</button>
 <a class="navlink" href="/inbox" aria-current="page">…</a>
 <li class="step" aria-current="step">…</li>
+<li class="item" aria-current="page">…</li>           <!-- also Card, Row and a <tr> -->
+<button class="item" aria-pressed="true">…</button>    <!-- also a button.card -->
+<tr aria-selected="true">…</tr>                        <!-- in a role="grid" table -->
 <a class="pagination-link" aria-disabled="true">…</a>
 <input class="field" required>            <!-- :user-invalid tones it red -->
 <svg class="alert-icon" aria-hidden="true">…</svg>

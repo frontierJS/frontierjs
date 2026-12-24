@@ -73,18 +73,11 @@ compounding basics on basics: each layer is the contract the next reads from.
    verified, the package loads. The honest blocker is (1).
 
 ### Found while building v0.8, not yet decided
-4. **Accent-as-text has no contrast guarantee.** The chip lineage caps a tone
-   used as a *fill* so text on it clears AA. Nothing caps a tone used as
-   *text on a surface* — and `.link`, `.tab[aria-selected]`,
-   `.navlink[aria-current]`, `.tile-delta` and `.field-hint` all do exactly
-   that. `--color-primary` on `--surface` is 3.96:1; a light brand hue is
-   worse. steps.css sidesteps it (the current marker's number is `--ink`, and
-   only the ring is accent), but that is one component avoiding the problem,
-   not the problem being solved.
-
-   It is a real fix — probably a `--on-surface-accent` derived the way `--_fill`
-   is — but it changes the look of five shipped components, so it wants a
-   deliberate decision rather than a drive-by.
+4. ~~**Accent-as-text has no contrast guarantee.**~~ Closed 2026-12-24
+   (`FJS-4982`): `.navlink[aria-current]`, `.field-hint` and `.tile-delta`
+   go through the `--tone-ink` window as `.link` does, and `contrast.spec.js`
+   grades them in every theme. A selected `.tab` still reads its tone raw, but
+   only where a tone or a theme's `--color-accent` is set on it.
 5. **`.text-*` utilities enumerate the seven tones.** utilities.css lists
    `.text-primary` … `.text-danger` by hand, so "adding a tone is one line in
    tones.css" is not quite true. They dodge `tones.spec.js` because the class

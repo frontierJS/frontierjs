@@ -320,9 +320,10 @@ export function evaluate(node, env = {}) {
         const listOf = (n) => {
           if (n.type === 'list') return n.items
           const v = ev(n)
-          // A claim is a list only when it IS an array. A scalar there is a
-          // principal built wrong, and SQL refuses it the same way.
-          if (n.type === 'auth') return Array.isArray(v) ? v : []
+          // A claim is a list only when it IS an array. One the caller does not
+          // hold is UNKNOWN and not the empty list, or a deny over it lets the
+          // row through (`FJS-4983`); a scalar there is a principal built wrong.
+          if (n.type === 'auth') return Array.isArray(v) ? v : null
           // A create may carry the array as written; a row read back has been
           // deserialized. A column absent from the payload is not an empty
           // list — it is a column that was not set, and nothing is in it.
@@ -331,16 +332,20 @@ export function evaluate(node, env = {}) {
           return v == null ? [] : [v]
         }
         const needle = left.type === 'field' ? read(left.name) : ev(left)
-        // `NULL IN (…)` is NULL in SQL, never false — the value is unknown, so
-        // whether it is in the list is unknown.
-        if (needle === null || needle === undefined) return null
+        const absent = needle === null || needle === undefined
+        const list   = listOf(right)
+        if (list === null || (absent && left.type === 'auth')) return null
+        // `NULL IN (…)` is NULL in SQL, because whether an unknown value is in
+        // the list is unknown — except over an empty list, which holds nothing.
+        if (!list.length) return false
+        if (absent) return null
         // Membership is equality repeated, so it takes the same affinity — the
         // left operand's, applied to each element. A NULL in the list is
         // UNKNOWN rather than a miss, for the same reason an absent operand is.
         const affNeedle = affinityOf(left)
         const collation = collationOf(left, null)
         let unknown = false
-        for (const item of listOf(right)) {
+        for (const item of list) {
           const hit = compare(needle, '==', item, affNeedle, null, collation)
           if (hit === true) return true
           if (hit === null) unknown = true

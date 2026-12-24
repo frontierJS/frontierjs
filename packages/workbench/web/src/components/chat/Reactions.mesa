@@ -81,7 +81,7 @@
   .reaction.mine { background: var(--surface-sunken); color: var(--color-primary); }
   .reaction-emoji { line-height: 1; }
   /* The + waits for the pointer: a row of chips reads cleaner without it. */
-  .reaction-add { opacity: 0; transition: opacity var(--duration-fast, 0.12s); }
+  .reaction-add { opacity: 0; transition: opacity var(--motion-fast); }
   :global(.post:hover) .reaction-add { opacity: 0.6; }
   .reaction-add:hover, .reaction-add:focus-visible { opacity: 1; }
 </style>

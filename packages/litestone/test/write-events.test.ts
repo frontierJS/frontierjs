@@ -465,8 +465,8 @@ describe('a count names its tenants under row tenancy (FJS-1741)', () => {
   test('$tenantPath names the relations to the tenant column, on every flavor', async () => {
     const client = await createClient({ db: ':memory:', schema: TENANTED }) as any
     for (const db of [client, client.asSystem(), client.$setAuth({ id: 'u', agencyId: 'a1' })]) {
-      expect(db.$tenantPath('note')).toEqual(['leg'])
-      expect(db.$tenantPath('leg')).toEqual([])
+      expect(db.$tenantPath('note')).toEqual(['leg', 'agencyId'])
+      expect(db.$tenantPath('leg')).toEqual(['agencyId'])
       expect(db.$tenantPath('agency')).toBeNull()
       expect(db.$tenantPath('nope')).toBeNull()
     }
@@ -499,6 +499,68 @@ describe('a count names its tenants under row tenancy (FJS-1741)', () => {
     await sys.agency.updateMany({ where: {}, data: {} })
     await settle()
     for (const e of got) expect('tenants' in e).toBe(false)
+  })
+
+  // A model may name its own column. `Odd` also holds the block's column as an
+  // ordinary field, so reading the block's names a wrong tenant and not none.
+  describe('a model scoped by its own @@tenant(column:) (FJS-4976)', () => {
+    const OWN = `
+      claim agencyId
+      tenancy { strategy row  column agencyId  claim agencyId }
+      enum OddStatus { open done }
+      model Leg { id String @id  agencyId String }
+      model Odd {
+        id       String    @id
+        storeId  String
+        agencyId String    @default("other")
+        status   OddStatus @default(open)
+        parts    Part[]
+        @@transitions(status, finish: open -> done)
+        @@tenant(column: "storeId")
+      }
+      model Plain {
+        id      String @id
+        storeId String
+        n       Int    @default(0)
+        @@tenant(column: "storeId")
+      }
+      model Part {
+        id    String @id
+        oddId String
+        odd   Odd    @relation(fields: [oddId], references: [id])
+        @@tenant(via: odd)
+      }
+    `
+    async function own() {
+      const client = await createClient({ db: ':memory:', schema: OWN }) as any
+      const got: any[] = []
+      client.$tapEvents((e: any) => { got.push(e) })
+      return { client, sys: client.asSystem(), got }
+    }
+
+    test('$tenantPath ends on the column the model names', async () => {
+      const { client } = await own()
+      expect(client.$tenantPath('leg')).toEqual(['agencyId'])
+      expect(client.$tenantPath('plain')).toEqual(['storeId'])
+      expect(client.$tenantPath('odd')).toEqual(['storeId'])
+      expect(client.$tenantPath('part')).toEqual(['odd', 'storeId'])
+    })
+
+    test('a row, a count, a move and a child each name the store', async () => {
+      const { sys, got } = await own()
+      await sys.plain.create({ data: { id: 'p1', storeId: 's1' } })
+      await sys.plain.createMany({ data: [{ id: 'p2', storeId: 's1' }, { id: 'p3', storeId: 's2' }] })
+      await sys.plain.updateMany({ where: { storeId: 's2' }, data: { n: 1 } })
+      await sys.odd.create({ data: { id: 'o1', storeId: 's1' } })
+      await sys.odd.transition('o1', 'finish')
+      await sys.part.createMany({ data: [{ id: 'x1', oddId: 'o1' }] })
+      await settle()
+      expect(got.every(e => Array.isArray(e.tenants))).toBe(true)
+      expect(got.filter(e => e.model === 'Plain').map(e => [...e.tenants].sort())).toEqual([['s1'], ['s1', 's2'], ['s2']])
+      const rest = got.filter(e => e.model !== 'Plain')
+      expect(rest.some(e => e.event === 'transition')).toBe(true)
+      for (const e of rest) expect(e.tenants).toEqual(['s1'])
+    })
   })
 })
 

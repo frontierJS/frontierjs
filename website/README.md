@@ -10,9 +10,10 @@ build site`, prerendering one HTML file per route into `site/dist/`. The twenty-
 and the `build.js` that vendored a stylesheet for them, are gone — every page
 has a ported equivalent.
 
-Two files stay at the app root because they are DATA the surface reads at build
-time, not pages: `packages.js`, the one place a package's features are written
-down, and `projects.json`, the landscape.
+Three things stay at the app root because they are DATA the surface reads at
+build time, not pages: `packages.js`, the one place a package's features are
+written down, `projects.json`, the landscape, and `reports/`, the research
+reports.
 
 ---
 
@@ -54,6 +55,12 @@ its material is folded into one.
   `JourneyPost` and writes its own.
   The index reads every sibling's frontmatter (`site/content/data/journey.js`), so
   publishing is adding the file; no `date` means a draft, built but unlisted.
+- `/reports/` — recurring research reports, listed under More. `/reports/<report>/`
+  is always the newest edition and `/reports/<report>/<date>/` keeps each one.
+  The data is `website/reports/<report>/`, a `report.json` and one file per
+  edition, written by the reports skill's `site.py`. **This repo is public, so
+  committing an edition publishes it**: `site/content/data/reports.js` fails the
+  build on any field it does not name.
 - `/direction/` — where it points, labeled as direction: `story`, `specs`.
 - `/pitch/` — the long-form page below, every anchor (`/pitch/#start`) included.
   It becomes the home page and then leaves.

@@ -13,8 +13,8 @@ title: Catch-up
   import { threads } from '../../../resources/Thread.mesa'
   import { getLists, channelLabel, loadCatchUp, markRead, readThread, me } from '../../../lib/chat.js'
   import CatchUpGroup from '../../../components/chat/CatchUpGroup.mesa'
-  import Icon from '../../../components/Icon.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -81,13 +81,12 @@ title: Catch-up
   const labelOf = (g, channels, people) => channelLabel(channels.find(c => c.externalId === g.channelExternalId), people, me()) || '…'
 </script>
 
-<header class="catchup-head cluster gap-sm">
-  <div class="stack gap-2xs">
-    <h1 class="h4 cluster gap-xs"><Icon name="check" /> Catch-up</h1>
-    <p class="text-sm text-muted">Everything unread, a room at a time, oldest first.</p>
-  </div>
-  <button type="button" class="btn ghost dense text-sm catchup-refresh" data-catchup-refresh onclick={load}>Refresh</button>
-</header>
+<PageHead title="Catch-up" icon="check">
+  {#snippet actions()}
+    <button type="button" class="btn ghost dense text-sm" data-catchup-refresh onclick={load}>Refresh</button>
+  {/snippet}
+  <p class="text-sm text-muted">Everything unread, a room at a time, oldest first.</p>
+</PageHead>
 
 <div class="catchup stack gap-lg" data-catchup>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -102,9 +101,5 @@ title: Catch-up
 </div>
 
 <style>
-  .catchup-head { align-items: center; padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .catchup-head h1, .catchup-head p { margin: 0; }
-  .catchup-head h1 { align-items: center; }
-  .catchup-refresh { margin-inline-start: auto; }
   .catchup { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); }
 </style>

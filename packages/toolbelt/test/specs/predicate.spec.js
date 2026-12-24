@@ -192,6 +192,21 @@ test('predicate: `in` over an array column, and over its serialized form', funct
   assert.equal(on(node, { tags: ['x'] }), false)
 })
 
+test('predicate: a list claim the caller does not hold is UNKNOWN, and an empty one holds nothing', function () {
+  const node = cmp(fld('status'), 'in', { type: 'auth', field: 'teamIds' })
+  const as   = (auth, record = { status: 'a' }) => evaluate(node, { record, auth })
+  assert.equal(as({}), null)
+  assert.equal(as({ teamIds: null }), null)
+  assert.equal(as({ teamIds: 'a' }), null)
+  assert.equal(as({ teamIds: [] }), false)
+  assert.equal(as({ teamIds: [] }, { status: null }), false)
+  assert.equal(as({ teamIds: ['a'] }), true)
+  // the same on the left: nobody is not in an empty list, they are unknown
+  const mine = cmp({ type: 'auth', field: null }, 'in', fld('ids'))
+  assert.equal(evaluate(mine, { record: { ids: [] }, auth: {} }), null)
+  assert.equal(evaluate(mine, { record: { ids: [] }, auth: { id: 1 } }), false)
+})
+
 test('predicate: an absent needle is UNKNOWN, and a NULL in the list is too', function () {
   assert.equal(on(cmp(fld('note'), 'in', { type: 'list', items: ['a'] })), null)
   // present, no hit, but the list carries an UNKNOWN — so the answer is unknown

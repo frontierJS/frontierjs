@@ -1,0 +1,378 @@
+{
+  "date": "2026-12-24",
+  "headline": "AI pays off on narrow jobs that someone can check quickly",
+  "summary": "The best-supported gains come from coding agents under real review and from drafts that staff edit. The weakest cases are targets for sheer output, code shipped without cleanup, and open-ended chat added beside an app.",
+  "window": "This first edition searched public studies, government evaluations, company figures and trade surveys available on December 24, 2026.",
+  "actions": [
+    {
+      "part": "dev",
+      "do": "Make review the limit",
+      "text": "Don't start more parallel agent work than someone can properly check."
+    },
+    {
+      "part": "dev",
+      "do": "Trim agent instruction files",
+      "text": "Keep rules and unusual practices. Compare a few tasks before and after."
+    },
+    {
+      "part": "dev",
+      "do": "Schedule cleanup passes",
+      "text": "Track rework and escaped bugs instead of the amount of code."
+    },
+    {
+      "part": "app",
+      "do": "Test drafting for a month",
+      "text": "Log whether each quote or reply draft is accepted, edited or discarded, and time the task before and after."
+    },
+    {
+      "part": "app",
+      "do": "Build buttons before chat",
+      "text": "Put \"Draft this quote\" or \"Fill from this photo\" on the screen where the work already happens."
+    },
+    {
+      "part": "app",
+      "do": "Keep a person approving",
+      "text": "Nothing sends, spends or deletes without someone saying yes."
+    }
+  ],
+  "notes": [
+    "Most evidence comes from large companies. Very little measures small service businesses directly.",
+    "In a December 2025 Jobber survey of 1,050 home service owners, those using AI applied it mostly to quotes (54%), invoices (52%) and business writing (51%). That shows interest, not results.",
+    "Reported time savings run high. In METR's 2025 trial, developers believed they were 20% faster while measuring 19% slower.",
+    "The Airbnb, receptionist and Intercom entries rest on second-hand excerpts and need a primary source in the next edition."
+  ],
+  "topics": {
+    "coding-agents": {
+      "verdict": "conditional",
+      "point": "Coding agents raise output, as long as someone still reviews the work.",
+      "step": "Use them, and run only as many at once as someone can properly review.",
+      "figure": "+24%",
+      "label": "merged pull requests among Microsoft engineers who adopted agents",
+      "finding": "Output rises and the gain lasts: four months at Microsoft, and about 1.5 times earlier output at a second company as developers built up use.",
+      "catch": "Merged work is not the same as better software. At the second company the gain in older codebases was small and not statistically significant.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Adoption and Impact of Command-Line AI Coding Agents",
+          "url": "https://arxiv.org/abs/2607.01418",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Adopters of Claude Code and Copilot CLI merged about 24% more than expected, across a four-month window. Written by Microsoft staff."
+        },
+        {
+          "title": "AI Writes Faster Than Humans Can Review",
+          "url": "https://arxiv.org/abs/2607.01904",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "802 developers: output rose about 12% on first use, then reached about 1.5 times as use accumulated."
+        },
+        {
+          "title": "METR: changing our productivity experiment design",
+          "url": "https://metr.org/blog/2026-02-24-uplift-update/",
+          "year": 2026,
+          "kind": "trial",
+          "read": "full",
+          "says": "Its 2025 trial found developers 19% slower. Newer data leans toward a speedup, which METR calls very weak evidence."
+        }
+      ]
+    },
+    "migrations": {
+      "verdict": "conditional",
+      "point": "Repetitive changes go fast when tests can check every file.",
+      "step": "Give agents the bulk changes that already have tests. Where tests are missing, write those first.",
+      "figure": "6 weeks",
+      "label": "for Airbnb to convert about 3,500 test files",
+      "finding": "Large, repetitive changes are a natural fit because each file can be tested on its own. Airbnb, Google and Amazon all report big savings.",
+      "catch": "The savings are estimates made by the companies themselves. Airbnb's \"1.5 years by hand\" was a forecast, not a measurement. Without good tests the fit disappears.",
+      "why": "",
+      "sources": [
+        {
+          "title": "AI code migrations in 2026: what actually works",
+          "url": "https://stepto.net/blog/ai-agent-large-scale-code-migrations-framework-upgrades-2026",
+          "year": 2026,
+          "kind": "press",
+          "read": "excerpt",
+          "says": "Reports the Airbnb test migration taking six weeks against a 1.5-year forecast."
+        }
+      ]
+    },
+    "ai-review": {
+      "verdict": "conditional",
+      "point": "AI review helps when comments are short and tied to exact lines.",
+      "step": "Ask for it on specific changes, and keep a person as the reviewer who decides.",
+      "figure": "1–19%",
+      "label": "of AI review comments led to an edit, against 60% for human comments",
+      "finding": "AI review is useful when it is narrow. Short comments tied to specific lines, with a code snippet, are acted on most, especially when someone asks for the review.",
+      "catch": "Most comments are still ignored, and we found no independent proof that AI review prevents production bugs.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Does AI Code Review Lead to Code Changes?",
+          "url": "https://arxiv.org/abs/2508.18771",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "22,000 comments from 16 tools in 178 repositories: 0.9% to 19.2% were addressed, depending on the tool, against 60% for people."
+        }
+      ]
+    },
+    "context-files": {
+      "verdict": "no",
+      "point": "Long instruction files cost more and don't reliably improve results.",
+      "step": "Cut the file to rules and unusual practices, and drop descriptions of the codebase.",
+      "figure": "+20%",
+      "label": "or more in running cost, with no reliable gain in task success",
+      "finding": "Files written by AI slightly lowered task success, within the margin of noise. Files written by developers raised it 2.4%, also not statistically significant.",
+      "catch": "Specific instructions were followed well, so a short file of rules and unusual practices is still worth having. Descriptions of the codebase were what did not help.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Evaluating AGENTS.md",
+          "url": "https://arxiv.org/abs/2602.11988",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Context files did not generally improve success and raised cost by over 20% on average, across several models and agents."
+        }
+      ]
+    },
+    "output-targets": {
+      "verdict": "no",
+      "point": "Chasing output moves the bottleneck to review, and real review drops.",
+      "step": "Never use the amount of code as a goal. Track rework and escaped bugs.",
+      "figure": "39% → 21%",
+      "label": "share of changes getting a substantive human review",
+      "finding": "One company set out to double output with AI and got there in the tenth month. Review load per person doubled and approvals without comment doubled too.",
+      "catch": "The share of changes later reversed stayed flat, so quality did not visibly collapse. The authors say their measures would miss incidents and maintainability problems.",
+      "why": "",
+      "sources": [
+        {
+          "title": "AI Writes Faster Than Humans Can Review",
+          "url": "https://arxiv.org/abs/2607.01904",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Volume grew 3.1 times while the pool of reviewers grew 1.5 times. Substantive human review fell from 39% to 21% of changes."
+        }
+      ]
+    },
+    "no-cleanup": {
+      "verdict": "no",
+      "point": "The speed fades within months, but the added complexity stays.",
+      "step": "Schedule a cleanup pass after each large batch of agent work.",
+      "figure": "+41%",
+      "label": "code complexity after open-source projects adopted Cursor",
+      "finding": "The speed gain was clear only in the first two months. The added complexity and code warnings lasted.",
+      "catch": "This covers open-source projects using one tool, and it was not randomized. The authors suggest cleanup cycles and tests that grow with the code.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Does AI-Assisted Coding Deliver?",
+          "url": "https://arxiv.org/html/2511.04427v2",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Complexity rose 40.7% and warnings 29.7%. Lines added rose sharply for two months, then the gain faded."
+        }
+      ]
+    },
+    "draft-replies": {
+      "verdict": "works",
+      "point": "Drafts that staff can edit make them faster, and newer staff gain most.",
+      "step": "Offer drafts staff can edit or ignore, starting with one team, and time the task before and after.",
+      "figure": "7.9%",
+      "label": "less time to identify a customer's issue",
+      "finding": "In a randomized trial at Alibaba, support staff who were offered AI diagnoses and draft replies worked faster and earned slightly better ratings. Weaker performers gained most.",
+      "catch": "The gains are modest, and quality fell for the top performers. Make drafts optional and easy to ignore.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Generative AI in Action: Alibaba customer service",
+          "url": "https://arxiv.org/abs/2603.29888",
+          "year": 2026,
+          "kind": "trial",
+          "read": "full",
+          "says": "Access cut issue identification time by 7.9% and raised average ratings by 1.2%, with no significant change in repeat contacts."
+        }
+      ]
+    },
+    "documents": {
+      "verdict": "conditional",
+      "point": "Turning documents into form fields saves time when a person confirms them.",
+      "step": "Offer \"Fill from this photo or PDF\" with the original shown beside the fields.",
+      "figure": "80%+",
+      "label": "less time per invoice at one Ramp customer",
+      "finding": "Pulling fields from invoices suits AI well, because a person can check the result against the original at a glance.",
+      "catch": "The evidence is vendor case studies. In Ramp's set, only one customer reports time per invoice. Keep a review step for anything that moves money.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Ramp: accounts payable case studies",
+          "url": "https://ramp.com/blog/accounts-payable/ap-automation-case-studies",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "REVA Air Ambulance went from 15 to 20 minutes per invoice to under 3."
+        }
+      ]
+    },
+    "summaries": {
+      "verdict": "conditional",
+      "point": "Summaries of long material save time. Email and spreadsheet help mostly doesn't.",
+      "step": "Add a summary button where people already read through long histories.",
+      "figure": "0.8 hours",
+      "label": "saved per research summary, as reported by staff",
+      "finding": "In a UK government trial, staff given Copilot summarized reports faster and better than those without it when researchers watched them work.",
+      "catch": "It depends on the task: email savings were tiny, and spreadsheet analysis was slower and less accurate. The trial could not show higher overall productivity.",
+      "why": "",
+      "sources": [
+        {
+          "title": "UK Department for Business and Trade: Copilot evaluation",
+          "url": "https://assets.publishing.service.gov.uk/media/68adbe409e1cebdd2c96a19d/dbt-microsoft-365-copilot-evaluation.pdf",
+          "year": 2025,
+          "kind": "study",
+          "read": "full",
+          "says": "Staff diaries put research summaries at 0.8 hours saved. Observed sessions confirmed faster, better summaries and worse spreadsheet work."
+        }
+      ]
+    },
+    "voice-intake": {
+      "verdict": "conditional",
+      "point": "Voice AI is good at gathering facts and poor at persuading people.",
+      "step": "Use it for intake questions only, and pass sales and collections calls to a person.",
+      "figure": "+12%",
+      "label": "job offers for applicants interviewed by an AI voice agent",
+      "finding": "A trial with 70,000 job applicants found AI interviews more consistent than human ones and better at collecting useful facts. People still made the hiring decision.",
+      "catch": "Persuasion is different: AI debt collectors did substantially worse than people. Use voice AI to gather details, not to win someone over.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Voice AI in Firms",
+          "url": "https://arxiv.org/abs/2607.28222",
+          "year": 2026,
+          "kind": "trial",
+          "read": "abstract",
+          "says": "Applicants interviewed by AI were 12% more likely to get an offer, with better retention and no drop in productivity."
+        },
+        {
+          "title": "How Good is AI at Twisting Arms?",
+          "url": "https://spinup-000d1a-wp-offload-media.s3.amazonaws.com/faculty/wp-content/uploads/sites/27/2025/03/AI-debt-collection-20250331.pdf",
+          "year": 2025,
+          "kind": "trial",
+          "read": "abstract",
+          "says": "AI callers were substantially less effective than people at getting overdue payments."
+        }
+      ]
+    },
+    "receptionist": {
+      "verdict": "unproven",
+      "point": "Nobody has independently shown that AI receptionists book more jobs.",
+      "step": "If you try one, compare booked jobs before and after, not calls answered.",
+      "figure": "",
+      "label": "",
+      "finding": "We found no independent before-and-after study showing that AI receptionists increase booked jobs. The booking rates in circulation come from vendors.",
+      "catch": "Missed calls are a real problem, so this is worth testing. Compare booked jobs before and after, not calls answered.",
+      "why": "",
+      "sources": [
+        {
+          "title": "I called 7 AI answering services and only 1 booked",
+          "url": "https://delight.ai/blog/industry/best-ai-answering-service",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "excerpt",
+          "says": "The one booking rate we found, 80 to 85%, rests on a single customer testimonial from a vendor."
+        }
+      ]
+    },
+    "automations": {
+      "verdict": "unproven",
+      "point": "People do use AI to set up automations, but the payoff isn't measured.",
+      "step": "Wait until a study measures results and not only use.",
+      "figure": "Nearly half",
+      "label": "of new Shopify Flow automations in Q1 2026 were built with its AI",
+      "finding": "Shopify merchants use its assistant to build automations they would otherwise set up by hand. It is a promising sign that people use AI to configure software.",
+      "catch": "This is one company's own figure. It shows use, not whether the automations worked or saved time.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Shopify Q1 2026 earnings call",
+          "url": "https://stockanalysis.com/stocks/shop/transcripts/555081-q1-2026/",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "Shopify's president said nearly half of all Flow automations made in the quarter were built with Sidekick."
+        }
+      ]
+    },
+    "support-bots": {
+      "verdict": "conditional",
+      "point": "Support bots save time but lower ratings unless a person steps in early.",
+      "step": "Offer a person from the start, and measure satisfaction as well as resolution.",
+      "figure": "−0.41",
+      "label": "points on customer ratings, five-point scale, when AI handled the chat",
+      "finding": "On Alibaba's Taobao, AI that handled chats on its own shortened them but lowered ratings. Staff who stepped in kept quality up when the problem was technical.",
+      "catch": "Handing over an already frustrated customer worked much less well, so escalate early. Vendor \"resolution rates\" can count a customer who gave up as a success.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Agentic AI and Human-in-the-Loop Interventions",
+          "url": "https://arxiv.org/abs/2605.14830",
+          "year": 2026,
+          "kind": "trial",
+          "read": "full",
+          "says": "Chats got shorter with limited effect on repeat contacts, while ratings on chats eligible for AI fell by 0.412 points."
+        },
+        {
+          "title": "Intercom Fin review",
+          "url": "https://theaiagentindex.com/agents/intercom-fin",
+          "year": 2026,
+          "kind": "press",
+          "read": "excerpt",
+          "says": "Relays the vendor's claim that about 76% of conversations are resolved."
+        }
+      ]
+    },
+    "ask-data": {
+      "verdict": "conditional",
+      "point": "Questions about business data are dependable once the terms are defined.",
+      "step": "Define the key business terms first, and let AI answer only from those.",
+      "figure": "98–100%",
+      "label": "accuracy with business terms defined first, against 84–90% without",
+      "finding": "Plain-language questions become dependable when terms such as \"active customer\" or \"revenue\" are defined in advance and AI only picks among them.",
+      "catch": "This is a small test of 11 questions by dbt Labs, which sells this approach. Without definitions, a wrong answer looks just as confident as a right one.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Enterprise text-to-SQL reality check",
+          "url": "https://www.onticards.com/en/blog/enterprise-text-to-sql-reality-check",
+          "year": 2026,
+          "kind": "press",
+          "read": "full",
+          "says": "Relays the dbt Labs test: 90.0% to 98.2% for one model and 84.1% to 100% for another once terms were defined."
+        }
+      ]
+    },
+    "chat-panel": {
+      "verdict": "unproven",
+      "point": "Most customers don't use AI that sits apart from their work.",
+      "step": "Put AI buttons in the screens people already use, and add chat only if they ask for more.",
+      "figure": "51%",
+      "label": "of software makers say under a quarter of customers use their added AI",
+      "finding": "Low use is common for AI added to existing products. The usual explanation is that it sits apart from the work and leaves people to think of what to ask.",
+      "catch": "The survey covers all added AI features, not chat alone, and we found no direct comparison of chat panels with built-in buttons.",
+      "why": "",
+      "sources": [
+        {
+          "title": "CIO: your customers won't use that shiny new AI feature",
+          "url": "https://www.cio.com/article/4207518/that-shiny-new-ai-feature-your-customers-wont-use-it.html",
+          "year": 2026,
+          "kind": "survey",
+          "read": "full",
+          "says": "A Banyan Software survey found 51% of software makers report under a quarter of customers using added AI features."
+        }
+      ]
+    }
+  }
+}

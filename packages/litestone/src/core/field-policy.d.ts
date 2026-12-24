@@ -56,6 +56,17 @@ export function applyFieldPolicyTo<T extends Record<string, any> | null | undefi
     selectedFields?: Set<string> | null;
 }): T | Record<string, unknown>;
 /**
+ * `row` with the stored value of every column the read withheld from this
+ * caller. A row policy is about the STORED row: the SQL half reads every column,
+ * so the JS half handed a caller's own view refused the owner named by an
+ * `@guarded` column and admitted `lockedBy == null` on a locked row.
+ *
+ * For grading only — the answer holds what the caller may not see. An encoded
+ * column stays absent: its bytes compare equal to nothing, and createClient
+ * refuses a `postUpdate` rule naming one.
+ */
+export function gradedRow(row?: any, raw?: any, modelName?: string, ctx?: any): any;
+/**
  * The public ctx plus what `client.js` hangs on it for its own modules, which
  * the consumer surface in `index.d.ts` deliberately does not name. A field
  * typed `any` is something `client.js` builds and nothing has typed yet — it is

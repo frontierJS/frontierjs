@@ -15,6 +15,7 @@ title: Threads
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
   import Switch from '@frontierjs/ui/components/forms/Switch.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   const roots = posts.tethered({
@@ -49,13 +50,12 @@ title: Threads
   }
 </script>
 
-<header class="threads-head cluster gap-md">
-  <div class="threads-title stack gap-2xs">
-    <h1 class="h4 cluster gap-xs"><Icon name="thread" /> Threads</h1>
-    <p class="text-sm text-muted">Threads you follow: the ones you started, replied in or were mentioned in, unless you unfollowed them, and any you followed.</p>
-  </div>
-  <Switch id="threads-unread-only" label="Unread only" bind:checked={unreadOnly} data-threads-unread-only />
-</header>
+<PageHead title="Threads" icon="thread">
+  {#snippet actions()}
+    <Switch id="threads-unread-only" label="Unread only" bind:checked={unreadOnly} data-threads-unread-only />
+  {/snippet}
+  <p class="text-sm text-muted">Threads you follow: the ones you started, replied in or were mentioned in, unless you unfollowed them, and any you followed.</p>
+</PageHead>
 
 <div class="threads" data-threads>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -87,11 +87,6 @@ title: Threads
 </div>
 
 <style>
-  .threads-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .threads-head { justify-content: space-between; align-items: center; }
-  .threads-title { --threads-title-basis: 20rem; flex: 1 1 var(--threads-title-basis); min-inline-size: 0; }
-  .threads-head h1, .threads-head p { margin: 0; }
-  .threads-head h1 { align-items: center; }
   .threads { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-xs); }
   .thread-row { color: inherit; text-decoration: none; padding: var(--space-xs) var(--space-md); padding-inline-end: calc(8 * var(--rem)); }
   .thread-row:hover, .thread-row:focus-visible { background: var(--surface-sunken); }

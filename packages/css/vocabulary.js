@@ -208,7 +208,7 @@ const NOT_A_TERM = {
    */
   modifier: [
     'bottom', 'circle', 'compact', 'complete', 'disabled', 'divided', 'end',
-    'flush', 'focusable', 'hover', 'menu', 'narrow', 'peek', 'pills', 'readonly', 'removable',
+    'fill', 'flush', 'focusable', 'hover', 'menu', 'narrow', 'peek', 'pills', 'readonly', 'removable',
     'rail', 'segmented', 'sheet', 'square', 'start', 'stretch', 'striped', 'text', 'top', 'vertical', 'viewport',
     'wide', 'wrap',
   ],
@@ -242,8 +242,9 @@ const NOT_A_TERM = {
    * (bands.css), so an image in Prose and a Band escape the same way.
    * `spare` is content a narrow box does without (utilities.css): it names a
    * role, not a width, and answers to the viewport and to a `fjs` container.
+   * `grow` is the child of a row that takes the leftover width and may shrink.
    */
-  utility: ['relative', 'bleed', 'spare'],
+  utility: ['relative', 'bleed', 'spare', 'grow'],
 };
 
 

@@ -346,7 +346,7 @@
   .chat-text-up { font-size: var(--text-md); }
   .chat-me { inline-size: 100%; text-align: start; background: none; border: 0; cursor: pointer; }
   .chat-fold { display: inline-flex; align-items: center; gap: var(--space-2xs); background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
-  .chat-caret { display: inline-flex; transition: transform var(--duration-fast, 0.12s); }
+  .chat-caret { display: inline-flex; transition: transform var(--motion-fast); }
   .chat-caret.open { transform: rotate(90deg); }
   /* The room's menu sits over the row's end and shows when the row is pointed at or focused. */
   .chat-row { position: relative; }

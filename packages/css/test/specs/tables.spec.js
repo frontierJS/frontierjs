@@ -262,3 +262,23 @@ test('table: a cell reads from the start, and .align-end on it wins (FJS-4945)',
   assert.equal(style(region.querySelector('#he'), 'text-align'), 'end', 'a head cell ignores .align-end');
   assert.equal(style(region.querySelector('#de'), 'text-align'), 'end', 'a cell ignores .align-end');
 });
+
+test('table: a body cell sets tabular figures (FJS-D2596)', function () {
+  var t = el(ROWS);
+  assert.equal(style(t.querySelector('td'), 'font-variant-numeric'), 'tabular-nums');
+});
+
+test('table: aria-current marks a row, and aria-selected only in a grid (FJS-D2596)', function () {
+  function bg(role, attr) {
+    var t = el('<table class="table"' + role + '><tbody><tr><td id="a">1</td></tr><tr ' + attr + '><td id="b">2</td></tr></tbody></table>');
+    return [style(t.querySelector('#a'), 'background-color'), style(t.querySelector('#b'), 'background-color')];
+  }
+  var cur = bg('', 'aria-current="true"');
+  assert.differentColor(cur[1], cur[0], 'the current row looks like any other');
+  var off = bg('', 'aria-current="false"');
+  assert.sameColor(off[1], off[0], 'aria-current="false" painted a row');
+  var sel = bg(' role="grid"', 'aria-selected="true"');
+  assert.differentColor(sel[1], sel[0], 'the selected row of a grid looks like any other');
+  var plain = bg('', 'aria-selected="true"');
+  assert.sameColor(plain[1], plain[0], 'aria-selected drew on a table that is not a grid');
+});

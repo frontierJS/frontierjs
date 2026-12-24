@@ -68,6 +68,7 @@ import { compare as benchCompare, format as benchFormat } from './bench-ab.mjs'
 import { scaffoldAndBuild, scaffoldAndDeploy, deployJournalCycle, pauseEdgeCycle, pauseQueueCycle, daemonBlindHint, ciWorkBase, portFree } from './scaffold-build.mjs'
 import { fenceThisProcess }                  from '../packages/cli/core/bun-fence.js'
 import { workspaceMembers, isConnector as isConnectorMember } from '../packages/cli/core/workspace-members.js'
+import { readPin, findCopies }                from '../packages/cli/core/bun-pin.js'
 import { sourceBytes, kb }                   from './package-size.mjs'
 
 // The deploy and tutor phases scaffold with `--source local`, which `bun link`s
@@ -333,6 +334,16 @@ function hygiene() {
   searchableSource()
   substratePurity()
   strangerApps()
+  oneBun()
+}
+
+// A copy left behind ships: the image and the fleet then run different Buns.
+function oneBun() {
+  const pin    = readPin(ROOT)
+  const copies = findCopies(ROOT)
+  const stale  = copies.filter(c => c.version !== pin)
+  for (const c of stale) fail(`${c.path}:${c.line} names Bun ${c.version} and .bun-version says ${pin}. Run \`fli ws:bun ${pin}\`.`)
+  if (!stale.length) ok(`${copies.length} copies of the Bun version match .bun-version (${pin})`)
 }
 
 // ─── phase 1a · searchable source ───────────────────────────

@@ -494,6 +494,7 @@ describe('a grant is minted by the caller and a link redeemed for the cookie', (
     const cookies: Array<[string, string, Record<string, unknown>]> = []
     const ctx = {
       body,
+      user: null,
       setCookie: (name: string, value: string, opts: Record<string, unknown> = {}) => { cookies.push([name, value, opts]) },
       json: (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } }),
     }
@@ -566,6 +567,44 @@ describe('a grant is minted by the caller and a link redeemed for the cookie', (
     expect((await redeem(routeCtx({ token }).ctx as never)).status).toBe(200)
     const again = await redeem(routeCtx({ token }).ctx as never).then(() => null, (e: any) => e)
     expect(again.status).toBe(401)
+  })
+
+  // The session wins over a grant cookie, so a signed-in caller would spend the
+  // link for a cookie nothing reads, and its recipient gets a dead one (FJS-D832).
+  test('redeem() refuses a signed-in caller before the link is spent, and the same link still opens signed out', async () => {
+    const db = await grants()
+    const { token } = await link.mint(db.asSystem(), { customerId: 1 })
+    const app: any = createApp({
+      db, principal: link, logLevel: 'silent', config: { port: 0 },
+      auth: {
+        verifySession: async (t: string) => {
+          if (t !== 'session-ana') throw new Error('bad token')
+          return { id: 'ana', userType: 'user', authMethod: 'session', verifiedAt: 'x', activatedAt: 'x' }
+        },
+      },
+    } as any)
+    app.http.setAuthCookie('session')
+    app.post('/redeem', link.redeem(db))
+    await app.start()
+    try {
+      const origin = `http://localhost:${app.http.port}`
+      const post = (t: string, headers: Record<string, string> = {}) => fetch(`${origin}/redeem`, {
+        method: 'POST', headers: { 'content-type': 'application/json', origin, ...headers }, body: JSON.stringify({ token: t }),
+      })
+      const sessions: Record<string, string>[] = [{ cookie: 'session=session-ana' }, { authorization: 'Bearer session-ana' }]
+      for (const held of sessions) {
+        const refused = await post(token, held)
+        expect(refused.status).toBe(400)
+        expect(refused.headers.get('set-cookie')).toBeNull()
+        const { detail } = await refused.json() as any
+        expect(detail).toMatch(/signed in, so this link was not opened/)
+        // A token that never existed reads the same, so the refusal names no live link.
+        expect(((await (await post('forged', held)).json()) as any).detail).toBe(detail)
+      }
+      const opened = await post(token)
+      expect(opened.status).toBe(200)
+      expect(opened.headers.get('set-cookie')).toMatch(/^portal=/)
+    } finally { await app.stop() }
   })
 
   test('redeem() is refused on a bearer that reads no cookie', () => {
@@ -694,6 +733,17 @@ describe('a session beside a grant', () => {
     const merging = bearerClaim({ from: header('x'), model: 'portalLink', column: 'tokenHash', key: KEY, claims: {}, session: 'merge' })
     expect((merging as any).describe().session).toBe('merge')
   })
+
+  test('session: is refused over a source that settles it, and describe() says who wins', () => {
+    const over = (from: any, session?: 'merge' | 'refuse') =>
+      bearerClaim({ from, model: 'portalLink', column: 'tokenHash', key: KEY, claims: {}, session })
+    for (const session of ['merge', 'refuse'] as const) {
+      expect(() => over(cookie('portal'), session)).toThrow(/passed over when the request is signed in/)
+      expect(() => over(authorization(), session)).toThrow(/is the caller even when a session cookie/)
+    }
+    expect((over(cookie('portal')) as any).describe().session).toBe('session-wins')
+    expect((over(authorization()) as any).describe().session).toBe('token-wins')
+  })
 })
 
 // A key read from a header is used on every request and `redeem()` never runs
@@ -760,7 +810,7 @@ describe('a header bearer stamps lastUsedAt when the row declares it', () => {
 })
 
 // A Send: a link opened at most `maxAccessCount` times (FJS-3068, FJS-D1132).
-// The resolver stays a pure read; the service method that IS the open spends.
+// The resolver never spends; the service method that IS the open spends.
 describe('bearerClaim.spend', () => {
   const SEND = `
     model Send {
@@ -1014,6 +1064,36 @@ describe('a raw route asks for its caller with app.principalFor(ctx)', () => {
       // The pair: the service pipeline answers the same rows for the same key.
       const viaService: any = await (await service('Bearer live-one')).json()
       expect(viaService.data.map((r: any) => r.answer)).toEqual(['one'])
+    } finally { await app.stop() }
+  })
+
+  // A key is attached by the caller and a cookie by the browser, so the key is
+  // who is calling (FJS-D832): live it answers alone, dead it does not fall back.
+  test('a key beside a session cookie: the key wins, and a dead one is refused rather than read as the person', async () => {
+    const db = await seeded()
+    const app: any = createApp({
+      db, logLevel: 'silent', config: { port: 0 },
+      principal: bearerClaim({ from: authorization(), model: 'portalLink', column: 'tokenHash', key: KEY, claims: { portalClientId: 'clientId' } }),
+      auth: {
+        verifySession: async (t: string) => {
+          if (t !== 'session-ana') throw new Error('bad token')
+          return { id: 'ana', userType: 'user', authMethod: 'session', verifiedAt: 'x', activatedAt: 'x' }
+        },
+      },
+    } as any)
+    app.http.setAuthCookie('session')
+    app.services.register(buildService({
+      name: 'answers',
+      async find(ctx: ServiceContext) {
+        return [{ user: (ctx.user as any)?.id ?? null, rows: (await ($.db as any).formResponse.findMany({})).length }]
+      },
+    }))
+    await app.start()
+    try {
+      const get = (headers: Record<string, string>) => fetch(`http://localhost:${app.http.port}/answers`, { headers: { cookie: 'session=session-ana', ...headers } })
+      expect(((await (await get({})).json()) as any).data[0]).toEqual({ user: 'ana', rows: 0 })
+      expect(((await (await get({ authorization: 'Bearer live-one' })).json()) as any).data[0]).toEqual({ user: null, rows: 1 })
+      expect((await get({ authorization: 'Bearer never-minted' })).status).toBe(401)
     } finally { await app.stop() }
   })
 

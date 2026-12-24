@@ -158,6 +158,23 @@
 .relative { position: relative; }
 
 /*
+ * ── Grow ──────────────────────────────────────────────────────────────
+ *
+ * The child of a row that takes the width the others leave: a path beside a
+ * button, a title beside a date. Both halves are the point. Without the
+ * minimum a flex child refuses to shrink below its longest word, so a long
+ * path pushes the button off the row, and an app that wrote `flex: 1` alone
+ * found that out with real data (FJS-D2596).
+ *
+ * The one utility about a child's own size, and the line it does not cross:
+ * there is no `.shrink`, no basis and no ratio ladder.
+ */
+.grow {
+  flex:            1;
+  min-inline-size: 0;
+}
+
+/*
  * ── Spare ─────────────────────────────────────────────────────────────
  *
  * Content a narrow box does without: a snippet beside a title, a search
@@ -188,8 +205,24 @@
 /* ── Text color ───────────────────────────────────────────────────── */
 .text-body    { color: var(--ink); }
 .text-muted   { color: var(--ink-mute); }
-.text-primary { color: var(--color-primary); }
-.text-info    { color: var(--color-info); }
-.text-success { color: var(--color-success); }
-.text-warning { color: var(--color-warning); }
-.text-danger  { color: var(--color-danger); }
+/*
+ * The raw --color-* is tuned as a fill and is under AA as text in many
+ * themes, so these go through the window --tone-ink does (tones.css). They
+ * restate it rather than set --bg-mix, which would repaint the fill of a
+ * .btn or .card carrying the class.
+ */
+.text-primary { --_text-tone: var(--color-primary); }
+.text-info    { --_text-tone: var(--color-info); }
+.text-success { --_text-tone: var(--color-success); }
+.text-warning { --_text-tone: var(--color-warning); }
+.text-danger  { --_text-tone: var(--color-danger); }
+
+.text-primary,
+.text-info,
+.text-success,
+.text-warning,
+.text-danger {
+  color: oklch(from var(--_text-tone)
+           clamp(calc(var(--tone-l-min) + var(--_tone-inset, 0)), l,
+                 calc(var(--tone-l-max) - var(--_tone-inset, 0))) c h);
+}

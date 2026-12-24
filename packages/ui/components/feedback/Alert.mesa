@@ -65,7 +65,8 @@
     {#if title}
       <strong>{title}</strong>
     {/if}
-    <slot />
+    <!-- A block, so css reads the <strong> above it as a title and a <strong> in the body as emphasis. -->
+    <div><slot /></div>
   </div>
 
   <!-- Dismiss -->

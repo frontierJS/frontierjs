@@ -113,7 +113,7 @@
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
     "unified": "^11.0.5",
-    "vite": "^8.3.2"
+    "vite": "^8.4.6"
   },
   "peerDependenciesMeta": {
     "@opentui/core": {
@@ -172,7 +172,7 @@
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
     "unified": "^11.0.5",
-    "vite": "^8.3.2",
+    "vite": "^8.4.6",
     "vitest": "^5.0.3"
   },
   "_built": "2026-05-05",

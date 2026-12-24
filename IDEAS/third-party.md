@@ -49,7 +49,7 @@ without a ruling. **Runner-up** is what we would switch to.
 
 | Need | Pick | Runner-up | Where it is used | Ruling |
 | --- | --- | --- | --- | --- |
-| Backup bucket | Backblaze B2 | Cloudflare R2 | `BackupDestination`, `BACKUPS.md` | `FJS-D1506`; any S3-compatible bucket still works (`FJS-D1488`, `FJS-D1491`) |
+| Backup bucket | Cloudflare R2 | Backblaze B2 | `BackupDestination`, `BACKUPS.md` | `FJS-D2572`, which replaced `FJS-D1506`; any S3-compatible bucket still works (`FJS-D1488`, `FJS-D1491`) |
 | Cloud host | DigitalOcean, Hetzner | | `fli deploy --cloud`, `conduit-digitalocean`/`conduit-hetzner` | `FJS-D1478`–`D1480`, `FJS-D1185` |
 | DNS | Cloudflare | | `fli cloudflare dns` (`cloudflare-dns.md`) | unruled |
 | Transactional + inbound mail | Postmark, Mailgun | | `inbound-email.md`, sibling-repo connectors | unruled |
@@ -230,7 +230,7 @@ Sources:
 ## Open questions
 
 - ~~**Q1 — Which vendor Basecamp recommends as its default backup destination.**~~
-  **Answered 2026-10-24 (`FJS-D1506`): A — Backblaze B2.**
+  **Answered 2026-10-24 (`FJS-D1506`): A — Backblaze B2. Replaced 2026-12-22 (`FJS-D2572`): B — Cloudflare R2.**
   - **A** — Backblaze B2. It's the cheapest, every call is free (so Litestream's
     request volume costs nothing), egress is free up to 3× what's stored, keys
     scope to a prefix, and it's already proved live. Retention needs B2's native

@@ -980,11 +980,9 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
    * Litestone's `$tenantPath` names — the ones its generated deny follows.
    */
   function rowTenantPath(raw: unknown, accessor: string): string[] | null {
-    const t = tenancyOf(raw)
-    if (t?.strategy !== 'row' || !t.column) return null
+    if (tenancyOf(raw)?.strategy !== 'row') return null
     const db = raw as { $tenantPath?: (accessor: string) => string[] | null }
-    const hops = typeof db.$tenantPath === 'function' ? db.$tenantPath(accessor) : null
-    return hops ? [...hops, t.column] : null
+    return typeof db.$tenantPath === 'function' ? db.$tenantPath(accessor) : null
   }
 
   /** Adds `a.b.c` to a findMany select, beside whatever the zone already selects through `a`. */

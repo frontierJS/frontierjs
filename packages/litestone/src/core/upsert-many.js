@@ -11,6 +11,7 @@
 
 import { BulkTransitionError, SoftDeletedUniqueError } from './errors.js'
 import { buildPolicyFilter, checkPostUpdatePolicy } from './policy.js'
+import { gradedRow } from './field-policy.js'
 import { quoteIdent } from './query.js'
 import {
   applyAuthDefaults, applyGeneratedDefaults, applySequences, authStamped, noteStamp, stampFromAuth,
@@ -376,7 +377,7 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
             if (written) present.add(keyOf(row))
             // One refused row refuses the batch: the throw rolls the unit back.
             if (_usUpd && _usPost)
-              checkPostUpdatePolicy(modelName, read(written, { mode: 'single', hydrateFrom: true }), ctx)
+              checkPostUpdatePolicy(modelName, gradedRow(read(written, { mode: 'single', hydrateFrom: true }), written, modelName, ctx), ctx)
           } else {
             stmt.run(...args)
             if (_usSeal || _usGuardSql || skips) _usWrote = rowsChanged(writeDb) > 0

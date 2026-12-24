@@ -5237,11 +5237,11 @@ function typographyPage() {
   const colors = [
     { token: "text-body", value: "var(--ink)", note: "Default" },
     { token: "text-muted", value: "var(--ink-mute)", note: "De-emphasized" },
-    { token: "text-primary", value: "var(--color-primary)", note: "Brand" },
-    { token: "text-info", value: "var(--color-info)", note: "Informational" },
-    { token: "text-success", value: "var(--color-success)", note: "Confirm" },
-    { token: "text-warning", value: "var(--color-warning)", note: "Caution" },
-    { token: "text-danger", value: "var(--color-danger)", note: "Error" },
+    { token: "text-primary", tone: "primary", value: "var(--tone-ink)", note: "Brand" },
+    { token: "text-info", tone: "info", value: "var(--tone-ink)", note: "Informational" },
+    { token: "text-success", tone: "success", value: "var(--tone-ink)", note: "Confirm" },
+    { token: "text-warning", tone: "warning", value: "var(--tone-ink)", note: "Caution" },
+    { token: "text-danger", tone: "danger", value: "var(--tone-ink)", note: "Error" },
   ];
 
   return `
@@ -5349,7 +5349,7 @@ function typographyPage() {
               (c) => `
           <div class="sg-color-row">
             <code class="sg-color-token">${c.token}</code>
-            <span class="sg-color-sample" style="color: ${c.value}">
+            <span class="sg-color-sample ${c.tone || ''}" style="color: ${c.value}">
               The quick brown fox
             </span>
             <code class="sg-color-note">${c.note}</code>
@@ -5360,11 +5360,11 @@ function typographyPage() {
         ${code(`/* typography.css */
 .text-body    { color: var(--ink); }
 .text-muted   { color: var(--ink-mute); }
-.text-primary { color: var(--color-primary); }
-.text-info    { color: var(--color-info); }
-.text-success { color: var(--color-success); }
-.text-warning { color: var(--color-warning); }
-.text-danger  { color: var(--color-danger); }`)}`
+/* the tone, with its lightness held where it reads as text */
+.text-primary { --_text-tone: var(--color-primary); }
+/* … info, success, warning, danger the same way, then on all five: */
+color: oklch(from var(--_text-tone)
+         clamp(var(--tone-l-min), l, var(--tone-l-max)) c h);`)}`
       )}
 
       ${section(
@@ -8171,6 +8171,16 @@ function framePage() {
             </p>
           </article>
           <article class="card">
+            <strong><code>.screen.fill</code></strong>
+            <p>
+              Under <code>.shell.viewport</code>, a Screen that does not scroll.
+              Its one child takes the whole height, and the panes inside it
+              each scroll on their own: a list beside a chat, with the message
+              box held at the bottom. Pair it with <code>.flush</code> when the
+              panes run to the edge.
+            </p>
+          </article>
+          <article class="card">
             <strong><code>.sidebar.rail</code></strong>
             <p>
               The Sidebar collapsed to its icons, <code>--rail-width</code> wide.
@@ -9442,6 +9452,24 @@ function responsivePage() {
 }
 @media (min-width: 768px)  { .container { --container-pad: 1.5rem; } }
 @media (min-width: 1280px) { .container { --container-pad: 2rem;   } }`)}`,
+      )}
+
+      ${section(
+        "The child that grows",
+        `
+        <p>
+          <code>.grow</code> goes on the child of a row that takes the width the
+          others leave. It may also shrink, so a long path wraps in its own
+          space and does not push the button off the row.
+        </p>
+        ${code(`<div class="group">
+  <span class="grow">/srv/apps/basecamp/releases/current-release.tar.gz</span>
+  <button class="btn outlined">Open</button>
+</div>`)}
+        ${preview(`<div class="group" style="inline-size: 18rem">
+  <span class="grow">/srv/apps/basecamp/releases/current-release.tar.gz</span>
+  <button class="btn outlined">Open</button>
+</div>`)}`
       )}
 
       ${section(

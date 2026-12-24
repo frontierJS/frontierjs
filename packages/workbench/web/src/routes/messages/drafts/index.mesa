@@ -9,9 +9,9 @@ title: Drafts
   import { goto } from '@frontierjs/sierra/router'
   import { getLists, liveDrafts, channelLabel, me, threadHref, deleteDraft } from '../../../lib/chat.js'
   import { ago } from '../../../lib/datetime.js'
-  import Icon from '../../../components/Icon.mesa'
   import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import PageHead from '../../../components/chat/PageHead.mesa'
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -39,9 +39,8 @@ title: Drafts
   }
 </script>
 
-<header class="drafts-head">
-  <div class="drafts-title">
-    <h1 class="h4 cluster gap-xs"><Icon name="edit" /> Drafts</h1>
+<PageHead title="Drafts" icon="edit">
+  {#snippet actions()}
     {#if rows.length > 1}
       <div class="cluster gap-xs">
         {#if confirming}
@@ -52,9 +51,9 @@ title: Drafts
         {/if}
       </div>
     {/if}
-  </div>
+  {/snippet}
   <p class="text-sm text-muted">What you typed and have not sent. It follows you to any window. The sidebar counts only drafts of three characters or more from the last 30 days.</p>
-</header>
+</PageHead>
 
 <div class="drafts" data-drafts>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
@@ -79,10 +78,6 @@ title: Drafts
 </div>
 
 <style>
-  .drafts-head { padding-inline: var(--space-lg); padding-block: var(--space-lg); border-block-end: var(--border-width) solid var(--rule); }
-  .drafts-head h1, .drafts-head p { margin: 0; }
-  .drafts-head h1 { align-items: center; }
-  .drafts-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-sm); }
   .drafts { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); }
   .draft-where { font-weight: var(--label-font-weight); }
   .draft-body { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

@@ -113,7 +113,7 @@
   }
 </script>
 
-<article class="post" class:continuation class:selected class:marked class:pending class:named aria-busy={pending ? 'true' : null} data-post-sending={pending ? 'true' : null} data-post-named={named ? 'true' : null} id={`post-${post.externalId}`} data-post={post.externalId} data-post-mine={mine ? 'true' : null} onclick={onClick} onpointerenter={() => barBuilt = true} {@attach upToEdit}>
+<article class="post" class:continuation class:selected class:marked class:pending class:named class:warning={named} aria-busy={pending ? 'true' : null} data-post-sending={pending ? 'true' : null} data-post-named={named ? 'true' : null} id={`post-${post.externalId}`} data-post={post.externalId} data-post-mine={mine ? 'true' : null} onclick={onClick} onpointerenter={() => barBuilt = true} {@attach upToEdit}>
   {#if post.isPinned}
     <p class="post-flag text-xs cluster gap-2xs" data-post-pinned><Icon name="pushpin" /> Pinned</p>
   {/if}
@@ -193,12 +193,12 @@
 </article>
 
 <style>
-  .post { position: relative; display: grid; grid-template-columns: calc(var(--space-2xl) * 2) minmax(0, 1fr); column-gap: var(--space-lg); padding-block: var(--space-2xs); padding-inline: var(--space-lg); border-radius: var(--card-radius); transition: background-color var(--duration-fast, 0.12s); }
+  .post { position: relative; display: grid; grid-template-columns: calc(var(--space-2xl) * 2) minmax(0, 1fr); column-gap: var(--space-lg); padding-block: var(--space-2xs); padding-inline: var(--space-lg); border-radius: var(--card-radius); transition: background-color var(--motion-fast); }
   .post.pending { opacity: 0.55; }
   .post:not(.continuation) { margin-block-start: var(--space-lg); padding-block-start: var(--space-sm); }
   .post:hover, .post.selected, .post.marked { background: var(--surface-sunken); }
   /* A post that names the reader: a warm ground and a bar, the way the sidebar's pill is danger. */
-  .post.named { background: var(--tint-bg, var(--surface-sunken)); box-shadow: inset calc(var(--border-width) * 3) 0 0 var(--color-warning, var(--color-primary)); }
+  .post.named { background: var(--tint-surface); box-shadow: inset calc(var(--border-width) * 3) 0 0 var(--color-warning, var(--color-primary)); }
   .post.marked { box-shadow: inset calc(var(--border-width) * 3) 0 0 var(--color-primary); }
   .post-flag { grid-column: 2; margin: 0; color: var(--tint-ink); }
   .post-lead { display: flex; justify-content: center; align-items: flex-start; }
@@ -220,7 +220,7 @@
   .post-replies { display: inline-flex; align-items: center; gap: var(--space-2xs); inline-size: fit-content; text-decoration: none; }
   .post-replies:hover strong { text-decoration: underline; }
   /* The actions float over the post's corner as one quiet capsule. */
-  .post-bar { position: absolute; inset-inline-end: var(--space-sm); inset-block-start: calc(-1 * var(--space-lg)); display: flex; align-items: center; gap: var(--space-3xs); padding: var(--space-3xs); border-radius: var(--pill-radius); box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transition: opacity var(--duration-fast, 0.12s); }
+  .post-bar { position: absolute; inset-inline-end: var(--space-sm); inset-block-start: calc(-1 * var(--space-lg)); display: flex; align-items: center; gap: var(--space-3xs); padding: var(--space-3xs); border-radius: var(--pill-radius); box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transition: opacity var(--motion-fast); }
   /* DropdownMenu wraps its trigger in an inline-block span; make it a flex box so it sits on the same centre line as the bare buttons. */
   .post-bar > :global(*) { margin: 0; }
   .post-bar > :global(span) { display: flex !important; }

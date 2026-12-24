@@ -7,8 +7,8 @@
  *   A declaration belongs in the reset only when a UA default actively
  *   fights a term the package ships, and the term cannot fix it itself.
  *
- * Everything else is a class. A reset that starts styling `p`, `ul` or
- * `body` has started deciding what a host app's un-classed markup looks
+ * Everything else is a class. A reset that starts styling a bare `p`, `ul`
+ * or `body` has started deciding what a host app's un-classed markup looks
  * like, which is the one thing the package has always refused to do —
  * see the note on `.app` in components/frame.css. The `body { margin }`
  * rule below is the one exception, and it is here because it meets the
@@ -100,6 +100,21 @@ button:is(.badge, .pill) { appearance: none; cursor: pointer }
  */
 :where(.feed, .steps, .facts) {
   margin: 0;
+}
+
+/*
+ * ── A paragraph or list spaced by its parent has no margin of its own ─
+ *
+ * The UA gives `p`, `ul` and `ol` 1em above and below, and a flex or grid
+ * gap adds to a margin instead of collapsing with it: two paragraphs in a
+ * Stack sat 44px apart where two divs sat 16. The owners are the terms that
+ * space their children, by a gap or by the flow rule in cards.css, and only
+ * a direct child is touched, so a `p` in a plain <div> keeps its margin.
+ * Here for the reason above: a parent's own rule still wins (FJS-D2610).
+ */
+:where(.stack, .cluster, .group, .split, .grid, .switcher, .field-group,
+       .card, .screen, .container, .pane) > :where(p, ul, ol) {
+  margin-block: 0;
 }
 
 /*

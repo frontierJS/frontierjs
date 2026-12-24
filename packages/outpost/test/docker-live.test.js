@@ -133,7 +133,7 @@ describe.skipIf(!df)('a read-only copy on a real daemon (FJS-D1996)', () => {
     const docker = createDocker()
     const dir = staged()
     try {
-      const served = await docker.serveCopy({ appId: 'servelive', dir, image: 'oven/bun:1.4.4-slim', asOf: '2026-10-25T12:00:00Z', config: config() })
+      const served = await docker.serveCopy({ appId: 'servelive', dir, image: 'oven/bun:1.4.5-slim', asOf: '2026-10-25T12:00:00Z', config: config() })
       expect(served.upstream).toMatch(/^\d+\.\d+\.\d+\.\d+:8080$/)
       const res = await fetch(`http://${served.upstream}/`)
       expect(res.headers.get('x-frontier-read-only')).toBe('2026-10-25T12:00:00Z')
@@ -156,7 +156,7 @@ describe.skipIf(!df)('a read-only copy on a real daemon (FJS-D1996)', () => {
   test('an image exported to a PUT receiver is loaded from a GET of the same bytes on a daemon that no longer holds it', async () => {
     const docker = createDocker({ restoreDir: join(root, 'images'), backupDir: join(root, 'exports') })
     const dir  = staged()
-    const base = 'oven/bun:1.4.4-slim'
+    const base = 'oven/bun:1.4.5-slim'
     const mine = 'fjs-live-export:1'
     const held = new Map()
     const bucket = Bun.serve({ port: 0, async fetch(req) {
@@ -198,7 +198,7 @@ describe.skipIf(!df)('a read-only copy on a real daemon (FJS-D1996)', () => {
     const docker = createDocker()
     const dir = staged()
     try {
-      await expect(docker.serveCopy({ appId: 'servelive', dir, image: 'oven/bun:1.4.4-slim', asOf: '2026-10-25T12:00:00Z', config: config({ OLD_FRAMEWORK: '1' }) }))
+      await expect(docker.serveCopy({ appId: 'servelive', dir, image: 'oven/bun:1.4.5-slim', asOf: '2026-10-25T12:00:00Z', config: config({ OLD_FRAMEWORK: '1' }) }))
         .rejects.toThrow('predates read-only copies')
       expect((await spawnRun(['docker', 'ps', '-a', '--filter', 'label=fjs.copy=servelive', '-q'])).stdout.trim()).toBe('')
     } finally {

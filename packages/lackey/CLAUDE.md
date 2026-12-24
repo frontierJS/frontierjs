@@ -37,7 +37,7 @@ plugin joins each signed-in connection to. Tool classes (2.1) are mcp's: Lackey 
 | `src/service.ts` | `createLackeyService`: find/get/patch/remove plus `send`, `stop`, `approve`, `decline`, as `ctx.user`, never over mcp |
 | `src/render.ts` | `renderRows`, `describeCall`: a thread's rows as the panel shows them |
 | `src/errors.ts` | `LackeyError`: a connector failure as a sentence for the person |
-| `resource/` | the panel, exported as `./resource/*.mesa`, plain JS: `LackeyPanel.mesa` (docked `Window`, transcript, `Composer`; `launcher={false}` draws no corner button), `ApprovalCard.mesa`, `ThreadList.mesa`, and `thread.js`, the fold of `get` and the events that the components only draw |
+| `resource/` | the panel, exported as `./resource/*.mesa`, plain JS: `LackeyPanel.mesa` (docked `Window`, transcript, `Composer`; `launcher={false}` draws no corner button), `ApprovalCard.mesa`, `ThreadList.mesa`, `MessageMenu.mesa` (the three dots beside a message; Copy), and `thread.js`, the fold of `get` and the events that the components only draw |
 | `docs/` | `kos-split.md` (what the loop ports from kos), `rig-shape.md` (the build list), `dev-door.md` (step 1.7) |
 
 ## What bites here
