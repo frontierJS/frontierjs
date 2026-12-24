@@ -143,6 +143,9 @@
     --ink-soft:        var(--_on-fill);
     --ink-mute:        var(--_on-fill);
     --rule:            color-mix(in srgb, var(--_on-fill) 30%, transparent);
+    /* An untoned .btn.outlined in here takes the fill as its ground (buttons.css). */
+    --_outline-base:   transparent;
+    --_outline-edge:   var(--_on-fill);
     background-image:  none;
   }
   &.glass {

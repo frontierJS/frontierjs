@@ -280,7 +280,7 @@ title: Autopilot
           row sends its question to the Council, and papers go from the Plan office to the Proving ground.
           The scrubber replays the last day from the logs.
         </p>
-        <p class="text-sm text-muted ap-serial" id="ap-serial">
+        <p class="text-sm text-muted" id="ap-serial">
           {fmtD(t0)} → {fmtD(t1)} · {data.events.length} events · {data.counts.started} attempts · {money(data.spend)}
         </p>
       </header>

@@ -26,6 +26,14 @@ export async function run(t) {
   await t.clickAt('#stage #busy')
   t.is(await t.evaluate(`return ${clicks};`), '1', 'a loading link does not call its onclick')
 
+  // A small size is a smaller box, not only smaller type (FJS-D1090).
+  const box = (id) => t.evaluate(`const r = document.querySelector('#${id}').getBoundingClientRect(); return { w: r.width, h: r.height };`)
+  const md = await box('md')
+  for (const id of ['sm', 'xs', 'sm-typed', 'sm-link']) {
+    const b = await box(id)
+    t.ok(b.h < md.h && b.w < md.w - 1, `#${id} is a smaller box than md (${b.h} x ${b.w} against ${md.h} x ${md.w})`)
+  }
+
   // The page outlives the spec, and the loading link did navigate.
   await t.evaluate(`history.replaceState(null, '', location.pathname + location.search); return true;`)
 }

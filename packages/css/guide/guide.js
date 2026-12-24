@@ -2616,7 +2616,7 @@ function colorsPage() {
           ${tones
             .map(
               (t) => `
-          <div class="sg-color-ramp" style="--sg-ramp: var(--color-${t.name}); --color: var(--ink)">
+          <div class="tile" style="--sg-ramp: var(--color-${t.name}); --color: var(--ink)">
             <div class="sg-color-ramp-meta">
               <code class="sg-color-ramp-name">${t.name}</code>
               <span class="sg-color-ramp-role">${t.role}</span>
@@ -3636,7 +3636,7 @@ function tablesPage() {
         "Default",
         `
         <p>
-          Header gets the sunken surface and uppercase label treatment;
+          Header gets the sunken surface and the small label's type;
           rows inherit the table's background.
         </p>
         ${preview(`
@@ -4253,7 +4253,7 @@ function badgesPage() {
         'Badge — categorical status',
         `
         <p>
-          Uppercase, tracked, square corners. Reads as a label, not a count.
+          The tone's pale tint, square corners. Reads as a label, not a count.
         </p>
         ${preview(`
           <div class="cluster">
@@ -4273,20 +4273,20 @@ function badgesPage() {
         'Tinted',
         `
         <p>
-          A column of solid status fills shouts. <code>tinted</code> gives a
-          pill or badge the toned card's tint instead — ground, rule and text —
-          so a table of statuses reads as one quiet column. With no tone it is
-          the neutral pair.
+          A badge is the toned card's tint already, so a table of statuses
+          reads as one quiet column; <code>solid</code> is the filled one, for
+          the status that must be seen. <code>tinted</code> gives a pill the
+          same tint, and with no tone it is the neutral pair.
         </p>
         ${preview(`
           <div class="stack">
             <div class="cluster">
-              <span class="badge tinted">muted</span>
-              <span class="badge primary tinted">beta</span>
-              <span class="badge info tinted">info</span>
-              <span class="badge success tinted">active</span>
-              <span class="badge warning tinted">pending</span>
-              <span class="badge danger tinted">archived</span>
+              <span class="badge solid">muted</span>
+              <span class="badge primary solid">beta</span>
+              <span class="badge info solid">info</span>
+              <span class="badge success solid">active</span>
+              <span class="badge warning solid">pending</span>
+              <span class="badge danger solid">archived</span>
             </div>
             <div class="cluster">
               <span class="pill tinted">0</span>
@@ -4297,7 +4297,7 @@ function badgesPage() {
               <span class="pill danger tinted">99+</span>
             </div>
           </div>`)}
-        ${code(`<span class="badge success tinted">active</span>
+        ${code(`<span class="badge success solid">active</span>
 <span class="pill danger tinted">99+</span>`)}`
       )}
 
@@ -4330,7 +4330,7 @@ function badgesPage() {
             <strong>Pill</strong> — counts and very short data ("12", "99+", "v2"). Rounded shape reads as "a value".
           </li>
           <li>
-            <strong>Badge</strong> — categorical status ("active", "pending", "archived"). Square + uppercase reads as "a label".
+            <strong>Badge</strong> — categorical status ("active", "pending", "archived"). Square corners read as "a label".
           </li>
         </ul>`
       )}
@@ -4408,7 +4408,7 @@ function badgesPage() {
           Kept anyway, deliberately, on
           <strong>2026-08-08</strong> — see <code>DECISIONS.md</code>. The pair
           is internally consistent, both words are short, and the shape carries
-          the meaning: a rounded end reads as a value, a square uppercase box
+          the meaning: a rounded end reads as a value, a square box
           reads as a label. Renaming would break every app in the repo to buy
           agreement with an industry that does not agree with itself.
         </p>`
@@ -5220,10 +5220,10 @@ function typographyPage() {
       va: '--text-2xs',
       rem: '0.6875rem',
       size: 11,
-      usage: 'Uppercase overline — table head, nav group label'
+      usage: 'Overline — nav group label'
     },
-    { va: '--text-2xl', rem: '1.375rem', size: 22, usage: 'h3, dialog title' },
-    { va: '--text-3xl', rem: '1.75rem', size: 28, usage: 'h2, tile figure' },
+    { va: '--text-2xl', rem: '1.375rem', size: 22, usage: 'h3, tile figure' },
+    { va: '--text-3xl', rem: '1.75rem', size: 28, usage: 'h2' },
     { va: '--text-4xl', rem: '2.25rem', size: 36, usage: 'h1' }
   ]
 
@@ -5459,14 +5459,14 @@ function cheatSheetPage() {
     /* chip lineage */
     btn: '--text-md, cursor, transition, shadow-sm, tone fill',
     pill: 'pill radius, --text-xs, tone fill',
-    badge: 'btn radius, --text-xs, uppercase, tone fill',
-    'pagination-link': 'one control in a pager — square-ish, current is a solid fill',
+    badge: 'btn radius, --text-xs, tone tint; .solid fills it',
+    'pagination-link': 'one control in a pager — square-ish, current is outlined',
     tooltip: 'the attached bubble — absolute, --text-xs, dark fill',
     avatar: 'fixed square, --avatar-size, initials centered, circle by default',
     'step-marker': 'numbered circle — counts itself from its position when empty',
 
     /* surface lineage */
-    card: 'padding 1.25rem (and bleeds its own header/footer)',
+    card: 'padding 1rem (and bleeds its own header/footer)',
     tile: 'a compact metric — label, value at display size, delta',
     alert: 'flex row, items start, gap 12px, padding 12/16',
     toast: 'fixed bottom-right, shadow-lg, z 100',
@@ -6013,7 +6013,7 @@ function cheatSheetPage() {
           ${varGroups
             .map(
               ([title, vars]) => `
-          <div class="sg-cheat-var-group">
+          <div class="tile">
             <div class="sg-cheat-var-title">${title}</div>
             ${vars.map((v) => `<code class="sg-cheat-var">${v}</code>`).join('')}
           </div>`

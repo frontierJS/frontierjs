@@ -1,0 +1,422 @@
+<script>
+  // SiteScreen — one website for the people who edit it: where it is live, the
+  // drafts waiting with their previews, publishing one, and the history with
+  // its undo. An app mounts it at /sites/<id>/, the address the editor's own
+  // links lead to.
+  //
+  //   <SiteScreen site={page.params.site} team="Acme" technical={isStaff}>
+  //     …the app's own tabs, drawn under the title
+  //   </SiteScreen>
+  //
+  // It reads the `drafts` service (`siteDrafts()`) through the app's client.
+  // Everything is read when it opens and again while a build or a release is on
+  // its way. What a person may do is the server's: one with `edit` is shown no
+  // Publish button, and one who is refused on a stale page is told in words.
+  import { getClient, session } from '@frontierjs/sierra/resource'
+  import { dt, ago, at } from '@frontierjs/mesa/browser'
+  import { assertTeam, changedWords, isLiveUnchanged, isOnItsWay, plain, previewPill, publisher, stoppedWords } from './words.js'
+
+  import Alert    from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import Button   from '@frontierjs/ui/components/forms/Button.mesa'
+  import Callout  from '@frontierjs/ui/components/display/Callout.mesa'
+  import Card     from '@frontierjs/ui/components/layout/Card.mesa'
+  import ConfirmationPopover from '@frontierjs/ui/components/overlay/ConfirmationPopover.mesa'
+  import Input    from '@frontierjs/ui/components/forms/Input.mesa'
+  import Modal    from '@frontierjs/ui/components/overlay/Modal.mesa'
+  import Pill     from '@frontierjs/ui/components/display/Pill.mesa'
+  import Spinner  from '@frontierjs/ui/components/feedback/Spinner.mesa'
+
+  export var site      = ''      // the site's id, read once at mount -- required
+  export let team      = ''      // who runs the site, as its owner knows them: "someone at {team}" -- required
+  // Whether this person is shown git, hosting and build output, and may record
+  // the first release, which the server keeps to an administrator.
+  export let technical = false
+  export let children  = null    // snippet, under the title
+
+  assertTeam('SiteScreen', team)
+
+  $: session.user
+
+  let info       = null          // drafts.site: name, domain, role, and where it is live
+  let failed     = ''
+  let loaded     = false
+  let openDrafts = []
+  let published  = null          // the last release and how it ended
+  let hasRelease = null          // null until read: whether the site has its first release
+  let releases   = null          // null until read: the releases that went live
+  let error      = ''
+  let notice     = ''
+  let busy       = ''            // 'open' | 'publish' | 'first' | 'ready' | 'revert:<id>' | 'preview:<draft>'
+  let newName    = defaultName()
+  let naming     = false         // the name box is showing although a draft exists
+  let confirming = null          // the draft the person is about to publish
+  let confirmOpen = false
+  var toldHeads  = new Set()     // the draft versions already said to be ready, in this view
+
+  $: canPublish = info?.role === 'publish'
+  $: latest     = openDrafts[0] ?? null
+  $: running    = isOnItsWay(published)
+
+  // Not reactive: a loop reads it to know the page has gone.
+  var alive    = true
+  var watching = false
+  $.onDestroy(() => { alive = false })
+
+  function defaultName() {
+    return 'Changes, ' + dt.format(new Date(), 'D MMMM')
+  }
+
+  const call = (method, data) => getClient().service('drafts').invoke(method, null, { appId: site, ...data })
+  const said = (err, fallback) => plain(err?.message, fallback, technical)
+
+  async function refresh() {
+    const answer = await call('list')
+    openDrafts = answer.drafts
+    published  = answer.published
+    hasRelease = answer.hasRelease
+  }
+
+  async function loadHistory() {
+    try {
+      releases = (await call('history')).releases
+    } catch (e) {
+      error = said(e, 'The list of past changes could not be read just now.')
+    }
+  }
+
+  // A release moved what is live: the address it went to, and the history.
+  async function released() {
+    loadHistory()
+    try { info = await call('site') } catch (e) { /* the page keeps the address it had */ }
+  }
+
+  // One loop at a time, and it ends with the page.
+  async function watch() {
+    if (watching) return
+    watching = true
+    try {
+      for (let i = 0; i < 450 && alive; i++) {
+        if (!openDrafts.some((d) => isOnItsWay(d.preview)) && !running) return
+        await $.sleep(2000)
+        if (!alive) return
+        const was = running
+        try { await refresh() } catch (e) { /* a lost answer is asked for again */ }
+        if (was && !running) released()
+      }
+    } finally {
+      watching = false
+    }
+  }
+
+  async function load() {
+    try {
+      info = await call('site')
+    } catch (e) {
+      failed = [403, 404].includes(e?.status)
+        ? 'This website was not found, or you do not have access to it.'
+        : said(e, 'This website could not be opened just now. Try again, or ask ' + team + ' to help.')
+      return
+    } finally {
+      loaded = true
+    }
+    // A repository that cannot be reached is said under the site's own title
+    // and tabs, never as "not found": the app's other tabs still work.
+    try {
+      await refresh()
+    } catch (e) {
+      error = said(e, 'Your website\'s changes could not be read just now. Someone at ' + team + ' has to look at this before you can edit.')
+      return
+    }
+    watch()
+    await loadHistory()
+  }
+
+  async function attempt(what, fn) {
+    busy = what; error = ''; notice = ''
+    try { await fn() } catch (e) { error = said(e, 'That did not work. Try again, or ask ' + team + ' to help.') } finally { busy = '' }
+  }
+
+  // Ask for something the server queues, then follow it.
+  async function start(method, data) {
+    const answer = await call(method, data)
+    await refresh()
+    watch()
+    return answer
+  }
+
+  const startDraft = () => attempt('open', async () => {
+    await start('open', { name: newName })
+    naming  = false
+    newName = defaultName()
+  })
+
+  const tryAgain = (d) => attempt('preview:' + d.name, () => start('preview', { draft: d.name }))
+
+  const recordFirstRelease = () => attempt('first', () => start('firstRelease'))
+
+  const askToPublish = (d) => { confirming = d; confirmOpen = true }
+
+  async function publish() {
+    const d = confirming
+    confirmOpen = false
+    if (!d) return
+    await attempt('publish', async () => {
+      await start('publish', { draft: d.name })
+      notice = 'Publishing “' + d.name + '”. This takes a few minutes.'
+    })
+  }
+
+  // The server tells people once per version of a draft, so a second press on
+  // the same version told nobody, and says so.
+  const sayReady = (d) => attempt('ready', async () => {
+    const { head } = await call('ready', { draft: d.name })
+    notice = toldHeads.has(head)
+      ? team + ' was already told “' + d.name + '” is ready. Nothing more was sent.'
+      : team + ' has been told “' + d.name + '” is ready to go live.'
+    toldHeads.add(head)
+  })
+
+  const undo = (r) => attempt('revert:' + r.id, async () => {
+    const made = await start('revert', { release: r.id })
+    notice = 'A new draft, “' + made.name + '”, undoes that publish. Check its preview, then publish it. The live site stays as it is until then.'
+  })
+
+  load()
+</script>
+
+<div class="stack gap-md">
+  {#if !loaded}
+    <Spinner label="Loading" />
+  {:else if info}
+    <h1>{info.name}</h1>
+    {@render children?.()}
+
+    {#if error}
+      <Alert tone="danger" data-error>{error}</Alert>
+    {/if}
+    {#if notice}
+      <Alert tone="success" data-notice>{notice}</Alert>
+    {/if}
+
+    {#if info.domain}
+      <Card data-site-card>
+        <div class="stack gap-sm">
+          <h2 class="text-lg">Your website</h2>
+          <p><a href={'https://' + info.domain} target="_blank" rel="noopener" data-live-link>{info.domain}</a></p>
+        </div>
+      </Card>
+    {/if}
+
+    {#if technical && hasRelease === false}
+      <Callout tone="warning" title="No first release yet" data-first-release>
+        <div class="stack gap-sm">
+          <p>Nobody can publish changes to this website until its first release is recorded. This builds what is on the production branch now and records it as live.</p>
+          <div class="cluster">
+            <Button size="sm" data-record-first loading={busy === 'first'} disabled={running} onclick={recordFirstRelease}>Record the first release</Button>
+          </div>
+        </div>
+      </Callout>
+    {/if}
+
+    <Card data-edit-card>
+      <div class="stack gap-sm">
+        <h2 class="text-lg">Edit my site</h2>
+        {#if latest}
+          <p class="text-muted">Click any words on your website's preview to change them. Nobody sees a change until it is published.</p>
+          {#if latest.preview?.url}
+            <div class="cluster">
+              <Button href={latest.preview.url} data-edit-site>Edit my site</Button>
+              <span class="text-muted">in “{latest.name}”</span>
+            </div>
+            {#if isOnItsWay(latest.preview)}
+              <p class="text-muted" data-preview-wait>The preview is being updated. It is ready to edit while it does.</p>
+            {/if}
+          {:else if latest.preview?.state === 'failed'}
+            <p class="text-muted" data-preview-wait>The preview of “{latest.name}” could not be built, so there is nothing to edit yet. Use “Try again” below.</p>
+            <div class="cluster"><Button disabled data-edit-site>Edit my site</Button></div>
+          {:else}
+            <p class="text-muted" data-preview-wait>Getting your preview ready. This can take a few minutes, and this page updates by itself.</p>
+            <div class="cluster">
+              <Button disabled data-edit-site>Edit my site</Button>
+              <Spinner label="Getting your preview ready" />
+            </div>
+          {/if}
+        {/if}
+
+        {#if !latest || naming}
+          <form class="stack gap-sm" onsubmit|preventDefault={startDraft} data-new-draft>
+            {#if !latest}
+              <p class="text-muted">Give your changes a name, then start. You can change it to anything you like.</p>
+            {/if}
+            <Input name="draftName" label="Name of these changes" value={newName} oninput={(e) => newName = e.target.value} />
+            <div class="cluster">
+              <Button type="submit" data-start-draft loading={busy === 'open'} disabled={!newName.trim()}>{latest ? 'Start new changes' : 'Edit my site'}</Button>
+              {#if latest}<Button treatment="ghost" onclick={() => naming = false}>Cancel</Button>{/if}
+            </div>
+          </form>
+        {:else}
+          <div class="cluster">
+            <Button treatment="ghost" size="sm" data-new-changes onclick={() => naming = true}>Start new changes instead</Button>
+          </div>
+        {/if}
+      </div>
+    </Card>
+
+    <Card data-drafts>
+      <div class="stack gap-sm">
+        <h2 class="text-lg">Changes waiting to go live</h2>
+        {#if !openDrafts.length}
+          <p class="text-muted" data-no-drafts>Nothing is waiting. Press “Edit my site” to start.</p>
+        {/if}
+        {#each openDrafts as d (d.name)}
+          {@const state = previewPill(d.preview)}
+          <div class="stack gap-xs" data-draft={d.name} data-preview-state={d.preview?.state ?? 'none'}>
+            <div class="cluster">
+              <strong>{d.name}</strong>
+              <Pill tone={state[0]} data-preview-pill>{state[1]}</Pill>
+            </div>
+            <div class="text-muted">Last changed {d.author ? 'by ' + d.author + ' ' : ''}<span title={at(d.at)}>{ago(d.at)}</span></div>
+            {#if d.preview?.url}
+              <div>
+                <a href={d.preview.url} data-preview-link>
+                  {d.preview.built === d.head ? 'Open the preview' : 'Open the preview (it does not show your latest changes yet)'}
+                </a>
+              </div>
+            {/if}
+            {#if d.preview?.state === 'failed'}
+              <div class="stack gap-xs" data-preview-error>
+                <p>The preview could not be built. Your changes are safe.</p>
+                {#if plain(d.preview.error, '', technical)}<p class="text-muted">{d.preview.error}</p>{/if}
+              </div>
+            {/if}
+            <div class="cluster">
+              {#if d.preview?.state === 'failed' || !d.preview}
+                <Button size="sm" treatment="outlined" data-retry={d.name} loading={busy === 'preview:' + d.name} onclick={() => tryAgain(d)}>{d.preview ? 'Try again' : 'Build the preview'}</Button>
+              {/if}
+              {#if canPublish}
+                <Button size="sm" data-publish={d.name} disabled={running || busy === 'publish' || hasRelease === false} onclick={() => askToPublish(d)}>Publish</Button>
+              {/if}
+            </div>
+          </div>
+        {/each}
+        {#if !canPublish}
+          <div class="stack gap-xs" data-edit-only>
+            <p class="text-muted">When your changes are ready, say so here and someone at {team} will put them on your live website.</p>
+            {#if latest}
+              <div>
+                <Button size="sm" treatment="outlined" data-ready={latest.name} loading={busy === 'ready'}
+                  onclick={() => sayReady(latest)}>My changes are ready</Button>
+              </div>
+            {/if}
+          </div>
+        {:else if hasRelease === false}
+          <p class="text-muted" data-publish-waiting>Publishing is not switched on for this website yet. Someone at {team} will set it up.</p>
+        {/if}
+      </div>
+    </Card>
+
+    <Card data-live>
+      <div class="stack gap-sm">
+        <h2 class="text-lg">On the live site</h2>
+        {#if !published}
+          <p class="text-muted" data-no-publish>Nothing has been published from here yet.</p>
+        {:else}
+          <div class="stack gap-xs" data-last-publish data-outcome={published.outcome}>
+            <div class="cluster">
+              {#if published.outcome === 'succeeded'}
+                <Pill tone="success" data-publish-pill>Live</Pill>
+              {:else if published.outcome === 'failed'}
+                <Pill tone="danger" data-publish-pill>Could not publish</Pill>
+              {:else}
+                <Pill tone="warning" data-publish-pill>Publishing</Pill>
+              {/if}
+              <span class="text-muted">
+                {published.draft ? '“' + published.draft + '”' : 'The first release'}{publisher(published, session.user) ? ' · by ' + publisher(published, session.user) : ''} · <span title={at(published.at)}>{ago(published.at)}</span>
+              </span>
+            </div>
+            {#if published.outcome === 'succeeded'}
+              {#if info.live && !info.live.isDomainAttached}
+                <p data-publish-live>
+                  These changes are live{#if info.live.url} at <a href={info.live.url} data-live-address>{info.live.url}</a>{/if}.
+                  {info.name} has not been moved to this website yet; someone at {team} does that.
+                </p>
+              {:else}
+                <p data-publish-live>These changes are live on {info.name}.</p>
+              {/if}
+            {:else if published.outcome === 'failed'}
+              <div class="stack gap-xs" data-publish-error>
+                <p>{stoppedWords(published, team)}</p>
+                {#if isLiveUnchanged(published)}<p><strong>Your live website was not changed.</strong></p>{/if}
+                {#if technical && published.output}<p class="text-muted">{published.step ? published.step + ': ' : ''}{published.output}</p>{/if}
+              </div>
+            {:else}
+              <p class="text-muted" data-publish-wait>Putting your changes on the live site. This takes a few minutes, and this page updates by itself.</p>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </Card>
+
+    <Card data-history>
+      <div class="stack gap-sm">
+        <h2 class="text-lg">History</h2>
+        {#if releases === null}
+          <Spinner label="Loading" />
+        {:else if !releases.length}
+          <p class="text-muted" data-no-history>Nothing has been published yet.</p>
+        {:else}
+          <p class="text-muted">Undo opens a new draft that reverses a publish. The live site stays as it is until you publish that draft.</p>
+          <ul class="stack gap-sm" data-history-list>
+            {#each releases as r (r.id)}
+              {@const by = publisher(r, session.user)}
+              <li class="stack gap-xs" data-release={r.id}>
+                <div>
+                  <strong>{r.draft ? 'Published “' + r.draft + '”' : 'The first release'}</strong>
+                  <span class="text-muted">{by ? ' · by ' + by : ''} · <span title={at(r.at)}>{ago(r.at)}</span></span>
+                </div>
+                {#if r.draft && r.files?.length}
+                  <div class="text-muted">
+                    {changedWords(r.files)}{r.authors?.length ? ', written by ' + r.authors.join(', ') : ''}
+                    {#if technical}{#each r.files as f (f)} <code>{f}</code>{/each}{/if}
+                  </div>
+                {/if}
+                {#if r.revertable}
+                  <div class="cluster">
+                    <ConfirmationPopover inline title="Open a draft that undoes this? Nothing goes live until it is published." confirmLabel="Open the draft" onconfirm={() => undo(r)}>
+                      {#snippet trigger()}
+                        <Button size="sm" treatment="outlined" data-undo={r.id} loading={busy === 'revert:' + r.id}>Undo</Button>
+                      {/snippet}
+                    </ConfirmationPopover>
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    </Card>
+
+    <Modal bind:open={confirmOpen} title="Put these changes on your live website?" size="sm">
+      {#if confirming}
+        <div class="stack gap-sm" data-confirm-publish>
+          <p>“{confirming.name}”, last changed {confirming.author ? 'by ' + confirming.author + ' ' : ''}{ago(confirming.at)}, goes live on <strong>{info.name}</strong>. Everyone who visits your website will see it.</p>
+          {#if !confirming.preview?.url}
+            <p class="text-muted">Its preview has not been built, so you have not seen how it looks.</p>
+          {:else if confirming.preview.built !== confirming.head}
+            <p class="text-muted">Its preview does not show your latest changes yet. Wait for it to finish if you want to look first.</p>
+          {/if}
+        </div>
+      {/if}
+      {#snippet footer()}
+        <Button data-confirm-publish-yes onclick={publish}>Publish now</Button>
+        <Button treatment="ghost" onclick={() => confirmOpen = false}>Not yet</Button>
+      {/snippet}
+    </Modal>
+  {:else}
+    <Alert tone="danger">{failed}</Alert>
+  {/if}
+</div>
+
+<style>
+  h1, h2, p { margin: 0 }
+</style>

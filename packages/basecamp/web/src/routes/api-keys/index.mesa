@@ -290,8 +290,7 @@ title: API keys
       <Textarea name="peerKey" id="peer-key" label="Public key" rows={2} value={peerKey}
                 hint="The 43-character Ed25519 key the peer shows. Its key here reaches a preview and nothing else."
                 oninput={(e) => peerKey = e.target.value} />
-      <label class="field-label" for="peer-role">Role</label>
-      <Select id="peer-role" value={peerRole} options={peerRoles}
+      <Select id="peer-role" label="Role" value={peerRole} options={peerRoles}
               onchange={(e) => peerRole = e.target.value} />
       <p class="field-hint">What the peer reads is graded at this role, under its key's scopes. Another owner's app is a viewer; a Workbench that opens previews is an admin.</p>
       <Button type="submit" tone="primary" id="enroll-peer">Add peer</Button>
@@ -307,15 +306,13 @@ title: API keys
              oninput={(e) => write('name', e.target.value)} />
 
       {#if bots.length}
-        <label class="field-label" for="key-owner">Belongs to</label>
-        <Select id="key-owner" value={draft.userId ?? ''} placeholder="You"
+        <Select id="key-owner" label="Belongs to" value={draft.userId ?? ''} placeholder="You"
                 options={bots.map(b => ({ value: b.userId, label: `${b.name} (bot, ${b.role})` }))}
                 onchange={(e) => write('userId', e.target.value || null)} />
         <p class="field-hint">A key can do no more than its owner. A bot's key outlives you.</p>
       {/if}
 
-      <label class="field-label" for="key-expiry">Expiration</label>
-      <Select id="key-expiry" value={expiry} options={expiries}
+      <Select id="key-expiry" label="Expiration" value={expiry} options={expiries}
               onchange={(e) => expiry = e.target.value} />
 
       <fieldset class="stack">

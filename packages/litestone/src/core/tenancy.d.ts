@@ -53,6 +53,17 @@ export function placedTrails(schema: any, places: Record<string, string>): Array
  */
 export function tenantFrom(resolution: any, { host, headers, principal }?: any): string | null;
 /**
+ * The column a model carries its tenant in under `strategy row`: the one its own
+ * `@@tenant(column:)` names, else the block's. Null under no row tenancy and
+ * where the model has no such field. `schema.tenancy.column` alone answers wrong
+ * for a model naming its own. A `@@tenant(none)` model that carries the column
+ * answers it: a membership row spans tenants and is still unique per one.
+ * @param {any} schema
+ * @param {any} model
+ * @returns {string | null}
+ */
+export function tenantColumnOf(schema: any, model: any): string | null;
+/**
  * The belongsTo hops from `modelName` to the model carrying the tenant column:
  * `[]` when the model carries it itself, null under no row tenancy or when no
  * path reaches one.

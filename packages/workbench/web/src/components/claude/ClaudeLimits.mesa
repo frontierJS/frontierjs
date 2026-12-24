@@ -90,7 +90,7 @@
     <div class="stack" id="claude-quota">
       {#each meters(q) as m (m.id)}
         <div class="quota-row" data-meter={m.id}>
-          <div class="cluster quota-label">
+          <div class="cluster">
             <strong>{m.label}</strong>
             {#if m.active}<Badge tone="info">binding</Badge>{/if}
           </div>

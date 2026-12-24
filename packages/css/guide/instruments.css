@@ -306,12 +306,6 @@
   display: grid;
   gap: 12px;
 }
-.sg-color-ramp {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  padding: 14px 16px;
-}
 .sg-color-ramp-meta {
   display: flex;
   align-items: baseline;
@@ -745,12 +739,6 @@
 
 /* .tiles.gap-lg */
 .sg-cheat-vars { --tile-min: 220px; }
-.sg-cheat-var-group {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  padding: 14px 16px;
-}
 .sg-cheat-var-title {
   font-size: 11px;
   text-transform: uppercase;

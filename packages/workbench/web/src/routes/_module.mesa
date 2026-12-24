@@ -120,7 +120,7 @@ siteName: Workbench
      shell is one viewport tall there; every other page scrolls the document. -->
 <div class="shell" class:viewport={page.pathname.startsWith('/messages') || (page.pathname.startsWith('/clerk') && !page.pathname.startsWith('/clerk/recap'))}>
   <header class="topbar" onmousedown={dragFromBar} ondblclick={maximizeFromBar}>
-    <span class="cluster wb-head">
+    <span class="cluster">
       {#if session.user}
         <button class="btn ghost square sidebar-toggle" type="button"
                 aria-label="Open navigation" aria-expanded={navOpen}
@@ -137,7 +137,7 @@ siteName: Workbench
             {#if g.label}
               <DropdownMenu>
                 {#snippet trigger()}
-                  <Button treatment="ghost" size="sm" class="wb-menu" data-current={within(g, page.pathname) ? 'true' : undefined}>
+                  <Button treatment="ghost" size="sm" data-current={within(g, page.pathname) ? 'true' : undefined}>
                     {g.label}{#if within(g, page.pathname) && within(g, page.pathname).label !== g.label}<span class="text-muted">· {within(g, page.pathname).label}</span>{/if} ▾
                   </Button>
                 {/snippet}
@@ -154,9 +154,9 @@ siteName: Workbench
         </nav>
       {/if}
     </span>
-    <span class="cluster wb-end">
+    <span class="cluster">
       {#if session.user}
-        <span class="cluster wb-tools">
+        <span class="cluster">
           <Button treatment="ghost" size="sm" id="palette-open" onclick={() => commandPalette.show()}>
             <span class="spare">Search</span> <kbd class="kbd spare">⌘K</kbd>
           </Button>

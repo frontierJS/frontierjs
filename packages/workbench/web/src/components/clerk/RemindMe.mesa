@@ -36,7 +36,7 @@
 
 <button type="button" class="btn dense text-sm ghost" aria-expanded={open} onclick={() => open = !open} data-testid="remind">Remind me</button>
 {#if open}
-  <div class="cluster tight remind" data-testid="remind-choices">
+  <div class="cluster gap-xs remind" data-testid="remind-choices">
     {#each presets() as [key, label, when] (key)}
       <button type="button" class="btn dense text-sm outlined" disabled={busy} onclick={() => set(when)} data-testid="remind-{key}">{label}</button>
     {/each}

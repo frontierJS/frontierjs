@@ -33,7 +33,7 @@ var THEMES = window.__FJS_GRADE_THEMES__;
 var FILLED = [
   { name: '.btn', html: '<button class="btn TONE">Save changes</button>' },
   { name: '.pill', html: '<span class="pill TONE">99+</span>' },
-  { name: '.badge', html: '<span class="badge TONE">Overdue</span>' },
+  { name: '.badge.solid', html: '<span class="badge solid TONE">Overdue</span>' },
   { name: '.card.solid', html: '<article class="card solid TONE">Lead</article>' },
   { name: '.band.solid', html: '<section class="band solid TONE">Lead</section>' },
 ];
@@ -76,7 +76,7 @@ var TEXTUAL = [
   { name: '.btn.ghost', html: '<button class="btn ghost TONE">Save</button>' },
   { name: '.btn.tinted', html: '<button class="btn tinted TONE">Save</button>' },
   { name: '.pill.tinted', html: '<span class="pill tinted TONE">Due</span>' },
-  { name: '.badge.tinted', html: '<span class="badge tinted TONE">Paid</span>' },
+  { name: '.badge', html: '<span class="badge TONE">Paid</span>' },
 ];
 
 /*
@@ -596,4 +596,35 @@ test('glass: the fill is translucent, and the reader can make it opaque', functi
       /--glass-alpha:\s*100%\s*!important/.test(r.cssText);
   });
   assert.ok(guard, 'no prefers-reduced-transparency guard sets --glass-alpha to 100%');
+});
+
+/*
+ * Inside a .solid Block --ink is the fill's own light text while --surface
+ * stays the page's, so an untoned .btn.outlined that painted both was white on
+ * white. It lets the fill through there; a toned one keeps its --surface.
+ */
+THEMES.forEach(function (theme) {
+  test('contrast: an outlined button on a .solid Block in ' + theme + ' clears AA', function () {
+    var failures = [];
+    TONES.forEach(function (tone) {
+      ['', 'danger'].forEach(function (own) {
+        var btn = themed(theme, '<section class="band solid ' + tone + '"><button class="btn outlined ' + own + '">Go</button></section>')
+          .querySelector('.btn');
+        var cs = getComputedStyle(btn);
+        var ground = toRGB(cs.backgroundColor)[3] === 0 ? getComputedStyle(btn.parentNode).backgroundColor : cs.backgroundColor;
+        var ratio = contrast(cs.color, ground);
+        if (ratio < AA) failures.push((own || 'untoned') + ' on ' + tone + ' ' + ratio.toFixed(2) + ':1');
+        cleanup();
+      });
+    });
+    assert.equal(failures.length, 0, failures.join(', '));
+  });
+
+  test('contrast: the chosen segment in ' + theme + ' has an edge at 3:1', function () {
+    var row = themed(theme, '<div class="field-row segmented"><label><input type="radio" name="cs" checked>A</label></div>');
+    var cs = getComputedStyle(row.querySelector('label'));
+    var ratio = contrast(cs.borderTopColor, cs.backgroundColor);
+    assert.ok(ratio >= AA_NON_TEXT, ratio.toFixed(2) + ':1');
+    cleanup();
+  });
 });

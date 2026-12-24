@@ -14,6 +14,7 @@
 import { modelToTableName } from './ddl.js'
 import { quoteIdent, blobKeyPath } from './query.js'
 import { ValidationError } from './validate.js'
+import { tenantColumnOf } from './tenancy.js'
 
 // Every `@@extensible` slot a pool has handed out, per (model, tenant, scope),
 // on the declaring table's database. Not on the declaring model, which would
@@ -90,6 +91,7 @@ export function makeExtensible(shape, ctx, deps) {
       column: ext.column,
       mirror: `${ext.column}Slots`,
       scope:  ext.scope ?? null,
+      tenant: tenantColumnOf(ctx.schema, model) ?? _extTenantCol,
     }
   }
 
@@ -135,12 +137,10 @@ export function makeExtensible(shape, ctx, deps) {
   // another's slot and promoted its values into an indexed column (`FJS-1290`).
   // Null where there is nothing to narrow: no row tenancy, or a declaring model
   // with no tenant column, whose declarations are the installation's on purpose.
-  const _extTenantCol = (() => {
-    const t = ctx.schema?.tenancy
-    if (t?.strategy !== 'row') return null
-    const decl = ctx.models?.[_extensible ? _extensible.declaredBy : modelName]
-    return decl?.fields?.some(f => f.name === t.column) ? t.column : null
-  })()
+  const _extTenantCol = tenantColumnOf(ctx.schema, ctx.models?.[_extensible ? _extensible.declaredBy : modelName])
+  // This table's own, which the declaring one need not share: a payload and a
+  // where name THIS model's columns.
+  const _ownTenantCol = tenantColumnOf(ctx.schema, ctx.models?.[modelName]) ?? _extTenantCol
 
   // The value a where pins `col` to, looking through AND only: the read rules
   // fold the caller's where under an AND with the filter, soft-delete and
@@ -163,7 +163,7 @@ export function makeExtensible(shape, ctx, deps) {
   // across every tenant, because the wrong tenant's declarations map a value
   // into a slot with nothing failing.
   function extTenant(data, where) {
-    const col = _extTenantCol
+    const col = _ownTenantCol
     if (data && data[col] != null) return data[col]
     const claim = ctx.auth?.[ctx.schema.tenancy.claim]
     if (claim != null) return claim
@@ -251,7 +251,7 @@ export function makeExtensible(shape, ctx, deps) {
         for (const s of [...taken, slot]) record.run(...owner, s)
       }
       const only = [], vals = []
-      if (_extTenantCol) { only.push(` AND ${quoteIdent(_extTenantCol)} = ?`); vals.push(extTenant(data)) }
+      if (_extTenantCol) { only.push(` AND ${quoteIdent(pool.tenant)} = ?`); vals.push(extTenant(data)) }
       if (pool.scope)    { only.push(` AND ${quoteIdent(pool.scope)} = ?`);    vals.push(data[pool.scope]) }
       if (held) {
         const sql  = `UPDATE "${pool.table}" SET "${pool.mirror}" = json_remove("${pool.mirror}", ?) ` +

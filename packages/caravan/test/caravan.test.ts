@@ -5,8 +5,17 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
 import { caravan, defineJob } from '../src/index.ts'
 import type { CaravanInstance } from '../src/types.ts'
 import { Database } from 'bun:sqlite'
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+
+/** Transactions in a WAL no checkpoint has restarted: the last frame of each carries the database's size in pages. */
+function walCommits(path: string): number {
+  const wal   = readFileSync(`${path}-wal`)
+  const frame = 24 + wal.readUInt32BE(8)
+  let n = 0
+  for (let at = 32; at + frame <= wal.length; at += frame) if (wal.readUInt32BE(at + 4)) n++
+  return n
+}
 
 // ─── Test helpers ─────────────────────────────────────────────────────────────
 
@@ -201,18 +210,19 @@ describe('dispatch', () => {
   it('dispatchMany costs one transaction where dispatch costs N under FULL', async () => {
     const path = `${tmpdir()}/caravan-bulk-${crypto.randomUUID()}.db`
     const full = caravan({ db: path, synchronous: 'FULL' })
-    const items = Array.from({ length: 300 }, (_, i) => ({ i }))
+    const items = Array.from({ length: 20 }, (_, i) => ({ i }))
 
-    let t = performance.now()
+    // Counted, not timed: on a disk where an fsync is nearly free the two take
+    // about as long, and the count is what the call promises.
+    await full.dispatch('bulk', {})   // opens the file and makes its tables
+    const start = walCommits(path)
     await full.dispatchMany('bulk', items)
-    const bulk = performance.now() - t
-
-    t = performance.now()
+    const bulk = walCommits(path)
     for (const item of items) await full.dispatch('bulk', item)
-    const each = performance.now() - t
 
-    expect(full.stats().total.pending).toBe(600)
-    expect(bulk * 5).toBeLessThan(each)
+    expect(full.stats().total.pending).toBe(41)
+    expect(bulk - start).toBe(1)
+    expect(walCommits(path) - bulk).toBe(20)
 
     await full.stop()
     for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true })

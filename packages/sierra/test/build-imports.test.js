@@ -33,6 +33,16 @@ const mod = (body) => {
 beforeEach(() => beginBuildImports())
 
 describe('importAppModule', () => {
+  // Bites from bun 1.5 on, where `?t=` names a second instance. A tap on that
+  // one saw no read, and a static build published a gated model.
+  test('answers the client a companion imports when asked for the shared one', async () => {
+    const client    = mod(`export const db = { $tapQuery() {} }\n`)
+    const companion = mod(`export { db } from ${JSON.stringify(client)}\n`)
+    const shared = await importAppModule(client, { shared: true })
+    const page   = await importAppModule(companion)
+    expect(page.module.db).toBe(shared.module.db)
+  })
+
   test('separates a module that is not there from one that threw', async () => {
     const missing = await importAppModule(join(dir, 'nope.mjs'))
     expect(missing).toEqual({ ok: false, reason: 'missing' })

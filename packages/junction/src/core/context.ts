@@ -441,7 +441,7 @@ export interface ServiceContextLocals {
   readCall?: boolean
   /** Set by `callService` on a custom method declared `tenant: false`, so
    *  `withLitestoneDb` drops the tenant claim and `tenantClaimGuard` asks for
-   *  the platform one instead (`FJS-D1431`). */
+   *  the platform one instead (`FJS-D2320`). */
   platformCall?: boolean
   [key: string]: unknown
 }

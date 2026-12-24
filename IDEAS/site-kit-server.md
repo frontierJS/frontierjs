@@ -6,7 +6,7 @@ dated: 2026-12-23
 
 # Idea — site-kit owns the server half of its editor, and three apps run it
 
-**Status: PROPOSED.** Dated 2026-12-23. 1.1 to 1.4 are built, and Mojo runs
+**Status: PROPOSED.** Dated 2026-12-23. 1.1 to 1.6 are built, and Mojo runs
 on them in its own tree, not deployed. Do not cite this file as describing behavior — see `VERIFYING.md`.
 
 **The ask** (owner, 2026-12-23): Elite Lawn Care will want to edit their
@@ -100,7 +100,7 @@ branding, and everything that is not the site (leads, reports, billing).
 - **An editor is older than its server.** A site carries the site-kit it was
   built with, and the server is the app's. Every method the editor calls keeps
   accepting the last released editor's arguments, or a site has to be rebuilt
-  before its owner can edit it. This is true today and nothing tests it.
+  before its owner can edit it. `test/server/released-editor/` tests it.
 - **The editor posts to `<origin>/drafts` with no `apiPrefix`.** The plugin
   answers that path whatever the app's prefix is.
 - **The editor opens `/sites/<id>/edit/` on the app's origin** (`handoff.js`).
@@ -221,9 +221,18 @@ Done when: Mojo's `domain/site`, `domain/build`, drafts service and site jobs ar
   - **`Deployment.previewUrl` is now `url`**, since a live release's address was in it too. It is a rename in place; Mojo's `tenants-apply.ts` cannot bring it to an existing client file, so a deployed one is renamed by hand or made again (owner, 2026-12-23: Mojo is not in use and may be rebuilt).
   - **`package-model-drift` read `db/schema.lite` alone**, so Mojo's copy in `db/tenant.lite` was never compared. It now reads every `.lite` in `db/`, and passes over Basecamp's own `Deployment`.
   - **For 2.1:** the tenant column goes on `Site` alone. `Deployment` is scoped through its site.
-- [ ] 1.5 The screens, over the kit, with the app's own words passed in.
-- [ ] 1.6 The boundary test and the old-editor test (§ The nine, 9). The old-editor test starts from an editor built after `FJS-D2534`: older ones are not supported for now (owner, 2026-12-23, `FJS-4960`).
-- [ ] 1.7 Release site-kit.
+- [x] 1.5 The screens, over the kit, with the app's own words passed in.
+  - **Done 2026-12-23, and Mojo runs on them, not deployed.** `SiteScreen` and `EditorSignIn` in `screens/`. Mojo's two route files went from about 570 lines to about 50, and its `verify:website` passes unchanged.
+  - **The app's words are one name, `team`** ("someone at Kobami"), and one yes or no, `technical`: whether this person reads git and build output. Its own tabs go inside `<SiteScreen>`.
+  - **`drafts.site` is new:** the site's name, the caller's role and where it is live. The page asked an app's own service for those and guessed `publish` for a person with no grant. Mojo's `accounts.liveAddress` is gone; its accounts page asks `drafts.site` too.
+  - **For `sites` implementers (3.1):** `SystemSite` gained `domain` and `Release` gained `url`.
+  - **For 2.3:** ELA's sign-in page ignores `?next=`, so a signed-out person pressing Edit would land on ELA's home. It has to follow it, as Mojo's does. Kobami's staff need `technical`, or nobody can record the first release.
+- [x] 1.6 The boundary test and the old-editor test (§ The nine, 9). The old-editor test starts from an editor built after `FJS-D2534`: older ones are not supported for now (owner, 2026-12-23, `FJS-4960`).
+  - **Done 2026-12-24.** `test/boundary.mjs` builds a site against a copy of the package with no `server/`, no `screens/` and none of the peers only they use.
+  - **The old editor is the real one:** 0.0.2's bundle, kept in `test/server/released-editor/` with its own Junction client and driven in Chrome over `siteModels()`. A replay of written-down requests would have missed `FJS-4960`, which was the client's reading of an answer.
+  - **It fails after a release that changed `src/editor/` or Junction's client** until that release's editor is frozen, one command.
+  - Every method but `sites` and `redeem` is refused to a person `sites.open` does not answer for, read off the service, so a new one is held to it.
+- [ ] 1.7 Release site-kit. If `src/editor/` or Junction's client changed since the last release, freeze the new editor after the tag: `bun test/server/released-editor/freeze.mjs` in `packages/site-kit`.
 
 ### Phase 2 — ELA
 
@@ -254,7 +263,7 @@ Done when: Basecamp's `domain/site`, drafts service and site jobs are deleted, a
 6. **Owner** — site-kit, which already owns the editor and the editable set. Mojo and Basecamp stop owning a translation of its protocol.
 7. **Boundary** — `sites` and `builder`, typed. The engine never reads an app's tables, and an app never runs git.
 8. **Failure** — a bad release now reaches three apps instead of one. Each app installs a release when it chooses to, and a failed build still leaves the live site and the branch alone.
-9. **Silence** — *stays true:* a site build loads no server code; the last released editor works against the current server; every write passes `sites.open`. *What fails when it stops:* a site build in site-kit's tests whose module graph is searched for `server/`; a test that replays the released editor's calls; the drafts tests, run once per implementation of `sites`. None exists yet: all are 1.6.
+9. **Silence** — *stays true:* a site build loads no server code; the last released editor works against the current server; every write passes `sites.open`. *What fails when it stops:* a site build in site-kit's tests whose module graph is searched for `server/`; a test that replays the released editor's calls; the drafts tests, run once per implementation of `sites`. Built in 1.6; the drafts tests run over a `Sites` in memory, and the released editor's over `siteModels()`.
 
 **Adjudication:** *preservation vs. evolution*. Two working copies are not a
 reason to keep two. Tier: Assessment (`IDEAS/`).

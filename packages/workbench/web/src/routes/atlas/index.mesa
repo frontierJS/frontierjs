@@ -350,7 +350,7 @@ title: Atlas
     <p class="text-muted" aria-busy="true">Reading the registers…</p>
   {:else}
     <div class="stack gap-lg" id="atlas">
-      <header class="stack gap-2xs atlas-hero">
+      <header class="stack gap-2xs">
         <span class="kicker">{data.name} · the project</span>
         <h2 class="atlas-headline">How the work is run.</h2>
         <p class="text-body text-muted">

@@ -195,7 +195,7 @@ title: Members
 
 {#if canInvite}
 <Card>
-  <h2 class="text-base">Invite someone</h2>
+  <h2 class="text-md">Invite someone</h2>
   <p class="text-sm text-muted">
     They do not need an account. The link creates one, into this workspace, at
     the role you choose here.
@@ -215,7 +215,7 @@ title: Members
 
 {#if pending.length}
   <section class="stack">
-    <h2 class="text-base">Pending invitations</h2>
+    <h2 class="text-md">Pending invitations</h2>
     <Table id="invite-rows" columns={INVITE_COLUMNS} rows={pending} striped hover={false}>
       {#snippet row(row)}
         <tr>
@@ -243,7 +243,7 @@ title: Members
 {/if}
 
 <section class="stack">
-  <h2 class="text-base">Members</h2>
+  <h2 class="text-md">Members</h2>
   {#if loading}
     <p class="text-sm text-muted">Loading…</p>
   {:else}

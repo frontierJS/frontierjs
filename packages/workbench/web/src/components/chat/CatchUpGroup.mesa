@@ -59,7 +59,7 @@
   const href = group.rootExternalId ? `/messages/${group.channelExternalId}/?thread=${group.rootExternalId}` : `/messages/${group.channelExternalId}/`
 </script>
 
-<section class="catchup-group stack gap-sm" data-catchup-group={group.key} data-passed={passed ? '' : null}>
+<section class="stack gap-sm" data-catchup-group={group.key} data-passed={passed ? '' : null}>
   <header class="cluster gap-sm catchup-group-head">
     <a class="h5" {href} data-catchup-jump>{label}{group.rootExternalId ? ' · thread' : ''} <Icon name="external" /></a>
     <span class="badge" data-catchup-count>{rows.length}{group.more ? '+' : ''}</span>

@@ -116,7 +116,7 @@ title: Recap
     {/each}
   </div>
 
-  <section class="card stack tight" aria-label="Written recap">
+  <section class="card part stack tight" aria-label="Written recap">
     <div class="cluster">
       <h2 class="h6 grow">Written recap</h2>
       <button type="button" class="btn dense text-sm primary" disabled={writing || acting} onclick={write} data-testid="write-recap">{writing ? `Writing ${seconds(saved.status.elapsedMs)}s` : 'Write recap'}</button>
@@ -153,7 +153,7 @@ title: Recap
   {#if errors.actions || acts?.status?.state === 'failed'}<div class="alert danger" role="alert"><div class="alert-content">{errors.actions ?? acts.status.error}</div></div>{/if}
 
   <div class="columns">
-    <section class="card stack tight" data-testid="needs-you" aria-label="Needs you">
+    <section class="card part stack tight" data-testid="needs-you" aria-label="Needs you">
       <h2 class="h6">Needs you</h2>
       {#if acts && !mine.length}<p class="text-muted">Nothing needs you.</p>{/if}
       <ul class="rows">
@@ -172,7 +172,7 @@ title: Recap
       </ul>
     </section>
 
-    <section class="card stack tight" data-testid="waiting" aria-label="Waiting on others">
+    <section class="card part stack tight" data-testid="waiting" aria-label="Waiting on others">
       <h2 class="h6">Waiting on others</h2>
       {#if acts && !others.length}<p class="text-muted">You are not waiting on anyone.</p>{/if}
       {#each others as g (g.name)}
@@ -196,7 +196,7 @@ title: Recap
       {/each}
     </section>
 
-    <section class="card stack tight" data-testid="reminders" aria-label="Reminders">
+    <section class="card part stack tight" data-testid="reminders" aria-label="Reminders">
       <h2 class="h6">Reminders</h2>
       {#if errors.reminders}<div class="alert danger" role="alert" data-testid="reminder-error"><div class="alert-content">{errors.reminders}</div></div>{/if}
       <div class="cluster tight">
@@ -221,7 +221,7 @@ title: Recap
       </ul>
     </section>
 
-    <section class="card stack tight" data-testid="journal-days" aria-label="Recent journal days">
+    <section class="card part stack tight" data-testid="journal-days" aria-label="Recent journal days">
       <h2 class="h6">Recent journal days</h2>
       {#if errors.journal}<p class="text-sm text-danger">{errors.journal}</p>{/if}
       {#if days && !days.length}<p class="text-muted">No journal days yet.</p>{/if}
@@ -242,7 +242,7 @@ title: Recap
   .tight { gap: var(--space-xs) }
   .counts { display: grid; gap: var(--space-md); grid-template-columns: repeat(auto-fit, minmax(calc(9 * var(--rem)), 1fr)) }
   .columns { display: grid; gap: var(--space-md); align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(22 * var(--rem))), 1fr)) }
-  .card { padding: var(--space-md); min-inline-size: 0 }
+  .part { padding: var(--space-md); min-inline-size: 0 }
   .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md) }
   .words { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit }
   .first { font-weight: 600 }
@@ -252,7 +252,7 @@ title: Recap
   .written.info    { border-color: var(--color-info) }
   .written.warning { border-color: var(--color-warning) }
   .written.success { border-color: var(--color-success) }
-  .written ul { margin: 0; padding-inline-start: 1.1em; display: grid; gap: var(--space-xs) }
+  .written ul { margin: 0; padding-inline-start: var(--space-md); display: grid; gap: var(--space-xs) }
   .note { flex-basis: 100% }
   .when { flex: 1; min-inline-size: 0 }
 </style>

@@ -103,6 +103,7 @@
    * theodolite — uppercase, widely tracked, medium weight.
    */
   --label-font-weight:    500;
+  --label-text-transform: uppercase;
   --label-letter-spacing: 0.12em;
 
   --btn-font-weight:      600;

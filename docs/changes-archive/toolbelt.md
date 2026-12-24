@@ -93,7 +93,7 @@ Proved in `search.spec.js`.
 
 `gradeStanding({ cartToken: 'x' })` answered CREATOR(3): a claims-only guest reaches the Data boundary as `{ ...claims }`, and the grader asked only whether an object was there. `isIdentified(user)` — an `id` or a `userId` — now decides first, and without one the answer is STRANGER. Every session carries one, so no real session changes grade. Proved in `gate.spec.js`, whose fixtures now carry an `id`.
 
-## 2026-09-28 — `owner == null` reads the foreign key (`FJS-D481`)
+## 2026-09-28 — `owner == null` reads the foreign key (`FJS-D141`)
 
 The `== null` / `!= null` probe evaluated a field node as `record[name]`, skipping `columnOf`, so on a `belongsTo` it read the relation's name, which is never on a row: `owner == null` was `true` for every row in JS while SQL compiled it to `"ownerId" IS NULL`. The probe now reads through `columnOf`, as the `field == auth()` branch already did. Only litestone passes `columnOf`, and no shipped policy spelled the relation, so no answer changes outside the case this fixes. Proved in `predicate.spec.js`.
 

@@ -15,8 +15,18 @@ export function firstRealFailure(): any;
  *
  * Cache-busted so a watch rebuild re-reads a file that changed; the failure map
  * above is what stops a re-read from manufacturing a TDZ.
+ *
+ * `shared` asks for the instance the app's own imports get. A query makes a
+ * second one from bun 1.5 on (1.4 ignored it), and the client `config.db` names
+ * has to be the one a companion's `load()` reads through: a tap on a second
+ * client sees no read, and a gated model is published.
+ *
+ * @param {string} absPath
+ * @param {{ shared?: boolean }} [options]
  */
-export function importAppModule(absPath?: any): Promise<{
+export function importAppModule(absPath: string, { shared }?: {
+    shared?: boolean;
+}): Promise<{
     ok: boolean;
     reason: string;
     error?: undefined;

@@ -114,13 +114,14 @@ export function chatProvider (app: App, opts: { db: Db, url?: string | null, cal
   // An app has one conduit plugin, so another provider's targets ride this one's.
   const all = [...(targets ? Object.values(targets) : []), ...(opts.alongside?.targets ?? [])]
   if (all.length) app.configure(conduit({ targets: all, credentials: credentials(opts.db, opts.alongside?.credentials) } as any))
-  if (!targets) return
-  app.conduit!.mirror(mirror)
+  if (targets) app.conduit!.mirror(mirror)
   // A socket acts unasked, so it opens with the workers and not in a one-shot boot.
+  // Named with or without a server, or app.snapshot.md would describe this machine's .env.
   app.configure({
     name: 'chat-sync',
-    requires: ['conduit', 'caravan'],
+    requires: targets ? ['conduit', 'caravan'] : ['caravan'],
     async work (a: App) {
+      if (!targets) return
       const linked = await opts.db.asSystem().member.findMany({ where: { profileExternalId: { not: null } }, select: { id: true } })
       for (const m of linked) await listen(a, String(m.id))
     },

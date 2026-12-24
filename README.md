@@ -179,8 +179,8 @@ One schema. One service file. One resource binding. Any component that imports `
 
 ## Requirements
 
-- [Bun](https://bun.sh) >= 1.0 — the app runtime, required, not optional
-- Node.js >= 20.6 for `fli` itself, and >= 24 for `npm create frontier`
+- [Bun](https://bun.sh) >= 1.4 — the app runtime, required, not optional
+- Node.js >= 24, for `npm create frontier` alone; `fli` runs on Bun
 
 ---
 

@@ -79,15 +79,23 @@ export function firstRealFailure() {
  *
  * Cache-busted so a watch rebuild re-reads a file that changed; the failure map
  * above is what stops a re-read from manufacturing a TDZ.
+ *
+ * `shared` asks for the instance the app's own imports get. A query makes a
+ * second one from bun 1.5 on (1.4 ignored it), and the client `config.db` names
+ * has to be the one a companion's `load()` reads through: a tap on a second
+ * client sees no read, and a gated model is published.
+ *
+ * @param {string} absPath
+ * @param {{ shared?: boolean }} [options]
  */
-export async function importAppModule(absPath) {
+export async function importAppModule(absPath, { shared = false } = {}) {
   if (!absPath || !existsSync(absPath)) return { ok: false, reason: 'missing' }
 
   const known = failures.get(absPath)
   if (known) return { ok: false, reason: 'threw', error: known, repeated: true }
 
   try {
-    const module = await import(pathToFileURL(absPath).href + `?t=${Date.now()}`)
+    const module = await import(pathToFileURL(absPath).href + (shared ? '' : `?t=${Date.now()}`))
 
     // A half-built namespace does not throw on IMPORT — it throws when somebody
     // reads a binding that never got a value, which is why the lie surfaces in

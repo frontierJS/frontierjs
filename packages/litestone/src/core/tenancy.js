@@ -188,6 +188,26 @@ export function tenantFrom(resolution, { host = null, headers = null, principal 
   }
 }
 
+// ─── The column a model carries its tenant in ────────────────────────────────
+
+/**
+ * The column a model carries its tenant in under `strategy row`: the one its own
+ * `@@tenant(column:)` names, else the block's. Null under no row tenancy and
+ * where the model has no such field. `schema.tenancy.column` alone answers wrong
+ * for a model naming its own. A `@@tenant(none)` model that carries the column
+ * answers it: a membership row spans tenants and is still unique per one.
+ * @param {any} schema
+ * @param {any} model
+ * @returns {string | null}
+ */
+export function tenantColumnOf(schema, model) {
+  const t = schema?.tenancy
+  if (t?.strategy !== 'row') return null
+  const tag = model?.attributes?.find((/** @type {any} */ a) => a.kind === 'tenant')
+  const column = tag?.column ?? t.column
+  return model?.fields?.some((/** @type {any} */ f) => f.name === column) ? column : null
+}
+
 // ─── The path to a row's tenant ──────────────────────────────────────────────
 //
 // Under strategy row a model scoped through its parent (`@@tenant(via:)`)

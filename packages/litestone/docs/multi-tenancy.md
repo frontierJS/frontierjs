@@ -283,9 +283,9 @@ because the other reading is the tempting one: a column where null meant
 *shared* could not tell a shared row from a stamp that failed to land, so a
 leak and a feature would look identical. Sharing is a property of a MODEL and
 is declared — `@@tenant(none)`, checked at parse — and a table holding both
-kinds is two models wearing one name (`FJS-D141`).
+kinds is two models wearing one name.
 
-**The DELEGATED form gives the same answer** (`FJS-D481`). A model scoped
+**The DELEGATED form gives the same answer** (`FJS-D141`). A model scoped
 through a parent carries one generated deny per scoped parent, and each lets a
 null key through — a widget on a board with no server is still the board's
 tenant's (`FJS-382`). A row whose EVERY scoping parent is null belongs to no
@@ -419,6 +419,9 @@ model Post {
   slug        String @unique      // ← UNIQUE (workspaceId, slug)
 }
 ```
+
+A model naming its own column with `@@tenant(column: "accountId")` is led by
+that one: `UNIQUE (accountId, slug)`.
 
 It used to be reported and left alone, and the second cost was the sharper one:
 tenants collided on values that should be theirs alone — a slug, an email, an

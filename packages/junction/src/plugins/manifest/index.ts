@@ -64,7 +64,7 @@ export interface ServiceManifest {
   methods:    string[]      // CRUD + custom methods, after the `methods:` policy
   /** The advertised methods declared `stream: true`, whose answer is frames (`FJS-D1031`). */
   streamMethods: string[]
-  /** The advertised methods declared `tenant: false`, which span tenants (`FJS-D1431`). */
+  /** The advertised methods declared `tenant: false`, which span tenants (`FJS-D2320`). */
   platformMethods: string[]
   hooks:      HookManifest
   softDelete: boolean

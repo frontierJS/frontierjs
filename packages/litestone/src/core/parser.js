@@ -15,7 +15,7 @@ import { parseGateString, validateGate } from '../plugins/gate.js'
 import { EXACT_INT_MAX, validateTypedBinding } from './validate.js'
 import { nearest } from '@frontierjs/toolbelt/typo'
 import { compileStatic, policyExprToString, compileGenerated, generatedProblems, compileFromWhere } from './policy.js'
-import { tenantAdmission } from './tenancy.js'
+import { tenantAdmission, tenantColumnOf } from './tenancy.js'
 import { FOLD_AGGREGATES, foldProblems } from './fold.js'
 import { staleProblems } from './stale.js'
 import { pointColumnNames, isStoredField, mapIdentifiers, labelColumn, COLLATIONS, modelToTableName } from './ddl.js'
@@ -5058,8 +5058,8 @@ function expandTenancy(schema) {
       // Each deny above lets a null parent through, and must: a widget on a
       // board with no server is the board's tenant's (FJS-382). But a row whose
       // EVERY scoping parent is null belongs to no tenant, and passing each deny
-      // made it every tenant's — the answer a null claim column never gave
-      // (FJS-D141). So a row naming no parent is `asSystem()`'s alone (FJS-D481).
+      // made it every tenant's — the answer a null claim column never
+      // gave. So a row naming no parent is `asSystem()`'s alone (FJS-D141).
       // A required key cannot be null, so one of them is enough to omit this.
       if (usable.every(r => r.optional))
         p.model.attributes.push({
@@ -5163,14 +5163,15 @@ function expandTenancy(schema) {
 
   const crossTenantUniques = []
   const scopedUniques      = []
+  const ledBy              = new Set()
   for (const model of schema.models) {
     if (!scopedSet.has(model.name)) continue
     const fks    = fkColumnsOf(model)
-    const perTenant = (cols) =>
-      cols.includes(t.column) || cols.some(c => scopedSet.has(fks.get(c)))
     // The model's OWN column, not the fixpoint: a delegated model is scoped and
     // has nothing to prepend.
-    const carries = model.fields.some(f => f.name === t.column)
+    const column = tenantColumnOf(schema, model)
+    const perTenant = (cols) =>
+      cols.includes(column) || cols.some(c => scopedSet.has(fks.get(c)))
 
     // The table-level half first, in place. The field-level half PUSHES a table
     // constraint, and a `for…of` over an array being pushed to visits what it
@@ -5180,9 +5181,10 @@ function expandTenancy(schema) {
     for (const a of model.attributes) {
       if (a.kind !== 'uniqueIndex' && a.kind !== 'partialUnique') continue
       if (a.global || perTenant(a.fields)) continue
-      if (!carries) { crossTenantUniques.push(`${model.name}([${a.fields.join(', ')}])`); continue }
+      if (!column) { crossTenantUniques.push(`${model.name}([${a.fields.join(', ')}])`); continue }
       scopedUniques.push(`${model.name}([${a.fields.join(', ')}])`)
-      a.fields    = [t.column, ...a.fields]
+      ledBy.add(column)
+      a.fields    = [column, ...a.fields]
       a.generated = 'tenancy'
     }
 
@@ -5190,20 +5192,21 @@ function expandTenancy(schema) {
     // rewritten rather than warned about: every read under row tenancy filters
     // on the tenant first, and a composite that does not lead with it is one
     // SQLite cannot seek into on the column it always has.
-    if (carries) for (const a of model.attributes) {
-      if (a.kind === 'index' && a.generated === 'extensible' && a.fields[0] !== t.column)
-        a.fields = [t.column, ...a.fields]
+    if (column) for (const a of model.attributes) {
+      if (a.kind === 'index' && a.generated === 'extensible' && a.fields[0] !== column)
+        a.fields = [column, ...a.fields]
     }
 
     const lifted = []
     for (const f of model.fields) {
       const u = f.attributes.find(a => a.kind === 'unique')
       if (!u || u.global || perTenant([f.name])) continue
-      if (!carries) { crossTenantUniques.push(`${model.name}.${f.name}`); continue }
+      if (!column) { crossTenantUniques.push(`${model.name}.${f.name}`); continue }
       scopedUniques.push(`${model.name}.${f.name}`)
+      ledBy.add(column)
       f.attributes.splice(f.attributes.indexOf(u), 1)
       lifted.push({
-        kind: 'uniqueIndex', fields: [t.column, f.name], global: false, generated: 'tenancy',
+        kind: 'uniqueIndex', fields: [column, f.name], global: false, generated: 'tenancy',
         // A single `@unique` over an optional column is legal and two NULLs are
         // distinct to it; a COMPOSITE naming one is a parse error unless the
         // schema says it meant that. The rewrite must not change what the
@@ -5220,7 +5223,7 @@ function expandTenancy(schema) {
   if (scopedUniques.length)
     warnings.push(
       `tenancy: ${scopedUniques.length} unique constraint(s) are scoped per tenant — ${scopedUniques.join(', ')}. ` +
-      `Each builds a UNIQUE over '${t.column}' and the columns declared, so two tenants may hold the same value ` +
+      `Each builds a UNIQUE over ${[...ledBy].map(c => `'${c}'`).join(' or ')} and the columns declared, so two tenants may hold the same value ` +
       `and one tenant may not hold it twice. Mark one global (@unique(global) / @@unique([…], global: true)) to ` +
       `keep it unique across the whole installation.`
     )
@@ -7500,16 +7503,16 @@ function validate(schema) {
       // and one model cannot declare it twice. Under row tenancy the key is
       // per model PER TENANT — the tenancy desugar has already prepended the
       // column by now — and an exact-pair test refused the one right spelling.
-      const tenantCol = schema.tenancy?.strategy === 'row' ? schema.tenancy.column : null
+      const tenantCol = tenantColumnOf(schema, decl)
 
       // Scoped through a parent, a declarer has no column to narrow a raw read
       // by, so every one of the pool's reads is installation-wide: one key
       // namespace across tenants, one slot pool, and a 409 naming a key another
       // tenant declared (`FJS-1754`). An unscoped declarer is the installation's
       // on purpose; this one says it is a tenant's.
-      if (tenantCol && !decl.fields.some(f => f.name === tenantCol)
+      if (!tenantCol
           && decl.attributes.some(a => a.kind === 'deny' && a.generated === 'tenancy' && a.expr?.type === 'not'))
-        errors.push(`${where} — '${ext.declaredBy}' is scoped through a parent and carries no '${tenantCol}' column, so every tenant would read one set of declarations and share one slot pool. Give it its own '${tenantCol}' column, or mark it @@tenant(none) for one set of declarations for the whole installation`)
+        errors.push(`${where} — '${ext.declaredBy}' is scoped through a parent and carries no '${schema.tenancy.column}' column, so every tenant would read one set of declarations and share one slot pool. Give it its own '${schema.tenancy.column}' column, or mark it @@tenant(none) for one set of declarations for the whole installation`)
 
       // A scope is the parent row a declaration belongs to. The extended model
       // holds the foreign key and the declarer holds its twin, and the key is
@@ -10016,7 +10019,7 @@ function validateClaimSources(schema, errors) {
     // Under row tenancy a scoped model's @unique is lifted to one per TENANT,
     // so a caller who is in two tenants matches two rows. That is the
     // membership shape, and it is resolved per request with the tenant as key.
-    const tenantCol = schema.tenancy?.strategy === 'row' ? schema.tenancy.column : null
+    const tenantCol = tenantColumnOf(schema, model)
     const perTenant = tenantCol && model.attributes.some(a => a.kind === 'uniqueIndex' && a.fields?.length === 2 &&
       a.fields.map(f => f?.name ?? f).includes(subject) && a.fields.map(f => f?.name ?? f).includes(tenantCol))
     if (!unique && perTenant) {

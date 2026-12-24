@@ -35,7 +35,7 @@
   display:     block;
   inline-size: var(--field-inline-size, 100%);
   /* Vertical padding is shared with .btn — see --control-padding-block. */
-  padding:     var(--control-padding-block, var(--space-sm)) var(--space-lg);
+  padding:     var(--control-padding-block, var(--space-xs)) var(--space-lg);
   font-size:   var(--text-md);
   line-height: calc(1.25 * var(--rem));
 
@@ -136,7 +136,7 @@ select.field {
  */
 input[type="file"]::file-selector-button {
   margin-inline-end: var(--space-md);
-  padding:           var(--control-padding-block, var(--space-sm)) var(--space-lg);
+  padding:           var(--control-padding-block, var(--space-xs)) var(--space-lg);
   border:            var(--border-width) solid var(--rule-strong);
   border-radius:     var(--btn-radius);
   background:        var(--surface);
@@ -168,7 +168,7 @@ input[type="file"]:disabled::file-selector-button {
 .field-group > label {
   font-size:   var(--text-sm);
   font-weight: 500;
-  color:       var(--ink-soft);
+  color:       var(--ink);
 }
 
 /* Tone class colors the hint; untoned stays muted. No tone-name list. */
@@ -268,6 +268,7 @@ input[type="file"]:disabled::file-selector-button {
  */
 .switch {
   appearance:    none;
+  margin:        0;
   flex-shrink:   0;
   inline-size:   calc(2.25 * var(--rem));
   block-size:    calc(1.25 * var(--rem));
@@ -364,21 +365,33 @@ input[type="file"]:disabled::file-selector-button {
  * a replaced element, so inset alone does not size it), which is what keeps
  * it focusable and clickable while the label is what is drawn. The selected
  * segment is read off :checked, the same as the radio card, so the look and
- * the state cannot drift apart. It is the primary tint: --bg-mix is
- * element-scoped, so a tone on the row never reaches its labels.
+ * the state cannot drift apart: raised out of a sunken track, inside a
+ * control's own edge so the choice clears 3:1 without a color. The track's
+ * padding and border come out of the segment's, so the whole thing is as tall
+ * as a .btn.
  */
+.field-row.segmented {
+  gap:           var(--space-3xs);
+  padding:       var(--space-3xs);
+  border:        var(--border-width) solid var(--rule);
+  border-radius: var(--field-radius);
+  background:    var(--surface-sunken);
+}
 .field-row.segmented > label {
   position:        relative;
   flex:            1 1 auto;
   display:         inline-flex;
   align-items:     center;
   justify-content: center;
-  padding-block:   var(--space-sm);
+  margin:          0;
+  padding-block:   calc(var(--control-padding-block, var(--space-xs)) - var(--space-3xs) - var(--border-width));
   padding-inline:  var(--space-md);
-  border:          var(--border-width) solid var(--rule-strong);
-  background:      var(--surface);
-  color:           var(--ink);
+  border:          var(--border-width) solid transparent;
+  border-radius:   max(0px, calc(var(--field-radius) - var(--space-3xs)));
+  color:           var(--ink-soft);
   font-size:       var(--text-sm);
+  font-weight:     500;
+  line-height:     calc(1.25 * var(--rem));
   white-space:     nowrap;
   cursor:          pointer;
 }
@@ -392,10 +405,10 @@ input[type="file"]:disabled::file-selector-button {
   cursor:   inherit;
 }
 .field-row.segmented > label:has(input:checked) {
-  --bg-mix:     var(--color-primary);
-  border-color: var(--tint-rule);
-  background:   var(--tint-surface);
-  color:        var(--tint-ink);
+  border-color: var(--rule-strong);
+  background:   var(--surface);
+  color:        var(--ink);
+  box-shadow:   var(--shadow-sm);
   z-index:      1;
 }
 .field-row.segmented > label:has(input:focus-visible) {
@@ -418,4 +431,17 @@ input[type="file"]:disabled::file-selector-button {
   font-family: var(--font-primary), sans-serif;
   font-size:   var(--text-md);
   white-space: nowrap;
+}
+
+/*
+ * A finger needs 44px where a pointer is fine at 34. A minimum rather than
+ * more padding, so an app's own --control-padding-block still wins where it
+ * asks for more; times --density, so a .dense region stays dense.
+ */
+@media (pointer: coarse) {
+  .btn:where(:not(.link, .square, .text-sm, .text-xs, .text-2xs)),
+  .field,
+  .field-row.segmented {
+    min-block-size: calc(2.75 * var(--rem) * var(--density));
+  }
 }

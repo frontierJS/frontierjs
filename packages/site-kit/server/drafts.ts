@@ -283,6 +283,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
     // so it is an administrator's.
     methods: [
       { method: 'sites', read: true, gate: LEVELS.USER },
+      { method: 'site', read: true, gate: LEVELS.USER },
       { method: 'list', read: true, gate: LEVELS.USER },
       { method: 'files', read: true, gate: LEVELS.USER },
       { method: 'read', read: true, gate: LEVELS.USER },
@@ -312,6 +313,13 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
           .map(({ id, name, role }) => ({ id, name, role }))
           .sort((a, b) => a.name.localeCompare(b.name)),
       }
+    },
+
+    /** One site and where it is live. No git, so it answers while the repository cannot be reached. */
+    async site() {
+      const { id, name, domain, role, isDomainAttached } = await grantedSite()
+      const [last] = await sites.releases(id).list({ limit: 1, outcome: 'succeeded' })
+      return { id, name, domain, role, live: last ? { url: last.url, isDomainAttached } : null }
     },
 
     async list() {

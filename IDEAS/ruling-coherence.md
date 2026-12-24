@@ -294,12 +294,13 @@ Done when: the section's ruling count is recorded before and after, and
       over every `*Lives in:*` and `*Enforced by:*` line. The owner reads every fold that
       changes what a rule says; one that only merges text needs no reading. The seven
       confirmed replacements are folded (§ What the first folds measured), and so are
-      Policy (§ What the Policy folds measured), Gate (§ What the Gate folds measured) and
-      Authorized app (§ What the Authorized app folds measured); the remaining subjects are
-      open.
+      Policy (§ What the Policy folds measured), Gate (§ What the Gate folds measured),
+      Authorized app (§ What the Authorized app folds measured), Tenant (§ What the
+      Tenant folds measured), Capability (§ What the Capability folds measured) and
+      Transition (§ What the Transition folds measured); the remaining subjects are open.
 - [ ] 1.3 A second agent, given only the old rulings and the new one, lists any rule
-      the fold lost. Done for the first seven, Policy, Gate and Authorized app; it
-      runs again for each batch.
+      the fold lost. Done for the first seven, Policy, Gate, Authorized app,
+      Tenant, Capability and Transition; it runs again for each batch.
 - [x] 1.4 Count how many of the section's seven confirmed replacements the subject line
       brings together. Six of seven.
 - [ ] 1.5 Decide from the counts whether the other sections follow.
@@ -387,6 +388,63 @@ twelve each answer their own question and stay.
   construction (`FJS-4968`).
 - The second agent found lost reasons and three additions not marked as such. All were
   fixed before anything was deleted.
+
+### What the Tenant folds measured
+
+Tenant was folded on 2026-12-23. Access control went from 306 rulings to 304: two
+deleted (the per-method opt-out into `FJS-D2320`, the row whose every parent is null into
+`FJS-D141`). The other twelve that were read each answer their own question and stay.
+
+- Citations moved in 22 files besides `DECISIONS.md`.
+- Again the reading found more wrong text than overlap. Six rulings were corrected in
+  place. `FJS-D05` still deferred `FJS-282`, which is built, and gave `tenantFor` to both
+  strategies. `FJS-D49` gave 404 as the hub's refusal where `FJS-D408` says 403, and a
+  wrong reason for reading through `asSystem()`. `FJS-D310` said `upsertMany` could not
+  name a scoped key. `FJS-D360`, `FJS-D1117` and `FJS-D1149` had stale tense or a
+  reference to nothing.
+- One defect found by a probe: a model scoped by its own `@@tenant(column:)` keeps an
+  installation-wide `@unique` (`FJS-4972`).
+- The second agent found lost reasons, one rule nobody made (that many cross-tenant reads
+  belong to a separate service) and a test cited for something it does not prove. All
+  were fixed before anything was deleted.
+
+### What the Capability folds measured
+
+Capability was folded on 2026-12-24. Access control went from 304 rulings to 303: one
+deleted (`create` where a stranger is admitted into `FJS-D140`). The other fourteen of
+the fifteen read each answer their own question, so thirteen stay under the subject.
+
+- Citations moved in 5 files besides `DECISIONS.md`.
+- `FJS-D2557`, on how wide a method's declared scope may be, was filed under
+  Capability and is now under Policy. Its heading named options and not the answer.
+- `FJS-D140` stays apart from `FJS-D146`, which amended only its closing deferral.
+  The deferral is gone and `FJS-D140` states the AND in a sentence.
+- Two rulings described syntax that is not built: `@@actions` (`FJS-4974`) and the
+  `capabilities { }` label block (`FJS-4975`).
+- `FJS-D139` still listed four questions as open that had been settled, `FJS-D146`
+  asked for a check that exists, `FJS-D148` still promised a migration its own
+  amendment had replaced, and `FJS-D149` still owed a probe.
+- `FJS-D139` put bundles in a `Role` row where `FJS-D1671` later ruled a `Group` and no
+  `Role`. `FJS-D139` now says so.
+- The second agent found one lost reason and a subject word, both restored.
+
+### What the Transition folds measured
+
+Transition was folded on 2026-12-24. Access control stays at 303 rulings: one deleted
+(how a button list learns what the caller holds, into `FJS-D2283`), and `FJS-D2283` moved
+in from API design. The register went from 2,391 to 2,390. The other six each answer
+their own question and stay; `FJS-D511`, `FJS-D470` and `FJS-D502` needed no change.
+
+- Citations moved in 3 files besides `DECISIONS.md`.
+- `FJS-D1025` contradicted its own amendment on whether `x-transitions` changes, and is
+  now one text. `FJS-D432` left out `@allow`, which the code grades with the rest.
+  `FJS-D150` listed three of the five reasons a move is refused.
+- Probing the answer `FJS-D2283` gives found it wrong both ways: `transitions()` offers a
+  move to a caller below the model's update level (`FJS-4977`), and refuses one the write
+  admits where the policy reads a column hidden from the caller (`FJS-4979`). The generated
+  spec leaves out one of the five reasons (`FJS-4978`).
+- The two reviewers found three claims wider than the code in the draft, and lost
+  reasons. All were fixed before anything was deleted.
 
 ## Phase 2 — The answers land
 

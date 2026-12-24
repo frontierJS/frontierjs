@@ -40,9 +40,14 @@ test('layout: a Cluster with no field still centers', function () {
   cleanup();
 });
 
+// A newer Chrome computes `flex-start` as `flow-start`, so the browser says what it calls the value.
+function asComputed(property, value) {
+  return style(el('<div style="display: flex; ' + property + ': ' + value + '"></div>'), property);
+}
+
 test('layout: an app override on a field Cluster still wins', function () {
   var row = fieldRow(' style="align-items: flex-start"');
-  assert.equal(style(row, 'align-items'), 'flex-start');
+  assert.equal(style(row, 'align-items'), asComputed('align-items', 'flex-start'));
   cleanup();
 });
 
@@ -197,7 +202,8 @@ test('align: with no axis set, a Stack stretches, a Bar splits and a Toolbar pac
   var stack = el('<div class="stack" style="inline-size: 600px"><button class="btn">Go</button></div>');
   assert.equal(Math.round(stack.querySelector('.btn').getBoundingClientRect().width), 600);
   assert.equal(style(el('<div class="bar"></div>'), 'justify-content'), 'space-between');
-  assert.equal(style(el('<div class="toolbar" role="toolbar"></div>'), 'justify-content'), 'flex-start');
+  assert.equal(style(el('<div class="toolbar" role="toolbar"></div>'), 'justify-content'),
+    asComputed('justify-content', 'flex-start'));
   cleanup();
 });
 

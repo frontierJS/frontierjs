@@ -81,7 +81,7 @@
   }
 </script>
 
-<div class="post-edit stack gap-xs" data-post-editor>
+<div class="stack gap-xs" data-post-editor>
   <textarea class="field post-edit-text" bind:this={box} bind:value={text} rows="1" aria-label="Edit message"
             oninput={() => { grow(); watchMention() }} onkeydown={onKey} onclick={watchMention} disabled={saving}></textarea>
   <MentionList {picker} below onpick={pick} />

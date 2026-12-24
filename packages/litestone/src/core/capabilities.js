@@ -16,7 +16,7 @@
 // Which operations a model contributes is `FJS-D140`: create, update, delete and
 // every named move by default, plus read where the model wrote @@capabilities(all).
 // Read is opt-in because its refusal is the silent one. Create is absent where the
-// gate admits a stranger to it (`FJS-D1048`).
+// gate admits a stranger to it (`FJS-D140`).
 
 import { parseGateString } from '../plugins/gate.js'
 import { nearest } from '@frontierjs/toolbelt/typo'
@@ -42,7 +42,7 @@ const WRITE_OPS = ['create', 'update', 'delete']
 
 // A model whose `@@gate` lets a stranger create has already said everyone may,
 // and a stranger holds no list to name `Model.create` in, so a grant for it
-// would be one nobody could hold (`FJS-D1048`). Only a declared level 0 counts:
+// would be one nobody could hold (`FJS-D140`). Only a declared level 0 counts:
 // an absent gate says nothing, and a drop box at level 1+ stays on the grid.
 function strangerMayCreate(/** @type {any} */ model) {
   const gate = model.attributes?.find((/** @type {any} */ a) => a.kind === 'gate')

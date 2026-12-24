@@ -4,5 +4,5 @@
   // parses, and any .ts added here is checked for real.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "checkJs": false },
-  "include": ["bin/**/*.js", "check/**/*.js", "config/**/*.js", "fetch/**/*.js", "src/**/*.js", "server/**/*.ts", "test/server/**/*.ts"]
+  "include": ["bin/**/*.js", "check/**/*.js", "config/**/*.js", "fetch/**/*.js", "screens/**/*.js", "src/**/*.js", "server/**/*.ts", "test/server/**/*.ts"]
 }

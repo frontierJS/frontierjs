@@ -9,6 +9,16 @@ asked for and what it got instead. It is graded by `bun run ci`'s `tutor`
 phase, so a command renamed out from under a step is a red build rather than a
 stale paragraph.
 
+Install `fli` first. It needs [Bun](https://bun.sh) 1.4 or newer, on Linux or
+macOS, and Bun's own installer needs `unzip`:
+
+```bash
+curl -fsSL https://bun.sh/install | bash
+curl -fsSL https://frontierjs.com/install.sh | sh
+```
+
+Then open a new terminal, so both are on its PATH:
+
 ```bash
 fli tutor --workspace ~/frontier-tutorial   # the thirteen lessons, and how far through them you are
 fli tutor:app        # lesson 1 — an app that runs

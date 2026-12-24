@@ -15,7 +15,9 @@
 // The parser is `node --check`: bun loads the command (`FJS-D593`) but has no
 // syntax-only check, and a shim imports nothing a node parser cannot read.
 // `vm.SourceTextModule` parses in-process and reports no line, so it cannot say
-// where.
+// where. A machine with Bun and no node is the one the install page describes,
+// so there bun's transpiler parses instead: it misses a malformed regex and a
+// `return` outside a function, and both throw when the command loads.
 //
 // A parse is not a run: a free identifier (`join` with no import) parses clean
 // and throws on the first call. That half is still the command's to prove.
@@ -128,16 +130,36 @@ export function parseCommands(routesDir, { node = NODE } = {}) {
   return { checked: entries.length, problems: [...problems.values()] }
 }
 
+/** `{ line, error }` for the first syntax error in `code`, or null. */
+function syntaxError(shim, code, node) {
+  const r = spawnSync(node, ['--check', shim], { encoding: 'utf8' })
+  if (r.error?.code === 'ENOENT' && process.versions.bun) return bunSyntaxError(code)
+  if (r.error) throw new Error(`command-parse: could not run \`${node} --check\` — ${r.error.message}`)
+  if (r.status === 0) return null
+  return {
+    line:  Number(r.stderr.match(new RegExp(`^${escape(shim)}:(\\d+)`, 'm'))?.[1]),
+    error: r.stderr.match(/^\w*Error: .*$/m)?.[0] ?? r.stderr.trim().split('\n').pop(),
+  }
+}
+
+function bunSyntaxError(code) {
+  try {
+    new Bun.Transpiler({ loader: 'js' }).transformSync(code)
+    return null
+  } catch (err) {
+    const first = err.errors?.[0] ?? err
+    return { line: first.position?.line, error: `SyntaxError: ${first.message}` }
+  }
+}
+
 function parseOne({ file, template, module, refused }, shim, node) {
   if (refused) return { file, line: refused.line, message: `frontmatter ${refused.message.replace(/^line \d+: /, '')}` }
   const { code, locate } = compileCliWithMap(template, module?.script || '', file)
   writeFileSync(shim, code)
-  const r = spawnSync(node, ['--check', shim], { encoding: 'utf8' })
-  if (r.error) throw new Error(`command-parse: could not run \`${node} --check\` — ${r.error.message}`)
-  if (r.status === 0) return null
+  const refusal = syntaxError(shim, code, node)
+  if (!refusal) return null
 
-  const genLine = Number(r.stderr.match(new RegExp(`^${escape(shim)}:(\\d+)`, 'm'))?.[1])
-  const error   = r.stderr.match(/^\w*Error: .*$/m)?.[0] ?? r.stderr.trim().split('\n').pop()
+  const { line: genLine, error } = refusal
   // An unclosed bracket is reported where V8 gave up, which can be a line the
   // compiler wrote — `export const metadata` after a broken module. The cause
   // is above it, so walk back to the last line somebody wrote.

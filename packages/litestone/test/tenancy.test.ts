@@ -1024,6 +1024,67 @@ describe('a unique on a tenant-scoped model', () => {
   })
 })
 
+// FJS-4972 — a model may name a tenant column of its own, and the block's name
+// is then on no field of it.
+describe('a unique on a model scoped by its own @@tenant(column:)', () => {
+  const SCHEMA = `
+    tenancy { strategy row  column workspaceId  claim workspaceId }
+    model Site { id Int @id @default(autoincrement())  workspaceId Int  slug String @unique }
+    model Odd {
+      id      Int    @id @default(autoincrement())
+      storeId Int
+      code    String @unique
+      host    String? @unique(global)
+      kind    String @default("k")
+      note    String @default("n")
+      @@unique([kind, note, code])
+      @@tenant(column: "storeId")
+    }
+  `
+  const open = async () => {
+    const db: any = await createClient({ db: ':memory:', schema: SCHEMA })
+    return { sys: db.asSystem(), a: db.$setAuth({ id: 1, workspaceId: 1 }), b: db.$setAuth({ id: 2, workspaceId: 2 }) }
+  }
+
+  it('two tenants hold one value, and one tenant cannot hold it twice', async () => {
+    const { a, b } = await open()
+    await a.odd.create({ data: { code: 'c' } })
+    expect((await b.odd.create({ data: { code: 'c' } })).storeId).toBe(2)
+    await expect(a.odd.create({ data: { code: 'c' } })).rejects.toThrow(/taken/)
+  })
+
+  it('leaves `global` unique across the installation', async () => {
+    const { a, b } = await open()
+    await a.odd.create({ data: { code: 'c', host: 'h' } })
+    await expect(b.odd.create({ data: { code: 'd', host: 'h' } })).rejects.toThrow(/taken/)
+  })
+
+  it('leads both spellings with its own column, and reports neither as a parent\'s', () => {
+    const r: any  = parse(SCHEMA)
+    const uniques = r.schema.models.find((m: any) => m.name === 'Odd').attributes
+      .filter((a: any) => a.kind === 'uniqueIndex').map((a: any) => a.fields)
+    expect(uniques).toEqual([['storeId', 'kind', 'note', 'code'], ['storeId', 'code']])
+    const warnings = r.warnings.join('\n')
+    expect(warnings).not.toContain('scoped through a PARENT')
+    expect(warnings).toContain(`UNIQUE over 'workspaceId' or 'storeId'`)
+  })
+
+  it('upsertMany reaches the scoped index by the declared column', async () => {
+    const { sys, a, b } = await open()
+    await b.odd.create({ data: { code: 'c', note: 'theirs' } })
+    for (const note of ['one', 'two'])
+      await a.odd.upsertMany({ data: [{ code: 'c', note }], conflictTarget: ['code'] })
+    const all = await sys.odd.findMany({ orderBy: { id: 'asc' } })
+    expect(all.map((o: any) => [o.storeId, o.note])).toEqual([[2, 'theirs'], [1, 'two']])
+  })
+
+  it('the tenant column is not one of the keys that identify a row', async () => {
+    const { identifyingKeysFor } = await import('../src/core/query.js')
+    const { schema }: any = parse(SCHEMA)
+    expect(identifyingKeysFor(schema.models.find((m: any) => m.name === 'Odd'), schema)).not.toContain('storeId')
+  })
+})
+
 // FJS-1918 — D310 widens the UNIQUE a `@unique` builds to (tenant, field), so a
 // bulk upsert naming the field alone must reach that index, not SQLite's
 // "does not match any PRIMARY KEY or UNIQUE constraint".

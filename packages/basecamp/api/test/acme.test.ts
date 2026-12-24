@@ -47,12 +47,13 @@ describe('csr', () => {
     const pem  = toPem('CERTIFICATE REQUEST', await buildCsr(['*.example.test', 'example.test'], keys))
 
     const verify = spawnSync('openssl', ['req', '-verify', '-noout'], { input: pem, encoding: 'utf8' })
-    expect(verify.stderr).toContain('verify OK')
+    // OpenSSL 3.0 says it on stderr and 3.5 on stdout.
+    expect(verify.stdout + verify.stderr).toContain('verify OK')
     expect(verify.status).toBe(0)
 
     const text = spawnSync('openssl', ['req', '-noout', '-text'], { input: pem, encoding: 'utf8' }).stdout
     expect(text).toContain('DNS:*.example.test, DNS:example.test')
-    expect(text).toContain('CN = *.example.test')
+    expect(text).toMatch(/CN ?= ?\*\.example\.test/)
   })
 })
 

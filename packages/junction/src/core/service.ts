@@ -259,7 +259,7 @@ export interface ServiceDescription {
   readMethods: string[]
   /** The custom methods declared `stream: true`, which answer in frames (`FJS-D1031`). */
   streamMethods: string[]
-  /** The custom methods declared `tenant: false`, which span tenants and answer a platform principal alone (`FJS-D1431`). */
+  /** The custom methods declared `tenant: false`, which span tenants and answer a platform principal alone (`FJS-D2320`). */
   platformMethods: string[]
   /** The model each method declared it answers, where not the service's own (`FJS-D914`). */
   answers: Record<string, string>
@@ -1853,7 +1853,7 @@ export interface MethodDeclaration {
   scope?: string | false
   /**
    * `false` says the method spans tenants under `tenancy { strategy row }`
-   * (`FJS-D1431`, `FJS-D2320`): a weekly run over every shop, or opening a new
+   * (`FJS-D2320`): a weekly run over every shop, or opening a new
    * account. The call names no tenant and is not refused for it; `$.db` and
    * `$.user` carry no tenant claim, so `$.db.asSystem()` reaches every tenant
    * and `$.db` alone reaches none.

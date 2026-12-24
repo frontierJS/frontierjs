@@ -121,7 +121,7 @@
     {#if !result.indexedAt}<ClaudeIndexBuild onbuilt={() => load(cwd, claude.service)} />{/if}
     {#each groups as g}
       <h3><code class="wrap">{g.label}</code> <span class="text-sm text-muted">{g.rows.length} {g.rows.length === 1 ? 'session' : 'sessions'}</span></h3>
-      <Table id={`claude-sessions-${g.cwd ? 'project' : 'none'}`} class="claude-session-table" columns={COLUMNS} rows={g.rows} compact striped hover={false} emptyText="No sessions">
+      <Table id={`claude-sessions-${g.cwd ? 'project' : 'none'}`} columns={COLUMNS} rows={g.rows} compact striped hover={false} emptyText="No sessions">
         {#snippet row(s)}
           <tr data-session={s.sessionId}>
             <td>

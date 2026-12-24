@@ -230,7 +230,8 @@ browser follows it, and an app with a client router calls
 A pending card shows every argument the call would run with, a labelled line
 each and never cut short, so nobody approves words they have not seen.
 
-Where the app offers bots, a new conversation picks who it is held with, a
+Where the app offers bots, a row above the box shows who the conversation is
+with, and picking another there starts a new conversation. A
 message that opens with `@name` starts a new conversation with that bot, and
 each of a bot's answers carries its name and a "bot" tag.
 

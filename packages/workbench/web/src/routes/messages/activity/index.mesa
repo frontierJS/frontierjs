@@ -73,7 +73,7 @@ title: Activity
   <section class="stack gap-sm" data-activity-group="mentions">
     <h2 class="h5">Mentions</h2>
     {#each mentioned as p (p.externalId)}
-      <div class="activity-item stack gap-2xs" data-mention-row={p.externalId}>
+      <div class="stack gap-2xs" data-mention-row={p.externalId}>
         <a class="text-sm activity-jump" href={href(p)} data-activity-jump>{where(p, lists.channels.rows, people)} <Icon name="external" /></a>
         <PostItem post={p} {people} />
       </div>

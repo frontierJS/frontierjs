@@ -703,7 +703,7 @@
     flex-wrap:      wrap;
     align-items:    center;
     gap:            calc(0.375 * var(--rem));
-    min-block-size: calc(2.25 * var(--rem));
+    min-block-size: calc(2.125 * var(--rem));
     padding:        calc(0.3125 * var(--rem)) calc(0.5 * var(--rem));
   }
   /* Open mirrors the focus treatment, since focus is on the inner input. */

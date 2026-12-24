@@ -26,8 +26,8 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5128 source file(s) read
-406 entry point(s), 43 imported by nothing outside their package, 15 emitted
+36 package(s) · 5135 source file(s) read
+407 entry point(s), 44 imported by nothing outside their package, 15 emitted
 2121 value export(s), 777 reached by nothing outside, 220 emitted
 633 type export(s), 439 reached by nothing outside
 ```
@@ -42,8 +42,8 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `toolbelt` | 98 | 1 | 365 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
+| `site-kit` | 17 | 11 | 62 | 23 | 6 | 35 | 23 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
-| `site-kit` | 16 | 10 | 62 | 23 | 6 | 35 | 23 |
 | `outpost` | 26 | 2 | 77 | 26 | 5 | 0 | 0 |
 | `claude` | 1 | 0 | 74 | 20 | 2 | 99 | 54 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
@@ -383,9 +383,9 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · 16 entry point(s) · 62 value, 35 type export(s)
+`packages/site-kit` · 17 entry point(s) · 62 value, 35 type export(s)
 
-**Entries imported by nothing outside (10):** `./tel` `./fill-href` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa` `./server` `./server/cloudflare` `./server/docker`
+**Entries imported by nothing outside (11):** `./tel` `./fill-href` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa` `./screens/*.mesa` `./server` `./server/cloudflare` `./server/docker`
 
 **Entries not source (2, not graded):** `./schema.lite` `./package.json`
 

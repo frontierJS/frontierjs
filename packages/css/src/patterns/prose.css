@@ -103,6 +103,20 @@
   overflow-y: hidden;
 }
 
+/*
+ * An overlay scrollbar is drawn over the box's bottom edge, which on a block
+ * with no padding is the last line of code. `.code` brings its own padding.
+ * A highlighted <code> scrolls itself, inside that padding, so here it hands
+ * the scroll back to the <pre>.
+ */
+:where(.prose) :where(pre:not(.code)) {
+  padding-block-end: var(--space-md);
+}
+
+:where(.prose) :where(pre:not(.code) > code[language]) {
+  overflow: visible;
+}
+
 :where(.prose) :where(ul, ol) {
   padding-inline-start: var(--space-2xl);
 }

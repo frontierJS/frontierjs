@@ -9,7 +9,7 @@
 .btn {
   /* Box — was the `btn` Uno shortcut. Chip layout comes from chip.css. */
   /* Vertical padding is shared with .field — see --control-padding-block. */
-  padding:       var(--control-padding-block, var(--space-sm)) var(--space-xl);
+  padding:       var(--control-padding-block, var(--space-xs)) var(--space-xl);
   border-radius: var(--btn-radius);
   font-size:     var(--text-md);
   line-height:   calc(1.25 * var(--rem));
@@ -64,25 +64,37 @@
  * spinner below inherits it — --tone-ink is registered `inherits: false`
  * and a pseudo-element would compute nothing from its own absent tone.
  *
- * Untoned, .outlined and .link keep the brand accent through the same
- * window; .ghost keeps --ink-soft, because a ghost button's text IS the
- * button and a neutral one is the common case (see below).
+ * Untoned, .link keeps the brand accent through the same window. .outlined
+ * is --ink inside a control's own edge: it is the "Cancel" beside a filled
+ * button, and in the accent the two compete. .ghost keeps --ink-soft,
+ * because a ghost button's text IS the button and a neutral one is the
+ * common case (see below).
  */
-.btn:is(.outlined, .link) {
+.btn.link {
   --accent-ink: oklch(from var(--color-primary)
                   clamp(var(--tone-l-min), l, var(--tone-l-max)) c h);
   --btn-ink:    var(--tone-ink, var(--accent-ink));
+}
+.btn.outlined {
+  --btn-ink: var(--tone-ink, var(--ink));
 }
 .btn.ghost {
   --btn-ink: var(--tone-ink, var(--ink-soft));
 }
 
+/*
+ * --_toned-base is --surface when a tone is on the button and invalid when
+ * none is. Untoned inside a .solid Block, --ink is already the fill's own
+ * light text, and over --surface that is white on white; --_outline-base is
+ * how .solid says to let the fill through instead (surface.css).
+ */
 .btn.outlined {
-  --_base:      var(--surface);
+  --_toned-base: color-mix(in srgb, var(--bg-mix) 0%, var(--surface));
+  --_base:      var(--_toned-base, var(--_outline-base, var(--surface)));
   --_layer-ink: var(--btn-ink);
   background:   var(--_base);
   color:        var(--btn-ink);
-  border-color: var(--btn-ink);
+  border-color: var(--tone-ink, var(--_outline-edge, var(--rule-strong)));
   box-shadow:   none;
 }
 

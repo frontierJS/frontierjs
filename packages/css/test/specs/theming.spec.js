@@ -749,14 +749,14 @@ test('theming: the three labels agree when nothing is set', function () {
   assert.equal(answers.size, 1, 'one role, ' + answers.size + ' answers:\n        ' + seen.join('\n        '));
 });
 
-test('theming: --tab-font-weight moves a tab and defaults to 600', function () {
+test('theming: --tab-font-weight moves a tab and defaults to 500', function () {
   /*
    * FJS-2689: a tab's weight was a literal 600, so a theme whose tabs are
    * regular weight had no token to say so.
    */
   var html = '<div class="tablist" role="tablist"><button class="tab" role="tab">One</button></div>';
   var plain = themedBy('', html, '.tab');
-  assert.equal(style(plain, 'font-weight'), '600', 'the default tab weight moved');
+  assert.equal(style(plain, 'font-weight'), '500', 'the default tab weight moved');
   cleanup();
 
   var themed_ = themedBy('--tab-font-weight: 400', html, '.tab');

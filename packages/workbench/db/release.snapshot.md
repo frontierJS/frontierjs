@@ -557,6 +557,7 @@ table `reminder` · db `main` · gate `3.3.3.3`
 | `status` | `ReminderStatus` | no | `'pending'` | — |
 
 ```
+@@index(actionItemId)
 @@index(status, remindAt)
 @@allow(create, memberId == auth().id)
 @@allow(delete, memberId == auth().id)

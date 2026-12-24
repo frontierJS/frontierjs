@@ -105,7 +105,7 @@
 
   <h3>Add a server</h3>
   <form class="stack" id="claude-mcp-add-form" onsubmit={(e) => { e.preventDefault(); add() }}>
-    <div class="grid claude-fields">
+    <div class="grid">
       <Input id="claude-mcp-name" label="Name" placeholder="my-server" bind:value={name} />
       <Select id="claude-mcp-scope" label="Scope" placeholder="" options={SCOPES} bind:value={scope} />
       {#if scope !== 'user'}
@@ -114,13 +114,13 @@
       <Select id="claude-mcp-transport" label="Transport" placeholder="" options={TRANSPORTS} bind:value={transport} />
     </div>
     {#if transport === 'stdio'}
-      <div class="grid claude-fields">
+      <div class="grid">
         <Input id="claude-mcp-command" label="Command" placeholder="npx" bind:value={command} />
         <Textarea id="claude-mcp-args" label="Arguments" rows={3} hint="One per line" bind:value={args} />
         <Textarea id="claude-mcp-env" label="Environment" rows={3} hint="KEY=VALUE, one per line" bind:value={env} />
       </div>
     {:else}
-      <div class="grid claude-fields">
+      <div class="grid">
         <Input id="claude-mcp-url" label="URL" placeholder="https://example.com/mcp" bind:value={url} />
         <Textarea id="claude-mcp-headers" label="Headers" rows={3} hint="Name: value, one per line" bind:value={headers} />
       </div>

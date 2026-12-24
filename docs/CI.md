@@ -24,6 +24,15 @@
 | `tests` | a suite. A suite known to fail is named, so a NEW failure is loud. Suites run in lanes like `typecheck` and `mutate`; one that cannot share the machine is named in `SOLO_SUITES` with its reason and runs alone after the rest |
 | `conduits` | a connector drive under `packages/conduits/` that exits non-zero. **Set apart from `tests`** (`FJS-D1913`): `tests` leaves the group out, and this phase runs `bun run drive` in each of the 26 — no credential, no network — **only when a path under `packages/conduits/` or `packages/conduit/` changed against the base ref** (committed or not), and is otherwise SKIPPED by name. `--phase conduits` runs it anyway; `--tests-only` runs it beside `tests`; `--only <connector>` narrows it |
 
+## The newest bun
+
+The workflow runs twice: every phase on the pinned bun, and `scaffold`, `deploy`, `tutor` and `tests` on `latest`, which is what `bun.sh` installs for a newcomer. A red on `latest` alone is a bun release this tree has not met. To run it here without touching the installed bun:
+
+```sh
+npm i --prefix ~/.cache/bun-latest bun@latest
+PATH=~/.cache/bun-latest/node_modules/.bin:$PATH bun run ci -- --phase scaffold --phase tests
+```
+
 ## Repo hazards
 
 Hazards that belong to no realm, so no realm skill fires on them. The root `CLAUDE.md` § Live hazards points here.

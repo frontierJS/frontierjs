@@ -237,12 +237,12 @@ describe('the key follows the type, so the ref and the URL cannot disagree', () 
 describe('a parameter is not part of the type', () => {
 
   test('a browser text upload is not refused by the @accept that names it', async () => {
-    // `File.type` comes back with its parameters attached — Bun and every
-    // browser answer `text/plain;charset=utf-8` for a `text/plain` upload — and
+    // `File.type` can carry parameters — an upload read off a multipart body
+    // answers `text/plain;charset=utf-8` for a `text/plain` file — and
     // `mimeMatches` is an equality. So `@accept("text/plain")` refused the exact
     // thing it was written to allow, and only for uploads that came from a
     // browser, which is every real one.
-    const f = new File([TEXT as any], 'notes.txt', { type: 'text/plain' })
+    const f = new File([TEXT as any], 'notes.txt', { type: 'text/plain;charset=utf-8' })
     expect(f.type).toBe('text/plain;charset=utf-8')
 
     const { p, puts } = plugin()

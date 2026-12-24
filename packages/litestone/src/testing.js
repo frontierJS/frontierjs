@@ -27,6 +27,7 @@ import { parseSql, evalSql }        from './check-sql.js'
 import { tempDir }                  from './tmp-dirs.js'
 import { parseDuration }            from './core/retention.js'
 import { fieldPolicyOf, isProtected } from './core/schema-maps.js'
+import { tenantColumnOf }           from './core/tenancy.js'
 import { existsSync } from 'fs'
 import { join }                     from 'path'
 
@@ -817,9 +818,7 @@ export async function createTestEnv(opts = {}) {
             // seeded row falls on the same side* and names the wrong rule
             // (`FJS-1201`). A stated candidate still wins, so a policy that
             // compares the tenant column itself keeps a row on each side.
-            const tCol = schema.tenancy?.strategy === 'row'
-              ? (model.fields.some(f => f.name === schema.tenancy.column) ? schema.tenancy : null)
-              : null
+            const tCol = tenantColumnOf(schema, model)
             let lastRefusal = null
             const seed = async (overrides) => {
               // The tenant column is stamped with the READER's claim rather than
@@ -829,11 +828,11 @@ export async function createTestEnv(opts = {}) {
               // the rule that excluded them was tenancy (`FJS-1201`). A stated
               // override still wins, so a policy comparing the tenant column
               // itself keeps a row on each side.
-              const withTenant = tCol ? { [tCol.column]: who[tCol.claim], ...overrides } : overrides
+              const withTenant = tCol ? { [tCol]: who[schema.tenancy.claim], ...overrides } : overrides
               // Where that column is itself a foreign key, the claim names a
               // parent that has to exist — the same reason the candidate loop
               // below calls this.
-              if (tCol) await _ensureParent(schema, model, tCol.column, who[tCol.claim], chain)
+              if (tCol) await _ensureParent(schema, model, tCol, who[schema.tenancy.claim], chain)
               try { seeded.push(await factory.createOne(withTenant)) }
               catch (err) { lastRefusal = err.message }
             }
@@ -1116,7 +1115,7 @@ export async function createTestEnv(opts = {}) {
           //
           // Where every scoping relation is OPTIONAL a row can name no parent,
           // and such a row belongs to no tenant — `asSystem()`'s alone, as a
-          // null claim column is (`FJS-D481`). Seeded once, unparented, and
+          // null claim column is (`FJS-D141`). Seeded once, unparented, and
           // graded like any other row: a tenant or a claimless caller reading
           // it is a leak. Where one scoping relation is required the seed still
           // anchors the row through it, and the check costs one read.
@@ -3267,14 +3266,9 @@ function _policyAdmits(rules, ctx, row, modelName) {
 // desugar, because a second derivation of one rule is how the two halves of
 // `check()` came to disagree (`FJS-382`).
 
-/** The column this model carries its tenant in, or null where it carries none. */
+/** The column this model is SCOPED by, or null: `@@tenant(none)` may carry one and is not scoped by it. */
 function _tenantColumn(schema, model) {
-  const t = schema.tenancy
-  if (!t || t.strategy !== 'row') return null
-  const tag = model?.attributes?.find(a => a.kind === 'tenant')
-  if (tag?.mode === 'none') return null
-  const column = tag?.column ?? t.column
-  return model?.fields?.some(f => f.name === column) ? column : null
+  return model?.attributes?.some(a => a.kind === 'tenant' && a.mode === 'none') ? null : tenantColumnOf(schema, model)
 }
 
 /**
@@ -3391,7 +3385,7 @@ async function _seedForTenant(schema, modelName, tenant, chain, parents = new Ma
     // An OPTIONAL scoping relation is filled by default, and that is the whole
     // difference between grading a delegated model and grading a degenerate
     // case of one. A row whose every scoping `rel` is null is in no tenant at
-    // all and `asSystem()`'s alone (`FJS-D481`) — so seeding it unparented
+    // all and `asSystem()`'s alone (`FJS-D141`) — so seeding it unparented
     // grades the orphan rule and says nothing about the rows the app actually
     // holds. `optional: false` seeds that shape on purpose, once.
     if (!optional && fks.some(fk => model.fields.find(f => f.name === fk)?.type.optional)) continue

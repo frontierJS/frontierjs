@@ -459,7 +459,7 @@
 </script>
 
 {#if reply}
-  <div class="surface desk" {@attach at(PANE.x - view.x, PANE.y - view.y, 14, [PANE.w, tall])} {@attach (el) => { pane = el }}>
+  <div class="surface" {@attach at(PANE.x - view.x, PANE.y - view.y, 14, [PANE.w, tall])} {@attach (el) => { pane = el }}>
     <pre class="line" {@attach at(1, 0, 1)} {@attach tint('#fde68a')}>{title}</pre>
     {#key frame}
       {#each rows as row, r (r)}

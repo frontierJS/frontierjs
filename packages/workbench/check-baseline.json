@@ -15,6 +15,7 @@
     "boolean-prefix:db/schema.lite:Profile.statusManual": "A @@mirror column the chat sync fills from conduit-mattermost's StatusRow.manual (Mattermost's manual status flag). A mirror keeps its source's names, so a rename belongs in the connector, not here.",
     "boolean-prefix:db/schema.lite:Team.allowOpenInvite": "A @@mirror column the chat sync fills from conduit-mattermost's mirror, which keeps Mattermost's allow_open_invite as allowOpenInvite. A mirror keeps its source's names, so a rename belongs in the connector, not here.",
     "service-as-system:api/src/domain/chat/followup.ts": "Correct: raiseDue runs only from the chat-followup job, a cron with no caller. Each FollowUp row names the member it belongs to, and the notice goes to that member alone.",
+    "service-as-system:api/src/domain/clerk/reminders.ts": "Correct: raiseReminders runs only from the clerk-reminder job, a cron with no caller. Each Reminder row names the member it belongs to, the action item is read by the row's own id, and the notice goes to that member alone.",
     "service-as-system:api/src/domain/chat/scheduled.ts": "Correct: sendDue runs only from the chat-scheduled job, a cron with no caller. It claims each due ScheduledPost and sends it through posts.create as the row's own member, on that member's chat token.",
     "test-port-literal:api/test/workbench.test.ts": "8020 and 8120 are fixture values asserting that createWorkbench passes an env PORT through; the test binds nothing. Inherited from basecamp's baseline with the move (IDEAS/workbench-package.md 2.1)."
   }

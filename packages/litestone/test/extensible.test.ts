@@ -849,6 +849,28 @@ describe('under tenancy { strategy row }', () => {
     expect(idx.fields).toEqual(['workspaceId', 't1', 't2', 'n1'])
   })
 
+  // Either side may name a tenant column of its own (`FJS-4972`): the pool's
+  // reads narrow the declaring table by its column and the rows by theirs.
+  for (const own of ['CustomField', 'Issue'])
+    test(`${own} naming its own tenant column keeps each tenant's declarations apart`, async () => {
+      const schema = ROW.replace(new RegExp(`(model ${own} \\{[^}]*?)workspaceId Int`), '$1storeId Int @@tenant(column: "storeId")')
+      expect(schema).toContain('storeId')
+      expect(parse(schema).errors).toEqual([])
+      const db: any = await createClient({ schema, db: ':memory:' })
+      const a = db.$setAuth({ id: 1, workspaceId: 10 }), b = db.$setAuth({ id: 2, workspaceId: 20 })
+      // A row before its declaration, so the backfill narrows too.
+      await b.issue.create({ data: { title: 'b0', fields: { severity: 'high' } } })
+      await a.customField.create({ data: { model: 'Issue', key: 'region', type: 'text' } })
+      await a.customField.create({ data: { model: 'Issue', key: 'severity', type: 'text' } })
+      const sb = await b.customField.create({ data: { model: 'Issue', key: 'severity', type: 'text' } })
+      expect(sb.slot).toBe('t1')
+      await a.issue.create({ data: { title: 'a1', fields: { severity: 'high', region: 'eu' } } })
+      await b.issue.create({ data: { title: 'b1', fields: { severity: 'high' } } })
+      const find = async (c: any) => (await c.issue.findMany({ where: { fields: { severity: 'high' } } })).map((r: any) => r.title)
+      expect(await find(a)).toEqual(['a1'])
+      expect(await find(b)).toEqual(['b0', 'b1'])
+    })
+
   // A declarer scoped THROUGH A PARENT carries no tenant column, so every raw
   // read of it is installation-wide: one key namespace, one slot pool, and one
   // tenant's values mirrored through another's declarations (`FJS-1754`).

@@ -198,6 +198,23 @@ describe('frontmatter is @frontierjs/toolbelt/frontmatter', () => {
   })
 })
 
+describe('parseCommands on a machine with no node', () => {
+  // The install page asks for Bun alone, and `fli check` runs this.
+  test('bun parses instead, and names the author\'s line', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fli-no-node-'))
+    try {
+      const fence = '```'
+      writeFileSync(join(dir, 'ok.md'),  `---\ntitle: x:ok\n---\n\n${fence}js\nif (!flag.dry) return\necho('hi')\n${fence}\n`)
+      writeFileSync(join(dir, 'bad.md'), `---\ntitle: x:bad\n---\n\n${fence}js\nconst a = 1\nconst a = 2\n${fence}\n`)
+      const { checked, problems } = parseCommands(dir, { node: 'no-such-node' })
+      expect(checked).toBe(2)
+      expect(problems).toEqual([{ file: join(dir, 'bad.md'), line: 7, message: expect.stringMatching(/"a" has already been declared/) }])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 // ─── the line map ─────────────────────────────────────────────────────────────
 
 describe('a frame in a command names the .md line its author wrote', () => {

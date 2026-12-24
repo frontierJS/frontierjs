@@ -59,7 +59,7 @@ title: Scheduled
     <section class="stack gap-xs" data-scheduled-group={g.status}>
       <h2 class="h6 text-muted">{g.title} <span data-scheduled-group-count>{g.rows.length}</span></h2>
       {#each g.rows as r (r.id)}
-        <article class="card later-row stack gap-xs" data-scheduled-row={r.id} data-scheduled-status={r.status}>
+        <article class="card stack gap-xs" data-scheduled-row={r.id} data-scheduled-status={r.status}>
           <div class="cluster gap-xs text-sm text-muted">
             <a class="later-where" href={href(r)} data-scheduled-where>{where(r, lists.channels.rows, people)}</a>
             {#if r.rootExternalId}<span>· in a thread</span>{/if}

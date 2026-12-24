@@ -58,6 +58,9 @@ const wiringHint = `  import { siteDrafts, siteModels } from '@frontierjs/site-k
     sites, dir, env, publicUrl, builder: box.builder,
     observers: { previewed: sites.recordPreview },
   }))
+
+  // web/src/routes/sites/[site]/index.mesa and …/[site]/edit/index.mesa mount
+  // SiteScreen.mesa and EditorSignIn.mesa from '@frontierjs/site-kit/screens/'.
 `
 
 function readSchema ($, log) {

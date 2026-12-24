@@ -106,7 +106,7 @@ Tones are element-scoped (`inherits: false`) — an untoned button inside a
 
 ## Treatments — chain onto anything
 
-**Surface look** `raised` · `outlined` · `ghost` · `glass` · `bordered` · `edge` (a toned rule on the start edge of a Surface) · `solid` (the tone as a Surface's ground) · `tinted` (a quiet wash of the tone, on a Button or a chip)
+**Surface look** `raised` · `outlined` · `ghost` · `glass` · `bordered` · `edge` (a toned rule on the start edge of a Surface) · `solid` (the tone as a Surface's ground, or a Badge's) · `tinted` (a quiet wash of the tone, on a Button or a Pill; a Badge is one already)
 **Density** `dense` · `roomy` — these **inherit**, unlike tones. `dense` on a
 Pane reaches every Card, Row and Field inside it. That asymmetry is deliberate:
 a tone is a fact about one element, density is a fact about a region.
@@ -116,7 +116,7 @@ it. `align-start` is the default, so it undoes an ancestor's centering. Overlays
 do not inherit it.
 
 **Size** is density plus a type step: a compact button is `btn dense text-sm`,
-and `<Button size="sm">` is the component's spelling for the type. `btn sm`
+and `<Button size="sm">` is the component's spelling for both. `btn sm`
 draws a plain `btn`.
 
 **Escape** `bleed` — reaches both viewport edges from inside a held-width

@@ -336,4 +336,58 @@ export async function run(t) {
   // than passing vacuously.
   t.match(named, /^([1-9]\d*)\/\1$/,
     'every control the bar renders carries an accessible name')
+
+  /* ── the two looks ────────────────────────────────────────────────────── */
+  //
+  // One bar takes its look from `$context.filterLook`, as an app's layout
+  // provides it. A menu's rows write what the chips write.
+  const L       = '#looks'
+  const holds   = (expr) => `(() => { const q = JSON.parse(document.getElementById('menu-out').textContent); return String(${expr}) })()`
+  const label   = (name) => `document.querySelector('${L} [data-filter-menu="${name}"]')?.textContent.trim() ?? null`
+  const rows    = `[...document.querySelectorAll('[role=menu] button')].map(b => b.querySelector('[data-part=label]').textContent.trim()).join()`
+  const open    = async (name) => {
+    await t.clickAt(`${L} [data-filter-menu="${name}"]`)
+    await t.evaluate(`return await waitVisible('[role=menu]');`)
+  }
+  const choose  = (word) => t.evaluate(`
+    [...document.querySelectorAll('[role=menu] button')].find(b => b.querySelector('[data-part=label]').textContent.trim() === '${word}').click();
+    return true;
+  `)
+  const shut    = async () => { await t.press('Escape'); await t.eventually(`!document.querySelector('[role=menu]')`, true, 'Escape closes the menu') }
+
+  t.is(await t.evaluate(`return ${label('status')}`), 'Status', 'under menus a filter holding nothing is its name alone')
+  t.is(await t.evaluate(`return document.querySelectorAll('${L} button[aria-pressed], ${L} select, ${L} input').length`), 0,
+    'with no answer on screen, and no operator box beside an optional one')
+  await open('status')
+  await choose('open')
+  await t.eventually(holds(`JSON.stringify(q.status)`), '{"in":["open"]}', 'a row writes its member')
+  t.is(await t.evaluate(`return !!document.querySelector('[role=menu]')`), true, 'and the menu stays open for a second')
+  await t.eventually(`document.querySelectorAll('[role=menu] [aria-checked=true]').length`, 1, 'with the row checked')
+  await choose('paid')
+  await t.eventually(holds(`JSON.stringify(q.status)`), '{"in":["open","paid"]}', 'which adds to the set')
+  await t.eventually(label('status'), 'Status: open, paid', 'and the button says what it holds')
+  await shut()
+
+  await open('state')
+  t.is(await t.evaluate(`return ${rows}`), 'new,won,lost,Is empty,Has value', 'an optional enum asks its empty test in the same menu')
+  for (const w of ['new', 'won', 'lost']) await choose(w)
+  await t.eventually(label('state'), 'State: 3 selected', 'three picks are counted rather than named')
+  await choose('Is empty')
+  await t.eventually(label('state'), 'State: empty', 'and asking for the empty replaces them')
+
+  await open('active')
+  await choose('No')
+  await t.eventually(holds(`q.active?.equals`), 'false', 'a boolean is a menu of Any, Yes and No')
+  await t.eventually(label('active'), 'Active: No', 'and shows the answer')
+  await t.clickAt(`${L} button[aria-label="Clear Active"]`)
+  await t.eventually(holds(`'active' in q`), 'false', 'the × beside it deletes the key')
+
+  await t.clickAt(`${L} button[aria-label="Show filters as chips"]`)
+  await t.eventually(`document.querySelectorAll('${L} [data-filter-menu]').length`, 0, 'the switch draws the bar as chips')
+  await t.eventually(`[...document.querySelectorAll('${L} button[aria-pressed="true"]')].map(b => b.textContent.trim()).join()`, 'open,paid',
+    'holding the same filters')
+  await t.clickAt(`${L} button[aria-label="Show filters as menus"]`)
+  await t.eventually(label('status'), 'Status: open, paid', 'and back')
+  t.is(await t.evaluate(`return document.querySelectorAll('${BAR} [data-filter-menu]').length`), 0,
+    'a bar that states its look does not follow the shared one')
 }

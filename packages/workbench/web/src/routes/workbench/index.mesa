@@ -1496,7 +1496,7 @@ title: Workbench
             <span class="cluster">
               <Dot tone={dotTone(p.id, status)} pulse={status[p.id]?.state === 'working'} label={dotLabel(p.id, status)} />
               <strong class="workbench-tile-name">{p.from ? '↳ ' : ''}{p.name}</strong>
-              {#if needsYou(status[p.id])}<Badge tone="warning" class="workbench-needs">needs you</Badge>
+              {#if needsYou(status[p.id])}<Badge tone="warning">needs you</Badge>
               {:else if unreadOf(status[p.id])}<Badge tone="success">new</Badge>{/if}
               <Button size="xs" treatment="ghost" onclick={() => toWings(p)} aria-label={`Move ${p.name} to the wings`} title="To the wings — a run there keeps going">⇥</Button>
             </span>
@@ -1591,7 +1591,7 @@ title: Workbench
                           {#if c.about}
                             <a class="workbench-chat-about text-xs" href={`/atlas/#${encodeURIComponent(c.about.id)}`}
                                data-about={c.about.id} title={`${c.about.title} — open in the Atlas`}>{c.about.id}</a>
-                            <DropdownMenu placement="bottom-start" class="workbench-chat-place">
+                            <DropdownMenu placement="bottom-start">
                               {#snippet trigger()}
                                 <button type="button" class="workbench-chat-pkg-open text-xs" data-place={c.place} aria-label={`Place of ${chatTitle(c)}`}
                                         title={`${c.place} — move this card by hand`}>{c.place} ⌄</button>
@@ -1602,7 +1602,7 @@ title: Workbench
                             </DropdownMenu>
                           {/if}
                           {#if p.members?.length}
-                            <DropdownMenu placement="bottom-start" class="workbench-chat-pkg">
+                            <DropdownMenu placement="bottom-start">
                               {#snippet trigger()}
                                 <button type="button" class="workbench-chat-pkg-open" aria-label={`Package of ${chatTitle(c)}`}
                                         title={c.package ? `${c.package.name}${c.package.inferred ? ', inferred from its writes' : ''} — choose` : 'Repo-wide — choose a package'}>⌄</button>
@@ -1637,7 +1637,7 @@ title: Workbench
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
                   </Button>
-                  <DropdownMenu placement="bottom-start" class="workbench-chat-import">
+                  <DropdownMenu placement="bottom-start">
                     {#snippet trigger()}
                       <Button size="xs" treatment="ghost" onclick={() => loadImportable(p)} data-import={p.id}
                               title="Adopt a Claude Code terminal session started in this checkout as a chat">Import</Button>
@@ -1648,7 +1648,7 @@ title: Workbench
                       <DropdownItem disabled>{importables[p.id] ? 'No terminal sessions to import here' : 'Reading…'}</DropdownItem>
                     {/each}
                   </DropdownMenu>
-                  <DropdownMenu placement="bottom-start" class="workbench-chat-next">
+                  <DropdownMenu placement="bottom-start">
                     {#snippet trigger()}
                       <Button size="xs" treatment="ghost" onclick={() => loadNext(p)} data-next={p.id}
                               title="Open a chat on one of the top rows of fli next">Next</Button>
@@ -1673,7 +1673,7 @@ title: Workbench
                   </button>
                 {/if}
                 {#if needsYou(status[p.id])}
-                  <Button size="xs" treatment="outlined" tone="warning" class="workbench-needs" onclick={() => toQuestion(p)}
+                  <Button size="xs" treatment="outlined" tone="warning" onclick={() => toQuestion(p)}
                           title={asksOf(p.id, status)}>needs you · {needsOf(status[p.id]).length}</Button>
                 {:else if unreadOf(status[p.id])}<Badge tone="success">new</Badge>{/if}
                 {#if status[p.id]?.queued}<Badge tone="info">{status[p.id].queued} queued</Badge>{/if}
@@ -1696,7 +1696,7 @@ title: Workbench
             {/if}
 
             {#if p.from}
-              <div class="text-sm text-muted workbench-from">
+              <div class="text-sm text-muted">
                 ↳ branch of <strong>{parentOf(p, pins)?.name ?? 'a checkout no longer pinned'}</strong>{p.chats?.some(c => c.id === p.chat && c.forkOf && !c.session) ? ' — the first message forks its chat' : ''}
                 {#if p.carried?.total}
                   <details class="workbench-carried">
@@ -1788,7 +1788,7 @@ title: Workbench
               </div>
 
             {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'diff'}
-              <div class="workbench-panel text-sm workbench-diff-panel" role="region" aria-labelledby={`workbench-view-${p.id}`}>
+              <div class="workbench-panel text-sm" role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 {#if diffs[p.id]}
                   {#if p.from}
                     <p class="text-muted">The branch's tree against what it was cut from, or last landed — what Land would carry. Click a line to comment on it.</p>
@@ -1817,7 +1817,7 @@ title: Workbench
                     <details class="workbench-file">
                       <summary class="cluster">
                         {#if !p.from}
-                          <input type="checkbox" class="workbench-choose" aria-label={`Commit ${f.path}`}
+                          <input type="checkbox" aria-label={`Commit ${f.path}`}
                                  checked={!unchosen[p.id]?.[f.path]} onchange={(e) => choose(p.id, f.path, e.target.checked)} />
                         {/if}
                         <code>{f.path}</code>
@@ -1858,7 +1858,7 @@ title: Workbench
               </div>
 
             {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'run'}
-              <div class="workbench-panel stack text-sm workbench-run" id={`workbench-run-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
+              <div class="workbench-panel stack text-sm" id={`workbench-run-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 <p class="text-muted">Started in this checkout and left running on the API's machine. A new message does not stop one; {p.from ? 'Archive does' : 'Unpin does'}.</p>
                 {#if !runnables[p.id]}
                   <p class="text-muted">Reading the checkout…</p>
@@ -1908,7 +1908,7 @@ title: Workbench
             {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'plan'}
               <div class="workbench-panel stack text-sm workbench-plan" id={`workbench-plan-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 {#if drafting(p, planDraft)}
-                  <form class="stack workbench-plan-build" onsubmit={(e) => buildPlan(p, e)}>
+                  <form class="stack" onsubmit={(e) => buildPlan(p, e)}>
                     <p class="text-muted">A new chat reads the checkout and writes the plan — it may edit that one file and nothing else, so it cannot start building.</p>
                     <Textarea label="Goal" name="goal" rows={3} value={draftOf(p, planDraft).goal}
                               placeholder="What the plan is for, in a sentence or a paragraph"
@@ -1947,7 +1947,7 @@ title: Workbench
                     </span>
                   </div>
                   {#if openingOf(p, opening)}
-                    <form class="cluster workbench-plan-open" onsubmit={(e) => openPlan(p, openingOf(p, opening).path, e)} aria-label="Open plan">
+                    <form class="cluster" onsubmit={(e) => openPlan(p, openingOf(p, opening).path, e)} aria-label="Open plan">
                       <Input label="Path in the checkout" name="open-path" value={openingOf(p, opening).path} placeholder="IDEAS/<slug>.md or PLAN.md"
                              oninput={(e) => setOpening(p, { path: e.target.value })} />
                       <Button type="submit" disabled={!openingOf(p, opening).path.trim()}>Open</Button>
@@ -1955,7 +1955,7 @@ title: Workbench
                     </form>
                   {/if}
                   {#if filingOf(p, filing)}
-                    <form class="stack workbench-plan-file" data-filing={filingOf(p, filing).kind} onsubmit={(e) => fileRow(p, e)}
+                    <form class="stack" data-filing={filingOf(p, filing).kind} onsubmit={(e) => fileRow(p, e)}
                           aria-label={filingOf(p, filing).kind === 'question' ? 'Ask question' : 'File issue'}>
                       <p class="text-muted">{filingOf(p, filing).kind === 'question'
                         ? 'A row in § Needs a decision, under the id its ruling will carry.'
@@ -1978,7 +1978,7 @@ title: Workbench
                     </form>
                   {/if}
                   {#if filed[p.id]}
-                    <p class="text-success workbench-filed-note" data-filed-note={filed[p.id].id}>Filed <code>{filed[p.id].id}</code> at {filed[p.id].file}:{filed[p.id].line}</p>
+                    <p class="text-success" data-filed-note={filed[p.id].id}>Filed <code>{filed[p.id].id}</code> at {filed[p.id].file}:{filed[p.id].line}</p>
                   {/if}
                   {#if !plans[p.id]}
                     <p class="text-muted">Reading the plan…</p>
@@ -1986,12 +1986,12 @@ title: Workbench
                     <p class="text-muted">{status[p.id]?.state === 'working' ? 'The plan session is writing it…' : `Nothing at ${p.plan} yet.`}</p>
                   {:else}
                     {#if ruled[p.id]}
-                      <p class="text-success workbench-ruled-note" data-ruled-note={ruled[p.id].ruling}>Ruled <code>{ruled[p.id].ruling}</code>: {ruled[p.id].pick} on {markdownText(ruled[p.id].question)}</p>
+                      <p class="text-success" data-ruled-note={ruled[p.id].ruling}>Ruled <code>{ruled[p.id].ruling}</code>: {ruled[p.id].pick} on {markdownText(ruled[p.id].question)}</p>
                     {/if}
                     {#if parsedOf(p.id, plans).blocking?.length}
                       <Callout tone="warning" title={plural(parsedOf(p.id, plans).blocking.length, 'open question')}>
                         {#each parsedOf(p.id, plans).blocking as q}
-                          <div class="stack workbench-question" data-question={q.id}>
+                          <div class="stack" data-question={q.id}>
                             <div>{markdownText(q.question)}</div>
                             {#if q.state === 'decidable'}
                               {#each q.options as o}
@@ -2005,7 +2005,7 @@ title: Workbench
                                 </div>
                               {/each}
                               {#if rulingOf(p, ruling)?.question === q.id}
-                                <form class="stack workbench-plan-rule" onsubmit={(e) => rule(p, q, e)} aria-label={`Rule ${rulingOf(p, ruling).pick}`}>
+                                <form class="stack" onsubmit={(e) => rule(p, q, e)} aria-label={`Rule ${rulingOf(p, ruling).pick}`}>
                                   <Select label="Section" name="section" placeholder="The DECISIONS.md section it goes under" value={rulingOf(p, ruling).section}
                                           options={plans[p.id]?.sections ?? []}
                                           onchange={(e) => setRuling(p, { section: e.target.value })} />
@@ -2052,7 +2052,7 @@ title: Workbench
                                 {/if}
                               </div>
                               {#if plans[p.id].steps?.[st.id]}
-                                <div class="text-muted workbench-step-ran">Started {new Date(plans[p.id].steps[st.id].startedAt).toLocaleString()}{stepCost(plans[p.id].steps[st.id])}</div>
+                                <div class="text-muted">Started {new Date(plans[p.id].steps[st.id].startedAt).toLocaleString()}{stepCost(plans[p.id].steps[st.id])}</div>
                                 {#if plans[p.id].steps[st.id].filed?.length}
                                   <ul class="workbench-filed" aria-label={`Filed during ${st.id}`}>
                                     {#each plans[p.id].steps[st.id].filed as r (r.id)}
@@ -2066,7 +2066,7 @@ title: Workbench
                                 {/if}
                               {/if}
                               {#if leftOpen(p, st, plans, status)}
-                                <div class="cluster workbench-step-open">
+                                <div class="cluster">
                                   <span class="text-warning">The run ended and the box is still open.</span>
                                   <Button size="xs" treatment="outlined" onclick={() => tick(p, st)} disabled={ticking[p.id] === st.id}
                                           title={`Mark ${st.id} done in ${p.plan}`}>Tick</Button>
@@ -2090,7 +2090,7 @@ title: Workbench
               </div>
 
             {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'checks'}
-              <div class="workbench-panel text-sm workbench-checks" id={`workbench-checks-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
+              <div class="workbench-panel text-sm" id={`workbench-checks-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 <p class="text-muted">This checkout's own <code>fli done</code>, run when the last message finished.
                   {#if transcripts[p.id]?.checks?.scope}
                     Graded on the {plural(transcripts[p.id].checks.scope.files, 'file')} {whose(transcripts[p.id].checks.scope, status[p.id]?.chat)} Edit and Write calls touched; a file changed by a shell command is not among them.
@@ -2113,7 +2113,7 @@ title: Workbench
               </div>
 
             {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'review'}
-              <div class="workbench-panel stack text-sm workbench-review" id={`workbench-review-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
+              <div class="workbench-panel stack text-sm" id={`workbench-review-${p.id}`} role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 {#if transcripts[p.id].review.state === 'working'}
                   <p class="text-muted">A read-only reviewer is reading the change…</p>
                 {:else if transcripts[p.id].review.state === 'error'}
@@ -2134,7 +2134,7 @@ title: Workbench
               </div>
 
             {:else if tabOf(p, tabs, plans, diffs, status, transcripts) === 'settings'}
-              <div class="workbench-panel text-sm workbench-settings" role="region" aria-labelledby={`workbench-view-${p.id}`}>
+              <div class="workbench-panel text-sm" role="region" aria-labelledby={`workbench-view-${p.id}`}>
                 <p class="text-muted"><code>{p.path}</code></p>
                 <form class="stack" onsubmit={(e) => { e.preventDefault(); configure(p, e.target) }}>
                   <Input label="Budget per message (USD)" name="budget" type="number" min="1" max="500" step="1" value={String(p.budget)} />
@@ -2161,7 +2161,7 @@ title: Workbench
             {/if}
 
             {#if comments[p.id]?.length}
-              <div class="stack text-sm workbench-comments" aria-label={`Comments going with the next message to ${p.name}`}>
+              <div class="stack text-sm" aria-label={`Comments going with the next message to ${p.name}`}>
                 {#each comments[p.id] as c, i}
                   <div class="cluster">
                     <code>{c.path}:{c.line}</code>
@@ -2239,7 +2239,7 @@ title: Workbench
                 {#if !r.ports.length}<span class="text-info">{r.name} starting…</span>{/if}
               {/each}
               {#if !p.missing && appsOf(p.id, runnables).length && !servingApps(p.id, status).length}
-                <Button size="xs" treatment="ghost" class="workbench-start-app" onclick={() => startApp(p)}
+                <Button size="xs" treatment="ghost" onclick={() => startApp(p)}
                         title={appsOf(p.id, runnables).length === 1 ? `fli dev in ${p.name}, left running on this machine` : 'Choose which app to start'}>▶ Start app</Button>
               {/if}
               <span class="text-muted workbench-now" aria-live="polite">
@@ -2299,7 +2299,7 @@ title: Workbench
                    pulse={status[p.id]?.state === 'working'}
                    label={dotLabel(p.id, status)} />
               <strong class="workbench-tile-name">{p.from ? '↳ ' : ''}{p.name}</strong>
-              {#if needsYou(status[p.id])}<Badge tone="warning" class="workbench-needs" title={asksOf(p.id, status)}>needs you</Badge>
+              {#if needsYou(status[p.id])}<Badge tone="warning" title={asksOf(p.id, status)}>needs you</Badge>
               {:else if unreadOf(status[p.id])}<Badge tone="success">new</Badge>{/if}
               {#if keyOf(p, pins)}<kbd class="text-xs text-muted">{keyOf(p, pins)}</kbd>{/if}
             </span>
@@ -2358,7 +2358,7 @@ title: Workbench
       </details>
 
       {#if peer}
-        <details class="text-sm workbench-peer" data-peer-enrolled={peer.keyId ? 'yes' : 'no'}>
+        <details class="text-sm" data-peer-enrolled={peer.keyId ? 'yes' : 'no'}>
           <summary>Peer</summary>
           <div class="stack">
             <p>Previews are cut in the Basecamp at <code>{peer.basecampUrl}</code>, as this machine's key.</p>

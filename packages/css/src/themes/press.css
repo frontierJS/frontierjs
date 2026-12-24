@@ -166,6 +166,7 @@
    * Heavier and wider than the default, the same stamp the buttons take.
    */
   --label-font-weight:    700;
+  --label-text-transform: uppercase;
   --label-letter-spacing: 0.1em;
 
   /* Headlines are set heavier than the interface. */

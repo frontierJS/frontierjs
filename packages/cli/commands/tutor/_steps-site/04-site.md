@@ -7,7 +7,11 @@ description: One command, and the app has a public surface
 
 ```console
 fli make:site
+bun install
 ```
+
+The install is for one new dev dependency, `happy-dom`, which is what renders a
+page to HTML with no browser.
 
 That writes `site/` — its own Vite config on its own port, its own routes, its
 own tests, its own `deploy/`. It is a **peer** of `api/` and `web/`, and the
@@ -41,6 +45,7 @@ const site = join(app, 'site')
 
 if (!existsSync(join(site, 'config', 'sierra.config.js'))) {
   $.exec({ command: `${$.fli} make:site`, cwd: app })
+  $.exec({ command: 'bun install', cwd: app })
 }
 
 for (const [path, what] of [

@@ -2,7 +2,7 @@
  * badges.css
  * Chip layout comes from chip.css. Tones come from tones.css.
  *
- * Default (no tone class) renders muted via the var fallback.
+ * Default (no tone class) is the sunken surface under soft ink.
  * Use for categorical status ("active", "pending", "archived").
  *
  * ── Not the count ─────────────────────────────────────────────────────
@@ -24,13 +24,20 @@
   font-size:     var(--text-xs);
   line-height:   var(--rem);
 
-  /* Skin. --_fill is the effective background; chip.css derives readable
-     text from it. See the auto-contrast note there. */
-  --tone-fill:    var(--bg-mix, var(--color-muted));
-  background:     var(--_fill, var(--tone-fill));
-  color:          var(--_on-fill, white);
+  /* Skin. The tint, not the fill: a status sits in every row of a table,
+     and a column of solid fills outweighs the data beside it. */
+  background:     var(--tint-surface, var(--surface-sunken));
+  color:          var(--tint-ink, var(--ink-soft));
   font-family:    var(--font-primary), sans-serif;
   font-weight:    var(--badge-font-weight);
   text-transform: var(--badge-text-transform);
   letter-spacing: var(--badge-letter-spacing);
+}
+
+/* The loud one: a count over an icon, the one status that must be seen.
+   chip.css derives readable text from the fill. */
+.badge.solid {
+  --tone-fill: var(--bg-mix, var(--color-muted));
+  background:  var(--_fill, var(--tone-fill));
+  color:       var(--_on-fill, white);
 }

@@ -215,11 +215,36 @@ siteDrafts({ sites, observers: { previewed: sites.recordPreview }, /* … */ })
 - `githubToken` is an organization's token, for a github.com site with none of its own. `heldAt(id)` is where the app keeps a repository it holds itself.
 - An app whose sites are rows of its own writes `Sites` itself instead (`server/sites.ts`).
 
+**The two pages.** The editor links to them at fixed addresses, so an app
+mounts them there:
+
+```mesa fragment
+---
+title: Website
+---
+<!-- web/src/routes/sites/[site]/index.mesa -->
+<script>
+  import { page } from '@frontierjs/sierra/router'
+  import SiteScreen from '@frontierjs/site-kit/screens/SiteScreen.mesa'
+
+  $: page.params.site
+</script>
+
+<SiteScreen site={page.params.site} team="Acme" />
+```
+
+`/sites/<id>/edit/` is the same with `EditorSignIn.mesa`, and `reset: true` in
+the front-matter, because it opens in a small window.
+
+- `team` is who a client asks for help: "someone at Acme". It is required.
+- `technical` on `SiteScreen` shows git, hosting and build output, and the button that records a first release. It is off unless the app says who that is.
+- What is written inside `<SiteScreen>` is drawn under the title: the app's own tabs.
+- `EditorSignIn` sends a signed-out person to `login`, `/login/` unless stated, with `?next=`. The app's sign-in page has to go there afterwards.
+
 **The rest:**
 
 - **A preview writes from its own origin.** Put `drafts.isPreviewOrigin(origin)` in the app's `cors.origins`.
 - **A photo is one request.** Set `http.maxBodySize` to 10 MB; the default refuses it.
-- **Edit opens `/sites/<id>/edit/` on `publicUrl`.** That page signs the person in and calls `drafts.handoff`.
 - **Building in docker.** `@frontierjs/site-kit/server/docker` is a `builder` and an ask box over a docker daemon, a rootless one included:
 
   ```ts fragment

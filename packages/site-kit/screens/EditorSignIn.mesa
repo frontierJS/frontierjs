@@ -1,0 +1,101 @@
+<script>
+  // EditorSignIn — where a draft preview's Edit button sends the person,
+  // usually in a small window (`FJS-D1357`). The preview's own address and a
+  // PKCE challenge come in on the query as `?return=&challenge=`, and a one-time
+  // code goes back on the preview's address, in its fragment.
+  //
+  //   ---
+  //   title: Opening the editor
+  //   reset: true
+  //   ---
+  //   <EditorSignIn site={page.params.site} team="Acme" />
+  //
+  // An app mounts it at /sites/<id>/edit/, the address the editor opens
+  // (src/editor/handoff.js), with `reset: true`: it is seen for a moment, in a
+  // window a few hundred pixels wide.
+  //
+  // It needs a signed-in person, so a signed-out one goes to `login` with this
+  // whole address as `?next=`, and the app's sign-in page has to follow that.
+  // The server refuses an address that is not one of this site's previews, so a
+  // link naming another site's hands nothing out.
+  import { page, goto } from '@frontierjs/sierra/router'
+  import { getClient, session } from '@frontierjs/sierra/resource'
+  import { assertTeam, handoffRefusal } from './words.js'
+
+  import Alert   from '@frontierjs/ui/components/feedback/Alert.mesa'
+  import Button  from '@frontierjs/ui/components/forms/Button.mesa'
+  import Spinner from '@frontierjs/ui/components/feedback/Spinner.mesa'
+
+  export var site  = ''           // the site's id, read once at mount -- required
+  export let team  = ''           // who gives a person access -- required
+  export let login = '/login/'    // the app's sign-in page, which follows `?next=`
+
+  assertTeam('EditorSignIn', team)
+
+  $: (session.user, session.checked)
+
+  var back      = page.query?.return
+  var challenge = page.query?.challenge
+  var here      = page.pathname + page.search
+  const popup   = !!window.opener
+  const host    = (() => { try { return new URL(back).host } catch (e) { return '' } })()
+
+  let error   = ''
+  var started = false
+
+  async function open(who) {
+    started = true
+    if (!host || !challenge) {
+      error = 'This page opens from the Edit button on your website\'s preview. Open your preview and press Edit there.'
+      return
+    }
+    try {
+      const { redirect } = await getClient().service('drafts').invoke('handoff', null, { appId: site, returnTo: back, challenge })
+      location.replace(redirect)
+    } catch (e) {
+      error = handoffRefusal(e, who)
+    }
+  }
+
+  // Not before the saved session is read: a signed-in person reads as signed
+  // out until then.
+  $: {
+    if (session.checked && !started) {
+      if (session.user) open(team)
+      else goto(login, { next: here }, { replace: true })
+    }
+  }
+</script>
+
+<main class="handoff">
+  <article class="card stack gap-md handoff-card">
+    {#if error}
+      <strong>The editor could not open</strong>
+      <Alert tone="danger" data-handoff-error>{error}</Alert>
+      <div class="cluster">
+        <Button treatment="outlined" href={'/sites/' + site + '/'}>Back to your website</Button>
+        {#if popup}<Button treatment="ghost" onclick={() => close()}>Close</Button>{/if}
+      </div>
+    {:else}
+      <Spinner label="Opening the editor" />
+      <strong data-handoff-pending>Opening the editor…</strong>
+      {#if host}<span class="text-muted">for {host}</span>{/if}
+    {/if}
+  </article>
+</main>
+
+<style>
+  .handoff {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: var(--space-lg);
+  }
+  .handoff-card {
+    --handoff-card-width: 24rem;
+    width: min(var(--handoff-card-width), 100%);
+    align-items: center;
+    text-align: center;
+    padding: var(--space-xl);
+  }
+</style>

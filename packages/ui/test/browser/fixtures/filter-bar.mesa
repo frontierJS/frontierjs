@@ -67,6 +67,18 @@
   }
   let last       = ''
 
+  // The look an app's layout provides once, for every bar under it. The
+  // first bar states `look`, which wins, so it stays chips through the switch.
+  let look      = 'menus'
+  let menuQuery = {}
+  $context.filterLook = { look, onlook: (next) => look = next }
+  const choices = [
+    filters[1],
+    col('state',  'State',  'enum', { rule: { enum: ['new', 'won', 'lost'], nullable: true } }),
+    col('active', 'Active', 'boolean'),
+    filters[2],
+  ]
+
   function apply(nextQuery, nextDirectives) {
     query      = nextQuery
     directives = nextDirectives ?? {}
@@ -75,7 +87,7 @@
 </script>
 
 <div id="searchable">
-  <FilterBar {filters} {options} search={searchable} value={query} directives={directives} onchange={apply} />
+  <FilterBar {filters} {options} look="chips" search={searchable} value={query} directives={directives} onchange={apply} />
 </div>
 
 <div id="unsearchable">
@@ -90,5 +102,10 @@
 <div id="zoned">
   <FilterBar {filters} timeZone="Pacific/Auckland" value={{ seenAt: { gte: '2026-10-21T20:00:00.000Z' } }} onchange={() => {}} />
 </div>
+
+<div id="looks">
+  <FilterBar filters={choices} value={menuQuery} onchange={(q) => menuQuery = q} />
+</div>
+<output id="menu-out">{JSON.stringify(menuQuery)}</output>
 
 <output id="out">{last}</output>

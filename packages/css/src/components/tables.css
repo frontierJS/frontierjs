@@ -32,8 +32,8 @@
 
 .table th {
   background:     var(--table-head-bg);
-  color:          var(--ink-mute);
-  font-size:      var(--text-2xs);
+  color:          var(--ink-soft);
+  font-size:      var(--text-xs);
   font-weight:    var(--label-font-weight);
   text-transform: var(--label-text-transform);
   letter-spacing: var(--label-letter-spacing);
@@ -51,7 +51,7 @@
 /*
  * A <tfoot> is a totals line ABOUT the rows, so its <th> labels a row and
  * is not a column head: it takes the cell's own type, not the head's
- * uppercase 2xs, or it sits at a smaller size than the figures beside it.
+ * --text-xs, or it sits at a smaller size than the figures beside it.
  * Both kinds of footer cell share one band and one rule above it.
  */
 .table tfoot th,

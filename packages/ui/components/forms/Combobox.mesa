@@ -597,8 +597,9 @@
      the package's, so a caption stays smaller than a row in every density. */
   .fjs-combobox-heading {
     font-size:      var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-weight:    var(--label-font-weight);
+    text-transform: var(--label-text-transform);
+    letter-spacing: var(--label-letter-spacing);
     cursor:         default;
     pointer-events: none;
   }

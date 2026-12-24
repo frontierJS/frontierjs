@@ -5,7 +5,7 @@
 // here and proven in each app's own tests. The builder records what it was
 // handed; `claude` is a script that edits the copy it is run in.
 
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -64,7 +64,7 @@ const releases: Releases = {
   list: async ({ limit, outcome }) => rows.filter((r) => !outcome || r.outcome === outcome).toReversed().slice(0, limit),
   get:  async (id) => rows.find((r) => r.id === id) ?? null,
   queue: async ({ draft, by }) => {
-    const row: Release = { id: `r${rows.length + 1}`, outcome: 'queued', draft, by, commit: null, step: null, output: null, createdAt: at(Date.now()), startedAt: null, finishedAt: null }
+    const row: Release = { id: `r${rows.length + 1}`, outcome: 'queued', draft, by, commit: null, url: null, step: null, output: null, createdAt: at(Date.now()), startedAt: null, finishedAt: null }
     rows.push(row)
     return row
   },
@@ -73,8 +73,8 @@ const releases: Releases = {
     return row?.outcome === 'queued' ? Object.assign(row, { outcome: 'running' as const, startedAt: at(Date.now()) }) : null
   },
   step: async (id, step) => { Object.assign(rows.find((r) => r.id === id)!, { step }) },
-  finish: async (id, { outcome, step, output, commit = null }) => {
-    Object.assign(rows.find((r) => r.id === id)!, { outcome, step, output, commit, finishedAt: at(Date.now()) })
+  finish: async (id, { outcome, step, output, commit = null, url = null }) => {
+    Object.assign(rows.find((r) => r.id === id)!, { outcome, step, output, commit, url, finishedAt: at(Date.now()) })
   },
 }
 const sites: Sites = {
@@ -85,7 +85,7 @@ const sites: Sites = {
   list:   async (me) => people[me.id]?.role ? [{ id: SITE, name: 'spa.example', role: people[me.id].role! }] : [],
   people: async (ids) => ids.map((id) => ({ id, name: people[id]?.name ?? null, email: null })),
   system: async (id) => id !== SITE ? null : {
-    id, name: 'spa.example', source: { repo: remote, branch: 'main' }, credential: null,
+    id, name: 'spa.example', domain: 'spa.example', source: { repo: remote, branch: 'main' }, credential: null,
     cloudflare: { accountId: 'acct', workerName: 'spa', token: 'cf-secret' }, isDomainAttached: false,
   },
   releases: () => releases,
@@ -237,9 +237,26 @@ describe('a draft', () => {
   })
 })
 
+describe('every method', () => {
+  // `redeem` is how a preview signs in at all, and holds its own test; `sites` answers a list.
+  const methods = (env.app.services.get('drafts').describe().customMethods as string[]).filter((m) => !['sites', 'redeem'].includes(m))
+  const asked   = { draft: 'hours', path: 'content/routes/index.md', name: 'x', release: 'r1', request: 'x', returnTo: PREVIEW, challenge: 'x' }
+
+  test('refuses a person `sites.open` does not answer for, before anything is written', async () => {
+    const admin = await person('Admin', null, true)
+    const heads = git(remote, 'for-each-ref')
+    const said  = await Promise.all(methods.map(async (m) => [m, (await refusal(call(admin, m, asked)))?.message]))
+    expect(methods).toContain('save')
+    expect(said).toEqual(methods.map((m) => [m, `No site '${SITE}' you may edit`]))
+    expect([git(remote, 'for-each-ref'), rows]).toEqual([heads, []])
+  })
+})
+
 describe('a release', () => {
   test('is refused to an editor, and a publish before the first says what is live is unknown', async () => {
     expect((await refusal(call(owner, 'publish', { draft: 'hours' })))?.status).toBe(403)
+    expect(await call(owner, 'site')).toEqual({ id: SITE, name: 'spa.example', domain: 'spa.example', role: 'edit', live: null })
+    expect((await refusal(call(stranger, 'site')))?.status).toBe(404)
     const { published: queued } = await call(kim, 'publish', { draft: 'hours' })
     expect(await settled(queued.id)).toMatchObject({ outcome: 'failed', step: 'Validate', output: expect.stringMatching(/no release of this site is recorded/) })
     expect(published.at(-1)).toMatchObject({ outcome: 'failed', step: 'Validate', site: { name: 'spa.example' }, release: { by: (kim as any).id ?? (kim as any).user.id } })
@@ -254,6 +271,8 @@ describe('a release', () => {
     expect(shipped).toMatchObject({ outcome: 'succeeded', step: 'Advance branch' })
     expect(git(remote, 'rev-parse', 'main')).toBe(shipped.commit!)
     expect(published.at(-1)).toMatchObject({ outcome: 'succeeded', step: null })
+
+    expect(await call(kim, 'site')).toMatchObject({ role: 'publish', live: { url: PREVIEW, isDomainAttached: false } })
 
     const { releases: history } = await call(owner, 'history')
     expect(history.map((r: any) => [r.draft, r.byName, r.revertable])).toEqual([['hours', 'Kim', true], [null, 'Kim', false]])

@@ -39,7 +39,7 @@ title: Groups
 <div class="later" data-groups>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
   {#each rows as g (g.id)}
-    <article class="card later-row stack gap-xs" data-group-row={g.handle}>
+    <article class="card stack gap-xs" data-group-row={g.handle}>
       <div class="cluster gap-xs">
         <strong>@{g.handle}</strong>
         <span class="text-muted" data-group-title>{g.name}</span>

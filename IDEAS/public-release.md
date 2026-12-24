@@ -127,6 +127,22 @@ Done when: 0.1–0.3 have their findings written under them.
 - [ ] 0.1 From a clean machine with no workspace, follow `docs/QUICKSTART.md`
   using only npm or tarball installs, through to a deployed app. Write down
   every place it stops.
+  Walked 2026-12-23 in a bare Ubuntu 22.04 container with `fli` 0.1.21 and bun
+  1.5.0, all but the deploy. The Start page works end to end in a browser, and
+  eleven of the thirteen lessons finish. `tutor:deploy` needs Docker and
+  `tutor:fleet` a checkout, and both say so and stop. Stops found:
+  - Fixed: a static build published a gated model on bun 1.5 (`FJS-4969`).
+  - Fixed: `fli check` called `node`, so `tutor:tools` and `tutor:adopt` stopped
+    on a machine with Bun alone.
+  - Fixed: `tutor:site` added `happy-dom` and never installed it.
+  - Fixed: the Start page said `fli db:push`, which left `bun run check` red and
+    `fli db:migrate` refusing. It says `fli db:migrate`.
+  - Fixed: QUICKSTART never said how to get `fli`, and neither page said Bun's
+    installer needs `unzip`.
+  - Fixed: nothing here was tested on the bun a newcomer gets; CI now runs
+    `latest` beside the pinned one (`FJS-4970`).
+  - Open: the refusal after a push names a command they lack (`FJS-4971`).
+  - Left: the deploy, on a real server.
 - [ ] 0.2 Prior art: how Bun, Hono, Astro, SvelteKit and Deno ran their first
   public release (beta or announcement, channels, launch-day posts). Sourced,
   not from memory.

@@ -17,15 +17,15 @@ holds.
 | Section | enforced | fails | none | no line | retired | all |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Naming & vocabulary | 1 | 0 | 0 | 168 | 2 | 171 |
-| Access control | 6 | 0 | 2 | 298 | 0 | 306 |
+| Access control | 11 | 0 | 2 | 290 | 0 | 303 |
 | Query & write semantics (Litestone) | 0 | 0 | 0 | 232 | 0 | 232 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
-| API design (Junction) | 3 | 0 | 0 | 488 | 1 | 492 |
-| UI substrate (Mesa) | 4 | 0 | 1 | 306 | 1 | 312 |
+| API design (Junction) | 3 | 0 | 0 | 487 | 1 | 491 |
+| UI substrate (Mesa) | 6 | 0 | 1 | 307 | 1 | 315 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 47 | 0 | 49 |
 | Repo conventions | 13 | 0 | 2 | 543 | 2 | 560 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 54 | 0 | 14 | 2316 | 7 | 2391 |
+| **All** | 61 | 0 | 14 | 2308 | 7 | 2390 |
 
 ## Naming & vocabulary
 
@@ -97,6 +97,16 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2320](DECISIONS.md#fjs-d2320) | test | `packages/junction/test/platform-method.test.ts` § answers a platform principal naming no tenant, across every tenant (FJS-3091) | the unscoped tier |
+| [FJS-D2320](DECISIONS.md#fjs-d2320) | test | `packages/junction/test/platform-method.test.ts` § spans tenants for an operator whose session holds a tenant too | the claim taken off the call |
+| [FJS-D2320](DECISIONS.md#fjs-d2320) | test | `packages/junction/test/platform-method.test.ts` § refuses a tenant's own top admin with 403 | the platform claim |
+| [FJS-D2320](DECISIONS.md#fjs-d2320) | test | `packages/junction/test/platform-method.test.ts` § at boot, when no resolver describes the platform claim | the boot refusal |
+| [FJS-D2320](DECISIONS.md#fjs-d2320) | test | `packages/junction/test/platform-method.test.ts` § creates a tenant's first row, narrows to it, and the trail names the operator | opening a tenant |
+| [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/junction/test/can-directive.test.ts` § a reader the update policy refuses is told so on the row | the policy |
+| [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/junction/test/can-directive.test.ts` § a move the caller does not hold is refused by the grid, and one it holds is offered | the grid |
+| [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/junction/test/can-directive.test.ts` § unasked costs nothing and answers no _can | opt-in |
+| [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/sierra/test/resource-tethered.test.js` § $can rides the read; a push drops it and can() goes permissive, a composed list keeps it | a push |
+| [FJS-D2283](DECISIONS.md#fjs-d2283) | test | `packages/sierra/test/resource-save-composed.test.js` § save() sends no _can, with a read to compare against or without one | save |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § STYLE_HASH is the sha256 of the one inlined style | the style hash |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § a hostile App name, client host, error and field come out escaped | the page's own strings |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-route.test.ts` § form-action names self and the checked redirect origin, port included | the policy names no other origin |
@@ -115,6 +125,16 @@ holds.
 | [FJS-D1357](DECISIONS.md#fjs-d1357) | test | `packages/auth/test/expiry.test.ts` § a plain-method challenge is refused at issue | the challenge method |
 | [FJS-D1357](DECISIONS.md#fjs-d1357) | test | `packages/auth/test/expiry.test.ts` § lapses on the clock, and the sweep takes it | the code's expiry |
 | [FJS-D1357](DECISIONS.md#fjs-d1357) | test | `packages/junction/test/derived-origins.test.ts` § csrf borrows a cors predicate whole | the preview's origin passing csrf by the cors answer |
+| [FJS-D432](DECISIONS.md#fjs-d432) | test | `packages/litestone/test/transition-race.test.ts` § a @gate(5) move is refused at level 4 even where the row is already there | the gate |
+| [FJS-D432](DECISIONS.md#fjs-d432) | test | `packages/litestone/test/transition-race.test.ts` § a @system move is refused for an ordinary caller where the row is already there | `@system` |
+| [FJS-D141](DECISIONS.md#fjs-d141) | test | `packages/litestone/test/tenancy.test.ts` § hides a row holding no tenant — a read is not a create | a null column |
+| [FJS-D141](DECISIONS.md#fjs-d141) | test | `packages/litestone/test/tenancy-delegation.test.ts` § is read by asSystem() and by no tenant, and a grandchild follows it | the only parent null |
+| [FJS-D141](DECISIONS.md#fjs-d141) | test | `packages/litestone/test/tenancy-delegation.test.ts` § a tenant can neither create one nor detach a row into one | writing an orphan |
+| [FJS-D141](DECISIONS.md#fjs-d141) | test | `packages/litestone/test/tenancy-delegation.test.ts` § is visible when the optional parent is absent | one parent null of several |
+| [FJS-D141](DECISIONS.md#fjs-d141) | test | `packages/litestone/test/tenant-isolation.test.ts` § a delegated row that names no parent is graded, and isolated (FJS-D141) | the isolation checker |
+| [FJS-D140](DECISIONS.md#fjs-d140) | test | `packages/litestone/test/capabilities.test.ts` § is the model's own surface, and the switch is what opts it in | writes and moves |
+| [FJS-D140](DECISIONS.md#fjs-d140) | test | `packages/litestone/test/capabilities.test.ts` § read is opt-in, because its refusal is the silent one | read |
+| [FJS-D140](DECISIONS.md#fjs-d140) | test | `packages/litestone/test/capabilities.test.ts` § lets a stranger create with no grant at all | the stranger's create |
 
 **None**
 
@@ -130,11 +150,11 @@ holds.
 - 2026-12-10: FJS-D2519 FJS-D2518 FJS-D2514 FJS-D2513
 - 2026-12-04: FJS-D2481
 - 2026-12-03: FJS-D2467 FJS-D2461
-- 2026-11-26: FJS-D2320 FJS-D1431 FJS-D2208
+- 2026-11-26: FJS-D2208
 - 2026-11-25: FJS-D2363
 - 2026-11-23: FJS-D2316
 - 2026-11-21: FJS-D566 FJS-D2293
-- 2026-11-20: FJS-D1006 FJS-D1027 FJS-D1032 FJS-D1013 FJS-D861
+- 2026-11-20: FJS-D1006 FJS-D1027 FJS-D1013 FJS-D861
 - 2026-11-19: FJS-D1768 FJS-D1662 FJS-D1971
 - 2026-11-16: FJS-D576 FJS-D2240 FJS-D2228 FJS-D2222 FJS-D2218 FJS-D2205 FJS-D2201
 - 2026-11-15: FJS-D2196 FJS-D2195 FJS-D2194
@@ -156,7 +176,7 @@ holds.
 - 2026-10-21: FJS-D1101 FJS-D1243 FJS-D1133 FJS-D1134
 - 2026-10-20: FJS-D1336
 - 2026-10-19: FJS-D1334 FJS-D1311 FJS-D1310 FJS-D1261 FJS-D1281
-- 2026-10-18: FJS-D1045 FJS-D1048 FJS-D893 FJS-D1047 FJS-D1038 FJS-D1132 FJS-D1100 FJS-D1212
+- 2026-10-18: FJS-D1045 FJS-D893 FJS-D1047 FJS-D1038 FJS-D1132 FJS-D1100 FJS-D1212
 - 2026-10-17: FJS-D1114 FJS-D1209 FJS-D1208 FJS-D1140 FJS-D1201 FJS-D1200 FJS-D1149 FJS-D1198 FJS-D1196 FJS-D1194
 - 2026-10-16: FJS-D1190 FJS-D1189 FJS-D1182 FJS-D1158 FJS-D1161 FJS-D1126 FJS-D1008 FJS-D1011 FJS-D1117 FJS-D1116
 - 2026-10-15: FJS-D1018 FJS-D944 FJS-D886 FJS-D623
@@ -169,8 +189,8 @@ holds.
 - 2026-10-04: FJS-D575 FJS-D574
 - 2026-10-03: FJS-D570
 - 2026-09-29: FJS-D550 FJS-D515 FJS-D514
-- 2026-09-28: FJS-D478 FJS-D491 FJS-D540 FJS-D538 FJS-D536 FJS-D361 FJS-D472 FJS-D519 FJS-D517 FJS-D516 FJS-D481 FJS-D496 FJS-D504 FJS-D470 FJS-D502
-- 2026-09-26: FJS-D426 FJS-D427 FJS-D432
+- 2026-09-28: FJS-D478 FJS-D491 FJS-D540 FJS-D538 FJS-D536 FJS-D361 FJS-D472 FJS-D519 FJS-D517 FJS-D516 FJS-D496 FJS-D504 FJS-D470 FJS-D502
+- 2026-09-26: FJS-D426 FJS-D427
 - 2026-09-23: FJS-D360 FJS-D359
 - 2026-09-22: FJS-D349
 - 2026-09-20: FJS-D344 FJS-D343 FJS-D342 FJS-D341 FJS-D340 FJS-D322
@@ -182,7 +202,7 @@ holds.
 - 2026-09-03: FJS-D183
 - 2026-09-02: FJS-D181
 - 2026-08-26: FJS-D150 FJS-D151
-- 2026-08-25: FJS-D141 FJS-D148 FJS-D149 FJS-D146 FJS-D147 FJS-D140 FJS-D139
+- 2026-08-25: FJS-D148 FJS-D149 FJS-D146 FJS-D147 FJS-D139
 - 2026-08-23: FJS-D131 FJS-D129
 - 2026-08-16: FJS-D05
 - 2026-08-15: FJS-D22
@@ -313,7 +333,7 @@ holds.
 - 2026-11-26: FJS-D2407 FJS-D2339
 - 2026-11-23: FJS-D2358 FJS-D2353 FJS-D2352 FJS-D2329 FJS-D2310 FJS-D2317
 - 2026-11-22: FJS-D2304
-- 2026-11-20: FJS-D2283 FJS-D2282 FJS-D2281 FJS-D2251 FJS-D871 FJS-D1234 FJS-D1457 FJS-D684
+- 2026-11-20: FJS-D2282 FJS-D2281 FJS-D2251 FJS-D871 FJS-D1234 FJS-D1457 FJS-D684
 - 2026-11-19: FJS-D1730 FJS-D1651 FJS-D2275 FJS-D2273 FJS-D2272 FJS-D1308 FJS-D1369 FJS-D1031 FJS-D945 FJS-D974 FJS-D1305
 - 2026-11-18: FJS-D2261 FJS-D2258
 - 2026-11-17: FJS-D2256
@@ -394,6 +414,9 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2607](DECISIONS.md#fjs-d2607) | test | `packages/css/test/specs/components.spec.js` § defaults: a button, a field and a segmented row are 34px | the control height |
+| [FJS-D2607](DECISIONS.md#fjs-d2607) | test | `packages/css/test/specs/components.spec.js` § defaults: a dialog title and a drawer title are --text-lg whatever level they are | the overlay titles |
+| [FJS-D2606](DECISIONS.md#fjs-d2606) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § the switch draws the bar as chips | both looks, the swap and a stated `look` winning |
 | [FJS-D1583](DECISIONS.md#fjs-d1583) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § a two-member enum is one toggle per member | the toggle side |
 | [FJS-D1583](DECISIONS.md#fjs-d1583) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § and a seven-member enum stays a MultiSelect | the first size past the cutoff |
 | [FJS-D1596](DECISIONS.md#fjs-d1596) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § nothing is a chip before it is added or held | the filters behind + Filter |
@@ -410,6 +433,7 @@ holds.
 
 **No line**
 
+- 2026-12-24: FJS-D1090
 - 2026-12-23: FJS-D2605
 - 2026-12-10: FJS-D2522 FJS-D2521 FJS-D2516 FJS-D2510
 - 2026-12-05: FJS-D2490

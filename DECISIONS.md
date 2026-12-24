@@ -2077,9 +2077,9 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: it can only refuse what was allowed, where B opens reads, and it is `FJS-D515`'s rule (no `id` is a stranger at the Data boundary) applied to the row policy.
 
-### <a id="fjs-d2557"></a>2026-12-14 · `FJS-D2557` — How coarse may a scope be — B, plus a named `@@scope` block a method can cite.
+### <a id="fjs-d2557"></a>2026-12-14 · `FJS-D2557` — A method's declared scope is `self`, a relation path from `self`, a whole model read as the caller, or a named `@@scope` block.
 
-**Subject:** Capability
+**Subject:** Policy
 
 Asked in [`IDEAS/declared-method-contract.md`](IDEAS/declared-method-contract.md) § Open questions. **C** was picked over **A** (`self` and a relation path from `self` only; anything wider is a declared `asSystem`), **B** (A, plus a whole model, read as the caller).
 
@@ -2237,21 +2237,37 @@ Asked in [`IDEAS/client-portal.md`](IDEAS/client-portal.md) § Open questions. *
 
 the owner picked the recommendation whole: approval is the edit/publish grant split (FJS-D1230) held per client, plus a draft-waiting notification to the publish holder; a review state on the draft is added only if that proves too little.
 
-### <a id="fjs-d2320"></a>2026-11-26 · `FJS-D2320` — Is there a sanctioned cross-tenant elevation for an operator who is a member of one account and must create a row in another — Rule it with `FJS-D1431` B and extend that ruling. On a custom method that declares `tenant: false`, the call's `$.db` is built without the tenant claim, so `$.db.asSystem()` is the unscoped tier by construction and `$.app.db` is not needed. `$.db` without `asSystem()` stays claim-less, so it matches no tenant's rows rather than every tenant's. Once the new tenant's root row exists, the body narrows to that tenant before writing its children, the shape of Laravel's `$tenant->run` and django-tenants' `tenant_context`. The spelling is settled at build after the probe. The method also requires a platform principal, a second claim whose name is derived as the admission claim's is (`<claim>Platform` beside `tenantAdmission`'s `<claim>Admitted`, `FJS-D1100`, `packages/litestone/src/core/tenancy.js`), so no tenant role can hold it. `tenantClaimGuard` (`packages/junction/src/core/litestone.ts`) checks it before its early return for a claim-bearing principal, and `withTenantDb` reads the `tenant: false` flag through the same resolver. `createApp` refuses a `tenant: false` method when the app resolves no platform claim. The gate floor still grades the operator, `manifest()` lists the method, and `service-as-system` stops warning only on `$.db.asSystem()` inside a method so declared, while `$.app.db` still warns everywhere. Red tests: a gate-8 admin of another account answers 403, the boot refusal, a `checks/data.js` fixture each way, and the trail names the operator.
+### <a id="fjs-d2320"></a>2026-11-26 · `FJS-D2320` — A custom method that spans tenants under `strategy row` declares `tenant: false`. Its call carries no tenant claim, so `$.db.asSystem()` is the unscoped tier there, and only a caller holding `<claim>Platform` may call it.
 
 **Subject:** Tenant
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (Keep `$.app.db.asSystem()` behind `gate: 7`, baselined, and fix the contradiction in `multi-tenancy.md`. Nothing declares which methods are the platform tier), **B** (A model-less platform service (`FJS-D49`, `FJS-D1431` A). The method moves to a greppable hub service, but it loses the gate floor, so the operator is graded by hand, and it still reaches the root client through `$.app`), **D** (`asSystem({ tenant: x })` or a `$withTenant(x)`. That is django-tenants' explicit context. It adds a litestone word, and it cannot create a tenant's first row unless the caller pre-mints the id).
+It serves an operation over every tenant (a weekly payout run) and one that writes into a tenant the operator does not belong to, or that does not exist yet (opening an account).
 
-The paper's recommendation, taken as written: one declaration answers both rows, the tenant guard keeps its one owner (Invariant 4), and the multi-tenancy contradiction resolves in code. A is the fallback if `FJS-D1431` is ruled A. Unprobed: before building, check that a `tenant: false` call's `$.db.asSystem()` can create an `Account` for a tenant that does not exist yet, and that the trail still names the operator. Red tests: a no-claim principal on the method answers 200, a stranger is refused at the gate floor, `manifest()` lists it, and `checks/data.js` gets a fixture each way (`decision-rules`, confidence 2). - **Prior art** (read 2026-11-25) — django-tenants creates a tenant as an ordinary row and runs cross-tenant code inside an explicit `tenant_context(tenant)` (https://django-tenants.readthedocs.io/en/latest/use.html). Supabase's `service_role` bypasses RLS only server-side, and a `security definer` function declares a narrow elevation per function, which is C's shape (https://supabase.com/docs/guides/database/postgres/row-level-security). acts_as_tenant exempts only where the author wraps code in `without_tenant`, never by the caller, and its README says "to create records for another tenant, wrap them in `ActsAsTenant.with_tenant(other_tenant)`" (https://github.com/ErwinM/acts_as_tenant). Tenancy for Laravel creates the tenant with `Tenant::create`, whose model forces the central connection, and writes its first rows inside `$tenant->run(fn)`, which "return[s] to the previous context" afterward (https://tenancyforlaravel.com/docs/v3/tenants). Supabase's secret key "bypasses RLS only when the request carries no user access token", and Firebase's server libraries "bypass all Cloud Firestore Security Rules" and are authorized by IAM, so in both the elevated tier is a separate credential rather than a high app role (https://firebase.google.com/docs/firestore/security/get-started). The three tenancy libraries share one shape: the tenant row is created where tenant scoping does not apply, then the code switches into the new tenant explicitly for its children. That is C for the door plus D's switch after the first row, which answers D's pre-minted-id objection.
+**What the declaration does.**
+- **It is a boolean on one custom method, never on a CRUD verb**, so every ordinary read stays one tenant's. `manifest()` and `svc.describe()` list the methods that carry it.
+- **The tenant claim comes off the call**, even when the caller holds one. `$.db` alone matches no tenant's rows, rather than every tenant's, and `$.db.asSystem()` reaches all of them, so `$.app.db` is not needed. `service-as-system` stops warning on `$.db.asSystem()` inside a method so declared, and still warns on `$.app.db` everywhere.
+- **A new tenant's children are written inside it.** Once the root row exists the body narrows, with `$.db.$setAuth({ ...$.user, shopId }).asSystem()`.
 
-### <a id="fjs-d1431"></a>2026-11-26 · `FJS-D1431` — Does a custom method on a row-tenant-scoped service get a per-method opt-out of the tenant guard, or is a platform-wide operation a model-less service (`FJS-D49`) — A boolean on the custom method, `tenant: false`, read by `tenantClaimGuard` to skip the refusal for that method only. Never on a CRUD verb, so every read stays one tenant's, and the method's model read-gate floor (`FJS-826`) still grades the caller. `manifest()` and `svc.describe()` carry it, so the methods spanning tenants are listable. The method reads through `asSystem()` since a caller-scoped client with no claim matches no row.
+**Who may call it.** A shop's own admin can stand as high on the gate ladder as the app's operator, so a level does not tell them apart. `<claim>Platform` is a second claim, its name derived as the admission claim's is (`<claim>Admitted`, `FJS-D1100`), so no tenant role can hold it. `tenantClaimGuard` asks for it before its early return for a caller holding a tenant, and the model's read-gate floor on the method (`FJS-826`) still grades the operator. The app refuses to boot when neither a principal resolver nor the schema's `claimSources` describes the claim.
 
-**Subject:** Tenant
+**Why on the method.** The author states the exemption in code, where it can be grepped as `FJS-D49`'s hub service can, and the caller cannot widen anything. The gate floor grades the operator instead of a hand-written check, and the tenant guard keeps its one owner (Invariant 4).
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (Keep `FJS-D49`: the platform-wide operation is a model-less service (`model: null`), which is what the etsy stressor's `platform.service.ts` already is. Close `FJS-3091` as accepted, add an `api-hazards` entry saying a method across tenants lives on its own service. The administrator is graded by hand there, since a model-less service has no gate floor), **C** (`scope: 'platform'` on the method, as the row words it. One word with two owners: `scope:` is already the API-key scope a key must hold (`FJS-D916`), so a method naming it would be read as a key's standing rather than a tenancy exemption).
+**Prior art** (read 2026-11-01 and 2026-11-25). In all of these the developer writes the exemption and never the caller; none declares it on a method, and none of them is a separate service.
+- acts_as_tenant wraps cross-tenant code in `without_tenant`, exempts a path or a model through `require_tenant`, and creates another tenant's records inside `with_tenant(other)` ([README](https://github.com/ErwinM/acts_as_tenant)).
+- django-tenants creates a tenant as an ordinary row and runs its code inside `tenant_context(tenant)` ([docs](https://django-tenants.readthedocs.io/en/latest/use.html)). Tenancy for Laravel creates it on the central connection and writes its first rows inside `$tenant->run(fn)` ([docs](https://tenancyforlaravel.com/docs/v3/tenants)).
+- Supabase's secret key bypasses RLS only when the request carries no user token, and a `security definer` function declares a narrow elevation per function ([RLS](https://supabase.com/docs/guides/database/postgres/row-level-security)). Firebase's server libraries bypass the rules and are authorized by IAM ([docs](https://firebase.google.com/docs/firestore/security/get-started)). In both the elevated tier is a separate credential, not a high app role.
 
-The paper's recommendation, taken as written: (confidence 2) — the caller cannot widen anything (the author states it on the method, greppable like `FJS-D49`'s hub service), the gate floor grades the administrator instead of a hand-written check, and C collides with `FJS-D916`; A is the reopen path if a second method wants it and the extra service per operation proves the lesser cost. No outside analogue declares it on a method: acts_as_tenant exempts by author-written call site, which B matches. - **Prior art** (read 2026-11-01) — acts_as_tenant has no per-action opt-out. Cross-tenant code is wrapped by its author in `ActsAsTenant.without_tenant`, and `require_tenant` can exempt a path or a model, never a caller ([README](https://github.com/ErwinM/acts_as_tenant)). In both cases the exemption is written by the developer in code, which is B's property, and none of them is a separate service. Nothing else read declares the flag on a method.
+**Tried before:**
+- A model-less platform service for each such operation, as `FJS-D49` has a hub. It loses the gate floor, so the operator is graded by hand, and it still reaches the root client through `$.app`. Reopen if a second method wants the flag and the extra service proves the lesser cost.
+- `scope: 'platform'` on the method. `scope:` is already the API-key scope a key must hold (`FJS-D916`).
+- `$.app.db.asSystem()` behind `gate: 7`, baselined. Nothing declares which methods are the platform tier.
+- `asSystem({ tenant: x })` or `$withTenant(x)`. It adds a litestone word, and it cannot create a tenant's first row unless the caller pre-mints the id.
+
+The paper's recommendation, taken as written, both times, asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions.
+
+*Lives in:* `packages/junction/src/core/litestone.ts` (`tenantClaimGuard`, `dropTenantClaim`, `platformMethodFindings`) · `packages/junction/src/core/service.ts` · `packages/litestone/src/core/tenancy.js` (`tenantPlatform`) · `packages/cli/core/checks/data.js`
+
+*Enforced by:* `packages/junction/test/platform-method.test.ts` § answers a platform principal naming no tenant, across every tenant (FJS-3091) (covers: the unscoped tier) · `packages/junction/test/platform-method.test.ts` § spans tenants for an operator whose session holds a tenant too (covers: the claim taken off the call) · `packages/junction/test/platform-method.test.ts` § refuses a tenant's own top admin with 403 (covers: the platform claim) · `packages/junction/test/platform-method.test.ts` § at boot, when no resolver describes the platform claim (covers: the boot refusal) · `packages/junction/test/platform-method.test.ts` § creates a tenant's first row, narrows to it, and the trail names the operator (covers: opening a tenant).
 
 ### <a id="fjs-d2208"></a>2026-11-26 · `FJS-D2208` — How does an owner write their own `@secret` column without the service reaching for `asSystem()` — No new word. A secret the owner pastes and never reads back is spelled `@encrypted @allow(write, <owner rule>)` plus a `@derived` "is it set" Boolean. `@secret` stays the system-only credential. `packages/litestone/docs/encryption.md` and `packages/litestone/docs/access-control.md` say which to pick. Paylode's `connectStripe` becomes a plain `$.db.product.update`, and `decorate` goes away.
 
@@ -2368,13 +2384,31 @@ Against the recommendation (**A**), asked in [`IDEAS/owed-rulings.md`](IDEAS/owe
 `packages/sierra/src/resource/resource.js` (`buildGate` / `canAtLevel`) ·
 `packages/litestone/test/policy-paths.test.ts` · Invariant 6 · [`FJS-499`](ISSUES_ARCHIVE.md#fjs-499) is the first implementation
 
-### <a id="fjs-d1032"></a>2026-11-20 · `FJS-D1032` — How does a button list learn the grid — what the caller HOLDS — so `resource.transitions` grades `@@capabilities` (and the post-update policy) — Ask the SERVER for the list: litestone's `transitions()` also grades the grid (it holds the principal's capabilities), Junction exposes it as a call, and `resource.transitions` stays the permissive gate-only affordance for the cases a round trip is wrong. Closes the grid AND the post-update policy half (Rita's `approve`) with one grader, at one request per record.
+### <a id="fjs-d2283"></a>2026-11-20 · `FJS-D2283` — A screen asks the SERVER what this caller may do to a record: `$can` on a `get` or a `find` answers each row as `row._can = { update, remove, moves }`, and `resource.can` and `resource.transitions` narrow by it. Without it they grade only what the schema carries to a browser, the gate and a `@system` move, and stay permissive on the rest.
 
-**Subject:** Transition; also Capability
+**Subject:** Transition; also Capability, Policy
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (Sierra only: `resource.transitions(row, level, held)`, `held` an array/Set of capability names, and `transitionsAt` refuses a move whose `x-capabilities.moves[name]` is not in it (`refusedBy: 'capability'`). Absent `held` stays permissive. The screen supplies the set, so staff on `sessionFields` works and the per-request `principal` and the bearer do not; the policy half stays ungraded), **B** (A, plus the server says the held set per load: Junction answers `$capabilitiesFor(request principal)` (a built-in method or the session payload) and `createResource` keeps it, so `transitions(row, level)` grades the grid with no third argument for all three callers. New wire surface, one owner (litestone's `$capabilitiesFor`); the policy half stays ungraded).
+**One grader.** The browser holds the gate. It does not hold the row policy, the post-update policy, a move's `@allow` or `while:`, or what the caller holds in the `@@capabilities` grid. So `can('update')` offered Edit on a row the PATCH refused (`FJS-2997`). Those gaps have one cause, a browser regrading what only the Data boundary can know, so the answer comes from litestone's own `transitions()` and `$checkWrite`, graded as the caller. A `$select` that dropped a column a policy reads is graded on the whole row. `moves` is each move by name, `{ allowed, refusedBy }`.
 
-The paper's recommendation, taken as written: three gaps (grid, policy, held set unknown) share one cause, that the browser regrades what only the Data boundary can know; `transitionsAt`'s own comment already says *a screen that needs the true list asks the SERVER*, and it keeps Invariant 4's one grader. - **Also holds `FJS-2997`** — `resource.can('update')` offers Edit on a row the caller reads and the update policy refuses; litestone's `$checkWrite(accessor, 'update', row)` already grades gate, grid and policy and answers `{ ok, rule }`. Red assertion: under a row policy `owner = $auth.id`, a reader's `can('update', level)` is `true` while the PATCH is 403. Under C the per-row ask answers `can` and `transitions` with one call; under A the row stays open. - **Prior art** (read 2026-11-20) — Oso's Check API has `POST /actions`, which "fetches a list of actions which an actor can perform on a particular resource" ([docs index](https://www.osohq.com/docs/llms.txt)), and GitHub's repository payload carries a per-record `permissions` object (`admin`, `maintain`, `push`, `triage`, `pull`) the server computes for the caller ([REST](https://docs.github.com/en/rest/repos/repos#get-a-repository)) — the server answers per record, which is C. CASL takes the other road: rules are JSON shared by UI and API, sent to the browser with `packRules` ([guide](https://casl.js.org/v6/en/guide/define-rules/)), which is B's shape, and it cannot evaluate a rule whose condition reads data the browser lacks — the post-update policy here.
+**It rides the read the screen already makes**, the way `$count` lands as `row._count` (`FJS-D945`): one row in `toolbelt/directives`, translated by junction's Litestone adapter, and the envelope is untouched. Edit on every row of a list costs no extra request, and a read that does not ask costs nothing.
+
+**It grades only rows the read returned**, so it cannot be used to probe whether a row exists.
+
+**A row with no `_can` is permissive**, and so is a rule the grader cannot decide. That answer is for a screen where a round trip is wrong, and the write is graded regardless. A tether push that replaces the row drops `_can`, so its button goes back to what the schema alone says. A composed list reads its window again and keeps it. `save()` never sends `_can` back in the patch.
+
+**Tried before:**
+- Grading the grid in Sierra, `resource.transitions(row, level, held)`, with the screen supplying the capability names, or with the server sending the held set once per load. The first leaves out a bearer and a per-request `principal`; both leave the policy half ungraded, since a browser cannot evaluate a rule that reads data it lacks. CASL's `packRules` is this shape.
+- A built-in `<service>/:id/allowed` method, one request per record. It costs N round trips on a list, a move or a written method called `allowed` silently shadows it (a written method beats a derived one), and it needs its own 404-or-403 answer for a row the caller cannot read, as a move's own method has (`FJS-1093`). Oso's `POST /actions` is this shape.
+- Every read carrying the answer, as GitHub's REST `permissions` does. One policy check per row whether or not any screen asks.
+
+**Prior art** (read 2026-11-20): GitHub GraphQL's `Issue.viewerCanUpdate` is asked only when the query names it and is answered on every node of a list ([reference](https://docs.github.com/en/graphql/reference/issues)). Jira's Get issue takes `expand=transitions,operations` and its Bulk fetch refuses them ([docs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)), so Jira priced the list and declined it. Directus answers one item at `GET /permissions/me/{collection}/{id}` ([docs](https://docs.directus.io/reference/system/permissions)).
+
+**Not yet true in two places:** `transitions()` offers a move to a caller below the model's own update level (`FJS-4977`), and both graders refuse where the policy reads a column hidden from the caller (`FJS-4979`).
+
+The paper's recommendations, taken as written: ask the server, then how to ask it. `FJS-2997` was a list, which is why the ask rides a read. Both asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions.
+
+*Lives in:* `packages/toolbelt/src/directives/directives.js` · `packages/junction/src/core/litestone.ts` (`withCan`) · `packages/litestone/src/core/client.js` (`transitions`) · `packages/litestone/src/core/introspect.js` (`$checkWrite`) · `packages/sierra/src/resource/resource.js` (`can`, `transitions`)
+*Enforced by:* `packages/junction/test/can-directive.test.ts` § a reader the update policy refuses is told so on the row (covers: the policy) · `packages/junction/test/can-directive.test.ts` § a move the caller does not hold is refused by the grid, and one it holds is offered (covers: the grid) · `packages/junction/test/can-directive.test.ts` § unasked costs nothing and answers no _can (covers: opt-in) · `packages/sierra/test/resource-tethered.test.js` § $can rides the read; a push drops it and can() goes permissive, a composed list keeps it (covers: a push) · `packages/sierra/test/resource-save-composed.test.js` § save() sends no _can, with a read to compare against or without one (covers: save)
 
 ### <a id="fjs-d1013"></a>2026-11-20 · `FJS-D1013` — Which claim does Oracle's emitter write into an update policy so the app's system principal can make a `@system` move on an owner-only model — A dedicated claim, `auth().isSystem`, that the app's `SYSTEM` principal states and nothing else carries. Narrowest: exactly the principal that makes the move. Cost: a new noun every app must put on its principal, and a missing claim is the same silent no-row, so it needs the `fli check` half (`FJS-1884`) to be safe.
 
@@ -2557,15 +2591,23 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: it extends the word that already means *every signed-in user*, coins no second noun, and the ops it opens are stated and graded as a finding like the read already is.
 
-### <a id="fjs-d1025"></a>2026-11-14 · `FJS-D1025` — `FJS-D1006` ruled a role-limited move as `by <role>` beside `by: 'system'`, but Litestone's `@@transitions` carries only `@gate`, `@system` and `@seals` per move, and an update policy is a WHERE over the PRE-state row that cannot tell a move from a plain write. What `.lite` does the emitter write for `finalize: open -> final by finance` — Litestone grows a per-move row predicate in the policy grammar, `finalize: open -> final @allow(org.members.some(userId == auth().id && role == 'finance'))`, graded on the pre-state row beside the move's `@gate`; Oracle emits it from `by`. Exact, and a move refused names itself (`TransitionGateError`). Cost: a fourth per-move attribute and a parser, client and `x-transitions` change in litestone, for one consumer.
+### <a id="fjs-d1025"></a>2026-11-14 · `FJS-D1025` — A move says who may make it, asked of the row, with `@allow(<predicate>)` in the policy grammar: `finalize: open -> final @allow(org.members.some(userId == auth().id && role == 'finance'))`. It is graded on the row as it stands before the move, beside the move's `@gate`.
 
 **Subject:** Transition; also Policy
 
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (No litestone change: `by: <role>` narrows the entity's update policy on the move's FROM-states (`status != 'open' || <role term>`). Cost: it also bars the other roles from plain edits of a row in that state, so 'any member edits a draft, only a manager submits' has no spelling, and the refusal is a silent empty update), **C** (`by: <role>` is refused with a finding that sends the move to the app (`open` item, a hand-written `@gate`), and only the plain-write `roles` ships. Today's behavior for moves; Charter's People step collects roles for writes but not for moves).
+**Why.** A move's role is a question about a row and a caller, which is what a policy already answers. The model's update policy cannot ask it, because it is a WHERE over the row before the write and cannot tell a move from a plain edit. The cost taken is one more per-move attribute, for one consumer when it was ruled. Oracle writes the `@allow` from a move's `by: <role>` (`FJS-D1006`).
 
-The paper's recommendation, taken as written: a move's role is a question about a row and a caller, which is what a policy already answers, and B can only get there by over-restricting. The attribute is the same shape as `@gate` on the move, and the client already renders `transitions(row)` from the gate's verdict, so a UI would hide the button a role cannot press with no new path.
+**A refusal names the move.** It throws `TransitionGateError` with `allow: true`, and `transitions(row)` reports `refusedBy: 'policy'` and not `'gate'`, because it asks about this record and not the caller's level. `asSystem()` lifts `@allow` as it lifts `@gate`.
 
-Amended 2026-11-20, on building it (owner): **`x-transitions` does not change.** A screen learns the verdict through `$can` (junction's `withCan` calls `transitions(row)`), which grades `@allow` on the server, so the browser sees neither the predicate nor a flag, as it sees neither a row policy nor `while:`. **`transitions(row)` reports an `@allow` refusal as `refusedBy: 'policy'`**, not `'gate'`: it asks about this record, not the caller's level. The thrown error stays `TransitionGateError` with `allow: true`. `asSystem()` lifts `@allow` as it lifts `@gate`.
+**The browser sees neither the predicate nor a flag.** `x-transitions` does not carry it, as it carries no row policy and no `while:`. A screen learns the verdict through `$can` (`FJS-D2283`).
+
+**Tried before:**
+- `by: <role>` narrowing the entity's update policy on the move's FROM-states (`status != 'open' || <role term>`), with no litestone change. It also bars the other roles from plain edits of a row in that state, so *any member edits a draft, only a manager submits* has no spelling, and the refusal is a silent empty update.
+- Refusing `by: <role>` with a finding that sends the move to the app. Charter's People step then collects roles for writes and not for moves.
+
+The paper's recommendation, taken as written, asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions; how it is reported was ruled by the owner 2026-11-20, on building it.
+
+*Lives in:* `packages/litestone/src/core/state-guards.js` (`gradeMove`) · `packages/litestone/src/core/parser.js` · `packages/oracle/src/emit.js` · `packages/litestone/test/transition-allow.test.ts`
 
 ### <a id="fjs-d1745"></a>2026-11-14 · `FJS-D1745` — Does an audit-trail entry with no tenant on the call take the tenant of the row it describes, or stay null — Fall back to the described row's own tenant column (`after ?? before` image, the model's `@@tenant` field) when the call carries none, in `audit-log.js` beside the `from?.tenant` line. Names the tenant the data belongs to, which is what a tenant's reader asks; a model with `@@tenant(none)` and a write with no row stay null. Changes the column's meaning from "the caller's tenant" (FJS-D774) to "the data's tenant when the caller has none".
 
@@ -3085,6 +3127,8 @@ Asked in [`IDEAS/groups.md`](IDEAS/groups.md) § Open questions. **D** was picke
 
 Against the recommendation (**A**): the owner wants the house pattern shown in example models before any syntax; the gate-8 member model plus one service door closes the escalation hole with today's syntax, and a @@group marker reopens if several apps copy the door unchanged.
 
+`access-control.md` does not show the pattern yet ([`IDEAS/groups.md`](IDEAS/groups.md) step 1.1).
+
 ### <a id="fjs-d1672"></a>2026-10-30 · `FJS-D1672` — Q3 — When are a user's group capabilities computed — Per request, one join in the claim resolver.
 
 **Subject:** Capability; also Claim
@@ -3431,14 +3475,6 @@ The paper's recommendation, taken as written: it is the one answer that states i
 
 **Weighed against `FJS-D502`, at the owner's asking:** a system principal drops authority and never integrity. Consent to contact is integrity, so `asSystem()` dropping `@@deny` is right and the rule was in the wrong word. C would put an integrity rule inside an authority word, the conflation `FJS-D502` undid. Picked by the owner in session.
 
-### <a id="fjs-d1048"></a>2026-10-18 · `FJS-D1048` — On a model whose `@@gate` lets a stranger create, should `@@capabilities` still require `Model.create` — and if not, how is that stated — Derived: when the model's `@@gate` create level is 0 (STRANGER), `create` is not a capability — `capabilitiesForModel` omits `Model.create` and `_check` skips it. The gate already says everyone may create; no new spelling, and a role editor's picker stops offering a grant that means nothing. Moves, `update`, `delete` and `@capability` columns stay graded.
-
-**Subject:** Capability; also Gate
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Declared: a new switch word, `@@capabilities(except create)` (or `open: create`), leaving the named ops to the gate and policies. Works at any gate level, but a second statement of what the gate at level 0 already says), **C** (Declared grant for the anonymous caller: the schema names a baseline set every principal holds (`@@capabilities(anonymous: create)`). Keeps `Model.create` a real capability and visible in the seed, but adds a principal-less grant that `FJS-D149`'s per-tenant sets must compose with), **D** (State it and change nothing: the app's principal resolver hands anonymous callers the baseline list (today's jazzhr workaround). Add the rule to `data-hazards`; the access leaves the schema (strains Invariant 6)).
-
-The paper's recommendation, taken as written: the gate is the floor and already says a stranger may create; reading it is the derive-instead-of-restate answer, and it adds no option. Its limit is level 1+ drop boxes, which stay on the grid by design.
-
 ### <a id="fjs-d893"></a>2026-10-18 · `FJS-D893` — How does a device open a `@@sync` schema carrying `@encrypted` fields — `deviceSchema` drops `@encrypted`/`@hashed` fields from a `@@sync` model and returns a `lost` note per field, as it already does for other cuts. The device never holds the ciphertext, the `createClient` path is unchanged, and the header is rewritten to say so.
 
 **Subject:** Projection; also Protected field
@@ -3561,7 +3597,7 @@ Owner amended A: the new loginAccountRateLimit bucket is keyed on the (email, IP
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the author places the term: `@@sql` may name the reader's tenant as a bound parameter (for example `:tenant`). A view that names it is inlined at read instead of being a `CREATE VIEW`, since SQLite refuses a parameter in a view. This is new syntax, and the scan comes back whenever an author forgets it), **C** (no mechanism, just a `data-hazards` entry plus an `advise` finding: a `@@tenant` view whose `@@sql` nests an aggregate or window over a row-tenanted model is a full-table read per tenant read. The answer is `@@materialized @@refreshOn([…])` or a service method's own query).
 
-The paper's recommendation, taken as written: the tenancy block already states which tables are tenant-scoped and by which column, so the narrowing can be derived rather than restated per view. It also makes *a tenant read never computes over another tenant's rows* true inside the view's SQL. Today only the projected rows are filtered, so an aggregate over other tenants still reaches the reader. The guard is an `EXPLAIN` test (the `FJS-499` precedent) asserting that a tenant read of a nested view `SEARCH`es the base table by the tenant column.
+The paper's recommendation, taken as written: the tenancy block already states which tables are tenant-scoped and by which column, so the narrowing can be derived rather than restated per view. It also makes *a tenant read never computes over another tenant's rows* true inside the view's SQL. With only the projected rows filtered, an aggregate over other tenants still reached the reader. The guard is an `EXPLAIN` test (the `FJS-499` precedent) asserting that a tenant read of a nested view `SEARCH`es the base table by the tenant column.
 
 ### <a id="fjs-d1198"></a>2026-10-17 · `FJS-D1198` — Who an account is — `User.kind`, an enum `UserKind { user bot peer }`, `@default(user) @system @immutable`. `user` is a person, `bot` an automation a person sets up, `peer` another app at system level (`FJS-D1196`). The session states it as `userType`, which stops carrying the role, and every kind but `user` crosses `toDataPrincipal` into the trail's `actorType`. Only a `user` signs in, and only a `user` is held at VISITOR for an unverified address.
 
@@ -3673,7 +3709,7 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: the distinction is a fact about how the credential arrived, so it is stored where the credential is, and B reads it off a coincidence of timestamps.
 
-### <a id="fjs-d1117"></a>2026-10-16 · `FJS-D1117` — Does auth's User fragment keep `accountId`, once the app's tenancy declaration is what scopes an operator — Drop it from the fragment. An app whose tenant is an account declares the column and its `tenancy { column accountId }` itself, and those three writes stamp the column the app's tenancy names, read through `resolveTenancy(schema)`. Moves maidtech, sstime, ela and `fli new`'s scaffold.
+### <a id="fjs-d1117"></a>2026-10-16 · `FJS-D1117` — Does auth's User fragment keep `accountId`, once the app's tenancy declaration is what scopes an operator — Drop it from the fragment. An app whose tenant is an account declares the column and its `tenancy { column accountId }` itself, and auth's own writes that place a person (`createUser`, an invitation) stamp the column the app's tenancy names, read through `userTenancy(db)`. Moves maidtech, sstime, ela and `fli new`'s scaffold.
 
 **Subject:** Tenant; also User
 
@@ -3943,6 +3979,8 @@ The nine, answered after the code (late, and named as such): one origin — the 
 Asked in [`IDEAS/shipped/permission-sets.md`](IDEAS/shipped/permission-sets.md) § Open questions. **A** was picked over **B** (Yes, as an allow-list: `capabilities { }` names the grantable ones, everything unnamed is ungrantable, and a `fli check` rule beside `gate-unreachable` compares the block against the derived set), **C** (Yes, as an exclusion list: `capabilities { exclude: [...] }` names the ungrantable ones, with the same `fli check` rule. The list is shorter, and a forgotten entry stays grantable rather than unreachable).
 
 The paper's recommendation, taken as written: The one narrowing the tree has needed so far, engine-only moves, is already derived from the schema, so nothing has to be restated. B fails silently when an entry is forgotten, which is the cost this paper refuses. If a role editor proves 153 too many, C is the next step, because its forgotten entry fails open to the grant and stays visible.
+
+The block itself is not built: the parser refuses `capabilities { }` (`FJS-4975`).
 
 ### <a id="fjs-d801"></a>2026-10-09 · `FJS-D801` — Does the redirect URI get scaffolded — Derived as in A, and also printed: boot states each provider's exact redirect URI, so the string pasted into the provider console is the one the app sends.
 
@@ -4378,16 +4416,6 @@ Asked in [`IDEAS/static-safety.md`](IDEAS/static-safety.md) § Open questions. *
 
 The default must cost a new app nothing: fli scaffold writes @@gate("0.4.4.6") and an ungated model reads at 0, so a static page over a freshly scaffolded model builds with no publishes: line. The bar rises only when the schema author raises a gate, and then the page names the columns it publishes (FJS-D496). B would make publishing gated data a thing that happened rather than a thing written down.
 
-### <a id="fjs-d481"></a>2026-09-28 · `FJS-D481` — A delegated child whose OPTIONAL parent is null: invisible to every tenant, like a null claim column, or visible to all — Invisible: a row whose EVERY scoping parent is null belongs to no tenant and is `asSystem()`'s alone, as a null claim column is (`FJS-D141`). A null in ONE of several scoping relations still passes, since the row is anchored through another (`FJS-382`).
-
-**Subject:** Tenant
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Keep both behaviors and write down why they differ: a column is the row's own claim, and a null relation is a row nobody has filed yet. The docs in multi-tenancy.md say so, and `verifyTenantIsolation` warns on `unparented`).
-
-The paper's A, amended in its mechanism. As written, `check(rel)` failing on a null key re-breaks `FJS-382`: a `Widget` scoped through a required `board` and an optional `srv` gets one deny per parent, so a widget on a board with no server would vanish from its own tenant. So the per-parent denies keep allowing a null, and the desugar adds one deny, `doc == null && srv == null`, over the same five operations, emitted only where every scoping relation is optional (a required key cannot be null). Measured: a tenant cannot read, create or detach into an orphan; `asSystem()` reads it; a grandchild of one follows through `check(rel, tenancy)`, and the claimless caller who read it before is refused too. `verifyTenantIsolation` seeds the orphan and grades a read by tenant B or a claimless caller as `leaked`; the `unparented` verdict is gone. The desugar exposed a second defect, fixed with it: the JS evaluator read `rel == null` off the relation's own name, always absent, where the SQL half reads the foreign key. No schema in the repo or `fjs-prototypes` has an all-optional delegated model, and all 28 snapshots are unchanged.
-
-*Lives in:* `packages/litestone/src/core/parser.js` (`expandTenancy`, the delegation pass) · `packages/litestone/src/testing.js` (`verifyTenantIsolation` § the orphan) · `packages/toolbelt/src/predicate/predicate.js` (the `== null` probe) · tests in `packages/litestone/test/tenancy-delegation.test.ts`, `tenant-isolation.test.ts`, `policy-interpreters.test.ts`.
-
 ### <a id="fjs-d496"></a>2026-09-28 · `FJS-D496` — Is a static page's `publishes:` a gate level per model or a set of columns — `publishes:` names columns per model (`publishes: { User: [id, name, timeZone] }`). The check compares the columns a page read against that set and refuses any column outside it by name. A read with no `select` counts as every column.
 
 **Subject:** Prerender
@@ -4458,13 +4486,18 @@ Ratified as built: graded on § V after the fact, not before the first edit. *Er
 
 ---
 
-### <a id="fjs-d432"></a>2026-09-26 · `FJS-D432` — A move asked for by name grades the caller (gate, capability, `@system`) before it reads the row's state
+### <a id="fjs-d432"></a>2026-09-26 · `FJS-D432` — A move asked for by name grades the caller (gate, `@allow`, capability, `@system`) before it reads the row's state
 
 **Subject:** Transition
 
-**A gate, a capability and `@system` are statements about the caller and the declared move**, true whatever the row is doing, so a caller who could never make the move is told that rather than that somebody beat them to it. The ordering applies only to a named move: an ordinary update matching no `(from, to)` pair has identified no move to grade. Lives in `packages/litestone/src/core/client.js` (`gradeMove` before `TransitionConflictError`). Refused alternative: state first, which let a `@gate(5)` or `@system` move succeed for any updater whenever the row already stood at its target.
+**Who may make the declared move** is asked first, so a caller who could never make it is told that rather than that somebody beat them to it. A gate, a capability and `@system` are true whatever the row is doing; `@allow` (`FJS-D1025`) is a question about the row, and is still asked before the row's state is held against the move's. A row the caller cannot read answers as though it were not there, before any of this. The ordering applies only to a named move: an ordinary update matching no `(from, to)` pair has identified no move to grade.
 
-Ratified as built: graded on § V after the fact, not before the first edit. No § IV adjudication is in tension.  **§ V's ninth question**: *a caller who cannot make the move is refused whatever the row's state* — `test/transition-race.test.ts` › "the skip took the caller grading with it" › "a @gate(5) move is refused at level 4 even where the row is already there" and "a @system move is refused for an ordinary caller where the row is already there". ([`FJS-611`](ISSUES_ARCHIVE.md#fjs-611)) Picked by the owner in session.
+Refused alternative: state first, which let a `@gate(5)` or `@system` move succeed for any updater whenever the row already stood at its target ([`FJS-611`](ISSUES_ARCHIVE.md#fjs-611)).
+
+Ratified as built: graded on § V after the fact, not before the first edit. Its ninth question, *can this be wrong without anything saying so*, is what the tests below hold. No § IV adjudication is in tension. Picked by the owner in session.
+
+*Lives in:* `packages/litestone/src/core/state-guards.js` (`gradeMove` before `TransitionConflictError`).
+*Enforced by:* `packages/litestone/test/transition-race.test.ts` § a @gate(5) move is refused at level 4 even where the row is already there (covers: the gate) · `packages/litestone/test/transition-race.test.ts` § a @system move is refused for an ordinary caller where the row is already there (covers: `@system`)
 
 ---
 
@@ -4474,11 +4507,11 @@ Ratified as built: graded on § V after the fact, not before the first edit. No 
 
 Asked while tracing whether `membershipClaim` can be derived from the schema ([`IDEAS/membership-from-schema.md`](IDEAS/membership-from-schema.md)). **B** was picked over **A** (`resolve` owns it everywhere and grows a query-key kind and an ordered fallback).
 
-**Two answers existed and only one was read.** `tenancy { resolve subdomain | header(…) | claim(…) }` parsed under both strategies, and the one thing that acts on it — `registry.tenantFor()` — exists only under `strategy database`. Under row, `membershipClaim({ tenantFrom })` decides, and a declared `resolve` was printed by `describe()` and routed nothing: a transport rule that looked enforced. `junction/tools/principal-snapshot.ts` already said so in a comment, which is the one place it was written down. **A could not say what the only row app does**: basecamp names its workspace by a header, then a query key, then the session's own claim, in that order — a list with a fallback, and one of its kinds (a query key) the declaration has no word for. `membershipClaim`'s own contract names the reason it is a function: where a tenant arrives is transport convention, and two transports carry it differently (Invariant 10).
+**Two answers existed and only one was read.** `tenancy { resolve subdomain | header(…) | claim(…) }` parsed under both strategies, and the one thing that acts on it — `registry.tenantFor()` — exists only under `strategy database`. Under row, `membershipClaim({ tenantFrom })` decides, and a declared `resolve` was printed by `describe()` and routed nothing: a transport rule that looked enforced. `junction/tools/principal-snapshot.ts` already said so in a comment, which is the one place it was written down. **A could not say what the only row app did**: basecamp named its workspace by a header, then a query key, then the session's own claim, in that order — a list with a fallback, and one of its kinds (a query key) the declaration has no word for. `membershipClaim`'s own contract names the reason it is a function: where a tenant arrives is transport convention, and two transports carry it differently (Invariant 10).
 
 **So the refusal is the ruling's other half.** `resolve` under `strategy row` is a parse error naming `tenantFrom`, and `resolveTenancy` stops handing row a default `{ kind: 'claim' }` that no reader acted on. Under `strategy database` nothing changes: there the registry is the reader and the declaration is the only place a tool holding the schema — the CLI, Studio — can learn it.
 
-**Adjudication in tension** (§ IV): *coherence vs. convention*. One spelling for *where is my tenant* would be more coherent on paper; the measured convention is a function per app, and the declaration that tried to be the one spelling was the half nobody executed. **What this does NOT rule**: whether the rest of `membershipClaim` — the model, the subject, the standing — can be read off the schema, which waits on [`FJS-D361`](ISSUES_ARCHIVE.md#fjs-d361) and on a second app of that shape.
+**Adjudication in tension** (§ IV): *coherence vs. convention*. One spelling for *where is my tenant* would be more coherent on paper; the measured convention is a function per app, and the declaration that tried to be the one spelling was the half nobody executed. **What this does NOT rule**: whether the rest of `membershipClaim` — the model, the subject, the standing — can be read off the schema. [`FJS-D361`](#fjs-d361) rules it for one shape, and that half waits for a second app of it.
 
 ### <a id="fjs-d359"></a>2026-09-23 · `FJS-D359` — Where does a claim's VALUE come from when it lives on another row — The schema says: `claim <name> from <Model>(<subject>)[.<column>]`, read per request inside junction's principal seam. Gap 06 of the `.lite` surface survey closes here without a `Role` word.
 
@@ -4605,9 +4638,9 @@ Asked as `FJS-1159`. **A** — the tenancy block scopes them — was picked over
 
 **What makes A cost nothing is that the exception already had a word.** `@unique(global)` was added for exactly the constraints that are deliberately installation-wide — a token, a public subdomain — so the language could already say the thing the rewrite must not touch. Making the default correct needed no new vocabulary, which is the whole of why the ruling is not a coinage.
 
-Derived rather than restated: the column is stated once, in the block, beside the `@@deny` and the `@default(auth().<claim>)` the same desugar already writes. Prepending rather than appending is not cosmetic — every read under row tenancy filters on the tenant first, so it is the prefix the index should lead with.
+Derived rather than restated: the column is stated once, in the block or on the model's own `@@tenant(column:)`, beside the `@@deny` and the `@default(auth().<claim>)` the same desugar already writes. Prepending rather than appending is not cosmetic — every read under row tenancy filters on the tenant first, so it is the prefix the index should lead with.
 
-**Two edges, both stated rather than discovered.** A model scoped THROUGH A PARENT carries no tenant column, and which parent to scope by is undecidable when it has two, so it is still reported with the same three ways out — the warning survives for exactly the case nothing can derive. And a field-level `@unique` becomes a table constraint, which moves the DECLARATION: `upsertMany({ conflictTarget: ['name'] })` no longer matches an index and SQLite refuses it by name, while `findUnique({ where: { name } })` still answers at most one row on a tenant-scoped client, because the deny filters it.
+**Two edges, both stated rather than discovered.** A model scoped THROUGH A PARENT carries no tenant column, and which parent to scope by is undecidable when it has two, so it is still reported, unless its unique carries a key reaching a scoped parent, with the same three ways out — the warning survives for exactly the case nothing can derive. And a field-level `@unique` becomes a table constraint, which moves the DECLARATION. `upsertMany({ conflictTarget: ['name'] })` leads its target with the tenant column, so it still matches (`FJS-1918`). `findUnique({ where: { name } })` answers at most one row on a tenant-scoped client, because the deny filters it; on a system client with no tenant in scope it throws when two tenants hold the value.
 
 The artefact that makes it visible is `db/ddl.snapshot.sql`, which is committed and CI-gated, plus an announcement naming every constraint the block scoped — `name String @unique` builds an index over two columns and the line itself cannot show it.
 
@@ -5149,9 +5182,10 @@ named one is not enforced at all.
 Separate class because the remedies differ in kind: a gate refusal is answered by
 being more senior, and this one cannot be answered by any caller at any level. A
 screen that renders them alike tells somebody to go and find an administrator who
-also cannot do it. `transitions(row)` reports `refusedBy: 'system' | 'gate' |
-'policy' | null` (`FJS-495` added the last two), and `system` is asked FIRST
-because it is the cheapest — no level to resolve, no policy to evaluate.
+also cannot do it. `transitions(row)` reports it as `refusedBy: 'system'`, apart from
+`'gate'`, `'capability'`, `'policy'` and `'guard'`, and asks it FIRST because it
+is the cheapest: no level to resolve, no policy to evaluate. The write asks it
+last of the questions about the caller, so a caller who also fails the gate is told about the gate.
 
 **On the client it is the one verdict that is not a guess.** `x-transitions`
 carries `system` beside `gate`, and sierra's `transitionsAt` reads it. Everything
@@ -5169,11 +5203,13 @@ duplication `@@transitions` exists to delete, kept only because the declaration
 could not be satisfied. The set is gone; the from-state is asked of the schema.
 
 *Lives in:* `packages/litestone/src/core/parser.js` (`parseTransitionsArg`),
-`src/core/client.js` (`checkTransitions`, `transition`, `transitions`,
-`TransitionSystemError`), `src/jsonschema.js`;
+`packages/litestone/src/core/state-guards.js` (`checkTransitions`, `gradeMove`),
+`packages/litestone/src/core/errors.js` (`TransitionSystemError`),
+`packages/litestone/src/core/client.js` (`transition`, `transitions`),
+`packages/litestone/src/jsonschema.js`;
 `packages/sierra/src/resource/field-rules.js` (`transitionsAt`); adopted in
 `packages/basecamp/db/schema.lite` (`Server`) and
-`api/src/services/servers/servers.service.ts`. Reference:
+`packages/basecamp/api/src/services/servers/servers.service.ts`. Reference:
 `packages/litestone/docs/schema.md` § `@@transitions`.
 
 ### <a id="fjs-d151"></a>2026-08-26 · `FJS-D151` — the caller's set is `auth().capabilities`.
@@ -5198,79 +5234,28 @@ cheap before being ruled: basecamp's standing already comes off
 `ctx.locals[MEMBERSHIP]`, resolved once per request, so a union across several role
 assignments is a join at that seam rather than a per-write cost.
 
-### <a id="fjs-d141"></a>2026-08-25 · `FJS-D141` — a null tenant column means the row belongs to NO tenant, and belonging to nobody is readable through `asSystem()` alone. A row meant to be shared says so with `@@tenant(none)`, which is a declaration rather than an absent value.
+### <a id="fjs-d141"></a>2026-08-25 · `FJS-D141` — A row that names no tenant belongs to NO tenant and is readable through `asSystem()` alone, whether its tenant column is null or it is scoped through parents and every one of them is null. A row meant to be shared says so with `@@tenant(none)`, a declaration rather than an absent value.
 
 **Subject:** Tenant
 
-`FJS-432` asked what basecamp's `AuditEvent.workspaceId String?` means, and the
-schema and the framework had different answers written down. The model declares
-`@@tenant(none)` with a header arguing that scoping it "would make exactly the
-rows with no workspace invisible rather than global" — so *null is global* — and
-`FJS-D05`'s desugar says the opposite in one line: **on a read a row holding no
-tenant belongs to nobody and stays invisible.**
+**Null is not a way of saying *everyone*.** *Global* and *the stamp did not land* are the same absent value, so a column where null means global cannot tell a shared row from a leak. Basecamp was the demonstration: of 19 null `AuditEvent` rows, 6 were hub actions that belong to no workspace and 12 were `jobs.startRun` / `jobs.finishRun` losing their stamp, on a `Job` whose own `workspaceId` is required. Under *null means global* those twelve are a feature. Here they are a defect. The stamp was fixed **before** `AuditEvent` was scoped, because sealing the meaning in first would have hidden the mis-stamped rows from the workspace that owns them with a green suite. The trail is now scoped at the Data boundary rather than by one service's `where`, which `db/access.snapshot.md` shows and a hook would not, and the hub reads its own rows through `asSystem()`.
 
-**The framework's answer stands, and it is the one measured.** A schema
-declaring `tenancy { strategy row  column workspaceId }` over a nullable column,
-three rows and two tenants:
+**Sharing is declared on the MODEL, never inferred from a row.** `@@tenant(none)` says every row of this model spans tenants and is checked at parse; a nullable tenant column says one row has no owner and is checked by nothing. A table holding both kinds is two models wearing one name, and the second is a catalog: basecamp's `Blueprint` carries no tenant column for this reason.
 
-```
-tenant A sees: [ "a-row" ]        // the null row is not in it
-system sees:   3
-```
+**Scoped through a parent (`@@tenant(via: rel)`), the answer is the same** (since 2026-09-28). Each scoping parent gets its own deny and each lets a null key through, so a widget on a board with no server is still the board's tenant's (`FJS-382`). Where EVERY scoping relation is optional, the desugar adds one more deny, `doc == null && srv == null`, over the same five operations; a required key cannot be null, so one is enough to omit it. A tenant cannot read, create or detach a row into such an orphan, `asSystem()` reads it, and a grandchild of one follows it. `verifyTenantIsolation` seeds the orphan and grades a read by another tenant or a claimless caller as `leaked`.
 
-**Null is not a way of saying *everyone*.** The argument is not about SQL: it is
-that *global* and *the stamp did not land* are the same absent value, so a
-column where null means global cannot tell a shared row from a leak. Basecamp is
-the demonstration — 19 null `AuditEvent` rows, of which 6 were hub actions that
-genuinely belong to no workspace and **12 were `jobs.startRun` / `jobs.finishRun`
-losing their stamp**, on a `Job` whose own `workspaceId` is required and
-present. Under *null means global* those twelve are a feature. Under this
-ruling they are a defect, which is what they are.
+**Tried before:**
+- Null means global, basecamp's own reading when `AuditEvent` said `@@tenant(none)`.
+- The two spellings differing on purpose: a column is the row's own claim, and a null relation is a row nobody has filed yet, so an orphan was every tenant's and `verifyTenantIsolation` reported it as `unparented`.
+- `check(rel)` failing on any null key. It takes a widget on a board with no server away from its own tenant.
 
-**Sharing is declared on the MODEL, never inferred from a row.** `@@tenant(none)`
-says every row of this model spans tenants and is checked at parse; a nullable
-claim column says one row has no owner and is checked by nothing. A table
-holding both kinds — some rows a tenant's, some rows everyone's — is two models
-wearing one name, and the second one is a catalog: basecamp's `Blueprint`
-carries no column at all for exactly this reason and says so at its declaration.
+Asked first as `FJS-432`, and for the parent half in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions, where the paper's recommendation was taken with its mechanism amended.
 
-**The delegated spelling answers the other way, deliberately, and that is now
-stated rather than discovered.** `@@tenant(via: rel)` over an optional relation
-compiles to `check(rel)`, which `FJS-382` ruled `FK IS NULL OR EXISTS (…)` — so
-a child with no parent is visible to **every** tenant:
+*Lives in:* `packages/litestone/src/core/parser.js` (`expandTenancy`) · `packages/litestone/src/testing.js` (`verifyTenantIsolation`) · `packages/toolbelt/src/predicate/predicate.js` (the `== null` probe reads the foreign key, not the relation's name) · `packages/litestone/docs/multi-tenancy.md` § What it desugars into · applied in `packages/basecamp/db/schema.lite` (`AuditEvent`) and `packages/basecamp/api/src/app.ts` (`auditPlugin`'s `columns.workspaceId`)
 
-```
-tenant A sees: [ "a-note", "orphan-note" ]
-```
+*Enforced by:* `packages/litestone/test/tenancy.test.ts` § hides a row holding no tenant — a read is not a create (covers: a null column) · `packages/litestone/test/tenancy-delegation.test.ts` § is read by asSystem() and by no tenant, and a grandchild follows it (covers: the only parent null) · `packages/litestone/test/tenancy-delegation.test.ts` § a tenant can neither create one nor detach a row into one (covers: writing an orphan) · `packages/litestone/test/tenancy-delegation.test.ts` § is visible when the optional parent is absent (covers: one parent null of several) · `packages/litestone/test/tenant-isolation.test.ts` § a delegated row that names no parent is graded, and isolated (FJS-D141) (covers: the isolation checker).
 
-Two spellings, opposite answers about the same absent value. Both are
-defensible on their own terms — a column is the row's own claim, where a null
-relation is a row that has not been filed yet — and `verifyTenantIsolation`
-already reports the delegated case as `unparented` rather than grading it, which
-is the honest position for something nobody had settled. **Not reversed here.**
-Reversing it is a behavior change with two tests pinning the current answer and
-nothing waiting on it; filed as `FJS-528` so the next person meets the
-disagreement in the register instead of in a query.
-
-*Amended 2026-09-28:* reconciled by [`FJS-D481`](#fjs-d481). A delegated row
-whose every scoping parent is null is now `asSystem()`'s alone, as the null
-column row is, so the two spellings give one answer.
-
-**What it costs basecamp**: `AuditEvent` drops `@@tenant(none)` and takes the
-declared tenancy, so the trail is scoped at the Data boundary rather than by one
-service's `where` — visible in `db/access.snapshot.md`, where a hook is not. The
-six hub rows stay readable by the hub, which already reads through `asSystem()`.
-The stamp is fixed **first**: sealing the meaning in while twelve rows are
-mis-stamped would hide them from the workspace that owns them, permanently and
-with a green suite.
-
-*Lives in:* `packages/litestone/docs/multi-tenancy.md` § What it desugars into;
-`packages/litestone/src/core/parser.js` (`expandTenancy`); tests in
-`packages/litestone/test/tenancy.test.ts` and `test/tenancy-delegation.test.ts`;
-applied in `packages/basecamp/db/schema.lite` (`AuditEvent`) and
-`packages/basecamp/api/src/app.ts` (`auditPlugin`'s `columns.workspaceId`).
-
-### <a id="fjs-d148"></a>2026-08-25 · `FJS-D148` — a derived reference set needs two things around it: a way to be ASKED, and a way to be MOVED. `$capabilitiesFor` is the first, a data migration is the second.
+### <a id="fjs-d148"></a>2026-08-25 · `FJS-D148` — a derived reference set needs two things around it: a way to be ASKED, and a way to be MOVED. `$capabilitiesFor` is the first, a printed data rewrite is the second.
 
 **Subject:** Capability
 
@@ -5293,33 +5278,30 @@ about what the trail must carry, not about what a capability is.
 depends on rows, which is exactly why it has no committed home. Only the join shape
 is static, and the join shape is not the question anybody asks.
 
-**Moving. A rename emits a data migration**, because `FJS-D139` made the capability a
+**Moving. A rename needs a data rewrite**, because `FJS-D139` made the capability a
 reference and therefore made renaming its referent a rename of the capability. The
-old string sits in every `Role.capabilities` array in every tenant's database, so the
-rewrite is a data change. What D139 bought is that the blast radius is **computable**
-rather than guessed, so the generator has something to generate from.
+old string sits in every `Role.capabilities` array in every tenant's database. What
+D139 bought is that the blast radius is **computable** rather than guessed.
 
-**Amended 2026-08-26 on measuring it: it is computable from two SCHEMAS and not from
-two databases, so it is not `diffSchemas`/`autoMigrate`.** That sentence was written
-expecting the rewrite to fall out of the migration engine, and for a renamed COLUMN it
-would — but a renamed MOVE changes the capability set and emits **byte-identical DDL**,
-and the engine diffs a replayed shadow database against a pristine one, so it reports
-*no migration needed* while every grant row holding the old name goes quiet. Moves are
-where most capabilities come from. `capabilityDrift(before, after)` therefore rides the
-`--from <ref>` comparison, which reads two `.lite` files, and `litestone access --from`
-prints the rewrite. **It pairs only where the pairing is forced** — a model whose whole
-prefix moved with its target set intact, or a single loss against a single gain on one
-model — because a lost name and a gained name are a rename in the author's head and a
-coincidence in the data; anything else is reported unpaired with no SQL, since a wrong
-rewrite hands one role another's authority and looks exactly like it worked.
+**It is computable from two SCHEMAS and not from two databases, so it is not
+`diffSchemas`/`autoMigrate`.** A renamed MOVE changes the capability set and emits
+**byte-identical DDL**, and the engine diffs a replayed shadow database against a
+pristine one, so it would report *no migration needed* while every grant row holding
+the old name went quiet. Moves are where most capabilities come from.
+`capabilityDrift(before, after)` therefore rides the `--from <ref>` comparison, which
+reads two `.lite` files, and `litestone access --from` prints the rewrite. **It pairs
+only where the pairing is forced** — a model whose whole prefix moved with its target
+set intact, or a single loss against a single gain on one model — because a lost name
+and a gained name are a rename in the author's head and a coincidence in the data;
+anything else is reported unpaired with no SQL, since a wrong rewrite hands one role
+another's authority and looks exactly like it worked.
 
 Two alternatives were weighed and both refused. **An alias** — `@@renamed("Server.reboot")`
 on the move, old string keeps resolving — needs no migration and accumulates in the
 schema forever, and two names resolving to one capability weakens the *a typo cannot
 exist* property D139 was chosen for. **Refuse-the-rename-while-rows-hold-it** is a
 correct fail-closed stopgap and is not shipped: it cannot reach a tenant fleet you do
-not own, and the generator lands with this ruling, so it would be a stopgap with
-nothing to stop.
+not own, and the generator landed, so it would be a stopgap with nothing to stop.
 
 ### <a id="fjs-d149"></a>2026-08-25 · `FJS-D149` — a non-CRUD action earns a capability by being a MOVE, and a capability is always per tenant.
 
@@ -5346,7 +5328,8 @@ a service file, and `FJS-D139` rules that a capability is a reference to somethi
 a move — no state column, nothing to transition. It is the `input:` shape one level
 over: the seed owns what the thing is, the service names which one applies. Most
 candidates for it turn out to write a row, which makes them transitions after all,
-so it exists rather than being reached for.
+so it exists rather than being reached for. **Not built:** the parser refuses
+`@@actions` as an unknown attribute (`FJS-4974`).
 
 **And a capability is per tenant. No claim, empty set.** Cross-tenant standing is the
 **gate's** job — `isSystemAdmin` grading SYSADMIN(7) above any membership is what
@@ -5355,9 +5338,9 @@ never needed for the case that motivates one. A second global set would be a sec
 seam to resolve, to audit and to render, buying a tier the ladder already has.
 
 The division that falls out: **the ladder carries standing that crosses tenants, the
-grid carries authority within one.** Confirm rather than assume is still owed — a
-probe that the claim seam resolves per request per tenant and caches nothing across
-them.
+grid carries authority within one.** Junction's `membershipClaim` reads the membership
+row for this actor and this tenant on every request that names one. Nothing checks
+that of an app's own resolver.
 
 ### <a id="fjs-d146"></a>2026-08-25 · `FJS-D146` — a model that opts into capabilities still applies its `@@gate`. Both, ANDed, and the gate is the floor.
 
@@ -5391,11 +5374,12 @@ That is not the gate becoming decorative: it is the gate saying *you must be a
 member at all*, which is the one thing a capability cannot say, because a stranger
 holds no list.
 
-**Which makes a static check possible and it should exist**: a model carrying
-`@@capabilities` whose write levels sit above its read level is declaring a grid and
-then gating it by ladder, and the capability is unreachable for exactly the callers it
-was written for. A `fli check` warning, in the family that reads the seed — not an
-error, because a deliberately high floor under a grid is a legitimate belt-and-braces.
+**A static check follows.** A model carrying `@@capabilities` whose write levels
+sit above its read level is declaring a grid and then gating it by ladder, and the
+capability is unreachable for exactly the callers it was written for. `fli check`'s
+`capability-ladder` warns about it, leaving levels 8 and 9 alone. It is a warning
+and not an error, because a deliberately high floor under a grid is a legitimate
+belt-and-braces.
 
 ### <a id="fjs-d147"></a>2026-08-25 · `FJS-D147` — the grant column is a synthesized `Capability[]` type, the column tier is `@capability`, and none of this is a package.
 
@@ -5431,10 +5415,9 @@ applies unchanged to role → capability expansion; and `DECISIONS.md` § Outpos
 nouns and AI takes personified nouns. A capability is enforced at the Data boundary,
 so it belongs where every other Data-boundary rule is declared.
 
-### <a id="fjs-d140"></a>2026-08-25 · `FJS-D140` — `@@capabilities` covers writes and named moves. `read` is opt-in, because a missing read capability is the one refusal nobody can see.
-**Status:** amended-by [`FJS-D146`](#fjs-d146) — the closing deferral only. What `@@capabilities` covers is unchanged; how it composes with `@@gate` is settled, both ANDed and the gate the floor.
+### <a id="fjs-d140"></a>2026-08-25 · `FJS-D140` — `@@capabilities` covers create, update, delete and named moves. `read` is opt-in, and a create the `@@gate` admits a stranger to is not a grant.
 
-**Subject:** Capability
+**Subject:** Capability; also Gate
 
 A model that opts into capabilities has said nothing yet about *which of its
 operations the declaration reaches*, and the three answers are not equivalent.
@@ -5479,12 +5462,28 @@ nothing. **The token is the one part of this that is cheap to revisit** — it i
 schema syntax rather than data stored in a customer's rows, which is what made
 `FJS-D139` urgent and makes this recoverable.
 
-**What this does not settle**: whether a model that opts in still applies its
-`@@gate`, and how the two compose — deferred, and `IDEAS/shipped/permission-sets.md`
-§ *Open questions* carries it. Nor does it change the one model that opts into
-none of this: the table whose rows decide access keeps its full ladder, because
-its writers go through `asSystem()` and a capability declared there would be
-enforced by nothing (`FJS-519`).
+**Create is not a capability where the gate admits a stranger to it.** At
+`@@gate` create level 0 (STRANGER) `Model.create` is neither derived nor graded:
+the gate already says everyone may create, a stranger holds no list to name the
+grant in, and a role editor would offer a grant that means nothing. Moves,
+`update`, `delete` and `@capability` columns stay graded. Only a declared level 0
+counts, so a drop box at level 1+ stays on the grid, by design. Reading the gate
+derives the answer instead of restating it, and adds no option.
+
+**Tried before:** stating it, as `@@capabilities(except create)` or
+`open: create` (a second statement of what the gate at level 0 already says); a
+grant every anonymous caller holds, `@@capabilities(anonymous: create)` (a
+principal-less grant that the per-tenant sets of `FJS-D149` would have to compose
+with); and the app's principal resolver handing anonymous callers the list (the
+access leaves the schema, against Invariant 6).
+
+The gate and the grid are ANDed, the gate the floor (`FJS-D146`). The table
+whose rows decide access keeps its full ladder, because its writers go through
+`asSystem()` and a capability declared there would be enforced by nothing
+(`FJS-519`).
+
+*Lives in:* `packages/litestone/src/core/capabilities.js` `capabilitiesForModel`.
+*Enforced by:* `packages/litestone/test/capabilities.test.ts` § is the model's own surface, and the switch is what opts it in (covers: writes and moves) · `packages/litestone/test/capabilities.test.ts` § read is opt-in, because its refusal is the silent one (covers: read) · `packages/litestone/test/capabilities.test.ts` § lets a stranger create with no grant at all (covers: the stranger's create).
 
 ### <a id="fjs-d139"></a>2026-08-25 · `FJS-D139` — a capability is a REFERENCE to something the seed already declares. It is never a name in a list, so there is no `enum Capability`.
 
@@ -5492,10 +5491,10 @@ enforced by nothing (`FJS-519`).
 
 The fork was *is the vocabulary written or derived*, and it was ruled first
 because it is the only decision in this neighbourhood that cannot be taken back:
-a capability is stored verbatim in every customer's `Role.permissions` array, so
+a capability is stored verbatim in every customer's `Role.capabilities` array, so
 changing its shape after an application ships is a data migration across every
-tenant of every deployment. Everything else here — which operations opt in,
-whether the gate composes, the spelling of `allIn` — is a per-model edit.
+tenant of every deployment. Everything else here, such as which operations
+opt in and whether the gate composes, is a per-model edit.
 
 **A capability names one of four things, and each is already declared once.**
 
@@ -5537,8 +5536,9 @@ a derived set instead of a written one and are otherwise unchanged.
 
 **The cost is real and is accepted.** There is no cross-model capability name: an
 ERP granting one `billing_read` over three tables says `Invoice.read`,
-`Payment.read`, `Ledger.read`. **Bundling lives in the `Role` row, which is layer
-2 and is data** — the customer owns it, renames it, and nothing in the schema
+`Payment.read`, `Ledger.read`. **Bundling lives in the
+row that holds the grants, which is layer 2 and is data** (a `Group` in the house
+pattern, with no `Role` model, `FJS-D1671`) — the customer owns it, renames it, and nothing in the schema
 drifts underneath it. The version rejected is a bundle in layer 1, where the
 framework owns the name and its meaning moves when a model gains an operation.
 
@@ -5547,14 +5547,6 @@ guarded service methods classify onto those four forms with **no residue**, so
 nothing was left needing a name of its own. The complaint that survives is
 coarseness — `Environment.write` covering `setVariable` — which is an argument
 for the column and move tiers, not for a written vocabulary.
-
-**What this does not settle**, all recoverable and all still open: which
-operations `@@capabilities` covers (writes and moves by default, `read` on
-request, is recommended and unruled), whether a model that opts in still applies
-its `@@gate`, the `allIn` operator, and whether any of this is a package. Nor
-does it settle `FJS-519` — `asSystem()` is all-or-nothing, so a capability
-declared on the model whose rows decide access is enforced by nothing, and that
-is a hole rather than a shape.
 
 `IDEAS/shipped/permission-sets.md` is the record.
 
@@ -5687,8 +5679,8 @@ could disagree — a `createTenantRegistry()` call, a `tenants:` slice in
 `litestone.config.js` that the CLI read three keys of, and nothing at all in the
 schema. So `litestone tenant create` and the running app could each be correct
 about a different directory. The other half was worse: **row-level tenancy was
-not a framework concept in any form**, and basecamp hand-writes
-`@@allow('all', workspaceId == auth().workspaceId)` on fifteen models, which is
+not a framework concept in any form**, and basecamp hand-wrote
+`@@allow('all', workspaceId == auth().workspaceId)` on fifteen models, which was
 fifteen chances to leave one off and no way to notice.
 
 **The block lives in `schema.lite`, beside `database { }`.** Which strategy an
@@ -5711,8 +5703,8 @@ argument.** `@@allow` rules are OR'd within an operation, so adding one to a
 model that already declares `@@allow('read', ownerId == auth().id)` *widens* its
 reads to every row in the tenant — a tenancy feature that grants access. Deny
 overrides every allow and applies to a model declaring no policy at all.
-Basecamp's hand-written spelling is the allow form, which is safe only because
-those models declare no other read rule; as a generated rule it would not be.
+Basecamp's hand-written spelling was the allow form, safe only because those
+models declared no other read rule; as a generated rule it would not be.
 
 **Two rules per model, because create and read want opposite answers about an
 absent value.** `checkCreatePolicy` runs BEFORE `applyAuthDefaults`, so on a
@@ -5721,24 +5713,30 @@ that refuses every create the stamp exists to serve. On a read a row holding no
 tenant belongs to nobody and stays invisible. The anonymous branch
 (`auth().<claim> == null`) is stated rather than left to SQL's three-valued
 logic, which reaches the same answer by a route nobody should have to hold in
-their head, and is what refuses an anonymous create in the JS evaluator.
+their head, and is what refuses an anonymous create in the JS evaluator. The
+read rule also grades the RESULT of an update, so a row cannot be moved out of
+its tenant, and both rules admit a caller holding the admission claim instead
+(`FJS-D1100`).
 
 **What the block cannot judge is answered per model, not inferred.**
 `@@tenant(none)` says a model spans tenants on purpose; `@@tenant(column: "x")`
-names a different column; a model declaring the column is scoped. Models
-declaring none are **reported once by name** at parse rather than warned about
+names a different column; a model declaring the column is scoped, and one holding a relation to a scoped
+model is scoped through it (`FJS-282`). Models with neither are **reported once by name** at parse rather than warned about
 individually or silently skipped — cross-tenant data is sometimes exactly right
 (a plan table) and sometimes the column somebody forgot, and only the app can
-tell. `jsonl`/`logger` models are never scoped: there is no policy engine there,
-so a rule would read as enforcement and not be it.
+tell. A `jsonl` model has no policy engine, so a rule there would read as
+enforcement and not be it: one holding the tenant column is refused at parse
+(`FJS-1920`), and a trail's own rows are never scoped.
 
-**Resolution is asked, not copied.** *Which tenant is this request for* is an
+**Under `strategy database`, resolution is asked, not copied.** (Under `row` it is
+the principal resolver's, `FJS-D360`.) *Which tenant is this request for* is an
 API-realm question over a Data-realm declaration, so `registry.tenantFor({host,
 headers, principal})` applies the declared `resolve` and Junction contributes
 only what a transport has and what the refusal's status is. `createApp({ tenants })`
 installs `withTenantDb`, which **replaces** `withLitestoneDb` — one
 `ctx.locals.db`, and two hooks assigning it is a race decided by hook order.
-Work with no request behind it names its tenant with `{ locals: { tenantId } }`.
+Work with no request behind it names its tenant with
+`app.runAs(actor, { tenant }, fn)`, or `{ locals: { tenantId } }` for one call.
 
 **Under `strategy row` Junction adds a refusal rather than a hook.** A
 *signed-in* principal carrying no claim matches no row, so every screen is an
@@ -5746,11 +5744,12 @@ empty list with a 200 — indistinguishable from a tenant with no data, and almo
 always a missing `sessionFields` entry. Refused by name on a scoped service.
 Anonymous is left to the gate: nobody is not a caller missing a claim.
 
-**Deferred, with a reason.** A model reached only through its parent
-(`check(parent)`) is not generated: `check()` is conservative-allow on create,
-because the related row does not exist when the create policy is evaluated, so a
-generated rule would hold for reads and not for writes — half-enforcement in the
-one feature where that is worse than none. `FJS-282`.
+**Scoping through a parent came second, with a reason.** `check()` was
+conservative-allow on create, so a generated `check(parent)` would have held for
+reads and not for writes — half-enforcement in the one feature where that is
+worse than none. It is generated now that `check()` looks the parent up
+(`FJS-282`), one deny per scoped parent; `FJS-D141` says what a row with no parent
+is.
 
 *Lives in:* `packages/litestone/src/core/parser.js` (`parseTenancy`,
 `expandTenancy`), `src/core/tenancy.js` (`resolveTenancy`, `tenantFrom`),
@@ -5914,32 +5913,36 @@ ways to answer them, and only one of them scales down to being wrong safely:
 | | |
 | --- | --- |
 | Widen the existing services with `?scope=hub` | The tenancy decision moves into a **query string**, on nineteen services, each of which has to get it right. Nineteen chances to leak every tenant, and the one that forgets looks exactly like the eighteen that did not |
-| One new service behind one hook | One place to be wrong. `requireSystemAdmin` is the whole guard, and `/hub` is greppable |
+| One new service behind one hook | One place to be wrong. One guard, SYSADMIN on every method, and `/hub` is greppable |
 
 The second. What makes it hold is that the hub service takes **no workspace at
 all** — there is nothing for a caller to widen. It reads through `asSystem()`,
-not as a convenience but because `User` is the model auth's own fragment gates
-at level 8, which even SYSADMIN(7) does not reach: no caller-scoped client can
-read a user list, so writing those reads any other way would have meant
-rewriting them when the gates landed. They landed the same day, and the hub
-needed no change.
+not as a convenience but because no caller-scoped client can read a user list:
+`User`'s own read rules answer a person themselves, and the bots and peers of
+their workspace, whatever level they hold.
+
+**One custom method is not a tier.** A single operation that spans tenants stays on
+its own model's service and declares `tenant: false` (`FJS-D2320`); a CRUD read
+cannot.
 
 **The privileged bit is `User.isSystemAdmin Boolean`, and the name is
 load-bearing.** Not auth's `role` — that column defaults to `"user"`, nothing in
 the app reads it, and putting the grant there would give one column two owners.
 Not an env allowlist, which cannot be granted or revoked by the people who need
 to. The name is the one `sessionGateLevel()` already grades **SYSADMIN(7)** on
-(`junction/src/core/litestone.ts`), so the column filling these screens today is
-the column `@@gate` will read tomorrow. The cost, accepted: two fields beside
+(`junction/src/core/litestone.ts`), so the column filling these screens is
+the one a gate reads. The cost, accepted: two fields beside
 each other that both look like privilege, so the schema comment says which one
 this app enforces on.
 
-**Refusal is 404, not 403.** The hub is not a screen someone is being refused;
-it is a surface they have no business knowing exists — the same reasoning the
-workspaces service already uses for a workspace you are not a member of.
+**The refusal was a 404, and on `/hub` is now a 403 naming the level**
+(`FJS-D408`): the route ships in every member's bundle, so the 404 hid nothing.
+`hubConfig`, `hubBackups` and the `blueprints` writes still answer 404 through
+`requireSystemAdmin`, which [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md)
+2.4 has to settle.
 
 *Lives in:* `packages/basecamp/api/src/services/hub/hub.service.ts`,
-`api/src/core/hooks.ts` (`requireSystemAdmin`); 4 data tests, 25 browser checks.
+`packages/basecamp/api/src/core/hooks.ts` (`requireSystemAdmin`).
 
 ### <a id="fjs-d50"></a>2026-08-10 · `FJS-D50` — A status column that nothing reads is not a state, and suspension needs a door on each side.
 
@@ -10567,12 +10570,6 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: it closes `FJS-4485` with one table from role to element, and it keeps the css theme's no-class contract. If the owner dislikes the repaint, the fix is a change to `ELEMENT`, which repaints Lathe, glow and the docs together.
 
-### <a id="fjs-d2283"></a>2026-11-20 · `FJS-D2283` — Under `FJS-D1032` (ask the server per record), what is the wire spelling of the per-row ask that answers `resource.can` and `resource.transitions` — A `$can` directive on `get` and `find`, answered on each row as `row._can = { update, remove, moves }` the way `$count` lands as `row._count` (`FJS-D945`): one row in `toolbelt/directives`, translated in `junction/src/core/litestone.ts` beside `withCounts`, and the envelope is untouched. It grades only rows the read already returned, so it cannot be used to probe whether a row exists, and costs nothing unless asked. It needs two tests: a tether push that replaces the row drops `_can` (the button goes permissive), and `save()` must not send `_can` back in the patch.
-
-Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (A built-in service method on every model-backed service (say `allowed`): `<service>/:id/allowed` answers `{ update, remove, moves }`, and sierra adds async `resource.allowed(row)`. Oso's `POST /actions` shape and D1032's text as written ("a call … one request per record"). Costs N round trips on a list screen with Edit per row, a reserved name a move or written method called `allowed` silently shadows (a written method beats a derived one), and its own 404-or-403 answer for a row the caller cannot read, as `transitionMethod` has (`FJS-1093`)), **C** (GitHub's per-record `permissions`: every read of a model with an update/delete policy carries the answer, always. One policy check per row on every read, whether any screen asks or not).
-
-The paper's recommendation, taken as written: the Edit-per-row case in `FJS-2997` is a list, and B answers it in the read the screen already makes, through the directive table's existing owner; ruling it amends D1032's "one request per record" in a sentence citing `FJS-D945`. - **Prior art** (read 2026-11-20) — Opt-in per row (B): GitHub GraphQL's `Issue.viewerCanUpdate`, `viewerCanDelete`, `viewerCanClose` ("Check if the current viewer can update this object"), asked only when the query names them and answered on every node of a list ([reference](https://docs.github.com/en/graphql/reference/issues)); Jira's Get issue takes `expand=transitions,operations`, and Bulk fetch refuses those expands ([docs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)), so Jira priced the list case and declined it. A call of its own (A): Directus `GET /permissions/me/{collection}/{id}` answers `update`/`delete`/`share` for one item and drives its app's `useItemPermissions` ([docs](https://docs.directus.io/reference/system/permissions)); Oso's `POST /actions` (`FJS-D1032`'s bullet); Jira's `GET /issue/{id}/transitions`. Always on (C): GitHub REST's repository `permissions` object. Every shape has a large user; GraphQL's opt-in field is the one that answers a list in the read that fetched it.
-
 ### <a id="fjs-d2282"></a>2026-11-20 · `FJS-D2282` — Where does Lathe's grammar tokenizer land in toolbelt, given glow's own regex engine and toolbelt's pure-function rule — The tokenizer and its grammars land beside `glow` at a new subpath, `/grammars`. The registry goes: a region names a grammar object, and `grammarFor(path)` returns one. State interning stays an internal memo, like `datetime`'s formatter cache: the state is an opaque token compared with `===`. `createLineStates` and `LONG_LINE` stay in Lathe, and Lathe imports the rest from toolbelt. `glow` is untouched, and an issue is filed to rebuild `glowLine` over the tokenizer wherever a grammar exists.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (A, with `glowLine` rebuilt over the tokenizer in the same change. Cost: the css `code` harness and mesa's fence runs are graded in the same sitting), **C** (replace glow's engine, so that every language glow covers becomes a grammar. Cost: a job of several sessions, graded against both harnesses), **D** (a new non-pure package, `@frontierjs/highlight`, that holds all of it, `createLineStates` included. Cost: reverses the ruling that it moves into toolbelt).
@@ -11889,7 +11886,7 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B
 
 The paper's recommendation, taken as written: only B makes the type and the validator the same declaration; A is a cast with a nicer spelling, and C does not close the row.
 
-### <a id="fjs-d965"></a>2026-10-17 · `FJS-D965` — `FJS-D679` widens `Backup` with an optional `appId` and drops `@@tenant(none)`, yet a row scoped through a parent that names no parent is `asSystem()`'s alone (`FJS-D481`, `FJS-D141`): how do the installation's own null-`appId` rows stay readable to the hub admin — Coin a sibling `AppBackup` scoped through `App` by the ordinary desugar, leaving `Backup` the installation's own `@@tenant(none)` noun untouched. The tenant boundary is the schema's own and `backups.service.ts` needs no change, at the cost of two nouns and two lists where D679 chose one (the option it left open and then closed).
+### <a id="fjs-d965"></a>2026-10-17 · `FJS-D965` — `FJS-D679` widens `Backup` with an optional `appId` and drops `@@tenant(none)`, yet a row scoped through a parent that names no parent is `asSystem()`'s alone (`FJS-D141`): how do the installation's own null-`appId` rows stay readable to the hub admin — Coin a sibling `AppBackup` scoped through `App` by the ordinary desugar, leaving `Backup` the installation's own `@@tenant(none)` noun untouched. The tenant boundary is the schema's own and `backups.service.ts` needs no change, at the cost of two nouns and two lists where D679 chose one (the option it left open and then closed).
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (keep `@@tenant(none)`, add nullable `workspaceId` and `appId` columns, and write the row policy by hand (`@@allow('read', workspaceId == auth().workspaceId)` for app rows; the installation's rows stay at the gate's system-admin level). One model and one list as D679 ruled, but it reverts to the hand-written allow the schema header says replaced sixteen of them, and a missed `workspaceId` stamp leaks an app's archive across workspaces), **C** (as D679 rules (`appId` only, no `@@tenant(none)`), and the hub's `/backups` reads the installation's rows through `asSystem()` behind `requireSystemAdmin()`. One noun, no hand-written allow, but `requireSystemAdmin()` becomes the only thing between a tenant and the installation's archives, which Invariant 6 puts in the schema).
 
@@ -15896,6 +15893,16 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d1090"></a>2026-12-24 · `FJS-D1090` — Does Button's `size` prop scale its padding, or only its font — `size="sm"` and `size="xs"` write the class `dense` beside their `.text-*` step, so a small button is a smaller box.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (em padding for the non-`md` sizes only: `.btn` reads `--btn-pad-block` / `--btn-pad-inline` with the current rem tokens as the fallback, and `Button` sets them in em for `xs`, `sm` and `lg`. `md` is unchanged, so it still matches `.field` and still follows `.dense`/`.roomy`. Cost: two knobs, and `xs`/`sm`/`lg` stop following density), **C** (keep the rem box and fix only the comment: a size is a font size and the box is the control height. Cost: `xs` is not a compact button, and the workbench Layout button needs `.dense` or a `ghost` treatment to look small).
+
+Against the recommendation (**A**): The owner's pick: dense is already the word for a compact control, so size sm and xs write the class dense beside their text step, with no per-size multiplier. A's em padding would have been two new knobs saying what dense says. lg stays a type step.
+
+Built narrower than the paper's B: the shipped `.dense` (0.8) for both, not a multiplier per size. **Amends** [`FJS-D1782`](#fjs-d1782) for Button alone; Badge, Pill, Kbd and Mono still write type only. A caller's `class="text-*"` replaces the type and keeps the box. `dense` is absolute, so inside a `.dense` region `sm` and `md` pad alike, and inside a `.roomy` one `sm` is still compact. A `square` button pads in em and does not move.
+
+*Lives in:* `packages/ui/components/forms/Button.mesa`. *Enforced by:* `packages/ui/test/browser/specs/button.spec.mjs` § is a smaller box than md (covers: sm, xs, a caller's own type class, and the link branch).
+
 ### <a id="fjs-d2605"></a>2026-12-23 · `FJS-D2605` — A page's own search title and description are site-kit's `seo_title`, `seo_description` and `seo_titleAll` front-matter; site-kit maps them through `document.page`, a new Sierra function answering `head()`'s keys for every page, under a route's own `head()`.
 
 Asked in chat, amending the owner's 2026-12-06 ruling (a site-kit front-matter key mapped onto `head()`, with Sierra gaining nothing): `head()` is read only from a `.meta.js` beside the route, so there was no way in for a kit. **The hook** was picked over **a `head:` block in front matter that Sierra reads** (every static Sierra site gets it; the converter renames the keys) and **site-kit rewriting the built HTML** (Sierra gains nothing; two places then decide a page's head).
@@ -16897,6 +16904,29 @@ Ran `decision-rules` on [`IDEAS/web-push.md`](IDEAS/web-push.md) 3.5, after the 
 - **Refusing to boot makes every dev, CI and test run hold keys for an optional feature.**
 - **A per-boot pair rotates the key on every restart**, and every subscribed browser's `applicationServerKey` goes stale. `DEV_KEY` is a fixed value, not a minted one, so it is no precedent.
 - **The weak point is that a forgotten guard throws at `notify()`, not at boot.** For `OrderPaid` that is inside payment-announce's retry loop. No test boots example without `VAPID_*` yet. Reopen if a second app forgets the guard: add a boot check that refuses a definition whose `via` can name an unregistered transport.
+
+### <a id="fjs-d2607"></a>2026-12-24 · `FJS-D2607` — The kit's quiet look is the BASE default, in every theme: a Badge is the tone's tint, an untoned outlined Button is neutral ink, and a control is 34px.
+
+Jordan, after the kit's defaults were measured beside shadcn, Radix, Primer, Mantine and Polaris in one Chrome: *"yes make it the default..."*. The kit read as bulky, and row and menu heights already matched the field; the weight was capitals, 600 weights, solid status fills and a blue *Cancel*, on controls 2–6px taller than anyone's.
+
+- **Badge** takes `--tint-surface` and `--tint-ink`, sentence case, 500. `badge solid` is the filled one, reusing the Surface treatment's word, and a floating `<Badge float>` is always solid. Five shipped themes already turned the capitals off.
+- **`.btn.outlined` untoned** is `--ink` inside `--rule-strong`; a tone still colors it, and `.btn.link` keeps the brand accent. On a `.solid` Block it lets the fill through, since `--ink` there is the fill's own light text.
+- **`--control-padding-block` falls back to `--space-xs`**, 34px for a `.btn`, a `.field` and a segmented row, and `@media (pointer: coarse)` holds the first two and the row at 44px.
+- **The small-label, button and tab weights are 500**, the label triple is sentence case, a dialog or drawer title is `--text-lg`, a segmented choice is raised out of a sunken track, a Card pads at `--space-2xl`, a tile's figure is `--text-2xl`, and the current page in a pager is outlined.
+- **Amends** [`FJS-D2315`](#fjs-d2315): the tab indicator keeps `--color-accent` then `--color-primary`, and the current tab's LABEL reads `--color-accent` then `--ink`.
+- **The input border stays** at 3:1 ([`FJS-D2133`](#fjs-d2133)), though it is what still looks heavier than shadcn (1.3:1) and Mantine (1.5:1).
+- **`elite`, `field`, `press` and `survey` now state the capitals they had inherited**, because the stamped caption is their design.
+
+*Lives in:* `packages/css/src/foundation/tokens.css` and `packages/css/src/components/`. *Enforced by:* `packages/css/test/specs/components.spec.js` § defaults: a button, a field and a segmented row are 34px (covers: the control height) · `packages/css/test/specs/components.spec.js` § defaults: a dialog title and a drawer title are --text-lg whatever level they are (covers: the overlay titles).
+
+### <a id="fjs-d2606"></a>2026-12-24 · `FJS-D2606` — A filter bar has two looks, `chips` and `menus`, and the app says which once, in `$context.filterLook`; `chips` is the default.
+
+Jordan, over ELA's Groups list, where ten toggles each the size of a button filled the row: *"I like A and B, can we build both and add some kind of stylistic toggle for them?"* Under `menus` a declared enum of any length and each three-way question is one small button naming the filter and what it holds, opening its answers; an optional enum's *Is empty* and *Has value* are rows of the same menu. Under `chips` every answer stays on screen, one click each. Text, ranges and searched relations draw the same in both.
+
+- **Amends** [`FJS-D1583`](#fjs-d1583): a toggle is a `.pill` with `aria-pressed`, not a `.btn` (`size="sm"` shrinks a button's text and not its box), and the cutoff of 6 holds under `chips` alone. **Amends** [`FJS-D1595`](#fjs-d1595) under `menus` alone, for a declared enum.
+- **The bar's own button swaps the look only when handed `onlook`.** Remembering it is the app's, as `Shell`'s `collapsed` is. A `look` or `onlook` prop wins over the context.
+
+*Lives in:* `packages/ui/components/display/FilterBar.mesa`. *Enforced by:* `packages/ui/test/browser/specs/filter-bar.spec.mjs` § the switch draws the bar as chips (covers: both looks, the swap and a stated `look` winning).
 
 ### <a id="fjs-d1583"></a>2026-10-28 · `FJS-D1583` — A declared enum of 6 members or fewer filters as a row of toggles; 7 or more stays a `MultiSelect`. The cutoff is `CHIP_LIMIT` in `FilterBar.mesa`.
 

@@ -14,7 +14,8 @@ import { reinstallArgv, reinstallationOf, startReinstall } from '../src/domain/b
 
 const root = mkdtempSync(join(tmpdir(), 'wb-reinstall-'))
 const home = join(root, 'home')
-const opts = { dir: join(root, 'workbench'), home, env: { ...process.env, HOME: home } }
+// XDG_CONFIG_HOME outranks HOME and a CI runner sets it, so the child would read the machine's profiles.
+const opts = { dir: join(root, 'workbench'), home, env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config') } }
 
 beforeAll(() => {
   writeBasecamp('box',    { url: 'https://box.example.com', host: 'box', apiKey: 'admin', scopedKey: 'run', runs: true }, { home })

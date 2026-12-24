@@ -59,7 +59,7 @@ title: Drafts
 <div class="drafts" data-drafts>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
   {#each rows as d (d.externalId)}
-    <article class="card draft-row stack gap-xs" data-draft-row={d.externalId}>
+    <article class="card stack gap-xs" data-draft-row={d.externalId}>
       <div class="cluster gap-xs text-sm text-muted">
         <span class="draft-where" data-draft-where>{where(d, lists.channels.rows, people)}</span>
         {#if d.rootExternalId}<span>· in a thread</span>{/if}

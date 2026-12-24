@@ -31,7 +31,7 @@
 }
 
 .tile {
-  padding: var(--space-2xl) var(--space-3xl);
+  padding: var(--space-xl) var(--space-2xl);
 }
 
 .tile-label {
@@ -43,8 +43,8 @@
 }
 
 .tile-value {
-  font-size:   var(--text-3xl);
-  font-weight: 700;
+  font-size:   var(--text-2xl);
+  font-weight: 600;
   line-height: 1.15;
   color:       var(--_surface-color);
   /* Tabular figures so a column of tiles does not jitter as values change. */

@@ -113,7 +113,7 @@
   }
 </script>
 
-<article class="post" class:continuation class:selected class:marked class:pending class:pinned={post.isPinned} class:named aria-busy={pending ? 'true' : null} data-post-sending={pending ? 'true' : null} data-post-named={named ? 'true' : null} id={`post-${post.externalId}`} data-post={post.externalId} data-post-mine={mine ? 'true' : null} onclick={onClick} onpointerenter={() => barBuilt = true} {@attach upToEdit}>
+<article class="post" class:continuation class:selected class:marked class:pending class:named aria-busy={pending ? 'true' : null} data-post-sending={pending ? 'true' : null} data-post-named={named ? 'true' : null} id={`post-${post.externalId}`} data-post={post.externalId} data-post-mine={mine ? 'true' : null} onclick={onClick} onpointerenter={() => barBuilt = true} {@attach upToEdit}>
   {#if post.isPinned}
     <p class="post-flag text-xs cluster gap-2xs" data-post-pinned><Icon name="pushpin" /> Pinned</p>
   {/if}

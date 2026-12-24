@@ -1628,7 +1628,7 @@ createService({ name: 'tickets', methods: ['find', 'create', 'approve'] })
   (`'mcp'`) answer 405, and `/manifest`, OpenAPI and MCP leave it out. The
   values are `ctx.transport`'s: `http`, `websocket`, `internal`, `mcp`.
 - **A method that spans tenants declares `tenant: false`** —
-  `methods: ['find', { method: 'run', tenant: false }]` (`FJS-D1431`), for a
+  `methods: ['find', { method: 'run', tenant: false }]` (`FJS-D2320`), for a
   weekly payout over every shop or opening a new account under `tenancy { strategy
   row }`. The call names no tenant, and `$.db` and `$.user` carry no tenant
   claim even when the caller holds one: `$.db.asSystem()` reaches every tenant,

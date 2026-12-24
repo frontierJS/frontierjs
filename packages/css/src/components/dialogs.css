@@ -68,9 +68,29 @@
   --dialog-header-bg:     color-mix(in srgb, var(--bg-mix) 10%, var(--surface-ground));
   --dialog-header-color:  color-mix(in srgb, var(--bg-mix) 55%, var(--ink));
   --dialog-header-border: color-mix(in srgb, var(--bg-mix) 30%, var(--surface-ground));
+
+  /* Transparent when toned, invalid when not — see the body rule below. */
+  --dialog-body-lead:     color-mix(in srgb, var(--bg-mix) 0%, transparent);
 }
 .dialog > .surface-header {
   background:          var(--dialog-header-bg,     transparent);
   color:               var(--dialog-header-color,  var(--_surface-color));
-  border-bottom-color: var(--dialog-header-border, var(--_surface-border));
+  border-bottom-color: var(--dialog-header-border, transparent);
+}
+
+/* A title names the box, not the page: at h2's own size it outweighed
+   everything the box holds. */
+:is(.dialog, .drawer) > .surface-header > :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--text-lg);
+}
+
+/*
+ * Untoned, the header draws no band, so the body starts right under the
+ * title. Toned, it does, and the text has to stand off the band: the border
+ * is that space, and with no tone its color is invalid and the whole
+ * declaration goes with it.
+ */
+.dialog > .surface-header + .surface-body {
+  padding-block-start: var(--space-3xs);
+  border-block-start:  var(--space-md) solid var(--dialog-body-lead);
 }

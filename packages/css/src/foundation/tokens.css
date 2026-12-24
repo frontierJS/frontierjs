@@ -126,16 +126,16 @@
    * An app could not fix it: a button's size is expressed as a FONT SIZE, so
    * the only knob that made a button taller made its text bigger too.
    *
-   * It resolves to the taller of the two. 38px is no prize against the 44px
-   * touch-target guidance, but it is the better of the pair, and the element
-   * people tap and type into should not be the one that shrinks.
+   * It resolves to 34px, inside the 32–36px a pointer-driven screen settles
+   * on. A finger gets 44px from `@media (pointer: coarse)` in form-core.css,
+   * so the desktop height is not a compromise with the touch one.
    *
    * The horizontal padding stays per-component — a button is wider than its
    * text on purpose and an input is not.
    *
-   * Not declared here: `--control-padding-block: var(--space-sm)` at `:root`
+   * Not declared here: `--control-padding-block: var(--space-xs)` at `:root`
    * resolves once against <html>'s density and inherits past every `.dense`.
-   * The three use sites read `var(--control-padding-block, var(--space-sm))`,
+   * The three use sites read `var(--control-padding-block, var(--space-xs))`,
    * so an app that sets the token still retunes both.
    */
 
@@ -238,7 +238,7 @@
    */
 
   /* ── Button typography ────────────────────────────────────── */
-  --btn-font-weight:    600;
+  --btn-font-weight:    500;
   --btn-text-transform: none;
   --btn-letter-spacing: normal;
 
@@ -252,18 +252,18 @@
   --pill-letter-spacing: normal;
 
   /* ── Tab typography ───────────────────────────────────────── */
-  --tab-font-weight:    600;
+  --tab-font-weight:    500;
 
   /* ── Badge typography ─────────────────────────────────────── */
-  --badge-font-weight:    600;
-  --badge-text-transform: uppercase;
-  --badge-letter-spacing: 0.04em;
+  --badge-font-weight:    500;
+  --badge-text-transform: none;
+  --badge-letter-spacing: normal;
 
   /*
    * ── The small label ───────────────────────────────────────
    *
    * A table head, a tile's label and a nav group's heading are one
-   * typographic role — the small caps that name a region — and they had
+   * typographic role — the small text that names a region — and they had
    * three different answers to it: 600/0.04em, 500/0.04em and
    * 700/0.06em, none of them documented and none reachable from a theme.
    * So a theme could stamp its buttons and could not touch the three
@@ -273,9 +273,9 @@
    * kept behind its own escape: three values for one role is the thing
    * being fixed, not a constraint to preserve.
    */
-  --label-font-weight:    600;
-  --label-text-transform: uppercase;
-  --label-letter-spacing: 0.04em;
+  --label-font-weight:    500;
+  --label-text-transform: none;
+  --label-letter-spacing: normal;
 
   /*
    * ── Motion ────────────────────────────────────────────────
@@ -496,14 +496,14 @@
    * An app running UnoCSS that prefers Uno's 4px scale retunes these and
    * gets one scale across both — see "Using it with UnoCSS" in README.md.
    */
-  --text-2xs: calc(0.6875 * var(--rem));  /* 11px — the uppercase overline: table head, nav group label */
-  --text-xs:  calc(0.75 * var(--rem));    /* 12px — badge, pill, tooltip, field hint */
+  --text-2xs: calc(0.6875 * var(--rem));  /* 11px — the overline: nav group label */
+  --text-xs:  calc(0.75 * var(--rem));    /* 12px — badge, pill, tooltip, field hint, table head */
   --text-sm:  calc(0.8125 * var(--rem));  /* 13px — caption, meta, table cell, help */
   --text-md:  calc(0.875 * var(--rem));   /* 14px — BODY. nav, tab, button, label */
-  --text-lg:  var(--rem);                 /* 16px — h5, alert icon */
+  --text-lg:  var(--rem);                 /* 16px — h5, dialog title, alert icon */
   --text-xl:  calc(1.125 * var(--rem));   /* 18px — subhead, h4, empty-state title, the lead paragraph under a page title */
-  --text-2xl: calc(1.375 * var(--rem));   /* 22px — h3, dialog title */
-  --text-3xl: calc(1.75 * var(--rem));    /* 28px — h2, tile figure */
+  --text-2xl: calc(1.375 * var(--rem));   /* 22px — h3, tile figure */
+  --text-3xl: calc(1.75 * var(--rem));    /* 28px — h2 */
   --text-4xl: calc(2.25 * var(--rem));    /* 36px — h1 */
 
   /*
@@ -888,12 +888,14 @@
   --dialog-header-bg:     initial;
   --dialog-header-color:  initial;
   --dialog-header-border: initial;
+  --dialog-body-lead:     initial;
   --item-lead-size:       initial;
   --fact-label-max:       initial;
   --step-marker-size:     initial;
   --step-accent:          initial;
   --tab-indicator-width:  initial;
   --tab-accent:           initial;
+  --tab-ink:              initial;
   --breadcrumb-separator: initial;
 }
 

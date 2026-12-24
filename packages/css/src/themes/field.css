@@ -77,6 +77,9 @@
   --badge-font-weight:    600;
   --badge-text-transform: uppercase;
   --badge-letter-spacing: 0.1em;
+  --label-font-weight:    600;
+  --label-text-transform: uppercase;
+  --label-letter-spacing: 0.04em;
 
   /* Stamped, not printed: corners are barely eased rather than round. */
   --btn-radius:   2px;

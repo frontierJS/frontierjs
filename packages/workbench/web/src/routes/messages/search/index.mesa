@@ -67,7 +67,7 @@ title: Search
 <div class="search" data-search>
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
   {#each shown as p (p.externalId)}
-    <section class="search-item stack gap-2xs" data-search-row={p.externalId}>
+    <section class="stack gap-2xs" data-search-row={p.externalId}>
       <a class="text-sm search-jump" href={href(p)} data-search-jump>{where(p, lists.channels.rows, people)} <Icon name="external" /></a>
       <PostItem post={p} {people} />
     </section>

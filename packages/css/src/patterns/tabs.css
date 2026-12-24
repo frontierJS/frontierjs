@@ -54,6 +54,9 @@
  */
 .tablist {
   --tab-accent: var(--bg-mix, var(--color-accent, var(--color-primary)));
+  /* The line marks the current tab; its label is colored only by a tone or an
+     accent somebody set (FJS-D2315). */
+  --tab-ink:    var(--bg-mix, var(--color-accent, var(--ink)));
 
   /*
    * The indicator has to be THICKER than the strip it sits on, or a heavy
@@ -130,7 +133,7 @@
   font:       inherit;
   cursor:     pointer;
 
-  padding:          var(--space-sm) var(--space-xl);
+  padding:          var(--space-sm) var(--space-lg);
   font-size:        var(--text-md);
   font-weight:      var(--tab-font-weight);
   color:            var(--ink-soft);
@@ -159,7 +162,7 @@
 }
 
 .tab:is([aria-selected="true"], [aria-current="page"]) {
-  color:                  var(--tab-accent);
+  color:                  var(--tab-ink);
   border-block-end-color: var(--tab-accent);
 }
 
@@ -197,7 +200,7 @@
 }
 .tablist.pills .tab:is([aria-selected="true"], [aria-current="page"]) {
   background: color-mix(in srgb, var(--tab-accent) 12%, var(--surface));
-  color:      var(--tab-accent);
+  color:      var(--tab-ink);
 }
 
 /*

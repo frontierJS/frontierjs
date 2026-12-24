@@ -479,7 +479,7 @@ title: Home
     {:else}
       <ul class="home-list">
         {#each servers.slice(0, SERVERS) as r (r.root + (r.worktree ?? '') + r.name)}
-          <li class="home-row home-server" title={r.root}>
+          <li class="home-row" title={r.root}>
             <Dot tone={r.alive ? 'success' : 'warning'} label={r.alive ? 'alive' : 'ports answer, process gone'} />
             <strong class="home-clip home-server-name">{r.name}</strong>
             <span class="cluster text-sm home-server-ports">

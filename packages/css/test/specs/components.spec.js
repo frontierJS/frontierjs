@@ -777,6 +777,16 @@ test('code: a block scrolls in its own box', function () {
   assert.equal(style(pre, 'white-space'), 'pre', 'a code block is wrapping instead of scrolling');
 });
 
+test('prose: a fenced block keeps its scrollbar off the last line', function () {
+  ['<code>', '<code language="js">'].forEach(function (open) {
+    var pre = el('<div class="prose" style="width: 10rem"><pre>' + open + 'bun run test --with-a-very-long-flag-indeed</code></pre></div>', 'pre');
+    var code = pre.querySelector('code');
+    assert.ok(pre.scrollWidth > pre.clientWidth, open + ': the <pre> is not what scrolls');
+    assert.equal(style(code, 'overflow-x'), 'visible', open + ': the <code> scrolls inside the padding');
+    assert.ok(parseFloat(style(pre, 'padding-bottom')) >= 8, open + ': no room under the last line');
+  });
+});
+
 test('code: an inline <code> inside a block does not double its background', function () {
   var inline = el('<p>an <code id="c">identifier</code></p>', '#c');
   assert.differentColor(
@@ -1287,5 +1297,50 @@ test('rating: a readonly rating draws --rating of --rating-max as one masked str
   cleanup();
   var three = el('<span class="rating readonly" style="--rating: 3; --rating-max: 3"></span>');
   assert.ok(/100%/.test(style(three, 'background-image')), '--rating-max does not set the whole');
+  cleanup();
+});
+
+/* ── The quiet defaults ─────────────────────────────────────────────── */
+
+test('defaults: a button, a field and a segmented row are 34px', function () {
+  [
+    '<button class="btn">Go</button>',
+    '<input class="field" type="text">',
+    '<div class="field-row segmented"><label><input type="radio" name="qd">A</label></div>',
+  ].forEach(function (html) {
+    assert.equal(Math.round(el(html).getBoundingClientRect().height), 34, html);
+    cleanup();
+  });
+});
+
+test('defaults: a dialog title and a drawer title are --text-lg whatever level they are', function () {
+  ['dialog', 'drawer'].forEach(function (box) {
+    var node = el('<div class="' + box + '"><div class="surface-header"><h2>Title</h2></div></div>');
+    assert.equal(style(node.querySelector('h2'), 'font-size'), '16px', box);
+    cleanup();
+  });
+});
+
+test('defaults: a toned dialog stands its body off the header band, an untoned one adds nothing', function () {
+  var width = function (tone) {
+    var node = el('<div class="dialog ' + tone + '"><div class="surface-header">T</div><div class="surface-body">B</div></div>');
+    var w = parseFloat(style(node.querySelector('.surface-body'), 'border-top-width'));
+    cleanup();
+    return w;
+  };
+  assert.equal(width(''), 0);
+  assert.ok(width('danger') > 0, 'the danger body sits against its band');
+});
+
+test('defaults: a Card ending in a paragraph keeps no UA margin under it', function () {
+  var card = el('<article class="card"><h4>T</h4><p>Body</p></article>');
+  assert.equal(style(card.querySelector('p'), 'margin-bottom'), '0px');
+  cleanup();
+});
+
+test('defaults: a pagination-link <button> wears no UA chrome', function () {
+  var node = el('<nav class="pagination"><button class="pagination-link">2</button></nav>').firstElementChild;
+  assert.equal(style(node, 'border-top-style'), 'solid');
+  assert.sameColor(style(node, 'background-color'), 'rgba(0, 0, 0, 0)');
   cleanup();
 });

@@ -28,8 +28,9 @@
   //
   //   <LackeyPanel lackey={...} launcher={false} bind:open={assistantOpen} />
   //
-  // Where the app offers bots (`lackey({ bots })`), a new conversation picks who
-  // it is held with, `@name` at the start of a message starts one with that bot,
+  // Where the app offers bots (`lackey({ bots })`), the row above the box says who
+  // the conversation is with. A thread keeps its bot for good, so picking another
+  // there starts a new conversation. `@name` at the start of a message does too,
   // and a bot's answers carry its name and a "bot" tag.
 
   import Badge      from '@frontierjs/ui/components/display/Badge.mesa'
@@ -173,6 +174,13 @@
     state = empty()
   }
 
+  /** Who to ask next. The open thread cannot change hands, so another choice starts a new one. */
+  function pick(b) {
+    if ((bot?.id ?? null) === (b?.id ?? null)) return
+    if (state.thread) newThread()
+    picked = b
+  }
+
   $.onMount(() => {
     readBots()
     offs = [
@@ -236,12 +244,12 @@
           {/if}
         </Transcript>
       </div>
-      {#if !state.thread && bots.length}
+      {#if bots.length}
         <div class="cluster lackey-bots" role="group" aria-label="Who to ask">
-          <Button size="xs" treatment={picked ? 'ghost' : 'outlined'} aria-pressed={picked ? 'false' : 'true'} onclick={() => { picked = null }}>{title}</Button>
+          <Button size="xs" treatment={bot ? 'ghost' : 'outlined'} aria-pressed={bot ? 'false' : 'true'} onclick={() => pick(null)}>{title}</Button>
           {#each bots as b (b.id)}
-            <Button size="xs" treatment={picked?.id === b.id ? 'outlined' : 'ghost'} aria-pressed={picked?.id === b.id ? 'true' : 'false'}
-                    title={b.about ?? undefined} data-bot={b.id} onclick={() => { picked = b }}>{b.name} <Badge size="xs">bot</Badge></Button>
+            <Button size="xs" treatment={bot?.id === b.id ? 'outlined' : 'ghost'} aria-pressed={bot?.id === b.id ? 'true' : 'false'}
+                    title={b.about ?? undefined} data-bot={b.id} onclick={() => pick(b)}>{b.name} <Badge size="xs">bot</Badge></Button>
           {/each}
         </div>
       {/if}

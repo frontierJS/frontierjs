@@ -251,6 +251,13 @@ try {
   check('Penny runs the read and her answer carries her name and a bot tag', pennyWho.length > 0 && pennyWho.every(t => /^Penny\s+bot\s+1$/.test(t)) && (await transcript()).includes('Alice buys milk'), JSON.stringify({ pennyWho, t: (await transcript()).slice(0, 400) }))
   const pennyAsk = (await sink.sent())[0]
   check('the request names Penny and carries no page title', pennyAsk.system[0].text.includes('You are Penny') && !JSON.stringify(pennyAsk.messages).includes('Notes desk'), JSON.stringify(pennyAsk.messages).slice(0, 400))
+  const pressed = () => texts('.lackey-bots [aria-pressed=true]').then(t => t.map(s => s.replace(/\s+/g, ' ')).join('|'))
+  check('the bots stay offered in an open conversation, with its own marked', (await texts('.lackey-bots button')).length === 3 && await pressed() === 'Penny bot', await pressed())
+  await browser.clickAt('[data-bot=bot-penny]')
+  check('picking the bot already asked keeps the conversation', (await transcript()).includes('Penny, what notes'))
+  await press('Scout', '.lackey-bots')
+  await wait(`!document.querySelector('.lackey-log').textContent.includes('Penny, what notes')`, 'a new conversation')
+  check('picking another starts a new conversation with it', await pressed() === 'Scout', await pressed())
   await sink.reset()
   await sink.arm({ toolUse: { name: 'notes_find', input: {} } })
   await ask('@rook what notes are there?')

@@ -178,7 +178,7 @@ title: Job
               {#if stdoutOf(run)}
                 <details>
                   <summary class="text-sm">Output</summary>
-                  <pre class="text-sm scroll-x">{stdoutOf(run)}</pre>
+                  <pre class="code text-sm">{stdoutOf(run)}</pre>
                 </details>
               {/if}
             </div>

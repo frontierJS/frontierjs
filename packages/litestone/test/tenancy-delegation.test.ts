@@ -312,7 +312,7 @@ describe('a delegated child whose parent is optional', () => {
 // `asSystem()`'s alone — the answer a null claim column gives (FJS-D141). Each
 // per-parent deny lets its null through, which is right for the widget above
 // and made this row every tenant's, the anonymous caller's included.
-describe('a delegated row that names no parent at all (FJS-D481)', () => {
+describe('a delegated row that names no parent at all (FJS-D141)', () => {
   const SCHEMA = `
     tenancy { strategy row  column workspaceId  claim workspaceId }
     model Doc   { id Int @id @default(autoincrement())  workspaceId Int  notes Note[] }

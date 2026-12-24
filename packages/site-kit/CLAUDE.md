@@ -287,7 +287,7 @@ what they mean in any app.
 - `server/` — the server half of the owner's editor, which an app installs and
   runs itself (`FJS-D2597`, `FJS-D2598`), exported as
   `@frontierjs/site-kit/server`. TypeScript, alone in this package
-  (`FJS-D2602`). A site's build must never import it. Mojo runs on it;
+  (`FJS-D2602`). A site's build must never import it (`test/boundary.mjs`). Mojo runs on it;
   basecamp still runs its own copy, so a fix here is owed there until it moves
   (`IDEAS/site-kit-server.md` Phase 3).
   - `plugin.ts` is `siteDrafts(options)`, the Junction plugin: the drafts
@@ -321,9 +321,18 @@ what they mean in any app.
     image, network, volume and container, so two apps on one daemon take two.
   - **The editor on a preview is older than this folder**: a site carries the
     site-kit it was built with, so a method the editor calls keeps accepting the
-    last released editor's arguments. Nothing tests that yet (step 1.6).
+    last released editor's arguments. `test/server/released-editor/` proves it.
   - An ask's words (`ask-prompt.ts`) are also in `cli/core/edit-prompt.js`, which basecamp's
     ask imports; `test/server/ask-prompt.test.ts` fails when they differ.
+- `screens/` — the two pages an app mounts over `server/`, exported as
+  `@frontierjs/site-kit/screens/<Name>.mesa`: `SiteScreen` (a site's status,
+  drafts, publish, history) and `EditorSignIn` (where the preview's Edit opens).
+  `words.js` is every sentence that depends on who is reading. No app's name
+  goes in here: `team` is passed, and `technical` is off by default, so a client
+  is never shown a builder's word. `STOPPED` is keyed by the step names in
+  `server/publish.ts`. The page reads `drafts.site` first, which runs no git, so a repository
+  that is down still gets its title and tabs. A `data-*` attribute here is what
+  Mojo's `verify:website` finds the page by.
 - `src/block-look.js` — the one owner of what a look word may be and where its
   class lands, imported by both `Block.mesa` and `config/dividers.js`.
 - `config/shell.js` — `siteShell({ html, entry })`, the kit's own pair or a
@@ -365,6 +374,8 @@ what they mean in any app.
 - `test/editor.mjs` — the editor's `.mesa` files compile, `live.js` swaps on a
   happy-dom page (words beside a child element, two matches waiting), and
   `reload.js`'s idle and once-per-commit rules. `bun`, for happy-dom.
+- `test/screens.mjs` — the two screens compile, ship and name no app, and their
+  words cover every step a release can stop at. Mojo's `verify:website` draws them.
 - `test/dialect.mjs` — the dialect through Mesa's `compileMd`, and the check
   called by hand. `test/words-build.mjs` runs `site-kit build` on a site it
   writes under `test/`, which is the only proof Sierra calls the check.
@@ -387,6 +398,16 @@ what they mean in any app.
   (`FRONTIER_CI_REQUIRE_DOCKER` makes that a failure). A change to the box is
   also run with `DOCKER_HOST` at a rootless daemon (`docker:dind-rootless`). What an app decides is proven in the app:
   Mojo's `api/test/drafts.test.ts` and `ask.test.ts`, and its `verify:edit`.
+- `test/server/released-editor/` — the last released editor in a real Chrome
+  against today's server, over `siteModels()`: every call it makes, proven in
+  the repository. `editor.js.gz` is its bundle, built from the release's git tag
+  with the Junction client it shipped with; `editor.json` names the version.
+  After a release that changed `src/editor/` or Junction's client the test fails until
+  `bun test/server/released-editor/freeze.mjs` is run. Without Chrome it skips
+  (`FRONTIER_CI_REQUIRE_CHROME` makes that a failure). A failure here is a server
+  that broke sites already built: fix the server, never the bundle.
+- `test/boundary.mjs` — a site builds, release and preview, against a copy of
+  this package with no `server/`, no `screens/` and none of the peers only they use.
 - `test/fetch.mjs` — `site-kit fetch` against a site it serves: a sitemap
   index, the image swap and download, `--prefix`/`--strip`, and a bad config
   refused.

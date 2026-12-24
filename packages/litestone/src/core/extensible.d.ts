@@ -9,7 +9,7 @@ export function makeExtensible(shape?: any, ctx?: any, deps?: any): {
         kindOf: (k: any) => "number" | "text";
     };
     _extDeclarations: (tenant: any, scope: any) => any;
-    _extTenantCol: any;
+    _extTenantCol: string;
     extTenant: (data: any, where: any) => any;
     extScope: (data: any, where: any) => any;
     allocateExtSlot: (data: any, stamped: any) => any[];

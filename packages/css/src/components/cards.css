@@ -10,8 +10,8 @@
 /* --bleed-inline is how far a `.badge.bleed` inside reaches back (bands.css):
    the padding's own rung, so the two move together under a density. */
 .card {
-  padding:        var(--space-3xl);
-  --bleed-inline: var(--space-3xl);
+  padding:        var(--space-2xl);
+  --bleed-inline: var(--space-2xl);
 }
 
 /*
@@ -57,6 +57,16 @@
   margin-block-start: var(--space-2xl);
 }
 
+/* A heading and the paragraph under it are one thing, not two blocks. */
+.card > :is(h1, h2, h3, h4, h5, h6) + p {
+  margin-block-start: var(--space-xs);
+}
+/* The last paragraph's UA margin sat under the padding: a Card ending in one
+   was 14px heavier at the foot than one ending in anything else. */
+.card > p:last-child {
+  margin-block-end: 0;
+}
+
 /*
  * Bleed sub-regions to card edges.
  *
@@ -66,9 +76,12 @@
  * out of alignment the moment anything set a density — a bug that only
  * appears inside a `.dense` region and looks like a broken card.
  */
+.card > :is(.surface-header, .surface-footer) {
+  padding-inline: var(--space-2xl);
+}
 .card > .surface-header {
-  margin: calc(var(--space-3xl) * -1) calc(var(--space-3xl) * -1) var(--space-2xl);
+  margin: calc(var(--space-2xl) * -1) calc(var(--space-2xl) * -1) var(--space-2xl);
 }
 .card > .surface-footer {
-  margin: var(--space-2xl) calc(var(--space-3xl) * -1) calc(var(--space-3xl) * -1);
+  margin: var(--space-2xl) calc(var(--space-2xl) * -1) calc(var(--space-2xl) * -1);
 }

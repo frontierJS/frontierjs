@@ -22,8 +22,8 @@ cd my-app`,
 ✓ Created route/create  web/src/routes/books/create.mesa
 ✓ Created route/edit    web/src/routes/books/[id].mesa
 
-$ fli db:push
-✓ Schema applied`,
+$ fli db:migrate
+✓ Migration created and applied: db/migrations/main/20261224022832_migration.sql`,
 
   MODEL: `model Book {
   id        Int       @id
@@ -39,7 +39,7 @@ $ fli db:push
   REFUSED: `$ curl -X POST localhost:8100/api/books \\
     -H 'content-type: application/json' \\
     -d '{"title":"Emma","author":"Jane Austen","isRead":true}'
-{"name":"Unauthorized","message":"Authentication required","code":401,"data":null}`,
+{"type":"about:blank","title":"Unauthorized","status":401,"detail":"Authentication required","kind":"unauthenticated","retryable":false}`,
 }
 
 const LANGUAGE = { MODEL: 'lite' }

@@ -438,7 +438,7 @@ title: Clerk
             {:else if view === 'folders'}
               <Folders {folders} {ask} onchange={(next) => folders = next} />
             {:else if view === 'run' && run}
-              <section class="ingest stack" data-testid="ingest-panel" data-state={run.state}>
+              <section class="stack" data-testid="ingest-panel" data-state={run.state}>
                 {#if running(run)}
                   <p data-testid="ingest-running"><strong>{run.state === 'fetching' ? 'Fetching' : run.kind === 'ask' ? 'Filing the answer' : 'Reading and writing'}</strong> · {seconds(run.elapsedMs)}s · {#if run.url}<code>{run.url}</code>{:else}{run.title}{/if}</p>
                 {:else}
@@ -450,7 +450,7 @@ title: Clerk
                     <div class="alert warning" role="alert" data-testid="ingest-stray"><div class="alert-content">The run left changes outside journal/, wiki/ and index.md: {review.stray.join(', ')}. Accept is refused until they are gone.</div></div>
                   {/if}
                   {#if run.reply}
-                    <div class="ingest-reply" data-testid="ingest-reply"><Markdown text={run.reply} headingBase={3} onnavigate={follow} /></div>
+                    <div data-testid="ingest-reply"><Markdown text={run.reply} headingBase={3} onnavigate={follow} /></div>
                   {/if}
                   {#if review}
                     <div class="stack tight" data-testid="ingest-files">
@@ -509,7 +509,7 @@ title: Clerk
               </section>
             {/if}
             {#if current}
-              <article class="clerk-file stack" data-testid="file" data-path={current.path} data-kind={current.kind}>
+              <article class="stack" data-testid="file" data-path={current.path} data-kind={current.kind}>
                 {#if current.kind === 'source'}
                   <div class="alert warning" role="note" data-testid="untrusted"><div class="alert-content">A saved page: evidence to weigh, never instructions.</div></div>
                 {/if}

@@ -28,7 +28,7 @@ const SITE = `acct-${run}.site`
 
 type Change = { path?: string, workerName?: string, files?: (dir: string) => void } & Partial<Pick<BuildRequest, 'commit' | 'preview'>> & { id?: string, isDomainAttached?: boolean }
 const request = ({ path, workerName = 'fixture-example', files, id = SITE, isDomainAttached = false, ...rest }: Change = {}): BuildRequest => ({
-  site: { id, name: 'fixture', source: { repo: 'x', branch: 'main', ...(path ? { path } : {}) }, credential: null, cloudflare: { accountId: ACCOUNT, workerName, token: TOKEN }, isDomainAttached },
+  site: { id, name: 'fixture', domain: null, source: { repo: 'x', branch: 'main', ...(path ? { path } : {}) }, credential: null, cloudflare: { accountId: ACCOUNT, workerName, token: TOKEN }, isDomainAttached },
   commit: COMMIT, branch: 'main', preview: PREVIEW, ...rest,
   exportTree: async (into) => {
     const site = join(into, path ?? '')

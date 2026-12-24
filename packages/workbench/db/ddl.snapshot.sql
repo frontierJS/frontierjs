@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS "reminder" (
   FOREIGN KEY ("actionItemId") REFERENCES "action_item" ("id")
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "idx_reminder_status_remindAt" ON "reminder" ("status", "remindAt");
+CREATE INDEX IF NOT EXISTS "idx_reminder_actionItemId" ON "reminder" ("actionItemId");
 
 -- ─── database chat · sqlite ──────────────────────────────────────────────
 PRAGMA foreign_keys = ON;

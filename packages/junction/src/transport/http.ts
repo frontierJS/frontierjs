@@ -835,11 +835,12 @@ export class HttpTransport {
     server: ReturnType<typeof Bun.serve>,
     ms:     number
   ): Promise<Response> {
-    // One second of headroom, and the ceiling the runtime enforces. It only
-    // has to be greater: the runtime's timer is coarse — measured, it closes
-    // at roughly twice the configured value with a floor near four seconds —
-    // so anything at or above this deadline leaves the app's own answer first.
-    const seconds = Math.min(255, Math.ceil(ms / 1000) + 1)
+    // Five seconds of headroom, up to the ceiling the runtime enforces. The
+    // runtime counts in ticks of four seconds that are already running when the
+    // request arrives, so a bound can fire up to four seconds early: with one
+    // second of headroom, half the requests under a 6s deadline were cut at
+    // 4.2–6.0s and read ECONNRESET (Bun 1.4.5).
+    const seconds = Math.min(255, Math.ceil(ms / 1000) + 5)
     try { (server as { timeout?: (r: Request, s: number) => void }).timeout?.(req, seconds) } catch {}
 
     let timer: ReturnType<typeof setTimeout> | undefined

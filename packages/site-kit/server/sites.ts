@@ -22,6 +22,8 @@ export interface SiteCloudflare { accountId: string, workerName: string, token: 
 
 /** The site with its credentials, for a job. It never leaves the server. */
 export interface SystemSite extends Site, GitSite {
+  /** The address its visitors use, which a screen links to; null when it has none. */
+  domain: string | null
   /** `refused` is why a build cannot upload, in words for whoever asked. */
   cloudflare: SiteCloudflare | { refused: string }
   /** Whether a production deploy serves the site's own domain. False leaves the domain where it is. */
@@ -38,6 +40,8 @@ export interface Release {
   draft: string | null
   /** What went live. The next publish measures from a succeeded release's. */
   commit: string | null
+  /** The address the deploy printed; null until it has. */
+  url: string | null
   /** The user who asked for it. */
   by: string | null
   /** The step it is on, or stopped at, and that step's words. */

@@ -9,6 +9,7 @@
   //
   // A size is a `.text-*` class, never an inline font-size, and a caller's own
   // `class="text-*"` replaces it (FJS-D1782).
+  // `sm` and `xs` are also `dense`, so the box shrinks with the type (FJS-D1090).
   //
   // Icon-only:
   //   <Button square aria-label="Delete"><IconTrash /></Button>
@@ -38,6 +39,9 @@
   const SIZES = { xs: 'text-xs', sm: 'text-sm', lg: 'text-lg' }
 
   const isSquare = square
+  // Apart from SIZES, which sizeClass drops for a caller's own .text-*: a small
+  // button keeps its small box when the caller picks the type.
+  const isCompact = size === 'sm' || size === 'xs'
 
   // A submit button inside <Form> reports the form's state without being told.
   // Scoped to type="submit" on purpose: that is the button the submission
@@ -61,7 +65,7 @@
        otherwise breaks the user's expectation of where it will go. -->
   <a
     href={href}
-    class={cx('btn', t, treatment, isSquare && 'square', sizeClass(SIZES, size, $class))}
+    class={cx('btn', t, treatment, isSquare && 'square', isCompact && 'dense', sizeClass(SIZES, size, $class))}
     aria-busy={isLoading || null}
     {class}
     {...$attributes}
@@ -81,7 +85,7 @@
     type={type}
     disabled={isOff || isLoading}
     aria-busy={isLoading || null}
-    class={cx('btn', t, treatment, isSquare && 'square', sizeClass(SIZES, size, $class))}
+    class={cx('btn', t, treatment, isSquare && 'square', isCompact && 'dense', sizeClass(SIZES, size, $class))}
     {class}
     {...$attributes}
     onclick={handleClick}

@@ -145,7 +145,7 @@ describe('verifyTenantIsolation', () => {
     expect(leaks(rows)).toEqual([])
   })
 
-  test('a delegated row that names no parent is graded, and isolated (FJS-D481)', async () => {
+  test('a delegated row that names no parent is graded, and isolated (FJS-D141)', async () => {
     // Every scoping relation optional, so a row can exist in no tenant. It is
     // `asSystem()`'s alone, as a null claim column is — so the checker seeds it
     // and grades it like any other row, where it used to name it `unparented`

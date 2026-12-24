@@ -1,7 +1,7 @@
 // test/platform-method.test.ts
 //
-// A custom method declared `tenant: false` under `strategy row` (`FJS-D1431`,
-// `FJS-D2320`): the tenant guard is skipped, a platform principal is required
+// A custom method declared `tenant: false` under `strategy row` (`FJS-D2320`):
+// the tenant guard is skipped, a platform principal is required
 // in its place, and the call's `$.db` carries no tenant claim.
 //
 // Against a real Litestone client: the failure is one tenant's admin reaching

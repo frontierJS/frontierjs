@@ -303,6 +303,7 @@ model Reminder {
   createdAt    DateTime       @default(now())
 
   @@index([status, remindAt])
+  @@index([actionItemId])
   @@gate(3.3.3.3)
   @@allow(all, memberId == auth().id)
 }

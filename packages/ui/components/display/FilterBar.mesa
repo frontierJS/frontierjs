@@ -58,6 +58,7 @@
   import Select      from '../forms/Select.mesa'
   import DropdownMenu from '../overlay/DropdownMenu.mesa'
   import DropdownItem from '../overlay/DropdownItem.mesa'
+  import DropdownSeparator from '../overlay/DropdownSeparator.mesa'
   import DayRangeFilter from './DayRangeFilter.mesa'
   import RangeInput     from './RangeInput.mesa'
   import { readMoney, showMoney } from '../forms/MoneyInput.mesa'
@@ -96,6 +97,19 @@
   // whose day belongs to an account passes the account's. Hand the same one
   // to `tethered({ timeZone })`, which resolves a relative day in it.
   export let timeZone = undefined
+  // How a choice filter (a declared enum, a yes/no) is drawn. `chips` puts every
+  // answer on screen, one click each; `menus` is one small button per filter,
+  // showing what it holds, that opens its answers. Stated by nobody, `chips`.
+  export let look     = undefined
+  // (look) => void. Given one, the bar ends in a button that swaps the look.
+  // Remembering it is the app's, as `Shell`'s `collapsed` is.
+  export let onlook   = undefined
+
+  // An app says both once, in its layout, for every bar under it:
+  //   $context.filterLook = { look, onlook: (next) => look = next }
+  const shared = $context.filterLook
+  const drawn  = (look ?? shared?.look) === 'menus' ? 'menus' : 'chips'
+  const swap   = onlook ?? shared?.onlook
 
   // A const is derived when something it reads is reactive (`FJS-D212`), so
   // this re-evaluates when the caller hands over a new list.
@@ -350,8 +364,27 @@
   // `display: 'enum'`, but its rows arrive later and their count moves with the
   // data, so it would draw empty and then swap controls.
   const CHIP_LIMIT = 6
-  const chipped = (f) => f.kind === 'set' && !f.rule?.values
-    && Array.isArray(f.rule?.enum) && f.rule.enum.length <= CHIP_LIMIT
+  const declared = (f) => f.kind === 'set' && !f.rule?.values && Array.isArray(f.rule?.enum)
+  const chipped  = (f) => declared(f) && f.rule.enum.length <= CHIP_LIMIT
+
+  // Under `menus` a declared enum of any length is a menu, as its answers are
+  // off screen either way, and so is each three-way question. The rest (text, a
+  // range, a searched relation) are typed into and draw the same in both looks.
+  const choice = (f) => !entryFor(f) && (declared(f) || f.kind === 'exact' || f.kind === 'empty')
+  const menued = (f, drawn) => drawn === 'menus' && choice(f)
+
+  const EMPTY_WORDS = { empty: 'empty', filled: 'has value' }
+
+  /** What a menu's button says the filter holds: the names of one or two picks, a count past that. */
+  function summary(f, held, options, fetched) {
+    const asked = askedOf(f, held)
+    if (asked) return EMPTY_WORDS[asked]
+    if (current(f, held) === undefined) return ''
+    if (f.kind === 'exact') return String(current(f, held)) === 'true' ? 'Yes' : 'No'
+    const on    = picked(f, held)
+    const names = on.map(v => chipsFor(f, options, fetched).find(c => String(c.value) === v)?.label ?? v)
+    return names.length > 2 ? names.length + ' selected' : names.join(', ')
+  }
 
   /** The members as `{ value, label }` — `rule.options` once labels are normalized, bare strings before. */
   const chipsFor = (f, options, fetched) => choicesFor(f, options, fetched).map(o => (o && typeof o === 'object' ? o : { value: o, label: o }))
@@ -379,6 +412,42 @@
   ]
 </script>
 
+{#snippet menu(f, extra)}
+  <span class="filter-menu" data-on={isSet(f, held) || null}>
+    <DropdownMenu>
+      {#snippet trigger()}
+        <button type="button" class="filter-trigger" data-filter-menu={f.name}>
+          <span>{f.label}{#if summary(f, held, options, fetched)}: <b>{summary(f, held, options, fetched)}</b>{/if}</span>
+          <svg class="filter-caret" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06z" clip-rule="evenodd"/></svg>
+        </button>
+      {/snippet}
+      {#if f.kind === 'set'}
+        {#each chipsFor(f, options, fetched) as c}
+          <DropdownItem keepOpen checked={picked(f, held).includes(String(c.value))} onclick={() => toggle(f, c.value)}>{c.label}</DropdownItem>
+        {/each}
+        {#if askable(f)}
+          <DropdownSeparator />
+          <DropdownItem radio checked={askedOf(f, held) === 'empty'} onclick={() => writeAsked(f, 'empty')}>Is empty</DropdownItem>
+          <DropdownItem radio checked={askedOf(f, held) === 'filled'} onclick={() => writeAsked(f, 'filled')}>Has value</DropdownItem>
+        {/if}
+      {:else if f.kind === 'exact'}
+        {#each EITHER as c}
+          <DropdownItem radio checked={String(current(f, held) ?? 'any') === c.value}
+                        onclick={() => write(f, c.value === 'any' ? undefined : c.value === 'true')}>{c.label}</DropdownItem>
+        {/each}
+      {:else}
+        {#each EMPTINESS as c}
+          <DropdownItem radio checked={(askedOf(f, held) ?? 'any') === c.value}
+                        onclick={() => write(f, c.value === 'any' ? undefined : emptyTest(c.value))}>{c.label}</DropdownItem>
+        {/each}
+      {/if}
+    </DropdownMenu>
+    {#if extra || isSet(f, held)}
+      <button type="button" class="filter-x" aria-label={(extra ? 'Remove ' : 'Clear ') + f.label} onclick={() => remove(f)}>×</button>
+    {/if}
+  </span>
+{/snippet}
+
 {#snippet control(f)}
   {#if entryFor(f)}
     {@const Custom = entryFor(f).component}
@@ -386,15 +455,15 @@
       value: current(f, held), onvalue: (v) => write(f, v), column: f, options: choicesFor(f, options, fetched),
     })} />
   {:else if chipped(f)}
-    <span class="filter-range" role="group" aria-label={f.label}>
+    <span class="filter-range filter-options" role="group" aria-label={f.label}>
       <span class="text-muted" aria-hidden="true">{f.label}</span>
       {#each chipsFor(f, options, fetched) as c}
-        <Button
-          treatment="outlined"
-          size="sm"
+        <button
+          type="button"
+          class="pill filter-option"
           aria-pressed={String(picked(f, held).includes(String(c.value)))}
           onclick={() => toggle(f, c.value)}
-        >{c.label}</Button>
+        >{c.label}</button>
       {/each}
     </span>
   {:else if f.kind === 'set'}
@@ -408,7 +477,7 @@
       onchange={(next) => write(f, backToValues(f, next))}
     />
   {:else if f.kind === 'exact'}
-    <span class="filter-range">
+    <span class="filter-range dense">
       <span class="text-muted" aria-hidden="true">{f.label}</span>
       <!-- No `label` prop: one wraps the group in a Field, a caption over a toolbar. -->
       <RadioGroup
@@ -420,7 +489,7 @@
       />
     </span>
   {:else if f.kind === 'empty'}
-    <span class="filter-range">
+    <span class="filter-range dense">
       <span class="text-muted" aria-hidden="true">{f.label}</span>
       <RadioGroup
         layout="segmented"
@@ -504,13 +573,17 @@
   {/if}
 
   {#each inline as f}
-    {@render asking(f)}
+    {#if menued(f, drawn)}{@render menu(f, false)}{:else}{@render asking(f)}{/if}
   {/each}
 
   {#each chips as f}
     <span class="filter-chip" role="group" aria-label={f.label}>
-      {@render asking(f)}
-      <Button treatment="ghost" size="sm" aria-label={'Remove ' + f.label} onclick={() => remove(f)}>×</Button>
+      {#if menued(f, drawn)}
+        {@render menu(f, true)}
+      {:else}
+        {@render asking(f)}
+        <Button treatment="ghost" size="sm" aria-label={'Remove ' + f.label} onclick={() => remove(f)}>×</Button>
+      {/if}
     </span>
   {/each}
 
@@ -526,6 +599,23 @@
   {#if active}
     <Button treatment="ghost" size="sm" onclick={clearAll}>Clear</Button>
   {/if}
+
+  <!-- Offered only where a filter on this bar would change. -->
+  {#if swap && offered.some(choice)}
+    <button type="button" class="filter-look" data-filter-look={drawn}
+            aria-label={drawn === 'menus' ? 'Show filters as chips' : 'Show filters as menus'}
+            title={drawn === 'menus' ? 'Show filters as chips' : 'Show filters as menus'}
+            onclick={() => swap(drawn === 'menus' ? 'chips' : 'menus')}>
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        {#if drawn === 'menus'}
+          <rect x="2" y="4" width="7" height="4.5" rx="2.25" /><rect x="11" y="4" width="7" height="4.5" rx="2.25" />
+          <rect x="2" y="11.5" width="7" height="4.5" rx="2.25" /><rect x="11" y="11.5" width="7" height="4.5" rx="2.25" />
+        {:else}
+          <rect x="2" y="5" width="16" height="10" rx="2" /><path d="M10.5 9 12.5 11 14.5 9M5 10h3" />
+        {/if}
+      </svg>
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -533,4 +623,65 @@
   /* No frame of its own: every control inside already draws one, and a second
      around it reads as a box in a box. */
   .filter-chip  { display: inline-flex; gap: var(--space-xs); align-items: center; }
+
+  .filter-options { font-size: var(--text-sm); gap: var(--space-2xs); }
+
+  /* Neutral until it is on, so what is filtered is the only color in the bar. */
+  .filter-option {
+    background:   var(--surface);
+    color:        var(--ink);
+    border-color: var(--rule-strong);
+    border-radius: 999px;
+    padding:      var(--space-2xs) var(--space-md);
+    font-weight:  400;
+    cursor:       pointer;
+  }
+  .filter-option:hover { border-color: var(--ink-mute); }
+  .filter-option[aria-pressed="true"] {
+    background:   color-mix(in srgb, var(--color-primary) 18%, var(--surface));
+    border-color: var(--color-primary);
+    font-weight:  600;
+    box-shadow:   none;
+    filter:       none;
+  }
+
+  /* One box around the name and its ×, two buttons inside it. */
+  .filter-menu {
+    display:       inline-flex;
+    align-items:   stretch;
+    background:    var(--surface);
+    border:        var(--border-width) solid var(--rule-strong);
+    border-radius: var(--btn-radius);
+    font-size:     var(--text-sm);
+  }
+  .filter-menu:hover { border-color: var(--ink-mute); }
+  .filter-menu[data-on] {
+    background:   color-mix(in srgb, var(--color-primary) 18%, var(--surface));
+    border-color: var(--color-primary);
+  }
+  .filter-trigger, .filter-x, .filter-look {
+    display:       inline-flex;
+    align-items:   center;
+    gap:           var(--space-2xs);
+    border:        0;
+    border-radius: inherit;
+    background:    transparent;
+    color:         var(--ink);
+    font:          inherit;
+    cursor:        pointer;
+  }
+  .filter-trigger { padding: var(--space-xs) var(--space-md); white-space: nowrap; }
+  .filter-trigger b { font-weight: 600; }
+  .filter-caret   { inline-size: 1em; block-size: 1em; color: var(--ink-mute); }
+  .filter-x       { padding-inline: var(--space-2xs) var(--space-sm); color: var(--ink-soft); }
+  .filter-x:hover { color: var(--ink); }
+
+  .filter-look {
+    margin-inline-start: auto;
+    padding:       var(--space-xs);
+    border-radius: var(--btn-radius);
+    color:         var(--ink-mute);
+  }
+  .filter-look:hover { color: var(--ink); background: var(--surface-sunken); }
+  .filter-look svg   { inline-size: calc(1.25 * var(--rem)); block-size: calc(1.25 * var(--rem)); }
 </style>

@@ -195,7 +195,7 @@
         </Callout>
       {/if}
       <h3>Settings</h3>
-      <div class="grid claude-fields">
+      <div class="grid">
         <Input id="claude-settings-model" label="Model" placeholder="unset" bind:value={model} />
         <Input id="claude-settings-theme" label="Theme" placeholder="unset" bind:value={theme} />
         <Input id="claude-settings-language" label="Language" placeholder="unset" bind:value={language} />
@@ -211,7 +211,7 @@
 
       <h3>Permissions</h3>
       <p class="text-sm text-muted">One rule per line, as <code>Tool</code> or <code>Tool(specifier)</code>. A deny in any layer stays in force.</p>
-      <div class="grid claude-fields">
+      <div class="grid">
         <Textarea id="claude-permissions-allow" label="Allow" rows={6} bind:value={allow} />
         <Textarea id="claude-permissions-ask" label="Ask" rows={6} bind:value={ask} />
         <Textarea id="claude-permissions-deny" label="Deny" rows={6} bind:value={deny} />

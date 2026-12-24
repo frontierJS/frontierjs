@@ -13,3 +13,9 @@
 <Button id="link" href="#elsewhere" onclick={(e) => { e.preventDefault(); clicks++ }}>Go</Button>
 <Button id="busy" href="#elsewhere" loading onclick={(e) => { e.preventDefault(); clicks += 10 }}>Busy</Button>
 <output id="clicks">{clicks}</output>
+
+<Button id="md">Edit</Button>
+<Button id="sm" size="sm">Edit</Button>
+<Button id="xs" size="xs">Edit</Button>
+<Button id="sm-typed" size="sm" class="text-md">Edit</Button>
+<Button id="sm-link" size="sm" href="#elsewhere">Edit</Button>

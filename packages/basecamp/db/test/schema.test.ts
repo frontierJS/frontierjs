@@ -2383,7 +2383,7 @@ describe('the access and constraints this schema declares are enforced', () => {
     const rows = (await env.verifyTenantIsolation()) as any[]
 
     // `leaked` is the failure — an orphan of a delegated model included
-    // (`FJS-D481`). `unscoped` is a model nothing scopes at all, and
+    // (`FJS-D141`). `unscoped` is a model nothing scopes at all, and
     // `unreachable` means tenant A could not reach its OWN row — which would
     // make every refusal above it indistinguishable from a model nothing can
     // touch. All three are findings; `exempt`, `graded` and `uncheckable` are the

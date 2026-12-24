@@ -27,6 +27,10 @@ render: static
       <a href="https://bun.sh">Bun</a> 1.4 or newer, on Linux or macOS. There is no database to
       install: the app keeps its data in a SQLite file.
     </p>
+    <p>
+      Bun's own installer needs <code>unzip</code>, which a fresh Linux may not have. Open a new
+      terminal after it finishes, so <code>bun</code> is on your PATH.
+    </p>
   </section>
 
   <section>

@@ -123,11 +123,17 @@ describe('http.requestTimeout', () => {
     // cuts a handler at about 4s (see above) and the deadline is 6s. Without
     // the per-request extension the socket resets first and the caller reads
     // ECONNRESET; with it they read the app's own 503.
+    //
+    // Started across one four-second tick of the runtime's timer: a bound too
+    // close to the deadline cuts only the requests that arrive late in a tick.
     const { t, url } = await serve({ idleTimeout: 1, requestTimeout: 6_000 }, 12_000)
     try {
-      const r = await fetch(url('/slow'))
-      expect(r.status).toBe(503)
-      expect((await r.json() as Record<string, unknown>).kind).toBe('timeout')
+      const kinds = await Promise.all(Array.from({ length: 8 }, async (_, i) => {
+        await new Promise(r => setTimeout(r, i * 500))
+        const r = await fetch(url('/slow'), { keepalive: false })
+        return [r.status, (await r.json() as Record<string, unknown>).kind]
+      }))
+      expect(kinds).toEqual(Array(8).fill([503, 'timeout']))
     } finally { await t.stop(100) }
   }, 30_000)
 })

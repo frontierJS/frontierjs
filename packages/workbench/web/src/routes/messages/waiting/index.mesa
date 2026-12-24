@@ -73,7 +73,7 @@ title: Waiting
   <section class="stack gap-sm" data-waiting-group="me">
     <h2 class="h5">Waiting on you</h2>
     {#each owed as p (p.externalId)}
-      <div class="waiting-item stack gap-2xs" data-waiting-row={p.externalId}>
+      <div class="stack gap-2xs" data-waiting-row={p.externalId}>
         <a class="text-sm waiting-jump" href={href(p)} data-waiting-jump>{where(p, lists.channels.rows, people)} <Icon name="external" /></a>
         <PostItem post={p} {people} />
       </div>
@@ -85,7 +85,7 @@ title: Waiting
   <section class="stack gap-sm" data-waiting-group="others">
     <h2 class="h5">Waiting on others</h2>
     {#each waitingOn as o (o.postExternalId)}
-      <div class="waiting-item stack gap-2xs" data-waiting-row={o.postExternalId}>
+      <div class="stack gap-2xs" data-waiting-row={o.postExternalId}>
         <a class="text-sm waiting-jump" href={href(o.post)} data-waiting-jump>{where(o.post, lists.channels.rows, people)} <Icon name="external" /></a>
         <PostItem post={o.post} {people} onnudge={load} />
         {#if o.followUpId}

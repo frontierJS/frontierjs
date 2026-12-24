@@ -612,7 +612,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · ships `LICENSE` `README.md` `bin/` `check/` `config/` `db/` `fetch/` `index.html` `package.json` `server/` `src/`
+`packages/site-kit` · ships `LICENSE` `README.md` `bin/` `check/` `config/` `db/` `fetch/` `index.html` `package.json` `screens/` `server/` `src/`
 
 | Kind | Name | Target | Published |
 | --- | --- | --- | --- |
@@ -627,6 +627,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./blocks/*.mesa` | `src/blocks/*.mesa` | 1 files |
 | exports | `./layouts/*.mesa` | `src/layouts/*.mesa` | 1 files |
 | exports | `./site/*.mesa` | `src/site/*.mesa` | 2 files |
+| exports | `./screens/*.mesa` | `screens/*.mesa` | 2 files |
 | exports | `./schema.lite` | `db/site.lite` | yes |
 | exports | `./server` | `server/index.ts` | yes |
 | exports | `./server/cloudflare` | `server/cloudflare.ts` | yes |

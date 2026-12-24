@@ -18,7 +18,6 @@ export interface DataforseoSinkOptions { port?: number; /** login → password *
 const OK = 20000, CREATED = 20100
 const env = (status_code: number, status_message: string, tasks: unknown[] = [], cost = 0, http = 200) =>
   new Response(JSON.stringify({ version: '0.1.20250101', status_code, status_message, time: '0.01 sec.', cost, tasks_count: tasks.length, tasks_error: tasks.filter((t: any) => t.status_code !== OK && t.status_code !== CREATED).length, tasks }), { status: http, headers: { 'content-type': 'application/json' } })
-const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
 
 let counter = 0
 const id = () => `${Date.now().toString().slice(-8)}-${(++counter).toString().padStart(4, '0')}-0000`

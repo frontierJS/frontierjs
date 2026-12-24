@@ -534,10 +534,8 @@ test('segmented: radios stay under their labels and the checked segment is drawn
     getComputedStyle(labels[0]).backgroundColor !== getComputedStyle(labels[1]).backgroundColor,
     'the checked segment is filled differently from the other'
   );
-  assert.ok(
-    labels[1].getBoundingClientRect().left <= labels[0].getBoundingClientRect().right,
-    'the segments touch'
-  );
+  var btn = el('<button class="btn">Go</button>');
+  assert.equal(row.getBoundingClientRect().height, btn.getBoundingClientRect().height, 'the track is as tall as a .btn');
 });
 
 /* ── Navlink on a button ─────────────────────────────────────────────

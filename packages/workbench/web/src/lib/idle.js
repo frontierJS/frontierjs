@@ -5,6 +5,7 @@
 const FIRST_MS = 120   // long enough for the screen that queued the work to paint
 
 const jobs = new Set()
+// biome-ignore lint/correctness/noUnusedVariables: `??=` below reads it, so one timer is armed at a time
 let timer = null
 
 function next() {

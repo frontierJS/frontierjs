@@ -167,7 +167,7 @@ describe('a release', () => {
     expect((await releases.get(id))?.step).toBe('Merge')
     await releases.finish(id, { outcome: 'succeeded', step: 'Advance branch', output: `${'x'.repeat(9000)}end`, commit: 'abc', url: 'https://lawn.example', filesUploaded: 4 })
     const [row] = await releases.list({ limit: 1, outcome: 'succeeded' })
-    expect(row).toMatchObject({ id, commit: 'abc', outcome: 'succeeded' })
+    expect(row).toMatchObject({ id, commit: 'abc', url: 'https://lawn.example', outcome: 'succeeded' })
     expect([row.output?.length, row.output?.endsWith('end')]).toEqual([8000, true])
     // Another site's release is not found by its id.
     expect(await sites.releases(other.id).get(id)).toBeNull()

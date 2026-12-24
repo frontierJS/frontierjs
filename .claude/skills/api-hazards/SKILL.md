@@ -28,7 +28,7 @@ Detail: `references/the-hook-pipeline.md`
 
 - **A custom method takes the model's READ gate as a floor, and declares anything above it** (`FJS-826`)
   - **A method authenticated by something that is NOT a session states `gate: 0`**
-- **A `tenant: false` method holds no tenant claim, so `$.db` alone answers an empty list and `$.db.asSystem()` answers every tenant** (`FJS-D1431`, `FJS-D2320`)
+- **A `tenant: false` method holds no tenant claim, so `$.db` alone answers an empty list and `$.db.asSystem()` answers every tenant** (`FJS-D2320`)
 - **A `stream: true` method's frames leave before the transaction commits, and only `protect()` runs on each** (`FJS-D1031`, `FJS-D854`)
   - **Declaring one gate means naming the whole surface**
 - **The gate runs before anything an app wrote, and `validated:` is the phase after the derived layer.**

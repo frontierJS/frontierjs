@@ -269,7 +269,7 @@ describe('a move', () => {
   })
 
   it('is graded by transitions(), so the button list does not offer what the write refuses', async () => {
-    // FJS-4488: FJS-D1032 = C rests on this list, and it once offered a move
+    // FJS-4488: FJS-D2283 rests on this list, and it once offered a move
     // the boundary then refused as Invoice.issue.
     const db = await client()
     const id = await mk(db)
@@ -1251,7 +1251,7 @@ describe('the refusal reads as a sentence to the person refused', () => {
   })
 })
 
-// FJS-1486 / FJS-D1048: a model whose @@gate lets a stranger create has already
+// FJS-1486 / FJS-D140: a model whose @@gate lets a stranger create has already
 // said everyone may create, so `create` is not a grant — a drop box can still
 // grade its moves, update and delete on the grid.
 describe('a model a stranger may create', () => {

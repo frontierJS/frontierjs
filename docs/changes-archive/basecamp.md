@@ -550,7 +550,7 @@ An app could only be reached through a project and then an environment. `/apps/`
 
 The schema test failed on a stale `db/schema.d.ts`: litestone's generated query-log type gained `system: boolean`. Regenerated with `bun run db:types`; no schema change.
 
-## 2026-09-28 — the tenant-isolation test drops the `unparented` verdict (`FJS-D481`)
+## 2026-09-28 — the tenant-isolation test drops the `unparented` verdict (`FJS-D141`)
 
 `verifyTenantIsolation` no longer reports `unparented`. A delegated row that names no parent is now graded, and a read by another tenant is `leaked`, so `db/test/schema.test.ts` counts it among the findings it already refuses. Basecamp has no model whose every scoping relation is optional, so its access is unchanged and its snapshots are current.
 

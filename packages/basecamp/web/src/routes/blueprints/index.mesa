@@ -439,7 +439,7 @@ title: Blueprints
     </button>
   {/each}
 
-  <label class="check">
+  <label class="cluster gap-xs">
     <input type="checkbox" checked={showGone} onchange={(e) => showGone = e.target.checked} />
     <span class="text-sm text-muted">Show withdrawn</span>
   </label>
@@ -516,13 +516,13 @@ title: Blueprints
 
     <pre class="code" id="blueprint-image"><code>{selected.image}</code></pre>
 
-    <dl class="datalist">
-      <div><dt>Kind</dt><dd>{selected.appKind}</dd></div>
-      <div><dt>Port</dt><dd>{selected.port ?? 'none'}</dd></div>
-      <div><dt>Storage</dt><dd>{storage(selected)}</dd></div>
-      <div><dt>Health check</dt><dd>{selected.healthCheck ?? 'none'}</dd></div>
-      <div><dt>Command</dt><dd>{selected.command?.length ? selected.command.join(' ') : "the image's own"}</dd></div>
-      <div><dt>Limits</dt><dd>{selected.cpuLimit ?? '—'} CPU · {selected.memLimitMb != null ? `${selected.memLimitMb} MiB` : '—'} memory</dd></div>
+    <dl class="facts">
+      <dt>Kind</dt><dd>{selected.appKind}</dd>
+      <dt>Port</dt><dd>{selected.port ?? 'none'}</dd>
+      <dt>Storage</dt><dd>{storage(selected)}</dd>
+      <dt>Health check</dt><dd>{selected.healthCheck ?? 'none'}</dd>
+      <dt>Command</dt><dd>{selected.command?.length ? selected.command.join(' ') : "the image's own"}</dd>
+      <dt>Limits</dt><dd>{selected.cpuLimit ?? '—'} CPU · {selected.memLimitMb != null ? `${selected.memLimitMb} MiB` : '—'} memory</dd>
     </dl>
 
     {#if params}

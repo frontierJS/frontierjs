@@ -492,9 +492,11 @@ export async function run(t) {
   const beside = await t.evaluate(`
     const r = document.querySelector('#sub-export').getBoundingClientRect();
     const p = document.querySelectorAll('.popover')[1].getBoundingClientRect();
-    return { gap: Math.round(p.left - r.right), dy: Math.abs(Math.round(p.top - r.top)) };
+    return { gap: Math.round(p.left - r.right), dy: Math.abs(Math.round(p.top - r.top)),
+             held: Math.round(innerHeight - p.bottom) === 8 };
   `)
-  t.ok(beside.gap >= 0 && beside.gap < 24 && beside.dy <= 8, `the panel is placed against the ROW, on its right (${beside.gap}px, dy ${beside.dy})`)
+  // The row can sit too low for the panel, which is then held 8px off the window's foot.
+  t.ok(beside.gap >= 0 && beside.gap < 24 && (beside.dy <= 8 || beside.held), `the panel is placed against the ROW, on its right (${beside.gap}px, dy ${beside.dy})`)
   t.is(await t.evaluate(`return document.querySelector('#sub-export').getAttribute('aria-expanded');`), 'true', 'and the row says it is open')
 
   await t.press('ArrowDown')

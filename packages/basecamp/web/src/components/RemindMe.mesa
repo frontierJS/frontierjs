@@ -75,7 +75,7 @@
   }
 </script>
 
-<span class="stack remind-me" data-remind-me={subjectType}>
+<span class="stack" data-remind-me={subjectType}>
   {#if set}
     <span class="cluster text-sm" data-remind-set>
       Reminder set for <strong>{chosen(set.at)}</strong> ·

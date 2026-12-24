@@ -90,7 +90,7 @@ the package has no root entry.
 | Need | Component |
 |---|---|
 | a list of rows, sortable | `@frontierjs/ui/components/display/Table.mesa`, each value through `@frontierjs/ui/components/display/Cell.mesa` |
-| filters over a list's query | `@frontierjs/ui/components/display/FilterBar.mesa` |
+| filters over a list's query | `@frontierjs/ui/components/display/FilterBar.mesa` — `look="menus"` draws each status or yes/no as one small button that opens its answers, `chips` (the default) puts every answer on screen; an app sets it for every bar, with a button to swap, by `$context.filterLook = { look, onlook }` in its layout |
 | a download of the rows a list shows — a CSV of its filter | `@frontierjs/ui/components/display/ExportButton.mesa` — `dataset` (the `@@export` model or view), `query` (the screen's; `$` directives are dropped), `client`; fetches junction's `/exports/{dataset}` with the session and saves the file, a refusal shown beside it |
 | a list of rows worked from the keyboard — ↑/↓ or j/k, Enter to open, a key to select, one tab stop | `rowlist` from `@frontierjs/ui/rowlist`, an `{@attach}` on the list — § Keys over a list of rows |
 | rows a person ticks to act on together — bulk delete, resend, complete | `createSelection` from `@frontierjs/ui/selection`, a header box through `@frontierjs/ui/components/forms/Checkbox.mesa`'s `indeterminate`, and `@frontierjs/ui/components/display/BulkBar.mesa` for the count and the actions — § Selecting rows |

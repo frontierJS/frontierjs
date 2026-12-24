@@ -3,10 +3,10 @@
   // Compact count or label badge. Can float over a parent element (absolute)
   // or render inline.
   //
-  // `.badge` is in the chip lineage, so its fill *and* its text color are
-  // derived from the tone's luminance — that derivation is verified at 0 WCAG
-  // AA failures across all 42 tone × theme combinations, which is why there is
-  // no text-color choice to make here.
+  // A Badge is the tone's pale tint; `class="solid"` is the filled one, and a
+  // floating Badge is always filled, since it sits on whatever it is pinned to.
+  // Both derive their text color from the tone and are graded for AA in every
+  // theme, which is why there is no text-color choice to make here.
   //
   // Usage — inline:
   //   <Badge>3</Badge>
@@ -35,7 +35,7 @@
   package's inline positioning context and is the right wrapper for it.
 -->
 <span
-  class={cx('badge', t, sizeClass(SIZES, size, $class))}
+  class={cx('badge', t, float && 'solid', sizeClass(SIZES, size, $class))}
   style:position={float ? 'absolute' : null}
   style:top={float ? 'calc(-0.375 * var(--rem))' : null}
   style:right={float ? 'calc(-0.375 * var(--rem))' : null}

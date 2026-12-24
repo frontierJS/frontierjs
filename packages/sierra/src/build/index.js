@@ -884,7 +884,7 @@ async function resolveBuildDb(config, root) {
   if (!config?.db) return null
 
   const abs = isAbsolute(config.db) ? config.db : resolve(root, config.db)
-  const res = await importAppModule(abs)
+  const res = await importAppModule(abs, { shared: true })
 
   if (!res.ok && res.reason === 'missing') {
     console.warn(`  [Sierra] static safety: config.db '${config.db}' not found — reads cannot be checked`)

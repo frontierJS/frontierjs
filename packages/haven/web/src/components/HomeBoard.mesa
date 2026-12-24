@@ -133,7 +133,7 @@
 {/if}
 
 {#if near && paneAt}
-  <div class="surface board" {@attach at(paneAt.x - view.x, paneAt.y - view.y, 13, [PANE.w, PANE.h])}>
+  <div class="surface" {@attach at(paneAt.x - view.x, paneAt.y - view.y, 13, [PANE.w, PANE.h])}>
     {#each pane as l, i (i)}
       <pre class="line" {@attach tint(l.color)}>{l.text}</pre>
     {/each}

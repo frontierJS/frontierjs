@@ -24,6 +24,20 @@ concurrency:
 
 jobs:
   verify:
+    # The pinned bun runs every phase. `latest` is the bun a newcomer gets from
+    # bun.sh, and runs only the phases whose work happens under bun: 1.5.0
+    # published a gated page that 1.4.5 refused, and nothing here ran on it
+    # (FJS-4969, FJS-4970). The same run on a laptop: docs/CI.md § The newest bun.
+    name: verify (bun ${{ matrix.bun }})
+    strategy:
+      # A red on one bun says nothing about the other.
+      fail-fast: false
+      matrix:
+        include:
+          - bun: 1.4.4
+            phases: ''
+          - bun: latest
+            phases: --phase scaffold --phase deploy --phase tutor --phase tests
     runs-on: ubuntu-latest
     # A full run is ~45 min serial on a 12-core laptop and slower here; a cap
     # under that cancels the run before any phase can say what is red.
@@ -39,7 +53,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: ${{ matrix.bun }}
 
       # packages/frontierjs-vscode is the one package that runs on npm — its own
       # scripts shell out to `npm run build`, and `scripts/ci.mjs` is plain node.
@@ -63,6 +77,10 @@ jobs:
           }
           echo "FRONTIER_CHROME=$(which google-chrome || which chromium)" >> "$GITHUB_ENV"
 
+      # Clerk's search and three suites run `rg`, and the runner image has none.
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+
       # --frozen-lockfile, which is what a clean checkout should want: a
       # lockfile that does not match package.json is exactly the difference
       # between one machine and everyone else's. It could not be used until
@@ -85,13 +103,14 @@ jobs:
           # The runner has network, so an advisory database that did not answer
           # is a failure here, not a skip that passes a shipping advisory.
           FRONTIER_CI_REQUIRE_AUDIT: '1'
-        run: node scripts/ci.mjs
+        run: node scripts/ci.mjs ${{ matrix.phases }}
 
       # The step log stops at the notes, so a red phase's output is only here.
       - name: Upload the CI report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ci-last
-          path: .cache/ci-last.txt
+          name: ci-last-bun-${{ matrix.bun }}
+          # A run narrowed by --phase writes ci-last-partial.txt.
+          path: .cache/ci-last*.txt
           if-no-files-found: ignore

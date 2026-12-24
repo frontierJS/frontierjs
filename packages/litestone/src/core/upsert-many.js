@@ -19,6 +19,7 @@ import { enforceValueSets } from './valuesets.js'
 import { monotonicFields, historyFields } from './schema-maps.js'
 import { ValidationError } from './validate.js'
 import { rowsChanged } from './databases.js'
+import { tenantColumnOf } from './tenancy.js'
 
 export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx, /** @type {any} */ deps) {
   const { tableName, modelName, softDelete } = shape
@@ -99,13 +100,13 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
       const named = conflictTarget
         ? (Array.isArray(conflictTarget) ? conflictTarget : [conflictTarget])
         : [idField]
-      const t = ctx.schema?.tenancy
-      if (t?.strategy !== 'row' || named.includes(t.column)) return named
+      const column = tenantColumnOf(ctx.schema, shape.model)
+      if (!column || named.includes(column)) return named
       const scoped = shape.model.attributes?.some((/** @type {any} */ a) =>
         (a.kind === 'uniqueIndex' || a.kind === 'partialUnique') && a.generated === 'tenancy' &&
-        a.fields.length === named.length + 1 && a.fields[0] === t.column &&
+        a.fields.length === named.length + 1 && a.fields[0] === column &&
         named.every((/** @type {any} */ c, /** @type {number} */ i) => a.fields[i + 1] === c))
-      return scoped ? [t.column, ...named] : named
+      return scoped ? [column, ...named] : named
     })()
     refuseBulkNested(data, 'upsertMany')
     for (const row of data) extractWriteOps(row, { where: 'upsertMany' })

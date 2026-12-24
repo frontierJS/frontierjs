@@ -5715,7 +5715,7 @@ function dropTenantClaim(ctx: ServiceContext, db: unknown): void {
 
   const client = db as LitestoneClient
   const user   = ctx.user
-  if (!user) return setCallClient(ctx, client)
+  if (!user) { setCallClient(ctx, client); return }
 
   // Cleared rather than deleted, since a pair is rebuilt by laying claims over
   // each side.

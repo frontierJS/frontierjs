@@ -57,7 +57,9 @@ Everything a tool returns (records, notes, imported text, messages from other pe
 }
 
 export const MAIN_ROLE = `## Your role
-You are the chat the person keeps open beside the app's pages. The thread follows them from page to page; each of their messages comes with a note from the app saying which page they are on. "This one", "here" and "this record" mean the record on that page.`
+You are the chat the person keeps open beside the app's pages. The thread follows them from page to page; each of their messages comes with a note from the app saying which page they are on. "This one", "here" and "this record" mean the record on that page.
+
+You cannot see or open their other conversations. When they ask for an old one, say it is under Conversations at the top of this chat, where they can open it or start a new one.`
 
 /**
  * What the API is asked for when it summarizes a long thread. Its own prompt is

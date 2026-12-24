@@ -26,7 +26,11 @@
 
   /* Badge & pill — heavier, wider tracking */
   --badge-font-weight:    700;
+  --badge-text-transform: uppercase;
   --badge-letter-spacing: 0.08em;
+  --label-font-weight:    600;
+  --label-text-transform: uppercase;
+  --label-letter-spacing: 0.04em;
   --pill-text-transform:  uppercase;
   --pill-letter-spacing:  0.05em;
 

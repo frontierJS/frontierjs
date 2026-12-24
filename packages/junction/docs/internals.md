@@ -200,7 +200,8 @@ and not here. Read the section for a path before changing code under it.
   four seconds (measured: `1` and `2` both cut a 10 s handler at 4.0 s, `5` cut
   a 20 s one at 8.0 s), so do not read it as a deadline. `http.requestTimeout`
   is the app's own, in ms, absent by default, and setting it raises the
-  runtime's per-request timer above it so the app's 503 wins the race. Neither
+  runtime's per-request timer five seconds above it — one four-second tick and
+  one to spare — so the app's 503 wins the race. Neither
   stops a handler; one that finishes after its deadline is announced through
   `onError`.
 - **`HEAD`, `OPTIONS` and `405` are the transport's, and none of them is a

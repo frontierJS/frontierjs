@@ -52,6 +52,7 @@ interface DeploymentRow {
   outcome: ReleaseOutcome
   draft: string | null
   commit: string | null
+  url: string | null
   requestedById: string
   step: string | null
   output: string | null
@@ -169,6 +170,7 @@ function systemSite(row: SiteRow, { githubToken, heldAt }: SiteModelsOptions): S
   if (row.repository == null && !heldAt) throw new Conflict(`${row.domain} names no repository — an administrator sets it first`)
   return {
     ...asSite(row),
+    domain: row.domain,
     source: {
       repo:   row.repository == null ? heldAt!(row.id) : repoUrl(row.repository),
       branch: row.productionBranch,
@@ -189,8 +191,8 @@ function cloudflareOf(row: SiteRow): SiteCloudflare | { refused: string } {
 
 // ─── The release record ──────────────────────────────────────────────────
 
-const releaseOf = ({ id, outcome, draft, commit, requestedById, step, output, createdAt, startedAt, finishedAt }: DeploymentRow): Release =>
-  ({ id, outcome, draft, commit, by: requestedById, step, output, createdAt, startedAt, finishedAt })
+const releaseOf = ({ id, outcome, draft, commit, url, requestedById, step, output, createdAt, startedAt, finishedAt }: DeploymentRow): Release =>
+  ({ id, outcome, draft, commit, url, by: requestedById, step, output, createdAt, startedAt, finishedAt })
 
 function releasesOf(siteId: string, sys: () => Promise<SiteDb>, options: SiteModelsOptions): Releases {
   const mine = { siteId, target: 'production' }

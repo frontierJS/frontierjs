@@ -19,6 +19,7 @@ import { pointColumns } from './ddl.js'
 // agree about the layout and about which vectors are unusable.
 import { toVectorBytes } from './vector.js'
 import { fieldPolicyOf } from './schema-maps.js'
+import { tenantColumnOf } from './tenancy.js'
 
 // ─── identifier quoting ───────────────────────────────────────────────────────
 //
@@ -3167,7 +3168,7 @@ export function identifyingKeysFor(model, schema) {
     if (rel) for (const col of /** @type {string[]} */ (rel.fields)) fks.add(col)
   }
 
-  const tenantColumn = schema?.tenancy?.strategy === 'row' ? schema.tenancy.column : null
+  const tenantColumn = tenantColumnOf(schema, model)
   const byName       = new Map(model.fields.map(f => [f.name, f]))
 
   const identifies = (/** @type {string} */ name) => {
