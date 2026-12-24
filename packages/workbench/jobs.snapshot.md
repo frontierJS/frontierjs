@@ -30,8 +30,9 @@ it re-resolved when it runs. Survives a restart.
 | `chat-followup` | `default` | `* * * * *` | — | 3 | default | 300000ms |
 | `chat-scheduled` | `default` | `* * * * *` | — | 3 | default | 300000ms |
 | `claude-index` | `default` | `*/5 * * * *` | — | 3 | default | 1800000ms |
+| `clerk-reminder` | `default` | `* * * * *` | — | 3 | default | 300000ms |
 
-6 handler(s), 5 of them on a clock.
+7 handler(s), 6 of them on a clock.
 
 **1 with no timeout.** Absent means no bound, honestly — but a
 handler that never settles holds its slot for the life of the process, and on a

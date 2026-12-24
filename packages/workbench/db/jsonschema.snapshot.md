@@ -14,7 +14,7 @@ model. Doc comments (`description`) are omitted: they are prose, they are long,
 and no reader branches on them.
 
 ```
-34 definitions · 24 models · 10 enums · 0 other
+37 definitions · 26 models · 11 enums · 0 other
 ```
 
 ## Definitions
@@ -33,6 +33,8 @@ disappears from here is a reference that resolves to nothing in a browser.
 | `Notification` | model |
 | `ProviderAccount` | model |
 | `ActionItem` | model |
+| `Reminder` | model |
+| `Recap` | model |
 | `ActionCheck` | model |
 | `Team` | model |
 | `Profile` | model |
@@ -52,6 +54,7 @@ disappears from here is a reference that resolves to nothing in a browser.
 | `ActionSource` | enum |
 | `ActionKind` | enum |
 | `ActionStatus` | enum |
+| `ReminderStatus` | enum |
 | `ComputeProvider` | enum |
 | `TeamType` | enum |
 | `ChannelType` | enum |
@@ -68,6 +71,7 @@ validates, and a select that silently drops an option.
 - `ActionSource` — `messages`, `basecamp`
 - `ActionKind` — `asked`, `promised`, `todo`
 - `ActionStatus` — `open`, `done`, `dismissed`
+- `ReminderStatus` — `pending`, `raised`, `cleared`, `cancelled`
 - `ComputeProvider` — `hetzner`, `digitalocean`
 - `TeamType` — `open`, `invite`
 - `ChannelType` — `open`, `private`, `direct`, `group`
@@ -211,6 +215,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 ### `ActionItem`
 
 - gate `read:5 create:8 update:8 delete:8` · closed (`additionalProperties: false`)
+- relation `reminders` — hasMany `Reminder`
 
 | Field | Type | Required | Label | Rules | Messages |
 | --- | --- | --- | --- | --- | --- |
@@ -233,6 +238,34 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | `journaledAt` | `string`? | — | — | `format: "date-time"` | — |
 
 **On create**: required — `source`, `kind`, `key`, `person`, `title`, `quote`, `place`, `saidAt` · not accepted — `id`
+
+### `Reminder`
+
+- gate `read:3 create:3 update:3 delete:3` · closed (`additionalProperties: false`)
+- relation `actionItem` — belongsTo `ActionItem` via `actionItemId` · optional
+
+| Field | Type | Required | Label | Rules | Messages |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `integer` | — | — | — | — |
+| `memberId` | `integer` | — | — | `x-litestone-kind` | — |
+| `note` | `string` | yes | — | `minLength: 1` `maxLength: 500` `x-transforms` | — |
+| `remindAt` | `string` | yes | — | `format: "date-time"` | — |
+| `actionItemId` | `integer`? | — | — | — | — |
+| `status` | `ReminderStatus` = `"pending"` | — | — | — | — |
+
+**On create**: required — `note`, `remindAt` · not accepted — `id`
+
+### `Recap`
+
+- gate `read:5 create:8 update:8 delete:8` · closed (`additionalProperties: false`)
+
+| Field | Type | Required | Label | Rules | Messages |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `integer` | — | — | — | — |
+| `text` | `string` | yes | — | — | — |
+| `writtenAt` | `string` | — | — | `format: "date-time"` | — |
+
+**On create**: required — `text` · not accepted — `id`
 
 ### `ActionCheck`
 

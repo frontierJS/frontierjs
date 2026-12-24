@@ -10,7 +10,7 @@ classifies: a change N-1 survives is an **expand** and the deploy can be taken
 back; a change it does not is a **contract**, and that deploy is the pivot.
 
 ```
-24 model(s) · 10 enum(s) · 2 database(s)
+26 model(s) · 11 enum(s) · 2 database(s)
 chat → sqlite · main → sqlite
 ```
 
@@ -27,6 +27,7 @@ A member is a CHECK constraint. Removing one refuses every write of it.
 | `ComputeProvider` | `digitalocean` · `hetzner` |
 | `FollowUpStatus` | `cancelled` · `cleared` · `pending` · `raised` |
 | `Presence` | `away` · `dnd` · `offline` · `online` |
+| `ReminderStatus` | `cancelled` · `cleared` · `pending` · `raised` |
 | `ScheduledPostStatus` | `cancelled` · `failed` · `scheduled` · `sent` |
 | `SectionKind` | `channels` · `custom` · `direct` · `favorites` |
 | `TeamType` | `invite` · `open` |
@@ -64,6 +65,7 @@ table `action_item` · db `main` · gate `5.8`
 | `place` | `String` | no | — | **required on write** |
 | `projectId` | `Int` | yes | — | — |
 | `quote` | `String` | no | — | **required on write** |
+| `reminders` | `Reminder[]` | — | — | relation |
 | `saidAt` | `DateTime` | no | — | **required on write** |
 | `settledAt` | `DateTime` | yes | — | — |
 | `settledUrl` | `String` | yes | — | — |
@@ -526,6 +528,40 @@ table `reaction` · db `chat` · gate `3.3.8.3`
 @@allow(create, profileExternalId == auth().profileExternalId && check(post, 'read') && check(channel, 'read') && channelExternalId == post.channelExternalId)
 @@allow(delete, profileExternalId == auth().profileExternalId)
 @@allow(read, check(post))
+```
+
+### `Recap`
+
+table `recap` · db `main` · gate `5.8`
+
+| Field | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `Int` | no | — | id |
+| `text` | `String` | no | — | **required on write** |
+| `writtenAt` | `DateTime` | no | `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | — |
+
+### `Reminder`
+
+table `reminder` · db `main` · gate `3.3.3.3`
+
+| Field | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `actionItem` | `ActionItem` | — | — | relation |
+| `actionItemId` | `Int` | yes | — | — |
+| `createdAt` | `DateTime` | no | `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | — |
+| `id` | `Int` | no | — | id |
+| `memberId` | `Int` | no | — | @system · **required on write** |
+| `note` | `String` | no | — | **required on write** |
+| `remindAt` | `DateTime` | no | — | **required on write** |
+| `status` | `ReminderStatus` | no | `'pending'` | — |
+
+```
+@@index(status, remindAt)
+@@allow(create, memberId == auth().id)
+@@allow(delete, memberId == auth().id)
+@@allow(postUpdate, memberId == auth().id)
+@@allow(read, memberId == auth().id)
+@@allow(update, memberId == auth().id)
 ```
 
 ### `SavedPost`

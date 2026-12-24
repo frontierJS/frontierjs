@@ -25,8 +25,9 @@ on the definition is what holds it still.
 | `ChatDm` | `inApp` · `push` |
 | `ChatFollowUp` | `inApp` · `push` |
 | `ChatMention` | `inApp` · `push` |
+| `ReminderDue` | `inApp` · `push` |
 
-5 notification(s).
+6 notification(s).
 
 Which transports a given send *uses* is not here: `via` is a function of the
 payload and the recipient, so it is a runtime answer. This is the set each

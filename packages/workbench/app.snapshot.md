@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-30 services · 26 routes · 9 plugins · prefix (none)
+31 services · 26 routes · 10 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -295,8 +295,8 @@ name when it declares none.
 
 ### `clerk` · model `clerk`
 
-- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
-- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`
+- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`, `recap`, `writeRecap`
+- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`, `recap`, `writeRecap`
 - **who may call** —
   - `overview` — standing 5 or above — declared `gate: 5`
   - `today` — standing 5 or above — declared `gate: 5`
@@ -327,6 +327,8 @@ name when it declares none.
   - `actionTodoPlaces` — standing 5 or above — declared `gate: 5`
   - `actionTodoLists` — standing 5 or above — declared `gate: 5`
   - `actionTodo` — standing 5 or above — declared `gate: 5`
+  - `recap` — standing 5 or above — declared `gate: 5`
+  - `writeRecap` — standing 5 or above — declared `gate: 5`
 
 | Phase | Method | Chain |
 | --- | --- | --- |
@@ -572,6 +574,21 @@ name when it declares none.
 | before | `patch` | `autoValidate` |
 | before | `update` | `autoValidate` |
 
+### `reminders` · model `Reminder`
+
+- **methods** — `find`, `get`, `aggregate`, `create`, `update`, `patch`, `remove`
+- **broadcasts on** — `reminders`
+
+| Phase | Method | Chain |
+| --- | --- | --- |
+| around | `all` | `gateAuth` |
+| before | `create` | `reminder` → `autoValidate` |
+| before | `patch` | `onlyCancel` → `autoValidate` |
+| before | `update` | `onlyCancel` → `autoValidate` |
+| before | `find` | `autoFilter` → `autoSort` |
+| before | `get` | `autoFilter` |
+| before | `aggregate` | `autoFilter` |
+
 ### `restoreDrills` · model `restoreDrills`
 
 - **methods** — `state`, `fleet`, `run`
@@ -789,6 +806,7 @@ In configure order, which is what `requires:` is checked against.
 4. `channels`
 5. `caravan`
 6. `conduit`
-7. `anonymous`
-8. `terminalRoute`
-9. `corsPlugin`
+7. `chat-sync`
+8. `anonymous`
+9. `terminalRoute`
+10. `corsPlugin`

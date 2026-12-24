@@ -8,7 +8,7 @@
 -- binds to exactly these names and nothing else in an app can see one move.
 -- Fragments an app merges at runtime are not in this file.
 --
--- 24 models · 2 databases
+-- 26 models · 2 databases
 
 -- ─── database main · sqlite ──────────────────────────────────────────────
 PRAGMA foreign_keys = ON;
@@ -115,6 +115,12 @@ CREATE TABLE IF NOT EXISTS "action_item" (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "idx_action_item_source_status" ON "action_item" ("source", "status");
 
+CREATE TABLE IF NOT EXISTS "recap" (
+  "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "text" TEXT NOT NULL,
+  "writtenAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS "action_check" (
   "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
   "source" TEXT NOT NULL UNIQUE,
@@ -155,6 +161,19 @@ CREATE TABLE IF NOT EXISTS "notification" (
   UNIQUE ("userId", "type", "deliveryKey"),
   FOREIGN KEY ("userId") REFERENCES "member" ("id") ON DELETE CASCADE
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS "reminder" (
+  "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "memberId" INTEGER NOT NULL,
+  "note" TEXT NOT NULL,
+  "remindAt" TEXT NOT NULL,
+  "actionItemId" INTEGER,
+  "status" TEXT NOT NULL DEFAULT 'pending',
+  "createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK ("status" IN ('pending', 'raised', 'cleared', 'cancelled')),
+  FOREIGN KEY ("actionItemId") REFERENCES "action_item" ("id")
+) STRICT;
+CREATE INDEX IF NOT EXISTS "idx_reminder_status_remindAt" ON "reminder" ("status", "remindAt");
 
 -- ─── database chat · sqlite ──────────────────────────────────────────────
 PRAGMA foreign_keys = ON;

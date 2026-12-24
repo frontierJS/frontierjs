@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/notifications",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "engines": {
     "bun": ">=1.4.0"
   },

@@ -10,8 +10,8 @@ and read the diff: it names exactly which access moved. A line that changed
 without a schema change you meant to make is a shipped security bug.
 
 ```
-24 models · 24 gated · 0 unrestricted
-17 with row policies · 19 with protected fields · 0 declared moves · 0 @system · 0 @seals
+26 models · 26 gated · 0 unrestricted
+18 with row policies · 20 with protected fields · 0 declared moves · 0 @system · 0 @seals
 ```
 
 ## Gates
@@ -40,6 +40,8 @@ Minimum level per operation. `SYSTEM` is reachable only through `asSystem()`;
 | `ProviderAccount` | 5 ADMINISTRATOR | 8 SYSTEM | 8 SYSTEM | 8 SYSTEM |
 | `QuietSchedule` | 3 CREATOR | 3 CREATOR | 3 CREATOR | 3 CREATOR |
 | `Reaction` | 3 CREATOR | 3 CREATOR | 8 SYSTEM | 3 CREATOR |
+| `Recap` | 5 ADMINISTRATOR | 8 SYSTEM | 8 SYSTEM | 8 SYSTEM |
+| `Reminder` | 3 CREATOR | 3 CREATOR | 3 CREATOR | 3 CREATOR |
 | `SavedPost` | 3 CREATOR | 8 SYSTEM | 8 SYSTEM | 8 SYSTEM |
 | `ScheduledPost` | 3 CREATOR | 3 CREATOR | 3 CREATOR | 3 CREATOR |
 | `Session` | 8 SYSTEM | 8 SYSTEM | 8 SYSTEM | 8 SYSTEM |
@@ -125,6 +127,14 @@ An operation with no `@@allow` is unrestricted at this layer.
 - allow **read** — `check(post)`
 - allow **create** — `profileExternalId == auth().profileExternalId && check(post, 'read') && check(channel, 'read') && channelExternalId == post.channelExternalId`
 - allow **delete** — `profileExternalId == auth().profileExternalId`
+
+### `Reminder`
+
+- allow **read** — `memberId == auth().id`
+- allow **create** — `memberId == auth().id`
+- allow **update** — `memberId == auth().id`
+- allow **postUpdate** — `memberId == auth().id`
+- allow **delete** — `memberId == auth().id`
 
 ### `SavedPost`
 
@@ -271,6 +281,7 @@ rather than refusing the row.
 | `Reaction` | `emojiName` | `@system` |
 | `Reaction` | `createdAt` | `@system` |
 | `Reaction` | `missingSince` | `@system` |
+| `Reminder` | `memberId` | `@system` |
 | `SavedPost` | `externalId` | `@system` |
 | `SavedPost` | `profileExternalId` | `@system` |
 | `SavedPost` | `postExternalId` | `@system` |

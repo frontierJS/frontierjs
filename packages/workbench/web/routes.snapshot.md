@@ -11,7 +11,7 @@ the diff: a URL that changed without a change you meant to make is a link
 somebody else already published.
 
 ```
-35 routes · 2 layouts · target spa · trailing slash always
+36 routes · 2 layouts · target spa · trailing slash always
 ```
 
 ## Routes
@@ -33,6 +33,7 @@ column is what the page DECLARED, already merged down the layout chain.
 | `/charter/` | `src/routes/charter/index.mesa` | `src/routes/_module.mesa` | — |
 | `/charter/drill/` | `src/routes/charter/drill/index.mesa` | `src/routes/_module.mesa` | — |
 | `/clerk/` | `src/routes/clerk/index.mesa` | `src/routes/_module.mesa` | — |
+| `/clerk/recap/` | `src/routes/clerk/recap/index.mesa` | `src/routes/_module.mesa` | — |
 | `/computer/` | `src/routes/computer/index.mesa` | `src/routes/_module.mesa` | — |
 | `/git-activity/local/` | `src/routes/git-activity/local.mesa` | `src/routes/_module.mesa` | — |
 | `/home/` | `src/routes/home/index.mesa` | `src/routes/_module.mesa` | — |
@@ -76,6 +77,7 @@ this section exists to show.
 - `/charter/` — siteName: `Workbench` · title: `Charter`
 - `/charter/drill/` — siteName: `Workbench` · title: `Restore drill`
 - `/clerk/` — siteName: `Workbench` · title: `Clerk`
+- `/clerk/recap/` — siteName: `Workbench` · title: `Recap`
 - `/computer/` — siteName: `Workbench` · title: `Computer`
 - `/git-activity/local/` — siteName: `Workbench` · title: `Local repositories`
 - `/home/` — siteName: `Workbench` · title: `Home`
@@ -106,5 +108,5 @@ this section exists to show.
 Every `_module.mesa` reached by a route. One that is here and wraps nothing
 you expected is a directory boundary in the wrong place.
 
-- `src/routes/_module.mesa` — 23 routes: `/`, `/atlas/`, `/atlas/autopilot/`, `/atlas/decide/`, `/basecamps/`, `/basecamps/new/`, `/capture/`, `/captures/`, `/charter/`, `/charter/drill/`, `/clerk/`, `/computer/`, `/git-activity/local/`, `/home/`, `/login/`, `/notifications/`, `/prototypes/`, `/recommended-services/`, `/scratchpad/`, `/servers/`, `/settings/`, `/terminal/`, `/workbench/`
+- `src/routes/_module.mesa` — 24 routes: `/`, `/atlas/`, `/atlas/autopilot/`, `/atlas/decide/`, `/basecamps/`, `/basecamps/new/`, `/capture/`, `/captures/`, `/charter/`, `/charter/drill/`, `/clerk/`, `/clerk/recap/`, `/computer/`, `/git-activity/local/`, `/home/`, `/login/`, `/notifications/`, `/prototypes/`, `/recommended-services/`, `/scratchpad/`, `/servers/`, `/settings/`, `/terminal/`, `/workbench/`
 - `src/routes/messages/_module.mesa` — 12 routes: `/messages/`, `/messages/:id/`, `/messages/activity/`, `/messages/browse/`, `/messages/catch-up/`, `/messages/drafts/`, `/messages/groups/`, `/messages/saved/`, `/messages/scheduled/`, `/messages/search/`, `/messages/threads/`, `/messages/waiting/`
