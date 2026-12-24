@@ -269,6 +269,7 @@
   }
   .lackey-who { margin: 0 0 var(--space-sm); }
   .lackey-note { text-align: center; }
+  .lackey-who > button { border: 0; }
   .lackey-steps { margin-block-end: var(--space-sm); }
   .lackey-now { margin: 0; }
   .lackey-thinking {
