@@ -161,7 +161,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | --- | --- | --- | --- |
 | exports | `./core/ports.js (types)` | `core/ports.d.ts` | yes |
 | exports | `./core/ports.js (default)` | `core/ports.js` | yes |
-| exports | `./*` | `*` | 727 files |
+| exports | `./*` | `*` | 730 files |
 | bin | `fli` | `bin/fli.js` | yes |
 
 ## `@frontierjs/conduit`
@@ -612,7 +612,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · ships `LICENSE` `README.md` `bin/` `check/` `config/` `fetch/` `index.html` `package.json` `server/` `src/`
+`packages/site-kit` · ships `LICENSE` `README.md` `bin/` `check/` `config/` `db/` `fetch/` `index.html` `package.json` `server/` `src/`
 
 | Kind | Name | Target | Published |
 | --- | --- | --- | --- |
@@ -627,8 +627,10 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./blocks/*.mesa` | `src/blocks/*.mesa` | 1 files |
 | exports | `./layouts/*.mesa` | `src/layouts/*.mesa` | 1 files |
 | exports | `./site/*.mesa` | `src/site/*.mesa` | 2 files |
+| exports | `./schema.lite` | `db/site.lite` | yes |
 | exports | `./server` | `server/index.ts` | yes |
 | exports | `./server/cloudflare` | `server/cloudflare.ts` | yes |
+| exports | `./server/docker` | `server/docker/index.ts` | yes |
 | exports | `./package.json` | `package.json` | yes |
 | bin | `site-kit` | `bin/site-kit.js` | yes |
 

@@ -118,6 +118,7 @@ CREATE INDEX IF NOT EXISTS "idx_action_item_source_status" ON "action_item" ("so
 CREATE TABLE IF NOT EXISTS "recap" (
   "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
   "text" TEXT NOT NULL,
+  "points" TEXT NOT NULL DEFAULT '[]',
   "writtenAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 

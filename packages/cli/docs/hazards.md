@@ -784,7 +784,10 @@ The full hazard catalog for `@frontierjs/cli`, moved out of `CLAUDE.md`. The doz
   same, so `@frontierjs/auth` ships `Credential` to be IMPORTED and `User` to be
   appended and grown, and a rule on presence fires on every correct install. A
   column the app added is not a finding; a model attribute it added is not a
-  finding; a column the package declares and this declares differently is. The
+  finding; a column the package declares and this declares differently is. It
+  reads every `.lite` in `db/`, a tenant schema included, and passes over an
+  app's own model that only shares a shipped name: one whose package version
+  requires a parent the app neither declares nor imports (`isNamesake`). The
   issue was filed concluding a package needed a new way to say which file is
   which — it does not, and the narrower question needed no new surface at all
   (`FJS-483`). A **warning**, both declarations printed, because a deviation can

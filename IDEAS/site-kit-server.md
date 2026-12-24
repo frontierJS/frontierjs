@@ -6,7 +6,7 @@ dated: 2026-12-23
 
 # Idea — site-kit owns the server half of its editor, and three apps run it
 
-**Status: PROPOSED.** Dated 2026-12-23. 1.1 and 1.2 are built, and Mojo runs
+**Status: PROPOSED.** Dated 2026-12-23. 1.1 to 1.4 are built, and Mojo runs
 on them in its own tree, not deployed. Do not cite this file as describing behavior — see `VERIFYING.md`.
 
 **The ask** (owner, 2026-12-23): Elite Lawn Care will want to edit their
@@ -81,11 +81,11 @@ app.configure(siteDrafts({
 | `releases(id)` | Where a release is queued, started, stepped and finished |
 
 - `./schema.lite` comes with the implementation of `sites` over it, so Mojo and
-  ELA write only `roleOf`. Basecamp installs no model: it implements `sites` over
+  ELA write only who is asking (`caller`, 1.4). Basecamp installs no model: it implements `sites` over
   `App`, `AppEditor` and its own `Deployment`.
 - The id is opaque to the engine. Mojo's is `<account>.<site>`, because its sites
   live in one file per client; ELA's and Basecamp's are plain ids.
-- ELA's tenancy is `strategy row`, so its copy of the two models gains
+- ELA's tenancy is `strategy row`, so its copy of `Site` gains
   `accountId`. The fragment is appended, not imported, for that reason.
 
 **What stays in each app:** accounts, people, who holds which role, mail,
@@ -207,8 +207,20 @@ Done when: Mojo's `domain/site`, `domain/build`, drafts service and site jobs ar
   - **Telling people is the app's.** `draftWaiting` answers how many were told, and without it `ready` refuses; a release or a preview that ended is an observer's, whose throw is logged.
   - **The form kit's name came out of the engine** as `formKit`, and the marker file is `site-build.txt`.
   - **Mojo's release record did not move.** It is the write half of `Releases` over Mojo's `Deployment`, so it moves with the model in 1.4.
-- [ ] 1.3 `./server/docker`: the builder, the Ask box, both images. Mojo's `builderFor` (`api/src/core/build-box.ts`) still writes the tree to a shared folder. Files are streamed (0.1), so one builder serves Mojo's daemon and a rootless one. No name in it says Mojo. The app passes Ask's credential in, and the engine reads none from the environment, where Mojo lets a Claude Code login win over a key; a test proves only the passed one reaches the box.
-- [ ] 1.4 `./schema.lite`, the `Sites` over it (Mojo's is `api/src/domain/site/sites.ts`), and its `fli` install, under `package-model-drift`. Mojo adopts it with no migration that moves data.
+- [x] 1.3 `./server/docker`: the builder, the Ask box, both images. Files are streamed (0.1), so one builder serves Mojo's daemon and a rootless one. No name in it says Mojo. The app passes Ask's credential in, and the engine reads none from the environment, where Mojo lets a Claude Code login win over a key; a test proves only the passed one reaches the box.
+  - **Done 2026-12-23, and Mojo runs on it, not deployed.** `dockerBox({ name })` in `server/docker/`. Its tests pass on a rootful daemon, on a rootless one (`docker:29-dind-rootless`), and through a `socat` relay set up as Mojo's server has it. Mojo's own API tests, its end-to-end build of kobami.com, `verify:website` and `verify:edit` pass, but for the one check `FJS-4960` accepts.
+  - **One `name` derives the images, the network, the volumes and the containers.** Mojo's is `mojo`, so the network its server's firewall closes keeps its name. A site's cache starts cold once, because it moves from a folder to volumes.
+  - **The box builds its own images**, tagged by the hash of their folder, so one cannot be missing or older than the site-kit that uses it. Mojo's `setup.sh` no longer builds any.
+  - **`AskBox.prepare` answers the way back.** An ask's edits have to come out of the volume again, and a failure there fails the ask instead of reading as "changed nothing".
+  - **For 2.2:** `memory: '1536m'` is the cap 0.1 measured. One build at a time is not here: nothing in the box queues.
+- [x] 1.4 `./schema.lite`, the `Sites` over it (Mojo's is `api/src/domain/site/sites.ts`), and its `fli` install, under `package-model-drift`. Mojo adopts it with no migration that moves data.
+  - **Done 2026-12-23, and Mojo runs on it, not deployed.** `db/site.lite`, `siteModels()` in `server/site-models.ts`, and `fli site-kit:install`. Its tests run it as ELA would: one database, row tenancy, an administrator of one account refused the other's site.
+  - **The gates ship at administrator with no policy**, which is ELA's rule as it stands (Q4). Mojo lowers them and keeps its own policies: shipping its claims would have an app state its roles twice.
+  - **An app writes one function, `caller(me)`**, not `roleOf` alone. It answers the caller's own client and their role together, because reading a site as the system would skip ELA's tenancy.
+  - **Mojo calls it once per client file**, and adds only the address that names the file, its grants and the repositories it holds.
+  - **`Deployment.previewUrl` is now `url`**, since a live release's address was in it too. It is a rename in place; Mojo's `tenants-apply.ts` cannot bring it to an existing client file, so a deployed one is renamed by hand or made again (owner, 2026-12-23: Mojo is not in use and may be rebuilt).
+  - **`package-model-drift` read `db/schema.lite` alone**, so Mojo's copy in `db/tenant.lite` was never compared. It now reads every `.lite` in `db/`, and passes over Basecamp's own `Deployment`.
+  - **For 2.1:** the tenant column goes on `Site` alone. `Deployment` is scoped through its site.
 - [ ] 1.5 The screens, over the kit, with the app's own words passed in.
 - [ ] 1.6 The boundary test and the old-editor test (§ The nine, 9). The old-editor test starts from an editor built after `FJS-D2534`: older ones are not supported for now (owner, 2026-12-23, `FJS-4960`).
 - [ ] 1.7 Release site-kit.
@@ -218,7 +230,7 @@ Done when: Mojo's `domain/site`, `domain/build`, drafts service and site jobs ar
 Goal: Elite edits and publishes their website from ELA.
 Done when: a drive signs in to ELA as an administrator, opens the preview, edits a sentence on the page, asks for a change, publishes both to a `workers.dev` address, and reverts.
 
-- [ ] 2.1 The plugin, the two models with `accountId`, `roleOf` (Q4), the `/drafts` path and a request limit a photo fits. `components` is off to start.
+- [ ] 2.1 The plugin, the two models with `accountId` on `Site`, `caller` (Q4), the `/drafts` path and a request limit a photo fits. `components` is off to start.
 - [ ] 2.2 The rootless daemon on ELA's server (0.1), after its free memory is measured, with a 1.5 GB cap and one queue for builds and Asks.
 - [ ] 2.3 A Website entry in ELA's menu, over the screens.
 - [ ] 2.4 Elite's repository (Q7), a backup and a proven restore if ELA holds the only copy, a warning before its git token lapses, and its own Cloudflare account.

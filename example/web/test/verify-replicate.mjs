@@ -213,7 +213,11 @@ try {
   mkdirSync(join(live, 'shops'), { recursive: true })
   copyOf(seededShop, join(live, 'shops', 'flagship.db'))
   copyOf(join(DB_DIR, 'shops-registry.db'), join(live, 'shops-registry.db'))
-  copyOf(join(DB_DIR, 'shop.db'), join(live, 'shop.db'))
+  // No process of this app opens `main` under `strategy database`, so neither
+  // the seed nor a reset leaves a shop.db to copy, and one an old command left
+  // behind fails `--verify` as drifted. It is made here, from today's schema.
+  const mainMade = litestoneWith({ ENCRYPTION_KEY: KEY }, live, 'db', 'push')
+  if (mainMade.code !== 0) throw new Error(`db push: ${mainMade.out}`)
   if (existsSync(join(DB_DIR, 'audit'))) cpSync(join(DB_DIR, 'audit'), join(live, 'audit'), { recursive: true })
 
   // One `@secret` value, sealed under KEY through the app's own client, so the
@@ -253,7 +257,7 @@ try {
 
   // A shop that signs up while the replicator is running, through the same
   // command an operator would type, and a write into it.
-  const created = litestone(live, 'tenant', 'create', 'latecomer')
+  const created = litestoneWith({ ENCRYPTION_KEY: KEY }, live, 'tenant', 'create', 'latecomer')
   t('tenant.createSucceeds', created.code === 0)
   if (created.code !== 0) console.log(created.out)
   writeMarker('latecomer', 'drive-late')
@@ -271,8 +275,10 @@ try {
   await new Promise(done => replicator.on('exit', done))
   replicator = null
   // litestream ignores a misplaced l0-retention without a word, so the window
-  // is read off what it says it started with.
-  t('replicate.timeTravelWindowIsTheDeclaredOne', /L0 retention monitor.*retention=24h0m0s/.test(log))
+  // is read off what litestream says it started with and held to the one
+  // `litestone replicate` printed.
+  const declared = log.replace(/\x1b\[[0-9;]*m/g, '').match(/l0-retention:\s*(\d+)h/)?.[1]
+  t('replicate.timeTravelWindowIsTheDeclaredOne', !!declared && new RegExp(`L0 retention monitor.*retention=${declared}h0m0s`).test(log))
 
   // ─── backup: the audit trail's only way back ────────────────────────────
 
@@ -359,7 +365,9 @@ try {
   if (keyed.code !== 0) console.log(keyed.out)
 
   const wrong = verify({ ENCRYPTION_KEY: 'd'.repeat(64) }, join(scratch, 'v-wrong'))
-  t('verify.failsUnderAnotherKey',       wrong.code !== 0 && /Credential/.test(wrong.out) && /decrypt/i.test(wrong.out))
+  const refusedTheKey = wrong.code !== 0 && /Credential/.test(wrong.out) && /decrypt/i.test(wrong.out)
+  t('verify.failsUnderAnotherKey',       refusedTheKey)
+  if (!refusedTheKey) console.log(wrong.out)
   t('verify.keepsTheCopyThatFailed',     existsSync(join(scratch, 'v-wrong', 'tenant-files', 'flagship.db')))
   t('verify.refusesADirectoryInUse',     verify({ ENCRYPTION_KEY: KEY }, join(scratch, 'v-wrong')).code !== 0)
   t('verify.touchesNoLivePath',          !existsSync(untouched))

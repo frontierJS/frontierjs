@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-31 services · 26 routes · 10 plugins · prefix (none)
+31 services · 26 routes · 9 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -806,7 +806,6 @@ In configure order, which is what `requires:` is checked against.
 4. `channels`
 5. `caravan`
 6. `conduit`
-7. `chat-sync`
-8. `anonymous`
-9. `terminalRoute`
-10. `corsPlugin`
+7. `anonymous`
+8. `terminalRoute`
+9. `corsPlugin`

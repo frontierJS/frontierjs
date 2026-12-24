@@ -11,6 +11,9 @@ export type {
   Caller, Person, Release, ReleaseEnd, ReleaseOutcome, Releases, Site, SiteCloudflare, SiteRole, Sites, SystemSite,
 } from './sites.ts'
 
+export { siteCredential, siteModels } from './site-models.ts'
+export type { SiteDb, SiteModels, SiteModelsOptions, SiteRow, SiteTable, Standing } from './site-models.ts'
+
 export { MARKER_FILE } from './await-address.ts'
 export { checkRepository, defaultGitUsername, gitCredential, httpsRemote, remoteOf, repoUrl } from './repository.ts'
 export type { GitCredential, GitLogin, GitSite, Remote, RepositoryCheck } from './repository.ts'

@@ -1,0 +1,6 @@
+{
+  "name": "@frontierjs/sierra",
+  "version": "0.0.0-fixture",
+  "type": "module",
+  "exports": { "./site/cloudflare": "./cloudflare.js" }
+}

@@ -372,6 +372,20 @@ function robotsMeta(node, headMeta) {
   return [{ name: 'robots', content: String(robots) }]
 }
 
+/**
+ * The app's answer for a page under the route's own `head()`. A list key holds
+ * both, so a page's one script does not cost it what the app says of every page.
+ */
+export function mergeHeads(app, own) {
+  if (!app || !own) return own ?? app ?? null
+  const both = { ...app }
+  for (const [key, value] of Object.entries(own)) if (value != null) both[key] = value
+  for (const key of ['meta', 'links', 'jsonLd', 'scripts']) {
+    if (app[key] && own[key]) both[key] = [].concat(app[key], own[key])
+  }
+  return both
+}
+
 /** `document.titleTemplate` around a page's title; a page with none stays untitled. */
 export function applyTitleTemplate(title, template) {
   if (!title || !template) return title
@@ -604,6 +618,10 @@ export async function prerenderRoutes(opts) {
     // The site-wide defaults a page's own head falls back to: `document.titleTemplate`,
     // and the config's `description` and `siteUrl`, which the sitemap already reads.
     titleTemplate = '', siteDescription = '', siteUrl = '',
+    // `document.page`, the app's answer for every page's head from its
+    // frontmatter (`FJS-D2605`). A companion's `head()` is reached only by a
+    // file beside the route, so a kit over many sites had no way to say it.
+    docPage = null,
     // ── Static-safety inputs (FJS-081) ────────────────────────────────
     // `schemaDefs`/`schemaModels` come from schema-plugin, which has already
     // run in this build. `db` is a Litestone client the build can tap to see
@@ -614,6 +632,9 @@ export async function prerenderRoutes(opts) {
     // `bounded` — 0 turns the clock off, for a build that is genuinely slow.
     timeout = PRERENDER_TIMEOUT_MS,
   } = opts
+
+  if (docPage != null && typeof docPage !== 'function')
+    throw new Error(`[Sierra] document.page is a ${typeof docPage}; it is a function of one page, answering head()'s keys`)
 
   const routesDirAbs = resolve(root, routesDir)
   const outDirAbs    = resolve(root, outDir)
@@ -812,8 +833,18 @@ export async function prerenderRoutes(opts) {
         }
       }
 
+      if (docPage) {
+        try {
+          head = mergeHeads(await docPage({ meta: node.meta ?? {}, params, data, url: urlPath }), head)
+        } catch (err) {
+          fail(urlPath, `document.page() threw: ${err.message}`)
+          if (out.failure) return out
+          continue
+        }
+      }
+
       const fm = (key) => node.meta?.[key] ?? node.meta?.frontmatter?.[key]
-      const title = applyTitleTemplate(head?.title ?? fm('title'), titleTemplate)
+      const title = applyTitleTemplate(head?.title ?? fm('title'), head?.titleTemplate ?? titleTemplate)
       const description = head?.description ?? fm('description') ?? (siteDescription || undefined)
       const meta = [].concat(docMeta ?? [], robotsMeta(node, head?.meta), head?.meta ?? [])
       const links = [].concat(docLinks ?? [], head?.links ?? [])

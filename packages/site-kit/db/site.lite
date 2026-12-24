@@ -1,0 +1,107 @@
+// ─── @frontierjs/site-kit — the models an app that edits sites owns ──────────
+//
+// Two models: a site, and its builds. They are APPENDED to the app's own
+// db/schema.lite by `fli site-kit:install` rather than imported, as
+// @frontierjs/notifications does with notification.lite: the app adds a tenant
+// column, a relation or a policy, and none of that is this package's to decide.
+//
+// `siteModels()` in @frontierjs/site-kit/server is what reads and writes them.
+// A column it writes that an app's copy lacks is named by `fli check`'s
+// `package-model-drift`, not found at the first publish.
+//
+// THE GATES SHIP CLOSED: an administrator (5) reads and writes, and nobody
+// else. An app that lets more people in lowers them AND adds the @@allow that
+// says which rows, together: a lowered gate alone opens every site to every
+// signed-in person. A gate and a policy are not columns, so the drift check
+// does not compare them, and the app's own test has to.
+//
+// Under `tenancy { strategy row }` add the tenant column to Site alone.
+// Deployment is scoped through its `site`.
+//
+// The two tokens are @secret, so the app passes `encryptionKey` to
+// createClient.
+//
+// This file is REAL .lite and parses standalone against a host declaring
+// `database main`.
+
+/// A website: its repository is the content's origin, and its Worker runs in
+/// the Cloudflare account the site names.
+model Site {
+  id                    String   @id @default(uuid())
+  domain                String   @unique @lower @trim
+  /// Where the site's code lives: any https or ssh git address (GitHub,
+  /// Bitbucket, GitLab, self-hosted), or `owner/name` as short for GitHub. It
+  /// is reached over https only, so an ssh address is read as its https twin.
+  /// Null: the app holds the repository itself, and `siteModels({ heldAt })`
+  /// says where. Such a site has no host and no token.
+  repository            String?
+  /// The folder in the repository the site lives in, relative to its root; null
+  /// when the site is the repository root. Never `/`-led or `/`-ended and never
+  /// holding `..`, so it cannot name a place outside the repository.
+  sitePath              String?  @trim @regex("^(?!.*[.][.])[^/]+(/[^/]+)*$", "a site's folder is a path inside its repository, like fjs or sites/main — no leading or trailing /, and no ..")
+  productionBranch      String   @default("main")
+  cloudflareAccountId   String?
+  /// What the token's check read back, shown on a page instead of the token.
+  cloudflareAccountName String?
+  workerName            String?
+  /// Whether a production deploy serves the site's own domain. False: the
+  /// deploy goes live on workers.dev and the domain stays where it is, since
+  /// attaching it moves a live site. @system: an app turns it on in a method of
+  /// its own that names the column.
+  isDomainAttached      Boolean  @default(false) @system
+  /// Never read back by any caller. @system: written only by the app's connect
+  /// step, which names it, and that write is still graded by the gate.
+  cloudflareToken       String?  @secret @system
+  /// The https username the repository's host expects; null is the host's
+  /// default (GitHub, Bitbucket and GitLab each have one).
+  gitUsername           String?
+  /// When the repository's own token was checked; the token is @secret, so
+  /// this is what a page reads to know the site has one.
+  gitConnectedAt        DateTime?
+  /// The repository's own access token, written as `cloudflareToken` is. Null:
+  /// a github.com site uses `siteModels({ githubToken })`, and any other host
+  /// has no login.
+  gitToken              String?  @secret @system
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @default(now()) @updatedAt
+  deployments           Deployment[]
+
+  @@db(main)
+  @@gate(5.5.5.5)
+}
+
+enum DeploymentTarget { preview production }
+enum DeploymentOutcome { queued running succeeded failed }
+
+/// One build of a site: a draft's preview, or a production release.
+model Deployment {
+  id                String            @id @default(uuid())
+  siteId            String
+  site              Site              @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  branch            String
+  target            DeploymentTarget  @default(preview)
+  outcome           DeploymentOutcome @default(queued)
+  /// Where the build is served: a preview's address, or a release's.
+  url               String?
+  filesUploaded     Int?
+  durationSeconds   Int?
+  requestedById     String
+  /// The commit built: a draft's head for a preview, the merge a publish
+  /// shipped. The next publish measures from a succeeded production row's
+  /// (`FJS-D1229`).
+  commit            String?
+  /// The draft a preview or a publish was of; null for a site's first release.
+  draft             String?
+  /// The step the run is on or stopped at, and that step's words.
+  step              String?
+  output            String?
+  createdAt         DateTime          @default(now())
+  startedAt         DateTime?
+  finishedAt        DateTime?
+
+  @@db(main)
+  @@index([siteId, createdAt])
+  // Create is the person asking for the release, graded as themselves. Update
+  // and delete are SYSTEM: an outcome is what the build reported.
+  @@gate(5.5.8.8)
+}

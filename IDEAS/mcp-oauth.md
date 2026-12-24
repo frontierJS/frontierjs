@@ -506,7 +506,7 @@ at the person's gate level, refreshes, and shows the old refresh token refused.
   `token` is nullable. `sessionByToken` is the one lookup by a presented
   token and refuses an empty string or an `fjr_` prefix before the query
   (`verifySession`, `startSupport`, `endSupport`, `logout` share it). Option
-  `refreshTokenTtl = '30 days'`, fixed from approval (Q17, `FJS-D1963`).
+  `refreshTokenTtl = '30 days'`, fixed from approval (Q17, `FJS-D1931`).
   Six db snapshots regenerated.
 - [x] 3.5 `refresh_token` grant: rotate, and handle reuse per Q5.
   **Built 2026-11-05.** `refreshAuthorizedApp`: rotate and audit
@@ -614,7 +614,7 @@ it signed in, until its access token expires, and then handles refresh per Q6.
     accounts that answers 200 cannot be connected. B is an option every App
     with auth would set. C is two URLs for one surface, and a person pastes the
     wrong one. 0.2 says what A ends.
-- ~~**Q2 — Where does the person sign in and consent?**~~ **Answered 2026-11-05 (`FJS-D1925`): A — one page `@frontierjs/auth` serves at `/authorize`: the password, the TOTP code, consent. It needs no web surface for the factors that finish on the page; a magic link and a provider click are outside v1 (2.1).**
+- ~~**Q2 — Where does the person sign in and consent?**~~ **Answered 2026-11-05 (`FJS-D1934`): A — one page `@frontierjs/auth` serves at `/authorize`: the password, the TOTP code, consent. It needs no web surface for the factors that finish on the page; a magic link and a provider click are outside v1 (2.1).**
   - **A** — one page `@frontierjs/auth` serves at `/authorize`: the password,
     the TOTP code, consent. It needs no web surface for the factors that finish
     on the page; a magic link and a provider click are outside v1 (2.1).
@@ -639,13 +639,14 @@ it signed in, until its access token expires, and then handles refresh per Q6.
     `verifySession` by prefix the way an API key does, and needs no JOSE
     dependency. C is the answer when a second verifier appears. Rotating
     `encryptionKey` ends every access token at once, and each connection
-    refreshes into a new one. One hour is the default lifetime because a
+    refreshes into a new one (disproved 2026-12-23: the refresh hash is keyed on
+    it too, so each ends, `FJS-D1926`). One hour is the default lifetime because a
     revoke or a password change takes effect only at the next refresh. Fifteen
     minutes would narrow that, at four refreshes an hour.
 - ~~**Q4 — Where does a connection live?**~~ **Answered 2026-11-05 (`FJS-D1927`): A — a `Session` row: a new nullable `clientId`, `token` made nullable (a connection has no session token, and `findFirst({ where: { token } })` never matches a null), and two `@guarded` refresh columns, the current hash and the previous one with its `rotatedAt` for Q5.**
   - **A** — a `Session` row: a new nullable `clientId`, `token` made nullable
     (a connection has no session token, and `findFirst({ where: { token } })`
-    never matches a null), and two `@guarded` refresh columns, the current hash
+    never matches a null; disproved 2026-12-23, `FJS-D1927`), and two `@guarded` refresh columns, the current hash
     and the previous one with its `rotatedAt` for Q5.
   - **B** — its own model, `OauthConnection`, in `auth.lite`.
   - **Recommend A** — listing, revoking, ending on a credential change, the
@@ -663,7 +664,7 @@ it signed in, until its access token expires, and then handles refresh per Q6.
     retries after a timeout presents the token the server just rotated.
     Under A that retry signs the person out. The cost is a stolen refresh token
     replayed inside the window, which Better Auth's page names.
-- ~~**Q6 — On the copy, how does a connection refresh?**~~ **Answered 2026-11-05 (`FJS-D1928`): A — the refresh is refused, the connector asks the person to sign in again, and the sign-in writes a connection in the copy's `sessions` block. After the switch back, the live App does not know that connection either, so the person signs in once more.** The copy is restored daily
+- ~~**Q6 — On the copy, how does a connection refresh?**~~ **Answered 2026-11-05 (`FJS-D1931`): A — the refresh is refused, the connector asks the person to sign in again, and the sign-in writes a connection in the copy's `sessions` block. After the switch back, the live App does not know that connection either, so the person signs in once more.** The copy is restored daily
   and tokens rotate hourly, so the copy almost never holds the connector's
   current refresh token.
   - **A** — the refresh is refused, the connector asks the person to sign in
@@ -835,7 +836,7 @@ it signed in, until its access token expires, and then handles refresh per Q6.
   - **Recommend B** — both words then have the precedent their users already
     know, and no live route moves. A renames a working surface for a word
     the industry also uses for providers. C is the collision kept.
-- ~~**Q17 — Does a refresh extend an authorized app's expiry?**~~ **Answered 2026-11-05 (`FJS-D1963`): A — fixed: 30 days from approval however often it refreshes, and the person approves the connector again (the connector re-runs the flow on `invalid_grant`). A forgotten or leaked token ends by itself.** Its `Session`
+- ~~**Q17 — Does a refresh extend an authorized app's expiry?**~~ **Answered 2026-11-05 (`FJS-D1931`): A — fixed: 30 days from approval however often it refreshes, and the person approves the connector again (the connector re-runs the flow on `invalid_grant`). A forgotten or leaked token ends by itself.** Its `Session`
   row's `expiresAt` is `refreshTokenTtl` (30 days) from approval, and every
   other expiry in `auth` is fixed from issuance; a refresh already writes
   (the rotation), so the no-write reason sessions do not slide is not the

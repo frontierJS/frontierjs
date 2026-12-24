@@ -1,10 +1,18 @@
 # Changes — @frontierjs/site-kit
 
+## 2026-12-23 — a page's own search title and description (`FJS-D2605`)
+
+- **`seo_title`, `seo_description` and `seo_titleAll`** in a page's front-matter, or a folder's `_module.md`, set that page's `<title>`, meta description and title suffix, share tags included. The heading stays `title`. Before, every page went out under its heading and the site-wide description.
+- A page with no title at all takes `seo_title` from `site.md`, and a `{company_name}` in `title` or `description` is filled in the head.
+
 ## 2026-12-23 — an app runs the site editor's server (`FJS-D2597`)
 
 - **`@frontierjs/site-kit/server` exports `siteDrafts()`**, a Junction plugin: the drafts service the editor calls, its preview, publish and ask jobs, and the `/drafts` path the editor posts to. An app fills in which sites exist and who may edit them (`Sites`), where a build runs (`Builder`) and where Claude does (`AskBox`).
 - **`@frontierjs/site-kit/server/cloudflare`** checks a pasted Cloudflare token against its account.
 - **`caravan`, `claude`, `conduit` and `conduit-cloudflare` are optional peers.** A site installs none of them.
+- **`@frontierjs/site-kit/server/docker` exports `dockerBox()`**: a builder and an ask box in throwaway containers, over images it builds itself. Files are streamed to the daemon, so the app shares no folder with it and a rootless daemon works.
+- **`@frontierjs/site-kit/schema.lite` ships `Site` and `Deployment`**, which `fli site-kit:install` appends to an app's schema, and **`siteModels()`** is `Sites` over them: the app answers whose client to read on and what role a caller has. Their gates ship at administrator.
+- An `AskBox` that keeps its own copy of a run's files has `prepare(dir, name)` put them there and answer the function that brings them back. `stop(name)` is called when any run is over, not only at a timeout.
 - A builder that wants "ready" to mean "served" uploads `site-build.txt` holding the commit and answers it as `marker`.
 
 ## 2026-12-09 — publishable

@@ -5,13 +5,16 @@ title: Recap
   // What needs the owner, what they wait on others for and what they asked to be
   // reminded of, worked out from saved rows on every read, and Claude's written
   // recap on top. Item and reminder words are other people's or saved from
-  // elsewhere, so all of it is plain text. A chat follow-up is read here and
+  // elsewhere, so they are plain text; a journal day is Markdown, as on /clerk/. A chat follow-up is read here and
   // never copied into a reminder.
   import { clerk }         from '../../../resources/Clerk.mesa'
   import { reminders }     from '../../../resources/Reminder.mesa'
   import { followUps }     from '../../../resources/FollowUp.mesa'
   import RemindMe          from '../../../components/clerk/RemindMe.mesa'
+  import Markdown          from '@frontierjs/ui/components/display/Markdown.mesa'
   import StatCard          from '@frontierjs/ui/components/display/StatCard.mesa'
+  import { goto }          from '@frontierjs/sierra/router'
+  import { resolve }       from '../../../components/clerk/paths.js'
   import { safe, late, age, needsYou, waiting, checkOf } from '../../../components/clerk/items.js'
 
   let acts = null      // { items, checks, status, me }
@@ -45,6 +48,17 @@ title: Recap
   })
   const load = () => Promise.all([loadActions(), loadRecap(), loadNotes(), loadNudges(), loadDays()])
 
+  const SECTIONS = [
+    { key: 'late',      label: 'Overdue',           tone: 'danger'  },
+    { key: 'you',       label: 'On you',            tone: 'info'    },
+    { key: 'others',    label: 'Waiting on others', tone: 'warning' },
+    { key: 'reminders', label: 'Reminders',         tone: 'info'    },
+    { key: 'journal',   label: 'From your journal', tone: 'success' },
+  ]
+  // A recap written before bullets has none and draws as its paragraph.
+  $: points  = saved?.recap?.points ?? []
+  $: written = SECTIONS.map(s => ({ ...s, points: points.filter(p => p.section === s.key) })).filter(s => s.points.length)
+
   $: writing = saved?.status?.state === 'running'
   $: checking = acts?.status?.state === 'running'
   $.every(1000, loadRecap, { when: writing })
@@ -77,6 +91,16 @@ title: Recap
     await loadNotes()
   })
 
+  // A journal link is relative to its file, so the browser would follow it to an
+  // address that is not there. Only http(s) leaves; a file opens in Clerk.
+  function follow(day, href, event) {
+    if (/^(https?:)?\/\//i.test(href)) return
+    event.preventDefault()
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#')) return
+    const to = resolve(day.path, href)
+    if (to?.endsWith('.md')) goto(`/clerk/?file=${encodeURIComponent(to)}`)
+  }
+
   load()
 </script>
 
@@ -99,7 +123,21 @@ title: Recap
     </div>
     {#if errors.recap || saved?.status?.state === 'failed'}<div class="alert danger" role="alert" data-testid="recap-error"><div class="alert-content">{errors.recap ?? saved.status.error}</div></div>{/if}
     {#if saved?.recap}
-      <p class="words" data-testid="recap-text">{saved.recap.text}</p>
+      <p class="words" class:first={points.length} data-testid="recap-text">{saved.recap.text}</p>
+      {#if points.length}
+        <div class="columns">
+          {#each written as s (s.key)}
+            <div class="stack tight written {s.tone}" data-testid="recap-{s.key}">
+              <h3 class="h6 text-{s.tone}">{s.label}</h3>
+              <ul>
+                {#each s.points as p, n (n)}
+                  <li>{#if p.label}<strong>{p.label}</strong>: {/if}{p.text}{#if p.when} <span class="text-sm text-{s.tone} date">{p.when}</span>{/if}</li>
+                {/each}
+              </ul>
+            </div>
+          {/each}
+        </div>
+      {/if}
       <p class="text-sm text-muted">Written {when(saved.recap.writtenAt)}</p>
     {:else if saved}
       <p class="text-muted">None written yet.</p>
@@ -162,10 +200,11 @@ title: Recap
       <h2 class="h6">Reminders</h2>
       {#if errors.reminders}<div class="alert danger" role="alert" data-testid="reminder-error"><div class="alert-content">{errors.reminders}</div></div>{/if}
       <div class="cluster tight">
-        <input class="field grow" type="text" maxlength="500" placeholder="Remind me to…" aria-label="Note" bind:value={note} data-testid="note" />
+        <input class="field note" type="text" maxlength="500" placeholder="Remind me to…" aria-label="Note" bind:value={note} data-testid="note" />
         <input class="field when" type="datetime-local" aria-label="At" bind:value={noteAt} data-testid="note-at" />
         <button type="button" class="btn dense text-sm outlined" disabled={acting || !note.trim() || !noteAt} onclick={addNote} data-testid="note-add">Add</button>
       </div>
+      {#if errors.nudges}<p class="text-sm text-danger">Chat follow-ups could not be read: {errors.nudges}</p>{/if}
       {#if notes && nudges && !notes.length && !nudges.length}<p class="text-muted">No reminders set.</p>{/if}
       <ul class="rows">
         {#each notes ?? [] as r (r.id)}
@@ -189,7 +228,7 @@ title: Recap
       {#each days ?? [] as d (d.date)}
         <div>
           <h3 class="h6">{d.date}</h3>
-          <pre class="words text-sm text-muted">{d.text}</pre>
+          <div class="text-sm" data-testid="journal-day"><Markdown text={d.text.replace(/^# .*\n+/, '')} headingBase={4} onnavigate={(href, event) => follow(d, href, event)} /></div>
         </div>
       {/each}
     </section>
@@ -198,7 +237,7 @@ title: Recap
 
 <style>
   .recap { padding-block: var(--space-lg) }
-  h1, h2, h3, p, pre { margin: 0 }
+  h1, h2, h3, p { margin: 0 }
   .grow { flex: 1; min-inline-size: 0; overflow-wrap: anywhere }
   .tight { gap: var(--space-xs) }
   .counts { display: grid; gap: var(--space-md); grid-template-columns: repeat(auto-fit, minmax(calc(9 * var(--rem)), 1fr)) }
@@ -206,5 +245,14 @@ title: Recap
   .card { padding: var(--space-md); min-inline-size: 0 }
   .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md) }
   .words { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit }
-  .when { inline-size: auto }
+  .first { font-weight: 600 }
+  .date { white-space: nowrap }
+  .written { padding-inline-start: var(--space-sm); border-inline-start: calc(3 * var(--border-width)) solid var(--rule-strong) }
+  .written.danger  { border-color: var(--color-danger) }
+  .written.info    { border-color: var(--color-info) }
+  .written.warning { border-color: var(--color-warning) }
+  .written.success { border-color: var(--color-success) }
+  .written ul { margin: 0; padding-inline-start: 1.1em; display: grid; gap: var(--space-xs) }
+  .note { flex-basis: 100% }
+  .when { flex: 1; min-inline-size: 0 }
 </style>

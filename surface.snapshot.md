@@ -26,10 +26,10 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5110 source file(s) read
-404 entry point(s), 42 imported by nothing outside their package, 15 emitted
-2117 value export(s), 775 reached by nothing outside, 219 emitted
-625 type export(s), 432 reached by nothing outside
+36 package(s) · 5128 source file(s) read
+406 entry point(s), 43 imported by nothing outside their package, 15 emitted
+2121 value export(s), 777 reached by nothing outside, 220 emitted
+633 type export(s), 439 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
@@ -37,13 +37,13 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `litestone` | 41 | 5 | 291 | 144 | 38 | 1 | 1 |
 | `mesa` | 34 | 4 | 376 | 130 | 93 | 0 | 0 |
 | `junction` | 28 | 3 | 293 | 120 | 16 | 285 | 220 |
-| `sierra` | 49 | 5 | 207 | 85 | 22 | 0 | 0 |
+| `sierra` | 49 | 5 | 207 | 84 | 22 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
 | `toolbelt` | 98 | 1 | 365 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
-| `site-kit` | 14 | 9 | 58 | 20 | 5 | 27 | 16 |
+| `site-kit` | 16 | 10 | 62 | 23 | 6 | 35 | 23 |
 | `outpost` | 26 | 2 | 77 | 26 | 5 | 0 | 0 |
 | `claude` | 1 | 0 | 74 | 20 | 2 | 99 | 54 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
@@ -377,23 +377,23 @@ Every entry is imported and every name reached.
 
 **Entries not source (23, not graded):** `.` `./scanner` `./build` `./router` `./router/internals` `./analytics` `./resource` `./field-rules` `./islands` `./fetch` `./theme` `./postbuild` `./presence` `./devtools` `./widget` `./widget/serve` `./widget-headers` `./mcp` `./site/serve` `./site/compile` `./site/cloudflare` `./check` `./tui`
 
-**Unreached values (85):** `_deepMerge` `_findCatchAll` `_resetInternals` `_resetMcpApp` `_resetPage` `_resetPresenceHolders` `_scrollMemoryHas` `_scrollMemorySize` `affectedPages` `afterNavigate` `allSchemas` `appFailed` `applyHostContext` `buildCommitments` `buildGate` `buildLayoutMap` `buildRelations` `buildTransitions` `buildVersion` `ChainRenderer` `columnList` `commitmentsAt` `COMMITTED_MESSAGE` `COMPATIBILITY_DATE` `configureFetch` `createMemoryHistory` `defaultControlFor` `defaultDisplayFor` `fromFor` `generatedFor` `generateRouteTable` `generateWidgetOrigin` `getComponents` `getLayoutChainForNode` `gitBranch` `hasFileComponent` `hasSchemas` `hmrInvalidate` `isPublicRoute` `isSameDocumentOrigin` `isStaleWrite` `labelFieldInfo` `linkHrefOf` `loadLayoutChain` `mountIsland` `mountView` `normalizeBlanks` `oauthErrorMessage` `offlineStatus` `PAGE_RESERVED` `pathAliases` `pickFilter` `previewAlias` `readFrontmatter` `refusedFor` `registeredDisplays` `registerFileComponent` `registerModule` `renderRouteTable` `resolveHtmlClass` `ResourceHookError` `runPostBuild` `scanAndWrite` `seedDetermined` `setScheme` `sierraFetch` `siteEntry` `STALE_WRITE_MESSAGE` `stampedPage` `stripReadOnly` `submitInPlace` `suggestModel` `toConflict` `toolAnswer` `toolCall` `trackEvent` `transitionsAt` `unregisterDisplay` `updateParams` `whenReady` `WORKER_ENTRY` `workerDeployed` `WRANGLER_CONFIG` `writeCloudflare` `zoneOnAccount`
+**Unreached values (84):** `_deepMerge` `_findCatchAll` `_resetInternals` `_resetMcpApp` `_resetPage` `_resetPresenceHolders` `_scrollMemoryHas` `_scrollMemorySize` `affectedPages` `afterNavigate` `allSchemas` `appFailed` `applyHostContext` `buildCommitments` `buildGate` `buildLayoutMap` `buildRelations` `buildTransitions` `buildVersion` `ChainRenderer` `columnList` `commitmentsAt` `COMMITTED_MESSAGE` `COMPATIBILITY_DATE` `configureFetch` `createMemoryHistory` `defaultControlFor` `defaultDisplayFor` `fromFor` `generatedFor` `generateRouteTable` `generateWidgetOrigin` `getComponents` `getLayoutChainForNode` `gitBranch` `hasFileComponent` `hasSchemas` `hmrInvalidate` `isPublicRoute` `isSameDocumentOrigin` `isStaleWrite` `labelFieldInfo` `linkHrefOf` `loadLayoutChain` `mountIsland` `mountView` `normalizeBlanks` `oauthErrorMessage` `offlineStatus` `PAGE_RESERVED` `pathAliases` `pickFilter` `previewAlias` `readFrontmatter` `refusedFor` `registeredDisplays` `registerFileComponent` `registerModule` `renderRouteTable` `resolveHtmlClass` `ResourceHookError` `runPostBuild` `scanAndWrite` `seedDetermined` `setScheme` `sierraFetch` `siteEntry` `STALE_WRITE_MESSAGE` `stampedPage` `stripReadOnly` `submitInPlace` `suggestModel` `toConflict` `toolAnswer` `toolCall` `trackEvent` `transitionsAt` `unregisterDisplay` `updateParams` `whenReady` `WORKER_ENTRY` `workerDeployed` `WRANGLER_CONFIG` `zoneOnAccount`
 
 **Emitted (22):** `_setStaticPage` `armHeldWrites` `buildThemeScript` `columnLabel` `configureAnalytics` `configureLocalDb` `CSS_MARK` `generateSchemas` `hmrReload` `hydrateIslands` `initAnalytics` `initRouter` `initTheme` `INTERACTION_TASKS` `mcpApp` `paletteSource` `pendingQueue` `registerSchemas` `remountKey` `resolveChain` `resourceIn` `startView`
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · 14 entry point(s) · 58 value, 27 type export(s)
+`packages/site-kit` · 16 entry point(s) · 62 value, 35 type export(s)
 
-**Entries imported by nothing outside (9):** `./tel` `./fill-href` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa` `./server` `./server/cloudflare`
+**Entries imported by nothing outside (10):** `./tel` `./fill-href` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa` `./server` `./server/cloudflare` `./server/docker`
 
-**Entries not source (1, not graded):** `./package.json`
+**Entries not source (2, not graded):** `./schema.lite` `./package.json`
 
-**Unreached values (20):** `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `defaultGitUsername` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `lockedKeysChanged` `makePage` `MARKER_FILE` `mergeRules` `photoOf` `progressOf` `redirectRules` `remoteOf` `repoUrl` `siteDrafts` `TRAILING_SLASH` `withSchema`
+**Unreached values (23):** `boxImage` `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `defaultGitUsername` `dockerBox` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `lockedKeysChanged` `makePage` `mergeRules` `photoOf` `progressOf` `redirectRules` `remoteOf` `repoUrl` `siteCredential` `siteDrafts` `siteModels` `TRAILING_SLASH` `withSchema`
 
-**Emitted (5):** `NOTES_KEY` `STATUS_KEY` `STATUS_PATH` `SVG_MAX_BYTES` `telHref`
+**Emitted (6):** `MARKER_FILE` `NOTES_KEY` `STATUS_KEY` `STATUS_PATH` `SVG_MAX_BYTES` `telHref`
 
-**Unreached types (16):** `AskBox` `AskFor` `BuildRequest` `BuildResult` `CloudflareCheck` `DraftWaiting` `GitLogin` `Previewed` `ReleaseEnd` `ReleaseOutcome` `RepositoryCheck` `SiteCloudflare` `SiteDraftsOptions` `SiteDraftsPlugin` `SiteRole` `SystemSite`
+**Unreached types (23):** `AskBox` `AskFor` `BuildRequest` `BuildResult` `CloudflareCheck` `DockerBox` `DockerBoxOptions` `DraftWaiting` `GitLogin` `Previewed` `ReleaseEnd` `ReleaseOutcome` `RepositoryCheck` `SiteCloudflare` `SiteDb` `SiteDraftsOptions` `SiteDraftsPlugin` `SiteModels` `SiteModelsOptions` `SiteRole` `SiteRow` `SiteTable` `SystemSite`
 
 ## `@frontierjs/testing`
 

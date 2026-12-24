@@ -644,6 +644,32 @@ describe('prerenderRoutes', () => {
     expect(post).toContain('<meta property="og:description" content="Everything about second-post.">')
   }, REAL_RENDER_TIMEOUT)
 
+  test('document.page answers a head from frontmatter, under the route\'s own head()', async () => {
+    const out = tmpDir('sierra-document-page-')
+    const { renderComponent } = await import('@frontierjs/mesa/render-component')
+    const { scan } = await import('../src/scanner/index.js')
+    const tree = await scan('src/routes', { cwd: ROOT })
+    const options = { tree, root: ROOT, outDir: out, renderComponent, titleTemplate: '%s | Acme' }
+    await prerenderRoutes({
+      ...options,
+      docPage: ({ meta, url }) => ({
+        title: `Search: ${meta.title ?? url}`, description: 'From the app', titleTemplate: '%s!',
+        meta: [{ name: 'app-wide', content: '1' }],
+      }),
+    })
+    const about = readFileSync(resolve(out, 'about/index.html'), 'utf8')
+    expect(about).toContain('<title>Search: About us!</title>')
+    expect(about).toContain('<meta property="og:title" content="Search: About us!">')
+    expect(about).toContain('<meta name="description" content="From the app">')
+
+    const post = readFileSync(resolve(out, 'blog/second-post/index.html'), 'utf8')
+    expect(post).toContain('<meta name="description" content="Everything about second-post.">')
+    expect(post).toContain('<meta name="app-wide" content="1">')
+    expect(post.match(/property="og:title"/g)).toHaveLength(1)
+
+    await expect(prerenderRoutes({ ...options, docPage: 'x' })).rejects.toThrow(/document\.page is a string/)
+  }, REAL_RENDER_TIMEOUT)
+
   test('writes one file per enumerated path', async () => {
     const out = tmpDir('sierra-pre-')
     const res = await run(out)

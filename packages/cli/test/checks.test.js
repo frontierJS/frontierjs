@@ -1436,6 +1436,27 @@ describe('package-model-drift', () => {
     expect(findings[0].message).toContain('@acme/kit')
   })
 
+  test('a copy in a tenant schema beside schema.lite is compared too', () => {
+    const root = tree('pmd-tenant', { ...CLEAN, ...KIT, 'db/tenant.lite': 'model Token {\n  id String @id @default(uuid())\n  secret String @guarded\n  label String?\n}\n' })
+    const { findings } = only(root, 'package-model-drift')
+    expect(findings.map(f => f.subject)).toEqual(['Token.secret'])
+    expect(findings[0].message).toContain('package-model-drift:db/tenant.lite:Token.secret')
+  })
+
+  test("an app's own model of the same name is not a copy when the parent it would need is not there", () => {
+    const FAMILY = { 'node_modules/@acme/kit/db/kit.lite': [
+      'model Site {', '  id String @id', '  builds Build[]', '}',
+      'model Build {', '  id String @id', '  siteId String',
+      '  site Site @relation(fields: [siteId], references: [id])', '  log String?', '}',
+    ].join('\n') }
+    const own  = 'model Build {\n  id String @id\n  appName String\n}\n'
+    const site = 'model Site {\n  id String @id\n  builds Build[]\n}\n'
+    const subjects = (name, body) => only(tree(name, { ...withModel(body), ...FAMILY }), 'package-model-drift').findings.map(f => f.subject)
+    expect(subjects('pmd-namesake', own)).toEqual([])
+    // With the parent there, it is the package's set and every missing column is named.
+    expect(subjects('pmd-family', own + site)).toEqual(['Build.siteId', 'Build.site', 'Build.log'])
+  })
+
   test('a column the package declares and the copy omits is a warning too', () => {
     // The package's code still writes to it; the copy has no column to take it.
     const root = tree('pmd-missing', withModel([

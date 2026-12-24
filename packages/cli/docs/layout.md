@@ -174,6 +174,9 @@ core/
                 destination (npm, the GitHub Release at the package's tag),
                 each answering true, false or null; `ws:pub` asks it before a
                 bump and the publish walk asks it beside the registry column
+  publish-verify.js is a shipped release served — `ws:pub`'s last step and
+                `ws:verify` both call it; a lost connection is retried for a
+                minute, then told apart from a host that is down by asking npm
   pin-bump.js   an app's hosted pins raised to the newest SERVED release —
                 read from the repo's tags, since the host has no `latest`;
                 `fli install --force` asks and `--bump` does not

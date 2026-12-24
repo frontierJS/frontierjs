@@ -17,15 +17,15 @@ holds.
 | Section | enforced | fails | none | no line | retired | all |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Naming & vocabulary | 1 | 0 | 0 | 168 | 2 | 171 |
-| Access control | 4 | 0 | 2 | 303 | 0 | 309 |
+| Access control | 6 | 0 | 2 | 298 | 0 | 306 |
 | Query & write semantics (Litestone) | 0 | 0 | 0 | 232 | 0 | 232 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
 | API design (Junction) | 3 | 0 | 0 | 488 | 1 | 492 |
-| UI substrate (Mesa) | 4 | 0 | 1 | 305 | 1 | 311 |
+| UI substrate (Mesa) | 4 | 0 | 1 | 306 | 1 | 312 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 47 | 0 | 49 |
 | Repo conventions | 13 | 0 | 2 | 543 | 2 | 560 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 52 | 0 | 14 | 2320 | 7 | 2393 |
+| **All** | 54 | 0 | 14 | 2316 | 7 | 2391 |
 
 ## Naming & vocabulary
 
@@ -97,6 +97,12 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § STYLE_HASH is the sha256 of the one inlined style | the style hash |
+| [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § a hostile App name, client host, error and field come out escaped | the page's own strings |
+| [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-route.test.ts` § form-action names self and the checked redirect origin, port included | the policy names no other origin |
+| [FJS-D1931](DECISIONS.md#fjs-d1931) | test | `packages/auth/test/token-route.test.ts` § a refresh does not move expiresAt: day 29 refreshes, day 31 is invalid_grant | the fixed expiry |
+| [FJS-D1931](DECISIONS.md#fjs-d1931) | test | `packages/auth/test/token-route.test.ts` § the previous token inside 30 s answers again and does not revoke; at 31 s it deletes the row | the window |
+| [FJS-D1931](DECISIONS.md#fjs-d1931) | test | `packages/auth/test/conformance.test.ts` § a refresh on the copy is invalid_grant, and the live App's app is untouched (6.3, FJS-D1931) | the refusal on the copy, not the sign-in after it |
 | [FJS-D1674](DECISIONS.md#fjs-d1674) | test | `packages/litestone/test/capabilities.test.ts` § refuses at parse a key that hands out a grant two rows away, which the guard cannot see | the refusal |
 | [FJS-D1674](DECISIONS.md#fjs-d1674) | test | `packages/litestone/test/capabilities.test.ts` § admits the list on the row the key names, and a key to the principal | the exemption |
 | [FJS-D1575](DECISIONS.md#fjs-d1575) | test | `packages/cli/test/deploy-helpers.test.js` § no app_id refuses by name before anything resolves | the key being required |
@@ -138,7 +144,7 @@ holds.
 - 2026-11-08: FJS-D2038 FJS-D2037
 - 2026-11-07: FJS-D2005 FJS-D2004 FJS-D2002 FJS-D2003
 - 2026-11-06: FJS-D1987 FJS-D1984 FJS-D1978 FJS-D1976 FJS-D1975 FJS-D1974 FJS-D1973
-- 2026-11-05: FJS-D1963 FJS-D1962 FJS-D1957 FJS-D1956 FJS-D1955 FJS-D1954 FJS-D1953 FJS-D1952 FJS-D1951 FJS-D1950 FJS-D1949 FJS-D1948 FJS-D1947 FJS-D1946 FJS-D1936 FJS-D1935 FJS-D1934 FJS-D1931 FJS-D1930 FJS-D1929 FJS-D1928 FJS-D1927 FJS-D1926 FJS-D1925 FJS-D1924 FJS-D1922
+- 2026-11-05: FJS-D1962 FJS-D1957 FJS-D1956 FJS-D1955 FJS-D1954 FJS-D1953 FJS-D1952 FJS-D1951 FJS-D1950 FJS-D1949 FJS-D1948 FJS-D1947 FJS-D1946 FJS-D1936 FJS-D1935 FJS-D1930 FJS-D1929 FJS-D1927 FJS-D1926 FJS-D1924 FJS-D1922
 - 2026-11-03: FJS-D1832 FJS-D1831 FJS-D1821 FJS-D1791
 - 2026-11-01: FJS-D1727
 - 2026-10-31: FJS-D1747 FJS-D1704 FJS-D1700 FJS-D1698
@@ -404,6 +410,7 @@ holds.
 
 **No line**
 
+- 2026-12-23: FJS-D2605
 - 2026-12-10: FJS-D2522 FJS-D2521 FJS-D2516 FJS-D2510
 - 2026-12-05: FJS-D2490
 - 2026-12-03: FJS-D2468

@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// A stand-in for wrangler, put ahead of the real one on the upload container's
+// PATH by the test. It uploads nothing: it prints what it was asked, what it
+// could see and what it would have sent, then says what wrangler 4 says.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+
+const args = process.argv.slice(2)
+const config = resolve(args[args.indexOf('-c') + 1])
+const cfg = JSON.parse(readFileSync(config, 'utf8'))
+const dir = resolve(dirname(config), cfg.assets.directory)
+const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => join(e.parentPath, e.name).slice(dir.length + 1))
+console.log(`FAKE_WRANGLER ${JSON.stringify({
+  args,
+  config: cfg,
+  tokenSet: Boolean(process.env.CLOUDFLARE_API_TOKEN),
+  account: process.env.CLOUDFLARE_ACCOUNT_ID,
+  dockerSocket: existsSync('/var/run/docker.sock'),
+  nodeModules: existsSync('node_modules/@frontierjs'),
+  files: Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), 'utf8')])),
+  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLOUDFLARE_API_TOKEN')),
+})}`)
+const name = args[args.indexOf('--name') + 1]
+if (name.includes('fail')) {
+  console.error('\n✘ [ERROR] A request to the Cloudflare API failed.\n\n  Authentication error [code: 10000]\n')
+  process.exit(1)
+}
+console.log(`✨ Success! Uploaded ${files.length} files (2 already uploaded) (0.42 sec)`)
+if (args[0] === 'versions') {
+  console.log(`Version Preview URL: https://00000000-${name}.fixture.localhost`)
+  console.log(`Version Preview Alias URL: https://${args[args.indexOf('--preview-alias') + 1]}-${name}.fixture.localhost`)
+} else {
+  console.log(`Deployed ${name} triggers (0.31 sec)\n  https://${name}.fixture.workers.dev`)
+}

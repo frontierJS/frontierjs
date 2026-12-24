@@ -263,6 +263,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | --- | --- | --- | --- | --- | --- |
 | `id` | `integer` | — | — | — | — |
 | `text` | `string` | yes | — | — | — |
+| `points` | `json` = `[]` | — | — | `x-sortable: "json"` `x-aggregatable` | — |
 | `writtenAt` | `string` | — | — | `format: "date-time"` | — |
 
 **On create**: required — `text` · not accepted — `id`

@@ -271,7 +271,7 @@ export function auth(opts: AuthPluginOptions): Plugin {
 
       // ── GET / POST /auth/authorize ───────────────────────────────────
       //
-      // A connector's sign-in (`FJS-D1925`), mounted wherever the auth can
+      // A connector's sign-in (`FJS-D1934`), mounted wherever the auth can
       // serve it: the consent ticket and the code are keyed on `encryptionKey`,
       // so without one the path is not there to answer.
       if (canAuthorize(auth)) mountAuthorize(app, { auth, prefix, limiters: { login: loginLimiter, account: accountLimiter } })

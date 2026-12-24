@@ -66,6 +66,11 @@ export function documentParts({ lang, htmlClass, meta, links, jsonLd, bodyClass,
     bodyAttr: string;
     bodyEnd: string;
 };
+/**
+ * The app's answer for a page under the route's own `head()`. A list key holds
+ * both, so a page's one script does not cost it what the app says of every page.
+ */
+export function mergeHeads(app?: any, own?: any): any;
 /** `document.titleTemplate` around a page's title; a page with none stays untitled. */
 export function applyTitleTemplate(title?: any, template?: any): any;
 /**

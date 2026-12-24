@@ -29,6 +29,7 @@ import {
   publishLocal, workspaceMembers, displayArgv,
 } from '../core/publish-view.js'
 import { DESTINATIONS, DEFAULT_TO, freshAppChecks, freshAppArgs, pinsBehind, untilServed } from '../core/publish-hosts.js'
+import { lastReceipt, lostConnection, verifyRelease, writeReceipt } from '../core/publish-verify.js'
 
 const CLI = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 
@@ -222,9 +223,15 @@ test('a fresh release pushes its tag before gh makes the release on it', async (
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_CALLS: calls, GH_REMOTE: remote,
              HTTPS_PROXY: 'http://127.0.0.1:9', NO_COLOR: '1' },
     })
-    const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
-    const text = (out + err).replace(/\x1b\[[0-9;]*m/g, '')
+    // The proxy refuses every connection, so the check after the upload waits a
+    // minute for a network. Stopped at its first wait.
+    let text = ''
+    const read = async (stream, onText = () => {}) => {
+      for await (const chunk of stream) { text += Buffer.from(chunk).toString().replace(/\x1b\[[0-9;]*m/g, ''); onText() }
+    }
+    await Promise.all([read(proc.stdout, () => { if (text.includes('no connection')) proc.kill() }), read(proc.stderr), proc.exited])
 
+    expect(text).toContain('no connection asking again in 5s')
     expect(readFileSync(calls, 'utf8')).toContain('release create @t/pkg@0.1.1')
     expect(text).not.toContain('target_commitish is invalid')
     expect(text).toContain('✓ @t/pkg@0.1.1 → release @t/pkg@0.1.1')
@@ -283,4 +290,76 @@ test('untilServed asks again on the registry miss alone, and stops when the wait
   const absent = asks(miss, miss, miss, { status: 0 })
   expect(untilServed(absent.attempt, { retryMs: [30, 30], sleep })).toBe(miss)
   expect(absent.seen).toEqual([0, 1, 2])
+})
+
+// ─── a lost network is not the host's refusal ────────────────
+
+const tarballDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fli-verify-'))
+  writeFileSync(join(dir, 'a.tgz'), 'bytes')
+  return { dir, release: { wsRoot: root, released: [{ name: '@t/a', newVersion: '1.0.0', tarball: join(dir, 'a.tgz') }], uploaded: ['@t/a@1.0.0'], published: [] } }
+}
+
+async function verifyAgainst(answer, options) {
+  const { dir, release } = tarballDir()
+  const real = globalThis.fetch
+  const echo = Object.assign(() => {}, { lines: () => {} })
+  globalThis.fetch = answer
+  try {
+    return await verifyRelease(release, { echo, log: { error: () => {} }, chalk: String.raw }, options).then(() => 'served', err => err.message)
+  } finally {
+    globalThis.fetch = real
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const refused = async () => { throw new TypeError('getaddrinfo EAI_AGAIN packages.frontierjs.com') }
+
+test('a network that never comes back reads as unchecked, and names the rerun', async () => {
+  const slept = []
+  const said  = await verifyAgainst(refused, { sleep: async ms => slept.push(ms), online: async () => false })
+  expect(slept.reduce((a, b) => a + b, 0)).toBe(60_000)
+  expect(said).toContain('the network is down')
+  expect(said).toContain('fli ws:verify')
+  expect(said).not.toContain('does not answer with it')
+})
+
+test('a package host silent while npm answers is a failure', async () => {
+  const said = await verifyAgainst(refused, { sleep: async () => {}, online: async () => true })
+  expect(said).toContain('1 asset not served as uploaded: @t/a')
+})
+
+test('a network that comes back inside the minute is served', async () => {
+  let asked = 0
+  const flaky = async () => { if (asked++ < 2) return refused(); return new Response('bytes') }
+  expect(await verifyAgainst(flaky, { sleep: async () => {}, online: async () => false })).toBe('served')
+  expect(asked).toBe(3)
+})
+
+test('a host that answers wrongly is never retried', async () => {
+  const slept = []
+  const sleep = async ms => slept.push(ms)
+  expect(await verifyAgainst(async () => new Response('', { status: 404 }), { sleep })).toContain('not served as uploaded')
+  expect(await verifyAgainst(async () => new Response('other'), { sleep })).toContain('not served as uploaded')
+  expect(slept).toEqual([])
+})
+
+test('lostConnection reads bun with no network, and not a version that does not exist', () => {
+  expect(lostConnection('error: DNSResolveFailed downloading package manifest typescript')).toBe(true)
+  expect(lostConnection('error: No version matching "9.9.9" found\nerror: typescript@9.9.9 failed to resolve')).toBe(false)
+})
+
+test('lastReceipt answers the newest release this workspace left', () => {
+  const { dir, release } = tarballDir()
+  try {
+    expect(lastReceipt(join(dir, 'absent'), root)).toBeNull()
+    for (const [run, version] of [['100', '1.0.0'], ['99', '0.9.0'], ['101', null]]) {
+      mkdirSync(join(dir, run))
+      if (version) writeReceipt({ ...release, released: [{ name: '@t/a', newVersion: version, tarball: join(dir, run, 'a.tgz') }] })
+    }
+    writeReceipt({ ...release, wsRoot: '/elsewhere', released: [{ name: '@t/a', newVersion: '2.0.0', tarball: join(dir, '101', 'a.tgz') }] })
+    expect(lastReceipt(dir, root).released[0].newVersion).toBe('1.0.0')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

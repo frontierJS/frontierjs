@@ -293,12 +293,13 @@ Done when: the section's ruling count is recorded before and after, and
 - [ ] 1.2 Fold each subject with more than one ruling on the same question, carrying
       over every `*Lives in:*` and `*Enforced by:*` line. The owner reads every fold that
       changes what a rule says; one that only merges text needs no reading. The seven
-      confirmed replacements are folded (§ What the first folds measured), and so is
-      Policy (§ What the Policy folds measured) and Gate (§ What the Gate folds measured);
-      the remaining subjects are open.
+      confirmed replacements are folded (§ What the first folds measured), and so are
+      Policy (§ What the Policy folds measured), Gate (§ What the Gate folds measured) and
+      Authorized app (§ What the Authorized app folds measured); the remaining subjects are
+      open.
 - [ ] 1.3 A second agent, given only the old rulings and the new one, lists any rule
-      the fold lost. Done for the first seven, for Policy and for Gate; it runs again
-      for each batch.
+      the fold lost. Done for the first seven, Policy, Gate and Authorized app; it
+      runs again for each batch.
 - [x] 1.4 Count how many of the section's seven confirmed replacements the subject line
       brings together. Six of seven.
 - [ ] 1.5 Decide from the counts whether the other sections follow.
@@ -369,6 +370,23 @@ each answer their own question and stay.
   `info` where `warn` was ruled (`FJS-4922`), `signedIn()` still declares the gate
   `FJS-D536` dropped (`FJS-4923`), and a soft `remove()` deleted a locked child
   (`FJS-4924`, fixed 2026-12-22).
+
+### What the Authorized app folds measured
+
+Authorized app was folded on 2026-12-23. Access control went from 309 rulings to 306
+(five were ruled since the Gate batch): three deleted (where a person signs in into
+`FJS-D1934`, the fixed expiry and the refresh on a copy into `FJS-D1931`). The other
+twelve each answer their own question and stay.
+
+- Citations moved in 7 files besides `DECISIONS.md`.
+- Few folds, because the subject came from one paper that asked one question per ruling.
+  What the reading found was wrong text: `FJS-D1926` said a rotated `encryptionKey`
+  leaves an authorized app able to refresh, and `FJS-D1927` said a null `token` is never
+  matched. A probe disproved both. `FJS-D800` still put `publicUrl` in the `oauth` block.
+- One gap between a ruling and its code: an App with no `encryptionKey` is not refused at
+  construction (`FJS-4968`).
+- The second agent found lost reasons and three additions not marked as such. All were
+  fixed before anything was deleted.
 
 ## Phase 2 — The answers land
 

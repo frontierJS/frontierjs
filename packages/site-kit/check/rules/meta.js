@@ -28,12 +28,12 @@ function titles(ctx) {
   if (missing.length) out.push(finding('error', 'title-missing', `Pages with no <title>: ${missing.length}.`, { pages: missing }))
   if (long.length)
     out.push(
-      finding('warn', 'title-long', `Titles over ${TITLE_MAX} characters, which get cut off in results: ${long.length}. Shorten the page's \`title:\` front-matter.`, {
+      finding('warn', 'title-long', `Titles over ${TITLE_MAX} characters, which get cut off in results: ${long.length}. Shorten the page's \`seo_title:\`, or its \`title:\` when it has none.`, {
         pages: long.map((p) => `${p.path} (${p.titles[0].length})`)
       })
     )
   for (const [title, paths] of dupes(pages, (p) => p.titles[0]))
-    out.push(finding('warn', 'title-duplicate', `The title "${title}" is on ${paths.length} pages. Give each its own \`title:\` frontmatter.`, { pages: paths }))
+    out.push(finding('warn', 'title-duplicate', `The title "${title}" is on ${paths.length} pages. Give each its own \`seo_title:\` or \`title:\` front-matter.`, { pages: paths }))
   return out
 }
 
@@ -58,7 +58,7 @@ function descriptions(ctx) {
         'warn',
         'description-duplicate',
         isDefault
-          ? `${paths.length} pages fall back to the site-wide description. Give each its own \`description:\` frontmatter.`
+          ? `${paths.length} pages fall back to the site-wide description. Give each its own \`seo_description:\` front-matter.`
           : `${paths.length} pages share the description "${text.slice(0, 80)}${text.length > 80 ? '…' : ''}".`,
         { pages: paths }
       )

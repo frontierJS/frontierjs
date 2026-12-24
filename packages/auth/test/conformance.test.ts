@@ -125,7 +125,7 @@ describe('on a copy staged before the app was authorized', () => {
     expect(await copy.h.sys.session.findMany({ where: { userId: a.userId }, withExpired: true })).toHaveLength(0)
   })
 
-  test('a refresh on the copy is invalid_grant, and the live App\'s app is untouched (6.3, FJS-D1928)', async () => {
+  test('a refresh on the copy is invalid_grant, and the live App\'s app is untouched (6.3, FJS-D1931)', async () => {
     const { tokens } = await onBoth()
     refusedWith(await copy.refresh(tokens.refresh_token), 'invalid_grant')
     await new Promise((r) => setImmediate(r))

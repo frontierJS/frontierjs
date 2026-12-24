@@ -1,6 +1,6 @@
 // test/authorize-route.test.ts
 //
-// `GET` / `POST /authorize` over real HTTP (`FJS-D1925`), Phase 2's Done-when
+// `GET` / `POST /authorize` over real HTTP (`FJS-D1934`), Phase 2's Done-when
 // item by item. Client documents are Claude's two fixtures, served by a stub
 // `fetch` set on the auth object's `clients`; `allowPrivate` skips the DNS
 // lookup, which would reach the network for claude.ai. The App states no

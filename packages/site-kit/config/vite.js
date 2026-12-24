@@ -19,6 +19,7 @@ import { readSettings, siteContent, writeSettingsModule } from './content.js'
 import { siteDialect } from './dialect.js'
 import { editorBuild, editorTag, siteEditor } from './editor.js'
 import { siteImages } from './images.js'
+import { pageHead } from './page-head.js'
 import { loadPreset } from './preset.js'
 import { distRoot } from './dist-root.js'
 import { siteSearch } from './search.js'
@@ -75,7 +76,7 @@ export async function resolveSite({ root }) {
     // switcher writes. On <body> it would shadow the switcher for every token
     // both define (FJS-501). Merged key by key, as `mesa` is: a site stating
     // its own `document.head` keeps the preset's JSON-LD and body id.
-    document: { ...preset.sierra?.document, ...siteConfig.document },
+    document: { page: pageHead(settings), ...preset.sierra?.document, ...siteConfig.document },
     mesa: { ...preset.sierra?.mesa, ...siteConfig.mesa },
     plugins: [...(preset.sierra?.plugins ?? []), ...(siteConfig.plugins ?? [])],
     // Neither a preset nor a site moves these. Every site-kit site keeps its

@@ -192,6 +192,7 @@ export async function askDraft(engine: Engine, siteId: string, draft: string, au
   const fail = (error: string) => mark({ state: 'failed', error })
 
   let dir: string | null = null
+  let clear = async () => {}
   try {
     const box = await askBoxFor(engine, siteId)
     if ('refused' in box) return fail(box.refused)
@@ -207,7 +208,8 @@ export async function askDraft(engine: Engine, siteId: string, draft: string, au
     const { head, blobs } = await core.exportDraftContent(site, draft, run, { components: rules.components })
     const before = new Map([...blobs.keys()].map((path) => [path, readFileSync(join(run, path), 'utf8')]))
     mark({ state: 'running', commit: head })
-    await box.prepare?.()
+    clear = async () => { await box.stop?.(name) }
+    const bringBack = await box.prepare?.(run, name)
 
     const page  = asked.page ? { path: asked.page.path, files: pageFiles(asked.page, before) } : null
     const shown = (asked.page?.files ?? []).map((path) => before.get(path) ?? '')
@@ -221,6 +223,11 @@ export async function askDraft(engine: Engine, siteId: string, draft: string, au
     })
     if ('error' in end) return mark({ state: 'failed', cost: end.cost, reply: end.reply, error: end.error })
     const { cost, reply } = end
+    try {
+      await bringBack?.()
+    } catch (err) {
+      return mark({ state: 'failed', cost, reply, error: `nothing was kept: ${(err as Error).message}` })
+    }
 
     const leaked = leakedFiles(run, before, secret)
     if (leaked.length) return mark({ state: 'failed', cost, reply: null, error: `nothing was kept: ${leaked.join(', ')} would show the Claude credential` })
@@ -238,6 +245,7 @@ export async function askDraft(engine: Engine, siteId: string, draft: string, au
   } catch (err) {
     return fail((err as Error).message)
   } finally {
+    await clear().catch((err) => engine.log.warn('an ask left something behind in its box', { error: (err as Error).message }))
     if (dir) rmSync(dir, { recursive: true, force: true })
   }
 }
@@ -263,7 +271,7 @@ async function claudeRun(box: AskBox, { dir, name, prompt, effort, timeoutMs }:
   const timer = setTimeout(() => {
     // Detached, so a signal to the group takes the run's own children with it.
     try { process.kill(-run.child.pid!, 'SIGTERM') } catch {}
-    box.stop?.(name)
+    void (async () => box.stop?.(name))().catch(() => {})
   }, timeoutMs)
   await run.done.finally(() => clearTimeout(timer))
 

@@ -27,14 +27,17 @@
     "./blocks/*.mesa": "./src/blocks/*.mesa",
     "./layouts/*.mesa": "./src/layouts/*.mesa",
     "./site/*.mesa": "./src/site/*.mesa",
+    "./schema.lite": "./db/site.lite",
     "./server": "./server/index.ts",
     "./server/cloudflare": "./server/cloudflare.ts",
+    "./server/docker": "./server/docker/index.ts",
     "./package.json": "./package.json"
   },
   "files": [
     "bin",
     "check",
     "config",
+    "db",
     "fetch",
     "server",
     "src",

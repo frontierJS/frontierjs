@@ -1,0 +1,28 @@
+#!/bin/sh
+# A stand-in for Claude Code inside the Ask box (../../ask.test.ts). It fails
+# loudly if the container can see anything it was not given: an env var, the
+# docker socket, or a host path the prompt names as `probe:<path>`. Otherwise
+# it changes, adds and deletes a file, and prints the lines runAsk reads.
+cat > /tmp/prompt
+fail() { echo "ASK BOX LEAK: $*" >&2; exit 3; }
+for name in SITE_KIT_TEST_SECRET CLAUDE_CODE_OAUTH_TOKEN DOCKER_HOST ASK_BOX_NAME; do
+  if env | grep -q "^$name="; then fail "$name is set"; fi
+done
+for sock in /var/run/docker.sock /run/docker.sock; do
+  if [ -e "$sock" ]; then fail "$sock exists"; fi
+done
+for p in $(grep -o 'probe:[^ ]*' /tmp/prompt | cut -d: -f2-); do
+  if [ -e "$p" ]; then fail "$p is readable"; fi
+done
+[ "${ANTHROPIC_API_KEY:-}" = not-a-real-key ] || fail "the credential is ${ANTHROPIC_API_KEY:-unset}"
+[ "$HOME" = /tmp ] || fail "HOME is $HOME"
+[ "$CLAUDE_CONFIG_DIR" = /tmp/.claude ] || fail "CLAUDE_CONFIG_DIR is $CLAUDE_CONFIG_DIR"
+[ "$(id -u)" != 0 ] || fail "running as root"
+if touch /usr/local/probe 2>/dev/null; then fail "the image is writable"; fi
+if grep -q 'take forever' /tmp/prompt; then sleep 60; fi
+if grep -q 'leave a link' /tmp/prompt; then ln -s /etc/passwd content/link.md; fi
+sed -i 's/nine/eight/' content/routes/index.md || fail "content/routes/index.md is not in $(pwd)"
+echo new > content/routes/new.md
+rm content/routes/old.md
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"The hours now say eight."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"num_turns":2}'

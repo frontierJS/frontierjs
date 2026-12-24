@@ -39,7 +39,7 @@ const write = (path, text) => {
 }
 
 try {
-  write(join(SITE, 'content/settings/site.md'), ['---', 'company_name: Acme Cleaning', 'company_phone: (512) 694-1497', '---', ''].join('\n'))
+  write(join(SITE, 'content/settings/site.md'), ['---', 'company_name: Acme Cleaning', 'company_phone: (512) 694-1497', 'seo_title: Acme Home', '---', ''].join('\n'))
   write(join(SITE, 'content/menus/main.md'), [
     '---',
     'items:',
@@ -79,7 +79,7 @@ try {
   write(join(SITE, 'node_modules/demo-preset/package.json'),
     JSON.stringify({ name: 'demo-preset', type: 'module', exports: { './preset': './preset.js' } }))
   write(join(SITE, 'node_modules/demo-preset/preset.js'), `export default ({ settings }) => ({
-    sierra: { document: { bodyAttrs: { id: 'app' }, jsonLd: { '@type': 'Organization', name: settings.company_name } } },
+    sierra: { description: 'Site-wide words', document: { titleTemplate: '%s | Acme', bodyAttrs: { id: 'app' }, jsonLd: { '@type': 'Organization', name: settings.company_name } } },
   })`)
   write(join(SITE, 'node_modules/demo-preset/public/theme/mark.svg'), '<svg>preset</svg>')
   write(join(SITE, 'node_modules/demo-preset/public/shared.txt'), 'preset')
@@ -99,6 +99,13 @@ try {
     ['---', 'render: static', 'layout: Block', 'name: Testimonials', '---', '',
       "<script>import Block from '@frontierjs/site-kit/layouts/Block.mesa'</script>", '',
       '<Block name="Reviews">Kind words.</Block>', ''].join('\n'))
+
+  // FJS-D2605: three search keys, one page overriding its folder's suffix.
+  write(join(SITE, 'content/routes/areas/_module.md'), ['---', "seo_titleAll: ' - {company_name} Areas'", '---', '', '<slot />', ''].join('\n'))
+  write(join(SITE, 'content/routes/areas/austin.md'),
+    ['---', 'render: static', 'title: Austin', 'seo_title: Cleaning in Austin', 'seo_description: Call {company_phone} today', '---', '', '# Austin', ''].join('\n'))
+  write(join(SITE, 'content/routes/areas/waco.md'),
+    ['---', 'render: static', 'title: Waco', "seo_title: ''", "seo_titleAll: ''", '---', '', 'Waco.', ''].join('\n'))
 
   // The search index and the two visitor islands, bound by autoImport the way a
   // preset places them. A bare import of the package's .mesa as an island is
@@ -139,6 +146,17 @@ try {
     check('content/media/ is copied to dist/media/', read('media/images/logo.png') === 'png bytes', read('media/images/logo.png'))
     check("content/settings/robots.txt and llms.txt land at the root of dist/",
       read('robots.txt') === 'User-agent: *\nAllow: /\n' && read('llms.txt') === '# Acme\n', `${read('robots.txt')} | ${read('llms.txt')}`)
+    const headOf = (path) => (read(path) ?? '').split('</head>')[0]
+    const austin = headOf('areas/austin/index.html')
+    check("a page's seo_title and seo_description are its head, with its folder's suffix",
+      austin.includes('<title>Cleaning in Austin - Acme Cleaning Areas</title>')
+        && austin.includes('<meta name="description" content="Call (512) 694-1497 today">')
+        && austin.includes('property="og:title" content="Cleaning in Austin - Acme Cleaning Areas"')
+        && austin.includes('property="og:description" content="Call (512) 694-1497 today"'), austin)
+    const waco = headOf('areas/waco/index.html')
+    check('an empty seo_titleAll drops the suffix, and an empty seo_title is not a title',
+      waco.includes('<title>Waco</title>') && waco.includes('content="Site-wide words"'), waco)
+    check('a page with no title takes the site\'s seo_title', headOf('index.html').includes('<title>Acme Home | Acme</title>'), headOf('index.html'))
     // The settings file and a route's `redirect:` meet in one dist/_redirects,
     // and serveSite answers both, the way the host does.
     const rules = read('_redirects') ?? ''
@@ -178,7 +196,7 @@ try {
       Array.isArray(index) && ['/', '/reviews/', '/guide/'].every((u) => byUrl[u]), JSON.stringify(index)?.slice(0, 400))
     const guide = byUrl['/guide/']
     check("a page's entry holds its title, h2-h4 headings with ids, and its words",
-      guide?.title === 'Cleaning guide'
+      guide?.title === 'Cleaning guide | Acme'
         && guide.headings.map((h) => `${h.level}:${h.id}:${h.text}`).join() === '2:kitchens:Kitchens,3:ovens:Ovens,2:bathrooms:Bathrooms'
         && guide.text.includes('carpet shampooing') && guide.text.includes('Bathrooms Grout is brushed'),
       JSON.stringify(guide))

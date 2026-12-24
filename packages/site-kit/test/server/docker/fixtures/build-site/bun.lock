@@ -1,0 +1,18 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "build-site-fixture",
+      "dependencies": {
+        "@frontierjs/sierra": "file:./vendor/sierra",
+        "@frontierjs/site-kit": "file:./vendor/site-kit",
+      },
+    },
+  },
+  "packages": {
+    "@frontierjs/sierra": ["@frontierjs/sierra@file:vendor/sierra", {}],
+
+    "@frontierjs/site-kit": ["@frontierjs/site-kit@file:vendor/site-kit", { "bin": { "site-kit": "./bin.js" } }],
+  }
+}

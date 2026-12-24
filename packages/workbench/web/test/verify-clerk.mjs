@@ -154,6 +154,12 @@ process.stdin.on('end', () => {
     const items = (spec.items || []).map(i => ({ ...i, post: num(i.post) }))
     return setTimeout(() => out({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { items, settled: [] } }), 1500)
   }
+  if (input.includes('<data>')) {
+    return setTimeout(() => out({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { first: 'Send Ann the logo files', points: [
+      { section: 'late', label: 'Site', text: 'Renew the domain', when: 'Jan 1' }, { section: 'you', label: 'Ann', text: 'Send the logo files', when: '' },
+      { section: 'others', label: 'Vlad', text: 'Fix the XSS thing', when: '' }, { section: 'journal', label: 'SSH keys', text: 'Read the key post', when: '' },
+      { section: 'nowhere', label: 'X', text: 'DROPPED', when: '' }] } }), 800)
+  }
   const edit = (argv[argv.indexOf('--tools') + 1] || '').includes('Edit')
   const resumed = argv.includes('--resume')
   if (edit && input.includes('## Asked')) {
@@ -667,6 +673,59 @@ try {
   await until(`!${tid('check-error')}`, v => v, 'the error stayed after a new check started')
   ok('the error clears when a new check starts')
   await until(`${tid('check-running')} === null`, v => v, 'the check never ended')
+
+  console.log('\n  the recap — counts, lists, reminders, the written paragraph')
+  await goto('/clerk/recap/')
+  const count = async key => Number((await evaluate(`${tid('count-' + key)}?.textContent ?? ''`)).match(/\d+/)?.[0] ?? -1)
+  const rowsOf = id => evaluate(`document.querySelectorAll('[data-testid=${id}]').length`)
+  await until(`document.querySelectorAll('[data-testid=mine], [data-testid=theirs]').length`, v => v > 1, 'the recap drew no items')
+  const onYou = await count('you'), onOthers = await count('others')
+  check('the counts match both lists', onYou === await rowsOf('mine') && onOthers === await rowsOf('theirs') && onYou > 0 && onOthers > 0, `${onYou}/${onOthers}`)
+  check('an overdue to-do is counted', await count('overdue') >= 1)
+  check('only Recap is the current nav entry', await evaluate(`[...document.querySelectorAll('.topbar-nav [aria-current=page]')].map(a => a.textContent.trim()).join()`) === 'Recap')
+  await evaluate(`document.querySelector('[data-testid=theirs] [data-testid=done]').click()`)
+  await until(`document.querySelectorAll('[data-testid=theirs]').length`, v => v === onOthers - 1, 'Done did not remove the item')
+  ok('an item is marked done')
+
+  await evaluate(`document.querySelector('[data-testid=mine] [data-testid=remind]').click()`)
+  await until(`!!${tid('remind-tomorrow')}`, v => v, 'Remind me offered no times')
+  await click('remind-tomorrow')
+  await until(`document.querySelectorAll('[data-testid=reminder]').length`, v => v === 1, 'no reminder on the item')
+  ok('a reminder is set on an item')
+  const fill = (id, value) => evaluate(`(() => { const e = ${tid(id)}; e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await fill('note', 'Water the plants')
+  await fill('note-at', '2099-01-02T09:30')
+  await until(`!${tid('note-add')}.disabled`, v => v, 'Add stayed disabled')
+  await click('note-add')
+  await until(`document.querySelectorAll('[data-testid=reminder]').length`, v => v === 2, 'no free note')
+  ok('a free note is set')
+  await fill('note', 'Too late')
+  await fill('note-at', '2000-01-01T09:00')
+  await click('note-add')
+  await until(`${tid('reminder-error')}?.textContent ?? ''`, v => v.includes('in the past'), 'a past time was not refused on the page')
+  ok('a past time is refused by name')
+  await evaluate(`[...document.querySelectorAll('[data-testid=reminder]')].at(-1).querySelector('[data-testid=cancel]').click()`)
+  await until(`document.querySelectorAll('[data-testid=reminder]').length`, v => v === 1, 'Cancel left the reminder')
+  ok('a reminder is cancelled')
+
+  await click('write-recap')
+  await until(`${tid('recap-text')}?.textContent ?? ''`, v => v.includes('logo files'), 'the recap was never written')
+  await goto('/clerk/recap/')
+  await until(`${tid('recap-text')}?.textContent ?? ''`, v => v.includes('logo files'), 'the recap was gone after a reload')
+  ok('the written recap survives a reload')
+  check('its bullets sit under their own headings', await evaluate(`${tid('recap-late')}?.textContent.includes('Renew the domain') && ${tid('recap-others')}?.textContent.includes('Vlad') && !${tid('recap-reminders')} && !document.body.textContent.includes('DROPPED')`))
+  await until(`document.querySelectorAll('[data-testid=reminder]').length`, v => v === 1, 'the reminder was gone after a reload')
+  for (const [name, w, h] of [['recap-desktop', 1280, 1100], ['recap-phone', 390, 1600]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+    await sleep(500)
+    await snap(name)
+  }
+  check('the recap fits a phone', await evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+  check('and scrolls', await evaluate('document.documentElement.scrollHeight > 844'))
+  await send('Emulation.clearDeviceMetricsOverride')
+  await evaluate(`[...document.querySelectorAll('[data-testid=journal-day] a')].find(a => a.getAttribute('href') === '../wiki/keys.md').click()`)
+  await until(`${tid('file')}?.dataset.path ?? ''`, v => v === 'wiki/keys.md', 'a journal link on the recap did not open its file in Clerk')
+  ok('a journal link on the recap opens its file in Clerk')
 
   check('the owner\'s repo was not touched', fingerprint() === realBefore)
   check('no console errors on the screen', !consoleErrors.length, consoleErrors.join(' | ').slice(0, 300))

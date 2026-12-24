@@ -1,0 +1,9 @@
+{
+  "name": "build-site-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@frontierjs/sierra": "file:./vendor/sierra",
+    "@frontierjs/site-kit": "file:./vendor/site-kit"
+  }
+}

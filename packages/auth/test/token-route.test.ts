@@ -213,7 +213,7 @@ describe('the app veto', () => {
   })
 })
 
-describe('expiry (FJS-D1963)', () => {
+describe('expiry (FJS-D1931)', () => {
   test('a refresh does not move expiresAt: day 29 refreshes, day 31 is invalid_grant', async () => {
     const a     = await approve()
     const first = (await exchange(a)).body

@@ -702,24 +702,28 @@ export interface ReminderRelations {
 export interface Recap {
   id: number
   text: string
+  points: unknown
   writtenAt: string
 }
 
 export interface RecapCreate {
   id?: number
   text: string
+  points?: unknown
   writtenAt?: string | Date
 }
 
 export interface RecapUpdate {
   id?: number
   text?: string
+  points?: unknown
   writtenAt?: string | Date
 }
 
 export interface RecapWhere extends WhereBase {
   id?: number | WhereOp<number> | null
   text?: string | WhereOp<string> | null
+  points?: unknown | WhereOp<unknown> | null
   writtenAt?: string | Date | WhereOp<string | Date> | null
   AND?: RecapWhere[]
   OR?:  RecapWhere[]

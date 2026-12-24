@@ -1,0 +1,29 @@
+#!/bin/sh
+# server/docker/claude — the `claude` an ask starts (./ask.ts). It runs the real
+# one, with the argv it was given, in one container of the Ask box, and nothing
+# else. The draft's files are already in the volume named for the run.
+#
+# It reads only what `envFor` sets: the docker client's own variables, these
+# ASK_BOX_* names, and the one credential, passed on by NAME (`-e NAME`) so its
+# value is never in an argv `ps` shows.
+#
+# `--init`: `claude` would otherwise be PID 1 and ignore SIGTERM.
+set -eu
+case "${ASK_BOX_CREDENTIAL:-}" in
+  CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY) ;;
+  *) echo "ask box: ASK_BOX_CREDENTIAL names no Claude credential" >&2; exit 64 ;;
+esac
+exec docker run --rm -i --init --pull never \
+  --name "$ASK_BOX_NAME" \
+  --user "$ASK_BOX_USER" \
+  --network "$ASK_BOX_NETWORK" \
+  --cap-drop ALL --pids-limit 256 --memory 2g --read-only \
+  --tmpfs /tmp:rw,exec,size=512m \
+  -e HOME=/tmp \
+  -e CLAUDE_CONFIG_DIR=/tmp/.claude \
+  -e CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
+  -e "$ASK_BOX_CREDENTIAL" \
+  --mount "type=volume,source=$ASK_BOX_NAME,target=$ASK_BOX_DIR,volume-nocopy" \
+  -w "$ASK_BOX_DIR" \
+  "$ASK_BOX_IMAGE" \
+  claude "$@"

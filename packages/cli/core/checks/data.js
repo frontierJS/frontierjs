@@ -18,7 +18,7 @@ import { declaredLogDatabases, declaredDatabasePaths } from '../db-preflight.js'
 import { ignoredByGit }                                from '../gitignore.js'
 import { shippedSchemas, appSchemaModels }              from '../app-schema.js'
 import {
-  schemaFile, models, looksPlural, sources, readCode, scripts,
+  schemaFile, schemaFiles, models, looksPlural, sources, readCode, scripts,
   CLIENT_SURFACES, lineOf, servingServices, spanFrom, bodyOf, withoutComments,
   SURFACES, SCRIPT_EXT,
 } from './lib.js'
@@ -1147,40 +1147,45 @@ export const CHECKS = {
   },
 
   'package-model-drift': ({ root }) => {
-    const schema = schemaFile(root)
-    if (!schema) return { skipped: 'no db/schema.lite' }
+    if (!schemaFile(root)) return { skipped: 'no db/schema.lite' }
 
     const shipped = shippedSchemas(root)
     if (!shipped.length) return { skipped: 'no dependency ships a .lite file' }
 
-    const mine     = declaredColumns(schema.text)
+    // Every `.lite` in db/, because an app with a database per tenant keeps
+    // those models in a schema of their own beside schema.lite.
+    const files    = schemaFiles(root).map(({ path, text }) => ({ path, text, models: declaredColumns(text) }))
     const findings = []
 
     for (const dep of shipped) {
-      for (const [name, theirs] of declaredColumns(dep.text)) {
-        const ours = mine.get(name)
-        if (!ours) continue          // imported, or this app does not use it
+      const shippedModels = declaredColumns(dep.text)
+      for (const { path, models: mine } of files) {
+        for (const [name, theirs] of shippedModels) {
+          const ours = mine.get(name)
+          if (!ours) continue          // imported, or this app does not use it
+          if (isNamesake(theirs, shippedModels, files, dep.pkg)) continue
 
-        for (const [column, declared] of theirs.columns) {
-          const here = ours.columns.get(column)
-          if (here === declared) continue
-          if (here !== undefined && narrowsScalar(declared, here)) continue
+          for (const [column, declared] of theirs.columns) {
+            const here = ours.columns.get(column)
+            if (here === declared) continue
+            if (here !== undefined && narrowsScalar(declared, here)) continue
 
-          findings.push({
-            file: schema.path,
-            line: ours.columnLines.get(column) ?? ours.line,
-            subject: `${name}.${column}`,
-            message: here === undefined
-              ? `model ${name} is a copy of ${dep.pkg}'s and is missing its column '${column}' ` +
-                `(${declared}). That package's own code still writes to it. Add the column — or, ` +
-                `where the package means its model to be imported rather than copied, import it ` +
-                `and put what is yours in an \`extend model\`.`
-              : `model ${name} is a copy of ${dep.pkg}'s and declares '${column}' differently — ` +
-                `the package says \`${declared}\`, this says \`${here}\`. If the deviation is ` +
-                `deliberate, say so in check-baseline.json under allow as ` +
-                `\`package-model-drift:db/schema.lite:${name}.${column}\`; if it is drift, it is silent ` +
-                `until that package's code meets the column.`,
-          })
+            findings.push({
+              file: path,
+              line: ours.columnLines.get(column) ?? ours.line,
+              subject: `${name}.${column}`,
+              message: here === undefined
+                ? `model ${name} is a copy of ${dep.pkg}'s and is missing its column '${column}' ` +
+                  `(${declared}). That package's own code still writes to it. Add the column — or, ` +
+                  `where the package means its model to be imported rather than copied, import it ` +
+                  `and put what is yours in an \`extend model\`.`
+                : `model ${name} is a copy of ${dep.pkg}'s and declares '${column}' differently — ` +
+                  `the package says \`${declared}\`, this says \`${here}\`. If the deviation is ` +
+                  `deliberate, say so in check-baseline.json under allow as ` +
+                  `\`package-model-drift:${relative(root, path)}:${name}.${column}\`; if it is drift, it is silent ` +
+                  `until that package's code meets the column.`,
+            })
+          }
         }
       }
     }
@@ -1351,6 +1356,18 @@ function narrowsScalar(theirs, ours) {
   if (SCALAR_TYPES.has(o.base)) return false      // scalar → scalar is a change, not a narrowing
   if (t.optional !== o.optional || t.list !== o.list) return false
   return t.rest === o.rest
+}
+
+// An app's own model that happens to share a shipped one's name. The package's
+// model cannot stand without the parent it requires, so an app that neither
+// declares that parent nor imports from the package has written something else:
+// basecamp installs site-kit and its `Deployment` is a release of an `App`.
+function isNamesake(theirs, shippedModels, files, pkg) {
+  if (files.some(f => f.text.includes(`"${pkg}/`))) return false
+  return [...theirs.columns.values()].some(declaration => {
+    const [type] = declaration.split(' ')
+    return shippedModels.has(type) && /@relation\([^)]*fields:/.test(declaration) && !files.some(f => f.models.has(type))
+  })
 }
 
 function declaredColumns(text) {

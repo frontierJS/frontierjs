@@ -1,7 +1,7 @@
 // authorize.ts
 // mountAuthorize(app, { auth, prefix, limiters })
 //
-// `GET` and `POST /authorize` (`FJS-D1925`): the page a connector sends a
+// `GET` and `POST /authorize` (`FJS-D1934`): the page a connector sends a
 // person to, where they sign in as themselves and approve the client. The
 // sign-in is `authenticate` / `completeAuthenticate` (`FJS-D1948`), which prove
 // a person and mint no session; the page is `Authorize.mesa`, packed.

@@ -71,6 +71,11 @@ what they mean in any app.
   alias and, in dev, rewrites the module when site.md changes. A key added in
   dev is logged, not bound: Vite's `server.restart()` reuses the inline config,
   so `siteKit()` does not run again.
+- `config/page-head.js` — `pageHead(settings)`, the `document.page` every site
+  gives Sierra (`FJS-D2605`): `seo_title`, `seo_description` and `seo_titleAll`
+  front-matter as a page's head, filled from the settings. A route's
+  `.meta.js` `head()` still wins. A preset or site stating its own
+  `document.page` replaces it whole.
 - `config/preset.js` — `loadPreset(name, site)`: the default export's `preset`
   key names a package whose `./preset` export returns `{ sierra, plugins,
   shell, rules }` (FJS-D648, FJS-D962). A rule is `{ id, group, stage, run }`
@@ -293,6 +298,11 @@ what they mean in any app.
     (`await-address.ts`), so a builder never does.
   - `sites.ts` is `Sites`, the contract an app implements over its own rows.
     Every service method starts at `Sites.open`; nothing here reads an app's tables.
+  - `site-models.ts` is `siteModels()`, `Sites` over the two models `db/site.lite`
+    ships (`./schema.lite`, copied into an app by `fli site-kit:install`). A site
+    is read and a release queued on the caller's own client; what a run reports
+    is written as the system. The gates ship at administrator. Mojo runs one per
+    client file and lowers them; a column renamed here is a migration there.
   - `drafts.ts` is the service, `jobs.ts` the queued runs, `previews.ts`,
     `publish.ts` and `ask.ts` the work of each, `editable.ts` the files an owner
     may change with `components` on or off.
@@ -301,6 +311,14 @@ what they mean in any app.
     address, the login and the one place a token is bound to an origin.
   - `cloudflare.ts` is an entry of its own, so an app that does not check a
     pasted token installs no conduit.
+  - `docker/` is an entry of its own: `dockerBox({ name })` answers the
+    `builder` and the ask box an app with a docker daemon passes in. `image.ts`
+    builds the two images, tagged by the hash of `build-box/` and `ask-box/`, so
+    an edit there is a new image. `client.ts` owns every call to docker.
+    **Files are streamed into volumes, never bind-mounted**, so one box
+    serves an app in a container and a rootless daemon. A volume mount needs
+    `nocopy`, or docker hands an empty one back to root. `name` prefixes every
+    image, network, volume and container, so two apps on one daemon take two.
   - **The editor on a preview is older than this folder**: a site carries the
     site-kit it was built with, so a method the editor calls keeps accepting the
     last released editor's arguments. Nothing tests that yet (step 1.6).
@@ -363,8 +381,11 @@ what they mean in any app.
   by hash and writes both PNGs of a difference to `.site-kit/shots/diff/`,
   exit 1. `test/shots.mjs` proves a #F0F4F8 → white stripe is seen.
 - `test/server/` — `bun test`: the git core over a real remote, a login against
-  a real authenticated server, and the drafts service with real auth, a real
-  queue and a `Sites` held in memory. What an app decides is proven in the app:
+  a real authenticated server, `siteModels()` under row tenancy, and the drafts service with real auth, a real
+  queue and a `Sites` held in memory. `test/server/docker/` runs real containers
+  on stand-ins for `wrangler` and `claude`, and skips, saying so, without docker
+  (`FRONTIER_CI_REQUIRE_DOCKER` makes that a failure). A change to the box is
+  also run with `DOCKER_HOST` at a rootless daemon (`docker:dind-rootless`). What an app decides is proven in the app:
   Mojo's `api/test/drafts.test.ts` and `ask.test.ts`, and its `verify:edit`.
 - `test/fetch.mjs` — `site-kit fetch` against a site it serves: a sitemap
   index, the image swap and download, `--prefix`/`--strip`, and a bad config

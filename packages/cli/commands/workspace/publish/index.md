@@ -138,6 +138,11 @@ like any other (`FJS-4311`). The
 pins to versions no host holds yet, and `04-verify-assets` grades the published
 framework afterwards (`FJS-D1726`).
 
+**The check after the release has three answers.** A lost connection is retried
+for a minute. After that, a package host that is silent while npm answers is a
+failure, and a network where neither answers is *couldn't check*: the release
+shipped, and `fli ws:verify` asks again without publishing.
+
 `--no-ci` tags the release commit without that run, and the push still skips the
 pre-push hook, so nothing grades it. It is for the release host alone: a
 GitHub Release can be deleted, an npm version is spent for good, so beside

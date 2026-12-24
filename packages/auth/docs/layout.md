@@ -4,7 +4,7 @@ The file-by-file map of `@frontierjs/auth`; the owners that matter most turns ar
 
 ```
 auth.ts      the IAuth implementation — sessions, login, verification
-authorize.ts GET / POST /authorize (`FJS-D1925`): admits the client and its
+authorize.ts GET / POST /authorize (`FJS-D1934`): admits the client and its
              redirect, then password, TOTP and consent on the packed page;
              mounted by plugin.ts where the auth has `encryptionKey`
 clients.ts   the client registry for /authorize (`FJS-D1929`): a client's

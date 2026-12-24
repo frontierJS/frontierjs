@@ -24,6 +24,8 @@ title: Clerk
   import PastChats   from '../../components/clerk/PastChats.mesa'
   import Folders     from '../../components/clerk/Folders.mesa'
   import { FORGET }  from '../../components/clerk/forget.js'
+  import { resolve } from '../../components/clerk/paths.js'
+  import { page }    from '@frontierjs/sierra/router'
 
   let info     = null   // { dir, exists, today, days, index }
   let current  = null   // { path, kind, title, body } or { path, kind: 'journal', empty: true }
@@ -53,19 +55,6 @@ title: Clerk
 
   // ─── paths ──────────────────────────────────────────────────────────
 
-  // `../wiki/x.md` read from `journal/2026-12-18.md` is `wiki/x.md`; one that
-  // climbs past the repo root is no path.
-  function resolve(from, href) {
-    const bare = decodeURIComponent(href.split('#')[0].split('?')[0])
-    if (!bare) return null
-    const parts = bare.startsWith('/') ? [] : from.split('/').slice(0, -1)
-    for (const seg of bare.split('/')) {
-      if (!seg || seg === '.') continue
-      if (seg === '..') { if (!parts.length) return null; parts.pop() } else parts.push(seg)
-    }
-    return parts.join('/')
-  }
-
   // The renderer already drops every scheme but http, https and mailto. This is
   // the same rule again where the click lands: only http(s) leaves, and it does
   // so through the renderer's own new-tab anchor, so nothing here navigates it.
@@ -92,6 +81,7 @@ title: Clerk
       await chatTick()
       await tick()
       if (run) { show('run'); return }
+      if (page.query?.file) { await open(page.query.file); return }
       // An empty day says nothing worth half the screen, and on a narrow one the pane covers the chat.
       if (info.days.includes(info.today) && matchMedia('(min-width: 64rem)').matches) await showToday()
     } catch (err) {

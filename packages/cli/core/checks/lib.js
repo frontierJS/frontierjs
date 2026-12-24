@@ -157,6 +157,12 @@ export function schemaFile(root) {
   return existsSync(path) ? { path, text: readFileSync(path, 'utf8') } : null
 }
 
+/** Every `.lite` directly in db/: schema.lite, what it imports from beside it, and a tenant schema. */
+export function schemaFiles(root) {
+  return safeRead(join(root, 'db')).filter(name => name.endsWith('.lite')).sort()
+    .map(name => join(root, 'db', name)).map(path => ({ path, text: readFileSync(path, 'utf8') }))
+}
+
 // A line scan, not the parser. `fli check` must answer without a database, a
 // migration or an installed litestone, and a rule about a NAME does not need the
 // AST. `@@external` is exempt from invariant 2, so it is skipped here too.

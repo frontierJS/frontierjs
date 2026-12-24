@@ -42,9 +42,14 @@ export interface AskBox {
   credential: { name: string, value: string }
   /** The run's whole environment beside the credential: nothing of the app's own is inherited. */
   envFor(dir: string, name: string): Record<string, string>
-  prepare?(): Promise<void>
-  /** After a timeout, which has already signalled the process group: whatever a signal does not reach. */
-  stop?(name: string): void
+  /**
+   * For a box that cannot read `dir`: put its files where it can, and answer
+   * how they come back. That is called after a run that finished, and makes
+   * `dir` hold what the run left; a throw there fails the ask, and nothing is kept.
+   */
+  prepare?(dir: string, name: string): Promise<() => Promise<void>>
+  /** Remove whatever the run called `name` left. Called when a run is over, however it ended, and first at a timeout, which has signalled the process group. */
+  stop?(name: string): unknown
 }
 
 /** The box a site's asks run in, or why there is none, in words for whoever asked. Asked again when the run starts. */

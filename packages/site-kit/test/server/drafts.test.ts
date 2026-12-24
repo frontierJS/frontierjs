@@ -294,6 +294,17 @@ describe('an ask', () => {
     expect(stopped.at(-1)).toMatch(/^site-ask-[0-9a-f]{12}$/)
   })
 
+  test('in a box that holds its own copy is kept from what comes back, and fails when nothing does', async () => {
+    const held = (back: (dir: string) => Promise<void>) => createEngine({ ...options, ask: () => ({ ...box, prepare: async (run) => () => back(run) }) })
+    const lost = await queue('Lost', 'Change the hours')
+    expect(await askDraft(held(async () => { throw new Error('the box went away') }), SITE, lost, who)).toMatchObject({ state: 'failed', error: 'nothing was kept: the box went away' })
+    expect(stopped.length).toBeGreaterThan(0)
+    const back = await queue('Back', 'Change the hours')
+    const ask = await askDraft(held(async (run) => writeFileSync(join(run, 'content/routes/index.md'), readFileSync(join(run, 'content/routes/index.md'), 'utf8').replace('eight', 'ten'))), SITE, back, who)
+    expect(ask).toMatchObject({ state: 'kept' })
+    expect(git(remote, 'show', 'draft/back:content/routes/index.md')).toContain('ten')
+  })
+
   test('that writes a component is refused where the app does not open them', async () => {
     const draft = await queue('Component', 'change the component')
     expect(await askDraft(engine, SITE, draft, who)).toMatchObject({ state: 'failed', error: expect.stringMatching(/^nothing was kept: content\/blocks\/new\.mesa/) })

@@ -1,0 +1,7 @@
+{
+  "name": "@frontierjs/site-kit",
+  "version": "0.0.0-fixture",
+  "type": "module",
+  "bin": { "site-kit": "./bin.js" },
+  "exports": { "./vite": "./vite.js" }
+}

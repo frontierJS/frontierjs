@@ -638,6 +638,7 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
           docMeta:    config.document?.meta,
           docLinks:   config.document?.links,
           docJsonLd:  config.document?.jsonLd,
+          docPage:         config.document?.page,
           titleTemplate:   config.document?.titleTemplate,
           siteDescription: config.description,
           siteUrl:         config.siteUrl,
@@ -767,7 +768,7 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
         // the only static route, went on to blame the frontmatter for a page
         // that plainly declares `render: static`. What ships from that is a
         // deploy with a missing page and a green log.
-        const broke = pre.skipped.filter(s => /^(render failed|load\(\) threw|getStaticPaths\(\) threw|head\(\) threw)/.test(s.reason))
+        const broke = pre.skipped.filter(s => /^(render failed|load\(\) threw|getStaticPaths\(\) threw|head\(\) threw|document\.page\(\) threw)/.test(s.reason))
         if (broke.length) {
           throw new Error(
             `[Sierra] ${broke.length} static route(s) failed to render:\n` +

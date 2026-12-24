@@ -167,9 +167,10 @@ export function untilServed(attempt, { retryMs = [], sleep = sleepSync } = {}) {
  * file. Every `@frontierjs` dependency the manifest names has to land as a real
  * directory. Returns `{ ok, step, detail }`; the directory is removed either way.
  *
- * `fli` is the path of the cli's `bin/fli.js`.
+ * `fli` is the path of the cli's `bin/fli.js`. `settled` skips the registry's
+ * first wait, for a caller asking again.
  */
-export function installFreshApp({ from, fli, timeoutMs = 300_000, base = tmpdir(), sleep = sleepSync }) {
+export function installFreshApp({ from, fli, timeoutMs = 300_000, base = tmpdir(), sleep = sleepSync, settled = false }) {
   const work = mkdtempSync(join(base, 'fjs-fresh-'))
   const app  = join(work, 'freshapp')
   const run  = (args, cwd) => spawnSync('bun', args, { cwd, encoding: 'utf8', timeout: timeoutMs })
@@ -182,7 +183,7 @@ export function installFreshApp({ from, fli, timeoutMs = 300_000, base = tmpdir(
     // A cache per attempt: bun keeps the registry's manifest too, so a retry
     // over the first cache would read the same stale version list.
     const lag = REGISTRY_LAG[from] ?? REGISTRY_LAG.url
-    if (lag.settleMs) sleep(lag.settleMs)
+    if (lag.settleMs && !settled) sleep(lag.settleMs)
     const installed = untilServed(n => run(['install', '--cache-dir', join(work, `.bun-cache-${n}`)], app), { retryMs: lag.retryMs, sleep })
     if (installed.status !== 0) return fail('bun install', installed)
 

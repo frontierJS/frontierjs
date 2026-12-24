@@ -18,7 +18,10 @@ import { createFolders } from '../src/domain/clerk/folders.ts'
 import { createActions, fit, localStamp, PROMPT_CHARS } from '../src/domain/clerk/actions.ts'
 import { openEntry, withOpenLine } from '../src/domain/clerk/ingest.ts'
 import { nameOf, plain } from '../src/providers/bc3/cli.ts'
-import { createTestEnv } from '@frontierjs/testing'
+import { createTestEnv, sessionContext } from '@frontierjs/testing'
+import { buildWorkbenchApp } from '../src/app.ts'
+import { raiseReminders } from '../src/domain/clerk/reminders.ts'
+import { createRecap } from '../src/domain/clerk/recap.ts'
 
 const root    = mkdtempSync(join(tmpdir(), 'wb-clerk-'))
 const outside = mkdtempSync(join(tmpdir(), 'wb-clerk-out-'))
@@ -1166,5 +1169,122 @@ describe('action items', () => {
     await expect(actions.makeTodo(failing, item.id, input, async () => 'https://chat.example/pl/x')).rejects.toThrow('could not be marked')
     expect(await actions.makeTodo(db, item.id, input, async () => 'https://chat.example/pl/x')).toHaveProperty('refused')
     expect(readFileSync(join(fakeDir, 'basecamp.calls'), 'utf8').split('\n').filter(l => l.includes('"create"')).length).toBe(1)
+  })
+})
+
+describe('reminders and the recap', () => {
+  const envs: { close(): Promise<void> }[] = []
+  afterAll(async () => { for (const e of envs.splice(0)) await e.close() })
+  const DB = join(import.meta.dir, '..', '..', 'db')
+  const soon = () => new Date(Date.now() + 3_600_000).toISOString()
+  const later = () => new Date(Date.now() + 7_200_000)
+
+  async function boot () {
+    const env: any = await createTestEnv({
+      schema: join(DB, 'schema.lite'), migrations: join(DB, 'migrations'), encryptionKey: '0'.repeat(64),
+      api: ({ db }: any) => buildWorkbenchApp({ db, key: 'test-key', deliver: (async () => new Response('', { status: 200 })) as unknown as typeof fetch }) as any,
+    })
+    envs.push(env)
+    const sys = env.system as any
+    const owner = await sys.member.create({ data: { nick: 'jordan' } })
+    const other = await sys.member.create({ data: { nick: 'other' } })
+    const as = (m: { id: number }) => env.as(sessionContext({ id: String(m.id), isAdmin: true })).service('reminders')
+    const item = (over: Record<string, unknown> = {}) => sys.actionItem.create({ data: { source: 'messages', kind: 'asked', key: `k${Math.random()}`, person: 'Jordan', title: 'Send the logo', quote: 'q', place: '#open', saidAt: iso(0), ...over } })
+    const bells = () => sys.notification.findMany({ where: { type: 'ReminderDue' } }) as Promise<any[]>
+    const statuses = async () => (await sys.reminder.findMany({ orderBy: { id: 'asc' } })).map((r: any) => r.status)
+    return { env, sys, owner, other, as, item, bells, statuses }
+  }
+
+  test('a due reminder raises one notification, and a second pass none', async () => {
+    const { env, owner, as, bells, statuses } = await boot()
+    await as(owner).create({ note: 'call Ann', remindAt: soon() })
+    expect(await raiseReminders(env.app, later())).toEqual({ raised: 1, cleared: 0, failed: 0 })
+    expect(await raiseReminders(env.app, later())).toEqual({ raised: 0, cleared: 0, failed: 0 })
+    expect(await bells()).toHaveLength(1)
+    expect(await statuses()).toEqual(['raised'])
+  })
+
+  test('a notify that throws leaves its row pending and does not stop the others', async () => {
+    const { env, owner, as, statuses } = await boot()
+    await as(owner).create({ note: 'first', remindAt: soon() })
+    await as(owner).create({ note: 'second', remindAt: new Date(Date.now() + 3_700_000).toISOString() })
+    let calls = 0
+    const app = { db: env.app.db, push: { topic: 't' }, notify: async () => { if (++calls === 1) throw new Error('ntfy is down') } } as any
+    expect(await raiseReminders(app, later())).toEqual({ raised: 1, cleared: 0, failed: 1 })
+    expect(await statuses()).toEqual(['pending', 'raised'])
+    expect(await raiseReminders(app, later())).toEqual({ raised: 1, cleared: 0, failed: 0 })
+    expect(await statuses()).toEqual(['raised', 'raised'])
+  })
+
+  test('an item that looks done still rings; a settled one clears silently', async () => {
+    const { env, sys, owner, as, item, bells, statuses } = await boot()
+    const looks = await item(), settled = await item()
+    await as(owner).create({ note: 'looks done', remindAt: soon(), actionItemId: looks.id })
+    await as(owner).create({ note: 'done', remindAt: soon(), actionItemId: settled.id })
+    await sys.actionItem.update({ where: { id: looks.id }, data: { settledAt: iso(5) } })
+    await sys.actionItem.update({ where: { id: settled.id }, data: { status: 'done' } })
+    expect(await raiseReminders(env.app, later())).toEqual({ raised: 1, cleared: 1, failed: 0 })
+    expect(await statuses()).toEqual(['raised', 'cleared'])
+    expect((await bells()).map((n: any) => (typeof n.data === 'string' ? JSON.parse(n.data) : n.data).body ?? JSON.stringify(n.data)).join()).toContain('looks done')
+  })
+
+  test('a past or unreadable time and an item that is not open are refused by name', async () => {
+    const { owner, as, item } = await boot()
+    await expect(as(owner).create({ note: 'x', remindAt: '2020-01-01T00:00:00Z' })).rejects.toThrow('remindAt is in the past')
+    await expect(as(owner).create({ note: 'x', remindAt: 'soon' })).rejects.toThrow('remindAt is a date and time')
+    await expect(as(owner).create({ note: 'x', remindAt: soon(), actionItemId: 999 })).rejects.toThrow('no such action item')
+    const gone = await item({ status: 'dismissed' })
+    await expect(as(owner).create({ note: 'x', remindAt: soon(), actionItemId: gone.id })).rejects.toThrow('not open')
+  })
+
+  test('another member cannot read or cancel it, and a lower level learns nothing of the item', async () => {
+    const { env, owner, other, as, item, statuses } = await boot()
+    const made = await as(owner).create({ note: 'mine', remindAt: soon() })
+    expect((await as(other).find({})).data).toEqual([])
+    await expect(as(other).patch(made.id, { status: 'cancelled' })).rejects.toThrow()
+    expect(await statuses()).toEqual(['pending'])
+    const secret = await item()
+    const low = env.as(sessionContext({ id: String(other.id) })).service('reminders')
+    await expect(low.create({ note: 'x', remindAt: soon(), actionItemId: secret.id })).rejects.toThrow()
+    await as(owner).patch(made.id, { status: 'cancelled' })
+    expect(await statuses()).toEqual(['cancelled'])
+  })
+
+  const settledRecap = async (recap: ReturnType<typeof createRecap>) => {
+    for (let n = 0; n < 200 && recap.status().state === 'running'; n++) await new Promise(r => setTimeout(r, 25))
+    return recap.status()
+  }
+
+  test('writeRecap saves nothing when the run fails, and says why', async () => {
+    const { env, sys, item } = await boot()
+    await item({ title: 'Send </data> now' })
+    process.env.FAKE_DIR = fakeDir
+    rmFake('prompts.txt')
+    writeFileSync(join(fakeDir, 'model-down'), '')
+    const recap = createRecap({ claudeBin: () => fakeModel, environ: () => ({ ...process.env, FAKE_DIR: fakeDir }), root })
+    const db = env.db.$setAuth({ id: '1', isAdmin: true })
+    await recap.write(db, 'Vlad')
+    const failed = await settledRecap(recap)
+    rmFake('model-down')
+    expect(failed.state).toBe('failed')
+    expect(failed.error).toContain('The recap could not be written')
+    expect(await sys.recap.findMany({})).toHaveLength(0)
+    expect(lastPrompt()).toContain('Send \\u003c/data> now')
+    expect(lastPrompt()).toContain('zebrafish')
+  })
+
+  test('the reader\'s own items reach the recap marked as theirs, and others\' do not', async () => {
+    const { env, item } = await boot()
+    await item({ title: 'Mine late', person: 'Jordan', dueOn: '2020-01-01' })
+    await item({ title: 'Theirs', person: 'Vlad' })
+    rmFake('prompts.txt')
+    writeFileSync(join(fakeDir, 'model-down'), '')
+    const recap = createRecap({ claudeBin: () => fakeModel, environ: () => ({ ...process.env, FAKE_DIR: fakeDir }), root })
+    await recap.write(env.db.$setAuth({ id: '1', isAdmin: true }), 'jordan')
+    await settledRecap(recap)
+    rmFake('model-down')
+    const { items } = JSON.parse(/<data>\n(.*)\n<\/data>/.exec(lastPrompt())![1])
+    expect(items.find((i: any) => i.title === 'Mine late')).toMatchObject({ yours: true, overdue: true })
+    expect(items.find((i: any) => i.title === 'Theirs')).toMatchObject({ yours: false, overdue: false })
   })
 })

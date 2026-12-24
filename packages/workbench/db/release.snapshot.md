@@ -537,6 +537,7 @@ table `recap` · db `main` · gate `5.8`
 | Field | Type | Null | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `id` | `Int` | no | — | id |
+| `points` | `Json` | no | `'[]'` | — |
 | `text` | `String` | no | — | **required on write** |
 | `writtenAt` | `DateTime` | no | `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | — |
 

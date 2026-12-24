@@ -164,6 +164,6 @@ export default createService({
   async actionTodoPlaces () { return { projects: await viaProgram(actions.todoPlaces()) } },
   async actionTodoLists ()  { return { lists: await viaProgram(actions.todoLists(arg('projectId'))) } },
   async recap ()      { return { ...(await recap.read(db())), me: await me() } },
-  async writeRecap () { return answer(await recap.write(db())) },
+  async writeRecap () { return answer(await recap.write(db(), await me())) },
   async actionTodo ()       { return answer(await actions.makeTodo(db(), arg('id'), { projectId: arg('projectId'), listId: arg('listId'), title: arg('title') }, linkOf)) },
 })

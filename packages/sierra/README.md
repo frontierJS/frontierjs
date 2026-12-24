@@ -1045,7 +1045,7 @@ Everything in `sierra.config.js`:
 | `outDir` | `'dist/client'` | build output |
 | `base` | `'/'` | public base path |
 | `trailingSlash` | `'always'` | `'always'` \| `'never'` \| `'preserve'` |
-| `document` | — | `static` only — the document a prerendered page is wrapped in: `{ bodyClass, bodyAttrs, htmlClass, lang, head, bodyEnd, meta, links, jsonLd, titleTemplate }`. The build's own CSS assets are linked automatically. Every target's `index.html` gets `lang="en"` on `<html>` and the skip link to `#main` first in `<body>` where it wrote neither (`FJS-D836`) |
+| `document` | — | `static` only — the document a prerendered page is wrapped in: `{ bodyClass, bodyAttrs, htmlClass, lang, head, bodyEnd, meta, links, jsonLd, titleTemplate, page }`. The build's own CSS assets are linked automatically. Every target's `index.html` gets `lang="en"` on `<html>` and the skip link to `#main` first in `<body>` where it wrote neither (`FJS-D836`) |
 | `routeTable.output` | `'config/routes.js'` | where the generated route table is written. A build writes `routes.build.js` beside it, so it never overwrites the table a running dev server serves |
 | `schema` | auto-detect | path to the `.lite` file, or `false` |
 | `junction` | — | `{ url, apiPrefix, authPrefix, tokenKey, cookieAuth, auth, services, debug, … }` — data only, since it reaches the browser as JSON |
@@ -1274,6 +1274,12 @@ what every built page does. An attribute stated in both — a body class in
   attributes are escaped like `meta`'s and an inline body cannot close its own element. It
   is written at prerender, so a client-side navigation to the page does not run it: a
   thank-you page's conversion event fires on a full load only.
+- **`document.page` answers `head()`'s keys for every page** (`FJS-D2605`), for an app that
+  derives them from frontmatter rather than writing a companion per route:
+  `page: ({ meta, params, data, url }) => ({ title: meta.seoTitle })`. The route's own
+  `head()` wins key by key, except that `meta`, `links`, `jsonLd` and `scripts` keep both.
+  Either may answer `titleTemplate`, in place of `document.titleTemplate` on that page. It
+  runs at prerender only, so dev and the router's titles do not show it.
 - **Every page gets the tags a shared link and a crawler read.** `document.titleTemplate`
   (`'%s | Acme'`) wraps a page's title, from `head()` or frontmatter; an untitled page stays
   untitled. The description is `head()`'s, then frontmatter's, then the config's

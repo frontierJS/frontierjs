@@ -307,10 +307,12 @@ model Reminder {
   @@allow(all, memberId == auth().id)
 }
 
-// Clerk's written recap; the page reads the newest.
+// Clerk's written recap; the page reads the newest. `text` is its one opening
+// line and `points` its bullets (`domain/clerk/recap.ts` holds their shape).
 model Recap {
   id        Int      @id
   text      String
+  points    Json     @default("[]")
   writtenAt DateTime @default(now())
 
   @@gate(5.8)

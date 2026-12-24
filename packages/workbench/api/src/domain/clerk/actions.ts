@@ -90,7 +90,7 @@ export const personName = nameOf
 // ─── reading the messages ─────────────────────────────────────────────────
 
 const pad = (n: number) => String(n).padStart(2, '0')
-const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+export const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const weekday = (d: Date, style: 'short' | 'long') => new Intl.DateTimeFormat('en-US', { weekday: style }).format(d)
 /** A post's time as the model reads it: this machine's local time with a short weekday, so "by Friday" can become a date. */
 export const localStamp = (d: Date) => `${weekday(d, 'short')} ${dayOf(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`

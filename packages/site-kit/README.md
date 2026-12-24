@@ -138,6 +138,13 @@ content/routes/
 
 Two files that reach one URL, from different groups or not, stop the build.
 
+**What a search result says** is a page's own when its front-matter has
+`seo_title` (in place of `title`, which stays the heading) or `seo_description`
+(in place of `description`). `seo_titleAll` replaces the suffix the site puts
+after every title, and `seo_titleAll: ''` drops it. All three fill a
+`{company_name}` from the settings, and in a `_module.md` they apply to its whole
+folder. They reach the built page; `site-kit dev` shows the plain `title`.
+
 **Settings** are `content/settings/site.md`'s front-matter, and every key is a
 name a page uses bare: `company_name: Acme` makes `{company_name}` in prose
 read *Acme*, and `[Call us](tel:{company_phone})` a link that dials. In a
@@ -184,7 +191,45 @@ app.configure(caravan())
 app.configure(drafts)
 ```
 
+**Which sites, and who may edit them.** `fli site-kit:install` appends two
+models, `Site` and `Deployment`, to the app's `db/schema.lite`, and
+`siteModels()` is `sites` over them. The app says who is asking:
+
+```ts fragment
+import { siteModels } from '@frontierjs/site-kit/server'
+
+const sites = siteModels({
+  db: () => db,
+  caller: async (me) => {
+    const principal = await principalOf(me)   // yours: `me` is an id alone when a preview signs in
+    return { db: db.$setAuth(principal), roleOf: () => principal.isAdmin ? 'publish' : null }
+  },
+})
+siteDrafts({ sites, observers: { previewed: sites.recordPreview }, /* … */ })
+```
+
+- A site is read on the caller's own client, so the app's gates and policies decide who sees it. `roleOf` adds `edit`, `publish` or null.
+- The gates ship at administrator. To let a client in, lower them and add the `@@allow` naming that client's rows, together: the drift check compares columns, not access, so test it.
+- Under row tenancy, add the tenant column to `Site` alone. `Deployment` is scoped through its site.
+- The two tokens are `@secret`: pass `encryptionKey` to `createClient`.
+- `githubToken` is an organization's token, for a github.com site with none of its own. `heldAt(id)` is where the app keeps a repository it holds itself.
+- An app whose sites are rows of its own writes `Sites` itself instead (`server/sites.ts`).
+
+**The rest:**
+
 - **A preview writes from its own origin.** Put `drafts.isPreviewOrigin(origin)` in the app's `cors.origins`.
 - **A photo is one request.** Set `http.maxBodySize` to 10 MB; the default refuses it.
 - **Edit opens `/sites/<id>/edit/` on `publicUrl`.** That page signs the person in and calls `drafts.handoff`.
+- **Building in docker.** `@frontierjs/site-kit/server/docker` is a `builder` and an ask box over a docker daemon, a rootless one included:
+
+  ```ts fragment
+  import { dockerBox } from '@frontierjs/site-kit/server/docker'
+
+  const box = dockerBox({ name: 'myapp' })
+  siteDrafts({ builder: box.builder, ask: () => box.askBox({ name: 'ANTHROPIC_API_KEY', value: key }), /* … */ })
+  ```
+
+  The machine running the app needs `docker` and `tar`. The box builds its two images the first time it needs them, and again when a new site-kit changes them, which takes a minute or two and the daemon's network.
+
+  A build's install and upload reach whatever the network `myapp-build` reaches. Close it to the server's own private addresses with a firewall.
 - The types in `server/sites.ts` and `server/engine.ts` say what each part must answer.
