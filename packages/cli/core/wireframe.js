@@ -33,6 +33,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { pluralize }  from '@frontierjs/toolbelt/inflect'
 
 // ─── the vocabulary's facts that vocabulary.json does not carry ───────────
 
@@ -688,7 +689,6 @@ const MORE     = /^…\s*\d+\s+more/
 const PRIORITY = new Set(['low', 'normal', 'medium', 'high', 'urgent', 'critical'])
 const clean    = s => String(s ?? '').replace(/[^\p{L}\p{N})]+$/u, '').trim()
 const camel    = s => lcFirst(s.toLowerCase().replace(/[^a-z0-9]+(.)/g, (_, c) => c.toUpperCase()).replace(/[^a-zA-Z0-9]/g, ''))
-const plural   = s => s.endsWith('s') ? s + 'es' : s.endsWith('y') ? s.slice(0, -1) + 'ies' : s + 's'
 const splitAge = v => {
   const [x, y] = String(v ?? '').split(' · ')
   return y && AGE.test(y.trim()) ? [clean(x), y.trim()] : [clean(v), null]
@@ -801,7 +801,7 @@ export function draftSchema (a) {
         out.splice(1, 0, { field: 'name', type: 'String?', doc: `some groups were titled by a phone number instead: ${phones.join(', ')}` }, { field: 'phone', type: 'String?', attrs: '@phone' })
       else out.splice(1, 0, { field: 'name', type: 'String', attrs: '@unique' })
       const kids = byComp.get(m.child).name
-      out.push({ field: plural(lcFirst(kids)), type: kids + '[]' })
+      out.push({ field: pluralize(lcFirst(kids)), type: kids + '[]' })
       if (m.slots.some(s => s.dot)) out.push({ field: 'position', type: 'Int', attrs: '@default(0)', doc: 'they sit side by side in an order somebody chose' })
     } else {
       why.push(`${m.c.nodes.length} ${m.c.name}s on screen, one row each.`)

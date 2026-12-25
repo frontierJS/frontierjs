@@ -28,7 +28,7 @@ const FIELDS = {
   verdict: ['id', 'name', 'rank', 'tone'],
   part:    ['id', 'name', 'nav'],
   name:    ['id', 'part', 'name'],
-  edition: ['date', 'window', 'headline', 'summary', 'actions', 'notes', 'topics'],
+  edition: ['date', 'window', 'headline', 'summary', 'callouts', 'actions', 'notes', 'topics'],
   action:  ['part', 'do', 'text'],
   topic:   ['verdict', 'point', 'step', 'figure', 'label', 'finding', 'catch', 'why', 'sources'],
   source:  ['title', 'url', 'year', 'kind', 'read', 'says'],
@@ -119,7 +119,12 @@ export async function loadEdition(id, date) {
     headline: ed.headline, summary: ed.summary, window: ed.window, notes: ed.notes,
     since: before ? `${topics.filter((t) => t.moved).length} of ${topics.length} verdicts moved or were added since ${longDate(before.date)}.` : '',
     evidence: `${sources.length} citations, ${sources.filter((s) => s.read !== 'excerpt').length} of them opened and read by us.`,
-    board: conf.verdicts.map((v) => ({ name: v.name, tone: v.tone ?? '', topics: topics.filter((t) => t.verdict === v.id) })),
+    callouts: ed.callouts.map((c) => {
+      const topic = topics.find((t) => t.id === c)
+      if (!topic) throw new Error(`reports/${id}/${ed.date}.json callouts: no topic "${c}"`)
+      return topic
+    }),
+    board: conf.verdicts.map((v) => ({ id: v.id, name: v.name, tone: v.tone ?? '', topics: topics.filter((t) => t.verdict === v.id) })),
     parts: conf.parts.map((p) => ({
       ...p,
       actions: ed.actions.filter((a) => a.part === p.id),

@@ -1,0 +1,58 @@
+<!--
+  Shows one verdict's topics on a report, or all of them.
+
+  Every topic is in the prerendered file. This hides the ones a picked verdict
+  does not cover, and their entries in the contents list with them.
+-->
+<script>
+  $.onMount(() => {
+    const board   = document.querySelector('[data-verdicts]')
+    const showing = document.querySelector('[data-showing]')
+    if (!board || !showing) return
+
+    const btns   = [...board.querySelectorAll('button[data-id]')]
+    const topics = [...document.querySelectorAll('.topic[data-verdict]')]
+    const parts  = [...document.querySelectorAll('[data-part]')]
+    const entry  = (id) => document.querySelector(`.ptoc a[href="#${id}"]`)
+    let picked = null
+
+    const show = (el, on) => {
+      el.hidden = !on
+      const a = entry(el.id)
+      if (a) a.hidden = !on
+    }
+
+    const pick = (id) => {
+      picked = id
+      for (const b of btns) b.setAttribute('aria-pressed', String(b.dataset.id === id))
+      for (const t of topics) show(t, !id || t.dataset.verdict === id)
+      for (const p of parts) show(p, topics.some((t) => !t.hidden && p.contains(t)))
+      showing.hidden = !id
+      if (!id) return
+      const name = btns.find((b) => b.dataset.id === id).dataset.name
+      showing.querySelector('p').textContent = `Showing "${name}": ${topics.filter((t) => !t.hidden).length} of ${topics.length} topics`
+    }
+
+    const onClick = (e) => {
+      const b = e.target.closest('button[data-id]')
+      if (b && board.contains(b)) {
+        pick(b.dataset.id === picked ? null : b.dataset.id)
+        if (picked) showing.scrollIntoView()
+        return
+      }
+      if (e.target.closest('[data-show-all]')) {
+        pick(null)
+        // The button just hid itself, which would drop a keyboard user's place.
+        board.scrollIntoView()
+        btns[0].focus({ preventScroll: true })
+        return
+      }
+      // A link to a topic the filter hid has nowhere to land.
+      const a = e.target.closest('a[href^="#"]')
+      if (picked && a && document.getElementById(a.hash.slice(1))?.closest('[hidden]')) pick(null)
+    }
+
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+  })
+</script>

@@ -1,0 +1,149 @@
+{
+  "title": "Stack Watch",
+  "about": "What changed in Bun, Vite, SQLite, Cloudflare, Stripe, Claude and the tools a small team hosts itself, and what to do about it.",
+  "rhythm": "Monthly",
+  "steps": "What to do about it",
+  "board": "What needs attention",
+  "rule": "Each verdict is for someone who uses that tool. \"Act now\", \"Plan for it\" and \"Worth using\" each need an official source we opened ourselves: release notes, a security advisory or the vendor's own page.",
+  "verdicts": [
+    {
+      "id": "act",
+      "name": "Act now",
+      "tone": "danger"
+    },
+    {
+      "id": "plan",
+      "name": "Plan for it",
+      "tone": "warning"
+    },
+    {
+      "id": "use",
+      "name": "Worth using",
+      "tone": "success"
+    },
+    {
+      "id": "none",
+      "name": "No action",
+      "tone": ""
+    }
+  ],
+  "parts": [
+    {
+      "id": "build",
+      "name": "What you build with",
+      "nav": "Build tools"
+    },
+    {
+      "id": "servers",
+      "name": "Tools you host yourself",
+      "nav": "Self-hosted"
+    },
+    {
+      "id": "services",
+      "name": "Hosting, backups and services",
+      "nav": "Services"
+    }
+  ],
+  "topics": [
+    {
+      "id": "bun",
+      "part": "build",
+      "name": "Bun"
+    },
+    {
+      "id": "vite",
+      "part": "build",
+      "name": "Vite"
+    },
+    {
+      "id": "typescript",
+      "part": "build",
+      "name": "TypeScript"
+    },
+    {
+      "id": "sqlite",
+      "part": "build",
+      "name": "SQLite"
+    },
+    {
+      "id": "mcp-sdk",
+      "part": "build",
+      "name": "MCP SDK"
+    },
+    {
+      "id": "npm",
+      "part": "build",
+      "name": "npm publishing"
+    },
+    {
+      "id": "new-capability",
+      "part": "build",
+      "name": "Best new capability"
+    },
+    {
+      "id": "r2",
+      "part": "services",
+      "name": "Backup storage (R2)"
+    },
+    {
+      "id": "litestream",
+      "part": "services",
+      "name": "Litestream"
+    },
+    {
+      "id": "cloudflare",
+      "part": "services",
+      "name": "Cloudflare DNS and Workers"
+    },
+    {
+      "id": "servers",
+      "part": "services",
+      "name": "Servers"
+    },
+    {
+      "id": "anthropic",
+      "part": "services",
+      "name": "Claude"
+    },
+    {
+      "id": "stripe",
+      "part": "services",
+      "name": "Stripe"
+    },
+    {
+      "id": "google",
+      "part": "services",
+      "name": "Google Workspace"
+    },
+    {
+      "id": "resend",
+      "part": "services",
+      "name": "Resend"
+    },
+    {
+      "id": "github",
+      "part": "services",
+      "name": "GitHub"
+    },
+    {
+      "id": "plausible",
+      "part": "servers",
+      "name": "Plausible"
+    },
+    {
+      "id": "vaultwarden",
+      "part": "servers",
+      "name": "Vaultwarden"
+    },
+    {
+      "id": "mattermost",
+      "part": "servers",
+      "name": "Mattermost"
+    },
+    {
+      "id": "ntfy",
+      "part": "servers",
+      "name": "ntfy"
+    }
+  ]
+}

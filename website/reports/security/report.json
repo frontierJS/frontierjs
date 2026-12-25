@@ -1,0 +1,122 @@
+{
+  "title": "Security Watch",
+  "about": "How servers and small teams are being broken into right now, and what closes each way in.",
+  "rhythm": "Monthly",
+  "steps": "What to do about it",
+  "board": "Where to start",
+  "rule": "\"Fix first\" means attackers use it now and a known fix or setting closes it. \"Harden next\" means one more layer would stop it or limit the damage. \"Watch\" means it has been shown to work, and we found no wide attacks. The first two need evidence we opened ourselves.",
+  "verdicts": [
+    {
+      "id": "fix",
+      "name": "Fix first",
+      "rank": 0,
+      "tone": "danger"
+    },
+    {
+      "id": "harden",
+      "name": "Harden next",
+      "rank": 1,
+      "tone": "warning"
+    },
+    {
+      "id": "watch",
+      "name": "Watch",
+      "rank": 2,
+      "tone": "info"
+    }
+  ],
+  "parts": [
+    {
+      "id": "servers",
+      "name": "Servers you run",
+      "nav": "Servers"
+    },
+    {
+      "id": "basecamp",
+      "name": "The panel that controls them",
+      "nav": "Control panel"
+    },
+    {
+      "id": "code",
+      "name": "Laptops and code",
+      "nav": "Laptops and code"
+    }
+  ],
+  "topics": [
+    {
+      "id": "component-updates",
+      "part": "servers",
+      "name": "Docker and Caddy updates"
+    },
+    {
+      "id": "backups",
+      "part": "servers",
+      "name": "Backups an attacker can't delete"
+    },
+    {
+      "id": "outside-view",
+      "part": "servers",
+      "name": "Checking from the internet"
+    },
+    {
+      "id": "containers",
+      "part": "servers",
+      "name": "Limits on each container"
+    },
+    {
+      "id": "ssh",
+      "part": "servers",
+      "name": "SSH sign-in"
+    },
+    {
+      "id": "docker-api",
+      "part": "servers",
+      "name": "Exposed Docker and admin ports"
+    },
+    {
+      "id": "owner-signin",
+      "part": "basecamp",
+      "name": "Admin sign-in"
+    },
+    {
+      "id": "workspace-walls",
+      "part": "basecamp",
+      "name": "Walls between teams"
+    },
+    {
+      "id": "commands",
+      "part": "basecamp",
+      "name": "Commands that reach a server"
+    },
+    {
+      "id": "oauth",
+      "part": "basecamp",
+      "name": "Sign in with another account"
+    },
+    {
+      "id": "leaked-keys",
+      "part": "code",
+      "name": "Leaked keys"
+    },
+    {
+      "id": "exploited-tools",
+      "part": "code",
+      "name": "Exploited developer tools"
+    },
+    {
+      "id": "npm-worms",
+      "part": "code",
+      "name": "Poisoned npm packages"
+    },
+    {
+      "id": "ai-agents",
+      "part": "code",
+      "name": "Tricks aimed at coding agents"
+    },
+    {
+      "id": "stolen-sessions",
+      "part": "code",
+      "name": "Stolen browser sessions"
+    }
+  ]
+}

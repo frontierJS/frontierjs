@@ -197,6 +197,12 @@
     cursor:      pointer;
     transition:  border-color 120ms, background 120ms;
   }
+  /* Centered on the label's first line, so a description under it does not move
+     the radio. An input takes no font from its parent, and 1lh is its own. */
+  .fjs-radio-card input {
+    font:               inherit;
+    margin-block-start: calc((1lh - 16px) / 2);
+  }
   /*
    * Selected state from the checked input, not a class — and from the tint
    * ramp rather than a hand-mixed color. One input (`--bg-mix`) gives a fill

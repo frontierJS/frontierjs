@@ -532,6 +532,8 @@ went from 301 rulings to 302 and the register lost two.
 - `FJS-4992` stayed hidden because the rollback test for `$audit()` runs only the parked
   driver, and the one for `denied` awaits nothing between the refusal and the throw.
 - The rulings were not narrowed to match the code. Each states the limit and cites its id.
+  `FJS-4992` was fixed the same day, and the fix turned up `FJS-4995`: a write landing after
+  its own transaction ended joined the next caller's.
 - `FJS-D1707`, `FJS-D2218`, `FJS-D1745`, `FJS-D1158` and `FJS-D1288` were corrected in place.
 
 ## Phase 2 — The answers land

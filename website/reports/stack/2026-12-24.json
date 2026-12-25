@@ -1,0 +1,503 @@
+{
+  "date": "2026-12-24",
+  "headline": "Patch Vite and four self-hosted tools now, then plan for Bun 1.5",
+  "summary": "Vite, Plausible, Vaultwarden, Mattermost and ntfy all have security fixes out. Bun 1.5 is the biggest upgrade ahead, and outside deadlines run from January 22 to April 1.",
+  "window": "This first edition compared current releases, advisories and vendor pages on December 24, 2026, and searched for news on each service.",
+  "actions": [
+    {
+      "part": "build",
+      "do": "Update Vite to 8.4.6 today",
+      "text": "Check every project, since each one carries its own copy."
+    },
+    {
+      "part": "build",
+      "do": "Try Bun 1.5 on a branch",
+      "text": "Look first at dev error pages and async tests that don't await."
+    },
+    {
+      "part": "build",
+      "do": "Move npm releases off bypass tokens",
+      "text": "Set up trusted publishing before February 28."
+    },
+    {
+      "part": "servers",
+      "do": "Patch self-hosted tools in one sitting",
+      "text": "Plausible first, then Vaultwarden, Mattermost and ntfy. Back up each one before updating."
+    },
+    {
+      "part": "services",
+      "do": "Find code that names Opus 4.5",
+      "text": "It stops working January 22."
+    },
+    {
+      "part": "services",
+      "do": "Lock down backup access",
+      "text": "Backup keys shouldn't be able to change bucket settings, because the lock can be removed."
+    },
+    {
+      "part": "services",
+      "do": "List apps that read Google data",
+      "text": "Agent limits start February 1 and charges for heavy use April 1."
+    }
+  ],
+  "callouts": [
+    "vite",
+    "bun",
+    "new-capability"
+  ],
+  "notes": [
+    "DigitalOcean, Hetzner, GitHub, Resend and Cloudflare Workers rest on second-hand excerpts, and all are marked no action.",
+    "\"Act now\" is for people who run that tool. We did not test any server.",
+    "The list follows the tools FrontierJS is built on and works with, so it isn't a survey of the whole market."
+  ],
+  "topics": {
+    "bun": {
+      "verdict": "plan",
+      "point": "Bun 1.5 changes defaults that can break a server and hide failing tests.",
+      "step": "Try 1.5 on a branch. Check dev error pages and add missing awaits in tests before you upgrade.",
+      "figure": "1.5.0",
+      "label": "released December 18",
+      "finding": "Bun.serve() now runs in production mode unless started with --hot or --watch. In tests, async checks such as .rejects must be awaited or they no longer hold up the test.",
+      "catch": "A test that forgets to await can pass while its check fails, so a green run after upgrading isn't proof.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Bun 1.5 release notes",
+          "url": "https://bun.com/blog/bun-v1.5",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Released December 18. Lists production defaults, awaited async assertions and hoisted mocks as breaking changes."
+        }
+      ]
+    },
+    "vite": {
+      "verdict": "act",
+      "point": "A critical Vite flaw is being used in real attacks.",
+      "step": "Move to Vite 8.4.6, and don't run a dev server with --host until then.",
+      "figure": "Exploited",
+      "label": "on the US government's list since December 11",
+      "finding": "A flaw fixed in 8.3.7 lets a web request run code when the dev server is open to the network. Older lines have fixes too: 7.3.8 and 6.4.6.",
+      "catch": "Only dev servers started with --host or server.host are exposed. A finished website built with Vite is not.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Vite advisory GHSA-p4f5-76q4-ffq7",
+          "url": "https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Critical, published November 10. Affects 8.3.0 up to 8.3.7 when the server uses --host or server.host."
+        },
+        {
+          "title": "CISA list of exploited vulnerabilities",
+          "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Lists CVE-2026-140097 in Vite as exploited, added December 11."
+        }
+      ]
+    },
+    "typescript": {
+      "verdict": "plan",
+      "point": "TypeScript 7 is a faster rewrite, and version 6 is the easier way there.",
+      "step": "Try TypeScript 6 on one package, clear what it flags, then test version 7.",
+      "figure": "7.1.2",
+      "label": "latest release, December 17",
+      "finding": "Version 7 is a rewrite that removes older settings. Migration guides advise fixing version 6 warnings first.",
+      "catch": "Tools that plug into the compiler may not support version 7 yet. We only saw third-party guides for the migration steps.",
+      "why": "",
+      "sources": [
+        {
+          "title": "TypeScript on npm",
+          "url": "https://www.npmjs.com/package/typescript",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Latest release is 7.1.2, dated December 17."
+        },
+        {
+          "title": "TypeScript 7 migration plan",
+          "url": "https://stepto.net/blog/typescript-7-migration-go-native-compiler-upgrade-plan-2026",
+          "year": 2026,
+          "kind": "press",
+          "read": "excerpt",
+          "says": "Advises moving to 6 first, then 7."
+        }
+      ]
+    },
+    "sqlite": {
+      "verdict": "none",
+      "point": "SQLite 3.55 is mostly new command-line features, with one new safety limit.",
+      "step": "",
+      "figure": "",
+      "label": "",
+      "finding": "Version 3.55.0 (December 7) adds a limit that helps against hostile queries. Anyone who runs SQL written by strangers should want it.",
+      "catch": "",
+      "why": "",
+      "sources": [
+        {
+          "title": "SQLite release history",
+          "url": "https://www.sqlite.org/changes.html",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "3.55.0 adds a limit on nested query parts to resist denial-of-service attacks."
+        }
+      ]
+    },
+    "mcp-sdk": {
+      "verdict": "plan",
+      "point": "The MCP library changed its error codes and how it checks allowed addresses.",
+      "step": "Upgrade client and server together to 2.6, then test sign-in and every allowed address.",
+      "figure": "2.6",
+      "label": "the release that changes both",
+      "finding": "Version 2.6 returns a different code for bad parameters and rejects an address list passed as one string.",
+      "catch": "For servers that use the new Events feature, clients must be upgraded first.",
+      "why": "",
+      "sources": [
+        {
+          "title": "MCP TypeScript SDK releases",
+          "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "2.6.0 returns -32602 for invalid parameters and answers 403 when an allowlist is one comma-separated string."
+        }
+      ]
+    },
+    "npm": {
+      "verdict": "plan",
+      "point": "npm plans to end unattended publishing by token on February 28.",
+      "step": "Move automated releases to trusted publishing, or have a person approve each one.",
+      "figure": "Feb 28",
+      "label": "2027, npm's target date",
+      "finding": "npm will expire every token that skips two-factor sign-in and can publish directly. Trusted publishing replaces it for build servers. Publishing by hand with two-factor doesn't change.",
+      "catch": "npm calls the date a target, so it could move.",
+      "why": "",
+      "sources": [
+        {
+          "title": "GitHub changelog: end of bypass tokens",
+          "url": "https://blog.github.com/changelog/2026-12-14-npm-ending-bypass-2fa-direct-publishing-feb-28-2027-whats-next-ga/",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "All bypass-2FA tokens with direct publishing access expire automatically, targeted for February 28, 2027."
+        },
+        {
+          "title": "npm sets February 28 date",
+          "url": "https://machineherald.io/article/2026-12/23-npm-sets-28-february-2027-to-end-direct-publishing-with-2fa-bypass-tokens-as-maintainers-flag-gaps-in-replacements/",
+          "year": 2026,
+          "kind": "press",
+          "read": "full",
+          "says": "Those tokens lose direct publishing on that date. Publishing with two-factor stays available."
+        }
+      ]
+    },
+    "new-capability": {
+      "verdict": "use",
+      "point": "Bun can now compile an app into one smaller, faster-starting program.",
+      "step": "After moving to Bun 1.5, compile one small server and compare its memory use with today.",
+      "figure": "−40%",
+      "label": "memory in Bun's Express test, compiled against normal Bun",
+      "finding": "Bun's own tests show a compiled Express server using 39% less memory and starting 3.5 times faster than on normal Bun.",
+      "catch": "These are Bun's own numbers. Once warmed up, compiled servers ran 11% slower than normal Bun, so it suits small or often-restarted apps.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Bun 1.5 release notes: bun compile",
+          "url": "https://bun.com/blog/bun-v1.5",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Express: 53 MiB compiled against 88 MiB on Bun and 98 MiB on Node, on Linux x64."
+        }
+      ]
+    },
+    "r2": {
+      "verdict": "plan",
+      "point": "Cloudflare R2 storage prices rise, and an admin can remove its deletion lock.",
+      "step": "Give backup keys no bucket-settings access, and protect the Cloudflare account with two-factor.",
+      "figure": "+23%",
+      "label": "storage price, from March 15 on existing accounts",
+      "finding": "Downloads stay free. Storage rises to $0.0185 per GB a month: January 1 for new accounts and March 15 for existing ones. The first 10 GB stay free.",
+      "catch": "Backblaze B2's strictest lock can't be removed even by the account owner, so it is the stronger choice where that matters.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Cloudflare R2 pricing",
+          "url": "https://developers.cloudflare.com/r2/pricing/",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Standard storage goes from $0.015 to $0.0185 per GB a month. Egress is free."
+        },
+        {
+          "title": "Cloudflare R2 bucket locks",
+          "url": "https://developers.cloudflare.com/r2/buckets/bucket-locks/",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Lock rules can be deleted from the dashboard, the command line or the API."
+        }
+      ]
+    },
+    "litestream": {
+      "verdict": "plan",
+      "point": "The newest Litestream changes how it finds a bucket, which can stop backups.",
+      "step": "Set the region explicitly before moving to 0.5.21, then run a test restore.",
+      "figure": "0.5.21",
+      "label": "the release that changes region handling",
+      "finding": "Version 0.5.21 uses the region from the server's own settings before asking the bucket. If they differ, backups can fail.",
+      "catch": "This only affects setups that don't state a region. We read the release notes in part.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Litestream 0.5.21",
+          "url": "https://github.com/benbjohnson/litestream/releases/tag/v0.5.21",
+          "year": 2026,
+          "kind": "official",
+          "read": "abstract",
+          "says": "Warns that a mismatched region can now fail with IncorrectEndpoint."
+        }
+      ]
+    },
+    "cloudflare": {
+      "verdict": "none",
+      "point": "Workers changed how logs are billed. Static sites stay free to serve.",
+      "step": "",
+      "figure": "",
+      "label": "",
+      "finding": "Since December 1, Workers logs are billed by size instead of by event. We found no breaking change for static sites.",
+      "catch": "",
+      "why": "",
+      "sources": [
+        {
+          "title": "Cloudflare Workers pricing",
+          "url": "https://developers.cloudflare.com/workers/platform/pricing/",
+          "year": 2026,
+          "kind": "official",
+          "read": "excerpt",
+          "says": "Confirms the switch to size-based log billing."
+        }
+      ]
+    },
+    "servers": {
+      "verdict": "none",
+      "point": "DigitalOcean held its standard prices while Hetzner raised most of its own.",
+      "step": "",
+      "figure": "",
+      "label": "",
+      "finding": "We found no general DigitalOcean increase in 2026. Hetzner raised cloud prices in April and June, which narrows its advantage.",
+      "catch": "",
+      "why": "",
+      "sources": [
+        {
+          "title": "Cloud price increases in 2026",
+          "url": "https://cloudcompare.here/guides/cloud-price-increases-2026",
+          "year": 2026,
+          "kind": "press",
+          "read": "excerpt",
+          "says": "Lists Hetzner increases on April 1 and June 15."
+        }
+      ]
+    },
+    "anthropic": {
+      "verdict": "plan",
+      "point": "Claude Opus 4.5 stops working on January 22.",
+      "step": "Search code and saved settings for Opus 4.5, then test a newer model on the same work.",
+      "figure": "Jan 22",
+      "label": "2027, when Opus 4.5 stops working",
+      "finding": "Requests to a retired model fail. Sonnet 4.5 already retired on November 30, 2026, so check for that one too.",
+      "catch": "A newer model can answer differently and cost a different amount, so compare results before switching.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Claude model deprecations",
+          "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Opus 4.5 retires January 22, 2027. Sonnet 4.5 retired November 30, 2026."
+        }
+      ]
+    },
+    "stripe": {
+      "verdict": "plan",
+      "point": "Stripe versions its API by date, and old integrations fall quietly behind.",
+      "step": "Find your API version, read the breaking changes since, then move it on a test account.",
+      "figure": "5",
+      "label": "named release families since mid-2024",
+      "finding": "Stripe has had five named release families since mid-2024: Acacia, Basil, Clover, Dahlia and Endive. The newest is dated December 16, 2026.",
+      "catch": "No deadline turned up, and old versions keep working. The cost is a bigger jump the longer you wait.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Stripe changelog: Endive",
+          "url": "https://docs.stripe.com/changelog/endive",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Endive is the fifth named release. Its first version, September 30, holds the breaking changes."
+        }
+      ]
+    },
+    "google": {
+      "verdict": "plan",
+      "point": "Google will limit AI agents and charge heavy users of Gmail, Drive and Calendar.",
+      "step": "List every app that reads Google data, and mark the ones only your own staff use.",
+      "figure": "Feb 1",
+      "label": "2027, when limits on AI agents begin",
+      "finding": "From February 1, 2027, outside AI agents calling these APIs directly are held to the free limits. Charges for heavy use start April 1.",
+      "catch": "The free daily allowance is in the millions, so few apps should pay. Google's MCP servers on the paid tier have no free allowance.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Google Workspace API quota pricing",
+          "url": "https://developers.google.com/workspace/guides/quota-pricing",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "$0.10 to $0.50 per 1,000 requests above the allowance. Internal-only projects aren't charged."
+        }
+      ]
+    },
+    "resend": {
+      "verdict": "none",
+      "point": "Resend had a two-minute outage on December 15, and failed emails were not sent.",
+      "step": "",
+      "figure": "",
+      "label": "",
+      "finding": "Resend returned errors on a small share of requests and did not deliver those messages later. It is a good reminder to retry a failed send.",
+      "catch": "",
+      "why": "",
+      "sources": [
+        {
+          "title": "Resend incident, December 15",
+          "url": "https://resend-status.com/incidents/01M9WY3DHFPZR6WF7DPR491ZDC",
+          "year": 2026,
+          "kind": "official",
+          "read": "excerpt",
+          "says": "Errors from 12:39 to 12:41 UTC. Callers had to send those messages again."
+        }
+      ]
+    },
+    "github": {
+      "verdict": "none",
+      "point": "GitHub's fee for running builds on your own machines is still on hold.",
+      "step": "",
+      "figure": "",
+      "label": "",
+      "finding": "Hosted build machines got up to 39% cheaper in January 2026. The proposed fee for self-hosted ones has no new date.",
+      "catch": "",
+      "why": "",
+      "sources": [
+        {
+          "title": "GitHub Actions pricing update",
+          "url": "https://blog.github.com/changelog/2025-12-16-coming-soon-simpler-pricing-and-a-better-experience-for-github-actions/",
+          "year": 2025,
+          "kind": "official",
+          "read": "excerpt",
+          "says": "Announces the price cuts and the postponed fee."
+        }
+      ]
+    },
+    "plausible": {
+      "verdict": "act",
+      "point": "A Plausible flaw lets anyone holding a plugin token run code on the server.",
+      "step": "Update a self-hosted Plausible to 3.2.2, then remove plugin tokens nobody uses.",
+      "figure": "3.2.2",
+      "label": "or later is safe from both known flaws",
+      "finding": "It affects versions 2.1.0 to 3.2.1. A separate flaw in versions 3.0 to 3.2.0 needs no login at all and was fixed in 3.2.1.",
+      "catch": "Until it is updated, blocking /api/plugins/ closes the newer hole but breaks the WordPress plugin.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Plausible 3.2.2 release",
+          "url": "https://github.com/plausible/analytics/releases/tag/v3.2.2",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Fixes GHSA-g297-gc38-5wjr, rated high: remote code execution through the Plugins API. Released November 23."
+        },
+        {
+          "title": "Plausible 3.2.1 release",
+          "url": "https://github.com/plausible/analytics/releases/tag/v3.2.1",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Removes the /storybook page that allowed remote code execution. Released May 15."
+        }
+      ]
+    },
+    "vaultwarden": {
+      "verdict": "act",
+      "point": "Vaultwarden has two security fixes out, and newer Bitwarden apps need it.",
+      "step": "Back up Vaultwarden, then update it to 1.38.0.",
+      "figure": "1.38.0",
+      "label": "released December 20",
+      "finding": "Its maintainers strongly advise updating as soon as possible. Bitwarden apps from version 2026.12.0 also require it.",
+      "catch": "Accounts created after the update won't work in apps older than 2026.10.1.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Vaultwarden 1.38.0 release",
+          "url": "https://github.com/dani-garcia/vaultwarden/releases/tag/1.38.0",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Fixes two advisories rated medium, 6.8 and 5.7. Released December 20."
+        }
+      ]
+    },
+    "mattermost": {
+      "verdict": "act",
+      "point": "Mattermost shipped patches on every supported version this month.",
+      "step": "Update a self-hosted Mattermost to the latest patch of its version.",
+      "figure": "12.2.1",
+      "label": "latest, or 11.7.18 on the long-support line",
+      "finding": "Trackers describe a high-severity flaw, published December 7, that lets a limited admin write files and possibly run code.",
+      "catch": "We could not load Mattermost's own advisory list, so the severity is second-hand.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Mattermost releases",
+          "url": "https://github.com/mattermost/mattermost/releases",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Latest patches: 12.2.1, 12.1.2, 12.0.4, 11.11.6 and 11.7.18, all dated December 16 to 24."
+        },
+        {
+          "title": "Mattermost logging flaw",
+          "url": "https://tldrdailynews.com/news/technology/technology/mattermost-patches-high-severity-logging-flaw-enabling-remote-code-execution-g5a3defboy",
+          "year": 2026,
+          "kind": "press",
+          "read": "excerpt",
+          "says": "CVE-2026-115279, rated 7.2, fixed in 12.1.0, 12.0.2, 11.11.4, 11.10.5 and 11.7.15."
+        }
+      ]
+    },
+    "ntfy": {
+      "verdict": "act",
+      "point": "ntfy has shipped security fixes in each of its last five releases.",
+      "step": "Update a self-hosted ntfy to 2.39.0.",
+      "figure": "2.39.0",
+      "label": "released December 22",
+      "finding": "The fixes cover an account-takeover route, server crashes and requests to outside hosts through web push.",
+      "catch": "Several only matter if web push or email publishing is turned on.",
+      "why": "",
+      "sources": [
+        {
+          "title": "ntfy release notes",
+          "url": "https://docs.ntfy.sh/releases/",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "2.39.0, December 22: changing the account email now needs the current password, and a crash is fixed."
+        }
+      ]
+    }
+  }
+}

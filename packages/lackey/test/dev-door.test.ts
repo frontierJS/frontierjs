@@ -512,6 +512,8 @@ describe('approvals through the dev door', () => {
     expect(describeCall('oldNotes_tables', {})).toBe('Using old notes')
     expect(cardSummary('productVariants_remove', { id: 3 })).toBe('Remove product variant #3')
     expect(cardSummary('addresses_create', {})).toBe('Create an address')
+    expect(cardSummary('orderStatuses_patch', { id: 4 })).toBe('Update order status #4')
+    expect(cardSummary('movies_create', {})).toBe('Create a movie')
   })
 })
 

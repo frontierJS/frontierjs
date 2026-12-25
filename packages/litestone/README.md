@@ -1490,7 +1490,7 @@ side effect of a write that already succeeded and must not fail it; here it *is*
 the point. **Inside a `$transaction` it files at call time and survives a rollback**,
 where a write's line waits for the commit: an event is true whether or not the
 transaction around it does, and a failed attempt inside a refused transaction is
-the row this call exists for (`FJS-D1740`). On a SQLite trail the rollback takes the event today (`FJS-4992`), so record it after the transaction ends. An unknown key is refused by name, a stated `actorId` beats `onLog`'s,
+the row this call exists for (`FJS-D1740`). On a SQLite trail a rolled-back event is written again under a new `id`. An unknown key is refused by name, a stated `actorId` beats `onLog`'s,
 and `meta` is **not redacted** — it is yours, so do not put a secret in it. On
 every flavor of client.
 

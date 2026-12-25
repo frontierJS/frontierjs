@@ -239,6 +239,12 @@ test('cards: a Section spaces its header from its body, the body\'s blocks from 
   assert.equal(top, 0, 'a Section that leads its body takes no space above');
 });
 
+test('cards: a Card that is a Field Check keeps its label beside the input', function () {
+  var box = el('<label class="card field-check"><input type="radio"><span>a</span></label>');
+  assert.equal(style(box.querySelector('span'), 'margin-block-start'), '0px');
+  cleanup();
+});
+
 /* ── The UA margin on a paragraph and a list ───────────────────────── */
 
 test('cards: a p, ul or ol under a term that spaces its children keeps no UA margin', function () {

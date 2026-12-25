@@ -2653,10 +2653,10 @@ How it is built, and nobody was asked: the fallback runs under `strategy row` on
 
 The paper's recommendation, taken as written: the trail's two writers differ on purpose (write line = consequence of a write, event = the point), and holding events would lose the failed-attempt rows the call exists for; revisit C if a caller shows an event that must follow its transaction.
 
-On a SQLite trail an event inside a rolled-back transaction is lost with it (`FJS-4992`). Only the parked `driver trail` keeps it.
+How it is built, and nobody was asked: on a SQLite trail the row is written inside the caller's transaction, so the call can throw and answer it, and is written again under a new id if a rollback takes it (`FJS-4992`). If the second write fails it is counted in `$logStats()` and warned, not thrown.
 
 *Lives in:* `packages/litestone/src/core/client.js` (`auditWith`)
-*Enforced by:* `packages/litestone/test/trail-gate.test.ts` § a $audit event inside a rolled-back transaction is still filed (covers: a rollback, on the parked `driver trail` only) · `packages/litestone/test/litestone.test.ts` § $audit throws rather than dropping the row (covers: the refusals by name)
+*Enforced by:* `packages/litestone/test/trail-gate.test.ts` § a $audit event inside a rolled-back transaction is still filed (covers: a rollback, on the parked `driver trail`) · `packages/litestone/test/sql-audit-trail.test.ts` § a $audit event stays, once, and is there when the transaction rejects (covers: a rollback, on a SQLite trail) · `packages/litestone/test/litestone.test.ts` § $audit throws rather than dropping the row (covers: the refusals by name)
 
 ### <a id="fjs-d1707"></a>2026-11-14 · `FJS-D1707` — What does a REFUSED access leave in an audit trail, and may the entry name the id it tried — `denied` carries the id the caller NAMED (`findUnique`/`update` `where` on the id field), as supplied by the caller, never read from storage. The caller already holds that id, so it discloses nothing new; it answers the privacy officer. Lists and `where` filters log no ids. Risk: an unbounded caller-chosen string lands in the trail, so it is length-capped and logged as an id only when it parses as the id field's type.
 
@@ -2666,10 +2666,10 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B
 
 The paper's recommendation, taken as written: the id is the caller's own input, so it is not a new disclosure under Invariant 7 and it is the whole value of the entry; C's system half is a separate defect (`@@require` answering null silently) and should be its own row after this ruling.
 
-As built, the cap is 128 characters, `reads: true` hears a refused read and the write log a refused write, and the refusal is not held for the commit. On a SQLite trail a rollback can still take it (`FJS-4992`). **C**'s system half was then ruled for a write `@@require` refuses (`FJS-D2218`): it files `denied` and throws, but for two verbs (`FJS-4993`). Any other system caller files none.
+As built, the cap is 128 characters, `reads: true` hears a refused read and the write log a refused write, and the refusal is not held for the commit. On a SQLite trail it files when the transaction ends, whichever way it ends (`FJS-4992`). **C**'s system half was then ruled for a write `@@require` refuses (`FJS-D2218`): it files `denied` and throws, but for two verbs (`FJS-4993`). Any other system caller files none.
 
 *Lives in:* `packages/litestone/src/core/trail-entries.js` (`namedId`, `emitDenied`) · `packages/litestone/src/core/client.js` (`refusalsFiled`)
-*Enforced by:* `packages/litestone/test/sql-audit-trail.test.ts` § a read the policy empties names the id the caller named, and a list names none (covers: the id, a list) · `packages/litestone/test/sql-audit-trail.test.ts` § a named id is logged only as the id field's type, and a refusal inside a rolled-back transaction stays filed (covers: the length cap, a rollback with nothing awaited after the refusal) · `packages/litestone/test/sql-audit-trail.test.ts` § a refused write files the verb it tried; a model without reads files no refused read (covers: which log hears it)
+*Enforced by:* `packages/litestone/test/sql-audit-trail.test.ts` § a read the policy empties names the id the caller named, and a list names none (covers: the id, a list) · `packages/litestone/test/sql-audit-trail.test.ts` § a named id is logged only as the id field's type, and a refusal inside a rolled-back transaction stays filed (covers: the length cap) · `packages/litestone/test/sql-audit-trail.test.ts` § a refusal and a read stay, and the rolled-back write files nothing (covers: a rollback) · `packages/litestone/test/sql-audit-trail.test.ts` § a refused write files the verb it tried; a model without reads files no refused read (covers: which log hears it)
 
 ### <a id="fjs-d2155"></a>2026-11-14 · `FJS-D2155` — Q2 — Does a `fli`-bought box record the key it carried — A, if 0.2 finds a Server row to write.
 

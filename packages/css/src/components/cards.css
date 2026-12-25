@@ -31,7 +31,9 @@
  * Not on one that also arranges its own children: a Stack's gap would
  * double, and a margin on a Cluster's second item drops it below the first.
  * cards.spec.js derives the list from the vocabulary and fails on a term that
- * lays out children and is missing here, for each of the four owners.
+ * lays out children and is missing here, for each of the four owners. A Field
+ * Check is not in the vocabulary, so it has its own test: a radio card is one,
+ * and the margin drops its label below the radio.
  *
  * `:is` rather than `:where` on the owners keeps the rule at one class of
  * weight, as it was when it was Card's alone. It lives here, in `components`,
@@ -51,7 +53,7 @@
  * 22,000 lines (FJS-1621). `.field-row > * + *`, behind a plain class, does
  * not. `:where` keeps the weight `* + *` had, which is none.
  */
-:is(.card, .screen, .container, .pane):where(:not(.stack, .cluster, .group, .center, .split, .grid, .switcher, .bar, .toolbar, .navlist, .pagination, .section)) > :where(:not(:first-child)) {
+:is(.card, .screen, .container, .pane):where(:not(.stack, .cluster, .group, .center, .split, .grid, .switcher, .bar, .toolbar, .navlist, .pagination, .section, .field-check)) > :where(:not(:first-child)) {
   margin-block-start: var(--space-2xl);
 }
 

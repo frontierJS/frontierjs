@@ -1,0 +1,440 @@
+{
+  "date": "2026-12-24",
+  "headline": "Unpatched software is now the top way in, and backups are the next target",
+  "summary": "Attackers now get in through missed updates more often than stolen passwords, then go after the backups. Most of what stops them is an update, a setting or a second copy.",
+  "window": "This first edition covers breach reports, security advisories and the US government's list of exploited flaws, up to December 24, 2026.",
+  "actions": [
+    {
+      "part": "servers",
+      "do": "Patch what automatic updates skip",
+      "text": "Docker, Caddy and anything else from its own repository, then restart for kernel fixes."
+    },
+    {
+      "part": "servers",
+      "do": "Keep one backup out of reach",
+      "text": "Store a copy the server can't delete, with its encryption key, and restore it once."
+    },
+    {
+      "part": "servers",
+      "do": "Turn off SSH passwords",
+      "text": "Allow keys only. It also closes this fall's OpenSSH hole."
+    },
+    {
+      "part": "basecamp",
+      "do": "Require a second factor for admins",
+      "text": "A server control panel deserves the strictest sign-in you have."
+    },
+    {
+      "part": "basecamp",
+      "do": "Test one team against another",
+      "text": "Call every method with another team's ids, and expect a refusal each time."
+    },
+    {
+      "part": "code",
+      "do": "Update Vite today",
+      "text": "8.4.6, or the fixed release of your line. It is under attack now."
+    },
+    {
+      "part": "code",
+      "do": "Turn on GitHub's leak alarms",
+      "text": "Secret scanning and push protection, on every public repo."
+    },
+    {
+      "part": "code",
+      "do": "Wait three days on new npm releases",
+      "text": "One package manager setting avoids most poisoned releases."
+    }
+  ],
+  "callouts": [
+    "component-updates",
+    "npm-worms",
+    "ai-agents"
+  ],
+  "notes": [
+    "Large-company breaches dominate these reports. The attacks on Docker, SSH and npm are automated and don't care about size.",
+    "The control panel section draws on advisories for Coolify and Dokploy, two open source tools for running your own servers. Finding and fixing flaws in public is normal, and it doesn't make them worse than tools that publish nothing.",
+    "The botnet, coding agent and stolen session entries rest on security company or press reports, not independent studies."
+  ],
+  "topics": {
+    "component-updates": {
+      "verdict": "fix",
+      "point": "Automatic updates skip Docker and Caddy, so patch those on a schedule.",
+      "step": "List what you installed from outside Ubuntu's own repositories, and check those versions every week.",
+      "figure": "31%",
+      "label": "of breaches start with an unpatched flaw",
+      "finding": "Unpatched flaws are now the top way in, at 31% of breaches. Half of this year's exploited flaws were listed within 4 days of going public. Ubuntu's automatic updates cover only its own repositories by default.",
+      "catch": "Not every advisory applies to every setup, so read its conditions first. A kernel fix does nothing until the server restarts.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Verizon 2026 breach report, executive summary",
+          "url": "https://www.verizon.com/business/resources/executivebriefs/2026-dbir-executive-summary.pdf",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Exploited flaws rose to 31% of known entry points, while stolen passwords fell to 13%."
+        },
+        {
+          "title": "Cylent: time to exploit",
+          "url": "https://cylent.io/guides/time-to-exploit",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Median of 4 days from publication to the exploited list, across 270 flaws from 2026."
+        },
+        {
+          "title": "Caddy security advisories",
+          "url": "https://github.com/caddyserver/caddy/security/advisories",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Several high-rated fixes in 2.11.5 and 2.11.8. The newest advisories were published December 24."
+        },
+        {
+          "title": "Ubuntu: automatic updates",
+          "url": "https://ubuntu.com/server/docs/how-to/software/automatic-updates/",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Only official Ubuntu repositories are configured by default. Adding another repository does not make it update automatically."
+        }
+      ]
+    },
+    "backups": {
+      "verdict": "fix",
+      "point": "Attackers delete the backups first, so keep a copy they can't reach.",
+      "step": "Copy your data and its encryption key somewhere the server can't delete from, then test a restore.",
+      "figure": "48%",
+      "label": "of breaches involve ransomware",
+      "finding": "Ransomware appeared in 48% of breaches. Mandiant sees attackers map where backups live and delete them from cloud storage before making demands.",
+      "catch": "A storage lock helps only if a stolen account can't remove it. Some providers let an account admin lift the lock.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Verizon 2026 breach report, executive summary",
+          "url": "https://www.verizon.com/business/resources/executivebriefs/2026-dbir-executive-summary.pdf",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Ransomware was part of 48% of breaches, up from 44%."
+        },
+        {
+          "title": "Mandiant M-Trends 2026, executive edition",
+          "url": "https://services.google.com/fh/files/misc/m-trends-2026-executive-edition-en.pdf",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Attackers systematically delete backup objects from cloud storage and local systems."
+        }
+      ]
+    },
+    "outside-view": {
+      "verdict": "harden",
+      "point": "Check your servers from the internet, because that is where attackers look.",
+      "step": "Scan your own servers' ports from a different machine every week, and compare with what you expect.",
+      "figure": "",
+      "label": "",
+      "finding": "A botnet reported in September searches the internet for open Docker ports and takes over the servers it finds. A server can misreport what it exposes, because Docker can bypass a normal firewall.",
+      "catch": "Scan only servers you own. This catches mistakes and drift, and doesn't replace a firewall that blocks by default.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Netizen: exposed Docker APIs",
+          "url": "https://www.netizen.net/news/post/8338/exposed-docker-apis-are-becoming-a-cloud-security-blind-spot",
+          "year": 2026,
+          "kind": "press",
+          "read": "full",
+          "says": "The CARBONATO botnet targets unprotected Docker ports, usually 2375."
+        }
+      ]
+    },
+    "containers": {
+      "verdict": "harden",
+      "point": "An app that gets broken into often has more power than it needs.",
+      "step": "Start containers with \"no-new-privileges\" and only the capabilities they need.",
+      "figure": "",
+      "label": "",
+      "finding": "OWASP's guidance is to drop every special permission, add back only what an app needs, and block it from gaining new ones. Docker does none of this unless you ask.",
+      "catch": "Some images need a permission added back, so test the common ones first.",
+      "why": "",
+      "sources": [
+        {
+          "title": "OWASP Docker security cheat sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Drop all capabilities, add back only what is needed, and always set no-new-privileges."
+        }
+      ]
+    },
+    "ssh": {
+      "verdict": "fix",
+      "point": "Turn off SSH password sign-in, which also blocks this fall's OpenSSH attack.",
+      "step": "Set PasswordAuthentication to no, after checking that your key signs you in.",
+      "figure": "",
+      "label": "",
+      "finding": "An OpenSSH flaw that let attackers skip the password was being used in November. It only works when password sign-in is on.",
+      "catch": "Keep a second way in, such as your provider's web console, before you change it.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Alpine Linux: OpenSSH password bypass",
+          "url": "https://alpinelinux.org/posts/2026-11-05-openssh-password-authentication-bypass/",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Turning password sign-in off closes the hole."
+        },
+        {
+          "title": "CISA list of exploited vulnerabilities",
+          "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Lists CVE-2026-123158 in OpenSSH as exploited, added November 9."
+        }
+      ]
+    },
+    "docker-api": {
+      "verdict": "fix",
+      "point": "Never leave Docker's control port open to the internet.",
+      "step": "Check that ports 2375 and 2376 don't answer from outside, and reach Docker over SSH instead.",
+      "figure": "2375",
+      "label": "the port one botnet searches for",
+      "finding": "The CARBONATO botnet, reported in September, looks for Docker ports that need no password. Whoever reaches one can control the whole server.",
+      "catch": "Docker doesn't open this port unless someone turned it on. The usual cause is a remote access setting left behind.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Netizen: exposed Docker APIs",
+          "url": "https://www.netizen.net/news/post/8338/exposed-docker-apis-are-becoming-a-cloud-security-blind-spot",
+          "year": 2026,
+          "kind": "press",
+          "read": "full",
+          "says": "The CARBONATO botnet targets unprotected Docker ports, usually 2375."
+        }
+      ]
+    },
+    "owner-signin": {
+      "verdict": "fix",
+      "point": "One stolen admin password can reach every server the panel controls.",
+      "step": "Require a second factor for every admin, with passkeys where the panel supports them.",
+      "figure": "13%",
+      "label": "of breaches start with a stolen password",
+      "finding": "Stolen passwords start 13% of breaches. Mandiant advises treating server control panels as the most protected systems, with sign-in that phishing can't beat.",
+      "catch": "Codes from an app can still be phished. Passkeys can't be, but fewer tools support them.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Verizon 2026 breach report, executive summary",
+          "url": "https://www.verizon.com/business/resources/executivebriefs/2026-dbir-executive-summary.pdf",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Stolen credentials were the way in for 13% of breaches."
+        },
+        {
+          "title": "Mandiant M-Trends 2026, executive edition",
+          "url": "https://services.google.com/fh/files/misc/m-trends-2026-executive-edition-en.pdf",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Advises phishing-resistant sign-in and isolation for management systems."
+        }
+      ]
+    },
+    "workspace-walls": {
+      "verdict": "harden",
+      "point": "Reaching another team's servers is the flaw that keeps hitting server panels.",
+      "step": "Update your panel. If you build one, test every method with another team's ids.",
+      "figure": "25+",
+      "label": "serious advisories in two popular panels since October",
+      "finding": "Coolify and Dokploy published at least 25 high or critical advisories since October. Many let a member reach another team's servers, logs or keys.",
+      "catch": "These need a signed-in account, so a panel used by one trusted team is less exposed than a shared one.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Dokploy security advisories",
+          "url": "https://github.com/Dokploy/dokploy/security/advisories",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Includes a critical report of cross-organization access through shared permission helpers."
+        },
+        {
+          "title": "Coolify security advisories",
+          "url": "https://github.com/coollabsio/coolify/security/advisories",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Includes cross-team access to services, servers and GitHub tokens."
+        }
+      ]
+    },
+    "commands": {
+      "verdict": "harden",
+      "point": "A name or path typed into a panel can end up running as a server command.",
+      "step": "Pass typed text as separate arguments, never inside a shell string, and check it on the server.",
+      "figure": "",
+      "label": "",
+      "finding": "Several critical Dokploy flaws came from file paths and app names passed into a shell. Coolify had the same kind of flaw through variable names.",
+      "catch": "If you use a panel and don't build one, updating it is the fix.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Coolify flaws of 2026",
+          "url": "https://hostzero.com/articles/is-coolify-safe-2026-cves",
+          "year": 2026,
+          "kind": "press",
+          "read": "full",
+          "says": "Most came from typed input reaching shell commands, including variable names."
+        }
+      ]
+    },
+    "oauth": {
+      "verdict": "harden",
+      "point": "Signing in with an outside account must check that its email was verified.",
+      "step": "Accept an outside account's address only when Google, GitHub or the provider marks it verified.",
+      "figure": "",
+      "label": "",
+      "finding": "Coolify let someone take over an account by signing in with a matching, unverified email, which skipped the password and the second factor.",
+      "catch": "Some providers let anyone set any address, so a matching email proves nothing by itself.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Coolify flaws of 2026",
+          "url": "https://hostzero.com/articles/is-coolify-safe-2026-cves",
+          "year": 2026,
+          "kind": "press",
+          "read": "full",
+          "says": "CVE-2026-86117: account takeover through outside sign-in without email verification."
+        }
+      ]
+    },
+    "leaked-keys": {
+      "verdict": "fix",
+      "point": "Leaked keys keep working for years, so catch them before they are pushed.",
+      "step": "Turn on secret scanning and push protection for each public repo, and replace any key it finds.",
+      "figure": "64%",
+      "label": "of keys leaked in 2022 still worked this January",
+      "finding": "Of keys leaked in 2022, 64% still worked this January. Commits written with Claude Code leaked keys about twice as often as average. GitHub leaves push protection off for a repo until an admin turns it on.",
+      "catch": "The numbers come from a company that sells key scanning. Deleting a leaked key from the code isn't enough; replace it.",
+      "why": "",
+      "sources": [
+        {
+          "title": "GitGuardian: secrets sprawl 2026",
+          "url": "https://cdn.prod.website-files.com/5ee9da909a44e856ddcbaa4f/69c424234dad7521ead5ed42_The%20State%20of%20Secrets%20Sprawl%202026_v1.1.pdf",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "Claude Code commits leaked a key 3.2% of the time, against 1.5% overall. 64% of 2022 keys still work."
+        },
+        {
+          "title": "GitHub: push protection",
+          "url": "https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Protection for a user's own pushes to public repositories is on by default. Protection for a repository is off by default."
+        }
+      ]
+    },
+    "exploited-tools": {
+      "verdict": "fix",
+      "point": "A critical Vite flaw is being used in real attacks.",
+      "step": "Update to Vite 8.4.6, and don't run a dev server with --host until you have.",
+      "figure": "Exploited",
+      "label": "on the US government's list since December 11",
+      "finding": "It lets a web request run code on a machine whose dev server is open to the network. It is fixed in 8.3.7, and older lines have fixes too: 7.3.8 and 6.4.6.",
+      "catch": "Only dev servers started with --host or server.host are exposed. A finished website built with Vite is not.",
+      "why": "",
+      "sources": [
+        {
+          "title": "CISA list of exploited vulnerabilities",
+          "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Lists CVE-2026-140097 in Vite as exploited, added December 11."
+        },
+        {
+          "title": "Vite advisory",
+          "url": "https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "Fixed in 8.3.7. Affects servers using --host or server.host."
+        }
+      ]
+    },
+    "npm-worms": {
+      "verdict": "harden",
+      "point": "Most poisoned packages are caught fast, so waiting three days avoids them.",
+      "step": "Set your package manager to skip releases under three days old. Bun calls it minimumReleaseAge.",
+      "figure": "444",
+      "label": "packages hit by one worm on August 4",
+      "finding": "In August a worm spread through 444 npm packages in under a day and stole npm, GitHub and AI tool keys. Blocking install scripts or waiting a few days would have stopped it.",
+      "catch": "A waiting period also delays urgent fixes, so keep a way to allow one package early.",
+      "why": "",
+      "sources": [
+        {
+          "title": "StepSecurity: ChainDrop worm",
+          "url": "https://www.stepsecurity.io/blog/chaindrop-npm-worm",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Spread through trusted release systems. Blocking install scripts or waiting a few days would have stopped it."
+        },
+        {
+          "title": "Bun install docs",
+          "url": "https://bun.com/docs/pm/cli/install",
+          "year": 2026,
+          "kind": "official",
+          "read": "full",
+          "says": "minimumReleaseAge skips versions newer than a set age. Versions already locked don't change."
+        }
+      ]
+    },
+    "ai-agents": {
+      "verdict": "watch",
+      "point": "Text from outside can steer a coding agent into running an attacker's command.",
+      "step": "List what your agents read from outside, and require approval for commands that follow from it.",
+      "figure": "85%",
+      "label": "success rate in one controlled test",
+      "finding": "In one test, fake error reports got coding agents to run harmful commands 85% of the time, Claude Code included.",
+      "catch": "This was a controlled test by a security company. We found no confirmed large-scale attack.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Cloud Security Alliance: agentjacking",
+          "url": "https://labs.cloudsecurityalliance.org/research/csa-research-note-agentjacking-mcp-sentry-injection-20260612/",
+          "year": 2026,
+          "kind": "press",
+          "read": "full",
+          "says": "85% success across tested agents using planted Sentry errors."
+        }
+      ]
+    },
+    "stolen-sessions": {
+      "verdict": "harden",
+      "point": "A stolen browser session gets past the second factor.",
+      "step": "Shorten admin sessions, and email people when a new device signs in.",
+      "figure": "1,843",
+      "label": "working sign-in tokens in one batch of stolen data",
+      "finding": "One batch of stolen data from 5,871 computers, posted in August, still held 1,843 working sign-in tokens.",
+      "catch": "Shorter sessions mean signing in more often, so limit this to admins.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Okta research on stolen tokens",
+          "url": "https://thehackernews.com/2026/09/infostealer-logs-expose-replayable-ai.html",
+          "year": 2026,
+          "kind": "press",
+          "read": "full",
+          "says": "1,843 unexpired tokens in a 7 GB dump from 5,871 infected machines."
+        }
+      ]
+    }
+  }
+}

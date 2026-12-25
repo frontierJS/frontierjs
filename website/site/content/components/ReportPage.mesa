@@ -1,18 +1,23 @@
 <!--
   One edition of a report, drawn the same for the newest and for a dated one.
-  It is read by skimming: the open text is the steps and each topic's point,
-  next step and figure, and the evidence is folded under it.
+  It is read by skimming: the open text is one big finding per verdict, each
+  topic's point, next step and figure, and the steps, and the evidence is folded under it.
 -->
 <script>
+  import TocSpy from '../islands/TocSpy.mesa'
+  import VerdictFilter from '../islands/VerdictFilter.mesa'
+
   export let d
 </script>
 
+<!-- A narrow screen has no room for the list of contents, so it gets this bar. -->
 <nav class="subnav" aria-label="Report sections">
   <div class="container group">
     <a href="/reports/">All reports</a>
-    <a href="#steps">What to do</a>
+    <a href="#findings">Key findings</a>
     <a href="#board">Verdicts</a>
     {#each d.parts as p}<a href={'#' + p.id}>{p.nav}</a>{/each}
+    <a href="#steps">What to do</a>
     <a href="#method">Method</a>
   </div>
 </nav>
@@ -26,26 +31,45 @@
     {#if !d.latest}<p class="note">This is an older edition. <a href={`/reports/${d.id}/`}>Read the newest one</a>.</p>{/if}
   </header>
 
-  <section id="steps">
-    <h2>{d.stepsTitle}</h2>
-    <div class="steps">
-      {#each d.parts as p}
-        <div class="stepcard">
-          <h3>{p.name}</h3>
-          <ol>
-            {#each p.actions as a}<li><strong>{a.do}</strong><span>{a.text}</span></li>{/each}
-          </ol>
-        </div>
+  <div class="body">
+  <nav class="ptoc" aria-label="Contents">
+    <p class="lbl">Contents</p>
+    <a href="#findings">Key findings</a>
+    <a href="#board">Verdicts</a>
+    {#each d.parts as p}
+      <a class="part" href={'#' + p.id}>{p.nav}</a>
+      {#each p.topics as t}<a class="sub" href={'#' + t.id}>{t.name}</a>{/each}
+    {/each}
+    <a class="part" href="#steps">What to do</a>
+    <a class="part" href="#method">Method and gaps</a>
+    <a href="/reports/">All reports</a>
+  </nav>
+
+  <div class="col">
+  <section id="findings">
+    <h2>Key findings</h2>
+    <div class="findings">
+      {#each d.callouts as t}
+        <a class={`finding ${t.tone}`} href={'#' + t.id}>
+          <span class="about"><span class={`badge ${t.tone}`}>{t.mark}</span> {t.name}</span>
+          <strong>{t.point}</strong>
+          {#if t.figure}<span class="big">{t.figure}</span><span class="what">{t.label}</span>{/if}
+        </a>
       {/each}
     </div>
   </section>
 
   <section id="board">
     <h2>{d.boardTitle}</h2>
-    <div class="board">
+    <p class="note hint">Choose a verdict to show only its topics below.</p>
+    <div class="board" data-verdicts>
       {#each d.board as v}
         <div>
-          <h3><span class={`badge ${v.tone}`}>{v.name}</span></h3>
+          <h3>
+            <button type="button" class={`badge ${v.tone}`} data-id={v.id} data-name={v.name} aria-pressed="false" disabled={!v.topics.length}>
+              {v.name} <span class="count">{v.topics.length}</span>
+            </button>
+          </h3>
           <ul>
             {#each v.topics as t}
               <li><a href={'#' + t.id}>{t.name}</a>{#if t.moved}<small>{t.moved}</small>{/if}</li>
@@ -58,11 +82,16 @@
     </div>
   </section>
 
+  <div class="showing" data-showing hidden>
+    <p aria-live="polite"></p>
+    <button type="button" class="btn outlined" data-show-all>Show all</button>
+  </div>
+
   {#each d.parts as p}
-    <section id={p.id}>
+    <section id={p.id} data-part>
       <h2>{p.name}</h2>
       {#each p.topics as t}
-        <div class="topic" id={t.id}>
+        <div class="topic" id={t.id} data-verdict={t.verdict}>
           <div class="who">
             <h3>{t.name}</h3>
             <span class={`badge ${t.tone}`}>{t.mark}</span>
@@ -92,6 +121,20 @@
     </section>
   {/each}
 
+  <section id="steps">
+    <h2>{d.stepsTitle}</h2>
+    <div class="steps">
+      {#each d.parts as p}
+        <div class="stepcard">
+          <h3>{p.name}</h3>
+          <ol>
+            {#each p.actions as a}<li><strong>{a.do}</strong><span>{a.text}</span></li>{/each}
+          </ol>
+        </div>
+      {/each}
+    </div>
+  </section>
+
   <section id="method" class="method">
     <h2>Method and gaps</h2>
     <p>{d.window} {d.evidence}</p>
@@ -104,6 +147,10 @@
       {/each}
     </ul>
   </section>
+  <TocSpy client:load />
+  <VerdictFilter client:load />
+  </div>
+  </div>
 </article>
 
 <style>
@@ -113,12 +160,47 @@
   .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); max-width: 60ch; margin: 0; }
   .note { font-size: .9rem; line-height: 1.6; color: var(--ink-mute); margin: .75rem 0 0; }
 
+  .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3rem; align-items: start; margin-top: 4rem; }
+  .body .ptoc { display: none; }
+  /* The topic rows fold by the room they have, which the list beside them takes from. */
+  .col { container-type: inline-size; }
+  @media (min-width: 62rem) {
+    .subnav { display: none; }
+    .body { grid-template-columns: 13.5rem minmax(0, 1fr); }
+    .body .ptoc { display: grid; max-height: calc(100vh - 7rem); overflow-y: auto; scrollbar-width: thin; }
+  }
+  .ptoc .part { margin-top: .6rem; color: var(--ink); font-weight: 600; }
+  .ptoc .sub { padding-left: 1.2rem; }
+
   section { margin-top: 4rem; }
+  section:first-child { margin-top: 0; }
   h2 { font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.02em; line-height: 1.15; margin: 0 0 1.25rem; }
   /* The display face loses its letters to its texture at this size. */
   h3 { font-family: var(--font-primary); font-weight: 600; font-size: 1.05rem; line-height: 1.3; letter-spacing: -.01em; margin: 0; }
 
-  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 1rem; }
+  .findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: 1rem; }
+  .finding {
+    --tone: var(--ink-mute);
+    /* The rows are shared across a line of cards, so their figures line up
+       whatever each sentence or label runs to. */
+    display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; padding: 1.75rem;
+    border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent); border-radius: var(--radius, 10px);
+    background: color-mix(in srgb, var(--tone) 8%, var(--surface)); color: var(--ink); text-decoration: none;
+  }
+  .finding.success { --tone: var(--color-success); }
+  .finding.info    { --tone: var(--color-info); }
+  .finding.warning { --tone: var(--color-warning); }
+  .finding.danger  { --tone: var(--color-danger); }
+  .finding:hover { border-color: var(--tone); }
+  /* An odd card out would leave a hole beside the last one, so the first takes the full line. */
+  .finding:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+  .finding strong { font-size: clamp(1.5rem, 3vw, 1.95rem); line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; margin: 1rem 0 1.75rem; }
+  .finding .big { font-size: clamp(3rem, 7vw, 4.25rem); font-weight: 700; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+  .finding .about { font-size: .95rem; color: var(--ink-soft); }
+  .finding .about .badge { margin-right: .35rem; }
+  .finding .what { color: var(--ink-soft); line-height: 1.45; margin-top: .6rem; }
+
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1rem; }
   .stepcard { padding: 1.5rem; border: 1px solid var(--rule); border-radius: var(--radius, 10px); background: var(--surface-raised); }
   .stepcard h3 { color: var(--ink-mute); font-size: .95rem; font-weight: 500; }
   .stepcard ol { margin: 1rem 0 0; padding-left: 1.4rem; display: grid; gap: 1rem; }
@@ -126,19 +208,32 @@
   .stepcard strong { display: block; font-size: 1.1rem; line-height: 1.35; }
   .stepcard li span { color: var(--ink-soft); line-height: 1.55; }
 
-  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 2rem 1.5rem; }
+  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10.25rem, 100%), 1fr)); gap: 2rem 1.5rem; }
   .board ul { list-style: none; padding: 0; margin: .75rem 0 0; }
   .board li { border-top: 1px solid var(--rule); padding: .6rem 0; line-height: 1.4; }
   .board a { color: var(--ink); text-decoration: none; }
   .board a:hover { text-decoration: underline; }
   .board small { display: block; color: var(--ink-mute); }
+  .hint { margin: -.5rem 0 1.5rem; }
+  .board button { border: 0; cursor: pointer; font-family: inherit; }
+  .board button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+  .board button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
+  .board button:disabled { cursor: default; opacity: .6; }
+  .count { font-weight: 400; opacity: .75; margin-left: .2rem; }
+  .showing {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;
+    margin-top: 4rem; padding: .75rem 1rem; border: 1px solid var(--rule); border-radius: var(--radius, 10px); background: var(--surface-raised);
+  }
+  .showing p { margin: 0; font-weight: 600; }
   .none { color: var(--ink-mute); }
 
+  /* Each sets its own `display`, which outranks the browser's [hidden]. */
+  .topic[hidden], .showing[hidden], .ptoc a[hidden] { display: none; }
   .topic {
-    display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) minmax(0, 12rem); gap: .75rem 2rem;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); gap: .75rem 2rem;
     border-top: 1px solid var(--rule); padding: 1.75rem 0 1.25rem;
   }
-  .who { display: grid; gap: .6rem; justify-items: start; align-content: start; }
+  .who { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: baseline; }
   .point { font-size: 1.3rem; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; margin: 0; text-wrap: pretty; }
   .next { line-height: 1.6; color: var(--ink-soft); margin: .6rem 0 0; }
   .next strong, details strong { color: var(--ink); }
@@ -161,8 +256,7 @@
   .method ul { padding-left: 1.1rem; }
   .method h3 { margin-top: 2rem; }
 
-  @media (max-width: 52rem) {
+  @container (max-width: 38rem) {
     .topic { grid-template-columns: minmax(0, 1fr); }
-    .who { grid-template-columns: 1fr auto; align-items: baseline; }
   }
 </style>

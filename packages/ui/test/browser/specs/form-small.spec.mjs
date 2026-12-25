@@ -58,6 +58,17 @@ export async function run(t) {
     return bad.length;
   `), 0, 'every aria-describedby names one element that exists')
 
+  /* ── FJS-4998: a card's radio sits on the first line of its label ─────── */
+
+  t.ok(await t.evaluate(`
+    const cards = [...document.querySelectorAll('#radio .fjs-radio-card')];
+    return cards.length > 0 && cards.every((card) => {
+      const input = card.querySelector('input').getBoundingClientRect();
+      const label = card.querySelector('span > span').getBoundingClientRect();
+      return Math.abs((input.top + input.bottom) - (label.top + label.bottom)) <= 3;
+    });
+  `), 'the radio and the label share a middle, with or without a description')
+
   /* ── -14: ondone gets what was saved, not the reset blank ─────────────── */
 
   await typeInto(t, '#done [name=reference]', 'ORD-3')

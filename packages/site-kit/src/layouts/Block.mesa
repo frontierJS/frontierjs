@@ -22,6 +22,8 @@
 <script module>
   import { badLook, bandClasses, cellClasses } from '../block-look.js'
 
+  // Not toolbelt's kebab, which keeps punctuation: a block name is free text and
+  // this is its CSS class, so `A/B test` has to be `a-b-test`.
   const kebab = (s) => s?.match(/[A-Z]{2,}(?=[A-Z][a-z]+[0-9]*|\b)|[A-Z]?[a-z]+[0-9]*|[A-Z]|[0-9]+/g)
     ?.map((x) => x.toLowerCase()).join('-')
 

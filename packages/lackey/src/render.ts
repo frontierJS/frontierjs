@@ -2,6 +2,7 @@
 // the assistant turn before it and is never a message of its own. Read from
 // rows alone, so a reload, a second tab and a restart render the same thread.
 
+import { singularize } from '@frontierjs/toolbelt/inflect'
 import { toolUsesOf, type Block } from './history.ts'
 import { clean } from './prompt.ts'
 import { PENDING_RESULT } from './approvals.ts'
@@ -57,12 +58,9 @@ const IMPERATIVE: Record<string, string> = { find: 'Search', get: 'Read', create
 
 const wordsOf = (service: string) => service.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase()
 
-/** A service name is plural; a card names one row. Plain English rules only, so an irregular reads oddly rather than wrongly. */
+/** A service name is plural; a card names one row. Only the last word is handed over, because an irregular is looked up whole. */
 function singular(noun: string): string {
-  if (/ies$/.test(noun)) return `${noun.slice(0, -3)}y`
-  if (/(ss|x|z|ch|sh)es$/.test(noun)) return noun.slice(0, -2)
-  if (/[^s]s$/.test(noun)) return noun.slice(0, -1)
-  return noun
+  return noun.replace(/\S+$/, (word) => singularize(word))
 }
 
 /**

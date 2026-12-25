@@ -41,6 +41,11 @@
       "id": "app",
       "name": "Putting AI in an app",
       "nav": "AI in an app"
+    },
+    {
+      "id": "open",
+      "name": "Open and self-hosted models",
+      "nav": "Open models"
     }
   ],
   "topics": [
@@ -118,6 +123,41 @@
       "id": "chat-panel",
       "part": "app",
       "name": "A general chat panel"
+    },
+    {
+      "id": "open-models",
+      "part": "open",
+      "name": "Open models for routine work"
+    },
+    {
+      "id": "open-coding",
+      "part": "open",
+      "name": "Open models for coding"
+    },
+    {
+      "id": "small-models",
+      "part": "open",
+      "name": "Small models trained for one job"
+    },
+    {
+      "id": "own-server",
+      "part": "open",
+      "name": "Running your own AI server"
+    },
+    {
+      "id": "laptop-models",
+      "part": "open",
+      "name": "Models that run on a laptop"
+    },
+    {
+      "id": "open-speech",
+      "part": "open",
+      "name": "Self-hosted speech-to-text"
+    },
+    {
+      "id": "open-exposure",
+      "part": "open",
+      "name": "Self-hosting for privacy"
     }
   ]
 }

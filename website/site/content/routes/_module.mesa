@@ -91,7 +91,7 @@
      child component, so a scoped rule cannot reach it — the site's narrower
      measure has to be stated globally. This is the shape every site-wide tweak
      to a design-system class takes here. */
-  :global(.container) { max-width: 68rem; }
+  :global(.container) { max-width: 76rem; }
   :global(html) { scroll-behavior: smooth; }
   /* How much of the viewport's top the sticky topbar holds. A page's sticky
      element sits at this offset; a hand-measured number goes stale the moment
@@ -232,6 +232,25 @@
   }
   :global(.subnav a:hover) { background: var(--surface-sunken); color: var(--ink); }
   :global(.subnav a[aria-current]) { background: var(--surface-sunken); color: var(--ink); }
+
+  /* A page's own list of contents, beside it on a wide screen. TocSpy marks
+     the entry being read. */
+  :global(.ptoc) { display: grid; gap: .05rem; align-content: start; }
+  @media (min-width: 62rem) { :global(.ptoc) { position: sticky; top: 5rem; } }
+  :global(.ptoc .lbl) {
+    font-size: .68rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-mute); margin: 0 0 .5rem .6rem;
+  }
+  :global(.ptoc a) {
+    font-size: .82rem; text-decoration: none; color: var(--ink-soft);
+    padding: .32rem .6rem; border-radius: 0 6px 6px 0;
+    border-left: 2px solid var(--rule);
+  }
+  :global(.ptoc a:hover) { background: var(--surface-sunken); color: var(--ink); }
+  :global(.ptoc a[aria-current]) {
+    border-left-color: var(--color-primary); color: var(--ink); font-weight: 600;
+    background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  }
 
   :global(.pagenote) {
     display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between;

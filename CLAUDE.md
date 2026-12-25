@@ -53,6 +53,7 @@ Don't violate without an explicit decision; record it in `DECISIONS.md` if you d
 Match the file you are in first. The code rules load from `.claude/rules/code-style.md` when a source file is read; these are the ones a new file needs before any read.
 
 - **No semicolons**, single quotes, 2-space indent. TypeScript in junction, auth, caravan, conduit and every `conduit-*` connector (`FJS-D890`), notifications, mcp, claude, lackey (`FJS-D2440`), site-kit's `server/` (`FJS-D2602`) and testing; plain ESM JavaScript in every other package.
+- **Return early, loop with `for…of`, one ternary per expression, options object past three parameters, and a pure function decides while its caller acts.** The rest is `.claude/rules/code-style.md` § Functions, branching, loops, errors.
 - **A comment explains the failure, not the mechanism, and must be load-bearing.** Edit history and narration of your own change belong in `DECISIONS.md` and git (`FJS-D675`). Inside a template literal a comment uses plain words or `--` quoting — a backtick there closes the literal.
 - **A fli command's body reads like a doc** — steps as named helpers, output in `packages/cli/README.md` § Printing a line; the rest loads from `.claude/rules/cli-commands.md`.
 - **American spelling** in prose and identifiers (`FJS-D192`); `cancelled`, a persisted enum value, is the one exception.

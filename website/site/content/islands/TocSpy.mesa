@@ -1,9 +1,9 @@
 <!--
-  Highlights the table-of-contents entry for whatever feature is on screen.
+  Highlights the table-of-contents entry for whatever section is on screen.
 
-  The whole of the package page's interactivity, and it carries no data: the
+  For any page with a `.ptoc` list of anchors. It carries no data: the
   anchors and the sections are already in the prerendered HTML, so this reads
-  the document rather than being handed a copy of the feature table.
+  the document rather than being handed a copy of the list.
 
   It renders nothing. An island has to have a marker to mount at, so it emits
   one empty comment-anchored node and does its work in $.onMount.
@@ -11,24 +11,40 @@
 <script>
   $.onMount(() => {
     const links = new Map(
-      [...document.querySelectorAll('.ptoc a')].map((a) => [a.hash.slice(1), a]),
+      [...document.querySelectorAll('.ptoc a[href^="#"]')].map((a) => [a.hash.slice(1), a]),
     )
-    const feats = [...document.querySelectorAll('.feat')]
+    const feats = [...links.keys()].map((id) => document.getElementById(id)).filter(Boolean)
     if (!links.size || !feats.length) return
 
     // Which sections are in the band, and then the FIRST of them in document
     // order — an observer reports entries in whatever order they crossed, so
     // taking the newest gives a marker that jumps backwards when you scroll up
     // through two headings at once.
+    //
+    // The band opens a pixel below where an anchor jump lands. Opened any
+    // higher, the tail of the section above is still in it after a click, and
+    // the entry before the clicked one is the one marked.
+    const landing = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0
     const seen = new Set()
     const spy = new IntersectionObserver((entries) => {
       for (const e of entries) e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id)
-      const first = feats.find((f) => seen.has(f.id))
+      // A section holding a listed topic is on screen the whole time its topics
+      // are, so it is marked only while none of them is.
+      const inBand = feats.filter((f) => seen.has(f.id))
+      const first = inBand.find((f) => !inBand.some((o) => o !== f && f.contains(o)))
       for (const [id, a] of links) {
-        if (first && id === first.id) a.setAttribute('aria-current', 'true')
+        if (first && id === first.id) {
+          a.setAttribute('aria-current', 'true')
+          // A list taller than the screen scrolls by itself. Moved by hand:
+          // scrollIntoView would scroll the page as well.
+          const list = a.closest('.ptoc')
+          const at = a.getBoundingClientRect(), box = list.getBoundingClientRect()
+          if (at.top < box.top) list.scrollTop -= box.top - at.top + 40
+          else if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom + 40
+        }
         else a.removeAttribute('aria-current')
       }
-    }, { rootMargin: '-88px 0px -60% 0px' })
+    }, { rootMargin: `-${Math.ceil(landing) + 1}px 0px -60% 0px` })
 
     for (const f of feats) spy.observe(f)
     return () => spy.disconnect()

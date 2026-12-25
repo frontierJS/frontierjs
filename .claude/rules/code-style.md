@@ -19,5 +19,46 @@ Loaded when a source file is read. Match the file you are in first; this is what
 - **Section dividers inside a file**: `// ─── name ──────` (box-drawing, padded to a consistent width). Not `// ---`, not banner boxes.
 - **Aligned columns** where a run of lines is parallel — imports, object literals, `const` blocks. See `example/api/src/app.ts`.
 - **No semicolons**, single quotes, 2-space indent, in TS and JS alike (`packages/css`'s own build/test scripts are the one holdout). TypeScript in junction, auth, caravan, conduit and every `conduit-*` connector (`FJS-D890`), notifications, mcp, claude, lackey (`FJS-D2440`), site-kit's `server/` (`FJS-D2602`) and testing; plain ESM JavaScript in every other package. Do not introduce TS into a JS package.
+- **Check toolbelt before writing a string, encoding or formatting helper** (`packages/toolbelt/src/` is one folder per kit; `packages/toolbelt/docs/layout.md` says what each holds). A helper that moves there takes every copy with it in the same change. A copy that stays has a comment saying why.
 - **Fake clients hide real bugs.** Cross-package behavior is tested against the real dependency — `{ post: {…} }` passed every test and failed every real Litestone client.
 - **A new `on*` states its tier** (`FJS-D06` §1) — **Hook** may mutate the arguments or halt the operation, **Guard** answers allow/deny, **Observer** receives and cannot act. The word goes on the option that holds it: conduit's callbacks are `observers:` because a throw in one is swallowed, and `management.hooks` beside it keeps *hook* because that pipeline can refuse the call.
+
+## Functions, branching, loops, errors
+
+These hold for code you write or are already changing. Untouched code stays as it is: a restyle is never its own change, and never rides along in someone else's diff.
+
+**Functions**
+
+- **One job, named with a verb.** `function name()` at the top level, an arrow for a callback.
+- **Up to three positional parameters, then an options object.** A bare `true` at a call site says nothing, so a boolean always goes in the options.
+- **Decide in a pure function, act in its caller.** The one that works out the answer does no write, send or clock read, so a test reaches it without a fake.
+- **A factory only wires.** An inner function that does not need the shared scope moves out to module level and takes what it uses as arguments. `makeTable` in `packages/litestone/src/core/client.js` is over 5,000 lines because each addition was one more closure; add beside such a function, not inside it.
+
+**Branching**
+
+- **Refusals and edge cases return first**, and the main path stays at the outer indent. After a `return`, `throw` or `continue` there is no `else`.
+- **One ternary per expression.** A second level becomes `if`s, a table or a named function.
+- **Branches that only map a value to a value are a table.** A closed set throws on a member it does not know, so a new enum value fails loudly instead of taking the default.
+
+```js
+// before
+const tone = s === 'paid' ? 'success' : s === 'late' ? 'danger' : 'info'
+
+// after
+const TONE = { paid: 'success', late: 'danger', draft: 'info' }
+
+function toneOf(status) {
+  if (!Object.hasOwn(TONE, status)) throw new Error(`no tone for status "${status}"`)
+  return TONE[status]
+}
+```
+
+**Loops**
+
+- **`for…of` to do work, `map`/`filter` to transform.** Skip an item with an early `continue`. `for…of` replaces `.forEach`, which cannot `break` and drops the promise of an async callback. `join` in `packages/litestone/src/core/query.js` is the shape.
+- **An indexed `for` is for a position the body uses, or a hot path a bench has measured.** `reduce` is for a simple total.
+- **`await` in a loop means the order matters.** Independent calls go through `Promise.all`, in batches when the list can grow.
+
+**Errors**
+
+- **Catch what you can name, and let the rest reach its owner.** A swallow says in a comment why it is best-effort. On junction, litestone and auth's request and Data path this is counted (`FJS-D2131`, the `catch-names-its-error` rule).

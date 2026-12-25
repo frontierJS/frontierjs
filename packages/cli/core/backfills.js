@@ -19,6 +19,7 @@
 
 import { readFileSync, statSync, existsSync }             from 'fs'
 import { join, relative }                                  from 'path'
+import { camel, kebab }                                    from '@frontierjs/toolbelt/inflect'
 import { SKIP, safeRead }                                 from './fs.js'
 
 const CODE = /\.(ts|tsx|js|mjs|cjs|jsx)$/
@@ -174,5 +175,3 @@ function walk(dir, depth, fn) {
 const safeText = (f)   => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 const lineOf   = (text, index) => text.slice(0, index).split('\n').length
 
-const kebab = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/[^A-Za-z0-9]+/g, '-').toLowerCase().replace(/^-|-$/g, '')
-const camel = (s) => s.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())

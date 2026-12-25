@@ -42,14 +42,14 @@ anything moves.
 | slug | `/inflect` `slug` | ~8: `basecamp/api/src/core/resource.ts`, `create.mesa`, `site-checkout.ts`; cli `decisions.js`, `registers.js`; `site-kit/config/images.js`; `workbench/web/src/lib/claude-edit.js`; `css/guide/search.js` (excluded, see `toolbelt-admissions.md`) |
 | format bytes | `/units` `formatBytes` | 6: cli `build-check.js`, `codegraph-page.js`, `bench.js`, `repo-atlas.js`, `checks/app.js`; `sierra/src/build/schema-plugin.js` |
 | constant-time compare | `/bearer` `timingSafeEqual` | `toolbelt/src/signature/signature.js` (private). `auth/totp.ts` `constantTimeEqual` wraps `node:crypto`'s own and is not a copy |
-| case, plural | `/inflect` | `sierra/src/widget/index.js` `kebab`; `cli/core/text.js` and `site-kit/check/finding.js` `plural(n, word)` |
+| case, plural | `/inflect` | none left to move (1.5). `site-kit/src/layouts/Block.mesa` `kebab` and the `plural(n, word)` count phrases are different functions |
 | edit distance | `/typo` `nearest`, `nearestAll` | the five above. **Built 2026-11-03 by a concurrent session, uncommitted**, with callers moved in fli, junction, litestone and site-kit |
 
 **No kit exists:**
 
 | Concept | Copies found |
 | --- | --- |
-| HTML escape | ~18 across 11 packages. Two are private inside toolbelt (`markdown.js`, `fill.js`). `shared-pure-functions.md` Tier 1 #4 found one missing `'`, and its step 4 was never done |
+| HTML escape | **Built as `/html` `escapeHTML` (`FJS-4721`)**, which lists the copies left by hand and why |
 | regex escape | ~12 across 7 packages, one private in `toolbelt/src/textedit/textedit.js` |
 | base64url | 4: `cli/core/tell-worker.js`, `site-kit/src/editor/handoff.js`, `litestone/src/core/query.js`, `notifications/drivers/webpush.ts` |
 | strip ANSI, display width, word wrap | strip ×4 (`cli/core/text.js`, `ci-log.js`, `cli/console/Ship.mesa`, `basecamp/web/src/lib/log-lines.js`). Wrap ×7, two inside cli alone (`tty.js`, `text.js`), plus `litestone/src/tools/cli.js`, `site-kit/check/print.js`, haven ×3 |
@@ -140,7 +140,8 @@ Two fixes reach that moment:
 Goal: every adopt and admit row carries a count from reading the copies, and says whether they agree.
 Done when: each row in § The sweep says *N read, agree / disagree on X*, and every disagreement found is filed in `ISSUES.md`.
 
-- [ ] 0.1 HTML escape: which copies omit `'`, which escape attributes vs text, and whether one escaper fits all callers
+- [x] 0.1 HTML escape: which copies omit `'`, which escape attributes vs text, and whether one escaper fits all callers
+  - One set fits text and both attribute quotes, so `/html` ships one function (`FJS-4721`).
 - [ ] 0.2 Regex escape: confirm all copies use the same character class
 - [ ] 0.3 base64url: whether any token is minted by one copy and read by another (litestone cursors, site-kit handoff)
 - [x] 0.4 Relative time: each `ago` against `datetime.relative` on the same inputs, and whether `'never'` is a UI choice rather than a fact
@@ -163,8 +164,9 @@ Done when: each adopted fingerprint counts only its documented exclusions; each 
 - [~] 1.3 `ago` callers → `datetime.relative` — dropped: 0.4 found no copies of the kit, only a compact form it lacks
 - [x] 1.4 `signature.js` → `bearer.timingSafeEqual`
   - The private copy answered `true` for two non-strings that stringify alike, and the kit refuses them. auth keeps `node:crypto`'s own.
-- [ ] 1.5 `kebab` and `plural(n, word)` copies → `/inflect`, or `/inflect` grows a count form if 0.x shows the callers want one
-  - `sierra/src/widget/index.js` `kebab` names a widget's custom element and splits acronyms differently (`FAQWidget` → `faqwidget`, where inflect gives `faq-widget`), so moving it renames a published tag. That is the owner's call. `plural(n, word)` is a count phrase `/inflect` has no form for.
+- [x] 1.5 `kebab` and plural copies → `/inflect`
+  - sierra's widget tag already reads the kit. Moved `cli/core/wireframe.js` (which wrote `daies` and `boxs`), `cli/core/backfills.js` and `lackey/src/render.ts` (which wrote `statu` and `movy`); deleted an unused `_kebab` in `cli/core/repo-map.js`.
+  - `Block.mesa` keeps its own: a block name is free text and becomes a CSS class, and the kit keeps punctuation. `plural(n, word)` is a count phrase `/inflect` has no form for, and its copies stay.
 - [ ] 1.6 Edit distance → `/typo`. Built by a concurrent session on 2026-11-03; this step only confirms it landed and every copy is gone
 
 ### Phase 2 — Admit the pure gaps
@@ -172,7 +174,7 @@ Done when: each adopted fingerprint counts only its documented exclusions; each 
 Goal: one kit per concept the map admits, with toolbelt's own private copies importing it.
 Done when: the admitted fingerprints count only exclusions; CI's substrate-purity phase passes; each new subpath has a `.d.ts` where a TypeScript caller reads it.
 
-- [ ] 2.1 HTML escape (+ unescape if a caller needs it). Subpath name through `decision-rules`; Deno's name is `html`
+- [x] 2.1 HTML escape: `/html` `escapeHTML` (`FJS-4721`). No caller has needed an unescape
 - [ ] 2.2 Regex escape. Deno's name is `regexp`
 - [ ] 2.3 base64url (and hex if 0.3 finds copies). Deno's name is `encoding`
 - [ ] 2.4 Strip-ANSI, display width and wrap, placed per Q2
@@ -182,7 +184,7 @@ Done when: the admitted fingerprints count only exclusions; CI's substrate-purit
 Goal: the next copy is refused at the moment it is written.
 Done when: adding a regex escape outside toolbelt fails the check by name and points at the kit.
 
-- [ ] 3.1 The pointer line, per Q4
+- [x] 3.1 The pointer line, per Q4
 - [ ] 3.2 The fingerprint rule, per Q3
 
 ### Phase 4 — Impure helpers
@@ -210,7 +212,7 @@ Done when: Q1 is ruled and its steps are written here.
   - **B** — a `checks.js` rule at `error` severity: one table of concept, fingerprint and kit; a finding that names the kit; exclusions as named paths in `ci-allowances.json` `structure`, which already reports stale entries.
   - **C** — none; the pointer alone.
   - **Recommend B** — the owner of "a source pattern refused, with named exceptions" is already `checks.js` and the `structure` phase, so A would be a second owner beside it (Invariant 4). A count that only goes down still lets one copy be swapped for another, and named paths do not. B also reaches client apps through `fli check`. **A comes back** if the fingerprints prove too fuzzy to name paths.
-- **Q4 — How does a writer find a kit?**
+- **Q4 — How does a writer find a kit?** Ruled **A** by the owner, 2026-12-24. The line names `src/` and `docs/layout.md` rather than the README table, which has no row for about half the kits. It also says a moved helper takes every copy with it, and a copy that stays says why.
   - **A** — one pointer line in `.claude/rules/code-style.md` naming toolbelt's subpath table.
   - **B** — the full one-line-per-subpath index as its own path-scoped rule.
   - **C** — the README table only, as today.

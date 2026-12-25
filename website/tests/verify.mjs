@@ -827,11 +827,67 @@ try {
   // exactly like twelve that work, so this scrolls and reads the result.
   t('pkg.tocSpy', await evaluate(`
     const feats = [...document.querySelectorAll('.feat')];
-    feats[3].scrollIntoView();
+    feats[3].scrollIntoView({ behavior: 'instant' });
     await sleep(400);
     const marked = [...document.querySelectorAll('.ptoc a[aria-current]')].map(a => a.hash);
-    return { marked, count: marked.length };
+    return { marked, count: marked.length, right: marked[0] === '#' + feats[3].id };
   `))
+
+  // A report's topics sit inside sections the list names too, so the section
+  // is on screen whenever its topic is; the topic is the one to mark.
+  for (const { id } of reports) {
+  await goto(`${ORIGIN}/reports/${id}/`)
+  t(`reports.toc.${id}`, await evaluate(`
+    const links = [...document.querySelectorAll('.ptoc a[href^="#"]')];
+    const dead  = links.filter((a) => !document.getElementById(a.hash.slice(1))).map((a) => a.hash);
+    const topic = document.querySelectorAll('.topic')[2];
+    topic.scrollIntoView({ behavior: 'instant' });
+    await sleep(400);
+    const marked = [...document.querySelectorAll('.ptoc a[aria-current]')].map((a) => a.hash);
+    return { links: links.length > document.querySelectorAll('.topic').length,
+             dead: dead.length === 0, marksTopic: marked.length === 1 && marked[0] === '#' + topic.id };
+  `))
+  // The list is taller than a laptop screen, so the entry being read has to be
+  // scrolled into it.
+  await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 600, deviceScaleFactor: 1, mobile: false })
+  t(`reports.tocFollows.${id}`, await evaluate(`
+    [...document.querySelectorAll('.topic')].at(-1).scrollIntoView({ behavior: 'instant' });
+    await sleep(400);
+    const list = document.querySelector('.ptoc'), box = list.getBoundingClientRect();
+    const at = list.querySelector('[aria-current]')?.getBoundingClientRect();
+    return { scrolls: list.scrollHeight > list.clientHeight, inView: !!at && at.top >= box.top && at.bottom <= box.bottom };
+  `))
+  await cmd('Emulation.clearDeviceMetricsOverride')
+
+  t(`reports.callouts.${id}`, await evaluate(`
+    const cards = [...document.querySelectorAll('.finding')];
+    const marks = cards.map((a) => a.querySelector('.badge').textContent);
+    // One finding per verdict; a verdict that asks nothing of the reader has none.
+    const used  = [...document.querySelectorAll('[data-verdicts] button')]
+      .filter((b) => document.querySelector('.topic[data-verdict="' + b.dataset.id + '"] .next')).length;
+    return { onePerVerdict: cards.length === used && new Set(marks).size === used,
+             linked: cards.every((a) => document.getElementById(a.hash.slice(1))?.matches('.topic')) };
+  `))
+
+  // Picking a verdict hides the other topics, and a link to a hidden one has
+  // to bring it back or it goes nowhere.
+  t(`reports.filter.${id}`, await evaluate(`
+    const shown = () => [...document.querySelectorAll('.topic')].filter((e) => e.offsetParent);
+    const all = shown().length;
+    const btn = [...document.querySelectorAll('[data-verdicts] button')].find((b) => !b.disabled);
+    btn.click();
+    const some = shown();
+    const only = some.length > 0 && some.length < all && some.every((e) => e.dataset.verdict === btn.dataset.id);
+    const listed = [...document.querySelectorAll('.ptoc a.sub')].filter((a) => a.offsetParent).length === some.length;
+    const gone = [...document.querySelectorAll('.topic')].find((e) => !e.offsetParent);
+    document.querySelector('.board a[href="#' + gone.id + '"]').click();
+    const linkRestores = shown().length === all;
+    btn.click();
+    document.querySelector('[data-show-all]').click();
+    return { only, listed, linkRestores, showAll: shown().length === all };
+  `))
+  }
+  await goto(`${ORIGIN}/packages/litestone/`)
 
   // The brand goes home, from a page two levels in.
   //

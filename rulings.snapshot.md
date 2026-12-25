@@ -117,10 +117,12 @@ holds.
 | [FJS-D1745](DECISIONS.md#fjs-d1745) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a system write and a system read file under the row's tenant; a per-model column is read too | the fallback |
 | [FJS-D1745](DECISIONS.md#fjs-d1745) | test | `packages/litestone/test/sql-audit-trail.test.ts` § the caller's tenant wins, and each row of two tenants names its own | the caller |
 | [FJS-D1745](DECISIONS.md#fjs-d1745) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a model with @@tenant(none) and a protected tenant column file no tenant | null |
-| [FJS-D1740](DECISIONS.md#fjs-d1740) | test | `packages/litestone/test/trail-gate.test.ts` § a $audit event inside a rolled-back transaction is still filed | a rollback, on the parked `driver trail` only |
+| [FJS-D1740](DECISIONS.md#fjs-d1740) | test | `packages/litestone/test/trail-gate.test.ts` § a $audit event inside a rolled-back transaction is still filed | a rollback, on the parked `driver trail` |
+| [FJS-D1740](DECISIONS.md#fjs-d1740) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a $audit event stays, once, and is there when the transaction rejects | a rollback, on a SQLite trail |
 | [FJS-D1740](DECISIONS.md#fjs-d1740) | test | `packages/litestone/test/litestone.test.ts` § $audit throws rather than dropping the row | the refusals by name |
 | [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a read the policy empties names the id the caller named, and a list names none | the id, a list |
-| [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a named id is logged only as the id field's type, and a refusal inside a rolled-back transaction stays filed | the length cap, a rollback with nothing awaited after the refusal |
+| [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a named id is logged only as the id field's type, and a refusal inside a rolled-back transaction stays filed | the length cap |
+| [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a refusal and a read stay, and the rolled-back write files nothing | a rollback |
 | [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a refused write files the verb it tried; a model without reads files no refused read | which log hears it |
 | [FJS-D2038](DECISIONS.md#fjs-d2038) | test | `packages/basecamp/api/test/services.test.ts` § an agent loses the destroy-class methods and keeps the rest of the service | the refusal |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § STYLE_HASH is the sha256 of the one inlined style | the style hash |

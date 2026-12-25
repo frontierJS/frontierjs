@@ -1050,8 +1050,6 @@ function firstSentence(text, max) {
   return one.slice(0, one.lastIndexOf(' ', max) > 0 ? one.lastIndexOf(' ', max) : max).trim() + '…'
 }
 
-function _kebab(s) { return s.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase() }
-
 // ─── the tree ─────────────────────────────────────────────────────────────────
 
 

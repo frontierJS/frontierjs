@@ -1,7 +1,7 @@
 {
   "date": "2026-12-24",
   "headline": "AI pays off on narrow jobs that someone can check quickly",
-  "summary": "The best-supported gains come from coding agents under real review and from drafts that staff edit. The weakest cases are targets for sheer output, code shipped without cleanup, and open-ended chat added beside an app.",
+  "summary": "The best-supported gains come from coding agents under real review and from drafts that staff edit. Open models now do routine work for less, but trail the best by months. The weakest cases are targets for sheer output, code shipped without cleanup, and open-ended chat beside an app.",
   "window": "This first edition searched public studies, government evaluations, company figures and trade surveys available on December 24, 2026.",
   "actions": [
     {
@@ -33,13 +33,35 @@
       "part": "app",
       "do": "Keep a person approving",
       "text": "Nothing sends, spends or deletes without someone saying yes."
+    },
+    {
+      "part": "open",
+      "do": "Try an open model on one routine job",
+      "text": "Compare its cost and mistakes with the current model on the same 50 real examples."
+    },
+    {
+      "part": "open",
+      "do": "Rent before buying hardware",
+      "text": "Pay per use until the load is steady enough to keep a server busy all day."
+    },
+    {
+      "part": "open",
+      "do": "Keep model servers off the open internet",
+      "text": "Allow local connections only, and put a sign-in in front of anything shared."
     }
+  ],
+  "callouts": [
+    "draft-replies",
+    "coding-agents",
+    "chat-panel",
+    "no-cleanup"
   ],
   "notes": [
     "Most evidence comes from large companies. Very little measures small service businesses directly.",
     "In a December 2025 Jobber survey of 1,050 home service owners, those using AI applied it mostly to quotes (54%), invoices (52%) and business writing (51%). That shows interest, not results.",
     "Reported time savings run high. In METR's 2025 trial, developers believed they were 20% faster while measuring 19% slower.",
-    "The Airbnb, receptionist and Intercom entries rest on second-hand excerpts and need a primary source in the next edition."
+    "The Airbnb, receptionist and Intercom entries rest on second-hand excerpts and need a primary source in the next edition.",
+    "The open and self-hosted section rests on tests and cost studies. None measured time saved by a small business."
   ],
   "topics": {
     "coding-agents": {
@@ -371,6 +393,218 @@
           "kind": "survey",
           "read": "full",
           "says": "A Banyan Software survey found 51% of software makers report under a quarter of customers using added AI features."
+        }
+      ]
+    },
+    "open-models": {
+      "verdict": "conditional",
+      "point": "Open models handle routine work for less, but trail the best ones by months.",
+      "step": "Run 50 real examples of one routine job through an open model, and compare cost and mistakes.",
+      "figure": "About ¼",
+      "label": "of the price per token of closed models, on OpenRouter",
+      "finding": "Open models can be rented by the use, just like closed ones. Epoch AI puts them 4 months behind the best closed models on average. A US government test put one leading open model about 8 months behind.",
+      "catch": "The price figure comes from OpenRouter, which sells both kinds. Makers' own scores run high: DeepSeek's put its model about 2 months behind. Licenses vary, so read each one.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Epoch AI: open models lag closed models by 4 months",
+          "url": "https://epoch.ai/data-insights/open-closed-eci-gap",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "From January to May 2026, the best open models trailed the best closed ones by four months on average."
+        },
+        {
+          "title": "US government (CAISI) evaluation of DeepSeek V4 Pro",
+          "url": "https://www.nist.gov/news-events/news/2026/05/caisi-evaluation-deepseek-v4-pro",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "About 8 months behind the frontier. Against GPT-5.4 mini, its cost ranged from 53% less to 41% more, depending on the test."
+        },
+        {
+          "title": "OpenRouter: open-weight vs closed-weight models",
+          "url": "https://openrouter.ai/blog/insights/open-weight-vs-closed-weight-models/",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "Open models list at $0.28 in and $1.62 out per million tokens, against $1.27 and $6.36. Their share of use rose from 27% to 72% in a year."
+        }
+      ]
+    },
+    "open-coding": {
+      "verdict": "conditional",
+      "point": "The best open model came close on coding tests, but real use needed more fixes.",
+      "step": "Try one on small, well-tested changes, and count the follow-up fixes against your usual model.",
+      "figure": "34% vs 38%",
+      "label": "tasks solved on the first try: open GLM-5.2 vs Claude Opus 4.8",
+      "finding": "On 600 new coding tasks, the best open model landed between GPT-5.5 and Claude Opus 4.8. In daily work at one company, commits made with a self-hosted open model were far more often repairs.",
+      "catch": "The daily-work study followed one developer, and also changed the coding tool and compressed the model. Both studies predate the newest models on each side.",
+      "why": "",
+      "sources": [
+        {
+          "title": "SWE-Nexus",
+          "url": "https://arxiv.org/abs/2610.20038",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "600 coding tasks. Inside Claude Code, GLM-5.2 solved 34.2% on the first try, GPT-5.5 33.7% and Claude Opus 4.8 37.8%."
+        },
+        {
+          "title": "Inference Economics of Enterprise Coding Agents",
+          "url": "https://arxiv.org/abs/2607.13080",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "One developer, 28 days on each. 74.9% of commits were fixes on self-hosted GLM, against 45.9% on Claude."
+        }
+      ]
+    },
+    "small-models": {
+      "verdict": "conditional",
+      "point": "A small model trained on your examples can match a big one at a single narrow job.",
+      "step": "Save corrected examples from one sorting or form-filling job; real ones are what make training work.",
+      "figure": "86% vs 85%",
+      "label": "right answers on one sorting job: small model vs Claude Sonnet 5.5",
+      "finding": "Three studies agree on narrow jobs such as sorting text or pulling out facts. One model matched GPT-4o on medical reports and fits on a single 24 GB consumer graphics card.",
+      "catch": "It only knows what it was taught. When labels changed, one kept giving the old answer 83% to 88% of the time. In the medical study, training on made-up examples gave no gain.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Where Self-Hosted Fine-Tuning Overtakes Frontier In-Context Learning",
+          "url": "https://arxiv.org/abs/2612.03778",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "A small model trained on a laptop got 814 of 949 items right, against 805 for Claude Sonnet 5.5 with a reference manual."
+        },
+        {
+          "title": "Fine-tuning open-weight models for radiology reports",
+          "url": "https://arxiv.org/abs/2609.40236",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "A trained Gemma-3-12B scored 0.845 against 0.850 for GPT-4o, on 100 reports checked by experts."
+        },
+        {
+          "title": "Sub-Billion, Super-Frontier",
+          "url": "https://arxiv.org/abs/2606.22606",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "A trained 0.5-billion-parameter model scored 0.83 at finding relationships in text; GPT-5.4 scored 0.69 with no training or examples."
+        }
+      ]
+    },
+    "own-server": {
+      "verdict": "conditional",
+      "point": "Your own AI server saves money only if it stays busy.",
+      "step": "Pay per use first, and price a server only once the load is steady all day.",
+      "figure": "Up to 36×",
+      "label": "higher cost per token when a server sits nearly idle",
+      "finding": "On the same hardware, the cost per million output tokens ran from $0.21 when busy to $15.25 when nearly idle. A server used 1% of the time never beat a paid service that reuses repeated text.",
+      "catch": "Cheap graphics cards change the sum: one study recovers their cost in under four months at 30 million tokens a day. That leaves out the time spent running them.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Beyond Per-Token Pricing",
+          "url": "https://arxiv.org/abs/2606.11690",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Low to moderate use costs 2.5 to 24 times more per token than full use, and up to 36.3 times more when nearly idle."
+        },
+        {
+          "title": "Inference Economics of Enterprise Coding Agents",
+          "url": "https://arxiv.org/abs/2607.13080",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Sharing a server cost 40.1% less than paying per use. Reserving one outright cost 43.8% more. One developer, at Taiwan prices."
+        },
+        {
+          "title": "Where Self-Hosted Fine-Tuning Overtakes Frontier In-Context Learning",
+          "url": "https://arxiv.org/abs/2612.03778",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "A dedicated server at 1% use never became cheaper than Claude Sonnet 5.5 with a cached manual."
+        },
+        {
+          "title": "Private LLM Inference on Consumer GPUs",
+          "url": "https://arxiv.org/abs/2601.09527",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "At 30 million tokens a day, consumer cards pay for themselves in under four months. Running costs count electricity only."
+        }
+      ]
+    },
+    "laptop-models": {
+      "verdict": "unproven",
+      "point": "Laptop models run real coding tasks, but no study shows they save time at work.",
+      "step": "Try one where data must stay on the machine, and give it the facts it needs to look up.",
+      "figure": "11 months",
+      "label": "average time for laptop-sized models to match the best",
+      "finding": "Epoch AI found that models fitting a 48 GB laptop reach the level of the best ones about 11 months later. All three it tried finished a one-hour coding task.",
+      "catch": "The gap is growing, from about 6 months in 2024 to 16 now. On facts recalled from memory they are about 28 months behind. The hands-on test was a single task.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Epoch AI: laptop-sized open models",
+          "url": "https://epoch.ai/data-insights/laptop-open-models-eci-gap",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "11.2 months behind on average since January 2024. 5 to 7 months on coding and science, about 28 on recalling facts."
+        }
+      ]
+    },
+    "open-speech": {
+      "verdict": "works",
+      "point": "Free speech-to-text now matches most paid services on English accuracy.",
+      "step": "Test an open model on your own recordings before paying for transcription by the minute.",
+      "figure": "7.4% vs 6.7%",
+      "label": "word errors: best open model vs best paid service",
+      "finding": "Across 40 systems and about 17 hours of difficult audio, an open model came second overall and first on conversation. It beat paid services from Google, AssemblyAI and Deepgram.",
+      "catch": "The test was run by Hume AI, which sells voice products. Accents raise errors for every system, and names and trade terms weren't tested separately.",
+      "why": "",
+      "sources": [
+        {
+          "title": "RW-Voice-EQ Bench",
+          "url": "https://arxiv.org/abs/2607.14846",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Average word errors: ElevenLabs Scribe 6.72%, open Qwen3-ASR 7.43%, open Parakeet 8.34%, AssemblyAI 9.40%, Deepgram 9.53%."
+        }
+      ]
+    },
+    "open-exposure": {
+      "verdict": "conditional",
+      "point": "Self-hosting keeps data private only if strangers cannot reach the server.",
+      "step": "Accept only local connections, put a sign-in in front of anything shared, and scan it from outside.",
+      "figure": "152,137",
+      "label": "addresses seen with an open Ollama server over a year",
+      "finding": "Ollama, a popular tool for running models, has no sign-in of its own. A year of daily scans found 152,137 addresses answering anyone. In another sample, over half showed signs of outside use.",
+      "catch": "That total covers a whole year, and many addresses appeared for one day. The signs of outside use come from model names alone, and some were probably left by researchers.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Ollama in the Wild",
+          "url": "https://arxiv.org/abs/2609.07115",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "152,137 addresses over 365 days. At most 2.9% of outdated servers were updated in place."
+        },
+        {
+          "title": "Rapid7: Open by Default, Already Occupied",
+          "url": "https://www.rapid7.com/blog/post/tr-self-hosted-ai-renting-compute-exposed-servers/",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "4,209 of 7,675 exposed servers (54.8%) held model names that point to someone other than the owner."
         }
       ]
     }
