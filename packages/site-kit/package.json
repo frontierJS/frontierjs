@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/site-kit",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "The engine a marketing site takes as a dependency: the shell, the build, blocks and themes. The site that depends on it is its content/ folder.",
   "license": "MIT",
   "repository": {
