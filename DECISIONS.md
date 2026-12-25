@@ -15965,6 +15965,29 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2607"></a>2026-12-24 · `FJS-D2607` — The kit's quiet look is the BASE default, in every theme: a Badge is the tone's tint, an untoned outlined Button is neutral ink, and a control is 34px.
+
+Jordan, after the kit's defaults were measured beside shadcn, Radix, Primer, Mantine and Polaris in one Chrome: *"yes make it the default..."*. The kit read as bulky, and row and menu heights already matched the field; the weight was capitals, 600 weights, solid status fills and a blue *Cancel*, on controls 2–6px taller than anyone's.
+
+- **Badge** takes `--tint-surface` and `--tint-ink`, sentence case, 500. `badge solid` is the filled one, reusing the Surface treatment's word, and a floating `<Badge float>` is always solid. Five shipped themes already turned the capitals off.
+- **`.btn.outlined` untoned** is `--ink` inside `--rule-strong`; a tone still colors it, and `.btn.link` keeps the brand accent. On a `.solid` Block it lets the fill through, since `--ink` there is the fill's own light text.
+- **`--control-padding-block` falls back to `--space-xs`**, 34px for a `.btn`, a `.field` and a segmented row, and `@media (pointer: coarse)` holds the first two and the row at 44px.
+- **The small-label, button and tab weights are 500**, the label triple is sentence case, a dialog or drawer title is `--text-lg`, a segmented choice is raised out of a sunken track, a Card pads at `--space-2xl`, a tile's figure is `--text-2xl`, and the current page in a pager is outlined.
+- **Amends** [`FJS-D2315`](#fjs-d2315): the tab indicator keeps `--color-accent` then `--color-primary`, and the current tab's LABEL reads `--color-accent` then `--ink`.
+- **The input border stays** at 3:1 ([`FJS-D2133`](#fjs-d2133)), though it is what still looks heavier than shadcn (1.3:1) and Mantine (1.5:1).
+- **`elite`, `field`, `press` and `survey` now state the capitals they had inherited**, because the stamped caption is their design.
+
+*Lives in:* `packages/css/src/foundation/tokens.css` and `packages/css/src/components/`. *Enforced by:* `packages/css/test/specs/components.spec.js` § defaults: a button, a field and a segmented row are 34px (covers: the control height) · `packages/css/test/specs/components.spec.js` § defaults: a dialog title and a drawer title are --text-lg whatever level they are (covers: the overlay titles).
+
+### <a id="fjs-d2606"></a>2026-12-24 · `FJS-D2606` — A filter bar has two looks, `chips` and `menus`, and the app says which once, in `$context.filterLook`; `chips` is the default.
+
+Jordan, over ELA's Groups list, where ten toggles each the size of a button filled the row: *"I like A and B, can we build both and add some kind of stylistic toggle for them?"* Under `menus` a declared enum of any length and each three-way question is one small button naming the filter and what it holds, opening its answers; an optional enum's *Is empty* and *Has value* are rows of the same menu. Under `chips` every answer stays on screen, one click each. Text, ranges and searched relations draw the same in both.
+
+- **Amends** [`FJS-D1583`](#fjs-d1583): a toggle is a `.pill` with `aria-pressed`, not a `.btn` (`size="sm"` shrinks a button's text and not its box), and the cutoff of 6 holds under `chips` alone. **Amends** [`FJS-D1595`](#fjs-d1595) under `menus` alone, for a declared enum.
+- **The bar's own button swaps the look only when handed `onlook`.** Remembering it is the app's, as `Shell`'s `collapsed` is. A `look` or `onlook` prop wins over the context.
+
+*Lives in:* `packages/ui/components/display/FilterBar.mesa`. *Enforced by:* `packages/ui/test/browser/specs/filter-bar.spec.mjs` § the switch draws the bar as chips (covers: both looks, the swap and a stated `look` winning).
+
 ### <a id="fjs-d1090"></a>2026-12-24 · `FJS-D1090` — Does Button's `size` prop scale its padding, or only its font — `size="sm"` and `size="xs"` write the class `dense` beside their `.text-*` step, so a small button is a smaller box.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (em padding for the non-`md` sizes only: `.btn` reads `--btn-pad-block` / `--btn-pad-inline` with the current rem tokens as the fallback, and `Button` sets them in em for `xs`, `sm` and `lg`. `md` is unchanged, so it still matches `.field` and still follows `.dense`/`.roomy`. Cost: two knobs, and `xs`/`sm`/`lg` stop following density), **C** (keep the rem box and fix only the comment: a size is a font size and the box is the control height. Cost: `xs` is not a compact button, and the workbench Layout button needs `.dense` or a `ghost` treatment to look small).
@@ -16976,29 +16999,6 @@ Ran `decision-rules` on [`IDEAS/web-push.md`](IDEAS/web-push.md) 3.5, after the 
 - **Refusing to boot makes every dev, CI and test run hold keys for an optional feature.**
 - **A per-boot pair rotates the key on every restart**, and every subscribed browser's `applicationServerKey` goes stale. `DEV_KEY` is a fixed value, not a minted one, so it is no precedent.
 - **The weak point is that a forgotten guard throws at `notify()`, not at boot.** For `OrderPaid` that is inside payment-announce's retry loop. No test boots example without `VAPID_*` yet. Reopen if a second app forgets the guard: add a boot check that refuses a definition whose `via` can name an unregistered transport.
-
-### <a id="fjs-d2607"></a>2026-12-24 · `FJS-D2607` — The kit's quiet look is the BASE default, in every theme: a Badge is the tone's tint, an untoned outlined Button is neutral ink, and a control is 34px.
-
-Jordan, after the kit's defaults were measured beside shadcn, Radix, Primer, Mantine and Polaris in one Chrome: *"yes make it the default..."*. The kit read as bulky, and row and menu heights already matched the field; the weight was capitals, 600 weights, solid status fills and a blue *Cancel*, on controls 2–6px taller than anyone's.
-
-- **Badge** takes `--tint-surface` and `--tint-ink`, sentence case, 500. `badge solid` is the filled one, reusing the Surface treatment's word, and a floating `<Badge float>` is always solid. Five shipped themes already turned the capitals off.
-- **`.btn.outlined` untoned** is `--ink` inside `--rule-strong`; a tone still colors it, and `.btn.link` keeps the brand accent. On a `.solid` Block it lets the fill through, since `--ink` there is the fill's own light text.
-- **`--control-padding-block` falls back to `--space-xs`**, 34px for a `.btn`, a `.field` and a segmented row, and `@media (pointer: coarse)` holds the first two and the row at 44px.
-- **The small-label, button and tab weights are 500**, the label triple is sentence case, a dialog or drawer title is `--text-lg`, a segmented choice is raised out of a sunken track, a Card pads at `--space-2xl`, a tile's figure is `--text-2xl`, and the current page in a pager is outlined.
-- **Amends** [`FJS-D2315`](#fjs-d2315): the tab indicator keeps `--color-accent` then `--color-primary`, and the current tab's LABEL reads `--color-accent` then `--ink`.
-- **The input border stays** at 3:1 ([`FJS-D2133`](#fjs-d2133)), though it is what still looks heavier than shadcn (1.3:1) and Mantine (1.5:1).
-- **`elite`, `field`, `press` and `survey` now state the capitals they had inherited**, because the stamped caption is their design.
-
-*Lives in:* `packages/css/src/foundation/tokens.css` and `packages/css/src/components/`. *Enforced by:* `packages/css/test/specs/components.spec.js` § defaults: a button, a field and a segmented row are 34px (covers: the control height) · `packages/css/test/specs/components.spec.js` § defaults: a dialog title and a drawer title are --text-lg whatever level they are (covers: the overlay titles).
-
-### <a id="fjs-d2606"></a>2026-12-24 · `FJS-D2606` — A filter bar has two looks, `chips` and `menus`, and the app says which once, in `$context.filterLook`; `chips` is the default.
-
-Jordan, over ELA's Groups list, where ten toggles each the size of a button filled the row: *"I like A and B, can we build both and add some kind of stylistic toggle for them?"* Under `menus` a declared enum of any length and each three-way question is one small button naming the filter and what it holds, opening its answers; an optional enum's *Is empty* and *Has value* are rows of the same menu. Under `chips` every answer stays on screen, one click each. Text, ranges and searched relations draw the same in both.
-
-- **Amends** [`FJS-D1583`](#fjs-d1583): a toggle is a `.pill` with `aria-pressed`, not a `.btn` (`size="sm"` shrinks a button's text and not its box), and the cutoff of 6 holds under `chips` alone. **Amends** [`FJS-D1595`](#fjs-d1595) under `menus` alone, for a declared enum.
-- **The bar's own button swaps the look only when handed `onlook`.** Remembering it is the app's, as `Shell`'s `collapsed` is. A `look` or `onlook` prop wins over the context.
-
-*Lives in:* `packages/ui/components/display/FilterBar.mesa`. *Enforced by:* `packages/ui/test/browser/specs/filter-bar.spec.mjs` § the switch draws the bar as chips (covers: both looks, the swap and a stated `look` winning).
 
 ### <a id="fjs-d1583"></a>2026-10-28 · `FJS-D1583` — A declared enum of 6 members or fewer filters as a row of toggles; 7 or more stays a `MultiSelect`. The cutoff is `CHIP_LIMIT` in `FilterBar.mesa`.
 

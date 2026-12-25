@@ -645,7 +645,7 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
     try {
       const v = policyVerdict(modelName, full, ownCtx, op)
       if (!v.ok) return v
-    } catch {}
+    } catch {}  // the SQL has already refused; only the sentence is lost
     return { ok: false, rule: 'allow' }
   }
 

@@ -185,7 +185,7 @@ export function checkPredicate(field, model, schema) {
     return refuse()
   }
 
-  try { return walk(parseSql(expr)).node } catch { return null }
+  try { return walk(parseSql(expr)).node } catch { return null }  // outside the grammar this reads: null says so
 }
 
 function sqlCompare(/** @type {any} */ a, /** @type {any} */ b) {

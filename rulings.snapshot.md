@@ -469,10 +469,10 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
-| [FJS-D1090](DECISIONS.md#fjs-d1090) | test | `packages/ui/test/browser/specs/button.spec.mjs` § a small Button is a smaller box than an md one | sm, xs, a caller's own type class, and the link branch |
 | [FJS-D2607](DECISIONS.md#fjs-d2607) | test | `packages/css/test/specs/components.spec.js` § defaults: a button, a field and a segmented row are 34px | the control height |
 | [FJS-D2607](DECISIONS.md#fjs-d2607) | test | `packages/css/test/specs/components.spec.js` § defaults: a dialog title and a drawer title are --text-lg whatever level they are | the overlay titles |
 | [FJS-D2606](DECISIONS.md#fjs-d2606) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § the switch draws the bar as chips | both looks, the swap and a stated `look` winning |
+| [FJS-D1090](DECISIONS.md#fjs-d1090) | test | `packages/ui/test/browser/specs/button.spec.mjs` § a small Button is a smaller box than an md one | sm, xs, a caller's own type class, and the link branch |
 | [FJS-D1583](DECISIONS.md#fjs-d1583) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § a two-member enum is one toggle per member | the toggle side |
 | [FJS-D1583](DECISIONS.md#fjs-d1583) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § and a seven-member enum stays a MultiSelect | the first size past the cutoff |
 | [FJS-D1596](DECISIONS.md#fjs-d1596) | test | `packages/ui/test/browser/specs/filter-bar.spec.mjs` § nothing is a chip before it is added or held | the filters behind + Filter |

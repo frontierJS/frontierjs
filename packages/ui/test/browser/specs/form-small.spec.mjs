@@ -58,7 +58,7 @@ export async function run(t) {
     return bad.length;
   `), 0, 'every aria-describedby names one element that exists')
 
-  /* ── FJS-4998: a card's radio sits on the first line of its label ─────── */
+  /* ── FJS-4997: a card's radio sits on the first line of its label ─────── */
 
   t.ok(await t.evaluate(`
     const cards = [...document.querySelectorAll('#radio .fjs-radio-card')];

@@ -23,3 +23,5 @@ Every migration a database may have applied, with the checksum `migrate apply` r
 | `migrations/chat/20261221205116_bound_checks.sql` | `c36acdc847b5d50b` |
 | `migrations/main/20261223012534_action_check_has_more.sql` | `76c279570cdc1f1e` |
 | `migrations/main/20261224003016_clerk_reminders_recap.sql` | `300a5aa56512d6ef` |
+| `migrations/main/20261224015915_migration.sql` | `6caa1cf952011e8e` |
+| `migrations/main/20261224162931_reminder_action_item_index.sql` | `788739549c3512f6` |

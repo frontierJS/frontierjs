@@ -257,7 +257,7 @@ export function gradedRow(/** @type {any} */ row, /** @type {any} */ raw, /** @t
     const held = raw[name]
     out[name] = held
     if (boolFields.has(name) && held != null) out[name] = !!held
-    if (jsonFields.has(name) && typeof held === 'string') { try { out[name] = JSON.parse(held) } catch {} }
+    if (jsonFields.has(name) && typeof held === 'string') { try { out[name] = JSON.parse(held) } catch {} }  // a malformed value grades as the text it is
   }
   return out
 }

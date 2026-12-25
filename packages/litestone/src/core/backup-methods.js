@@ -24,7 +24,7 @@ export function makeBackupMethods(/** @type {any} */ { dbRegistry }) {
         result[name] = row
           ? { busy: row.busy === 1, frames: row.log, checkpointed: row.checkpointed }
           : null
-      } catch { result[name] = null }
+      } catch { result[name] = null }  // one database that cannot answer must not hide the others
     }
     const keys = Object.keys(result)
     return keys.length === 1 ? result[keys[0]] : result

@@ -167,7 +167,7 @@ export function makeRotateKey(/** @type {any} */ ctx, /** @type {any} */ deps) {
         }
         rawDb.run('COMMIT')
       } catch (err) {
-        try { rawDb.run('ROLLBACK') } catch {}
+        try { rawDb.run('ROLLBACK') } catch {}  // err below is the failure to report
         throw err
       }
     }

@@ -479,9 +479,12 @@ try {
   // product on purpose, so that status matches exactly one row. The drive has
   // to ask for a combination that really is empty — an ACTIVE product's name
   // AND the retired status (FJS-260).
+  //
+  // The list opens on focus, and el.click() on an option leaves focus in the
+  // box where a mouse would take it out, so the box is blurred before reopening.
   t('emptyState.shows', await evaluate(`
     const name = document.querySelector('#f-name');
-    name.focus(); name.click();
+    name.blur(); name.focus();
     await waitFor(() => document.querySelector('.fjs-combobox-panel [role="option"]'));
     byText('.fjs-combobox-panel [role="option"]', 'Junction Notebook').click();
     await waitFor(() => document.querySelectorAll('tbody tr').length === 1);
