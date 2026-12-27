@@ -8,9 +8,9 @@ render: static
   script reaches more than `index.html` (FJS-501).
 -->
 <section class="container stack">
-  <p class="eyebrow">404</p>
+  <p class="kicker">404</p>
   <h1>That page is not here.</h1>
-  <p class="lede">
+  <p class="lead">
     It may have moved, or it may never have existed. The front page is the
     shortest way back.
   </p>
@@ -22,8 +22,4 @@ render: static
 
 <style>
   section { padding: 6rem 0; }
-  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); }
-  h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.03em; margin: .3em 0; }
-  .lede { font-size: 1.15rem; color: var(--ink-soft); max-width: 46ch; }
-  .btn.outlined { color: var(--ink); border-color: var(--rule-strong); }
 </style>

@@ -45,6 +45,7 @@ export * from "./errors.js";
 export const PLAN: unique symbol;
 export const SEARCH_BRANCH: unique symbol;
 export const SEARCH_RESOLVE: unique symbol;
+export const SEARCH_REFUSAL: unique symbol;
 export { schemaAnchor } from "./db-path.js";
 /**
  * Create a Litestone query client.

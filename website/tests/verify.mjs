@@ -45,9 +45,9 @@ if (!existsSync(join(DIST, 'index.html'))) {
   process.exit(1)
 }
 
-// The pitch is the page the content checks are about; `/` is a splash that
-// hands off to it and to the journey.
-const html   = readFileSync(join(DIST, 'pitch', 'index.html'), 'utf8')
+// Concepts is the page the content checks are about: every sample language but
+// the shell's, which the home page's Start block carries.
+const html   = readFileSync(join(DIST, 'docs', 'concepts', 'index.html'), 'utf8')
 const splash = readFileSync(join(DIST, 'index.html'), 'utf8')
 // One package page, read as a crawler reads it. The eight hand-written files
 // this replaces each shipped an empty <div id="page"> that a classic script
@@ -83,13 +83,9 @@ const allHtml = (function all(dir) {
 
 // ─── the file ─────────────────────────────────────────────────────────────
 
-t('raw.headline',   html.includes('The schema<br') && html.includes('is the app.'))
-t('raw.everySection', ['idea', 'code', 'packages', 'extend', 'vision', 'start']
+t('raw.headline',   html.includes('One seed, three realms.'))
+t('raw.everySection', ['schema', 'realms', 'declare', 'access', 'chain', 'change', 'surfaces', 'axioms']
   .filter(id => !html.includes(`id="${id}"`)), none)
-t('raw.packagesTable', (() => {
-  const tbl = (html.match(/<table[^>]*class="table[^>]*>[\s\S]*?<\/table>/) ?? [''])[0]
-  return (tbl.match(/<tr[ >]/g) ?? []).length
-})(), counted)
 
 // The samples went through {@html}. A miss there is `undefined` in a <pre>, or
 // escaped tags where highlighting should be — both of which render as a page.
@@ -101,7 +97,7 @@ t('samples.noUndefined', !/<pre[^>]*>\s*undefined/.test(html))
 const ENTITIES = { '&lt;': '<', '&gt;': '>', '&nbsp;': ' ', '&rarr;': '\u2192', '&amp;': '&' }
 const textOf = (h) => Object.entries(ENTITIES)
   .reduce((t, [e, c]) => t.split(e).join(c), h.replace(/<[^>]+>/g, ''))
-t('samples.literalBraces', pres.some(p => textOf(p).includes('{#each leads.data as lead}'))
+t('samples.literalBraces', pres.some(p => textOf(p).includes('import { createResource }'))
                         && pres.some(p => textOf(p).includes("@@allow(read")))
 t('samples.noRawTag',   pres.every(p => !p.includes('{@html')))
 
@@ -112,12 +108,12 @@ t('samples.noRawTag',   pres.every(p => !p.includes('{@html')))
 t('samples.wrapped',    pres.every(p => /<code language="[a-z]+">/.test(p)))
 t('samples.languages',  [...new Set([...html.matchAll(/<code language="([a-z]+)">/g)]
   .map(m => m[1]))].sort())
-t('samples.highlighted', /<code language="lite"><sup>\/\/ db\/schema\.lite/.test(html))
+t('samples.highlighted', /<code language="ts"><sup>\/\/ api\/src\/services/.test(html))
 
 // The seed's own attributes and the shell's own command word — the two the
 // generic pass could not reach, and the reason glow learned both languages.
 t('samples.liteAttrs',  html.includes('<label>@@gate</label>') && html.includes('<label>@id</label>'))
-t('samples.shellCmd',   /<code language="sh">[\s\S]*?<strong>curl<\/strong>/.test(html))
+t('samples.shellCmd',   /<code language="sh">[\s\S]*?<strong>curl<\/strong>/.test(splash))
 
 // FJS-500 — the sample's `&lt;script&gt;` must still be four characters. Under
 // happy-dom 14 the prerender turned escaped markup back into live markup, so
@@ -129,7 +125,7 @@ t('samples.entitiesPreserved', {
   // prerenderer must not turn it back. The tag is tokenized now, so the check
   // is on the two halves rather than on the string `&lt;script&gt;`.
   live:    pres.every(p => !/<(?:script|style|iframe)[ >]/.test(p)),
-  escaped: pres.some(p => p.includes('&lt;') && textOf(p).includes('<script>')),
+  escaped: pres.some(p => p.includes('&lt;') && textOf(p).includes('<script module>')),
 })
 
 // The site owns no code palette any more. A page that grew one back would
@@ -221,7 +217,7 @@ t('layout.navOnce',  (html.match(/Frontier<span/g) ?? []).length, (n) => n === 1
 // The design system, the baked theme, and the pre-paint script.
 t('head.stylesheet',  /<link rel="stylesheet" href="\/assets\/[^"]+\.css">/.test(html))
 t('head.title',       (html.match(/<title>([^<]*)<\/title>/) ?? [])[1])
-t('head.description', /<meta name="description" content="A schema-seeded/.test(html))
+t('head.description', /<meta name="description" content="The FrontierJS mental model/.test(html))
 t('head.themeScript', html.includes('id="sierra-theme"'))
 t('head.bodyClass',   (html.match(/<body class="([^"]*)"/) ?? [])[1])
 
@@ -231,9 +227,9 @@ t('head.bodyClass',   (html.match(/<body class="([^"]*)"/) ?? [])[1])
 t('devShell.noBodyTheme', readFileSync(join(KIT, 'index.html'), 'utf8')
   .match(/<body[^>]*>/)?.[0], (tag) => !/theme-/.test(tag ?? ''))
 
-// One island, and only one — a page that accidentally shipped its whole self as
-// a client bundle would still look right.
-t('island.markers', (html.match(/mesa-island \{/g) ?? []).length, (n) => n === 1)
+// The theme toggle and the model picker, and only those — a page that
+// accidentally shipped its whole self as a client bundle would still look right.
+t('island.markers', (html.match(/mesa-island \{/g) ?? []).length, (n) => n === 2)
 t('island.chunks',  readdirSync(join(DIST, 'assets')).filter(f => /^island-/.test(f)), (l) => l.length > 0)
 
 // The first command on the Start page fetches this file off this site.
@@ -275,7 +271,7 @@ t('install.published', await (async () => {
   // several of these carry (`npm i @frontierjs/junction    # API`). The
   // question is whether the site names a package of OURS that does not
   // publish — a third-party typo is a different check and this cannot make it.
-  const named = [...new Set([...text.matchAll(/npm i(?:nstall)? (?:-g )?([^\n#]+)|npx (\S+)|npm create (frontier@\S+)/g)]
+  const named = [...new Set([...text.matchAll(/(?:npm i(?:nstall)?|bun add) (?:-g )?([^\n#]+)|npx (\S+)|npm create (frontier@\S+)/g)]
     .flatMap((m) => (m[1] ?? m[2] ?? `create-${m[3]}`).split(/\s+/))
     .filter((w) => /^(?:@frontierjs\/[\w-]+|create-frontier)(?:@(?:[\d.]+|latest))?$/.test(w)))].sort()
   const out = { named, missing: [] }
@@ -298,12 +294,14 @@ t('install.published', await (async () => {
 })(), (v) => none(v.missing))
 
 // ─── the splash and the journey ───────────────────────────────────────────
-// The splash's one job is the hand-off, so the check is that the journey door
-// is in the file and the splash carries its headline. Every post file with a date is listed on the journey's index
+// The splash's one job is the hand-off, so the check is that the Start and journey
+// doors are in the file and the splash carries its headline. Every post file with a date is listed on the journey's index
 // and emitted at its own URL — the index is read off the post files, so a
 // post that builds and is not listed means the reader broke, not the post.
 t('splash.handsOff', {
   journey: splash.includes('href="/journey/"'),
+  startAbove: splash.indexOf('href="/start/"') < splash.indexOf('id="together-title"'),
+  start:   splash.includes('href="/start/"', splash.indexOf('id="start-title"')),
   headline: />awaits\.<\/span><\/h1>/.test(splash),
 })
 // Every derived feature is in the file twice: once read, once the copy that
@@ -313,14 +311,16 @@ t('splash.marquee', {
   everyFeature: derived.every((d) => splash.split(`>${d.title}</h3>`).length - 1 === 2),
   copyHidden:   /aria-hidden="true" class="track/.test(splash),
 })
-const { loadPosts } = await import('../site/content/data/journey.js')
-const posts = await loadPosts()
-const journeyHtml = readFileSync(join(DIST, 'journey', 'index.html'), 'utf8')
-t('journey.everyPost', {
-  declared: posts.length,
-  listed:   posts.filter((p) => journeyHtml.includes(`href="/journey/${p.slug}/"`)).length,
-  emitted:  posts.filter((p) => existsSync(join(DIST, 'journey', p.slug, 'index.html'))).length,
-}, (v) => v.declared > 0 && balanced(v))
+const { loadPosts } = await import('../site/content/data/posts.js')
+for (const folder of ['journey', 'updates']) {
+  const posts = await loadPosts(folder)
+  const indexHtml = readFileSync(join(DIST, folder, 'index.html'), 'utf8')
+  t(`${folder}.everyPost`, {
+    declared: posts.length,
+    listed:   posts.filter((p) => indexHtml.includes(`href="/${folder}/${p.slug}/"`)).length,
+    emitted:  posts.filter((p) => existsSync(join(DIST, folder, p.slug, 'index.html'))).length,
+  }, (v) => v.declared > 0 && balanced(v))
+}
 
 // ─── the package pages ────────────────────────────────────────────────────
 // One page per entry in packages.js, and the count is asked of the DATA rather
@@ -343,6 +343,15 @@ t('pkg.everyFeature', {
 t('pkg.replacesInFile', pkgHtml.includes('Prisma Migrate') && pkgHtml.includes('CASL'))
 t('pkg.codeHighlighted', /<code language="lite">[\s\S]*?<strong>model<\/strong>/.test(pkgHtml))
 t('pkg.installLine',     pkgHtml.includes('npm i @frontierjs/litestone'))
+// The index links to features by anchor, and links.internal does not follow a
+// hash, so an id spelled two ways lands every link at the top of the page.
+t('pkg.featureIndex', (() => {
+  const index = readFileSync(join(DIST, 'packages', 'index.html'), 'utf8')
+  const links = [...index.matchAll(/href="\/packages\/([\w-]+)\/#([^"]+)"/g)]
+  const dead  = links.filter(([, slug, id]) =>
+    !readFileSync(join(DIST, 'packages', slug, 'index.html'), 'utf8').includes(`id="${id}"`))
+  return { links: links.length, dead: dead.map(([l]) => l) }
+})(), (v) => v.links > 0 && none(v.dead))
 t('pkg.noEmptyShell',    !pkgHtml.includes('id="page"'))
 
 // Per-page title and description, from head(). Frontmatter is static text, so
@@ -431,12 +440,8 @@ const bodyOf = (n) => {
 const countIn = (n, re) => (bodyOf(n).match(re) ?? []).length
 
 t('demos.prerendered', {
-  showroom:   countIn('tour/derived',  /class="ln[ "]/g),        // the seed, line by line
-  showroom2:  countIn('tour/walkthrough', /class="panel[ "]/g),     // fifteen walkthrough steps
-  showroom3:  countIn('tour/ripple', /class="hop\b/g),         // eighteen seams
-  showroom4:  countIn('tour/loop', /phasepanel/g),           // six phases
-  showroom5:  countIn('drafts/showroom5', /role="tab"/g),           // every feature row
-  seams:      countIn('tour/seams',     /class="ex[ "]/g),        // seventeen explanations
+  derived:    countIn('docs/concepts', /class="card panel[ "]/g), // everything the model derives
+  seams:      countIn('docs/seams',     /class="ex[ "]/g),        // seventeen explanations
   landscape:  countIn('why/landscape', /class="entry[ "]/g),     // twenty-seven projects
   tutor:      countIn('start/tutorial',     /class="card lesson[ "]/g), // the four lessons
 }, counted)
@@ -444,9 +449,9 @@ t('demos.prerendered', {
 // The map's lettering is pixels, so the words are the list under it: one entry
 // per hotspot, and every hotspot a link to its own entry.
 t('map.prerendered', {
-  hotspots: countIn('drafts/map', /class="territory[ "]/g),
-  entries:  countIn('drafts/map', /class="entry[ "]/g),
-  linked:   (bodyOf('drafts/map').match(/href="#[a-z-]+" data-id=/g) ?? []).length,
+  hotspots: countIn('packages/map', /class="territory[ "]/g),
+  entries:  countIn('packages/map', /class="entry[ "]/g),
+  linked:   (bodyOf('packages/map').match(/href="#[a-z-]+" data-id=/g) ?? []).length,
   image:    existsSync(join(DIST, 'map', 'territory.webp')) ? 1 : 0,
 }, (v) => v.hotspots > 0 && v.hotspots === v.entries && v.entries === v.linked && v.image === 1)
 
@@ -632,6 +637,10 @@ const HARNESS = `
     for (;;) { const v = await fn(); if (v) return v;
       if (Date.now() - t0 > ms) throw new Error('waitFor timed out'); await sleep(40) }
   };
+  // A sample holding a keyword, a value and a comment, so a probe of the three
+  // colors never reads a missing one.
+  window.sampleWithEveryToken = () => [...document.querySelectorAll('pre.code code[language]')]
+    .find((c) => ['strong', 'em', 'sup'].every((el) => c.querySelector(el)));
   return true;
 `
 
@@ -642,7 +651,7 @@ const goto = async (url) => {
 }
 
 try {
-  await goto(`${ORIGIN}/pitch/`)
+  await goto(`${ORIGIN}/docs/concepts/`)
 
   // The design system reached the page. A missing stylesheet is not an error in
   // a browser, just an unstyled page — so this is measured, not looked for.
@@ -665,7 +674,7 @@ try {
   // page carries no code palette of its own now, so a keyword that is not
   // tinted means the design system's theme did not reach the sample at all.
   t('samples.rendered', await evaluate(`
-    const code = document.querySelector('pre.code code[language]');
+    const code = sampleWithEveryToken();
     const kw   = code.querySelector('strong');
     const cm   = code.querySelector('sup');
     const ink  = getComputedStyle(code).color;
@@ -681,7 +690,7 @@ try {
   // nine, because glow uses them as color carriers — without it every string
   // is italic and every comment is superscript, which reads as a broken page.
   t('samples.neutralized', await evaluate(`
-    const code = document.querySelector('pre.code code[language]');
+    const code = sampleWithEveryToken();
     const em   = code.querySelector('em');
     const cs   = getComputedStyle(em);
     return { italic: cs.fontStyle, shifted: cs.verticalAlign };
@@ -718,7 +727,7 @@ try {
   // colors must move, and both must still differ from the block's own ink.
   t('samples.followTheme', await evaluate(`
     const kw = () => {
-      const c = document.querySelector('pre.code code[language]');
+      const c = sampleWithEveryToken();
       return { keyword: getComputedStyle(c.querySelector('strong')).color,
                value:   getComputedStyle(c.querySelector('em')).color,
                ink:     getComputedStyle(c).color };
@@ -761,7 +770,7 @@ try {
     return { declaredKey: localStorage.getItem('fjs-theme'),
              written:     Object.keys(localStorage) };
   `))
-  await goto(`${ORIGIN}/pitch/`)
+  await goto(`${ORIGIN}/docs/concepts/`)
   t('theme.afterReload', await evaluate(`
     return { html: document.documentElement.className,
              body: document.body.className,
@@ -928,8 +937,8 @@ try {
   // Prerendered content is half the claim; the other half is that the widget
   // still does what it did. Each of these was 8–20 kB of imperative DOM code.
 
-  await goto(`${ORIGIN}/tour/derived/`)
-  t('demo.showroom', await evaluate(`
+  await goto(`${ORIGIN}/docs/concepts/#access`)
+  t('demo.derived', await evaluate(`
     // A click before the island mounts lands on prerendered markup and moves
     // nothing, and the first and last panels light the same seven lines, so it
     // reads as a dead listener. The island's first select marks the seed.
@@ -940,27 +949,11 @@ try {
     const after = document.querySelector('.panel.is-shown')?.dataset.id;
     // Picking a derived thing lights the lines of the seed it came from —
     // the connection the whole page is about.
-    return { moved: before !== after, lit: document.querySelectorAll('.ln.on').length };
+    return { moved: before !== after, lit: document.querySelectorAll('.ln.on').length,
+             hashKept: location.hash === '#access' };
   `))
 
-  await goto(`${ORIGIN}/tour/walkthrough/`)
-  t('demo.walkthrough', await evaluate(`
-    const next = document.querySelector('[data-next]');
-    next.click(); next.click(); await sleep(120);
-    return { counter: document.querySelector('[data-counter]').textContent,
-             shown:   document.querySelectorAll('.panel.is-shown').length,
-             railNow: document.querySelectorAll('.stepbtn.now').length };
-  `))
-
-  await goto(`${ORIGIN}/tour/loop/`)
-  t('demo.loop', await evaluate(`
-    const tabs = [...document.querySelectorAll('.phase')];
-    tabs[3].click(); await sleep(120);
-    const on = document.querySelector('.phasepanel.is-shown');
-    return { id: on?.dataset.id, terminalLines: on?.querySelectorAll('.term span').length ?? 0 };
-  `))
-
-  await goto(`${ORIGIN}/tour/seams/`)
+  await goto(`${ORIGIN}/docs/seams/`)
   t('demo.seams', await evaluate(`
     // The connectors are measured, so they exist only once the island has run.
     await waitFor(() => document.querySelectorAll('[data-wires] path').length > 0);
@@ -1032,7 +1025,7 @@ try {
              filtered: visible, cloudAfter: document.querySelectorAll('[data-cloud] a').length };
   `))
 
-  await goto(`${ORIGIN}/drafts/map/`)
+  await goto(`${ORIGIN}/packages/map/`)
   t('demo.map', await evaluate(`
     await waitFor(() => document.querySelector('[data-map][data-ready]'));
     const svg   = document.querySelector('[data-map] svg');
@@ -1097,13 +1090,13 @@ try {
   // pages each have a grid that floors at its widest code sample.
   await cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   const wide = []
-  for (const path of ['/', '/start/', '/docs/', '/packages/', '/why/', '/journey/', '/pitch/', '/start/tutorial/', '/tour/', '/tour/seams/', '/tour/derived/', '/direction/specs/', '/direction/portable/', '/drafts/', '/packages/litestone/', '/packages/vscode/']) {
+  for (const path of ['/', '/start/', '/docs/', '/packages/', '/why/', '/journey/', '/start/tutorial/', '/docs/seams/', '/docs/concepts/', '/direction/specs/', '/direction/portable/', '/why/story/', '/docs/backbone/', '/packages/map/', '/drafts/', '/packages/litestone/', '/packages/vscode/']) {
     await goto(`${ORIGIN}${path}`)
     const sw = await evaluate(`return document.documentElement.scrollWidth`)
     if (sw > 390) wide.push(`${path} ${sw}px`)
   }
   t('mobile.noSidewaysScroll', wide, none)
-  await goto(`${ORIGIN}/pitch/`)
+  await goto(`${ORIGIN}/docs/concepts/`)
   t('mobile.menu', await evaluate(`
     const menu = document.getElementById('site-menu'), btn = document.querySelector('.navtoggle');
     const shown = (el) => el.getBoundingClientRect().height > 0;

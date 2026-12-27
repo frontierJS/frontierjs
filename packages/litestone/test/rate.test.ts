@@ -351,3 +351,17 @@ describe('a live-row cap read off the parent (FJS-4380)', () => {
     expect(await db.signup.count()).toBe(2)
   })
 })
+
+describe('upsertMany is held to a rate (FJS-5007)', () => {
+  test('its insert half counts, and a batch inside the limit is written', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: `
+model Post { id Int @id
+  authorId Int
+  createdAt DateTime @default(now())
+  @@rate([authorId], max: 2, per: 1m) }` })
+    expect(await db.post.upsertMany({ data: [{ id: 1, authorId: 1 }, { id: 2, authorId: 1 }] })).toEqual({ count: 2 })
+    const e = await db.post.upsertMany({ data: [{ id: 3, authorId: 1 }] }).catch((e: any) => e)
+    expect(e.message).toContain('at most 2')
+    expect(await db.post.count()).toBe(2)
+  })
+})

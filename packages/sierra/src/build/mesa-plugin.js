@@ -136,11 +136,26 @@ export function prepareForCompile(source, id, autoImportMap) {
 
   const injected = autoImportMap?.size > 0 ? injectAutoImports(content, autoImportMap, id) : content
   if (!md) return injected
+  const body = injected.replaceAll(SAMPLE_MARK, '')
 
   // Injected into the BODY, then the block goes back in front: `compileMd`
   // reads frontmatter only at the top of the file and the component's script
   // only directly after it.
-  return (source.match(FRONTMATTER_BLOCK)?.[0] ?? '') + injected
+  return (source.match(FRONTMATTER_BLOCK)?.[0] ?? '') + body
+}
+
+// In a `.md` body only a <script> ahead of all content is the component's; any
+// other is a code sample, or one `compileMd` refuses. The slot rewrite and the
+// auto-import each look for the first <script> in the source, and wrote their
+// import into the sample (FJS-5001), so the rest are marked while they run.
+const SAMPLE_MARK = '\uE000'
+const LEADING_SCRIPT = /^\s*<script[^>]*>[\s\S]*?<\/script>/
+
+function markSampleScripts(body) {
+  const own = body.match(LEADING_SCRIPT)?.[0] ?? ''
+  // Lowercase only: `<Script />` is a component an app may name, and marked it
+  // takes no auto-import, so the build stops on a tag that names nothing (FJS-5002).
+  return own + body.slice(own.length).replace(/<(?=\/?script\b)/g, `<${SAMPLE_MARK}`)
 }
 
 /**
@@ -173,7 +188,8 @@ export function locLines(original, prepared) {
 function prepareMarkdownBody(source, id) {
   const { frontmatter, content: raw } = parseFrontmatter(source)
   if (frontmatter?.redirect && raw.trim() === '') return null
-  return isLayoutFile(id) ? rewriteLayoutSlots(raw) : rewriteMesaSlots(raw)
+  const body = markSampleScripts(raw)
+  return isLayoutFile(id) ? rewriteLayoutSlots(body) : rewriteMesaSlots(body)
 }
 
 /**

@@ -209,6 +209,9 @@ export function wallInstant(/** @type {any} */ date, /** @type {any} */ time, /*
 
 // ─── The writes ─────────────────────────────────────────────────────────────
 
+// The fields a derived instant is computed from: a write of one moves it.
+export const sourcesOf = (/** @type {any} */ z) => [z.date, z.time, ...(z.anchorTime ? [z.anchorTime] : []), ...(z.zone ? [z.zone] : z.via.fkFields)]
+
 export function makeZoned(/** @type {any} */ shape, /** @type {any} */ deps) {
   const { tableName } = shape
   const { readDb, writeDb, col, buildWhereWithEncryption, sinkFor } = deps
@@ -228,7 +231,6 @@ export function makeZoned(/** @type {any} */ shape, /** @type {any} */ deps) {
     })))
   }
 
-  const sourcesOf = (/** @type {any} */ z) => [z.date, z.time, ...(z.anchorTime ? [z.anchorTime] : []), ...(z.zone ? [z.zone] : z.via.fkFields)]
   const zoneOf = (/** @type {any} */ z, /** @type {any} */ row) => {
     if (z.zone) return row[z.zone]
     const key = z.via.fkFields.map((/** @type {string} */ f) => row[f])

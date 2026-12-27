@@ -40,6 +40,38 @@ describe('prepareForCompile — a .md file', () => {
     expect(prepareForCompile(fenced, '/app/src/routes/doc.md', new Map())).toBe(fenced)
   })
 
+  // Every injector looks for the first <script> in the source, which in a page
+  // documenting a component is the one in its sample (FJS-5001).
+  describe('a <script> shown in a code sample', () => {
+    const sample = '```html\n<script>\n  let a = 1\n</script>\n```\n'
+    const own = "<script>\n  let mine = 1\n</script>\n"
+
+    test('takes no auto-import when the page has no script of its own', () => {
+      const out = prepareForCompile(`<Hero />\n\n${sample}`, '/app/src/routes/doc.md', map)
+      expect(out).toMatch(/^<script>\nimport Hero from/)
+      expect(out.endsWith(sample)).toBe(true)
+    })
+
+    test('takes no auto-import when the page has one', () => {
+      const out = prepareForCompile(`${own}\n<Hero />\n\n${sample}`, '/app/src/routes/doc.md', map)
+      expect(out.indexOf('import Hero')).toBeLessThan(out.indexOf('let mine'))
+      expect(out.endsWith(sample)).toBe(true)
+    })
+
+    test('takes no slot declaration in a layout', () => {
+      const out = prepareForCompile(`<slot name="aside" />\n\n${sample}`, '/app/src/routes/_module.md', map)
+      expect(out).toMatch(/^<script>\n[\s\S]*__slot_aside[\s\S]*<\/script>/)
+      expect(out.endsWith(sample)).toBe(true)
+    })
+  })
+
+  test('a component named Script is auto-imported like any other (FJS-5002)', () => {
+    const named = new Map([['Script', { kind: 'default', from: '/app/content/blocks/Script.mesa', imported: null }]])
+    const out = prepareForCompile('---\ntitle: T\n---\n\n# Book\n\n<Script src="/a.js" />\n', '/app/src/routes/book.md', named)
+    expect(out).toMatch(/import Script from/)
+    expect(out).toContain('<Script src="/a.js" />')
+  })
+
   test('a redirect-only route is still never compiled', () => {
     expect(prepareForCompile('---\nredirect: /elsewhere/\n---\n', '/app/src/routes/old.md', map)).toBe(null)
   })

@@ -20,7 +20,21 @@ site --preview [name]`, which uploads it as a version of the same Worker at
 refuses a preview build. The shell, the dev entry and the build config live
 here. `content/settings/site.js` is the site's Sierra config, and
 `content/settings/site.md` is its settings. Blocks are exported as
-`@frontierjs/site-kit/blocks/<Name>.mesa`.
+`@frontierjs/site-kit/blocks/<Name>.mesa`: `Marquee`, a row sliding sideways,
+`ImageCompare`, two pictures with a divider to drag, and `LiteVideo`, a YouTube
+video as its poster, whose player loads on the click:
+
+```md
+<script>import LiteVideo from '@frontierjs/site-kit/blocks/LiteVideo.mesa'</script>
+
+<LiteVideo url="https://youtu.be/mNQveggx4GM" title="Meet the owner" />
+```
+
+```md
+<script>import ImageCompare from '@frontierjs/site-kit/blocks/ImageCompare.mesa'</script>
+
+<ImageCompare before="/media/before.jpg" after="/media/after.jpg" />
+```
 
 The review link, and `site-kit dev`, also carry `/site-status/`: every page of
 the site with its build progress, filterable by status and searchable, each

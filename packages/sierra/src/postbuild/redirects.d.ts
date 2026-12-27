@@ -13,6 +13,24 @@
  */
 export function generateRedirects(redirects: Array<[string, string]>, outDir: string): Promise<string | null>;
 /**
+ * Add the 200 rewrites a browser-rendered dynamic route is reached by
+ * (`build/browser-shell.js`), once every file the build publishes is on disk.
+ *
+ * Cloudflare applies a rule whether or not a file sits at the path, so a
+ * rewrite of `/portal/:slug` also answers for `/portal/about/` and one of
+ * `/:page` answers for `/robots.txt`. Each published path a pattern covers gets
+ * an exact line naming itself, and exact lines are looked up first.
+ *
+ * The lines go after the app's exact rules and before its first pattern: one
+ * pattern makes a host count every later exact line against its limit of 100,
+ * and an app's `/*` fallback would swallow these.
+ *
+ * @param {Array<[string, string]>} rewrites — [[pattern, to], ...], first match first
+ * @param {string} outDir
+ * @returns {Promise<string|null>}
+ */
+export function generateRewrites(rewrites: Array<[string, string]>, outDir: string): Promise<string | null>;
+/**
  * The key a path matches under: `/old` and `/old/` are one rule, the same way
  * serveSite answers both with one page.
  */
@@ -20,16 +38,23 @@ export function redirectKey(path?: any): any;
 /**
  * Parse a _redirects file into `redirectKey(from)` → `{ to, status }`.
  *
- * Only the exact-path shape is answered. A splat, a placeholder, a query match,
- * a forced rule or a 200 rewrite is a rule the host answers and serveSite would
- * not, so it throws naming the line rather than serving a 404 where the host
- * redirects — the silence FJS-2717 was. The first rule for a path wins, as it
- * does on the host.
+ * An exact path is answered whatever its status, and a splat or a placeholder
+ * only as a 200 rewrite to one fixed page, the shape the build writes. A
+ * redirect that fills its target from the path, a query match or a forced rule
+ * is a rule the host answers and serveSite would not, so it throws naming the
+ * line rather than serving a 404 where the host redirects — the silence
+ * FJS-2717 was. The first rule for a path wins, as it does on the host.
+ *
+ * Read a path through `matchRedirect`: an entry with a `pattern` is keyed by
+ * its FROM, which no request path equals.
  *
  * @param {string} text
- * @returns {Map<string, { to: string, status: number }>}
+ * @returns {Map<string, { to: string, status: number, pattern?: RegExp }>}
  */
 export function parseRedirects(text: string): Map<string, {
     to: string;
     status: number;
+    pattern?: RegExp;
 }>;
+/** The rule that answers a path: an exact one first, then the patterns in file order. */
+export function matchRedirect(rules?: any, path?: any): any;

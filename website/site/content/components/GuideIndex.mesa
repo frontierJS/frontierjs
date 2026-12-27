@@ -17,7 +17,7 @@
   <article class="prose">
     <p class="crumb"><a href="/docs/">Docs</a> / {info.name}</p>
     <h1>{info.heading}</h1>
-    <p class="lede">{info.lede}</p>
+    <p class="lead">{info.lede}</p>
     {#if sections.length}
       <p><a class="btn" href={sections[0].pages[0].href}>Start with {sections[0].pages[0].title}</a></p>
     {/if}
@@ -40,7 +40,6 @@
   .crumb { font-size: .78rem; color: var(--ink-mute); margin: 0 0 .75rem; }
   .crumb a { color: inherit; }
   h1 { font-size: clamp(1.9rem, 4.5vw, 2.6rem); letter-spacing: -.03em; line-height: 1.1; margin: 0 0 1rem; color: var(--ink); }
-  .lede { font-size: 1.1rem; }
 
   .sect { border-top: 1px solid var(--rule); margin-top: 1.75rem; padding-top: 1.25rem; }
   .sect h2 { font-size: 1.1rem; margin: 0 0 .5rem; color: var(--ink); }

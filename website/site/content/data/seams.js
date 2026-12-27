@@ -23,7 +23,7 @@ export const STEPS = [
     what:'The HTTP request becomes a Context: body into ctx.data, path captures into ctx.route, filters into ctx.query.',
     why:'THE transport-to-service boundary. Cross it once and a service never touches a Request object — which is why the same service answers a WebSocket call unchanged.' },
 
-  { lane:1, row:3,  tone:'transport', t:'parseDirectives()', f:'transport/bridge.ts',
+  { lane:1, row:3,  tone:'transport', t:'parseDirectives()', f:'core/litestone.ts',
     what:'$limit, $offset, $orderBy and $select are split off into ctx.directives, leaving ctx.query as pure filters.',
     why:'The $ prefix is transport syntax and dies here. Nothing past this line sees one, so result-shaping has exactly one parser rather than a convention repeated per handler.' },
 

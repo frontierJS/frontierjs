@@ -1,0 +1,11 @@
+<script>
+  // lite-video.mesa — the fixture for LiteVideo. The spec answers every
+  // YouTube request itself, so nothing here leaves the machine.
+  import LiteVideo from '../../../components/display/LiteVideo.mesa'
+</script>
+
+<div style:width="640px">
+  <LiteVideo id="wide" url="https://www.youtube.com/watch?v=wideVideo01" title="Meet the owner" />
+</div>
+<LiteVideo id="tall" url="https://www.youtube.com/shorts/tallVideo01" title="A quick tip" />
+<LiteVideo id="phone" url="phoneVide01" />

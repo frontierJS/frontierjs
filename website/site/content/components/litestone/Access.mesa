@@ -57,9 +57,9 @@ ana.sql\`SELECT * FROM "order"\`
 
 <section id="access" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Access in the schema</p>
+    <p class="kicker">Access in the schema</p>
     <h2>Who may is written in the schema, and every path has to ask it.</h2>
-    <p class="lede">
+    <p class="lead">
       Who may read a row, write a column or move a status is declared next to the data and
       enforced where the row is read and written, not in a handler someone has to remember.
       The way around it is spelled <code>asSystem()</code>, and raw SQL needs it.
@@ -115,8 +115,3 @@ ana.sql\`SELECT * FROM "order"\`
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; }
-  .bc-proof pre.code + pre.code { margin-top: .75rem; }
-</style>

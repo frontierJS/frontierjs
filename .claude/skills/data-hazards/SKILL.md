@@ -120,6 +120,7 @@ Detail: `references/the-audit-trail-and-the-log.md`
 - **`@@trail(audit)` records a WRITE; `db.$audit()` records an EVENT — and the second one throws.**
 - **"Does this app have a trail" is `$databases[name].trailModel`, never `driver === 'trail'`.**
 - **An entry names ONE row, so a read of a page files an entry per row** (`FJS-D1744`)
+- **`history(id)` starts at the row's latest `create`, and a purged row's history is the system's** (`FJS-D1055`)
 - **The trail records reads only at the READER's grain; a count of use is an `@@anonymous` model the app writes** (`FJS-D1104`)
 - **A `@history(into: Slug)` append is not trailed and not announced** (`FJS-D1294`, `FJS-3036`)
 

@@ -32,11 +32,12 @@ const GUIDES = { mesa: mesaGuide, litestone: litestoneGuide, junction: junctionG
 const START = { section: 'Start here', pages: [
   { title: 'Overview',  href: '/docs/' },
   { title: 'Concepts',  href: '/docs/concepts/' },
+  { title: 'The seams', href: '/docs/seams/' },
   { title: 'Ecosystem', href: '/docs/ecosystem/' },
+  { title: 'The backbone', href: '/docs/backbone/' },
 ] }
 
 const ELSEWHERE = { section: 'Elsewhere', pages: [
-  { title: 'The tour',   href: '/tour/' },
   { title: 'Vocabulary', href: `${REPO}/VOCABULARY.md` },
 ] }
 

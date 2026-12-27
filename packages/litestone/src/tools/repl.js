@@ -300,6 +300,7 @@ const METHODS = [
   'findManyAndCount', 'findManyCursor', 'count', 'exists', 'aggregate', 'groupBy',
   'search', 'query', 'create', 'createMany', 'update', 'updateMany', 'upsert',
   'remove', 'removeMany', 'delete', 'deleteMany', 'restore', 'transitions', 'due',
+  'history',
 ]
 
 function completerFor(/** @type {string[]} */ accessors, /** @type {string[]} */ commandNames = [], /** @type {string[]} */ bindNames = []) {

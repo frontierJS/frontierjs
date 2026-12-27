@@ -5,16 +5,8 @@ robots: noindex
 render: static
 ---
 <article id="top" class="container doorway">
-  <p class="eyebrow">Drafts</p>
   <h1>Drafts</h1>
-  <p class="lede">Nothing is deleted pre-alpha. A page leaves here when its material has a home in a door.</p>
   <ul class="doors">
-    <li><a href="/pitch/">The pitch</a><span>The long-form single scroll. Becomes the home page.</span></li>
-    <li><a href="/drafts/showroom5/">The stack</a><span>Every feature each package ships. Folds into Packages.</span></li>
-    <li><a href="/drafts/map/">The territory map</a><span>Every package on one map. Becomes the Packages index visual.</span></li>
-    <li><a href="/drafts/allegory/">The allegory</a><span>Running software as running a restaurant. Becomes a journey post.</span></li>
-    <li><a href="/drafts/index2/">Hero round one</a><span>Five candidate above-the-fold treatments.</span></li>
-    <li><a href="/drafts/index3/">Hero round two</a><span>Nine more, in three anchor families.</span></li>
     <li><a href="/drafts/splash-tune/">Splash tuner</a><span>Live controls for the map tour behind the splash.</span></li>
   </ul>
 </article>

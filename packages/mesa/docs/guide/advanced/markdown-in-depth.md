@@ -32,6 +32,10 @@ Frontmatter keys become `export const` declarations, so `{title}` reads the
 frontmatter. The file extension decides the language: `.md` is compiled as
 markdown, and a `---` block at the top of a `.mesa` file is only metadata.
 
+The component's `<script>` comes before any content. One further down is refused,
+except in a code sample (a fence, an indented block or inline code), where it is
+text like the rest of the sample.
+
 ## `{…}` in prose is a path
 
 In a `.md` file, a brace in prose interpolates a bare path (an identifier or a

@@ -47,9 +47,9 @@ HTTP/1.1 201 Created
 
 <section id="hardened" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Built for production</p>
+    <p class="kicker">Built for production</p>
     <h2>Safe to retry, quick to give up.</h2>
-    <p class="lede">
+    <p class="lead">
       The parts an API usually gains after its first incident come in the package: a key that
       makes a retried write run once, a breaker for an upstream that is down, a CSRF check for
       cookie sessions and probes for the orchestrator.
@@ -111,8 +111,3 @@ HTTP/1.1 201 Created
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; }
-  .bc-proof pre.code + pre.code { margin-top: .75rem; }
-</style>

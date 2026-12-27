@@ -134,7 +134,7 @@ render: static
 
   .phero { padding: 3rem 0 2rem; }
   .phero .id { display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; }
-  .phero h1 { margin: 0; font-size: clamp(2rem, 5vw, 2.9rem); letter-spacing: -.03em; }
+  .phero h1 { margin: 0; }
   .phero .who { font-family: ui-monospace, Menlo, monospace; font-size: .8rem; color: var(--ink-mute); }
   .phero .pitch { font-size: 1.1rem; color: var(--ink-soft); max-width: 60ch; margin: .55rem 0 0; }
   .phero .install { margin-top: 1.5rem; max-width: 34rem; }

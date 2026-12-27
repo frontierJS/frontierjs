@@ -219,6 +219,8 @@ src/
     page-reads.js        each written URL's reads → `page-reads.json` beside
                          the output; `affectedPages(manifest, write)` (`FJS-D1262`)
     document-shell.js    a static app's `document` applied to index.html, dev and build
+    browser-shell.js     the page a static build publishes for a route it did not
+                         prerender, and the rewrite that reaches it
     island-bundle.js     one chunk per island the static build needs
     prune-unreachable.js what a static build may publish: the emitted pages walked;
                          `bundleUnreachable` says so from the tree BEFORE the

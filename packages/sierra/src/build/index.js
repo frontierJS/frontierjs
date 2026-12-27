@@ -13,24 +13,25 @@
  * @module sierra/build
  */
 
-import { resolve, isAbsolute, relative } from 'path'
+import { basename, resolve, isAbsolute, relative } from 'path'
 import { readdir, rm, writeFile } from 'fs/promises'
 import { mesaPlugin, prepareForCompile, inspectOn, locLines } from './mesa-plugin.js'
 import { devtoolsPlugin } from '../devtools/plugin.js'
 import { scannerPlugin, scanRoutes } from './scanner-plugin.js'
 import { schemaPlugin }  from './schema-plugin.js'
 import { localDbPlugin, localDbWorkerPlugins } from './local-db-plugin.js'
-import { virtualSierraPlugin, storagePrefix } from '../virtual/virtual-sierra.js'
+import { virtualSierraPlugin, oneSierraPlugin, storagePrefix } from '../virtual/virtual-sierra.js'
 import { runPostBuild } from '../postbuild/index.js'
 import { prerenderRoutes } from './prerender.js'
 import { buildIslandBundle, buildHydrateBundle, injectIntoPages, islandPageSources } from './island-bundle.js'
-import { pruneUnreachable, bundleUnreachable } from './prune-unreachable.js'
+import { pruneUnreachable, bundleUnreachable, minifyKept } from './prune-unreachable.js'
 import { autoImportPlugin } from './auto-import-plugin.js'
 import { markdownLayoutsPlugin } from './markdown-layouts.js'
 import { expandGlobs } from './glob-expand.js'
 import { appAliasPlugin } from './app-alias-plugin.js'
 import { staticDataPlugin } from './static-data-plugin.js'
-import { documentShellPlugin } from './document-shell.js'
+import { documentShellPlugin, appWritesSkipLink } from './document-shell.js'
+import { browserRoutes, clientEntryTags, writeBrowserShells } from './browser-shell.js'
 import { fsAllowPlugin } from './fs-allow-plugin.js'
 import { widgetDevPlugin } from './widget-build.js'
 import { envFlagsPlugin } from './env-flags-plugin.js'
@@ -172,7 +173,7 @@ export function createSierraViteConfig(config = {}) {
     markdownLayouts: null,     // layout name → file, when markdownLayouts is set
   }
 
-  const sierraPlugins = []
+  const sierraPlugins = [oneSierraPlugin()]
 
   if (target === 'spa' || target === 'static') {
     // Before the scanner: virtual:sierra embeds the generated model schemas,
@@ -200,6 +201,7 @@ export function createSierraViteConfig(config = {}) {
       // The island build is handed `root` explicitly, so the alias plugin
       // resolves `@` there exactly as it does in the main build.
       appAliasPlugin(),
+      oneSierraPlugin(),
       envFlagsPlugin(),
       mesaPlugin({ ...mesaOptions, ...extra, routesDir }, sierraContext, { holdHints: target === 'static', preview }),
     ]))
@@ -456,6 +458,9 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
       if (command !== 'build' || (config.target ?? 'spa') !== 'static') return
       const tree = await scanRoutes(config, userConfig.root ? resolve(userConfig.root) : process.cwd())
       if (!bundleUnreachable(tree)) return
+      // A chunk minified after the bundle would leave its map describing other
+      // code, so a build that asked for maps is minified by Vite.
+      if (userConfig.build?.sourcemap) return
       const build = {}
       if (userConfig.build?.minify === undefined) {
         unminified = true
@@ -515,9 +520,6 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
       // have to enumerate the site. Stays null on an SPA, where the route
       // table is the whole answer (`FJS-502`).
       let prerenderedUrls = null
-      // The home page, when it fell back to the browser — the SPA shell is then
-      // what serves `/`, and the guard on an unminified bundle has to say so.
-      let homeFellBack = null
 
       // Build a minimal route table from the tree Sierra already has
       const tree = sierraContext.tree
@@ -584,8 +586,33 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
           )
         }
 
+        // The document around the body: the app's own stylesheet, plus
+        // whatever `index.html` puts on <body> (a theme class, in every app
+        // in this repo). Neither reaches a built page any other way.
+        const doc = {
+          stylesheets: (sierraContext.cssAssets ?? [])
+            .map((f) => (config.base ?? '/').replace(/\/$/, '') + '/' + f),
+          base: config.base ?? '/',
+          bodyClass: config.document?.bodyClass,
+          bodyAttrs: config.document?.bodyAttrs,
+          docHead:    config.document?.head,
+          docBodyEnd: config.document?.bodyEnd,
+          docMeta:    config.document?.meta,
+          docLinks:   config.document?.links,
+          docJsonLd:  config.document?.jsonLd,
+          docPage:         config.document?.page,
+          titleTemplate:   config.document?.titleTemplate,
+          siteDescription: config.description,
+          siteUrl:         config.siteUrl,
+          htmlClass: resolveHtmlClass(config),
+          lang:      config.document?.lang,
+        }
+        // Before the prerender, whose home page overwrites the file it reads.
+        const entry = await clientEntryTags(outDir)
+
         const pre = await prerenderRoutes({
           tree, root,
+          ...doc,
           // An alias the app or a package adds to Vite resolves in dev and in
           // the bundle, so the render resolves it too (`FJS-1551`).
           aliases: viteAliases,
@@ -625,25 +652,6 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
           // What one route may take before the build stops waiting rather than
           // hanging with nothing written and nothing said (`FJS-549`).
           ...(config.prerender?.timeout !== undefined ? { timeout: config.prerender.timeout } : {}),
-          // The document around the body: the app's own stylesheet, plus
-          // whatever `index.html` puts on <body> (a theme class, in every app
-          // in this repo). Neither reaches a prerendered page any other way.
-          stylesheets: (sierraContext.cssAssets ?? [])
-            .map((f) => (config.base ?? '/').replace(/\/$/, '') + '/' + f),
-          base: config.base ?? '/',
-          bodyClass: config.document?.bodyClass,
-          bodyAttrs: config.document?.bodyAttrs,
-          docHead:    config.document?.head,
-          docBodyEnd: config.document?.bodyEnd,
-          docMeta:    config.document?.meta,
-          docLinks:   config.document?.links,
-          docJsonLd:  config.document?.jsonLd,
-          docPage:         config.document?.page,
-          titleTemplate:   config.document?.titleTemplate,
-          siteDescription: config.description,
-          siteUrl:         config.siteUrl,
-          htmlClass: resolveHtmlClass(config),
-          lang:      config.document?.lang,
           // Compile temp modules inside the app so a layout's bare imports
           // resolve from the app's node_modules, not Mesa's (mesa's docs/STATIC_RENDERING.md § tmpDir).
           tmpDir: resolve(root, 'node_modules/.sierra/render'),
@@ -658,12 +666,17 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
           console.log(`\n  [Sierra] Not prerendered, by their frontmatter:`)
           for (const o of pre.omitted) console.log(`    · ${o.route} — ${o.reason}`)
         }
-        // Undeclared routes the build could not prerender (`FJS-D2195`). Printed
-        // whether or not the safety table is: an app with no schema has no table
-        // and still has routes that threw.
-        if (pre.fallback?.length) {
-          console.log(`\n  [Sierra] Rendered in the browser — no \`render: static\`, and not prerenderable:`)
-          for (const f of pre.fallback) console.log(`    · ${f.route} — ${f.reason}`)
+        // Routes that asked for the browser, and undeclared ones the build could
+        // not prerender (`FJS-D2195`). Printed whether or not the safety table
+        // is: an app with no schema has no table and still has routes that threw.
+        const left = browserRoutes(routeNodes, pre.fallback)
+        if (left.length) {
+          const shells = await writeBrowserShells({
+            routes: left, entry, outDir, doc, appSkipLink: appWritesSkipLink(root),
+          })
+          routeTable.rewrites = shells.rewrites
+          console.log(`\n  [Sierra] Rendered in the browser:`)
+          for (const s of shells.served) console.log(`    · ${s.route} — ${s.reason}\n        served by ${s.by}`)
         }
 
         // Print what the safety check proved. A rule whose passing case is
@@ -779,7 +792,6 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
         // Silence is how the static target failed before — it emitted nothing
         // and said nothing. If a static build produced no pages, say so.
         prerenderedUrls = pre.urls
-        homeFellBack = pre.fallback?.find((f) => f.route === '/') ?? null
 
         if (pre.written.length === 0) {
           console.warn(
@@ -797,21 +809,17 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
       // through the entry the moment the router asks for it.
       if ((config.target ?? 'spa') === 'static') {
         const pruned = await pruneUnreachable({ outDir })
-        const own = new Set(sierraContext.jsChunks ?? [])
+        // A chunk is recorded by its path in the output and the prune names files
+        // in assets/. An undeclared route the tree gave no reason to doubt, the
+        // home page included, was left to the browser, and unminified chunks are
+        // readable source once published (`FJS-799`).
+        const own = new Set((sierraContext.jsChunks ?? []).map((f) => basename(f)))
         const reachable = pruned.kept.filter((f) => own.has(f))
-        if (unminified && reachable.length && homeFellBack) {
-          throw new Error(
-            `[Sierra] the home page fell back to the browser (${homeFellBack.reason}), so the ` +
-            `SPA shell serves / and loads ${reachable.length} chunk(s) built unminified. Fix the ` +
-            `home page so it prerenders, or set \`build.minify\` in the app's config.`
-          )
-        }
         if (unminified && reachable.length) {
-          throw new Error(
-            `[Sierra] the bundle was built unminified because no page could reach it, ` +
-            `and ${reachable.length} chunk(s) are reachable: ${reachable.join(', ')}. ` +
-            `That is a Sierra defect in bundleUnreachable (build/prune-unreachable.js); ` +
-            `set \`build.minify\` in the app's config to ship meanwhile.`
+          await minifyKept(outDir, reachable)
+          console.log(
+            `\n  [Sierra] Minified ${reachable.length} script(s) after the build — built without a minifier, ` +
+            `because every route looked static, and a page rendered in the browser loads them: ${reachable.join(', ')}`
           )
         }
         if (pruned.removed.length) {
@@ -821,7 +829,7 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
             `(${(pruned.bytes / 1024).toFixed(0)} KB):`
           )
           for (const f of pruned.removed) console.log(`    · ${f}`)
-          if (unminified) console.log(`    (built without a minifier: every route is static, so no page could reach the main bundle)`)
+          if (unminified && !reachable.length) console.log(`    (built without a minifier: every route is static, so no page could reach the main bundle)`)
         }
         reportShippedHints(sierraContext, pruned.kept, root)
       }

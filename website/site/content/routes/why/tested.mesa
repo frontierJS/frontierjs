@@ -20,9 +20,9 @@ render: static
 
 <section class="hero">
   <div class="container">
-    <p class="eyebrow">Why · Tested</p>
+    <p class="kicker">Why · Tested</p>
     <h1>It is new. <span class="quiet">Here is what runs before it ships.</span></h1>
-    <p class="lede">
+    <p class="lead">
       A young framework is fair to doubt. So instead of asking you to trust it,
       this page shows the checks: what they run, what fails them, and the
       commands to run them yourself. Every sample below is a transcript, not a
@@ -221,10 +221,7 @@ render: static
 
 <style>
   .hero { padding: 4.5rem 0 1rem; }
-  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.03em; margin: .3em 0; }
   .quiet { color: var(--ink-mute); }
-  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: 60ch; line-height: 1.6; }
 
   .block { padding: 2.5rem 0; border-top: 1px solid var(--rule); }
   .block h2 { font-size: 1.35rem; letter-spacing: -.01em; margin: 0 0 1rem; max-width: 30ch; }

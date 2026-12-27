@@ -59,6 +59,7 @@ if (serveOnly) {
   console.log(`kit served at ${origin}`)
   console.log(dim('fixtures are at /kit/test/browser/fixtures/<name>.mesa'))
 } else {
+  let stopAnswering = null
   const { infra, failures } = await runSpecs({
     origin,
     specDir: join(HERE, 'specs'),
@@ -132,6 +133,25 @@ if (serveOnly) {
           })
         })
       },
+      /** Answer the page's own requests to another origin: `reply(url)` is
+       *  `{ type, body }`. The list of what was asked is the return value. Call it
+       *  before `mount`; one spec, one call, and the teardown ends it. */
+      answer: async (urlPattern, reply) => {
+        const asked = []
+        stopAnswering = browser.on('Fetch.requestPaused', ({ requestId, request }) => {
+          if (request.url.startsWith(origin)) return browser.cmd('Fetch.continueRequest', { requestId })
+          asked.push(request.url)
+          const said = reply(request.url)
+          if (!said) return browser.cmd('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+          return browser.cmd('Fetch.fulfillRequest', {
+            requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: said.type }],
+            body: Buffer.from(said.body).toString('base64'),
+          })
+        })
+        await browser.cmd('Fetch.enable', { patterns: [{ urlPattern }] })
+        return asked
+      },
       /** Move the real pointer to a selector's center, or `{x, y}`, in one
        *  step — what `pointerover`/`pointerout` are written against. */
       hover: async (to) => {
@@ -165,6 +185,11 @@ if (serveOnly) {
       },
     }),
     teardown: async (browser) => {
+      if (stopAnswering) {
+        stopAnswering()
+        stopAnswering = null
+        await browser.cmd('Fetch.disable')
+      }
       await browser.cmd('Emulation.setTimezoneOverride', { timezoneId: '' })
       await browser.cmd('Emulation.clearDeviceMetricsOverride')
       // 'default' is the user's Downloads folder; the drive's own is put back.

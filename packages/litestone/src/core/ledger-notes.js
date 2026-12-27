@@ -8,6 +8,7 @@
 // and the write connection, and takes back the noters.
 
 import { quoteIdent } from './query.js'
+import { sourcesOf } from './zoned.js'
 
 export function makeLedgerNotes(/** @type {any} */ shape, /** @type {any} */ deps) {
   const { tableName, modelName } = shape
@@ -80,15 +81,21 @@ export function makeLedgerNotes(/** @type {any} */ shape, /** @type {any} */ dep
   // every Assignment under it, and the write names none of them (`FJS-D989`).
   const _exclParents = tx.exclusions ? shape.exclusionParents : []
   const _exclNotes   = _exclMembers.length > 0 || _exclParents.length > 0
+  // A payload names a derived instant's sources and never the instant, so a
+  // watched field is watched through them.
+  const _zonedFrom   = (/** @type {string[]} */ fields) => fields.flatMap(f =>
+    (shape.zoned ?? []).filter((/** @type {any} */ z) => z.field === f).flatMap(sourcesOf))
   const _exclFields  = new Set([
     ..._exclMembers.flatMap((/** @type {any} */ m) => [...m.keyFields, ...m.range, ...m.whereFields, ...m.viaFields]),
     ..._exclParents.flatMap((/** @type {any} */ p) => p.fields),
   ])
+  for (const f of _zonedFrom([..._exclFields])) _exclFields.add(f)
   // Only a write naming the key, an end of the range, a field of `where:` or
   // the relation a range is read through can move a row into another's range;
   // every other update keeps its fast path.
   const exclTouched = (/** @type {any} */ data) => _exclNotes && data != null && Object.keys(data).some(k => _exclFields.has(k))
-  const parentTouched = (/** @type {any} */ p, /** @type {any} */ data) => data == null || p.fields.some((/** @type {any} */ f) => Object.hasOwn(data, f))
+  const parentTouched = (/** @type {any} */ p, /** @type {any} */ data) => data == null
+    || [...p.fields, ..._zonedFrom(p.fields)].some((/** @type {any} */ f) => Object.hasOwn(data, f))
   function noteExclusion(/** @type {any} */ row) {
     if (!_exclNotes || !row) return
     if (_exclMembers.length) tx.exclusions.note(modelName, row)

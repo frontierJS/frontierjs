@@ -68,6 +68,42 @@ for (const [name, path] of files) {
   check('Marquee without a label claims no region', !/role=|aria-label=/.test(bare))
 }
 
+// ── LiteVideo ────────────────────────────────────────────────────────────────
+// The block is ui's component as an island: the markup is on the page, and what
+// a click does is test/lite-video.mjs's, in a browser.
+{
+  const render = async (tag) => renderComponent(
+    `<script>import LiteVideo from './src/blocks/LiteVideo.mesa'</script>${tag}`,
+    { cwd: ROOT, tmpDir: TMP, filename: 'LiteVideoProbe.mesa', islands: true, styleTag: false, alias: { '@frontierjs/ui': join(ROOT, '..', 'ui') } })
+
+  for (const url of ['mNQveggx4GM', 'https://youtu.be/mNQveggx4GM?si=x', 'https://www.youtube.com/watch?app=desktop&v=mNQveggx4GM']) {
+    const { html, islands } = await render(`<LiteVideo url="${url}" title="Meet us" class="mine" />`)
+    check(`LiteVideo prerenders ${url} as an island holding its poster and button`,
+      islands[0]?.component === 'LiteVideo' && islands[0].directive === 'visible'
+        && html.includes('https://i.ytimg.com/vi/mNQveggx4GM/hqdefault.jpg') && html.includes('aria-label="Play: Meet us"')
+        && /class="fjs-lite-video[^"]*\bmine\b/.test(html) && !/<iframe|<dialog/.test(html), html)
+  }
+
+  const { html: own } = await render('<LiteVideo url="mNQveggx4GM" image="/media/images/poster.jpg" />')
+  check('LiteVideo takes its own poster', own.includes('src="/media/images/poster.jpg"') && !own.includes('ytimg'), own)
+
+  const { html: other } = await render('<LiteVideo url="https://vimeo.com/12345678901" />')
+  check('LiteVideo draws nothing for a link that is not YouTube', !/<div|<button/.test(other), other)
+}
+
+// ── ImageCompare ─────────────────────────────────────────────────────────────
+// The block is ui's component as an island: the markup is on the page, and what
+// a drag does is test/image-compare.mjs's, in a browser.
+{
+  const { html, islands } = await renderComponent(
+    `<script>import ImageCompare from './src/blocks/ImageCompare.mesa'</script><ImageCompare before="/a.jpg" after="/b.jpg" start={40} class="mine" />`,
+    { cwd: ROOT, tmpDir: TMP, filename: 'ImageCompareProbe.mesa', islands: true, styleTag: false, alias: { '@frontierjs/ui': join(ROOT, '..', 'ui') } })
+  check('ImageCompare prerenders as an island holding both pictures',
+    islands[0]?.component === 'ImageCompare' && islands[0].directive === 'visible'
+      && html.includes('src="/a.jpg"') && html.includes('src="/b.jpg"') && /class="fjs-image-compare[^"]*\bmine\b/.test(html), html)
+  check('ImageCompare prerenders the starting split', html.includes('--image-compare-at: 40%') && html.includes('aria-valuenow="40"'), html)
+}
+
 // ── Block ────────────────────────────────────────────────────────────────────
 // The element follows where the block sits (FJS-D654), and its look is the six
 // typed keys, each a word @frontierjs/css ships (FJS-D823).

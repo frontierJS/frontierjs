@@ -1,0 +1,14 @@
+<script>
+  // ImageCompare.mesa
+  // @frontierjs/ui's ImageCompare as an island: the build writes both pictures
+  // split at their starting point, and the page fetches the script when they
+  // scroll into view. Every prop is ui's, documented there.
+  //
+  // Usage, in a page's Markdown or a preset's block:
+  //   import ImageCompare from '@frontierjs/site-kit/blocks/ImageCompare.mesa'
+  //   <ImageCompare before="/media/before.jpg" after="/media/after.jpg" />
+
+  import ImageCompare from '@frontierjs/ui/components/display/ImageCompare.mesa'
+</script>
+
+<ImageCompare {class} {...$attributes} client:visible />

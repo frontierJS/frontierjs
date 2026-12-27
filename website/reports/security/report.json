@@ -1,5 +1,6 @@
 {
   "title": "Security Watch",
+  "icon": "shield",
   "about": "How servers and small teams are being broken into right now, and what closes each way in.",
   "rhythm": "Monthly",
   "steps": "What to do about it",
@@ -32,7 +33,7 @@
       "nav": "Servers"
     },
     {
-      "id": "basecamp",
+      "id": "panel",
       "name": "The panel that controls them",
       "nav": "Control panel"
     },
@@ -75,22 +76,22 @@
     },
     {
       "id": "owner-signin",
-      "part": "basecamp",
+      "part": "panel",
       "name": "Admin sign-in"
     },
     {
       "id": "workspace-walls",
-      "part": "basecamp",
+      "part": "panel",
       "name": "Walls between teams"
     },
     {
       "id": "commands",
-      "part": "basecamp",
+      "part": "panel",
       "name": "Commands that reach a server"
     },
     {
       "id": "oauth",
-      "part": "basecamp",
+      "part": "panel",
       "name": "Sign in with another account"
     },
     {

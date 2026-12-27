@@ -3011,7 +3011,8 @@ class Parser {
       case 'trail': {
         // @@trail(audit)               — log create/update/delete (default)
         // @@trail(audit, reads: true)  — also log findMany/findFirst (opt-in)
-        // reads defaults to false at model level — collection reads can be high volume
+        // reads defaults to false at model level — collection reads can be high volume.
+        // Inside a support episode both spellings log reads (`FJS-D834`).
         const args = this.parseTrailArgs()
         if (!args.readsExplicit) args.reads = false
         delete args.readsExplicit

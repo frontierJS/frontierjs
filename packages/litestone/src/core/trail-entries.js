@@ -12,7 +12,7 @@ import { GATE_LIFT, liftsGate } from '../plugins/gate.js'
 import { opaqueMark } from './encryption.js'
 import { REDACTED } from '@frontierjs/toolbelt/redact'
 import { isProtected } from './schema-maps.js'
-import { trailModelName, buildLogEntry, trailRowValues, fireLog } from './audit-log.js'
+import { trailModelName, buildLogEntry, trailRowValues, fireLog, provenanceOf } from './audit-log.js'
 
 // The trail's mark per field: what it writes in place of the value. The one
 // reading of that rule — `$trailMarks` hands it to an app's own trail, which
@@ -34,6 +34,10 @@ export function trailMarksOf(/** @type {any} */ fieldPolicy) {
 // whichever principal the engine happened to ask as (FJS-3714).
 export const UNTRAILED = Symbol.for('litestone.untrailed')
 export const untrailed = (/** @type {any} */ args) => ({ ...args, [UNTRAILED]: true })
+
+// A read whose verb files the row's entry itself. A refused one is still filed
+// here, since the verb is only told of a miss.
+export const refusalTrailed = (/** @type {any} */ args) => ({ ...args, [UNTRAILED]: 'row' })
 
 export const markOf = (/** @type {any} */ mark, /** @type {any} */ value) => (typeof mark === 'function' ? mark(value) : mark)
 
@@ -69,6 +73,17 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
   const tableNeedsField  = tableFieldLogs.size > 0
   const tableNeedsModel  = tableModelLogs?.length > 0
 
+  const fieldLogsReads   = [...tableFieldLogs.values()].some((/** @type {any} */ cs) => cs.some((/** @type {any} */ c) => c.reads))
+
+  // Inside a support episode every `@@trail` hears reads whatever its `reads`
+  // says, or an operator opens a customer's record and *who looked at my
+  // record* answers nobody (`FJS-D834`). The provider is asked per read, and
+  // only by a log that would otherwise not hear one. A field's own `@trail`
+  // keeps its setting: the model entry already names the row.
+  const inEpisode  = () => provenanceOf(ctx)?.episodeId != null
+  const hearsRead  = (/** @type {any} */ log) => log.reads || inEpisode()
+  const readsHeard = () => fieldLogsReads || !!tableModelLogs?.some(hearsRead)
+
   // Pre-resolve log tables at startup so getLogTable() is O(1) on hot paths.
   // Map<dbName, logTable>
   const _logTableCache = new Map()
@@ -96,14 +111,21 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
     return rows.map((/** @type {any} */ r) => r[idField]).filter((/** @type {any} */ id) => id != null)
   }
 
+  // What an entry reads off a row: its id, and the tenant it is filed under.
+  const trailKeys = () => tenantColumn() ? [idField, tenantColumn()] : [idField]
+
   // A logged read whose `select` leaves out the id still has to name its rows:
   // the entry was written with actor and clock and no `recordId`, a trail with
-  // a hole a reviewer cannot see (FJS-1422). So the STATEMENT selects the id,
-  // and `finalize` with the caller's own parse strips it again. `distinct`
-  // keeps the caller's select, since an id would make every row distinct.
+  // a hole a reviewer cannot see (FJS-1422). One that leaves out the tenant
+  // files a system read under none, where the tenant's own reader never sees it
+  // (FJS-4994). So the STATEMENT selects both, and `finalize` with the caller's
+  // own parse strips them again. `distinct` keeps the caller's select, since an
+  // id would make every row distinct.
   function logReadParse(/** @type {any} */ select, /** @type {any} */ include, /** @type {any} */ ps, /** @type {any} */ distinct, windowNames = null) {
-    if (!tableHasLogWork || tableAnonymous || !select || select[idField] || distinct === true) return ps
-    return parseArgs({ ...select, [idField]: true }, include, windowNames)
+    if (!tableHasLogWork || tableAnonymous || !select || distinct === true) return ps
+    const missing = trailKeys().filter(k => !select[k])
+    if (!missing.length) return ps
+    return parseArgs({ ...select, ...Object.fromEntries(missing.map(k => [k, true])) }, include, windowNames)
   }
 
   // Emit a log entry fire-and-forget to a trail database.
@@ -225,16 +247,21 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
   // One entry per row (FJS-D1744): a reader asks about one record, and a page
   // of ids in one entry answers that to no policy and no index. Each entry's
   // tenant is its own row's. A call that names no row still files one entry.
-  function perRow(/** @type {any[]} */ rows, /** @type {any[]} */ ids) {
+  function perRow(/** @type {any[]} */ rows) {
+    const ids = extractIds(rows)
     if (!ids.length) return [{ recordId: null, rowTenant: rowTenantOf(rows) }]
     const aligned = rows?.length === ids.length
-    return ids.map((id, i) => ({ recordId: id, rowTenant: rowTenantOf(aligned ? [rows[i]] : rows) }))
+    return ids.map((/** @type {any} */ id, /** @type {number} */ i) => ({ recordId: id, rowTenant: rowTenantOf(aligned ? [rows[i]] : rows) }))
   }
+
+  // The same, taken while a read's rows still hold what its `select` left out:
+  // `finalize` strips the id and the tenant before the entry is filed.
+  const nameRows = (/** @type {any[]} */ rows) => readsHeard() ? perRow(rows) : null
 
   // Emit field-level and model-level log entries for a completed operation.
   // Called once per operation — extracts ids once, shared by both helpers.
   // operation: 'read' | 'write' | 'create' | 'update' | 'delete'
-  function emitLogs(/** @type {any} */ operation, /** @type {any} */ rows, /** @type {{ before?: any, after?: any, transition?: any, ids?: any, system?: any, written?: any }} */ { before: beforeMap, after: afterMap, transition = null, ids: readIds = null, system = null, written = null } = {}) {
+  function emitLogs(/** @type {any} */ operation, /** @type {any} */ rows, /** @type {{ before?: any, after?: any, transition?: any, named?: any, system?: any, written?: any }} */ { before: beforeMap, after: afterMap, transition = null, named: readNamed = null, system = null, written = null } = {}) {
     const lifted = liftsGate(system) ? [GATE_LIFT] : null
     if (!tableHasLogWork) return          // ← fast exit for unlogged tables
     if (operation !== 'read' && (tableAnonymous || tableLogsWrites) && tx.owns()) {
@@ -248,7 +275,8 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
       }
     }
     if (tableAnonymous) return
-    const each = perRow(rows, readIds ?? extractIds(rows))
+    if (operation === 'read' && !readsHeard()) return
+    const each = readNamed ?? perRow(rows)
 
     // ── Field-level logs ──────────────────────────────────────────────────
     if (tableNeedsField) {
@@ -276,7 +304,7 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
             if (!given.length) continue
             if (given.length < written.length && rows.length === written.length) {
               const picked = given.map((/** @type {number} */ i) => rows[i])
-              named = perRow(picked, extractIds(picked))
+              named = perRow(picked)
             }
           }
 
@@ -297,12 +325,12 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
 
     // ── Model-level logs ──────────────────────────────────────────────────
     if (tableNeedsModel) {
-      for (const { db, reads, writes } of tableModelLogs) {
+      for (const log of tableModelLogs) {
         const isWrite = operation === 'create' || operation === 'update' || operation === 'delete'
-        if (operation === 'read' && !reads)  continue
-        if (isWrite              && !writes) continue
+        if (operation === 'read' && !hearsRead(log)) continue
+        if (isWrite && !log.writes) continue
 
-        for (const { recordId, rowTenant } of each) emitLog(db, {
+        for (const { recordId, rowTenant } of each) emitLog(log.db, {
           operation,
           model:   modelName,
           field:   null,
@@ -319,8 +347,8 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
 
   // ── Refused access (FJS-D1707) ────────────────────────────────────────────
   //
-  // One model-level entry per refused call, heard by a log's `reads` flag for a
-  // read and its `writes` flag for a write. It names no row read from storage:
+  // One model-level entry per refused call, heard by the logs that hear a read
+  // for a read and by a log's `writes` flag for a write. It names no row read from storage:
   // only the id the caller wrote in a single-key `where`, which the caller
   // already holds. A caller's string can be anything, so it is kept only when it
   // reads as the id field's type and is no longer than an id is.
@@ -329,8 +357,13 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
 
   function hearsDenied(/** @type {string} */ attempted) {
     if (!tableNeedsModel || tableAnonymous) return false
-    return tableModelLogs.some((/** @type {any} */ l) => attempted === 'read' ? l.reads : l.writes)
+    return tableModelLogs.some((/** @type {any} */ l) => attempted === 'read' ? hearsRead(l) : l.writes)
   }
+
+  // Whether `hearsDenied` can ever answer true, asked once when the table is
+  // built: whether a read is heard depends on the call, a write never does.
+  const mayHearDenied = (/** @type {string} */ attempted) =>
+    tableNeedsModel && !tableAnonymous && (attempted === 'read' || hearsDenied(attempted))
 
   function namedId(/** @type {any} */ where) {
     if (!where || typeof where !== 'object') return null
@@ -350,11 +383,11 @@ export function makeTrailEntries(/** @type {any} */ shape, /** @type {any} */ ct
   // rolls back.
   function emitDenied(/** @type {string} */ attempted, /** @type {any} */ where) {
     const recordId = namedId(where)
-    for (const { db, reads, writes } of tableModelLogs) {
-      if (attempted === 'read' ? !reads : !writes) continue
-      emitLog(db, { operation: 'denied', model: modelName, field: null, transition: null, recordId, before: null, after: null, attempted })
+    for (const log of tableModelLogs) {
+      if (attempted === 'read' ? !hearsRead(log) : !log.writes) continue
+      emitLog(log.db, { operation: 'denied', model: modelName, field: null, transition: null, recordId, before: null, after: null, attempted })
     }
   }
 
-  return { tableHasLogWork, extractIds, logReadParse, redactValue, trailImage, emitLogs, hearsDenied, emitDenied }
+  return { tableHasLogWork, trailKeys, nameRows, logReadParse, redactValue, trailImage, emitLogs, hearsDenied, mayHearDenied, emitDenied, getLogTable }
 }

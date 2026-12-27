@@ -94,6 +94,32 @@ export function pageHeadDefaults({ title, description, image, urlPath, siteUrl, 
     }[];
 };
 /**
+ * What one route's document says, as `wrapDocument` options: the site's
+ * `document` keys, the app's `document.page()`, the route's `head()` and its
+ * frontmatter. The prerendered page and a browser-rendered route's shell
+ * (`browser-shell.js`) both ask here, so the two cannot carry different heads.
+ */
+export function pageDocument(node?: any, { head, params, data, url }?: {
+    head?: any;
+    params: any;
+    data: any;
+    url: any;
+}, { docPage, titleTemplate, siteDescription, siteUrl, docMeta, docLinks, docJsonLd, docHead, docBodyEnd, stylesheets, bodyClass, htmlClass, bodyAttrs, lang, }?: {}): Promise<{
+    title: any;
+    description: any;
+    stylesheets: any;
+    bodyClass: any;
+    htmlClass: any;
+    bodyAttrs: any;
+    head: any;
+    bodyEnd: any;
+    meta: any[];
+    links: any[];
+    jsonLd: any[];
+    scripts: any;
+    lang: any;
+}>;
+/**
  * The build-output path a page's own CSS is written to, named by its content.
  * The name has the `-XXXXXXXX.css` shape under `assets/` that `isHashedAsset`
  * caches forever, and two pages with the same CSS name the same file.
@@ -107,7 +133,7 @@ export function sheetFile(prefix?: any, css?: any): string;
  * component CSS at all (`FJS-4585`). The CSS goes in `sheets` (path → text)
  * for the caller to write beside the page, and the link names it under `base`.
  */
-export function wrapDocument(bodyHTML?: any, { title, description, css, styles, lang, stylesheets, bodyClass, htmlClass, meta, links, jsonLd, bodyAttrs, head, bodyEnd, scripts, hydrateJson, base, sheets, }?: {
+export function wrapDocument(bodyHTML?: any, { title, description, css, styles, lang, stylesheets, bodyClass, htmlClass, meta, links, jsonLd, bodyAttrs, head, bodyEnd, scripts, hydrateJson, base, sheets, writesSkip, }?: {
     lang?: string;
     stylesheets?: any[];
     bodyClass?: string;
@@ -122,6 +148,7 @@ export function wrapDocument(bodyHTML?: any, { title, description, css, styles, 
     hydrateJson?: any;
     base?: string;
     sheets?: Map<any, any>;
+    writesSkip?: boolean;
 }): string;
 /**
  * A page's hydrate props as the JSON a `<script type="application/json">` can

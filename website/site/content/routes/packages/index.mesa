@@ -1,6 +1,6 @@
 ---
 title: "Packages — FrontierJS"
-description: "Every FrontierJS package, what realm it belongs to, and how far along it is."
+description: "Every FrontierJS package, the realm it belongs to, and an index of what each one does."
 render: static
 ---
 <script>
@@ -11,32 +11,47 @@ render: static
   const pkgs = data?.pkgs ?? []
 </script>
 
-<StubPage eyebrow="Packages" title="The whole stack, honestly." lede="Every package, the realm it lives in, and how far along it is. A framework that overstates readiness burns the trust it needs most.">
+<StubPage eyebrow="Packages" title="The whole stack." lede="Each one stands alone: Litestone with any server, Mesa with any bundler. Together they share one model, Data to API to UI, seeded by a single schema.">
   <section>
     <h2>Status</h2>
-    <p>One line on where FrontierJS stands: pre-alpha, what is solid, what may still move. Then a maturity badge per package below, read from data rather than written here.</p>
+    <p>
+      FrontierJS is pre-alpha. Things still change between releases, and the packages are
+      not equally far along. Try it, but don't build your business on it yet.
+    </p>
   </section>
   <section>
-    <h2>Every package</h2>
+    <h2>Every package, and what it does</h2>
+    <p>Pick a feature to see what it is, a sample, and what it replaces.</p>
     <ul class="pkg-list">
       {#each pkgs as p}
         <li>
           <a href={p.href}><strong>{p.name}</strong></a>
           <span class="badge" style={p.accent}>{p.realm}</span>
           <p>{p.pitch}</p>
+          <ul class="features" aria-label={`${p.name} features`}>
+            {#each p.features as f}<li><a href={f.href}>{f.label}</a></li>{/each}
+          </ul>
         </li>
       {/each}
     </ul>
   </section>
   <section>
     <h2>How they fit</h2>
-    <p>The dependency direction, Litestone to Junction to Sierra, drawn once.</p>
-    <p class="from">From: <a href="/drafts/map/">The map</a> · <a href="/drafts/showroom5/">The stack</a></p>
+    <p>
+      Junction builds on Litestone, and Sierra builds on Junction. Nothing depends the
+      other way, so you can stop at any of them.
+      <a href="/docs/ecosystem/">Ecosystem</a> covers the rest, ring by ring.
+    </p>
+    <p class="from">See it drawn: <a href="/packages/map/">The map</a></p>
   </section>
 </StubPage>
 
 <style>
-  .pkg-list { list-style: none; padding: 0; display: grid; gap: 1rem; }
-  .pkg-list li { display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: baseline; }
+  .pkg-list { list-style: none; padding: 0; display: grid; gap: 1.5rem; }
+  .pkg-list > li { display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: baseline; }
   .pkg-list p { flex-basis: 100%; margin: 0; }
+  .features { flex-basis: 100%; list-style: none; margin: .25rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .1rem .9rem; font-size: .85rem; }
+  .features li { margin: 0; }
+  .features a { color: var(--ink-mute); text-decoration: none; }
+  .features a:hover, .features a:focus-visible { color: var(--ink); text-decoration: underline; }
 </style>

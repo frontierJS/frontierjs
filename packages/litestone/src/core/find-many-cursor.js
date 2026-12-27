@@ -7,6 +7,7 @@
 // Built once per table by `makeTable`, which hands it the read connection
 // and the table's refusals and column helpers, and takes back the one verb.
 
+import { UNTRAILED } from './trail-entries.js'
 import {
   buildCursorWhere, cursorOrderSql, decodeCursor, encodeCursor, extractCursorValues, trimAllToSelect,
 } from './query.js'
@@ -16,6 +17,7 @@ export function makeFindManyCursor(/** @type {any} */ shape, /** @type {any} */ 
   const {
     readDb, plugins, refuseRecursive, cursorFields, visibleWhere, buildWhereWithEncryption,
     parseArgs, _hasFrom, _fromEntries, needsTiming, fireQuery, readAll, withIncludes,
+    logReadParse, emitLogs,
   } = deps
 
   // ── findManyCursor ──────────────────────────────────────────────────────
@@ -94,10 +96,11 @@ export function makeFindManyCursor(/** @type {any} */ shape, /** @type {any} */ 
     }
 
     // Build SELECT — ensure all orderBy fields are present for cursor extraction
-    const ps = parseArgs(select, include)
+    const ps    = parseArgs(select, include)
+    const psLog = logReadParse(select, include, ps)
 
     // If select is restrictive, inject orderBy fields so we can extract cursor
-    let sqlCols = ps?.sqlCols ?? '*'
+    let sqlCols = psLog?.sqlCols ?? '*'
     const injectedOrderCols = new Set()
     if (ps && sqlCols !== '*') {
       for (const { col } of fields) {
@@ -150,7 +153,9 @@ export function makeFindManyCursor(/** @type {any} */ shape, /** @type {any} */ 
     const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows
 
     // Deserialize + compute
-    const rows = readAll(pageRows, { computedFields: ps?.requestedFields })
+    const rows = readAll(pageRows, { computedFields: psLog?.requestedFields })
+
+    if (rows.length && !args[UNTRAILED]) emitLogs('read', rows)
 
     // Resolve includes
     withIncludes(rows, ps, include)

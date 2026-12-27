@@ -6,15 +6,18 @@ render: static
 <!--
   Concepts: what a FrontierJS app is. Everything here is checkable inside one
   app's folder; what sits around an app (packages, fleet, tooling) is the
-  Ecosystem page. The step-by-step proof of each idea is the tour, so a
-  section here states the idea once and links there rather than walking it.
+  Ecosystem page. A section states its idea once and links to the page that
+  walks it.
 -->
 <script>
   import DocsShell from '../../components/DocsShell.mesa'
+  import DocArticle from '../../components/DocArticle.mesa'
+  import SchemaExplorer from '../../islands/SchemaExplorer.mesa'
 
   export let data = null
 
   const sample = data?.samples ?? {}
+  const d = data ?? { seed: [], realms: [], derived: [], first: null }
   const toc = [
     { href: '#schema', title: 'The schema' },
     { href: '#realms', title: 'Three realms' },
@@ -28,10 +31,10 @@ render: static
 </script>
 
 <DocsShell nav={data?.nav} current="/docs/concepts/" {toc}>
-<article id="top" class="doc">
-  <p class="eyebrow">Docs · Concepts</p>
+<DocArticle>
+  <p class="kicker">Docs · Concepts</p>
   <h1>One seed, three realms.</h1>
-  <p class="lede">
+  <p class="lead">
     Everything in a FrontierJS app derives from one file, <code>db/schema.lite</code>.
     The rest grows outward from it, and every part can be traced back. This page is
     the handful of ideas that make that true. Read it before anything else; the
@@ -46,21 +49,37 @@ render: static
       their rules, the relations, who may touch it, and how it may change. Here is one
       model. Every section below points back at a line of it.
     </p>
-    <pre class="code">{@html sample.LEAD}</pre>
-    <p>From those lines, without anyone writing them again:</p>
-    <ul>
-      <li><strong>The table</strong> and every migration after it.</li>
-      <li><strong>Validation</strong>: a bad email is refused before it reaches the database, on the server and in the browser, with the same rule.</li>
-      <li><strong>Access</strong>: who may read, create, update and delete, and which rows each person sees.</li>
-      <li><strong>The lifecycle</strong>: the only ways <code>status</code> can change.</li>
-      <li><strong>Types, a JSON Schema, a default form and an agent's tools</strong>, each a projection of the same model.</li>
-    </ul>
+    <pre class="code seed" data-schema>{#each d.seed as l}<span class="ln" data-i={l.i}>{@html l.html}</span>{/each}</pre>
+    <p>
+      Nobody writes any of the following again. Pick one, and the lines it came from
+      light up in the model.
+    </p>
+    <div data-chips role="tablist" aria-label="What the model derives">
+      {#each d.realms as r}
+        <div class="chipset">
+          <span class="realm">{r.realm}</span>
+          {#each r.items as c}
+            <button class="btn outlined" role="tab" data-id={c.id} aria-selected={c.id === d.first}>{c.label}</button>
+          {/each}
+        </div>
+      {/each}
+    </div>
+    <!-- Every panel is in the file and one is shown, so a crawler reads all of them. -->
+    <div data-panels>
+      {#each d.derived as p}
+        <div class="card panel" class:is-shown={p.id === d.first} data-id={p.id} data-lines={p.lines} role="tabpanel" tabindex="0">
+          <div class="panel-head"><h3>{p.label}</h3><span class="badge" style={p.accent}>{p.realm}</span></div>
+          <p>{p.blurb}</p>
+          <p class="from">Derived from <code>{@html p.from}</code></p>
+          <pre class="code">{@html p.code}</pre>
+        </div>
+      {/each}
+    </div>
     <p>
       What the schema never holds is UI behavior or business logic. It says what is
       true, not what to do about it, and that limit is what keeps everything derived
       from it predictable.
     </p>
-    <p class="from">See it: <a href="/tour/derived/">Derived</a>, one model and everything the schema produces.</p>
   </section>
 
   <!-- ─── Three realms ────────────────────────────────────────────────── -->
@@ -96,7 +115,7 @@ render: static
       <strong>Release</strong> is how it ships, and a <strong>Suite</strong> is how it
       is verified.
     </p>
-    <p class="from">See it: <a href="/tour/walkthrough/">The walkthrough</a>, one model becoming a database, an API and a UI.</p>
+    <p class="from">See it: <a href="/start/tutorial/">The tutorial</a>, which builds an app one realm at a time.</p>
   </section>
 
   <!-- ─── Declare first ───────────────────────────────────────────────── -->
@@ -119,7 +138,7 @@ render: static
       Each step is wider than the one before it. Reaching for a hook where a
       declaration would do means the rule lives in one service and nowhere else.
     </p>
-    <p class="from">See it: <a href="/pitch/#extend">The pitch, Extend</a>, with a sample of each.</p>
+    <p class="from">See it: <a href="/#extend-title">Four concepts, everywhere</a>, with a sample of each.</p>
   </section>
 
   <!-- ─── Access ──────────────────────────────────────────────────────── -->
@@ -161,7 +180,7 @@ render: static
       the system. <code>asSystem()</code> is the one way past a gate, and it is
       audited.
     </p>
-    <p class="from">See it: <a href="/tour/field/#data">One field</a>, from the model through each boundary.</p>
+    <p class="from">More: <a href="/docs/litestone/access/gates/">Gates</a> and <a href="/docs/litestone/access/row-policies/">row policies</a> in the Litestone guide.</p>
   </section>
 
   <!-- ─── The chain ───────────────────────────────────────────────────── -->
@@ -179,7 +198,7 @@ render: static
       the service a directive, and nothing past that point sees the
       <code>$</code>. When something comes out wrong, there is one place to look.
     </p>
-    <p class="from">See it: <a href="/tour/seams/">The seams</a>, one POST and every handoff it crosses.</p>
+    <p class="from">See it: <a href="/docs/seams/">The seams</a>, one POST and every handoff it crosses.</p>
   </section>
 
   <!-- ─── Change ──────────────────────────────────────────────────────── -->
@@ -197,7 +216,7 @@ render: static
       a second copy that has to be kept in step, and live updates are how every app
       behaves rather than a feature one adds.
     </p>
-    <p class="from">See it: <a href="/tour/ripple/">The ripple</a>, one line changed and what moves.</p>
+    <p class="from">More: <a href="/docs/junction/transport/live-updates/">Live updates</a> in the Junction guide.</p>
   </section>
 
   <!-- ─── Surfaces ────────────────────────────────────────────────────── -->
@@ -240,33 +259,29 @@ render: static
   </section>
 
   <footer class="next">
-    <p><strong>Next:</strong> <a href="/docs/ecosystem/">Ecosystem</a>, the packages around an app. <a href="/tour/">The tour</a>, each idea shown running. <a href="https://github.com/frontierjs/frontierjs/blob/main/VOCABULARY.md">Vocabulary</a>, every defined word.</p>
+    <p><strong>Next:</strong> <a href="/docs/ecosystem/">Ecosystem</a>, the packages around an app. <a href="/docs/seams/">The seams</a>, one request followed all the way through. <a href="https://github.com/frontierjs/frontierjs/blob/main/VOCABULARY.md">Vocabulary</a>, every defined word.</p>
   </footer>
-</article>
+</DocArticle>
 </DocsShell>
 
+<SchemaExplorer client:load />
+
 <style>
-  .doc { max-width: 48rem; font-family: var(--font-primary); }
-  .eyebrow { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.08; letter-spacing: -.03em; margin: .3em 0 .5em; }
-  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); }
-
-  section { border-top: 1px solid var(--rule); padding: 2rem 0 1rem; margin-top: 2rem; scroll-margin-top: calc(var(--sticky-offset) + 1rem); }
-  h2 { font-size: 1.4rem; letter-spacing: -.01em; margin: 0 0 .75rem; }
-  section p, section li { line-height: 1.65; color: var(--ink-soft); }
-  section li + li { margin-top: .35rem; }
   .code { font-size: var(--text-xs); margin: 1rem 0; }
-  .from { font-size: .875rem; color: var(--ink-mute); }
 
-  .table-wrap { overflow-x: auto; margin: 1rem 0; }
-  table { border-collapse: collapse; width: 100%; font-size: .925rem; }
-  th, td { text-align: left; padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
-  th { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-mute); font-weight: 600; }
+  .seed .ln { display: block; padding: 0 .35rem; margin: 0 -.35rem; border-radius: 4px; transition: background .18s ease, opacity .18s ease; }
+  .seed:global(.focused) .ln { opacity: .4; }
+  .seed .ln:global(.on) { opacity: 1; background: color-mix(in srgb, var(--color-primary) 13%, transparent); }
+  .chipset { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .5rem; }
+  .chipset .btn { font-size: .8rem; padding: .3rem .7rem; }
+  .realm { width: 2.75rem; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-mute); }
+  .panel { display: none; margin-top: 1rem; }
+  .panel.is-shown { display: block; }
+  .panel-head { display: flex; align-items: baseline; gap: .6rem; }
+  .panel-head h3 { margin: 0; font-size: 1.05rem; }
+
   .ladder td:nth-child(odd) { color: var(--ink-mute); font-variant-numeric: tabular-nums; width: 2rem; }
 
   .axioms { list-style: none; padding: 0; }
   .axioms li { padding: .5rem 0; }
-
-  .next { border-top: 1px solid var(--rule); margin-top: 2rem; padding-top: 1.5rem; }
-  .next p { line-height: 1.7; color: var(--ink-soft); }
 </style>

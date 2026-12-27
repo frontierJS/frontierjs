@@ -54,6 +54,9 @@ let cached = null
 /** Where a package's page publishes. */
 export const hrefFor = (pkg) => `/packages/${pkg.slug}/`
 
+/** A feature's anchor on its package's page, from its label: "Go to def" → "go-to-def". */
+export const featureId = (label) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+
 /**
  * The workspace folder each package lives in, keyed by its manifest name. An
  * icon is named for the folder (`brand/assets/icons/<folder>.png`), not the

@@ -422,6 +422,48 @@ export function pageHeadDefaults({ title, description, image, urlPath, siteUrl, 
 }
 
 /**
+ * What one route's document says, as `wrapDocument` options: the site's
+ * `document` keys, the app's `document.page()`, the route's `head()` and its
+ * frontmatter. The prerendered page and a browser-rendered route's shell
+ * (`browser-shell.js`) both ask here, so the two cannot carry different heads.
+ */
+export async function pageDocument(node, { head = null, params, data, url }, {
+  docPage, titleTemplate, siteDescription, siteUrl, docMeta, docLinks, docJsonLd, docHead, docBodyEnd,
+  stylesheets, bodyClass, htmlClass, bodyAttrs, lang,
+} = {}) {
+  let own = head
+  if (docPage) {
+    try {
+      own = mergeHeads(await docPage({ meta: node.meta ?? {}, params, data, url }), head)
+    } catch (err) {
+      throw new Error(`document.page() threw: ${err.message}`, { cause: err })
+    }
+  }
+
+  const fm = (key) => node.meta?.[key] ?? node.meta?.frontmatter?.[key]
+  const title = applyTitleTemplate(own?.title ?? fm('title'), own?.titleTemplate ?? titleTemplate)
+  const description = own?.description ?? fm('description') ?? (siteDescription || undefined)
+  const meta = [].concat(docMeta ?? [], robotsMeta(node, own?.meta), own?.meta ?? [])
+  const links = [].concat(docLinks ?? [], own?.links ?? [])
+  const defaults = pageHeadDefaults({ title, description, image: fm('image'), urlPath: url, siteUrl, meta, links })
+  return {
+    title,
+    description,
+    stylesheets,
+    bodyClass,
+    htmlClass,
+    bodyAttrs,
+    head:    docHead,
+    bodyEnd: docBodyEnd,
+    meta:    meta.concat(defaults.meta),
+    links:   links.concat(defaults.links),
+    jsonLd:  [].concat(docJsonLd ?? [], own?.jsonLd ?? []),
+    scripts: own?.scripts ?? [],
+    lang:    node.meta?.lang ?? lang,
+  }
+}
+
+/**
  * The build-output path a page's own CSS is written to, named by its content.
  * The name has the `-XXXXXXXX.css` shape under `assets/` that `isHashedAsset`
  * caches forever, and two pages with the same CSS name the same file.
@@ -442,13 +484,12 @@ export function wrapDocument(bodyHTML, {
   title, description, css, styles, lang = DEFAULT_LANG, stylesheets = [],
   bodyClass = '', htmlClass = '',
   meta = [], links = [], jsonLd = [], bodyAttrs = {}, head = '', bodyEnd = '', scripts = [],
-  hydrateJson = null, base = '/', sheets = new Map(),
+  hydrateJson = null, base = '/', sheets = new Map(), writesSkip = !hasSkipLink(bodyHTML),
 } = {}) {
   const parts = documentParts({ lang, htmlClass, meta, links, jsonLd, bodyClass, bodyAttrs, head, bodyEnd, scripts })
   // The guard rides with the link it hides: an app loading no `a11y.css` has
   // nothing else keeping the link off-screen, and first in <head> keeps its
   // layer the lowest.
-  const writesSkip = !hasSkipLink(bodyHTML)
   const skipLink = writesSkip ? `${SKIP_LINK}\n` : ''
   const link = (prefix, cssText, extra = '') => {
     const file = sheetFile(prefix, cssText)
@@ -699,6 +740,10 @@ export async function prerenderRoutes(opts) {
   })
   // Undeclared routes the build could not prerender, and why (`FJS-D2195`).
   const fallback = []
+  const docConfig = {
+    docPage, titleTemplate, siteDescription, siteUrl, docMeta, docLinks, docJsonLd, docHead, docBodyEnd,
+    stylesheets, bodyClass, htmlClass, bodyAttrs, lang,
+  }
 
   // The browser gets the app's methods on the built-in types from `main.js`,
   // which no prerender imports, so without this a page calling `.toMoney()`
@@ -833,38 +878,17 @@ export async function prerenderRoutes(opts) {
         }
       }
 
-      if (docPage) {
-        try {
-          head = mergeHeads(await docPage({ meta: node.meta ?? {}, params, data, url: urlPath }), head)
-        } catch (err) {
-          fail(urlPath, `document.page() threw: ${err.message}`)
-          if (out.failure) return out
-          continue
+      let docOpts
+      try {
+        docOpts = {
+          ...await pageDocument(node, { head, params, data, url: urlPath }, docConfig),
+          css:    rendered.css,
+          styles: rendered.styles,
         }
-      }
-
-      const fm = (key) => node.meta?.[key] ?? node.meta?.frontmatter?.[key]
-      const title = applyTitleTemplate(head?.title ?? fm('title'), head?.titleTemplate ?? titleTemplate)
-      const description = head?.description ?? fm('description') ?? (siteDescription || undefined)
-      const meta = [].concat(docMeta ?? [], robotsMeta(node, head?.meta), head?.meta ?? [])
-      const links = [].concat(docLinks ?? [], head?.links ?? [])
-      const defaults = pageHeadDefaults({ title, description, image: fm('image'), urlPath, siteUrl, meta, links })
-      const docOpts = {
-        title,
-        description,
-        css:    rendered.css,
-        styles: rendered.styles,
-        stylesheets,
-        bodyClass,
-        htmlClass,
-        bodyAttrs,
-        head:    docHead,
-        bodyEnd: docBodyEnd,
-        meta:    meta.concat(defaults.meta),
-        links:   links.concat(defaults.links),
-        jsonLd:  [].concat(docJsonLd ?? [], head?.jsonLd ?? []),
-        scripts: head?.scripts ?? [],
-        lang:   node.meta?.lang ?? lang,
+      } catch (err) {
+        fail(urlPath, err.message)
+        if (out.failure) return out
+        continue
       }
 
       const file = join(outDirAbs, outputFileFor(urlPath))

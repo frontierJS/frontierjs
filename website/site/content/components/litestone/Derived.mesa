@@ -51,9 +51,9 @@ Validation failed — email: must be a valid email address`
 
 <section id="one-file" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">One schema</p>
+    <p class="kicker">One schema</p>
     <h2>Change a line once. Nothing else to keep in step.</h2>
-    <p class="lede">
+    <p class="lead">
       Your data model usually lives in an ORM schema, a validator, TypeScript types, a JSON Schema
       and migration files, and they drift. In Litestone it lives in one <code>.lite</code> file,
       and the other four are written from it.
@@ -106,7 +106,3 @@ Validation failed — email: must be a valid email address`
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; margin: 0 0 .75rem; }
-</style>

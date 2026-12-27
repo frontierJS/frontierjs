@@ -107,6 +107,11 @@ try {
   write(join(SITE, 'content/routes/areas/waco.md'),
     ['---', 'render: static', 'title: Waco', "seo_title: ''", "seo_titleAll: ''", '---', '', 'Waco.', ''].join('\n'))
 
+  // A page drawn in the browser keeps the site's document (FJS-5006).
+  write(join(SITE, 'content/routes/portal/[slug].md'),
+    ['---', 'render: spa', 'title: Your portal', '---', '',
+      '<script>let where = location.pathname</script>', '', '{where}', ''].join('\n'))
+
   // The search index and the two visitor islands, bound by autoImport the way a
   // preset places them. A bare import of the package's .mesa as an island is
   // not used: Sierra resolves an island specifier as a path (prerender.js).
@@ -177,6 +182,14 @@ try {
         campaign.status === 302 && campaign.headers.get('location') === '/?utm_source=cbf',
         `${campaign.status} ${campaign.headers.get('location')}`)
       const moved = await go('/old-reviews/')
+      const portal = await go('/portal/abc123/')
+      const shell = await portal.text()
+      const entry = shell.match(/<script type="module"[^>]* src="\/([^"]+)"/)?.[1]
+      check('a `render: spa` route answers any address with the site\'s document and a client script that shipped',
+        portal.status === 200 && shell.includes('<title>Your portal | Acme</title>')
+          && shell.includes('<meta name="site-own" content="1">') && /<link rel="stylesheet" href="\/assets\//.test(shell)
+          && (shell.match(/id="app"/g) ?? []).length === 1 && !!entry && read(entry) !== null, `${portal.status} ${shell}`)
+      check('the build says how it is served', /\/portal\/:slug\/ — `render: spa`\s+served by portal\/_slug\/index\.html/.test(built.stdout), built.stdout.slice(-2500))
       check("a route's redirect: still redirects beside it",
         moved.status === 301 && moved.headers.get('location') === '/reviews/', `${moved.status} ${moved.headers.get('location')}`)
     } finally {
@@ -202,6 +215,7 @@ try {
       JSON.stringify(guide))
     check('a page with no <main> is indexed from its body, without its scripts',
       /Welcome to Acme Cleaning/.test(byUrl['/']?.text ?? '') && !/import Search|\bfunction\b/.test(guide?.text ?? ''), byUrl['/']?.text)
+    check('the page a browser-rendered pattern is served with is no search result', !(index ?? []).some((p) => p.url.includes('/_')), JSON.stringify((index ?? []).map((p) => p.url)))
     check('a noindex page is left out of the index', !byUrl['/private/'] && !read('search.json')?.includes('zebra'))
     check('a redirect page and the 404 are left out', !byUrl['/old-reviews/'] && !(index ?? []).some((p) => /404/.test(p.url)))
     // Islands from the kit's own folder, not the site's src, reach the page and ship chunks.

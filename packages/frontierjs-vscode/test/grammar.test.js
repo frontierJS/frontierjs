@@ -289,6 +289,23 @@ async function main() {
     }
   }
 
+  // ── Prose that reads like a directive ─────────────────────────────────────
+  //
+  // `one`, `once` and `only` match the event rule, so a directive is a
+  // directive only inside a tag. Paired with a real one on a wrapped tag.
+
+  section('mesa: a directive is only read inside a tag')
+  {
+    const tk = tokenize(mesa, '<p>\n  states each fact once, in one place\n</p>\n<button\n  onclick={go}\n>x</button>\n')
+    const prose = tk.filter(t => t.line === 2)
+    ok('prose carries no directive scope',
+      prose.every(t => t.scopes.length === 1),
+      prose.map(t => `${t.text}: ${t.scopes.join(' ')}`).join(' | '))
+    ok('an event on its own line of a tag is still a directive',
+      scopesOf(tk, 'click').includes('entity.other.attribute-name.event.mesa'),
+      scopesOf(tk, 'click').join(' '))
+  }
+
   // ── Every real .mesa file in the workspace ────────────────────────────────
   //
   // The corpus is the assertion the hand-written cases cannot make: the defect

@@ -123,6 +123,55 @@ describe('an audit row says where the write came from', () => {
     } finally { h.cleanup() }
   })
 
+  test('a read inside a support episode is filed under the operator, once per row', async () => {
+    // `Order` says nothing about reads, so outside the episode none is filed.
+    // The episode id reaches litestone only down this closure (`FJS-D834`).
+    const h = await harness()
+    try {
+      await (h.db as any).asSystem().order.create({ data: { id: 1, status: 'new' } })
+      const person  = { id: 'sub-1', userType: 'user', authMethod: 'session' }
+      const support = { operatorId: 'op-1', episodeId: 'ep-1', reason: 'ticket', endsAt: new Date(Date.now() + 60_000).toISOString() }
+      const reads = async () => (await h.rows()).filter((r: any) => r.operation === 'read')
+
+      await h.app.service('orders').get(1, { user: person } as never)
+      await h.app.service('orders').find({}, { user: person } as never)
+      expect(await reads()).toEqual([])
+
+      await h.app.service('orders').get(1, { user: { ...person, support } } as never)
+      const [row, ...rest] = await reads()
+      expect(rest).toEqual([])
+      expect(row).toMatchObject({ model: 'Order', recordId: '1', actorId: 'op-1', actorType: 'support', subjectId: 'sub-1', episodeId: 'ep-1', source: 'orders.get' })
+
+      await h.app.service('orders').find({}, { user: { ...person, support } } as never)
+      expect(await reads()).toHaveLength(2)
+    } finally { h.cleanup() }
+  })
+
+  test('a filtered patch the policy refuses files one entry, though it counts before it reads', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fjs-audit-'))
+    const db  = await createClient({ resolveFrom: dir, schema: `
+      database main { path ":memory:" }
+      ${auditDatabase(dir)}
+      model Chart { id Int @id  status String  careId Int  @@trail(audit, reads: true)  @@gate(0)  @@allow(all, careId == auth().id) }
+    ` })
+    try {
+      const sys = (db as any).asSystem()
+      await sys.chart.create({ data: { id: 1, status: 'new', careId: 5 } })
+      await tick()
+      await sys.auditTrail.deleteMany({})
+      const out     = (db as any).$setAuth({ id: 9 })
+      const service = createService({ name: 'charts', model: 'Chart', db: out as never, allowBulk: true } as never)
+      const app     = createApp({ db: out as never })
+      app.services.register(service)
+      await app._startForTest()
+      const res: any = await app.service('charts').patch({ status: 'new' } as never, { status: 'x' })
+      expect(res.data ?? res).toEqual([])
+      await tick()
+      const rows = await sys.auditTrail.findMany({})
+      expect(rows.map((r: any) => `${r.operation} ${r.model}`)).toEqual(['denied Chart'])
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   test('a bearer\'s write names the GRANT, not nobody', async () => {
     // The end-to-end half of `FJS-D342`. A bearer principal carries no id, so
     // every guest write used to file under a caller with no name; the grant is

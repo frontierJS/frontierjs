@@ -363,7 +363,7 @@ export function makeConstraintRefusals(shape, ctx, deps) {
   // template filter shapes which rows a statement is ABOUT, and grading a
   // parent by it refused every child added under a template (FJS-2630).
   async function canRead(tbl, where, templates = false, deleted = false) {
-    try { return await tbl.exists({ where, ...(templates ? { withTemplates: true } : {}), ...(deleted ? { withDeleted: true } : {}) }) }
+    try { return await tbl.exists(untrailed({ where, ...(templates ? { withTemplates: true } : {}), ...(deleted ? { withDeleted: true } : {}) })) }
     catch (e) { if (e instanceof AccessDeniedError) return false; throw e }
   }
 

@@ -120,6 +120,24 @@ describe('@zoned on a DateTime — the derived instant (FJS-3381)', () => {
     expect((await sys.shift.findUnique({ where: { id: s.id } })).startsAt).toBe('2026-07-01T01:00:00.000Z')
   })
 
+  test('upsertMany changing a zone recomputes the children too (FJS-5008)', async () => {
+    const { sys, tokyo } = await seed()
+    const s = await sys.shift.create({ data: { employeeId: 1, siteId: tokyo.id, onDate: '2026-07-01', startLocal: '10:00', endLocal: '12:00' } })
+    await sys.site.upsertMany({ data: [{ id: tokyo.id, name: 'tokyo', timeZone: 'Europe/London' }] })
+    expect((await sys.shift.findUnique({ where: { id: s.id } })).startsAt).toBe('2026-07-01T09:00:00.000Z')
+  })
+
+  test('a write naming only a wall clock is graded by @@exclude (FJS-5013)', async () => {
+    const { sys, ny } = await seed()
+    await sys.shift.create({ data: { employeeId: 1, siteId: ny.id, onDate: '2026-07-01', startLocal: '09:00', endLocal: '17:00' } })
+    const s = await sys.shift.create({ data: { employeeId: 1, siteId: ny.id, onDate: '2026-07-01', startLocal: '18:00', endLocal: '19:00' } })
+    const where = { id: s.id }
+    expect((await refusal(sys.shift.update({ where, data: { startLocal: '10:00' } })))?.name).toBe('OverlapConflictError')
+    expect((await refusal(sys.shift.updateMany({ where, data: { startLocal: '10:00' } })))?.name).toBe('OverlapConflictError')
+    expect((await sys.shift.findUnique({ where })).startLocal).toBe('18:00')
+    expect((await sys.shift.update({ where, data: { startLocal: '17:30' } })).startLocal).toBe('17:30')
+  })
+
   test('a zone write that moves a child onto another of its person’s shifts is refused, and nothing moves', async () => {
     const { sys, ny, tokyo } = await seed()
     await sys.shift.create({ data: { employeeId: 1, siteId: ny.id, onDate: '2026-07-01', startLocal: '09:00', endLocal: '17:00' } })

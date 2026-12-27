@@ -1,0 +1,111 @@
+<!--
+  The landscape's word cloud with its controls and its detail box, shared by /
+  and /why/landscape/. `full` adds what the splash has no room for: the
+  sentence on each factor, the project's link and what FrontierJS did with it.
+
+  islands/LandscapeCloud.mesa drives this through its data-* attributes and
+  builds the words from a [data-rows] list the page writes itself.
+-->
+<script>
+  export let projects = []
+  export let factors = []
+  export let full = false
+
+  const first = projects[0] ?? null
+</script>
+
+<div class="controls">
+  <div class="segmented" data-factors role="group" aria-label="Size the cloud by">
+    {#each factors as f}
+      <button data-factor={f.key} data-label={f.label} data-help={f.help} title={f.help}
+              aria-pressed={f.key === 'closeness'}>{f.label}</button>
+    {/each}
+  </div>
+  {#if full}<span class="what" data-factor-help>How alike it looks: the shape of its code and the words it uses.</span>{/if}
+  <div class="legend" aria-label="Tier">
+    <span><i style="background:var(--tier-1)"></i> {full ? 'Tier 1 · direct lineage' : 'Direct lineage'}</span>
+    <span><i style="background:var(--tier-2)"></i> {full ? 'Tier 2 · partial overlap' : 'Partial overlap'}</span>
+    <span><i style="background:var(--tier-3)"></i> {full ? 'Tier 3 · ancestors' : 'Ancestors'}</span>
+  </div>
+</div>
+
+<!-- Filled at mount: the cloud is packed against the box it is measured in. -->
+<div class="cloud" data-cloud data-state="static"></div>
+
+<div class="detail" data-detail>
+  {#each projects as p}
+    <div class="proj" class:is-shown={p.rank === first?.rank} data-rank={p.rank}>
+      <div class="head">
+        <span class="name">{p.name}</span>
+        <span class="meta">{p.realm} · tier {p.tier} · closeness {p.closeness} · influence {p.inspiration}</span>
+        {#if full}<a class="meta hostlink" href={p.url} target="_blank" rel="noopener">{p.host} ↗</a>{/if}
+      </div>
+      <p><span class="k">Taken</span>{p.relation}</p>
+      <p><span class="k">Stops at</span>{p.gap}</p>
+      {#if full}<p><span class="k">The FrontierJS way</span><span class="stance" title={p.stanceHelp}>{p.stanceLabel}</span> {p.fjsWay}</p>{/if}
+    </div>
+  {/each}
+</div>
+
+<style>
+  /* The ordinal tier ramp. Global: the register's marks and the island read it too. */
+  :global(:root) {
+    --tier-1: #104281;
+    --tier-2: #256abf;
+    --tier-3: #5598e7;
+    --cloud-hover: color-mix(in srgb, var(--tier-1) 12%, transparent);
+  }
+  :global(.theme-dark) {
+    --tier-1: #b7d3f6;
+    --tier-2: #6da7ec;
+    --tier-3: #3987e5;
+  }
+
+  .controls { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; margin: 1.5rem 0 1rem; }
+  .segmented { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    appearance: none; border: 0; background: var(--surface); color: var(--ink-soft);
+    font: inherit; font-size: .85rem; padding: .4rem .85rem; cursor: pointer;
+  }
+  .segmented button + button { border-left: 1px solid var(--rule); }
+  .segmented button[aria-pressed="true"] { background: var(--surface-sunken); color: var(--ink); font-weight: 600; }
+  .what { font-size: .82rem; color: var(--ink-mute); }
+  .legend { display: flex; gap: 1rem; flex-wrap: wrap; margin-left: auto; font-size: .8rem; color: var(--ink-soft); }
+  .legend span { display: inline-flex; align-items: center; gap: .4rem; }
+  .legend i { width: .8rem; height: .8rem; border-radius: 3px; display: inline-block; }
+
+  .cloud {
+    position: relative; overflow: hidden;
+    height: clamp(22rem, 58vh, 34rem);
+    border: 1px solid var(--rule); border-radius: 14px; background: var(--surface-raised);
+  }
+  /* The words are made by the island, so they carry no scope id. */
+  .cloud :global(a) {
+    position: absolute; white-space: nowrap; text-decoration: none;
+    font-weight: 700; letter-spacing: -.02em; line-height: 1;
+    padding: .12em .2em; border-radius: 6px;
+    transition: background-color .12s ease, transform .12s ease;
+  }
+  .cloud :global(a:hover), .cloud :global(a:focus-visible) { background: var(--cloud-hover); transform: scale(1.04); }
+  .cloud :global(a:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+  .detail {
+    margin-top: 1rem; border: 1px solid var(--rule); border-left: 4px solid var(--tier-1);
+    border-radius: 10px; background: var(--surface-raised); padding: 1rem 1.15rem;
+    min-height: 8.5rem;
+  }
+  /* Every project's box is in the file and one is shown. */
+  .proj { display: none; }
+  .proj.is-shown { display: block; }
+  .head { display: flex; gap: .75rem; align-items: baseline; flex-wrap: wrap; }
+  .name { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; }
+  .meta { font-size: .78rem; color: var(--ink-mute); }
+  .hostlink { margin-left: auto; }
+  .detail p { margin: .5rem 0 0; font-size: .9rem; color: var(--ink-soft); line-height: 1.55; max-width: 78ch; }
+  .k { color: var(--ink-mute); font-size: .76rem; letter-spacing: .1em; text-transform: uppercase; margin-right: .45rem; }
+  .stance {
+    font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+    border: 1px solid var(--rule-strong); border-radius: 999px;
+    padding: .1rem .5rem; color: var(--ink-soft); margin-right: .35rem;
+  }
+</style>

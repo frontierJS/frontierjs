@@ -38,9 +38,9 @@ $ litestone migrate dev drop-slug    # removed: slug
 
 <section id="operate" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Run it in production</p>
+    <p class="kicker">Run it in production</p>
     <h2>One file you can change, copy and watch.</h2>
-    <p class="lede">
+    <p class="lead">
       The database is one SQLite file, so you can back it up, ship it in a container or open it
       from a Bun script. Around it: migrations you read before they run, a replica in your own
       bucket, a browser UI and a log of every statement.
@@ -98,7 +98,3 @@ $ litestone migrate dev drop-slug    # removed: slug
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; }
-</style>

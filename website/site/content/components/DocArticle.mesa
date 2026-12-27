@@ -1,0 +1,24 @@
+<!--
+  The article shared by the hand-written docs pages (routes/docs/concepts.mesa,
+  routes/docs/ecosystem.mesa): ruled sections, their copy and their tables.
+  Goes inside DocsShell. The rules are :global() under .doc because slot
+  content compiles in the page's scope, not this one.
+-->
+<article id="top" class="doc"><slot /></article>
+
+<style>
+  .doc { max-width: 48rem; }
+  :global(.doc section) { border-top: 1px solid var(--rule); padding: 2rem 0 1rem; margin-top: 2rem; scroll-margin-top: calc(var(--sticky-offset) + 1rem); }
+  :global(.doc h2) { font-size: 1.4rem; letter-spacing: -.01em; margin: 0 0 .75rem; }
+  :global(.doc section :is(p, li)) { line-height: 1.65; color: var(--ink-soft); }
+  :global(.doc section li + li) { margin-top: .4rem; }
+  :global(.doc .from) { font-size: .875rem; color: var(--ink-mute); }
+
+  :global(.doc .table-wrap) { overflow-x: auto; margin: 1rem 0; }
+  :global(.doc table) { border-collapse: collapse; width: 100%; font-size: .925rem; }
+  :global(.doc :is(th, td)) { text-align: left; padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  :global(.doc th) { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-mute); font-weight: 600; }
+
+  :global(.doc .next) { border-top: 1px solid var(--rule); margin-top: 2rem; padding-top: 1.5rem; }
+  :global(.doc .next p) { line-height: 1.7; color: var(--ink-soft); }
+</style>

@@ -1,10 +1,11 @@
 {
   "title": "Stack Watch",
+  "icon": "layers",
   "about": "What changed in Bun, Vite, SQLite, Cloudflare, Stripe, Claude and the tools a small team hosts itself, and what to do about it.",
   "rhythm": "Monthly",
   "steps": "What to do about it",
   "board": "What needs attention",
-  "rule": "Each verdict is for someone who uses that tool. \"Act now\", \"Plan for it\" and \"Worth using\" each need an official source we opened ourselves: release notes, a security advisory or the vendor's own page.",
+  "rule": "Each verdict is for someone who uses that tool. \"Act now\", \"Plan for it\" and \"Worth using\" each need an official source we opened ourselves. \"Worth a look\" is something new that could replace a common choice, and it needs a trial before any switch.",
   "verdicts": [
     {
       "id": "act",
@@ -22,6 +23,11 @@
       "tone": "success"
     },
     {
+      "id": "explore",
+      "name": "Worth a look",
+      "tone": "info"
+    },
+    {
       "id": "none",
       "name": "No action",
       "tone": ""
@@ -34,7 +40,7 @@
       "nav": "Build tools"
     },
     {
-      "id": "servers",
+      "id": "self-hosted",
       "name": "Tools you host yourself",
       "nav": "Self-hosted"
     },
@@ -81,6 +87,16 @@
       "name": "Best new capability"
     },
     {
+      "id": "bun-tools",
+      "part": "build",
+      "name": "Bun's own linter and type checker"
+    },
+    {
+      "id": "turso",
+      "part": "build",
+      "name": "Turso, a SQLite rewrite"
+    },
+    {
       "id": "r2",
       "part": "services",
       "name": "Backup storage (R2)"
@@ -98,7 +114,7 @@
     {
       "id": "servers",
       "part": "services",
-      "name": "Servers"
+      "name": "Server hosting"
     },
     {
       "id": "anthropic",
@@ -121,29 +137,39 @@
       "name": "Resend"
     },
     {
+      "id": "cloudflare-email",
+      "part": "services",
+      "name": "Cloudflare Email Sending"
+    },
+    {
       "id": "github",
       "part": "services",
       "name": "GitHub"
     },
     {
       "id": "plausible",
-      "part": "servers",
+      "part": "self-hosted",
       "name": "Plausible"
     },
     {
       "id": "vaultwarden",
-      "part": "servers",
+      "part": "self-hosted",
       "name": "Vaultwarden"
     },
     {
       "id": "mattermost",
-      "part": "servers",
+      "part": "self-hosted",
       "name": "Mattermost"
     },
     {
       "id": "ntfy",
-      "part": "servers",
+      "part": "self-hosted",
       "name": "ntfy"
+    },
+    {
+      "id": "caddy-docker",
+      "part": "self-hosted",
+      "name": "Docker and Caddy"
     }
   ]
 }

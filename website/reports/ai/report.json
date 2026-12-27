@@ -1,6 +1,7 @@
 {
   "title": "State of AI",
-  "about": "What AI measurably helps with and what is hype, both in writing software and inside the apps a business uses.",
+  "icon": "chip",
+  "about": "What AI measurably helps with when a small team builds its own framework and apps: coding agents, AI features inside an app, and open models you can run yourself.",
   "rhythm": "Quarterly",
   "steps": "What to do about it",
   "board": "Where each idea stands",
@@ -52,12 +53,22 @@
     {
       "id": "coding-agents",
       "part": "dev",
-      "name": "Command-line coding agents"
+      "name": "Coding agents"
     },
     {
-      "id": "migrations",
+      "id": "parallel-agents",
       "part": "dev",
-      "name": "Mechanical migrations"
+      "name": "Many agents at once"
+    },
+    {
+      "id": "own-languages",
+      "part": "dev",
+      "name": "Teaching AI a new language"
+    },
+    {
+      "id": "context-files",
+      "part": "dev",
+      "name": "Agent instruction files"
     },
     {
       "id": "ai-review",
@@ -65,54 +76,39 @@
       "name": "AI code review"
     },
     {
-      "id": "context-files",
+      "id": "migrations",
       "part": "dev",
-      "name": "Long agent instruction files"
-    },
-    {
-      "id": "output-targets",
-      "part": "dev",
-      "name": "More pull requests as the goal"
+      "name": "Porting old apps"
     },
     {
       "id": "no-cleanup",
       "part": "dev",
-      "name": "Shipping agent code without cleanup"
+      "name": "Agent code over time"
     },
     {
-      "id": "draft-replies",
-      "part": "app",
-      "name": "Drafts for staff to edit"
+      "id": "model-choice",
+      "part": "dev",
+      "name": "Which model and effort"
     },
     {
-      "id": "documents",
-      "part": "app",
-      "name": "Reading documents into fields"
+      "id": "agent-memory",
+      "part": "dev",
+      "name": "Notes an AI keeps"
     },
     {
-      "id": "summaries",
+      "id": "chat-panel",
       "part": "app",
-      "name": "Summaries and first drafts"
+      "name": "An agent inside the app"
     },
     {
-      "id": "voice-intake",
+      "id": "approvals",
       "part": "app",
-      "name": "Structured voice intake"
+      "name": "Asking a person to approve"
     },
     {
-      "id": "receptionist",
+      "id": "mcp-tools",
       "part": "app",
-      "name": "AI phone receptionists"
-    },
-    {
-      "id": "automations",
-      "part": "app",
-      "name": "Automations from plain words"
-    },
-    {
-      "id": "support-bots",
-      "part": "app",
-      "name": "Support bots that answer customers"
+      "name": "How many tools to offer"
     },
     {
       "id": "ask-data",
@@ -120,34 +116,24 @@
       "name": "Ask your data"
     },
     {
-      "id": "chat-panel",
+      "id": "documents",
       "part": "app",
-      "name": "A general chat panel"
+      "name": "Reading documents into fields"
     },
     {
-      "id": "open-models",
-      "part": "open",
-      "name": "Open models for routine work"
+      "id": "draft-replies",
+      "part": "app",
+      "name": "Drafts for staff to edit"
     },
     {
-      "id": "open-coding",
-      "part": "open",
-      "name": "Open models for coding"
+      "id": "summaries",
+      "part": "app",
+      "name": "Summaries of calls and messages"
     },
     {
-      "id": "small-models",
-      "part": "open",
-      "name": "Small models trained for one job"
-    },
-    {
-      "id": "own-server",
-      "part": "open",
-      "name": "Running your own AI server"
-    },
-    {
-      "id": "laptop-models",
-      "part": "open",
-      "name": "Models that run on a laptop"
+      "id": "receptionist",
+      "part": "app",
+      "name": "AI phone receptionists"
     },
     {
       "id": "open-speech",
@@ -155,9 +141,29 @@
       "name": "Self-hosted speech-to-text"
     },
     {
-      "id": "open-exposure",
+      "id": "open-models",
       "part": "open",
-      "name": "Self-hosting for privacy"
+      "name": "Open models for routine work"
+    },
+    {
+      "id": "small-models",
+      "part": "open",
+      "name": "Small models trained for one job"
+    },
+    {
+      "id": "laptop-models",
+      "part": "open",
+      "name": "Models that run on a laptop"
+    },
+    {
+      "id": "open-coding",
+      "part": "open",
+      "name": "Open models for coding"
+    },
+    {
+      "id": "own-server",
+      "part": "open",
+      "name": "Running your own AI server"
     }
   ]
 }

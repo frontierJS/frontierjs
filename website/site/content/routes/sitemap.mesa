@@ -1,6 +1,6 @@
 ---
 title: "Sitemap — FrontierJS"
-description: "Every page on the FrontierJS site in one list: the tour, why, the docs and each guide, the packages, direction and the journey."
+description: "Every page on the FrontierJS site in one list: why, the docs and each guide, the packages, direction and the journey."
 render: static
 ---
 <script>
@@ -10,9 +10,9 @@ render: static
 </script>
 
 <article id="top" class="container sitemap">
-  <p class="eyebrow">Sitemap</p>
+  <p class="kicker">Sitemap</p>
   <h1>Every page</h1>
-  <p class="lede">All {d.total} pages on this site, grouped the way the menu groups them. The guides are folded; open one to see its pages.</p>
+  <p class="lead">All {d.total} pages on this site, grouped the way the menu groups them. The guides are folded; open one to see its pages.</p>
 
   <nav class="jump" aria-label="Sections">
     {#each d.groups as g}
@@ -49,10 +49,7 @@ render: static
 </article>
 
 <style>
-  .sitemap { max-width: 60rem; padding: 4rem 1.25rem 5rem; font-family: var(--font-primary); }
-  .eyebrow { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.08; letter-spacing: -.03em; margin: .3em 0 .5em; }
-  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); max-width: 44rem; }
+  .sitemap { max-width: 60rem; padding: 4rem 1.25rem 5rem; }
 
   .jump { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; margin: 2rem 0 0; font-size: .95rem; }
 

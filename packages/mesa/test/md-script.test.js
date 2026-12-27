@@ -57,6 +57,69 @@ describe('a <script> in a Markdown body', () => {
     expect(ctx.analysis.errors).toHaveLength(2)
   })
 
+  // A page that documents a component shows its <script>, and the sample was
+  // refused as though it were one (FJS-5001).
+  describe('shown as code', () => {
+    const SHOWN = {
+      'a fence':            '```html\n<script>\n  let a = 1\n</script>\n```\n',
+      'a fence, no lang':   '```\n<script>let a = 1</script>\n```\n',
+      'a tilde fence':      '~~~html\n<script>let a = 1</script>\n~~~\n',
+      'a fence in a list':  '- one\n\n  ```html\n  <script>let a = 1</script>\n  ```\n',
+      'an indented block':  'text\n\n    <script>let a = 1</script>\n',
+      'inline code':        'Put it in `<script>let a = 1</script>` first.\n',
+      'two inline halves':  'Between `<script>` and `</script>`.\n',
+    }
+    for (const [name, sample] of Object.entries(SHOWN)) {
+      it(`keeps ${name} as text`, async () => {
+        const ctx = await compileMd(`# Hi\n\n${sample}`, { filename: 'Shown.md' })
+        expect(errorsOf(ctx)).toBe('')
+        expect(ctx.markdownHTML).not.toMatch(/<script/i)
+        const { html } = await renderComponent(`# Hi\n\n${sample}`, { filename: 'Shown.md', target: 'fragment' })
+        expect(html).toMatch(/&lt;(<[^>]+>)*script/)
+      })
+    }
+
+    it('leaves the leading block the component script', async () => {
+      const ctx = await compileMd(
+        `<script>\n  let n = 41\n</script>\n\n{n}\n\n${SHOWN['a fence']}`, { filename: 'Both.md' })
+      expect(errorsOf(ctx)).toBe('')
+      expect(ctx.result).toContain('41')
+    })
+
+    // Each puts a live block where a reader of fences by eye, or of
+    // `<script>…</script>` pairs, would take it for part of a sample.
+    const LIVE = '<script>globalThis.__mdScriptRan = 1</script>'
+    const HIDDEN = {
+      'after an unpaired sample':      `Use \`<script>\` here. ${LIVE}\n`,
+      'after a paired sample':         `${SHOWN['a fence']}\n${LIVE}\n`,
+      'after a fence that closed':     `\`\`\`\nx\n\`\`\`\n\n${LIVE}\n\n\`\`\`\ny\n\`\`\`\n`,
+      'between unmatched backticks':   `a \`\` b ${LIVE} c \` d\n`,
+      'under a fence indented by four': `x\n\n    \`\`\`\n\n${LIVE}\n\n    \`\`\`\n`,
+      'in a hand-written <code>':      `<pre><code>${LIVE}</code></pre>\n`,
+    }
+    for (const [name, body] of Object.entries(HIDDEN)) {
+      it(`still refuses a live block ${name}`, async () => {
+        const ctx = await compileMd(`# Hi\n\n${body}`, { filename: 'Hidden.md' })
+        expect(errorsOf(ctx)).toMatch(/only the block before any content/)
+        expect(ctx.result).not.toContain('__mdScriptRan')
+      })
+    }
+
+    // Taking the block out leaves markup that does not compile, which is as good.
+    it('compiles nothing where a live block sits in raw HTML that holds a fence', async () => {
+      await expect(compileMd(`<div>\n\`\`\`\n${LIVE}\n\`\`\`\n</div>\n`, { filename: 'Raw.md' })).rejects.toThrow()
+    })
+
+    // The parse that finds code is not the parse that writes the page, so the
+    // finished HTML is read again.
+    it('refuses a live block that only the finished HTML holds', async () => {
+      const addsScript = () => (tree) => { tree.children.push({ type: 'raw', value: LIVE }) }
+      const ctx = await compileMd('# Hi\n', { filename: 'Late.md', rehypePlugins: [addsScript] })
+      expect(errorsOf(ctx)).toMatch(/only the block before any content/)
+      expect(ctx.result).not.toContain('__mdScriptRan')
+    })
+  })
+
   // The measurement that matters: renderComponent imports the compiled module
   // under Bun/Node, so a promoted script is remote code execution at build time.
   // Two mechanisms, asserted apart. The strip is what stops the execution, and

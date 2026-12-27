@@ -1,10 +1,10 @@
 <!--
-  The showroom's selection, and only its selection.
+  Concepts' derived-thing picker, and only its selection.
 
-  Every chip, every panel and every line of the seed is already in the
-  prerendered HTML — so the page reads with no JavaScript and a crawler sees all
-  seventeen derived things. This moves which panel is shown, which chip is
-  pressed, and which lines of the schema are lit.
+  Every button, every panel and every line of the model is already in the
+  prerendered HTML. This moves which panel is shown, which button is pressed,
+  and which lines of the model are lit. It leaves the URL's hash alone: the page
+  has section anchors, and writing here on load would replace the one followed.
 
   The line highlighting is why the panels carry `data-lines`: the connection the
   page is about is *this derived thing came from those lines of the seed*, and
@@ -40,7 +40,6 @@
         ln.classList.toggle('on', lines.includes(ln.dataset.i))
 
       if (focus) chipBox.querySelector(`[data-id="${id}"]`)?.focus()
-      history.replaceState(null, '', '#' + id)
     }
 
     const onClick = (e) => {
@@ -59,11 +58,7 @@
     chipBox.addEventListener('click', onClick)
     chipBox.addEventListener('keydown', onKey)
 
-    // A link into the page names a panel. Otherwise the one the file already
-    // shows stays shown, so this only runs when the URL asks for something else.
-    const wanted = location.hash.slice(1)
-    if (ids.includes(wanted)) select(wanted)
-    else select(panels.querySelector('.is-shown')?.dataset.id ?? ids[0])
+    select(panels.querySelector('.is-shown')?.dataset.id ?? ids[0])
 
     return () => {
       chipBox.removeEventListener('click', onClick)

@@ -18,6 +18,11 @@ export function buildLogMap(schema: LitestoneSchema): {
     models: Record<string, LogTarget[]>;
 };
 /**
+ * @param {Ctx} ctx
+ * @returns {LogRequestContext | null}
+ */
+export function provenanceOf(ctx: Ctx): LogRequestContext | null;
+/**
  * @param {{ operation: LogEntry['operation'], model: string, field?: string | null, transition?: string | null,
  *           recordId?: unknown, before?: unknown, after?: unknown, lifted?: string[] | null, attempted?: string | null,
  *           rowTenant?: string | null }} write
@@ -115,5 +120,6 @@ export type LogStats = {
 };
 import type { ModelDef } from '../index.d.ts';
 import type { LitestoneSchema } from '../index.d.ts';
-import type { LogEntry } from '../index.d.ts';
 import type { Ctx } from './field-policy.js';
+import type { LogRequestContext } from '../index.d.ts';
+import type { LogEntry } from '../index.d.ts';

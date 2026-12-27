@@ -1,0 +1,46 @@
+<!--
+  The structure shared by the pages told as numbered chapters
+  (routes/direction/*.mesa, routes/why/story.mesa, routes/docs/backbone.mesa): the hero, the
+  sections under it, ol.arc with its numbers, and the small lists a chapter
+  carries. The rules are :global() under .chapter-page because slot content
+  compiles in the page's scope, not this one.
+
+  A page is section.hero, then sections. A chapter is `ol.arc > li` holding
+  span.n and a div of h2 or h3, p, dl.carry, p.takeaway and p.see. dl.pairs is
+  the same list outside a chapter, and h2.kicker labels a section.
+-->
+<div class="chapter-page"><slot /></div>
+
+<style>
+  :global(.chapter-page > section) { padding: 1.5rem 0; }
+  :global(.chapter-page > section.hero) { padding-top: 4.5rem; }
+  :global(.chapter-page > section:last-of-type) { padding-bottom: 5rem; }
+  :global(.chapter-page h2.kicker) { --label-font-weight: 600; margin-bottom: .9rem; }
+  :global(.chapter-page .status) { max-width: 60ch; margin: 1rem 0 0; padding: .6rem .9rem; border-left: 2px solid var(--color-primary); font-size: .95rem; line-height: 1.55; color: var(--ink); }
+
+  :global(.chapter-page .body) { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
+  :global(.chapter-page .takeaway) { margin: 0; color: var(--ink); font-weight: 600; }
+  :global(.chapter-page .see) { margin: 0; font-size: .82rem; color: var(--ink-mute); }
+  :global(.chapter-page .body + .takeaway), :global(.chapter-page .takeaway + .see) { margin-top: .6rem; }
+
+  :global(.chapter-page .arc) { list-style: none; margin: 0; padding: 0; }
+  :global(.chapter-page .arc > li) { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1.5rem 0; border-top: 1px solid var(--rule); }
+  :global(.chapter-page .arc .n) { font-size: .78rem; letter-spacing: .14em; color: var(--ink-mute); padding-top: .3rem; }
+  :global(.chapter-page .arc :is(h2, h3)) { font-size: 1.15rem; letter-spacing: -.01em; margin: 0 0 .4rem; }
+  :global(.chapter-page .arc p) { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
+  :global(.chapter-page .arc p + p) { margin-top: .45rem; }
+  :global(.chapter-page .tag) { font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; color: var(--ink-mute); border: 1px solid var(--rule); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; vertical-align: middle; }
+
+  :global(.chapter-page .carry) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; max-width: 64ch; margin: .7rem 0 0; padding: .55rem .9rem; border-left: 2px solid var(--rule); font-size: .9rem; line-height: 1.5; }
+  :global(.chapter-page .carry dt) { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-mute); padding-top: .15rem; }
+  /* A package path is one unbreakable token wider than a phone. */
+  :global(.chapter-page .carry dd) { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+  :global(.chapter-page .pairs) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .6rem 1.4rem; max-width: 64ch; margin: 0; line-height: 1.55; }
+  :global(.chapter-page .pairs dt) { font-weight: 600; color: var(--ink); }
+  :global(.chapter-page .pairs dd) { margin: 0; color: var(--ink-soft); }
+  @media (max-width: 560px) {
+    :global(.chapter-page .pairs) { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
+    :global(.chapter-page .pairs dd + dt) { margin-top: .6rem; }
+  }
+</style>

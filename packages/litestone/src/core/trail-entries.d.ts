@@ -2,21 +2,25 @@
 export function trailMarksOf(fieldPolicy?: any): Map<any, any>;
 export function makeTrailEntries(shape?: any, ctx?: any, deps?: any): {
     tableHasLogWork: any;
-    extractIds: (rows: any) => any;
+    trailKeys: () => any[];
+    nameRows: (rows: any[]) => any;
     logReadParse: (select: any, include: any, ps: any, distinct: any, windowNames?: any) => any;
     redactValue: (field: any, value: any) => any;
     trailImage: (raw: any, shaped: any) => any;
-    emitLogs: (operation: any, rows: any, { before: beforeMap, after: afterMap, transition, ids: readIds, system, written }?: {
+    emitLogs: (operation: any, rows: any, { before: beforeMap, after: afterMap, transition, named: readNamed, system, written }?: {
         before?: any;
         after?: any;
         transition?: any;
-        ids?: any;
+        named?: any;
         system?: any;
         written?: any;
     }) => void;
     hearsDenied: (attempted: string) => any;
+    mayHearDenied: (attempted: string) => any;
     emitDenied: (attempted: string, where: any) => void;
+    getLogTable: (dbName: any) => any;
 };
 export const UNTRAILED: unique symbol;
 export function untrailed(args?: any): any;
+export function refusalTrailed(args?: any): any;
 export function markOf(mark?: any, value?: any): any;

@@ -1,0 +1,198 @@
+<script module>
+  // Every address YouTube hands out for a video: watch?v=, youtu.be/, /shorts/,
+  // /embed/, /live/. A bare id is 11 characters of its own alphabet.
+  const LINK = /(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|(?:embed|shorts|live|v)\/))([\w-]+)/
+  const BARE = /^[\w-]{11}$/
+
+  function videoId(url) {
+    const text = String(url ?? '').trim()
+    if (BARE.test(text)) return text
+    return text.match(LINK)?.[1] ?? ''
+  }
+
+  // Safari and phones do not autoplay a cross-origin iframe from a click on
+  // this page, so there the visitor would tap twice; the player API starts it.
+  const needsApi = () => (navigator.vendor || '').includes('Apple') || navigator.userAgent.includes('Mobi')
+
+  function playerApi() {
+    return new Promise((resolve, reject) => {
+      if (window.YT?.Player) return resolve(window.YT)
+      const before = window.onYouTubeIframeAPIReady
+      window.onYouTubeIframeAPIReady = () => { before?.(); resolve(window.YT) }
+      const script = document.createElement('script')
+      script.src = 'https://www.youtube.com/iframe_api'
+      script.onerror = reject
+      document.head.append(script)
+    })
+  }
+
+  function start(frame) {
+    // The button that had focus is gone, so the keyboard goes to the player. In
+    // a dialog it stays out: a key pressed inside a cross-origin frame never
+    // reaches this page, so Escape would not close it.
+    if (!frame.closest('dialog')) frame.focus()
+    if (!needsApi()) return
+    playerApi().then((YT) => {
+      if (!frame.isConnected) return
+      new YT.Player(frame, { events: { onReady: (e) => e.target.playVideo() } })
+    }, () => {})   // the frame is already there; without the API it takes a second tap
+  }
+</script>
+
+<script>
+  // LiteVideo.mesa
+  // A YouTube video as its poster and a play button. The player loads on the
+  // click and not before, so a page with six videos loads six images.
+  //
+  // The poster is ordinary markup, so a server render holds it. The box keeps
+  // the video's shape and fills its container; the container sets the width. A
+  // vertical video (a /shorts/ link) plays in a <dialog>, where it has the
+  // height to be watched.
+  //
+  // Usage:
+  //   <LiteVideo url="https://youtu.be/mNQveggx4GM" title="Meet the owner" />
+  //   <LiteVideo url="https://www.youtube.com/shorts/mNQveggx4GM" />
+  //   <LiteVideo url="mNQveggx4GM" image="/media/images/poster.jpg" modal />
+
+  import { tone as toTone, cx } from '../../utils.js'
+
+  export let url      = ''            // a YouTube link, or the bare id
+  export let title    = 'Video'       // names the button and the player
+  export let image    = ''            // your own poster; '' takes YouTube's
+  export let quality  = 'hqdefault'   // which of YouTube's posters
+  export let loading  = 'lazy'        // the poster's
+  export let portrait = undefined     // unstated, a /shorts/ link is vertical
+  export let modal    = false         // a landscape video in the dialog too
+  export let tone     = 'primary'     // the play button's
+
+  const id       = videoId(url)
+  const vertical = portrait ?? String(url).includes('/shorts/')
+  const dialogs  = vertical || modal
+
+  let missing = false
+  // hqdefault of a vertical video is a pillarboxed 4:3 crop.
+  const size   = vertical && quality === 'hqdefault' ? 'oardefault' : quality
+  const poster = image || `https://i.ytimg.com/vi/${id}/${missing ? 'hqdefault' : size}.jpg`
+  const src    = `https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1&enablejsapi=1`
+
+  let playing = false
+  let dialogEl
+
+  if (url && !videoId(url)) console.warn(`[LiteVideo] url="${url}" is not a YouTube link or id; drawing nothing`)
+
+  // YouTube answers a poster size it does not have with a 120px gray image.
+  function checkPoster(e) {
+    if (!image && e.target.naturalWidth <= 120) missing = true
+  }
+
+  function play() {
+    playing = true
+    if (dialogs) dialogEl.showModal()
+  }
+</script>
+
+{#snippet player()}
+  <iframe
+    class="fjs-lite-video-frame"
+    {src}
+    {title}
+    allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
+    allowfullscreen
+    referrerpolicy="strict-origin-when-cross-origin"
+    {@attach start}
+  ></iframe>
+{/snippet}
+
+{#if id}
+  <div class="fjs-lite-video" class:portrait={vertical} {class} {...$attributes}>
+    {#if playing && !dialogs}
+      {@render player()}
+    {:else}
+      <button type="button" class="fjs-lite-video-play" aria-label={`Play: ${title}`} onclick={play}>
+        <img class="fjs-lite-video-poster" src={poster} {loading} alt="" onload={checkPoster} />
+        <span class={cx('btn', toTone(tone), 'fjs-lite-video-mark')} aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+        </span>
+      </button>
+    {/if}
+
+    {#if dialogs}
+      <dialog
+        class="dialog fjs-lite-video-dialog"
+        class:portrait={vertical}
+        aria-label={title}
+        bind:this={dialogEl}
+        onclose={() => { playing = false }}
+        onclick={(e) => { if (e.target === dialogEl) dialogEl.close() }}
+      >
+        <div class="fjs-lite-video-bar">
+          <button type="button" class="dialog-close" aria-label="Close video" onclick={() => dialogEl.close()}>&times;</button>
+        </div>
+        <div class="fjs-lite-video-stage">
+          {#if playing}{@render player()}{/if}
+        </div>
+      </dialog>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .fjs-lite-video {
+    position:     relative;
+    inline-size:  100%;
+    aspect-ratio: 16 / 9;
+  }
+  .fjs-lite-video.portrait {
+    max-inline-size: calc(25 * var(--rem));
+    aspect-ratio:    9 / 16;
+  }
+
+  .fjs-lite-video-play {
+    position:    absolute;
+    inset:       0;
+    inline-size: 100%;
+    block-size:  100%;
+    padding:     0;
+    border:      0;
+    background:  var(--surface-sunken);
+    cursor:      pointer;
+  }
+
+  .fjs-lite-video-poster,
+  .fjs-lite-video-frame {
+    position:        absolute;
+    inset:           0;
+    inline-size:     100%;
+    block-size:      100%;
+    max-inline-size: none;
+    border:          0;
+    object-fit:      cover;
+  }
+
+  .fjs-lite-video-mark {
+    position:       absolute;
+    inset:          0;
+    margin:         auto;
+    inline-size:    calc(3.75 * var(--rem));
+    block-size:     calc(3.75 * var(--rem));
+    padding:        0;
+    border-radius:  50%;
+    pointer-events: none;
+  }
+  .fjs-lite-video-mark svg {
+    inline-size: 60%;
+    block-size:  60%;
+  }
+
+  /* As tall as the window allows: the bar takes the difference. */
+  .fjs-lite-video-dialog {
+    inline-size:     min(95vw, calc(80vh * 16 / 9));
+    max-inline-size: none;
+    max-block-size:  none;
+    overflow:        hidden;
+  }
+  .fjs-lite-video-dialog.portrait { inline-size: min(95vw, calc(85vh * 9 / 16)); }
+  .fjs-lite-video-bar { display: flex; justify-content: flex-end; }
+  .fjs-lite-video-stage { position: relative; aspect-ratio: 16 / 9; }
+  .portrait .fjs-lite-video-stage { aspect-ratio: 9 / 16; }
+</style>

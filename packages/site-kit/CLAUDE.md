@@ -359,10 +359,24 @@ what they mean in any app.
   `@frontierjs/site-kit/blocks/<Name>.mesa`.
   - `Marquee.mesa` — a row sliding sideways forever, CSS only so a static page
     needs no script. The slot renders twice; the second copy is `aria-hidden`.
+  - `LiteVideo.mesa` — a YouTube poster that becomes the player on a click, over
+    ui's `display/LiteVideo.mesa`. **An interactive block is this shape**: the
+    component is ui's, and the block is one line that forwards `$attributes` and
+    states `client:visible`, so a page or a preset places it as plain markup.
+    The island is ui's component, so the block itself ships no script. An
+    island's name is global to the site (Sierra keeps the first), so a second
+    component called `LiteVideo` marked `client:*` would not mount.
+  - `ImageCompare.mesa` — two pictures and a divider to drag, over ui's
+    `display/ImageCompare.mesa`, the same shape as `LiteVideo.mesa`.
 - `test/blocks.mjs` — every block and layout compiles to parseable JS, plus
   each one's render assertions. Renders pass `tmpDir: test/`, because Mesa
   otherwise writes its temp module inside mesa's own package, where
   `@frontierjs/css` does not resolve.
+- `test/lite-video.mjs` — a built page in Chrome: the prerendered poster, the
+  click, the dialog. Every request that leaves the page is answered by the
+  test. An interactive block's proof is copied from here.
+- `test/image-compare.mjs` — a built page in Chrome: the prerendered pictures,
+  the drag, the keys.
 - `test/preset.mjs` — a named preset is loaded, or `siteKit()` refuses by name;
   dev serves its `public/` and steps aside for the site's.
 - `test/content.mjs` — `collection()`, the settings module and its refusals,

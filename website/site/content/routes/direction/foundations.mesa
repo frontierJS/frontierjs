@@ -10,11 +10,16 @@ render: static
   vendor defaults are FJS-D2573 (mail), FJS-D2571 (host) and FJS-D2572 (bucket).
   Move a tag only when that table moves.
 -->
+<script>
+  import ChapterFrame from '../../components/ChapterFrame.mesa'
+</script>
+
+<ChapterFrame>
 <section id="top" class="hero">
   <div class="container">
-    <p class="eyebrow">Direction</p>
+    <p class="kicker">Direction</p>
     <h1>What an app stands on.</h1>
-    <p class="lede">
+    <p class="lead">
       Writing a business app is the part that is getting cheap. It still needs a
       database that survives a bad disk, sign-in, backups, mail that arrives,
       payments that settle, a server, someone told when it goes down, and a way
@@ -29,9 +34,9 @@ render: static
   </div>
 </section>
 
-<section class="block">
+<section>
   <div class="container">
-    <h2 class="section">Three kinds of answer</h2>
+    <h2 class="kicker">Three kinds of answer</h2>
     <dl class="pairs">
       <dt>In the app</dt>
       <dd>The database, sign-in and the access rules live in your app and your database. No vendor holds them.</dd>
@@ -43,9 +48,9 @@ render: static
   </div>
 </section>
 
-<section class="chapters">
+<section>
   <div class="container">
-    <h2 class="section">The nine needs</h2>
+    <h2 class="kicker">The nine needs</h2>
     <ol class="arc">
       <li>
         <span class="n">01</span>
@@ -155,50 +160,13 @@ render: static
   </div>
 </section>
 
-<section class="block last">
+<section>
   <div class="container">
-    <h2 class="section">What every answer keeps</h2>
+    <h2 class="kicker">What every answer keeps</h2>
     <p class="body">Your data stays in files you own. A service is chosen once and named in one place, so swapping it changes a setting rather than the code. And a need with no answer yet is written on this page rather than discovered after launch.</p>
     <p class="takeaway">FrontierJS writes the app. For everything under it, it names who does.</p>
-    <p class="see">See: <a href="/direction/portable/">Taking an app with you</a> · <a href="/packages/backbone/">The backbone</a> · <a href="/basecamp/">Basecamp</a></p>
+    <p class="see">See: <a href="/direction/portable/">Taking an app with you</a> · <a href="/docs/backbone/">The backbone</a> · <a href="/basecamp/">Basecamp</a></p>
   </div>
 </section>
+</ChapterFrame>
 
-<style>
-  .hero { padding: 4.5rem 0 1.5rem; }
-  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.03em; margin: .3em 0; }
-  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: 60ch; line-height: 1.6; }
-  .status { max-width: 60ch; margin: 1rem 0 0; padding: .6rem .9rem; border-left: 2px solid var(--color-primary); font-size: .95rem; line-height: 1.55; color: var(--ink); }
-
-  .block { padding: 1.5rem 0; }
-  .block.last { padding-bottom: 5rem; }
-  .section { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); font-weight: 600; margin: 0 0 .9rem; }
-  .body { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
-  .body + .takeaway, .takeaway + .see { margin-top: .6rem; }
-
-  .chapters { padding: 1.5rem 0; }
-  .arc { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-  .arc li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1.4rem 0; border-top: 1px solid var(--rule); }
-  .arc .n { font-size: .78rem; letter-spacing: .14em; color: var(--ink-mute); padding-top: .3rem; }
-  .arc h3 { font-size: 1.15rem; letter-spacing: -.01em; margin: 0 0 .4rem; }
-  .arc p { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
-  .arc p + p { margin-top: .45rem; }
-  .tag { font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; color: var(--ink-mute); border: 1px solid var(--rule); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; vertical-align: middle; }
-
-  .carry { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; max-width: 64ch; margin: .7rem 0 0; padding: .55rem .9rem; border-left: 2px solid var(--rule); font-size: .9rem; line-height: 1.5; }
-  .carry dt { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-mute); padding-top: .15rem; }
-  /* A package path is one unbreakable token wider than a phone. */
-  .carry dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-
-  .pairs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .6rem 1.4rem; max-width: 64ch; margin: 0; line-height: 1.55; }
-  .pairs dt { font-weight: 600; color: var(--ink); }
-  .pairs dd { margin: 0; color: var(--ink-soft); }
-  @media (max-width: 560px) {
-    .pairs { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
-    .pairs dd + dt { margin-top: .6rem; }
-  }
-
-  .takeaway { color: var(--ink); font-weight: 600; margin: 0; }
-  .see { font-size: .82rem; color: var(--ink-mute); margin: 0; }
-</style>

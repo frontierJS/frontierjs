@@ -227,6 +227,23 @@ export interface LogEntry {
   createdAt:  string
 }
 
+/** One entry as `history(id)` answers it. A graded caller's stops at `createdAt`; `asSystem()` gets the trail's other columns too. */
+export interface HistoryEntry {
+  operation:   string
+  model:       string
+  field:       string | null
+  transition?: string | null
+  recordId:    string
+  /** A model entry's row image, cut to the columns the caller may read; a field entry's one value. */
+  before:      unknown
+  after:       unknown
+  actorId?:    number | string | null
+  actorType?:  string | null
+  subjectId?:  number | string | null
+  createdAt:   string
+  [column: string]: unknown
+}
+
 /**
  * The request an audit entry is being written inside, as the app's API layer
  * sees it. Every field is optional: a write from a job, a seed or a migration
@@ -572,6 +589,13 @@ export interface TableClient<
     transition: string; id: number | string; dueAt: string; tenant?: string | null
     target: { model: string; accessor: string; transition: string; id: number | string }
   }>>
+  /**
+   * `@@trail` — one row's entries since it was created, oldest first, for whoever
+   * may read the row. A row the caller may not read answers `[]`, as a missing
+   * one does. `before`/`after` hold the columns the caller may read now;
+   * `asSystem()` gets every entry whole, a purged row's included.
+   */
+  history(id: number | string): Promise<HistoryEntry[]>
   optimizeFts(): void
   findManyAndCount(args?: { where?: TWhere; orderBy?: TOrderBy | TOrderBy[]; limit?: number; offset?: number; select?: Record<string, boolean> | string[] }): Promise<{ rows: TRow[]; total: number }>
   aggregate(args: { _count?: boolean; /** `{ path }` reads a member of a Json column, keyed `column.member` in the answer. */ _sum?: Record<string, boolean | { path: (string | number)[] }>; _avg?: Record<string, boolean | { path: (string | number)[] }>; _min?: Record<string, boolean | { path: (string | number)[] }>; _max?: Record<string, boolean | { path: (string | number)[] }>; where?: TWhere }): Promise<Record<string, unknown>>

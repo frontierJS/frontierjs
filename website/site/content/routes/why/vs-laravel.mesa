@@ -26,15 +26,15 @@ render: static
 <!-- ─── Hero ────────────────────────────────────────────────────────── -->
 <section id="top">
   <div class="container stack">
-    <p class="eyebrow">Comparison</p>
+    <p class="kicker">Comparison</p>
     <h1>FrontierJS <span class="vs">vs</span> Laravel</h1>
-    <p class="lede">
+    <p class="lead">
       Laravel is the framework FrontierJS most resembles, and the one it borrowed the
       most from: a complete stack rather than a library, batteries in the box, one CLI,
       and a strong opinion about where things live. If you know Laravel, you can read
       almost all of FrontierJS by translation.
     </p>
-    <p class="lede" style="margin-top:1rem">
+    <p class="lead" style="margin-top:1rem">
       This page is the translation table, the three real differences, and an honest
       account of where Laravel is simply the better answer today.
     </p>
@@ -42,8 +42,7 @@ render: static
     <div class="callout" style="margin-top:2rem">
       <p><strong>Stated plainly first:</strong> Laravel is a mature framework with a
       decade of production behind it, a vast package ecosystem, and a hiring pool.
-      FrontierJS is alpha — its APIs move, several packages are not on npm yet, and
-      its auth is thin.</p>
+      FrontierJS is alpha — its APIs move and several packages are not on npm yet.</p>
       <p>This is a comparison of <em>shape</em>, not of readiness. If you are choosing
       a framework to run a business on this quarter, the honest recommendation is at
       the <a href="#choose">bottom of this page</a>, and it is not always this one.</p>
@@ -60,9 +59,9 @@ render: static
 <!-- ─── Concept map ─────────────────────────────────────────────────── -->
 <section id="map">
   <div class="container stack">
-    <p class="eyebrow">Translation</p>
+    <p class="kicker">Translation</p>
     <h2>If you know Laravel, you know most of this</h2>
-    <p class="lede">
+    <p class="lead">
       Nearly every concept has a counterpart. The interesting rows are the last group,
       where there is no clean translation in either direction.
     </p>
@@ -90,7 +89,7 @@ render: static
       <div class="maprow"><span>Mail · Mailables</span><span class="arrow">→</span><span class="to">mailer battery</span></div>
       <div class="maprow"><span>Notifications (multi-channel)</span><span class="arrow">→</span><span class="to">app.notify<span class="note">The closest thing on the page: a class with <code>via()</code> and a method per channel. FrontierJS took the design.</span></span></div>
       <div class="maprow"><span>Broadcasting · Echo · Reverb</span><span class="arrow">→</span><span class="to">app.channel<span class="note">Declared as <code>channel:</code> on the service, announced once from the call, not from each handler.</span></span></div>
-      <div class="maprow"><span>Sanctum · Passport · Fortify</span><span class="arrow">→</span><span class="to">@frontierjs/auth<span class="note">Far thinner. No OAuth, no first-party social login.</span></span></div>
+      <div class="maprow"><span>Sanctum · Passport · Fortify</span><span class="arrow">→</span><span class="to">@frontierjs/auth<span class="note">Younger. OAuth is built in, with far fewer providers than Socialite.</span></span></div>
       <div class="maprow"><span>Telescope · Pulse</span><span class="arrow">→</span><span class="to">/health · /metrics · /manifest<span class="note">Endpoints, not a UI.</span></span></div>
     </div>
 
@@ -108,8 +107,8 @@ render: static
       <div class="maprow"><span>Artisan</span><span class="arrow">→</span><span class="to">fli</span></div>
       <div class="maprow"><span><code>artisan make:*</code></span><span class="arrow">→</span><span class="to">fli make:*<span class="note">Generators exist in both. The difference is how much they need to generate.</span></span></div>
       <div class="maprow"><span>Tinker</span><span class="arrow">→</span><span class="to">litestone studio</span></div>
-      <div class="maprow"><span>Pest · PHPUnit</span><span class="arrow">→</span><span class="to"><em>bring your own</em><span class="note">Suite is a named realm with no package behind it yet. Tests here are <code>bun test</code> / vitest.</span></span></div>
-      <div class="maprow"><span>Factories · Seeders</span><span class="arrow">→</span><span class="to"><em>no equivalent</em><span class="note">A real gap. You write seed scripts by hand.</span></span></div>
+      <div class="maprow"><span>Pest · PHPUnit</span><span class="arrow">→</span><span class="to">@frontierjs/testing<span class="note">A real database and API per test. The runner is <code>bun test</code> or vitest.</span></span></div>
+      <div class="maprow"><span>Factories · Seeders</span><span class="arrow">→</span><span class="to">@frontierjs/testing · fli db:seed</span></div>
       <div class="maprow"><span>Forge · Vapor · Cloud</span><span class="arrow">→</span><span class="to"><em>no equivalent</em><span class="note">Self-hosting is the only path. For some readers that is the feature; for others it is the dealbreaker.</span></span></div>
     </div>
 
@@ -125,9 +124,9 @@ render: static
 <!-- ─── Same feature ────────────────────────────────────────────────── -->
 <section id="code">
   <div class="container stack">
-    <p class="eyebrow">The same feature, both ways</p>
+    <p class="kicker">The same feature, both ways</p>
     <h2>A Lead resource: validated, owner-scoped, paginated</h2>
-    <p class="lede">
+    <p class="lead">
       Same requirements on both sides. Only the owner may read a lead; a member may
       create and update; an admin may delete. Name, email and value are validated.
       The list is paginated.
@@ -215,9 +214,9 @@ render: static
 <!-- ─── Real differences ────────────────────────────────────────────── -->
 <section id="different">
   <div class="container stack">
-    <p class="eyebrow">Beyond the translation</p>
+    <p class="kicker">Beyond the translation</p>
     <h2>Three differences that are not cosmetic</h2>
-    <p class="lede">
+    <p class="lead">
       Everything above is a naming difference. These three are structural — they
       change what is possible, in both directions.
     </p>
@@ -292,9 +291,9 @@ render: static
 <!-- ─── Parity ──────────────────────────────────────────────────────── -->
 <section id="parity">
   <div class="container stack">
-    <p class="eyebrow">Feature by feature</p>
+    <p class="kicker">Feature by feature</p>
     <h2>What each one actually has today</h2>
-    <p class="lede">
+    <p class="lead">
       <span class="yes">●</span> shipped &nbsp;·&nbsp; <span class="part">◐</span> partial
       or narrower &nbsp;·&nbsp; <span class="no">○</span> absent. FrontierJS's column is
       graded against its own <code>CLAUDE.md</code>, not against its ambitions.
@@ -309,8 +308,8 @@ render: static
           <tr><td>ORM + migrations</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="yes">●</span></td><td>Migrations here are diffed from the schema rather than written.</td></tr>
           <tr><td>Validation</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="yes">●</span></td><td>Laravel: declared in Form Requests. FJS: derived from field attributes.</td></tr>
           <tr><td>Authorization</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="yes">●</span></td><td>Policies checked at call sites vs. policies compiled into the query.</td></tr>
-          <tr><td>Auth scaffolding · sessions</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="part">◐</span></td><td>FJS auth ships a provider and <code>/auth/*</code>, but cookie auth is unfinished.</td></tr>
-          <tr><td>OAuth · social login</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="no">○</span></td><td>Socialite has no counterpart. Not started.</td></tr>
+          <tr><td>Auth scaffolding · sessions</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="part">◐</span></td><td>FJS auth has sign-in, sessions, cookies, password reset and two-factor codes. No passkeys yet.</td></tr>
+          <tr><td>OAuth · social login</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="part">◐</span></td><td>Built into FJS auth, with connectors for Google, Microsoft and OpenID Connect. Socialite covers many more.</td></tr>
           <tr><td>Queues · scheduler</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="yes">●</span></td><td>FJS runs both on SQLite in-process; no Redis, and no Horizon-style UI.</td></tr>
           <tr><td>Mail</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="yes">●</span></td><td></td></tr>
           <tr><td>Multi-channel notifications</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="yes">●</span></td><td>Same design; FJS ships in-app, email and a live event.</td></tr>
@@ -323,11 +322,11 @@ render: static
           <tr><td>Email templating</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="yes">●</span></td><td>Markdown mailables vs. the app's own components.</td></tr>
           <tr><td>Browser extension target</td><td class="mark"><span class="no">○</span></td><td class="mark"><span class="part">◐</span></td><td>jetty exists and works; it calls itself pre-production.</td></tr>
           <tr><td>Admin panel</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="part">◐</span></td><td>Nova/Filament vs. litestone's studio, which is a data browser, not an admin framework.</td></tr>
-          <tr><td>Testing framework</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="no">○</span></td><td>Pest/PHPUnit with HTTP and DB helpers. FJS: bring your own runner.</td></tr>
-          <tr><td>Factories · seeders</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="no">○</span></td><td>A real gap.</td></tr>
+          <tr><td>Testing framework</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="part">◐</span></td><td>Pest/PHPUnit with HTTP and DB helpers. FJS: <code>createTestEnv</code> gives a real database and API; the runner is yours.</td></tr>
+          <tr><td>Factories · seeders</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="yes">●</span></td><td>FJS factories come with its test environment, and <code>fli db:seed</code> runs seeders.</td></tr>
           <tr><td>Observability UI</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="part">◐</span></td><td>Telescope/Pulse vs. <code>/health</code>, <code>/metrics</code>, <code>/manifest</code>.</td></tr>
           <tr><td>First-party hosting</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="no">○</span></td><td>Forge/Vapor/Cloud. FJS self-hosts, by design and by necessity.</td></tr>
-          <tr><td>Package ecosystem</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="no">○</span></td><td>Thousands of packages against fourteen. Not close, and won't be soon.</td></tr>
+          <tr><td>Package ecosystem</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="no">○</span></td><td>Thousands of packages against a few dozen. Not close, and won't be soon.</td></tr>
           <tr><td>Database engines</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="no">○</span></td><td>MySQL, Postgres, SQLite, SQL Server vs. SQLite only.</td></tr>
           <tr><td>Production track record</td><td class="mark"><span class="yes">●</span></td><td class="mark"><span class="no">○</span></td><td>A decade of it vs. none. This row outweighs several others.</td></tr>
         </tbody>
@@ -339,7 +338,7 @@ render: static
 <!-- ─── Where Laravel wins ──────────────────────────────────────────── -->
 <section id="laravel-wins">
   <div class="container stack">
-    <p class="eyebrow">Honestly</p>
+    <p class="kicker">Honestly</p>
     <h2>Where Laravel is the better answer</h2>
 
     <div class="grid cols2" style="margin-top:1.5rem">
@@ -374,7 +373,7 @@ render: static
 <!-- ─── Which to choose ─────────────────────────────────────────────── -->
 <section id="choose">
   <div class="container stack">
-    <p class="eyebrow">The recommendation</p>
+    <p class="kicker">The recommendation</p>
     <h2>Which one you should actually use</h2>
 
     <div class="choose" style="margin-top:1.5rem">
@@ -383,7 +382,7 @@ render: static
         <ul>
           <li>You are shipping something a business depends on, this quarter</li>
           <li>Your infrastructure is already Postgres or MySQL</li>
-          <li>You need OAuth, billing, search or an admin panel and you need them now</li>
+          <li>You need billing or an admin panel, and you need them now</li>
           <li>You will hire for this codebase, or hand it to someone else</li>
           <li>You want to write no JavaScript</li>
           <li>“Alpha” is not a word you can put in a plan</li>
@@ -399,8 +398,7 @@ render: static
           <li>Self-hosting with no vendor in the loop is a requirement, not a preference</li>
           <li>You are building something internal, personal, or exploratory, where an
               alpha framework is a reasonable risk</li>
-          <li>You want to read the whole framework — fourteen packages is a size one
-              person can hold</li>
+          <li>You want a framework small enough to read</li>
         </ul>
       </article>
     </div>
@@ -413,8 +411,8 @@ render: static
     </div>
 
     <div class="cluster" style="margin-top:1.75rem; gap:.75rem;">
-      <a class="btn primary raised" href="/pitch/#start">Get started</a>
-      <a class="btn outlined" href="/pitch/#packages">See every package</a>
+      <a class="btn primary raised" href="/start/">Get started</a>
+      <a class="btn outlined" href="/packages/">See every package</a>
       <a class="btn ghost" href="https://laravel.com">Laravel</a>
       <span class="badge warning">FJS: Alpha</span>
     </div>
@@ -431,12 +429,9 @@ render: static
 section { padding: 4rem 0; border-top: 1px solid var(--rule); }
   section:first-of-type { border-top: 0; }
 
-  h1 { font-size: clamp(2.1rem, 5.4vw, 3.4rem); line-height: 1.05; letter-spacing: -.03em; margin: .35em 0 .3em; }
   h1 .vs { color: var(--ink-mute); font-weight: 400; }
   h2 { font-size: clamp(1.5rem, 3.2vw, 2rem); letter-spacing: -.02em; margin: 0 0 .35em; }
   h3 { font-size: 1rem; margin: 0 0 .5rem; }
-  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
-  .lede { font-size: 1.08rem; color: var(--ink-soft); max-width: 62ch; line-height: 1.6; }
 
   .grid { gap: 1.25rem; }
   .cols2 { --grid-min: 21rem; }

@@ -624,7 +624,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./status` | `src/status/keys.js` | yes |
 | exports | `./check` | `check/run.js` | yes |
 | exports | `./check/schema/*` | `check/schema/*.js` | 6 files |
-| exports | `./blocks/*.mesa` | `src/blocks/*.mesa` | 1 files |
+| exports | `./blocks/*.mesa` | `src/blocks/*.mesa` | 3 files |
 | exports | `./layouts/*.mesa` | `src/layouts/*.mesa` | 1 files |
 | exports | `./site/*.mesa` | `src/site/*.mesa` | 2 files |
 | exports | `./screens/*.mesa` | `screens/*.mesa` | 2 files |
@@ -778,7 +778,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./controls (types)` | `controls.d.ts` | yes |
 | exports | `./controls (default)` | `controls.js` | yes |
 | exports | `./stores/*` | `stores/*.js` | 3 files |
-| exports | `./components/*.mesa` | `components/*.mesa` | 104 files |
+| exports | `./components/*.mesa` | `components/*.mesa` | 106 files |
 
 - peers — `@frontierjs/css`: `^0.16.18` · `@frontierjs/mesa`: `^0.1.19`
 

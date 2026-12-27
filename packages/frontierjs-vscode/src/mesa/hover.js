@@ -9,6 +9,17 @@
 
 const vscode = require('vscode')
 
+/**
+ * `one`, `once` and `only` are shaped like event names, so the word alone is not
+ * enough: what follows it must be a value, past any `|modifier(args)`.
+ */
+function isEventAttribute(word, line, position) {
+  if (!/^on[a-z]+$/.test(word)) return false
+
+  const start = line.lastIndexOf(word, position.character)
+  return /^(?:\|\w+(?:\([^)]*\))?)*=[{"']/.test(line.slice(start + word.length))
+}
+
 // ─── Hover database ────────────────────────────────────────────────────────────
 
 /**
@@ -127,7 +138,7 @@ const HOVER_ENTRIES = [
     hover: "**`style:prop={expr}`** — reactive inline style\n\nSets a CSS property reactively. Supports mixed template-literal values for unit composition.\n\n```html\n<div style:color={textColor}>\n<div style:font-size=\"{size}px\">    <!-- mixed value -->\n<div style:display>                 <!-- shorthand: sets display from variable named 'display' -->\n```"
   },
   {
-    match: (word) => /^on[a-z]+$/.test(word),
+    match: isEventAttribute,
     hover: "**`onevent|modifier={handler}`** — DOM event listener\n\n```html\n<button onclick={handler}>\n<form onsubmit|preventDefault={onSubmit}>\n<input oninput|debounce(300)={search}>\n<div onclick|once|stopPropagation={handler}>\n```\n\n**Modifiers:**\n\n| Modifier | Effect |\n|---|---|\n| `once` | Remove handler after first call |\n| `passive` | addEventListener `passive: true` |\n| `capture` | Capture phase |\n| `preventDefault` | `e.preventDefault()` |\n| `stopPropagation` | `e.stopPropagation()` |\n| `self` | Only when `target === currentTarget` |\n| `trusted` | Only real user events |\n| `debounce(ms)` | Debounce — arg can be reactive `{delay}` |\n| `throttle(ms)` | Throttle |\n\nOn a **component** `onclick` is a prop: a guard or timer modifier wraps the value it is handed, and `once`, `passive` and `capture` are refused, since a component has no listener of its own."
   },
 

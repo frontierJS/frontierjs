@@ -24,7 +24,7 @@
 
 import { move404, NOT_FOUND_URL } from './move-404.js'
 import { writeRobots } from './robots.js'
-import { generateRedirects } from './redirects.js'
+import { generateRedirects, generateRewrites } from './redirects.js'
 import { generateFunctions } from './functions.js'
 import { generateHeaders } from './headers.js'
 import { generateSitemap } from './sitemap.js'
@@ -183,6 +183,12 @@ export async function runPostBuild(config, routeTable, outDir, root, prerendered
       await plugin.closeBundle({ outDir, root, config, routeTable })
     }
   }
+
+  // 13. The rewrites a browser-rendered route is reached by. Last, because each
+  // published file a rewrite would cover needs a line of its own, and a plugin
+  // above may have written one.
+  const rRewrites = await generateRewrites(routeTable.rewrites ?? [], outDir)
+  if (rRewrites) results.push(rRewrites)
 
   return results
 }

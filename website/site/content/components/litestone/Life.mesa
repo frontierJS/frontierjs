@@ -72,9 +72,9 @@ invoice.count()                       ->  3`
 
 <section id="life" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">A row's whole life</p>
+    <p class="kicker">A row's whole life</p>
     <h2>The delete flag, the audit table and the version check are already written.</h2>
-    <p class="lede">
+    <p class="lead">
       Declare what should happen to a row when it is deleted, edited twice at once or
       numbered, and the engine does it on every write path. Put the shared columns in a
       <code>trait</code> once and every model that carries it gets them.
@@ -129,7 +129,3 @@ invoice.count()                       ->  3`
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; margin: 0 0 .75rem; }
-</style>

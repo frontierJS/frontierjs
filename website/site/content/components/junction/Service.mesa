@@ -71,9 +71,9 @@ GET /api/openapi.json
 
 <section id="service" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">A service from a model</p>
+    <p class="kicker">A service from a model</p>
     <h2>The CRUD, the checks and the paging are already written.</h2>
-    <p class="lede">
+    <p class="lead">
       A service file over a Litestone model answers find, get, create, patch and remove, and
       grades every call by the model's own rules. You write only what the model cannot say.
     </p>
@@ -125,8 +125,3 @@ GET /api/openapi.json
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; }
-  .bc-proof pre.code + pre.code { margin-top: .75rem; }
-</style>

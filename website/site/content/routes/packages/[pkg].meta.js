@@ -14,7 +14,7 @@
 // `/packages/fli/` and `editor` at `/packages/vscode/`, because those are the
 // names the subnav shows.
 
-import { loadFJS, hrefFor, realmStyleFor } from '../../data/packages.js'
+import { loadFJS, hrefFor, realmStyleFor, featureId } from '../../data/packages.js'
 import { block, sniff } from '../../data/code.js'
 
 export async function getStaticPaths() {
@@ -27,9 +27,6 @@ export async function load({ params }) {
 
   const pkg = PKGS.find((p) => p.slug === params.pkg)
   if (!pkg) throw new Error(`no package publishes at /packages/${params.pkg}/`)
-
-  // Anchor ids from the feature label: "Go to def" → "go-to-def".
-  const slug = (k) => k.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
   // Junction carries a second block of attached packages; every other package
   // has one unnamed group.
@@ -52,7 +49,7 @@ export async function load({ params }) {
     groups: groups.map((g) => ({
       title: g.title,
       rows:  g.rows.map((r) => ({
-        id:      slug(r.k),
+        id:      featureId(r.k),
         k:       r.k,
         v:       r.v,                                    // already HTML
         why:     r.why,

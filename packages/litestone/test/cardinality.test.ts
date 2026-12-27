@@ -288,3 +288,66 @@ model Morpha {
     expect(parse(lite('')).warnings.some((s: string) => s.includes('Lemma.morphas'))).toBe(false)
   })
 })
+
+// Every write verb is asked, because the count is graded at the commit and a
+// verb that notes nothing, or commits outside the unit, writes past it.
+describe('a limit holds whichever verb writes the row (FJS-5007, FJS-5011, FJS-5012)', () => {
+  const LIMITED = `
+model Order { id Int @id @default(autoincrement())
+  total Int @default(0)
+  lines OrderLine[] @minItems(1) @maxItems(2) }
+model OrderLine { id Int @id @default(autoincrement())
+  orderId Int
+  order Order @relation(fields: [orderId], references: [id])
+  amount Int @default(0) }`
+  // Order 1 holds line 1; order 2 holds lines 2 and 3 and is full.
+  async function full() {
+    const db: any = await createClient({ schema: LIMITED, db: ':memory:' })
+    await db.order.create({ data: { lines: { create: [{ amount: 1 }] } } })
+    await db.order.create({ data: { lines: { create: [{ amount: 2 }, { amount: 3 }] } } })
+    return db
+  }
+  const over: Record<string, (t: any) => Promise<unknown>> = {
+    create:     t => t.create({ data: { orderId: 2 } }),
+    createMany: t => t.createMany({ data: [{ orderId: 2 }] }),
+    upsert:     t => t.upsert({ where: { id: 9 }, create: { id: 9, orderId: 2 }, update: { orderId: 2 } }),
+    upsertMany: t => t.upsertMany({ data: [{ id: 9, orderId: 2 }] }),
+  }
+  for (const [verb, run] of Object.entries(over)) test(`${verb} over a maximum is refused`, async () => {
+    const db = await full()
+    expect(await refusal(() => run(db.orderLine))).toContain('at most 2')
+    expect(await db.orderLine.count()).toBe(3)
+  })
+
+  const childless: Record<string, (t: any) => Promise<unknown>> = {
+    'createMany, key minted':  t => t.createMany({ data: [{ total: 1 }] }),
+    'createMany, key given':   t => t.createMany({ data: [{ id: 9 }] }),
+    'upsert':                  t => t.upsert({ where: { id: 9 }, create: { id: 9 }, update: { total: 1 } }),
+    'upsertMany, key minted':  t => t.upsertMany({ data: [{ total: 1 }] }),
+    'upsertMany, key given':   t => t.upsertMany({ data: [{ id: 9 }] }),
+  }
+  for (const [verb, run] of Object.entries(childless)) test(`${verb} — a parent under its minimum is refused`, async () => {
+    const db = await full()
+    expect(await refusal(() => run(db.order))).toContain('at least 1')
+    expect(await db.order.count()).toBe(2)
+  })
+
+  const move: Record<string, (t: any) => Promise<unknown>> = {
+    update:     t => t.update({ where: { id: 1 }, data: { orderId: 2 } }),
+    updateMany: t => t.updateMany({ where: { id: 1 }, data: { orderId: 2 } }),
+    upsert:     t => t.upsert({ where: { id: 1 }, create: { id: 1, orderId: 2 }, update: { orderId: 2 } }),
+    upsertMany: t => t.upsertMany({ data: [{ id: 1, orderId: 2 }] }),
+  }
+  for (const [verb, run] of Object.entries(move)) test(`${verb} moving a parent's last child away is refused`, async () => {
+    const db = await full()
+    await db.orderLine.delete({ where: { id: 3 } })   // room on order 2, so only the minimum can refuse
+    expect(await refusal(() => run(db.orderLine))).toContain('at least 1')
+    expect((await db.orderLine.findUnique({ where: { id: 1 } })).orderId).toBe(1)
+  })
+
+  test('a batch that keeps every limit is written', async () => {
+    const db = await full()
+    expect(await db.orderLine.upsertMany({ data: [{ id: 1, orderId: 1, amount: 7 }, { id: 9, orderId: 1 }] })).toEqual({ count: 2 })
+    expect(await db.orderLine.count({ where: { orderId: 1 } })).toBe(2)
+  })
+})

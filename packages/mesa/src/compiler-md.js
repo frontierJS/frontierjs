@@ -91,12 +91,48 @@ function extractScript(body) {
     }
   }
 
-  rest = rest.replace(ANY_SCRIPT_RE, (_, attrs) => {
-    errors.push(refusal(attrs, 'only the block before any content is the component\'s script'))
-    return ''
-  })
+  return { script, body: refuseScripts(rest, codeSpans(rest), errors), errors, bodyStart: lead ? lead[0].length : 0 }
+}
 
-  return { script, body: rest, errors, bodyStart: lead ? lead[0].length : 0 }
+/**
+ * Remove every <script> that starts outside `spans`, naming each in `errors`.
+ *
+ * A match that starts in a code span resumes after THAT SPAN, not after the
+ * match: a sample holding only `<script>` pairs with the next `</script>` in the
+ * file, and stepping over the pair would step over a live block.
+ */
+function refuseScripts(src, spans, errors) {
+  const re = new RegExp(ANY_SCRIPT_RE)
+  let out  = ''
+  let from = 0
+  for (let m; (m = re.exec(src));) {
+    const code = spans.find(([start, end]) => m.index >= start && m.index < end)
+    if (code) {
+      re.lastIndex = code[1]
+      continue
+    }
+    errors.push(refusal(m[1], 'only the block before any content is the component\'s script'))
+    out += src.slice(from, m.index)
+    from = re.lastIndex
+  }
+  return out + src.slice(from)
+}
+
+/**
+ * The `[start, end]` offsets of the fenced, indented and inline code in a body,
+ * as the Markdown parser reads them. A pattern for a fence would disagree with
+ * the parser somewhere, and each disagreement is a script that runs (FJS-834).
+ */
+function codeSpans(body) {
+  if (body.search(ANY_SCRIPT_RE) < 0) return []
+  const spans = []
+  const walk = (node) => {
+    if (node.type === 'code' || node.type === 'inlineCode')
+      spans.push([node.position.start.offset, node.position.end.offset])
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(unified().use(remarkParse).use(remarkGfm).parse(body))
+  return spans
 }
 
 /**
@@ -603,8 +639,10 @@ export async function compileMd(source, config = {}) {
   //     doesn't treat inline code as reactive expressions.
   const safeHtml = html
     // Fenced code blocks with a language: run glow(), wrap in <pre>
-    .replace(/<pre><code class="language-([^"]+)">([\s\S]*?)<\/code><\/pre>/g,
-      (_, lang, encoded) => {
+    // A dev build has stamped data-fjs-loc on both tags by now, and a pattern
+    // that wants them bare leaves every fence plain in dev alone.
+    .replace(/<pre((?: data-fjs-loc="[^"]*")?)><code(?: data-fjs-loc="[^"]*")? class="language-([^"]+)"(?: data-fjs-loc="[^"]*")?>([\s\S]*?)<\/code><\/pre>/g,
+      (_, loc, lang, encoded) => {
         // rehype already HTML-encoded the content — decode before passing to glow
         // Restored BEFORE glow: the sentinel is plain text, and glow tokenizes
         // it apart, so restoring afterwards finds nothing to replace and the
@@ -613,7 +651,7 @@ export async function compileMd(source, config = {}) {
         // Strip the class suffix rehype adds (e.g. "js mn3k01re1" → "js")
         const language = lang.split(' ')[0]
         const highlighted = glow(code.trimEnd(), { language, prefix: false, mark: false })
-        return `<pre>${highlighted}</pre>`
+        return `<pre${loc}>${highlighted}</pre>`
       }
     )
     // Fenced code blocks without a language: just escape {}
@@ -628,8 +666,12 @@ export async function compileMd(source, config = {}) {
     // spelling of `{` that reaches the DOM as text and never opens a `{…}`.
     .split(BRACE_ESCAPE).join('&#123;')
 
+  //     Code is escaped by now, so a <script> still standing is live whatever
+  //     codeSpans made of it: the body was rewritten between the two parses.
+  const inertHtml = refuseScripts(safeHtml, [], scriptErrors)
+
   // 5c. The component `layout:` names wraps the body (FJS-1493).
-  const { layoutImport, body, layoutError } = wrapInLayout(safeHtml.trim(), frontmatter, config.layouts)
+  const { layoutImport, body, layoutError } = wrapInLayout(inertHtml.trim(), frontmatter, config.layouts)
 
   // 6. Build merged <script> block
   const fmExports = frontmatterToExports(frontmatter, innerScript)
@@ -669,7 +711,7 @@ export async function compileMd(source, config = {}) {
   // 8. Attach metadata
   ctx.frontmatter  = frontmatter
   ctx.layout       = frontmatter.layout ?? null
-  ctx.markdownHTML = safeHtml
+  ctx.markdownHTML = inertHtml
 
   if (frontmatterError) scriptErrors.unshift(frontmatterError)
   if (layoutError) scriptErrors.push(layoutError)

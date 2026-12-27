@@ -138,3 +138,4 @@ export function _resetInternals(): void;
  * @param {string} filePath — e.g. 'src/routes/leads/[leadId].mesa'
  */
 export function hmrInvalidate(filePath: string): void;
+export { declaresBrowser } from "../scanner/render-mode.js";

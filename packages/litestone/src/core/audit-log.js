@@ -182,6 +182,30 @@ function imageJson(image) {
   })
 }
 
+// WHERE the call came from. Supplied by whoever owns the request — junction
+// installs a closure over its own request store — because this package sits
+// BELOW the one that has a request (Invariant 1) and must not learn about it.
+// Same shape as `now`: a function the client is handed, called at the moment
+// the value is needed rather than read once at construction, because these
+// change per request and a client is built once.
+//
+// A throw here must not take the call with it. The audit row is a side effect
+// of something that already succeeded, and a provider that fails should cost
+// the provenance columns and nothing else.
+//
+// Told whether the call runs as the system, because a console's operator is
+// the actor of its `sys` writes only — its `db` writes are the standing's
+// (`FJS-D1534`) — and the provider cannot see which client wrote.
+/**
+ * @param {Ctx} ctx
+ * @returns {LogRequestContext | null}
+ */
+export function provenanceOf(ctx) {
+  const provide = ctx._logContext?.fn
+  if (!provide) return null
+  try { return provide({ isSystem: !!ctx.isSystem }) ?? null } catch { return null }
+}
+
 // Build the log entry object from the standard fields + onLog.
 // ctx is the request context (has ctx.auth).
 // onLog is the user-supplied function from createClient options.
@@ -193,24 +217,7 @@ function imageJson(image) {
  * @param {((entry: Record<string, unknown>, ctx: Ctx) => Record<string, any> | null | void) | null | undefined} onLog
  */
 export function buildLogEntry({ operation, model, field, transition, recordId, before, after, lifted, attempted, rowTenant }, ctx, onLog) {
-  // WHERE the write came from. Supplied by whoever owns the request — junction
-  // installs a closure over its own request store — because this package sits
-  // BELOW the one that has a request (Invariant 1) and must not learn about it.
-  // Same shape as `now`: a function the client is handed, called at the moment
-  // the value is needed rather than read once at construction, because these
-  // change per request and a client is built once.
-  //
-  // A throw here must not take the write with it. The audit row is a side
-  // effect of a write that already succeeded, and a provider that fails should
-  // cost the provenance columns and nothing else.
-  //
-  // Told whether the write runs as the system, because a console's operator is
-  // the actor of its `sys` writes only — its `db` writes are the standing's
-  // (`FJS-D1534`) — and the provider cannot see which client wrote.
-  /** @type {LogRequestContext | null} */
-  let from = null
-  const provide = ctx._logContext?.fn
-  if (provide) { try { from = provide({ isSystem: !!ctx.isSystem }) ?? null } catch { from = null } }
+  const from = provenanceOf(ctx)
 
   // Somebody acting for the principal made the write, and the principal is who
   // it was made for (`FJS-D2589`): the episode's shape, read off the principal.

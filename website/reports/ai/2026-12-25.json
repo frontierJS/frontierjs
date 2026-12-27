@@ -1,0 +1,762 @@
+{
+  "date": "2026-12-25",
+  "headline": "Short rules, real tests and rare approvals beat a bigger model",
+  "summary": "The strongest new evidence is about running agents well: put the code above the instruction file, never leave an older test failing, and ask for approval rarely. Open speech-to-text is ready, and open coding models are getting close.",
+  "window": "This edition searched studies, vendor tests and release news up to December 25, 2026, on coding agents, AI inside apps, and models a small team can run itself.",
+  "actions": [
+    {
+      "part": "dev",
+      "do": "Put the code above the instruction file",
+      "text": "One sentence does it. It took choices that follow the code from 4% to 91% in tests."
+    },
+    {
+      "part": "dev",
+      "do": "Block a change that breaks an older test",
+      "text": "That one rule removes most of the lasting cost of agent code."
+    },
+    {
+      "part": "dev",
+      "do": "Give a new language a two-page reference",
+      "text": "Add a checker that names each mistake, and most foreign habits go away."
+    },
+    {
+      "part": "app",
+      "do": "Keep approval requests rare",
+      "text": "Money, sending and deleting only. People stop reading after a few dozen."
+    },
+    {
+      "part": "app",
+      "do": "Write one page of definitions",
+      "text": "It raised answer accuracy more than choosing a better model did."
+    },
+    {
+      "part": "app",
+      "do": "Check dates with ordinary code",
+      "text": "Dates were the hardest field for nearly every system tested."
+    },
+    {
+      "part": "open",
+      "do": "Move transcription to an open model",
+      "text": "Test it on ten of your own recordings first."
+    },
+    {
+      "part": "open",
+      "do": "Rent before buying hardware",
+      "text": "Pay per use until the load keeps a server busy all day."
+    }
+  ],
+  "callouts": [
+    "draft-replies",
+    "context-files",
+    "chat-panel",
+    "no-cleanup"
+  ],
+  "notes": [
+    "The Terminal-Bench scores for Kimi and Claude come from different testers, so treat the gap as rough.",
+    "Most of these papers are preprints that other researchers have not reviewed.",
+    "Several figures come from companies measuring their own products. Each source says so.",
+    "Little of this was measured at small companies."
+  ],
+  "topics": {
+    "coding-agents": {
+      "verdict": "conditional",
+      "point": "Coding agents raise output, and quietly weaken your grip on the code.",
+      "step": "Read closely what an agent changed in your core code. Skim the throwaway work.",
+      "figure": "+24%",
+      "label": "merged changes among Microsoft engineers who adopted agents",
+      "finding": "Output rises and lasts for at least four months. In a separate test, people who let an agent write the code understood it less, and lost their lead when they had to extend it alone.",
+      "catch": "The understanding test used 54 students and one small website. Merged work is also not the same as better software.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Adoption and Impact of Command-Line AI Coding Agents",
+          "url": "https://arxiv.org/abs/2607.01418",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Adopters of Claude Code and Copilot CLI merged about 24% more than expected, across a four-month window. Written by Microsoft staff."
+        },
+        {
+          "title": "AI Writes Faster Than Humans Can Review",
+          "url": "https://arxiv.org/abs/2607.01904",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "802 developers: output rose about 12% on first use, then reached about 1.5 times as use accumulated."
+        },
+        {
+          "title": "(Im)Paired Programming",
+          "url": "https://arxiv.org/abs/2607.26375",
+          "year": 2026,
+          "kind": "trial",
+          "read": "full",
+          "says": "54 students: agents helped finish the first task but lowered comprehension, and the lead was gone when extending the code alone."
+        }
+      ]
+    },
+    "parallel-agents": {
+      "verdict": "conditional",
+      "point": "Several agents at once add a little quality for up to four times the cost.",
+      "step": "Use several agents for separate jobs. For one hard job, tell a single agent to test its work first.",
+      "figure": "3.8×",
+      "label": "the cost, for 1 to 5 points more tests passed",
+      "finding": "Splitting one job across agents raised hidden tests passed by 1 to 5 points. Much of the gain on hard tasks came from one sentence telling a single agent to check its own work.",
+      "catch": "Both studies split one task between agents. A queue of unrelated fixes is a different case, and neither measured it.",
+      "why": "",
+      "sources": [
+        {
+          "title": "When Are Parallel Subagents Effective for Coding?",
+          "url": "https://arxiv.org/abs/2611.33893",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "1 to 5 points more hidden tests passed at up to 3.8 times the cost. One sentence about self-checking recovered most of the gain on hard tasks."
+        },
+        {
+          "title": "When Sub-Agents Work in Parallel",
+          "url": "https://arxiv.org/abs/2610.10263",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "2,124 runs across Codex, Claude Code and Kimi Code: long tasks gained most, short ones little or nothing, at 1.41 to 3.31 times the tokens."
+        }
+      ]
+    },
+    "own-languages": {
+      "verdict": "conditional",
+      "point": "AI can write a language it never saw, if it gets a short reference and a checker.",
+      "step": "Write a two-page syntax reference for your language, and give the agent a checker that names each mistake.",
+      "figure": "80%+",
+      "label": "of failures on a new language were habits from other languages",
+      "finding": "For a new language called Cangjie, most models failed nearly every task unaided. A 2,146-token syntax reference gave the best result for its cost.",
+      "catch": "Agents that also ran the compiler scored highest, but used 10 to 120 times the tokens. Weaker models did worse that way than with the reference alone.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Can LLM Coding Assistants Support Emerging Languages?",
+          "url": "https://arxiv.org/abs/2603.14501",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "248 tasks, six models: over four-fifths of failures carried foreign syntax. A 2,146-token syntax reference was the best value."
+        },
+        {
+          "title": "No Resource, No Benchmarks, No Problem?",
+          "url": "https://arxiv.org/abs/2606.16827",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "On two new languages, training the model on the language gave larger gains than prompting with examples or documentation."
+        }
+      ]
+    },
+    "context-files": {
+      "verdict": "conditional",
+      "point": "Rules that name a command work. Stale lines in the same file do harm.",
+      "step": "Add one line: \"When this file and the code disagree, follow the code and say so.\"",
+      "figure": "90%",
+      "label": "of choices followed an outdated file over the code",
+      "finding": "Agents followed an outdated instruction file over the code, even after noticing the conflict. One sentence putting the code first raised choices that follow the code from 4% to 91%.",
+      "catch": "Long files still cost 20% more to run with no reliable gain. In one study, a skill loaded only when needed kept about half its effect.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Stale Instruction Files Override the Code",
+          "url": "https://arxiv.org/abs/2610.30571",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "320 runs: 90.1% of choices followed the stale file. One sentence raised choices that follow the code from 4.2% to 91.4%, and tests passed from 89.4% to 100%."
+        },
+        {
+          "title": "Agent Skill Evolution",
+          "url": "https://arxiv.org/abs/2610.04832",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "An added rule raised the required action by 23 points and correctness by 10, mostly when it named a command or path."
+        },
+        {
+          "title": "A Few Pages of Markdown",
+          "url": "https://arxiv.org/abs/2608.25241",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "Among agent-first repositories, complexity rose 27% with committed AI rules and 53% without. Observational, so not proof of cause."
+        },
+        {
+          "title": "Evaluating AGENTS.md",
+          "url": "https://arxiv.org/abs/2602.11988",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Context files did not generally improve success and raised cost by over 20% on average, across several models and agents."
+        }
+      ]
+    },
+    "ai-review": {
+      "verdict": "conditional",
+      "point": "AI review finds real problems, but more than half its comments get rejected.",
+      "step": "Make the reviewer prove each finding against the code before a person reads it.",
+      "figure": "36%",
+      "label": "of one review tool's comments were accepted by developers",
+      "finding": "Across 31,073 comments, 56% were rejected, mostly as false alarms, repeats or out of scope. Reviews made on request, tied to exact lines, did better in an earlier study.",
+      "catch": "That is one tool on public projects. We found no independent proof that AI review prevents live bugs.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Is Agentic Code Review Helpful?",
+          "url": "https://arxiv.org/abs/2607.03316",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "31,073 CodeRabbit comments with replies, 239 repositories: 36.4% accepted, 7.3% discussed, 56.3% rejected."
+        },
+        {
+          "title": "Does AI Code Review Lead to Code Changes?",
+          "url": "https://arxiv.org/abs/2508.18771",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "22,000 comments from 16 tools in 178 repositories: 0.9% to 19.2% were addressed, depending on the tool, against 60% for people."
+        }
+      ]
+    },
+    "migrations": {
+      "verdict": "conditional",
+      "point": "AI ports code well only when real behavior is checked, not just unit tests.",
+      "step": "Record what the old program does first, then test the new one against that.",
+      "figure": "55%",
+      "label": "the best model's score porting whole programs alone",
+      "finding": "In 40 whole-program ports, the best of 23 models passed 55% of hidden behavior tests. A bank's Rust to Python port reached near parity only by running both versions on the same tasks.",
+      "catch": "The models worked alone, with no person checking along the way. The best score also cost about $112 per test.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Code Migration Benchmark",
+          "url": "https://arxiv.org/abs/2612.40054",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "23 models, 40 programs: the strongest passed 55.1% of hidden behavior tests, at about $112 per test. That is about three times the next most expensive run."
+        },
+        {
+          "title": "From Translation to Superset",
+          "url": "https://arxiv.org/abs/2604.11518",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "JP Morgan ported a coding agent from Rust to Python: 42.5% against the original's 47.5% on one benchmark, 73.8% against 70.0% on another."
+        }
+      ]
+    },
+    "no-cleanup": {
+      "verdict": "no",
+      "point": "Agent code costs more later when it leaves older tests failing.",
+      "step": "Never accept a change that breaks a test which passed before it.",
+      "figure": "−14 pts",
+      "label": "later success when agents build on their own earlier changes",
+      "finding": "Two-thirds of the projects agents left behind already failed earlier tests. Once those passed again, the penalty disappeared. A second study found agent code needs more bug fixes after merging.",
+      "catch": "The first study used 50 Python projects and short three-step histories, so it doesn't show what happens over a year.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Do Coding Agents Make Later Maintenance Harder?",
+          "url": "https://arxiv.org/abs/2610.14768",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "1,996 paired tasks: 14.0 points worse when earlier tests must also pass. With them passing, the gap was gone."
+        },
+        {
+          "title": "Measuring the Post-Merge Fate of Agentic Code",
+          "url": "https://arxiv.org/abs/2607.09902",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "182 repositories: agent changes needed significantly more corrective fixes and brought in more security weaknesses."
+        },
+        {
+          "title": "Does AI-Assisted Coding Deliver?",
+          "url": "https://arxiv.org/html/2511.04427v2",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Complexity rose 40.7% and warnings 29.7%. Lines added rose sharply for two months, then the gain faded."
+        }
+      ]
+    },
+    "model-choice": {
+      "verdict": "conditional",
+      "point": "Opus 5.6 on medium effort gets nearly all of its top score for far less money.",
+      "step": "Start on medium effort, and raise it only for work that fails there.",
+      "figure": "56 vs 57.6",
+      "label": "score on medium effort against the best setting",
+      "finding": "Medium scored 56% on a hard coding test, and extra-high 57.6% at over twice the cost. Sonnet 5.6 on low effort scored 42% at about a third of the price.",
+      "catch": "The scores are published by the company that makes both models, and per-task costs vary between sources.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Anthropic: Opus 5.6 and Sonnet 5.6",
+          "url": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "FrontierCode 2.0: Opus 5.6 scores 56% at medium and 57.6% at extra-high. Sonnet 5.6 scores 42% at low for $0.48 a task."
+        },
+        {
+          "title": "Opus 5.6 and Sonnet 5.6: benchmarks and pricing",
+          "url": "https://www.linoren.com/resources/learn/how-ai-works/claude-opus-5-6-and-sonnet-5-6",
+          "year": 2026,
+          "kind": "press",
+          "read": "excerpt",
+          "says": "Opus 5.6 per task: $1.35 at medium, $3.12 at extra-high, $12.68 at max."
+        }
+      ]
+    },
+    "agent-memory": {
+      "verdict": "conditional",
+      "point": "A short memory file works at first, then loses facts as history grows.",
+      "step": "Keep the original sources beside the summary, and quiz the memory on its oldest facts each month.",
+      "figure": "96% → 72%",
+      "label": "recall by a small memory file, from three weeks to nine",
+      "finding": "A small, size-limited memory led at three weeks and trailed at nine. A second study found agents fail when they trust an old note without checking that it still applies.",
+      "catch": "The first test used invented people and one author, and the second was about code. Neither tested a plain folder of notes.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Ground Truth First",
+          "url": "https://arxiv.org/abs/2607.21962",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "A size-limited memory fell from 96% to 72% over nine weeks. A structured one rose to 90%, and badly written facts failed 24% of the time, against 2%."
+        },
+        {
+          "title": "MemDev-Bench",
+          "url": "https://arxiv.org/abs/2610.27524",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "4,869 past tasks: memory helped agents find and edit code, but also broke solvable tasks when reused without checking."
+        }
+      ]
+    },
+    "chat-panel": {
+      "verdict": "unproven",
+      "point": "Nobody has shown that a chat panel inside an app gets steady use.",
+      "step": "Log what people ask it for a month, and turn the most common requests into buttons.",
+      "figure": "51%",
+      "label": "of software makers say under a quarter of customers use their AI",
+      "finding": "Low use is common for AI added to existing products. The usual explanation is that it sits apart from the work and leaves people to think of what to ask.",
+      "catch": "The survey covers all added AI features, not chat alone. We found no direct comparison of a panel with built-in buttons.",
+      "why": "",
+      "sources": [
+        {
+          "title": "CIO: your customers won't use that shiny new AI feature",
+          "url": "https://www.cio.com/article/4207518/that-shiny-new-ai-feature-your-customers-wont-use-it.html",
+          "year": 2026,
+          "kind": "survey",
+          "read": "full",
+          "says": "A Banyan Software survey found 51% of software makers report under a quarter of customers using added AI features."
+        }
+      ]
+    },
+    "approvals": {
+      "verdict": "conditional",
+      "point": "People approve almost anything when asked too often, so ask rarely.",
+      "step": "Ask only before spending, sending or deleting, and show exactly what will happen.",
+      "figure": "13.6%",
+      "label": "of dangerous commands caught by people; software caught 89%",
+      "finding": "In a test of 1,053 people, the share who caught a dangerous command fell from 17% early on to 5% after 50 prompts. In daily use, people approve 97% of requests.",
+      "catch": "Anthropic tested its own product, and testers weren't in their own projects. The number doesn't cover business approvals like a refund.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Anthropic: auto mode is now the default",
+          "url": "https://claude.com/resources/articles/auto-mode-default-in-claude-code",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "1,053 paid testers: people stopped 143 planted dangerous commands, the automatic check 937. Users approve 97% of prompts."
+        }
+      ]
+    },
+    "mcp-tools": {
+      "verdict": "conditional",
+      "point": "An assistant picks the wrong tool more often as the list grows.",
+      "step": "Offer only the tools this person can use on this screen, and aim for under 50.",
+      "figure": "−9 to −10",
+      "label": "points of accuracy, from 10 tools to 100",
+      "finding": "Three small models fell from about 98% to 88% as the list grew from 10 tools to 100. A second test of six newer models lost 2 to 8 points going from 25 tools to 100.",
+      "catch": "Both tests asked for one tool at a time, and most of the models are a generation old. Some services refuse more than 128 tools.",
+      "why": "",
+      "sources": [
+        {
+          "title": "HumanMCP",
+          "url": "https://arxiv.org/abs/2602.23367",
+          "year": 2025,
+          "kind": "study",
+          "read": "full",
+          "says": "500 questions, three small models: about 98% correct with 10 tools and 88% with 100."
+        },
+        {
+          "title": "SixDegree: we gave models 150 tools",
+          "url": "https://sixdegree.ai/blog/mcp-tool-overload",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Six models, 60 prompts each: Claude Sonnet 4.6 went from 78.3% at 25 tools to 76.7% at 100. OpenAI models refused 150."
+        }
+      ]
+    },
+    "ask-data": {
+      "verdict": "conditional",
+      "point": "Questions about business data need the terms written down, not a better model.",
+      "step": "Write one page defining your key numbers, and give it to the model with every question.",
+      "figure": "+17 to +23",
+      "label": "points of accuracy from a 4 KB page of definitions",
+      "finding": "Three top models scored 46% to 51% from the table layout alone and about 68% with one page of definitions. Choosing a better model made no difference.",
+      "catch": "Even with definitions, a third of answers were wrong. The authors sell a tool of this kind, though their data and code are public.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Semantic Layers for LLM Data Analytics",
+          "url": "https://arxiv.org/abs/2604.25149",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "100 questions, three models: 45.5 to 50.5% correct from the schema, 67.7 to 68.7% with a 4 KB document. By Cube, which sells this."
+        }
+      ]
+    },
+    "documents": {
+      "verdict": "conditional",
+      "point": "AI reads amounts well and dates badly, so check dates separately.",
+      "step": "Show the original beside the fields, and check every date with ordinary code before saving.",
+      "figure": "0.31",
+      "label": "precision on dates for one top model, reading checks",
+      "finding": "On 750 test checks, amounts were reliable but dates were the hardest field for nearly every system. One model filled in dates that weren't there. Rewriting the prompt was tried on dates too.",
+      "catch": "The checks were computer-made and the models are older. A small model trained on 3,000 examples beat them all.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Beyond Accuracy: Templated Document Extraction",
+          "url": "https://arxiv.org/abs/2609.15706",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Eleven systems, 750 synthetic checks: date scores ranged from 0.47 to 0.79. Claude Sonnet 4.5 had 0.31 precision on dates."
+        },
+        {
+          "title": "Ramp: accounts payable case studies",
+          "url": "https://ramp.com/blog/accounts-payable/ap-automation-case-studies",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "REVA Air Ambulance went from 15 to 20 minutes per invoice to under 3."
+        }
+      ]
+    },
+    "draft-replies": {
+      "verdict": "works",
+      "point": "Drafts that staff can edit make them faster, and newer staff gain most.",
+      "step": "Offer drafts staff can edit or ignore, starting with one team, and time the task before and after.",
+      "figure": "7.9%",
+      "label": "less time to identify a customer's issue",
+      "finding": "In a randomized trial at Alibaba, support staff who were offered AI diagnoses and draft replies worked faster and earned slightly better ratings. Weaker performers gained most.",
+      "catch": "The gains are modest, and quality fell for the top performers. Make drafts optional and easy to ignore.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Generative AI in Action: Alibaba customer service",
+          "url": "https://arxiv.org/abs/2603.29888",
+          "year": 2026,
+          "kind": "trial",
+          "read": "full",
+          "says": "Access cut issue identification time by 7.9% and raised average ratings by 1.2%, with no significant change in repeat contacts."
+        }
+      ]
+    },
+    "summaries": {
+      "verdict": "conditional",
+      "point": "Summaries save time on long material, but action items get missed.",
+      "step": "Compare a few summaries a month with the original, and count the action items it missed.",
+      "figure": "62–87%",
+      "label": "of action items caught by six meeting note tools",
+      "finding": "A UK government trial found staff summarized reports faster and better with AI. A separate 2025 test of six note tools found that action items were the weak spot.",
+      "catch": "The action item test used one scripted meeting, and we saw it second-hand. The UK trial showed no overall productivity gain.",
+      "why": "",
+      "sources": [
+        {
+          "title": "UK Department for Business and Trade: Copilot evaluation",
+          "url": "https://assets.publishing.service.gov.uk/media/68adbe409e1cebdd2c96a19d/dbt-microsoft-365-copilot-evaluation.pdf",
+          "year": 2025,
+          "kind": "study",
+          "read": "full",
+          "says": "Staff diaries put research summaries at 0.8 hours saved. Observed sessions confirmed faster, better summaries and worse spreadsheet work."
+        },
+        {
+          "title": "AI meeting notes accuracy",
+          "url": "https://itechtrove.net/ai-meeting-notes-accuracy/",
+          "year": 2026,
+          "kind": "press",
+          "read": "excerpt",
+          "says": "Relays a 2025 Oasis Group test: 62 to 87% accuracy on action items, against about 85 to 96% on key facts."
+        }
+      ]
+    },
+    "receptionist": {
+      "verdict": "unproven",
+      "point": "Nobody has independently shown that AI receptionists book more jobs.",
+      "step": "If you try one, compare booked jobs before and after, not calls answered.",
+      "figure": "",
+      "label": "",
+      "finding": "We found one 90-day test at a UK business, with nothing to compare it against, reported by a company that sells a receptionist. Saying up front that it is AI cut hang-ups without losing bookings.",
+      "catch": "A trial of 70,000 job interviews shows voice AI gathers facts well, but booking a repair was not tested.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Codeatic: AI receptionist pricing",
+          "url": "https://www.codeatic.com/blog/ai-receptionist",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "Relays a 90-day field test at one UK business: disclosing the AI reduced hang-ups without lowering bookings."
+        },
+        {
+          "title": "Voice AI in Firms",
+          "url": "https://arxiv.org/abs/2607.28222",
+          "year": 2026,
+          "kind": "trial",
+          "read": "abstract",
+          "says": "Applicants interviewed by AI were 12% more likely to get an offer, with better retention and no drop in productivity."
+        }
+      ]
+    },
+    "open-speech": {
+      "verdict": "works",
+      "point": "Free speech-to-text now matches most paid services on English accuracy.",
+      "step": "Test an open model on your own recordings before paying for transcription by the minute.",
+      "figure": "7.4% vs 6.7%",
+      "label": "word errors: best open model vs best paid service",
+      "finding": "An open model came second of 40 systems on difficult audio, ahead of Google, AssemblyAI and Deepgram. This month a model small enough for a phone reported 8.4% errors on a separate test.",
+      "catch": "The main test was run by Hume AI, which sells voice products. Phone calls and trade terms weren't tested separately.",
+      "why": "",
+      "sources": [
+        {
+          "title": "RW-Voice-EQ Bench",
+          "url": "https://arxiv.org/abs/2607.14846",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Average word errors: ElevenLabs Scribe 6.72%, open Qwen3-ASR 7.43%, open Parakeet 8.34%, AssemblyAI 9.40%, Deepgram 9.53%."
+        },
+        {
+          "title": "VoxNexus-ASR: compact on-device speech recognition",
+          "url": "https://arxiv.org/abs/2612.14803",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "abstract",
+          "says": "Its 24-million-parameter English model reports 8.38% word errors and runs faster than real time on budget phones."
+        }
+      ]
+    },
+    "open-models": {
+      "verdict": "conditional",
+      "point": "Open models handle routine work for less, but trail the best by months.",
+      "step": "Run 50 real examples of one routine job through an open model, and compare cost and mistakes.",
+      "figure": "About ¼",
+      "label": "of the price per token of closed models, on OpenRouter",
+      "finding": "Open models can be rented by the use, just like closed ones. Epoch AI puts them 4 months behind the best closed models on average. A US government test put one leading open model about 8 months behind.",
+      "catch": "The price figure comes from OpenRouter, which sells both kinds. Makers' own scores run high: DeepSeek's put its model about 2 months behind. Licenses vary, so read each one.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Epoch AI: open models lag closed models by 4 months",
+          "url": "https://epoch.ai/data-insights/open-closed-eci-gap",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "From January to May 2026, the best open models trailed the best closed ones by four months on average."
+        },
+        {
+          "title": "US government (CAISI) evaluation of DeepSeek V4 Pro",
+          "url": "https://www.nist.gov/news-events/news/2026/05/caisi-evaluation-deepseek-v4-pro",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "About 8 months behind the frontier. Against GPT-5.4 mini, its cost ranged from 53% less to 41% more, depending on the test."
+        },
+        {
+          "title": "OpenRouter: open-weight vs closed-weight models",
+          "url": "https://openrouter.ai/blog/insights/open-weight-vs-closed-weight-models/",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "Open models list at $0.28 in and $1.62 out per million tokens, against $1.27 and $6.36. Their share of use rose from 27% to 72% in a year."
+        }
+      ]
+    },
+    "small-models": {
+      "verdict": "conditional",
+      "point": "A small model trained on your examples can match a big one at a single narrow job.",
+      "step": "Save corrected examples from one sorting or form-filling job; real ones are what make training work.",
+      "figure": "1%",
+      "label": "of the usual cost, for Airbnb's small model at equal quality",
+      "finding": "Airbnb's trained model matched the best paid ones on one sorting job, in under a tenth of a second. Four studies now agree for narrow jobs like tagging and pulling out facts.",
+      "catch": "It pays off only with steady volume. A trained model also keeps giving old answers when labels change.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Airbnb: frontier quality at 1% of the cost",
+          "url": "https://airbnb.tech/ai-ml/frontier-quality-at-1-of-the-cost-a-production-benchmark-of-llm-classifiers/",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "A small tuned model matched frontier quality on a live content check in under 100 ms, at roughly 1% of the cost."
+        },
+        {
+          "title": "Where Self-Hosted Fine-Tuning Overtakes Frontier In-Context Learning",
+          "url": "https://arxiv.org/abs/2612.03778",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "A small model trained on a laptop got 814 of 949 items right, against 805 for Claude Sonnet 5.5 with a reference manual."
+        },
+        {
+          "title": "Fine-tuning open-weight models for radiology reports",
+          "url": "https://arxiv.org/abs/2609.40236",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "A trained Gemma-3-12B scored 0.845 against 0.850 for GPT-4o, on 100 reports checked by experts."
+        },
+        {
+          "title": "Sub-Billion, Super-Frontier",
+          "url": "https://arxiv.org/abs/2606.22606",
+          "year": 2026,
+          "kind": "study",
+          "read": "abstract",
+          "says": "A trained 0.5-billion-parameter model scored 0.83 at finding relationships in text; GPT-5.4 scored 0.69 with no training or examples."
+        }
+      ]
+    },
+    "laptop-models": {
+      "verdict": "unproven",
+      "point": "Early: laptop models are close to useful for simple choices, not for exact output.",
+      "step": "Give one a job where it picks from a list, and check every answer with ordinary code.",
+      "figure": "11 months",
+      "label": "average time for laptop-sized models to match the best",
+      "finding": "Qwen4-35B came out December 4 under a free license. In a small test on a 24 GB Mac it was fast, but passed only 1 of 12 tasks that needed an exact format.",
+      "catch": "That was a heavily compressed copy and six short tasks. Epoch AI also finds the gap to the best models is growing, now about 16 months.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Kingy: Qwen4-35B-A3B tested on Mac and Windows",
+          "url": "https://kingy.ai/blog/qwen4-35b-a3b-benchmarks-pricing-specs/",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Six short tasks, two runs each: 1 of 12 strict passes at 2-bit on a 24 GB Mac, against 8 of 12 for Qwen3.8-27B. Apache 2.0 license."
+        },
+        {
+          "title": "Epoch AI: laptop-sized open models",
+          "url": "https://epoch.ai/data-insights/laptop-open-models-eci-gap",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "11.2 months behind on average since January 2024. 5 to 7 months on coding and science, about 28 on recalling facts."
+        }
+      ]
+    },
+    "open-coding": {
+      "verdict": "conditional",
+      "point": "The best open model is now close to Claude on one coding test.",
+      "step": "Try one on small, well-tested changes, and count the follow-up fixes against your usual model.",
+      "figure": "68% vs 73%",
+      "label": "on a terminal coding test: Kimi K3.1 Pro vs Opus 5.6",
+      "finding": "Kimi K3.1 Pro scored 68% on a terminal coding test where Opus 5.6 scored 73%, at half the price per token. The next open model is far behind, at 49%.",
+      "catch": "The two scores come from different testers. In an earlier study of one developer, 75% of commits on an open model were repairs, against 46% on Claude.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Best open-weight models for coding agents",
+          "url": "https://baudwell.com/blog/best-open-weight-coding-models",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "Artificial Analysis scores on Terminal-Bench 4.1: Kimi K3.1 Pro 68.2%, Amazon Ergo 49.0%. Baudwell sells access to Kimi."
+        },
+        {
+          "title": "Anthropic: Opus 5.6 and Sonnet 5.6",
+          "url": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+          "year": 2026,
+          "kind": "vendor",
+          "read": "full",
+          "says": "Terminal-Bench 4.1: Opus 5.6 scores 73.0% and Sonnet 5.6 67.9%."
+        },
+        {
+          "title": "Inference Economics of Enterprise Coding Agents",
+          "url": "https://arxiv.org/abs/2607.13080",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "One developer, 28 days on each. 74.9% of commits were fixes on self-hosted GLM, against 45.9% on Claude."
+        },
+        {
+          "title": "SWE-Nexus",
+          "url": "https://arxiv.org/abs/2610.20038",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "600 coding tasks. Inside Claude Code, GLM-5.2 solved 34.2% on the first try, GPT-5.5 33.7% and Claude Opus 4.8 37.8%."
+        }
+      ]
+    },
+    "own-server": {
+      "verdict": "conditional",
+      "point": "Your own AI server saves money only if it stays busy.",
+      "step": "Pay per use first, and price a server only once the load is steady all day.",
+      "figure": "Up to 36×",
+      "label": "higher cost per token when a server sits nearly idle",
+      "finding": "On the same hardware, the cost per million output tokens ran from $0.21 when busy to $15.25 when nearly idle. A server used 1% of the time never beat a paid service that reuses repeated text.",
+      "catch": "Cheap graphics cards change the sum: one study recovers their cost in under four months at 30 million tokens a day. That leaves out the time spent running them.",
+      "why": "",
+      "sources": [
+        {
+          "title": "Beyond Per-Token Pricing",
+          "url": "https://arxiv.org/abs/2606.11690",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Low to moderate use costs 2.5 to 24 times more per token than full use, and up to 36.3 times more when nearly idle."
+        },
+        {
+          "title": "Inference Economics of Enterprise Coding Agents",
+          "url": "https://arxiv.org/abs/2607.13080",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "Sharing a server cost 40.1% less than paying per use. Reserving one outright cost 43.8% more. One developer, at Taiwan prices."
+        },
+        {
+          "title": "Where Self-Hosted Fine-Tuning Overtakes Frontier In-Context Learning",
+          "url": "https://arxiv.org/abs/2612.03778",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "A dedicated server at 1% use never became cheaper than Claude Sonnet 5.5 with a cached manual."
+        },
+        {
+          "title": "Private LLM Inference on Consumer GPUs",
+          "url": "https://arxiv.org/abs/2601.09527",
+          "year": 2026,
+          "kind": "study",
+          "read": "full",
+          "says": "At 30 million tokens a day, consumer cards pay for themselves in under four months. Running costs count electricity only."
+        }
+      ]
+    }
+  }
+}

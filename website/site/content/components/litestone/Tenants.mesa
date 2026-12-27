@@ -41,9 +41,9 @@ another key: DecryptionFailedError Customer.ssn: Cannot decrypt: the value names
 
 <section id="tenants" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Tenants and secrets</p>
+    <p class="kicker">Tenants and secrets</p>
     <h2>Each workspace sees only its own rows. The audit trail keeps no protected value.</h2>
-    <p class="lede">
+    <p class="lead">
       One block in the schema says what a tenant is, and one attribute on a field says what a
       stolen file or a log line may give away. It all rests on a key you keep yourself.
     </p>
@@ -101,7 +101,3 @@ another key: DecryptionFailedError Customer.ssn: Cannot decrypt: the value names
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; }
-</style>

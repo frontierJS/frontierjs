@@ -32,21 +32,22 @@ handing off to something deeper rather than trying to be it.
 
 ## Routes that matter
 
-Six doors in the top bar, and every page lives under one. Nothing is deleted
-pre-alpha: a page with no door yet sits whole under `/drafts/`, unlisted, until
-its material is folded into one.
+Five doors in the top bar, and every page lives under one. A page with no door
+yet sits whole under `/drafts/`, unlisted, until its material is folded into one;
+a page whose material is already covered is deleted, and git keeps it.
 
 - `/` — the splash: what is coming, and two doors out. It is one screen and
   hands off rather than arguing.
 - `/start/` — install, run, first model; `/start/tutorial/` is the `fli tutor`
   page, held to the transcript rule below.
-- `/tour/` — proof, not prose: `derived`, `seams`, `walkthrough`, `ripple`,
-  `loop`, `field`. Each page shows the framework doing the thing.
 - `/docs/` — concepts first, then guides per job, then reference per package.
-- `/packages/` — every package, its realm and its maturity; `/packages/backbone/`
-  is the outside projects it stands on.
-- `/why/` — position against other stacks: `before-after`, `vs-laravel`,
-  `landscape` (`projects.json`), `comparisons` (`comparisons.json`).
+  `/docs/concepts/` holds the clickable model, whose samples in
+  `site/content/data/lead.js` are output from running it; `/docs/seams/` is one
+  request through every handoff; `/docs/backbone/` is the outside projects it stands on.
+- `/packages/` — every package, its realm and a link to each of its features;
+  `/packages/map/` draws them on one map.
+- `/why/` — the case for it and when not to use it, then `story`, `before-after`,
+  `vs-laravel`, `tested` and `landscape` (`projects.json`).
 - `/journey/` — the build-in-the-open journal. **A post is a file**:
   `site/content/routes/journey/<slug>.md` with `layout: Journey`, `title`,
   `description` and `date` in its frontmatter; the layout
@@ -61,41 +62,23 @@ its material is folded into one.
   edition, written by the reports skill's `site.py`. **This repo is public, so
   committing an edition publishes it**: `site/content/data/reports.js` fails the
   build on any field it does not name.
-- `/direction/` — where it points, labeled as direction: `story`, `specs`.
-- `/pitch/` — the long-form page below, every anchor (`/pitch/#start`) included.
-  It becomes the home page and then leaves.
-- `/drafts/` — `showroom5` (folds into Packages), `map` (the Packages index
-  visual), `allegory` (a journey post), `index2` and `index3` (hero rounds), and
-  `splash-tune`, live controls for the map tour behind the splash, run against
+- `/direction/` — where it points, labeled as direction: `foundations`, `portable`, `specs`.
+- `/drafts/` — `splash-tune`, live controls for the map tour behind the splash, run against
   the real splash in a frame. Tuning ends with *Copy*, pasted over the tour
   variables in `site/content/routes/index.mesa`. The decks are
   `site/content/public/map/clouds-*.webp`, one horizontally-wrapping tile each,
   cut from a painted cloud sheet; a tile that does not wrap shows as a hard edge
   sliding across the splash.
 
-## The pitch, in the order a stranger needs it
+## The home page, in order
 
-1. **What is it** — a schema-seeded fullstack framework. One `.lite` file seeds
-   Data, API, and UI.
-2. **Why care** — you write a schema and a six-line service, and get CRUD,
-   validation, authorization, pagination, and live updates without writing them.
-3. **The differentiator** — other frameworks help you write the glue. FJS derives
-   glue you never write. And authorization lives on the Model, so it travels with
-   the data instead of being re-implemented in every handler.
-4. **Proof** — real code, not prose. Three panels: schema → service → UI.
-5. **The map** — the packages, what each is, how mature each is.
-6. **The direction** — offline-first, portable, self-hostable, FOSS.
-7. **Start** — install, run, and where to read next.
-
-| Anchor      | Section  | Job                                                                     |
-| ----------- | -------- | ----------------------------------------------------------------------- |
-| `#top`      | Hero     | The one-sentence claim, the schema, and two buttons                     |
-| `#idea`     | The idea | One seed, three realms — the mental model, stated once                  |
-| `#code`     | See it   | Schema → Service → Resource side by side. The page's center of gravity  |
-| `#packages` | Packages | The honest map, with maturity stated per package                        |
-| `#extend`   | Extend   | The four extension concepts — Declaration, Hook, Plugin, Provider       |
-| `#vision`   | Vision   | Rigs, offline-first, one target axis                                    |
-| `#start`    | Start    | Install, run an example, read next                                      |
+1. **The splash**: one screen, and the doors to Start and the journey.
+2. **Designed together**: each realm next to the tool a reader already knows.
+3. **The why**, then **the landscape** it stands on.
+4. **Derived** features, then **the packages**.
+5. **Extend**: Declaration, Hook, Plugin and Provider, a sample each.
+6. **Direction**, labeled as direction.
+7. **Start**: the short form of `/start/`. A command that changes there changes here.
 
 ## The tutorial page
 
@@ -115,9 +98,9 @@ there is nothing for the build's publish check to grade.
 
 - **Show, don't claim.** Every assertion should be backed by code the reader can
   see or run. `VERIFYING.md` applies to marketing too.
-- **State maturity honestly.** The packages table names what is solid and what is
+- **State maturity honestly.** The packages page names what is solid and what is
   not. A framework that overstates readiness burns the trust it most needs.
-- **No feature the repo does not have.** Aspirations belong under Vision, clearly
+- **No feature the repo does not have.** Aspirations belong under Direction, clearly
   labeled as direction rather than fact.
 - **The code samples are the product.** If a sample needs a paragraph of
   explanation, the API is wrong — fix the API, not the paragraph.
@@ -225,7 +208,7 @@ browser drive, so it needs Chrome (`$FRONTIER_CHROME`, which the CI workflow set
 ## Before publishing
 
 **The install commands are checked against npm on every drive.**
-`install.published` reads every `npm i @frontierjs/…` out of the built pages and
+`install.published` reads every `npm i` and `bun add @frontierjs/…` out of the built pages and
 asks the registry. It found two that could never have worked: `@frontierjs/basecamp`,
 which is `private` and never publishes because it is an application rather than a
 library, and a marketplace install for an extension with no publisher account.

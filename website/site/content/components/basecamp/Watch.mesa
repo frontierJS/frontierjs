@@ -30,9 +30,9 @@ model AlertRule {
 
 <section id="watch" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Monitoring and alerting</p>
+    <p class="kicker">Monitoring and alerting</p>
     <h2>Hear it from Basecamp, not from a customer.</h2>
-    <p class="lede">
+    <p class="lead">
       Basecamp asks your URLs whether they are up, notices when a box stops
       checking in, and grades the numbers you set rules on. When something
       changes, the right person hears about it once, on the channel they chose.

@@ -140,7 +140,7 @@ render: static
 </script>
 
 <nav class="subnav" aria-label="Sections">
-  <div class="container">
+  <div class="container group">
     <a href="#top">The idea</a>
     <a href="#step">A step</a>
     <a href="#lessons">The thirteen lessons</a>
@@ -154,15 +154,15 @@ render: static
 <section id="top">
   <div class="container hero">
     <div class="stack">
-      <p class="eyebrow">The tutorial</p>
+      <p class="kicker">The tutorial</p>
       <h1>The tutorial<br>is a command.</h1>
-      <p class="lede">
+      <p class="lead">
         Not a page you read with a terminal open beside it. <code>fli tutor</code> prints
         its own prose, runs the real commands, and then <strong>asks the running world
         whether they worked</strong> — a port that answers, a table in
         <code>sqlite_master</code>, a row read back out of the file the app wrote.
       </p>
-      <p class="lede">
+      <p class="lead">
         A step that cannot prove itself stops and tells you what it asked for and what it
         got instead. And the whole thing runs in this project's CI, so a command renamed
         out from under a step is a red build rather than a stale paragraph.
@@ -180,9 +180,9 @@ render: static
 <!-- ─── A step ────────────────────────────────────────────────────────── -->
 <section id="step">
   <div class="container stack">
-    <p class="eyebrow">A step</p>
+    <p class="kicker">A step</p>
     <h2>Every line beginning <span class="tick">✓</span> is a question that was asked.</h2>
-    <p class="lede" style="max-width:64ch">
+    <p class="lead" style="max-width:64ch">
       This is lesson 1 applying a model you just wrote and then using it. Nothing here is
       an echo of a command that exited 0.
     </p>
@@ -208,7 +208,7 @@ render: static
 
     <p class="cap" style="margin-top:var(--space-xl)">And when it does not work</p>
     <pre class="code">{@html sample.FAIL}</pre>
-    <p class="lede" style="max-width:64ch">
+    <p class="lead" style="max-width:64ch">
       The exit code is non-zero, nothing after the failing step ran, and the two ways
       forward are printed. Running the lesson again picks up where it stopped;
       <code>--step 1</code> runs that one step on its own.
@@ -219,9 +219,9 @@ render: static
 <!-- ─── The lessons ───────────────────────────────────────────────────── -->
 <section id="lessons">
   <div class="container stack">
-    <p class="eyebrow">The thirteen lessons</p>
+    <p class="kicker">The thirteen lessons</p>
     <h2>Empty directory to a machine taking orders.</h2>
-    <p class="lede" style="max-width:64ch">
+    <p class="lead" style="max-width:64ch">
       Each one is separately runnable and separately resumable. The first two need nothing
       but Bun — no Docker, no network, no account, no browser tab open on somebody else's
       site.
@@ -249,7 +249,7 @@ render: static
 <!-- ─── Why ───────────────────────────────────────────────────────────── -->
 <section id="why">
   <div class="container stack">
-    <p class="eyebrow">Why it is different</p>
+    <p class="kicker">Why it is different</p>
     <h2>Three claims, and we have not found the third anywhere else.</h2>
 
     <div class="tiles">
@@ -287,9 +287,9 @@ render: static
 <!-- ─── What it found ─────────────────────────────────────────────────── -->
 <section id="found">
   <div class="container stack">
-    <p class="eyebrow">What it found</p>
+    <p class="kicker">What it found</p>
     <h2>Six defects, and every one of them exited 0.</h2>
-    <p class="lede" style="max-width:64ch">
+    <p class="lead" style="max-width:64ch">
       Writing a tutorial that asserts is the first time anybody walks the whole path as a
       stranger would. These came out of doing it, and they are the argument for probing
       rather than trusting a status code: a tutorial graded on exit codes would have passed
@@ -305,7 +305,7 @@ render: static
       </tbody>
     </table>
 
-    <p class="lede" style="max-width:64ch">
+    <p class="lead" style="max-width:64ch">
       The last one is the one worth reading. <code>execSync</code> with
       <code>stdio: 'inherit'</code> ignores its <code>input</code> on Node and honors it on
       Bun — and every command a deploy sends travels on stdin. So under Node the container
@@ -318,31 +318,31 @@ render: static
 <!-- ─── Start ─────────────────────────────────────────────────────────── -->
 <section id="start">
   <div class="container stack">
-    <p class="eyebrow">Start</p>
+    <p class="kicker">Start</p>
     <h2>One command, and nothing to clean up.</h2>
-    <p class="lede" style="max-width:64ch">
+    <p class="lead" style="max-width:64ch">
       It builds in a throwaway directory by default and removes it when it is done. Pass
       <code>--workspace ~/somewhere</code> to keep what it makes, which is the point if you
       want to read the app afterwards — and to stop and come back to it, since running a
       lesson again picks up where you left off.
     </p>
-    <p class="lede" style="max-width:64ch">
+    <p class="lead" style="max-width:64ch">
       Every step says what it is about to do and waits for you. Press enter to go on, or
       <code>n</code> to stop — the step you stopped at is the one the next run starts from.
       <code>--yes</code> runs a lesson straight through, which is what CI passes.
     </p>
     <pre class="code">{@html sample.START}</pre>
     <div class="cluster">
-      <a class="btn primary raised" href="/pitch/#code">See the code it writes</a>
-      <a class="btn outlined" href="/tour/field/">Follow one field through it</a>
-      <a class="btn ghost" href="/pitch/#packages">The packages</a>
+      <a class="btn primary raised" href="/start/">Start an app of your own</a>
+      <a class="btn outlined" href="/docs/concepts/">Read the concepts</a>
+      <a class="btn ghost" href="/packages/">The packages</a>
     </div>
   </div>
 </section>
 
 <div class="container pagenote">
   <span>Every sample on this page is a transcript or a verbatim lift from the step that produced it.</span>
-  <span><a href="/tour/seams/">The seams →</a></span>
+  <span><a href="/docs/seams/">The seams →</a></span>
 </div>
 
 <style>
@@ -352,14 +352,8 @@ render: static
   .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xl); align-items: center; }
   @media (min-width: 60rem) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 
-  h1 { font-size: var(--text-4xl); line-height: var(--leading-display); letter-spacing: -.02em; margin: 0; }
   h2 { letter-spacing: -.01em; }
 
-  .eyebrow {
-    text-transform: uppercase; letter-spacing: .08em;
-    font-size: var(--text-2xs); color: var(--ink-mute); margin: 0;
-  }
-  .lede { color: var(--ink-soft); line-height: var(--leading-relaxed); }
   .cap  { font-size: var(--text-xs); color: var(--ink-mute); margin: 0 0 var(--space-2xs); }
 
   /* The mark that means "asked and answered". It is the page's one piece of

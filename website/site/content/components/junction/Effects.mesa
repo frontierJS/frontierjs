@@ -63,9 +63,9 @@ app.outbox.deliver()  ->  {"delivered":0,"failed":0}`
 
 <section id="effects" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Effects that run when they should</p>
+    <p class="kicker">Effects that run when they should</p>
     <h2>The email goes out only for a write that committed.</h2>
-    <p class="lede">
+    <p class="lead">
       Every call runs through one hook pipeline, and two verbs say when an effect happens:
       <code>ctx.afterCommit(fn)</code> waits for the commit, and
       <code>ctx.enqueue(job, payload)</code> survives a crash.
@@ -121,7 +121,3 @@ app.outbox.deliver()  ->  {"delivered":0,"failed":0}`
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; margin: 0 0 .75rem; }
-</style>

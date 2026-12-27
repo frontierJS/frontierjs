@@ -1,23 +1,22 @@
 ---
-title: FrontierJS — coming soon
-description: One schema file seeds the database, the API and the UI. FrontierJS is coming soon — read the journey while it gets there.
+title: FrontierJS — a fullstack framework from one schema
+description: One schema file seeds the database, the API and the UI. Pre-alpha, and you can try it today.
 render: static
 ---
 <!--
-  The splash. One screen that says what is coming and hands the reader to the
-  journey; the long-form case is /pitch/. The only scripts are the layout's theme
+  The splash. One screen that hands the reader to Start or the journey; the sections below it make the short case. The only scripts are the layout's theme
   island and the landscape cloud below the splash, so the splash motion is CSS and
   stops under reduced-motion.
 -->
 <script>
   import Marquee from '@frontierjs/site-kit/blocks/Marquee.mesa'
+  import CloudPanel from '../components/CloudPanel.mesa'
   import LandscapeCloud from '../islands/LandscapeCloud.mesa'
   import { derived } from '../data/derived.js'
 
   export let data = null
 
-  const d = data ?? { projects: [], factors: [], stances: [], packages: [] }
-  const first = d.projects[0] ?? null
+  const d = data ?? { projects: [], factors: [], stances: [], packages: [], extend: {}, start: {} }
 </script>
 
 <section id="top" class="splash">
@@ -33,19 +32,87 @@ render: static
   <div class="glow" aria-hidden="true"></div>
 
   <div class="container inner">
-    <!-- <p class="eyebrow">
-      <span class="badge warning">Coming soon</span>
-      FrontierJS
-    </p> -->
-
     <h1>The Frontier<br><span class="accent">awaits.</span></h1>
 
-    <p class="lede">
+    <p class="lead">
       A development ecosystem for the not faint of heart.
+      Pre-alpha, and you can try it today.
     </p>
 
     <div class="cluster ctas">
+      <a class="btn text-xl raised glass" href="/start/">Get started →</a>
       <a class="btn text-xl raised glass" href="/journey/">Follow the journey →</a>
+    </div>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="together-title">
+  <div class="container together">
+    <div>
+      <p class="kicker">A fullstack framework</p>
+      <h2 id="together-title">What if they'd all been <span class="accent">designed together?</span></h2>
+      <p class="lead">
+        Nothing here asks you to learn a new paradigm. Each realm is shaped like
+        something you have already used, and all of them read the same
+        <code>db/schema.lite</code>, so a field you add shows up in the migration,
+        the API's validation and the browser's form rules without being written
+        three times.
+      </p>
+      <div class="cluster actions">
+        <a class="btn primary raised" href="/start/">Get started</a>
+        <a class="btn outlined" href="/docs/concepts/#schema">See the code</a>
+        <span class="badge warning" title="Things still change between releases">Pre-alpha</span>
+      </div>
+    </div>
+    <div class="stackrows">
+      <div class="srow">
+        <span class="realm">Data</span>
+        <span class="like">Like <b>Prisma</b> and <b>ZenStack</b> had a baby
+          <span class="twist">Schema DSL, migrations, typed client — with the access rules
+          declared in the model, on a SQLite file you own</span></span>
+      </div>
+      <div class="srow">
+        <span class="realm">API</span>
+        <span class="like">Like <b>Feathers</b>, with <b>Laravel's</b> batteries
+          <span class="twist">Services and a four-phase hook pipeline; queue, cron, mail,
+          cache, webhooks — and the CRUD derived rather than written</span></span>
+      </div>
+      <div class="srow">
+        <span class="realm">UI</span>
+        <span class="like">Like <b>Svelte</b> + <b>SvelteKit</b> + <b>TanStack Query</b>
+          <span class="twist">A compiler and signals, file-tree routing, resource binding —
+          except the resource already knows the field rules and the permissions</span></span>
+      </div>
+      <div class="srow">
+        <span class="realm">Static</span>
+        <span class="like">Like <b>Astro</b>
+          <span class="twist">Prerendered HTML, islands hydrated on visible, idle or media —
+          from the same components as the app</span></span>
+      </div>
+      <div class="srow">
+        <span class="realm">Jobs</span>
+        <span class="like">Like <b>Sidekiq</b> or <b>BullMQ</b>
+          <span class="twist">Queue and cron as <code>app.jobs</code> — on SQLite, so no Redis
+          to run, back up or pay for</span></span>
+      </div>
+      <div class="srow">
+        <span class="realm">Email</span>
+        <span class="like">Like <b>MJML</b>
+          <span class="twist">Table-based components that survive Outlook, with a real
+          plain-text alternative — written in the same language as your pages</span></span>
+      </div>
+      <div class="srow">
+        <span class="realm">Style</span>
+        <span class="like">Like <b>Pico</b> or <b>Bulma</b>
+          <span class="twist">Semantic classes and swappable themes, no build step, no utility
+          soup — this page is it</span></span>
+      </div>
+      <div class="srow">
+        <span class="realm">Tooling</span>
+        <span class="like">Like <b>Artisan</b> or <b>rails</b>
+          <span class="twist">One CLI from <code>new</code> to <code>deploy</code>, plus a
+          language server for the schema</span></span>
+      </div>
     </div>
   </div>
 </section>
@@ -53,46 +120,38 @@ render: static
 <section class="why" aria-labelledby="why-title">
   <div class="container grid">
     <div class="case">
-      <p class="eyebrow">Why</p>
-      <h2 id="why-title">Why a framework, now that agents write the code?</h2>
+      <p class="kicker">The Why</p>
+      <h2 id="why-title">Why a new framework? What are you trying to solve?</h2>
       <p>
-        Code is cheap now. An agent writes a route, a validator and a form in a
-        minute. What it can't do is make them agree with each other.
+        I do think at this point, every new tool built needs a why attached to it (even if the answer is just "because").
+        You now compete with the established alternatives that came before AND whether you need/want the dependency overhead that an agent could potentially code for you.
       </p>
-      <p>
-        Writing code stopped being the hard part. Keeping an app coherent didn't.
-      </p>
-      <blockquote>Every duplicated truth eventually becomes a duplicated mental model.</blockquote>
     </div>
 
     <div class="reasons">
       <h3>Our answer</h3>
       <ol>
         <li>
-          <b>Coherence.</b>
-          An agent learns your rules by reading your code. If one fact lives in the
-          schema, the validator, the type, the middleware and the docs, it learns five
-          versions and copies whichever it read last. FrontierJS states each fact once,
-          in <code>db/schema.lite</code>, and derives the rest. Access is enforced at the
-          data, so code an agent writes can't route around it.
+          <b>Freedom.</b>
+          We've used dozens of frameworks over the years and we've always picked the ones that we've aligned with the most.
+          Some get closer than others but none hit all the marks.  And then, they change.
+          And none do it on your schedule. Which isn't really a good argument for using this framework, maybe rather making your own,
+          but hey, that's what we did.
         </li>
         <li>
-          <b>It isn't new.</b>
-          These ideas have run real apps for years, as the glue we wrote to make
-          Prisma, Feathers and Svelte agree about one app. FrontierJS is the same design
-          with the seams taken out: each layer has one owner, so nothing has to be
-          translated between them.
+          <b>Architecture still matters. We're honing in.</b>
+          An agent multiplies whatever it's handed. It doesn't inherently make things less complex.
+          Reducing scope still matters. You could choose to support everything, throw a few more tokens at.
+          We strive to be restrictive on principle.
         </li>
         <li>
-          <b>Architecture still matters.</b>
-          An agent multiplies whatever it's handed. A clear design gets more done; a
-          tangled one gets more tangled, faster. Three nouns (Model, Service, Resource)
-          are a model small enough that a person can check what an agent built.
+          <b>Control in a post-AI era.</b>
+          Unlike some, we're building a framework to be written and read by humans. We still want to be able to understand the codebase
+          which means it has to be in forms we can understand.
         </li>
       </ol>
       <p class="more">
-        <a class="link" href="/direction/story/">The long version →</a>
-        <a class="link" href="/why/">When not to use it: pre-alpha, Bun and SQLite only →</a>
+        <a class="link" href="/why/story/">The long version →</a>
       </p>
     </div>
   </div>
@@ -101,39 +160,11 @@ render: static
 <section class="landscape" aria-labelledby="landscape-title">
   <div class="container">
     <h2 id="landscape-title">Standing on shoulders</h2>
-    <p class="lede">
-      FrontierJS has foundations and inspirations from over 25 projects. See how it compares in 3 different aspects:
+    <p class="lead">
+      FrontierJS has foundations and inspirations from a lot of other projects. See how it compares in 3 different ways to get a feel for framework.
     </p>
 
-    <div class="controls">
-      <div class="segmented" data-factors role="group" aria-label="Size the cloud by">
-        {#each d.factors as f}
-          <button data-factor={f.key} data-label={f.label} data-help={f.help} title={f.help}
-                  aria-pressed={f.key === 'closeness'}>{f.label}</button>
-        {/each}
-      </div>
-      <div class="legend" aria-label="Tier">
-        <span><i style="background:var(--tier-1)"></i> Direct lineage</span>
-        <span><i style="background:var(--tier-2)"></i> Partial overlap</span>
-        <span><i style="background:var(--tier-3)"></i> Ancestors</span>
-      </div>
-    </div>
-
-    <!-- Filled at mount: the cloud is packed against the box it is measured in. -->
-    <div class="cloud" data-cloud data-state="static"></div>
-
-    <div class="detail" data-detail>
-      {#each d.projects as p}
-        <div class="proj" class:is-shown={p.rank === first?.rank} data-rank={p.rank}>
-          <div class="head">
-            <span class="name">{p.name}</span>
-            <span class="meta">{p.realm} · tier {p.tier} · closeness {p.closeness} · influence {p.inspiration}</span>
-          </div>
-          <p><span class="k">Taken</span>{p.relation}</p>
-          <p><span class="k">Stops at</span>{p.gap}</p>
-        </div>
-      {/each}
-    </div>
+    <CloudPanel projects={d.projects} factors={d.factors} />
 
     <!-- The island reads each word off these, and reorders them. They are the
          crawlable list too, so they stay in the flow, clipped. -->
@@ -192,6 +223,83 @@ render: static
   </div>
 </section>
 
+<section class="band" aria-labelledby="extend-title">
+  <div class="container">
+    <p class="kicker">Extend</p>
+    <h2 id="extend-title">Four concepts, everywhere</h2>
+    <div class="ways">
+      <article class="card">
+        <h3><span class="pill primary">Declaration</span> change the data's own rules</h3>
+        <pre class="code">{@html d.extend.DECLARATION}</pre>
+      </article>
+      <article class="card">
+        <h3><span class="pill primary">Hook</span> step into a pipeline</h3>
+        <pre class="code">{@html d.extend.HOOK}</pre>
+      </article>
+      <article class="card">
+        <h3><span class="pill primary">Plugin</span> attach a capability</h3>
+        <pre class="code">{@html d.extend.PLUGIN}</pre>
+      </article>
+      <article class="card">
+        <h3><span class="pill primary">Provider</span> swap an implementation</h3>
+        <pre class="code">{@html d.extend.PROVIDER}</pre>
+      </article>
+    </div>
+    <p class="more"><a class="link" href="/docs/concepts/#declare">Which one to reach for first →</a></p>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="direction-title">
+  <div class="container">
+    <p class="kicker">Direction</p>
+    <h2 id="direction-title">Where this is going</h2>
+    <div class="ways three">
+      <article class="card">
+        <h3>Rigs: installable full-stack modules</h3>
+        <p>
+          One package that ships a Model, a Service, a Resource and its own conformance
+          tests. Install only the parts you want. Take the API without the frontend, and
+          have that be checkable rather than hopeful.
+        </p>
+      </article>
+      <article class="card">
+        <h3>Offline-first, small, self-hosted</h3>
+        <p>
+          The same SQLite engine on both sides means the schema, the queries and the gates
+          come along. Local enforcement, a sync queue, and an app you copy onto a machine
+          as one folder, with its data kept apart.
+          <a class="link" href="/direction/portable/">Taking an app with you</a>
+        </p>
+      </article>
+      <article class="card">
+        <h3>One target axis</h3>
+        <p>
+          One component set, many outputs: SPA, static, widget, extension and desktop, with
+          mobile to come. A new platform should be an entry on a list, not a new framework
+          to learn.
+        </p>
+      </article>
+    </div>
+    <p class="more"><a class="link" href="/direction/">Everything planned →</a></p>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="start-title">
+  <div class="container">
+    <p class="kicker">Start</p>
+    <h2 id="start-title">Five minutes to a running app</h2>
+    <div class="ways">
+      <pre class="code">{@html d.start.NEW}</pre>
+      <pre class="code">{@html d.start.PIECES}</pre>
+    </div>
+    <div class="cluster ctas">
+      <a class="btn primary raised" href="/start/">Get started</a>
+      <a class="btn outlined" href="/start/tutorial/">Take the tutorial</a>
+      <a class="btn ghost" href="/docs/">Read the docs</a>
+    </div>
+  </div>
+</section>
+
 <style>
   /* Pulled up under the sticky topbar so the map runs to the top edge and
      shows through the bar's glass; the padding gives the copy that height back. */
@@ -201,7 +309,6 @@ render: static
     min-height: 100svh;
     display: grid; align-items: center;
     padding: calc(4rem + var(--sticky-offset, 4rem)) 0 5rem;
-    font-family: var(--font-primary);
   }
 
   /* The territory map, toured: six stops and back to the first, so the loop
@@ -312,11 +419,9 @@ render: static
 
   .inner { display: grid; gap: 1.5rem; justify-items: start; padding-inline: 1.25rem; }
 
-  .eyebrow {
-    display: flex; align-items: center; gap: .75rem; margin: 0;
-    font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute);
+  .splash .kicker {
+    display: flex; align-items: center; gap: .75rem;
   }
-  .eyebrow .badge { letter-spacing: .06em; }
 
   h1 {
     font-size: clamp(2.75rem, 10vw, 6rem); line-height: .98; letter-spacing: -.04em;
@@ -324,7 +429,7 @@ render: static
   }
   .accent { color: var(--color-primary); }
 
-  .lede { font-size: clamp(1.05rem, 2.2vw, 1.3rem); color: var(--ink-soft); max-width: 44ch; margin: 0; }
+  .splash .lead { font-size: clamp(1.05rem, 2.2vw, 1.3rem); color: var(--ink-soft); max-width: 44ch; margin: 0; }
 
   .realms {
     list-style: none; padding: 0; margin: .5rem 0 0;
@@ -360,7 +465,7 @@ render: static
   .promises li { font-size: .92rem; color: var(--ink-soft); }
   .promises b { color: var(--ink); display: block; margin-bottom: .2rem; }
 
-  .why { padding: 4rem 0; border-top: 1px solid var(--rule); font-family: var(--font-primary); }
+  .why { padding: 4rem 0; border-top: 1px solid var(--rule); }
   .why .grid {
     display: grid; gap: 2.5rem 4rem; padding-inline: 1.25rem;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
@@ -388,70 +493,15 @@ render: static
   .why li code { font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: .85em; }
   .why .more { display: grid; gap: .4rem; margin: 1.5rem 0 0; font-size: .92rem; }
 
-  .landscape { padding: 3.5rem 0; border-top: 1px solid var(--rule); font-family: var(--font-primary); }
+  .landscape { padding: 3.5rem 0; border-top: 1px solid var(--rule); }
   .landscape h2 { font-size: clamp(1.4rem, 3vw, 1.9rem); letter-spacing: -.02em; margin: 0 0 .35em; }
-  .landscape .lede { font-size: 1.05rem; color: var(--ink-soft); max-width: 60ch; line-height: 1.6; margin: 0; }
   .landscape .more { margin: 1.25rem 0 0; font-size: .92rem; }
-
-  /* The ordinal tier ramp, the same three the landscape page validated. */
-  :root {
-    --tier-1: #104281;
-    --tier-2: #256abf;
-    --tier-3: #5598e7;
-    --cloud-hover: color-mix(in srgb, var(--tier-1) 12%, transparent);
-  }
-  :global(.theme-dark) {
-    --tier-1: #b7d3f6;
-    --tier-2: #6da7ec;
-    --tier-3: #3987e5;
-  }
-
-  .controls { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; margin: 1.5rem 0 1rem; }
-  .segmented { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 8px; overflow: hidden; }
-  .segmented button {
-    appearance: none; border: 0; background: var(--surface); color: var(--ink-soft);
-    font: inherit; font-size: .85rem; padding: .4rem .85rem; cursor: pointer;
-  }
-  .segmented button + button { border-left: 1px solid var(--rule); }
-  .segmented button[aria-pressed="true"] { background: var(--surface-sunken); color: var(--ink); font-weight: 600; }
-  .legend { display: flex; gap: 1rem; flex-wrap: wrap; margin-left: auto; font-size: .8rem; color: var(--ink-soft); }
-  .legend span { display: inline-flex; align-items: center; gap: .4rem; }
-  .legend i { width: .8rem; height: .8rem; border-radius: 3px; display: inline-block; }
-
-  .cloud {
-    position: relative;
-    height: clamp(22rem, 58vh, 34rem);
-    border: 1px solid var(--rule); border-radius: 14px;
-    background: var(--surface-raised); overflow: hidden;
-  }
-  /* The words are made by the island, so they carry no scope id. */
-  .cloud :global(a) {
-    position: absolute; white-space: nowrap; text-decoration: none;
-    font-weight: 700; letter-spacing: -.02em; line-height: 1;
-    padding: .12em .2em; border-radius: 6px;
-    transition: background-color .12s ease, transform .12s ease;
-  }
-  .cloud :global(a:hover), .cloud :global(a:focus-visible) { background: var(--cloud-hover); transform: scale(1.04); }
-  .cloud :global(a:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
-
-  .detail {
-    margin-top: 1rem; border: 1px solid var(--rule); border-left: 4px solid var(--tier-1);
-    border-radius: 10px; background: var(--surface-raised); padding: 1rem 1.15rem;
-    min-height: 8.5rem;
-  }
-  .detail .head { display: flex; gap: .75rem; align-items: baseline; flex-wrap: wrap; }
-  .detail .name { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; }
-  .detail .meta { font-size: .78rem; color: var(--ink-mute); }
-  .detail p { margin: .5rem 0 0; font-size: .9rem; color: var(--ink-soft); line-height: 1.55; max-width: 78ch; }
-  .detail p .k { color: var(--ink-mute); font-size: .76rem; letter-spacing: .1em; text-transform: uppercase; margin-right: .45rem; }
-  .detail .proj { display: none; }
-  .detail .proj.is-shown { display: block; }
 
   /* Glass on flat black has nothing to frost and reads as solid, so soft
      glows sit behind the grid for the tiles to blur. */
   .stack {
     position: relative; isolation: isolate; overflow: hidden;
-    padding: 3.5rem 0 4rem; background: #111113; color: var(--ink); font-family: var(--font-primary);
+    padding: 3.5rem 0 4rem; background: #111113; color: var(--ink);
   }
   .stack::before {
     content: ''; position: absolute; inset: 0; z-index: -1;
@@ -515,7 +565,7 @@ render: static
   .stack .tier3 .name { font-size: clamp(.66rem, 1.6vw, .74rem); overflow-wrap: normal; }
   .stack .more { margin: 1.5rem 0 0; font-size: .92rem; }
 
-  .derived { padding: 1rem 0 4rem; font-family: var(--font-primary); }
+  .derived { padding: 1rem 0 4rem; }
   .derived h2 {
     margin: 0 auto 1.25rem; padding-inline: 1.25rem;
     font-size: .78rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
@@ -538,4 +588,27 @@ render: static
   @media (prefers-reduced-motion: reduce) {
     .layer, .drift, .glow, .realms li { animation: none; }
   }
+
+  .band { padding: 4rem 0; border-top: 1px solid var(--rule); }
+  .band h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -.03em; line-height: 1.1; margin: 0; }
+  /* minmax(0, ...): a bare 1fr floors at the widest command and scrolls a phone sideways. */
+  .ways { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; margin: 1.75rem 0; }
+  @media (min-width: 56rem) { .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 56rem) { .ways.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .ways .code { margin: 0; }
+  .ways .card h3 { margin: 0 0 1rem; font-size: 1rem; }
+  .ways .card p { margin: 0; color: var(--ink-soft); font-size: .925rem; line-height: 1.6; }
+  .band h2 { scroll-margin-top: calc(var(--sticky-offset, 4rem) + 1.5rem); }
+  .band .lead { margin: .75rem 0 0; }
+  .band .fine { margin: 0; color: var(--ink-mute); font-size: .875rem; }
+  .band .more { margin: 1rem 0 0; font-size: .92rem; }
+
+  .together { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; align-items: center; }
+  @media (min-width: 62rem) { .together { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); } }
+  .together .actions { margin-top: 1.75rem; gap: .75rem; }
+  .srow { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1rem; padding: .72rem 0; border-bottom: 1px solid var(--rule); align-items: baseline; }
+  .srow:last-child { border-bottom: 0; }
+  .srow .realm { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); }
+  .srow .twist { display: block; font-size: .83rem; color: var(--ink-mute); margin-top: .12rem; }
+  .srow .twist code { font-size: .78rem; }
 </style>

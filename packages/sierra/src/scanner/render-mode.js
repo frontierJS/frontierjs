@@ -19,7 +19,12 @@
 export function prerenders(node, target = 'spa') {
   const render = node?.meta?.render
   if (render === 'static') return true
-  return target === 'static' && render !== 'spa'
+  return target === 'static' && !declaresBrowser(node)
+}
+
+/** The route wrote `render: spa`: a static build leaves it to the browser and ships its `load()`. */
+export function declaresBrowser(node) {
+  return node?.meta?.render === 'spa'
 }
 
 /** The route wrote `render: static`: a page that cannot be prerendered fails the build. */

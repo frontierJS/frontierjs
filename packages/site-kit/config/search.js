@@ -79,6 +79,9 @@ export async function buildSearchIndex(outDir) {
   try {
     for (const file of (await htmlFiles(outDir)).sort()) {
       if (relative(outDir, file) === '404.html') continue
+      // A directory named `_slug` holds the page every address of a
+      // browser-rendered dynamic route is served with, and is not one itself.
+      if (/(^|[\\/])_/.test(relative(outDir, file))) continue
       const page = entryOf(await readFile(file, 'utf8'), urlOf(file, outDir), parser)
       if (page) pages.push(page)
     }

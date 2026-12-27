@@ -32,7 +32,7 @@
  * an individual file.
  */
 
-import { readdir, readFile, rm, stat } from 'fs/promises'
+import { readdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { join, resolve } from 'path'
 import { omittedReason } from './prerender.js'
 import { prerenders, declaresStatic } from '../scanner/render-mode.js'
@@ -144,4 +144,25 @@ export async function pruneUnreachable({ outDir }) {
     await rm(`${p}.map`, { force: true }).catch(() => {})
   }
   return { removed, kept: [...kept], bytes }
+}
+
+/**
+ * Minify chunks in place. For a build that skipped its minifier expecting to
+ * publish none and then kept some: an undeclared route's render can throw for
+ * a reason the route tree does not show.
+ *
+ * @param {string} outDir
+ * @param {string[]} files — names under `assets/`
+ */
+export async function minifyKept(outDir, files) {
+  if (!files.length) return
+  const { minifySync } = await import('vite')
+  for (const f of files) {
+    const path = join(resolve(outDir, 'assets'), f)
+    const { code, errors } = minifySync(f, await readFile(path, 'utf8'), { module: true })
+    if (errors?.length) {
+      throw new Error(`[Sierra] ${f} could not be minified after the build: ${errors[0].message}`)
+    }
+    await writeFile(path, code, 'utf8')
+  }
 }

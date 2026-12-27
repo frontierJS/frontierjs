@@ -1,10 +1,13 @@
 /**
- * router/internals.js — runtime helpers used by RouterView.mesa
+ * router/internals.js — runtime helpers used by RouterView.mesa and virtual:sierra
  *
  * These functions bridge the router's state with Mesa's component system.
  * They are not part of the public sierra/router API — imported as
- * 'sierra/router/internals' by RouterView.mesa only.
+ * 'sierra/router/internals' by those two only.
  */
+
+// render-mode.js imports nothing, so this brings no build code to the browser.
+export { declaresBrowser } from '../scanner/render-mode.js'
 
 // Loaded component modules — populated when components are dynamically imported.
 // Map from route id → ES module object (the imported module)

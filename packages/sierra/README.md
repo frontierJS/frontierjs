@@ -1083,11 +1083,33 @@ WebSocket-heavy app keeps every response payload alive for the tab's lifetime.
 `render: spa` is rendered to its own `index.html` via Mesa's `renderComponent`, with
 layouts composed around it (`FJS-D2194`). A route that cannot be — the static-safety
 check refuses what it reads, its `load()` or render throws, or it is dynamic with no
-`getStaticPaths()` — is left to the browser and listed under *Rendered in the browser*
-with the reason, and the safety table marks it `browser` (`FJS-D2195`). Declaring
+`getStaticPaths()` — is left to the browser, and the safety table marks it `browser`
+(`FJS-D2195`). Declaring
 `render: static` turns each of those into a build failure, and a dynamic route that
 declares it **must** have a companion exporting `getStaticPaths()`. A static build that
 produces no pages says so rather than silently emitting an SPA.
+
+A route left to the browser, by `render: spa` or by the build, is published as an empty
+page that loads the client bundle, in the same document as every other page. The build
+lists each one under *Rendered in the browser* with the reason and what serves it:
+
+| Route | Written | Reached by |
+| --- | --- | --- |
+| `/portal/` | `portal/index.html` | its own URL |
+| `/portal/:slug/` | `portal/_slug/index.html` | a `200` rewrite in `_redirects` |
+| `/docs/*` | `docs/_name/index.html` | a `200` rewrite in `_redirects` |
+| `/*` | `404.html` | any URL nothing else answers, with status 404 |
+
+Cloudflare applies a rewrite even where a file exists, so every published path a pattern
+covers gets a line of its own ahead of it. **A host that does not read `_redirects`
+answers 404 for the two rewritten rows**; Netlify, Cloudflare and `serveSite` read it. The
+build refuses a declared catch-all beside a 404 page, a shell whose file another page
+already is, and an `index.html` that starts no client script.
+
+`load()` runs in the browser only for a route that says `render: spa`, so its companion is
+published code. A route the build gave up on renders with `data: null`: its companion was
+written for Node. A link from a browser-rendered page to a prerendered one loads the
+document rather than routing to it.
 
 A prerendered layout reads `page` as it does in the browser. Before each page renders,
 `page` holds what a navigation to it would commit: its `pathname`, `params`, load() `data`,
@@ -1376,6 +1398,7 @@ Runs automatically after `vite build`:
 | `404/index.html` → `404.html` | always |
 | `robots.txt`: the public directory's, or a default naming `siteUrl`'s sitemap | always |
 | `_redirects`: routes with `redirect:` first, then the app's own `_redirects` from the public directory; one path sent two places stops the build | always |
+| the `200` rewrites that reach a browser-rendered dynamic route, written last | static target with such a route |
 | `sitemap.xml` from `indexed` routes | always |
 | `llms.txt` | `llms` is `true` or `'auto'` |
 | per-page `index.md` | `markdownPages` |

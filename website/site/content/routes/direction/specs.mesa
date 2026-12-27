@@ -9,11 +9,16 @@ render: static
   in the tree today; when the owner moves, the line moves with it. The source
   list is IDEAS/specifications.md.
 -->
+<script>
+  import ChapterFrame from '../../components/ChapterFrame.mesa'
+</script>
+
+<ChapterFrame>
 <section id="top" class="hero">
   <div class="container">
-    <p class="eyebrow">Specifications</p>
+    <p class="kicker">Specifications</p>
     <h1>Answers any framework could adopt.</h1>
-    <p class="lede">
+    <p class="lead">
       Every framework answers the same questions. Who can touch this row? What
       does a write announce? What comes back over the wire, and what happens
       when it fails? FrontierJS gives each answer exactly one owner, and one
@@ -29,9 +34,9 @@ render: static
   </div>
 </section>
 
-<section class="block">
+<section>
   <div class="container">
-    <h2 class="section">What makes something a spec</h2>
+    <h2 class="kicker">What makes something a spec</h2>
     <ol class="tests">
       <li><strong>It holds without the stack.</strong> You can state it without mentioning SQLite, Bun, TypeScript, <code>.lite</code> or <code>.mesa</code>.</li>
       <li><strong>It has a JSON form.</strong> A second implementation reads or writes a document: a schema, a descriptor, an envelope, a record. The prose describes the JSON, not the other way round.</li>
@@ -41,9 +46,9 @@ render: static
   </div>
 </section>
 
-<section class="chapters">
+<section>
   <div class="container">
-    <h2 class="section">Ten that carry the rest</h2>
+    <h2 class="kicker">Ten that carry the rest</h2>
     <p class="intro">There are about forty candidates. These ten come first because the others lean on them, and each one leans on the ones above it.</p>
     <ol class="arc">
       <li>
@@ -164,9 +169,9 @@ render: static
   </div>
 </section>
 
-<section class="block">
+<section>
   <div class="container">
-    <h2 class="section">Right behind them</h2>
+    <h2 class="kicker">Right behind them</h2>
     <dl class="pairs">
       <dt>Events and channels</dt>
       <dd>A channel is a subscription, not a permission. Every frame is graded for the person receiving it.</dd>
@@ -178,16 +183,16 @@ render: static
   </div>
 </section>
 
-<section class="block">
+<section>
   <div class="container">
-    <h2 class="section">Where the tests come from</h2>
+    <h2 class="kicker">Where the tests come from</h2>
     <p class="body">A schema implies its own checks: the gate ladder, constraints, field protection, row policies and tenant isolation. Generate those for any app, each with a case that must fail, and you have test vectors for most of the list above. Litestone's verify checks and <code>fli test:access</code> are the start of it.</p>
   </div>
 </section>
 
-<section class="block">
+<section>
   <div class="container">
-    <h2 class="section">Where writing starts</h2>
+    <h2 class="kicker">Where writing starts</h2>
     <dl class="pairs">
       <dt>Provider</dt>
       <dd>The smallest one, and its tables are already closed. A send never throws, its errors come from a fixed list, and each kind says whether it's safe to retry.</dd>
@@ -198,9 +203,9 @@ render: static
   </div>
 </section>
 
-<section class="block">
+<section>
   <div class="container">
-    <h2 class="section">Already a standard</h2>
+    <h2 class="kicker">Already a standard</h2>
     <p class="body">Where a standard exists, FrontierJS implements it or narrows it, and doesn't write a competitor.</p>
     <ul class="chips">
       <li>JSON Schema 2020-12</li>
@@ -215,57 +220,24 @@ render: static
   </div>
 </section>
 
-<section class="block last">
+<section>
   <div class="container">
-    <h2 class="section">What stays FrontierJS</h2>
+    <h2 class="kicker">What stays FrontierJS</h2>
     <p class="body"><code>.lite</code> and <code>.mesa</code> are syntaxes, and a spec describes the JSON they compile to. SQLite, Bun, <code>fli</code>, file-tree routing, the app layout and the port formula are FrontierJS's own choices. Another implementation makes its own.</p>
     <p class="takeaway">A spec with one implementation is a README.</p>
-    <p class="see">See: <a href="/direction/story/">The story</a> · <a href="/tour/seams/">The seams</a> · <a href="/why/landscape/">Landscape</a></p>
+    <p class="see">See: <a href="/why/story/">The story</a> · <a href="/docs/seams/">The seams</a> · <a href="/why/landscape/">Landscape</a></p>
   </div>
 </section>
+</ChapterFrame>
 
 <style>
-  .hero { padding: 4.5rem 0 1.5rem; }
-  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.03em; margin: .3em 0; }
-  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: 60ch; line-height: 1.6; }
-  .status { max-width: 60ch; margin: 1rem 0 0; padding: .6rem .9rem; border-left: 2px solid var(--color-primary); font-size: .95rem; line-height: 1.55; color: var(--ink); }
+  .intro { margin: 0 0 .6rem; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
 
-  .block { padding: 1.5rem 0; }
-  .block.last { padding-bottom: 5rem; }
-  .section { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); font-weight: 600; margin: 0 0 .9rem; }
-  .intro, .body { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
-  .body + .body, .pairs + .body, .body + .takeaway, .takeaway + .see { margin-top: .6rem; }
+  .body + .body, .pairs + .body { margin-top: .6rem; }
 
   .tests { margin: 0; padding-left: 1.2rem; max-width: 64ch; display: grid; gap: .45rem; line-height: 1.6; color: var(--ink-soft); }
   .tests strong { color: var(--ink); }
 
-  .chapters { padding: 1.5rem 0; }
-  .intro { margin-bottom: .6rem; }
-  .arc { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-  .arc li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1.4rem 0; border-top: 1px solid var(--rule); }
-  .arc .n { font-size: .78rem; letter-spacing: .14em; color: var(--ink-mute); padding-top: .3rem; }
-  .arc h3 { font-size: 1.15rem; letter-spacing: -.01em; margin: 0 0 .4rem; }
-  .arc p { margin: 0; max-width: 64ch; line-height: 1.6; color: var(--ink-soft); }
-  .arc p + p { margin-top: .45rem; }
-  .tag { font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; color: var(--ink-mute); border: 1px solid var(--rule); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; vertical-align: middle; }
-
-  .carry { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; max-width: 64ch; margin: .7rem 0 0; padding: .55rem .9rem; border-left: 2px solid var(--rule); font-size: .9rem; line-height: 1.5; }
-  .carry dt { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-mute); padding-top: .15rem; }
-  /* A package path is one unbreakable token wider than a phone. */
-  .carry dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-
-  .pairs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .6rem 1.4rem; max-width: 64ch; margin: 0; line-height: 1.55; }
-  .pairs dt { font-weight: 600; color: var(--ink); }
-  .pairs dd { margin: 0; color: var(--ink-soft); }
-  @media (max-width: 560px) {
-    .pairs { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
-    .pairs dd + dt { margin-top: .6rem; }
-  }
-
   .chips { list-style: none; margin: .8rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; max-width: 64ch; }
   .chips li { font-size: .85rem; padding: .25rem .65rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--ink-soft); }
-
-  .takeaway { color: var(--ink); font-weight: 600; margin: 0; }
-  .see { font-size: .82rem; color: var(--ink-mute); margin: 0; }
 </style>

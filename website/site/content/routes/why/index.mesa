@@ -1,39 +1,85 @@
 ---
 title: "Why FrontierJS"
-description: "What FrontierJS does that other frameworks do not, what it learned from each of them, and where something else is the better choice today."
+description: "What FrontierJS does that other frameworks do not, what it learned from them, and when something else is the better choice today."
 render: static
 ---
 <!--
-  The one comparison page at launch. Comparisons, vs Laravel and Landscape fold
-  into it, and each source page goes when its section here is written.
+  Every claim under "What you get" and every limit under "When not to use it"
+  is something the packages do or do not do today. A limit that is lifted
+  leaves this page in the same change.
 -->
 <script>
   import StubPage from '../../components/StubPage.mesa'
+
+  export let data = null
+
+  const d = data ?? { usual: [], here: '' }
 </script>
 
-<StubPage eyebrow="Why" title="Glue you never write." lede="Other frameworks help you write the glue between the database, the API and the UI. FrontierJS derives it from the schema, and access rules travel with the data.">
-  <section>
-    <h2>The difference, in one sample</h2>
-    <p>The same feature built the usual way and built here, side by side. One sample, not twelve.</p>
-    <p class="from">From: <a href="/why/before-after/">Before &amp; after</a></p>
+<StubPage eyebrow="Why" title="Describe your app once." lede="You write your models and who can see them in one schema. The database, the API, the types and the forms come from it, so when you change the schema, they change with it.">
+  <section id="sample">
+    <h2>One rule, written once</h2>
+    <p>Say only a lead's owner may see it. Usually you write that rule in the database, again in the API, and again in the UI:</p>
+    {#each d.usual as s}
+      <p class="where">{s.where}</p>
+      <pre class="code">{@html s.code}</pre>
+    {/each}
+    <p>In FrontierJS you write it on the model. Every query, endpoint and live update follows it.</p>
+    <p class="where">db/schema.lite</p>
+    <pre class="code">{@html d.here}</pre>
+    <p class="from"><a href="/why/before-after/">Eleven more, side by side</a></p>
   </section>
-  <section>
+
+  <section id="adds">
+    <h2>What you get</h2>
+    <ul>
+      <li><strong>One access check for every way in.</strong> HTTP, WebSocket and AI agents all meet the same rules at the data layer. A job runs as the person whose request started it. The one way past the rules is <code>db.asSystem()</code>, which you have to write by name.</li>
+      <li><strong>An agent gets the caller's permissions.</strong> The MCP endpoint runs inside your API and uses the same gates, so there is no second set of rules to keep in step.</li>
+      <li><strong>Forms that know the rules.</strong> A form's fields, options and validation come from the model, in your product's own UI rather than a separate admin panel.</li>
+      <li><strong>Live updates that respect access.</strong> When a record changes, each subscriber is checked before it is sent to them.</li>
+      <li><strong>Behavior in the schema.</strong> Status changes, encryption, guarded fields and audit redaction sit next to the fields they protect.</li>
+      <li><strong>No platform.</strong> Your app is a folder of files and a SQLite database you own. MIT licensed, no account.</li>
+    </ul>
+    <p class="from">The long version: <a href="/why/story/">The story</a></p>
+  </section>
+
+  <section id="learned">
     <h2>What it learned, and from whom</h2>
-    <p>Feathers, Wasp, Convex, ZenStack and the rest: what each got right and what FrontierJS did with it.</p>
-    <p class="from">From: <a href="/why/comparisons/">Comparisons</a> · <a href="/why/landscape/">Landscape</a></p>
+    <p>None of the ideas are new. Rails showed that convention can carry an app's structure, Laravel that the batteries belong in the box, Prisma that a data model is something you read and edit, and ZenStack that access rules belong beside it. What FrontierJS adds is holding them in one design.</p>
+    <p class="from"><a href="/why/landscape/">All twenty-seven projects</a>, what was taken from each and where each one stops</p>
   </section>
-  <section>
-    <h2>Against the one it most resembles</h2>
-    <p>Laravel: what maps one to one, what is different, and where Laravel wins.</p>
-    <p class="from">From: <a href="/why/vs-laravel/">vs Laravel</a></p>
+
+  <section id="laravel">
+    <h2>Next to Laravel</h2>
+    <p>Laravel is the framework it most resembles. Much of it maps one to one, and there are plenty of places where Laravel wins.</p>
+    <p class="from"><a href="/why/vs-laravel/">FrontierJS vs Laravel</a></p>
   </section>
-  <section>
+
+  <section id="tested">
     <h2>How it is tested</h2>
-    <p>It is new, so here is what runs before it ships: one CI you can run yourself, the installed app tested rather than the repo, schema mutation testing, and the gaps written down.</p>
-    <p class="from">From: <a href="/why/tested/">Tested</a></p>
+    <p>It is new, so you should want to see the checks. The whole CI is one script you can run yourself. It installs the packages the way you would, builds an app from them and deploys it.</p>
+    <p class="from"><a href="/why/tested/">What runs before it ships</a></p>
   </section>
-  <section>
+
+  <section id="when-not">
     <h2>When not to use it</h2>
-    <p>Pre-alpha, Bun only, SQLite only. The cases where another framework is the right call today, stated plainly.</p>
+    <p>FrontierJS is pre-alpha. Pick something else today if:</p>
+    <ul>
+      <li><strong>You can't absorb breaking changes.</strong> We rename and redesign things between releases, and we don't keep the old way working.</li>
+      <li><strong>You need Postgres or MySQL.</strong> It runs on SQLite and nothing else.</li>
+      <li><strong>One machine isn't enough for your database.</strong> Several processes on one machine can share it. Several machines can't.</li>
+      <li><strong>You run on Node, Windows, or a serverless or edge host.</strong> The server needs Bun, on Linux or macOS, on a machine that stays up.</li>
+      <li><strong>You need to hire for it, or hand it to another team.</strong> Hardly anyone knows it yet, and there is no paid support.</li>
+      <li><strong>You want someone else to host it.</strong> We give you the tools to run your own servers. We don't run them for you.</li>
+    </ul>
+    <p>It's a good fit for an internal tool, a side project or a small product, when you want one language for the whole app and don't mind moving with it.</p>
+    <p class="from">Still interested? <a href="/start/">Get started</a></p>
   </section>
 </StubPage>
+
+<style>
+  ul { margin: 0; padding-left: 1.25rem; display: grid; gap: .6rem; }
+  strong { color: var(--ink); }
+  .where { font-size: .875rem; color: var(--ink-mute); margin: 1rem 0 .35rem; }
+  pre { margin: 0 0 1rem; overflow-x: auto; }
+</style>

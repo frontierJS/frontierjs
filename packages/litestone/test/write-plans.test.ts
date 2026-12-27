@@ -9,9 +9,7 @@
 // from `client.js` and not from `index.js`: a plan is on no public surface. It
 // reaches the planner through the same door the verb does (hooks, value sets,
 // stamps), so a plan on a @sequence model bumps its counters and a belongsTo
-// nested write lands; none of these models carries either. `upsertMany` is
-// the one write that does not plan: which half a row falls in is decided by
-// what earlier rows of the same batch wrote.
+// nested write lands; none of these models carries either.
 
 import { describe, test, expect } from 'bun:test'
 import { mkdtempSync, mkdirSync } from 'node:fs'
@@ -188,7 +186,8 @@ describe('a plan is a value, and reading one writes nothing', () => {
   test('a verb that is not planned is refused by name, and the seam is no key of the table', async () => {
     const db = await plain()
     const t = db.item as never as Planner
-    await expect(t[PLAN]('upsertMany', { data: [{ name: 'x', n: 1 }] })).rejects.toThrow(/\[PLAN\]\(upsertMany\): not a planned write/)
+    await expect(t[PLAN]('restore', { where: { id: 1 } })).rejects.toThrow(/\[PLAN\]\(restore\): not a planned write/)
+    expect(await t[PLAN]('upsertMany', { data: [{ id: 1, name: 'x', n: 1 }] })).toMatchObject({ verb: 'upsertMany', op: 'upsert', batch: true })
     expect(await t[PLAN]('createMany', { data: [] })).toBeNull()
     expect(Object.keys(db.item).some(k => /plan/i.test(k))).toBe(false)
     expect(Object.keys(db.$setAuth({ id: 1 }).item).some(k => /plan/i.test(k))).toBe(false)

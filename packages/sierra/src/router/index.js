@@ -647,6 +647,9 @@ let _currentHistoryIndex = 0
 // renders {page.title} in a heading, and claiming the name would empty them.
 async function _applyTitle(node, loaderModule, params, url, data) {
   if (typeof document === 'undefined') return
+  // A page this route's own build wrote already carries its title, template and
+  // site name included; the frontmatter alone would cut it short on boot.
+  const built = _bootTitle === null && document.querySelector?.('[data-built-title]') ? document.title : null
   if (_bootTitle === null) _bootTitle = document.title
 
   let title = null
@@ -666,7 +669,7 @@ async function _applyTitle(node, loaderModule, params, url, data) {
     }
   }
 
-  title = title ?? node.meta?.title ?? node.meta?.frontmatter?.title ?? _bootTitle
+  title = title ?? (built || null) ?? node.meta?.title ?? node.meta?.frontmatter?.title ?? _bootTitle
   if (title != null && document.title !== title) document.title = String(title)
 }
 
@@ -937,6 +940,17 @@ async function _navigate(url, { replace = false, scroll = true, isPopstate = fal
       return false
     }
     return _navigate(toNode.meta.redirect, { replace: true, scroll, _hops: _hops + 1 })
+  }
+
+  // On a static build a prerendered route is a file, and its load() is not in
+  // the bundle: drawn here it would render with no data. The page the browser
+  // booted on is exempt, because the build published this bundle at its URL.
+  const booting = !page.route && _hops === 0
+  if (!booting && toNode !== page.route && _options.isDocument?.(toNode)) {
+    const url = normalized + search + hash
+    if (replace) window.location.replace(url)
+    else window.location.assign(url)
+    return false
   }
 
   // Set pending route

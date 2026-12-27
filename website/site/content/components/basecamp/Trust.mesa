@@ -45,9 +45,9 @@ model Server {
 
 <section id="trust" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Auth and trust</p>
+    <p class="kicker">Auth and trust</p>
     <h2>Built for the day a token leaks.</h2>
-    <p class="lede">
+    <p class="lead">
       Who may read and change what is declared in the schema and enforced where the
       data is read, not left to each code path to remember. It rests on one value you
       keep yourself: lose <code>ENCRYPTION_KEY</code> and every encrypted column, in
@@ -105,7 +105,3 @@ model Server {
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; }
-</style>

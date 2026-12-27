@@ -7,9 +7,9 @@
 -->
 <section id="backups" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Backups and recovery</p>
+    <p class="kicker">Backups and recovery</p>
     <h2>Lose the box. Get the data back.</h2>
-    <p class="lede">
+    <p class="lead">
       Basecamp archives itself and every app it runs into a bucket you own, prunes the
       pile for you, and restores a hub from the setup page of a fresh install. You can
       run that restore on a scratch box today, before the day you need it.

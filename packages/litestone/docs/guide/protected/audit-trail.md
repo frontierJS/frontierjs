@@ -35,7 +35,7 @@ The trail records that a protected field was written, by whom and when, never wh
 
 ## What else it can do
 
-- `@@trail(audit)` logs writes, and `@@trail(audit, reads: true)` logs reads as well
+- `@@trail(audit)` logs writes, and `@@trail(audit, reads: true)` logs reads as well; inside a support episode every `@@trail` model logs them
 - `@trail(audit)` on a field logs that field's reads and writes, with `reads: false` or `writes: false` to narrow it
 - `@encrypted`, `@guarded`, `@hashed` and `@secret` log as `[redacted]`, `@personal` as `[personal]` and `@opaque` as `[opaque:<digest>]`
 - `null` is kept as it is, so a secret going from `null` to set stays visible

@@ -662,7 +662,8 @@ title: Workbench
     e?.preventDefault()
     const prompt = composed(p.id, comments, drafts)
     if (!prompt || pending(p.id, shots)) return
-    const images = (shots[p.id] ?? []).map(({ type, data }) => ({ type, data }))
+    const held   = { shots: shots[p.id] ?? [], draft: drafts[p.id] ?? '', comments: comments[p.id] ?? [] }
+    const images = held.shots.map(({ type, data }) => ({ type, data }))
     shots    = { ...shots, [p.id]: [] }
     drafts   = { ...drafts, [p.id]: '' }
     comments = { ...comments, [p.id]: [] }
@@ -672,8 +673,19 @@ title: Workbench
     if (await act('send', p, { prompt, chat: status[p.id]?.chat, ...(images.length ? { images } : {}) })) {
       lastState[p.id] = 'working'
       status = { ...status, [p.id]: { ...status[p.id], state: 'working', running: status[p.id]?.chat } }
-    }
+    } else giveBack(p, held)
     askNotifications()
+  }
+
+  // A refused send puts back what it cleared, ahead of anything typed since.
+  function giveBack(p, held) {
+    shots    = { ...shots, [p.id]: [...held.shots, ...(shots[p.id] ?? [])] }
+    drafts   = { ...drafts, [p.id]: [held.draft, drafts[p.id]].filter(Boolean).join('\n\n') }
+    comments = { ...comments, [p.id]: [...held.comments, ...(comments[p.id] ?? [])] }
+    requestAnimationFrame(() => {
+      const box = document.getElementById(`workbench-draft-${p.id}`)
+      if (box) fit(box)
+    })
   }
 
   // ─── pasted images ───────────────────────────────────────────────────
@@ -726,13 +738,16 @@ title: Workbench
     r.ruler.style.inlineSize = `${el.offsetWidth}px`
     r.ruler.value = el.value
     const height = r.ruler.scrollHeight + r.ruler.offsetHeight - r.ruler.clientHeight
-    if (height === r.fitted) return
+    if (height === r.fitted && el.style.blockSize) return
     r.fitted = height
     el.style.blockSize = `${height}px`
   }
 
   function keydown(p, e) {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(p, e)
+    // Enter while an input method is composing picks its candidate, it does not send.
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
+    e.preventDefault()
+    if (!elsewhere(p.id, status)) send(p, e)
   }
 
   async function markSeen(p) {
@@ -2189,7 +2204,7 @@ title: Workbench
               {/if}
               <textarea class="field" rows="3" id={`workbench-draft-${p.id}`}
                         placeholder={elsewhere(p.id, status) ? 'Another chat here is working — one run at a time in a checkout'
-                          : status[p.id]?.state === 'working' ? 'Queue a follow-up…' : 'Ask Claude to do something… (Ctrl+Enter)'}
+                          : status[p.id]?.state === 'working' ? 'Queue a follow-up…' : 'Ask Claude to do something… (Shift+Enter for a new line)'}
                         value={drafts[p.id] ?? ''}
                         oninput={(e) => { drafts = { ...drafts, [p.id]: e.target.value }; fit(e.target) }}
                         onkeydown={(e) => keydown(p, e)}

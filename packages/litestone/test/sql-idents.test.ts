@@ -28,7 +28,7 @@ const CEILING: Record<string, number> = {
   'aggregate.js':     2,
   'search.js':        11,
   'find-many-cursor.js': 6,
-  'upsert-many.js':   10,
+  'upsert-many.js':   5,
   'restore.js':       6,
   'group-by.js':      22,
   'nested-writes.js': 24,

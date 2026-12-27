@@ -62,9 +62,9 @@ shutdown`
 
 <section id="batteries" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Batteries and extension points</p>
+    <p class="kicker">Batteries and extension points</p>
     <h2>The usual dependencies are in. Change one without forking.</h2>
-    <p class="lede">
+    <p class="lead">
       A cache, an event bus and a scheduler exist the moment you call <code>createApp</code>.
       Mail, OpenAPI, health checks and webhooks are one <code>app.configure()</code> each. What
       you need to change, you change with a plugin or a provider.
@@ -123,8 +123,3 @@ shutdown`
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; }
-  .bc-proof pre.code + pre.code { margin-top: .75rem; }
-</style>

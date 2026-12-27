@@ -585,3 +585,16 @@ describe('an update announces the row as it stood before', () => {
     for (const e of seen) expect('before' in e).toBe(false)
   })
 })
+
+describe('upsertMany says which half each row fell in', () => {
+  test('rows with no key are creates, however many the batch holds (FJS-5010)', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: `model T { id Int @id @default(autoincrement())
+  name String }` })
+    const seen: string[] = []
+    db.$tapEvents((e: any) => seen.push(e.event))
+    await db.t.upsertMany({ data: [{ name: 'a' }, { name: 'b' }], announce: 'rows' })
+    await db.t.upsertMany({ data: [{ id: 1, name: 'c' }, { id: 9, name: 'd' }, { id: 9, name: 'e' }], announce: 'rows' })
+    await new Promise(r => setTimeout(r, 5))
+    expect(seen.toSorted()).toEqual(['create', 'create', 'create', 'update', 'update'])
+  })
+})

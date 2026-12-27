@@ -52,9 +52,9 @@
 
 <section id="speed" class="bc-section speed">
   <div class="container stack">
-    <p class="eyebrow">Speed</p>
+    <p class="kicker">Speed</p>
     <h2>Closest to raw SQLite on every call.</h2>
-    <p class="lede">
+    <p class="lead">
       The same four calls through four layers over one SQLite file, next to raw
       <code>bun:sqlite</code> as the floor. The fastest layer in each row is marked; the bar is
       that call's time against the slowest in its row.

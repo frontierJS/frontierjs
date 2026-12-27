@@ -14,7 +14,7 @@ components/
               `idle` takes no key and keeps none — FJS-D1411)
   display/    Table · Badge · Pill · Tag · Stat · StatCard · Steps · Pagination ·
               Breadcrumbs · Callout · EmptyState · Avatar(+Group) · AttachmentList · FileType · Sparkline ·
-              Json · Markdown · HtmlFrame · TemplatePreview · SignatureView · BulkBar ·
+              Json · Markdown · HtmlFrame · TemplatePreview · LiteVideo · ImageCompare · SignatureView · BulkBar ·
               Transcript · Message · ToolCalls · Composer (chat) · ExportButton
               (a list's filter saved through /exports/{dataset}, FJS-D1005) · ThemeSwatch · ThemePicker
               (real radios over swatches; sierra's setTheme is the caller's) ·

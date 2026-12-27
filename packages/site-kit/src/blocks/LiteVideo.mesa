@@ -1,0 +1,14 @@
+<script>
+  // LiteVideo.mesa
+  // @frontierjs/ui's LiteVideo as an island: the build writes the poster and
+  // the play button, and the page fetches the script when they scroll into
+  // view. Every prop is ui's, documented there.
+  //
+  // Usage, in a page's Markdown or a preset's block:
+  //   import LiteVideo from '@frontierjs/site-kit/blocks/LiteVideo.mesa'
+  //   <LiteVideo url="https://youtu.be/mNQveggx4GM" title="Meet the owner" />
+
+  import LiteVideo from '@frontierjs/ui/components/display/LiteVideo.mesa'
+</script>
+
+<LiteVideo {class} {...$attributes} client:visible />

@@ -66,7 +66,7 @@ export function scannerPlugin(config, sierraContext) {
 
     // Write the route table to disk. generateRouteTable is a no-op when the
     // bytes are unchanged, so this does not touch the watcher on a body-only edit.
-    // A static BUILD drops the loader imports: `load()` has already run, in
+    // A static BUILD drops a prerendered route's loader import: `load()` has already run, in
     // Node, and pulling the companions into the client graph publishes whatever
     // they import — for a storefront, the app's own database client.
     const omitLoaders = command === 'build' && (config.target ?? 'spa') === 'static'

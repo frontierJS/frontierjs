@@ -14,7 +14,7 @@
 </script>
 
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik+Dirt&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik+Dirt&family=Rubik:wght@900&display=swap">
 
 <a href="#top" class="skip-link">Skip to content</a>
 
@@ -27,14 +27,12 @@
     <div id="site-menu" class="sitemenu" popover>
       <nav class="navset" aria-label="Site">
         <a href="/start/">Start</a>
-        <a href="/tour/">Tour</a>
         <a href="/docs/">Docs</a>
         <a href="/packages/">Packages</a>
         <a href="/why/">Why</a>
         <a href="/journey/">Journey</a>
         <!-- A <details>, so the menu opens and closes with no script on the page.
-             Direction is where the site says what is coming; drafts are pages
-             kept whole until each is folded into a door. Nothing is deleted. -->
+             Direction is where the site says what is coming. -->
         <details class="popover-anchor navmenu">
           <summary>More</summary>
           <div class="popover align-end">
@@ -44,27 +42,26 @@
               <li><a class="navlink" href="/junction/">Junction</a></li>
               <li><a class="navlink" href="/basecamp/">Basecamp</a></li>
             </ul>
-            <div class="navlist-label">Research</div>
+            <div class="navlist-label">News and research</div>
             <ul class="navlist">
+              <li><a class="navlink" href="/updates/">Updates</a></li>
               <li><a class="navlink" href="/reports/">Reports</a></li>
             </ul>
             <div class="navlist-label">Direction</div>
             <ul class="navlist">
               <li><a class="navlink" href="/direction/">Where this is going</a></li>
-              <li><a class="navlink" href="/direction/story/">The story</a></li>
               <li><a class="navlink" href="/direction/specs/">Specifications</a></li>
-            </ul>
-            <div class="navlist-label">Drafts</div>
-            <ul class="navlist">
-              <li><a class="navlink" href="/drafts/">All drafts</a></li>
-              <li><a class="navlink" href="/pitch/">The pitch</a></li>
             </ul>
             <ul class="navlist">
               <li><a class="navlink" href="/sitemap/">Every page</a></li>
             </ul>
           </div>
         </details>
-        <a href="https://github.com/frontierjs/frontierjs">GitHub</a>
+        <a class="github" href="https://github.com/frontierjs/frontierjs" aria-label="GitHub">
+          <svg class="icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+          </svg>
+        </a>
       </nav>
       <ThemeSwitch client:load />
     </div>
@@ -81,7 +78,7 @@
 
 <footer class="site-footer">
   <div class="container split">
-    <span>FrontierJS — MIT licensed. Built with Bun and SQLite.</span>
+    <span>FrontierJS</span>
     <a href="/sitemap/">Sitemap</a>
   </div>
 </footer>
@@ -97,7 +94,9 @@
      element sits at this offset; a hand-measured number goes stale the moment
      the bar's contents change, and the bar slides over whatever is pinned. */
   :global(:root) { --sticky-offset: 4rem; }
-  :global(body) { background: var(--surface); color: var(--ink); }
+  /* @frontierjs/css sets no font on body, so a page that forgot to took the
+     browser's serif. */
+  :global(body) { background: var(--surface); color: var(--ink); font-family: var(--font-primary); }
   /* Depth a reader feels rather than sees: light pooled behind the heading and
      a fainter counter-glow low on the far side, tinted from the theme so every
      swatch keeps it. Fixed, so it stays put while the page scrolls past it.
@@ -109,7 +108,21 @@
       radial-gradient(45rem 34rem at 92% 105%, color-mix(in oklab, var(--color-primary) 5%, transparent), transparent 70%);
   }
   /* html:root outranks a theme class on <html>, so every swatch keeps the face. */
-  :global(html:root) { --font-display: 'Rubik Dirt', system-ui, sans-serif; }
+  :global(html:root) { --font-display: 'Rubik', system-ui, sans-serif; }
+  /* The dirt texture fills in below about 2rem and the letters stop reading, so
+     only a page title wears it. Rubik 900 is the same letterforms, clean. */
+  /* The page title's one size: a page that restates it is how twenty of them drifted. */
+  :global(h1) {
+    --font-display: 'Rubik Dirt', 'Rubik', system-ui, sans-serif;
+    --h1-size: clamp(2rem, 5vw, 3rem);
+    line-height: 1.08; letter-spacing: -.03em; margin: .3em 0 .5em;
+  }
+  /* The kit zeroes a paragraph's margin only as a direct child of a term that
+     spaces its children, and a Kicker often sits in a plain wrapper. */
+  :global(.kicker) {
+    --label-text-transform: uppercase; --label-letter-spacing: .12em; --label-font-weight: 400;
+    font-size: var(--text-xs); margin-block: 0;
+  }
 
   .skip-link { position: absolute; left: -9999px; }
   .skip-link:focus {
@@ -148,6 +161,7 @@
 
   .navset a { padding: .35rem .6rem; border-radius: 6px; color: var(--ink-soft); text-decoration: none; font-size: .875rem; }
   .navset a:hover { background: var(--surface-sunken); color: var(--ink); }
+  .github { display: flex; align-items: center; --icon-size: 1.25rem; }
 
   /* The summary is dressed as a nav link, and the menu's own links are
      .navlink, so the .navset a rule must not reach into the popover. */

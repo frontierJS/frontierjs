@@ -1,5 +1,15 @@
 # Changes — @frontierjs/site-kit
 
+## 2026-12-25 — ImageCompare, a before/after pair
+
+- **`@frontierjs/site-kit/blocks/ImageCompare.mesa`** puts two pictures of one scene on a static page with a divider the visitor drags, or moves with the arrow, Home and End keys. Both pictures and the starting split are in the prerendered HTML.
+- The component is `@frontierjs/ui`'s `display/ImageCompare.mesa`, which lists the props; the block adds `client:visible`.
+
+## 2026-12-24 — LiteVideo, a YouTube video as its poster
+
+- **`@frontierjs/site-kit/blocks/LiteVideo.mesa`** puts a video on a static page as an image and a play button, both in the prerendered HTML. The player loads on the click. `url` takes a `watch?v=`, `youtu.be`, `/shorts/`, `/embed/` or `/live/` link, or the bare id; a `/shorts/` video plays in a dialog.
+- The component is `@frontierjs/ui`'s `display/LiteVideo.mesa`, which lists the other props; the block adds `client:visible`.
+
 ## 2026-12-23 — a page's own search title and description (`FJS-D2605`)
 
 - **`seo_title`, `seo_description` and `seo_titleAll`** in a page's front-matter, or a folder's `_module.md`, set that page's `<title>`, meta description and title suffix, share tags included. The heading stays `title`. Before, every page went out under its heading and the site-wide description.

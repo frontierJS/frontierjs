@@ -337,6 +337,12 @@ async function main() {
     ok('hover answers on $context', !!h && String(h.contents.value).length > 0)
     const none = hoverProvider.provideHover(d, new stub.Position(3, 2))  // plain markup
     ok('hover answers null off a known token', none === null)
+
+    const events = doc(path.join(REPO, 'x', 'Events.mesa'), '<p>each fact once</p>\n<p onclick|debounce(300)|stop={go}>once</p>\n')
+    ok('hover answers null on prose shaped like an event',
+      hoverProvider.provideHover(events, new stub.Position(0, 15)) === null)
+    ok('hover answers on an event with modifiers',
+      !!hoverProvider.provideHover(events, new stub.Position(1, 5)))
   }
 
   {

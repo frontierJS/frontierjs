@@ -11,9 +11,9 @@ render: static
   Each section is a component in components/basecamp/, and its root is
   `<section id=… class="bc-section">` holding a `.container.stack`:
 
-    p.eyebrow                       the topic's name, as the nav says it
+    p.kicker                       the topic's name, as the nav says it
     h2                              the claim, in the reader's words
-    p.lede                          one or two sentences, one idea
+    p.lead                          one or two sentences, one idea
     .bc-split
       ul.bc-points > li             <strong>head.</strong> one sentence each, 3–4
       figure.bc-proof               ONE proof: a pre.code of a real command or
@@ -42,9 +42,9 @@ render: static
 
 <section id="top" class="bc-hero">
   <div class="container stack">
-    <p class="eyebrow">Basecamp · alpha</p>
+    <p class="kicker">Basecamp · alpha</p>
     <h1>Your servers,<br>one command center.</h1>
-    <p class="lede">
+    <p class="lead">
       Basecamp is where you go when you stop building one app and start operating
       several. Ship a release, roll it back, see what is running where, and get your
       data back when something breaks — on boxes you own, with no one in the middle.
@@ -71,9 +71,9 @@ render: static
 
 <section id="start" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Start</p>
+    <p class="kicker">Start</p>
     <h2>One command buys the box.</h2>
-    <p class="lede">
+    <p class="lead">
       Name a hostname. <code>fli basecamp:create</code> buys the server, installs Basecamp,
       points DNS at it and makes your first admin.
     </p>
@@ -89,13 +89,3 @@ render: static
 </section>
 
 </ProductFrame>
-
-<style>
-  .bc-hero { padding: 5rem 0 3rem; }
-  .bc-hero .lede { max-width: 52ch; }
-  h1 { font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.05; letter-spacing: -.03em; margin: .4em 0 .3em; }
-  .bc-jump { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
-  .bc-jump a { padding: .3rem .8rem; border: 1px solid var(--rule-strong); border-radius: 999px; font-size: .85rem; color: var(--ink-soft); text-decoration: none; }
-  .bc-jump a:hover { background: var(--surface-sunken); color: var(--ink); }
-  .btn.outlined { color: var(--ink); border-color: var(--rule-strong); }
-</style>

@@ -25,7 +25,7 @@ render: static
   <section>
     <h2>Ecosystem</h2>
     <p>Everything around an app: the packages it is built from, the direction they depend in, and what runs it once it ships.</p>
-    <p class="from">Page: <a href="/docs/ecosystem/">Ecosystem</a></p>
+    <p class="from">Pages: <a href="/docs/ecosystem/">Ecosystem</a> · <a href="/docs/backbone/">The backbone</a>, the outside projects it stands on</p>
   </section>
   <section>
     <h2>Guides</h2>

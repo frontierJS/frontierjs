@@ -12,9 +12,9 @@ render: static
   Each section is a component in components/junction/, and its root is
   `<section id=… class="bc-section">` holding a `.container.stack`:
 
-    p.eyebrow                       the topic's name
+    p.kicker                       the topic's name
     h2                              the claim, in the reader's words
-    p.lede                          one or two sentences, one idea
+    p.lead                          one or two sentences, one idea
     .bc-split
       ul.bc-points > li             <strong>head.</strong> ONE or TWO sentences,
                                     3–4 of them; a point over four lines is cut
@@ -42,9 +42,9 @@ render: static
 
 <section id="top" class="bc-hero">
   <div class="container stack">
-    <p class="eyebrow">Junction · on npm</p>
+    <p class="kicker">Junction · on npm</p>
     <h1>Write the service.<br>The API comes with it.</h1>
-    <p class="lede">
+    <p class="lead">
       Junction is the API layer for FrontierJS, on Bun. A short service over a model gives you
       the endpoints, the live updates and the production defaults — and an effect runs only
       once the write it follows has committed.
@@ -71,9 +71,9 @@ render: static
 
 <section id="start" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Start</p>
+    <p class="kicker">Start</p>
     <h2>A service is the whole setup.</h2>
-    <p class="lede">
+    <p class="lead">
       Install it on its own or inside a FrontierJS app, where the same models also seed the
       database and the UI.
     </p>
@@ -88,13 +88,3 @@ render: static
 </section>
 
 </ProductFrame>
-
-<style>
-  .bc-hero { padding: 5rem 0 3rem; }
-  .bc-hero .lede { max-width: 52ch; }
-  h1 { font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.05; letter-spacing: -.03em; margin: .4em 0 .3em; }
-  .bc-jump { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
-  .bc-jump a { padding: .3rem .8rem; border: 1px solid var(--rule-strong); border-radius: 999px; font-size: .85rem; color: var(--ink-soft); text-decoration: none; }
-  .bc-jump a:hover { background: var(--surface-sunken); color: var(--ink); }
-  .btn.outlined { color: var(--ink); border-color: var(--rule-strong); }
-</style>

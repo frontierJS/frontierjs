@@ -25,6 +25,8 @@ The user-facing history of the FrontierJS VS Code extension. Engineering detail
   component is route metadata and Sierra reads it as real YAML, so it now
   renders as YAML rather than plain text. Only at the very start of the file,
   and only three dashes — the same shape both parsers accept.
+- **Words like "one", "once" and "only" in text are plain text.** They were
+  colored as event handlers, and hovering one showed the event listener help.
 
 ## 0.1.2 — unreleased
 

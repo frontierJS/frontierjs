@@ -52,6 +52,10 @@ model User {
 
 Every `create`, `update`, and `delete` on `User` produces an entry in the audit trail database. Reads do not, unless the model says `@@trail(audit, reads: true)`.
 
+**Inside a support episode every `@@trail` model logs reads**, whatever its `reads` setting, `reads: false` included (`FJS-D834`). An episode is a call whose `$logContext` answers an `episodeId`; Junction answers one while an operator acts as somebody else. Each entry names the operator in `actorId` and the person in `subjectId`, so *who looked at my record* has an answer. A read made `asSystem()` in that call files too: taken off a caller's client it keeps that person as the subject, and off the root client it names none. A field's own `@trail` keeps its setting, and a model with no `@@trail` files nothing.
+
+A read entry names a row, so `count`, `exists`, `aggregate` and `groupBy` file none. `search`, `$search` and `findManyCursor` file one per row they return.
+
 ## Field-level logging — @trail
 
 Log reads and writes of a specific sensitive field:
@@ -126,9 +130,9 @@ An unlogged model pays none of this — the `RETURNING` path is taken only when 
 
 ### A refused access — `denied`
 
-A row policy is folded into the statement, so a caller it refuses gets a miss: `null` from `findUnique`, `[]` from `findMany`, `null` from `update`, `{ count: 0 }` from `updateMany`. The trail tells that from a real miss by asking the same `where` once more without the policy, on the empty answer only, and files one model-level entry with `operation: 'denied'` and `meta.attempted` naming the policy op (`read`, `create`, `update`, `delete`). A thrown refusal (a create policy, a sealed document, a move's gate) files the same entry. A refused read is heard by `reads: true` and a refused write by the write log, so `@@trail(audit)` alone records refused writes and not refused reads.
+A row policy is folded into the statement, so a caller it refuses gets a miss: `null` from `findUnique`, `[]` from `findMany`, `null` from `update`, `{ count: 0 }` from `updateMany`. The trail tells that from a real miss by asking the same `where` once more without the policy, on the empty answer only, and files one model-level entry with `operation: 'denied'` and `meta.attempted` naming the policy op (`read`, `create`, `update`, `delete`). A thrown refusal (a create policy, a sealed document, a move's gate or policy) files the same entry. `upsertMany` files `update` when every row it would have written is one the update policy hides, and `create` when its insert half is refused. A refused read is heard by `reads: true` and a refused write by the write log, so `@@trail(audit)` alone records refused writes, and refused reads only inside a support episode. A page past the last row is no refusal, nor is a zero or a null over rows the caller may read. `count`, `exists`, `aggregate`, `groupBy` and `search` file as `findMany` does. `$search` files one entry per model hiding a match, and only when the whole call answers nothing: hits from one model make it a scoped list (`FJS-4999`).
 
-`recordId` holds the id only where the caller named it, as a single-key `where` on the id field, and only when it reads as that field's type and is at most 128 characters: the caller already held it, so it discloses nothing. A list or a filter names none (`FJS-D1707`). The entry stays when the transaction around it rolls back, as a read entry and a `$audit()` event do. On a SQLite trail a refusal or read inside a `$transaction` files when the transaction ends, so the callback cannot read it back. `asSystem()` skips every row policy but `@@require`. An update or delete one refuses files `denied` with `actorType: 'system'` and throws the rule's message, where a scoped caller gets the miss (`FJS-D2218`). A bulk write throws only when it reaches no row.
+`recordId` holds the id only where the caller named it, as a single-key `where` on the id field, and only when it reads as that field's type and is at most 128 characters: the caller already held it, so it discloses nothing. A list or a filter names none (`FJS-D1707`). The entry stays when the transaction around it rolls back, as a read entry and a `$audit()` event do. On a SQLite trail a refusal or read inside a `$transaction` files when the transaction ends, so the callback cannot read it back. `asSystem()` skips every row policy but `@@require`. An update or delete one refuses files `denied` with `actorType: 'system'` and throws the rule's message, where a scoped caller gets the miss (`FJS-D2218`). A bulk write, `upsertMany` included, throws only when it reaches no row.
 
 ## Protected fields are redacted
 
@@ -247,7 +251,7 @@ entry is then appended one event-loop tick later, never blocking the caller.
 
 ## Querying logs
 
-Log entries are queryable through the standard ORM API. The trail model above is `@@gate(8)`, as the auth models are, so only `asSystem()` reads it: a row holds the before- and after-image of a write in any tenant. A service that shows a caller their own history reads through `asSystem()` and narrows the `where` itself, or the model states a lower gate and an `@@allow` that hides the rest (see below).
+Log entries are queryable through the standard ORM API. The trail model above is `@@gate(8)`, as the auth models are, so only `asSystem()` reads it: a row holds the before- and after-image of a write in any tenant. A caller who may read a row reads its trail with [`history(id)`](#one-rows-history--historyid). A service showing any other slice reads through `asSystem()` and narrows the `where` itself, or the model states a lower gate and an `@@allow` that hides the rest (see below).
 
 ```js
 const trail = db.asSystem().auditTrail
@@ -270,6 +274,46 @@ if (writes.length !== 1 || actorWrites.length !== 1) throw new Error('expected t
 
 *All changes to a specific record* is a plain `where: { model, recordId }` and needs no SQL: `recordId` is indexed with `model`. The trail is an ordinary table, so a `$raw` predicate works on it as on any model, under the gate its model declares.
 
+### One row's history — `history(id)`
+
+`db.<accessor>.history(id)` answers one row's entries, oldest first, to whoever may read the row (`FJS-D1055`). No policy is written for it: the row is read as the caller, so the model's own gate and row policy decide.
+
+```lite
+database audit { path "./audit.db"  model AuditTrail }
+model AuditTrail { id Int @id @default(autoincrement()); operation String; model String; field String?; recordId String?; before Json?; after Json?; actorId String?; ip String?; meta Json?; createdAt DateTime @default(now()); @@db(audit); @@gate(8) }
+
+model Invoice {
+  id      Int     @id
+  ownerId String
+  total   Int
+  margin  Int?    @allow(read, auth().role == 'finance')
+  @@allow(all, ownerId == auth().id)
+  @@trail(audit)
+}
+```
+
+```js
+const sys = db.asSystem()
+await sys.invoice.create({ data: { id: 1, ownerId: 'ana', total: 100, margin: 40 } })
+await db.$setAuth({ id: 'ana', role: 'sales' }).invoice.update({ where: { id: 1 }, data: { total: 120 } })
+await new Promise(r => setTimeout(r, 0))
+
+const [created, updated] = await db.$setAuth({ id: 'ana', role: 'sales' }).invoice.history(1)
+// updated: { operation: 'update', recordId: '1', actorId: 'ana',
+//            before: { id: 1, ownerId: 'ana', total: 100 },   // no margin: ana may not read it
+//            after:  { id: 1, ownerId: 'ana', total: 120 }, ... }
+const stranger = await db.$setAuth({ id: 'bo', role: 'sales' }).invoice.history(1)   // []
+if (updated.after.total !== 120 || 'margin' in created.after || stranger.length) throw new Error('history is cut to the reader')
+```
+
+- **A row the caller may not read answers `[]`**, as a missing one does. A gate the caller fails throws, as it does on any read. A row in the trash, a template and an expired row still answer.
+- **`before` and `after` hold the columns the caller may read on the row as it is now**, and a field entry for any other column is left out.
+- **A caller gets what happened, who did it and when**: `operation`, `model`, `field`, `transition`, `recordId`, `before`, `after`, `actorId`, `actorType`, `subjectId` and `createdAt`. The request columns (`ip`, `userAgent`, `source`, …), `meta` and every `denied` entry stay with `asSystem()`, which gets every entry whole.
+- **It starts at the row's latest `create`.** SQLite can give a purged row's id to a new row, whose reader must not see the earlier row's images. A hard delete ends the history as well, for a row inserted with no `create` entry (raw SQL). A bulk soft remove files no image and cannot be told from a hard one, so a caller's history starts after it; `asSystem()` still gets the whole of it. So the model needs a `@@trail` that logs writes, and without one the call is refused by name.
+- **A purged row's history is system-only**, because no row is left to read it through. The exception is a model that only a gate protects: with no row policy, tenancy or filter, whoever passes the gate could have read any row, so they still get it, without the columns that carry a field `@allow`.
+- **It is a read of the row**, so a trail that logs reads files one, which the next call shows.
+- **It waits for this process's trail writes, and is refused inside a `$transaction`**, whose own writes are not filed until it commits. A row another process created a moment ago over a purged id can be read before that process files its entries.
+
 ### Reading the trail as a reader, not as SYSTEM
 
 The default `@@gate(8)` admits nobody but `asSystem()`, so a service over it answers nothing to anyone. A reader is stated on the host's own `AuditTrail` model. A level-4 gate admits a signed-in caller, and the row policy then hides every row that is not theirs, so the answer for everyone else is `200` with zero rows, never a `403`:
@@ -291,7 +335,7 @@ model AuditTrail {
 
 Then a service over it (`createService({ channel })` in `api/src/services/auditTrails.service.ts`) serves `GET /api/auditTrails`. `@@tenant(none)` is what lets the policy name `tenant` itself: the trail spans tenants, and the `@@allow` is the only thing narrowing it. Three limits of this shape:
 
-- **`tenant` is the caller's tenant, else the tenant of the rows the entry describes** (`FJS-D1745`), so a system write or a seed files under the tenant it touched. Each entry takes its own row's tenant, so a list across clinics files each row under its clinic. It stays null on a `@@tenant(none)` or `@@tenant(via:)` model, where the tenant column is protected, and on a `denied` entry; a review queue built on this policy omits those, so read them as `asSystem()`. A support write across tenants keeps the caller's tenant, so the touched tenant's reader misses it.
+- **`tenant` is the caller's tenant, else the tenant of the rows the entry describes** (`FJS-D1745`), so a system write or a seed files under the tenant it touched. Each entry takes its own row's tenant, so a list across clinics files each row under its clinic, whether or not the read's `select` names the tenant column. It stays null on a `distinct: true` read whose `select` leaves that column out, on a `@@tenant(none)` or `@@tenant(via:)` model, where the tenant column is protected, and on a `denied` entry; a review queue built on this policy omits those, so read them as `asSystem()`. A support write across tenants keeps the caller's tenant, so the touched tenant's reader misses it.
 - **`recordId` is one text id**, so a policy cannot join it to the row's own table and ask "reads on charts the actor has no row for". That anti-join is done by the service after the read.
 - **Invariant:** the gate and the policy are enforced at the Data boundary, so a client `x-gate` is only an affordance.
 

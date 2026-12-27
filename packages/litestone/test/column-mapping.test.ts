@@ -217,3 +217,21 @@ describe('introspect infers @@softDelete from a column that can hold NULL', () =
     expect(parse(out).valid).toBe(true)
   })
 })
+
+describe('upsertMany over a mapped conflict target (FJS-5009)', () => {
+  for (const mapped of [false, true]) it(`a row that exists is graded as an update — ${mapped ? 'mapped' : 'unmapped'}`, async () => {
+    const db: any = await createClient({ db: ':memory:', claims: [], schema: `
+model Doc { id Int @id @default(autoincrement())
+  slug String ${mapped ? '@map("slug_col") ' : ''}@unique
+  title String
+  ownerId Int
+  @@allow(read, true)
+  @@allow(create, ownerId == 1)
+  @@allow(update, true) }` })
+    await db.asSystem().doc.create({ data: { slug: 'a', title: 'x', ownerId: 2 } })
+    const me = db.$setAuth({ id: 1 })
+    const batch = (slug: string) => ({ data: [{ slug, title: 'y', ownerId: 2 }], conflictTarget: ['slug'], update: ['title'] })
+    expect(await me.doc.upsertMany(batch('a'))).toEqual({ count: 1 })
+    expect((await me.doc.upsertMany(batch('b')).catch((e: any) => e)).name).toBe('AccessDeniedError')
+  })
+})

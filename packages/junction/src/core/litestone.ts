@@ -1544,6 +1544,8 @@ const columns = writableColumns(db, m.accessor)
         `or raise bulkMax on the service.`
       )
     }
+    // The count filed a refused read already, and a second read files a second.
+    if (matched === 0) return { data: [], total: 0, errors: [] }
 
     const versionField = await modelVersionField(callDb(ctx), model ?? ctx.service)
 

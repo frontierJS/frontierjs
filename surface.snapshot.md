@@ -26,9 +26,9 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5151 source file(s) read
+36 package(s) · 5170 source file(s) read
 407 entry point(s), 44 imported by nothing outside their package, 15 emitted
-2121 value export(s), 777 reached by nothing outside, 220 emitted
+2122 value export(s), 777 reached by nothing outside, 221 emitted
 633 type export(s), 439 reached by nothing outside
 ```
 
@@ -37,7 +37,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `litestone` | 41 | 5 | 291 | 144 | 38 | 1 | 1 |
 | `mesa` | 34 | 4 | 376 | 130 | 93 | 0 | 0 |
 | `junction` | 28 | 3 | 293 | 120 | 16 | 285 | 220 |
-| `sierra` | 49 | 5 | 207 | 84 | 22 | 0 | 0 |
+| `sierra` | 49 | 5 | 208 | 84 | 23 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
 | `toolbelt` | 98 | 1 | 365 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
@@ -369,7 +369,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/sierra`
 
-`packages/sierra` · 49 entry point(s) · 207 value, 0 type export(s)
+`packages/sierra` · 49 entry point(s) · 208 value, 0 type export(s)
 
 **Entries imported by nothing outside (5):** `./fetch` `./components/RouterView` `./components/ChainRenderer` `./check` `./tui`
 
@@ -379,7 +379,7 @@ Every entry is imported and every name reached.
 
 **Unreached values (84):** `_deepMerge` `_findCatchAll` `_resetInternals` `_resetMcpApp` `_resetPage` `_resetPresenceHolders` `_scrollMemoryHas` `_scrollMemorySize` `affectedPages` `afterNavigate` `allSchemas` `appFailed` `applyHostContext` `buildCommitments` `buildGate` `buildLayoutMap` `buildRelations` `buildTransitions` `buildVersion` `ChainRenderer` `columnList` `commitmentsAt` `COMMITTED_MESSAGE` `COMPATIBILITY_DATE` `configureFetch` `createMemoryHistory` `defaultControlFor` `defaultDisplayFor` `fromFor` `generatedFor` `generateRouteTable` `generateWidgetOrigin` `getComponents` `getLayoutChainForNode` `gitBranch` `hasFileComponent` `hasSchemas` `hmrInvalidate` `isPublicRoute` `isSameDocumentOrigin` `isStaleWrite` `labelFieldInfo` `linkHrefOf` `loadLayoutChain` `mountIsland` `mountView` `normalizeBlanks` `oauthErrorMessage` `offlineStatus` `PAGE_RESERVED` `pathAliases` `pickFilter` `previewAlias` `readFrontmatter` `refusedFor` `registeredDisplays` `registerFileComponent` `registerModule` `renderRouteTable` `resolveHtmlClass` `ResourceHookError` `runPostBuild` `scanAndWrite` `seedDetermined` `setScheme` `sierraFetch` `siteEntry` `STALE_WRITE_MESSAGE` `stampedPage` `stripReadOnly` `submitInPlace` `suggestModel` `toConflict` `toolAnswer` `toolCall` `trackEvent` `transitionsAt` `unregisterDisplay` `updateParams` `whenReady` `WORKER_ENTRY` `workerDeployed` `WRANGLER_CONFIG` `zoneOnAccount`
 
-**Emitted (22):** `_setStaticPage` `armHeldWrites` `buildThemeScript` `columnLabel` `configureAnalytics` `configureLocalDb` `CSS_MARK` `generateSchemas` `hmrReload` `hydrateIslands` `initAnalytics` `initRouter` `initTheme` `INTERACTION_TASKS` `mcpApp` `paletteSource` `pendingQueue` `registerSchemas` `remountKey` `resolveChain` `resourceIn` `startView`
+**Emitted (23):** `_setStaticPage` `armHeldWrites` `buildThemeScript` `columnLabel` `configureAnalytics` `configureLocalDb` `CSS_MARK` `declaresBrowser` `generateSchemas` `hmrReload` `hydrateIslands` `initAnalytics` `initRouter` `initTheme` `INTERACTION_TASKS` `mcpApp` `paletteSource` `pendingQueue` `registerSchemas` `remountKey` `resolveChain` `resourceIn` `startView`
 
 ## `@frontierjs/site-kit`
 

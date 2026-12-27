@@ -1,0 +1,34 @@
+---
+title: Updates — FrontierJS
+description: The big features as they land in FrontierJS, what each one is for and how to turn it on.
+render: static
+---
+<!--
+  One entry per big feature, not per release. Every entry is a sibling .md file
+  naming `layout: Update`; the companion reads its frontmatter, so adding an
+  update is adding a file with a date.
+-->
+<script>
+  import PostList from '../../components/PostList.mesa'
+
+  export let data = null
+
+  const posts = data?.posts ?? []
+</script>
+
+<section id="top" class="container head">
+  <p class="kicker">Updates</p>
+  <h1>What's new.</h1>
+  <p class="see-also">The story behind the work is in <a href="/journey/">the journey</a>.</p>
+</section>
+
+<section class="container">
+  <PostList {posts} base="/updates/" />
+</section>
+
+<style>
+  section { padding-inline: 1.25rem; }
+  .head { padding-block: 5rem 2rem; }
+  .see-also { color: var(--ink-soft); margin: 0; }
+  .see-also a { color: var(--ink); }
+</style>

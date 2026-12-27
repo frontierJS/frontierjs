@@ -17,7 +17,7 @@ holds.
 | Section | enforced | fails | none | no line | retired | all |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Naming & vocabulary | 1 | 0 | 0 | 168 | 2 | 171 |
-| Access control | 32 | 0 | 2 | 268 | 0 | 302 |
+| Access control | 34 | 0 | 2 | 266 | 0 | 302 |
 | Query & write semantics (Litestone) | 0 | 0 | 0 | 230 | 0 | 230 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
 | API design (Junction) | 3 | 0 | 0 | 485 | 1 | 489 |
@@ -25,7 +25,7 @@ holds.
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
 | Repo conventions | 14 | 0 | 2 | 543 | 2 | 561 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 84 | 0 | 14 | 2285 | 7 | 2390 |
+| **All** | 86 | 0 | 14 | 2283 | 7 | 2390 |
 
 ## Naming & vocabulary
 
@@ -97,6 +97,12 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § the reader gets who, what and when, cut to the columns they may read | the cut |
+| [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a row the policy hides answers as a missing one, and a gate throws | the row's own policy |
+| [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a reused id does not show the earlier row, its field entries included | the reused id |
+| [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a row that just took a purged id does not show the earlier one before its own create is filed | the wait, the transaction |
+| [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a row inserted with no create entry does not show the one purged before it | the hard delete |
+| [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a purged row is the system's, or the gate's where nothing else narrows the model | the purged row |
 | [FJS-D2320](DECISIONS.md#fjs-d2320) | test | `packages/junction/test/platform-method.test.ts` § answers a platform principal naming no tenant, across every tenant (FJS-3091) | the unscoped tier |
 | [FJS-D2320](DECISIONS.md#fjs-d2320) | test | `packages/junction/test/platform-method.test.ts` § spans tenants for an operator whose session holds a tenant too | the claim taken off the call |
 | [FJS-D2320](DECISIONS.md#fjs-d2320) | test | `packages/junction/test/platform-method.test.ts` § refuses a tenant's own top admin with 403 | the platform claim |
@@ -113,6 +119,8 @@ holds.
 | [FJS-D1744](DECISIONS.md#fjs-d1744) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a call that names no row still files one entry, with no recordId | no row named |
 | [FJS-D2218](DECISIONS.md#fjs-d2218) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a single-row write throws the rule's message and names the id it tried | both |
 | [FJS-D2218](DECISIONS.md#fjs-d2218) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a bulk write that reaches no row throws; one that narrows, and a miss, do not | a bulk write |
+| [FJS-D2218](DECISIONS.md#fjs-d2218) | test | `packages/litestone/test/sql-audit-trail.test.ts` § upsertMany that reaches no row throws and files; one that narrows, inserts, or skips a taken key does not | upsertMany |
+| [FJS-D2218](DECISIONS.md#fjs-d2218) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a move files the refusal it throws, by transition() and by update(), and a stale version does not | a move |
 | [FJS-D1288](DECISIONS.md#fjs-d1288) | test | `packages/litestone/test/litestone.test.ts` § @redacted logs [redacted] in before and after and leaves the column readable | before and after, the read |
 | [FJS-D1745](DECISIONS.md#fjs-d1745) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a system write and a system read file under the row's tenant; a per-model column is read too | the fallback |
 | [FJS-D1745](DECISIONS.md#fjs-d1745) | test | `packages/litestone/test/sql-audit-trail.test.ts` § the caller's tenant wins, and each row of two tenants names its own | the caller |
@@ -124,6 +132,8 @@ holds.
 | [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a named id is logged only as the id field's type, and a refusal inside a rolled-back transaction stays filed | the length cap |
 | [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a refusal and a read stay, and the rolled-back write files nothing | a rollback |
 | [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a refused write files the verb it tried; a model without reads files no refused read | which log hears it |
+| [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § each verb files one entry, and the id only where the caller named it | every read verb |
+| [FJS-D1707](DECISIONS.md#fjs-d1707) | test | `packages/litestone/test/sql-audit-trail.test.ts` § $search over several models is a refusal only when it answers nothing | $search |
 | [FJS-D2038](DECISIONS.md#fjs-d2038) | test | `packages/basecamp/api/test/services.test.ts` § an agent loses the destroy-class methods and keeps the rest of the service | the refusal |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § STYLE_HASH is the sha256 of the one inlined style | the style hash |
 | [FJS-D1934](DECISIONS.md#fjs-d1934) | test | `packages/auth/test/authorize-page.test.ts` § a hostile App name, client host, error and field come out escaped | the page's own strings |
@@ -154,6 +164,12 @@ holds.
 | [FJS-D1140](DECISIONS.md#fjs-d1140) | test | `packages/junction/test/bearer-claim.test.ts` § a model without the column is read as before | a model that declares no such column still reads |
 | [FJS-D1158](DECISIONS.md#fjs-d1158) | test | `packages/litestone/test/litestone.test.ts` § model-level snapshot writes [opaque:<digest>] for an @opaque field, and the digest moves with the bytes | the token, a change |
 | [FJS-D1158](DECISIONS.md#fjs-d1158) | test | `packages/litestone/test/litestone.test.ts` § opaqueMark equals SHA-256 of the labeled bytes, whatever the length | the digest |
+| [FJS-D834](DECISIONS.md#fjs-d834) | test | `packages/litestone/test/sql-audit-trail.test.ts` § every read verb files, under the operator, about the person | the verbs |
+| [FJS-D834](DECISIONS.md#fjs-d834) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a read through include files the related model, and one with no trail files nothing | include, a model with no trail |
+| [FJS-D834](DECISIONS.md#fjs-d834) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a refused read files denied, and a miss does not | a refusal |
+| [FJS-D834](DECISIONS.md#fjs-d834) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a read as the system files too, naming the caller it was taken from | `asSystem()` |
+| [FJS-D834](DECISIONS.md#fjs-d834) | test | `packages/litestone/test/sql-audit-trail.test.ts` § an operator with no episode, a throwing provider and a field-level @trail change nothing | `@trail` |
+| [FJS-D834](DECISIONS.md#fjs-d834) | test | `packages/junction/test/audit-provenance.test.ts` § a read inside a support episode is filed under the operator, once per row | the episode id Junction hands down |
 | [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § is refused 400 by default, before the grant is read | the refusal, a dead token |
 | [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § session: 'merge' joins the grant's claims to the person | merge |
 | [FJS-D832](DECISIONS.md#fjs-d832) | test | `packages/junction/test/bearer-claim.test.ts` § a dead cookie on a signed-in request passes; signed out it is refused | a cookie |
@@ -203,7 +219,7 @@ holds.
 - 2026-12-23: FJS-D2599
 - 2026-12-22: FJS-D2592 FJS-D2591 FJS-D2590 FJS-D2589
 - 2026-12-18: FJS-D2560
-- 2026-12-14: FJS-D2557 FJS-D1055 FJS-D2549 FJS-D2548 FJS-D2471 FJS-D2547 FJS-D2546 FJS-D1263 FJS-D1279 FJS-D1659 FJS-D1430 FJS-D2276
+- 2026-12-14: FJS-D2557 FJS-D2549 FJS-D2548 FJS-D2471 FJS-D2547 FJS-D2546 FJS-D1263 FJS-D1279 FJS-D1659 FJS-D1430 FJS-D2276
 - 2026-12-10: FJS-D2519 FJS-D2518 FJS-D2514 FJS-D2513
 - 2026-12-04: FJS-D2481
 - 2026-12-03: FJS-D2467 FJS-D2461
@@ -240,7 +256,7 @@ holds.
 - 2026-10-12: FJS-D923 FJS-D916
 - 2026-10-11: FJS-D915
 - 2026-10-10: FJS-D888 FJS-D880 FJS-D685 FJS-D862 FJS-D511 FJS-D855
-- 2026-10-09: FJS-D845 FJS-D619 FJS-D616 FJS-D615 FJS-D835 FJS-D834 FJS-D830 FJS-D801 FJS-D800 FJS-D799 FJS-D798 FJS-D797 FJS-D796 FJS-D795 FJS-D781 FJS-D779 FJS-D778 FJS-D754 FJS-D753 FJS-D752 FJS-D721 FJS-D720 FJS-D719
+- 2026-10-09: FJS-D845 FJS-D619 FJS-D616 FJS-D615 FJS-D835 FJS-D830 FJS-D801 FJS-D800 FJS-D799 FJS-D798 FJS-D797 FJS-D796 FJS-D795 FJS-D781 FJS-D779 FJS-D778 FJS-D754 FJS-D753 FJS-D752 FJS-D721 FJS-D720 FJS-D719
 - 2026-10-06: FJS-D612 FJS-D611
 - 2026-10-04: FJS-D575 FJS-D574
 - 2026-10-03: FJS-D570

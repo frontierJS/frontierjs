@@ -16,22 +16,22 @@ import { loadReports } from '../data/reports.js'
 const ROUTES = dirname(fileURLToPath(import.meta.url))
 
 // Folders in reading order. One not named here still shows, after these.
-const ORDER = ['', 'start', 'tour', 'why', 'docs', 'packages', 'direction', 'journey', 'reports']
+const ORDER = ['', 'start', 'why', 'docs', 'packages', 'direction', 'updates', 'journey', 'reports']
 
 // A page whose title is a slogan rather than a name.
-const LABELS = { '/': 'Home', '/pitch/': 'The pitch', '/sitemap/': null }
+const LABELS = { '/': 'Home', '/sitemap/': null }
 
-// `why/index.mesa` → `/why/`, `pitch.mesa` → `/pitch/`, `index.mesa` → `/`.
+// `why/index.mesa` → `/why/`, `litestone.mesa` → `/litestone/`, `index.mesa` → `/`.
 const pathOf = (file) => '/' + file
   .replace(/\.(mesa|md)$/, '')
   .replace(/(^|\/)index$/, '')
   .replace(/([^/])$/, '$1/')
 
-// Titles are written for a browser tab: `The tour — FrontierJS`,
-// `FrontierJS — the loop`. The list wants the name alone.
+// Titles are written for a browser tab: `Concepts — FrontierJS docs`,
+// `FrontierJS — before and after`. The list wants the name alone.
 const labelOf = (title) => {
   const t = String(title)
-    .replace(/\s+—\s+(FrontierJS( docs)?|The journey)$/, '')
+    .replace(/\s+—\s+(FrontierJS( docs)?|The journey|FrontierJS updates)$/, '')
     .replace(/^FrontierJS\s+—\s+/, '')
   return t.charAt(0).toUpperCase() + t.slice(1)
 }

@@ -21,5 +21,7 @@ export function prerenders(node: {
         render?: unknown;
     };
 } | null | undefined, target?: string): boolean;
+/** The route wrote `render: spa`: a static build leaves it to the browser and ships its `load()`. */
+export function declaresBrowser(node?: any): boolean;
 /** The route wrote `render: static`: a page that cannot be prerendered fails the build. */
 export function declaresStatic(node?: any): boolean;

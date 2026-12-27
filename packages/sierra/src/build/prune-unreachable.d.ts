@@ -32,3 +32,12 @@ export function pruneUnreachable({ outDir }: {
     kept: string[];
     bytes: number;
 }>;
+/**
+ * Minify chunks in place. For a build that skipped its minifier expecting to
+ * publish none and then kept some: an undeclared route's render can throw for
+ * a reason the route tree does not show.
+ *
+ * @param {string} outDir
+ * @param {string[]} files — names under `assets/`
+ */
+export function minifyKept(outDir: string, files: string[]): Promise<void>;

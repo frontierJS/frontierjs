@@ -618,16 +618,17 @@ export function resolveIncludes(readDb, rows, include, modelName, ctx) {
     }
 
     // A read through a relation is a read of the target, so the target's own
-    // `reads: true` trail files it (FJS-3709). An entry names its row by id, and a
-    // nested `select` that left the id out would file one naming none.
+    // `reads: true` trail files it (FJS-3709). An entry names its row by id and
+    // is filed under its tenant, so what a nested `select` leaves out of the two is
+    // read and stripped again (FJS-4994).
     const readSink = ctx.readSinkFor?.(rel.targetModel) ?? null
     const parseNested = () => {
       if (!nestedSelect) return null
-      const wantId = readSink?.hears && !nestedSelect[readSink.idField]
+      const wanted = readSink?.hears ? readSink.keys.filter((/** @type {string} */ k) => !nestedSelect[k]) : []
       const parsed = parseSelectArg(
-        wantId ? { ...nestedSelect, [readSink.idField]: true } : nestedSelect,
+        { ...nestedSelect, ...Object.fromEntries(wanted.map((/** @type {string} */ k) => [k, true])) },
         rel.targetModel, shapes, nestedInclude, computedFns)
-      if (wantId) /** @type {NonNullable<typeof parsed>} */ (parsed).injectedFKs.add(readSink.idField)
+      for (const k of wanted) /** @type {NonNullable<typeof parsed>} */ (parsed).injectedFKs.add(k)
       return parsed
     }
 

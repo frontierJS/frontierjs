@@ -310,6 +310,34 @@ describe('initRouter', () => {
 
 // ─── goto ─────────────────────────────────────────────────────────────────────
 
+describe('a static build, where a prerendered route is a file (FJS-5006)', () => {
+  const boot = async (path) => {
+    installWindowMock(path)
+    const loaded = []
+    window.location.assign = (url) => loaded.push(url)
+    window.location.replace = (url) => loaded.push(`replace ${url}`)
+    const tree = makeTree()
+    initRouter(tree, makeComponents(tree), {}, { trailingSlash: 'always', isDocument: (node) => node.id !== 'leads' })
+    await waitForNav()
+    return loaded
+  }
+
+  test('the page the browser booted on is drawn, prerenderable or not', async () => {
+    expect(await boot('/blog/')).toEqual([])
+    expect(page.route?.id).toBe('blog')
+  })
+
+  test('leaving for a prerendered route loads its document, and a query on this one does not', async () => {
+    const loaded = await boot('/leads/')
+    await goto('/leads/?a=1')
+    expect(loaded).toEqual([])
+    await goto('/blog/?b=2')
+    await goto('/login/', {}, { replace: true })
+    expect(loaded).toEqual(['/blog/?b=2', 'replace /login/'])
+    expect(page.route?.id).toBe('leads')
+  })
+})
+
 describe('goto', () => {
   test('updates activeRoute signal', async () => {
     const tree = makeTree()

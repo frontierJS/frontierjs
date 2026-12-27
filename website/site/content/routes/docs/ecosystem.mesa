@@ -11,6 +11,7 @@ render: static
 -->
 <script>
   import DocsShell from '../../components/DocsShell.mesa'
+  import DocArticle from '../../components/DocArticle.mesa'
 
   export let data = null
 
@@ -27,10 +28,10 @@ render: static
 </script>
 
 <DocsShell nav={data?.nav} current="/docs/ecosystem/" {toc}>
-<article id="top" class="doc">
-  <p class="eyebrow">Docs · Ecosystem</p>
+<DocArticle>
+  <p class="kicker">Docs · Ecosystem</p>
   <h1>What sits around an app.</h1>
-  <p class="lede">
+  <p class="lead">
     <a href="/docs/concepts/">Concepts</a> is what an app is. This page is everything
     around it: the packages it is built from, the direction they depend in, and what
     runs it once it ships.
@@ -188,7 +189,6 @@ render: static
         schema or database just to run containers.
       </li>
     </ul>
-    <p class="from">See it: <a href="/tour/loop/">The loop</a>, scaffold to deploy as one flow.</p>
   </section>
 
   <!-- ─── State ───────────────────────────────────────────────────────── -->
@@ -209,34 +209,16 @@ render: static
   <footer class="next">
     <p><strong>Next:</strong> <a href="/docs/concepts/">Concepts</a>, what an app is. <a href="/packages/">Packages</a>, one page per package.</p>
   </footer>
-</article>
+</DocArticle>
 </DocsShell>
 
 <style>
-  .doc { max-width: 48rem; font-family: var(--font-primary); }
-  .eyebrow { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.08; letter-spacing: -.03em; margin: .3em 0 .5em; }
-  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); }
-
-  section { border-top: 1px solid var(--rule); padding: 2rem 0 1rem; margin-top: 2rem; scroll-margin-top: calc(var(--sticky-offset) + 1rem); }
-  h2 { font-size: 1.4rem; letter-spacing: -.01em; margin: 0 0 .75rem; }
-  section p, section li { line-height: 1.65; color: var(--ink-soft); }
-  section li + li { margin-top: .5rem; }
-  .from { font-size: .875rem; color: var(--ink-mute); }
-
   .rings { padding-left: 1.25rem; }
   .rings li { padding: .25rem 0; }
   .rings a { font-weight: 600; margin-right: .5rem; }
   .rings span { color: var(--ink-soft); }
 
-  .table-wrap { overflow-x: auto; margin: 1rem 0; }
-  table { border-collapse: collapse; width: 100%; font-size: .925rem; }
-  th, td { text-align: left; padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
-  th { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-mute); font-weight: 600; }
   td:first-child { white-space: nowrap; font-weight: 600; }
 
   .figure { font-family: var(--font-mono, monospace); font-size: .9rem; color: var(--ink-soft); background: var(--surface-sunken); padding: 1rem 1.25rem; border-radius: .5rem; overflow-x: auto; }
-
-  .next { border-top: 1px solid var(--rule); margin-top: 2rem; padding-top: 1.5rem; }
-  .next p { line-height: 1.7; color: var(--ink-soft); }
 </style>

@@ -4,6 +4,7 @@
   topic's point, next step and figure, and the steps, and the evidence is folded under it.
 -->
 <script>
+  import ReportIcon from './ReportIcon.mesa'
   import TocSpy from '../islands/TocSpy.mesa'
   import VerdictFilter from '../islands/VerdictFilter.mesa'
 
@@ -24,9 +25,12 @@
 
 <article id="top" class="container page">
   <header>
-    <p class="eyebrow">{d.title} · <time datetime={d.date}>{d.when}</time></p>
+    <div class="kind">
+      <ReportIcon name={d.icon} />
+      <p class="kicker">{d.title} · <time datetime={d.date}>{d.when}</time></p>
+    </div>
     <h1>{d.headline}</h1>
-    <p class="lede">{d.summary}</p>
+    <p class="lead">{d.summary}</p>
     {#if d.since}<p class="note">{d.since}</p>{/if}
     {#if !d.latest}<p class="note">This is an older edition. <a href={`/reports/${d.id}/`}>Read the newest one</a>.</p>{/if}
   </header>
@@ -154,10 +158,9 @@
 </article>
 
 <style>
-  .page { padding: 4rem 1.25rem 5rem; font-family: var(--font-primary); }
-  .eyebrow { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.05; letter-spacing: -.03em; margin: .3em 0; max-width: 20ch; text-wrap: balance; }
-  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); max-width: 60ch; margin: 0; }
+  .page { padding: 4rem 1.25rem 5rem; }
+  .kind { display: flex; align-items: center; gap: .9rem; }
+  h1 { max-width: 20ch; }
   .note { font-size: .9rem; line-height: 1.6; color: var(--ink-mute); margin: .75rem 0 0; }
 
   .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3rem; align-items: start; margin-top: 4rem; }

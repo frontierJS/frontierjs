@@ -623,7 +623,9 @@ describe('a _redirects rule serveSite cannot answer is refused at start', () => 
   test.each([
     ['/blog/*  /news/:splat  301',  'a splat'],
     ['/p/:slug  /q/:slug  301',     'a placeholder'],
-    ['/a  /b  200',                 'status 200'],
+    ['/a  https://x.test/b  200',   'a 200 rewrite to anything but one path'],
+    ['/p/:slug  /q/:slug  200',     'a 200 rewrite to anything but one path'],
+    ['/*  /index.html  200',        'a rewrite the host drops as a loop'],
     ['/a  /b  301!',                'status 301!'],
     ['/a  id=:id  /b  301',         'a query match'],
     ['https://x.test/a  /b  301',   'not a path'],

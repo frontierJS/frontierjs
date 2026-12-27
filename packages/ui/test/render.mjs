@@ -51,6 +51,9 @@ const CASES = [
   ['components/display/EmptyState.mesa',{ title: 'None' },           ['empty', 'empty-title']],
   ['components/display/Breadcrumbs.mesa', { items: [{ label: 'Home' }] }, ['breadcrumb']],
   ['components/display/Table.mesa',     { columns: [{ name: 'a', label: 'A' }] }, ['table', 'table-wrap']],
+  ['components/display/ImageCompare.mesa', { before: 'a.jpg', after: 'b.jpg' }, ['fjs-image-compare-before', 'fjs-image-compare-after', 'fjs-image-compare-handle', 'btn', 'primary']],
+  ['components/display/LiteVideo.mesa', { url: 'https://youtu.be/mNQveggx4GM' }, ['fjs-lite-video-poster', 'btn', 'primary']],
+  ['components/display/LiteVideo.mesa', { url: 'https://www.youtube.com/shorts/mNQveggx4GM' }, ['portrait', 'dialog', 'dialog-close']],
   ['components/display/Kbd.mesa',       {},                          ['kbd']],
   // A prerendered page draws a markdown column rendered, not as its source
   // until hydration (FJS-3153, FJS-D821). The renderer's class is the assertion.

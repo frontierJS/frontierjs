@@ -87,10 +87,12 @@ import { makeGroupBy } from './group-by.js'
 import { makeAggregate } from './aggregate.js'
 import { makeSearch } from './search.js'
 import { makeFindManyCursor } from './find-many-cursor.js'
+import { makeBatchRows } from './batch-rows.js'
 import { makeUpsertMany } from './upsert-many.js'
 import { makeRestore } from './restore.js'
+import { makeHistory } from './history.js'
 import { makeWriteEvents } from './write-events.js'
-import { makeTrailEntries, UNTRAILED } from './trail-entries.js'
+import { makeTrailEntries, UNTRAILED, untrailed } from './trail-entries.js'
 import { makeConstraintRefusals, NARROWED } from './constraint-refusals.js'
 import { applyFieldPolicyTo, gradedRow } from './field-policy.js'
 import { fromSelectExpr, resolveFromRowRefs, coerceEdgeValue, resolveIncludes } from './include.js'
@@ -312,6 +314,8 @@ export const PLAN = Symbol.for('litestone.plan')
 // they stay off the enumerable surface.
 export const SEARCH_BRANCH  = Symbol.for('litestone.searchBranch')
 export const SEARCH_RESOLVE = Symbol.for('litestone.searchResolve')
+// The third, asked on an empty answer alone, tells a refusal from a miss.
+export const SEARCH_REFUSAL = Symbol.for('litestone.searchRefusal')
 
 // The three arguments are three different lifetimes, and that is the whole of
 // why they are separate. `readDb`/`writeDb` are the CONNECTION. `shape` is what
@@ -1079,6 +1083,8 @@ function makeTable(readDb, writeDb, shape, ctx) {
   const { _cardNotes, noteCardinality, noteCardinalityBySql, _exclNotes, exclTouched, noteExclusion, noteExclusionBySql } =
     makeLedgerNotes(shape, { tx, writeDb })
 
+  const _mintsParent = !!_cardNotes && shape.cardinality.byParent.length > 0
+
   // ── Query event emitter ───────────────────────────────────────────────────
   // Zero-cost when no onQuery configured and no $tapQuery listeners active.
   // Fires both the config-time onQuery hook (production logging) and any
@@ -1109,7 +1115,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     read: (...a) => read(...a),
   })
 
-  const { tableHasLogWork, extractIds, logReadParse, redactValue, trailImage, emitLogs, hearsDenied, emitDenied } =
+  const { tableHasLogWork, trailKeys, nameRows, logReadParse, redactValue, trailImage, emitLogs, hearsDenied, mayHearDenied, emitDenied, getLogTable } =
     makeTrailEntries(shape, ctx, {
       tx, idField,
       // Hoisted function, reached only at call time.
@@ -1120,7 +1126,8 @@ function makeTable(readDb, writeDb, shape, ctx) {
   // relation: `include` selects this table's rows from another model's verb, so
   // the verbs above never see them (FJS-3709). Runs inside the caller's flavor.
   ctx.registerReadSink?.(modelName, {
-    idField,
+    // Asked per include: the schema's tenancy is not settled yet.
+    get keys() { return trailKeys() },
     hears: tableHasLogWork,
     emit: rows => emitLogs('read', rows),
   })
@@ -2718,6 +2725,13 @@ function makeTable(readDb, writeDb, shape, ctx) {
     return false
   }
 
+  // Whether a rule about WHO reads narrows this model row by row. The other
+  // three hide a row from everybody, behind a flag any caller may pass.
+  const VIEW_RULES = new Set(['softDelete', 'templates', 'effective'])
+  function scopesRows() {
+    return READ_RULES.some(rule => !VIEW_RULES.has(rule.name) && rule.narrows())
+  }
+
   // Every verb the fold may be asked for, and the policy op each one is graded
   // as. `upsert` and `upsertMany` are not here: they build no WHERE to fold
   // into, so they refuse by name where a bulk sibling narrows (the grid's `ref`
@@ -2953,7 +2967,11 @@ function makeTable(readDb, writeDb, shape, ctx) {
     if (r.transition) {
       const t = r.transition
       const cur = readState(t.field)
-      if (t.policy && cur && cur.v === t.from) throw new AccessDeniedError(
+      // The policy is asked rather than presumed: a stale version on a row it
+      // admits is a conflict, and read as a refusal nobody re-reads the row.
+      const policyRefused = t.policy && cur && cur.v === t.from
+        && !guardHolds({ sql: `(${t.policy.sql})`, params: t.policy.params }, r.where.sql, r.where.params)
+      if (policyRefused) throw new AccessDeniedError(
         authoredUpdateRefusal(r.where) ?? `"${modelName}.${t.transitionName}" was refused by an @@allow/@@deny policy on update`,
         { model: modelName, operation: 'update' },
       )
@@ -3050,6 +3068,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
   const sqlOfParts = (parts) => parts.map(m => m.sql).join(' AND ')
   const paramsOfParts = (parts) => parts.flatMap(m => m.params)
 
+  const gradePost = (raw) => checkPostUpdatePolicy(
+    modelName, gradedRow(read(raw, { mode: 'single', hydrateFrom: true }), raw, modelName, ctx), ctx)
+
   // The statement and everything that must sit in the same unit with it,
   // synchronous: this is the body `wrapExclusive` runs. The prefetch is read
   // here rather than ahead of the lock, so the rows `afterDelete` is told
@@ -3098,6 +3119,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
     const affectedRaw = sel && readOwn ? readDb.query(sel.sql).all(...sel.params) : []
     const affected = affectedRaw.length ? readAll(affectedRaw) : affectedRaw
     let rows = returning ? [] : null
+    // A batch upsert's returned rows, each with the half it fell in and the
+    // statement it came from.
+    const landed = plan.present ? [] : null
     let count = 0
     let doomed = null
     // The roots of a soft cascade are read before anything is stamped, and
@@ -3138,6 +3162,15 @@ function makeTable(readDb, writeDb, shape, ctx) {
       // named the same way a row a constraint refused is.
       if (st.refusal) throw batch ? asBatchRowError(st.refusal, i, total, st.data) : st.refusal
       if (st.sql !== lastSql) { stmt = writeDb.query(st.sql); lastSql = st.sql }
+      // Asked as the batch runs: an earlier row of it may have written this key,
+      // or been skipped for a conflict on another column and not written it.
+      const half = plan.present && (plan.present.has(st.key) ? 'update' : 'create')
+      // The conflict half of an upsert is an update of the row its key names,
+      // so what that row holds now is noted as any update's is.
+      if (half === 'update' && st.reaches) {
+        noteCardinalityBySql(st.reaches.sql, st.reaches.params, st.sets)
+        if (exclTouched(st.sets)) noteExclusionBySql(st.reaches.sql, st.reaches.params, st.sets)
+      }
       let got = null
       try {
         if (returning) got = stmt.all(...st.params)
@@ -3153,9 +3186,16 @@ function makeTable(readDb, writeDb, shape, ctx) {
         const refusal = sealRefusal(st.seal.parents, 'create')
         if (refusal) throw batch ? asBatchRowError(refusal, i, total, st.data) : refusal
       }
-      if (got) for (const r of got) rows.push(r)
+      if (got) for (const r of got) { rows.push(r); if (half) landed.push({ half, st, row: r }) }
+      if (half && n && st.key != null) plan.present.add(st.key)
+      // Row by row, so a batch breaking two rules answers for the earlier row.
+      if (half === 'update' && plan.post && got?.length) {
+        try { gradePost(got[0]) }
+        catch (e) { throw asBatchRowError(e, i, total, st.data) }
+      }
       count += n
-      if (notes.after === 'row') { noteCardinality(st.data); noteExclusion(st.data) }
+      // A parent whose key the database minted is named by the returned row alone.
+      if (n && notes.after === 'row') { noteCardinality(_mintsParent && got?.length ? { ...st.data, ...read(got[0]) } : st.data); noteExclusion(st.data) }
     }
     if (_history.length && rows?.length && (plan.op === 'create' || plan.op === 'upsert'
       || (plan.op === 'update' && statements.some(st => historyTouched(st.data))))) appendHistory(rows)
@@ -3175,14 +3215,14 @@ function makeTable(readDb, writeDb, shape, ctx) {
       if (plan.post && row) checkPostUpdatePolicy(modelName, gradedRow(row, rows?.[0] ?? affectedRaw[0], modelName, ctx), ctx)
     }
     // One refused row refuses the batch: the throw rolls the unit back.
-    else if (plan.post) for (const r of rows) checkPostUpdatePolicy(modelName, gradedRow(read(r, { mode: 'single', hydrateFrom: true }), r, modelName, ctx), ctx)
+    else if (plan.post && !plan.present) for (const r of rows) gradePost(r)
     if (notes.after === 'rows') {
       if (row) noteCardinality(row)
       else if (rows) for (const r of rows) noteCardinality(read(r))
       else noteCardinalityBySql(wSql, wBinds)
     }
     if (rootRows?.length) { doomed = []; cascadeSoftRemove(rootRows, plan.softCascade.ts, doomed) }
-    return { rows, count, row, image, doomed, rezoned, affected, duration: _nt ? performance.now() - t0 : 0 }
+    return { rows, landed, count, row, image, doomed, rezoned, affected, duration: _nt ? performance.now() - t0 : 0 }
   }
 
   // The lock (`FJS-638`): a bulk write run bare joins whatever transaction is
@@ -3200,13 +3240,27 @@ function makeTable(readDb, writeDb, shape, ctx) {
     return plan.statements.every(s => s.data) ? plan.statements.map(s => s.data) : null
   }
 
+  // The returned rows by what happened to each. One group for a verb that does
+  // one thing; a batch upsert creates some and updates others, and the trail,
+  // the plugins and a row-tier announcement say which.
+  function toldOf(plan, rows, landed) {
+    if (!rows?.length) return []
+    if (!landed?.length) return [{ op: LOG_OP[plan.op], rows, written: writtenOf(plan) }]
+    return ['create', 'update'].map(op => {
+      const of = landed.filter(l => l.half === op)
+      return { op, rows: of.map(r => r.row), written: of.map(r => op === 'create' ? r.st.data : r.st.sets) }
+    }).filter(t => t.rows.length)
+  }
+
+  const rowAt = (at) => writeDb.query(`SELECT 1 FROM ${T.sql} WHERE ${at.sql} LIMIT 1`).get(...at.params) != null
+
   // What the write tells the world, after its unit has committed. A row
   // result is shaped here — includes, then the caller's select — and the
   // shaped row is what the event and the plugins get; the trail gets the row.
   // `select: false` still means *do not hand me the row*, and the announcement
   // keeps the row because it HAS one: `null` there means the RETURNING was
   // skipped, which is a different fact.
-  async function finishWrite(plan, { rows, count, row, image, doomed, rezoned, affected, duration }) {
+  async function finishWrite(plan, { rows, landed, count, row, image, doomed, rezoned, affected, duration }) {
     fireQuery({ operation: plan.verb, args: plan.args, sql: plan.query.sql, params: plan.query.params, duration, rowCount: count })
     if (plan.result) {
       // No row reached is three different things, and the plan says which are
@@ -3254,13 +3308,16 @@ function makeTable(readDb, writeDb, shape, ctx) {
     // Row by row, as the single-row verbs are: a copy a plugin derives from
     // these rows goes stale and fails open when a bulk write is not heard
     // (FJS-1725). A delete is heard by afterDelete above.
-    if (rows?.length && (plan.op === 'create' || plan.op === 'update' || plan.op === 'remove') && plugins?.hearsWrites) {
-      for (const r of rows) await plugins.afterWrite(modelName, LOG_OP[plan.op], read(r, { mode: 'single', hydrateFrom: true }), ctx)
+    const told = toldOf(plan, rows, landed)
+    if (plan.op !== 'delete' && plugins?.hearsWrites) for (const t of told) {
+      for (const r of t.rows) await plugins.afterWrite(modelName, t.op, read(r, { mode: 'single', hydrateFrom: true }), ctx)
     }
-    if (plan.logs && rows?.length) emitLogs(LOG_OP[plan.op], rows, { system: plan.system, written: writtenOf(plan) })
+    if (plan.logs) for (const t of told) emitLogs(t.op, t.rows, { system: plan.system, written: t.written })
     if (doomed) await cascadeRemoved(doomed)
     if (rezoned) await rezonedChildren(rezoned)
-    if (plan.announce) announceBulk({ ...plan.announce, count, rows })
+    if (plan.announce?.mode === 'rows' && landed?.length) {
+      for (const t of told) announceBulk({ ...plan.announce, event: t.op, count: t.rows.length, rows: t.rows })
+    } else if (plan.announce) announceBulk({ ...plan.announce, count, rows })
     return { count }
   }
 
@@ -3532,16 +3589,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
     if (plugins?.hasPlugins) await plugins.beforeCreate(modelName, { data, system }, ctx)
     await enforceValueSets(modelName, data, ctx)
     data = refuseOffEntry(data)
-    // The rows as the caller wrote them: every stamp lands later, inside the
-    // unit — but a one-hop default, which reads another row, cannot run there
-    // and is stamped here, excused from the parent check as any stamp is.
-    const pathStamped = data.map(() => new Set())
-    if (shape.pathDefaults.length) {
-      const out = []
-      for (const [i, row] of data.entries()) out.push(await applyPathDefaults(row, pathStamped[i]))
-      data = out
-    }
-    const hidden = await hiddenParents(data, pathStamped, system, true)
+    const paths = await stampPaths(data)
+    data = paths.data
+    const hidden = await hiddenParents(data, paths.stamped, system, true)
     // As prepareCreate's: a held refusal and a deferred parent are taken up
     // only by createMany(); planCreateMany throws them ahead of the INSERT.
     const deferred = new Map()
@@ -3556,43 +3606,15 @@ function makeTable(readDb, writeDb, shape, ctx) {
     }
     // A logged model already takes RETURNING, so opting in costs it nothing.
     // A plugin's onAfterWrite is told each row (FJS-1725).
-    return { data, system, hidden, deferred, mode, select, needRows: tableHasLogWork || wantRows || !!plugins?.hearsWrites || select != null || _history.length > 0 }
+    return { data, system, hidden, deferred, mode, select, needRows: tableHasLogWork || wantRows || !!plugins?.hearsWrites || select != null || _history.length > 0 || _mintsParent }
   }
 
   // The rows as they will be written, and one statement per row. Runs INSIDE
   // the batch's unit, because a @sequence stamp bumps its counter in the
   // database: run before the unit it was 2 auto-commit statements per row
   // (~16x slower) and a counter stayed bumped when the batch failed.
-  function createManyPlan({ data, system, hidden, mode, needRows }) {
-    const _rankMemo       = _ranks.length ? new Map() : null
-    const autoId          = shape.autoId
-    const genDefaults     = shape.generatedDefaults
-    const authDefaults    = shape.authDefaults
-    const createdByStamps = shape.createdBy
-    const versionField    = shape.version
-    const rows = data.map((item, i) => {
-      let d = item
-      // Per ROW — rows are not required to be uniform, so one shared set
-      // would let row 0's stamp excuse row 1's caller-supplied column.
-      const stamped = new Set()
-      if (autoId && (d == null || d[autoId.field] == null)) {
-        noteStamp(stamped, d, autoId.field)
-        d = { ...(d ?? {}), [autoId.field]: autoId.generate() }
-      }
-      d = applyGeneratedDefaults(d, genDefaults, stamped)
-      d = applyAuthDefaults(d, authDefaults, ctx.auth, stamped)
-      d = stampFromAuth(d, createdByStamps, ctx.auth, stamped)
-      d = applyFieldRefDefaults(d, stamped)
-      if (versionField) { noteStamp(stamped, d, versionField); d = { ...(d ?? {}), [versionField]: 1 } }
-      // Apply @sequence per row — each row gets its own counter increment
-      d = applySequences(d, modelName, shape.sequences, writeDb, stamped)
-      d = applyRanks(d, stamped, _rankMemo)
-      // A validation failure here names the field and, without this, no row.
-      // The row itself is NOT passed on: it is the caller's payload before
-      // writeData ran, so a @encrypted value in it is still plaintext.
-      try { return writeData(d, { requireAll: true, system, stamped, creating: true }) }
-      catch (e) { throw asBatchRowError(e, i, data.length, null) }
-    })
+  function createManyPlan({ data, system, hidden, deferred = null, mode, needRows }) {
+    const { rows } = stampBatch(data, { system })
     // One statement PER ROW SHAPE, not one for the batch. Rows are not
     // required to be uniform: deriving the column list from row 0 made row 0
     // decide what every other row may write, so a wider row silently lost its
@@ -3614,7 +3636,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
       const params = new Array(cols.length)
       for (let c = 0; c < cols.length; c++) params[c] = row[cols[c]] ?? null
       if (seal) params.push(...seal.params)
-      statements[i] = { sql: sqlFor(cols), params, data: row, one: true, seal, refusal: hidden[i] ?? null }
+      statements[i] = { sql: sqlFor(cols), params, data: row, one: true, seal, refusal: deferred?.has(i) ? null : hidden[i] ?? null }
     }
     return {
       verb: 'createMany', op: 'create', statements, count: null, returning: needRows, where: null,
@@ -3627,7 +3649,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
       // No `where` on the collection form — a batch names its rows by supplying
       // them, and their ids exist only after SQLite assigns them.
       announce: { mode, event: 'create', operation: 'createMany', where: undefined },
-      result: null, bare: false, refuse: null, before: null, transition: null,
+      result: null, bare: false, refuse: null, before: null, transition: null, deferred,
     }
   }
 
@@ -3668,7 +3690,38 @@ function makeTable(readDb, writeDb, shape, ctx) {
   // model the counters it stamps stay bumped (see `[PLAN]` on the table).
   async function planCreateMany(args) {
     const prepared = await prepareCreateMany(args)
-    return prepared && createManyPlan(prepared)
+    return prepared && createManyPlan({ ...prepared, deferred: null })
+  }
+
+  async function planUpsertMany(args) {
+    const prepared = await prepareUpsertMany(args)
+    return prepared && upsertManyPlan(prepared)
+  }
+
+  // A batch plans under the lock it writes in, because its stamps write and
+  // what it reads must not move before its statements run. A deferred parent
+  // is asked once the whole batch is written, which awaits; the throw is the
+  // rollback.
+  async function runBatch(build, mayDefer) {
+    let plan
+    if (!mayDefer) {
+      const outcome = await tx.wrapExclusive(() => writeUnit(plan = build()))
+      return { plan, outcome }
+    }
+    const outcome = await tx.exclusive(async () => {
+      plan = build()
+      const { statements, deferred } = plan
+      const named = (e, i) => asBatchRowError(e, i, statements.length, statements[i]?.data)
+      let out
+      try { out = writeUnit(plan) }
+      catch (e) { throw e?.batchIndex != null ? named(heldFor(e, deferred.get(e.batchIndex)), e.batchIndex) : e }
+      for (const [i, d] of deferred) {
+        const owed = await settleDeferred(d)
+        if (owed) throw named(owed, i)
+      }
+      return out
+    })
+    return { plan, outcome }
   }
 
   // Everything a create decides before its unit opens: the refusals, the
@@ -4047,7 +4100,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
         logs: tableHasLogWork, system, announce: { event: 'update', operation: 'update' }, result, bare: ownUnit,
         refuse: {
           where: callerWhere,
-          transition: _transResult ? { ..._transResult, policy: !!updatePolicy } : null,
+          transition: _transResult ? { ..._transResult, policy: updatePolicy } : null,
           monotonic: _mono, fold: _foldMove, version, sealSelf: _vSelf.frozen,
           seal: { sql: _vWhereSql0, params: _vWhereParams0, op: 'update' },
         },
@@ -4182,7 +4235,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     // to the original read-then-write implementation below.
     if (
       !plugins?.hasPlugins && !emitter && !ctx._eventListeners.size &&
-      !ctx.hasPolicies && !tableHasLogWork && !_tableTransitions && !_exclNotes &&
+      !ctx.hasPolicies && !tableHasLogWork && !_tableTransitions && !_exclNotes && !_cardNotes &&
       !softDelete && !hasTemplates && !effective && !hasFieldPolicy && !_rawFilter &&
       !shape.sequences.length &&
       !_ranks.length &&
@@ -4256,7 +4309,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
   }
 
   const PLANNERS = {
-    createMany: planCreateMany, updateMany: planUpdateMany, deleteMany: planDeleteMany, removeMany: planRemoveMany,
+    createMany: planCreateMany, upsertMany: planUpsertMany, updateMany: planUpdateMany, deleteMany: planDeleteMany, removeMany: planRemoveMany,
     remove: planRemove, delete: planDelete, create: planCreate, update: planUpdate, upsert: planUpsert,
   }
 
@@ -4451,11 +4504,12 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
   const { search } = makeSearch(shape, ctx, {
     readDb, plugins, col, visibleWhere, buildWhereWithEncryption, needsTiming, fireQuery,
     parseArgs, _hasFrom, withRankTiebreak, _pointMap, _vectorMap, _vectorFn,
-    readAll, withIncludes, finalize,
+    readAll, withIncludes, finalize, logReadParse, emitLogs, hearsDenied, emitDenied,
   })
   const { findManyCursor } = makeFindManyCursor(shape, ctx, {
     readDb, plugins, refuseRecursive, cursorFields, visibleWhere, buildWhereWithEncryption,
     parseArgs, _hasFrom, _fromEntries, needsTiming, fireQuery, readAll, withIncludes,
+    logReadParse, emitLogs,
   })
   const { groupBy } = makeGroupBy(shape, ctx, {
     readDb, plugins, refuseRecursive, refuseAggregateKeys, namedAggFields, refuseCountShape,
@@ -4463,20 +4517,22 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
     hydrateCols, exactSum, buildWhereWithEncryption, isMemberSpec, memberAggCols, memberAggValue,
     memberAggExpr, refuseValueAggKeys,
   })
-  const { upsertMany } = makeUpsertMany(shape, ctx, {
-    _bulkTransitionField, refuseSoftDeleteWrite, refuseOffEntry, refuseBulkNested,
-    refuseSystemEntries, extractWriteOps, idField, plugins, tx, writeDb, col, stampSets, _ranks,
-    applyFieldRefDefaults, applyPathDefaults, applyRanks, writeData, hasTemplatesField, hiddenParents, checkCreate,
-    deferrable, holdDenial, heldFor, settleDeferred,
-    firstRefusal, _sealInsertSql, sealInsertGuard, sealRefusal, asBatchRowError, asConstraintError,
-    noteExclusion, needsTiming, fireQuery, tableHasLogWork, emitLogs, read, announceFor,
-    announceBulk,
+  const { stampPaths, stampBatch } = makeBatchRows(shape, ctx, {
+    writeDb, _ranks, applyPathDefaults, applyFieldRefDefaults, applyRanks, writeData, asBatchRowError,
+  })
+  const { prepareUpsertMany, upsertManyPlan } = makeUpsertMany(shape, ctx, {
+    _bulkTransitionField, refuseSoftDeleteWrite, refuseOffEntry, refuseBulkNested, refuseSystemEntries,
+    extractWriteOps, idField, plugins, writeDb, col, stampSets, hasTemplatesField, hiddenParents, checkCreate,
+    deferrable, holdDenial, firstRefusal, _sealInsertSql, sealInsertGuard, asBatchRowError, tableHasLogWork,
+    announceFor, notesParents: _cardNotes || _exclNotes, mintsParent: _mintsParent, zoneTouched, stampPaths, stampBatch,
   })
   const { restore } = makeRestore(shape, ctx, {
     plugins, tx, readDb, writeDb, col, visibleWhere, buildWhereWithEncryption, stampSets, _stampCols,
     _cascadeTargets, walkCascade, cascadeChildRows, noteCardinality, noteExclusion, needsTiming,
     fireQuery, tableHasLogWork, emitLogs, trailImage, read, fireRowEvent,
   })
+
+  const { history } = makeHistory(shape, ctx, { readDb, col, idField, getLogTable, scopesRows, tx, emitLogs })
 
   // A write the plugins prepared is told how it ended, once per call: a before
   // hook that stored an object outside the database is the one that can remove
@@ -4506,46 +4562,85 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
   // write it refuses throws as well as filing, or a job is told nothing
   // (FJS-D2218).
   const REFUSED = [AccessDeniedError, SealedDocumentError, TransitionGateError, TransitionSystemError]
+  const nothing = v => v == null || (typeof v === 'object' ? Object.values(v).every(nothing) : Number(v) === 0)
   const DENIABLE = {
     findUnique: r => r == null, findFirst: r => r == null, findMany: r => r.length === 0,
-    findManyAndCount: r => r.rows.length === 0,
+    findManyAndCount: r => r.rows.length === 0, findManyCursor: r => r.items.length === 0,
     update: r => r == null, delete: r => r == null, remove: r => r == null,
     updateMany: r => r.count === 0, deleteMany: r => (r.count ?? r.length) === 0, removeMany: r => (r.count ?? r.length) === 0,
     create: () => false, createMany: () => false, upsert: () => false,
+    count: r => r === 0, exists: r => !r, aggregate: r => nothing(r),
+    // A gap fill answers a row per interval over no rows at all.
+    groupBy: (r, args) => r.every(row => Object.entries(row).every(([k, v]) => args.by?.includes(k) || nothing(v))),
+    // Their empty answer is told apart inside the verb: upsertMany by
+    // refusedConflicts, search by asking its own match again.
+    upsertMany: () => false, search: () => false,
   }
+  // A zero, a null or a `having` that kept no group is also an answer over rows
+  // the caller may read.
+  const UNSURE = new Set(['aggregate', 'groupBy'])
+  // With no vector function in the engine these two answer through findMany,
+  // which files for them.
+  const filedInside = (verb, args) => (verb === 'findFirst' || verb === 'findManyAndCount') &&
+    vectorOrderPlan(args.orderBy, _vectorMap) && !_vectorFn(readDb)
 
-  function policyEmptied(verb, where, args) {
+  function policyEmptied(verb, where, args, { answered = true } = {}) {
     const vis = visibleWhere(verb, where, args)
     if (!vis.policy) return false
     const w = whereFragment(vis.where)
-    return readDb.query(`SELECT 1 FROM ${quoteIdent(tableName)}` + (w ?` WHERE ${w.sql}` : '') + ' LIMIT 1').get(...(w?.params ?? [])) != null
+    const any = f => readDb.query(`SELECT 1 FROM ${quoteIdent(tableName)}` + (f ? ` WHERE ${f.sql}` : '') + ' LIMIT 1').get(...(f?.params ?? [])) != null
+    if (!any(w)) return false
+    // A page past the last row is empty over rows the caller may read, and
+    // filed them as refused. A call that threw gave no empty answer to go by.
+    const unsure = !answered || UNSURE.has(verb) || args?.offset || args?.cursor || args?.limit === 0
+    return !unsure || !any(and(w, vis.policy))
   }
 
   function refusalsFiled(table) {
     for (const [verb, empty] of Object.entries(DENIABLE)) {
       const attempted = VERBS[verb] ?? 'create'
-      const hears = hearsDenied(attempted)
+      const hears = mayHearDenied(attempted)
       const requires = requireRules(attempted)
       if (!hears && !requires) continue
       const fn = table[verb]
       if (typeof fn !== 'function') continue
-      table[verb] = async function (args = {}) {
+      table[verb] = async function (...call) {
+        // search(query, options) is the one verb whose where is not in its first.
+        const args = (verb === 'search' ? call[1] : call[0]) ?? {}
         const system = ctx.isSystem && requires
-        const heard = hears && !args?.[UNTRAILED] && (!ctx.isSystem || system)
+        const heard = () => hears && args[UNTRAILED] !== true && !filedInside(verb, args) && (!ctx.isSystem || system) && hearsDenied(attempted)
         let result
-        try { result = await fn.call(this, args) }
+        try { result = await fn.apply(this, call) }
         catch (e) {
-          if (heard && !ctx.isSystem && REFUSED.some(E => e instanceof E)) emitDenied(attempted, args?.where)
+          // A move throws its refusal rather than answering a miss. A system
+          // caller's is filed only where @@require is what refused the row.
+          if (REFUSED.some(E => e instanceof E) && heard() && (!system || policyEmptied(verb, args?.where, args, { answered: false })))
+            emitDenied(verb === 'upsertMany' ? refusedHalf(e) : attempted, args?.where)
           throw e
         }
-        if ((heard || system) && empty(result) && policyEmptied(verb, args?.where, args)) {
-          if (heard) emitDenied(attempted, args?.where)
+        if (empty(result, args) && (system || heard()) && policyEmptied(verb, args?.where, args)) {
+          if (heard()) emitDenied(attempted, args?.where)
           if (system) throw requireRefusal(attempted, requires)
         }
         return result
       }
     }
     return table
+  }
+
+  // upsertMany is graded as a create and as an update, so its thrown refusal
+  // says which half it was.
+  function refusedHalf(e) {
+    return e.operation === 'update' || e.operation === 'postUpdate' ? 'update' : 'create'
+  }
+
+  // An upsertMany that wrote nothing because the update policy excluded a row
+  // it conflicted with. It answers as updateMany does: filed, and thrown to a
+  // system caller. `where` is the id the caller named, or null.
+  function refusedConflicts(where) {
+    if (hearsDenied('update')) emitDenied('update', where)
+    const rules = ctx.isSystem && requireRules('update')
+    if (rules) throw requireRefusal('update', rules)
   }
 
   // The `@@require` rules on a write `op`, or null: the rules `asSystem()` keeps.
@@ -4647,7 +4742,8 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
         // the default payload (`FJS-D328`) — so the SCAN's select is widened
         // and `read()` is still handed the caller's own, which strips the
         // column again unless they asked for it.
-        const psScan = select ? parseArgs({ ...select, ...(psLog !== ps && { [idField]: true }), [_jsVec.field]: true }, include, windowNames) : ps
+        const scanSelect = select ? { ...select, [_jsVec.field]: true } : null
+        const psScan = logReadParse(scanSelect, include, parseArgs(scanSelect, include, windowNames), distinct, windowNames)
 
         // The same guard the compiled path ANDs on, stated here because the
         // ordering it is derived from has been taken out of this query.
@@ -4676,13 +4772,13 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
 
       let rows              = readAll(rawRows, { mode: 'list', selectedFields: psLog?.requestedFields })
       if (_nt) fireQuery({ operation: 'findMany', args, sql, params, duration: _nt ? performance.now() - _fmT0 : 0, rowCount: rows.length })
-      const _logIds = psLog !== ps ? extractIds(rows) : null
+      const _logNamed = psLog !== ps ? nameRows(rows) : null
       withIncludes(rows, ps, include)
       rows = finalize(rows, ps)
       if (_dists) for (let i = 0; i < rows.length; i++) rows[i][DISTANCE_FIELD] = _dists[i]
       attachFlatEdges(rows, scopedBy)
       if (plugins?.hasPlugins) await plugins.afterRead(modelName, rows, ctx, { select })
-      if (tableHasLogWork && rows.length > 0 && !args[UNTRAILED]) emitLogs('read', rows, { ids: _logIds })
+      if (tableHasLogWork && rows.length > 0 && !args[UNTRAILED]) emitLogs('read', rows, { named: _logNamed })
       return rows
     },
 
@@ -4706,7 +4802,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       const _raw            = readDb.query(sql).get(...params)
       const _dist           = _raw ? _raw[DISTANCE_FIELD] : undefined
       let row               = read(_raw, { mode: 'list', selectedFields: psLog?.requestedFields })
-      const _logIds         = psLog !== ps && row ? extractIds([row]) : null
+      const _logNamed       = psLog !== ps && row ? nameRows([row]) : null
       if (_nt) fireQuery({ operation: 'findFirst', args, sql, params, duration: _nt ? performance.now() - _ffT0 : 0, rowCount: row ? 1 : 0 })
       if (row) {
         withIncludes([row], ps, include); row = finalizeOne(row, ps); attachFlatEdges([row], scopedBy)
@@ -4717,7 +4813,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       else row = null
       if (plugins?.hasPlugins && row) await plugins.afterRead(modelName, [row], ctx, { select })
       // ── Logging ──────────────────────────────────────────────────────────────
-      if (tableHasLogWork && row && !args[UNTRAILED]) emitLogs('read', [row], { ids: _logIds })
+      if (tableHasLogWork && row && !args[UNTRAILED]) emitLogs('read', [row], { named: _logNamed })
       return row
     },
 
@@ -4761,7 +4857,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       const _nt = needsTiming()
       const _fuT0 = _nt ? performance.now() : 0
       const rows            = readAll(readDb.query(sql).all(...params), { mode: 'single', selectedFields: psLog?.requestedFields })
-      const _logIds         = psLog !== ps ? extractIds(rows) : null
+      const _logNamed       = psLog !== ps ? nameRows(rows) : null
       if (_nt) fireQuery({ operation: 'findUnique', args, sql, params, duration: _nt ? performance.now() - _fuT0 : 0, rowCount: rows.length })
       if (rows.length > 1) throw new Error(`findUnique on "${tableName}" returned more than one row`)
       let row = rows[0] ?? null
@@ -4781,7 +4877,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // `beforeRead` above was already here, which is what made the gap look
       // like plugin support rather than half of it.
       if (plugins?.hasPlugins && row) await plugins.afterRead(modelName, [row], ctx, { select })
-      if (tableHasLogWork && row && !args[UNTRAILED]) emitLogs('read', [row], { ids: _logIds })
+      if (tableHasLogWork && row && !args[UNTRAILED]) emitLogs('read', [row], { named: _logNamed })
       return row
     },
 
@@ -4861,7 +4957,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // it asks the WHERE and never the ordering.
       if (vectorOrderPlan(args.orderBy, _vectorMap) && !_vectorFn(readDb)) {
         const rows  = await this.findMany(args)
-        const total = await this.count(args)
+        const total = await this.count(untrailed(args))
         return { rows, total }
       }
       if (plugins?.hasPlugins) await plugins.beforeRead(modelName, args, ctx)
@@ -4881,7 +4977,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       const _dists  = vectorOrderPlan(orderBy, _vectorMap) ? rawRows.map(r => r[DISTANCE_FIELD]) : null
       let rows = readAll(rawRows, { mode: 'list', selectedFields: psLog?.requestedFields })
       fireQuery({ operation: 'findMany', args, sql, params, duration: _nt ? performance.now() - _t0 : 0, rowCount: rows.length })
-      const _logIds = psLog !== ps ? extractIds(rows) : null
+      const _logNamed = psLog !== ps ? nameRows(rows) : null
       withIncludes(rows, ps, include)
       rows = finalize(rows, ps)
       if (_dists) for (let i = 0; i < rows.length; i++) rows[i][DISTANCE_FIELD] = _dists[i]
@@ -4900,7 +4996,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       })()
 
       if (plugins?.hasPlugins) await plugins.afterRead(modelName, rows, ctx, { select })
-      if (tableHasLogWork && rows.length > 0 && !args[UNTRAILED]) emitLogs('read', rows, { ids: _logIds })
+      if (tableHasLogWork && rows.length > 0 && !args[UNTRAILED]) emitLogs('read', rows, { named: _logNamed })
 
       return { rows, total }
     },
@@ -5032,33 +5128,10 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
     async createMany(args = {}) {
       const prepared = await prepareCreateMany(args)
       if (!prepared) return { count: 0 }
-      // The plan is built under the executor's own lock, because a @sequence
-      // stamp is a write (see createManyPlan): the one verb that takes the
-      // lock itself, and it runs the same unit the executor would.
-      let plan
       const { deferred, select } = prepared
-      const answer = async (outcome) => {
-        const out = await finishWrite(plan, outcome)
-        return select == null ? out : { ...out, rows: await batchRows(this, outcome.rows, select) }
-      }
-      if (!deferred.size) {
-        const outcome = await tx.wrapExclusive(() => { plan = createManyPlan(prepared); return writeUnit(plan) })
-        return answer(outcome)
-      }
-      // A deferred parent is asked once the whole batch is written, which
-      // awaits; the throw is the rollback.
-      const outcome = await tx.exclusive(async () => {
-        plan = createManyPlan({ ...prepared, hidden: prepared.hidden.map((r, i) => deferred.has(i) ? null : r) })
-        let out
-        try { out = writeUnit(plan) }
-        catch (e) { throw e?.batchIndex != null ? asBatchRowError(heldFor(e, deferred.get(e.batchIndex)), e.batchIndex, plan.statements.length, plan.statements[e.batchIndex]?.data) : e }
-        for (const [i, d] of deferred) {
-          const owed = await settleDeferred(d)
-          if (owed) throw asBatchRowError(owed, i, plan.statements.length, plan.statements[i].data)
-        }
-        return out
-      })
-      return answer(outcome)
+      const { plan, outcome } = await runBatch(() => createManyPlan(prepared), deferred.size > 0)
+      const out = await finishWrite(plan, outcome)
+      return select == null ? out : { ...out, rows: await batchRows(this, outcome.rows, select) }
     },
 
     // The rows the engine owns, written with no await anywhere: a SQL trail's
@@ -5173,7 +5246,18 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       }
     },
 
-    upsertMany,
+    async upsertMany(args = {}) {
+      const prepared = await prepareUpsertMany(args)
+      if (!prepared) return { count: 0 }
+      const { plan, outcome } = await runBatch(() => upsertManyPlan(prepared), prepared.mayDefer)
+      const out = await finishWrite(plan, outcome)
+      // Nothing written, and a live row stood where the update policy passed it over.
+      if (!out.count && ctx.hasPolicies && plan.statements.some(st => st.reaches && rowAt(st.reaches))) {
+        const { data, target } = prepared
+        refusedConflicts(data.length === 1 && target.length === 1 && target[0] === idField ? { [idField]: data[0][idField] } : null)
+      }
+      return out
+    },
 
     // ── remove ─────────────────────────────────────────────────────────────
     // The default removal operation — always does the right thing:
@@ -5309,6 +5393,24 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       }
     },
 
+    // Files this model's `denied` entry for an empty `$search` (FJS-D1707).
+    // `held(branch)` asks the shared index whether a hit of this model meets
+    // the branch; `gated` is a model whose gate refused before any policy.
+    // One call, filing included: the principal is gone once it returns.
+    async [SEARCH_REFUSAL]({ held, gated = false, paged = false }) {
+      if (ctx.isSystem || !hearsDenied('read')) return
+      const { where: w, policy } = visibleWhere('search', undefined, {})
+      if (!policy && !gated) return
+      const branch = f => ({
+        sql: `EXISTS (SELECT 1 FROM ${quoteIdent(tableName)} WHERE ${quoteIdent(tableName)}.rowid = ${quoteIdent(SEARCH_TABLE)}.rid` + (f ? ` AND (${f.sql})` : '') + ')',
+        params: f?.params ?? [],
+      })
+      const visible = whereFragment(w)
+      if (!held(branch(visible))) return
+      if (paged && !gated && held(branch(and(visible, policy)))) return
+      emitDenied('read', null)
+    },
+
     // The hits' rows, by rowid, graded again: step 1 already narrowed them, and
     // this is the half that returns values, so it must not be the one dropped.
     async [SEARCH_RESOLVE](rids) {
@@ -5339,6 +5441,8 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
         const sub = identify.map(k => row[k]).find(v => v != null) ?? null
         out.set(rid, { id, sub })
       }
+      // A hit shows the row's title and a passage of its text.
+      if (tableHasLogWork && rows.length) emitLogs('read', rows)
       return out
     },
 
@@ -5687,6 +5791,9 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       }
       return out
     },
+
+    // One row's trail, for whoever may read the row: history.js.
+    history(id) { return history(this, id) },
 
     // ── optimizeFts ─────────────────────────────────────────────────────────
     // Merges fragmented FTS5 index segments into fewer, larger ones.
@@ -8036,7 +8143,7 @@ export async function createClient({
     // them, as a row its policy hides holds none: refusing the whole call
     // would hide the models they may read too. Refused everywhere, the first
     // refusal stands, so a caller who may read nothing is told so by name.
-    const branches = [], params = [], read = []
+    const branches = [], params = [], read = [], gated = []
     let refused = null
     for (const acc of chosen) {
       let b
@@ -8044,13 +8151,17 @@ export async function createClient({
       catch (e) {
         if (!(e instanceof AccessDeniedError)) throw e
         refused ??= e
+        gated.push(acc)
         continue
       }
       branches.push(b.sql ? `(model = ? AND ${b.sql})` : `model = ?`)
       params.push(acc, ...b.params)
       read.push(acc)
     }
-    if (!branches.length) throw refused
+    if (!branches.length) {
+      for (const acc of gated) await tablesOf[acc][SEARCH_REFUSAL]({ held: () => true, gated: true })
+      throw refused
+    }
     const globs      = words.scan.map(() => `(${quoteIdent(SEARCH_TABLE)}.title GLOB ? OR ${quoteIdent(SEARCH_TABLE)}.body GLOB ?)`)
     const globParams = words.scan.flatMap(g => [g, g])
 
@@ -8082,11 +8193,29 @@ export async function createClient({
       binds = [...(match ? [match] : []), ...globParams, ...params, ...(page?.params ?? [])]
     }
 
+    // The empty answer is each model's own, so each model holding the words out
+    // of the caller's reach files its own entry (FJS-D1707). One hit anywhere
+    // makes the answer a scoped list, which files none.
+    const fileRefusals = async () => {
+      const paged = !!offset || limit === 0
+      for (const acc of [...read, ...gated]) {
+        const held = branch => {
+          const where = [terms != null ? `${quoteIdent(SEARCH_TABLE)} MATCH ?` : null, ...globs, 'model = ?', branch.sql].filter(Boolean).join(' AND ')
+          return rawReadDb.query(`SELECT 1 FROM ${quoteIdent(SEARCH_TABLE)} WHERE ${where} LIMIT 1`)
+            .get(...(terms != null ? [terms] : []), ...globParams, acc, ...branch.params) != null
+        }
+        await tablesOf[acc][SEARCH_REFUSAL]({ held, paged, gated: gated.includes(acc) })
+      }
+    }
+
     const _nt = !!(ctx.onQuery || ctx._queryListeners.size)
     const t0  = _nt ? performance.now() : 0
     const hits = rawReadDb.query(sql).all(...binds)
     emitQuery(ctx, SEARCH_TABLE, 'main', { operation: '$search', args: { query: q, models: chosen, limit, offset }, sql, params: binds, duration: _nt ? performance.now() - t0 : 0, rowCount: hits.length })
-    if (!hits.length) return []
+    if (!hits.length) {
+      await fileRefusals()
+      return []
+    }
 
     const byModel = new Map()
     for (const h of hits) (byModel.get(h.model) ?? byModel.set(h.model, []).get(h.model)).push(h.rid)

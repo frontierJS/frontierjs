@@ -686,7 +686,7 @@ const PKGS = [
       ],
       [
         'Display',
-        'Badge Pill Tag Dot Kbd Mono Divider Breadcrumbs Pagination Steps SectionHeader Callout EmptyState CopyButton Code Avatar AvatarGroup Stat StatCard Table Bar Sparkline AccountStatus Json'
+        'Badge Pill Tag Dot Kbd Mono Divider Breadcrumbs Pagination Steps SectionHeader Callout EmptyState CopyButton Code Avatar AvatarGroup Stat StatCard Table Bar Sparkline AccountStatus Json LiteVideo ImageCompare'
       ],
       ['Layout', 'Card Accordion AccordionItem Tabs TabList Tab TabPanel'],
       [

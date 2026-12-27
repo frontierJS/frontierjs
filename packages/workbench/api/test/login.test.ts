@@ -71,6 +71,30 @@ describe('POST /door/login', () => {
   })
 })
 
+// Junction's 256KB default refused a message carrying one pasted screenshot, and
+// Bun's 1MB ceiling would close on two with no reason given.
+test('the socket takes a message carrying five pasted images', async () => {
+  const login = await boot()
+  const { token } = (await login(KEY)).body
+  const ws = new WebSocket(`ws://127.0.0.1:${app.http.port}/ws`, ['fjs', `fjs.bearer.${token}`])
+  const answer = await new Promise<any>((done, fail) => {
+    ws.onclose   = e => fail(new Error(`closed ${e.code} ${e.reason}`))
+    ws.onmessage = e => {
+      const f = JSON.parse(String(e.data))
+      if (f.type === 'connected') {
+        const images = Array.from({ length: 5 }, () => ({ type: 'image/png', data: 'A'.repeat(1_400_000) }))
+        ws.send(JSON.stringify({ type: 'service_call', id: '1', service: 'workbench', method: 'send', recordId: 'no-such-pin', data: { prompt: 'x', images } }))
+      }
+      if (f.id === '1') done(f)
+    }
+  })
+  ws.onclose = null
+  ws.close()
+  // No such pin, so it is refused by the service: the frame got that far.
+  expect(answer.type).toBe('service_error')
+  expect(answer.error.status ?? answer.error.code).toBe(404)
+}, 15_000)
+
 test('a Host is this machine by loopback name, by IP or by the name it was bound to', () => {
   for (const ok of ['localhost:5501', 'LOCALHOST', '127.0.0.1:5501', '[::1]:5501', '192.168.1.20:5501']) expect([ok, hostRefusal(ok, '127.0.0.1')]).toEqual([ok, null])
   expect(hostRefusal('desk.lan:5501', 'desk.lan')).toBeNull()

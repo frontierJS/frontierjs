@@ -8,9 +8,9 @@
 -->
 <section id="outpost" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Outpost agent</p>
+    <p class="kicker">Outpost agent</p>
     <h2>Every box runs its own apps, certificates and replicas.</h2>
-    <p class="lede">
+    <p class="lead">
       Outpost is the one process Basecamp installs on each server. It does what a
       signed command asks and reports back on a timer, so the box keeps serving
       while Basecamp is down.

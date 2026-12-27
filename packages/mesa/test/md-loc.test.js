@@ -43,6 +43,18 @@ describe('data-fjs-loc on Markdown', () => {
     expect(locs(ctx)).toEqual(['h1 x.md:5:1', 'p x.md:7:1'])
   })
 
+  // The highlighter matched a bare <pre><code>, so the stamp left every fence
+  // plain in dev while the build colored it (FJS-5004).
+  it('highlights a fence the same with the stamp as without it', async () => {
+    const fence = '```ts\nimport { a } from \'b\'\n```\n'
+    const opts = { filename: '/r/x.md', locRoot: '/r' }
+    const dev = (await compileMd(fence, { ...opts, loc: true })).markdownHTML
+    const built = (await compileMd(fence, { ...opts, loc: false })).markdownHTML
+    expect(built).toContain('<code language="ts"><strong>import</strong>')
+    expect(dev).toContain('<pre data-fjs-loc="1:1">')
+    expect(dev.replace(/ data-fjs-loc="[^"]*"/g, '')).toBe(built)
+  })
+
   it('stamps nothing when loc is off', async () => {
     const ctx = await compileMd(SRC, { filename: '/r/x.md', locRoot: '/r', loc: false })
     expect(ctx.result).not.toContain('data-fjs-loc')

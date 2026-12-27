@@ -1,0 +1,11 @@
+<script>
+  // image-compare.mesa — the fixture for ImageCompare. The pictures are inline,
+  // so nothing here is fetched.
+  import ImageCompare from '../../../components/display/ImageCompare.mesa'
+
+  const picture = (word) => `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><text x="20" y="40">${word}</text></svg>`
+</script>
+
+<div style:width="640px">
+  <ImageCompare id="pair" before={picture('before')} after={picture('after')} beforeAlt="Sink before" afterAlt="Sink after" start={50} caption="Reveal" label="Compare the sink" width="640" height="360" />
+</div>

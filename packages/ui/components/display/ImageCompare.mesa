@@ -1,0 +1,166 @@
+<script>
+  // ImageCompare.mesa
+  // Two pictures of one scene, stacked, with a divider the visitor drags to
+  // show one over the other. `before` is left of the divider and `after` is
+  // right of it. The arrow keys move it by 5%, Home and End to either side.
+  //
+  // Both pictures and the starting split are ordinary markup and CSS, so a
+  // server render with no script still shows the comparison. The box takes the
+  // `before` picture's shape and fills its container; `after` is cropped to it.
+  //
+  // Usage:
+  //   <ImageCompare before="/media/sink-before.jpg" after="/media/sink-after.jpg" />
+  //   <ImageCompare before="a.jpg" after="b.jpg" beforeAlt="Before" afterAlt="After" start={50} />
+
+  import { drag } from '../../drag.js'
+  import { tone as toTone, cx } from '../../utils.js'
+
+  export let before    = ''            // the picture left of the divider
+  export let after     = ''            // the one right of it
+  export let beforeAlt = ''
+  export let afterAlt  = ''
+  export let width     = undefined     // the pictures' own, to hold the box while they load
+  export let height    = undefined
+  export let loading   = 'lazy'
+  export let start     = 50            // the divider, as a percent from the left
+  export let label     = 'Drag to reveal the other image'
+  export let caption   = ''            // a button that shows `after`, e.g. 'Reveal'; none unless given
+  export let tone      = 'primary'     // the handle's
+
+  const clamp = (n) => Math.min(100, Math.max(0, Number(n) || 0))
+
+  let percent = clamp(start)
+  let dragging = false
+
+  function setFrom(e, el) {
+    const r = el.getBoundingClientRect()
+    if (r.width) percent = clamp(((e.clientX - r.left) / r.width) * 100)
+  }
+
+  const gesture = () => ({
+    start(e) {
+      const el = e.currentTarget
+      // The drag cancels the press's default, which is what would have focused it.
+      el.focus()
+      dragging = true
+      setFrom(e, el)
+      return el
+    },
+    move(e, el) { setFrom(e, el) },
+    end() { dragging = false },
+  })
+
+  function key(e) {
+    if (e.key === 'ArrowLeft') percent = clamp(percent - 5)
+    else if (e.key === 'ArrowRight') percent = clamp(percent + 5)
+    else if (e.key === 'Home') percent = 0
+    else if (e.key === 'End') percent = 100
+    else return
+    e.preventDefault()
+  }
+
+  // Short of 0, so the handle stays on the picture to drag back.
+  function reveal() {
+    percent = 4
+  }
+</script>
+
+<div class="fjs-image-compare" class:dragging style:--image-compare-at="{percent}%" {class} {...$attributes}>
+  <img class="fjs-image-compare-before" src={before} alt={beforeAlt} {width} {height} {loading} />
+  <img class="fjs-image-compare-after" src={after} alt={afterAlt} {width} {height} {loading} />
+  <span class="fjs-image-compare-divider" aria-hidden="true">
+    <span class={cx('btn', toTone(tone), 'fjs-image-compare-handle')}>
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 6v12l-7-6zM14 6v12l7-6z" /></svg>
+    </span>
+  </span>
+  <div
+    class="fjs-image-compare-control"
+    role="slider"
+    tabindex="0"
+    aria-label={label}
+    aria-valuemin="0"
+    aria-valuemax="100"
+    aria-valuenow={Math.round(percent)}
+    onkeydown={key}
+    {@attach drag(gesture)}
+  ></div>
+  {#if caption}
+    <button type="button" class="btn fjs-image-compare-caption" onclick={reveal}>{caption}</button>
+  {/if}
+</div>
+
+<style>
+  .fjs-image-compare {
+    position:    relative;
+    inline-size: 100%;
+    overflow:    hidden;
+  }
+
+  .fjs-image-compare-before {
+    display:         block;
+    inline-size:     100%;
+    max-inline-size: none;
+    block-size:      auto;
+  }
+
+  .fjs-image-compare-after {
+    position:        absolute;
+    inset:           0;
+    inline-size:     100%;
+    block-size:      100%;
+    max-inline-size: none;
+    object-fit:      cover;
+    clip-path:       inset(0 0 0 var(--image-compare-at));
+    transition:      clip-path var(--motion-slow) var(--motion-ease);
+  }
+
+  .fjs-image-compare-divider {
+    position:       absolute;
+    inset-block:    0;
+    left:           var(--image-compare-at);
+    inline-size:    calc(0.25 * var(--rem));
+    translate:      -50% 0;
+    background:     var(--surface);
+    pointer-events: none;
+    transition:     left var(--motion-slow) var(--motion-ease);
+  }
+
+  .fjs-image-compare-handle {
+    position:      absolute;
+    top:           50%;
+    left:          50%;
+    translate:     -50% -50%;
+    inline-size:   calc(2.25 * var(--rem));
+    block-size:    calc(2.25 * var(--rem));
+    padding:       0;
+    border-radius: 50%;
+  }
+  .fjs-image-compare-handle svg {
+    inline-size: 70%;
+    block-size:  70%;
+  }
+
+  /* Without pan-y a sideways drag on a phone scrolls the page instead. */
+  .fjs-image-compare-control {
+    position:     absolute;
+    inset:        0;
+    cursor:       grab;
+    touch-action: pan-y;
+    user-select:  none;
+    -webkit-user-select: none;
+  }
+  .fjs-image-compare-control:focus-visible {
+    outline:        var(--ring-width) var(--ring-style) var(--ring-color);
+    outline-offset: calc(-1 * var(--ring-width));
+  }
+
+  .fjs-image-compare-caption {
+    position:           absolute;
+    inset-inline-end:   calc(0.5 * var(--rem));
+    inset-block-end:    calc(0.5 * var(--rem));
+  }
+
+  .dragging .fjs-image-compare-control { cursor: ew-resize; }
+  .dragging .fjs-image-compare-after,
+  .dragging .fjs-image-compare-divider { transition: none; }
+</style>

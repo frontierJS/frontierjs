@@ -55,9 +55,9 @@ frames for the write made while away: none`
 
 <section id="live" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Live by default</p>
+    <p class="kicker">Live by default</p>
     <h2>A write reaches every open screen, and nobody wrote the broadcast.</h2>
-    <p class="lede">
+    <p class="lead">
       Name a channel on the service and each write is pushed over the WebSocket to the
       clients allowed to read it. The browser client applies the push to the list on screen.
     </p>
@@ -109,7 +109,3 @@ frames for the write made while away: none`
     </p>
   </div>
 </section>
-
-<style>
-  .bc-proof pre.code { overflow-x: auto; font-size: .82rem; margin: 0 0 .75rem; }
-</style>

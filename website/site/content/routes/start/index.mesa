@@ -10,9 +10,9 @@ render: static
 </script>
 
 <article id="top" class="container start">
-  <p class="eyebrow">Start</p>
+  <p class="kicker">Start</p>
   <h1>An empty directory to a running app.</h1>
-  <p class="lede">
+  <p class="lead">
     Create an app, run it, and add a model of your own. The API and the form for it
     arrive without you writing them.
   </p>
@@ -24,7 +24,7 @@ render: static
   <section>
     <h2>What you need</h2>
     <p>
-      <a href="https://bun.sh">Bun</a> 1.4 or newer, on Linux or macOS. There is no database to
+      <a href="https://bun.sh">Bun</a> 1.5 or newer, on Linux or macOS. There is no database to
       install: the app keeps its data in a SQLite file.
     </p>
     <p>
@@ -107,16 +107,11 @@ render: static
       <li><a href="/start/basecamp/">Put Basecamp on a server</a> when you are ready to deploy.</li>
     </ul>
   </section>
-
-  <p class="fineprint">The output on this page comes from a real run, with long paths shortened and some lines left out.</p>
 </article>
 
 <style>
-  .start { max-width: 48rem; padding: 4rem 1.25rem 5rem; font-family: var(--font-primary); }
-  .eyebrow { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.08; letter-spacing: -.03em; margin: .3em 0 .5em; }
+  .start { max-width: 48rem; padding: 4rem 1.25rem 5rem; }
   h2 { font-size: 1.25rem; letter-spacing: -.01em; margin: 0 0 .75rem; }
-  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); }
   .fineprint { font-size: .875rem; color: var(--ink-mute); margin: 1.5rem 0; }
   .alpha-note { display: flex; gap: .6rem; align-items: center; }
   .alpha-note .badge { flex: none; }

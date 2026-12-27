@@ -11,6 +11,7 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { REPORT_ICONS } from './report-icons.js'
 
 const BASE = join(dirname(fileURLToPath(import.meta.url)), '../../../reports')
 
@@ -24,7 +25,7 @@ const KINDS = {
 const READS = { full: 'read directly', abstract: 'abstract only', excerpt: 'second-hand excerpt' }
 
 const FIELDS = {
-  report:  ['title', 'about', 'rhythm', 'steps', 'board', 'rule', 'verdicts', 'parts', 'topics'],
+  report:  ['title', 'icon', 'about', 'rhythm', 'steps', 'board', 'rule', 'verdicts', 'parts', 'topics'],
   verdict: ['id', 'name', 'rank', 'tone'],
   part:    ['id', 'name', 'nav'],
   name:    ['id', 'part', 'name'],
@@ -41,6 +42,7 @@ function only(shape, value, where) {
 
 export function checkReport(conf, where) {
   only('report', conf, where)
+  if (!Object.hasOwn(REPORT_ICONS, conf.icon)) throw new Error(`${where}: no icon "${conf.icon}" in data/report-icons.js`)
   conf.verdicts.forEach((v) => only('verdict', v, `${where} verdict ${v.id}`))
   conf.parts.forEach((p) => only('part', p, `${where} part ${p.id}`))
   conf.topics.forEach((t) => only('name', t, `${where} topic ${t.id}`))
@@ -114,7 +116,7 @@ export async function loadEdition(id, date) {
   const sources = topics.flatMap((t) => t.sources)
 
   return {
-    id, title: conf.title, rhythm: conf.rhythm, stepsTitle: conf.steps, boardTitle: conf.board, rule: conf.rule,
+    id, title: conf.title, icon: conf.icon, rhythm: conf.rhythm, stepsTitle: conf.steps, boardTitle: conf.board, rule: conf.rule,
     date: ed.date, when: longDate(ed.date), latest: at === 0,
     headline: ed.headline, summary: ed.summary, window: ed.window, notes: ed.notes,
     since: before ? `${topics.filter((t) => t.moved).length} of ${topics.length} verdicts moved or were added since ${longDate(before.date)}.` : '',
@@ -140,7 +142,7 @@ export async function listReports() {
     const [ed] = editions
     const marks = Object.values(ed.topics).map((t) => t.verdict)
     return {
-      id, title: conf.title, about: conf.about, rhythm: conf.rhythm,
+      id, title: conf.title, icon: conf.icon, about: conf.about, rhythm: conf.rhythm,
       headline: ed.headline, date: ed.date, when: longDate(ed.date),
       counts: conf.verdicts
         .map((v) => ({ name: v.name, tone: v.tone ?? '', n: marks.filter((m) => m === v.id).length }))

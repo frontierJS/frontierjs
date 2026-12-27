@@ -229,7 +229,7 @@ async function _buildEnv(schemaText, opts = {}) {
 const READ_METHODS = new Set([
   'aggregate', 'count', 'exists', 'findFirst', 'findFirstOrThrow', 'findMany',
   'findManyAndCount', 'findManyCursor', 'findUnique', 'findUniqueOrThrow',
-  'groupBy', 'query', 'search', 'transitions', 'due',
+  'groupBy', 'query', 'search', 'transitions', 'due', 'history',
 ])
 
 // `$` members that answer a question. `$rawDbs` hands out the raw WRITE

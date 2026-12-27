@@ -39,7 +39,7 @@ import { pathToFileURL } from 'node:url'
 
 import { relativePathFor, withinRoot } from '../serve/served-path.js'
 import { bodyAnswer, methodAnswer } from '../serve/http-answers.js'
-import { parseRedirects, redirectKey } from '../postbuild/redirects.js'
+import { parseRedirects, matchRedirect } from '../postbuild/redirects.js'
 import { cacheFor, REVALIDATE } from '../postbuild/headers.js'
 import { functionHandler } from '../postbuild/function-handler.js'
 import { requestFrom, sendResponse } from '../postbuild/functions.js'
@@ -224,15 +224,18 @@ export async function serveSite({
 
     // Before the file lookup: the host follows a rule whether or not a file
     // sits at its path.
-    const rule = (await redirectsNow()).get(redirectKey('/' + safe))
-    if (rule) {
+    const rule = matchRedirect(await redirectsNow(), '/' + safe)
+    if (rule && rule.status !== 200) {
       const location = query && !rule.to.includes('?') ? `${rule.to}?${query}` : rule.to
       res.writeHead(rule.status, { ...headers, Location: location })
       res.end()
       return
     }
 
-    const file = HOST_CONFIG.has(safe) ? null : await find(safe)
+    // A 200 rule serves another page at this address, and the page it names is
+    // looked up once: a host does not run the rules again on the result.
+    const asked = rule ? relativePathFor(rule.to) : safe
+    const file  = HOST_CONFIG.has(asked) ? null : await find(asked)
 
     if (file) {
       const body   = await readFile(file.read)

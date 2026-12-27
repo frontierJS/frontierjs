@@ -313,7 +313,11 @@ function follow(path, range) {
  * key some listener already took is left to it, and a key without Ctrl, Alt or
  * Cmd is the field's when one has focus (`FJS-D1386`).
  *
- * @returns {{ replay(): void, release(): void }}
+ * A mount replaces the element under a press, and the browser then fires
+ * `click` on neither copy, so the mount waits until the press is over
+ * (FJS-4998): `pressed()` is pending while a pointer, or Space, is down here.
+ *
+ * @returns {{ pressed(): Promise<void>|null, replay(): void, release(): void }}
  */
 function catchEarlyClicks(island, wake) {
   const name = island.meta.component
@@ -324,7 +328,20 @@ function catchEarlyClicks(island, wake) {
     const path = pathTo(el, nodesBetween(island.open, island.close))
     if (path) held = { path, tag: el.tagName, event }
   }
-  const onPointer = () => wake()
+  const down = new Set()
+  let resume = null
+  const onPointer = (e) => {
+    if (e.button === 0) down.add(e.pointerId)
+    wake()
+  }
+  const onSpace = (e) => { if (e.key === ' ') down.add(e.key) }
+  // A task later, because `click` follows `pointerup` within the same one.
+  const settle = () => setTimeout(() => { if (!down.size) resume?.() })
+  const onUp = (e) => { if (down.delete(e.type === 'keyup' ? e.key : e.pointerId)) settle() }
+  // The lift may never be delivered: the window lost focus or a menu took it.
+  const onLost = () => { down.clear(); settle() }
+  const ENDS = ['pointerup', 'pointercancel', 'keyup']
+  const pressed = () => down.size ? new Promise((r) => { resume = r }) : null
   const onClick = (e) => {
     wake()
     if (_caught.has(e) || !(e.target instanceof view.Element)) return
@@ -349,14 +366,25 @@ function catchEarlyClicks(island, wake) {
   for (const el of targets) {
     el.addEventListener('pointerdown', onPointer)
     el.addEventListener('click', onClick)
+    el.addEventListener('keydown', onSpace)
   }
+  // Capture, on the window: a release outside the island, or one something
+  // stops on its way up, still ends the press. `blur` is not captured, or
+  // every element losing focus would end it too.
+  for (const type of ENDS) view.addEventListener(type, onUp, true)
+  view.addEventListener('contextmenu', onLost, true)
+  view.addEventListener('blur', onLost)
   if (shortcuts.length) view.addEventListener('keydown', onKey)
 
   const release = () => {
     for (const el of targets) {
       el.removeEventListener('pointerdown', onPointer)
       el.removeEventListener('click', onClick)
+      el.removeEventListener('keydown', onSpace)
     }
+    for (const type of ENDS) view.removeEventListener(type, onUp, true)
+    view.removeEventListener('contextmenu', onLost, true)
+    view.removeEventListener('blur', onLost)
     view.removeEventListener('keydown', onKey)
     held = null
   }
@@ -381,7 +409,7 @@ function catchEarlyClicks(island, wake) {
     }))
   }
 
-  return { replay, release }
+  return { pressed, replay, release }
 }
 
 /**
@@ -456,6 +484,7 @@ export function hydrateIslands(registry, { root = document.body } = {}) {
           )
           return
         }
+        await early?.pressed()
         if (mountIsland(island, Component)) early?.replay()
       } catch (err) {
         console.error(`[Sierra islands] <${name}> failed to load or mount — it stays inert:`, err)

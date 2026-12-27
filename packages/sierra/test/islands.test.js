@@ -643,6 +643,97 @@ describe('island loader', () => {
     expect(counter.n).toBe(1)
   })
 
+  // FJS-4998: a mount between the press and the release replaces the pressed
+  // element, and the browser fires `click` on neither.
+  const fire = (target, type, init = {}) => {
+    const e = new win.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init })
+    Object.defineProperty(e, 'pointerId', { value: init.pointerId ?? 1 })
+    target.dispatchEvent(e)
+  }
+  const pressable = '<button type="button">p</button>'
+  const mountable = (name) => {
+    const counter = { n: 0 }
+    const entry = held(clickable(pressable, counter))
+    win.document.body.innerHTML += marker({ component: name, directive: 'idle' }, pressable)
+    return { counter, entry }
+  }
+
+  test('a chunk arriving during a press waits for the release, and the click lands once', async () => {
+    const { counter, entry } = mountable('S')
+    loader.hydrateIslands({ S: entry }, { root: win.document.body })
+    const button = win.document.querySelector('button')
+
+    fire(button, 'pointerdown')
+    entry.release()
+    await settle()
+    expect(win.document.querySelector('button')).toBe(button)
+
+    // As a browser does it: nothing runs between `pointerup` and `click`.
+    fire(button, 'pointerup')
+    await Promise.resolve()
+    click(button)
+    await settle()
+    expect(win.document.querySelector('button')).not.toBe(button)
+    expect(counter.n).toBe(1)
+  })
+
+  test.each([
+    ['the pointer is cancelled', (b) => fire(b, 'pointercancel')],
+    ['the pointer is released outside the island', () => fire(win.document.body, 'pointerup')],
+    ['the window loses focus', () => win.dispatchEvent(new win.Event('blur'))],
+    ['a context menu takes the press', (b) => fire(b, 'contextmenu')],
+  ])('a held mount goes ahead when %s', async (_, end) => {
+    const { entry } = mountable('S')
+    loader.hydrateIslands({ S: entry }, { root: win.document.body })
+    const button = win.document.querySelector('button')
+    fire(button, 'pointerdown')
+    entry.release()
+    await settle()
+    expect(button.isConnected).toBe(true)
+
+    end(button)
+    await settle()
+    expect(button.isConnected).toBe(false)
+  })
+
+  test('only the pressed island waits, until every pointer on it is up', async () => {
+    const a = mountable('A')
+    const b = mountable('B')
+    loader.hydrateIslands({ A: a.entry, B: b.entry }, { root: win.document.body })
+    const [first, second] = win.document.querySelectorAll('button')
+    fire(first, 'pointerdown', { pointerId: 1 })
+    fire(first, 'pointerdown', { pointerId: 2 })
+    a.entry.release()
+    // B is never pressed; a secondary button never clicks, so it holds nothing.
+    fire(second, 'pointerdown', { pointerId: 3, button: 2 })
+    fire(win.document.body, 'pointerup', { pointerId: 9 })
+    fire(first, 'pointerup', { pointerId: 1 })
+    await settle()
+    b.entry.release()
+    await settle()
+    expect(first.isConnected).toBe(true)
+    expect(second.isConnected).toBe(false)
+
+    fire(first, 'pointerup', { pointerId: 2 })
+    await settle()
+    expect(first.isConnected).toBe(false)
+  })
+
+  test('a chunk arriving while Space is down on the button waits for the key up', async () => {
+    win.document.body.innerHTML = marker({ component: 'S', directive: 'load' }, pressable)
+    const entry = held(clickable(pressable, { n: 0 }))
+    loader.hydrateIslands({ S: entry }, { root: win.document.body })
+    const button = win.document.querySelector('button')
+    press(button, { key: ' ' })
+    entry.release()
+    await settle()
+    expect(button.isConnected).toBe(true)
+
+    button.dispatchEvent(new win.KeyboardEvent('keyup', { bubbles: true, key: ' ' }))
+    await settle()
+    expect(button.isConnected).toBe(false)
+  })
+
   test('a chunk that fails to load leaves the island as prerendered, loudly', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     win.document.body.innerHTML =

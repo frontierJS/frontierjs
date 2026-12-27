@@ -643,6 +643,25 @@ describe('a refused access files a denied entry (FJS-3708)', () => {
     expect(await denied(sys)).toEqual(['read Patient 1 9', 'read Patient 1 9', 'read Patient null 9'])
   })
 
+  test('a page past the last row is not a refusal, and a refused page is, by cursor too', async () => {
+    const { db, sys } = await seeded()
+    const mine = db.$setAuth({ id: 5 })
+    await sys.patient.create({ data: { id: 2, name: 'Heron', careId: 5 } })
+    expect(await mine.patient.findMany({ limit: 5, offset: 5 })).toEqual([])
+    expect(await mine.patient.findMany({ limit: 0 })).toEqual([])
+    const first = await mine.patient.findManyCursor({ limit: 1 })
+    await sys.patient.delete({ where: { id: 2 } })
+    expect((await mine.patient.findManyCursor({ limit: 1, cursor: first.nextCursor })).items).toEqual([])
+    await tick()
+    expect(await denied(sys)).toEqual([])
+
+    const out = db.$setAuth({ id: 9 })
+    expect(await out.patient.findMany({ limit: 5, offset: 5 })).toEqual([])
+    expect((await out.patient.findManyCursor({ where: { id: 1 } })).items).toEqual([])
+    await tick()
+    expect(await denied(sys)).toEqual(['read Patient null 9', 'read Patient 1 9'])
+  })
+
   test('a miss is not a refusal, the caller allowed files a read, and the system files nothing', async () => {
     const { db, sys } = await seeded()
     expect(await db.$setAuth({ id: 9 }).patient.findUnique({ where: { id: 2 } })).toBeNull()
@@ -679,6 +698,250 @@ describe('a refused access files a denied entry (FJS-3708)', () => {
     })).rejects.toThrow('roll back')
     await tick()
     expect(await denied(sys)).toEqual(['update Memo null 9', 'update Patient 1 9'])
+  })
+})
+
+// The verbs that build a statement of their own were left out of the refusal
+// check, so a caller could count and search a hidden chart unseen (FJS-4999).
+describe('a refused search, $search, count, exists, aggregate or groupBy files denied (FJS-4999)', () => {
+  const lite = `
+    database main { path ":memory:" model AuditRow }
+    model AuditRow { ${TRAIL} }
+    model Patient {
+      id Int @id  name String  careId Int  seenAt DateTime?  vec Bytes? @vector(2)
+      visits Visit[]
+      @@fts([name])  @@label(name)  @@trail(main, reads: true)  @@allow(all, careId == auth().id)
+    }
+    model Vault { id Int @id  name String  @@fts([name])  @@label(name)  @@trail(main, reads: true)  @@gate(8) }
+    model Memo  { id Int @id  name String  @@fts([name])  @@label(name)  @@trail(main)  @@allow(all, true) }
+    model Visit { id Int @id  patientId Int  patient Patient @relation(fields: [patientId], references: [id])  @@allow(all, true) }
+  `
+  const near = new Uint8Array(new Float32Array([1, 0]).buffer)
+  const seeded = async () => {
+    const db = await client(lite)
+    const sys = db.asSystem()
+    await sys.patient.create({ data: { id: 1, name: 'Kestrel ab', careId: 5, seenAt: '2026-01-02T00:00:00.000Z', vec: near } })
+    await sys.vault.create({ data: { id: 1, name: 'Osprey' } })
+    await sys.memo.create({ data: { id: 1, name: 'Shared Heron' } })
+    await sys.patient.create({ data: { id: 2, name: 'Heron', careId: 5 } })
+    await tick()
+    /** The denied entries `fn` filed. */
+    const filed = async (fn: () => Promise<unknown>) => {
+      await sys.auditRow.deleteMany({})
+      try { await fn() } catch (e: any) { if (e.name !== 'AccessDeniedError') throw e }
+      await tick()
+      const rows = await sys.auditRow.findMany({ where: { operation: 'denied' }, orderBy: { id: 'asc' } })
+      return rows.map((r: any) => `${r.meta?.attempted} ${r.model} ${r.recordId}`)
+    }
+    return { sys, out: db.$setAuth({ id: 9 }), mine: db.$setAuth({ id: 5 }), filed }
+  }
+  const day = { by: ['seenAt'], interval: { seenAt: 'day' }, _count: true, where: { seenAt: { gte: '2026-01-01', lte: '2026-01-03' } } }
+
+  test('each verb files one entry, and the id only where the caller named it', async () => {
+    const { out, filed } = await seeded()
+    for (const [fn, id] of [
+      [() => out.patient.count({ where: { id: 1 } }), 1],
+      [() => out.patient.exists({ where: { id: 1 } }), 1],
+      [() => out.patient.count(), null],
+      [() => out.patient.aggregate({ _count: true, _max: { careId: true } }), null],
+      [() => out.patient.groupBy({ by: ['careId'], _count: true }), null],
+      [() => out.patient.groupBy(day), null],
+      [() => out.patient.search('kestrel'), null],
+      [() => out.patient.search('kestrel', { where: { id: 1 } }), 1],
+      [() => out.patient.search('kestrel', { orderBy: { name: 'asc' } }), null],
+      [() => out.$search('kestrel'), null],
+      [() => out.$search('ab'), null],
+      [() => out.patient.findFirst({ orderBy: { vec: { near: [1, 0] } } }), null],
+      [() => out.patient.findManyAndCount({ orderBy: { vec: { near: [1, 0] } } }), null],
+    ] as const) expect([fn.toString(), await filed(fn)]).toEqual([fn.toString(), [`read Patient ${id}`]])
+  })
+
+  test('a word nothing holds, an answer the caller may read, and the system file none', async () => {
+    const { out, mine, sys, filed } = await seeded()
+    for (const fn of [
+      () => out.patient.search('nobody'),
+      () => out.$search('nobody'),
+      () => out.patient.count({ where: { id: 99 } }),
+      () => mine.patient.search('kestrel', { offset: 5 }),
+      () => mine.patient.search('kestrel', { limit: 0 }),
+      () => mine.$search('kestrel', { offset: 5 }),
+      () => mine.patient.aggregate({ _sum: { careId: true }, where: { id: 99 } }),
+      () => mine.patient.aggregate({ _max: { seenAt: true }, where: { id: 2 } }),
+      () => mine.patient.groupBy({ by: ['careId'], _count: true, having: { _count: { gt: 50 } } }),
+      () => mine.patient.groupBy({ ...day, where: { seenAt: { gte: '2025-01-01', lte: '2025-01-03' } } }),
+      () => sys.patient.search('nobody'),
+      () => sys.patient.count({ where: { id: 99 } }),
+    ]) expect([fn.toString(), await filed(fn)]).toEqual([fn.toString(), []])
+  })
+
+  test('$search over several models is a refusal only when it answers nothing', async () => {
+    const { out, filed } = await seeded()
+    expect((await out.$search('heron')).map((h: any) => h.model)).toEqual(['memo'])
+    expect(await filed(() => out.$search('heron'))).toEqual([])
+    expect(await filed(() => out.$search('heron', { models: ['patient'] }))).toEqual(['read Patient null'])
+    // Refused by its gate: beside a model the caller may read, and alone.
+    expect(await filed(() => out.$search('osprey'))).toEqual(['read Vault null'])
+    expect(await filed(() => out.$search('osprey', { models: ['vault'] }))).toEqual(['read Vault null'])
+    expect(await filed(() => out.vault.search('osprey'))).toEqual(['read Vault null'])
+  })
+
+  test('the engine asking whether a parent is readable files no read of it', async () => {
+    const { out, filed } = await seeded()
+    let refused: any
+    expect(await filed(async () => { refused = await out.visit.create({ data: { id: 1, patientId: 1 } }).catch((e: any) => e) })).toEqual([])
+    expect(refused).toBeInstanceOf(Error)
+  })
+})
+
+// Four reads built their own statement and never told the trail, so a model with
+// reads: true was searched and paged by cursor with nothing filed (FJS-4990).
+describe('search, a cursor page and $search file a read per row (FJS-4990)', () => {
+  const lite = (trail: string) => `
+    database main { path ":memory:" model AuditRow }
+    model AuditRow { ${TRAIL} }
+    model Doc { id Int @id  name String  body String  @@fts([name, body])  @@label(name)  ${trail}  @@allow(all, true) }
+  `
+  const seeded = async (trail: string) => {
+    const db = await client(lite(trail))
+    const sys = db.asSystem()
+    for (const [id, name] of [[1, 'alpha one'], [2, 'alpha two'], [3, 'beta']] as const)
+      await sys.doc.create({ data: { id, name, body: 'x' } })
+    await tick()
+    await sys.auditRow.deleteMany({})
+    const filed = async () => {
+      await tick()
+      const rows = await sys.auditRow.findMany({ where: { operation: 'read' }, orderBy: { id: 'asc' } })
+      await sys.auditRow.deleteMany({})
+      return rows.map((r: any) => r.recordId).sort()
+    }
+    return { who: db.$setAuth({ id: 5 }), filed }
+  }
+
+  test('each names its rows, a select without the id included, and the caller\'s row keeps its shape', async () => {
+    const { who, filed } = await seeded('@@trail(main, reads: true)')
+    expect((await who.doc.search('alpha')).length).toBe(2)
+    expect(await filed()).toEqual(['1', '2'])
+    expect(await who.doc.search('beta', { select: { name: true }, withRank: false })).toEqual([{ name: 'beta' }])
+    expect(await filed()).toEqual(['3'])
+    expect(await who.doc.search('beta', { select: { name: true }, withRank: false, orderBy: { name: 'asc' } })).toEqual([{ name: 'beta' }])
+    expect(await filed()).toEqual(['3'])
+
+    // The row fetched only to answer hasMore was handed to nobody.
+    const page = await who.doc.findManyCursor({ limit: 2 })
+    expect(page.hasMore).toBe(true)
+    expect(await filed()).toEqual(['1', '2'])
+    const next = await who.doc.findManyCursor({ limit: 2, cursor: page.nextCursor, select: { name: true } })
+    expect(next.items).toEqual([{ name: 'beta' }])
+    expect(await filed()).toEqual(['3'])
+
+    expect((await who.$search('alpha')).length).toBe(2)
+    expect(await filed()).toEqual(['1', '2'])
+  })
+
+  test('a model that logs writes alone files none of them', async () => {
+    const { who, filed } = await seeded('@@trail(main)')
+    await who.doc.search('alpha')
+    await who.doc.findManyCursor({ limit: 2 })
+    await who.$search('alpha')
+    expect(await filed()).toEqual([])
+  })
+})
+
+// FJS-D834: inside a support episode every @@trail model hears reads, or an
+// operator opens a customer's record and nothing says so (FJS-4990). The client
+// is one and the provider answers per call, so each case runs both ways.
+describe('inside a support episode every trailed model logs reads (FJS-4990)', () => {
+  const lite = `
+    database main { path ":memory:" model AuditRow }
+    model AuditRow { ${TRAIL}  subjectId String?  episodeId String? }
+    model Patient { id Int @id  name String  careId Int  notes Note[]  memos Memo[]  @@trail(main)  @@allow(all, careId == auth().id) }
+    model Note {
+      id Int @id  patientId Int  body String
+      patient Patient @relation(fields: [patientId], references: [id])
+      @@trail(main, reads: false)
+      @@allow(all, true)
+    }
+    model Memo { id Int @id  patientId Int  patient Patient @relation(fields: [patientId], references: [id])  @@allow(all, true) }
+    model Badge { id Int @id  code String @trail(main, reads: false)  @@allow(all, true) }
+  `
+  const EPISODE = { operatorId: 'op-9', episodeId: 'ep-1' }
+
+  async function seeded() {
+    const db = await client(lite)
+    const sys = db.asSystem()
+    await sys.patient.create({ data: { id: 1, name: 'Kestrel', careId: 5 } })
+    await sys.patient.create({ data: { id: 2, name: 'Heron', careId: 6 } })
+    await sys.note.create({ data: { id: 10, patientId: 1, body: 'x' } })
+    await sys.memo.create({ data: { id: 20, patientId: 1 } })
+    await sys.badge.create({ data: { id: 30, code: 'c' } })
+    await tick()
+    await sys.auditRow.deleteMany({})
+    let from: any = null
+    db.$logContext(() => from)
+    /** What `fn` filed inside an episode, after checking it files nothing outside one. */
+    const filed = async (fn: () => Promise<unknown>, outside: any = null) => {
+      const run = async (ctx: any) => {
+        from = ctx
+        try { await fn() } finally { from = null }
+        await tick()
+        const rows = await sys.auditRow.findMany({ orderBy: { id: 'asc' } })
+        await sys.auditRow.deleteMany({})
+        return rows
+      }
+      expect(await run(outside)).toEqual([])
+      return await run(EPISODE)
+    }
+    return { db, sys, me: db.$setAuth({ id: 5 }), filed }
+  }
+  const names = (rows: any[]) => rows.map(r => `${r.operation} ${r.model} ${r.recordId}`).sort()
+
+  test('every read verb files, under the operator, about the person', async () => {
+    const { me, filed } = await seeded()
+    const [one] = await filed(() => me.patient.findUnique({ where: { id: 1 } }))
+    expect(one).toMatchObject({ operation: 'read', model: 'Patient', recordId: '1', actorId: 'op-9', actorType: 'support', subjectId: '5', episodeId: 'ep-1' })
+    for (const fn of [
+      () => me.patient.findFirst({ where: { id: 1 } }),
+      () => me.patient.findMany({ select: { name: true } }),
+      () => me.patient.findManyAndCount({}),
+      () => me.patient.findManyCursor({ limit: 5 }),
+    ]) expect(names(await filed(fn))).toEqual(['read Patient 1'])
+  })
+
+  test('a read through include files the related model, and one with no trail files nothing', async () => {
+    const { me, filed } = await seeded()
+    const rows = await filed(() => me.patient.findFirst({ where: { id: 1 }, include: { notes: { select: { body: true } }, memos: true } }))
+    expect(names(rows)).toEqual(['read Note 10', 'read Patient 1'])
+  })
+
+  test('a refused read files denied, and a miss does not', async () => {
+    const { me, filed } = await seeded()
+    const [row, ...rest] = await filed(() => me.patient.findUnique({ where: { id: 2 } }))
+    expect(rest).toEqual([])
+    expect(row).toMatchObject({ operation: 'denied', model: 'Patient', recordId: '2', actorId: 'op-9', meta: { attempted: 'read' } })
+    expect(await filed(() => me.patient.findUnique({ where: { id: 99 } }))).toEqual([])
+  })
+
+  test('a read as the system files too, naming the caller it was taken from', async () => {
+    const { me, sys, filed } = await seeded()
+    const read = (c: any) => filed(() => c.patient.findUnique({ where: { id: 2 } }))
+    expect((await read(sys))[0]).toMatchObject({ operation: 'read', recordId: '2', actorId: 'op-9', subjectId: null })
+    expect((await read(me.asSystem()))[0]).toMatchObject({ operation: 'read', recordId: '2', actorId: 'op-9', subjectId: '5' })
+  })
+
+  test('an operator with no episode, a throwing provider and a field-level @trail change nothing', async () => {
+    const { db, me, filed } = await seeded()
+    // `filed` asserts its outside run is empty: a delegate or a console names
+    // an operator and is no support episode.
+    await filed(() => me.patient.findFirst({ where: { id: 1 } }), { operatorId: 'bot-1', episodeId: null })
+    expect(await filed(() => me.badge.findFirst({ where: { id: 30 } }))).toEqual([])
+    db.$logContext(() => { throw new Error('no store') })
+    expect((await me.patient.findFirst({ where: { id: 1 } })).name).toBe('Kestrel')
+  })
+
+  test('grading a broadcast\'s recipients is not a read by the operator', async () => {
+    const { db, sys, filed } = await seeded()
+    const row = await sys.patient.findUnique({ where: { id: 1 } })
+    expect(await filed(() => db.$readAs('patient', row, { id: 5 }))).toEqual([])
   })
 })
 
@@ -724,6 +987,55 @@ describe('an entry with no tenant on the call takes the described row\'s tenant 
     await sys.chart.update({ where: { id: 1 }, data: { name: 'C' } })
     await tick()
     expect(await tenants(sys)).toEqual(['read Chart 7', 'read Chart 8', 'update Chart 9'])
+  })
+
+  // The entry read the tenant off the returned rows, so a job that asked for
+  // `{ name }` alone read a clinic's charts and that clinic never saw it (FJS-4994).
+  test('a system read whose select leaves the tenant column out files under it, and hands back only what was asked', async () => {
+    const db = await client(`
+      tenancy { strategy row  column clinicId }
+      database main { path ":memory:" model AuditRow }
+      model AuditRow { ${TRAIL} @@tenant(none) }
+      model Chart { id Int @id  clinicId Int  name String  look Bytes? @vector(2)  notes Note[]
+        @@fts([name])  @@label(name)  @@trail(main, reads: true)  @@allow(all, true) }
+      model Note { id Int @id  clinicId Int  body String  chartId Int  chart Chart @relation(fields: [chartId], references: [id])
+        @@trail(main, reads: true)  @@allow(all, true) }
+    `)
+    const sys = db.asSystem()
+    await sys.chart.create({ data: { id: 1, clinicId: 7, name: 'Ada', look: new Float32Array([1, 0]) } })
+    await sys.chart.create({ data: { id: 2, clinicId: 8, name: 'Bo', look: new Float32Array([0, 1]) } })
+    await sys.note.create({ data: { id: 5, clinicId: 7, body: 'x', chartId: 1 } })
+    await tick()
+
+    const read = async (fn: () => Promise<any>) => {
+      await sys.auditRow.deleteMany({})
+      const answer = await fn()
+      await tick()
+      const rows = await sys.auditRow.findMany({ orderBy: { id: 'asc' } })
+      return { answer, filed: rows.map((r: any) => `${r.model} ${r.recordId} ${r.tenant}`) }
+    }
+    const select = { name: true }, orderBy = { id: 'asc' }, one = { where: { id: 1 }, select }
+    const both = [{ name: 'Ada' }, { name: 'Bo' }], bothFiled = ['Chart 1 7', 'Chart 2 8']
+
+    expect(await read(() => sys.chart.findMany({ select, orderBy }))).toEqual({ answer: both, filed: bothFiled })
+    expect(await read(() => sys.chart.findMany({ select: { id: true }, orderBy }))).toEqual({ answer: [{ id: 1 }, { id: 2 }], filed: bothFiled })
+    expect(await read(() => sys.chart.findManyAndCount({ select, orderBy }))).toEqual({ answer: { rows: both, total: 2 }, filed: bothFiled })
+    expect(await read(() => sys.chart.findFirst(one))).toEqual({ answer: { name: 'Ada' }, filed: ['Chart 1 7'] })
+    expect(await read(() => sys.chart.findUnique(one))).toEqual({ answer: { name: 'Ada' }, filed: ['Chart 1 7'] })
+
+    const page = await read(() => sys.chart.findManyCursor({ select, orderBy, limit: 5 }))
+    expect([page.answer.items, page.filed]).toEqual([both, bothFiled])
+    const hit = await read(() => sys.chart.search('Ada', { select }))
+    expect([Object.keys(hit.answer[0]).filter(k => !k.startsWith('_')), hit.filed]).toEqual([['name'], ['Chart 1 7']])
+    // Ranked in JavaScript here, over a scan that builds its own column list.
+    const near = await read(() => sys.chart.findMany({ select, orderBy: { look: { near: new Float32Array([0, 1]) } } }))
+    expect([near.answer.map((r: any) => r.name), Object.keys(near.answer[0]).includes('clinicId'), near.filed])
+      .toEqual([['Bo', 'Ada'], false, ['Chart 2 8', 'Chart 1 7']])
+
+    expect(await read(() => sys.chart.findFirst({ where: { id: 1 }, select: { name: true, notes: { select: { body: true } } } })))
+      .toEqual({ answer: { name: 'Ada', notes: [{ body: 'x' }] }, filed: ['Note 5 7', 'Chart 1 7'] })
+    expect(await read(() => sys.note.findFirst({ select: { chart: { select: { name: true } } } })))
+      .toEqual({ answer: { chart: { name: 'Ada' } }, filed: ['Chart 1 7', 'Note 5 7'] })
   })
 
   test('a model with @@tenant(none) and a protected tenant column file no tenant', async () => {
@@ -779,6 +1091,57 @@ describe('a system write @@require refuses throws and files a denied entry (FJS-
     await tick()
     expect(await denied(sys)).toEqual(['delete Note 1 null', 'update Note 1 null'])
     expect(await sys.note.count()).toBe(2)
+  })
+
+  // FJS-4993: upsertMany and a move were the two writes that told a system caller or its trail nothing.
+  test('upsertMany that reaches no row throws and files; one that narrows, inserts, or skips a taken key does not', async () => {
+    const { db, sys } = await seeded()
+    await expect(sys.note.upsertMany({ data: [{ id: 1, body: 'x' }] })).rejects.toThrow('A signed note is frozen.')
+    expect(await sys.note.upsertMany({ data: [{ id: 1, body: 'x' }, { id: 2, body: 'y' }] })).toEqual({ count: 1 })
+    expect(await sys.note.upsertMany({ data: [{ id: 1, body: 'x' }, { id: 3, body: 'z' }] })).toEqual({ count: 1 })
+    expect(await sys.note.upsertMany({ data: [{ id: 1, body: 'x' }], update: [] })).toEqual({ count: 0 })
+    // A scoped caller is told a miss, and the trail is not.
+    expect(await db.$setAuth({ id: 7 }).note.upsertMany({ data: [{ id: 1, body: 'x' }] })).toEqual({ count: 0 })
+    await tick()
+    expect(await denied(sys)).toEqual(['update Note 1 null', 'update Note 1 7'])
+    expect((await sys.note.findUnique({ where: { id: 1 } })).body).toBe('signed')
+  })
+
+  test('a move files the refusal it throws, by transition() and by update(), and a stale version does not', async () => {
+    const db = await client(`
+      database main { path ":memory:" model AuditRow }
+      model AuditRow { ${TRAIL} }
+      enum Stage { open closed  transitions { close: open -> closed } }
+      model Case { id Int @id  stage Stage @default(open)  locked Boolean @default(false)  rev Int @version
+        @@trail(main)  @@allow(all, true)  @@require(update, locked == false, 'A locked case is frozen.') }
+    `)
+    const sys = db.asSystem()
+    await sys.case.createMany({ data: [{ id: 1, locked: true }, { id: 2 }] })
+    await expect(sys.case.transition(1, 'close')).rejects.toThrow('A locked case is frozen.')
+    await expect(sys.case.update({ where: { id: 1 }, data: { stage: 'closed', rev: 1 } })).rejects.toThrow('A locked case is frozen.')
+    const stale = await sys.case.update({ where: { id: 2 }, data: { stage: 'closed', rev: 9 } }).catch((e: any) => e)
+    expect(stale.name).toBe('VersionConflictError')
+    const scoped = await db.$setAuth({ id: 7 }).case.update({ where: { id: 2 }, data: { stage: 'closed', rev: 9 } }).catch((e: any) => e)
+    expect(scoped.name).toBe('VersionConflictError')
+    await sys.case.transition(2, 'close')
+    await tick()
+    expect(await denied(sys)).toEqual(['update Case 1 null', 'update Case 1 null'])
+  })
+
+  test('a scoped upsertMany the policy refuses names the half it refused', async () => {
+    const db = await client(`
+      database main { path ":memory:" model AuditRow }
+      model AuditRow { ${TRAIL} }
+      model Memo { id Int @id  careId Int  @@trail(main)  @@allow(all, careId == auth().id)  @@deny(postUpdate, careId == 13) }
+    `)
+    const sys = db.asSystem()
+    await sys.memo.createMany({ data: [{ id: 1, careId: 5 }, { id: 2, careId: 9 }, { id: 3, careId: 5 }] })
+    const out = db.$setAuth({ id: 9 })
+    expect(await out.memo.upsertMany({ data: [{ id: 1, careId: 9 }, { id: 3, careId: 9 }] })).toEqual({ count: 0 })
+    await expect(out.memo.upsertMany({ data: [{ id: 4, careId: 5 }] })).rejects.toThrow()
+    await expect(out.memo.upsertMany({ data: [{ id: 2, careId: 13 }] })).rejects.toThrow()
+    await tick()
+    expect(await denied(sys)).toEqual(['update Memo null 9', 'create Memo null 9', 'update Memo null 9'])
   })
 })
 
@@ -914,5 +1277,203 @@ for (const [where, blocks, target] of [
       await tx.ballot.create({ data: { choice: 'a' } })
     })).rejects.toThrow('@@anonymous')
     await close()
+  })
+})
+
+describe('history(id) is one row\'s trail, for whoever may read the row (FJS-4991)', () => {
+  const open = async (body: string, opts: any = {}) => {
+    const db: any = await createClient({
+      schema: `
+        database main { path ":memory:" model AuditRow }
+        model AuditRow { ${TRAIL} @@gate(8) }
+        ${body}
+      `,
+      db: ':memory:', claims: ['role'], ...opts,
+    })
+    await autoMigrate(db)
+    return { db, sys: db.asSystem(), as: (id: string, role = 'member') => db.$setAuth({ id, role }) }
+  }
+  const settle = async () => { await tick(); await tick() }
+  const ops = (entries: any[]) => entries.map(e => e.operation)
+
+  const NOTE = `
+    model Note {
+      id      Int     @id
+      ownerId String
+      title   String
+      salary  Int?    @allow(read, auth().role == 'finance') @trail(main)
+      apiKey  String? @guarded
+      @@allow(all, ownerId == auth().id)
+      @@trail(main, reads: false)
+    }`
+
+  test('the reader gets who, what and when, cut to the columns they may read', async () => {
+    const { db, sys, as } = await open(NOTE, { logContext: () => ({ ip: '10.0.0.9' }), onLog: () => ({ meta: { plan: 'pro' } }) })
+    await sys.note.create({ data: { id: 1, ownerId: 'ana', title: 'a', salary: 10, apiKey: 'k' } })
+    await as('ana').note.update({ where: { id: 1 }, data: { title: 'b' } })
+    await settle()
+
+    const seen = await as('ana').note.history(1)
+    expect(ops(seen)).toEqual(['create', 'update'])
+    expect(seen[0].after).toEqual({ id: 1, ownerId: 'ana', title: 'a' })
+    expect(seen[1]).toMatchObject({ actorId: 'ana', recordId: '1', before: { title: 'a' }, after: { title: 'b' } })
+    expect(JSON.stringify(seen)).not.toMatch(/10\.0\.0\.9|salary|apiKey|"plan"/)
+
+    const finance = await as('ana', 'finance').note.history(1)
+    expect(finance.find((e: any) => e.field === 'salary')?.after).toBe(10)
+    expect(finance.find((e: any) => e.field == null).after.salary).toBe(10)
+
+    const whole = await sys.note.history(1)
+    expect(whole[0]).toMatchObject({ ip: '10.0.0.9', meta: { plan: 'pro' } })
+    db.$close()
+  })
+
+  test('a row the policy hides answers as a missing one, and a gate throws', async () => {
+    const { db, sys, as } = await open(NOTE + `
+      model Vault { id Int @id  name String  @@gate(5)  @@trail(main) }`)
+    await sys.note.create({ data: { id: 1, ownerId: 'ana', title: 'a' } })
+    await sys.vault.create({ data: { id: 1, name: 'v' } })
+    await settle()
+    expect(await as('bo').note.history(1)).toEqual([])
+    expect(await as('bo').note.history(99)).toEqual([])
+    await expect(as('bo').vault.history(1)).rejects.toThrow()
+    db.$close()
+  })
+
+  test('a reused id does not show the earlier row, its field entries included', async () => {
+    const { db, sys, as } = await open(NOTE)
+    await sys.note.create({ data: { id: 1, ownerId: 'bo', title: 'private', salary: 77 } })
+    await sys.note.delete({ where: { id: 1 } })
+    await sys.note.create({ data: { id: 1, ownerId: 'ana', title: 'new', salary: 5 } })
+    await settle()
+    const seen = await as('ana', 'finance').note.history(1)
+    expect(JSON.stringify(seen)).not.toMatch(/private|77/)
+    expect(seen.map((e: any) => [e.operation, e.field])).toEqual([['create', 'salary'], ['create', null]])
+    db.$close()
+  })
+
+  test('a row that just took a purged id does not show the earlier one before its own create is filed', async () => {
+    const { db, sys, as } = await open(NOTE)
+    await sys.note.create({ data: { id: 1, ownerId: 'bo', title: 'private' } })
+    await sys.note.delete({ where: { id: 1 } })
+    await settle()
+    await as('ana').note.create({ data: { id: 1, ownerId: 'ana', title: 'new' } })
+    const seen = await as('ana').note.history(1)
+    expect(seen.map((e: any) => e.after?.title)).toEqual(['new'])
+    await expect(sys.$transaction((t: any) => t.note.history(1))).rejects.toThrow('inside a $transaction')
+    db.$close()
+  })
+
+  test('a row inserted with no create entry does not show the one purged before it', async () => {
+    const { db, sys, as } = await open(`
+      database other { path ":memory:" model OtherTrail }
+      model OtherTrail { ${TRAIL} @@db(other) @@gate(8) }
+      model Memo {
+        id Int @id
+        ownerId String
+        title String
+        salary Int? @trail(other)
+        deletedAt DateTime?
+        @@allow(all, ownerId == auth().id)
+        @@softDelete
+        @@trail(main)
+      }` + NOTE)
+    for (const [table, extra] of [['note', {}], ['memo', { salary: 77 }]] as const) {
+      await sys[table].create({ data: { id: 1, ownerId: 'bo', title: 'private', ...extra } })
+      await sys[table].delete({ where: { id: 1 } })
+    }
+    await sys.sql`INSERT INTO "note" ("id","ownerId","title") VALUES (1,'ana','raw')`
+    await sys.sql`INSERT INTO "memo" ("id","ownerId","title") VALUES (1,'ana','raw')`
+    expect(await as('ana').note.history(1)).toEqual([])
+    expect(await as('ana').memo.history(1)).toEqual([])
+    await as('ana').memo.update({ where: { id: 1 }, data: { title: 'mine' } })
+    const after = (await as('ana').memo.history(1)).filter((e: any) => e.operation !== 'read')
+    expect(after.map((e: any) => [e.operation, e.before.title])).toEqual([['update', 'raw']])
+    db.$close()
+  })
+
+  test('a row trashed and restored keeps its history, a trailed field\'s included', async () => {
+    const { db, sys, as } = await open(`
+      model Memo {
+        id Int @id
+        title String
+        pay Int? @trail(main)
+        deletedAt DateTime?
+        @@gate(0)
+        @@softDelete
+        @@trail(main)
+      }`)
+    await sys.memo.create({ data: { id: 1, title: 'a', pay: 5 } })
+    await sys.memo.remove({ where: { id: 1 } })
+    await sys.memo.restore({ where: { id: 1 } })
+    const seen = (await as('ana').memo.history(1)).filter((e: any) => e.field == null)
+    expect(ops(seen)).toEqual(['create', 'delete', 'update'])
+    db.$close()
+  })
+
+  test('a purged row is the system\'s, or the gate\'s where nothing else narrows the model', async () => {
+    const { db, sys, as } = await open(NOTE + `
+      model Part { @@gate(0)  id Int @id  name String  cost Int? @allow(read, auth().role == 'finance')  @@trail(main) }`)
+    await sys.note.create({ data: { id: 1, ownerId: 'ana', title: 'a' } })
+    await sys.part.create({ data: { id: 1, name: 'bolt', cost: 3 } })
+    await sys.note.delete({ where: { id: 1 } })
+    await sys.part.delete({ where: { id: 1 } })
+    await settle()
+    expect(await as('ana').note.history(1)).toEqual([])
+    expect(ops(await sys.note.history(1)).filter(o => o === 'delete').length).toBeGreaterThan(0)
+    const part = await as('bo', 'finance').part.history(1)
+    expect(ops(part)).toEqual(['create', 'delete'])
+    expect(part[0].after).toEqual({ id: 1, name: 'bolt' })
+    db.$close()
+  })
+
+  test('a filter the app configured hides a row that is there from history too', async () => {
+    const { db, sys, as } = await open(`
+      model Doc { @@gate(0)  id Int @id  status String  @@trail(main) }`, { filters: { doc: { status: 'live' } } })
+    await sys.doc.create({ data: { id: 1, status: 'gone' } })
+    await settle()
+    expect(await as('ana').doc.history(1)).toEqual([])
+    db.$close()
+  })
+
+  test('the trash, a template and an expired row still answer', async () => {
+    const { db, sys, as } = await open(`
+      model Page { @@gate(0)  id Int @id  title String  deletedAt DateTime?  @@softDelete  @@hasTemplates  @@trail(main) }
+      model Pass { @@gate(0)  id Int @id  title String  endsAt DateTime?  @@expires(endsAt)  @@trail(main) }`)
+    await sys.page.create({ data: { id: 1, title: 'p' } })
+    await sys.page.remove({ where: { id: 1 } })
+    await sys.page.create({ data: { id: 2, title: 't', isTemplate: true } })
+    await sys.pass.create({ data: { id: 1, title: 'x', endsAt: '2020-01-01T00:00:00.000Z' } })
+    await settle()
+    expect(ops(await as('ana').page.history(1))).toEqual(['create', 'delete'])
+    expect(ops(await as('ana').page.history(2))).toEqual(['create'])
+    expect(ops(await as('ana').pass.history(1))).toEqual(['create'])
+    db.$close()
+  })
+
+  test('somebody else\'s refused access is the system\'s to see, and a logged read is the reader\'s', async () => {
+    const { db, sys, as } = await open(NOTE.replace('reads: false', 'reads: true'))
+    await sys.note.create({ data: { id: 1, ownerId: 'ana', title: 'a' } })
+    await as('bo').note.findUnique({ where: { id: 1 } })
+    await as('ana').note.findUnique({ where: { id: 1 } })
+    await settle()
+    expect(ops(await as('ana').note.history(1))).toEqual(['create', 'read'])
+    expect(await as('bo').note.history(1)).toEqual([])
+    await settle()
+    expect(ops(await sys.auditRow.findMany({ where: { operation: 'denied', actorId: 'bo' } }))).toEqual(['denied', 'denied'])
+    // The call itself was a logged read of the row, seen by the next one.
+    expect(ops(await as('ana').note.history(1))).toEqual(['create', 'read', 'read'])
+    expect(ops(await sys.note.history(1))).toContain('denied')
+    db.$close()
+  })
+
+  test('a model with no write trail and an id that is no value are refused by name', async () => {
+    const { db, as } = await open(`
+      model Plain { id Int @id  name String }
+      model Half  { id Int @id  name String @trail(main) }` + NOTE)
+    await expect(as('ana').plain.history(1)).rejects.toThrow('@@trail')
+    await expect(as('ana').half.history(1)).rejects.toThrow('@@trail')
+    await expect(as('ana').note.history({ not: 3 })).rejects.toThrow('one id')
+    db.$close()
   })
 })

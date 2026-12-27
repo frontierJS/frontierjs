@@ -10,9 +10,9 @@ are the source of the list; a `fli check` rule declares the hazard it grades wit
 **`none` is an answer.** A hazard no rule grades reads exactly like one that is
 graded, and lives only in prose — so every new session re-learns it by failing.
 
-Graded: **14 of 228**.
+Graded: **14 of 229**.
 
-## data — 4 of 85
+## data — 4 of 86
 
 ### Schema and parse
 
@@ -134,6 +134,7 @@ Graded: **14 of 228**.
 | `@@trail(audit)` records a WRITE; `db.$audit()` records an EVENT — and the second one throws. | **none** |
 | "Does this app have a trail" is `$databases[name].trailModel`, never `driver === 'trail'`. | **none** |
 | An entry names ONE row, so a read of a page files an entry per row | **none** |
+| `history(id)` starts at the row's latest `create`, and a purged row's history is the system's | **none** |
 | The trail records reads only at the READER's grain; a count of use is an `@@anonymous` model the app writes | **none** |
 | A `@history(into: Slug)` append is not trailed and not announced | **none** |
 

@@ -12,9 +12,9 @@
 -->
 <section id="deploy" class="bc-section">
   <div class="container stack">
-    <p class="eyebrow">Deploy pipeline</p>
+    <p class="kicker">Deploy pipeline</p>
     <h2>Ship with one command. Take it back with one button.</h2>
-    <p class="lede">
+    <p class="lead">
       A deploy becomes a release: built, loaded onto your machines, started, health-checked
       and written down. If the new container will not come up, the old one keeps serving.
     </p>

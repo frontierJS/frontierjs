@@ -11,6 +11,32 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { load as landscape } from './why/landscape.meta.js'
 import { loadFJS, hrefFor, folderByName } from '../data/packages.js'
+import { block } from '../data/code.js'
+import { EXTEND } from '../data/extend.js'
+
+// The short form of /start/, which carries each command's output and what it
+// needs first. A command that changes there changes here.
+const START = {
+  NEW: `# install fli, then create an app
+curl -fsSL https://frontierjs.com/install.sh | sh
+fli new my-app
+cd my-app
+
+# add a model and update the database
+fli scaffold Book --fields "title:string author:string"
+fli db:migrate
+
+# run it: web on :8000, API on :8100
+fli dev`,
+
+  PIECES: `# or add one piece to a project you have
+bun add @frontierjs/litestone   # Data
+bun add @frontierjs/junction    # API
+bun add @frontierjs/sierra      # UI
+
+# batteries, when you want them
+bun add @frontierjs/auth @frontierjs/caravan`,
+}
 
 // Three tile sizes, by slug and in this order. A package named in none of
 // them lands at the end of the third, so a new one is never hidden.
@@ -39,6 +65,8 @@ export async function load(ctx) {
   }
   return {
     ...(await landscape(ctx)),
+    extend: Object.fromEntries(Object.entries(EXTEND).map(([n, [lang, src]]) => [n, block(src, lang)])),
+    start: Object.fromEntries(Object.entries(START).map(([n, src]) => [n, block(src, 'sh')])),
     packages: TIERS.map((slugs, i) => ({
       key:   `tier${i + 1}`,
       items: [

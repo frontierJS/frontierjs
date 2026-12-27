@@ -14,7 +14,7 @@
 
 import { writeFile, readFile, mkdir } from 'fs/promises'
 import { dirname, relative, resolve } from 'path'
-import { prerenders } from './render-mode.js'
+import { prerenders, declaresBrowser } from './render-mode.js'
 
 /**
  * Where the route table lives, per Vite command — the writer and the importer
@@ -110,7 +110,7 @@ export function renderRouteTable(tree, projectRoot = '.', tableOutput = 'config/
 
   // Build loaders map — only routes with a .meta.js companion.
   //
-  // EMPTY on a static BUILD, and that is a security property rather than a size
+  // Without a prerendered route's on a static BUILD, and that is a security property rather than a size
   // one. A companion runs at build time: the prerenderer imports it off disk
   // (`importCompanion`), never through the bundle, and a prerendered page ships
   // HTML plus its islands and calls no loader. Keeping the imports here made
@@ -136,11 +136,11 @@ export function renderRouteTable(tree, projectRoot = '.', tableOutput = 'config/
   // prerendered is an ordinary client-routed page whose `load()` does run in
   // the browser and must stay.
   //
-  // `omitLoaders` above it is the whole-table switch the static BUILD sets, and
-  // it stays: this narrows what dev ships, never what the build does.
-  const loaderNodes = opts.omitLoaders
-    ? []
-    : routeNodes.filter(n => n.companion && !prerenders(n, opts.target))
+  // `omitLoaders`, which the static BUILD sets, keeps only a route that wrote
+  // `render: spa`. That line is what says its companion is browser code; the
+  // table is written before the build knows which undeclared routes fall back.
+  const loaderNodes = routeNodes.filter(n => n.companion &&
+    (opts.omitLoaders ? declaresBrowser(n) : !prerenders(n, opts.target)))
   const loaderEntries = loaderNodes
     .map(n => {
       const absFile = resolve(projectRoot, n.companion)

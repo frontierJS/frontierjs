@@ -39,3 +39,4 @@ export function makeZoned(shape?: any, deps?: any): {
     zonedParentKeys: (whereSql: string | null, params: any[]) => any;
     recomputeZonedChildren: (keys: any[], note: (model: string, row: any) => void) => Map<string, any[]>;
 };
+export function sourcesOf(z?: any): any[];

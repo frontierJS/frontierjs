@@ -1,0 +1,22 @@
+<!--
+  A report's icon in its tile. Always the accent color: danger, warning and
+  success on these pages mean a verdict.
+-->
+<script>
+  import { REPORT_ICONS } from '../data/report-icons.js'
+
+  export let name
+</script>
+
+<span class="report-icon" aria-hidden="true">
+  <svg viewBox="0 0 24 24"><path d={REPORT_ICONS[name]}/></svg>
+</span>
+
+<style>
+  .report-icon {
+    display: inline-grid; place-items: center; flex: none; width: 3rem; height: 3rem;
+    border-radius: var(--radius, 10px); color: var(--color-primary);
+    background: color-mix(in oklab, var(--color-primary) 12%, transparent);
+  }
+  svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+</style>

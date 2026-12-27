@@ -13,18 +13,14 @@
 </script>
 
 <article id="top" class="container stub-page">
-  <p class="eyebrow">{eyebrow}</p>
+  <p class="kicker">{eyebrow}</p>
   <h1>{title}</h1>
-  <p class="lede">{lede}</p>
-  <p class="owed"><span class="badge warning">Stub</span> Not written yet. Each section below says what it must hold.</p>
+  <p class="lead">{lede}</p>
   <slot />
 </article>
 
 <style>
-  .stub-page { max-width: 48rem; padding: 4rem 1.25rem 5rem; font-family: var(--font-primary); }
-  .eyebrow { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-mute); margin: 0; }
-  h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.08; letter-spacing: -.03em; margin: .3em 0 .5em; }
-  .lede { font-size: 1.15rem; line-height: 1.6; color: var(--ink-soft); }
+  .stub-page { max-width: 48rem; padding: 4rem 1.25rem 5rem; }
   .owed { display: flex; gap: .6rem; align-items: center; font-size: .875rem; color: var(--ink-mute); margin: 1.5rem 0 2.5rem; }
 
   :global(.stub-page section) { border-top: 1px solid var(--rule); padding: 1.5rem 0; }

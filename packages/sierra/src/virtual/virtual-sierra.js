@@ -189,6 +189,32 @@ function providerFile(root, provider) {
 }
 
 /**
+ * Every `@frontierjs/sierra` import in the bundle is the Sierra running the build.
+ *
+ * `page`, `session` and `theme` are module state. A package outside the app, such
+ * as a site-kit preset, resolves Sierra from its own node_modules, and with a
+ * second copy there the outlet it mounts watches a `page` the router never
+ * writes: the page stays empty and nothing errors. `resolve.dedupe` looks only
+ * from the Vite root, where a surface may not have Sierra installed.
+ *
+ * `pre`, because Vite's own resolver answers a bare specifier before a normal plugin.
+ *
+ * @returns {import('vite').Plugin}
+ */
+export function oneSierraPlugin() {
+  return {
+    name: 'sierra:one-copy',
+    enforce: 'pre',
+    resolveId(id) {
+      const [, sub, query = ''] = /^@frontierjs\/sierra(\/[^?]*)?(\?.*)?$/.exec(id) ?? [null, null]
+      if (sub === null) return null
+      const target = _pickExport(_sierraExports, `.${sub ?? ''}`)
+      return target ? resolve(_sierraRoot, target) + query : null
+    },
+  }
+}
+
+/**
  * @param {import('./index.js').SierraConfig} config
  * @param {object} sierraContext
  * @returns {import('vite').Plugin}
@@ -256,7 +282,7 @@ export function virtualSierraPlugin(config, sierraContext) {
 
     load(id) {
       if (id === RESOLVED_ID) return generateEntry(root)
-      if (id === RESOLVED_BOOT_ID) return generateVirtualSierra(config, routeTablePath(config, command), root, sierraContext)
+      if (id === RESOLVED_BOOT_ID) return generateVirtualSierra(config, routeTablePath(config, command), root, sierraContext, command)
       return null
     },
 
@@ -358,7 +384,7 @@ export function storagePrefix(config, root) {
  * @param {string} tableOutput
  * @param {string} root — the Vite root, which a custom analytics provider is relative to
  */
-function generateVirtualSierra(config, tableOutput, root, sierraContext) {
+function generateVirtualSierra(config, tableOutput, root, sierraContext, command = 'serve') {
   const lines = []
 
   lines.push(`import { tree, components, loaders, layouts, published, indexed, redirects } from '/${tableOutput}'`)
@@ -380,6 +406,10 @@ function generateVirtualSierra(config, tableOutput, root, sierraContext) {
   // Router init
   lines.push(`// ── Router ─────────────────────────────────────────────────────`)
   lines.push(`import { initRouter } from '@frontierjs/sierra/router'`)
+  const prerendersPages = command === 'build' && config.target === 'static'
+  if (prerendersPages) {
+    lines.push(`import { declaresBrowser } from '@frontierjs/sierra/router/internals'`)
+  }
   lines.push(``)
   lines.push(`initRouter(tree, components, loaders, {`)
   lines.push(`  trailingSlash: ${JSON.stringify(config.trailingSlash ?? 'always')},`)
@@ -387,6 +417,9 @@ function generateVirtualSierra(config, tableOutput, root, sierraContext) {
   lines.push(`  prefix: ${JSON.stringify(storagePrefix(config, root))},`)
   if (config.base) {
     lines.push(`  base: ${JSON.stringify(config.base)},`)
+  }
+  if (prerendersPages) {
+    lines.push(`  isDocument: (node) => !declaresBrowser(node),`)
   }
   lines.push(`}, layouts)`)
   lines.push(``)

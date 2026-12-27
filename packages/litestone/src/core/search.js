@@ -17,7 +17,7 @@ export function makeSearch(/** @type {any} */ shape, /** @type {any} */ ctx, /**
   const {
     readDb, plugins, col, visibleWhere, buildWhereWithEncryption, needsTiming, fireQuery,
     parseArgs, _hasFrom, withRankTiebreak, _pointMap, _vectorMap, _vectorFn,
-    readAll, withIncludes, finalize,
+    readAll, withIncludes, finalize, logReadParse, emitLogs, hearsDenied, emitDenied,
   } = deps
 
   // ── search ──────────────────────────────────────────────────────────────
@@ -148,17 +148,6 @@ export function makeSearch(/** @type {any} */ shape, /** @type {any} */ ctx, /**
     const { where: searchWhere, policy: searchPolicy } = visibleWhere('search', where,
       { withDeleted, onlyDeleted, withTemplates, onlyTemplates, withExpired, onlyExpired, asOf })
 
-    /** @type {any[]} */
-    const filterParams = []
-    let   filterSql    = buildWhereWithEncryption(searchWhere, filterParams)
-    if (searchPolicy) {
-      filterSql = filterSql && filterSql !== '1=1'
-        ? `(${filterSql}) AND (${searchPolicy.sql})`
-        : searchPolicy.sql
-      filterParams.push(...searchPolicy.params)
-    }
-    const filtered = !!filterSql && filterSql !== '1=1'
-
     // A word too short for a trigram is a GLOB over every indexed column
     // (`ftsWords`), required like any other word. The content table holds the
     // same columns under the same names, so a GLOB reads either.
@@ -166,26 +155,55 @@ export function makeSearch(/** @type {any} */ shape, /** @type {any} */ ctx, /**
       '(' + ftsFields.map((/** @type {any} */ f) => `${quoteIdent(table)}.${quoteIdent(col(f))} GLOB ?`).join(' OR ') + ')')
     const globParams = words.scan.flatMap(glob => ftsFields.map(() => glob))
 
-    if (words.match != null) {
-      ftsSql += ` FROM "${ftsTable}" WHERE ` + [`"${ftsTable}" MATCH ?`, ...globsOver(ftsTable)].join(' AND ')
-      ftsParams.push(words.match, ...globParams)
+    // The hits, as FROM and WHERE. The policy is an argument because a refusal
+    // is told from a miss by asking the same match without it.
+    const matching = (/** @type {any} */ policy) => {
+      /** @type {any[]} */
+      const filterParams = []
+      let   filterSql    = buildWhereWithEncryption(searchWhere, filterParams)
+      if (policy) {
+        filterSql = filterSql && filterSql !== '1=1' ? `(${filterSql}) AND (${policy.sql})` : policy.sql
+        filterParams.push(...policy.params)
+      }
+      const filtered = !!filterSql && filterSql !== '1=1'
+
+      if (words.match == null) {
+        // With no MATCH the GLOB is a scan, and the opposite of the note below
+        // holds: driven from the index, every one of 113k entries ran the
+        // correlated filter to keep an account's 4k (420 ms); driven from the
+        // table, the filter's own index goes first (80 ms).
+        const narrow = [...globsOver(tableName), ...(filtered ? [`(${filterSql})`] : [])].join(' AND ')
+        return {
+          sql:    ` FROM ${quoteIdent(ftsTable)} WHERE rowid IN (SELECT rowid FROM ${quoteIdent(tableName)} WHERE ${narrow})`,
+          params: [...globParams, ...(filtered ? filterParams : [])],
+        }
+      }
+      const sql = ` FROM "${ftsTable}" WHERE ` + [`"${ftsTable}" MATCH ?`, ...globsOver(ftsTable)].join(' AND ')
       // Correlated on the hit's rowid, so the filter runs once per MATCH. As
       // `rowid IN (SELECT rowid FROM t WHERE …)` SQLite built the list of every
       // readable row and re-read it under the FTS scan: 300-800 ms for a
       // two-hop policy over 12k rows that matched one or eight (FJS-1692).
-      if (filtered) {
-        ftsSql += ` AND EXISTS (SELECT 1 FROM "${tableName}" WHERE "${tableName}".rowid = "${ftsTable}".rowid AND (${filterSql}))`
-        ftsParams.push(...filterParams)
+      if (!filtered) return { sql, params: [words.match, ...globParams] }
+      return {
+        sql:    sql + ` AND EXISTS (SELECT 1 FROM "${tableName}" WHERE "${tableName}".rowid = "${ftsTable}".rowid AND (${filterSql}))`,
+        params: [words.match, ...globParams, ...filterParams],
       }
-    } else {
-      // With no MATCH the GLOB is a scan, and the opposite holds: driven from
-      // the index, every one of 113k entries ran the correlated filter to keep
-      // an account's 4k (420 ms); driven from the table, the filter's own index
-      // goes first (80 ms).
-      const narrow = [...globsOver(tableName), ...(filtered ? [`(${filterSql})`] : [])].join(' AND ')
-      ftsSql += ` FROM ${quoteIdent(ftsTable)} WHERE rowid IN (SELECT rowid FROM ${quoteIdent(tableName)} WHERE ${narrow})`
-      ftsParams.push(...globParams, ...(filtered ? filterParams : []))
     }
+
+    // An empty answer the policy made, rather than the words (FJS-D1707). A
+    // page past the last hit is empty over hits the caller may read.
+    const policyEmptied = () => {
+      const any = (/** @type {any} */ policy) => {
+        const m = matching(policy)
+        return readDb.query(`SELECT 1${m.sql} LIMIT 1`).get(...m.params) != null
+      }
+      if (!any(null)) return false
+      return !(offset || limit === 0) || !any(searchPolicy)
+    }
+
+    const hitsFrom = matching(searchPolicy)
+    ftsSql += hitsFrom.sql
+    ftsParams.push(...hitsFrom.params)
 
     // A caller's order is applied in step 2, so this pass has to hand it the
     // WHOLE match set — a LIMIT here would page by relevance and then sort
@@ -206,7 +224,10 @@ export function makeSearch(/** @type {any} */ shape, /** @type {any} */ ctx, /**
     const _srT0 = _nt ? performance.now() : 0
     const ftsRows = readDb.query(ftsSql).all(...ftsParams)
     fireQuery({ operation: 'search', args: { query, where, limit, offset }, sql: ftsSql, params: ftsParams, duration: _nt ? performance.now() - _srT0 : 0, rowCount: ftsRows.length })
-    if (!ftsRows.length) return []
+    if (!ftsRows.length) {
+      if (searchPolicy && !ctx.isSystem && hearsDenied('read') && policyEmptied()) emitDenied('read', where)
+      return []
+    }
 
     // ── Step 2: fetch full rows from base table for the matching IDs ───────
     // Preserve FTS rank order by using a CASE WHEN expression.
@@ -237,14 +258,15 @@ export function makeSearch(/** @type {any} */ shape, /** @type {any} */ ctx, /**
     }
 
     const ps         = parseArgs(select, include)
-    let   sqlCols    = ps?.sqlCols ?? '*'
+    const psLog      = logReadParse(select, include, ps)
+    let   sqlCols    = psLog?.sqlCols ?? '*'
     // Step 2 builds its own SELECT, so it appends the @from subqueries itself
     // — the same reason findManyCursor and resolveIncludes do.
     if (_hasFrom) {
       if (sqlCols === '*') {
         sqlCols = `*, ${fromSelectExpr(fromFields)}`
-      } else if (ps?.requestedFrom?.size) {
-        sqlCols += ', ' + [...ps.requestedFrom]
+      } else if (psLog?.requestedFrom?.size) {
+        sqlCols += ', ' + [...psLog.requestedFrom]
           .map(n => `${fromFields[n].subquerySql} AS "${n}"`).join(', ')
       }
     }
@@ -263,7 +285,7 @@ export function makeSearch(/** @type {any} */ shape, /** @type {any} */ ctx, /**
       if (page) { baseSql += page.sql; baseParams.push(...page.params) }
     }
 
-    const baseRows = readAll(readDb.query(baseSql).all(...baseParams), { computedFields: ps?.requestedFields })
+    const baseRows = readAll(readDb.query(baseSql).all(...baseParams), { computedFields: psLog?.requestedFields })
     if (!baseRows.length) return []
 
     // ── Step 3: attach rank + extras, in the order the query decided ──────
@@ -296,6 +318,7 @@ export function makeSearch(/** @type {any} */ shape, /** @type {any} */ ctx, /**
     // `search(q, { select })` answered without `_rank` and said nothing
     // (FJS-1694).
     withIncludes(result, ps, include)
+    if (result.length) emitLogs('read', result)
     return finalize(result, ps).map((/** @type {any} */ row, /** @type {any} */ i) => {
       const rid = rids[i]
       if (withRank)    row._rank      = rankByRowid.get(rid)

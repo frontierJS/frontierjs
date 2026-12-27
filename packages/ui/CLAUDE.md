@@ -60,7 +60,7 @@ CodeInput.mesa ColorInput.mesa Combobox.mesa CommandPalette.mesa commandPaletteS
 ConfirmationPopover.mesa ConfirmPanel.mesa ConfirmProvider.mesa controls.js DatePicker.mesa
 DateTimeInput.mesa DayRangeFilter.mesa dnd.js drag.js Drawer.mesa DropdownMenu.mesa EmptyState.mesa Field.mesa
 Fieldset.mesa FileField.mesa FileType.mesa FileUpload.mesa FilterBar.mesa FormField.mesa Form.mesa
-GeoField.mesa HoverCard.mesa HtmlFrame.mesa Input.mesa JsonInput.mesa Json.mesa Label.mesa
+GeoField.mesa HoverCard.mesa HtmlFrame.mesa ImageCompare.mesa Input.mesa JsonInput.mesa Json.mesa Label.mesa LiteVideo.mesa
 Markdown.mesa Message.mesa Modal.mesa MoneyInput.mesa MultiSelect.mesa nav.js resize.js
 NumberInput.mesa Pagination.mesa paste.js Pill.mesa Popover.mesa Progress.mesa RadioGroup.mesa RangeInput.mesa Ring.mesa
 rowlist.js selection.js Select.mesa Shell.mesa SignaturePad.mesa SignatureView.mesa
