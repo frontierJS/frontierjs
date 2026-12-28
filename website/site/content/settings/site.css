@@ -5,6 +5,12 @@
   --heading-font-weight: 200;
 }
 
+.theme-default {
+  --surface:  #f3f5f7;
+  --surface-bg:  #f3f5f7;
+  --surface-raised:  #f3f5f7;
+}
+
 @font-face {
   font-family: 'FrontierJS Field';
   src: url('../media/fonts/FrontierJS_Field_Regular.woff2') format('woff2');

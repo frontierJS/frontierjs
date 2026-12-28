@@ -170,7 +170,7 @@ export function makeStateGuards(shape, ctx, deps) {
         // The row's own scope column, as the move's correlated subquery names it.
         outer:      `${ident(tableName).sql}.${ident(col(spec.scope)).sql}`,
         // A move soft-deleted out of the table is a move the team removed.
-        live:       decl.attributes.some(a => a.kind === 'softDelete') ? ' AND "deletedAt" IS NULL' : '',
+        live:       decl.attributes.some(a => a.kind === 'softDelete') ? ` AND ${c('deletedAt')} IS NULL` : '',
       }
     }
     return Object.keys(out).length ? out : null
@@ -212,6 +212,13 @@ export function makeStateGuards(shape, ctx, deps) {
     if (policy) params.push(...policy.params)
     const parts = [filterSql, policy?.sql].filter(Boolean)
     return parts.length ? { sql: parts.map(p => `(${p})`).join(' AND '), params } : null
+  }
+
+  // Whether the caller could read a row this where reaches: what a refusal that
+  // names the row, its state or its version asks first.
+  function callerSees(where) {
+    const scope = callerReadScope()
+    return !scope || guardHolds(scope, where.sql, where.params)
   }
 
   async function checkTransitions(data, whereParams, whereSql, systemFields = null, requestedMove = null) {
@@ -611,6 +618,6 @@ export function makeStateGuards(shape, ctx, deps) {
     _tableTransitions, _sealSelf, _sealInsertSql, _selfFreezes,
     _bulkTransitionField, refuseSoftDeleteWrite, refuseOffEntry, checkTransitions, transitionLevel, declaredTransitions,
     sealWhereClause, sealInsertGuard, sealRefusal, throwIfSealed, sealSelfClause, throwIfSealedSelf,
-    applyTransitionWhereClause, guardHolds, guardMove,
+    applyTransitionWhereClause, guardHolds, callerSees, guardMove,
   }
 }

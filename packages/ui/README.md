@@ -109,7 +109,7 @@ compose freely, so Button takes each as its own prop:
 `Pagination` `Steps` `SectionHeader` `Callout` `EmptyState` `CopyButton` `ExportButton` `Code`
 `Avatar` `AvatarGroup` `AttachmentList` `FileType` `Stat` `StatCard` `Table` `Bar` `Sparkline`
 `AccountStatus` `SignatureView` `Json` (read, or `editable`) `ThemeSwatch` `ThemePicker`
-`LiteVideo` `ImageCompare`
+`LiteVideo` `ImageCompare` (give a container sized by its content a width, or it is empty until its lazy pictures load)
 
 **layout** — `Shell` `Card` `Accordion` `AccordionItem` `Tabs` `TabList` `Tab` `TabPanel`
 

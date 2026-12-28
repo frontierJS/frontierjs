@@ -685,7 +685,9 @@ model OrderLine {
 **The count is graded once, when the outermost write unit commits.** It cannot
 be graded at the statement that creates the parent, because the children do not
 exist yet, and it cannot be graded at the one that inserts the last child,
-because nothing says it was the last. Outside `$transaction` a single call is
+because nothing says it was the last. A parent made from the child's side,
+`orderLine.create({ data: { amount: 1, order: { create: { … } } } })`, has its
+child by then. Outside `$transaction` a single call is
 that unit, so the rule reads the same everywhere — and the practical
 consequence is worth knowing before you meet it:
 

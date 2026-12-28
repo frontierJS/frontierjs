@@ -26,7 +26,7 @@
  */
 
 import { describe, test, expect, beforeAll, afterAll } from 'vitest'
-import { cp, mkdir, readdir, rm } from 'fs/promises'
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'fs/promises'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { build } from 'vite'
@@ -62,5 +62,27 @@ describe('a static build over a site with islands', () => {
     // Per-island chunks too: the entry is a table of import thunks, so a build
     // that emitted only the entry would mean nothing was reachable from it.
     expect(files.some(f => f.startsWith('island-'))).toBe(true)
+  }, 180_000)
+
+  // The island build reads no config file, so an alias only the app's config
+  // declares failed it after every page had rendered (FJS-5020).
+  test('an island imports through an alias the app declares', async () => {
+    const aliased = join(TMP, 'aliased')
+    await mkdir(aliased, { recursive: true })
+    await writeFile(join(aliased, 'mark.js'), "export const mark = 'reached-through-alias'\n")
+    const routes = join(TMP, 'src/routes')
+    const page = await readFile(join(routes, 'index.mesa'), 'utf8')
+    const island = join(routes, /import \w+ from '([^']+\.mesa)'/.exec(page)[1])
+    const source = await readFile(island, 'utf8')
+    await writeFile(island, source.replace(/<script>/, "<script>\n  import { mark } from '@aliased/mark.js'\n  globalThis.__mark = mark"))
+
+    const config = createSierraViteConfig(sierraConfig)
+    const alias = { ...config.resolve?.alias, '@aliased': aliased }
+    await build({ ...config, resolve: { ...config.resolve, alias }, root: TMP, logLevel: 'silent' })
+
+    const dir = join(TMP, 'dist/client/assets')
+    const islands = (await assets(TMP)).filter(f => /^islands?-/.test(f))
+    const built = await Promise.all(islands.map(f => readFile(join(dir, f), 'utf8')))
+    expect(built.join('\n')).toContain('reached-through-alias')
   }, 180_000)
 })

@@ -37,6 +37,31 @@ describe('a minimum', () => {
     expect(await db.order.count()).toBe(0)
   })
 
+  // The child is written after its parent, inside one unit (FJS-5028).
+  test('a parent created from the child side has its one child by the commit', async () => {
+    const db = await shop()
+    const l = await db.orderLine.create({ data: { amount: 5, order: { create: { total: 1 } } } })
+    expect(await db.orderLine.count({ where: { orderId: l.orderId } })).toBe(1)
+    await db.orderLine.create({ data: { amount: 6, order: { connectOrCreate: { where: { id: 99 }, create: { id: 99, total: 1 } } } } })
+    expect(await db.orderLine.count({ where: { orderId: 99 } })).toBe(1)
+  })
+
+  test('a parent and then its child inside $transaction is accepted, and the parent alone is not', async () => {
+    const db = await shop()
+    await db.$transaction(async (tx: any) => {
+      const o = await tx.order.create({ data: { total: 1 } })
+      await tx.orderLine.create({ data: { orderId: o.id, amount: 1 } })
+    })
+    expect(await refusal(() => db.$transaction((tx: any) => tx.order.create({ data: { total: 2 } })))).toContain('at least 1')
+    expect(await db.order.count()).toBe(1)
+  })
+
+  test('one child from the child side does not meet a minimum of two', async () => {
+    const db = await createClient({ schema: SHOP.replace('@minItems(1)', '@minItems(2)'), db: ':memory:' })
+    expect(await refusal(() => db.orderLine.create({ data: { order: { create: { total: 1 } } } }))).toContain('at least 2')
+    expect(await db.order.count()).toBe(0)
+  })
+
   test('a create carrying them is accepted', async () => {
     const db = await shop()
     const o = await db.order.create({ data: { lines: { create: [{ amount: 5 }] } }, include: { lines: true } })

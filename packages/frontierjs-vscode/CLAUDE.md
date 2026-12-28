@@ -39,7 +39,7 @@ before touching the server, the resolver, a grammar, the icons or packaging.
 - **Only a QUOTED name in a compiler message names a variable** — a word-boundary match underlined `let a = 1`.
 - **`$name` in a snippet BODY is a VS Code variable** and an unknown one expands to nothing; every literal `$` is `\\$` (`test/snippets.test.js`).
 - **A grammar fails in complete silence** — a rule that matches nothing colors nothing; only `test/grammar.test.js` grades a `.tmLanguage.json`.
-- **Emmet in `.mesa` is three separate failures** — an object setting a user already has REPLACES `emmet.includeLanguages` whole, suggestions need `[mesa]` `showExpandedAbbreviation: always`, and Tab loses to `insertBestCompletion` on keybinding weight; a user keybinding is the answer and this package ships none.
+- **Emmet in `.mesa` is three separate failures** — an object setting a user already has REPLACES `emmet.includeLanguages` whole, suggestions need a GLOBAL `showExpandedAbbreviation: always` (a `[mesa]` block is never read, so `html-elements.js` offers plain elements), and Tab loses to `insertBestCompletion` on keybinding weight; a user keybinding is the answer and this package ships none.
 - **The formatter may change whitespace and nothing else** (`FJS-1341`) — `formatLite` refuses any output whose tokens differ from the input.
 - **Packaging cannot use vsce's dependency walk** — bun's symlinks escape the extension root, so `vscode:prepublish` runs `scripts/bundle.js`; `parser-bundle.js` must sit beside `server.js`. `out/` is build output; a locally installed `mesa-language-support` copy may be what the dev host is showing.
 

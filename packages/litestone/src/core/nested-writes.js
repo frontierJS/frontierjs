@@ -75,8 +75,9 @@ export function makeNestedWrites(/** @type {any} */ shape, /** @type {any} */ ct
     }))), { model: modelName })
   }
 
-  // belongsTo ops — run BEFORE parent insert/update, return FK fields to inject
-  async function processBelongsToNested(/** @type {any} */ nested) {
+  // belongsTo ops — run BEFORE parent insert/update, return FK fields to inject.
+  // `made` collects the key fields whose parent was created here.
+  async function processBelongsToNested(/** @type {any} */ nested, /** @type {Set<string>|null} */ made = null) {
     /** @type {Record<string, any>} */
     const extra = {}
     const rels = shape.relations
@@ -107,11 +108,15 @@ export function makeNestedWrites(/** @type {any} */ shape, /** @type {any} */ ct
         keyFrom(target)
       } else if (ops.create) {
         keyFrom(await tbl.create({ data: ops.create }))
+        for (const f of fks) made?.add(f)
       } else if (ops.connectOrCreate) {
         const { where: coWhere, create: coCreate } = ops.connectOrCreate
         let target = await tbl.findFirst(untrailed({ where: coWhere }))
         if (target) grantsOf(target)
-        else target = await tbl.create({ data: coCreate })
+        else {
+          target = await tbl.create({ data: coCreate })
+          for (const f of fks) made?.add(f)
+        }
         keyFrom(target)
       }
     }

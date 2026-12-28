@@ -29,6 +29,8 @@ routes.build.js
 .sierra/
 # site-kit shots: the accepted before-shots and the diff pairs (FJS-2265).
 .site-kit/
+# A site a site-kit test builds, named by its pid; a killed run leaves it behind.
+packages/site-kit/test/.*-site-*/
 # jetty's generated dock and island entries — the fixture's, beside its dist/.
 .jetty-cache/
 

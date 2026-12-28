@@ -24,7 +24,7 @@ if (content !== '<h1>Pricing</h1>') throw new Error(`unexpected body ${content}`
 - `render: static` makes a page that cannot prerender fail a `static` build, and `render: spa` leaves it to the browser
 - `redirect: /path/` redirects a navigation there and is also written to `_redirects`
 - `status: draft` leaves the page out of `published` and `indexed`
-- `robots: noindex` leaves it out of `indexed` and the sitemap
+- `robots: noindex` leaves it out of `indexed` and the sitemap, and so does a list holding it, such as `noindex, nofollow`
 - `siteName: My App` becomes `{page.siteName}`
 - The merge order is layout frontmatter, layout `.meta.js`, route `.meta.js`, route frontmatter, then system flags, and the rightmost wins
 - The syntax is a YAML subset, with no anchors, aliases or tags, and a date stays a string

@@ -134,3 +134,52 @@ describe('the read scope is the whole read composition, not the policy alone', (
     db.$close()
   })
 })
+
+// Every refusal update() can make about the STORED row names it: its version,
+// its value, its state. A caller who cannot read the row gets the answer an id
+// that does not exist gets.
+describe('an update refusal about a row the caller cannot read (FJS-5016)', () => {
+  const schema = (extra = '', mono = '') => `
+model Doc {
+  id    Int  @id
+  owner Int?
+  title String
+  pay   Int? @allow(read, auth().id == 1)
+  n     Int  ${mono}
+  ver   Int  @version
+  @@gate(0)
+  @@allow(read, owner == auth().id || owner == 3)
+  @@allow(update, owner == auth().id || owner == 3)
+  ${extra}
+}`
+  const ask = async (text: string, call: any, who: number, owner = 1) => {
+    const db: any = await createClient({ schema: text, db: ':memory:', claims: ['id'] } as any)
+    try {
+      await db.asSystem().doc.create({ data: { id: 1, owner, title: 'stored', pay: 999, n: 5 } })
+      const doc = db.$setAuth({ id: who }).doc
+      const run = (id: number) => doc.update({ where: { id }, ...call }).catch((e: any) => e)
+      return { hit: await run(1), miss: await run(99), after: await db.asSystem().doc.findUnique({ where: { id: 1 } }) }
+    } finally { db.$close() }
+  }
+  const CASES: [string, string, any, string][] = [
+    ['a stale version',                     schema(),                 { data: { title: 'x', ver: 9 } }, 'VersionConflictError'],
+    ['a stale version and nothing to write', schema(),                { data: { ver: 9 } },             'VersionConflictError'],
+    ['a @monotonic column going back',      schema('', '@monotonic'), { data: { n: 1, ver: 1 } },       'MonotonicError'],
+    ['a @@sync(field) conflict',            schema('@@sync(field)'),  { data: { title: 'x', ver: 9 }, base: { title: 'b' } }, 'SyncConflictError'],
+  ]
+  for (const [name, text, call, error] of CASES) it(name, async () => {
+    const hidden = await ask(text, call, 2)
+    expect(hidden.hit).toBeNull()
+    expect(hidden.miss).toBeNull()
+    expect(hidden.after.title).toBe('stored')
+    // The control: whoever reads the row is told why.
+    expect((await ask(text, call, 1)).hit.name).toBe(error)
+  })
+
+  it('a @@sync(field) conflict marks a column a field rule hides from the caller', async () => {
+    const call = { data: { pay: 5, ver: 9 }, base: { pay: 1 } }
+    const remote = async (who: number) => (await ask(schema('@@sync(field)'), call, who, 3)).hit.conflicts[0].remote
+    expect(await remote(2)).toBe('[redacted]')
+    expect(await remote(1)).toBe(999)
+  })
+})

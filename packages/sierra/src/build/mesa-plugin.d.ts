@@ -67,7 +67,7 @@ export function mesaPlugin(mesaOptions: {}, sierraContext: any, { holdHints: hol
     name: string;
     enforce: string;
     configResolved(config: any): void;
-    resolveId(id: any): string;
+    resolveId(id: any, importer: any): any;
     transformIndexHtml(): {
         tag: string;
         attrs: {

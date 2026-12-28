@@ -258,7 +258,7 @@ Keys Sierra acts on:
 | `render: spa` | under `target: 'static'`, never prerendered — the browser renders it |
 | `redirect: /path/` | navigating here redirects; also emitted to `_redirects` |
 | `status: draft` | excluded from `published` and `indexed` |
-| `robots: noindex` | excluded from `indexed` and the sitemap |
+| `robots: noindex` | excluded from `indexed` and the sitemap; so is any list holding `noindex` or `none`, such as `noindex, nofollow` |
 
 Everything else is yours, and is spread onto `page` — `siteName: My App` becomes
 `{page.siteName}`. System flags (`dynamic`, `spread`, `isIndex`) are added by the scanner.

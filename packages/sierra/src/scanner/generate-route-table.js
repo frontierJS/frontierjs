@@ -62,6 +62,23 @@ export async function generateRouteTable(tree, outputPath, projectRoot = '.', op
 }
 
 /**
+ * May a crawler be told about this route? Not a draft, not `noindex`, and not a
+ * redirect: the host moves that URL, and listing it says the opposite (`FJS-1534`).
+ *
+ * `robots:` is written to the page's meta tag verbatim, so it is read here as a
+ * crawler reads the tag: a list of tokens in any case, where `none` means
+ * `noindex, nofollow`. Compared whole, `noindex, nofollow` stayed in the sitemap.
+ *
+ * @param {{ meta?: Record<string, any> }} node
+ * @returns {boolean}
+ */
+export function isListed({ meta }) {
+  if (meta?.status === 'draft' || meta?.redirect) return false
+  const tokens = String(meta?.robots ?? '').toLowerCase().split(/[\s,]+/)
+  return !tokens.includes('noindex') && !tokens.includes('none')
+}
+
+/**
  * Render the route table as a JS string (without writing to disk).
  * Useful for testing and for virtual:sierra.
  *
@@ -78,12 +95,8 @@ export function renderRouteTable(tree, projectRoot = '.', tableOutput = 'config/
   const routeNodes = allNodes.filter(n => n.file !== null)
   const all        = routeNodes.map(n => n.path)
   const published  = routeNodes.filter(n => n.meta?.status !== 'draft').map(n => n.path)
-  // A route that redirects is not a page anyone should find: the host moves
-  // its URL, and listing it tells a crawler the opposite (FJS-1534).
   const indexed    = routeNodes
-    .filter(n => n.meta?.status !== 'draft')
-    .filter(n => n.meta?.robots !== 'noindex')
-    .filter(n => !n.meta?.redirect)
+    .filter(isListed)
     .filter(n => !n.meta?.dynamic)
     .map(n => n.path)
 

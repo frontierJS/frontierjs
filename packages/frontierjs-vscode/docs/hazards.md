@@ -114,16 +114,14 @@ The full hazard catalog for `frontierjs-vscode`, moved out of `CLAUDE.md`. The f
   the default whole, so a user with `svelte` and `twig` in there silently has no
   mesa mapping and no diagnostic anywhere says so. Nothing this package ships
   can fix that from its side; the answer is the key in their settings.
-- **The mapping alone gives no Emmet SUGGESTIONS.** Emmet's completion
-  provider returns early for any MAPPED language unless
-  `showExpandedAbbreviation` is `always` — `(mapped || jsx) && value !==
-  'always'` in its own source — so with the common
-  `inMarkupAndStylesheetFilesOnly`, an abbreviation never reaches the suggest
-  widget. The setting is `language-overridable`, so the manifest defaults
-  `"[mesa]": { "emmet.showExpandedAbbreviation": "always" }` rather than
-  changing it everywhere. A user with their own global value still needs the
-  `[mesa]` block in their OWN settings — a language default does not outrank
-  a user setting.
+- **Emmet SUGGESTIONS need a GLOBAL `showExpandedAbbreviation: always`; a
+  `[mesa]` block does nothing** (`FJS-5026`). Emmet's completion provider returns
+  early for any MAPPED language unless the value is `always`, and it reads it
+  with `getConfiguration('emmet')` and no document, so a language override never
+  reaches it, whoever wrote it. `always` is VS Code's default; a user who set
+  `inMarkupAndStylesheetFilesOnly` gets no suggestions. That is why
+  `src/mesa/html-elements.js` offers the plain elements itself, and stays quiet
+  when Emmet will answer.
 - **Neither of those is why Tab does nothing — the KEYBINDING loses on weight.**
   Emmet's Tab binding is registered at weight 100
   (`editor.emmet.action.expandAbbreviation`, `kbExpr` only

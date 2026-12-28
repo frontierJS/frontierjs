@@ -371,6 +371,37 @@ async function main() {
       props ? props.children.map(c => c.name).join(',') : '')
   }
 
+  section('HTML elements')
+
+  {
+    // `|` is the caret
+    const offered = marked => {
+      const at = marked.lastIndexOf('|')
+      const d = doc(path.join(REPO, 'x', 'Elements.mesa'), marked.slice(0, at) + marked.slice(at + 1))
+      return api._.providers.completion[0].p.provideCompletionItems(d, d.positionAt(at), null, {})
+    }
+    const names = marked => offered(marked).map(i => i.label)
+    const none  = marked => !names(marked).includes('ul')
+
+    ok('`ul` on its own line offers the element', offered('<div>\n  ul|\n</div>')[0]?.insertText.value === '<ul>$0</ul>')
+    ok('a void element gets no closing tag', offered('br|')[0]?.insertText.value === '<br>$0')
+    ok('straight after a tag', names('<div>ul|</div>').includes('ul'))
+    ok('after two script blocks and an apostrophe in prose',
+      names("<script module>\nlet a\n</script>\n<script>\nlet b = a < 1\n</script>\n<p>don't {a}</p>\nul|").includes('ul'))
+    ok('not in the second script block', none('<script module>\n</script>\n<script>\n  ul|\n</script>'))
+    ok('not in a style block', none('<p>a</p>\n<style>\n  ul|\n</style>'))
+    ok('not in a comment', none('<!-- a\n  ul|\n-->'))
+    ok('not among wrapped attributes', none('<div\n  ul|\n>'))
+    ok('not in a wrapped expression', none('{\n  ul|\n}'))
+    ok('not in the middle of prose', none('<p>a list, or ul|</p>'))
+
+    api._.settings.set('emmet.showExpandedAbbreviation', 'always')
+    api._.settings.set('emmet.includeLanguages', { mesa: 'html' })
+    ok('quiet when Emmet answers', offered('ul|').length === 0)
+    api._.settings.delete('emmet.showExpandedAbbreviation')
+    api._.settings.delete('emmet.includeLanguages')
+  }
+
   await client.stopMesaClient()
   ok('stopMesaClient disposes the collection', collection().disposed === true)
 

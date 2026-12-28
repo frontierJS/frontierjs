@@ -62,7 +62,7 @@ import {
   buildSoftDeleteMap, buildHasTemplatesMap, buildEffectiveMap, buildCoFkMap, buildFtsMap, nowISO, aggModelsOf, derivedOnce, monotonicFields, historyFields } from './schema-maps.js'
 import {
   wideDb, mappedDb, narrowedDb, clockedDb, rawHandle, resolveAccessConfig, buildDbRegistry, buildModelDbMap,
-  jsonlFilePath, rowsChanged, resolveDbPath } from './databases.js'
+  jsonlFilePath, plainDb, rowsChanged, resolveDbPath } from './databases.js'
 import {
   applyGeneratedDefaults, restampClock, noteStamp, stampFromAuth, applyAuthDefaults, ensureSequenceTable,
   applySequences, authStamped } from './stamps.js'
@@ -996,6 +996,12 @@ function makeTable(readDb, writeDb, shape, ctx) {
     return _cascadeTargetsCache
   }
 
+  // A field of another model as the column its table holds, quoted. A cascade
+  // writes and reads tables this one's `col` knows nothing about, and an
+  // unmapped name in a WHERE is a string to SQLite: it reaches no child and says
+  // nothing.
+  const columnIn = (model, field) => quoteIdent(ctx.shapes[model].columnMap[field] ?? field)
+
   // The columns the cascade reads off a row of `model`: every key a child of
   // it references, which may be more than one column and more than one key.
   // Empty for a leaf.
@@ -1041,10 +1047,12 @@ function makeTable(readDb, writeDb, shape, ctx) {
 
   // The child rows a cascade step reads back to go on walking: the keys its
   // own children reference, and only when something hangs off it.
+  // Past the handle this table reads through, which would rename a child's
+  // columns by THIS model's map.
   function cascadeChildRows(childModel, childTable, keyClause, binds) {
     if (!_cascadeParents.has(childModel)) return null
-    const cols = cascadeKeysOf(childModel).map(c => `"${c}"`).join(', ')
-    return readDb.query(`SELECT ${cols} FROM "${childTable}" WHERE ${keyClause}`).all(...binds)
+    const cols = cascadeKeysOf(childModel).map(c => `${columnIn(childModel, c)} AS ${quoteIdent(c)}`).join(', ')
+    return plainDb(readDb).query(`SELECT ${cols} FROM "${childTable}" WHERE ${keyClause}`).all(...binds)
   }
 
   // The soft-delete cascade remove() and removeMany() share. A @hardDelete
@@ -1053,7 +1061,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
   function cascadeSoftRemove(rootRows, ts, doomed) {
     walkCascade(rootRows, ({ childModel, childTable, foreignKeys, hardDelete }, keys) => {
       const binds = []
-      const under = keyIn(foreignKeys.map(f => `"${f}"`), keys, binds)
+      const under = keyIn(foreignKeys.map(f => columnIn(childModel, f)), keys, binds)
       if (hardDelete) {
         refuseLockedChild(childModel, foreignKeys, keys)
         const heard = hardChildDoomed(childModel, foreignKeys, keys)
@@ -1063,7 +1071,8 @@ function makeTable(readDb, writeDb, shape, ctx) {
         return null
       }
       refuseLockedStamp(childModel, foreignKeys, keys)
-      writeDb.run(`UPDATE "${childTable}" SET "deletedAt" = ? WHERE ${under} AND "deletedAt" IS NULL`, ts, ...binds)
+      const gone = columnIn(childModel, 'deletedAt')
+      writeDb.run(`UPDATE "${childTable}" SET ${gone} = ? WHERE ${under} AND ${gone} IS NULL`, ts, ...binds)
       return cascadeChildRows(childModel, childTable, under, binds)
     })
   }
@@ -1072,7 +1081,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     _tableTransitions, _sealSelf, _sealInsertSql, _selfFreezes,
     _bulkTransitionField, refuseSoftDeleteWrite, refuseOffEntry, checkTransitions, transitionLevel, declaredTransitions,
     sealWhereClause, sealInsertGuard, sealRefusal, throwIfSealed, sealSelfClause, throwIfSealedSelf,
-    applyTransitionWhereClause, guardHolds,
+    applyTransitionWhereClause, guardHolds, callerSees,
   } = makeStateGuards(shape, ctx, {
     readDb, col, _ecp, plugins, _immutableWriteKeys, _modelForKeys,
     // Hoisted function and a const built later: both reached only at call time.
@@ -1349,7 +1358,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     if (!_hasFrom || row[idField] == null) return row
     const cols = _fromEntries.map(([n, { subquerySql }]) => `${subquerySql} AS "${n}"`).join(', ')
     const vals = readDb
-      .query(`SELECT ${cols} FROM "${tableName}" WHERE "${idField}" = ?`)
+      .query(`SELECT ${cols} FROM "${tableName}" WHERE ${quoteIdent(col(idField))} = ?`)
       .get(row[idField])
     return vals ? Object.assign(row, vals) : row
   }
@@ -2906,7 +2915,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
       const got = readDb.query(q.sql).get(...q.params)
       if (!got) return null
       const out = {}
-      for (const c of cols) out[c] = got[col(c)]
+      for (const c of cols) out[c] = got[c]
       return out
     }
   }
@@ -2932,10 +2941,12 @@ function makeTable(readDb, writeDb, shape, ctx) {
   // Why a single statement reached no row, in the order the WHERE narrowed:
   // the caller's where, the policy, the move's from-state, the version, the
   // seals. Each conjunct only narrows, so the diagnosis is these reads. Every
-  // one reads the row UNSCOPED to name why; a row outside the caller's read
-  // scope left before the statement (`NOT_VISIBLE`).
+  // one reads the row UNSCOPED to name why, so a row outside the caller's read
+  // scope is asked about first: a refusal naming it would say it exists.
   function refuseNoRow(r) {
     if (!r) return
+    const explains = r.transition || r.version || r.monotonic || r.fold || r.sealSelf?.length || _sealInsertSql
+    if (!explains || (r.where && !callerSees(r.where))) return
     const readState = (field) => readDb.query(
       sqlJoin([sqlFragment('SELECT '), ident(col(field)), sqlFragment(' AS v FROM '), T, KW.where, r.where], '').sql,
     ).get(...r.where.params)
@@ -3592,7 +3603,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     const paths = await stampPaths(data)
     data = paths.data
     const hidden = await hiddenParents(data, paths.stamped, system, true)
-    // As prepareCreate's: a held refusal and a deferred parent are taken up
+    // As gradeCreate's: a held refusal and a deferred parent are taken up
     // only by createMany(); planCreateMany throws them ahead of the INSERT.
     const deferred = new Map()
     for (const [i, row] of data.entries()) {
@@ -3724,21 +3735,52 @@ function makeTable(readDb, writeDb, shape, ctx) {
     return { plan, outcome }
   }
 
-  // Everything a create decides before its unit opens: the refusals, the
-  // hooks, the stamps, the policy's own parent check. The row it returns is
-  // the caller's payload as stamped; every stamp that WRITES (a @sequence)
-  // lands inside the unit.
+  // What a create asks before anything is read or written on its behalf: the
+  // childless refusal, and the plugins, the gate among them.
   async function prepareCreate({ data, include, select, scopedBy, system } = {}) {
     // Before the INSERT and before the transaction: a create of a model whose
     // relation declares a minimum, naming no children, can never satisfy it,
     // and answering that with a COUNT would cost the single-row fast path
-    // (`FJS-1106`) for a row that is refused either way.
+    // (`FJS-1106`) for a row that is refused either way. Inside an open unit a
+    // later statement may bring the child, so the count waits for the commit:
+    // this row may be the parent a child's own create is making (FJS-5028).
     const _cardRequires = shape.cardinality.requiresChildren
-    if (_cardRequires) { const r = refuseChildlessCreate(_cardRequires, data); if (r) throw r }
+    if (_cardRequires && tx.state.depth === 0) { const r = refuseChildlessCreate(_cardRequires, data); if (r) throw r }
     refuseSystemEntries(system, ['create'])
     // The plugins first: a value one writes into the payload is a value the
     // row lands with, and grading before it would pass it ungraded (FJS-1307).
     if (plugins?.hasPlugins) await plugins.beforeCreate(modelName, { data, include, select, system }, ctx)
+    return { data, include, select, scopedBy, system }
+  }
+
+  // The payload with each belongsTo op replaced by the key it answers, and the
+  // key fields whose parent this call created. Everything that grades or fills
+  // a create reads the key, so it runs on this row: graded on the payload, a
+  // rule reading the parent saw none, or the one a stated key named, and the
+  // row landed under another (FJS-5027).
+  async function withParentKeys(data) {
+    const { nested } = extractNestedWrites(data)
+    const out  = { ...data }
+    const made = new Set()
+    for (const field of Object.keys(nested)) {
+      if (shape.relations[field].kind !== 'belongsTo') continue
+      delete out[field]
+      Object.assign(out, await processBelongsToNested({ [field]: nested[field] }, made))
+    }
+    return { data: out, made }
+  }
+
+  const namesParentOp = (data) =>
+    Object.keys(extractNestedWrites(data).nested).some(f => shape.relations[f].kind === 'belongsTo')
+
+  // Everything a create decides before its INSERT: the value sets, the stamps,
+  // the policy's own parent check. The row it returns is the caller's payload
+  // as stamped; every stamp that WRITES (a @sequence) lands inside the unit.
+  // `made` is `withParentKeys`'s: a parent the caller just wrote is not graded
+  // as one they may be probing for.
+  async function gradeCreate(opened) {
+    const { include, select, scopedBy, system, made = null } = opened
+    let { data } = opened
     await enforceValueSets(modelName, [data], ctx)
     data = refuseOffEntry([data])[0]
     // Auto-generate @id if field uses @default(uuid/ulid/cuid) and not provided
@@ -3754,7 +3796,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     data = applyAuthDefaults(data, shape.authDefaults, ctx.auth, stamped)
     data = stampFromAuth(data, shape.createdBy, ctx.auth, stamped)
     data = await applyPathDefaults(data, stamped)
-    const _crGraded = await hiddenParents([data], [stamped], system, true)
+    const _crGraded = await hiddenParents([data], [stamped], system, true, made)
     const [_crHid] = _crGraded
     // After the auth stamps, never before — see authStamped (FJS-1402).
     let _crParent, denied = null, trial
@@ -3781,11 +3823,12 @@ function makeTable(readDb, writeDb, shape, ctx) {
   // around it — a @sequence bumps its counter and a belongsTo nested write
   // lands (see `[PLAN]` on the table).
   async function planCreate(args) {
-    const c = await prepareCreate(args)
+    const opened = await prepareCreate(args)
+    const c = await gradeCreate({ ...opened, ...(await withParentKeys(opened.data)) })
     const data = applyRanks(applySequences(c.data, modelName, shape.sequences, writeDb, c.stamped), c.stamped)
-    const { scalar, nested, hasNested } = extractNestedWrites(data)
+    const { scalar, hasNested } = extractNestedWrites(data)
     const { data: scalarNoEdge, edgeWrites } = extractEdgeWrites(scalar)
-    return createPlan({ ...scalarNoEdge, ...(await processBelongsToNested(nested)) }, { ...c, hasNested, edgeWrites, bare: false })
+    return createPlan(scalarNoEdge, { ...c, hasNested, edgeWrites, bare: false })
   }
 
   // The caller's expected version, taken off an update's payload. Answers the
@@ -3927,27 +3970,39 @@ function makeTable(readDb, writeDb, shape, ctx) {
       // still matches never reaches here, so a model declaring `field` pays
       // nothing for it on an uncontested write.
       if (base !== undefined && _expectVersion != null) {
-        const _cur = readDb.query(selAll()).get(...whereParams)
-        if (_cur && _cur[col(_versionField)] !== _expectVersion) {
+        // A conflict carries the row's own values, so a row the caller cannot
+        // read is not merged against; it misses at the statement, as a stale
+        // version does.
+        const _cur = callerSees(callerWhere) ? readDb.query(selAll()).get(...whereParams) : null
+        if (_cur && _cur[_versionField] !== _expectVersion) {
           const _remote = {}
-          for (const f of Object.keys(data ?? {})) _remote[f] = _cur[col(f)]
+          for (const f of Object.keys(data ?? {})) _remote[f] = _cur[f]
           const { apply, conflicts } = threeWay({ base, local: data, remote: _remote })
           // Invariant 7 through a new door: a protected column says THAT it
           // diverged and never what either side holds, so take-local or
           // take-remote stays answerable without rendering the value
           // (`FJS-D336`).
-          if (conflicts.length) throw new SyncConflictError(modelName, conflicts.map(c => ({
-            column: c.column,
-            base:   redactValue(c.column, c.base),
-            local:  redactValue(c.column, c.local),
-            remote: redactValue(c.column, c.remote),
-          })))
+          // `remote` is a read of the row, so a column a field `@allow` hides
+          // from this caller is a mark there too.
+          if (conflicts.length) {
+            const seen = read(_cur, { mode: 'single' })
+            const remoteOf = (c) => {
+              const shown = redactValue(c.column, c.remote)
+              return shown === c.remote && !(c.column in seen) ? '[redacted]' : shown
+            }
+            throw new SyncConflictError(modelName, conflicts.map(c => ({
+              column: c.column,
+              base:   redactValue(c.column, c.base),
+              local:  redactValue(c.column, c.local),
+              remote: remoteOf(c),
+            })))
+          }
           data = apply
           // The row moved and the merge says nobody contested it, so the
           // precondition becomes where the row actually is — otherwise the
           // statement below matches nothing and reports the conflict this
           // just resolved.
-          _expectVersion = _cur[col(_versionField)]
+          _expectVersion = _cur[_versionField]
         }
       }
 
@@ -4528,7 +4583,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
   })
   const { restore } = makeRestore(shape, ctx, {
     plugins, tx, readDb, writeDb, col, visibleWhere, buildWhereWithEncryption, stampSets, _stampCols,
-    _cascadeTargets, walkCascade, cascadeChildRows, noteCardinality, noteExclusion, needsTiming,
+    _cascadeTargets, walkCascade, cascadeChildRows, columnIn, noteCardinality, noteExclusion, needsTiming,
     fireQuery, tableHasLogWork, emitLogs, trailImage, read, fireRowEvent,
   })
 
@@ -5037,9 +5092,13 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
 
     // ── create ──────────────────────────────────────────────────────────────
     async create(args = {}) {
-      const _cr = await prepareCreate(args)
-      let { data } = _cr
-      const { stamped, select, include, system, scopedBy } = _cr
+      const opened = await prepareCreate(args)
+      const { select, include, system, scopedBy } = opened
+      // A parent this call connects or creates is known only inside the unit,
+      // so the grade waits for it there.
+      const parentsFirst = namesParentOp(opened.data)
+      let _cr = parentsFirst ? null : await gradeCreate(opened)
+      let data = _cr?.data
 
       // ── Everything that touches the database, as one unit ────────────────
       //
@@ -5058,9 +5117,8 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // decision below and the statement, or a transaction can open in the gap
       // and the insert joins it.
       let plan
-      const { deferred } = _cr
       const insertRow = (hasNested, edgeWrites, bare) => {
-        plan = createPlan(data, { hasNested, edgeWrites, select, include, system, stamped, refusal: deferred ? null : _cr.refusal, bare })
+        plan = createPlan(data, { hasNested, edgeWrites, select, include, system, stamped: _cr.stamped, refusal: _cr.deferred ? null : _cr.refusal, bare })
         return writeUnit(plan)
       }
 
@@ -5071,7 +5129,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // 82% (`FJS-1106`). A @sequence bump, a nested write and an edge write are
       // further statements, so they keep the transaction.
       let _crOut
-      const _crSplit = shape.sequences.length || _ranks.length ? null : extractNestedWrites(data)
+      const _crSplit = parentsFirst || shape.sequences.length || _ranks.length ? null : extractNestedWrites(data)
       const _crEdges = _crSplit && !_crSplit.hasNested ? extractEdgeWrites(_crSplit.scalar) : null
       // A write that moves a count has to reach `commit`, which is where the
       // count is graded — the autocommit path never opens a transaction, so a
@@ -5079,13 +5137,18 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // realm over: the fast paths are the ones a rule misses). Asked of the
       // MODEL, so a schema declaring no bound keeps the path (`FJS-1106`).
       // A deferred parent is asked after the INSERT, which needs a unit to roll back.
-      if (_crEdges && !_crEdges.edgeWrites.length && tx.state.depth === 0 && !_cardNotes && !_exclNotes && !deferred && !_history.length) {
+      if (_crEdges && !_crEdges.edgeWrites.length && tx.state.depth === 0 && !_cardNotes && !_exclNotes && !_cr.deferred && !_history.length) {
         data   = _crEdges.data
         _crOut = insertRow(false, _crEdges.edgeWrites, true)
       } else {
         _crOut = await tx.exclusive(async () => {
+          if (parentsFirst) {
+            _cr  = await gradeCreate({ ...opened, ...(await withParentKeys(opened.data)) })
+            data = _cr.data
+          }
+          const { stamped, deferred } = _cr
           // The clock is read again now the lock is held: the stamp from
-          // prepareCreate predates the wait (FJS-2153).
+          // gradeCreate predates the wait (FJS-2153).
           data = restampClock(data, shape.generatedDefaults, stamped)
           // Apply @sequence fields — inject per-scope auto-incremented values.
           // Ahead of the split, because the split is what the INSERT is built
@@ -5096,9 +5159,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
           // Split nested write ops from scalar fields
           const { scalar, nested, hasNested } = extractNestedWrites(data)
           const { data: _scalarNoEdge, edgeWrites } = extractEdgeWrites(scalar)
-          // belongsTo ops first — injects FK values before insert
-          const extraFKs = await processBelongsToNested(nested)
-          data = { ..._scalarNoEdge, ...extraFKs }
+          data = _scalarNoEdge
 
           let inserted
           try { inserted = insertRow(hasNested, edgeWrites, false) }
@@ -6445,7 +6506,9 @@ export async function createClient({
       generatedFields:   every(generatedMap, name, 'generatedMap'),
       computedFields:    every(computedSets, name, 'computedSets'),
       boolFields:        every(boolMap, name, 'boolMap'),
-      bigFields:         declared(bigMap, name, new Set()),
+      // Both names: the statement that narrows a row runs before its columns are
+      // renamed to fields.
+      bigFields:         new Set([...declared(bigMap, name, [])].flatMap(f => [f, columnMapFor(model)[f] ?? f])),
       enumFields:        every(enumMap, name, 'enumMap'),
       fieldKinds:        every(filterKindMap, name, 'filterKindMap'),
       affinity:          every(affinityMap, name, 'affinityMap'),

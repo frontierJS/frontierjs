@@ -1143,6 +1143,13 @@ export function compileStatic(node, modelName, schema, shapes = null) {
   return { sql, params }
 }
 
+// The clause @@softDelete writes, compiled as an app's own `where:` is, so the
+// two compare equal on a model that maps the column.
+export function livePredicate(modelName, schema) {
+  const node = { type: 'compare', op: '==', left: { type: 'field', name: 'deletedAt' }, right: { type: 'literal', value: null } }
+  return compileStatic(node, modelName, schema).sql
+}
+
 export function buildScopeMap(schema, relationMap, claims = null) {
   const map = {}
   for (const model of schema.models) {
@@ -2049,7 +2056,7 @@ function encodedCompare(node, params, ctx, modelName) {
   // against NULL and denies. That is the direction to fail in: encoding the
   // absence would match every row whose column holds the encoding of null.
   params.push(raw === null ? null : enc.encode(raw, ctx.enc.key))
-  return `"${col}" ${sqlOp(node.op)} ?`
+  return `${fieldSql(ctx, modelName, fieldNode.name)} ${sqlOp(node.op)} ?`
 }
 
 // The left operand of `in` reduced to one bound value. A field there is a
@@ -2085,6 +2092,14 @@ function policyColumn(schema, modelName, field) {
     byModel.set(modelName, map)
   }
   return map?.[field] ?? field
+}
+
+// A field, or a to-one relation's name, as the quoted column SQL reads. Every
+// branch of `compileSql` that writes a column takes it from here: SQLite reads
+// an unknown `"ident"` as a STRING, so a field name left in the SQL of a mapped
+// model is never NULL and in no list, and a deny over it stops firing.
+function fieldSql(ctx, modelName, name) {
+  return quoteIdent(policyColumn(ctx.schema, modelName, fieldColumnName(ctx, modelName, name)))
 }
 
 // The `@from` entry a policy reads as a value, or null for a stored column. The
@@ -2286,19 +2301,15 @@ function compileSql(node, params, ctx, modelName, op, visited) {
       return '?'
 
     case 'field': {
-      // A policy names FIELDS and compiles to SQL, so a mapped model needs the
-      // column. Silent without it, and in the worst direction: SQLite reads an
-      // unknown `"ident"` as a STRING LITERAL, so `@@allow(read, …)` compiled
-      // to a comparison against the text `'ownerId'`, matched nothing, and every
-      // read on the model answered an empty list (`FJS-761`). The JS half needs
-      // no counterpart — `evalJs` reads a row that is already field-keyed.
+      // The JS half needs no counterpart to the column map: `evalJs` reads a
+      // row that is already field-keyed.
       //
       // A `belongsTo` name is the RELATION and the value is on its foreign key,
       // as every other operand position already reads it; left alone it is the
       // same unknown identifier, and `owner == auth().id` admitted no row.
       const agg = aggregateEntry(ctx, modelName, node.name)
       if (agg) return aggregateSql(agg, ctx, modelName)
-      return `"${policyColumn(schema, modelName, fieldColumnName(ctx, modelName, node.name))}"`
+      return fieldSql(ctx, modelName, node.name)
     }
 
     case 'path':
@@ -2379,11 +2390,10 @@ function compileSql(node, params, ctx, modelName, op, visited) {
         }
         // the list is an array COLUMN on the row
         if (right.type === 'field') {
-          const col = relationColumn(relationsOf(ctx, modelName)[right.name], right.name, modelName)
           params.push(scalarOperand(left, ctx, modelName))
           // json_each over the stored document, the same SQL `where: { col: { has } }`
           // compiles to — one definition of what membership means in SQLite.
-          return `EXISTS (SELECT 1 FROM json_each("${col}") WHERE value = ?)`
+          return `EXISTS (SELECT 1 FROM json_each(${fieldSql(ctx, modelName, right.name)}) WHERE value = ?)`
         }
         // the list is on the principal, or written literally
         const items = right.type === 'list'
@@ -2398,7 +2408,7 @@ function compileSql(node, params, ctx, modelName, op, visited) {
         const list = Array.isArray(items) ? items : []
         if (!list.length) return '0'
         const L = column(left)
-          ? `"${relationColumn(relationsOf(ctx, modelName)[left.name], left.name, modelName)}"`
+          ? fieldSql(ctx, modelName, left.name)
           : compileSql(left, params, ctx, modelName, op, visited)
         // `pathSql` is reached through the line above, which is what keeps the
         // parameter ORDER right: the subquery binds nothing, so the list's
@@ -2432,12 +2442,10 @@ function compileSql(node, params, ctx, modelName, op, visited) {
       // The JS evaluator below compares with `===` and always got this right,
       // so create ALLOWED a row that read then hid.
       if (column(left) && right.type === 'literal' && right.value === null) {
-        const fk  = relationColumn(relationsOf(ctx, modelName)[left.name], left.name, modelName)
-        return `"${fk}" ${node.op === '==' ? 'IS NULL' : 'IS NOT NULL'}`
+        return `${fieldSql(ctx, modelName, left.name)} ${node.op === '==' ? 'IS NULL' : 'IS NOT NULL'}`
       }
       if (column(right) && left.type === 'literal' && left.value === null) {
-        const fk  = relationColumn(relationsOf(ctx, modelName)[right.name], right.name, modelName)
-        return `"${fk}" ${node.op === '==' ? 'IS NULL' : 'IS NOT NULL'}`
+        return `${fieldSql(ctx, modelName, right.name)} ${node.op === '==' ? 'IS NULL' : 'IS NOT NULL'}`
       }
       // Same sentence one hop away. A subquery answers NULL for an absent
       // parent AND for a parent whose column is null, and `= NULL` is never
@@ -2462,14 +2470,12 @@ function compileSql(node, params, ctx, modelName, op, visited) {
 
       // field == auth()  →  resolve FK if it's a belongsTo relation
       if (column(left) && right.type === 'auth' && right.field === null) {
-        const fk  = relationColumn(relationsOf(ctx, modelName)[left.name], left.name, modelName)
         params.push(ctx.auth?.id ?? null)
-        return `"${fk}" ${sqlOp(node.op)} ?`
+        return `${fieldSql(ctx, modelName, left.name)} ${sqlOp(node.op)} ?`
       }
       if (column(right) && left.type === 'auth' && left.field === null) {
-        const fk  = relationColumn(relationsOf(ctx, modelName)[right.name], right.name, modelName)
         params.push(ctx.auth?.id ?? null)
-        return `"${fk}" ${sqlOp(node.op)} ?`
+        return `${fieldSql(ctx, modelName, right.name)} ${sqlOp(node.op)} ?`
       }
 
       const L = compileSql(left,  params, ctx, modelName, op, visited)
@@ -2509,8 +2515,10 @@ function compileSql(node, params, ctx, modelName, op, visited) {
       // rule, disagreeing, and `verifyRowPolicies` skips a `check()` policy by
       // name, so the net that grades the other rules could not see this one.
       // A composite key with any column NULL references nothing (MATCH SIMPLE).
-      const absent = rel.foreignKeys.map(f => `"${selfTable}"."${f}" IS NULL`).join(' OR ')
-      return `(${absent} OR EXISTS (SELECT 1 FROM "${targetTable}" WHERE ${pairsOn(rel.foreignKeys, `"${selfTable}".`, rel.referencedKeys, `"${targetTable}".`)} AND (${subSql})))`
+      const ownCol    = (f) => policyColumn(schema, modelName, f)
+      const targetCol = (f) => policyColumn(schema, targetModel, f)
+      const absent = rel.foreignKeys.map(f => `"${selfTable}".${quoteIdent(ownCol(f))} IS NULL`).join(' OR ')
+      return `(${absent} OR EXISTS (SELECT 1 FROM "${targetTable}" WHERE ${pairsOn(rel.foreignKeys, `"${selfTable}".`, rel.referencedKeys, `"${targetTable}".`, ownCol, targetCol)} AND (${subSql})))`
     }
 
     default:
@@ -2734,8 +2742,8 @@ function withAggregates(node, ctx, data, modelName) {
   const out = { ...data }
   for (const [name, entry] of entries) {
     if (!db?.query) { out[name] = null; continue }
-    const self = (entry.self ?? []).filter(s => !entry.keys.includes(s.column))
-    const row = `(SELECT ${[...entry.keys, ...self.map(s => s.column)].map(k => `? AS ${quoteIdent(k)}`).join(', ')}) AS "_row"`
+    const self = (entry.self ?? []).filter(s => !entry.keys.includes(s.name))
+    const row = `(SELECT ${[...entry.keys.map(k => policyColumn(ctx.schema, modelName, k)), ...self.map(s => s.column)].map(k => `? AS ${quoteIdent(k)}`).join(', ')}) AS "_row"`
     const v   = db.query(`SELECT ${entry.subquerySqlFor('"_row"')} AS v FROM ${row}`)
       .get(...entry.keys.map(k => data?.[k] ?? null), ...self.map(s => data?.[s.name] ?? null))?.v ?? null
     out[name] = entry.isBool && v != null ? !!v : v

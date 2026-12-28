@@ -133,6 +133,7 @@ export function resolveFromRowRefs(readDb, rows, fromFields, ctx, depth = 0) {
     const fromCols = tFrom ? fromSelectExpr(tFrom) : null
     const tHidden  = gatedFromFields(tFrom, ctx)
     const T        = `"${tTable}"`
+    const tCol     = (/** @type {string} */ f) => quoteIdent(tShape.columnMap[f] ?? f)
 
     // Repick under the policy, or fetch the id SQL already chose. `refCols` is
     // usually the parent's primary key, so the second condition only fails for
@@ -154,7 +155,7 @@ export function resolveFromRowRefs(readDb, rows, fromFields, ctx, depth = 0) {
     if (repick) {
       /** @type {unknown[]} */
       const keyBinds = []
-      const keyCols  = fkCols.map(c => `${T}.${quoteIdent(c)}`)
+      const keyCols  = fkCols.map(c => `${T}.${tCol(c)}`)
       const parts = [
         keyIn(keyCols, refs, keyBinds),
         ...(extra ?? []).map(part => parentColumns(part.replaceAll('%T%', T), parent, keyCols)),
@@ -164,7 +165,7 @@ export function resolveFromRowRefs(readDb, rows, fromFields, ctx, depth = 0) {
       // filtering after would rank the rows this caller cannot see and then
       // delete the winner, which is the null this fixes wearing a second hat.
       sql = `SELECT * FROM (SELECT ${T}.*${fromCols ? `, ${fromCols}` : ''}, ` +
-            `ROW_NUMBER() OVER (PARTITION BY ${keyCols.join(', ')} ORDER BY ${T}."${orderField}" ${dir}) AS "__fromrn" ` +
+            `ROW_NUMBER() OVER (PARTITION BY ${keyCols.join(', ')} ORDER BY ${T}.${tCol(orderField)} ${dir}) AS "__fromrn" ` +
             `FROM ${T} WHERE ${parts.join(' AND ')}) WHERE "__fromrn" = 1`
       binds = [...keyBinds, ...(policy?.params ?? [])]
     } else {
@@ -175,7 +176,7 @@ export function resolveFromRowRefs(readDb, rows, fromFields, ctx, depth = 0) {
       }
       binds = /** @type {unknown[]} */ ([])
       sql = `SELECT *${fromCols ? `, ${fromCols}` : ''} FROM ${T} ` +
-            `WHERE ${inList(`"${pk}"`, ids, binds)}${policy ? ` AND (${policy.sql})` : ''}`
+            `WHERE ${inList(tCol(pk), ids, binds)}${policy ? ` AND (${policy.sql})` : ''}`
       binds.push(...(policy?.params ?? []))
     }
 
@@ -186,7 +187,12 @@ export function resolveFromRowRefs(readDb, rows, fromFields, ctx, depth = 0) {
     // The @from repick reads the TARGET's rows, so wideness is the target's —
     // and the handle may already be wrapped for the PARENT, which would narrow
     // against the wrong field set.
-    const fromDb = tShape.bigFields.size ? wideDb(readDb, tShape.bigFields) : plainDb(readDb)
+    //
+    // The names are the target's too: a row left keyed by column is one the
+    // field policy below strips nothing from, so a mapped @guarded value would
+    // be handed over under its column's name.
+    let fromDb = tShape.bigFields.size ? wideDb(readDb, tShape.bigFields) : plainDb(readDb)
+    if (Object.keys(tShape.columnMap).length) fromDb = mappedDb(fromDb, tShape.columnMap)
     const stmt  = fromDb.query(sql)
     let got = stmt.all(...binds)
       .map((r) => {
@@ -262,7 +268,9 @@ function recountFromAggregate(readDb, rows, name, aggRef, ctx) {
   const empty   = op === 'count' || op === 'sum' ? 0 : op === 'exists' ? false : null
   const byRef   = new Map()
   if (refs.length) {
-    const col = `${T}."${opValue}"`
+    const tMap = ctx.shapes[target].columnMap
+    const tCol = (/** @type {string} */ f) => quoteIdent(tMap[f] ?? f)
+    const col  = `${T}.${tCol(opValue)}`
     const agg = op === 'column' ? valueSql.replaceAll('%T%', T)
               : op === 'count' ? 'COUNT(*)'
               : op === 'exists' ? '1'
@@ -273,7 +281,7 @@ function recountFromAggregate(readDb, rows, name, aggRef, ctx) {
     // Through a join table the parent's key is a column of that table, joined
     // to the target on its own key.
     const K       = through ? 'J' : T
-    const keyCols = fkCols.map(c => `${K}.${quoteIdent(c)}`)
+    const keyCols = fkCols.map(c => `${K}.${through ? quoteIdent(c) : tCol(c)}`)
     const parts = [
       keyIn(keyCols, refs, keyBinds),
       ...(extra ?? []).map(part => parentColumns(part.replaceAll('%T%', T), parent, keyCols)),
@@ -281,7 +289,7 @@ function recountFromAggregate(readDb, rows, name, aggRef, ctx) {
     ]
     const keys = keyCols.map((c, i) => `${c} AS "__fk${i}"`).join(', ')
     const from = through
-      ? `${T} JOIN ${quoteIdent(through.joinTable)} AS J ON J.${quoteIdent(through.targetCol)} = ${T}.${quoteIdent(through.targetKey)}`
+      ? `${T} JOIN ${quoteIdent(through.joinTable)} AS J ON J.${quoteIdent(through.targetCol)} = ${T}.${tCol(through.targetKey)}`
       : T
     const sql  = `SELECT ${keys}, ${agg} AS "__agg" FROM ${from} WHERE ${parts.join(' AND ')} ` +
                  `GROUP BY ${keyCols.join(', ')}`
@@ -470,13 +478,14 @@ export function resolveIncludes(readDb, rows, include, modelName, ctx) {
         ? buildPolicyFilter(rel.targetModel, 'read', ctx)
         : null
 
-      const sdExtra = shapes[rel.targetModel].softDelete ? ` AND "deletedAt" IS NULL` : ''
+      const targetCol = (/** @type {string} */ f) => quoteIdent(shapes[rel.targetModel].columnMap[f] ?? f)
+      const sdExtra = shapes[rel.targetModel].softDelete ? ` AND ${targetCol('deletedAt')} IS NULL` : ''
       // Default _count behavior mirrors normal reads — exclude templates.
       // The relInclude here is `spec`, parsed above; we don't currently
       // surface withTemplates/onlyTemplates on _count selectors (matches
       // soft-delete: no withDeleted on _count either).
       const targetHt = shapes[rel.targetModel].hasTemplates
-      const htExtra  = targetHt ? ` AND "${targetHt}" = 0` : ''
+      const htExtra  = targetHt ? ` AND ${targetCol(targetHt)} = 0` : ''
       // The window, same terms: no flag is surfaced here, so it is always
       // read at `now`. Bound rather than inlined — the two above are literals
       // because a column name and a constant are all they need.
@@ -490,7 +499,7 @@ export function resolveIncludes(readDb, rows, include, modelName, ctx) {
       /** @type {any[]} */
       const whereParams = []
       if (where) {
-        const ws = buildWhere(where, whereParams, null, null, null, null, shapes[rel.targetModel].fieldKinds)
+        const ws = buildWhere(where, whereParams, null, null, null, null, shapes[rel.targetModel].fieldKinds, cntMap)
         if (ws) whereExtra = ` AND (${ws})`
       }
 
@@ -504,7 +513,7 @@ export function resolveIncludes(readDb, rows, include, modelName, ctx) {
         sql = targetExtra
           ? `SELECT j."${rel.selfKey}" as __pk, COUNT(*) as __n FROM "${rel.joinTable}" j ` +
             `WHERE ${selfIn} ` +
-            `AND j."${rel.targetKey}" IN (SELECT "${rel.targetPk ?? 'id'}" FROM "${modelToTable(rel.targetModel)}" WHERE 1=1${targetExtra}) ` +
+            `AND j."${rel.targetKey}" IN (SELECT ${targetCol(rel.targetPk ?? 'id')} FROM "${modelToTable(rel.targetModel)}" WHERE 1=1${targetExtra}) ` +
             `GROUP BY j."${rel.selfKey}"`
           : `SELECT "${rel.selfKey}" as __pk, COUNT(*) as __n FROM "${rel.joinTable}" WHERE ${selfIn} GROUP BY "${rel.selfKey}"`
         results = runInclude(readDb, rel.targetModel, 'include:count', sql,
@@ -513,7 +522,7 @@ export function resolveIncludes(readDb, rows, include, modelName, ctx) {
         // Grouped by every column of the key, and matched back by the parent's
         // own referenced columns, which need not be its id.
         const polExtra = countPolicy ? ` AND (${countPolicy.sql})` : ''
-        const fks   = rel.foreignKeys.map((/** @type {string} */ f) => `"${f}"`)
+        const fks   = rel.foreignKeys.map(targetCol)
         /** @type {unknown[]} */
         const fkBinds = []
         const fkIn  = keyIn(fks, tuplesOf(rows, rel.referencedKeys), fkBinds)

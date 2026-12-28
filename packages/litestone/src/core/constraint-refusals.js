@@ -9,7 +9,7 @@
 // failing path only.
 
 import { modelToAccessor, fieldToColumnName, arcCheckExpr, arcDefaultMessage, mapExprCols, pointDefaultMessage, boundChecks } from './ddl.js'
-import { keyIn, tuplesOf } from './query.js'
+import { keyIn, quoteIdent, tuplesOf } from './query.js'
 import { cascadeReach } from './schema-maps.js'
 import { ValidationError, boundMessage } from './validate.js'
 import { AccessDeniedError } from './plugin.js'
@@ -415,7 +415,9 @@ export function makeConstraintRefusals(shape, ctx, deps) {
   // mutates: this is an await and an allocation on every update otherwise.
   const gradesParents = () => !ctx.isSystem && _parentKeys.length > 0
 
-  async function hiddenParents(rows, stamped = [], system = null, creates = false) {
+  // `made` holds the key fields whose parent this call created, which the
+  // caller need not be able to read back. Its grandparents are still asked.
+  async function hiddenParents(rows, stamped = [], system = null, creates = false, made = null) {
     const out = []
     const absent = new Set()
     Object.defineProperty(out, 'absent', { value: absent, enumerable: false })
@@ -423,6 +425,7 @@ export function makeConstraintRefusals(shape, ctx, deps) {
     if (!gradesParents()) return out
     const lifted = new Set(system == null ? [] : [system].flat())
     for (const p of _parentKeys) {
+      if (made?.size && p.fields.every(f => made.has(f))) continue
       const tbl  = ctx.tables?.[modelToAccessor(p.target)]
       const sink = ctx.cascadeSinkFor?.(p.target)
       if (!tbl || !sink) continue
@@ -751,7 +754,7 @@ export function makeConstraintRefusals(shape, ctx, deps) {
     if (!isForeignKeyFailure(err) || err instanceof ForeignKeyError) return err
     let rows
     const binds = []
-    try { rows = writeDb.query(`SELECT * FROM "${childTable}" WHERE ${keyIn(foreignKeys.map(f => `"${f}"`), keys, binds)}`).all(...binds) }
+    try { rows = writeDb.query(`SELECT * FROM "${childTable}" WHERE ${keyIn(foreignKeys.map(f => quoteIdent(ctx.shapes[childModel].columnMap[f] ?? f)), keys, binds)}`).all(...binds) }
     catch { return err }
     return asRestrictedDelete(err, rows, childModel)
   }

@@ -152,6 +152,13 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
       [...shape.createdBy, ...shape.authDefaults]
         .map((/** @type {any} */ s) => s.field).filter((/** @type {any} */ f) => !supplied.has(f)))
 
+    // The last editor, for an explicit `update:` list that leaves the column out:
+    // the row changes, so who changed it does. `cols` holds the column only where
+    // there is a principal to stamp.
+    const withEditor = (/** @type {string[]} */ named, /** @type {string[]} */ cols) => !named.length ? named
+      : [...named, ...shape.updatedBy.map((/** @type {any} */ s) => s.field)
+        .filter((/** @type {string} */ f) => cols.includes(f) && !named.includes(f))]
+
     const usVersion = shape.version
     const { rows, minted } = stampBatch(data, { system, updatedBy: true })
 
@@ -237,7 +244,7 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
     // through `applyHtFilter` and this statement builds no WHERE to carry.
     const guards = [
       ...(updPolicy ? [updPolicy.sql] : []),
-      ...(hasTemplatesField ? [`"${hasTemplatesField}" = 0`] : []),
+      ...(hasTemplatesField ? [`${quoteIdent(col(hasTemplatesField))} = 0`] : []),
     ]
     const guardSql    = guards.length ? guards.join(' AND ') : null
     const guardParams = updPolicy?.params ?? []
@@ -255,7 +262,7 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
       // An explicit `update:` list still wins outright — naming an author
       // column there is a deliberate request to move it on conflict.
       const updateCols = updateFields
-        ? (Array.isArray(updateFields) ? updateFields : [updateFields]).filter((/** @type {any} */ c) => cols.includes(c))
+        ? withEditor([updateFields].flat().filter((/** @type {any} */ c) => cols.includes(c)), cols)
         : cols.filter((/** @type {any} */ c) => !target.includes(c) && !authorCols.has(c))
 
       let s = _sealInsertSql
@@ -277,7 +284,8 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
       const setPairs = updateCols
         .filter((/** @type {any} */ c) => c !== usVersion)
         .map((/** @type {any} */ c) => _mintedRank(c) ? _rankSet(_mintedRank(c)) : `${_qc(c)} = excluded.${_qc(c)}`)
-      if (usVersion) setPairs.push(`${_qc(usVersion)} = ${_qt}.${_qc(usVersion)} + 1`)
+      // `update: []` is insert-only: a row it leaves alone keeps its version.
+      if (usVersion && updateCols.length) setPairs.push(`${_qc(usVersion)} = ${_qt}.${_qc(usVersion)} + 1`)
       // A conflict is an update, so it stamps. `setPairs.length` is what
       // decides whether this row updates at all, so the stamp is added
       // after that test and never turns a DO NOTHING into a DO UPDATE.

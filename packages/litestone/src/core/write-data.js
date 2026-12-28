@@ -356,8 +356,8 @@ export function makeWriteData(shape, ctx, {
     let out = data
     for (const { field, scope } of _ranks) {
       if (out[field] !== undefined) continue
-      if (scope.every(f => out[f] === undefined || _sameScopeValue(cur[col(f)], out[f]))) continue
-      const values = scope.map(f => out[f] !== undefined ? out[f] : cur[col(f)])
+      if (scope.every(f => out[f] === undefined || _sameScopeValue(cur[f], out[f]))) continue
+      const values = scope.map(f => out[f] !== undefined ? out[f] : cur[f])
       if (out === data) out = { ...data }
       out[field] = rankAfter(lastRankIn(field, scope, values))
       noteStamp(stamped, data, field)

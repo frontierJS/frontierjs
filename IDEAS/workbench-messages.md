@@ -269,7 +269,9 @@ None of this needs the server's help: 6.1 and 6.3 are queries over `Post`,
   landed first, which clears it. Laptop-only, like scheduled posts.
 - [x] 6.3 Catch-up — `/messages/catch-up/`. *Built 2026-11-18 as `chat.catchUp`
   (`api/src/domain/chat/catchup.ts`); a passed group is read through `chat.view`
-  or `readThread` and stays on screen marked Read until Refresh.* Every unread post across channels
+  or `readThread` and stays on screen marked Read until Refresh. Since 2026-12-28 each
+  group also has Mark read (Clear once read), which takes it off at once, and direct
+  and group conversations take a second column while any is listed.* Every unread post across channels
   and followed threads in one feed, grouped by channel, oldest first; passing
   a group marks it read through the existing mark-read.
 - [x] 6.4 Recap on demand (Q9) — *Built 2026-11-18 as `chat.recap`: posts on stdin,

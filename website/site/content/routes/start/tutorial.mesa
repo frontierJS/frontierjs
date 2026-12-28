@@ -173,7 +173,7 @@ render: static
       </div>
     </div>
 
-    <pre class="code">{@html sample.START}</pre>
+    <pre class="code" data-copy="fli tutor:app">{@html sample.START}</pre>
   </div>
 </section>
 
@@ -331,7 +331,7 @@ render: static
       <code>n</code> to stop — the step you stopped at is the one the next run starts from.
       <code>--yes</code> runs a lesson straight through, which is what CI passes.
     </p>
-    <pre class="code">{@html sample.START}</pre>
+    <pre class="code" data-copy="fli tutor:app">{@html sample.START}</pre>
     <div class="cluster">
       <a class="btn primary raised" href="/start/">Start an app of your own</a>
       <a class="btn outlined" href="/docs/concepts/">Read the concepts</a>

@@ -1347,7 +1347,7 @@ describe('history(id) is one row\'s trail, for whoever may read the row (FJS-499
     await sys.note.create({ data: { id: 1, ownerId: 'ana', title: 'new', salary: 5 } })
     await settle()
     const seen = await as('ana', 'finance').note.history(1)
-    expect(JSON.stringify(seen)).not.toMatch(/private|77/)
+    expect(JSON.stringify(seen)).not.toMatch(/private|\b77\b/)
     expect(seen.map((e: any) => [e.operation, e.field])).toEqual([['create', 'salary'], ['create', null]])
     db.$close()
   })

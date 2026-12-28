@@ -19,7 +19,7 @@
 // must be answerable about a schema that has never been migrated.
 
 import { parseGateString } from '../plugins/gate.js'
-import { authClaimsUsed, buildClaimSet, pickWhere, policyExprToString } from './policy.js'
+import { authClaimsUsed, buildClaimSet, livePredicate, pickWhere, policyExprToString } from './policy.js'
 import { inferFromHop, buildRelationMap, buildSoftDeleteCascadeMap, cascadeReach, softCascadeReach } from './schema-maps.js'
 import { ID_GENERATORS }   from './ids.js'
 import { sealingModels }   from './seal.js'
@@ -547,7 +547,7 @@ export const RULES = [
         // rows its predicate admits, so a foreign-key lookup over the others is
         // still a scan. The predicate @@softDelete writes is the exception, since
         // every @@index on that model carries it too and would reach no more rows.
-        const live = modelAttr(model, 'softDelete') ? '"deletedAt" IS NULL' : null
+        const live = modelAttr(model, 'softDelete') ? livePredicate(model.name, schema) : null
         const indexes = (model.attributes ?? [])
           .filter(a => (a.kind === 'index' || a.kind === 'uniqueIndex' ||
             (a.kind === 'partialUnique' && a.whereSql === live)) && a.fields?.length)

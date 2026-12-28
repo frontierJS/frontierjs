@@ -1,5 +1,9 @@
 # Changes — @frontierjs/site-kit
 
+## 2026-12-28 — `site-kit dev` picks up edits to `site.css`
+
+- **An edit to `content/settings/site.css` now reaches the open page.** The dev server watched `site.md` by name, which left the rest of `content/settings/` unwatched, so it kept serving the stylesheet it first read.
+
 ## 2026-12-25 — ImageCompare, a before/after pair
 
 - **`@frontierjs/site-kit/blocks/ImageCompare.mesa`** puts two pictures of one scene on a static page with a divider the visitor drags, or moves with the arrow, Home and End keys. Both pictures and the starting split are in the prerendered HTML.

@@ -89,3 +89,22 @@ describe('a column the principal stamps is not required of the caller', () => {
     } finally { await db.$close() }
   })
 })
+
+describe('upsertMany with an explicit update: list (FJS-5018)', () => {
+  const run = async (update: string[] | undefined) => {
+    const db: any = await createClient({ schema: `
+model Doc { id Int @id  title String  editBy Int? @updatedBy  madeBy Int? @createdBy  ver Int @version  @@gate(0) }`, db: ':memory:' } as any)
+    try {
+      await db.asSystem().doc.create({ data: { id: 1, title: 'a' } })
+      await db.$setAuth({ id: 7 }).doc.upsertMany({ data: [{ id: 1, title: 'z' }, { id: 2, title: 'n' }], ...(update && { update }) })
+      return (await db.asSystem().doc.findMany({ orderBy: { id: 'asc' } })).map((r: any) => [r.title, r.editBy, r.madeBy, r.ver])
+    } finally { db.$close() }
+  }
+  const inserted = ['n', 7, 7, 1]
+  it('a changed row names who changed it, listed or not', async () => {
+    for (const update of [undefined, ['title'], ['title', 'editBy']]) expect(await run(update)).toEqual([['z', 7, null, 2], inserted])
+  })
+  it('update: [] leaves a row that exists as it was, version included', async () => {
+    expect(await run([])).toEqual([['a', null, null, 1], inserted])
+  })
+})

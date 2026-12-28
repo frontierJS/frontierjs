@@ -1400,6 +1400,46 @@ try {
   await sleep(3000)
   check('a reload lists nothing for the room, the one new post having been read where it stood, and sends nothing to Claude', !(await exists(groupSel)) && recapCalls() === 1, recapCalls())
 
+  // Long enough that the group's end is below the fold, so only the button can be what reads it.
+  for (let i = 1; i <= 24; i++) await sinkPost(tokens.bob, ids.open, `catch-up skipped ${i} ${catchTag} ${'and more words '.repeat(14)}`)
+  await until(`document.querySelectorAll('${groupSel} [data-post]').length`, n => n >= 24, 'the posts to skip never filled a group', 25_000)
+  await until(`!!${unreadPill}`, v => v, 'the room to skip never showed its pill', 20_000)
+  check('the group to skip is unread, and its button says Mark read', !(await exists(`${groupSel}[data-passed]`)) && /Mark read/.test(await evaluate(`document.querySelector('${groupSel} [data-catchup-clear]').textContent`)))
+  await click(`${groupSel} [data-catchup-clear]`)
+  await until(`document.querySelectorAll('${groupSel}').length`, n => n === 0, 'Mark read never took the group off the screen', 5_000)
+  await until(`${unreadPill} === null`, v => v === true, 'Mark read never read the room (its pill stayed)', 25_000)
+  await sinkPost(tokens.bob, ids.open, `catch-up after the skip ${catchTag}`)
+  await until(`document.querySelectorAll('${groupSel} [data-post]').length`, n => n > 0, 'a post after Mark read never came in', 20_000)
+  const afterSkip = await evaluate(`[...document.querySelectorAll('${groupSel} [data-post]')].map(e => e.textContent)`)
+  check('Mark read clears an unscrolled group and reads its room, and a later post brings back only itself', afterSkip.length === 1 && afterSkip[0].includes('catch-up after the skip'), afterSkip.length)
+  await until(`!!document.querySelector('${groupSel}[data-passed]')`, v => v, 'the short group was never read on sight', 20_000)
+  const columns = () => evaluate(`(() => {
+    const box = s => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { left: r.left, right: r.right, top: r.top, width: r.width } : null }
+    return { all: box('[data-catchup]'), rooms: box('[data-catchup-rooms]'), direct: box('[data-catchup-direct]') }
+  })()`)
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+  const alone = await columns()
+  check('with no direct message unread the rooms have the full width', !alone.direct && alone.rooms.width > alone.all.width * 0.9, alone)
+  const catchDm = (await sinkCall('/channels/direct', tokens.bob, { method: 'POST', body: [ids.bob, ids.alice] })).json
+  await sinkPost(tokens.bob, catchDm.id, `catch-up direct ${catchTag}`)
+  const dmSel = `[data-catchup-direct] [data-catchup-group="c:${catchDm.id}"]`
+  await until(`document.querySelector('${dmSel}')?.textContent.includes('catch-up direct ${catchTag}') ?? false`, v => v, 'a direct message never opened its column', 20_000)
+  const both = await columns()
+  check('a direct message opens a second column beside the rooms', both.direct.left >= both.rooms.right - 1 && Math.abs(both.direct.top - both.rooms.top) < 2 && both.rooms.width > both.direct.width, both)
+  check('and the read group beside it kept its mark', await exists(`[data-catchup-rooms] ${groupSel}[data-passed]`))
+  if (process.env.CATCHUP_SHOT) writeFileSync(process.env.CATCHUP_SHOT, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+  await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 800, deviceScaleFactor: 1, mobile: false })
+  const narrow = await columns()
+  check('narrow, the two stack with the direct messages first', narrow.direct.top < narrow.rooms.top && Math.abs(narrow.direct.width - narrow.rooms.width) < 2, narrow)
+  await send('Emulation.clearDeviceMetricsOverride', {})
+  await click(`${dmSel} [data-catchup-clear]`)
+  await until(`!document.querySelector('[data-catchup-direct]')`, v => v, 'clearing the last direct message never closed its column', 5_000)
+  ok('clearing the last direct message closes the column')
+  check('a group already read offers Clear', /Clear/.test(await evaluate(`document.querySelector('${groupSel} [data-catchup-clear]').textContent`)))
+  await click(`${groupSel} [data-catchup-clear]`)
+  await until(`document.querySelectorAll('${groupSel}').length`, n => n === 0, 'Clear never took the read group off the screen', 5_000)
+  ok('Clear takes a read group off without a Refresh')
+
   console.log('\n  Slash commands')
   await roomReady(ids.open)
   await typeKeys(box, '/')

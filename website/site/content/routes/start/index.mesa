@@ -12,30 +12,19 @@ render: static
 <article id="top" class="container start">
   <p class="kicker">Start</p>
   <h1>An empty directory to a running app.</h1>
-  <p class="lead">
-    Create an app, run it, and add a model of your own. The API and the form for it
-    arrive without you writing them.
-  </p>
-  <p class="fineprint alpha-note">
-    <span class="badge warning">Pre-alpha</span>
-    <span>Things still change between releases. Try it, but don't build your business on it yet.</span>
-  </p>
-
   <section>
     <h2>What you need</h2>
-    <p>
-      <a href="https://bun.sh">Bun</a> 1.5 or newer, on Linux or macOS. There is no database to
-      install: the app keeps its data in a SQLite file.
-    </p>
-    <p>
-      Bun's own installer needs <code>unzip</code>, which a fresh Linux may not have. Open a new
-      terminal after it finishes, so <code>bun</code> is on your PATH.
-    </p>
+    <ul>
+      <li>Linux or macOS.</li>
+      <li><code>unzip</code>, which Bun's own installer needs and a fresh Linux may not have.</li>
+      <li><a href="https://bun.sh">Bun</a> 1.5 or newer. Open a new terminal after it installs, so <code>bun</code> is on your PATH.</li>
+    </ul>
+    <p><em>There is no database to install: the app keeps its data in a SQLite file.</em></p>
   </section>
 
   <section>
     <h2>1. Install fli</h2>
-    <pre class="code">{@html sample.INSTALL}</pre>
+    <pre class="code" data-copy>{@html sample.INSTALL}</pre>
     <p>
       <code>fli</code> is the FrontierJS command line, and you will use it for everything:
       creating an app, running it, changing the database, deploying. Run <code>fli update</code>
@@ -45,7 +34,7 @@ render: static
 
   <section>
     <h2>2. Create an app</h2>
-    <pre class="code">{@html sample.CREATE}</pre>
+    <pre class="code" data-copy>{@html sample.CREATE}</pre>
     <p>
       Press Enter when it asks about auth. This page uses the sign-in it adds.
     </p>
@@ -59,19 +48,18 @@ render: static
 
   <section>
     <h2>3. Run it</h2>
-    <pre class="code">{@html sample.RUN}</pre>
+    <pre class="code" data-copy>{@html sample.RUN}</pre>
     <p>
-      Open <code>http://localhost:8000</code>. The API is on port 8100. Have a look
-      around, then stop the app with Ctrl+C.
+      Open <code>http://localhost:8000</code>. The API is on port 8100.
     </p>
   </section>
 
   <section>
     <h2>4. Add your first model</h2>
     <p>Say the app keeps a list of books. The first command writes the files, and the second updates the database.</p>
-    <pre class="code">{@html sample.SCAFFOLD}</pre>
+    <pre class="code" data-copy>{@html sample.SCAFFOLD}</pre>
     <p>This is what it added to <code>db/schema.lite</code>:</p>
-    <pre class="code">{@html sample.MODEL}</pre>
+    <pre class="code" data-copy>{@html sample.MODEL}</pre>
     <p>
       <code>@@gate</code> says who may read, create, update and delete, in that order.
       Here anyone may read, a signed-in person may create and update, and only an owner
@@ -82,21 +70,57 @@ render: static
   <section>
     <h2>5. Add a book</h2>
     <p>Start the app again with <code>fli dev</code>, then:</p>
-    <ol>
-      <li>Create an account at <code>http://localhost:8000/register/</code>.</li>
-      <li>
-        Find the verification link in the terminal running the app. A new app sends no
-        email yet, so it prints the link there. Open it and press <strong>Confirm email</strong>.
+    <ol class="steps vertical">
+      <li class="step">
+        <span class="step-marker"></span>
+        <div class="step-label">
+          <strong>Create an account</strong>
+          <p>Go to <code>http://localhost:8000/register/</code>.</p>
+        </div>
       </li>
-      <li>
-        Go to <code>http://localhost:8000/books/create/</code>. Nobody wrote that form:
-        its fields come from the schema. Fill it in and save.
+      <li class="step">
+        <span class="step-marker"></span>
+        <div class="step-label">
+          <strong>Confirm your email</strong>
+          <p>
+            A new app sends no email yet, so it prints the link in the terminal running
+            the app. Open it and press <b>Confirm email</b>.
+          </p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-marker"></span>
+        <div class="step-label">
+          <strong>Add the book</strong>
+          <p>
+            Go to <code>http://localhost:8000/books/create/</code>. Nobody wrote that form:
+            its fields come from the schema. Fill it in and save.
+          </p>
+        </div>
       </li>
     </ol>
-    <p>Your book is now at <code>http://localhost:8000/books/</code>, and it is still there after a restart.</p>
-    <p>Now try to add one without signing in:</p>
-    <pre class="code">{@html sample.REFUSED}</pre>
-    <p>You didn't write that check either. The API took it from the <code>@@gate</code> line.</p>
+    <p>Your book is now at <code>http://localhost:8000/books/</code>.</p>
+  </section>
+
+  <section>
+    <h2>How the pieces fit</h2>
+    <p>
+      You have used <code>fli</code> and run an app. This is the rest of the picture. To deploy,
+      <code>fli</code> hands your app to Basecamp, and an Outpost on each server runs it.
+      Inside the app, Sierra is the browser side, Junction is the API and Litestone is the database.
+    </p>
+    <figure class="pieces">
+      <a href="/map/architecture.webp">
+        <img
+          src="/map/architecture.webp"
+          width="1536"
+          height="1024"
+          loading="lazy"
+          alt="A developer uses fli, which connects to Basecamp, then to an Outpost on each server, then to your app. The app is one release: Sierra, Junction, and Litestone on SQLite. Batteries plug into Junction: mcp, Rigs, Caravan and Conduit. Browsers reach the app through Sierra, AI agents through mcp, and vendors through Conduit."
+        >
+      </a>
+      <figcaption>Select the picture to see it full size.</figcaption>
+    </figure>
   </section>
 
   <section>
@@ -117,6 +141,14 @@ render: static
   .alpha-note .badge { flex: none; }
   section { border-top: 1px solid var(--rule); padding: 1.75rem 0; }
   section p, section li { line-height: 1.65; color: var(--ink-soft); }
-  section ul, section ol { padding-left: 1.25rem; }
+  section ul { padding-left: 1.25rem; }
+  .steps { margin: 1.25rem 0; }
+  .steps .step-label { padding-block-start: 0; font-size: inherit; font-weight: 400; line-height: 1.65; }
+  .steps strong { color: var(--ink); }
+  .steps p { margin: 0; }
   pre { margin: 1rem 0; }
+  .pieces { margin: 1.25rem 0 0; }
+  .pieces a { display: block; }
+  .pieces img { display: block; width: 100%; height: auto; border-radius: .5rem; }
+  .pieces figcaption { margin-top: .5rem; font-size: .875rem; color: var(--ink-mute); }
 </style>

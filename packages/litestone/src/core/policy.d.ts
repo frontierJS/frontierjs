@@ -30,6 +30,7 @@ export function compileStatic(node?: any, modelName?: any, schema?: any, shapes?
     sql: any;
     params: any[];
 };
+export function livePredicate(modelName?: any, schema?: any): any;
 export function buildScopeMap(schema?: any, relationMap?: any, claims?: any): {};
 export function compileScope(modelName?: any, name?: any, ctx?: any): {
     _litestoneRaw: true;

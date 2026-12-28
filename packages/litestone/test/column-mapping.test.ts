@@ -235,3 +235,172 @@ model Doc { id Int @id @default(autoincrement())
     expect((await me.doc.upsertMany(batch('b')).catch((e: any) => e)).name).toBe('AccessDeniedError')
   })
 })
+
+// Each schema is built twice, plain and mapped, and asked the same thing. The
+// plain answer is stated, so a change that broke both spellings alike still fails.
+const both = async (schema: (m: (n: string) => string) => string, ask: (db: any) => Promise<any>) => {
+  const out = []
+  for (const m of [() => '', (n: string) => `@map("${n}_c")`]) {
+    const db: any = await createClient({ schema: schema(m), db: ':memory:', claims: ['id'] } as any)
+    try { out.push(await ask(db)) } finally { db.$close() }
+  }
+  return out
+}
+const idsOf = (rows: any[]) => rows.map(r => r.id)
+
+describe('a row policy over a mapped column (FJS-5015)', () => {
+  const schema = (rule: string) => (m: (n: string) => string) => `
+model User { id Int @id  docs Doc[]  @@gate(0) }
+model Box  { id Int @id  org Int? ${m('org')}  docs Doc[]  @@gate(0)  @@allow(read, org == 1) }
+model Note { id Int @id  kind Int? ${m('kind')}  docId Int ${m('docId')}  doc Doc @relation(fields: [docId], references: [id])  @@gate(0) }
+model Doc {
+  id      Int   @id
+  org     Int?  ${m('org')}
+  tags    Int[] ${m('tags')}
+  notes   Note[]
+  boxId   Int?  ${m('boxId')}
+  box     Box?  @relation(fields: [boxId], references: [id])
+  ownerId Int?  ${m('ownerId')}
+  owner   User? @relation(fields: [ownerId], references: [id])
+  @@gate(0)
+  ${rule}
+}`
+  const RULES: [string, number[]][] = [
+    ['@@allow(read, org != null)',                          [2, 3]],
+    ['@@allow(read, null == org)',                          [1]],
+    ['@@allow(read, org in [1])',                           [2]],
+    ['@@allow(read, true)  @@deny(read, org in [1])',       [3]],
+    ['@@allow(read, true)  @@deny(read, org == null)',      [2, 3]],
+    ['@@allow(read, box == null)',                          [1]],
+    ['@@allow(read, owner == auth())',                      [1]],
+    ['@@allow(read, auth().id in tags)',                    [1]],
+    ['@@allow(read, check(box))',                           [1, 2]],
+    ['@@allow(read, notes.some(kind == null))',             [1]],
+    ['@@allow(read, notes.some(kind in [1]))',              [2]],
+  ]
+  for (const [rule, expected] of RULES) it(rule, async () => {
+    const got = await both(schema(rule), async (db) => {
+      const sys = db.asSystem()
+      await sys.user.createMany({ data: [{ id: 5 }, { id: 6 }] })
+      await sys.box.createMany({ data: [{ id: 1, org: 1 }, { id: 2, org: null }] })
+      await sys.doc.createMany({ data: [
+        { id: 1, org: null, tags: [5], boxId: null, ownerId: 5 },
+        { id: 2, org: 1,    tags: [6], boxId: 1,    ownerId: 6 },
+        { id: 3, org: 2,    tags: [],  boxId: 2,    ownerId: null },
+      ] })
+      await sys.note.createMany({ data: [{ id: 1, kind: null, docId: 1 }, { id: 2, kind: 1, docId: 2 }] })
+      return idsOf(await db.$setAuth({ id: 5 }).doc.findMany({ orderBy: { id: 'asc' } }))
+    })
+    // An unknown answer fires a deny, so row 1 (org null) goes with the denied one.
+    expect(got).toEqual([expected, expected])
+  })
+})
+
+describe('a soft cascade over mapped keys and a mapped deletedAt (FJS-5017)', () => {
+  for (const hard of [false, true]) it(`takes the children and gives them back${hard ? ', a @hardDelete one excepted' : ''}`, async () => {
+    const got = await both(m => `
+model Box { id Int @id  key Int @unique ${m('key')}  docs Doc[]  deletedAt DateTime? ${m('deletedAt')}  @@softDelete(cascade)  @@gate(0) }
+model Doc { id Int @id  code Int @unique ${m('code')}  boxKey Int ${m('boxKey')}  box Box @relation(fields: [boxKey], references: [key])
+  notes Note[] ${hard ? '@hardDelete' : ''}  deletedAt DateTime? ${m('deletedAt')}  @@softDelete(cascade)  @@gate(0) }
+model Note { id Int @id  docCode Int ${m('docCode')}  doc Doc @relation(fields: [docCode], references: [code])
+  ${hard ? '' : `deletedAt DateTime? ${m('deletedAt')}  @@softDelete`}  @@gate(0) }`, async (db) => {
+      const sys = db.asSystem()
+      await sys.box.createMany({ data: [{ id: 1, key: 11 }, { id: 2, key: 12 }] })
+      await sys.doc.createMany({ data: [{ id: 1, code: 21, boxKey: 11 }, { id: 2, code: 22, boxKey: 11 }, { id: 3, code: 23, boxKey: 12 }] })
+      await sys.note.createMany({ data: [{ id: 1, docCode: 21 }, { id: 2, docCode: 23 }] })
+      const live = async () => [idsOf(await sys.doc.findMany({})), idsOf(await sys.note.findMany({}))]
+      await sys.box.remove({ where: { id: 1 } })
+      const gone = await live()
+      await sys.box.restore({ where: { id: 1 } })
+      return [gone, await live()]
+    })
+    const expected = [[[3], [2]], [[1, 2, 3], hard ? [2] : [1, 2]]]
+    expect(got).toEqual([expected, expected])
+  })
+})
+
+describe('@from and _count over a mapped target (FJS-5023)', () => {
+  const schema = (policy: string) => (m: (n: string) => string) => `
+model Box {
+  id   Int @id ${m('id')}
+  key  Int @unique ${m('key')}
+  lim  Int ${m('lim')}
+  docs Doc[]
+  last Doc? @from(Doc, last: true, orderBy: rank)
+  sum  Int  @from(Doc, sum: amt)
+  n    Int  @from(Doc, count: true)
+  over Int  @from(Doc, count: true, where: amt > this.lim)
+  @@gate(0)
+}
+model Doc {
+  id     Int  @id ${m('id')}
+  boxKey Int  ${m('boxKey')}
+  box    Box  @relation(fields: [boxKey], references: [key])
+  boxN   Int? @from(box, n)
+  amt    Int  ${m('amt')}
+  rank   Int  ${m('rank')}
+  wide   Int? @big ${m('wide')}
+  pin    String? @guarded ${m('pin')}
+  pay    Int? @allow(read, auth().id == 1) ${m('pay')}
+  isT    Boolean @default(false) ${m('isT')}
+  deletedAt DateTime? ${m('deletedAt')}
+  @@softDelete
+  @@hasTemplates(field: "isT")
+  @@gate(0)
+  ${policy}
+}`
+  // With and without a read policy: the pick is redone by other SQL under one.
+  for (const [policy, last, sum, n, over] of [['', 2, 16, 3, 2], ['@@allow(read, amt != 7)', 1, 9, 2, 1]] as const)
+    it(`strips what the target protects and counts what it holds${policy ? ', under a policy' : ''}`, async () => {
+      const got = await both(schema(policy), async (db) => {
+        const sys = db.asSystem()
+        await sys.box.create({ data: { id: 1, key: 11, lim: 5 } })
+        const row = (id: number, amt: number, rank: number, isT = false) => ({ id, boxKey: 11, amt, rank, isT, wide: 12345, pin: 'SECRET', pay: 9 })
+        await sys.doc.createMany({ data: [row(1, 3, 9), row(2, 7, 10), row(3, 6, 1), row(4, 99, 99, true), row(5, 98, 98)] })
+        await sys.doc.remove({ where: { id: 5 } })
+        return db.$setAuth({ id: 2 }).box.findMany({ include: { _count: { select: { docs: { where: { amt: { gt: 5 } } } } } } })
+      })
+      const amt = last === 2 ? 7 : 3
+      const expected = [{
+        id: 1, key: 11, lim: 5, sum, n, over, _count: { docs: over },
+        // No pin and no pay, under either name.
+        last: { id: last, boxKey: 11, boxN: 3, amt, rank: last === 2 ? 10 : 9, wide: '12345', isT: false, deletedAt: null },
+      }]
+      expect(got[0]).toEqual(expected)
+      expect(got[1]).toEqual(expected)
+    })
+})
+
+describe('the row a write reads back is keyed by field', () => {
+  it('a move to another scope takes a rank there, and one naming its own keeps it', async () => {
+    const got = await both(m => `
+model Doc { id Int @id  col Int ${m('col')}  pos String @rank(scope: [col]) ${m('pos')}  @@gate(0) }`, async (db) => {
+      const sys = db.asSystem()
+      await sys.doc.createMany({ data: [{ id: 1, col: 1 }, { id: 2, col: 1 }, { id: 3, col: 2 }] })
+      const [one] = await sys.doc.findMany({ where: { id: 1 } })
+      const stays = await sys.doc.update({ where: { id: 1 }, data: { col: 1 } })
+      const moves = await sys.doc.update({ where: { id: 1 }, data: { col: 2 } })
+      const there = await sys.doc.findUnique({ where: { id: 3 } })
+      return [stays.pos === one.pos, moves.pos > there.pos]
+    })
+    expect(got).toEqual([[true, true], [true, true]])
+  })
+
+  it('a @@sync(field) merge reads the row it is merging against', async () => {
+    const got = await both(m => `
+model Doc { id Int @id  title String ${m('title')}  n Int ${m('n')}  ver Int @version ${m('ver')}  @@gate(0)  @@sync(field) }`, async (db) => {
+      const sys = db.asSystem()
+      await sys.doc.create({ data: { id: 1, title: 'a', n: 1 } })
+      await sys.doc.update({ where: { id: 1 }, data: { title: 'theirs' }, })
+      const u = db.$setAuth({ id: 2 })
+      const merged = await u.doc.update({ where: { id: 1 }, data: { n: 5, ver: 1 }, base: { n: 1 } })
+      const err = await u.doc.update({ where: { id: 1 }, data: { title: 'mine', ver: 1 }, base: { title: 'a' } }).catch((e: any) => e)
+      return [merged, err.conflicts]
+    })
+    const expected = [
+      { id: 1, title: 'theirs', n: 5, ver: 3 },
+      [{ column: 'title', base: 'a', local: 'mine', remote: 'theirs' }],
+    ]
+    expect(got).toEqual([expected, expected])
+  })
+})

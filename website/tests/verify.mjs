@@ -227,9 +227,9 @@ t('head.bodyClass',   (html.match(/<body class="([^"]*)"/) ?? [])[1])
 t('devShell.noBodyTheme', readFileSync(join(KIT, 'index.html'), 'utf8')
   .match(/<body[^>]*>/)?.[0], (tag) => !/theme-/.test(tag ?? ''))
 
-// The theme toggle and the model picker, and only those — a page that
+// The theme toggle, the copy buttons and the model picker, and only those — a page that
 // accidentally shipped its whole self as a client bundle would still look right.
-t('island.markers', (html.match(/mesa-island \{/g) ?? []).length, (n) => n === 2)
+t('island.markers', (html.match(/mesa-island \{/g) ?? []).length, (n) => n === 3)
 t('island.chunks',  readdirSync(join(DIST, 'assets')).filter(f => /^island-/.test(f)), (l) => l.length > 0)
 
 // The first command on the Start page fetches this file off this site.
@@ -1059,6 +1059,37 @@ try {
     return { imageServed: img.ok, opened, zoomedIn, plainIgnored, ctrlZooms, reset,
              closed: panel.hidden && location.hash === '' };
   `))
+
+  // What lands on the clipboard is not always what the block shows: a transcript
+  // copies its commands, a comment is dropped, and a stated value wins. The
+  // clipboard is replaced, since a headless page may not write the real one.
+  const copied = async (path) => {
+    await goto(`${ORIGIN}${path}`)
+    return evaluate(`
+      await waitFor(() => !!document.querySelector('.copycode'));
+      const got = [];
+      Object.defineProperty(navigator, 'clipboard',
+        { configurable: true, value: { writeText: async (text) => { got.push(text) } } });
+      const lit = () => [...document.querySelectorAll('.copycode')].filter((b) => b.getAttribute('aria-label') === 'Copied');
+      let said = true;
+      for (const b of document.querySelectorAll('.copycode')) {
+        b.click(); await sleep(10);
+        said &&= lit().length === 1 && lit()[0] === b;
+      }
+      await sleep(2300);
+      return { got,
+               marked: document.querySelectorAll('pre[data-copy]').length,
+               said, resets: lit().length === 0 };
+    `)
+  }
+  const copies = { start: await copied('/start/'), tutorial: await copied('/start/tutorial/'), home: await copied('/') }
+  t('copy.buttons', {
+    copies,
+    everyBlock: Object.values(copies).every((c) => c.said && c.resets && c.got.length === c.marked),
+    commandsOnly: copies.start.got[3] === 'fli scaffold Book --fields "title:string author:string isRead:boolean"\nfli db:migrate',
+    statedValue: copies.tutorial.got.every((text) => text === 'fli tutor:app'),
+    noComments: copies.home.got[0].startsWith('curl ') && !copies.home.got[0].includes('#'),
+  })
 
   // Both bars are sticky, so a subnav pinned higher than the topbar is tall
   // slides under it and nothing errors; and a jump to a section has to clear

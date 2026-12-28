@@ -12,6 +12,7 @@
   export let label = ''
   export let people = []
   export let onpassed = undefined   // (group) => void
+  export let onclear = undefined    // (group) => void: take it off the screen, read or not
 
   // The screen grows a group in place while it is unread, so its posts are asked again when the ids change.
   let list = postsById(group.postExternalIds)
@@ -64,9 +65,14 @@
     <a class="h5" {href} data-catchup-jump>{label}{group.rootExternalId ? ' · thread' : ''} <Icon name="external" /></a>
     <span class="badge" data-catchup-count>{rows.length}{group.more ? '+' : ''}</span>
     {#if passed}<span class="text-sm text-muted" data-catchup-read><Icon name="check" /> Read</span>{/if}
-    <button type="button" class="btn ghost dense text-sm catchup-summarize" disabled={summarizing} data-catchup-summarize onclick={summarize}>
-      {summarizing ? 'Summarizing…' : 'Summarize'}
-    </button>
+    <div class="catchup-actions">
+      <button type="button" class="btn ghost dense text-sm" disabled={summarizing} data-catchup-summarize onclick={summarize}>
+        {summarizing ? 'Summarizing…' : 'Summarize'}
+      </button>
+      <button type="button" class="btn ghost dense text-sm" data-catchup-clear onclick={() => onclear?.(group)}>
+        {passed ? 'Clear' : 'Mark read'}
+      </button>
+    </div>
   </header>
 
   {#if error}<Alert tone="danger" data-catchup-error>{error}</Alert>{/if}
@@ -86,7 +92,7 @@
 <style>
   .catchup-group-head { align-items: center; padding-inline: var(--space-lg); }
   .catchup-group-head .h5 { margin: 0; }
-  .catchup-summarize { margin-inline-start: auto; }
+  .catchup-actions { display: flex; margin-inline-start: auto; }
   .catchup-summary { margin-inline: var(--space-lg); padding: var(--space-sm); border: var(--border-width) solid var(--rule); border-radius: var(--card-radius); }
   .catchup-summary p { margin: 0; white-space: pre-wrap; }
   .catchup-end { block-size: 1px; }

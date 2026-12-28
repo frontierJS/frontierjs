@@ -9,8 +9,12 @@ title: Catch-up
   // Live without moving the page under the reader: a post arriving asks again, and the answer is
   // merged, never swapped in. A group not yet read takes its new posts in place; one marked Read
   // stays as it is, and what came after it is a new group at the end. Refresh starts over.
+  // A cleared group is hidden, not dropped: `merge` still needs its ids, or an answer asked before
+  // its read lands would bring it back.
   import { posts } from '../../../resources/Post.mesa'
   import { threads } from '../../../resources/Thread.mesa'
+  import { channels } from '../../../resources/Channel.mesa'
+  import { channelMembers } from '../../../resources/ChannelMember.mesa'
   import { getLists, channelLabel, loadCatchUp, markRead, readThread, me } from '../../../lib/chat.js'
   import CatchUpGroup from '../../../components/chat/CatchUpGroup.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
@@ -20,6 +24,13 @@ title: Catch-up
   $: people = lists.people.rows
 
   let groups = []
+  $: visible = groups.filter(g => !g.cleared)
+  // Direct and group conversations take a column of their own, there only while it holds one. Drawn
+  // once the rooms are known: a group changing columns would mount again and lose its Read mark.
+  $: known = ready && !lists.channels.loading
+  $: directIds = new Set(lists.channels.rows.filter(c => c.type === 'direct' || c.type === 'group').map(c => c.externalId))
+  $: direct = visible.filter(g => directIds.has(g.channelExternalId))
+  $: rooms = visible.filter(g => !directIds.has(g.channelExternalId))
   let ready = false
   let error = null
   let serial = 0
@@ -69,14 +80,39 @@ title: Catch-up
   let offs = []
   $.onMount(() => {
     // A reply to a thread followed for the first time is listed once its Thread row lands.
-    offs = [posts.service.on('created', soon), threads.service.on('created', soon), threads.service.on('patched', soon)]
+    // Likewise a first message from somebody: its post can land before the room and the membership.
+    offs = [
+      posts.service.on('created', soon), channels.service.on('created', soon), channelMembers.service.on('created', soon),
+      threads.service.on('created', soon), threads.service.on('patched', soon),
+    ]
     load()
   })
   $.onDestroy(() => offs.forEach(off => off?.()))
 
-  async function passed(g) {
+  // One read per group: a press while the scroll's own read is still out waits on that one.
+  const reads = new Map()
+  function passed(g) {
+    if (!reads.has(g.id)) reads.set(g.id, sendRead(g))
+    return reads.get(g.id)
+  }
+  async function sendRead(g) {
     read.add(g.id)
-    try { g.rootExternalId ? await readThread(g.rootExternalId) : await markRead(g.channelExternalId) } catch (e) { error = e.message }
+    try {
+      g.rootExternalId ? await readThread(g.rootExternalId) : await markRead(g.channelExternalId)
+      return true
+    } catch (e) {
+      error = e.message
+      // Still unread, so the next press asks again.
+      read.delete(g.id)
+      reads.delete(g.id)
+      return false
+    }
+  }
+
+  const setCleared = (id, cleared) => { groups = groups.map(g => g.id === id ? { ...g, cleared } : g) }
+  async function clear(g) {
+    setCleared(g.id, true)
+    if (!await passed(g)) setCleared(g.id, false)
   }
   const labelOf = (g, channels, people) => channelLabel(channels.find(c => c.externalId === g.channelExternalId), people, me()) || '…'
 </script>
@@ -88,18 +124,44 @@ title: Catch-up
   <p class="text-sm text-muted">Everything unread, a room at a time, oldest first.</p>
 </PageHead>
 
-<div class="catchup stack gap-lg" data-catchup>
-  {#if error}<Alert tone="danger">{error}</Alert>{/if}
+{#if error}<Alert tone="danger">{error}</Alert>{/if}
 
-  {#each groups as g (g.id)}
-    <CatchUpGroup group={g} label={labelOf(g, lists.channels.rows, people)} {people} onpassed={passed} />
+<div class="catchup" class:two-column={rooms.length > 0 && direct.length > 0} data-catchup>
+  {#if !known}
+    <p class="text-muted center">…</p>
+  {:else if !visible.length}
+    <p class="text-sm text-muted" data-catchup-empty>You are all caught up.</p>
   {:else}
-    {#if ready}<p class="text-sm text-muted" data-catchup-empty>You are all caught up.</p>{/if}
-  {/each}
-
-  {#if !ready}<p class="text-muted center">…</p>{/if}
+    {#if direct.length}
+      <section class="catchup-column catchup-direct stack gap-lg" aria-label="Direct messages" data-catchup-direct>
+        <h2 class="h6 text-muted">Direct messages</h2>
+        {#each direct as g (g.id)}
+          <CatchUpGroup group={g} label={labelOf(g, lists.channels.rows, people)} {people} onpassed={passed} onclear={clear} />
+        {/each}
+      </section>
+    {/if}
+    {#if rooms.length}
+      <div class="catchup-column stack gap-lg" data-catchup-rooms>
+        {#each rooms as g (g.id)}
+          <CatchUpGroup group={g} label={labelOf(g, lists.channels.rows, people)} {people} onpassed={passed} onclear={clear} />
+        {/each}
+      </div>
+    {/if}
+  {/if}
 </div>
 
 <style>
   .catchup { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); }
+  .catchup-column { min-inline-size: 0; }
+  .catchup-direct > h2 { margin: 0; padding-inline: var(--space-lg); }
+  /* Side by side, each column scrolls alone; narrower, one scroll with the direct messages first. */
+  @media (min-width: 1024px) {
+    .catchup.two-column { display: grid; grid-template-columns: minmax(0, 2fr) minmax(20rem, 1fr); padding: 0; overflow: hidden; }
+    .catchup.two-column > .catchup-column { grid-area: 1 / 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); }
+    .catchup.two-column > .catchup-direct { grid-column: 2; border-inline-start: var(--border-width) solid var(--rule); }
+  }
+  @media (max-width: 1023px) {
+    .catchup.two-column { display: flex; flex-direction: column; gap: var(--space-lg); }
+    .catchup.two-column > .catchup-column { flex: none; }
+  }
 </style>

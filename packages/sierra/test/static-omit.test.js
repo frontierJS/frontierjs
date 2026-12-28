@@ -33,6 +33,9 @@ const files = {
   'src/routes/secret.md': '---\ntitle: Secret\nstatus: draft\n---\n\nNot yet.\n',
   'src/routes/old-about.md': '---\ntitle: Old About\nredirect: /about/\n---\n\nThe old page.\n',
   'src/routes/thanks.md': '---\ntitle: Thanks\nrobots: noindex\n---\n\nThank you.\n',
+  // The spelling a section declares for every page beneath it.
+  'src/routes/internal/_module.md': '---\nrobots: noindex, nofollow\n---\n',
+  'src/routes/internal/index.md': '---\ntitle: Staff\n---\n\nStaff only.\n',
 }
 
 const calls = []
@@ -95,6 +98,11 @@ describe('a noindex page is published and says so', () => {
     const html = await readFile(dist('thanks/index.html'), 'utf8')
     expect(html).toContain('<meta name="robots" content="noindex">')
     expect(await readFile(dist('sitemap.xml'), 'utf8')).not.toContain('/thanks/')
+  })
+
+  test('noindex beside another token is still noindex (FJS-5021)', async () => {
+    expect(await readFile(dist('internal/index.html'), 'utf8')).toContain('<meta name="robots" content="noindex, nofollow">')
+    expect(await readFile(dist('sitemap.xml'), 'utf8')).not.toContain('/internal/')
   })
 
   test('an indexed page carries no robots meta', async () => {

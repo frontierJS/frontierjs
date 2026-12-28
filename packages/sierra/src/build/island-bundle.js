@@ -201,6 +201,8 @@ function relativeApiPlugin(root) {
  * @param {string}   opts.root      — Vite root
  * @param {string}   opts.outDir    — absolute output dir (same as the main build's)
  * @param {Array}    opts.plugins   — the main build's Sierra plugin list, reused
+ * @param {Record<string, string>} [opts.aliases] — the app's own `resolve.alias`
+ *                                  (`pathAliases`); its config file is not read here
  * @param {string}   [opts.base='/']
  * @param {object}   [opts.theme]   — the app's `theme` block, so the switcher on a
  *                                  prerendered page knows what the app declared
@@ -213,7 +215,7 @@ function relativeApiPlugin(root) {
  */
 export async function buildIslandBundle(opts) {
   const {
-    islands, root, outDir, plugins = [], base = '/', viteBuild, theme = null, analytics = null, prefix = '',
+    islands, root, outDir, plugins = [], aliases = {}, base = '/', viteBuild, theme = null, analytics = null, prefix = '',
     // An island bundle is only ever built inside a `vite build`, so the answer
     // is Vite's own default and not the ambient env — the sibling in
     // `build/index.js` shipped an unminified production bundle off it
@@ -241,6 +243,7 @@ export async function buildIslandBundle(opts) {
       configFile: false,           // do not re-read the app's config and recurse
       logLevel: 'warn',
       plugins: [relativeApiPlugin(root), ...plugins],
+      resolve: { alias: aliases },
       build: {
         outDir,
         emptyOutDir: false,        // the main build's output is already here
@@ -292,10 +295,11 @@ export async function buildIslandBundle(opts) {
  * @param {object} opts
  * @param {Array<{ rel: string, wrapper: string }>} opts.routes — each written
  *   page and the wrapper source it was rendered from
+ * @param {Record<string, string>} [opts.aliases] — as `buildIslandBundle`'s
  * @returns {Promise<{ entries: number, pages: Map<string, string> }>} each page's script URL
  */
 export async function buildHydrateBundle(opts) {
-  const { routes, root, outDir, plugins = [], base = '/', viteBuild, theme = null, analytics = null, prefix = '', minify = true } = opts
+  const { routes, root, outDir, plugins = [], aliases = {}, base = '/', viteBuild, theme = null, analytics = null, prefix = '', minify = true } = opts
 
   const tmpDir = resolve(root, 'node_modules/.sierra/hydrate')
   await mkdir(tmpDir, { recursive: true })
@@ -323,6 +327,7 @@ export async function buildHydrateBundle(opts) {
       configFile: false,
       logLevel: 'warn',
       plugins: [relativeApiPlugin(root), ...plugins],
+      resolve: { alias: aliases },
       build: {
         outDir,
         emptyOutDir: false,

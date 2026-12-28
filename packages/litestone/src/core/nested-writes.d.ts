@@ -6,7 +6,7 @@ export function makeNestedWrites(shape?: any, ctx?: any, deps?: any): {
         hasNested: boolean;
     };
     refuseBulkNested: (rows: any, verb: any) => void;
-    processBelongsToNested: (nested: any) => Promise<Record<string, any>>;
+    processBelongsToNested: (nested: any, made?: Set<string> | null) => Promise<Record<string, any>>;
     processHasManyNested: (nested: any, parentPk: any, parentRow: any) => Promise<void>;
 };
 export const JOINED: unique symbol;

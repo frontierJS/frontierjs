@@ -91,7 +91,8 @@ function extractScript(body) {
     }
   }
 
-  return { script, body: refuseScripts(rest, codeSpans(rest), errors), errors, bodyStart: lead ? lead[0].length : 0 }
+  const spans = rest.search(ANY_SCRIPT_RE) < 0 ? [] : codeSpans(rest)
+  return { script, body: refuseScripts(rest, spans, errors), errors, bodyStart: lead ? lead[0].length : 0 }
 }
 
 /**
@@ -99,7 +100,9 @@ function extractScript(body) {
  *
  * A match that starts in a code span resumes after THAT SPAN, not after the
  * match: a sample holding only `<script>` pairs with the next `</script>` in the
- * file, and stepping over the pair would step over a live block.
+ * file, and stepping over the pair would step over a live block. `<Script>` is
+ * a component as it is in a `.mesa` file, and only its opening tag is stepped
+ * over; any other casing is the HTML element.
  */
 function refuseScripts(src, spans, errors) {
   const re = new RegExp(ANY_SCRIPT_RE)
@@ -109,6 +112,10 @@ function refuseScripts(src, spans, errors) {
     const code = spans.find(([start, end]) => m.index >= start && m.index < end)
     if (code) {
       re.lastIndex = code[1]
+      continue
+    }
+    if (m[0].startsWith('<Script')) {
+      re.lastIndex = m.index + '<Script'.length
       continue
     }
     errors.push(refusal(m[1], 'only the block before any content is the component\'s script'))
@@ -124,14 +131,13 @@ function refuseScripts(src, spans, errors) {
  * the parser somewhere, and each disagreement is a script that runs (FJS-834).
  */
 function codeSpans(body) {
-  if (body.search(ANY_SCRIPT_RE) < 0) return []
   const spans = []
   const walk = (node) => {
     if (node.type === 'code' || node.type === 'inlineCode')
       spans.push([node.position.start.offset, node.position.end.offset])
     for (const child of node.children ?? []) walk(child)
   }
-  walk(unified().use(remarkParse).use(remarkGfm).parse(body))
+  walk(unified().use(remarkParse).use(remarkGfm).parse(maskRawNames(body).src))
   return spans
 }
 
@@ -157,15 +163,21 @@ function fixUninitialized(script) {
 // Replace them with HTML comments (block-level, preserved by rehype).
 // Inline expressions ({title}, {count}, etc.) survive Markdown intact.
 
-const PLACEHOLDER_RE = /<!--MESA:(\d+)-->/g
+const PLACEHOLDER_RE = /<!--MESA:(\d+)(?:\n\.)*-->/g
 
-function protect(src) {
+function protect(body, fileLine = null) {
   const map = []
+  // A held element spans as many lines as it was written on, or every
+  // `data-fjs-loc` below it names a line above its own. No line is left blank:
+  // inside a paragraph a blank one ends the comment.
   const store = (s) => {
     const i = map.length
     map.push(s)
-    return `<!--MESA:${i}-->`
+    return `<!--MESA:${i}${'\n.'.repeat(s.split('\n').length - 1)}-->`
   }
+
+  const masked = maskRawNames(body)
+  let src = holdTags(masked.src, store, fileLine)
 
   // Block-level directives: lines whose trimmed content is ONLY a Mesa directive.
   // These are: {#if ...}, {:else}, {:else if ...}, {/if},
@@ -178,14 +190,99 @@ function protect(src) {
   )
 
   const attrs = []
-  return { protected: protectAttrBraces(src, attrs), map, attrs }
+  return { protected: protectAttrBraces(src, attrs), map, attrs, names: masked.names }
 }
 
-function restore(src, map, attrs) {
+function restore(src, map, attrs, names) {
   src = hoistEachLists(src, map)
   src = src.replace(PLACEHOLDER_RE, (_, idx) => map[Number(idx)] ?? '')
   for (const { token, filler, text } of attrs) src = src.split(token + filler).join(text).split(token).join(text)
+  return unmaskNames(src, names)
+}
+
+// CommonMark reads `<script>`, `<style>`, `<pre>` and `<textarea>` in any case,
+// so a component of that name opened a raw block and every line after it reached
+// the page as source (FJS-5019). Each crosses the Markdown step under a name of
+// the same width, so offsets and columns are still the file's.
+const RAW_NAME = /(<\/?)(Script|Style|Pre|Textarea)(?=[\s/>])/g
+
+function maskRawNames(src) {
+  const names = new Map()
+  let n = 0
+  const aliasOf = (name) => {
+    let alias
+    do alias = 'Z' + (n++).toString(36).padStart(name.length - 1, 'x')
+    while (src.includes(alias))
+    names.set(name, alias)
+    return alias
+  }
+  return { src: src.replace(RAW_NAME, (_, open, name) => open + (names.get(name) ?? aliasOf(name))), names }
+}
+
+function unmaskNames(src, names) {
+  for (const [name, alias] of names) src = src.split(alias).join(name)
   return src
+}
+
+// Two tags Markdown misreads, rewritten outside code and comments.
+//   `<mesa:head>`  — a colon is no part of a CommonMark tag name, so it was an
+//                    autolink: a link on the page and nothing in the head
+//                    (FJS-5003). The whole element is held aside.
+//   `<slot></slot>` — a pair alone on its line is a paragraph where `<slot />`
+//                    is not, and so is `<Card></Card>` (FJS-5014). An empty pair
+//                    becomes its self-closed spelling.
+const HELD_TAG = /<mesa:[\w-]+|^[ \t]*<(?:slot|[A-Z][\w.]*)(?=[\s>])/gm
+const COMMENT_RE = /<!--[\s\S]*?-->/g
+
+function holdTags(src, store, fileLine) {
+  if (src.search(HELD_TAG) < 0) return src
+  const code = codeSpans(src)
+  const within = (spans, i) => spans.find(([start, end]) => i >= start && i < end)
+  const comments = [...src.matchAll(COMMENT_RE)]
+    .filter((m) => !within(code, m.index))
+    .map((m) => [m.index, m.index + m[0].length])
+  const inert = [...code, ...comments]
+
+  const re = new RegExp(HELD_TAG)
+  let out = ''
+  let from = 0
+  for (let m; (m = re.exec(src));) {
+    const start = m.index + m[0].indexOf('<')
+    const skip = within(inert, start)
+    if (skip) {
+      re.lastIndex = Math.max(skip[1], re.lastIndex)
+      continue
+    }
+    const tag = scanTag(src, re.lastIndex)
+    if (!tag) continue
+    const name = m[0].trim().slice(1)
+    const closed = src[tag.end - 2] === '/'
+    const edit = name.startsWith('mesa:')
+      ? heldElement(src, start, tag.end, closed ? null : name, store, fileLine)
+      : closed ? null : selfClosed(src, start, tag.end, name)
+    if (!edit) continue
+    out += src.slice(from, start) + edit.text
+    from = re.lastIndex = edit.end
+  }
+  return out + src.slice(from)
+}
+
+// With no closing tag the opening one is held alone, and Mesa names it unclosed.
+function heldElement(src, start, tagEnd, name, store, fileLine) {
+  const close = name ? new RegExp(`</${name}\\s*>`, 'g') : null
+  if (close) close.lastIndex = tagEnd
+  const end = close?.exec(src) ? close.lastIndex : tagEnd
+  const text = src.slice(start, end)
+  if (!fileLine) return { end, text: store(text) }
+  const before = src.slice(0, start).split('\n')
+  return { end, text: store(stampRawTags(text, { line: before.length, column: before.at(-1).length + 1 }, fileLine)) }
+}
+
+function selfClosed(src, start, tagEnd, name) {
+  const close = /[ \t]*<\/([\w.]+)[ \t]*>(?=[ \t\r]*(?:\n|$))/y
+  close.lastIndex = tagEnd
+  if (close.exec(src)?.[1] !== name) return null
+  return { end: close.lastIndex, text: src.slice(start, tagEnd - 1).trimEnd() + ' />' }
 }
 
 // Markdown is converted before the loop exists, so `- {tag}` in a `{#each}`
@@ -313,21 +410,24 @@ const _defaultProcessor = unified()
 // (FJS-1500). Such a heading has no static slug and gets no id. rehypeSlug skips
 // a heading that has one, so the held heading is given a placeholder for its
 // run, which also keeps it from taking a slug a later duplicate would then miss.
-// An escaped brace is a sentinel here, whose name would otherwise be slugged.
+// An escaped brace and a masked name are sentinels here, which would otherwise
+// be slugged.
 const HELD_ID = 'mesa-held-heading'
 const HEADING = /^h[1-6]$/
 
 function slugHeadings() {
   const slug = rehypeSlug()
-  return (tree) => {
+  return (tree, file) => {
+    const names = file.data.maskedNames ?? new Map()
     const held = []
     const swapped = []
     const walk = (node, inCode, heading) => {
       if (node.type === 'text' && heading) {
         if (!inCode && parseText(node.value, { pathOnly: true }).parts.some((p) => p.type === 'exp')) held.push(heading)
-        if (node.value.includes(BRACE_ESCAPE)) {
+        const read = unmaskNames(node.value.split(BRACE_ESCAPE).join('{'), names)
+        if (read !== node.value) {
           swapped.push([node, node.value])
-          node.value = node.value.split(BRACE_ESCAPE).join('{')
+          node.value = read
         }
       }
       const isHeading = node.type === 'element' && HEADING.test(node.tagName)
@@ -441,14 +541,14 @@ const isSlot = (tag) => tag === 'slot' || tag.startsWith('slot:')
 const LOC_ATTR_PROP_NAME = 'data-fjs-loc'
 const LOC_ATTR_PROP = 'dataFjsLoc'
 
-async function markdownToHTML(src, { remarkPlugins, rehypePlugins, path, fileLine = null } = {}) {
+async function markdownToHTML(src, { remarkPlugins, rehypePlugins, path, names, fileLine = null } = {}) {
   const hasPlugins = (remarkPlugins?.length ?? 0) + (rehypePlugins?.length ?? 0) > 0
   const processor = hasPlugins || fileLine
     ? buildProcessor(remarkPlugins, rehypePlugins, fileLine)
     : _defaultProcessor
   // A bare string leaves `file.path` undefined, and a plugin cannot key on the
   // file it is compiling.
-  return String(await processor.process(path ? { value: src, path } : src))
+  return String(await processor.process({ value: src, data: { maskedNames: names }, ...(path ? { path } : {}) }))
 }
 
 // ─── Frontmatter → export declarations ───────────────────────────────────────
@@ -621,18 +721,19 @@ export async function compileMd(source, config = {}) {
   //     `\{` is the escape for a literal brace (FJS-D213), and CommonMark eats
   //     the backslash itself — `\{title}` reaches Mesa as `{title}` and
   //     interpolates. Carried across the Markdown step as a sentinel instead.
-  const { protected: protectedMd, map, attrs } = protect(mdBody.replace(/\\\{/g, BRACE_ESCAPE))
+  const { protected: protectedMd, map, attrs, names } = protect(mdBody.replace(/\\\{/g, BRACE_ESCAPE), fileLine)
 
   // 4. Markdown → HTML
   const rawHTML = await markdownToHTML(protectedMd, {
     remarkPlugins: config.remarkPlugins,
     rehypePlugins: config.rehypePlugins,
     path: config.filename ?? config.path,
+    names,
     fileLine,
   })
 
   // 5. Restore
-  const html = restore(rawHTML, map, attrs)
+  const html = restore(rawHTML, map, attrs, names)
 
   // 5b. Syntax-highlight fenced code blocks that have a language tag,
   //     then escape { } inside all remaining <code> content so Mesa

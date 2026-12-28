@@ -1,0 +1,102 @@
+<!--
+  The copy button on a code block, switched on by an attribute:
+
+    <pre class="code" data-copy>…</pre>                    the block's own text
+    <pre class="code" data-copy="fli tutor:app">…</pre>    this text instead
+
+  Give a value when the block shows alternatives, because copying all of it
+  would run every one of them. A transcript needs none: its `$ ` lines are the
+  commands and the rest is output, so only the commands are copied.
+
+  Mounted once, by the site shell. It renders nothing and puts a button in
+  each marked block, so a page without JavaScript shows no dead button.
+-->
+<script module>
+  const ICONS = {
+    copy: '<path d="M8 8V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-3M5 8h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" />',
+    done: '<path d="m5 13 4 4L19 7" />',
+  }
+
+  const svg = (paths) =>
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
+
+  function textToCopy(pre, code) {
+    if (pre.dataset.copy) return pre.dataset.copy
+    const text = code.textContent.trim()
+    // A command ending in a backslash carries on over the next line.
+    const commands = [...text.matchAll(/^\$ (.*(?:\\\n.*)*)/gm)].map((m) => m[1])
+    if (commands.length) return commands.join('\n')
+    if (!/^(sh|bash|shell)$/.test(code.getAttribute('language') ?? '')) return text
+    // An interactive zsh, the Mac's default, runs a pasted `# note` as a command.
+    return text.replace(/^#.*\n?/gm, '').replace(/\n{2,}/g, '\n').trim()
+  }
+
+  function show(button, state) {
+    button.innerHTML = svg(ICONS[state === 'copied' ? 'done' : 'copy'])
+    button.classList.toggle('success', state === 'copied')
+    button.setAttribute('aria-label',
+      { copied: 'Copied', selected: 'Selected, press Ctrl+C or Cmd+C' }[state] ?? 'Copy to clipboard')
+  }
+
+  function addButton(pre, onCopy) {
+    const code = pre.querySelector('code') ?? pre
+    const text = textToCopy(pre, code)
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'btn ghost square copycode'
+    show(button, 'idle')
+
+    button.addEventListener('click', async () => {
+      let state = 'copied'
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch {
+        // No clipboard on a plain-HTTP origin, such as a dev server over the LAN.
+        getSelection()?.selectAllChildren(code)
+        state = 'selected'
+      }
+      onCopy(button, state)
+    })
+    pre.append(button)
+  }
+</script>
+
+<script>
+  let copies = 0
+  var lit = null
+
+  // One button is lit at a time, since the clipboard holds one thing.
+  function light(button, state) {
+    if (lit && lit !== button) show(lit, 'idle')
+    lit = button
+    show(button, state)
+    copies++
+  }
+
+  $.after(2000, () => show(lit, 'idle'), { key: copies, when: copies > 0 })
+
+  $.onMount(() => {
+    const dress = () => {
+      for (const pre of document.querySelectorAll('pre[data-copy]:not(:has(> .copycode))')) addButton(pre, light)
+    }
+    dress()
+    // The dev server routes in the browser, so a page arrives after this mounts.
+    const watch = new MutationObserver(dress)
+    watch.observe(document.body, { childList: true, subtree: true })
+    return () => watch.disconnect()
+  })
+</script>
+
+<style>
+  /* Global because the button is made here and carries no scope id. The code
+     scrolls inside the block, so the button stays put beside a long line. */
+  :global(pre:has(> .copycode)) {
+    position: relative;
+    padding-inline-end: calc(var(--space-2xl) + 2rem);
+  }
+  :global(.copycode) {
+    position: absolute;
+    inset-block-start: .5rem;
+    inset-inline-end: .5rem;
+  }
+</style>

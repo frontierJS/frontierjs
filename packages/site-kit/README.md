@@ -36,6 +36,11 @@ video as its poster, whose player loads on the click:
 <ImageCompare before="/media/before.jpg" after="/media/after.jpg" />
 ```
 
+`ImageCompare` fills its container. A container sized by its content (a centered
+grid or flex item) has no width until the lazy pictures load, so the comparison
+is empty and the page jumps as it scrolls into view. Give that container a
+width, such as `width: 100%`.
+
 The review link, and `site-kit dev`, also carry `/site-status/`: every page of
 the site with its build progress, filterable by status and searchable, each
 linked to itself and to the same path on `siteUrl`. A route's front-matter

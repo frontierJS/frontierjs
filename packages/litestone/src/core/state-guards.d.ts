@@ -63,6 +63,7 @@ export function makeStateGuards(shape?: any, ctx?: any, deps?: any): {
         params: any;
     };
     guardHolds: (guard: any, whereSql: any, whereParams: any) => boolean;
+    callerSees: (where: any) => boolean;
     guardMove: (fieldName: any, moveName: any, move: any, whereSql: any, whereParams: any) => {
         sql: string;
         params: any[];

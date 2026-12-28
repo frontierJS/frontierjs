@@ -21,6 +21,8 @@ The user-facing history of the FrontierJS VS Code extension. Engineering detail
 
 ### Mesa (`.mesa`)
 
+- **Typing an element name suggests the element.** `ul` at the start of a line
+  or after a tag offers `<ul></ul>`, whatever your Emmet settings are.
 - **Frontmatter is highlighted as YAML.** A `---` block at the top of a
   component is route metadata and Sierra reads it as real YAML, so it now
   renders as YAML rather than plain text. Only at the very start of the file,

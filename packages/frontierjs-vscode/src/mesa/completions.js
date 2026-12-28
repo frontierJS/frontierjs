@@ -14,6 +14,7 @@
 
 
 const vscode = require('vscode')
+const { elementCompletions } = require('./html-elements')
 const { CompletionItem, CompletionItemKind, SnippetString, MarkdownString } = vscode
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -446,6 +447,8 @@ function provideCompletionItems(document, position, _token, context) {
   if (context.triggerCharacter === '|' && inTag) {
     if (/\son[a-z]+/.test(before)) return pipeModifiers()
   }
+
+  if (!inScript && !inTag) return elementCompletions(document, position)
 
   return []
 }

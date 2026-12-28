@@ -273,7 +273,13 @@ export function mesaPlugin(mesaOptions = {}, sierraContext, { holdHints: hold = 
     // Instead we resolve to the real absolute path. mesaRoot is set in configResolved
     // (same logic as buildStart, runs before any transform). For the initial plugin
     // load phase we fall back to process.cwd().
-    resolveId(id) {
+    //
+    // That path is then handed to Vite's resolver, never answered as it is: in dev
+    // Vite adds `?v=…` to a file under node_modules, so `./runtime.js` imported
+    // inside an installed Mesa carries the query, and a path answered without it is
+    // a second runtime. `persisted()` and `media()` then change and no page redraws
+    // (`FJS-5038`). A linked Mesa is outside node_modules and shows nothing.
+    resolveId(id, importer) {
       if (id === HMR_CLIENT_ID) return HMR_CLIENT_ID
       if (id === INSPECT_CLIENT_ID) return INSPECT_CLIENT_ID
       // Every compiled .mesa module imports the runtime, so this is the single
@@ -288,12 +294,9 @@ export function mesaPlugin(mesaOptions = {}, sierraContext, { holdHints: hold = 
       // is hoisted, or an app nested under the package that depends on it. It
       // survived because the apps exercised so far each happened to have their
       // own node_modules/@frontierjs.
-      if (id === '@frontierjs/mesa/runtime') {
-        return findMesaFile('runtime.js', root)
-      }
-      if (id === '@frontierjs/mesa/compiler') {
-        return findMesaFile('compiler.js', root)
-      }
+      const name = /^@frontierjs\/mesa\/(runtime|compiler)$/.exec(id)?.[1]
+      const file = name && findMesaFile(`${name}.js`, root)
+      return file ? this.resolve(file, importer, { skipSelf: true }) : null
     },
 
     // Served at Sierra's own virtual id, with Mesa's source: the id is this

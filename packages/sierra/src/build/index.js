@@ -18,6 +18,7 @@ import { readdir, rm, writeFile } from 'fs/promises'
 import { mesaPlugin, prepareForCompile, inspectOn, locLines } from './mesa-plugin.js'
 import { devtoolsPlugin } from '../devtools/plugin.js'
 import { scannerPlugin, scanRoutes } from './scanner-plugin.js'
+import { isListed } from '../scanner/generate-route-table.js'
 import { schemaPlugin }  from './schema-plugin.js'
 import { localDbPlugin, localDbWorkerPlugins } from './local-db-plugin.js'
 import { virtualSierraPlugin, oneSierraPlugin, storagePrefix } from '../virtual/virtual-sierra.js'
@@ -533,9 +534,7 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
         tree,
         all:       routeNodes.map(n => n.path),
         indexed:   routeNodes
-          .filter(n => n.meta?.status !== 'draft')
-          .filter(n => n.meta?.robots !== 'noindex')
-          .filter(n => !n.meta?.redirect)
+          .filter(isListed)
           .filter(n => !n.meta?.dynamic)
           .map(n => n.path),
         // The same list with the DYNAMIC exclusion left off. `indexed` drops
@@ -544,9 +543,7 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
         // the route they came from wanted indexing (`FJS-502`). Draft and
         // noindex still apply — those are the actual decisions.
         indexable: routeNodes
-          .filter(n => n.meta?.status !== 'draft')
-          .filter(n => n.meta?.robots !== 'noindex')
-          .filter(n => !n.meta?.redirect)
+          .filter(isListed)
           .map(n => n.path),
         redirects: routeNodes
           .filter(n => n.meta?.redirect)
@@ -706,6 +703,7 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
             const bundle = await buildIslandBundle({
               islands: pre.islands,
               root, outDir, base: config.base ?? '/',
+              aliases: viteAliases,
               plugins: islandPlugins(),
               viteBuild,
               // A prerendered page never loads `virtual:sierra`, so this entry
@@ -755,6 +753,7 @@ function postBuildPlugin(config, sierraContext, islandPlugins = () => []) {
             const bundle = await buildHydrateBundle({
               routes: pre.hydrate,
               root, outDir, base: config.base ?? '/',
+              aliases: viteAliases,
               plugins: islandPlugins({ hydratable: true }),
               viteBuild,
               theme: config.theme ?? null,

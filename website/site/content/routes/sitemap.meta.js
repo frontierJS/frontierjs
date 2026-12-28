@@ -53,7 +53,7 @@ async function staticPages() {
     .filter((f) => !/(^|\/)(_|\[)/.test(f) && f !== '404.mesa')
   const pages = await Promise.all(files.map(async (f) => {
     const { frontmatter: fm } = parseFrontmatter(await readFile(join(ROUTES, f), 'utf8'))
-    if (fm.status === 'draft' || fm.robots === 'noindex' || fm.redirect) return null
+    if (fm.status === 'draft' || /\b(noindex|none)\b/i.test(fm.robots ?? '') || fm.redirect) return null
     const href = pathOf(f)
     const label = href in LABELS ? LABELS[href] : labelOf(fm.title ?? href)
     return label ? { href, title: label, folder: f.includes('/') ? f.split('/')[0] : '' } : null

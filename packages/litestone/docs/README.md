@@ -61,6 +61,7 @@
 ## Meta
 - [layout.md](layout.md) — the file-by-file map of the package
 - [hazards.md](hazards.md) — every hazard and every rule in full, the long form of `CLAUDE.md`'s `What bites here`
+- [differential.md](differential.md) — the differential run: random cases graded against a model written from these docs, what that model rests on, and the disagreements still open
 - [internals.md](internals.md) — **for a change to litestone itself**: the rule each path must keep, the failure that established it, and its `FJS-###`. Reads, writes, events, policies, parse, migrations, SQLite, tenancy, client utilities, tooling
 
 ## Audits

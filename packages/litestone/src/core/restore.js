@@ -15,7 +15,7 @@ export function makeRestore(/** @type {any} */ shape, /** @type {any} */ ctx, /*
   const { tableName, modelName, softDelete, softDeleteCascade } = shape
   const {
     plugins, tx, readDb, writeDb, col, visibleWhere, buildWhereWithEncryption, stampSets, _stampCols,
-    _cascadeTargets, walkCascade, cascadeChildRows, noteCardinality, noteExclusion, needsTiming,
+    _cascadeTargets, walkCascade, cascadeChildRows, columnIn, noteCardinality, noteExclusion, needsTiming,
     fireQuery, tableHasLogWork, emitLogs, trailImage, read, fireRowEvent,
   } = deps
 
@@ -62,7 +62,7 @@ export function makeRestore(/** @type {any} */ shape, /** @type {any} */ ctx, /*
     const byStamp = new Map()
     if (softDeleteCascade && _cascadeTargets().length > 0) {
       for (const r of readDb.query(`SELECT * FROM "${tableName}" WHERE ${whereSql}`).all(...params)) {
-        const stamp = r[col('deletedAt')]
+        const stamp = r.deletedAt
         byStamp.set(stamp, [...(byStamp.get(stamp) ?? []), r])
       }
     }
@@ -80,11 +80,12 @@ export function makeRestore(/** @type {any} */ shape, /** @type {any} */ ctx, /*
         if (hardDelete) return null  // hard-deleted children are gone — cannot restore
         /** @type {any[]} */
         const binds = []
-        const under = `${keyIn(foreignKeys.map((/** @type {any} */ f) => `"${f}"`), keys, binds)} AND "deletedAt" = ?`
+        const gone  = columnIn(childModel, 'deletedAt')
+        const under = `${keyIn(foreignKeys.map((/** @type {any} */ f) => columnIn(childModel, f)), keys, binds)} AND ${gone} = ?`
         binds.push(stamp)
         // Read before the write: after it, the stamp that names them is gone.
         const childRows = cascadeChildRows(childModel, childTable, under, binds)
-        writeDb.run(`UPDATE "${childTable}" SET "deletedAt" = NULL WHERE ${under}`, ...binds)
+        writeDb.run(`UPDATE "${childTable}" SET ${gone} = NULL WHERE ${under}`, ...binds)
         return childRows
       })
     }

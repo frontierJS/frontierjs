@@ -77,6 +77,12 @@ rise fails. A value written into statement text shows up there first. A
 model added to `example` legitimately moves it, and `--adopt` is the
 answer then. `--why` and `--all` say what moved.
 
+**`test` then runs the differential run** (`docs/differential.md`): 1,000
+random cases from fixed seeds, each graded against a model written from the
+docs. A disagreement prints its replay line and the shrunk case. The model
+moves only when a document does, and a planted defect whose `src/` line moved
+fails by name until its anchor in `differential/self-check.mjs` moves too.
+
 **`bench/cases.mjs` is the timed tier and is not in `test`.** Each case is
 timed beside raw `bun:sqlite` in the same process and declares the ratio it
 may not exceed. `node scripts/bench-ab.mjs --only litestone` (from the root)
@@ -161,12 +167,12 @@ catalog-reference.js catalog-snapshot.js catalog.js cli-helpers.js cli.js client
 commitment.js computed.js cross-process.js databases.js db-path.js ddl-snapshot.js ddl.js 
 delegation.js device-schema.js eject.js encryption.js engine.js errors.js export.js extensible.js 
 external-ref.js fake.js field-policy.js file-storage.js find-many-cursor.js framework.js 
-frappe.js gate.js group-by.js hooks.js ids.js include.js index.d.ts index.js introspect.js 
+frappe.js gate.js gen.mjs group-by.js hooks.js ids.js include.js index.d.ts index.js introspect.js 
 jsonl-index.js jsonl.js jsonschema-snapshot.js jsonschema.js local.js locks.js migrate.js 
-migrations.js mutate.js nested-writes.js node.js none.js operations.js opportunities.js 
+migrations.js model.mjs mutate.js nested-writes.js node.js none.js operations.js opportunities.js 
 parser.js personal.js plugin.js policy.js polymorphic.js pragmas.js pre-migrate.js principal.js prisma.js 
-query.js rails.js reach.js ref-url.js release.js repl.js replicate.js restore.js retention.js run.js 
-runner.js s3.js scale-schema.mjs schema-layers.js schema-maps.js seal.js search.js seeder.js sigv4.js 
+query.js rails.js reach.js ref-url.js release.js repl.js replicate.js restore.js retention.js run.js run.mjs 
+runner.js s3.js scale-schema.mjs schema-layers.js schema-maps.js seal.js search.js seeder.js self-check.mjs sigv4.js 
 split-worker.js split-worker.source.js sql.js sqlite-wasm.js stamps.js state-guards.js 
 statements.mjs studio-queries.js studio.html studio.js tenancy.js tenant.js testdb.js 
 testing.d.ts testing.js three-way.js tiers.js tmp-dirs.js transaction.js typegen.js upsert-many.js 

@@ -14,7 +14,7 @@ import { parseGateString, validateGate } from '../plugins/gate.js'
 // validator's, so a refusal here and a refusal at the boundary name one number.
 import { EXACT_INT_MAX, validateTypedBinding } from './validate.js'
 import { nearest } from '@frontierjs/toolbelt/typo'
-import { compileStatic, policyExprToString, compileGenerated, generatedProblems, compileFromWhere } from './policy.js'
+import { compileStatic, livePredicate, policyExprToString, compileGenerated, generatedProblems, compileFromWhere } from './policy.js'
 import { tenantAdmission, tenantColumnOf } from './tenancy.js'
 import { FOLD_AGGREGATES, foldProblems } from './fold.js'
 import { staleProblems } from './stale.js'
@@ -8079,7 +8079,7 @@ function validate(schema) {
       // predicate there is, and on such a model it is already implied.
       // (SQLite does reach the doubled index, so this is coherence and not a
       // correctness fix — measured.)
-      if (compiled.sql === '"deletedAt" IS NULL' && model.attributes.some(a => a.kind === 'softDelete')) {
+      if (model.attributes.some(a => a.kind === 'softDelete') && compiled.sql === livePredicate(model.name, schema)) {
         errors.push(
           `Model '${model.name}': ${where} is the clause @@softDelete already gives every index on this model — ` +
           `the declaration changes nothing. Remove the 'where:', or narrow it to something @@softDelete does not say`)

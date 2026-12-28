@@ -167,7 +167,6 @@
         "mesa": "html"
       },
       "[mesa]": {
-        "emmet.showExpandedAbbreviation": "always",
         "editor.semanticHighlighting.enabled": true
       },
       "editor.tokenColorCustomizations": {

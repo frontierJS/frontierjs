@@ -47,6 +47,8 @@ export function relativeApiCalls(source?: any): Array<{
  * @param {string}   opts.root      — Vite root
  * @param {string}   opts.outDir    — absolute output dir (same as the main build's)
  * @param {Array}    opts.plugins   — the main build's Sierra plugin list, reused
+ * @param {Record<string, string>} [opts.aliases] — the app's own `resolve.alias`
+ *                                  (`pathAliases`); its config file is not read here
  * @param {string}   [opts.base='/']
  * @param {object}   [opts.theme]   — the app's `theme` block, so the switcher on a
  *                                  prerendered page knows what the app declared
@@ -65,6 +67,7 @@ export function buildIslandBundle(opts: {
     root: string;
     outDir: string;
     plugins: any[];
+    aliases?: Record<string, string>;
     base?: string;
     theme?: object;
     analytics?: object;
@@ -85,6 +88,7 @@ export function buildIslandBundle(opts: {
  * @param {object} opts
  * @param {Array<{ rel: string, wrapper: string }>} opts.routes — each written
  *   page and the wrapper source it was rendered from
+ * @param {Record<string, string>} [opts.aliases] — as `buildIslandBundle`'s
  * @returns {Promise<{ entries: number, pages: Map<string, string> }>} each page's script URL
  */
 export function buildHydrateBundle(opts: {
@@ -92,6 +96,7 @@ export function buildHydrateBundle(opts: {
         rel: string;
         wrapper: string;
     }>;
+    aliases?: Record<string, string>;
 }): Promise<{
     entries: number;
     pages: Map<string, string>;

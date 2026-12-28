@@ -77,7 +77,8 @@ export function siteContent({ root, content, settings: live, keys }) {
     name: 'site-kit:content',
     config: () => ({ resolve: { alias: { '@content': content } } }),
     configureServer(server) {
-      server.watcher.add(file)
+      // `file` is under the root Vite already watches. Adding it by name marks its
+      // folder as handled, and every other file there (site.css) goes unwatched.
       server.watcher.on('all', (_, changed) => {
         if (changed !== file) return
         let settings

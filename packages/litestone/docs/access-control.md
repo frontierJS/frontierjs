@@ -1324,6 +1324,8 @@ refusals — the update policy, the move's `@gate`, `@system`, a wrong from-stat
 name the row, so the move looks its row up through the caller's READ scope first (the
 global filter, the plugins' read filters, the read policy). A row outside it answers
 `null`, exactly as an id that does not exist; only a readable row reaches a refusal.
+The other refusals `update` makes about the stored row — a stale `@version`, a `@monotonic`
+column going back, a `@@sync(field)` conflict, a seal — are asked the same question first.
 
 **Create is the exception and it proves the rule.** There is no stored row to protect:
 the payload IS the row and the caller wrote it, so a refusal leaks nothing they did not

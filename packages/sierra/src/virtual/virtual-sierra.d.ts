@@ -10,6 +10,12 @@
  *
  * `pre`, because Vite's own resolver answers a bare specifier before a normal plugin.
  *
+ * The file is then handed to that resolver, never answered as a bare path: in dev
+ * it adds `?v=…` to a file under node_modules, so a relative import inside an
+ * installed Sierra carries the query, and an import answered without it is a
+ * second instance of the same file. A linked Sierra is outside node_modules and
+ * shows nothing.
+ *
  * @returns {import('vite').Plugin}
  */
 export function oneSierraPlugin(): any;

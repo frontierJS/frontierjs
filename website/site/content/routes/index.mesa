@@ -136,7 +136,7 @@ render: static
           We've used dozens of frameworks over the years and we've always picked the ones that we've aligned with the most.
           Some get closer than others but none hit all the marks.  And then, they change.
           And none do it on your schedule. Which isn't really a good argument for using this framework, maybe rather making your own,
-          but hey, that's what we did.
+          but hey, that's what we did. For the dependencies we do rely on, we tried to pick ones that were at right level of abstraction for the right trade-offs.
         </li>
         <li>
           <b>Architecture still matters. We're honing in.</b>
@@ -219,14 +219,14 @@ render: static
     </ul>
     {/each}
     </div>
-    <p class="more"><a class="link" href="/packages/">Every package, its realm and how far along it is →</a></p>
+    <p class="more"><a class="link" href="/packages/">Check out each package's details →</a></p>
   </div>
 </section>
 
 <section class="band" aria-labelledby="extend-title">
   <div class="container">
     <p class="kicker">Extend</p>
-    <h2 id="extend-title">Four concepts, everywhere</h2>
+    <h2 id="extend-title">Four guiding concepts</h2>
     <div class="ways">
       <article class="card">
         <h3><span class="pill primary">Declaration</span> change the data's own rules</h3>
@@ -289,7 +289,7 @@ render: static
     <p class="kicker">Start</p>
     <h2 id="start-title">Five minutes to a running app</h2>
     <div class="ways">
-      <pre class="code">{@html d.start.NEW}</pre>
+      <pre class="code" data-copy>{@html d.start.NEW}</pre>
       <pre class="code">{@html d.start.PIECES}</pre>
     </div>
     <div class="cluster ctas">
@@ -525,6 +525,7 @@ render: static
   .stack .tier2 { margin-top: 1.25rem; }
   .stack .tier3 { margin-top: .75rem; }
   @media (min-width: 48rem) {
+    .stack .container { width: max-content; max-width: 100%; }
     .stack .tiers { grid-template-columns: repeat(8, 1fr); gap: .75rem; }
     .stack .tier2, .stack .tier3 { grid-column: 3 / 7; }
   }

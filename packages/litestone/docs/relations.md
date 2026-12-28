@@ -164,6 +164,12 @@ await db.post.update({
 })
 ```
 
+A nested parent is resolved before the row is graded, inside the same unit. A
+create rule that reads the parent, a `@default(org.region)` and a
+`@sequence(scope: orgId)` all see the key the row lands with, so
+`org: { connect: { id: 1 } }` answers as `orgId: 1` does, and the nested op wins
+over a key stated beside it. A refusal takes back a parent the call created.
+
 ## Relation orderBy
 
 Sort by a field on a related model (LEFT JOIN, no row duplication):

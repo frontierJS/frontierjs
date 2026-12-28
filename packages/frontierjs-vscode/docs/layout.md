@@ -11,7 +11,7 @@ src/
     format.ts         the formatter — whitespace only, refuses its own output otherwise
   mesa/
     client.ts
-    completions.js · hover.js · symbols.js
+    completions.js · html-elements.js · hover.js · symbols.js
 test/
   lsp-client.js       an LSP client over stdio — the Litestone suite's driver
   lsp.test.js · mesa.test.js · snippets.test.js · grammar.test.js

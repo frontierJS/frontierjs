@@ -827,6 +827,12 @@ export function buildFromMap(schema, pluralize = false) {
       // no relation behind it, an ambiguous one, and a via naming nothing.
       if (!fk || fk.ambiguous || fk.unresolvedVia) continue
       const { fkCols, refCols, through } = fk
+      // `fkCols` and `refCols` stay FIELDS in the entry, since a row is matched by
+      // them; the SQL below reads their columns.
+      const tCols = columnMapFor(targetModel)
+      const sCols = columnMapFor(model)
+      const tCol  = (f) => quoteIdent(tCols[f] ?? f)
+      const sCol  = (f) => quoteIdent(sCols[f] ?? f)
       const _idField = model.fields.find(f => f.attributes.some(a => a.kind === 'id'))?.name ?? 'id'
 
       // The target model's own defaults apply, the same ones a direct read or an
@@ -859,11 +865,11 @@ export function buildFromMap(schema, pluralize = false) {
       // is looked up in the pairs the parent owns. A pair is unique, so the IN
       // counts each target row once.
       const whereParts = through
-        ? [`_from.${quoteIdent(through.targetKey)} IN (SELECT ${quoteIdent(through.targetCol)} ` +
-           `FROM ${quoteIdent(through.joinTable)} WHERE ${quoteIdent(fkCols[0])} = %SELF%.${quoteIdent(refCols[0])})`]
-        : fkCols.map((c, i) => `_from."${c}" = %SELF%."${refCols[i]}"`)
-      if (targetSoftDelete && !withDeleted)   whereParts.push(`_from."deletedAt" IS NULL`)
-      if (targetHtField    && !withTemplates) whereParts.push(`_from."${targetHtField}" = 0`)
+        ? [`_from.${tCol(through.targetKey)} IN (SELECT ${quoteIdent(through.targetCol)} ` +
+           `FROM ${quoteIdent(through.joinTable)} WHERE ${quoteIdent(fkCols[0])} = %SELF%.${sCol(refCols[0])})`]
+        : fkCols.map((c, i) => `_from.${tCol(c)} = %SELF%.${sCol(refCols[i])}`)
+      if (targetSoftDelete && !withDeleted)   whereParts.push(`_from.${tCol('deletedAt')} IS NULL`)
+      if (targetHtField    && !withTemplates) whereParts.push(`_from.${tCol(targetHtField)} = 0`)
       const { sql: whereSql = null, self = [] } = where
         ? compileFromWhere(targetModel, `${model.name}.${field.name}: @from(${target}, where: …)`, where, schema, model)
         : {}
@@ -876,13 +882,13 @@ export function buildFromMap(schema, pluralize = false) {
       // policy compiles `check(parent)` against the table's own name and an
       // alias puts it out of scope.
       const extra = [
-        ...(targetSoftDelete && !withDeleted ? [`%T%."deletedAt" IS NULL`] : []),
-        ...(targetHtField    && !withTemplates ? [`%T%."${targetHtField}" = 0`] : []),
+        ...(targetSoftDelete && !withDeleted ? [`%T%.${tCol('deletedAt')} IS NULL`] : []),
+        ...(targetHtField    && !withTemplates ? [`%T%.${tCol(targetHtField)} = 0`] : []),
         ...(whereSql ? [`(${whereSql})`] : []),
       ]
       // A `this.col` in the where: is `%SELF%."col"`, and a re-run has no outer
       // table to name — it reads the column off the parent by the key it binds.
-      const parent = self.length ? { table: selfTable, refCols } : null
+      const parent = self.length ? { table: selfTable, refCols: refCols.map(r => sCols[r] ?? r) } : null
 
       switch (op) {
         case 'last':
@@ -902,7 +908,7 @@ export function buildFromMap(schema, pluralize = false) {
           // name often enough to hide the difference.
           const orderField = orderBy ?? targetPk
           const dir = op === 'last' ? 'DESC' : 'ASC'
-          subquerySql = `(SELECT _from."${targetPk}" FROM "${targetTable}" AS _from WHERE ${whereClause} ORDER BY _from."${orderField}" ${dir} LIMIT 1)`
+          subquerySql = `(SELECT _from.${tCol(targetPk)} FROM "${targetTable}" AS _from WHERE ${whereClause} ORDER BY _from.${tCol(orderField)} ${dir} LIMIT 1)`
           // Everything the pick needs, so it can be REDONE under the caller's
           // row policy — see resolveFromRowRefs.
           rowRef = { model: targetModel.name, pk: targetPk, fkCols, refCols, orderField, dir, extra, parent }
@@ -912,12 +918,12 @@ export function buildFromMap(schema, pluralize = false) {
           subquerySql = `(SELECT COUNT(*) FROM "${targetTable}" AS _from WHERE ${whereClause})`
           break
         case 'sum':
-          subquerySql = `(SELECT COALESCE(SUM(_from."${opValue}"), 0) FROM "${targetTable}" AS _from WHERE ${whereClause})`
+          subquerySql = `(SELECT COALESCE(SUM(_from.${tCol(opValue)}), 0) FROM "${targetTable}" AS _from WHERE ${whereClause})`
           break
         case 'avg':
         case 'max':
         case 'min':
-          subquerySql = `(SELECT ${op.toUpperCase()}(_from."${opValue}") FROM "${targetTable}" AS _from WHERE ${whereClause})`
+          subquerySql = `(SELECT ${op.toUpperCase()}(_from.${tCol(opValue)}) FROM "${targetTable}" AS _from WHERE ${whereClause})`
           break
         case 'exists':
           subquerySql = `(SELECT EXISTS(SELECT 1 FROM "${targetTable}" AS _from WHERE ${whereClause}))`
@@ -1057,7 +1063,7 @@ function addToOneFromField(map, model, schema, field, pluralize) {
     rowRef:             null,
     aggRef: {
       model:   targetModel.name,
-      fkCols:  refFields.map(t),
+      fkCols:  refFields,
       refCols: fkFields,
       op:      'column',
       isBool:  field.type?.name === 'Boolean',

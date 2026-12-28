@@ -26,6 +26,20 @@ export function routeTablePath(config: {
  */
 export function generateRouteTable(tree: import("./build-tree.js").RouteNode, outputPath: string, projectRoot?: string, opts?: {}): Promise<string>;
 /**
+ * May a crawler be told about this route? Not a draft, not `noindex`, and not a
+ * redirect: the host moves that URL, and listing it says the opposite (`FJS-1534`).
+ *
+ * `robots:` is written to the page's meta tag verbatim, so it is read here as a
+ * crawler reads the tag: a list of tokens in any case, where `none` means
+ * `noindex, nofollow`. Compared whole, `noindex, nofollow` stayed in the sitemap.
+ *
+ * @param {{ meta?: Record<string, any> }} node
+ * @returns {boolean}
+ */
+export function isListed({ meta }: {
+    meta?: Record<string, any>;
+}): boolean;
+/**
  * Render the route table as a JS string (without writing to disk).
  * Useful for testing and for virtual:sierra.
  *

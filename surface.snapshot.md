@@ -26,24 +26,24 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5148 source file(s) read
+36 package(s) · 5157 source file(s) read
 407 entry point(s), 44 imported by nothing outside their package, 15 emitted
-2122 value export(s), 777 reached by nothing outside, 220 emitted
+2122 value export(s), 775 reached by nothing outside, 219 emitted
 633 type export(s), 439 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `litestone` | 41 | 5 | 291 | 144 | 37 | 1 | 1 |
-| `mesa` | 34 | 4 | 376 | 130 | 93 | 0 | 0 |
+| `mesa` | 34 | 4 | 376 | 129 | 92 | 0 | 0 |
 | `junction` | 28 | 3 | 293 | 120 | 16 | 285 | 220 |
 | `sierra` | 49 | 5 | 208 | 84 | 23 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
 | `toolbelt` | 98 | 1 | 365 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
-| `site-kit` | 17 | 11 | 62 | 23 | 6 | 35 | 23 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
+| `site-kit` | 17 | 11 | 62 | 22 | 6 | 35 | 23 |
 | `outpost` | 26 | 2 | 77 | 26 | 5 | 0 | 0 |
 | `claude` | 1 | 0 | 74 | 20 | 2 | 99 | 54 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
@@ -313,9 +313,9 @@ Every entry is imported and every name reached.
 
 **Entries not source (17, not graded):** `.` `./runtime` `./runtime/terminal` `./runtime/native` `./runtime/server` `./compiler` `./compiler-md` `./render` `./css-inliner` `./render-component` `./drive` `./browser` `./keys` `./vite` `./vite/client` `./vite/swap` `./vite/hmr`
 
-**Unreached values (130):** `_registerDelegateRoot` `_registerStyleRoot` `addBlock` `analyzeScript` `applyAttachments` `applyEventModifiers` `attachBlock` `bindClassExp` `bindSetter` `blockSlotTarget` `boundaryWatchSet` `buildBlock` `buildHead` `buildRuntime` `captureContext` `CHEAP_PROP` `checkRootName` `classSource` `collectState` `componentAttributes` `constDeclaration` `constScope` `cssHash` `declareSlotProps` `delegationRootOf` `detectExpressionType` `detectStatic` `driveTurn` `dynamicElementBlock` `EACH_LIFT` `eachFrame` `eachLiftFrame` `elementBindTarget` `emitScript` `emitTransforms` `eventAttribute` `extractKeywords` `extractStyles` `fieldRead` `hydAwait` `hydBlock` `hydBoundary` `hydEach` `hydIf` `hydKey` `hydrationSite` `hydrationVar` `ifBlockReadOnly` `inlineCSS` `insertAfter` `insertBlock` `inspectProp` `isAnchorComment` `isClient` `islandBind` `islandPush` `isSimpleName` `iterNodes` `LISTENER_OPTIONS` `localWatchProxy` `locateReported` `locateThrown` `locFileOf` `lowerSlots` `makeAwaitBlock` `makeBlockBound` `makeCallState` `makeEachBlock` `makeExternalProperty` `makeifBlock` `makeKeyBlock` `makeRenderTag` `makeSnippet` `makeVirtualEachBlock` `mergeAllEvents` `mesaDevtools` `mesaRollup` `mesaVite` `parseAttributes` `parseBinding` `parseEachHeader` `parseJS` `parseModifiers` `parseRenderTag` `PRESERVE_WHITESPACE` `processCSS` `REACHED_ELEMENT` `readSourceMarks` `refer` `removeElements` `renderAll` `renderFailure` `renderToParts` `replaceKeyword` `resetAttributeWarnings` `resetDestructureWarnings` `resetRenderer` `resolveCSSVars` `resolveDependencies` `REST_PROPS` `rewriteTextResult` `routeSlots` `ruleBinding` `ruledLive` `scopeCSS` `settleAwaits` `shellDeliversBrowserChords` `slotProp` `snippetParam` `spliceEdits` `SPREAD_REFUSED` `stripSourceMarks` `styleSource` `svgElements` `takeState` `templatePart` `templateRead` `templateSource` `templateWrite` `terminalSource` `trackOwners` `unspliceOffset` `unwrapExp` `use_context` `warnRefusedHandler` `warnRefusedMarkup` `warnRefusedName` `withAwaitParam` `xBuild` `xNode`
+**Unreached values (129):** `_registerDelegateRoot` `_registerStyleRoot` `addBlock` `analyzeScript` `applyAttachments` `applyEventModifiers` `attachBlock` `bindClassExp` `bindSetter` `blockSlotTarget` `boundaryWatchSet` `buildBlock` `buildHead` `buildRuntime` `captureContext` `CHEAP_PROP` `checkRootName` `classSource` `collectState` `componentAttributes` `constDeclaration` `constScope` `cssHash` `declareSlotProps` `delegationRootOf` `detectExpressionType` `detectStatic` `driveTurn` `dynamicElementBlock` `EACH_LIFT` `eachFrame` `eachLiftFrame` `elementBindTarget` `emitScript` `emitTransforms` `eventAttribute` `extractKeywords` `extractStyles` `hydAwait` `hydBlock` `hydBoundary` `hydEach` `hydIf` `hydKey` `hydrationSite` `hydrationVar` `ifBlockReadOnly` `inlineCSS` `insertAfter` `insertBlock` `inspectProp` `isAnchorComment` `isClient` `islandBind` `islandPush` `isSimpleName` `iterNodes` `LISTENER_OPTIONS` `localWatchProxy` `locateReported` `locateThrown` `locFileOf` `lowerSlots` `makeAwaitBlock` `makeBlockBound` `makeCallState` `makeEachBlock` `makeExternalProperty` `makeifBlock` `makeKeyBlock` `makeRenderTag` `makeSnippet` `makeVirtualEachBlock` `mergeAllEvents` `mesaDevtools` `mesaRollup` `mesaVite` `parseAttributes` `parseBinding` `parseEachHeader` `parseJS` `parseModifiers` `parseRenderTag` `PRESERVE_WHITESPACE` `processCSS` `REACHED_ELEMENT` `readSourceMarks` `refer` `removeElements` `renderAll` `renderFailure` `renderToParts` `replaceKeyword` `resetAttributeWarnings` `resetDestructureWarnings` `resetRenderer` `resolveCSSVars` `resolveDependencies` `REST_PROPS` `rewriteTextResult` `routeSlots` `ruleBinding` `ruledLive` `scopeCSS` `settleAwaits` `shellDeliversBrowserChords` `slotProp` `snippetParam` `spliceEdits` `SPREAD_REFUSED` `stripSourceMarks` `styleSource` `svgElements` `takeState` `templatePart` `templateRead` `templateSource` `templateWrite` `terminalSource` `trackOwners` `unspliceOffset` `unwrapExp` `use_context` `warnRefusedHandler` `warnRefusedMarkup` `warnRefusedName` `withAwaitParam` `xBuild` `xNode`
 
-**Emitted (93):** `__dev` `__devDerived` `$$eachBlock` `$$virtualEach` `addGlobalEvent` `addHeadStyle` `addToHead` `ANCHOR_DATA` `asyncState` `awaitBlock` `bindAttribute` `bindClass` `bindClassPassthrough` `bindGroup` `bindingKey` `bindInput` `bindMask` `bindProp` `bindStyle` `bindText` `bindWindow` `blockClose` `blockOpen` `boundaryBlock` `boundaryWait` `callMethod` `captureRemount` `captureScope` `componentApi` `contentFallback` `createKeyedEquals` `createWritableSignal` `dynamicElement` `dynamicTag` `eachBlock` `eachDefaultKey` `eachItems` `get_context` `htmlToFragment` `htmlToFragmentClean` `hydAsync` `hydIsland` `hydRender` `ifBlock` `importCall` `importMethod` `initRenderer` `ISLAND_CLOSE` `ISLAND_OPEN` `islandPayload` `islandThis` `keyBlock` `liveBinding` `LOC_ATTR` `makeAsyncState` `makeBlock` `makeEmitter` `makeRootEvent` `markupText` `mergeEvents` `mountedBlock` `mountStatic` `onMounted` `onWindow` `orderedGroup` `parsedHTML` `PLACED_PROP` `propDefault` `pushProps` `reducedMotion` `registerComponentAnchor` `registerExports` `renderToHTML` `restProps` `rewriteAssignments` `rewriteExpr` `set_class` `set_classes` `set_style` `set_text` `setInnerHTML` `sleeper` `spreadAttributes` `stampAt` `stampFrom` `svgToFragment` `textMark` `toggle_class` `trackDerived` `trimEmptyNodes` `unclaimedContent` `virtualClock` `warnDestructuredAccessors`
+**Emitted (92):** `__dev` `__devDerived` `$$eachBlock` `$$virtualEach` `addGlobalEvent` `addHeadStyle` `addToHead` `ANCHOR_DATA` `asyncState` `awaitBlock` `bindAttribute` `bindClass` `bindClassPassthrough` `bindGroup` `bindingKey` `bindInput` `bindMask` `bindProp` `bindStyle` `bindText` `bindWindow` `blockClose` `blockOpen` `boundaryBlock` `boundaryWait` `callMethod` `captureRemount` `captureScope` `componentApi` `contentFallback` `createKeyedEquals` `createWritableSignal` `dynamicElement` `dynamicTag` `eachBlock` `eachDefaultKey` `eachItems` `get_context` `htmlToFragment` `htmlToFragmentClean` `hydAsync` `hydIsland` `hydRender` `ifBlock` `importCall` `importMethod` `initRenderer` `ISLAND_CLOSE` `ISLAND_OPEN` `islandPayload` `islandThis` `keyBlock` `liveBinding` `LOC_ATTR` `makeAsyncState` `makeBlock` `makeEmitter` `makeRootEvent` `markupText` `mergeEvents` `mountedBlock` `mountStatic` `onMounted` `onWindow` `orderedGroup` `parsedHTML` `PLACED_PROP` `propDefault` `pushProps` `reducedMotion` `registerComponentAnchor` `registerExports` `renderToHTML` `restProps` `rewriteAssignments` `rewriteExpr` `set_class` `set_classes` `set_style` `set_text` `setInnerHTML` `sleeper` `spreadAttributes` `stampFrom` `svgToFragment` `textMark` `toggle_class` `trackDerived` `trimEmptyNodes` `unclaimedContent` `virtualClock` `warnDestructuredAccessors`
 
 ## `@frontierjs/notifications`
 
@@ -389,7 +389,7 @@ Every entry is imported and every name reached.
 
 **Entries not source (2, not graded):** `./schema.lite` `./package.json`
 
-**Unreached values (23):** `boxImage` `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `defaultGitUsername` `dockerBox` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `lockedKeysChanged` `makePage` `mergeRules` `photoOf` `progressOf` `redirectRules` `remoteOf` `repoUrl` `siteCredential` `siteDrafts` `siteModels` `TRAILING_SLASH` `withSchema`
+**Unreached values (22):** `boxImage` `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `defaultGitUsername` `dockerBox` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `lockedKeysChanged` `makePage` `mergeRules` `photoOf` `progressOf` `redirectRules` `repoUrl` `siteCredential` `siteDrafts` `siteModels` `TRAILING_SLASH` `withSchema`
 
 **Emitted (6):** `MARKER_FILE` `NOTES_KEY` `STATUS_KEY` `STATUS_PATH` `SVG_MAX_BYTES` `telHref`
 

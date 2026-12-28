@@ -5,7 +5,7 @@ export function makeConstraintRefusals(shape?: any, ctx?: any, deps?: any): {
     movesOnto: (refusal: any, whereSql: any, whereParams: any) => boolean;
     requireParentGrants: (target: any, fields: any, references: any, values: any) => void;
     isArchivedParent: (tbl: any, target: any, where: any) => Promise<any>;
-    hiddenParents: (rows: any, stamped?: any[], system?: any, creates?: boolean) => Promise<any[]>;
+    hiddenParents: (rows: any, stamped?: any[], system?: any, creates?: boolean, made?: any) => Promise<any[]>;
     gradesParents: () => boolean;
     deferrable: (refusal: any) => any;
     holdDenial: (err: any, hidden: any, absent: any) => any;

@@ -9,7 +9,7 @@ import { resolve } from 'path'
 import { classify, isDynamicSegment, isSpreadSegment, isGroupSegment } from '../src/scanner/classify.js'
 import { parseFrontmatter } from '../src/scanner/parse-frontmatter.js'
 import { buildTree } from '../src/scanner/build-tree.js'
-import { renderRouteTable } from '../src/scanner/generate-route-table.js'
+import { isListed, renderRouteTable } from '../src/scanner/generate-route-table.js'
 import { walk } from '../src/scanner/walk.js'
 import { scan } from '../src/scanner/index.js'
 
@@ -517,6 +517,22 @@ describe('a _module.md with no body (FJS-D1240)', () => {
     const files = ['src/routes/thank-you/_module.md', 'src/routes/thank-you/index.md']
     await expect(buildTree(files, 'src/routes', { cwd }))
       .rejects.toMatchObject({ code: 'SIERRA_LAYOUT_NO_SLOT', message: expect.stringContaining('src/routes/thank-you/_module.md') })
+  })
+})
+
+describe('robots, as a crawler reads the meta tag (FJS-5021)', () => {
+  it.each(['noindex', 'noindex, nofollow', 'nofollow,noindex', 'noindex nofollow', 'NOINDEX', 'none', ['noindex', 'nofollow']])(
+    '%j leaves the route out of indexed', (robots) => expect(isListed({ meta: { robots } })).toBe(false))
+
+  it.each([undefined, null, 'index, follow', 'nofollow', 'max-image-preview:none'])(
+    '%j keeps it', (robots) => expect(isListed({ meta: { robots } })).toBe(true))
+
+  it('the route table applies it', async () => {
+    const files = ['src/routes/index.md', 'src/routes/staff.md']
+    const cwd = await makeTmpFixture({ [files[0]]: 'Home.', [files[1]]: '---\nrobots: noindex, nofollow\n---\n\nStaff.' })
+    const indexed = renderRouteTable(await buildTree(files, 'src/routes', { cwd })).match(/export const indexed[^\]]*\]/)[0]
+    expect(indexed).toContain('"/"')
+    expect(indexed).not.toContain('/staff/')
   })
 })
 
