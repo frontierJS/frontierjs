@@ -882,6 +882,8 @@ export interface TableClient<TRow, TCreate, TUpdate, TWhere, TRel = {}, TMove ex
   transition(id: TRow | string | number, name: TMove, opts?: { system?: boolean }): Promise<TRow>
   /** @@transitions — [] on a model that declares none. */
   transitions(idOrRow: TRow | string | number): Promise<TransitionOption[]>
+  /** @@trail — one row's entries since it was created, oldest first, cut to what the caller may read; [] where they may not read the row. */
+  history(id: string | number): Promise<Array<{ operation: string; model: string; field: string | null; transition?: string | null; recordId: string; before: unknown; after: unknown; actorId?: string | number | null; actorType?: string | null; subjectId?: string | number | null; createdAt: string; [column: string]: unknown }>>
   /** @@commitment — the rows owing a declared transition by `by` (the client's clock unless stated). */
   due(args?: { by?: Date | string; timeZone?: string; transition?: string; where?: TWhere }): Promise<Array<{ transition: string; id: any; dueAt: string; target: { model: string; accessor: string; transition: string; id: any } }>>
 }
