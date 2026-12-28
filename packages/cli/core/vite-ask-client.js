@@ -57,8 +57,8 @@
 // new window and never delivers it; the desktop shell and macOS do.
 //
 // The panel shrinks to a tab in the bottom-right corner, where it stays out of
-// the page it is editing. The tab survives a reload like the panel
-// does, and a pick expands it.
+// the page it is editing, and beside or above whatever the app keeps there. The
+// tab survives a reload like the panel does, and a pick expands it.
 //
 // A touch screen has no shift+alt, so there a round button in the same corner
 // opens the panel whenever neither it nor its tab is showing, and Pick mode
@@ -707,12 +707,77 @@
     if (panel.parentNode !== h) { const top = log.scrollTop; h.append(panel, tab); log.scrollTop = top }
     const open = !closed && !shrunk
     panel.style.display = open ? 'flex' : 'none'
-    tab.style.display = !closed && shrunk ? 'flex' : 'none'
+    placeTab()
     // Docked right, the page gives up the panel's width rather than sitting
     // under it; a page sized in vw still runs beneath.
     document.documentElement.style.marginRight = open && dock === 'side' ? `calc(${sideWidth()} + 24px)` : ''
     drawDoor()
   }
+
+  // The fixed boxes the app keeps on the tab's row, read left to right. A layer
+  // as wide and tall as the window is the page, and hides what is under it.
+  function rowBoxes(W, bottom, height) {
+    const met = new Set()
+    for (let x = EDGE_TAB; x < W; x += 16) for (const y of [bottom + 2, bottom + height / 2, bottom + height - 2]) {
+      for (const el of document.elementsFromPoint?.(x, innerHeight - y) ?? []) {
+        if (el === tab || tab.contains(el) || el === door || door?.contains(el)) continue
+        let a = el
+        while (a && a !== document.body && a !== document.documentElement && getComputedStyle(a).position !== 'fixed') a = a.parentElement
+        if (!a || a === document.body || a === document.documentElement) continue
+        const r = a.getBoundingClientRect()
+        if (r.left <= 0 && r.right >= W && r.top <= 0 && r.bottom >= innerHeight) break
+        met.add(a)
+      }
+    }
+    return [...met].map(a => a.getBoundingClientRect())
+  }
+
+  // The tab takes the rightmost room on the bottom row that holds it, narrowed
+  // to fit: left of a chat's launcher or an open drawer. A row with no room (a
+  // full-width bar, a drawer that leaves none) sends it above what is there, and
+  // with no room above either it hides until that closes. In a modal its own
+  // dialog is the page, so it keeps the corner.
+  const EDGE_TAB = 12, TAB_MAX = 680, TAB_MIN = 120
+  function tabSpot() {
+    // The width `right` is measured from, read off the tab: the root's
+    // clientWidth can still count a scrollbar that a fixed box does not.
+    const W = tab.getBoundingClientRect().right + (parseFloat(getComputedStyle(tab).right) || 0)
+    const corner = { right: EDGE_TAB, bottom: EDGE_TAB, width: Math.min(TAB_MAX, W - 2 * EDGE_TAB) }
+    if (host() !== document.body) return corner
+    const height = tab.offsetHeight || 38
+    let bottom = EDGE_TAB
+    for (let moves = 0; moves < 4; moves++) {
+      const boxes = rowBoxes(W, bottom, height).sort((a, b) => b.right - a.right)
+      let end = W - EDGE_TAB
+      for (const r of [...boxes, { left: -Infinity, right: 0 }]) {
+        const room = end - Math.max(EDGE_TAB, r.right + EDGE_TAB)
+        if (room >= TAB_MIN) return { right: W - end, bottom, width: Math.min(TAB_MAX, room) }
+        end = Math.min(end, r.left - EDGE_TAB)
+      }
+      bottom = innerHeight - Math.min(...boxes.map(r => r.top)) + EDGE_TAB
+      if (bottom + height + EDGE_TAB > innerHeight) return null
+    }
+    return null
+  }
+
+  function placeTab() {
+    if (!tab) return
+    if (closed || !shrunk) return void (tab.style.display = 'none')
+    tab.style.display = 'flex'
+    const spot = tabSpot()
+    if (!spot) return void (tab.style.display = 'none')
+    tab.style.right = `${spot.right}px`
+    tab.style.bottom = `${spot.bottom}px`
+    tab.style.width = `${spot.width}px`
+  }
+
+  // The app's own menu, chat or drawer opens and closes on a press or a key, and
+  // may slide in; the interval catches one opened by anything else.
+  const replaceTab = () => { for (const ms of [50, 400]) setTimeout(placeTab, ms) }
+  addEventListener('click', replaceTab, true)
+  addEventListener('keyup', replaceTab, true)
+  addEventListener('resize', placeTab)
+  setInterval(() => { if (tab && shrunk && !closed) placeTab() }, 1000)
 
   // The corner is shared with the app's own fixed widgets (a support chat's
   // launcher, the menu it opens): the button stands above whatever the app keeps

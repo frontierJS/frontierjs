@@ -582,6 +582,25 @@ try {
       await until(`${panelText}.includes('asking here takes ADMINISTRATOR')`, 5000, 'a principal below the level is refused by name'))
 
     await signIn('admin', true)
+    {
+      // Shrunk, the panel's tab gives way to what the app keeps on its row: a launcher, an open drawer, a bar.
+      const TAB = `[...document.querySelectorAll('button')].find(b => b.title === 'Open the Ask Claude panel')`
+      const box = (css) => evaluate(`document.getElementById('app-corner')?.remove(); const w = document.createElement('div'); w.id = 'app-corner'; w.style.cssText = 'position:fixed;background:#888;' + ${JSON.stringify(css)}; document.body.append(w); return true`)
+      const placed = (rule) => `(() => { const t = ${TAB}; if (!t || t.style.display === 'none') return false; const r = t.getBoundingClientRect(), w = document.getElementById('app-corner')?.getBoundingClientRect(); return ${rule} })()`
+      await evaluate(`${button('Shrink to a tab')}.click(); return true`)
+      check('the shrunk tab keeps the corner when nothing is there', await until(placed(`Math.round(innerWidth - r.right) >= 12 && innerWidth - r.right < 40`), 3000, 'the tab in the corner'))
+      await box('right:16px;bottom:16px;width:60px;height:60px')
+      check('… stands left of a launcher', await until(placed('r.right <= w.left && r.width >= 120'), 3000, 'the tab left of the launcher'))
+      await box('right:0;top:0;bottom:0;left:200px')
+      check('… narrows to the room an open drawer leaves', await until(placed('r.right <= w.left && r.left >= 0 && r.width >= 120'), 3000, 'the tab beside the drawer'))
+      await box('right:0;left:0;bottom:0;height:60px')
+      check('… stands above a full-width bar', await until(placed('r.bottom <= w.top'), 3000, 'the tab above the bar'))
+      await box('right:0;top:0;bottom:0;left:60px')
+      check('… hides when a drawer leaves no room', await until(`${TAB}.style.display === 'none'`, 3000, 'the tab hid'))
+      await evaluate(`document.getElementById('app-corner').remove(); return true`)
+      check('… and comes back when it closes', await until(placed('innerWidth - r.right < 40'), 3000, 'the tab came back'))
+      await evaluate(`${TAB}.click(); return true`)
+    }
     if (await until(button('Submit for review'), 5000, 'at the level, on wb/*, Submit is offered')) {
       const head = git('rev-parse', 'HEAD').stdout.trim()
       if (await editText('#title', 'Submitted heading')) {
