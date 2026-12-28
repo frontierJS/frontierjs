@@ -127,12 +127,12 @@ indent_style = tab
 // MINOR — and `test/app-config.test.js` fails the day it does.
 
 export const FJS_PACKAGES = {
-  '@frontierjs/junction':       '0.1.21',
-  '@frontierjs/sierra':         '0.1.20',
-  '@frontierjs/mesa':           '0.1.19',
-  '@frontierjs/litestone':      '1.1.27',
+  '@frontierjs/junction':       '0.1.22',
+  '@frontierjs/sierra':         '0.1.21',
+  '@frontierjs/mesa':           '0.1.20',
+  '@frontierjs/litestone':      '1.1.28',
   '@frontierjs/css':            '0.16.18',
-  '@frontierjs/ui':             '0.1.18',
+  '@frontierjs/ui':             '0.1.19',
   '@frontierjs/auth':           '1.0.20',
   '@frontierjs/conduit':        '0.1.14',
   '@frontierjs/caravan':        '0.1.14',
@@ -145,7 +145,7 @@ export const FJS_PACKAGES = {
 export const VITE_VERSION = '^8.4.6'
 
 export const APP_DEV_DEPS = {
-  '@frontierjs/cli':    '0.1.22',
+  '@frontierjs/cli':    '0.1.23',
   '@frontierjs/config': '0.1.7',
   '@frontierjs/testing': '0.1.13',
   '@biomejs/biome':     '^2.5.0',

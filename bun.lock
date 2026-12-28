@@ -124,7 +124,7 @@
     },
     "packages/cli": {
       "name": "@frontierjs/cli",
-      "version": "0.1.22",
+      "version": "0.1.23",
       "bin": {
         "fli": "./bin/fli.js",
       },
