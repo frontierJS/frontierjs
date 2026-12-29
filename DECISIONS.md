@@ -10354,7 +10354,7 @@ Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A
 
 The paper's recommendation, taken as written: [River](https://github.com/riverqueue/river/blob/master/internal/jobexecutor/job_executor.go) grades a job against its own timeout and never watches one without, and [Amazon](https://builder.aws.com/content/3Ev53O39izHCtWLzp4XU6t8PC1O/implementing-health-checks) takes a server out only for a fault local to it. Failing readiness stops traffic and restarts nothing, so it cannot free a stuck job.
 
-### <a id="fjs-d2618"></a>2026-12-29 · `FJS-D2618` — Is a job whose process died on its last attempt dead, or run again — Dead, as the README and `types.ts` say, and Basecamp settles what the job was running: its minute sweep fails a release as soon as its job is dead, and does the same for a patch, a provisioning and a site preview. An attempt a `stop()` cut off is given back, so a slow deploy is never a job's failure.
+### <a id="fjs-d2622"></a>2026-12-29 · `FJS-D2622` — Is a job whose process died on its last attempt dead, or run again — Dead, as the README and `types.ts` say, and Basecamp settles what the job was running: its minute sweep fails a release as soon as its job is dead, and does the same for a patch, a provisioning and a site preview. An attempt a `stop()` cut off is given back, so a slow deploy is never a job's failure.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Run again, as today. An interrupted release is failed by its replay, and a job that crashes its process keeps crashing the app), **C** (Dead, with Basecamp unchanged. An interrupted release reads *building* for about 93 minutes).
 
