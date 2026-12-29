@@ -104,7 +104,7 @@ states.
 - [ ] 3.4 Follow the rest of the 56 system-only states to the job that owns each, and count how many strand a row when its attempts run out
   - One in three so far is too few to build on. The schema cannot answer it
     alone, since the rescue is a sweep or a retry in a job.
-  - ELA and the money half of Etsy read 2026-12-29: 12 of the 56 states, 5 of which strand a row. Etsy: `Payment.pending`, `Refund.sent`, `Payout.pending` (etsy-21 to etsy-23 in its `PLAN.md`), all reproduced. ELA: `Charge.pending`, reproduced, and `CardHold.pending`, read only: past the 23-hour replay window staff are asked to release it and no method does.
+  - ELA and the money half of Etsy read 2026-12-29: 12 of the 56 states, 5 of which strand a row. Etsy: `Payment.pending`, `Refund.sent`, `Payout.pending` (etsy-21 to etsy-23 in its `PLAN.md`), all reproduced. ELA: `Charge.pending` and `CardHold.pending`, both reproduced: past the 23-hour replay window staff were asked to release it and no method did. Fixed in the ELA prototype: `release`, an administrator's, takes a note and only a row already flagged for a look.
   - The walk cannot see the worst one. A payout that reaches `failed` has ended legally, and the seller's money is still gone: the machine is finished and the books are not.
 
 ## Open questions
