@@ -17,12 +17,13 @@ import { startAnthropicSink } from '@frontierjs/conduit-anthropic/sink'
 import { Database } from 'bun:sqlite'
 // Relative: the same module conduit-anthropic resolves, so its instanceof
 // check on a stream error holds.
-import { createConduit, createStaticResolver } from '../../conduit/src/index.ts'
+import { conduit as conduitPlugin, createCallerResolver, createConduit, createStaticResolver } from '../../conduit/src/index.ts'
 import { tempDir } from '../../litestone/src/tmp-dirs.js'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { lackey, stateOf } from '../src/index.ts'
-import { startTurn, stop } from '../src/loop.ts'
+import { idle, startTurn, stop } from '../src/loop.ts'
+import { decide } from '../src/approvals.ts'
 import type { LackeyTools } from '../src/state.ts'
 
 const FRAGMENT  = readFileSync(join(import.meta.dir, '../db/lackey.lite'), 'utf8')
@@ -30,7 +31,7 @@ const HOST_USER = 'model User {\n  id String @id @default(uuid())\n  email Strin
 const ME        = 'user-1'
 const PAGE      = { path: '/invoices/7/', title: 'Invoice 7', entity: { type: 'invoice', id: 7, name: 'March' } }
 
-const sink = startAnthropicSink()
+const sink = startAnthropicSink({ otherKeys: ['sk-ant-acme', 'sk-ant-bolt'] })
 afterAll(() => sink.stop())
 
 async function freshDb() {
@@ -273,5 +274,86 @@ describe('the turn loop', () => {
     const app = await appOn(db)
     const err = await startTurn(app, { user: { id: 'someone-else' }, threadId, text: 'hi' }).then(() => null, e => e)
     expect(err?.kind).toBe('bad_request')
+  })
+})
+
+// A turn runs on after its request has ended, so whose key it spends is whatever
+// tenant the detached work still sees. The conduit is the plugin's: a bare one
+// is told no caller.
+describe('a customer\'s own Anthropic key', () => {
+  const OWN: Record<string, string> = { acme: 'sk-ant-acme', bolt: 'sk-ant-bolt', gone: 'sk-ant-gone' }
+
+  async function keyedApp(tools: LackeyTools) {
+    const app: any = await createTestApp()
+    app.configure(conduitPlugin({
+      credentials: createCallerResolver({
+        find:   async (_ref, who) => OWN[who.tenant] ?? null,
+        appKey: createStaticResolver({ ANTHROPIC_API_KEY: sink.key }),
+      }),
+      targets:     [{ ...anthropicTarget({ address: sink.url, perCaller: true }), resilience: { timeout_ms: 2_000 } }],
+      retry_limit: 0,
+    }))
+    app.configure(mcp({ name: 'lackey-keys' }))
+    app.configure(lackey({ db, name: 'Scout', timeZone: 'UTC' }))
+    await app._startForTest()
+    stateOf(app).tools = tools
+    return app
+  }
+  // Wrapped, since runAs awaits what its callback returns: the turn is awaited out here, after its request has ended.
+  const startAs = (app: any, tenant: string, text: string) =>
+    app.runAs(null, { tenant }, async () => ({ turn: await startTurn(app, { user: { id: `${tenant}-user` }, text }) }))
+  /** The key of every request, under the customer whose words opened its conversation. */
+  async function keysByCustomer() {
+    const [sent, headers] = [await ctl.sent(), await ctl.seenHeaders()]
+    const keys: Record<string, string[]> = {}
+    for (const [i, req] of sent.entries()) {
+      const customer = JSON.stringify(req.messages[0].content).match(/from (\w+)/)![1]
+      ;(keys[customer] ??= []).push(headers[i]['x-api-key'])
+    }
+    return keys
+  }
+
+  test('three customers\' turns at once each spend one key throughout, tool rounds included', async () => {
+    await ctl.reset()
+    const slow: LackeyTools = {
+      async list() { return [weather] },
+      async call() { await Bun.sleep(20); return { content: 'sunny' } },
+    }
+    const app   = await keyedApp(slow)
+    const turns = await Promise.all(['acme', 'bolt', 'keyless'].map(t => startAs(app, t, `Lisbon, from ${t}`)))
+    for (const { turn } of turns) expect((await turn.done).status).toBe('done')
+    expect(await keysByCustomer()).toEqual({
+      acme:    ['sk-ant-acme', 'sk-ant-acme'],
+      bolt:    ['sk-ant-bolt', 'sk-ant-bolt'],
+      keyless: [sink.key, sink.key],
+    })
+  })
+
+  test('the resume after an Approve spends the same customer\'s key', async () => {
+    await ctl.reset()
+    const app = await keyedApp({
+      async list() { return [{ ...weather, class: 'approve' }] },
+      async call() { await Bun.sleep(20); return { content: 'sunny' } },
+    })
+    const parked = await Promise.all(['acme', 'bolt'].map(async t => ({ t, ...(await startAs(app, t, `Lisbon, from ${t}`)) })))
+    for (const { turn } of parked) expect((await turn.done).status).toBe('waiting')
+    await Promise.all(parked.map(async ({ t, turn }) => {
+      const card = await db.asSystem().lackeyApproval.findFirst({ where: { threadId: turn.threadId } })
+      await app.runAs(null, { tenant: t }, () => decide(app, { id: `${t}-user` }, card, true))
+    }))
+    await idle(app)
+    expect(await keysByCustomer()).toEqual({
+      acme: ['sk-ant-acme', 'sk-ant-acme'],
+      bolt: ['sk-ant-bolt', 'sk-ant-bolt'],
+    })
+  })
+
+  test('a refused key ends the turn saying so, and the app\'s is never tried', async () => {
+    await ctl.reset()
+    const app = await keyedApp(noTools)
+    const { turn } = await startAs(app, 'gone', 'hello, from gone')
+    const end = await turn.done
+    expect(end.error).toMatchObject({ kind: 'auth', message: "Scout couldn't sign in to Claude. Ask an admin to check the Anthropic key (HTTP 401)." })
+    expect(await keysByCustomer()).toEqual({ gone: ['sk-ant-gone'] })
   })
 })

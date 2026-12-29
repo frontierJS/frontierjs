@@ -18,7 +18,7 @@ import type { App, Plugin } from '@frontierjs/junction'
 import { NotFound, createService, errorResponse, fromStatusCode, requestMeta, warnEffectInDrain } from '@frontierjs/junction'
 import { createConduit }    from './conduit.ts'
 import { createTraceContext, parseTraceparent, traceIdFrom } from './trace.ts'
-import type { ConduitOptions, IConduit } from './types.ts'
+import type { ConduitOptions, ConduitRequest, CredentialCaller, IConduit } from './types.ts'
 import type { Receiver, BrokerReceiver, ReceivedEvent } from './receive.ts'
 import { assertClaim } from './mirror.ts'
 import type { ClaimedModel } from './mirror.ts'
@@ -85,6 +85,28 @@ function junctionTrace() {
   })
 }
 
+// ─── Whose credential ────────────────────────────────────────
+
+// Whose credential a per-caller target spends (`FJS-D848`): the call in
+// progress — the tenant junction scoped it to, or the one Caravan re-bound for
+// a job, and the principal — read here and never taken from the caller. A
+// request stating its own `who` is refused: a tenant passed as an argument is a
+// tenant a bug can choose. Only `grant` is the caller's, since nothing ambient
+// says which of an account's logins to a vendor one request means.
+function callerOf(app: App, verb: 'send' | 'stream', req: ConduitRequest): CredentialCaller {
+  if (req.who !== undefined)
+    throw new TypeError(
+      `[conduit] app.conduit.${verb}({ target: '${req.target}' }) states \`who\`. Under junction whose credential a ` +
+      `${verb} spends is read from the call in progress (app.runAs, or the tenant a job was dispatched for); ` +
+      `name one of several logins with \`grant\`.`,
+    )
+  return {
+    tenant:    app.tenant(),
+    principal: requestMeta()?.user?.id ?? null,
+    grant:     req.grant ?? null,
+  }
+}
+
 // ─── Plugin factory ──────────────────────────────────────────
 
 export function conduit(opts: ConduitOptions = {}): Plugin {
@@ -132,30 +154,16 @@ export function conduit(opts: ConduitOptions = {}): Plugin {
       // owning the same name used to win silently and leave this one dead.
       // send() warns from an afterCommit effect (FJS-D659); the core stays
       // junction-free, so the plugin is where it learns where it runs.
-      //
-      // It also writes `who` (`FJS-D848`): whose credential a per-caller target
-      // spends is the call in progress — the tenant junction scoped it to, or
-      // the one Caravan re-bound for a job, and the principal — read here and
-      // never taken from the caller. A request stating its own `who` is
-      // refused: a tenant passed as an argument is a tenant a bug can choose.
-      // Only `grant` is the caller's, since nothing ambient says which of an
-      // account's logins to a vendor one send means.
       const send = instance.send
       instance.send = ((req) => {
         warnEffectInDrain('app.conduit.send()')
-        if (req.who !== undefined)
-          throw new TypeError(
-            `[conduit] app.conduit.send({ target: '${req.target}' }) states \`who\`. Under junction whose credential a ` +
-            `send spends is read from the call in progress (app.runAs, or the tenant a job was dispatched for); ` +
-            `name one of several logins with \`grant\`.`,
-          )
-        const who = {
-          tenant:    app.tenant(),
-          principal: requestMeta()?.user?.id ?? null,
-          grant:     req.grant ?? null,
-        }
-        return send({ ...req, who })
+        return send({ ...req, who: callerOf(app, 'send', req) })
       }) as IConduit['send']
+      // Not itself a generator: a generator's body waits for the first read, and
+      // a stream read after its call has ended would then spend nobody's login,
+      // or the login of whichever call was reading.
+      const stream = instance.stream
+      instance.stream = (req) => stream({ ...req, who: callerOf(app, 'stream', req) })
       // The route is mounted here and the order runs in the core, which stays
       // junction-free: `app.post` puts the path under `apiPrefix` like every
       // route the app registers, and the handler runs inside the request scope,

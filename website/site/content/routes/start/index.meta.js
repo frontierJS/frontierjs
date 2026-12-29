@@ -33,7 +33,7 @@ $ fli db:migrate
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  @@gate(0.4.4.6)
+  @@gate(0.4.4.5)
 }`,
 
   REFUSED: `$ curl -X POST localhost:8100/api/books \\

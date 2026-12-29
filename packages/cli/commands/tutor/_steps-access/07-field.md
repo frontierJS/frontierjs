@@ -33,7 +33,7 @@ if (!needs($, ['appDir', 'userToken', 'adminToken'], { from: { appDir: '01-app',
 
 if (!await refreshTokens($)) return
 
-const edit = editSchema($,
+const edit = editModel($, 'Note',
   '  isDone    Boolean',
   "  isDone    Boolean   @default(false) @allow(write, auth().isAdmin)")
 

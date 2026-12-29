@@ -26,8 +26,15 @@ main() {
   trap 'rm -rf "$work"' EXIT
 
   printf 'Downloading fli %s\n' "$version"
-  curl -fsSL "$HOST/@frontierjs/cli@$version/frontierjs-cli-$version.tgz" -o "$work/cli.tgz" \
-    || fail "fli $version is not up yet. A release may be in progress, so try again in a few minutes."
+  # Only a 404 means the release is missing. Anything else is the way there: a
+  # proxy that refuses the host answers 403, and no connection answers 000.
+  url="$HOST/@frontierjs/cli@$version/frontierjs-cli-$version.tgz"
+  status=$(curl -fsSL "$url" -o "$work/cli.tgz" -w '%{http_code}') || case "$status" in
+    404) fail "fli $version is not up yet. A release may be in progress, so try again in a few minutes." ;;
+    *)   fail "Could not download fli $version (HTTP status $status, curl's message is above).
+  $url
+  If a proxy or firewall limits this machine, it has to allow packages.frontierjs.com." ;;
+  esac
   tar -xzf "$work/cli.tgz" -C "$work"
   bun "$work/package/core/install-host.js"
 }

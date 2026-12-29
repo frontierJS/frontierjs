@@ -61,18 +61,18 @@ export function bindStream(conduit: { stream(req: ConduitRequest): AsyncIterable
 }
 
 /**
- * The declared target. One per process: the key is the process's, not a
- * tenant's. No `idempotency` field on purpose — the vendor collapses nothing,
+ * The declared target. The key is the process's unless `perCaller`, which asks
+ * the resolver `getFor(ref, who)` so each customer spends their own. No `idempotency` field on purpose — the vendor collapses nothing,
  * and a header it ignores makes a replayed request look collapsed.
  */
-export function anthropicTarget(opts: { ref?: string; address?: string; id?: string } = {}): TargetDescriptor {
+export function anthropicTarget(opts: { ref?: string; address?: string; id?: string; perCaller?: boolean } = {}): TargetDescriptor {
   return {
     id:            opts.id ?? ANTHROPIC_TARGET,
     kind:          'provider',
     protocol:      'http',
     address:       (opts.address ?? ANTHROPIC_ADDRESS).replace(/\/$/, ''),
     encoding:      'json',
-    auth:          { type: 'api_key', ref: opts.ref ?? 'ANTHROPIC_API_KEY', header: 'x-api-key' },
+    auth:          { type: 'api_key', ref: opts.ref ?? 'ANTHROPIC_API_KEY', header: 'x-api-key', ...(opts.perCaller ? { per_caller: true as const } : {}) },
     headers:       { 'anthropic-version': ANTHROPIC_VERSION },
     // Both: conduit ends a whole call at 45 s by default, which would cut a
     // slow completion before its own timeout, billed and unread (FJS-4959).

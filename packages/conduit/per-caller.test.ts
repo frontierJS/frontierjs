@@ -12,7 +12,8 @@
 import { afterAll, describe, expect, it } from 'bun:test'
 import { createTestApp } from '@frontierjs/junction'
 import { createConduit } from './src/conduit.ts'
-import { createStaticResolver, withCache } from './src/credentials.ts'
+import { byRef, createCallerResolver, createStaticResolver, withCache } from './src/credentials.ts'
+import type { CallerResolverOptions } from './src/credentials.ts'
 import { conduit as conduitPlugin } from './src/plugin.ts'
 import type { CredentialCaller, CredentialResolver, TargetDescriptor } from './src/types.ts'
 
@@ -66,6 +67,13 @@ function tenantLogins() {
 }
 
 const tokenOf = (r: { data: unknown }) => (r.data as { token: string }).token
+
+/** The token a streamed answer was given for: the body's bytes, read to the end. */
+async function streamedToken(chunks: AsyncIterable<{ data: unknown }>) {
+  const parts: Uint8Array[] = []
+  for await (const chunk of chunks) parts.push(chunk.data as Uint8Array)
+  return JSON.parse(Buffer.concat(parts).toString()).token as string
+}
 
 describe('a per-caller target', () => {
   it('is refused at put() when the resolver has no getFor, by name', async () => {
@@ -166,5 +174,104 @@ describe('under junction, who is the call in progress', () => {
     const app = await boot()
     const r = await app.conduit.send({ target: 'provider:vendor', method: 'GET' })
     expect(r.error?.kind).toBe('auth_failed')
+  })
+
+  // FJS-5041: a stream went out with no `who`, so every per-caller stream failed.
+  it('a stream spends the login of the tenant it was opened in', async () => {
+    const app  = await boot()
+    const read = () => streamedToken(app.conduit.stream({ target: 'provider:vendor', method: 'GET' }))
+    const [a, b] = await Promise.all([
+      app.runAs(null, { tenant: 'A' }, read),
+      app.runAs(null, { tenant: 'B' }, read),
+    ])
+    expect(a).toBe('A-token-1')
+    expect(b).toBe('B-token-1')
+  })
+
+  it('a stream read outside the call that opened it, or inside another tenant, is still the opener\'s', async () => {
+    const app  = await boot()
+    // Wrapped, since runAs awaits what its callback returns.
+    const open = (tenant: string) => app.runAs(null, { tenant }, async () => ({
+      chunks: app.conduit.stream({ target: 'provider:vendor', method: 'GET' }),
+    }))
+    const outside = await open('A')
+    const inside  = await open('A')
+    expect(await streamedToken(outside.chunks)).toBe('A-token-1')
+    expect(await app.runAs(null, { tenant: 'B' }, () => streamedToken(inside.chunks))).toBe('A-token-1')
+  })
+
+  it('refuses a stream that states its own who, when it is called', async () => {
+    const app = await boot()
+    expect(() => app.conduit.stream({ target: 'provider:vendor', method: 'GET', who: who('B') })).toThrow(/stream\(.*states `who`/)
+  })
+
+  it('a stream outside any tenant fails closed', async () => {
+    const app = await boot()
+    await expect(streamedToken(app.conduit.stream({ target: 'provider:vendor', method: 'GET' }))).rejects.toMatchObject({ conduit: { kind: 'auth_failed' } })
+  })
+})
+
+// Whose key a customer's call spends (IDEAS/customer-keys.md § The rule). The
+// vendor reads the bearer, so each row is what left the process.
+describe('createCallerResolver', () => {
+  const UNREADABLE = new Error('the stored key could not be decrypted')
+  const keys = new Map<string, string | Error>()
+  const find: CallerResolverOptions['find'] = async (_ref, w) => {
+    const key = keys.get(w.tenant)
+    if (key instanceof Error) throw key
+    return key ?? null
+  }
+  const appKey = createStaticResolver({ VENDOR: 'the-app-key' })
+  const call = async (credentials: CredentialResolver, w: CredentialCaller, auth?: TargetDescriptor['auth']) => {
+    const c = createConduit({ credentials })
+    await c.register(target(auth))
+    const r = await c.send({ target: 'provider:vendor', method: 'GET', who: w })
+    return r.error ? r.error.kind : tokenOf(r)
+  }
+  const spent = async (w: CredentialCaller) => ({
+    without: await call(createCallerResolver({ find }), w),
+    with:    await call(createCallerResolver({ find, appKey }), w),
+  })
+
+  it('no key of their own: the app\'s where it is stated, else the send fails', async () => {
+    expect(await spent(who('none'))).toEqual({ without: 'auth_failed', with: 'the-app-key' })
+  })
+
+  it('a key of their own is spent either way', async () => {
+    keys.set('acme', 'acme-key')
+    expect(await spent(who('acme'))).toEqual({ without: 'acme-key', with: 'acme-key' })
+  })
+
+  it('a key the vendor refuses never becomes the app\'s', async () => {
+    keys.set('expired', 'expired-key')
+    revoked.add('expired-key')
+    expect(await spent(who('expired'))).toEqual({ without: 'auth_failed', with: 'auth_failed' })
+  })
+
+  it('a key that cannot be read, or is empty, never becomes the app\'s', async () => {
+    keys.set('broken', UNREADABLE)
+    keys.set('blank', '')
+    expect(await spent(who('broken'))).toEqual({ without: 'auth_failed', with: 'auth_failed' })
+    expect(await spent(who('blank'))).toEqual({ without: 'auth_failed', with: 'auth_failed' })
+  })
+
+  it('a call that names no customer spends nobody\'s, a principal alone included', async () => {
+    expect(await spent(who(null))).toEqual({ without: 'auth_failed', with: 'auth_failed' })
+    expect(await spent(who(null, 'user-1'))).toEqual({ without: 'auth_failed', with: 'auth_failed' })
+  })
+
+  it('a target that is not per_caller gets nothing from it', async () => {
+    expect(await call(createCallerResolver({ find, appKey }), who('acme'), { type: 'bearer', ref: 'VENDOR' })).toBe('auth_failed')
+  })
+
+  it('a key connected or removed between two calls counts on the next one, behind byRef', async () => {
+    const c = createConduit({ credentials: byRef({ VENDOR: createCallerResolver({ find, appKey }) }) })
+    await c.register(target())
+    const next = async () => tokenOf(await c.send({ target: 'provider:vendor', method: 'GET', who: who('new') }))
+    expect(await next()).toBe('the-app-key')
+    keys.set('new', 'new-key')
+    expect(await next()).toBe('new-key')
+    keys.delete('new')
+    expect(await next()).toBe('the-app-key')
   })
 })

@@ -748,6 +748,9 @@ Live papers no row above ranks yet, listed by their own frontmatter status. A pa
 - `demo-box.md` — the demo box: one shared Basecamp + Outpost, a 24-hour demo Workspace per visitor, the site streams `fli basecamp:demo <name>`
 - `agent-client-ui.md` — a Resource rendered inside the agent's client: MCP Apps and A2UI as Mesa targets
 - `api-ontology.md` — the API realm's primitives: the words Junction spells and no register defines
+- `ask-on-the-api.md` — the website editor's Ask on the Claude API in place of Claude Code, so a client's plan can include it: files edited in memory, no container; Phase 0 measures quality first; the dev panel is decided after; Q1–Q5 open
+- `customer-keys.md` — a customer's own key for any connector, ours as an opt-in fallback for usage-only vendors; Claude in ELA first; conduit's half and `perCaller` built, unreleased; ELA's switch waits on the release; no cap; Q2 deferred
+- `customer-installs.md` — one product, an isolated copy per customer, managed from Basecamp: version screen and staged rollout first; Q1 recommend our own products, Q2 a Project per product
 - `shared-servers.md` — one server, more than one workspace: row tenancy makes a Server one workspace's; Q1 recommend A (a project per co-tenant), B owner-and-grant on reopening
 - `mesa-diagnostics.md` — a code, a severity and one emitter for every `[Mesa]` message, read off Solid 2's diagnostics; drives capture events instead of the console prefix; Q1–Q5 open, 0.1 next
 - `box-ssh-keys.md` — whose SSH key a new box carries: `fli` boxes get the runner's key, API-made boxes get none, and `sshKeyId` only grades; Q1 install it at create

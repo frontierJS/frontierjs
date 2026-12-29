@@ -87,7 +87,7 @@ const submitEmpty = async () => {
 // which is also the fastest way to watch the change in the other direction.
 if (readFileSync(schemaFile($), 'utf8').includes('@length(3, 80)')) {
   log.info('this workspace already has the rule — taking it out, so the before is a real before')
-  editSchema($, '  title     String    @length(3, 80)\n', '  title     String\n')
+  editModel($, 'Note', '  title     String    @length(3, 80)\n', '  title     String\n')
   pushSchema($)
   const undone = await restartApi($)
   if (!await must($, undone.up, {
@@ -111,7 +111,7 @@ if (!await must($, after === before + 1
 })) return
 
 // ── the one line ────────────────────────────────────────────────────────────
-const edit = editSchema($, '  title     String\n', '  title     String    @length(3, 80)\n')
+const edit = editModel($, 'Note', '  title     String\n', '  title     String    @length(3, 80)\n')
 if (!edit.ok) {
   log.error(`${edit.why} — this step adds @length(3, 80) to Note.title`)
   $.config.abort = true

@@ -18,6 +18,11 @@ not here.
 
 ## Open questions
 
+- ~~**FJS-D2614 — Who may delete a row of a freshly scaffolded model, when a new app can make nobody an owner?**~~ **Answered 2026-12-28 (`FJS-D2614`): A — scaffold `@@gate(0.4.4.5)`, so an administrator may delete. Cost: the default is one level looser.** The scaffold writes `@@gate(0.4.4.6)`, so delete wants OWNER. A new app's roles are `user` and `admin`, and its `standing()` grades an admin at 5, so every delete is refused. Found by the first stranger run, 2026-12-28.
+  - **A** — scaffold `@@gate(0.4.4.5)`, so an administrator may delete. Cost: the default is one level looser.
+  - **B** — keep `0.4.4.6` and give a new app an owner role. Cost: a role every newcomer has to learn.
+  - **Recommend A** — `fli auth:create-user --role admin` already makes the person who can delete, and a default nobody can use reads as a broken button.
+
 - ~~**FJS-D2609 — Does css wrap long unbroken text by default?**~~ **Answered 2026-12-24 (`FJS-D2609`): A — `overflow-wrap: break-word` on `.app`. Cost: a row's text still needs `grow` (`FJS-D2596`).** Workbench writes `overflow-wrap: anywhere` 68 times in 34 files, and 16 prototype apps write a wrap rule. Chrome 2026-12-24, a path in a 320px box: `normal` overflows a Card, a Stack, a Cluster and a grid row; `break-word` fixes the first two; `anywhere` fixes all four and crushes a 61px label beside the path to 27px over three lines.
   - **A** — `overflow-wrap: break-word` on `.app`. Cost: a row's text still needs `grow` (`FJS-D2596`).
   - **B** — `overflow-wrap: anywhere` on `.app`. Cost: short labels and table columns split mid-word.

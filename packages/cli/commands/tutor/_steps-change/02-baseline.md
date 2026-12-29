@@ -62,14 +62,14 @@ if (!await must($, probe.fileContains({
 // line, so an app arriving here already changed is ordinary — normalized rather
 // than assumed, since the alternative is a lesson whose last step depends on
 // which lessons you ran before it.
-editSchema($, '@@gate(4.4.4.6)', '@@gate(0.4.4.6)')
+editModel($, 'Note', '@@gate(4.4.4.5)', '@@gate(0.4.4.5)')
 
 // The same normalization for the column this lesson adds. Running it twice in
 // one workspace would otherwise capture a baseline that ALREADY has `priority`,
 // and step 3's expand would be graded `unchanged` — a lesson reporting that
 // nothing happened because it had already happened.
 //
-// Written directly rather than through `editSchema`, whose contract is *the
+// Written directly rather than through `editModel`, whose contract is *the
 // target wins where it is already there* — and every schema already contains
 // the empty string, so a removal expressed that way is a no-op every time.
 const before = readFileSync(schemaFile($), 'utf8')

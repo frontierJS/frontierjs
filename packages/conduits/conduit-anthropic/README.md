@@ -15,7 +15,7 @@ The door and `streamMessage` send once more on a 429 or a 529 and nothing else
 
 | Piece | Where |
 | --- | --- |
-| target builder | `anthropicTarget({ ref?, address? })` — `api_key` under `x-api-key`, `anthropic-version: 2023-06-01` on the target, `resilience.timeout_ms: 120_000` |
+| target builder | `anthropicTarget({ ref?, address?, id?, perCaller? })` — `api_key` under `x-api-key`; `perCaller` asks the resolver `getFor(ref, who)`, so each customer spends their own key; `anthropic-version: 2023-06-01` on the target, `resilience.timeout_ms: 120_000` |
 | calls | `createMessage(send, req)` (unkeyed, unreplayable), `countTokens(send, req)` (`replayable: true`); `req.betas` goes out as the `anthropic-beta` header on all three calls |
 | tool loop | `runToolLoop(send, req, tools, { maxTurns })` — `tool_use` → run → `tool_result` → again, and `pause_turn` → ask again with the paused turn last; usage summed across turns; `turn_limit` when capped, with the conversation so far |
 | streaming | `streamMessage(bindStream(conduit), req)` — the vendor's events through `conduit.stream()`; `assemble(events)` rebuilds the turn as the API built it, plus `invalidInput` for a tool input that is not JSON |

@@ -101,6 +101,14 @@ function bootFloor(app) {
   return line ? JSON.parse(line.slice('BENCH_BOOT '.length)) : { error: `boot measured nothing (exit ${r.status}): ${(r.stderr || '').slice(-300)}` }
 }
 
+// Async like the boot above, so it is a child for the same reason.
+function devPage(app) {
+  const r = spawnSync('node', [join(HERE, 'dev-page.mjs'), app], { encoding: 'utf8', timeout: 150_000 })
+  const line = (r.stdout ?? '').split('\n').find(l => l.startsWith('DEV_PAGE '))
+  if (line) return JSON.parse(line.slice('DEV_PAGE '.length))
+  return { error: `the check answered nothing (exit ${r.status})`, output: (r.stderr || '').slice(-3000) }
+}
+
 // ─── the work directory, on the paths a `finally` does not cover ──────
 //
 // Both phases below scaffold a whole app — ~300MB — and remove it in a
@@ -361,6 +369,16 @@ export function scaffoldAndBuild({ keep = false, verbose = false, log = console.
       return fail('`bun run check` failed on a freshly scaffolded app', check.output)
 
     log('  ✓ its own check gate is green')
+
+    // ── 5b2 · open it the way its author will ────────────────
+    // Every step here builds, and `fli dev` is what a person runs first. The two
+    // resolve an installed package differently, so a new app was a blank page in
+    // dev while this phase was green (`FJS-5029`).
+    const page = devPage(app)
+    if (page.error) return fail(`a fresh app does not draw under \`fli dev\`: ${page.error}`, page.output)
+    if (page.skipped && process.env.FRONTIER_CI_REQUIRE_CHROME === '1')
+      return fail(`the dev page was not opened and FRONTIER_CI_REQUIRE_CHROME=1 — ${page.skipped}`)
+    log(page.skipped ? `  · dev page NOT opened — ${page.skipped}` : '  ✓ it draws a page under fli dev, in a browser')
 
     // ── 5c · the agent guidance points at files that are there ─
     // AGENTS.md sends a reader into node_modules, and the unit test grades those

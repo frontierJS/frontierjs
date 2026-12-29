@@ -9,7 +9,7 @@ Put `priority` back to optional, and change something that is not a column at
 all:
 
 ```text
-@@gate(0.4.4.6)   →   @@gate(4.4.4.6)
+@@gate(0.4.4.5)   →   @@gate(4.4.4.5)
 ```
 
 No table changes. No migration is generated. And it is still a **contract**,
@@ -18,7 +18,7 @@ still serving go on serving*. Raising a read gate takes reads away from callers
 it was answering a minute ago.
 
 ```text
-gate "0.4.4.6" → "4.4.4.6" — read needs USER, and N-1 callers below it are refused
+gate "0.4.4.5" → "4.4.4.5" — read needs USER, and N-1 callers below it are refused
 ```
 
 This is the half no generic migration tool can reach, and it fails in the
@@ -43,7 +43,7 @@ if (!await must($, {
   got:   back.ok ? 'it is' : back.why,
 }, { likely: 'the seed has no `model Note {` block to change' })) return
 
-const raised = editSchema($, '@@gate(0.4.4.6)', '@@gate(4.4.4.6)')
+const raised = editModel($, 'Note', '@@gate(0.4.4.5)', '@@gate(4.4.4.5)')
 if (!await must($, {
   ok:    raised.ok,
   name:  'reads on Note now need a signed-in caller',

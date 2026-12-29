@@ -151,6 +151,20 @@ So no client gets a devbox. The machine that runs their dev mode is Kobami's
     member of Kobami's own Workspace, not an admin level.
   - **Recommend A.** The owner expects them rarely to visit. B is a later
     addition, and billing may be Mojo's (`client-portal.md` Q7).
+- **Q10 — May the ask panel run on Kobami's Claude key inside a client's app?**
+  Anthropic's [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)
+  page, read 2026-12-28, on running Claude Code in a product: "Customers may not
+  pay for, resell, or intermediate Claude usage on their end users' behalf", and
+  each end user signs in with a key or plan of their own, "unless we've mutually
+  agreed otherwise". The panel starts the Claude Code program, and ELA's dev mode
+  runs it on our key; `FJS-D2478` lets a client's plan do the same. An answer the
+  owner was given on 2026-12-28 allows our own key for the Claude API and the
+  Agent SDK, and says the rules change for Claude Code itself.
+  Until this is ruled, ELA's panel is for system administrators only (owner, 2026-12-28).
+  - **A** — ask Anthropic for written agreement, and give the panel to no more clients until they answer.
+  - **B** — the client's own key only, which amends `FJS-D2478`.
+  - **C** — a rebuild on the Claude API ([`ask-on-the-api.md`](ask-on-the-api.md) Phase 4). The Agent SDK is no way round: it is Claude Code packaged as a library.
+  - **Recommend B** — the page's wording is plain, and a client's own key meets it today. A stays open beside it, for a client who should not need an Anthropic account.
 
 ## Plan
 

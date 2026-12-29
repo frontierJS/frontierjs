@@ -309,9 +309,14 @@ describe('the moves a row may make', () => {
   // service that offered neither, and both answered 405 on click (`FJS-4666`).
   // Each button sits under the resource's own offers(op); asked of a service
   // whose `methods:` is find, get, create, neither condition holds.
-  test('a detail page draws Save and Delete only where the service offers patch and remove', () => {
-    const declared = ['find', 'get', 'create']
-    const orders = { offers: (op) => declared.includes(op) }
+  //
+  // And under can(): a signed-in USER was offered Delete on a model whose gate
+  // wants OWNER, confirmed it, and was answered with a refusal (`FJS-5044`).
+  test('a detail page draws Save and Delete only where the service offers the call and the gate allows it', () => {
+    const service = (methods, need) => ({ offers: (op) => methods.includes(op), can: (op, level) => level >= need[op] })
+    const all  = ['find', 'get', 'create', 'patch', 'remove']
+    const need = { update: 4, delete: 6 }
+    const drawn = (cond, orders, level) => new Function('orders', 'session', `return ${cond}`)(orders, { level })
     for (const [what, source] of pages.filter(([w]) => /edit|detail/.test(w))) {
       const actions = source.match(/\{#snippet actions\(\)\}([\s\S]*?)\{\/snippet\}\s*<\/Order>/)?.[1] ?? ''
       const guard = (button) => {
@@ -322,10 +327,14 @@ describe('the moves a row may make', () => {
       }
       const save = guard('<Button type="submit">')
       const del  = guard('<ConfirmationPopover')
-      expect(save, `${what} draws Save unguarded`).toBe("orders.offers('patch')")
-      expect(del,  `${what} draws Delete unguarded`).toBe("orders.offers('remove')")
+      expect(save, `${what} draws Save unguarded`).toBeTruthy()
+      expect(del,  `${what} draws Delete unguarded`).toBeTruthy()
       for (const cond of [save, del])
-        expect(new Function('orders', `return ${cond}`)(orders), `${what}: ${cond}`).toBe(false)
+        expect(drawn(cond, service(['find', 'get', 'create'], need), 6), `${what} not offered: ${cond}`).toBe(false)
+      const at = level => [save, del].map(cond => drawn(cond, service(all, need), level))
+      expect(at(0), `${what} as a visitor`).toEqual([false, false])
+      expect(at(4), `${what} as a user`).toEqual([true, false])
+      expect(at(6), `${what} as an owner`).toEqual([true, true])
     }
   })
 

@@ -20,14 +20,14 @@
 // IS replayed on a lost response; and a stream is read past the seam, with
 // the socket dying between two deltas.
 
-import { createConduit, createStaticResolver } from '@frontierjs/conduit'
+import { createCallerResolver, createConduit, createStaticResolver } from '@frontierjs/conduit'
 import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startAnthropicSink, MAX_BODY_BYTES } from '../sink.ts'
 import { checkReply, type Question, type Reply } from '@frontierjs/toolbelt/ask'
-import { anthropicTarget, anthropicDoor, normalizeSchema, bindSend, bindStream, createMessage, countTokens, runToolLoop, streamMessage, assemble, type AssistantBlock, type MessagesRequest, type StreamEvent } from '../src/index.ts'
+import { ANTHROPIC_TARGET, anthropicTarget, anthropicDoor, normalizeSchema, bindSend, bindStream, createMessage, countTokens, runToolLoop, streamMessage, assemble, type AssistantBlock, type MessagesRequest, type StreamEvent } from '../src/index.ts'
 
 const { got, t } = results()
-const sink = startAnthropicSink()
+const sink = startAnthropicSink({ otherKeys: ['sk-ant-acme'] })
 const ctl  = control(sink.url)
 const credentials = createStaticResolver({ ANTHROPIC_API_KEY: sink.key, FORBIDDEN_KEY: sink.forbiddenKey, WRONG_KEY: 'sk-ant-nope' })
 const conduit = createConduit({ credentials, ...DRIVE_RESILIENCE })
@@ -262,6 +262,24 @@ try {
   const slow = anthropicTarget().resilience
   t('target.deadlineCoversTheTimeout', { covers: (slow?.deadline_ms ?? 0) >= (slow?.timeout_ms ?? Infinity) })
 
+  // ── a key per customer ──
+  const keyed = createConduit({
+    credentials: createCallerResolver({
+      find:   async (_ref, who) => ({ acme: 'sk-ant-acme', gone: 'sk-ant-gone' })[who.tenant] ?? null,
+      appKey: createStaticResolver({ ANTHROPIC_API_KEY: sink.key }),
+    }),
+  })
+  await keyed.register(anthropicTarget({ address: sink.url, perCaller: true }))
+  const spentBy = async (tenant: string | null) => {
+    await ctl.reset()
+    const res = await createMessage(req => keyed.send({ target: ANTHROPIC_TARGET, who: { tenant, principal: null, grant: null }, ...req }), ask('hi'))
+    return { keys: (await seen()).requests.map(r => r.headers['x-api-key']), error: res.error?.kind ?? null }
+  }
+  t('perCaller.eachSpendsTheirOwn', { acme: await spentBy('acme'), other: await spentBy('other') })
+  t('perCaller.aRefusedKeyNeverSpendsTheApps', await spentBy('gone'))
+  t('perCaller.nobodyNamedSendsNothing', await spentBy(null))
+  await keyed.destroy()
+
   // ── the door ───────────────────────────────────────────────────────────
   const door = anthropicDoor({ send })
   const sent = async () => (await seen()).requests
@@ -412,6 +430,9 @@ process.exit(report(got, {
   'stream.frameCutAcrossReadsAssembles':   { text: 'Let me check.', input: { location: 'Paris' }, stop: 'tool_use' },
   'stream.truncatedToolInputIsKeptNotThrown': { stop: 'max_tokens', input: {}, raw: { toolu_cut: '{"location":"Par' } },
   'target.deadlineCoversTheTimeout':       { covers: true },
+  'perCaller.eachSpendsTheirOwn':           { acme: { keys: ['sk-ant-acme'], error: null }, other: { keys: ['sk-ant-dev'], error: null } },
+  'perCaller.aRefusedKeyNeverSpendsTheApps': { keys: ['sk-ant-gone'], error: 'auth_failed' },
+  'perCaller.nobodyNamedSendsNothing':      { keys: [], error: 'auth_failed' },
   'door.schemaAnswer':                     { ok: true, reason: null, retryable: null, problems: [], sends: 1, answer: { name: 'x', age: 1, address: { city: 'x' } }, door: 'anthropic', model: 'claude-sonnet-5-5', costPriced: true, usageCounted: true },
   'door.schemaNormalizedOnTheWire':        { type: 'json_schema', topClosed: false, nestedClosed: false, minLengthGone: true, minimumGone: true, maxLengthGone: true, callerSchemaUntouched: true, effort: false },
   'door.textAnswerWithSystem':             { ok: true, reason: null, retryable: null, problems: [], sends: 1, answer: 'You said: hello', system: 'Be terse.', messages: [{ role: 'user', content: 'hello' }], maxTokens: 16000, model: 'claude-sonnet-5-5', outputConfig: false },

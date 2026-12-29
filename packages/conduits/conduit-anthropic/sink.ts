@@ -50,6 +50,8 @@ export interface AnthropicSinkOptions {
   port?:         number
   /** What this stand-in accepts as the key. */
   key?:          string
+  /** Other customers' keys, accepted as `key` is, for a `perCaller` target. */
+  otherKeys?:    readonly string[]
   /** A key it recognizes and refuses with 403, so the drive can tell `forbidden` from `auth_failed`. */
   forbiddenKey?: string
 }
@@ -279,7 +281,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
 
       const key = req.headers.get('x-api-key')
       if (key === FORBIDDEN) return refuse('permission_error', 'Your API key does not have permission to use the specified resource.', 403)
-      if (key !== KEY)       return refuse('authentication_error', 'invalid x-api-key', 401)
+      if (key !== KEY && !opts.otherKeys?.includes(key ?? '')) return refuse('authentication_error', 'invalid x-api-key', 401)
       // Refused by name before anything is parsed: this is the drive's negative control.
       if (!req.headers.get('anthropic-version')) return refuse('invalid_request_error', 'anthropic-version header is required', 400)
       if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) return refuse('request_too_large', `Request body is ${text.length} bytes, over the ${MAX_BODY_BYTES} byte limit`, 413)

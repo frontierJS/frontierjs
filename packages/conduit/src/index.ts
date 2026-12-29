@@ -18,10 +18,12 @@ export {
   createEnvResolver,
   createStaticResolver,
   createNullResolver,
+  createCallerResolver,
   withCache,
   byRef,
   valueOf,
 } from './credentials.ts'
+export type { CallerResolverOptions } from './credentials.ts'
 
 // Trace context propagation
 // `parseTraceparent` and `traceIdFrom` are exported for the same reason the

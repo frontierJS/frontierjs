@@ -35,6 +35,9 @@ Q11** — 63 MaidCentral logins, 8 Jobber, a Cloudflare token per client, each a
 tenant's own, spent by one declared target. Leg one is what that phase builds
 or files against.
 
+**A key a customer pastes** rather than one a login mints, and when an app's own key
+may stand in for it, is [`customer-keys.md`](customer-keys.md).
+
 Claims about the current tree were probed rather than read (`VERIFYING.md`) and the
 evidence is named inline. One defect was found while probing and is carried at the
 end.

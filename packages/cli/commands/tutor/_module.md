@@ -629,36 +629,37 @@ const ensureFleet = async ($, { outpost = false } = {}) => {
 // ─── the seed, edited ─────────────────────────────────────────────────────────
 //
 // A lesson about access control has to CHANGE the schema and watch the answer
-// change. `editSchema` refuses when its anchor is not there rather than writing
+// change. `editModel` refuses when its anchor is not there rather than writing
 // the file back unchanged — a rewrite that silently missed leaves the lesson
 // asserting the old behavior and blaming the framework for it.
 
 const schemaFile = ($) => join($.config.appDir, 'db', 'schema.lite')
 
-const editSchema = ($, from, to) => {
-  const path = schemaFile($)
-  const src  = readFileSync(path, 'utf8')
-  // *Already done* means there is nothing LEFT to change, and that is a question
-  // about `from` rather than about `to`. Asking whether the target text appears
-  // anywhere in the file is a substring search over every model: once another
-  // model carried `@@gate(0.4.4.6)` — which `tutor:adopt` gives the models it
-  // adopts — this returned `already` and edited nothing, so the gate two
-  // lessons depend on stayed where it was and their verdicts came back
-  // backwards. Found by running the lessons as a course.
-  //
-  // Lessons still share a workspace and several of them raise the same gate, so
-  // an app arriving already changed is the ordinary case: `from` absent and `to`
-  // present is exactly that, and is still reported as `already`.
-  if (!src.includes(from))
-    return src.includes(to)
+const editModel = ($, model, from, to) => {
+  const path  = schemaFile($)
+  const src   = readFileSync(path, 'utf8')
+  const start = src.indexOf(`model ${model} {`)
+  const end   = start === -1 ? -1 : src.indexOf('\n}', start)
+  if (end === -1) return { ok: false, why: `the schema has no model ${model} to change` }
+
+  // Only the named block is read or written. `User` carries the gate the
+  // lessons lower Note's from, so an edit over the whole file opened every
+  // user's row to strangers and left Note as it was, and an adopted model that
+  // carried the target text once made this answer `already` and edit nothing.
+  const block = src.slice(start, end)
+
+  // Lessons share a workspace and several raise the same gate, so an app that
+  // arrives already changed is ordinary: `from` absent and `to` present.
+  if (!block.includes(from))
+    return block.includes(to)
       ? { ok: true,  already: true }
-      : { ok: false, why: `the schema has no ${JSON.stringify(from)} to change` }
-  writeFileSync(path, src.replace(from, to), 'utf8')
+      : { ok: false, why: `model ${model} has no ${JSON.stringify(from)} to change` }
+  writeFileSync(path, src.slice(0, start) + block.replace(from, to) + src.slice(end), 'utf8')
   return { ok: true }
 }
 
 // A field added to `model Note`, which is what `tutor:change` edits three times.
-// Refuses rather than writing the file back unchanged, for `editSchema`'s reason.
+// Refuses rather than writing the file back unchanged, for `editModel`'s reason.
 const addNoteField = ($, line) => {
   const path = schemaFile($)
   const src  = readFileSync(path, 'utf8')

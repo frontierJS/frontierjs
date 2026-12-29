@@ -409,13 +409,14 @@ interface CredentialResolver {
 }
 ```
 
-Five are built in:
+Six are built in:
 
 ```ts fragment
 import {
   createEnvResolver,     // reads process.env[ref] — the default
   createStaticResolver,  // fixed { ref: secret } map, for the composition root and tests
   createNullResolver,    // resolves nothing; every ref fails closed
+  createCallerResolver,  // each customer's own key, for a `per_caller` target
   withCache,             // cache around any resolver — until ttl_ms or the answer's expires_at
   byRef,                 // one resolver per ref — credentials with different lifetimes
 } from '@frontierjs/conduit'
@@ -426,6 +427,28 @@ app.configure(conduit({
 ```
 
 `byRef({ APNS_KEY: withCache(apns, { ttl_ms: 50 * 60_000 }), FCM_SA: withCache(fcm, { ttl_ms: 55 * 60_000 }), STRIPE_KEY: createEnvResolver() })` gives each ref its own resolver and its own cache; `invalidate` reaches the entry that answered. A ref the table does not name resolves to nothing.
+
+**A key each customer pastes in** is `createCallerResolver`, for a `per_caller` target. A customer is the tenant the call runs in.
+
+```ts
+import { byRef, conduit, createCallerResolver, createEnvResolver } from '@frontierjs/conduit'
+
+const keys = new Map([['acme', 'sk-ant-acme']])     // a row per customer, in an app
+
+app.configure(conduit({
+  credentials: byRef({
+    ANTHROPIC_API_KEY: createCallerResolver({
+      find:   async (_ref, who) => keys.get(who.tenant) ?? null,   // theirs, or null when they set none
+      appKey: createEnvResolver(),                                 // ours, for a customer who set none
+    }),
+  }),
+}))
+```
+
+- **`find` throws when a key is there and cannot be read.** Null is the only answer that spends `appKey`, so a row whose secret is missing must not answer null. A key the vendor refuses fails the send as `auth_failed` and never becomes the app's.
+- **Without `appKey`, a customer with no key gets `auth_failed`.** Set it only where the key just pays for usage (a model, a map tile). Never for a vendor that acts as the customer: on the app's Stripe key their payments land in the app's account. Nothing checks this.
+- **A call in no tenant spends nobody's key**, `appKey` included (`FJS-D2612`).
+- **Leave it out of `withCache`**, which would go on spending a key the customer just removed.
 
 **Unresolvable refs fail closed.** If `get()` returns `null` or an empty string, the request is not sent — `send()` returns `error.kind === 'auth_failed'` with `retryable: false`. The error names the target and the ref, never the value.
 
@@ -669,7 +692,7 @@ await app.conduit.send({
 
 ### `app.conduit.stream(req)`
 
-Stream responses from a target. Throws `ConduitStreamError` if setup fails.
+Stream responses from a target. Throws `ConduitStreamError` if setup fails. On a `per_caller` target it spends the credential of the call that opened it, wherever it is read.
 
 ```ts
 try {

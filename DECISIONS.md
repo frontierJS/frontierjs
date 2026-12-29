@@ -2039,6 +2039,12 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2614"></a>2026-12-28 · `FJS-D2614` — Who may delete a row of a freshly scaffolded model, when a new app can make nobody an owner — Scaffold `@@gate(0.4.4.5)`, so an administrator may delete. Cost: the default is one level looser.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep `0.4.4.6` and give a new app an owner role. Cost: a role every newcomer has to learn).
+
+The paper's recommendation, taken as written: `fli auth:create-user --role admin` already makes the person who can delete, and a default nobody can use reads as a broken button.
+
 ### <a id="fjs-d2599"></a>2026-12-23 · `FJS-D2599` — Q4 — Who in ELA may edit and publish the website — An administrator does both, and nobody else sees it.
 
 Asked in [`IDEAS/site-kit-server.md`](IDEAS/site-kit-server.md) § Open questions. **A** was picked over **B** (a grant per person, `edit` or `publish`, as Mojo has).
@@ -10329,6 +10335,18 @@ generated BLOCKED (commented out, with fix options); `autoMigrate` reports
 tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
+
+### <a id="fjs-d2613"></a>2026-12-28 · `FJS-D2613` — Q3 — Is there a cap on what customers spend on our key — No cap, reported only.
+
+Asked in [`IDEAS/customer-keys.md`](IDEAS/customer-keys.md) § Open questions. **B** was picked over **A** (dollars per account per month; the owner picks the amount).
+
+Against the recommendation (**A**): The owner keeps the 2026-12-08 ruling: what customers spend on our key is reported and nothing stops a turn.
+
+### <a id="fjs-d2612"></a>2026-12-28 · `FJS-D2612` — Q1 — With a fallback stated, what does a call that names no customer spend — Nothing: it is refused.
+
+Asked in [`IDEAS/customer-keys.md`](IDEAS/customer-keys.md) § Open questions. **B** was picked over **A** (our key).
+
+The paper's recommendation, taken as written: every bot turn has an account, so a missing one is a bug worth hearing about.
 
 ### <a id="fjs-d2594"></a>2026-12-23 · `FJS-D2594` — Does signing out leave the client with no socket, or with one that carries no token — One that carries no token. The signed-in socket closes and another opens as a stranger, so a public page keeps its live rows. Cost: an app with nothing public to hear holds an idle socket until it calls `disconnect()`.
 

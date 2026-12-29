@@ -560,14 +560,16 @@ ${kids.markup}{#if record}
        its own \`loading\`; submit does not need one, because a type="submit"
        button inside <Form> reads the form's in-flight state from context.
 
-       Each button asks offers() first: a service whose methods: leaves out
-       patch or remove answers 405 to it, so the button is not drawn. -->
+       Each button asks two things before it is drawn. offers(): a service
+       whose methods: leaves out patch or remove answers 405 to it. can(): the
+       model's gate refuses a level below its own with a 403. The server
+       decides both again. -->
   <${o.form} bind:record class="card">
     {#snippet actions()}
-      {#if ${o.res}.offers('patch')}
+      {#if ${o.res}.offers('patch') && ${o.res}.can('update', session.level)}
         <Button type="submit">${o.submitLabel}</Button>
       {/if}
-      {#if ${o.res}.offers('remove')}
+      {#if ${o.res}.offers('remove') && ${o.res}.can('delete', session.level)}
         <ConfirmationPopover title={'Delete ' + (name ?? id) + '?'}
                              confirmLabel="${o.deleteLabel}" onconfirm={remove}>
           {#snippet trigger()}

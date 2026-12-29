@@ -320,8 +320,9 @@ The full hazard catalog for `@frontierjs/conduit`, moved out of `CLAUDE.md`. The
   tenant: the transport asks `getFor(ref, who)` with
   `who = { tenant, principal, grant }`, a 401 calls `invalidateFor` for that
   caller alone, and `withCache` keys on the ref plus all three. The junction
-  plugin writes `who` from the call in progress and refuses a send that states
-  one; the caller names only `grant`. Reading a tenant off ambient state inside
+  plugin writes `who` from the call in progress and refuses a send or a stream
+  that states one; the caller names only `grant`. A stream's `who` is read when
+  `stream()` is called, not at its first read (`FJS-5041`). Reading a tenant off ambient state inside
   `get(ref)` instead is `FJS-2232`: cached by ref, the first tenant's login
   went out on the next tenant's calls. `put()` refuses a per-caller target
   when the resolver has no `getFor`, and on a websocket or broker, whose one

@@ -88,6 +88,33 @@ esac
   expect(readFileSync(join(home, 'asked'), 'utf8')).toContain(packageHostUrl('@frontierjs/cli', version))
 })
 
+// A proxy that refused the host read as "a release may be in progress", so the
+// person waited for a release that was already out (`FJS-5045`).
+test('install.sh blames the release only for a 404', () => {
+  const refused = (status) => {
+    const home = temp(), bin = join(home, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh
+case "$2" in
+  *package.json) cat "${join(CLI, 'package.json')}" ;;
+  *) printf ${status}; exit 22 ;;
+esac
+`)
+    chmodSync(join(bin, 'curl'), 0o755)
+    const r = spawnSync('sh', [resolve(CLI, '../../website/site/content/public/install.sh')], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    })
+    expect(r.status).toBe(1)
+    return r.stderr
+  }
+  expect(refused('404')).toContain('is not up yet')
+  for (const status of ['403', '000']) {
+    expect(refused(status)).toContain(`HTTP status ${status}`)
+    expect(refused(status)).toContain('has to allow packages.frontierjs.com')
+    expect(refused(status)).not.toContain('is not up yet')
+  }
+})
+
 const appWith = () => {
   const root = temp()
   mkdirSync(join(root, 'db')); writeFileSync(join(root, 'db/schema.lite'), '')

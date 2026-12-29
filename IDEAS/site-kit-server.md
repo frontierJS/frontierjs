@@ -236,6 +236,10 @@ Done when: Mojo's `domain/site`, `domain/build`, drafts service and site jobs ar
 
 ### Phase 2 — ELA
 
+**Ask here waits for [`ask-on-the-api.md`](ask-on-the-api.md)** Phase 2, which
+replaces Claude Code and its container: Anthropic does not let a product pay for
+its users' Claude Code. Everything else in this phase can go first.
+
 Goal: Elite edits and publishes their website from ELA.
 Done when: a drive signs in to ELA as an administrator, opens the preview, edits a sentence on the page, asks for a change, publishes both to a `workers.dev` address, and reverts.
 

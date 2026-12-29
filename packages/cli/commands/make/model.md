@@ -60,8 +60,8 @@ const makeLiteModel = (name, softDelete) => {
     lines.push(`  @@softDelete`)
   }
   lines.push('')
-  lines.push('  /// read.create.update.delete — reads are public, create and update need a user, delete needs OWNER.')
-  lines.push('  @@gate(0.4.4.6)')
+  lines.push('  /// read.create.update.delete — reads are public, create and update need a user, delete needs an administrator.')
+  lines.push('  @@gate(0.4.4.5)')
   lines.push(`}`)
   lines.push('')
   return lines.join('\n')

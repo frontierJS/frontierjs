@@ -122,6 +122,48 @@ export function byRef(table: Record<string, CredentialResolver>): CredentialReso
   return routed
 }
 
+export interface CallerResolverOptions {
+  /**
+   * The customer's own material for `ref`, or null when they have not set one.
+   * Throw when there is one and it cannot be read: null is the only answer that
+   * lets `appKey` stand in, so a row whose secret is missing answered as null
+   * moves that customer's bill to the app.
+   */
+  find: (ref: string, who: CredentialCaller & { tenant: string }) => Promise<Material | null>
+  /**
+   * Where the app's own material for the same ref comes from, spent for a
+   * customer who set none. Absent, that customer's send fails. Never set it for
+   * a vendor that acts as the customer: on the app's Stripe key their payments
+   * land in the app's account.
+   */
+  appKey?: CredentialResolver
+}
+
+// A key each customer pastes in, for a `per_caller` target. `find` reads the
+// row; a customer is the tenant the call runs in.
+//
+//   ANTHROPIC_API_KEY: createCallerResolver({ find: readKey, appKey: createEnvResolver() })
+//
+// Not for `withCache`: it would keep spending a removed key, and the app's in
+// place of one just connected, until its TTL.
+export function createCallerResolver(opts: CallerResolverOptions): CredentialResolver {
+  return {
+    // Asked by a target that is not `per_caller`, so nobody is named.
+    async get() {
+      return null
+    },
+
+    async getFor(ref, who) {
+      const { tenant } = who
+      if (!tenant) return null
+      const theirs = await opts.find(ref, { ...who, tenant })
+      // An empty string is a key that is there and unusable, never an absent one.
+      if (theirs !== null && theirs !== undefined) return theirs
+      return (await opts.appKey?.get(ref)) ?? null
+    },
+  }
+}
+
 // Wraps a resolver with a cache. Transports resolve once per
 // attempt, so a retried request hits the underlying resolver up to
 // retry_limit + 1 times — worth avoiding for anything networked.

@@ -26,10 +26,10 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5157 source file(s) read
+36 package(s) · 5158 source file(s) read
 407 entry point(s), 44 imported by nothing outside their package, 15 emitted
-2122 value export(s), 775 reached by nothing outside, 219 emitted
-633 type export(s), 439 reached by nothing outside
+2123 value export(s), 775 reached by nothing outside, 219 emitted
+634 type export(s), 440 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
@@ -47,7 +47,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `outpost` | 26 | 2 | 77 | 26 | 5 | 0 | 0 |
 | `claude` | 1 | 0 | 74 | 20 | 2 | 99 | 54 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
-| `conduit` | 5 | 1 | 31 | 11 | 0 | 63 | 33 |
+| `conduit` | 5 | 1 | 32 | 11 | 0 | 64 | 34 |
 | `mcp` | 5 | 1 | 25 | 8 | 0 | 38 | 22 |
 | `email-kit` | 5 | 0 | 10 | 4 | 1 | 0 | 0 |
 | `lackey` | 3 | 1 | 7 | 3 | 0 | 10 | 9 |
@@ -123,13 +123,13 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/conduit`
 
-`packages/conduit` · 5 entry point(s) · 31 value, 63 type export(s)
+`packages/conduit` · 5 entry point(s) · 32 value, 64 type export(s)
 
 **Entries imported by nothing outside (1):** `./stores/memory`
 
 **Unreached values (11):** `assertBrokerReceiver` `assertClaim` `assertReceiver` `CONDUIT_ERROR_KINDS` `createMemoryStore` `createNullResolver` `createTestConduit` `createTraceContext` `CredentialError` `RECEIVE_RESULTS` `traceIdFrom`
 
-**Unreached types (33):** `BreakerState` `BrokerGap` `BrokerHandler` `BrokerHealth` `BrokerKeepalive` `BrokerLink` `BrokerReceiver` `ClaimedModel` `ConduitErrorKind` `ConduitErrorResponse` `ConduitObservers` `ConduitResponse` `ConduitStats` `ConduitStore` `CredentialRefusal` `MirrorRow` `MirrorVerb` `ReceiveResult` `RefusedAnswer` `ResilienceOptions` `ResponseMeta` `SignInput` `SignOutput` `SinkOptions` `StubMocks` `TargetAuth` `TargetInput` `TargetKind` `TargetResilience` `TestConduit` `TestConduitOptions` `TraceContextOptions` `VerifyContext`
+**Unreached types (34):** `BreakerState` `BrokerGap` `BrokerHandler` `BrokerHealth` `BrokerKeepalive` `BrokerLink` `BrokerReceiver` `CallerResolverOptions` `ClaimedModel` `ConduitErrorKind` `ConduitErrorResponse` `ConduitObservers` `ConduitResponse` `ConduitStats` `ConduitStore` `CredentialRefusal` `MirrorRow` `MirrorVerb` `ReceiveResult` `RefusedAnswer` `ResilienceOptions` `ResponseMeta` `SignInput` `SignOutput` `SinkOptions` `StubMocks` `TargetAuth` `TargetInput` `TargetKind` `TargetResilience` `TestConduit` `TestConduitOptions` `TraceContextOptions` `VerifyContext`
 
 ## `@frontierjs/conduit-37signals`
 
