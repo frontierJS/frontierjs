@@ -803,9 +803,10 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
     }>;
 };
 /** `hostFiles` is the box a Basecamp runs on only (`config.js` § hostFiles). */
-export function createInspector({ run, hostFiles, appsDir, releases, exclusive, uid, patching }?: {
+export function createInspector({ run, hostFiles, litestreamBin, appsDir, releases, exclusive, uid, patching }?: {
     run?: typeof spawnRun;
     hostFiles?: any;
+    litestreamBin?: string;
     appsDir?: string;
     releases?: {
         read: (appId: any) => any[];
@@ -970,7 +971,16 @@ export function createInspector({ run, hostFiles, appsDir, releases, exclusive, 
             reboot: any;
             updates: any;
             auto_updates: any;
-            versions: any;
+            versions: {
+                bun_containers: any;
+                docker: any;
+                runc: any;
+                containerd: any;
+                caddy: any;
+                litestream: any;
+                bun: any;
+                sqlite: any;
+            };
             listening: any;
             containers: any;
             firewall: any;

@@ -1,6 +1,7 @@
 // src/core/dependencies.ts
 // What a registry says about the packages a codebase depends on, and the one
-// answer to whether each needs an update.
+// answer to whether each needs an update — and what is published against the
+// stack's own components at the versions a machine runs (`checkComponents`).
 //
 // Two halves. `statusOf` and `bumpOf` are pure — the screen's verdict, decided
 // here once so the service, the report and a test cannot disagree. `checkNames`
@@ -13,6 +14,8 @@
 
 import type { App }         from '@frontierjs/junction'
 import { notifyPeople, workspaceMembers } from '../domain/notification/notify.ts'
+import { installedOf, lookupFor, matchAnswer, versionOf } from '../domain/host/components.ts'
+import type { Component, Finding, Lookup, VersionsReading } from '../domain/host/components.ts'
 
 // ─── Targets ─────────────────────────────────────────────────────────────
 // Declared at boot beside the mail provider. Public APIs with no credential;
@@ -20,6 +23,8 @@ import { notifyPeople, workspaceMembers } from '../domain/notification/notify.ts
 
 export const NPM_TARGET = 'provider:npm'
 export const OSV_TARGET = 'provider:osv'
+// Not `provider:github:<secretId>`, which is a workspace's connected account.
+export const GITHUB_ADVISORIES_TARGET = 'provider:github-advisories'
 
 export function dependencyTargets() {
   const at = Date.now()
@@ -28,6 +33,7 @@ export function dependencyTargets() {
   return [
     { ...base, id: NPM_TARGET, address: process.env.NPM_REGISTRY_URL ?? 'https://registry.npmjs.org' },
     { ...base, id: OSV_TARGET, address: process.env.OSV_API_URL ?? 'https://api.osv.dev' },
+    { ...base, id: GITHUB_ADVISORIES_TARGET, address: process.env.GITHUB_ADVISORIES_URL ?? 'https://api.github.com' },
   ]
 }
 
@@ -123,8 +129,21 @@ export interface CheckResult {
   advisoriesUnknown: boolean
 }
 
-type Send = (req: { target: string; method: string; path: string; body?: unknown }) =>
+export type Send = (req: { target: string; method: string; path: string; body?: unknown }) =>
   Promise<{ data?: any; error?: { kind: string; message: string } | null; meta?: { status?: number } }>
+
+/** The app's conduit, or null where none is installed. */
+function sender(app: App): Send | null {
+  const conduit = ('conduit' in app ? app.conduit : undefined) as { send: Send } | undefined
+  return conduit ? (req) => conduit.send(req) : null
+}
+
+const advisoryOf = (v: any): Advisory => ({
+  id:       String(v.id),
+  summary:  v.summary ?? null,
+  severity: v.database_specific?.severity ?? null,
+  aliases:  Array.isArray(v.aliases) ? v.aliases : [],
+})
 
 // A scoped name's slash is part of the name, and the registry reads an
 // unencoded one as a path segment.
@@ -140,21 +159,55 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
   return out
 }
 
+export interface OsvQuery { ecosystem: string; name: string; version: string }
+
+const osvKey = (q: OsvQuery) => `${q.ecosystem}:${q.name}@${q.version}`
+
+/**
+ * The one caller of OSV: its records for each package version, by `osvKey`.
+ *
+ * One batch for every query and then one fetch per distinct advisory, because
+ * the batch answers ids only. A record that could not be fetched is still an
+ * advisory, so it is kept with its id alone. `error` is OSV not answering, or
+ * answering something other than one result per query, which read as *no
+ * advisories* would call every package clean.
+ */
+export async function osvRecords(send: Send, queries: OsvQuery[]): Promise<{ found: Map<string, any[]>; error: string | null }> {
+  const ids = new Map<string, string[]>()
+  for (let i = 0; i < queries.length; i += 500) {
+    const chunk = queries.slice(i, i + 500)
+    const r = await send({ target: OSV_TARGET, method: 'POST', path: '/v1/querybatch',
+      body: { queries: chunk.map(q => ({ package: { name: q.name, ecosystem: q.ecosystem }, version: q.version })) } })
+    if (r.error) return { found: new Map(), error: `${r.error.kind}: ${r.error.message}` }
+    const results = r.data?.results
+    if (!Array.isArray(results) || results.length !== chunk.length) return { found: new Map(), error: 'OSV did not answer every query' }
+    results.forEach((res: any, j: number) => {
+      const named = (res?.vulns ?? []).map((v: any) => String(v.id))
+      if (named.length) ids.set(osvKey(chunk[j]), named)
+    })
+  }
+
+  const records = new Map<string, any>()
+  await pool([...new Set([...ids.values()].flat())], 6, async (id) => {
+    const r = await send({ target: OSV_TARGET, method: 'GET', path: `/v1/vulns/${encodeURIComponent(id)}` })
+    records.set(id, { ...(r.error ? {} : r.data), id })
+  })
+  return { found: new Map([...ids].map(([key, list]) => [key, list.map(id => records.get(id))])), error: null }
+}
+
 /**
  * Ask the registry and OSV about each name, at the versions installed of it.
  *
  * Answers per name and never throws for one: a package that is not on the
  * public registry (a private one, a typo) is an `error` on that row and the
- * rest still land. OSV is one batch for every (name, version) and then one
- * fetch per distinct advisory, because the batch answers ids only.
+ * rest still land.
  */
 export async function checkNames(
   app: App,
   wanted: { name: string; installed: string[] }[],
 ): Promise<CheckResult[]> {
-  const conduit = ('conduit' in app ? app.conduit : undefined) as { send: Send } | undefined
-  if (!conduit) throw new Error('dependency check: app.conduit is not configured')
-  const send: Send = (req) => conduit.send(req)
+  const send = sender(app)
+  if (!send) throw new Error('dependency check: app.conduit is not configured')
 
   const registry = await pool(wanted, 6, async ({ name }) => {
     const r = await send({ target: NPM_TARGET, method: 'GET', path: npmPath(name) })
@@ -168,38 +221,14 @@ export async function checkNames(
              missing: false, error: null }
   })
 
-  const queries = wanted.flatMap(w => w.installed.map(version => ({ name: w.name, version })))
-  const found = new Map<string, string[]>()          // `${name}@${version}` → advisory ids
-  let osvError: string | null = null
-
-  for (let i = 0; i < queries.length; i += 500) {
-    const chunk = queries.slice(i, i + 500)
-    const r = await send({ target: OSV_TARGET, method: 'POST', path: '/v1/querybatch',
-      body: { queries: chunk.map(q => ({ package: { name: q.name, ecosystem: 'npm' }, version: q.version })) } })
-    if (r.error) { osvError = `advisories: ${r.error.kind}: ${r.error.message}`; break }
-    ;(r.data?.results ?? []).forEach((res: any, j: number) => {
-      const ids = (res?.vulns ?? []).map((v: any) => String(v.id))
-      if (ids.length) found.set(`${chunk[j].name}@${chunk[j].version}`, ids)
-    })
-  }
-
-  const ids = [...new Set([...found.values()].flat())]
-  const details = new Map<string, Advisory>()
-  await pool(ids, 6, async (id) => {
-    const r = await send({ target: OSV_TARGET, method: 'GET', path: `/v1/vulns/${encodeURIComponent(id)}` })
-    const v = r.error ? null : r.data
-    details.set(id, {
-      id,
-      summary:  v?.summary ?? null,
-      severity: v?.database_specific?.severity ?? null,
-      aliases:  Array.isArray(v?.aliases) ? v.aliases : [],
-    })
-  })
+  const npm = (name: string, version: string): OsvQuery => ({ ecosystem: 'npm', name, version })
+  const { found, error } = await osvRecords(send, wanted.flatMap(w => w.installed.map(v => npm(w.name, v))))
+  const osvError = error && `advisories: ${error}`
 
   return wanted.map((w, i) => {
     const advisories: Record<string, Advisory[]> = {}
     for (const version of w.installed) {
-      const list = (found.get(`${w.name}@${version}`) ?? []).map(id => details.get(id)!).filter(Boolean)
+      const list = (found.get(osvKey(npm(w.name, version))) ?? []).map(advisoryOf)
       if (list.length) advisories[version] = list
     }
     return {
@@ -212,6 +241,108 @@ export async function checkNames(
       advisoriesUnknown: osvError !== null,
     }
   })
+}
+
+// ─── The stack's own components ──────────────────────────────────────────
+
+/** One component at one version, and what its source said. */
+export interface ComponentCheck {
+  id:         Component['id']
+  label:      string
+  version:    string
+  where:      string[]
+  /** False for one shown and never graded (`FJS-D1545`). */
+  graded:     boolean
+  advisories: Finding[]
+  /** Why the answer is not whole: no answer, or an advisory nobody could read. Null is a complete answer. */
+  error:      string | null
+}
+
+export interface ComponentChecks { checks: ComponentCheck[]; unread: string[]; missing: string[] }
+
+/** An answer is asked for again after this, so an advisory published today is
+ *  caught by the next six-hourly report and a fleet reporting together asks once. */
+export const ANSWER_MAX_AGE_MS = 60 * 60_000
+/** A source that failed is left alone this long: GitHub allows 60 requests an
+ *  hour, and every machine's report would otherwise spend one. */
+const FAILURE_MAX_AGE_MS = 5 * 60_000
+/** Under the Outpost's own 15 s on `report`, past which it reads the report as lost. */
+const LOOKUP_DEADLINE_MS = 8_000
+
+/** Everything `lookup`'s source has to say. Throws when it did not say it. */
+export async function askSource(send: Send, lookup: Lookup): Promise<any[]> {
+  if (lookup.source === 'osv') {
+    const { found, error } = await osvRecords(send, [lookup])
+    if (error) throw new Error(`OSV did not answer (${error})`)
+    return found.get(osvKey(lookup)) ?? []
+  }
+  const r = await send({ target: GITHUB_ADVISORIES_TARGET, method: 'GET', path: `/repos/${lookup.repo}/security-advisories?per_page=100` })
+  if (r.error) throw new Error(`GitHub did not answer for ${lookup.repo} (${r.error.kind}: ${r.error.message})`)
+  if (!Array.isArray(r.data)) throw new Error(`GitHub's answer for ${lookup.repo} was not a list`)
+  // A full page may have another behind it, and what is on that one is unknown.
+  if (r.data.length >= 100) throw new Error(`${lookup.repo} has more advisories than one page holds`)
+  return r.data
+}
+
+type Answer = { list: any[] } | { error: string }
+interface Held { at: number; failed: boolean; answer: Promise<Answer> }
+
+// Per app and in memory: a restart asks again, which is a handful of requests.
+const held = new WeakMap<App, Map<string, Held>>()
+
+function answerFor(app: App, send: Send, lookup: Lookup): Promise<Answer> {
+  const answers = held.get(app) ?? new Map<string, Held>()
+  held.set(app, answers)
+  for (const [key, h] of answers)
+    if (Date.now() - h.at > (h.failed ? FAILURE_MAX_AGE_MS : ANSWER_MAX_AGE_MS)) answers.delete(key)
+
+  const key  = lookup.source === 'osv' ? osvKey(lookup) : lookup.repo
+  const have = answers.get(key)
+  if (have) return have.answer
+  // An expired answer is gone by now, so a refresh that fails is an error and
+  // never the clean answer from before it.
+  const entry: Held = { at: Date.now(), failed: false, answer: askSource(send, lookup).then(
+    list => ({ list }),
+    err  => { entry.failed = true; return { error: String(err?.message ?? err) } },
+  ) }
+  answers.set(key, entry)
+  return entry.answer
+}
+
+/**
+ * What is published against each component a machine reported.
+ *
+ * Never throws and answers inside `timeoutMs`, because its caller is storing a
+ * report: a source that is slow or down is an `error` on its own components.
+ * The slow lookup carries on and the next report reads its answer.
+ */
+export async function checkComponents(
+  app: App,
+  versions: VersionsReading | null | undefined,
+  { timeoutMs = LOOKUP_DEADLINE_MS }: { timeoutMs?: number } = {},
+): Promise<ComponentChecks> {
+  const { installed, unread, missing } = installedOf(versions)
+  const send = sender(app)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<Answer>(resolve => {
+    timer = setTimeout(() => resolve({ error: `no answer within ${timeoutMs / 1000} s` }), timeoutMs)
+  })
+
+  const checks = await Promise.all(installed.map(async ({ component, version: raw, where }): Promise<ComponentCheck> => {
+    const version = versionOf(raw)
+    const base = { id: component.id, label: component.label, version: version ?? raw, where, graded: !!component.source, advisories: [] }
+    if (!component.source) return { ...base, error: null }
+    if (!version) return { ...base, error: 'its version could not be read' }
+    if (!send)    return { ...base, error: 'outbound delivery is not configured (no conduit plugin)' }
+    const answer = await Promise.race([answerFor(app, send, lookupFor(component, version)!), deadline])
+    if ('error' in answer) return { ...base, error: answer.error }
+    try {
+      const m = matchAnswer(component, answer.list, version)
+      return { ...base, advisories: m.advisories, error: m.unread.length ? `could not read ${m.unread.join(', ')}` : null }
+    } catch { return { ...base, error: 'the answer was not in the shape expected' } }
+  }))
+  clearTimeout(timer)
+  return { checks, unread, missing }
 }
 
 /**

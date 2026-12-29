@@ -1,0 +1,806 @@
+{
+ "recorded": "2026-12-28, api.github.com and api.osv.dev, trimmed to the fields the reader uses",
+ "github": {
+  "moby/moby": [
+   {
+    "ghsa_id": "GHSA-vfmq-r373-x89f",
+    "cve_id": "CVE-2026-135124",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Race in docker cp lets a container write through read-only bind mounts",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": " < 29.10.1",
+      "patched_versions": "29.10.1"
+     },
+     {
+      "package": {
+       "name": "github.com/moby/moby/v2/daemon"
+      },
+      "vulnerable_version_range": "<= 2.0.0-beta.31",
+      "patched_versions": ""
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-6jhp-7446-hf7f",
+    "cve_id": "CVE-2026-115538",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "iptables rules for overlay-network encryption are not reinstalled after a firewalld reload",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": "< 29.9.3",
+      "patched_versions": "29.9.3"
+     },
+     {
+      "package": {
+       "name": " github.com/moby/moby/v2"
+      },
+      "vulnerable_version_range": "<=v2.0.0-beta.28",
+      "patched_versions": "v2.0.0-beta.29"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-7cfq-22r6-qp73",
+    "cve_id": "CVE-2026-92543",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "Docker Engine insecure-registry fallback via malicious DNS responses",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/moby/moby/v2"
+      },
+      "vulnerable_version_range": "< v2.0.0-beta.25",
+      "patched_versions": "v2.0.0-beta.25"
+     },
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": "< 29.8.2",
+      "patched_versions": "29.8.2"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-6m9p-4h64-m6vh",
+    "cve_id": "CVE-2026-92542",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Blind VXLAN injection into encrypted overlay networks from cluster peer",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/moby/moby/v2/daemon/libnetwork/drivers/overlay"
+      },
+      "vulnerable_version_range": "<= v2.0.0-beta.24",
+      "patched_versions": "v2.0.0-beta.25"
+     },
+     {
+      "package": {
+       "name": "github.com/docker/docker/libnetwork/drivers/overlay"
+      },
+      "vulnerable_version_range": "<= v25.0.18, > v26.0.0",
+      "patched_versions": "v25.0.19"
+     },
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": "<= 25.0.18, 26.0.0 - 29.8.1",
+      "patched_versions": "29.8.2"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-rg2x-37c3-w2rh",
+    "cve_id": "CVE-2026-42306",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "Race condition in docker cp allows bind mount redirection to host path",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": "< 29.5.1",
+      "patched_versions": "29.5.1"
+     },
+     {
+      "package": {
+       "name": "github.com/docker/docker/daemon"
+      },
+      "vulnerable_version_range": "<= v28.5.2",
+      "patched_versions": "None"
+     },
+     {
+      "package": {
+       "name": "github.com/moby/moby/v2/daemon"
+      },
+      "vulnerable_version_range": "< v2.0.0-beta.14",
+      "patched_versions": "v2.0.0-beta.14"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-vp62-88p7-qqf5",
+    "cve_id": "CVE-2026-41568",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Race condition in docker cp allows creation of arbitrary empty files on the host via symlink swap",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": "< 29.5.1",
+      "patched_versions": "29.5.1"
+     },
+     {
+      "package": {
+       "name": "github.com/docker/docker/daemon"
+      },
+      "vulnerable_version_range": "<= v28.5.2",
+      "patched_versions": "None"
+     },
+     {
+      "package": {
+       "name": "github.com/moby/moby/v2/daemon"
+      },
+      "vulnerable_version_range": "< v2.0.0-beta.14",
+      "patched_versions": "v2.0.0-beta.14"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-x86f-5xw2-fm2r",
+    "cve_id": "CVE-2026-41567",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "`PUT /containers/{id}/archive` executes container binary on the host",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/moby/moby/v2/daemon"
+      },
+      "vulnerable_version_range": "< v2.0.0-beta.14",
+      "patched_versions": "v2.0.0-beta.14"
+     },
+     {
+      "package": {
+       "name": "github.com/docker/docker/daemon"
+      },
+      "vulnerable_version_range": "<= v28.5.2",
+      "patched_versions": "none"
+     },
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": "< 29.5.1",
+      "patched_versions": "29.5.1"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-pxq6-2prw-chj9",
+    "cve_id": "CVE-2026-33997",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Off-by-one error in plugin privilege validation",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": "< 29.3.1",
+      "patched_versions": "29.3.1"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-x744-4wpc-v9h2",
+    "cve_id": "CVE-2026-34040",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "AuthZ plugin bypass with oversized request body",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "Docker Engine"
+      },
+      "vulnerable_version_range": "< 29.3.1",
+      "patched_versions": "29.3.1"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-x4rx-4gw3-53p4",
+    "cve_id": "CVE-2025-54388",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Firewalld reload makes published container ports accessible from remote hosts ",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": ""
+      },
+      "vulnerable_version_range": "28.2.x, 28.3.0, 28.3.1, 28.3.2",
+      "patched_versions": ">= 28.3.3"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-4vq8-7jfc-9cvp",
+    "cve_id": "CVE-2025-54410",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "low",
+    "summary": "Firewalld reload removes bridge network isolation",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": ""
+      },
+      "vulnerable_version_range": "< 28.0.0",
+      "patched_versions": "25.0.13"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-v23v-6jw2-98fq",
+    "cve_id": "CVE-2024-41110",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "critical",
+    "summary": "Authz zero length regression",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "docker-ce"
+      },
+      "vulnerable_version_range": "<= v19.03.15, <= v20.10.27, <= v23.0.14, <= v24.0.9, <= v25.0.5, <= v26.0.2, <= v26.1.4, <= v27.0.3, <= v27.1.0",
+      "patched_versions": "> v23.0.14, > v26.1.4, > v27.1.0"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-x84c-p2g9-rqv9",
+    "cve_id": "CVE-2024-32473",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "IPv6 enabled on IPv4-only network interfaces",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": "26.0.0, 26.0.1",
+      "patched_versions": ">= 26.0.2"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-xw73-rw38-6vjc",
+    "cve_id": "CVE-2024-24557",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Classic builder cache poisoning",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": ">= v25, < v25.0.2",
+      "patched_versions": ">= v25.0.2"
+     },
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": ">= v24, < v24.0.9",
+      "patched_versions": ">= v24.0.9"
+     },
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": ">= v23, < v23.0.10",
+      "patched_versions": ">= v23.0.10"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-mq39-4gv4-mvpx",
+    "cve_id": "CVE-2024-29018",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "External DNS requests from 'internal' networks could lead to data exfiltration",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": "< 26.0.0-rc3",
+      "patched_versions": ">= 26.0.0-rc3"
+     },
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": "< 25.0.5",
+      "patched_versions": ">= 25.0.5"
+     },
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": "< 23.0.11",
+      "patched_versions": ">= 23.0.11"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-jq35-85cj-fj4p",
+    "cve_id": null,
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "/sys/devices/virtual/powercap accessible by default to containers",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": "<= 20.10.26, <= 23.0.7, <= 24.0.6",
+      "patched_versions": "24.0.7"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-vwm3-crmr-xfxw",
+    "cve_id": null,
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "The Swarm VXLAN port may be exposed to attack due to ambiguous documentation",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "docs.docker.com"
+      },
+      "vulnerable_version_range": "N/A",
+      "patched_versions": ""
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-6wrf-mxfj-pf5p",
+    "cve_id": "CVE-2023-28842",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Encrypted overlay network with a single endpoint is unauthenticated",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": ">= 1.12",
+      "patched_versions": ">= 23.0.3, >= 20.10.24"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-33pg-m6jh-5237",
+    "cve_id": "CVE-2023-28841",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Encrypted overlay network traffic may be unencrypted",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": ">= 1.12",
+      "patched_versions": ">= 23.0.3, >= 20.10.24"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-232p-vwff-86mp",
+    "cve_id": "CVE-2023-28840",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "Encrypted overlay network may be unauthenticated",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": ">= 1.12",
+      "patched_versions": ">= 23.0.3, >= 20.10.24"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-rc4r-wh2q-q6c4",
+    "cve_id": "CVE-2022-36109",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "low",
+    "summary": "Security vulnerability relating to supplementary group permissions",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "github.com/docker/docker"
+      },
+      "vulnerable_version_range": "< 20.10.18",
+      "patched_versions": "20.10.18"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-vp35-85q5-9f25",
+    "cve_id": null,
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "low",
+    "summary": "Container build can leak any path on the host into the container (using Git CVE-2022-39253)",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "Moby (aka Docker CE, Docker Engine)"
+      },
+      "vulnerable_version_range": "<= 20.10.19",
+      "patched_versions": ">= 20.10.20"
+     },
+     {
+      "package": {
+       "name": "Docker Compose"
+      },
+      "vulnerable_version_range": "<= v2.12.0",
+      "patched_versions": ">= v2.13.0"
+     },
+     {
+      "package": {
+       "name": "Git"
+      },
+      "vulnerable_version_range": "<= v2.30.5, v2.31.4, v2.32.3, v2.33.4, v2.34.4, v2.35.4, v2.36.2, v2.37.3, v2.38.0",
+      "patched_versions": ">= v2.30.6, v2.31.5, v2.32.4, v2.33.5, v2.34.5, v2.35.5, v2.36.3, v2.37.4, v2.38.1"
+     },
+     {
+      "package": {
+       "name": "Mirantis Container Runtime"
+      },
+      "vulnerable_version_range": "<= 20.10.13",
+      "patched_versions": ">= 20.10.14"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-xmmx-7jpf-fx42",
+    "cve_id": "CVE-2021-41190",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Ambiguous OCI manifest parsing",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": ""
+      },
+      "vulnerable_version_range": "< 20.10.11",
+      "patched_versions": "20.10.11"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-2mm7-x5h6-5pvq",
+    "cve_id": "CVE-2022-24769",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "low",
+    "summary": "Default inheritable capabilities for linux container should be empty",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "docker"
+      },
+      "vulnerable_version_range": "< v20.10.14",
+      "patched_versions": "v20.10.14"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-3fwx-pjgw-3558",
+    "cve_id": "CVE-2021-41091",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Insufficiently restricted permissions on data directory",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": ""
+      },
+      "vulnerable_version_range": "< 20.10.9",
+      "patched_versions": "20.10.9"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-v994-f8vw-g7j4",
+    "cve_id": "CVE-2021-41089",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "low",
+    "summary": "`docker cp` allows unexpected chmod of host files",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": ""
+      },
+      "vulnerable_version_range": "< 20.10.9",
+      "patched_versions": "20.10.9"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-7452-xqpj-6rpc",
+    "cve_id": "CVE-2021-21284",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "low",
+    "summary": "Access to remapped root allows privilege escalation to real root",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "docker-ce"
+      },
+      "vulnerable_version_range": "< 19.03.15, < 20.10.3",
+      "patched_versions": "19.03.15, 20.10.3"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-6fj5-m822-rqx8",
+    "cve_id": "CVE-2021-21285",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "medium",
+    "summary": "Docker daemon crash during image pull of malicious image",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "docker-ce"
+      },
+      "vulnerable_version_range": "< 19.03.15, < 20.10.3",
+      "patched_versions": "19.03.15, 20.10.3"
+     }
+    ]
+   }
+  ],
+  "oven-sh/bun": [
+   {
+    "ghsa_id": "GHSA-p268-p2w7-qr8x",
+    "cve_id": null,
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "Bundled LSQUIC has a use-after-free in HTTP/3 header decoding",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "bun"
+      },
+      "vulnerable_version_range": ">= 1.3.14, < 1.4.5",
+      "patched_versions": "1.4.5"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-cf8x-9m69-3gg3",
+    "cve_id": null,
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "HTTP/3 QPACK amplification allows remote memory exhaustion and CPU stall",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "bun"
+      },
+      "vulnerable_version_range": ">= 1.3.14, < 1.4.4",
+      "patched_versions": "1.4.4"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-663w-cv8g-jj2p",
+    "cve_id": "CVE-2026-111497",
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "Bundled brotli decoder has an out-of-bounds write (CVE-2026-111497)",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "bun"
+      },
+      "vulnerable_version_range": ">= 1.0.21, < 1.4.4",
+      "patched_versions": "1.4.4"
+     }
+    ]
+   },
+   {
+    "ghsa_id": "GHSA-26q8-h657-pf84",
+    "cve_id": null,
+    "state": "published",
+    "withdrawn_at": null,
+    "severity": "high",
+    "summary": "Bundled root certificates trust compromised eMudhra (emSign) intermediate CAs",
+    "vulnerabilities": [
+     {
+      "package": {
+       "name": "bun"
+      },
+      "vulnerable_version_range": "< 1.4.4",
+      "patched_versions": "1.4.4"
+     }
+    ]
+   }
+  ]
+ },
+ "osv": {
+  "github.com/opencontainers/runc@1.1.0": [
+   "GHSA-9493-h29p-rfm2",
+   "GO-2025-4096"
+  ],
+  "github.com/caddyserver/caddy/v2@2.11.9": []
+ },
+ "records": {
+  "GHSA-9493-h29p-rfm2": {
+   "id": "GHSA-9493-h29p-rfm2",
+   "summary": "runc container escape via \"masked path\" abuse due to mount race conditions",
+   "aliases": [
+    "CVE-2025-31133",
+    "GO-2025-4096"
+   ],
+   "database_specific": {
+    "severity": "HIGH"
+   },
+   "affected": [
+    {
+     "package": {
+      "name": "github.com/opencontainers/runc",
+      "ecosystem": "Go",
+      "purl": "pkg:golang/github.com/opencontainers/runc"
+     },
+     "ranges": [
+      {
+       "type": "SEMVER",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.2.8"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "github.com/opencontainers/runc",
+      "ecosystem": "Go",
+      "purl": "pkg:golang/github.com/opencontainers/runc"
+     },
+     "ranges": [
+      {
+       "type": "SEMVER",
+       "events": [
+        {
+         "introduced": "1.3.0-rc.1"
+        },
+        {
+         "fixed": "1.3.3"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "github.com/opencontainers/runc",
+      "ecosystem": "Go",
+      "purl": "pkg:golang/github.com/opencontainers/runc"
+     },
+     "ranges": [
+      {
+       "type": "SEMVER",
+       "events": [
+        {
+         "introduced": "1.4.0-rc.1"
+        },
+        {
+         "fixed": "1.4.0-rc.3"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "GO-2025-4096": {
+   "id": "GO-2025-4096",
+   "summary": "Container escape via \"masked path\" abuse due to mount race conditions in github.com/opencontainers/runc",
+   "aliases": [
+    "CVE-2025-31133",
+    "GHSA-9493-h29p-rfm2"
+   ],
+   "database_specific": {
+    "severity": null
+   },
+   "affected": [
+    {
+     "package": {
+      "name": "github.com/opencontainers/runc",
+      "ecosystem": "Go",
+      "purl": "pkg:golang/github.com/opencontainers/runc"
+     },
+     "ranges": [
+      {
+       "type": "SEMVER",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.2.8"
+        },
+        {
+         "introduced": "1.3.0-rc.1"
+        },
+        {
+         "fixed": "1.3.3"
+        },
+        {
+         "introduced": "1.4.0-rc.1"
+        },
+        {
+         "fixed": "1.4.0-rc.3"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

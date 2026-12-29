@@ -527,7 +527,16 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
                 reboot: any;
                 updates: any;
                 auto_updates: any;
-                versions: any;
+                versions: {
+                    bun_containers: any;
+                    docker: any;
+                    runc: any;
+                    containerd: any;
+                    caddy: any;
+                    litestream: any;
+                    bun: any;
+                    sqlite: any;
+                };
                 listening: any;
                 containers: any;
                 firewall: any;

@@ -837,6 +837,7 @@ export class BasecampSeeder extends Seeder {
         // report would store. The first machine has drifted; the last has never
         // reported, the state /security/ must not read as clean.
         const { gradePosture, declaredFor } = await import('../api/src/domain/host/posture.ts')
+        const { installedOf } = await import('../api/src/domain/host/components.ts')
         for (const [index, server] of servers.slice(0, Math.max(1, servers.length - 1)).entries()) {
           const drifted  = index === 0
           const at       = new Date(Date.now() - 2 * 3_600_000).toISOString()
@@ -846,7 +847,10 @@ export class BasecampSeeder extends Seeder {
             reboot:       { required: false, since: null, pkgs: [] },
             updates:      { pending: drifted ? 14 : 2, security: drifted ? 5 : 0 },
             auto_updates: { enabled: !drifted, last_run: drifted ? null : at },
-            versions:     { docker: '27.3.1', caddy: '2.8.4', bun: '1.4.2' },
+            versions:     drifted
+              ? { docker: '29.9.3', runc: '1.5.3', containerd: '2.4.2', caddy: '2.11.9', litestream: '0.5.2', bun: '1.4.4', sqlite: '3.54.1', bun_containers: [] }
+              // An Outpost from before Phase 7, which reads three versions.
+              : { docker: '29.10.2', caddy: '2.11.9', bun: '1.4.5' },
             listening:    [
               { address: '0.0.0.0', port: 22, process: 'sshd' },
               { address: '0.0.0.0', port: 443, process: 'caddy' },
@@ -866,7 +870,18 @@ export class BasecampSeeder extends Seeder {
             files:        [],
             cert:         { expires_at: new Date(Date.now() + 300 * 86_400_000).toISOString() },
           }
-          const controls = gradePosture(readings, declaredFor({ sshPort: 22, apps: [] }), { at, now: Date.now() })
+          // The advisories published against those two versions, so a seed asks no network.
+          const known = {
+            'docker@29.9.3': { id: 'GHSA-vfmq-r373-x89f', severity: 'medium', fixedIn: '29.10.1' },
+            'bun@1.4.4':     { id: 'GHSA-p268-p2w7-qr8x', severity: 'high',   fixedIn: '1.4.5' },
+          }
+          const { installed, ...gaps } = installedOf(readings.versions)
+          const components = { ...gaps, checks: installed.map(({ component, version, where }) => {
+            const hit = known[`${component.id}@${version}`]
+            return { id: component.id, label: component.label, version, where, graded: !!component.source,
+              advisories: hit ? [{ summary: null, aliases: [], ...hit }] : [], error: null }
+          }) }
+          const controls = gradePosture(readings, declaredFor({ sshPort: 22, apps: [] }), { at, now: Date.now(), components })
           await sys.serverPosture.create({ data: {
             serverId: server.id, at, readings, controls,
             failing:  controls.filter(c => c.ok === false).length,

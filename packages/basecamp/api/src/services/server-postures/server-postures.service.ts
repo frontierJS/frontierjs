@@ -29,7 +29,7 @@ import { cronGapMs } from '../../domain/host/host-machine.ts'
 import { LONG_RUNNING_KINDS } from '../../domain/host/runtime.ts'
 import { ingressStateOf } from '../../domain/release/runtime.ts'
 import { notifyPeople, workspaceMembers } from '../../domain/notification/notify.ts'
-import { statusOf } from '../../core/dependencies.ts'
+import { checkComponents, statusOf } from '../../core/dependencies.ts'
 import { keyScope } from '../../domain/api-key/scopes.ts'
 import { hostReplicaDestination } from '../../jobs/replicate-sync.job.ts'
 import { OUTPOST_VERSION } from '../../providers/compute/enrollment.ts'
@@ -56,6 +56,10 @@ const sys = (): any => $.db.asSystem()
 const PRIOR_REPORTS = 50
 
 async function ingest(server: any, data: ReportData) {
+  const readings = data.readings && typeof data.readings === 'object' ? data.readings : null
+  // Before the rows are read, because it is the one step that waits on a network.
+  const components = readings ? await checkComponents($.app, readings.versions) : null
+
   const apps = await sys().app.findMany({
     where:  { appServers: { some: { serverId: server.id } } },
     select: { kind: true, port: true, hasExposedPort: true },
@@ -70,8 +74,7 @@ async function ingest(server: any, data: ReportData) {
 
   const now      = Date.now()
   const at       = typeof data.at === 'string' && Number.isFinite(Date.parse(data.at)) ? data.at : new Date(now).toISOString()
-  const readings = data.readings && typeof data.readings === 'object' ? data.readings : null
-  const controls = gradePosture(readings, declared, { at, now })
+  const controls = gradePosture(readings, declared, { at, now, components })
   const failing  = controls.filter(c => c.ok === false).length
   const unknown  = controls.filter(c => c.ok === 'unknown').length
 

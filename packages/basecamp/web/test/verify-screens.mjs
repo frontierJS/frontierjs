@@ -355,6 +355,23 @@ try {
   // only — and a refused key renders as an error over an empty list, which
   // is how it answered 400 unseen (FJS-1284). The name is read off the first
   // row rather than written here, because the seed names machines by counter.
+  console.log('\n  /security/ — the advisories against a machine\'s own components')
+  await goto('/security/')
+  await until(`document.querySelectorAll('#security-machines tbody tr').length`, n => n > 1, 'the machines table never rendered')
+  check('the drifted machine\'s row counts its advisories',
+    await evaluate(`document.querySelector('#security-machines [data-advisories]')?.dataset.advisories`) === '2')
+  check('and no other row claims one', await evaluate(`document.querySelectorAll('#security-machines [data-advisories]').length`) === 1)
+  const driftedPath = await evaluate(`document.querySelector('#security-machines [data-advisories]').closest('tr').querySelector('a').getAttribute('href')`)
+  await goto(driftedPath)
+  await until(`document.querySelectorAll('#posture-components tbody tr').length`, n => n === 7, 'the components table never rendered seven rows')
+  const component = (id) => evaluate(`document.querySelector('#posture-components [data-component="${id}"]')?.textContent.replace(/\\s+/g, ' ') ?? ''`)
+  const bunRow = await component('bun')
+  check('a component names its advisory, how severe, and the release that fixes it',
+    bunRow.includes('1.4.4') && bunRow.includes('GHSA-p268-p2w7-qr8x high, fixed in 1.4.5'), bunRow)
+  check('a clean one says none is published', (await component('caddy')).includes('none published'))
+  check('SQLite is shown and not called clean', (await component('sqlite')).includes('shown, not checked'))
+  check('the control fails beside them', (await evaluate(`document.querySelector('[data-control="patch.component-advisories"]')?.textContent`))?.includes('GHSA-vfmq-r373-x89f'))
+
   console.log('\n  /servers/ — the search box')
   await goto('/servers/')
   await until(`document.querySelectorAll('#server-rows tbody tr').length`, n => n > 1,

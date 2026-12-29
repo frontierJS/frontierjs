@@ -24,6 +24,7 @@
 import { hostname } from 'node:os'
 
 const LOG = '/var/log/unattended-upgrades/unattended-upgrades.log'
+const SQLITE_VERSION = 'import { Database } from "bun:sqlite"; console.log(new Database(":memory:").query("select sqlite_version() v").get().v)'
 
 const READINGS = {
   'os':                  ['cat', '/etc/os-release'],
@@ -42,6 +43,8 @@ const READINGS = {
   'version.docker':      ['docker', 'version', '--format', 'json'],
   'version.caddy':       ['caddy', 'version'],
   'version.bun':         ['bun', '--version'],
+  'version.sqlite':      ['bun', '-e', SQLITE_VERSION],
+  'version.litestream':  ['/usr/local/bin/litestream', 'version'],
   'net.listening':       ['ss', '-tlnpH'],
   'net.containers':      ['docker', 'ps', '--format', 'json'],
   'net.ruleset':         ['nft', '-j', 'list', 'ruleset'],
@@ -75,6 +78,8 @@ async function run(argv) {
   }
 }
 
+const one = async (argv) => ({ argv, ...await run(argv) })
+
 const readings = {}
 for (const [key, argv] of Object.entries(READINGS)) readings[key] = { argv, ...await run(argv) }
 
@@ -84,6 +89,19 @@ const ids = readings['runtime.containers'].stdout.split('\n').filter(Boolean)
 const inspectArgv = ['docker', 'inspect', '--format',
   '{{json .Name}} {{json .HostConfig.Privileged}} {{json .Mounts}}', ...ids]
 readings['runtime.inspect'] = ids.length ? { argv: inspectArgv, ...await run(inspectArgv) } : null
+
+// The Bun in each container, and the SQLite of a Bun the box itself does not run.
+const hostBun = readings['version.bun'].stdout.trim()
+const asked   = new Set([hostBun])
+for (const id of ids) {
+  const bun = readings[`bun.${id}`] = await one(['docker', 'exec', '-w', '/', id, 'bun', '--version'])
+  const version = bun.exitCode === 0 ? bun.stdout.trim() : null
+  if (!version || asked.has(version)) continue
+  asked.add(version)
+  const image = readings[`bun.image.${id}`] = await one(['docker', 'inspect', '--format', '{{.Image}}', id])
+  readings[`bun.sqlite.${id}`] = await one(['docker', 'run', '--rm', '--pull', 'never', '--network', 'none', '--log-driver', 'none',
+    '--memory', '256m', '-w', '/', '--entrypoint', 'bun', image.stdout.trim(), '-e', SQLITE_VERSION])
+}
 
 // Whoever holds docker as a PRIMARY group, which the group's own line omits.
 const dockerGid = readings['accounts.dockerGroup'].stdout.split(':')[2]

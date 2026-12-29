@@ -30,6 +30,10 @@ title: Security
   }
   load()
 
+  // One advisory can name the same Bun in several containers, so ids are counted once.
+  const advisories = (row) => new Set(row.controls.find(c => c.id === 'patch.component-advisories' && c.ok === false)
+    ?.components?.flatMap(c => c.advisories.map(a => a.id))).size
+
   const off = serverPostures.service.on('*', (method) => {
     if (method === 'report' || method === 'check') load()
   })
@@ -78,6 +82,7 @@ title: Security
               {:else if row.failing}
                 <Badge tone="danger">{row.failing} failing</Badge>
                 <span class="text-sm text-muted">{row.controls.filter(c => c.ok === false).map(c => c.id).join(', ')}</span>
+                {#if advisories(row)}<div class="text-sm" data-advisories={advisories(row)}>{advisories(row)} published {advisories(row) === 1 ? 'advisory names' : 'advisories name'} a component it runs</div>{/if}
               {:else}
                 <Badge tone="success">passing</Badge>
               {/if}

@@ -1,6 +1,7 @@
 /*
  * verify-advisories.mjs — every row of the component table, asked of the live
- * source it names (IDEAS/server-posture.md 7.1).
+ * source it names (IDEAS/server-posture.md 7.1), through the `askSource` a
+ * posture report's lookup uses.
  *
  *   bun run verify:advisories
  *
@@ -15,18 +16,18 @@
  * GITHUB_TOKEN is sent when set.
  */
 
-import { COMPONENTS, lookupFor, matchOsv, matchGithub } from '../src/domain/host/components.ts'
+import { COMPONENTS, lookupFor, matchAnswer } from '../src/domain/host/components.ts'
+import { askSource, OSV_TARGET, GITHUB_ADVISORIES_TARGET } from '../src/core/dependencies.ts'
 
-const BASE = { osv: 'https://api.osv.dev', github: 'https://api.github.com' }
+const BASE = { [OSV_TARGET]: 'https://api.osv.dev', [GITHUB_ADVISORIES_TARGET]: 'https://api.github.com' }
 
-async function ask(lookup) {
+/** Conduit's `send`, over `fetch`. */
+async function send({ target, method, path, body }) {
   const headers = { 'content-type': 'application/json', accept: 'application/json' }
-  if (lookup.source === 'github' && process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`
-  const r = await fetch(BASE[lookup.source] + lookup.path, {
-    method: lookup.method, headers, body: lookup.body ? JSON.stringify(lookup.body) : undefined,
-  })
-  if (!r.ok) throw new Error(`${lookup.source} ${lookup.path}: ${r.status} ${(await r.text()).slice(0, 200)}`)
-  return r.json()
+  if (target === GITHUB_ADVISORIES_TARGET && process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`
+  const r = await fetch(BASE[target] + path, { method, headers, body: body ? JSON.stringify(body) : undefined })
+  if (!r.ok) return { error: { kind: String(r.status), message: `${path}: ${(await r.text()).slice(0, 200)}` } }
+  return { data: await r.json() }
 }
 
 let failed = 0
@@ -37,13 +38,14 @@ for (const c of COMPONENTS) {
   const version = c.known?.version ?? '0.0.1'
   const lookup  = lookupFor(c, version)
   let answer
-  try { answer = await ask(lookup) } catch (e) { fail(`${c.id}: ${e.message}`); continue }
-  const m = c.source.kind === 'osv' ? matchOsv(answer) : matchGithub(c.source, answer, version)
+  try { answer = await askSource(send, lookup) } catch (e) { fail(`${c.id}: ${e.message}`); continue }
+  const m   = matchAnswer(c, answer, version)
+  const ids = m.advisories.map(a => a.id)
 
   if (m.unread.length) fail(`${c.id}@${version}: unread advisories ${m.unread.join(', ')}`)
-  if (!c.known) { console.log(`  ✓ ${c.id}: answered, ${m.ids.length} at ${version} (no known advisory to prove)`); continue }
-  if (!m.ids.includes(c.known.advisory)) fail(`${c.id}@${version}: ${c.known.advisory} not among ${m.ids.length} [${m.ids.join(', ')}]`)
-  else console.log(`  ✓ ${c.id}@${version}: ${c.known.advisory} (${m.ids.length} in all)`)
+  if (!c.known) { console.log(`  ✓ ${c.id}: answered, ${ids.length} at ${version} (no known advisory to prove)`); continue }
+  if (!ids.includes(c.known.advisory)) fail(`${c.id}@${version}: ${c.known.advisory} not among ${ids.length} [${ids.join(', ')}]`)
+  else console.log(`  ✓ ${c.id}@${version}: ${c.known.advisory} (${ids.length} in all)`)
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall rows answer')

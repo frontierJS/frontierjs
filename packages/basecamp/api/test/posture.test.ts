@@ -60,7 +60,9 @@ const CLEAN: PostureReadings = {
 
 const DECLARED = declaredFor({ sshPort: 22, apps: [{ kind: 'container', port: 8090, hasExposedPort: false }], sshKeyData: null,
   expectedOutpostVersion: '0.1.9', outpostVersion: '0.1.9' })
-const grade    = (r: PostureReadings | null, at: number | string = NOW) => gradePosture(r, DECLARED, { at, now: NOW })
+// Every source answered and named nothing; what one says otherwise is component-advisories.test.ts.
+const CHECKED  = { unread: [], missing: [], checks: [{ id: 'bun' as const, label: 'Bun', version: '1.4.5', where: ['this machine'], graded: true, advisories: [], error: null }] }
+const grade    = (r: PostureReadings | null, at: number | string = NOW) => gradePosture(r, DECLARED, { at, now: NOW, components: CHECKED })
 const byId     = (r: PostureReadings | null, at?: number) => Object.fromEntries(grade(r, at).map(c => [c.id, c]))
 
 describe('the grader', () => {
@@ -244,6 +246,19 @@ describe('the grader', () => {
     expect(postureChanges(prior, failing).failed.map(c => c.id)).toEqual(['ssh.password-off'])
     // The pair: passing, unknown, passing is no move at all.
     expect(postureChanges(lastKnownControls([unknown, passing]), passing).failed).toEqual([])
+  })
+
+  test('a second advisory on a machine already failing is told, and the same one is not told twice', () => {
+    const bun = (...ids: string[]) => grade(CLEAN).map(c => c.id !== 'patch.component-advisories' ? c : { ...c, ok: false as const,
+      components: [{ id: 'bun' as const, label: 'Bun', version: '1.4.4', where: ['this machine'], graded: true, error: null,
+        advisories: ids.map(id => ({ id, summary: null, severity: 'high', aliases: [], fixedIn: null })) }] })
+    const unanswered = grade(CLEAN).map(c => c.id === 'patch.component-advisories' ? { ...c, ok: 'unknown' as const } : c)
+
+    const told = (prior: ReturnType<typeof bun>[], now: ReturnType<typeof bun>) => postureChanges(lastKnownControls(prior), now).failed.map(c => c.id)
+    expect(told([bun('GHSA-a')], bun('GHSA-a', 'GHSA-b'))).toEqual(['patch.component-advisories'])
+    expect(told([bun('GHSA-a')], bun('GHSA-a'))).toEqual([])
+    expect(told([unanswered, bun('GHSA-a')], bun('GHSA-a'))).toEqual([])
+    expect(told([bun('GHSA-a', 'GHSA-b')], bun('GHSA-a'))).toEqual([])
   })
 })
 
@@ -773,7 +788,7 @@ describe('component advisories', () => {
   })
   const docker = componentById('docker')!.source as any
   const bun    = componentById('bun')!.source as any
-  const ids    = (src: any, list: any[], v: string) => matchGithub(src, list, v).ids
+  const ids    = (src: any, list: any[], v: string) => matchGithub(src, list, v).advisories.map(a => a.id)
 
   test('a version is read out of each component\'s own output', () => {
     expect(versionOf('v2.8.4 h1:abc=')).toBe('2.8.4')
@@ -814,11 +829,11 @@ describe('component advisories', () => {
 
   test('an advisory about something else is skipped; an unreadable or relabeled runtime row is unread, never clean', () => {
     const docs = [advisory('GHSA-vwm3-crmr-xfxw', [['docs.docker.com', 'N/A', '']])]
-    expect(matchGithub(docker, docs, '29.8.0')).toEqual({ ids: [], unread: [] })
+    expect(matchGithub(docker, docs, '29.8.0')).toEqual({ advisories: [], unread: [] })
     const renamed = [advisory('GHSA-yyyy-yyyy-yyyy', [['Moby Engine', '< 30.0.0', '30.0.0']])]
-    expect(matchGithub(docker, renamed, '29.8.0')).toEqual({ ids: [], unread: ['GHSA-yyyy-yyyy-yyyy'] })
+    expect(matchGithub(docker, renamed, '29.8.0')).toEqual({ advisories: [], unread: ['GHSA-yyyy-yyyy-yyyy'] })
     const bad = [advisory('GHSA-zzzz-zzzz-zzzz', [['bun', 'all of them', '']])]
-    expect(matchGithub(bun, bad, '1.4.0')).toEqual({ ids: [], unread: ['GHSA-zzzz-zzzz-zzzz'] })
+    expect(matchGithub(bun, bad, '1.4.0')).toEqual({ advisories: [], unread: ['GHSA-zzzz-zzzz-zzzz'] })
   })
 
   test('a withdrawn advisory affects nothing', () => {

@@ -76,6 +76,7 @@ const REGISTRY: Record<string, any> = {
 const VULNS: Record<string, string[]> = { 'lodash@4.17.15': ['GHSA-p6mc-m468-83gw'] }
 const seen: string[] = []
 
+let before: { npm?: string; osv?: string } = {}
 let upstream: any, env: any, ws: any, developer: any, viewer: any, ownerUser: any
 
 beforeAll(async () => {
@@ -97,6 +98,7 @@ beforeAll(async () => {
       return doc ? Response.json(doc) : Response.json({ error: 'Not found' }, { status: 404 })
     },
   })
+  before = { npm: process.env.NPM_REGISTRY_URL, osv: process.env.OSV_API_URL }
   process.env.NPM_REGISTRY_URL = `http://localhost:${upstream.port}`
   process.env.OSV_API_URL      = `http://localhost:${upstream.port}`
 
@@ -123,8 +125,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   upstream?.stop(true)
-  delete process.env.NPM_REGISTRY_URL
-  delete process.env.OSV_API_URL
+  // Put back, not deleted: `bun run test` points OSV at a closed port, and every
+  // file after this one shares the process.
+  for (const [key, was] of [['NPM_REGISTRY_URL', before.npm], ['OSV_API_URL', before.osv]] as const) {
+    if (was === undefined) delete process.env[key]
+    else process.env[key] = was
+  }
   await env?.close?.()
 })
 

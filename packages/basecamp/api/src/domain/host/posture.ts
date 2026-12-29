@@ -6,8 +6,9 @@
 // given — so a grader on the box would be a second owner of that, and a stale
 // one until the Outpost is upgraded (IDEAS/server-posture.md).
 //
-// Pure: no db, no clock, no app. `declaredFor` takes the rows, `gradePosture`
-// takes the readings and `now`, and every test of a control goes here.
+// Pure: no db, no clock, no app, no network. `declaredFor` takes the rows,
+// `gradePosture` takes the readings, `now` and what the advisory sources said
+// (`checkComponents`), and every test of a control goes here.
 //
 // A reading the box could not take arrives as `null`, and a control reading it
 // is `'unknown'` — never passing. A grader that read a missing `sshd -T` as
@@ -19,6 +20,9 @@ import { headroomShort } from './db-disk.ts'
 import type { DatabaseDisk } from './db-disk.ts'
 import type { RuntimeReading } from './runtime.ts'
 import { RUNTIME_RESTART_HOLD_MS } from './runtime.ts'
+import { MACHINE, componentById } from './components.ts'
+import type { VersionsReading } from './components.ts'
+import type { ComponentCheck, ComponentChecks } from '../../core/dependencies.ts'
 
 // ─── The wire ─────────────────────────────────────────────────────────────
 // snake_case: the Outpost's contract, not this app's model fields.
@@ -32,7 +36,7 @@ export interface PostureReadings {
   reboot?:       { required: boolean; since: string | null; pkgs: string[] } | null
   updates?:      { pending: number; security: number } | null
   auto_updates?: { enabled: boolean; last_run: string | null } | null
-  versions?:     { docker: string | null; caddy: string | null; bun: string | null } | null
+  versions?:     VersionsReading | null
   listening?:    Listener[] | null
   containers?:   { name: string; published: Published[] }[] | null
   firewall?:     { input_policy: string | null; forward_drop: boolean; exposed: number[] } | null
@@ -68,6 +72,10 @@ export interface Control {
   /** What a person does about it: a failing control carries one, and an
    *  unknown one where a person can make it known. */
   fix?:     string
+  /** `patch.component-advisories` only: each component it looked up, as the
+   *  server page lists them. Kept with the grade because a lookup is as true as
+   *  the day it was made, and a screen must not redo it. */
+  components?: ComponentCheck[]
 }
 
 /** What this machine should look like, from Basecamp's rows. */
@@ -187,7 +195,7 @@ const series = (kernel: string) => /^(\d+\.\d+)/.exec(kernel)?.[1] ?? kernel
 const days = (ms: number) => Math.floor(ms / 86_400_000)
 
 // `severity` is a grade that climbs with age; the control's own is the floor.
-type Grade = { ok: ControlState; message: string; fix?: string; severity?: Severity }
+type Grade = { ok: ControlState; message: string; fix?: string; severity?: Severity; components?: ComponentCheck[] }
 const unknown = (why: string, fix?: string): Grade => ({ ok: 'unknown', message: why, ...(fix ? { fix } : {}) })
 
 /**
@@ -199,7 +207,7 @@ const unknown = (why: string, fix?: string): Grade => ({ ok: 'unknown', message:
  * holds the two sets equal, so a step dropped from the install cannot leave a
  * box graded against it as though it ran.
  */
-const CONTROLS: { id: string; group: string; severity: Severity; hardenedAtInstall?: true; fix?: string; grade: (r: PostureReadings, d: Declared, now: number) => Grade }[] = [
+const CONTROLS: { id: string; group: string; severity: Severity; hardenedAtInstall?: true; fix?: string; grade: (r: PostureReadings, d: Declared, now: number, components: ComponentChecks | null) => Grade }[] = [
   { id: 'ssh.password-off', group: 'ssh', severity: 'high', hardenedAtInstall: true, fix: 'Sign in with an SSH key first, so this cannot lock you out. Then set PasswordAuthentication no in /etc/ssh/sshd_config.d/10-basecamp.conf on the machine, then run systemctl reload ssh', grade: (r) => {
     if (!r.ssh) return unknown('sshd -T could not be read')
     return r.ssh.password_authentication === 'no'
@@ -281,6 +289,8 @@ const CONTROLS: { id: string; group: string; severity: Severity; hardenedAtInsta
       ? { ok: true,  message: `No security updates pending (${r.updates.pending} other)` }
       : { ok: false, message: `${r.updates.security} security update(s) pending` }
   } },
+
+  { id: 'patch.component-advisories', group: 'patching', severity: 'medium', grade: (_r, _d, _now, components) => gradeComponents(components) },
 
   { id: 'patch.auto-updates-on', group: 'patching', severity: 'medium', hardenedAtInstall: true, fix: 'On the machine, run systemctl enable --now apt-daily.timer apt-daily-upgrade.timer and check /etc/apt/apt.conf.d/20auto-upgrades', grade: (r) => {
     if (!r.auto_updates) return unknown('unattended-upgrades could not be read')
@@ -400,6 +410,45 @@ const CONTROLS: { id: string; group: string; severity: Severity; hardenedAtInsta
   } },
 ]
 
+const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low']
+const bySeverity = (s: string | null) => { const i = SEVERITY_ORDER.indexOf(s ?? ''); return i < 0 ? SEVERITY_ORDER.length : i }
+
+/**
+ * `patch.component-advisories`: nothing the machine runs is named by a
+ * published advisory. A known one fails whatever else went unanswered; short of
+ * that, a lookup without a whole answer or a version the machine could not read
+ * is unknown, or a Bun that failed to print its version would close the finding
+ * against it. A component the Outpost is too old to report is neither, and the
+ * message names it. `severity` is the floor, raised by a high or critical one.
+ */
+function gradeComponents(found: ComponentChecks | null): Grade {
+  if (!found) return unknown('Component advisories were not looked up')
+  const graded = found.checks.filter(c => c.graded)
+  if (!graded.length) return unknown('No component version was reported')
+
+  const name = (c: ComponentCheck) => {
+    const elsewhere = c.where.length === 1 && c.where[0] === MACHINE ? '' : ` (${c.where.join(', ')})`
+    return `${c.label} ${c.version}${elsewhere}`
+  }
+  const worst    = (c: ComponentCheck) => Math.min(...c.advisories.map(a => bySeverity(a.severity)))
+  const affected = graded.filter(c => c.advisories.length).sort((a, b) => worst(a) - worst(b))
+  const open     = graded.filter(c => c.error)
+  const gaps     = [
+    ...open.map(c => `${name(c)}: ${c.error}`),
+    ...(found.unread.length ? [`could not be read on the machine: ${found.unread.join(', ')}`] : []),
+    ...(found.missing.length ? [`not reported, so not checked: ${found.missing.join(', ')}`] : []),
+  ]
+  const say  = (...parts: string[]) => [...parts, ...gaps].join('; ')
+  const grade = { components: found.checks }
+
+  if (affected.length) return { ok: false, ...grade, ...(worst(affected[0]) <= bySeverity('high') ? { severity: 'high' as const } : {}),
+    message: say(...affected.map(c => `${name(c)} has ${[...c.advisories].sort((a, b) => bySeverity(a.severity) - bySeverity(b.severity))
+      .map(a => `${a.id} (${a.severity ?? 'severity not given'}, ${a.fixedIn ? `fixed in ${a.fixedIn}` : 'no fixed release named'})`).join(', ')}`)),
+    fix: [...new Set(affected.map(c => c.id))].map(id => `${componentById(id)!.label}: ${componentById(id)!.upgrade}`).join('. ') }
+  if (open.length || found.unread.length) return { ok: 'unknown', message: say(), ...grade }
+  return { ok: true, message: say(`No published advisory names ${graded.map(name).join(', ')}`), ...grade }
+}
+
 export const CONTROL_IDS         = CONTROLS.map(c => c.id)
 export const HARDENED_AT_INSTALL = CONTROLS.filter(c => c.hardenedAtInstall).map(c => c.id)
 
@@ -413,7 +462,8 @@ export const HARDENED_AT_INSTALL = CONTROLS.filter(c => c.hardenedAtInstall).map
 export function gradePosture(
   readings: PostureReadings | null | undefined,
   declared: Declared,
-  { at, now, intervalMs = POSTURE_INTERVAL_MS }: { at: string | number; now: number; intervalMs?: number },
+  { at, now, intervalMs = POSTURE_INTERVAL_MS, components = null }:
+    { at: string | number; now: number; intervalMs?: number; components?: ComponentChecks | null },
 ): Control[] {
   const taken = typeof at === 'number' ? at : Date.parse(at)
   const stale = !Number.isFinite(taken) || now - taken > 2 * intervalMs
@@ -422,7 +472,7 @@ export function gradePosture(
     if (stale || !readings) return { id, group, severity, ok: 'unknown' as const,
       message: stale ? 'The last report is stale' : 'No report' }
     let g: Grade
-    try { g = grade(readings, declared, now) }
+    try { g = grade(readings, declared, now, components) }
     catch { g = unknown('The reading was not in the shape the grader expects') }
     return { id, group, severity, ...g, ...(g.ok === false && fix ? { fix } : {}) }
   })
@@ -890,11 +940,28 @@ export function postureRank(controls: Control[]): number {
     + controls.filter(c => c.ok === 'unknown').length
 }
 
-/** Which controls moved between two reports: unknown on either side is no move. */
+const advisoryKeys = (c: Control | undefined) =>
+  (c?.components ?? []).flatMap(p => p.advisories.map(a => `${p.id} ${a.id}`))
+
+/** An advisory `after` names that the last known grade did not. A lookup that
+ *  went unanswered last time makes an old one read as new: told twice is the
+ *  cheap side of that mistake. */
+function namesNewAdvisory(before: Control | undefined, after: Control): boolean {
+  const known = new Set(advisoryKeys(before))
+  return advisoryKeys(after).some(k => !known.has(k))
+}
+
+/** Which controls moved between two reports: unknown on either side is no move.
+ *  A control already failing fails again when it names a new advisory, or a flaw
+ *  published against a machine nobody has patched yet would reach no one. */
 export function postureChanges(before: Control[] | null, after: Control[]): { failed: Control[]; restored: Control[] } {
-  const prior = new Map((before ?? []).map(c => [c.id, c.ok]))
+  const prior = new Map((before ?? []).map(c => [c.id, c]))
+  const newlyFailing = (c: Control) => {
+    const was = prior.get(c.id)
+    return was?.ok === false ? namesNewAdvisory(was, c) : was?.ok !== 'unknown'
+  }
   return {
-    failed:   after.filter(c => c.ok === false && prior.get(c.id) !== false && prior.get(c.id) !== 'unknown'),
-    restored: after.filter(c => c.ok === true  && prior.get(c.id) === false),
+    failed:   after.filter(c => c.ok === false && newlyFailing(c)),
+    restored: after.filter(c => c.ok === true  && prior.get(c.id)?.ok === false),
   }
 }

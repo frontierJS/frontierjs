@@ -48,7 +48,7 @@ building without one, `FJS-D2056`).
 | Basecamp, Dockerfile read | `github.ts` `readFile` | `GET /repos/{o}/{r}`, `GET /repos/{o}/{r}/contents/{path}` |
 | Basecamp, draft push | `github.ts` `gitCredential` | `readFile` as a visibility probe, then the token goes to git |
 | Basecamp, push webhook | `plugins/git-push.ts` `forgeDialect` | verifies `X-Hub-Signature-256`, which GitHub, Forgejo and Gitea all send |
-| Advisory lookup | `domain/host/components.ts` `lookupFor` | `GET /repos/{o}/{r}/security-advisories`. Only `api/test/verify-advisories.mjs` calls it, unauthenticated, at 60 an hour. No runtime target was found on 2026-11-25. |
+| Advisory lookup | `domain/host/components.ts` `lookupFor` | `GET /repos/{o}/{r}/security-advisories`. `core/dependencies.ts` sends it for every posture report through `provider:github-advisories`, unauthenticated, at 60 an hour, with each answer held an hour (2026-12-28). |
 | fli `github:*` | `packages/cli/commands/github/_module.md` | Raw `fetch` with a classic token. fli does not use conduit. |
 | Sign in with GitHub | `packages/auth/oauth.ts` preset | OAuth sign-in. That is auth's provider table (`FJS-D797`), not a connector. |
 

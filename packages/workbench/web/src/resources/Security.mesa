@@ -1,0 +1,9 @@
+<script module>
+  // src/resources/Security.mesa — the Resource layer for the Security screen
+  // (api services/security): every Basecamp's machine grades as one list.
+  //
+  // No model: the grades are each Basecamp's own, read live.
+  import { createResource } from '@frontierjs/sierra/resource'
+
+  export const security = createResource('security', { model: null })
+</script>

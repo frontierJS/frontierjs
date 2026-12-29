@@ -31,6 +31,7 @@ export const groups = [
   ] },
   { label: 'Machines', show: member, entries: [
     { href: '/basecamps/',          label: 'Basecamps',       icon: 'workbench',     sub: 'every Basecamp this computer made — whether it answers, Back up now, Restart' },
+    { href: '/security/',           label: 'Security',        icon: 'workbench',     sub: 'what fails on every machine every Basecamp watches, worst first' },
     { href: '/charter/',            label: 'Charter',         icon: 'workbench',     sub: 'run Charter\'s cases on its Basecamp and watch each stage — Reinstall its box' },
     { href: '/servers/',            label: 'Servers',         icon: 'workbench',     sub: 'the machines and IPs this computer\'s accounts reach' },
     { href: '/capture/',            label: 'Capture',         icon: 'workbench',     sub: 'the screenshot tool\'s settings — folder, file name, format, delay, share server' },

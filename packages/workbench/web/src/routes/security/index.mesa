@@ -1,0 +1,156 @@
+---
+title: Security
+---
+<script>
+  // Every machine every Basecamp in this computer's basecamps.json watches, as
+  // one list: what fails, on which boxes, worst first (api services/security).
+  //
+  // Read-only, and it grades nothing: each Basecamp does, on a report every six
+  // hours. A Basecamp or machine that gave no fresh answer is listed as unread,
+  // so an empty findings list is only called clean when everything was read.
+  import { security } from '../../resources/Security.mesa'
+  import { ago, at }  from '../../lib/datetime.js'
+
+  import Badge      from '@frontierjs/ui/components/display/Badge.mesa'
+  import Button     from '@frontierjs/ui/components/forms/Button.mesa'
+  import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
+  import Table      from '@frontierjs/ui/components/display/Table.mesa'
+
+  const REREAD = 10 * 60_000
+
+  let view    = null
+  let loading = true
+  let error   = null
+
+  async function load() {
+    loading = true
+    try {
+      view  = await security.service.invoke('overview')
+      error = null
+    } catch (err) {
+      error = err.message
+    } finally {
+      loading = false
+    }
+  }
+
+  $.every(REREAD, load)
+
+  const SEVERITY_TONE = { high: 'danger', medium: 'warning', low: 'muted' }
+  const STATE = {
+    failing:    { tone: 'danger',  label: 'failing' },
+    passing:    { tone: 'success', label: 'passing' },
+    stale:      { tone: 'warning', label: 'stale' },
+    unreported: { tone: 'warning', label: 'never reported' },
+  }
+
+  const COLUMNS = [
+    { name: 'machine', label: 'Machine' },
+    { name: 'state',   label: 'State' },
+    { name: 'unknown', label: 'Unknown' },
+    { name: 'at',      label: 'Last report' },
+  ]
+
+  // A Basecamp's own box is usually named for it, and "yuma on yuma" says nothing.
+  const placeName = (p) => !p.machine || p.machine === p.basecamp ? p.basecamp : `${p.machine} on ${p.basecamp}`
+  // One fix is said once; places that need different ones each carry their own.
+  const sharedFix = (f) => f.places.every(p => p.fix === f.places[0].fix) ? f.places[0].fix : null
+  const unreadMachines = (v) => v.machines.filter(m => m.state === 'stale' || m.state === 'unreported').length
+  const allRead = (v) => !v.unread.length && !unreadMachines(v)
+
+  function summaryLine(v) {
+    const parts = [`${v.findings.length} ${v.findings.length === 1 ? 'problem' : 'problems'}`, `${v.machines.length} ${v.machines.length === 1 ? 'machine' : 'machines'}`]
+    if (v.unread.length) parts.push(`${v.unread.length} unread`)
+    return `${parts.join(' · ')} · read ${ago(v.readAt)}`
+  }
+
+  load()
+</script>
+
+{#snippet finding(f)}
+  <li class="card stack gap-sm" data-finding={f.id}>
+    <div class="cluster">
+      <Badge tone={SEVERITY_TONE[f.severity]}>{f.severity}</Badge>
+      <strong><code>{f.id}</code></strong>
+      <span class="text-sm text-muted">{f.places.length} {f.places.length === 1 ? 'place' : 'places'}</span>
+    </div>
+    <ul class="places stack gap-sm">
+      {#each f.places as p, i (i)}
+        <li data-place={placeName(p)}>
+          <a href={p.href} target="_blank" rel="noopener noreferrer">{placeName(p)}</a>
+          <span class="text-sm">{p.message}</span>
+          {#if p.fix && !sharedFix(f)}<div class="text-sm text-muted">Fix: {p.fix}</div>{/if}
+        </li>
+      {/each}
+    </ul>
+    {#if sharedFix(f)}<p class="text-sm text-muted" data-fix={f.id}>Fix: {sharedFix(f)}</p>{/if}
+  </li>
+{/snippet}
+
+<div class="section-header">
+  <h1>Security</h1>
+  <Button treatment="outlined" id="security-refresh" loading={loading} onclick={load}>Refresh</Button>
+</div>
+
+{#if error}
+  <article class="alert danger"><div class="alert-content">{error}</div></article>
+{/if}
+
+{#if !view}
+  {#if loading}<p class="text-sm text-muted">Asking every Basecamp…</p>{/if}
+{:else}
+  <p class="text-sm text-muted" id="security-summary" title={at(view.readAt)}>{summaryLine(view)}</p>
+
+  {#if view.unread.length}
+    <article class="alert warning" id="security-unread">
+      <div class="alert-content">
+        <strong>Not read, so not known to be safe</strong>
+        <ul>
+          {#each view.unread as u (u.url)}
+            <li data-unread={u.name}>{u.name} — {u.why}</li>
+          {/each}
+        </ul>
+      </div>
+    </article>
+  {/if}
+
+  <h2 class="h4">Problems</h2>
+  {#if view.findings.length}
+    <ul class="findings stack" id="security-findings">
+      {#each view.findings as f (f.id)}{@render finding(f)}{/each}
+    </ul>
+  {:else if view.machines.length && allRead(view)}
+    <p class="text-success" id="security-clean">Every machine passes every check it could answer.</p>
+  {:else}
+    <EmptyState title="Nothing found, and not everything was read">A machine reports to its Basecamp every six hours once its Outpost is enrolled.</EmptyState>
+  {/if}
+
+  {#if view.unknown.length}
+    <details id="security-unknown">
+      <summary>{view.unknown.length} {view.unknown.length === 1 ? 'check' : 'checks'} nobody could answer</summary>
+      <ul class="findings stack">
+        {#each view.unknown as f (f.id)}{@render finding(f)}{/each}
+      </ul>
+    </details>
+  {/if}
+
+  <h2 class="h4">Machines</h2>
+  <Table id="security-machines" columns={COLUMNS} rows={view.machines}>
+    {#snippet row(m)}
+      <tr data-machine={m.name}>
+        <td>
+          <a href={m.href} target="_blank" rel="noopener noreferrer">{m.name}</a>
+          <div class="text-sm text-muted">{m.host ? `runs ${m.basecamp}` : m.workspace ? `on ${m.basecamp}, in ${m.workspace}` : `on ${m.basecamp}`}</div>
+        </td>
+        <td><Badge tone={STATE[m.state].tone}>{m.failing ? `${m.failing} failing` : STATE[m.state].label}</Badge></td>
+        <td>{m.unknown}</td>
+        <td class="text-sm" title={m.at ? at(m.at) : ''}>{m.at ? ago(m.at) : '—'}</td>
+      </tr>
+    {/snippet}
+  </Table>
+  <p class="text-sm text-muted" id="security-keys">Encryption keys compared across {view.keys.compared} of {view.keys.of} Basecamps.</p>
+{/if}
+
+<style>
+  .findings, .places { list-style: none; padding: 0; margin: 0; }
+</style>

@@ -110,7 +110,11 @@ describe('the dev-host capture, replayed', () => {
 
   test('versions are each their own unknown — caddy is not on this box', async () => {
     const { readings } = await reading
-    expect(readings.versions).toEqual({ docker: '29.8.0', caddy: null, bun: '1.4.2' })
+    expect(readings.versions).toEqual({
+      docker: '29.8.0', runc: '1.5.1', containerd: '2.3.4', caddy: null, litestream: null, bun: '1.4.2', sqlite: '3.54.1',
+      // The one container holds no Bun, which is an answer and not an unknown.
+      bun_containers: [],
+    })
   })
 
   test('listening sockets, both families', async () => {
@@ -349,8 +353,46 @@ describe('each reading, from what the command prints', () => {
 
     // Every command throwing: still an answer, every key unknown.
     const { readings: dark } = await createInspector({ run: async (argv) => { throw enoent(argv) } }).posture()
-    expect(dark.versions).toEqual({ docker: null, caddy: null, bun: null })
+    expect(dark.versions).toEqual({ docker: null, runc: null, containerd: null, caddy: null, litestream: null, bun: null, sqlite: null, bun_containers: null })
     expect(Object.entries(dark).filter(([k, v]) => k !== 'versions' && v !== null)).toEqual([])
+  })
+})
+
+describe('the Bun inside each container', () => {
+  const ps = (...names) => ({ exitCode: 0, stdout: names.map(n => JSON.stringify({ ID: `id-${n}`, Names: n, Ports: '' })).join('\n') })
+  const says = stdout => ({ exitCode: 0, stdout })
+
+  test('is read from the binary, and its SQLite once per version the box does not run', async () => {
+    const asked = []
+    const run = canned({
+      'docker ps --format json':       ps('same', 'old-a', 'old-b', 'static', 'wedged'),
+      'bun --version':                 says('1.4.5\n'),
+      'bun -e':                        says('3.54.1\n'),
+      'docker exec -w / id-same':      says('1.4.5\n'),
+      'docker exec -w / id-old-a':     says('1.4.0\n'),
+      'docker exec -w / id-old-b':     says('1.4.0\n'),
+      'docker exec -w / id-static':    { exitCode: 127, stdout: 'exec: "bun": executable file not found in $PATH' },
+      'docker inspect --format {{.Image}} id-old-a': says('sha256:abc\n'),
+      'docker run':                    says('3.50.0\n'),
+    })
+    const { readings } = await createInspector({ run: async (argv, o) => { asked.push(argv); return run(argv, o) } }).posture()
+    expect(readings.versions.bun_containers).toEqual([
+      { name: 'same',   bun: '1.4.5', sqlite: '3.54.1' },
+      { name: 'old-a',  bun: '1.4.0', sqlite: '3.50.0' },
+      { name: 'old-b',  bun: '1.4.0', sqlite: '3.50.0' },
+      // Refused for another reason: unknown, where `static` simply has none.
+      { name: 'wedged', bun: null, sqlite: null },
+    ])
+    const ran = asked.filter(a => a[1] === 'run')
+    expect(ran).toHaveLength(1)
+    expect(ran[0]).toContain('sha256:abc')
+    expect(ran[0].join(' ')).toContain('--network none')
+  })
+
+  test('Litestream is asked at the path the unit runs', async () => {
+    const run = canned({ '/opt/litestream version': says('v0.5.2\n') })
+    const { readings } = await createInspector({ run, litestreamBin: '/opt/litestream' }).posture()
+    expect(readings.versions.litestream).toBe('0.5.2')
   })
 })
 

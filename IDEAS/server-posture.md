@@ -532,19 +532,38 @@ returned 7 (Q9).
     `patched_versions`, so the reading uses both fields. At 29.8.0 moby names
     GHSA-7cfq-22r6-qp73 and GHSA-6m9p-4h64-m6vh, fixed in 29.8.2; this dev host
     runs 29.8.0.
-- [ ] 7.2 Outpost readings: `versions` gains `runc` and `containerd` from
+- [x] 7.2 Outpost readings: `versions` gains `runc` and `containerd` from
   `docker version`'s `Server.Components` (no new command), `litestream` from
   `litestreamBin`, and `sqlite` per distinct Bun from `select sqlite_version()`.
   Each app container's Bun is read from the binary, not the `oven/bun` tag,
   because a tag can float.
-- [ ] 7.3 Widen `checkNames` in `core/dependencies.ts` to take an ecosystem, so
+  - Done 2026-12-28 (`readVersions`, `readBunContainers` in `docker.js`). The
+    app Buns arrive as `versions.bun_containers`, `[{ name, bun, sqlite }]`. A
+    container's SQLite is asked of a throwaway container of its image, once per
+    Bun version the box does not run, because a script under `docker exec` counts
+    against the app's memory limit. Reaches a machine with the next Outpost release.
+- [x] 7.3 Widen `checkNames` in `core/dependencies.ts` to take an ecosystem, so
   OSV has one caller. The lookup runs at ingest, keyed by (component, version),
   so fifty machines on one Bun ask once.
-- [ ] 7.4 `patch.component-advisories` in `posture.ts`, beside
+  - Done 2026-12-28. `osvRecords` is the one OSV caller, under `checkNames` and
+    `checkComponents` both; GitHub is `provider:github-advisories`
+    (`GITHUB_ADVISORIES_URL`). An answer is held an hour in memory, a failure five
+    minutes, and a report waits at most 8 s before it is stored `unknown`.
+- [x] 7.4 `patch.component-advisories` in `posture.ts`, beside
   `patch.security-pending`: false names the ids; an unanswered or unmapped lookup
   is `unknown`, never ok. It fires through `posture_failed`, not a new kind.
-- [ ] 7.5 The Posture tab lists each component's version with its advisory ids,
+  - Done 2026-12-28 (`component-advisories.test.ts`). An Outpost older than 7.2
+    is graded on its three versions and the message names what it did not report.
+    A version the machine could not read is `unknown`. Each finding carries its
+    own severity and fixed release; the control is `medium`, raised to `high` by
+    a high or critical one.
+    A control that lists findings fires again when it names one the last known
+    grade did not (`postureChanges`): a flip alone would tell nobody about a
+    second advisory on a machine nobody has patched yet.
+- [x] 7.5 The Posture tab lists each component's version with its advisory ids,
   and the `/security/` machine row counts them.
+  - Done 2026-12-28. The rows are the control's own `components`, stored with it,
+    so no column was added and 8.2 has its place.
 
 ### Phase 8 — Known exploited, beside severity
 

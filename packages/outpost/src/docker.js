@@ -2521,6 +2521,8 @@ const BOX = layout()
 // The units `host.unneeded-services` wants off (`FJS-D1825`); Basecamp's
 // enrollment.ts holds the commands that turn them off.
 const UNNEEDED_UNITS = ['multipathd.service', 'multipathd.socket', 'fwupd.service', 'fwupd-refresh.timer']
+// SQLite is linked into Bun, so only that Bun can say which one it holds.
+const SQLITE_VERSION = 'import { Database } from "bun:sqlite"; console.log(new Database(":memory:").query("select sqlite_version() v").get().v)'
 const POSTURE = {
   os:              ['cat', '/etc/os-release'],
   kernelRunning:   ['uname', '-r'],
@@ -2537,6 +2539,7 @@ const POSTURE = {
   dockerVersion:   ['docker', 'version', '--format', 'json'],
   caddyVersion:    ['caddy', 'version'],
   bunVersion:      ['bun', '--version'],
+  bunSqlite:       ['bun', '-e', SQLITE_VERSION],
   listening:       ['ss', '-tlnpH'],
   containers:      ['docker', 'ps', '--format', 'json'],
   ruleset:         ['nft', '-j', 'list', 'ruleset'],
@@ -2566,6 +2569,14 @@ const UNIT_TEXT = ['systemd-analyze', 'security', '--no-pager', 'outpost']
 const INSPECT   = ['docker', 'inspect', '--format', '{{json .Name}} {{json .HostConfig.Privileged}} {{json .Mounts}}']
 // The group's member list names only those who hold it as a SECONDARY group; a
 // user whose primary gid is docker's is in it too and appears nowhere there.
+// `-w /` because a bunfig.toml in the image's own directory can preload the
+// app's code into whatever `bun` starts there.
+const APP_BUN   = id => ['docker', 'exec', '-w', '/', id, 'bun', '--version']
+const APP_IMAGE = id => ['docker', 'inspect', '--format', '{{.Image}}', id]
+// A container of its own: a script run by `docker exec` counts against the
+// app's memory limit, and the process the kernel kills there is the app.
+const APP_SQLITE = image => ['docker', 'run', '--rm', '--pull', 'never', '--network', 'none', '--log-driver', 'none',
+  '--memory', '256m', '-w', '/', '--entrypoint', 'bun', image, '-e', SQLITE_VERSION]
 const PRIMARY   = gid => ['awk', '-F:', `$4 == ${gid} { print $1 }`, '/etc/passwd']
 
 // The patch run's argv (`IDEAS/server-posture.md` § Patching). Every word is
@@ -2601,6 +2612,8 @@ const tail = text => String(text ?? '').trim().slice(-500)
 // A reading is slow-moving and asked every few hours; a wedged `apt-get` must
 // not hold the report for the runner's ten-minute default.
 const POSTURE_TIMEOUT_MS = 60_000
+// Asked once per container, in turn, so its bound is the one that adds up.
+const APP_BUN_TIMEOUT_MS = 10_000
 
 const ok      = r => r?.exitCode === 0
 const lines   = text => String(text ?? '').split('\n').map(s => s.trim()).filter(Boolean)
@@ -2663,13 +2676,45 @@ function readAutoUpdates(periodic, timer, lastRun) {
   }
 }
 
-function readVersions(docker, caddy, bun) {
+/** The first word a command printed, without its `v`. */
+const firstWord = r => ok(r) ? (r.stdout.trim().split(/\s+/)[0]?.replace(/^v/, '') || null) : null
+
+function readVersions({ docker, caddy, bun, sqlite, litestream }) {
   let server = null
   // `docker version` exits 1 with the daemon down and still prints the client
   // half, whose version is not the one running containers.
-  try { server = JSON.parse(docker?.stdout ?? '')?.Server?.Version ?? null } catch {}
-  const first = r => ok(r) ? (r.stdout.trim().split(/\s+/)[0]?.replace(/^v/, '') || null) : null
-  return { docker: server, caddy: first(caddy), bun: first(bun) }
+  try { server = JSON.parse(docker?.stdout ?? '')?.Server ?? null } catch {}
+  const part = name => server?.Components?.find(c => c?.Name === name)?.Version?.replace(/^v/, '') || null
+  return {
+    docker: server?.Version ?? null, runc: part('runc'), containerd: part('containerd'),
+    caddy: firstWord(caddy), litestream: firstWord(litestream), bun: firstWord(bun), sqlite: firstWord(sqlite),
+  }
+}
+
+// `docker exec` exits 127 (126 on older runtimes) naming the binary when the
+// image has none: a fact about the container, where any other failure is unknown.
+const noBinary = r => (r?.exitCode === 126 || r?.exitCode === 127) && /executable file not found|no such file/i.test(`${r.stderr}${r.stdout}`)
+
+/**
+ * The Bun inside each running container, from the binary because a tag floats.
+ * A container without one is left out; one that could not be asked is `bun: null`.
+ * One at a time, so a box of thirty apps is not thirty processes at once.
+ */
+async function readBunContainers(ps, read, host) {
+  if (!ok(ps)) return null
+  const sqliteOf = new Map(host.bun && host.sqlite ? [[host.bun, host.sqlite]] : [])
+  const out = []
+  for (const { ID: id, Names: name } of lines(ps.stdout).map(line => JSON.parse(line))) {
+    const r = await read(APP_BUN(id), APP_BUN_TIMEOUT_MS)
+    if (noBinary(r)) continue
+    const bun = firstWord(r)
+    if (bun && !sqliteOf.has(bun)) {
+      const image = firstWord(await read(APP_IMAGE(id), APP_BUN_TIMEOUT_MS))
+      sqliteOf.set(bun, image ? firstWord(await read(APP_SQLITE(image), APP_BUN_TIMEOUT_MS)) : null)
+    }
+    out.push({ name, bun, sqlite: sqliteOf.get(bun) ?? null })
+  }
+  return out
 }
 
 function readListening(r) {
@@ -2876,7 +2921,7 @@ function imagesPastKeep(listing, keep, inUse) {
 }
 
 /** `hostFiles` is the box a Basecamp runs on only (`config.js` § hostFiles). */
-export function createInspector({ run = spawnRun, hostFiles = null, appsDir = layout().apps, releases = createReleaseCache(), exclusive = (_appId, fn) => fn(), uid = () => process.getuid?.(), patching = false } = {}) {
+export function createInspector({ run = spawnRun, hostFiles = null, litestreamBin = '/usr/local/bin/litestream', appsDir = layout().apps, releases = createReleaseCache(), exclusive = (_appId, fn) => fn(), uid = () => process.getuid?.(), patching = false } = {}) {
   // Basecamp's own machine is patched by hand (`FJS-D2094`): rebooting it stops
   // the job that was meant to finish the run. A non-root Outpost is a
   // developer's laptop enrolled for a drive, never a fleet install, and an
@@ -3290,16 +3335,18 @@ export function createInspector({ run = spawnRun, hostFiles = null, appsDir = la
     async posture() {
       // Bun.spawn THROWS on a missing binary rather than exiting 127, so an
       // uncaught one is a box without caddy failing the whole report.
-      const read = async (argv) => {
-        try { return await run(argv, { timeoutMs: POSTURE_TIMEOUT_MS }) }
+      const read = async (argv, timeoutMs = POSTURE_TIMEOUT_MS) => {
+        try { return await run(argv, { timeoutMs }) }
         catch { return { exitCode: null, stdout: '', stderr: '' } }
       }
       // A parser surprised by what a machine printed is unknown, the same as
       // a command that failed.
       const guard = async (fn) => { try { return (await fn()) ?? null } catch { return null } }
 
-      const keys = Object.keys(POSTURE)
-      const r    = Object.fromEntries(await Promise.all(keys.map(async k => [k, await read(POSTURE[k])])))
+      const commands = { ...POSTURE, litestreamVersion: [litestreamBin, 'version'] }
+      const keys = Object.keys(commands)
+      const r    = Object.fromEntries(await Promise.all(keys.map(async k => [k, await read(commands[k])])))
+      const versions = readVersions({ docker: r.dockerVersion, caddy: r.caddyVersion, bun: r.bunVersion, sqlite: r.bunSqlite, litestream: r.litestreamVersion })
 
       const readings = {
         os:           await guard(() => readOs(r.os)),
@@ -3307,7 +3354,8 @@ export function createInspector({ run = spawnRun, hostFiles = null, appsDir = la
         reboot:       await guard(() => readReboot(r.rebootRequired, r.rebootPkgs)),
         updates:      await guard(() => readUpdates(r.aptPending)),
         auto_updates: await guard(() => readAutoUpdates(r.aptPeriodic, r.aptTimer, r.aptLastRun)),
-        versions:     await guard(() => readVersions(r.dockerVersion, r.caddyVersion, r.bunVersion)),
+        // Each version is its own unknown, so the group is never null as a whole.
+        versions:     { ...versions, bun_containers: await guard(() => readBunContainers(r.containers, read, versions)) },
         listening:    await guard(() => readListening(r.listening)),
         containers:   await guard(() => readContainers(r.containers)),
         firewall:     await guard(() => readFirewall(r.ruleset)),
@@ -3332,8 +3380,6 @@ export function createInspector({ run = spawnRun, hostFiles = null, appsDir = la
         files:        await guard(() => readFiles(r.files)),
         cert:         await guard(() => readCert(r.cert)),
       }
-      // Each version is its own unknown, so the group is never null as a whole.
-      readings.versions ??= { docker: null, caddy: null, bun: null }
 
       // One stat per path, so a missing database volume costs its own reading
       // and not the env file's.

@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-31 services · 26 routes · 10 plugins · prefix (none)
+32 services · 26 routes · 10 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -645,6 +645,23 @@ name when it declares none.
 - **who may call** —
   - `read` — standing 5 or above — declared `gate: 5`
   - `save` — standing 5 or above — declared `gate: 5`
+
+| Phase | Method | Chain |
+| --- | --- | --- |
+| around | `all` | `gateAuth` |
+| before | `find` | `autoFilter` → `autoSort` |
+| before | `get` | `autoFilter` |
+| before | `aggregate` | `autoFilter` |
+| before | `create` | `autoValidate` |
+| before | `patch` | `autoValidate` |
+| before | `update` | `autoValidate` |
+
+### `security` · model `security`
+
+- **methods** — `overview`
+- **custom methods** — `overview`
+- **who may call** —
+  - `overview` — standing 5 or above — declared `gate: 5`
 
 | Phase | Method | Chain |
 | --- | --- | --- |

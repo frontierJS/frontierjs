@@ -107,7 +107,7 @@ const BOX_SIGNED = new Set(['POST /revert'])
 
 export function createOutpostServer(config, {
   docker    = createDocker({ workDir: config.workDir, appsDir: config.appsDir, restoreDir: config.restoreDir, backupDir: config.backupDir, deployKeyDir: config.deployKeyDir }),
-  inspector = createInspector({ appsDir: config.appsDir, exclusive: docker.exclusive, patching: config.patching }),
+  inspector = createInspector({ litestreamBin: config.litestreamBin, appsDir: config.appsDir, exclusive: docker.exclusive, patching: config.patching }),
   statics   = createStatic({ staticDir: config.staticDir, staticUrl: config.staticUrl }),
   ingress   = createIngress({ admin: config.caddyAdmin }),
   analytics = createAnalytics(),

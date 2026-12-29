@@ -149,6 +149,26 @@
       "stdout": "1.4.2\n",
       "stderr": ""
     },
+    "version.sqlite": {
+      "argv": [
+        "bun",
+        "-e",
+        "import { Database } from \"bun:sqlite\"; console.log(new Database(\":memory:\").query(\"select sqlite_version() v\").get().v)"
+      ],
+      "exitCode": 0,
+      "stdout": "3.54.1\n",
+      "stderr": ""
+    },
+    "version.litestream": {
+      "argv": [
+        "/usr/local/bin/litestream",
+        "version"
+      ],
+      "exitCode": null,
+      "stdout": "",
+      "stderr": "",
+      "spawnError": "ENOENT"
+    },
     "net.listening": {
       "argv": [
         "ss",
@@ -166,7 +186,7 @@
         "json"
       ],
       "exitCode": 0,
-      "stdout": "{\"Command\":\"\\\"/docker-entrypoint.\u2026\\\"\",\"CreatedAt\":\"2026-10-03 21:03:38 -0700 MST\",\"HealthStatus\":\"none\",\"ID\":\"f9fb9796f486\",\"Image\":\"3dd08163706a\",\"Labels\":\"maintainer=NGINX Docker Maintainers \\u003cdocker-maint@nginx.com\\u003e\",\"LocalVolumes\":\"0\",\"Mounts\":\"\",\"Names\":\"fjs-12ec1da7-ac83-459d-980d-f95eea84a8d6\",\"Networks\":\"bridge\",\"Platform\":null,\"Ports\":\"0.0.0.0:8090-\\u003e80/tcp, [::]:8090-\\u003e80/tcp\",\"RunningFor\":\"9 days ago\",\"Size\":\"0B\",\"State\":\"running\",\"Status\":\"Up 25 hours\"}\n",
+      "stdout": "{\"Command\":\"\\\"/docker-entrypoint.…\\\"\",\"CreatedAt\":\"2026-10-03 21:03:38 -0700 MST\",\"HealthStatus\":\"none\",\"ID\":\"f9fb9796f486\",\"Image\":\"3dd08163706a\",\"Labels\":\"maintainer=NGINX Docker Maintainers \\u003cdocker-maint@nginx.com\\u003e\",\"LocalVolumes\":\"0\",\"Mounts\":\"\",\"Names\":\"fjs-12ec1da7-ac83-459d-980d-f95eea84a8d6\",\"Networks\":\"bridge\",\"Platform\":null,\"Ports\":\"0.0.0.0:8090-\\u003e80/tcp, [::]:8090-\\u003e80/tcp\",\"RunningFor\":\"9 days ago\",\"Size\":\"0B\",\"State\":\"running\",\"Status\":\"Up 25 hours\"}\n",
       "stderr": ""
     },
     "net.ruleset": {
@@ -344,6 +364,20 @@
       ],
       "exitCode": 0,
       "stdout": "",
+      "stderr": ""
+    },
+    "bun.f9fb9796f486": {
+      "argv": [
+        "docker",
+        "exec",
+        "-w",
+        "/",
+        "f9fb9796f486",
+        "bun",
+        "--version"
+      ],
+      "exitCode": 127,
+      "stdout": "OCI runtime exec failed: exec failed: unable to start container process: exec: \"bun\": executable file not found in $PATH\n",
       "stderr": ""
     }
   }

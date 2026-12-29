@@ -103,6 +103,7 @@ title: Server
   $: patchRun = patchRuns.error ? null : patchRuns.rows[0] ?? null
   $: updates = posture?.readings?.updates ?? null
   $: reboot = posture?.readings?.reboot ?? null
+  $: components = posture?.controls?.find(c => c.id === 'patch.component-advisories')?.components ?? []
   $: rebootControl = posture?.controls?.find(c => c.id === 'patch.reboot-pending') ?? null
   const RUN_TONE = { success: 'success', failed: 'danger', running: 'warning', pending: 'muted' }
 
@@ -977,6 +978,29 @@ title: Server
           {/each}
         </tbody>
       </table>
+      {#if components.length}
+        <h3 class="h5">Components</h3>
+        <table class="table" id="posture-components">
+          <thead><tr><th>Component</th><th>Version</th><th>Where</th><th>Advisories</th></tr></thead>
+          <tbody>
+            {#each components as c}
+              <tr data-component={c.id}>
+                <td>{c.label}</td>
+                <td><code>{c.version}</code></td>
+                <td class="text-sm">{c.where.join(', ')}</td>
+                <td class="text-sm">
+                  {#each c.advisories as a}
+                    <div><code>{a.id}</code> {a.severity ?? 'severity not given'}{a.fixedIn ? `, fixed in ${a.fixedIn}` : ''}</div>
+                  {/each}
+                  {#if c.error}<span class="badge muted">unknown</span> {c.error}
+                  {:else if !c.graded}<span class="text-muted">shown, not checked</span>
+                  {:else if !c.advisories.length}<span class="text-muted">none published</span>{/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
     {/if}
   </article>
 
