@@ -6,7 +6,7 @@
       "name": "frontierjs",
       "devDependencies": {
         "@biomejs/biome": "2.5.8",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
         "typescript": "^5.9.3",
       },
     },
@@ -45,7 +45,7 @@
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/junction": "workspace:^",
@@ -84,7 +84,7 @@
         "@frontierjs/cli": "workspace:*",
         "@frontierjs/outpost": "workspace:*",
         "@frontierjs/testing": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
         "vite": "^8.4.6",
       },
     },
@@ -99,7 +99,7 @@
       },
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/junction": "workspace:^",
@@ -116,7 +116,7 @@
         "@frontierjs/toolbelt": "workspace:*",
       },
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "optionalDependencies": {
         "@frontierjs/conduit-anthropic": "workspace:*",
@@ -147,7 +147,7 @@
       },
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/junction": "workspace:^",
@@ -157,7 +157,7 @@
       "name": "@frontierjs/conduit-37signals",
       "version": "0.1.2",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -167,7 +167,7 @@
       "name": "@frontierjs/conduit-ahrefs",
       "version": "0.0.3",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -178,7 +178,7 @@
       "version": "0.0.1",
       "devDependencies": {
         "@frontierjs/toolbelt": "^0.1.5",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -191,7 +191,7 @@
       "devDependencies": {
         "@frontierjs/conduit": "workspace:*",
         "@frontierjs/toolbelt": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -202,7 +202,7 @@
       "name": "@frontierjs/conduit-apns",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -212,7 +212,7 @@
       "name": "@frontierjs/conduit-cloudflare",
       "version": "0.1.3",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -223,7 +223,7 @@
       "version": "0.0.1",
       "devDependencies": {
         "@frontierjs/conduit": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -234,7 +234,7 @@
       "version": "0.0.1",
       "devDependencies": {
         "@frontierjs/toolbelt": "^0.1.5",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -245,7 +245,7 @@
       "name": "@frontierjs/conduit-easypost",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -256,7 +256,7 @@
       "name": "@frontierjs/conduit-esri",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -266,7 +266,7 @@
       "name": "@frontierjs/conduit-github",
       "version": "0.0.3",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -276,7 +276,7 @@
       "name": "@frontierjs/conduit-gmail",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -287,7 +287,7 @@
       "name": "@frontierjs/conduit-google",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -298,7 +298,7 @@
       "version": "0.0.1",
       "devDependencies": {
         "@frontierjs/toolbelt": "^0.1.5",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -314,7 +314,7 @@
       "devDependencies": {
         "@frontierjs/conduit": "workspace:*",
         "@frontierjs/toolbelt": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -325,7 +325,7 @@
       "name": "@frontierjs/conduit-mattermost",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -335,7 +335,7 @@
       "name": "@frontierjs/conduit-microsoft",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -345,7 +345,7 @@
       "name": "@frontierjs/conduit-n8n",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -355,7 +355,7 @@
       "name": "@frontierjs/conduit-oidc",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
         "oidc-provider": "^9.12.2",
       },
       "peerDependencies": {
@@ -368,7 +368,7 @@
       "devDependencies": {
         "@frontierjs/conduit": "workspace:*",
         "@frontierjs/toolbelt": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -379,7 +379,7 @@
       "name": "@frontierjs/conduit-plausible",
       "version": "0.1.2",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -391,7 +391,7 @@
       "devDependencies": {
         "@frontierjs/conduit": "workspace:*",
         "@frontierjs/toolbelt": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -402,7 +402,7 @@
       "name": "@frontierjs/conduit-quo",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -412,7 +412,7 @@
       "name": "@frontierjs/conduit-resend",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -422,7 +422,7 @@
       "name": "@frontierjs/conduit-s3",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -434,7 +434,7 @@
       "version": "0.0.1",
       "devDependencies": {
         "@frontierjs/conduit": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -444,7 +444,7 @@
       "name": "@frontierjs/conduit-slack",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -454,7 +454,7 @@
       "name": "@frontierjs/conduit-stripe",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -464,7 +464,7 @@
       "name": "@frontierjs/conduit-telnyx",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -474,7 +474,7 @@
       "name": "@frontierjs/conduit-turnstile",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -484,7 +484,7 @@
       "name": "@frontierjs/conduit-twilio",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -494,7 +494,7 @@
       "name": "@frontierjs/conduit-zapier",
       "version": "0.0.1",
       "devDependencies": {
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -582,7 +582,7 @@
       "devDependencies": {
         "@frontierjs/css": "workspace:*",
         "@frontierjs/testing": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
         "vite": "^8.4.6",
       },
     },
@@ -646,7 +646,7 @@
         "@frontierjs/litestone": "workspace:*",
         "@frontierjs/mcp": "workspace:*",
         "@frontierjs/toolbelt": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/claude": "workspace:^",
@@ -702,7 +702,7 @@
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/junction": "workspace:^",
@@ -774,7 +774,7 @@
       "devDependencies": {
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/junction": "workspace:^",
@@ -809,7 +809,7 @@
         "@frontierjs/mesa": "workspace:*",
         "@frontierjs/sierra": "workspace:*",
         "@frontierjs/ui": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/conduit": "workspace:^",
@@ -944,7 +944,7 @@
         "@frontierjs/litestone": "workspace:*",
         "@frontierjs/mesa": "workspace:*",
         "@frontierjs/toolbelt": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
       },
       "peerDependencies": {
         "@frontierjs/junction": "workspace:^",
@@ -1011,7 +1011,7 @@
       "devDependencies": {
         "@frontierjs/cli": "workspace:*",
         "@frontierjs/testing": "workspace:*",
-        "bun-types": "^1.3.14",
+        "bun-types": "^1.5.0",
         "vite": "^8.4.6",
       },
     },
@@ -1726,7 +1726,7 @@
 
     "bun-ffi-structs": ["bun-ffi-structs@0.3.1", "", { "peerDependencies": { "typescript": "^5" } }, "sha512-3gM7PpVWLyrwxWjcilSiGuhWanhZivvo6l0u573NziPH6f/gwk6McbaYgn7oJWov6pKGRTDbrg94W5DcJsKTtQ=="],
 
-    "bun-types": ["bun-types@1.3.14", "", { "dependencies": { "@types/node": "*" } }, "sha512-4N0ig0fEomHt5R0KCFWjovxow98rIoRwKolrYdCcknNwMekCXRnWEUvgu5soYV8QXtVsrUD8B95MBOZGPvr6KQ=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-name": ["bundle-name@4.1.0", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-tjwM5exMg6BGRI+kNmTntNsvdZS1X8BFYS6tnJ2hdH0kVxM6/eVZ2xy+FqStSWvYmtfFMDLIxurorHwDKfDz5Q=="],
 
@@ -2636,7 +2636,7 @@
 
     "undici": ["undici@7.30.2", "", {}, "sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA=="],
 
-    "undici-types": ["undici-types@5.26.5", "", {}, "sha512-JlCMO+ehdEIKqlFxk6IfVoAUVmgz7cU7zD/h9XZ0qzeosSHmUJVOzSQvvYSYWXkFXC+IfLKSIffhv0sVZup6pA=="],
+    "undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
 
     "unenv": ["unenv@2.0.0-rc.24", "", { "dependencies": { "pathe": "^2.0.3" } }, "sha512-i7qRCmY42zmCwnYlh9H2SvLEypEFGye5iRmEMKjcGi7zk9UquigRjFtTLz0TYqr0ZGLZhaMHl/foy1bZR+Cwlw=="],
 
@@ -2776,11 +2776,15 @@
 
     "@poppinss/dumper/supports-color": ["supports-color@10.2.2", "", {}, "sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g=="],
 
+    "@types/node/undici-types": ["undici-types@5.26.5", "", {}, "sha512-JlCMO+ehdEIKqlFxk6IfVoAUVmgz7cU7zD/h9XZ0qzeosSHmUJVOzSQvvYSYWXkFXC+IfLKSIffhv0sVZup6pA=="],
+
     "@types/node-fetch/@types/node": ["@types/node@20.19.43", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA=="],
 
     "@vscode/vsce/markdown-it": ["markdown-it@12.3.2", "", { "dependencies": { "argparse": "^2.0.1", "entities": "~2.1.0", "linkify-it": "^3.0.1", "mdurl": "^1.0.1", "uc.micro": "^1.0.5" }, "bin": { "markdown-it": "bin/markdown-it.js" } }, "sha512-TchMembfxfNVpHkbtriWltGWc+m3xszaRD0CZup7GFFhzIgQqxIfn3eGj1yZpfuflzPvfkt611B2Q/Bsk1YnGg=="],
 
     "accepts/mime-types": ["mime-types@2.1.35", "", { "dependencies": { "mime-db": "1.52.0" } }, "sha512-ZDY+bPm5zTTF+YpCrAU9nK0UgICYPT0QtT1NZWFv4s++TNkcgVaT0g6+4R2uI4MjQjzysHB1zxuWL50hzaeXiw=="],
+
+    "bun-types/@types/node": ["@types/node@20.19.43", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA=="],
 
     "chalk/supports-color": ["supports-color@5.5.0", "", { "dependencies": { "has-flag": "^3.0.0" } }, "sha512-QjVjwdXIt408MIiAqCX4oUKsgU2EqAGzs2Ppkm4aQYbjm+ZEWEcW4SfFNTr4uMNZma0ey4f5lgLrkB0aX0QMow=="],
 
@@ -2882,10 +2886,6 @@
 
     "@cspotcode/source-map-support/@jridgewell/trace-mapping/@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.5.5", "", {}, "sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og=="],
 
-    "@jest/pattern/@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
-
-    "@jest/types/@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
-
     "@jest/types/chalk/ansi-styles": ["ansi-styles@4.3.0", "", { "dependencies": { "color-convert": "^2.0.1" } }, "sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg=="],
 
     "@jest/types/chalk/supports-color": ["supports-color@7.2.0", "", { "dependencies": { "has-flag": "^4.0.0" } }, "sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw=="],
@@ -2893,8 +2893,6 @@
     "@lynx-js/css-serializer/css-tree/mdn-data": ["mdn-data@2.27.1", "", {}, "sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ=="],
 
     "@lynx-js/template-webpack-plugin/css-tree/mdn-data": ["mdn-data@2.27.1", "", {}, "sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ=="],
-
-    "@types/node-fetch/@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
 
     "@vscode/vsce/markdown-it/argparse": ["argparse@2.0.1", "", {}, "sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q=="],
 
@@ -2930,19 +2928,13 @@
 
     "form-data/mime-types/mime-db": ["mime-db@1.52.0", "", {}, "sha512-sPU4uV7dYlvtWJxwwxHD0PuihVNiE7TyAbQ5SWxDCB9mUYvOgroQOwYQQOKPJ8CIbE+1ETVlOoK1UC2nU3gYvg=="],
 
-    "happy-dom/@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
-
     "http-assert/http-errors/depd": ["depd@1.1.2", "", {}, "sha512-7emPTl6Dpo6JRXOXjLRxck+FlLRX5847cLKEn00PLAgc3g2hTZZgr+e4c2v6QpSmLeFP3n5yUo7ft6avBK/5jQ=="],
 
     "http-assert/http-errors/statuses": ["statuses@1.5.0", "", {}, "sha512-OpZ3zP+jT1PI7I8nemJX4AKmAX070ZkYPVWV/AaKTJl+tXCTGyVdC1a4SL8RUQYEwk/f34ZX8UTykN68FwrqAA=="],
 
-    "jest-util/@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
-
     "jest-util/chalk/ansi-styles": ["ansi-styles@4.3.0", "", { "dependencies": { "color-convert": "^2.0.1" } }, "sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg=="],
 
     "jest-util/chalk/supports-color": ["supports-color@7.2.0", "", { "dependencies": { "has-flag": "^4.0.0" } }, "sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw=="],
-
-    "jest-worker/@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
 
     "minimizer-webpack-plugin/jest-worker/@types/node": ["@types/node@20.19.43", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA=="],
 
@@ -2955,8 +2947,6 @@
     "svgo/css-select/nth-check": ["nth-check@2.1.1", "", { "dependencies": { "boolbase": "^1.0.0" } }, "sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w=="],
 
     "svgo/css-tree/mdn-data": ["mdn-data@2.27.1", "", {}, "sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ=="],
-
-    "vitest/@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
 
     "vscode-languageclient/minimatch/brace-expansion": ["brace-expansion@2.1.4", "", { "dependencies": { "balanced-match": "^1.0.0" } }, "sha512-hGfVzPxthbf3+2yjg/RBs60cB0FhqBS/zvdV/4wn4/BmN0bNMMHPc4V/BbFieqf1TKAGGAHnY4eSjajCl0f2Xg=="],
 
@@ -2975,8 +2965,6 @@
     "concurrently/chalk/ansi-styles/color-convert": ["color-convert@2.0.1", "", { "dependencies": { "color-name": "~1.1.4" } }, "sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ=="],
 
     "jest-util/chalk/ansi-styles/color-convert": ["color-convert@2.0.1", "", { "dependencies": { "color-name": "~1.1.4" } }, "sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ=="],
-
-    "minimizer-webpack-plugin/jest-worker/@types/node/undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
 
     "wrap-ansi/ansi-styles/color-convert/color-name": ["color-name@1.1.4", "", {}, "sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA=="],
 
