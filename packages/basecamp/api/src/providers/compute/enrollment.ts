@@ -41,7 +41,7 @@ import { litestreamInstall } from '@frontierjs/litestone/replicate'
  *  (`FJS-D1941`, `FJS-D1989`); Bun is a copy of the root `.bun-version` that
  *  `fli ws:bun` writes; Docker and Caddy come from signed apt
  *  repositories. */
-export const BUN_VERSION     = '1.4.5'
+export const BUN_VERSION     = '1.5.0'
 export const OUTPOST_VERSION = '0.1.21'
 /** The first Outpost that mounts `volumes` (`FJS-D2529`). One before it reads
  *  only `volumePath` and starts the app with its other volumes unmounted, so

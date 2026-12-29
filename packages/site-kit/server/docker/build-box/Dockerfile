@@ -10,7 +10,7 @@
 #
 # Node is the base because wrangler runs under Node; Bun is copied in at the
 # version the framework is developed on, for `bun install` and `bun x site-kit`.
-FROM oven/bun:1.4.5 AS bun
+FROM oven/bun:1.5.0 AS bun
 
 FROM node:22-bookworm-slim
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
