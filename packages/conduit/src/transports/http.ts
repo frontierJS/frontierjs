@@ -10,6 +10,7 @@ import { parseEvents, type ParseState } from '@frontierjs/toolbelt/sse'
 import { BaseTransport, type Spent } from './base.ts'
 import { encodeBody, CONTENT_TYPE } from './encode.ts'
 import type { BodyEncoding, EncodedBody } from './encode.ts'
+import type { PinnedRequest } from '@frontierjs/junction/public-url'
 import { CredentialError, ConduitStreamError } from '../types.ts'
 import { originOf } from '../address.ts'
 import type {
@@ -28,6 +29,8 @@ export const DEFAULT_TIMEOUT_MS   = 10_000
 export const DEFAULT_RETRY_LIMIT  = 3
 export const DEFAULT_DEADLINE_MS  = 45_000
 const RETRY_BACKOFF_MS     = [500, 1500, 1500] // before retry N (1-based)
+// The longest wait a timer holds; past it setTimeout fires at once.
+export const MAX_TIMER_MS  = 2 ** 31 - 1
 export const DEFAULT_MAX_BYTES    = 10 * 1024 * 1024  // 10 MiB
 
 // Equal jitter: half the nominal backoff, plus a random half. Without it,
@@ -89,6 +92,13 @@ export const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'PUT', 'DEL
 // caller one check, and the other way round costs a duplicate charge.
 const NEVER_DISPATCHED = new Set([
   'ConnectionRefused', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'DNSException',
+  // A unix socket path that is not there.
+  'ENOENT',
+  // Certificate refusals spelled without the prefix. EPROTO is absent on
+  // purpose: Bun answers it for a TLS fault after the request went out too.
+  'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'ERR_TLS_CERT_ALTNAME_INVALID',
 ])
 
 // A thrown error's own fields, each string with its URL userinfo removed. Spread
@@ -111,6 +121,22 @@ function scrubber(secrets: readonly string[] | undefined): (v: unknown) => unkno
     ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, one(x)]))
     : one(v)
 }
+
+// `scrub` over a whole answer: a target can echo the URL it was asked for
+// anywhere in one. Bytes and an unread Response pass through as they are.
+function scrubDeep(v: unknown, scrub: (v: unknown) => unknown): unknown {
+  if (Array.isArray(v)) return v.map(x => scrubDeep(x, scrub))
+  if (typeof v === 'object' && v !== null) {
+    if (Object.getPrototypeOf(v) !== Object.prototype) return v
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [scrub(k) as string, scrubDeep(x, scrub)]))
+  }
+  return scrub(v)
+}
+
+// The shortest URL-carried value taken out of an answer's own data. A signer
+// may put a flag beside its secret, and scrubbing `2` rewrites every digit two
+// the target sent.
+const MIN_SCRUBBED_IN_DATA = 8
 
 function neverDispatched(code: string | undefined): boolean {
   if (!code) return false
@@ -137,12 +163,13 @@ function neverDispatched(code: string | undefined): boolean {
  * connection — faults this function has already concluded carried no bytes —
  * and a caravan job reading that drops recoverable work for good. `retryable`
  * is a statement about THIS request, so a fault that was never applied stays
- * whatever its own kind said it was.
+ * whatever its own kind said it was. `sent: false` is that same fact from a
+ * transport that knows it never wrote the request.
  */
-export function declineReplay(result: ConduitErrorResponse): ConduitErrorResponse {
+export function declineReplay(result: ConduitErrorResponse, sent = true): ConduitErrorResponse {
   const err  = result.error
   const code = (err.raw as { code?: string } | undefined)?.code
-  const indeterminate =
+  const indeterminate = sent &&
     (err.kind === 'timeout' || err.kind === 'aborted' || err.kind === 'server_error' ||
      (err.kind === 'connection_failed' && !neverDispatched(code)))
 
@@ -326,7 +353,8 @@ export class HttpTransport extends BaseTransport {
     // rather than per attempt, or each replay would be a fresh request under a
     // fresh key, which is the duplicate the key exists to prevent.
     const auto = this.descriptor.idempotency?.auto === true
-    const key  = req.idempotency_key
+    // An empty key is no key: it is never sent, so it licenses no replay.
+    const key  = (req.idempotency_key || undefined)
       ?? (auto && !IDEMPOTENT_METHODS.has(method) ? crypto.randomUUID() : undefined)
 
     // Every path below sends the key it decided on, including the observer,
@@ -361,8 +389,9 @@ export class HttpTransport extends BaseTransport {
 
       // The per-attempt timeout is also capped by what is left of the total
       // budget, so a long tail of retries cannot outlive the deadline.
+      tally.replays = attempt
       const spent  = {} as Spent
-      const result = await this.attempt<T>(sent, remaining, spent, open)
+      const result = this.withoutUrlCredential(await this.attempt<T>(sent, remaining, spent, open), spent)
 
       if (this.refusedCredential(result) && !reminted && spent.value !== undefined
         && this.invalidateSpent(spent.value, sent.who)) {
@@ -378,16 +407,14 @@ export class HttpTransport extends BaseTransport {
       if (result.error.kind === 'auth_failed') return result
       // Retryable in itself, but the caller has gone — no replay is wanted.
       if (result.error.kind === 'aborted')
-        return replayable ? result : declineReplay(result)
+        return replayable ? result : declineReplay(result, spent.sent === true)
       // Conduit has decided this must not be sent again, so the error may not
       // say `retryable: true` — that flag is what a caravan job acts on, and
       // the job would then make the replay conduit just refused (`FJS-733`).
-      if (!replayable)                  return declineReplay(result)
+      if (!replayable)                  return declineReplay(result, spent.sent === true)
       if (attempt === retries)          return result  // exhausted
 
       attempt++
-      tally.replays = attempt
-      this.opts.onRetry?.(sent, result.error, attempt)
 
       // A stated Retry-After beats our own ladder. Ignoring it and retrying at
       // 400ms against a target that asked for seven seconds is how a rate limit
@@ -401,6 +428,7 @@ export class HttpTransport extends BaseTransport {
       // Don't sleep past the deadline — return the error we already have
       // rather than burning the remaining budget on a wait.
       if (performance.now() + wait >= deadline) return result
+      this.opts.onRetry?.(sent, result.error, attempt)
       if (wait > 0) await sleep(wait, req.signal)
     }
 
@@ -421,6 +449,13 @@ export class HttpTransport extends BaseTransport {
     // leaving the attempt to run out its own timer at the provider.
     const cancel     = () => controller.abort()
     req.signal?.addEventListener('abort', cancel, { once: true })
+    // The credential has the whole budget rather than one attempt's timeout: a
+    // mint runs a ladder of its own, and cut short it cannot say why it failed.
+    const patience = AbortSignal.any([
+      AbortSignal.timeout(Math.ceil(Math.min(budgetMs, MAX_TIMER_MS))),
+      ...(req.signal ? [req.signal] : []),
+    ])
+    const canceled = () => new DOMException('Aborted', 'AbortError')
 
     try {
       const url = this.buildUrl(req)
@@ -430,13 +465,9 @@ export class HttpTransport extends BaseTransport {
       // so a conduit with none never imports junction.
       // The fetch connects to the graded address (`pinned`), so it cannot
       // resolve the name a second time and land somewhere else.
-      let pinned: { url: string; headers: { host: string }; tls?: { serverName: string } } | undefined
+      let pinned: PinnedRequest | undefined
       if (this.descriptor.address_from === 'request') {
-        const { gradePublicUrl, pinTo } = await import('@frontierjs/junction/public-url')
-        try {
-          const graded = await gradePublicUrl(url, this.descriptor.destinations ?? {})
-          if (graded.address) pinned = pinTo(graded.url, graded.address)
-        }
+        try { pinned = await this.gradeAddress(url) }
         catch (err) {
           return this.fail('invalid_request', `Refused to send: ${(err as Error).message}`, { retryable: false })
         }
@@ -498,12 +529,13 @@ export class HttpTransport extends BaseTransport {
           this.descriptor.headers,
           req.headers,
         )
+        assertHeaders(plain)
         // Signed over the same path AND query the URL carries, so a captured
         // signature cannot be replayed against another endpoint — nor against
         // the same endpoint with different parameters, which it could until
         // `FJS-678`: only the pathname was signed, so a captured
         // `?amount=1&to=alice` verified unchanged as `?amount=1000000&to=mallory`.
-        const signed = await this.authorize({
+        const signed = await unlessAborted(patience, this.authorize({
           method,
           path:    new URL(target).pathname,
           query:   new URL(target).search,
@@ -512,10 +544,10 @@ export class HttpTransport extends BaseTransport {
           headers: plain,
           spent,
           who:     req.who,
-        })
+        }), () => req.signal?.aborted ? canceled() : this.credentialTimeout(budgetMs))
         let wire: string | undefined
         if (signed.query) {
-          const keyed = new URL(target)
+          const keyed = new URL(pinned?.url ?? target)
           // set, not append: a caller's parameter of the same name is displaced,
           // as a caller's header is by an auth header.
           for (const [k, v] of Object.entries(signed.query)) keyed.searchParams.set(k, v)
@@ -535,9 +567,13 @@ export class HttpTransport extends BaseTransport {
           // signature both went to whatever host the 3xx named (`FJS-679`).
           redirect: 'manual' as RequestRedirect,
         })
+        // The credential came, and too late for this attempt.
+        if (controller.signal.aborted)
+          throw req.signal?.aborted || this.descriptor.auth.type === 'none' ? canceled() : this.credentialTimeout(timeout)
+        if (spent) spent.sent = true
         // biome-ignore lint/suspicious/noTsIgnore: the option is Bun-only and absent from the DOM fetch types
         // @ts-ignore — Bun-specific TLS option
-        return { wire: pinned?.url ?? wire, init: pinned?.tls ? { ...init, tls: { ...init.tls, ...pinned.tls } } : init }
+        return { wire: wire ?? pinned?.url, init: pinned?.tls ? { ...init, tls: { ...init.tls, ...pinned.tls } } : init }
       })
 
       // The timeout deliberately stays armed through the body read below.
@@ -551,6 +587,7 @@ export class HttpTransport extends BaseTransport {
       const headers  = this.readHeaders(res)
       const meta     = { status: res.status, headers }
       const retryMs  = parseRetryAfter(headers['retry-after'])
+      const waits    = retryMs !== undefined ? { retry_after_ms: retryMs } : {}
 
       // A redirect this target does not follow, or one it may not: its own kind
       // rather than an `ok` at an address nobody declared. `location` is what a
@@ -563,17 +600,20 @@ export class HttpTransport extends BaseTransport {
         if (this.refusedAs('redirect')) {
           return this.fail('auth_failed', `Auth refused: ${res.status} → ${location || '(no Location)'} (auth.refusal 'redirect')`, {
             retryable: false,
+            ...waits,
           }, { status: res.status, headers: { ...headers, ...(location ? { location: absolute(location, finalUrl) } : {}) } })
         }
         return this.fail('redirected', `Target answered ${res.status} → ${location || '(no Location)'}`, {
           retryable: false,
+          ...waits,
         }, { status: res.status, headers: { ...headers, ...(location ? { location: absolute(location, finalUrl) } : {}) } })
       }
 
       if (res.status === 401 || res.status === 403) {
         return this.fail('auth_failed', `Auth failed: ${res.status}`, {
           raw: await readBody(res, maxBytes),
-          retryable: false
+          retryable: false,
+          ...waits,
         }, meta)
       }
 
@@ -591,7 +631,7 @@ export class HttpTransport extends BaseTransport {
         return this.fail('rate_limited', `Rate limited by the target: ${res.status}`, {
           retryable: true,
           raw: await readBody(res, maxBytes),
-          ...(retryMs !== undefined ? { retry_after_ms: retryMs } : {}),
+          ...waits,
         }, meta)
       }
 
@@ -602,6 +642,7 @@ export class HttpTransport extends BaseTransport {
         return this.fail('not_implemented', `Target does not implement this: ${res.status}`, {
           retryable: false,
           raw: await readBody(res, maxBytes),
+          ...waits,
         }, meta)
       }
 
@@ -609,7 +650,7 @@ export class HttpTransport extends BaseTransport {
         return this.fail('server_error', `Server error: ${res.status}`, {
           retryable: true,
           raw: await readBody(res, maxBytes),
-          ...(retryMs !== undefined ? { retry_after_ms: retryMs } : {}),
+          ...waits,
         }, meta)
       }
 
@@ -619,15 +660,19 @@ export class HttpTransport extends BaseTransport {
       if (!res.ok) {
         return this.fail('client_error', `HTTP ${res.status}`, {
           retryable: false,
-          raw: await readBody(res, maxBytes)
+          raw: await readBody(res, maxBytes),
+          ...waits,
         }, meta)
       }
 
-      if (open) return this.ok<T>(res as T, res.status, headers)
+      // A stream is handed over unread, so a login page answered in place of one
+      // is caught by its type or not at all.
+      const refusedStream = open && this.refusedAs('markup') && isMarkupType(res.headers.get('content-type') ?? '')
+      if (open && !refusedStream) return this.ok<T>(res as T, res.status, headers)
 
       const bytes = await readBytes(res, maxBytes)
 
-      if (bytes.byteLength === 0) return this.ok<T>(null as T, res.status, headers)
+      if (bytes.byteLength === 0 && !refusedStream) return this.ok<T>(null as T, res.status, headers)
 
       // Neither JSON nor text/* is not text: a PDF or an image decoded as UTF-8
       // is destroyed, so it is handed over as the bytes (`FJS-D585`). An absent
@@ -673,7 +718,7 @@ export class HttpTransport extends BaseTransport {
         return this.fail('invalid_response', 'Response was not valid JSON', {
           retryable: false,
           raw:       text.slice(0, 512),
-        })
+        }, meta)
       }
 
     } catch (err) {
@@ -684,7 +729,7 @@ export class HttpTransport extends BaseTransport {
       }
 
       // Caller's fault, not the target's — retrying sends the same bad request.
-      if (err instanceof SerializeError) {
+      if (err instanceof UnusableRequestError) {
         return this.fail('invalid_request', (err as Error).message, {
           retryable: false
         })
@@ -722,15 +767,24 @@ export class HttpTransport extends BaseTransport {
       // A key carried in the URL is in that message too, and nothing names it.
       const scrub   = this.scrub(spent)
       const message = scrub(redactUrl((err as Error).message)) as string
-      return this.fail('connection_failed', code ? `${message} (${code})` : message, {
-        retryable: true,
-        raw: scrub(redactedRaw(err))
-      })
+      const raw     = scrub(redactedRaw(err)) as { path?: unknown } | null | undefined
+      // An address the send named is its own credential — a webhook URL is
+      // nothing else — so what an observer is handed keeps its origin only.
+      if (req.address !== undefined && typeof raw?.path === 'string') raw.path = originOf(raw.path)
+      return this.fail('connection_failed', code ? `${message} (${code})` : message, { retryable: true, raw })
 
     } finally {
       clearTimeout(timer)
       req.signal?.removeEventListener('abort', cancel)
     }
+  }
+
+  // Throws for an address that is not public. Answers the address graded, for
+  // the fetch to connect to, or undefined where there is nothing to pin.
+  protected async gradeAddress(url: string): Promise<PinnedRequest | undefined> {
+    const { gradePublicUrl, pinTo } = await import('@frontierjs/junction/public-url')
+    const graded = await gradePublicUrl(url, this.descriptor.destinations ?? {})
+    return graded.address ? pinTo(graded.url, graded.address) : undefined
   }
 
   // The target refused the credential itself: a 401, a shape `auth.refusal`
@@ -749,6 +803,11 @@ export class HttpTransport extends BaseTransport {
       const body = typeof result.error.raw === 'string' ? result.error.raw : ''
       return refused({ status, headers: result.meta.headers ?? {}, body }) === true
     } catch { return false }
+  }
+
+  private withoutUrlCredential<T>(result: ConduitResult<T>, spent: Spent): ConduitResult<T> {
+    const secrets = spent.inUrl?.filter(v => v.length >= MIN_SCRUBBED_IN_DATA)
+    return secrets?.length ? scrubDeep(result, scrubber(secrets)) as ConduitResult<T> : result
   }
 
   // Only what was carried in the URL can come back inside one.
@@ -850,6 +909,10 @@ export class HttpTransport extends BaseTransport {
 
     // Parsed rather than concatenated: `path` may already carry a query
     // string, and appending a second `?` silently mangles it (§3.2).
+    // An address the send named is the caller's to get wrong; the registered
+    // one was graded at put().
+    if (req.address !== undefined && !URL.canParse(`${base}${path}`))
+      throw new UnusableRequestError('Request address is not a URL')
     const url = new URL(`${base}${path}`)
 
     // GET parameters may be supplied as `body` — kept for the documented
@@ -860,7 +923,7 @@ export class HttpTransport extends BaseTransport {
         if (v === undefined || v === null) continue
         // Nested objects are JSON-encoded rather than silently
         // producing [object Object].
-        url.searchParams.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+        url.searchParams.set(k, typeof v === 'object' ? serialize(v, 'json') as string : String(v))
       }
     }
 
@@ -904,6 +967,17 @@ function absolute(location: string, base: string): string {
   return safeUrl(location, base)?.toString() ?? location
 }
 
+// Rejects with `why()` as soon as the signal fires. A resolver or signer takes
+// no signal, so one that hangs is abandoned rather than awaited.
+export function unlessAborted<T>(signal: AbortSignal, work: Promise<T>, why: () => Error): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(why())
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
+}
+
 // Wakes early on the caller's signal; the retry loop reads it next.
 export function sleep(ms: number, signal?: AbortSignal) {
   return new Promise<void>(resolve => {
@@ -916,10 +990,29 @@ export function sleep(ms: number, signal?: AbortSignal) {
 
 // ─── Body handling ────────────────────────────────────────────
 
-class SerializeError extends Error {
+// A request that can never be sent, whatever the target is doing: the caller's
+// to fix, so never retried and never a breaker fault.
+class UnusableRequestError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UnusableRequestError'
+  }
+}
+
+class SerializeError extends UnusableRequestError {
   constructor(cause: Error) {
     super(`Request body could not be serialized: ${cause.message}`)
     this.name = 'SerializeError'
+  }
+}
+
+// Refused here because fetch's own throw reads as a network fault. The value is
+// not quoted: a header may hold a secret.
+function assertHeaders(headers: Record<string, string>): void {
+  try { new Headers(headers); return } catch { /* named below */ }
+  for (const [k, v] of Object.entries(headers)) {
+    try { new Headers({ [k]: v }) }
+    catch { throw new UnusableRequestError(`Request header ${JSON.stringify(k)} has an invalid name or value`) }
   }
 }
 
@@ -1015,7 +1108,13 @@ async function readBody(res: Response, limit: number): Promise<string> {
     const length = res.headers.get('content-length')
     return `[${contentType.split(';')[0].trim()} body${length ? `, ${length} bytes` : ''}]`
   }
-  return decodeText(await readBytes(res, limit), contentType)
+  try {
+    return decodeText(await readBytes(res, limit), contentType)
+  } catch (err) {
+    // The status already says what this answer is; only `raw` is lost to the cap.
+    if (err instanceof ResponseTooLargeError) return `[${contentType.split(';')[0].trim() || 'untyped'} body, over ${limit} bytes]`
+    throw err
+  }
 }
 
 // Neither JSON, text/* nor markup. An absent content-type is not binary: it

@@ -8,6 +8,7 @@ import { signRequest } from '@frontierjs/toolbelt/signature'
 import { valueOf } from '../credentials.ts'
 import { CredentialError, MintError } from '../types.ts'
 import type {
+  ConduitErrorResponse,
   ConduitRequest,
   ConduitResult,
   ConduitChunk,
@@ -73,7 +74,7 @@ export abstract class BaseTransport {
     // A failure carries the response's headers too where there was a response:
     // `Retry-After` on a 429 and `Link` on a partial page are both read off one.
     meta: { status?: number; headers?: Record<string, string> } = {},
-  ): ConduitResult<never> {
+  ): ConduitErrorResponse {
     return {
       data: null,
       error: {
@@ -315,6 +316,16 @@ export abstract class BaseTransport {
     }
   }
 
+  // The app's own resolver or signer outlasted the time the send had. Nothing
+  // was sent and the target was never asked, so it is `auth_failed` rather than
+  // a `timeout`, which the breaker counts against the target.
+  protected credentialTimeout(ms: number): CredentialError {
+    const auth = this.descriptor.auth
+    const why  = `no answer within ${Math.round(ms)}ms`
+    return new CredentialError(this.descriptor.id, auth.type === 'none' ? '' : auth.ref, why,
+      { kind: 'timeout', target: this.descriptor.id, protocol: this.protocol, message: why, retryable: true })
+  }
+
   // Forget a refused credential, for the caller it was resolved for.
   protected invalidateSpent(value: string, who: CredentialCaller | undefined): boolean {
     const auth = this.descriptor.auth
@@ -334,9 +345,10 @@ export abstract class BaseTransport {
 
 // `value` is the secret resolved, for `invalidate`; `inUrl` every value the
 // fetched URL carries for the credential, each one scrubbed from what returns.
-export interface Spent { value?: string; inUrl?: string[] }
+// `sent` is set as the request is handed to fetch: unset, nothing left the process.
+export interface Spent { value?: string; inUrl?: string[]; sent?: boolean }
 
-interface AuthContext {
+export interface AuthContext {
   method?:  string
   path?:    string
   /** The raw search string, `?a=1&b=2` — signed since `FJS-678`. */

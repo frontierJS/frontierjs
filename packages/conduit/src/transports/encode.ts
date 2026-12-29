@@ -42,9 +42,10 @@ export const CONTENT_TYPE: Record<BodyEncoding, string> = {
 export type EncodedBody = string | Uint8Array
 
 // Depth and breadth caps, so a cyclic-ish or hostile structure cannot make the
-// encoder run away. JSON.stringify throws on a cycle; this one would not.
+// encoder run away. Past either the body is refused, never truncated: a partial
+// form reads to the provider as a whole one.
 const MAX_DEPTH = 8
-const MAX_ITEMS = 512
+const MAX_ITEMS = 10_000
 
 // A key that would let a crafted payload reach an object prototype while the
 // pairs are being built. Same list `@frontierjs/toolbelt/query` refuses.
@@ -81,10 +82,11 @@ export function formPairs(body: unknown): Array<[string, string]> {
 
 function walk(out: Array<[string, string]>, prefix: string, value: unknown, depth: number): void {
   if (value === undefined) return
-  if (depth > MAX_DEPTH || out.length >= MAX_ITEMS) return
+  if (depth > MAX_DEPTH) throw new RangeError(`form encoding: '${prefix}' is nested deeper than ${MAX_DEPTH} levels`)
+  if (out.length >= MAX_ITEMS) throw new RangeError(`form encoding: the body has more than ${MAX_ITEMS} fields`)
 
   if (Array.isArray(value)) {
-    value.slice(0, MAX_ITEMS).forEach((item, i) => walk(out, `${prefix}[${i}]`, item, depth + 1))
+    value.forEach((item, i) => walk(out, `${prefix}[${i}]`, item, depth + 1))
     return
   }
 

@@ -114,6 +114,18 @@ The full hazard catalog for `@frontierjs/conduit`, moved out of `CLAUDE.md`. The
   (any inbound frame counts, not only a pong), failing pending sends as
   `connection_failed` at once; a `stream_chunk` whose `seq` is not the last plus
   one ends that stream as `invalid_response` (`FJS-2852`).
+- **Every `await` before a socket or a fetch is a place `destroy()` or
+  `register()` can land.** The router re-reads the store when an eviction lands
+  during the read, `conduit.ts` asks `destroyed` again after it, and the
+  websocket and broker transports ask again once the credential resolves. A new
+  `await` on the way to the wire asks again too, or it opens a connection nothing
+  holds and nothing closes.
+- **One websocket per target, and only `getConnection()` dials.** A reconnect
+  that calls `connect()` itself opens a second beside a send's. Each pending send
+  and stream names the socket carrying it, so a close fails only its own.
+- **A subscription outlives its connection.** `register()` evicts the transport,
+  so who subscribed is held in `conduit.ts` (`subscribers`) and carried to the
+  replacement; `subscriptions` is only what is live, for `stats()` and `/health`.
 - **`max_concurrent` defaults to 64 and unlimited was never unbounded.** A burst
   past the pool queues INSIDE it with the per-attempt timer already running, so
   the wait is charged to the target as a timeout and opens its breaker: 5000
@@ -147,6 +159,9 @@ The full hazard catalog for `@frontierjs/conduit`, moved out of `CLAUDE.md`. The
   the keyless URL, and `scrubber` takes the key out of a connection failure,
   which Bun builds from the URL, and out of an echoed `Location`. A new place
   that turns the request URL into a string a caller sees goes through `scrub`.
+  A target's own answer can echo it too, so each one is scrubbed whole, for
+  values of 8 characters and up: a signer's `v=2` would rewrite every `2` in the
+  data. Bytes and stream chunks are not scrubbed.
 - **The HMAC signs the query, and the version is in the signature value.** The
   canonical string is six lines and the third is the query: pairs sorted, RFC
   3986 encoded, empty when there is none. It signed the pathname alone until
@@ -308,7 +323,11 @@ The full hazard catalog for `@frontierjs/conduit`, moved out of `CLAUDE.md`. The
   secret — not a signer registered per value (`FJS-2725`). **A resolver or signer
   that throws has sent nothing**, so `beforeDispatch` makes any throw a
   `CredentialError` — `auth_failed`, never `indeterminate`, never a remint
-  (`FJS-2723`, `FJS-2726`). **A mint that calls a third party is a send through
+  (`FJS-2723`, `FJS-2726`). **One that outlasts the timeout is the same fault**:
+  `auth_failed` with `retryable: true`, since a `timeout` would open the breaker of
+  a target nobody asked. The wait for one is bounded by `deadline_ms`, not
+  `timeout_ms`, or a mint's own ladder is cut off before it can say why it
+  failed. **A mint that calls a third party is a send through
   its own `auth: 'none'` target**, and a failed one is thrown as `MintError`:
   still `auth_failed`, but `retryable` and `retry_after_ms` are the mint's, so a
   token endpoint's 503 does not tell a job to drop the work. The ladder never

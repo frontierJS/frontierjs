@@ -389,6 +389,16 @@ export function createConduit(
   // rather than reporting a connection nobody holds.
   const subscriptions = new Map<string, BrokerTransport>()
 
+  // Who subscribed to each, kept apart from the connection: register() evicts
+  // the transport, and the subscription has to be carried to its replacement.
+  interface Subscriber {
+    handler:  BrokerHandler
+    framing?: BrokerFraming<any>
+    opened?:  (state: unknown) => void | Promise<void>
+    gap?:     (g: BrokerGap) => void | Promise<void>
+  }
+  const subscribers = new Map<string, Subscriber>()
+
   // Declared receivers by path, each with its own nonce memory — a nonce is
   // one sender's, and one memory across receivers would let a Stripe nonce
   // refuse a partner's.
@@ -403,6 +413,14 @@ export function createConduit(
     receiver:  BrokerReceiver<ReceivedEvent, unknown>
     counts:    Record<ReceiveResult, number>
   }>()
+
+  const destroyedError = (target: string): ConduitError => ({
+    kind:      'connection_failed',
+    target,
+    protocol:  null,
+    message:   'Conduit has been destroyed',
+    retryable: false,
+  })
 
   // Set by destroy(). The router evicts its pool, but without this flag a
   // late in-flight request simply rebuilds the transport and opens a fresh
@@ -538,13 +556,7 @@ export function createConduit(
     safe('onRequest', () => observers.onRequest?.(seen))
 
     if (destroyed) {
-      return reject<T>(req, {
-        kind:      'connection_failed',
-        target:    req.target,
-        protocol:  null,
-        message:   'Conduit has been destroyed',
-        retryable: false
-      })
+      return reject<T>(req, destroyedError(req.target))
     }
 
     // Before admission, so a call its caller already abandoned takes no slot
@@ -592,6 +604,8 @@ export function createConduit(
 
     try {
       const transport = await router.resolve(req.target)
+      // destroy() may have run during the store read.
+      if (destroyed) return reject<T>(req, destroyedError(req.target))
 
       if (!transport) {
         return reject<T>(req, {
@@ -683,13 +697,7 @@ export function createConduit(
     }
 
     if (destroyed) {
-      abort({
-        kind:      'connection_failed',
-        target:    req.target,
-        protocol:  null,
-        message:   'Conduit has been destroyed',
-        retryable: false
-      })
+      abort(destroyedError(req.target))
     }
 
     if (req.signal?.aborted) {
@@ -722,6 +730,7 @@ export function createConduit(
     let outcome: 'success' | 'target_fault' | 'other' = 'other'
     try {
       const transport = await router.resolve(req.target)
+      if (destroyed) abort(destroyedError(req.target))
 
       if (!transport) {
         abort({
@@ -777,14 +786,35 @@ export function createConduit(
     // the same door and must be refused by the same rules.
     const descriptor = await put(input)
     router.evict(descriptor.id)   // evict stale pooled connection
+    const subscriber = subscribers.get(descriptor.id)
+    if (subscriber) await carry(descriptor, subscriber)
     safe('onRegistered', () => observers.onRegistered?.(descriptor))
   }
 
-  async function deregister(target: string): Promise<void> {
+  // The subscription was on the evicted connection. One that cannot be carried —
+  // the new credential is refused, the target is no longer a broker — is
+  // forgotten, so it can be declared again.
+  async function carry(descriptor: TargetDescriptor, subscriber: Subscriber): Promise<void> {
+    if (descriptor.kind !== 'broker') return forgetSubscription(descriptor.id)
+    try {
+      await attach(descriptor.id, subscriber)
+    } catch (err) {
+      if (subscribers.get(descriptor.id) !== subscriber) return   // deregistered meanwhile
+      forgetSubscription(descriptor.id)
+      throw err
+    }
+  }
+
+  function forgetSubscription(target: string): void {
     subscriptions.delete(target)
+    subscribers.delete(target)
     // The receiver goes with its target, so one registered again under the
     // same id (a person who disconnects and connects again) can be received.
     frameReceivers.delete(target)
+  }
+
+  async function deregister(target: string): Promise<void> {
+    forgetSubscription(target)
     const previous = await store.get(target)
     await store.delete(target)
     if (previous) countTarget(previous, -1)
@@ -811,9 +841,27 @@ export function createConduit(
 
   async function subscribe(target: string, handler: BrokerHandler, framing?: BrokerFraming<any>, opened?: (state: unknown) => void | Promise<void>, gap?: (g: BrokerGap) => void | Promise<void>): Promise<void> {
     if (destroyed) throw new Error('[conduit] subscribe() on a destroyed conduit')
+    // Refused before anything is touched: the live subscription's entry is what
+    // stats() and the health check read.
+    if (subscribers.has(target)) throw new Error(`[conduit] ${target} already has a subscriber`)
+    const subscriber = { handler, framing, opened, gap }
+    subscribers.set(target, subscriber)
+    try {
+      await attach(target, subscriber)
+    } catch (err) {
+      if (subscribers.get(target) === subscriber) subscribers.delete(target)
+      throw err
+    }
+  }
+
+  // Puts a subscriber on the target's current connection.
+  async function attach(target: string, subscriber: Subscriber): Promise<void> {
     const transport = await router.resolve(target)
+    if (destroyed) throw new Error('[conduit] subscribe() on a destroyed conduit')
     if (!(transport instanceof BrokerTransport))
       throw new TypeError(`[conduit] '${target}' is not a registered broker target`)
+    // Two register() calls at once each carry it, onto one connection.
+    if (subscriptions.get(target) === transport) return
 
     // Registered before the dial: a broker that never answers must already be
     // reporting down, since that is the case the reading exists for. Only a
@@ -822,11 +870,15 @@ export function createConduit(
     // take the app out of rotation (`FJS-D1244`).
     subscriptions.set(target, transport)
     if (transport.gatesReadiness)
-      opts.registerReadiness?.(`conduit:${target}`, () => subscriptions.get(target)?.health().connected ?? true)
+      opts.registerReadiness?.(`conduit:${target}`, () => {
+        const live = subscriptions.get(target)
+        return !live?.gatesReadiness || live.health().connected
+      })
+    const { handler, framing, opened, gap } = subscriber
     try {
       await transport.subscribe(handler, () => withTrace({ target, method: 'CONNECT' }, transport).headers, framing, opened, gap)
     } catch (err) {
-      subscriptions.delete(target)
+      if (subscriptions.get(target) === transport) subscriptions.delete(target)
       throw err
     }
   }
@@ -870,7 +922,7 @@ export function createConduit(
         if (received.result === 'failed') throw new Error(received.reason)
       }, receiver.dialect.framing, receiver.opened && (connection => receiver.opened!({ connection })), receiver.gap && (g => receiver.gap!(g)))
     } catch (err) {
-      frameReceivers.delete(target)
+      if (frameReceivers.get(target) === entry) frameReceivers.delete(target)
       throw err
     }
   }
@@ -921,6 +973,7 @@ export function createConduit(
   async function destroy(): Promise<void> {
     destroyed = true
     subscriptions.clear()
+    subscribers.clear()
     router.evictAll()
     resilience.clear()
   }
