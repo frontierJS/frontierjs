@@ -147,7 +147,7 @@ export function contentTypeFor(name, { charset = false, fallback = DEFAULT_TYPE 
   const hasSep = raw.includes('/') || raw.includes('\\')
   const bare   = !hasSep && raw.lastIndexOf('.') <= 0
   const ext    = bare ? raw.replace(/^\./, '').toLowerCase() : extensionOf(raw)
-  const type = CONTENT_TYPES[ext]
+  const type = Object.hasOwn(CONTENT_TYPES, ext) ? CONTENT_TYPES[ext] : undefined
   if (!type) return fallback
   return charset && isTextType(type) ? `${type}; charset=utf-8` : type
 }
@@ -296,7 +296,7 @@ const FTYP_BRANDS = {
   avif: 'image/avif', avis: 'image/avif',
   heic: 'image/heic', heix: 'image/heic', hevc: 'image/heic',
   mif1: 'image/heif', msf1: 'image/heif',
-  qt:   'video/quicktime',
+  'qt  ': 'video/quicktime',
   // Brands are lowercased before lookup, and the trailing space is part of one.
   'm4a ': 'audio/mp4', 'm4b ': 'audio/mp4', 'm4p ': 'audio/mp4',
 }

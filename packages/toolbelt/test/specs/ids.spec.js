@@ -95,3 +95,7 @@ test('ids: nothing here imports a node builtin', function () {
   assert.equal(/from ['"]node:/.test(src), false)
   assert.equal(/require\(/.test(src), false)
 })
+
+test('ids: an inherited name is not a kind', function () {
+  assert.equal(mintId('constructor'), null)
+})

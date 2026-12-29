@@ -110,7 +110,7 @@ function namedKey(word) {
 function bracketAt(rest) {
   let end = rest.indexOf('>', 2)
   if (end < 0) return null
-  if (rest[end - 1] === '-' && rest[end + 1] === '>') end++
+  if (rest[end - 1] === '-' && rest[end - 2] !== '-' && rest[end + 1] === '>') end++
   const inner = rest.slice(1, end)
   return inner.includes('<') ? null : rest.slice(0, end + 1)
 }
@@ -331,8 +331,9 @@ export function withOverrides(table, changes, { actions } = {}) {
   for (const [keys, action] of Object.entries(changes ?? {})) {
     try { parseKeys(keys) } catch (e) { warnings.push(e.message); continue }
     if (action === 'nop') { delete out[keys]; continue }
-    if (known && typeof action === 'string' && !known.has(action)) {
-      warnings.push(`withOverrides(${JSON.stringify(keys)}): '${action}' is no action here; it knows ${[...known].join(', ')}`)
+    const named = typeof action === 'string' ? action : action?.await
+    if (known && typeof named === 'string' && !known.has(named)) {
+      warnings.push(`withOverrides(${JSON.stringify(keys)}): '${named}' is no action here; it knows ${[...known].join(', ')}`)
       continue
     }
     const had = Object.hasOwn(out, keys)

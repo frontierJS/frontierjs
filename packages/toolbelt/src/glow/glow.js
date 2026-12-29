@@ -390,8 +390,10 @@ function isTrailingComment(line) {
     const at = line.indexOf(open)
     /* Opening the line (whitespace aside) means a block, which may well run
        on to the next line — the case this must not steal. */
-    if (at < 0 || !line.slice(0, at).trim()) return false
-    return line.indexOf(close, at + open.length) > -1
+    if (at < 0) return false
+    const end = line.indexOf(close, at + open.length)
+    if (!line.slice(0, at).trim()) return end > -1 && line.slice(end + close.length).trim() !== ''
+    return end > -1
   })
 }
 

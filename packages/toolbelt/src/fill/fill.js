@@ -203,7 +203,7 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // written through: the caller's data is the app's. Undefined when a step is
 // already a scalar, which a default must not overwrite.
 function setIn(o, [k, ...rest], value) {
-  if (o !== undefined && !isObject(o)) return undefined
+  if (o !== undefined && o !== null && !isObject(o)) return undefined
   if (!rest.length) return { ...o, [k]: value }
   const inner = setIn(own(o, k) ? o[k] : undefined, rest, value)
   return inner === undefined ? undefined : { ...o, [k]: inner }
@@ -260,7 +260,10 @@ export function mergeFields(declared = []) {
     example: (filter) => nest(pick(filter), (f) => f.example),
     names: (filter) => {
       const names = {}
-      for (const f of pick(filter)) (names[f.owner] ??= []).push(f.name)
+      for (const f of pick(filter)) {
+        if (!Object.hasOwn(names, f.owner)) names[f.owner] = []
+        names[f.owner].push(f.name)
+      }
       return names
     },
     check: (source, filter) => check(source, registry.names(filter)),

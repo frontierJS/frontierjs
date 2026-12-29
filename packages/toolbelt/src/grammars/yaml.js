@@ -16,7 +16,7 @@ export const yaml = {
     { match: /'(?:[^']|'')*'?/, type: 'string' },
     { match: /[&*][^\s,[\]{}]+/, type: 'special' },
     { match: /![^\s,[\]{}]*/, type: 'special' },
-    { match: /(?<=^|[\s:,[{-])(?:true|false|yes|no|on|off|null|~)(?=[ \t]*(?:$|#|[,\]}]))/i, type: 'constant' },
+    { match: /(?<=^|[\s:,[{-])(?:[Tt]rue|TRUE|[Ff]alse|FALSE|[Yy]es|YES|[Nn]o|NO|[Oo]n|ON|[Oo]ff|OFF|[Nn]ull|NULL|~)(?=[ \t]*(?:$|#|[,\]}]))/i, type: 'constant' },
     { match: /(?<=^|[\s:,[{-])[-+]?(?:0x[\da-fA-F]+|0o[0-7]+|\d[\d_]*(?:\.\d*)?(?:[eE][-+]?\d+)?|\.inf|\.nan)(?=[ \t]*(?:$|#|[,\]}]))/i, type: 'number' },
     // A sequence dash, a mapping colon, flow brackets and a block scalar's indicator;
     // a colon inside a plain value (a URL) is the value's.

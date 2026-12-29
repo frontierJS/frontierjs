@@ -52,7 +52,7 @@ const SAFE_SCHEMES = new Set(['http', 'https', 'mailto'])
 export function safeUrl(url) {
   if (typeof url !== 'string') return null
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what this pattern removes or refuses
-  const bare = url.replace(/[\u0000-\u0020\u007f-\u009f]/g, '')
+  const bare = url.replace(/[\s\u0000-\u0020\u007f-\u009f]/g, '')
   const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(bare)
   if (scheme && !SAFE_SCHEMES.has(scheme[1].toLowerCase())) return null
   // `//host` is another site with no scheme stated; it inherits http(s).

@@ -441,7 +441,7 @@ export function setIn(value, path, next) {
     return copy
   }
 
-  if (value !== null && typeof value === 'object') {
+  if (isContainer(value)) {
     const copy = { ...value }
     put(copy, head, rest.length ? setIn(member(value, head), rest, next) : next)
     return copy
@@ -476,7 +476,7 @@ export function removeIn(value, path) {
   if (parent !== null && typeof parent === 'object') {
     if (!Object.hasOwn(parent, last)) return value
     const copy = {}
-    for (const [k, v] of Object.entries(parent)) if (k !== last) put(copy, k, v)
+    for (const [k, v] of Object.entries(parent)) if (k !== String(last)) put(copy, k, v)
     return parentPath.length ? setIn(value, parentPath, copy) : copy
   }
 
@@ -718,6 +718,8 @@ function keep(prev, next, level) {
     if (head === n && n === m) return prev
     let tail = 0
     while (tail < n - head && tail < m - head) {
+      // The head run already compared this pair and found it different.
+      if (n - 1 - tail === head && m - 1 - tail === head) break
       const v = keep(prev[n - 1 - tail], next[m - 1 - tail], level + 1)
       if (v !== prev[n - 1 - tail]) break
       out[m - 1 - tail] = v

@@ -287,3 +287,9 @@ test('markdown: empty in, empty out', function () {
 test('markdown: markdownText is the words alone', function () {
   assert.equal(markdownText('## Added **Lead**\n\n- `email` & a <b>'), 'Added Lead email & a <b>')
 })
+
+test('markdown: a no-break space does not hide a scheme', function () {
+  // A browser trims it before reading the scheme, so the link ran.
+  assert.equal(safeUrl('\u00a0javascript:alert(1)'), null)
+  assert.ok(!markdown('[x](<\u00a0javascript:alert(1)>)').includes('javascript:alert(1)"'))
+})

@@ -539,3 +539,19 @@ test('datetime: a zone read reuses its formatter instead of building one per cal
     Intl.DateTimeFormat = Real
   }
 })
+
+test('datetime: offsetSpans ends on a fractional instant', function () {
+  // Looped forever: the search is over whole milliseconds and never reached the end.
+  const T = Date.UTC(2024, 2, 10, 7)
+  assert.equal(offsetSpans(T - 3600000, T + 0.3, 'America/New_York').length, 2)
+})
+
+test('datetime: a header names one calendar', function () {
+  const o = { locale: 'fa-IR', timeZone: 'UTC' }, now = '2026-10-01T00:00:00Z'
+  assert.ok(dayHeader('2026-06-22T12:00:00Z', now, o) !== dayHeader('2026-07-22T12:00:00Z', now, o))
+})
+
+test('datetime: a month has no length on an instant, so dueAt answers null', function () {
+  const c = { on: 'a', kind: 'instant', offset: { sign: 1, value: 1, unit: 'mo' } }
+  assert.equal(dueAt(c, { a: '2026-01-31T10:00:00Z' }), null)
+})

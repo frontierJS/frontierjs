@@ -127,7 +127,7 @@ export function canonicalQuery(query) {
 
   let pairs
   if (typeof query === 'string') {
-    pairs = [...new URLSearchParams(query.replace(/^\?/, ''))]
+    pairs = [...new URLSearchParams(`?${query.replace(/^\?/, '')}`)]
   } else if (Array.isArray(query)) {
     // Before the `.entries()` branch: an Array has one too, and it answers
     // index/value pairs, so a list of pairs would canonicalize as `0=to,alice`.
@@ -164,7 +164,10 @@ export function canonicalQuery(query) {
 function splitTarget(path, query) {
   const raw = String(path ?? '')
   const cut = raw.indexOf('?')
-  if (query !== undefined && query !== null) return { path: cut === -1 ? raw : raw.slice(0, cut), query }
+  if (query !== undefined && query !== null) {
+    const same = cut === -1 || canonicalQuery(raw.slice(cut + 1)) === canonicalQuery(query)
+    return { path: same && cut !== -1 ? raw.slice(0, cut) : raw, query }
+  }
   if (cut === -1) return { path: raw, query: '' }
   return { path: raw.slice(0, cut), query: raw.slice(cut + 1) }
 }
@@ -505,7 +508,9 @@ function headerValue(headers, name) {
  * tolerance: a timestamp accepted at the limit ahead of the receiver's clock is
  * fresh for another full tolerance, so the nonce replays inside it
  * (`FJS-1833`). The memory here keeps a nonce for whatever `keepSeconds` the
- * caller states, which a receiver sets to twice its tolerance.
+ * caller states, which a receiver sets to twice its tolerance. The last second
+ * is INCLUDED: `verifyRequest` accepts a timestamp exactly at its tolerance, so
+ * a nonce dropped at that second replays.
  *
  * State and no I/O: the clock is the caller's argument, as everywhere in this
  * file, and the set is bounded by the request rate inside one window. Entries
@@ -521,7 +526,7 @@ export function nonceMemory() {
     if (!Number.isFinite(keepSeconds) || keepSeconds <= 0) throw new TypeError('nonceMemory: keepSeconds must be a positive number of seconds')
     const wrongUnit = refuseMilliseconds('now', now)
     if (wrongUnit) throw new TypeError(`nonceMemory: ${wrongUnit}`)
-    for (const [k, until] of seen) { if (until > now) break; seen.delete(k) }
+    for (const [k, until] of seen) { if (until >= now) break; seen.delete(k) }
     if (seen.has(nonce)) return true
     seen.set(nonce, now + keepSeconds)
     return false

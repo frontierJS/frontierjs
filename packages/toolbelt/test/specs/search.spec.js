@@ -313,3 +313,11 @@ test('search: a ranker over nothing answers nothing', function () {
   assert.deepEqual(createRanker([]).rank('a'), [])
   assert.deepEqual(createRanker(null).rank('a', { words: true }), [])
 })
+
+test('search: words reads a field whose name holds a dot', function () {
+  assert.equal(rank([{ 'first.name': 'Ada' }], 'ada', { words: true }).length, 1)
+})
+
+test('search: text that grows when lowercased still matches itself', function () {
+  assert.ok(score('\u0130stanbul', '\u0130stanbul').score > 0)
+})

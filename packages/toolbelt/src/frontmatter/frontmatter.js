@@ -26,7 +26,7 @@
 
 const MAX_DEPTH = 100
 
-const FENCE = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/
+const FENCE = /^---[ \t]*\r?\n(?:(?!---[ \t]*(?:\r?\n|$))([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/
 
 /**
  * Where the fences are. A caller reporting a refused block still has the body
@@ -516,7 +516,7 @@ function read(text, offset, found = null) {
       closed = -1
       src += ' '
     }
-    if (src.slice(end).trim() !== '') fail('text after the closing bracket', i - 1)
+    if (!/^\s*$|^[ \t]+#/.test(src.slice(end))) fail('text after the closing bracket', i - 1)
 
     let p = 0
     const ws = () => { while (src[p] === ' ' || src[p] === '\t') p++ }

@@ -114,6 +114,7 @@ function _operand(rule, v) {
   if (v instanceof Date) return v.toISOString()
   if (rule?.['x-big']) return _big(v)
   if (rule?.type === 'string') return _fold(_text(v), rule['x-collate'])
+  if (rule?.type === 'boolean' && (v === 1 || v === 0)) return v === 1
   if (typeof v !== 'string' || v === '') return v
   if (rule?.type === 'integer') return /^[+-]?\d+$/.test(v.trim()) ? Number(v) : v
   if (rule?.type === 'number')  { const n = Number(v); return Number.isFinite(n) ? n : v }
@@ -201,6 +202,8 @@ function _compileOp(rule, op, operand) {
   // and this side never holds (`FJS-D1730`). Compared as an object, `not` kept
   // the caller's own row in a "not mine" list.
   if (_isCallerToken(operand) || (Array.isArray(operand) && operand.some(_isCallerToken))) return () => null
+  // SQL answers NULL for any ordering against NULL, so no row matches.
+  if (operand === null && ['gt', 'gte', 'lt', 'lte'].includes(op)) return () => false
   switch (op) {
     case 'in':     return _inList(rule, operand)
     // NOT IN excludes NULL rows in SQLite, so Litestone ORs `IS NULL` back in.

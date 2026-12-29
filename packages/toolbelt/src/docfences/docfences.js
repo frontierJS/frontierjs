@@ -17,7 +17,7 @@
 /** The fence tags a doc-example runner executes; `prisma` is absent on purpose, a block in that language is unverified. */
 export const RUNNABLE_LANGS = new Set(['lite', 'js', 'javascript', 'mjs', 'ts', 'typescript', 'mesa'])
 
-const OPEN = /^[ \t]*(`{3,}|~{3,})([\w+-]*)[ \t]*(.*)$/
+const OPEN = /^[ \t]*(`{3,}|~{3,})([\w+-]*)[ \t]*(.*?)\r?$/
 
 /**
  * Every fenced block of `text`, in order. `line` is the 1-based line of the
@@ -38,7 +38,7 @@ export function docFences(text, { schemaLang = 'lite' } = {}) {
     const m = lines[i].match(OPEN)
     if (!m) continue
     const [, fence, rawLang, info] = m
-    const close = new RegExp(`^[ \\t]*${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`)
+    const close = new RegExp(`^[ \\t]*${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*\\r?$`)
     let j = i + 1
     while (j < lines.length && !close.test(lines[j])) j++
     const lang = rawLang.toLowerCase()

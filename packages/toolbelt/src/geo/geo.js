@@ -206,6 +206,14 @@ export function isNear(p, center, metres) {
 export function pointInPolygon(p, ring) {
   const q = point(p, 'pointInPolygon(point)')
   const pts = ringOf(ring, 'pointInPolygon(ring)')
+  // Each vertex within 180 degrees of the one before, so an edge across the
+  // antimeridian is the short one.
+  const lngs = [pts[0]?.lng]
+  for (let i = 1; i < pts.length; i++) lngs.push(lngs[i - 1] + ((pts[i].lng - lngs[i - 1] + 900) % 360) - 180)
+  return [-360, 0, 360].some((turn) => within({ lat: q.lat, lng: q.lng + turn }, pts.map((v, i) => ({ lat: v.lat, lng: lngs[i] }))))
+}
+
+function within(q, pts) {
   let inside = false
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const a = pts[i], b = pts[j]
@@ -233,7 +241,7 @@ export function polygonArea(ring) {
   let total = 0
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const a = pts[j], b = pts[i]
-    total += toRad(b.lng - a.lng) * (2 + Math.sin(toRad(a.lat)) + Math.sin(toRad(b.lat)))
+    total += toRad(((b.lng - a.lng + 540) % 360) - 180) * (2 + Math.sin(toRad(a.lat)) + Math.sin(toRad(b.lat)))
   }
   return Math.abs((total * R * R) / 2)
 }

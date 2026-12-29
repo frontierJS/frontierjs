@@ -72,3 +72,7 @@ test('runnable is a runnable tag not marked fragment', () => {
   if (got.join() !== 'true,true,false,true') throw new Error(got.join())
   if (RUNNABLE_LANGS.has('prisma')) throw new Error('prisma is unverified, not runnable')
 })
+
+test('docfences: a CRLF page has its blocks', function () {
+  assert.equal(docFences('```js\r\nx\r\n```\r\n').length, 1)
+})

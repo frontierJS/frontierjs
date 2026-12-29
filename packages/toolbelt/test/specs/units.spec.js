@@ -8,7 +8,7 @@
  * no answer.
  */
 
-import { formatBytes, formatMoney, BYTE_UNITS, minorUnits, isKnownCurrency, knownCurrencies, fromMinor, formatMinor, toMinor, roundMinor, divRound, allocate,
+import { formatBytes, formatMoney, BYTE_UNITS, minorUnits, isKnownCurrency, knownCurrencies, fromMinor, formatMinor, toMinor, roundMinor, divRound, allocate, formatDistance,
          MEASURE_UNITS, LENGTH_UNITS, parseLength, unitInfo, isKnownUnit, baseUnit, suggestUnit, convertUnit } from '../../src/units/units.js'
 
 /* ── The ladder ────────────────────────────────────────────────────── */
@@ -608,4 +608,23 @@ test('units: divRound refuses what is not a bigint, a zero divisor and an unknow
   assert.throws(() => divRound(1n, 2), /bigint/)
   assert.throws(() => divRound(1n, 0n), /zero/)
   assert.throws(() => divRound(1n, 2n, { mode: 'floor' }), /unknown mode/)
+})
+
+test('units: a refund is the mirror of its charge', function () {
+  assert.equal(toMinor(1.125, 'USD'), 113)
+  assert.equal(toMinor(-1.125, 'USD'), -113)
+  assert.ok(Object.is(toMinor(-0, 'USD'), 0))
+})
+
+test('units: allocate sums to the amount past 2^53', function () {
+  assert.equal(allocate(8166466943321783, [46]).reduce((a, b) => a + b, 0), 8166466943321783)
+})
+
+test('units: a unit is picked by magnitude and never prints a full step', function () {
+  assert.equal(formatDistance(-5000), '-5.0 km')
+  assert.equal(formatBytes(1048575), '1.0 MB')
+})
+
+test('units: a locale Intl refuses keeps the currency decimals', function () {
+  assert.equal(formatMoney(1235, 'JPY', { locale: 'en_US' }), 'JPY 1235')
 })

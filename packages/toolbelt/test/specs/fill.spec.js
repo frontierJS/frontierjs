@@ -245,3 +245,9 @@ test('mergeFields: a money field with no currency is refused, as a bare @money i
   assert.throws(() => mergeFields([{ key: 'a.b', label: 'x', type: 'money' }]), /a\.b.*currency/)
   assert.throws(() => mergeFields([{ key: 'a.b', label: 'x', type: 'money', currency: 'usd' }]), /currency/)
 })
+
+test('fill: a default stands in for a null owner, and an owner may be named constructor', function () {
+  const fields = mergeFields([{ key: 'contact.name', label: 'l', type: 'text', default: 'there' }])
+  assert.equal(fields.fill('Hi {contact.name}', { contact: null }, { mode: 'text' }), 'Hi there')
+  assert.deepEqual(mergeFields([{ key: 'constructor.name', label: 'l', type: 'text' }]).names(), { constructor: ['name'] })
+})

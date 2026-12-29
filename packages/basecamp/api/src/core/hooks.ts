@@ -507,6 +507,10 @@ type OutpostDeps = { db: BasecampDb, logger: ILogger }
  * as *replayed* would refuse the request, which is the safe direction, and it
  * would also hide the breakage behind a 401 that reads as a caller's problem.
  *
+ * The callers add a second to twice the tolerance: the freshness check reads
+ * whole seconds and this table milliseconds, so a row swept at exactly twice
+ * the tolerance leaves a nonce to replay inside that second.
+ *
  * Swept on write rather than on a timer: no clock to own, and the table only
  * grows while signed requests are arriving.
  */
@@ -654,7 +658,7 @@ export function outpostCredential(app: OutpostDeps): CredentialVerifier {
       try {
         // Twice the tolerance: a timestamp accepted at the limit ahead stays fresh
         // for another full tolerance, and a nonce forgotten sooner replays (FJS-1833).
-        return await rememberNonce(app, nonce, 2 * TOLERANCE_S * 1_000)
+        return await rememberNonce(app, nonce, (2 * TOLERANCE_S + 1) * 1_000)
       } catch (err) {
         app.logger.error('outpost nonce store failed', { error: err instanceof Error ? err.message : String(err) })
         throw err
@@ -722,7 +726,7 @@ export function peerCredential(app: OutpostDeps): CredentialVerifier {
     },
     seenNonce: async (nonce) => {
       try {
-        return await rememberNonce(app, nonce, 2 * TOLERANCE_S * 1_000)
+        return await rememberNonce(app, nonce, (2 * TOLERANCE_S + 1) * 1_000)
       } catch (err) {
         app.logger.error('peer nonce store failed', { error: err instanceof Error ? err.message : String(err) })
         throw err

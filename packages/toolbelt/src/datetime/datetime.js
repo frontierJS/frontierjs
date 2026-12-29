@@ -210,8 +210,8 @@ export function partsIn(instant, timeZone) {
  * century is refused; a caller over sparse years asks once per year in use.
  */
 export function offsetSpans(from, to, timeZone) {
-  let lo = toEpoch(from, 'from')
-  const end = toEpoch(to, 'to')
+  let lo = Math.floor(toEpoch(from, 'from'))
+  const end = Math.floor(toEpoch(to, 'to'))
   requireZone(timeZone)
   if (end < lo) throw new RangeError('datetime: offsetSpans wants from <= to')
   if (end - lo > 100 * YEAR) throw new RangeError('datetime: offsetSpans covers at most 100 years; ask for the years in use one at a time')
@@ -446,6 +446,7 @@ export function dueAt(commitment, row) {
   try {
     if (commitment.kind === 'instant') {
       const ms = toEpoch(anchor, commitment.on)
+      if (off && unitInfo(off.unit)?.factor == null) return null
       return new Date(ms + (off ? off.sign * n * unitInfo(off.unit).factor * 1000 : 0)).toISOString()
     }
     const date = String(anchor).slice(0, 10)
@@ -465,7 +466,7 @@ export function dueAt(commitment, row) {
 const pad = (n, width = 2) => String(n).padStart(width, '0')
 
 function named(c, options, type) {
-  const part = formatterFor(c.locale, { timeZone: c.timeZone, ...options })
+  const part = formatterFor(c.locale, { calendar: 'gregory', timeZone: c.timeZone, ...options })
     .formatToParts(c.ms)
     .find((p) => p.type === type)
   return part ? part.value : ''

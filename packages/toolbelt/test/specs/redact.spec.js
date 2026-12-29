@@ -304,3 +304,8 @@ test('redact: a shared value that holds a cycle reads [circular] on every path t
   assert.equal(out.first.b.a, '[circular]')
   assert.equal(out.second.a.b, '[circular]')
 })
+
+test('redact: a second URL in the same run of text is redacted too', function () {
+  const out = redactUrl('{"a":"https://u:p4ss@h1","b":"https://ghp_tok@github.com"}')
+  assert.ok(!out.includes('p4ss') && !out.includes('ghp_tok'), out)
+})

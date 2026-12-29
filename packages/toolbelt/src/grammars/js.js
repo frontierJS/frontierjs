@@ -39,7 +39,7 @@ function rules(keywords, extra = []) {
   self.push(
     // A hashbang, before the regex rule would read `!/usr/` as one.
     { match: /^#!.*/, type: 'comment' },
-    { match: /\/\/.*/, type: 'comment' },
+    { match: /\/\/(?:(?!<\/script).)*/, type: 'comment' },
     { begin: /\/\*/, end: /\*\//, type: 'comment' },
     { match: /"(?:[^"\\]|\\.)*"?/, type: 'string' },
     { match: /'(?:[^'\\]|\\.)*'?/, type: 'string' },

@@ -67,7 +67,9 @@ export function formatBytes(bytes, opts = {}) {
     unit++
   }
 
-  const decimals = opts.decimals ?? (unit === 0 ? 0 : value < 10 ? 1 : 0)
+  const places = () => opts.decimals ?? (unit === 0 ? 0 : value < 10 ? 1 : 0)
+  if (Number(value.toFixed(places())) >= STEP && unit < UNITS.length - 1) { value /= STEP; unit++ }
+  const decimals = places()
 
   return `${sign}${value.toFixed(decimals)} ${UNITS[unit]}`
 }
@@ -157,7 +159,7 @@ export function formatMoney(amount, currency = 'USD', opts = {}) {
     // the screen with it. The code itself is the honest fallback — it says
     // which currency and admits it could not be rendered.
     // toFixed refuses past 100, and a throw here would escape the catch.
-    const d = Number.isInteger(opts.decimals) ? Math.min(Math.max(opts.decimals, 0), 100) : 2
+    const d = Number.isInteger(opts.decimals) ? Math.min(Math.max(opts.decimals, 0), 100) : isoDigits(code) ?? 2
     return `${code} ${n.toFixed(d)}`
   }
 }
@@ -341,7 +343,7 @@ export function toMinor(major, currency, places = 0) {
   const n = asNumber(major)
   if (!Number.isFinite(n))
     throw new Error(`toMinor: ${JSON.stringify(major)} is not a finite number of ${String(currency).toUpperCase()}`)
-  const minor = Math.round(n * 10 ** (minorUnits(currency) + places))
+  const minor = (n < 0 ? -1 : 1) * Math.round(Math.abs(n) * 10 ** (minorUnits(currency) + places)) || 0
   // Past 2^53 the product is a neighbor of the amount, not the amount.
   if (!Number.isSafeInteger(minor))
     throw new Error(`toMinor: ${JSON.stringify(major)} ${String(currency).toUpperCase()} is past 2^53 minor units, where a JS number stops being exact`)
@@ -506,6 +508,10 @@ export function allocate(amount, ratios) {
 
   for (let k = 0; k < left && k < order.length; k++) parts[order[k].i] += 1
 
+  // Past 2^53 a product rounds up, so the floors can also overshoot.
+  for (let k = order.length - 1; left < 0; k = k > 0 ? k - 1 : order.length - 1)
+    if (parts[order[k].i] > 0) { parts[order[k].i] -= 1; left++ }
+
   return parts.map((v) => v * sign)
 }
 
@@ -590,12 +596,12 @@ export function formatDistance(metres, opts = {}) {
 
   if (imperial) {
     const miles = n / LENGTH.mi
-    if (miles < 0.1) return `${fixed(n / LENGTH.ft, 0)} ft`
-    return `${fixed(miles, miles < 10 ? 1 : 0)} mi`
+    if (Math.abs(miles) < 0.1) return `${fixed(n / LENGTH.ft, 0)} ft`
+    return `${fixed(miles, Math.abs(miles) < 10 ? 1 : 0)} mi`
   }
-  if (n < 1000) return `${fixed(n, 0)} m`
+  if (Math.abs(n) < 1000) return `${fixed(n, 0)} m`
   const km = n / 1000
-  return `${fixed(km, km < 10 ? 1 : 0)} km`
+  return `${fixed(km, Math.abs(km) < 10 ? 1 : 0)} km`
 }
 
 // ─── the measure table ────────────────────────────────────────────────────

@@ -319,8 +319,7 @@ function redactAuthorities(text) {
     if (colon !== -1 && colon < at) head = `${text.slice(from, colon)}:${REDACTED}`
     else if (TOKEN_USERINFO_SCHEMES.has(scheme)) head = REDACTED
     else continue
-    let end = at + 1
-    while (end < text.length && text[end] !== '@' && !/\s/.test(text[end])) end++
+    const end = at + 1
     out += `${text.slice(copied, from)}${head}@${text.slice(at + 1, end)}`
     copied = search = end
   }

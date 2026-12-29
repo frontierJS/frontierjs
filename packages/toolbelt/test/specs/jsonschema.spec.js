@@ -263,3 +263,11 @@ test('jsonschema: make() keeps an own __proto__ member from becoming the instanc
   assert.equal(Object.getPrototypeOf(out), Object.prototype)
   assert.equal(out.note, 'x')
 })
+
+test('jsonschema: a declared list or object default reaches the record, unshared', function () {
+  const make = createMakeFromSchema({ tags: { type: 'array', default: ['a', 'b'] }, cfg: { type: 'object', default: { x: 1 } } })
+  const one = make()
+  assert.deepEqual(one, { tags: ['a', 'b'], cfg: { x: 1 } })
+  one.tags.push('c')
+  assert.deepEqual(make().tags, ['a', 'b'])
+})

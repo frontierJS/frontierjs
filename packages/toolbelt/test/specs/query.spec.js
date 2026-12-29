@@ -15,7 +15,7 @@
 import {
   LIMITS, QueryLimitError, isNumericLiteral, parseValue, parseParams,
   parseQueryString, encodePairs, encodeQueryString, normalizeOrderBy,
-  readDayToken, dayToken, resolveDayTokens, parsePopulate, parseSelectPaths,
+  readDayToken, dayToken, resolveDayTokens, parsePopulate, parseSelectPaths, comparatorFor,
 } from '../../src/query/query.js'
 
 /* ── The number rule ───────────────────────────────────────────────── */
@@ -392,4 +392,38 @@ test('query: parsePopulate nests a middle hop as include and merges a relation n
   assert.deepEqual(parsePopulate(['a.b.c:x+y']),
     { a: { include: { b: { include: { c: { select: { x: true, y: true } } } } } } })
   assert.deepEqual(parsePopulate('author:name,author:email'), { author: { select: { name: true, email: true } } })
+})
+
+test('query: a relation path cannot reach Object.prototype', function () {
+  // `?$populate=__proto__.x` gave every object in the process an `include`, and
+  // every later find on the server answered 400 until it restarted.
+  try {
+    ;['__proto__.x', 'a.__proto__.x', 'constructor.x', 'prototype.x'].forEach(function (path) {
+      parsePopulate(path)
+      parseSelectPaths([path])
+    })
+    assert.equal({}.include, undefined)
+    assert.equal({}.select, undefined)
+  } finally {
+    delete Object.prototype.include
+    delete Object.prototype.select
+  }
+  assert.deepEqual(parsePopulate('__proto__.x,words'), { words: true })
+})
+
+test('query: a Date filter survives day tokens', function () {
+  const due = new Date(0)
+  ;['date', 'datetime'].forEach(function (kind) {
+    assert.deepEqual(resolveDayTokens({ due }, { today: '2026-10-28', timeZone: 'UTC', kinds: { due: kind } }), { due })
+  })
+})
+
+test('query: parseParams leaves the array it was handed alone', function () {
+  const list = [1]
+  parseParams([['a', list], ['a', 2]])
+  assert.deepEqual(list, [1])
+})
+
+test('query: comparatorFor reads -1 as descending inside a list', function () {
+  assert.deepEqual([{ a: 1 }, { a: 3 }, { a: 2 }].sort(comparatorFor([{ a: -1 }])), [{ a: 3 }, { a: 2 }, { a: 1 }])
 })

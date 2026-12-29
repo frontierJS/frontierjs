@@ -67,6 +67,7 @@ function sourceHint(node) {
 // `-` against a digit arrives as a negative NUMBER, so `now() -2d` is read too.
 export function durationOffset(p, base) {
   let sign = 0
+  const first = p.peek()
   if (p.maybeEat(TK.PLUS))       sign = 1
   else if (p.maybeEat(TK.MINUS)) sign = -1
   else if (p.check(TK.NUMBER) && p.peek().value < 0) sign = -1
@@ -75,7 +76,9 @@ export function durationOffset(p, base) {
   const numAt = p.peek()
   if (!p.check(TK.NUMBER)) throw p.fail(
     `'${sign > 0 ? '+' : '-'}' after now() takes a duration — 2d, 90min, 1wk`, numAt)
-  const value = Math.abs(p.eat(TK.NUMBER).value)
+  const signed = p.eat(TK.NUMBER).value
+  if (signed < 0 && numAt !== first) throw p.fail(`the sign is written twice before this duration`, numAt)
+  const value = Math.abs(signed)
   if (!Number.isInteger(value)) throw p.fail(
     `an offset is a whole number of a unit — write 90min, not 1.5h`, numAt)
   const unitAt = p.peek()

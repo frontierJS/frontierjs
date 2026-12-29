@@ -238,9 +238,7 @@ export function createMakeFromSchema(properties, opts = {}) {
     for (const key in fieldDefaults) {
       // Cloned, so two instances never share one array or object.
       const val = fieldDefaults[key]
-      instance[key] = Array.isArray(val)
-        ? []
-        : (val !== null && typeof val === 'object') ? {} : val
+      instance[key] = val !== null && typeof val === 'object' ? structuredClone(val) : val
     }
     // Own members as DATA: `Object.assign` writes `__proto__` through its
     // setter, so a parsed body carrying one became the instance's prototype.

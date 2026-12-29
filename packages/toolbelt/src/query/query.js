@@ -307,7 +307,7 @@ export function parseParams(params) {
     // filter on a column nobody declared, which the Data boundary already
     // reports by name — where a silent drop is a filter that did not apply.
     if (!path) { root[String(key)] = parseValue(value); continue }
-    assignPath(root, path, parseValue(value))
+    assignPath(root, path, Array.isArray(value) ? value.slice() : parseValue(value))
   }
 
   return plain(root)
@@ -588,6 +588,7 @@ function pathTree(entries, hop) {
   for (const entry of entries.map((e) => String(e).trim())) {
     const colonIdx = entry.indexOf(':')
     const path = (colonIdx === -1 ? entry : entry.slice(0, colonIdx)).split('.').map((s) => s.trim())
+    if (path.some((seg) => FORBIDDEN_KEYS.has(seg))) continue
     let level = result
     path.forEach((name, i) => {
       if (i === path.length - 1) {
@@ -669,7 +670,7 @@ export function comparatorFor(sort, collations) {
       if (!field) return null
       const dir = entry[field]
       if (dir !== null && typeof dir === 'object') return null
-      return { field, desc: dir === 'desc' }
+      return { field, desc: isDirection(dir) && directionOf(field, dir) === 'desc' }
     })
     .filter((k) => k !== null)
 
@@ -780,7 +781,7 @@ export function resolveDayTokens(query, { today, timeZone, kinds }) {
 
   const onDate = (v) => {
     if (dayOf(v) !== undefined) return dayOf(v)
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return v
+    if (!v || typeof v !== 'object' || Array.isArray(v) || v instanceof Date) return v
     const out = { ...v }
     for (const op of DAY_OPS) {
       if (!(op in out)) continue
@@ -793,7 +794,7 @@ export function resolveDayTokens(query, { today, timeZone, kinds }) {
   const onInstant = (v) => {
     const bare = dayOf(v)
     if (bare !== undefined) return { gte: first(bare), lte: last(bare) }
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return v
+    if (!v || typeof v !== 'object' || Array.isArray(v) || v instanceof Date) return v
     const { equals, ...rest } = v
     const out = { ...rest }
     const eq  = dayOf(equals)

@@ -77,8 +77,8 @@ export function assertValues(ast, names) {
   const walk = (n) => {
     const type = n?.type
     if (type === 'path') {
-      if (n.via || !Object.hasOwn(names, n.rel) || !names[n.rel].includes(n.name)) {
-        const known = Object.entries(names).flatMap(([rel, fields]) => fields.map(f => `${rel}.${f}`))
+      if (n.via || !Object.hasOwn(names, n.rel) || (names[n.rel] && !names[n.rel].includes(n.name))) {
+        const known = Object.entries(names).flatMap(([rel, fields]) => (fields ?? ['…']).map(f => `${rel}.${f}`))
         const said  = [...(n.via ?? []), n.rel, n.name].join('.')
         throw new ParseError(`${said} is not a name it may use. It may use ${known.join(', ')}`)
       }
@@ -100,7 +100,7 @@ const textTruth = (v) => (typeof v === 'string' ? v !== '' : truth(v))
  * own key and never writable through. A name the data lacks answers null.
  */
 export function evaluateValues(ast, data) {
-  assertValues(ast, Object.fromEntries(Object.entries(data).map(([k, v]) => [k, Object.keys(v)])))
+  assertValues(ast, Object.fromEntries(Object.entries(data).map(([k, v]) => [k, null])))   // any field: a missing one is null below
   return evaluate(ast, {
     record: null,
     auth: null,

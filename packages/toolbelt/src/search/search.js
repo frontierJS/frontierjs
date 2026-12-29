@@ -160,7 +160,7 @@ function prepare(items, keys) {
   const rows = items.map((item) => {
     const fields = (strings
       ? [{ name: null, text: item == null ? '' : String(item) }]
-      : (shared ?? Object.keys(item ?? {}).map(keyOf)).map((k) => ({ name: k.name, text: valueAt(item, k.path) }))
+      : (shared ?? Object.keys(item ?? {}).map((k) => ({ name: k, path: [k] }))).map((k) => ({ name: k.name, text: valueAt(item, k.path) }))
     ).map((f) => ({ ...f, folded: f.text && typeof f.text === 'string' ? f.text.toLocaleLowerCase() : undefined }))
 
     const sort = strings ? fields[0].folded ?? '' : sortKey ? valueAt(item, shared[0].path)?.toLocaleLowerCase?.() : undefined

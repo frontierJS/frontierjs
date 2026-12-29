@@ -76,7 +76,7 @@ import { collated } from '../query/collate.js'
 // (`FJS-2197`).
 const NUMERIC_PREFIX = /^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/
 export const truth = (v) => {
-  if (v === null || v === undefined) return null
+  if (v === null || v === undefined || Number.isNaN(v)) return null
   if (typeof v === 'string') {
     const m = NUMERIC_PREFIX.exec(v)
     return m !== null && Number(m[0]) !== 0
@@ -409,9 +409,8 @@ export function onlyWhen(node, name) {
   const split = (n) => { if (n?.type === 'or') { split(n.left); split(n.right) } else disjuncts.push(n) }
   split(node)
 
-  const isNull = (n) => n?.type === 'compare' && n.op === '==' &&
-    n.left.type === 'field' && n.left.name === name &&
-    n.right.type === 'literal' && n.right.value === null
+  const pair = (a, b) => a.type === 'field' && a.name === name && b.type === 'literal' && b.value === null
+  const isNull = (n) => n?.type === 'compare' && n.op === '==' && (pair(n.left, n.right) || pair(n.right, n.left))
   const rest = disjuncts.filter(n => !isNull(n))
   if (!rest.length || rest.length === disjuncts.length || reads(rest, name)) return null
   return rest.reduce((left, right) => ({ type: 'or', left, right }))

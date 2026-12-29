@@ -111,6 +111,7 @@ export async function readChain(links) {
       return { refused: i === 0 ? 'link 1 is not a root signed by the machine it names' : `${at} is signed by no machine of the member's` }
     }
     if (!await verifyMessage({ publicKey: link.by, signature: link.sig, message: linkMessage(link) })) return { refused: `${at}'s signature does not verify` }
+    if ((link.kind === 'root' || link.kind === 'revoke') && link.rsig !== undefined) return { refused: `${at} carries a countersignature, which only a link has` }
     if (link.kind === 'root') {
       if (i !== 0) return { refused: `${at} is a second root` }
       if (typeof link.sealKey !== 'string' || !link.sealKey) return { refused: 'the root carries no sealing key' }

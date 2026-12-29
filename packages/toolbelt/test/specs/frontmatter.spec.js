@@ -267,3 +267,12 @@ test('frontmatter: each value\'s line, and the span a one-line value is written 
   assert.deepEqual(frontmatterPositions(crlf).map((p) => (p.start === undefined ? null : crlf.slice(p.start, p.end))), ['"Hi there"', 'About Us', 'Sub', null, null, '12'])
   assert.deepEqual(frontmatterPositions('no fence'), [])
 })
+
+test('frontmatter: an empty block ends at its own fence', function () {
+  assert.deepEqual(parseFrontmatter('---\n---\nHello\n\n---\nmore'), { frontmatter: {}, body: 'Hello\n\n---\nmore' })
+})
+
+test('frontmatter: a comment may follow a flow list', function () {
+  assert.deepEqual(read('a: [1, 2] # c'), { a: [1, 2] })
+  assert.throws(() => read('a: [1, 2] c'))
+})

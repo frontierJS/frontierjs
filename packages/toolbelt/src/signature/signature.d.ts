@@ -181,7 +181,9 @@ export function verifyMessage({ publicKey, signature, message }: {
  * tolerance: a timestamp accepted at the limit ahead of the receiver's clock is
  * fresh for another full tolerance, so the nonce replays inside it
  * (`FJS-1833`). The memory here keeps a nonce for whatever `keepSeconds` the
- * caller states, which a receiver sets to twice its tolerance.
+ * caller states, which a receiver sets to twice its tolerance. The last second
+ * is INCLUDED: `verifyRequest` accepts a timestamp exactly at its tolerance, so
+ * a nonce dropped at that second replays.
  *
  * State and no I/O: the clock is the caller's argument, as everywhere in this
  * file, and the set is bounded by the request rate inside one window. Entries

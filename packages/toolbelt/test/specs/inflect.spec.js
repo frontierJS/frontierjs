@@ -121,6 +121,22 @@ test('inflect: a plural in -as loses its s; a singular in -as is on the list', f
   })
 })
 
+test('inflect: -ches, -zes and -us keep the letter their singular has', function () {
+  /*
+   * `caches` read back as `Cach`, `sizes` as `Siz` and `menus` stayed `Menus`,
+   * and a service that resolves to no model has no gate and no validation.
+   * Each group carries its control, the ending's other reading.
+   */
+  ;['cache', 'tranche', 'size', 'snooze', 'squeeze', 'gauze', 'menu', 'sku', 'bureau',
+    'branch', 'match', 'waltz', 'buzz', 'box', 'campus', 'status', 'order_cache', 'PopQuiz',
+    'SiteMenu', 'HTTPCache', 'HTTPStatus', 'account-status',
+  ].forEach(function (w) {
+    assert.equal(singularize(pluralize(w)), w, w + ' did not survive the round trip')
+    assert.equal(singularize(w), w, 'singularize(' + w + ') moved')
+  })
+  assert.equal(modelName('account-statuses'), modelName('account_statuses'))
+})
+
 test('inflect: a singular the -ses list names is left alone', function () {
   /*
    * `lens` singularized to `len`, so `fli check` refused the `Lens.mesa` that
@@ -526,4 +542,9 @@ test('inflect: an illegal character is replaced, never deleted', function () {
   assert.ok(toolName('a!b', 'get') !== toolName('ab', 'get'))
   assert.equal(toolName('a!b', 'get'), 'a_b_get')
   assert.equal(toolName('s'.repeat(200), 'm').length, 128)
+})
+
+test('inflect: slug folds the letters NFD does not split', function () {
+  assert.equal(slug('\u0141\u00f3d\u017a'), 'lodz')
+  assert.equal(slug('\u00d8rsted'), 'orsted')
 })

@@ -193,3 +193,11 @@ test('geo: a blank, empty or boolean coordinate is not a number', function () {
   assert.throws(() => boundingBox(LONDON, true), /radius must be/)
   assert.ok(isPoint({ lat: '51.5', lng: '-0.12' }), 'a numeric string is still a number')
 })
+
+test('geo: a polygon across the antimeridian is the one drawn', function () {
+  const sq = (c) => [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([lat, d]) => ({ lat, lng: ((c + d + 540) % 360) - 180 }))
+  assert.ok(Math.abs(polygonArea(sq(180)) / polygonArea(sq(0)) - 1) < 1e-6)
+  assert.equal(pointInPolygon({ lat: 0, lng: 179.5 }, sq(180)), true)
+  assert.equal(pointInPolygon({ lat: 0, lng: -179.5 }, sq(180)), true)
+  assert.equal(pointInPolygon({ lat: 0, lng: 0 }, sq(180)), false)
+})

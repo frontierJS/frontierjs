@@ -11,7 +11,7 @@
 import {
   DIRECTIVE_PARAMS, DIRECTIVE_SCHEMAS, TRANSPORT_PARAMS, RESERVED_PARAMS, COMBINATORS,
   parseDirectives, directiveParams, splitParams, unknownDirectives, invalidDirectives, listedDirectives, transportFlags,
-  orderByPair, orderByValue,
+  orderByPair, orderByValue, resolveCallerTokens,
 } from '../../src/directives/directives.js'
 import * as directivesKit from '../../src/directives/directives.js'
 import { parseQueryString, encodeQueryString, normalizeOrderBy, normalizeSelect, parsePopulate } from '../../src/query/query.js'
@@ -640,3 +640,13 @@ for (const c of VECTORS.cases) {
     else assert.deepEqual(got.split, expected(c.split), c.why)
   })
 }
+
+test('directives: a Date filter survives beside a caller token', function () {
+  const at = new Date(0)
+  assert.deepEqual(resolveCallerTokens({ at: { $gte: at }, o: { $auth: 'id' } }, { id: 1 }).query, { at: { $gte: at }, o: 1 })
+})
+
+test('directives: orderByPair names the column of a nulls placement and of a comma list', function () {
+  assert.deepEqual(orderByPair({ name: { dir: 'desc', nulls: 'last' } }), { key: 'name', dir: 'desc' })
+  assert.deepEqual(orderByPair('-a,b'), { key: 'a', dir: 'desc' })
+})

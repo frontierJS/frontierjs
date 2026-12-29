@@ -459,3 +459,19 @@ test('glow: a $ run inside {…} is painted as typed (FJS-2203)', function () {
     })
   })
 })
+
+test('glow: a block comment closed on its own line stops there', function () {
+  assert.ok(!/<sup>select 2/.test(glow('/* note */ select 1\nselect 2', { language: 'sql', prefix: false })))
+})
+
+test('glow: html leaves a script at its end tag, and a custom element is not a style', function () {
+  const second = (first) => glow(first + '\n<p>x</p>', { language: 'html' }).split('\n')[1]
+  const plain = second('<div>hi</div>')
+  ;['<script>let a = 1 // x</script>', '<style-guide>hi</style-guide>', '<script-loader>hi</script-loader>'].forEach(function (first) {
+    assert.equal(second(first), plain, first)
+  })
+})
+
+test('glow: a capitalized YAML constant is painted as one', function () {
+  assert.equal(glow('a: True', { language: 'yaml' }).toLowerCase(), glow('a: true', { language: 'yaml' }))
+})

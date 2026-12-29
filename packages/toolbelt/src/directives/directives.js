@@ -433,9 +433,10 @@ export function orderByPair(orderBy) {
   if (orderBy === undefined || orderBy === null || orderBy === '') return none
 
   if (typeof orderBy === 'string') {
-    return orderBy.startsWith('-')
-      ? { key: orderBy.slice(1), dir: 'desc' }
-      : { key: orderBy, dir: 'asc' }
+    const first = orderBy.split(',')[0].trim()
+    return first.startsWith('-')
+      ? { key: first.slice(1), dir: 'desc' }
+      : { key: first, dir: 'asc' }
   }
 
   if (typeof orderBy !== 'object') return none
@@ -460,7 +461,7 @@ export function orderByPair(orderBy) {
   // `{site:{near:{lat,lng}}}` answers `lat` — a column no table has, so the
   // header that is sorted shows nothing and never reverses (`FJS-1077`'s shape
   // on a value the wire now carries).
-  if (value !== null && typeof value === 'object' && !Array.isArray(value) && value.near !== undefined) {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value) && (value.near !== undefined || value.nulls !== undefined)) {
     return { key, dir: asDir(value.dir) }
   }
 
@@ -572,7 +573,7 @@ export function resolveCallerTokens(query, claims) {
 
   const walk = (v) => {
     if (Array.isArray(v)) return v.map(walk)
-    if (!v || typeof v !== 'object') return v
+    if (!v || typeof v !== 'object' || v instanceof Date) return v
     if (Object.hasOwn(v, CALLER_TOKEN)) {
       found = true
       const name = v[CALLER_TOKEN]

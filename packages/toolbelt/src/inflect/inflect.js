@@ -87,6 +87,37 @@ const SES_BARE_S = new Set([
 ])
 
 /*
+ * The same split for `-zes`: `sizes` is `size` and `waltzes` is `waltz`. The
+ * singulars ending in a bare `z` are the closed half, so everything else keeps
+ * its `e`. `quiz` is here for a compound, which never reaches the table.
+ */
+const ZES_BARE_Z = new Set([
+  'waltz', 'blitz', 'quartz', 'topaz', 'fez', 'hertz', 'klutz', 'chintz',
+  'spritz', 'quiz', 'whiz',
+])
+
+/*
+ * For `-ches` and `-xes` the closed half is the other one: `branch`, `match`
+ * and `box` are most of the language, and these are the words that keep an `e`.
+ */
+const E_SINGULAR = new Set([
+  'cache', 'niche', 'tranche', 'avalanche', 'cliche', 'quiche', 'apache',
+  'ache', 'headache', 'toothache', 'backache', 'heartache', 'stomachache',
+  'psyche', 'creche', 'mustache', 'moustache', 'pastiche', 'microfiche',
+  'brioche', 'cartouche', 'gouache', 'attache', 'axe', 'pickaxe',
+])
+
+/*
+ * Singulars ending in `-u`, whose plural looks like `status`. `-eau` is a rule
+ * in `rules`; nothing else about the ending tells `menus` from `campus`.
+ */
+const U_SINGULAR = new Set([
+  'menu', 'submenu', 'sku', 'cpu', 'gpu', 'vcpu', 'ecu', 'mtu', 'guru', 'emu',
+  'gnu', 'haiku', 'caribou', 'bayou', 'tutu', 'flu', 'tofu', 'zebu',
+  'impromptu', 'thou', 'milieu',
+])
+
+/*
  * Words whose singular and plural are the SAME word. Not a rule and not
  * derivable: nothing in `series` distinguishes it from `movies`, and every
  * ending-based guess gets one of the two wrong. Both directions must return the
@@ -165,11 +196,11 @@ function matchCase(sample, word) {
  * everywhere and is the only thing that reaches the tables.
  */
 function headOf(word) {
-  const underscore = word.lastIndexOf('_')
-  if (underscore > 0 && underscore < word.length - 1)
-    return [word.slice(0, underscore + 1), word.slice(underscore + 1)]
+  const cut = Math.max(word.lastIndexOf('_'), word.lastIndexOf('-'), word.lastIndexOf(' '))
+  if (cut > 0 && cut < word.length - 1)
+    return [word.slice(0, cut + 1), word.slice(cut + 1)]
 
-  const hump = word.search(/[a-z0-9][A-Z][a-z]*$/)
+  const hump = word.search(/[a-z0-9][A-Z][a-z]*$|[A-Z][A-Z][a-z]{2,}$/)
   if (hump > 0) return [word.slice(0, hump + 1), word.slice(hump + 1)]
 
   return ['', word]
@@ -263,7 +294,16 @@ function rules(word) {
     return word.slice(0, -1)                                     // cases → case
   }
 
-  if (/(?:xes|zes|ches|shes)$/i.test(word)) return word.slice(0, -2)
+  if (/zes$/i.test(word)) {
+    const stem = word.slice(0, -2)
+    if (/zz$/i.test(stem) || ZES_BARE_Z.has(stem.toLowerCase())) return stem   // buzzes → buzz
+    return word.slice(0, -1)                                     // sizes → size
+  }
+
+  if (/(?:xes|ches|shes)$/i.test(word)) {
+    const e = word.slice(0, -1)
+    return E_SINGULAR.has(e.toLowerCase()) ? e : word.slice(0, -2)   // caches → cache, boxes → box
+  }
 
   // A word the list names is already singular. The ending guards below reach
   // most of it, and `lens` is the entry they cannot: `pens` has its ending, so
@@ -274,6 +314,7 @@ function rules(word) {
   // just above, while `areas`, `ideas`, `schemas`, `formulas` and `visas` are
   // plurals. Guarding the ending kept every one of those plural, so a service
   // named `serviceAreas` resolved to no model (FJS-2682).
+  if (/eaus$/i.test(word) || U_SINGULAR.has(word.slice(0, -1).toLowerCase())) return word.slice(0, -1)
   if (/s$/i.test(word) && !/(?:ss|us|is)$/i.test(word)) return word.slice(0, -1)
   return word
 }
@@ -393,6 +434,9 @@ export function modelName(name) {
   return pascal(singularize(name))
 }
 
+// Letters NFD does not split into a base and an accent, so stripping accents deleted them.
+const UNSPLIT = { '\u00df': 'ss', '\u00e6': 'ae', '\u00f0': 'd', '\u00f8': 'o', '\u00fe': 'th', '\u0111': 'd', '\u0131': 'i', '\u0142': 'l', '\u0153': 'oe' }
+
 /**
  * A name safe to put in a URL or a filename.
  *
@@ -423,6 +467,7 @@ export function slug(value, { sep = '-', max } = {}) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/[\u00df\u00e6\u00f0\u00f8\u00fe\u0111\u0131\u0142\u0153]/g, (c) => UNSPLIT[c])
     .replace(/['\u2019]/g, '')
     .split(/[^a-z0-9]+/)
     .filter(Boolean)

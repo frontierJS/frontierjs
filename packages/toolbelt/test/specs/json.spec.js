@@ -834,3 +834,15 @@ test('json: tryParse reports a document nested past MAX_DEPTH instead of handing
   assert.equal(exceedsDepth(nested(MAX_DEPTH - 1)), false)
   assert.equal(tryParse(nestedText(MAX_DEPTH - 1)).ok, true)
 })
+
+test('json: keepUnchanged is not exponential in nested arrays', function () {
+  // Each level compared the one changed pair twice, so 40 levels never finished.
+  let a = 1, b = 2
+  for (let i = 0; i < 40; i++) { a = [a]; b = [b] }
+  assert.deepEqual(keepUnchanged(a, b), b)
+})
+
+test('json: setIn refuses a Date, and removeIn takes a numeric key', function () {
+  assert.throws(() => setIn({ d: new Date(0) }, ['d', 'x'], 1))
+  assert.deepEqual(removeIn({ 0: 'a', b: 1 }, [0]), { b: 1 })
+})

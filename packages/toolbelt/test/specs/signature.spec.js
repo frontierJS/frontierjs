@@ -107,8 +107,9 @@ test('signature: nonceMemory remembers a nonce for exactly what it is told to', 
   const seen = nonceMemory()
   assert.equal(seen('a', NOW, 600), false)
   assert.equal(seen('a', NOW + 599, 600), true)
-  // Still remembered at the limit ahead: FJS-1833's window is the caller's to double.
-  assert.equal(seen('a', NOW + 600, 600), false)
+  // The limit is included, because a timestamp exactly at the tolerance is still fresh.
+  assert.equal(seen('a', NOW + 600, 600), true)
+  assert.equal(seen('a', NOW + 601, 600), false)
   assert.equal(seen('b', NOW, 600), false)
   assert.throws(() => seen('c', NOW * 1000, 600), /milliseconds/)
   assert.throws(() => seen('c', NOW, 0), /positive/)
@@ -510,3 +511,11 @@ test('token: a ttl on an id that is not a ULID is refused, not read as time zero
 })
 
 const PINNED_MAC = 'adn7te721mqg4pgz'
+
+test('signature: a query written into the path is signed even beside `query`', async function () {
+  assert.equal(canonicalQuery('??a=1'), canonicalQuery(new URL('http://h/x??a=1').searchParams))
+  const base = { method: 'GET', body: '', secret: 's', query: {} }
+  const headers = await signRequest({ ...base, path: '/t?to=alice', timestamp: 1700000000, nonce: 'n' })
+  assert.equal((await verifyRequest({ ...base, path: '/t?to=alice', headers, now: 1700000000 })).ok, true)
+  assert.equal((await verifyRequest({ ...base, path: '/t?to=mallory', headers, now: 1700000000 })).ok, false)
+})

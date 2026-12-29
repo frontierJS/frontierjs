@@ -159,3 +159,7 @@ test('sigv4: each reserved character is encoded exactly once — the pair beside
 test('sigv4: a `%` that is not an escape is a literal percent, not a throw', () => {
   assert.equal(canonicalUri('/b/100%zz'), '/b/100%25zz')
 })
+
+test('sigv4: a segment holding a bare % is encoded once', function () {
+  assert.equal(canonicalUri(new URL('https://h/a b%').pathname), '/a%20b%25')
+})

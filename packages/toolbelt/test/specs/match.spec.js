@@ -454,3 +454,11 @@ test('match: a @collate column folds both sides before it compares', function ()
   assert.equal(at('binary', 'Abc', 'abc'), false)
   assert.equal(at('nocase', null, { $ne: 'a' }), true)
 })
+
+test('match: a boolean column reads 1 and 0, and nothing orders against null', function () {
+  assert.equal(matchesQuery({ b: { type: 'boolean' } }, { b: true }, { b: 1 }), true)
+  assert.equal(matchesQuery({ b: { type: 'boolean' } }, { b: true }, { b: 0 }), false)
+  ;['gt', 'gte', 'lt', 'lte'].forEach(function (op) {
+    assert.equal(matchesQuery({ n: { type: 'number' } }, { n: 5 }, { n: { [op]: null } }), false, op)
+  })
+})

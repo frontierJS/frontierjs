@@ -498,3 +498,8 @@ test('keys: override_into_empty_keymap — a sequence added to nothing is pendin
   const { table } = withOverrides({}, { zz: 'redraw' })
   assert.deepEqual(run(ctx([keymap(table)]), 'zz').outcomes, [{ pending: 'z' }, { action: 'redraw' }])
 })
+
+test('keys: Ctrl+- then > reads back, and an unknown await action warns', function () {
+  assert.equal(parseKeys(formatChord({ key: '-', ctrl: true }) + formatChord({ key: '>' })).length, 2)
+  assert.equal(withOverrides({ j: 'down' }, { f: { await: 'bogus' } }, { actions: ['down'] }).warnings.length, 1)
+})

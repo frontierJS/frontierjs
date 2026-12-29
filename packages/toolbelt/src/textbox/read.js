@@ -166,8 +166,8 @@ function kind(r, i, big) {
   const c = String.fromCodePoint(codePointAt(r, i))
   return /\s/u.test(c) ? 'space' : big || WORD.test(c) ? 'word' : 'punct'
 }
-const step = (r, i) => i + (codePointAt(r, i) > 0xffff ? 2 : 1)
-const back = (r, i) => i - (i >= 2 && codePointAt(r, i - 2) > 0xffff ? 2 : 1)
+const step = (r, i) => next(r, i)
+const back = (r, i) => prev(r, i)
 
 export function wordForward(r, i, big = false) {
   const len = r.length

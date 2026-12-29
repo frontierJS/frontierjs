@@ -116,6 +116,6 @@ export const GENERATED_DEFAULTS = {
  * than a fault — the write goes to the server to be keyed there instead.
  */
 export function mintId(kind) {
-  const gen = ID_GENERATORS[kind]
+  const gen = Object.hasOwn(ID_GENERATORS, kind) ? ID_GENERATORS[kind] : null
   return gen ? gen() : null
 }

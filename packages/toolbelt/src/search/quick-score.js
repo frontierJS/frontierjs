@@ -48,7 +48,7 @@ export function quickScore(
 	transformedString = string.toLocaleLowerCase(),
 	transformedQuery = query.toLocaleLowerCase(),
 	config = DefaultConfig,
-	stringRange = new Range(0, string.length))
+	stringRange = new Range(0, transformedString.length))
 {
 	let iterations = 0;
 
@@ -60,7 +60,7 @@ export function quickScore(
 			return 0;
 		}
 
-		return calcScore(stringRange, new Range(0, query.length), new Range());
+		return calcScore(stringRange, new Range(0, transformedQuery.length), new Range());
 	} else {
 		return config.emptyQueryScore;
 	}

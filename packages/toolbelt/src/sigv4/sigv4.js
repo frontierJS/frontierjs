@@ -85,7 +85,7 @@ export function uriEncode(str) {
 }
 
 function decodeSegment(seg) {
-  try { return decodeURIComponent(seg) } catch { return seg }   // a bare `%` is a literal
+  try { return decodeURIComponent(seg.replace(/%(?![\dA-Fa-f]{2})/g, '%25')) } catch { return seg }   // a bare `%` is a literal
 }
 
 /** An already-encoded URL path → its canonical form. Slashes are kept, never collapsed. */

@@ -220,3 +220,12 @@ test('mime: sameType is an equality everywhere else, which is the control', func
   assert.equal(sameType('', 'text/plain'), false)
 })
 
+
+test('mime: a QuickTime file is not an MP4', function () {
+  const bytes = [0, 0, 0, 0x14, ...'ftypqt  '].map((c) => typeof c === 'string' ? c.charCodeAt(0) : c)
+  assert.equal(sniff([...bytes, 0, 0, 0, 0]), 'video/quicktime')
+})
+
+test('mime: an inherited name is not an extension', function () {
+  assert.equal(contentTypeFor('x.constructor'), DEFAULT_TYPE)
+})

@@ -476,3 +476,20 @@ test('onlyWhen: the disjuncts left once the column\'s own null test is taken out
   assert.equal(onlyWhen(or(is('checked', true), empty), 'checked'), null, 'a rule about the value itself')
   assert.equal(onlyWhen(undefined, 'checked'), null)
 })
+
+test('predicate: a duration signed twice is not read as its opposite', function () {
+  assert.throws(() => parseText('now() + -2d'), /written twice/)
+  assert.equal(parseText('now() - 2d').sign, -1)
+})
+
+test('predicate: evaluateValues answers null for a field the data lacks', function () {
+  assert.equal(evaluateValues(parseText('c.name'), { c: {} }), null)
+})
+
+test('predicate: NaN is unknown, as SQLite stores it', function () {
+  assert.equal(evaluate(parseText('!q'), { record: { q: NaN }, auth: null }), null)
+})
+
+test('predicate: onlyWhen reads null == col either way round', function () {
+  assert.ok(onlyWhen(parseText("status == 'x' || null == note"), 'note'))
+})

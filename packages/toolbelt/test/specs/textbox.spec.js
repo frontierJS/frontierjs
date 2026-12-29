@@ -1104,3 +1104,7 @@ test('textbox: dot — changes made inside a replayed macro set what . repeats, 
   assert.equal(vt('a b c d e', 0, 'qa.q'), 'a b c d e', 'a . with nothing to repeat fails')
   assert.equal(vt('a b c d e f', 0, 'dwqa.q@a'), 'd e f', '. inside a macro repeats the change and the replay ends')
 })
+
+test('textbox: a word motion does not split a grapheme', function () {
+  assert.equal(edit(textbox('\u2764\ufe0f foo', { mode: 'normal', cursor: 0 }), 'deleteWord').text, 'foo')
+})
