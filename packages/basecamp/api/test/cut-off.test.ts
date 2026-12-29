@@ -12,6 +12,7 @@ import { createTestEnv }     from '@frontierjs/testing'
 import { GatePlugin }        from '@frontierjs/litestone'
 import { basecampGateLevel } from '../src/core/gate.ts'
 import { buildBasecampApp }  from '../src/app.ts'
+import { env as appEnv }     from '../src/core/env.ts'
 import { settleCutOffRuns }  from '../src/domain/job/cut-off.ts'
 import { markPreview, previewStatuses } from '../src/domain/site/site-preview.ts'
 
@@ -70,14 +71,13 @@ describe('a run cut off with its process', () => {
 
   describe('a site preview', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cut-off-'))
-    const was = process.env.DATABASE_URL
+    const was = appEnv.SITES_DIR
     beforeAll(() => {
       mkdirSync(join(dir, 'sites'))
-      process.env.DATABASE_URL = join(dir, 'basecamp.db')
+      ;(appEnv as Record<string, unknown>).SITES_DIR = join(dir, 'sites')
     })
     afterAll(() => {
-      if (was === undefined) delete process.env.DATABASE_URL
-      else process.env.DATABASE_URL = was
+      ;(appEnv as Record<string, unknown>).SITES_DIR = was
       rmSync(dir, { recursive: true, force: true })
     })
 
