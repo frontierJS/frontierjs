@@ -2084,7 +2084,9 @@ Still gates the whole template.
 ### 13.1 Top-Level Await
 
 > **RULE 15** — Component files are always treated as ESM modules. Top-level `await` is
-> valid in all component script blocks.
+> valid in all component script blocks, in a plain `const` or in a statement. A `let`, a
+> `var`, an exported prop and a `$:` cannot hold one, and the compiler refuses it by name:
+> load with `const x = await …`, or declare `let x` and write `x = await …` on its own line.
 
 ```js
 // one-shot — runs once on init, no reactive deps, until refreshed

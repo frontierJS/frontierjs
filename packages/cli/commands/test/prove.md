@@ -6,6 +6,7 @@ examples:
   - fli prove
   - fli prove packages/sierra/src/resource/resource.js packages/sierra/test/sync-policies.test.js
   - fli prove --from main
+  - fli prove --fresh
 args:
   -
     name: paths
@@ -17,6 +18,10 @@ flags:
     char: f
     type: string
     description: Compare against this ref instead of the working tree
+  fresh:
+    type: boolean
+    description: Run every drive, including one that already passed on this tree
+    defaultValue: false
 ---
 
 `fli proves` names the drives; this runs them. For each target it runs the
@@ -42,6 +47,12 @@ about this change. It runs anyway when the change touches the drive's own file,
 because that change is the fix the row waits on. A prove whose every ✗ carries
 `open:` is finished; a second run prints the same tags.
 
+**A drive that already passed on this tree is kept, not run again.** It is listed
+as `= … kept` with the time it ran, for thirty minutes, and any edit in the
+checkout ends it, another session's included. `--fresh` runs it anyway: do that
+after changing something git does not see, such as the dev database or an
+exported variable. A failure is never kept.
+
 **A drive that declares what it holds waits for it.** A script's
 `export const holds = ['ports', 'db']` names the checkout's port block and its
 dev database; a second `fli prove` in the same tree queues behind the first
@@ -58,6 +69,7 @@ const root = (await $.wsRoot?.()) ?? $.paths.root
 const { provesFor, changedTree } = await import(resolve(global.fliRoot, 'core/proofs.js'))
 const { runnables }              = await import(resolve(global.fliRoot, 'core/runnables.js'))
 const { prove, knownFailures, brokenDrives } = await import(resolve(global.fliRoot, 'core/prove.js'))
+const { keptPasses }             = await import(resolve(global.fliRoot, 'core/kept-passes.js'))
 const { readRegisters }          = await import(resolve(global.fliRoot, 'core/registers.js'))
 const children                   = await import(resolve(global.fliRoot, 'core/children.js'))
 const { isPortInUse }            = await import(resolve(global.fliRoot, 'core/ports.js'))
@@ -106,6 +118,7 @@ const skip = t => {
 
 const out = await prove({
   proofs, rows, procs, skip,
+  kept:      keptPasses(root, { fresh: flag.fresh }),
   hold:      treeHold(root),
   answering: port => isPortInUse(port, '0.0.0.0'),
   say:       line => echo(chalk.dim(line)),
@@ -129,6 +142,7 @@ for (const r of out.ran) {
   const known = knownFailures(issues, r.name)
   echo(`  ${chalk.red('✗')} ${r.dir}: ${r.command}  ${chalk.dim(secs)} — ${r.reason}${known.length ? chalk.yellow(`  open: ${known.join(', ')}`) : ''}`)
 }
+for (const k of out.kept) echo(`  ${chalk.cyan('=')} ${k.dir}: ${k.command}  ${chalk.dim(`kept — passed at ${k.at} in ${Math.round(k.ms / 1000)}s on this same tree; --fresh runs it`)}`)
 for (const s of out.skipped) echo(`  ${chalk.yellow('–')} ${s.dir}: ${s.command}  ${chalk.dim('skipped')} — ${chalk.yellow(`open: ${s.open.join(', ')}`)} names this drive broken at HEAD`)
 for (const t of out.read) echo(`  ${chalk.dim('read')} ${t.dir ?? t.where}/${t.name}`)
 for (const t of out.gone) echo(`  ${chalk.red('gone')} ${t.where}: ${t.name} — the proof table names what nothing declares`)
@@ -136,5 +150,5 @@ echo('')
 
 const failed = failures.length
 if (failed) process.exitCode = 1
-log.info(`${out.ran.length - failed}/${out.ran.length} passed${out.skipped.length ? `, ${out.skipped.length} skipped on an open row` : ''}`)
+log.info(`${out.ran.length - failed}/${out.ran.length} passed${out.kept.length ? `, ${out.kept.length} kept` : ''}${out.skipped.length ? `, ${out.skipped.length} skipped on an open row` : ''}`)
 ```

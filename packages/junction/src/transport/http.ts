@@ -1652,10 +1652,8 @@ export class HttpTransport {
         // Closed before `open` runs, so nothing joins a channel and no
         // `connected` frame goes out. 4001 is application-defined and the
         // reason rides it, because a bare code reads as a network fault.
+        // `_wsClose` runs for this socket too, and is the one place it is uncounted.
         ws.close(4001, 'auth_failed')
-        this.stats.performance.online--
-        this._sockets.delete(ws)
-        this._releaseIp(ws.data.ip)
         return false
       }
       ws.data.user = principal
@@ -1870,7 +1868,9 @@ export class HttpTransport {
   // over it until the tab reloaded (`FJS-1503`). Every socket upgraded with
   // the old value is closed, and its reconnect carries whatever the browser
   // now holds. Only a request holding the old value can name it, so this
-  // closes no stranger's socket (`FJS-D548`). Answers whether any cookie
+  // closes no stranger's socket (`FJS-D548`) — for a value one browser holds.
+  // Every visitor holds `theme=dark`, so a cookie written readable to page
+  // script, which is no credential, closes nothing. Answers whether any cookie
   // changed, for the header that tells the caller's own client to cycle — a
   // cookie the request did not carry is one no socket can be matched on.
   private _cookiesChanged(ctx: TransportContext, set: Array<[string, string, Record<string, unknown>]>): boolean {
@@ -1882,7 +1882,9 @@ export class HttpTransport {
       if (!cleared && was === value) continue
       if (cleared && was === undefined) continue
       changed = true
-      if (was !== undefined) stale.push([name, was])
+      // A clear says nothing of what it clears, so it always closes.
+      const credential = cleared || opts.httpOnly === true || name === this.authCookie
+      if (credential && was !== undefined) stale.push([name, was])
     }
     if (!stale.length) return changed
     for (const ws of this._sockets) {

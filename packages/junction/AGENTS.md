@@ -231,6 +231,10 @@ createService({
 The same holds for a hand-written `get` or `aggregate`. A before hook that applies
 a key itself deletes it from `$.query`.
 
+**A hand-written write may leave `$select` and `$populate` unread; the answer is
+just wider.** A bulk `patch`, `remove` or `restore` sent a `$` parameter naming
+fewer rows, `$limit` among them, is a 400 before your body runs (`FJS-D2615`).
+
 **`transactional:` wraps the whole pipeline**, `after` hooks included, and holds
 SQLite's write lock for that long. `find` and `get` are never wrapped.
 `$.enqueue` refuses outside a transaction.

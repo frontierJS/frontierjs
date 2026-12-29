@@ -33,7 +33,9 @@ Each names its pin. The failure behind each is `docs/internals.md`, by path.
   model; `model: null` says there is none, and `serviceAccessor()` is the one
   reader — never write `model ?? name` (`FJS-D628`).
 - **A filtered bulk PATCH/REMOVE writes one row at a time through `update()`**,
-  under `bulkMax` (`FJS-044`, `test/bulk-partial-success.test.ts`).
+  under `bulkMax` (`FJS-044`, `test/bulk-partial-success.test.ts`). A `$`
+  parameter naming fewer rows is refused before the body, hand-written or not
+  (`FJS-D2615`, `test/narrowed-bulk-write.test.ts`).
 - **An `Idempotency-Key` needs a principal and names ONE request** — a stranger's
   key is ignored, a changed payload is 422 (`FJS-680`, `test/idempotency.test.ts`).
 - **The METHOD decides list vs single, and a stream is refused by name**, from

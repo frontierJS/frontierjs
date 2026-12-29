@@ -484,7 +484,7 @@ export function encodeQueryString(query) {
  *   '-createdAt'              descending
  *   'status,-createdAt'       several, in order
  *   { createdAt: 'desc' }     object form; 1 / -1 also accepted
- *   [{ a: 'asc' }, { b: … }]  already normalized
+ *   [{ a: 1 }, '-b']          a list of any of the above, in order
  *
  * **A STRUCTURED value is not one of the three and travels untouched.** The
  * Data boundary takes orderings whose value is an object rather than a
@@ -505,10 +505,22 @@ export function normalizeOrderBy(sort) {
       return { [f]: 'asc' }
     })
   }
-  if (Array.isArray(sort)) return sort
+  if (Array.isArray(sort)) return sort.flatMap((entry) => {
+    if (entry === null || Array.isArray(entry) || (typeof entry !== 'string' && typeof entry !== 'object'))
+      throw refusedValue('$orderBy', 'a list holds names or { field: direction }', entry)
+    return normalizeOrderBy(entry)
+  })
   return Object.entries(sort).map(([field, dir]) => ({
     [field]: isDirection(dir) ? directionOf(field, dir) : dir,
   }))
+}
+
+/** A list entry no spelling admits: a caller's mistake, so it carries its 400. */
+function refusedValue(parameter, message, value) {
+  return Object.assign(
+    new RangeError(`${parameter}: ${message}, got: ${JSON.stringify(value)}`),
+    { status: 400, errors: [{ parameter, message }], extra: { value } },
+  )
 }
 
 /** A direction is a word or a sign. Anything structured is an ARGUMENT. */
@@ -544,6 +556,7 @@ export function normalizeSelect(select) {
   const fields = Array.isArray(select) ? select : String(select).split(',')
   const out = {}
   for (const f of fields) {
+    if (typeof f !== 'string') throw refusedValue('$select', 'a list holds field names', f)
     const name = f.trim()
     if (name) out[name] = true
   }

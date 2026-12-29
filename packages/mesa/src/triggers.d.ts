@@ -142,7 +142,11 @@ export function ruleScope(ast?: any, vars?: any, watched?: any, importedNames?: 
     kindOf(name: any): any;
     inScript(): /*elided*/ any;
 };
-/** The import paths a `$:` here watches, from every `$:` form. */
+/**
+ * The import paths a `$:` here watches, from every `$:` form, and the paths on
+ * a local `const` one proxies: the bare form, or a dotted dep in any other. A
+ * bare `$: u, fn` on a local registers no proxy, so it is no trigger.
+ */
 export function watchedImportPaths(analysis?: any, importedNames?: any): any[];
 /**
  * Where each of `paths` is read in the expression, outside every function

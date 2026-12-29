@@ -1351,7 +1351,8 @@ function fieldToJsonSchema(field, schema, enumDefs, inlineEnums = false, audienc
   const defaultAttr = attributes.find(a => a.kind === 'default')
   if (defaultAttr) {
     const dv = defaultValueToJson(defaultAttr.value, type)
-    if (dv !== undefined) typeSchema.default = dv
+    // `@big` made the type a string of digits, so its default is one too.
+    if (dv !== undefined) typeSchema.default = typeSchema['x-big'] && typeof dv === 'number' ? String(dv) : dv
   } else if (type?.array && type.kind !== 'relation' && type.kind !== 'implicitM2M' && !nullable) {
     // A required list is NOT NULL DEFAULT '[]'; saying it here is what lets a
     // form, a factory and a generated type answer the same as the column. A
@@ -1477,6 +1478,9 @@ function applyValidators(schema, attributes) {
         break
       case 'datetime':
         schema.format = 'date-time'
+        // A `DateTime` column carries the same format and takes a `Date`; this one
+        // is TEXT and takes the string, so a reader that parses needs telling.
+        schema['x-datetime'] = { text: true }
         break
       // The path to the zone this wall clock is read in, as the schema spells
       // it, so a browser grading a day's commitment reads the row's zone.

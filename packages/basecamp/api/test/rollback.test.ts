@@ -29,7 +29,7 @@ import { buildBasecampApp }  from '../src/app.ts'
 import { grantsFor }         from '../src/core/capabilities.ts'
 import deploymentRun         from '../src/jobs/deployment-run.job.ts'
 import { env as hubEnv }      from '../src/core/env.ts'
-import { snapshotVariables, releaseEnv, secretRefsOf } from '../src/domain/release/variables.ts'
+import { snapshotVariables, releaseEnv, secretRefsOf, variableChanges } from '../src/domain/release/variables.ts'
 import { mintRelease, configurationHash } from '@frontierjs/outpost/release'
 import { configurationSet, mintRelease as cliMintRelease } from '../../../cli/core/release.js'
 
@@ -278,6 +278,84 @@ describe('a secret is put back at the revision that shipped (FJS-D2182)', () => 
     const old = { env: {}, secretEnv: { API_TOKEN: token.id } }
     expect(await releaseEnv(env.system, old)).toEqual({ API_TOKEN: 'tok-2' })
     expect(secretRefsOf(old)).toEqual({ API_TOKEN: 'API_TOKEN' })
+  })
+})
+
+describe('which variables a deploy now would change (variables.changedSinceRelease)', () => {
+  const since = (appId: string, who = developer) =>
+    env.as(who).service('variables').call('changedSinceRelease', null, { appId }) as Promise<any>
+
+  /** A released app holding a plain, a secret and an environment-wide variable. */
+  async function released(kind = 'container') {
+    const sys   = env.system as any
+    const slug  = `since-${uniq()}`
+    const place = await sys.environment.create({ data: {
+      workspaceId: ws.id, projectId: environment.projectId, name: slug, slug } })
+    const app   = await sys.app.create({ data: {
+      workspaceId: ws.id, environmentId: place.id, name: slug, slug, kind } })
+    const vars   = env.as(admin).service('variables')
+    const shared = await vars.create({ environmentId: place.id, key: 'SHARED', value: 'a' }) as any
+    const level  = await vars.create({ appId: app.id, key: 'LOG_LEVEL', value: 'info' }) as any
+    const token  = await vars.create({ appId: app.id, key: 'API_TOKEN', value: 'tok-1', isSecret: true }) as any
+    const release = (status: 'success' | 'failed') => snapshotVariables(sys, app).then(v =>
+      releaseAt(status, { appId: app.id, workspaceId: ws.id,
+        ...(status === 'success' ? { finishedAt: new Date().toISOString() } : {}),
+        configSnapshot: { source: {}, runtime: {}, ...v } }))
+    return { app, place, vars, shared, level, token, release }
+  }
+
+  test('nothing right after a release, then each key by what happened to it, and no value', async () => {
+    const { app, place, vars, shared, level, token, release } = await released()
+    expect(await since(app.id)).toEqual({ deploymentId: null, changes: [] })
+    const live: any = await release('success')
+    expect(await since(app.id)).toEqual({ deploymentId: live.id, changes: [] })
+
+    await vars.patch(shared.id, { value: 'b', version: shared.version })
+    await vars.patch(token.id, { value: 'tok-2', version: token.version })
+    await vars.remove(level.id)
+    await vars.create({ environmentId: place.id, key: 'NEW_ONE', value: 'plain-now' })
+    const said = await since(app.id)
+    expect(said.changes).toEqual([
+      { key: 'API_TOKEN', change: 'changed', isSecret: true },
+      { key: 'LOG_LEVEL', change: 'removed', isSecret: false },
+      { key: 'NEW_ONE',   change: 'added',   isSecret: false },
+      { key: 'SHARED',    change: 'changed', isSecret: false },
+    ])
+    expect(JSON.stringify(said)).not.toMatch(/tok-|plain-now/)
+  })
+
+  test('an environment change the app overrides is no change to the app', async () => {
+    const { app, vars, shared, release } = await released()
+    await vars.create({ appId: app.id, key: 'SHARED', value: 'mine' })
+    await release('success')
+    await vars.patch(shared.id, { value: 'b', version: shared.version })
+    expect((await since(app.id)).changes).toEqual([])
+  })
+
+  test('a release on its way is the one compared, and a failed one is not', async () => {
+    const { app, vars, level, release } = await released()
+    const live: any = await release('success')
+    await vars.patch(level.id, { value: 'debug', version: level.version })
+    await release('failed')
+    expect(await since(app.id)).toMatchObject({ deploymentId: live.id, changes: [{ key: 'LOG_LEVEL' }] })
+    const next = await (env.system as any).deployment.create({ data: { appId: app.id, workspaceId: ws.id,
+      configSnapshot: { source: {}, runtime: {}, ...await snapshotVariables(env.system, app) } } })
+    expect(await since(app.id)).toEqual({ deploymentId: next.id, changes: [] })
+  })
+
+  test('a static app is never told to deploy for a variable it is not given', async () => {
+    const { app, vars, level, release } = await released('static')
+    await release('success')
+    await vars.patch(level.id, { value: 'debug', version: level.version })
+    expect(await since(app.id)).toEqual({ deploymentId: null, changes: [] })
+  })
+
+  test('an unpinned secret is unchanged until it was ever rotated, then unknown', () => {
+    const shipped = { env: {}, secretEnv: { T: 'v-1' } }
+    const now     = (variableId: string, revision: number) => ({ env: {}, secretEnv: { T: { variableId, revision } } })
+    expect(variableChanges(shipped, now('v-1', 1))).toEqual([])
+    expect(variableChanges(shipped, now('v-1', 2))).toEqual([{ key: 'T', change: 'unknown', isSecret: true }])
+    expect(variableChanges(shipped, now('v-2', 1))).toEqual([{ key: 'T', change: 'changed', isSecret: true }])
   })
 })
 

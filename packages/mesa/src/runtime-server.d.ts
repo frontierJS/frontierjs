@@ -88,6 +88,7 @@ export function call(out?: any, parent?: any, site?: any, fn?: any): void;
 /** A live text run, escaped already, and its marker. */
 export function textMark(value?: any, id?: any, key?: any): string;
 export const SPREAD_REFUSED: Set<string>;
+export function isHandlerName(name?: any): boolean;
 export const ISLAND_OPEN: "mesa-island ";
 export const ISLAND_CLOSE: "/mesa-island";
 /** HTML's void elements: no close tag, and nothing a child could be. */
@@ -98,3 +99,4 @@ export function mark(id?: any, key?: any): string;
 export function blockOpen(id?: any, key?: any, state?: any): string;
 export function row(id?: any): string;
 export function blockClose(id?: any, key?: any): string;
+export function innerMark(id?: any, key?: any): string;

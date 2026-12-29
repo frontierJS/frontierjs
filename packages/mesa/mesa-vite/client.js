@@ -35,10 +35,14 @@ export const _registry = new Map()   // id → Set<entry>
  * swap — which runs only when that file is edited. Every route change, every
  * `{#if}` that tears a component down and every list re-render added one that
  * nothing would ever collect.
+ *
+ * An entry still `mounting` is kept: a component registers while its parent's
+ * template is a detached fragment, so its anchor has not ENTERED the document
+ * yet, and the next sibling's register would otherwise drop it.
  */
 function prune(set, id) {
   for (const entry of set) {
-    if (!entry.hmrMark || !entry.anchor?.isConnected) set.delete(entry)
+    if (!entry.hmrMark || (!entry.mounting && !entry.anchor?.isConnected)) set.delete(entry)
   }
   if (!set.size) _registry.delete(id)
 }
@@ -49,7 +53,9 @@ export function __mesa_register(id, hmrMark, anchor, props, fn, remount) {
   // On the way in, so a component that mounts and unmounts repeatedly — a route
   // the developer keeps navigating back to — cannot accumulate.
   prune(set, id)
-  const entry = { hmrMark, anchor, props, fn, remount }
+  const entry = { hmrMark, anchor, props, fn, remount, mounting: !anchor?.isConnected }
+  // Mounting is synchronous, so by the next microtask the parent has inserted it.
+  if (entry.mounting) queueMicrotask(() => { entry.mounting = false })
   _registry.set(id, set)
   set.add(entry)
   return () => {

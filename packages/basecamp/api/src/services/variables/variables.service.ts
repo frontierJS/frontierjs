@@ -18,6 +18,8 @@ import { db, findScoped, getScoped, narrowPatch, changesNothing, ws } from '../.
 import type { ServiceContext } from '@frontierjs/junction'
 import { keyScope } from '../../domain/api-key/scopes.ts'
 import { formatDotenv, parseDotenv } from '../../domain/release/dotenv.ts'
+import { snapshotVariables, variableChanges, type ReleaseVariables } from '../../domain/release/variables.ts'
+import { isInline } from '../../domain/release/app-source.ts'
 import { ntfyEditRefusal } from '../../push.ts'
 
 /**
@@ -122,6 +124,16 @@ async function dotenvOf(withSecrets: boolean) {
   }
 }
 
+/** The release an app's container is started from: the one on its way, else
+ *  the last that succeeded. Comparing with the live one during a deploy would
+ *  ask for the deploy already running. */
+async function currentRelease(appId: string) {
+  const inFlight = await db().deployment.findFirst({
+    where: { appId, status: { in: ['pending', 'building'] } }, orderBy: { queuedAt: 'desc' } })
+  return inFlight ?? await db().deployment.findFirst({
+    where: { appId, status: 'success' }, orderBy: { finishedAt: 'desc' } })
+}
+
 type ImportAction = 'create' | 'update' | 'unchanged' | 'skip'
 
 export default createService({
@@ -142,6 +154,7 @@ export default createService({
     // The call itself is a read; each secret it carries is a reveal of its own.
     { method: 'exportSecrets', gate: LEVELS.ADMINISTRATOR, read: true },
     { method: 'import',        gate: LEVELS.USER },
+    { method: 'changedSinceRelease', gate: LEVELS.READER, read: true },
   ],
 
   async find() {
@@ -265,6 +278,27 @@ export default createService({
     // Each row announced itself; the report names no row to announce.
     $.dispatch = false
     return { applied: true, rows: report }
+  },
+
+  // ── changedSinceRelease — { appId } → { deploymentId, changes } ──────
+  //
+  // Which keys a deploy now would send differently from the app's current
+  // release. It is what Basecamp SENT, not a reading of the container.
+  //
+  // `deploymentId` is null where there is nothing to compare: no release yet,
+  // or one that starts no container and so was never given a variable (a
+  // static app, inline files) — a notice there would ask for a deploy that
+  // changes nothing.
+  async changedSinceRelease() {
+    const { appId } = ($.data ?? {}) as Record<string, unknown>
+    if (typeof appId !== 'string') throw new BadRequest('Name the app: appId')
+    const app = await db().app.findFirst({ where: { id: appId, workspaceId: ws() } })
+    if (!app) throw new NotFound(`App '${appId}' not found in this workspace`)
+
+    const release  = app.kind === 'static' ? null : await currentRelease(app.id)
+    const snapshot = (release?.configSnapshot ?? {}) as Partial<ReleaseVariables> & { source?: unknown }
+    if (!release || !snapshot.env || isInline(snapshot.source)) return { deploymentId: null, changes: [] }
+    return { deploymentId: release.id, changes: variableChanges(snapshot, await snapshotVariables(db(), app)) }
   },
 
   hooks: {

@@ -94,7 +94,7 @@
  *                           caller serializes them for `hydrate(..., { state })`.
  *
  *   target js:
- *     .modules  {Map<string,string>} — Map<originalPath, compiledJS>
+ *     .modules  {Map<string,string>} — Map<path from the root module's folder, compiledJS>
  *     .entry    {string}             — key of the root module in .modules
  *     .css      {string}             — collected CSS
  */

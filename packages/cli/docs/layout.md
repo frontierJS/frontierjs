@@ -435,6 +435,9 @@ core/
                 `db`) are taken first through `guard.js`'s `treeHold` and waited
                 for, so two proves in one tree queue. `drive-holds` in
                 `checks.js` grades the declaration against what the drive reads
+  kept-passes.js which drives already PASSED on this tree, so `fli prove` does not
+                run them again: one file per drive under the git dir, keyed by
+                `done.js`'s `treeKey`. A failure is never kept
   intent.js     what a person asked, resolved against the app's schema — a
                 CANDIDATE (a claim, facts in plain words) in, a verdict with a
                 citation out; `fli intent` is its first caller. Pure over the

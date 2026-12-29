@@ -190,14 +190,46 @@ function protect(body, fileLine = null) {
   )
 
   const attrs = []
-  return { protected: protectAttrBraces(src, attrs), map, attrs, names: masked.names }
+  return { protected: maskDirectives(protectAttrBraces(src, attrs)), map, attrs, names: masked.names }
 }
 
 function restore(src, map, attrs, names) {
   src = hoistEachLists(src, map)
   src = src.replace(PLACEHOLDER_RE, (_, idx) => map[Number(idx)] ?? '')
   for (const { token, filler, text } of attrs) src = src.split(token + filler).join(text).split(token).join(text)
-  return unmaskNames(src, names)
+  return unmaskDirectives(unmaskNames(src, names))
+}
+
+// A directive inside a line of prose (`Hi {#if a && b}yes{/if}`) stays in the
+// text Markdown reads, which escaped its `&` and `<` and read `a*b*c` as
+// emphasis, so Mesa was handed an expression nobody wrote. Each such character
+// crosses the Markdown step as a Unicode noncharacter, one for one, so columns
+// are still the file's. Code keeps its characters: there the text is a sample.
+const DIRECTIVE_OPEN = /\{[#:@][a-z]/g
+const MARKDOWN_CHARS = '&<*_~|\\`[]@:.'
+const MARKDOWN_CHAR = /[&<*_~|\\`[\]@:.]/g
+const MASKED_CHAR = /[\uFDD0-\uFDDC]/g
+
+function maskDirectives(src) {
+  if (src.search(DIRECTIVE_OPEN) < 0) return src
+  const code = codeSpans(src)
+  let out = ''
+  let from = 0
+  for (const m of src.matchAll(DIRECTIVE_OPEN)) {
+    if (m.index < from || code.some(([start, end]) => m.index >= start && m.index < end)) continue
+    const end = braceEnd(src, m.index)
+    if (end < 0) continue
+    const text = src.slice(m.index + 2, end)
+    if (/\n[ \t]*\n/.test(text)) continue
+    out += src.slice(from, m.index + 2)
+      + text.replace(MARKDOWN_CHAR, (c) => String.fromCharCode(0xFDD0 + MARKDOWN_CHARS.indexOf(c)))
+    from = end
+  }
+  return out + src.slice(from)
+}
+
+function unmaskDirectives(src) {
+  return src.replace(MASKED_CHAR, (c) => MARKDOWN_CHARS[c.charCodeAt(0) - 0xFDD0])
 }
 
 // CommonMark reads `<script>`, `<style>`, `<pre>` and `<textarea>` in any case,
@@ -424,7 +456,7 @@ function slugHeadings() {
     const walk = (node, inCode, heading) => {
       if (node.type === 'text' && heading) {
         if (!inCode && parseText(node.value, { pathOnly: true }).parts.some((p) => p.type === 'exp')) held.push(heading)
-        const read = unmaskNames(node.value.split(BRACE_ESCAPE).join('{'), names)
+        const read = unmaskDirectives(unmaskNames(node.value.split(BRACE_ESCAPE).join('{'), names))
         if (read !== node.value) {
           swapped.push([node, node.value])
           node.value = read

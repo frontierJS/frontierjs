@@ -21,7 +21,12 @@ import { hoistedFieldRead } from './field-policy.js'
 /** @import { Ctx } from './field-policy.js' */
 /** @import { Shape } from './client.js' */
 
-/** @typedef {{ model: string, key: string }} Found  a protected name an argument reached, and on which model */
+/**
+ * A protected name an argument reached, and on which model. `via` is whether a
+ * relation was crossed to get there — the model's name cannot say it, because a
+ * self-relation lands on the model it left.
+ * @typedef {{ model: string, key: string, via: boolean }} Found
+ */
 /**
  * What the walkers look for, named as the `Shape` facet that holds it: `@guarded`
  * columns, columns carrying a read predicate, or `@from` aggregates over a
@@ -166,37 +171,40 @@ function fieldReadRelationError(found, accessorName, method) {
 // Only a relation key or a logical/relation operator is descended into. A
 // nested object under an ordinary column is a typed-Json path, where a key that
 // happens to share a guarded column's name means something else entirely.
-/** @param {any} where @param {string} modelName @param {ProtectedFacet} facet @param {Record<string, Shape>} shapes @param {Found[]} out @param {number} [depth] */
-function walkGuardedWhere(where, modelName, facet, shapes, out, depth = 0) {
-  if (!where || typeof where !== 'object' || depth > 12) return out
+//
+// No depth cap: the compiler has none, so a level the walk stopped at was a
+// level where a protected column could be named and compared.
+/** @param {any} where @param {string} modelName @param {ProtectedFacet} facet @param {Record<string, Shape>} shapes @param {Found[]} out @param {boolean} [via] */
+function walkGuardedWhere(where, modelName, facet, shapes, out, via = false) {
+  if (!where || typeof where !== 'object') return out
   if (Array.isArray(where)) {
-    for (const w of where) walkGuardedWhere(w, modelName, facet, shapes, out, depth + 1)
+    for (const w of where) walkGuardedWhere(w, modelName, facet, shapes, out, via)
     return out
   }
   const own  = shapes[modelName][facet]
   const rels = shapes[modelName].relations
   for (const [k, v] of Object.entries(where)) {
-    if (WHERE_LOGIC.has(k)) { walkGuardedWhere(v, modelName, facet, shapes, out, depth + 1); continue }
-    if (own.has(k)) { out.push({ model: modelName, key: k }); continue }
+    if (WHERE_LOGIC.has(k)) { walkGuardedWhere(v, modelName, facet, shapes, out, via); continue }
+    if (own.has(k)) { out.push({ model: modelName, key: k, via }); continue }
     const rel = rels[k]
     if (!rel || !v || typeof v !== 'object') continue
     for (const [mode, inner] of Object.entries(v))
-      if (REL_FILTER_MODES.has(mode)) walkGuardedWhere(inner, rel.targetModel, facet, shapes, out, depth + 1)
+      if (REL_FILTER_MODES.has(mode)) walkGuardedWhere(inner, rel.targetModel, facet, shapes, out, true)
   }
   return out
 }
 
-/** @param {any} orderBy @param {string} modelName @param {ProtectedFacet} facet @param {Record<string, Shape>} shapes @param {Found[]} out @param {number} [depth] */
-function walkGuardedOrderBy(orderBy, modelName, facet, shapes, out, depth = 0) {
+/** @param {any} orderBy @param {string} modelName @param {ProtectedFacet} facet @param {Record<string, Shape>} shapes @param {Found[]} out @param {number} [depth] @param {boolean} [via] */
+function walkGuardedOrderBy(orderBy, modelName, facet, shapes, out, depth = 0, via = false) {
   if (!orderBy || typeof orderBy !== 'object' || depth > 12) return out
   const own  = shapes[modelName][facet]
   const rels = shapes[modelName].relations
   for (const item of Array.isArray(orderBy) ? orderBy : [orderBy]) {
     if (!item || typeof item !== 'object') continue
     for (const [k, v] of Object.entries(item)) {
-      if (own.has(k)) { out.push({ model: modelName, key: k }); continue }
+      if (own.has(k)) { out.push({ model: modelName, key: k, via }); continue }
       const rel = rels[k]
-      if (rel && v && typeof v === 'object') walkGuardedOrderBy(v, rel.targetModel, facet, shapes, out, depth + 1)
+      if (rel && v && typeof v === 'object') walkGuardedOrderBy(v, rel.targetModel, facet, shapes, out, depth + 1, true)
     }
   }
   return out
@@ -228,13 +236,13 @@ function walkGuardedInclude(include, modelName, facet, shapes, out, depth = 0) {
   for (const [k, v] of Object.entries(include)) {
     if (k === '_count') {
       for (const { relName, where } of countEntries(v))
-        if (rels[relName]) walkGuardedWhere(where, rels[relName].targetModel, facet, shapes, out, depth + 1)
+        if (rels[relName]) walkGuardedWhere(where, rels[relName].targetModel, facet, shapes, out, true)
       continue
     }
     const rel = rels[k]
     if (!rel || !v || typeof v !== 'object') continue
-    walkGuardedWhere(v.where, rel.targetModel, facet, shapes, out, depth + 1)
-    walkGuardedOrderBy(v.orderBy, rel.targetModel, facet, shapes, out, depth + 1)
+    walkGuardedWhere(v.where, rel.targetModel, facet, shapes, out, true)
+    walkGuardedOrderBy(v.orderBy, rel.targetModel, facet, shapes, out, depth + 1, true)
     walkGuardedInclude(v.include, rel.targetModel, facet, shapes, out, depth + 1)
   }
   return out
@@ -299,6 +307,18 @@ function checkIncludeWindow(v, key, rel, target, method, relations) {
   }
 }
 
+/** @param {string} relName @param {string} modelName @param {Record<string, any>} rels */
+export function unknownRelation(relName, modelName, rels) {
+  const names = Object.keys(rels).sort()
+  const hint  = nearest(relName, new Set(names))
+  return new ValidationError([{
+    path:    ['include', relName],
+    message: `Unknown relation '${relName}' on ${modelName}.` +
+             (hint ? ` Did you mean: ${hint}?` : '') +
+             (names.length ? ` Relations: ${names.join(', ')}` : ` ${modelName} declares none`),
+  }])
+}
+
 /** @param {any} include @param {string} modelName @param {string} method @param {Ctx} ctx @param {boolean} isWrite @param {number} [depth] */
 function checkIncludeArgs(include, modelName, method, ctx, isWrite, depth = 0) {
   if (!include || typeof include !== 'object' || depth > 12) return
@@ -306,6 +326,9 @@ function checkIncludeArgs(include, modelName, method, ctx, isWrite, depth = 0) {
   for (const [k, v] of Object.entries(include)) {
     if (k === '_count') { checkCountArgs(v, modelName, method, ctx, isWrite); continue }
     const rel    = rels[k]
+    // A write resolves its include after the row is stored, so the name
+    // `include.js` would refuse then is refused here, before the statement.
+    if (v && isWrite && !Object.hasOwn(rels, k)) throw unknownRelation(k, modelName, rels)
     const target = rel && ctx.models?.[rel.targetModel]
     if (!target || !v || typeof v !== 'object' || Array.isArray(v)) continue
     const name = rel.targetModel
@@ -1020,7 +1043,7 @@ const ARG_NAMES = {
   update:            new Set(['where', 'data', 'include', 'select', 'scopedBy', 'system', '_bypassVersion', '_move', 'base', ...VIEW_FLAGS]),
   updateMany:        new Set(['where', 'data', 'system', 'announce', ...VIEW_FLAGS]),
   upsert:            new Set(['where', 'create', 'update', 'include', 'select', 'system', ...VIEW_FLAGS]),
-  remove:            new Set(REMOVE_ARGS),
+  remove:            new Set([...REMOVE_ARGS, 'stamp']),
   removeMany:        new Set([...REMOVE_ARGS, 'announce']),
   delete:            new Set(REMOVE_ARGS),
   deleteMany:        new Set([...REMOVE_ARGS, 'announce']),
@@ -1089,7 +1112,7 @@ export function withArgValidation(table, model, ctx) {
     const found = collectGuardedArgs(args, modelName, 'fieldReadKeys', ctx.shapes)
     if (!found.length) return args
 
-    const foreign = found.filter(f => f.model !== modelName)
+    const foreign = found.filter(f => f.via)
     if (foreign.length) throw fieldReadRelationError(foreign, modelName, method)
 
     const conjoin = new Set([
@@ -1448,8 +1471,8 @@ export function withArgValidation(table, model, ctx) {
   // was written and the caller was handed nothing, with no error either way.
   if (typeof table.create === 'function') {
     const fn = table.create
-    out.create = async (args = {}) => {
-      try { checkArgNames(args, 'create'); args = selectListsToObjects(args, modelName, 'create'); checkSelect(args, 'create', true) }
+    out.create = async (/** @type {any} */ args = {}) => {
+      try { checkArgNames(args, 'create'); args = selectListsToObjects(args, modelName, 'create'); checkSelect(args, 'create', true); checkIncludeArgs(args?.include, modelName, 'create', ctx, true) }
       catch (e) { throw await gateFirst(e, 'create') }
       return fn.call(table, args)
     }

@@ -2023,6 +2023,16 @@ function makeTable(readDb, writeDb, shape, ctx) {
       `${modelName}.findManyCursor: orderBy "${vecPlan.field}" is a @vector, and a cursor pages by a value the row ` +
       'holds. A distance belongs to the query vector, not to the row. Page a similarity list with limit/offset.')
 
+    // A sort through a relation is another table's column. `normalizeOrderBy`
+    // drops the key, which left the tiebreaker as the whole order: refused here,
+    // so `orderTotal` answers null and a page keeps the sort it was given.
+    for (const item of Array.isArray(orderBy) ? orderBy : [orderBy ?? {}])
+      for (const [key, val] of Object.entries(item ?? {}))
+        if (shape.relations[key] && val !== null && typeof val === 'object' && !('dir' in val))
+          throw new ValidationError([{ path: ['orderBy', key], message:
+            `${modelName}.findManyCursor cannot sort through the relation '${key}': a cursor resumes from a value ` +
+            `the row itself holds. Page with limit/offset, or sort by a column of ${modelName}.` }])
+
     const keyCols = _keyCols()
     // `normalizeOrderBy` defaults to the literal `id`, which it has to — it is
     // a pure function with no model in scope. Here there IS one, and a
@@ -3267,7 +3277,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
 
   // What the write tells the world, after its unit has committed. A row
   // result is shaped here — includes, then the caller's select — and the
-  // shaped row is what the event and the plugins get; the trail gets the row.
+  // shaped row is what the plugins get; the trail gets the row, and so does the
+  // event: a select says what the CALLER wants back, and a subscriber grading a
+  // projected row refuses its rightful readers over the column left out.
   // `select: false` still means *do not hand me the row*, and the announcement
   // keeps the row because it HAS one: `null` there means the RETURNING was
   // skipped, which is a different fact.
@@ -3285,11 +3297,13 @@ function makeTable(readDb, writeDb, shape, ctx) {
       // column the trail's image IS that object: a relation read for the
       // caller would land in the audit after-image (FJS-2892).
       if (row && image === row && plan.logs && (ps || include)) image = { ...row }
+      // Copied ahead of the includes: a relation the select read is the caller's.
+      const told = row && ps ? { ...row } : null
       if (row && (ps || include)) withIncludes([row], ps, include)
       const final = row ? finalizeOne(row, ps) : null
       if (plan.announce) {
         const name = plan.transition?.transitionName ?? null
-        fireRowEvent(plan.announce.event, plan.announce.operation, final, name, plan.heard)
+        fireRowEvent(plan.announce.event, plan.announce.operation, told ?? final, name, plan.heard)
         emitTransitionEvent(plan.transition, row)
         if (plugins?.hasPlugins) await plugins.afterWrite(modelName, LOG_OP[plan.op], final, ctx)
         if (affected.length) await plugins.afterDelete(modelName, affected, ctx)
@@ -3538,27 +3552,31 @@ function makeTable(readDb, writeDb, shape, ctx) {
 
   // The single-row pair. A hard-delete model's `remove` is `delete` under its
   // own name and event; a soft-delete model's is a stamp whose cascade runs in
-  // the same unit. Both hand the row back off RETURNING. `delete` reads its row
+  // the same unit. `stamp: { field: iso }` is that soft remove for a model that
+  // declares no @@softDelete: graded as a DELETE, never as the update it runs.
+  // Both hand the row back off RETURNING. `delete` reads its row
   // AHEAD of the statement instead, so a @from can still correlate to it.
-  async function planRemove({ where, withDeleted, onlyDeleted, withTemplates, onlyTemplates, withExpired, onlyExpired, asOf } = {}) {
+  async function planRemove({ where, stamp, withDeleted, onlyDeleted, withTemplates, onlyTemplates, withExpired, onlyExpired, asOf } = {}) {
     if (plugins?.hasPlugins) await plugins.beforeDelete(modelName, { where }, ctx)
     const vis = visibleWhere('remove', where, { withDeleted, onlyDeleted, withTemplates, onlyTemplates, withExpired, onlyExpired, asOf })
     const w = whereFragment(vis.where)
     if (!w) throw new Error(`remove on "${tableName}" requires a where clause`)
     const where0 = and(w, vis.policy)
     const result = { select: undefined, include: undefined }
-    if (!softDelete) return deletePlan('remove', where, vis, null, true, result)
+    if (!softDelete && !stamp) return deletePlan('remove', where, vis, null, true, result)
     // A soft remove is still a removal FROM the document — the row leaves every
     // read of it — so both halves of remove() carry the guard.
     const sealed = sealWhereClause(where0.sql, where0.params)
     const final  = { sql: sealed.sql, params: sealed.params }
-    const ts     = nowISO(ctx.now)
-    const sets   = sqlJoin([sqlFragment(_deletedAtSet, [ts]), ...stampSets(['deletedAt']).map(t => sqlFragment(t))], ', ')
+    const [field, ts] = stamp ? Object.entries(stamp)[0] : ['deletedAt', nowISO(ctx.now)]
+    if (stamp && !shape.model.fields.some(f => f.name === field))
+      throw new Error(`remove on '${tableName}': stamp names no field '${field}'`)
+    const sets   = sqlJoin([sqlFragment(`${ident(col(field)).sql} = ?`, [ts]), ...stampSets([field]).map(t => sqlFragment(t))], ', ')
     const stmt   = frag(sqlJoin([KW.update, T, KW.set, sets, KW.where, final, KW.returning], ''))
     return {
       verb: 'remove', op: 'remove', statements: [{ ...stmt, data: null }], count: null, returning: true,
       where: final, args: { where }, query: stmt, prefetch: false, moves: null, exclusion: null, post: false,
-      softCascade: { ts }, batch: false, logs: tableHasLogWork, system: null,
+      softCascade: softDelete ? { ts } : null, batch: false, logs: tableHasLogWork, system: null,
       announce: { event: 'remove', operation: 'remove' }, result, bare: false, before: null, transition: null,
       refuse: { where: null, transition: null, version: null, sealSelf: null, seal: { ...frag(where0), op: 'remove' } },
     }
@@ -4034,7 +4052,8 @@ function makeTable(readDb, writeDb, shape, ctx) {
         ? readDb.query(selAll()).get(...whereParams)
         : null
       const beforeRow = beforeRaw ? trailImage(beforeRaw, read(beforeRaw, { mode: 'single' })) : null
-      const heardRow  = heard && beforeRaw ? read(beforeRaw, { mode: 'single', hydrateFrom: true }) : null
+      // The before-image is graded for OTHER readers, so it holds what this writer may not read.
+      const heardRow  = heard && beforeRaw ? gradedRow(read(beforeRaw, { mode: 'single', hydrateFrom: true }), beforeRaw, modelName, ctx) : null
 
       // ── Transition enforcement ────────────────────────────────────────────
       // Check before SQL: validates from-state, throws TransitionViolationError if invalid.
@@ -5530,7 +5549,9 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
     // Skips enforcement for SYSTEM auth (same as update()).
     //
     // updateMany() is NOT covered — transition safety requires single-row update().
-    async transition(id, transitionName, { system = false } = {}) {
+    // `by` names the column `id` is a value of, for a caller that addresses rows
+    // by another unique column than the primary key.
+    async transition(id, transitionName, { system = false, by = idField, where } = {}) {
       if (!_tableTransitions) throw new CapabilityNotDeclaredError(modelName, 'transition()', '@@transitions',
         'No enum field on this model declares a transitions block, so there are no named moves to make.')
 
@@ -5558,8 +5579,10 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // row already holds is indistinguishable from a form round-tripping an
       // unchanged column, and the second of those must stay a silent no-op
       // (`FJS-611`).
+      // `where` narrows the one row, as it does for update(): a row it excludes
+      // answers null like an absent id. In AND so it cannot replace the id.
       return this.update({
-        where: { [idField]: id },
+        where: where ? { AND: [where], [by]: id } : { [by]: id },
         data:  { [targetField]: targetValue },
         _move: transitionName,
         ...(system ? { system: [targetField] } : {}),

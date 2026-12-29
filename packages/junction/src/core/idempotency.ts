@@ -88,7 +88,11 @@ let _warnedAnonymous = false
  * any principal and key without a `:` in them.
  */
 function cacheKey(ctx: ServiceContext, principal: string, key: string): string {
-  return occurrenceKey('idem', ctx.service, ctx.method as string, principal, key)
+  const tenant = ctx.locals?.tenantId
+  // The cache is on the APP, so one process serving two tenants shares it: one
+  // person in two workspaces, or two people holding one id in two shops' files,
+  // would otherwise be replayed the other tenant's answer.
+  return occurrenceKey('idem', ctx.service, ctx.method as string, principal, ...(tenant ? [`t=${tenant}`] : []), key)
 }
 
 /**

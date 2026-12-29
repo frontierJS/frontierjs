@@ -25,6 +25,7 @@ if (everything.status < 400) throw new Error('a bulk write with no filter must b
 - A bulk answer is the list envelope: the rows written in `data`, one `{ data, error }` pair per row that failed in `errors`
 - `bulkMax` (default 1000) refuses an over-large filter or array create with a 400 before the first write
 - An array `POST` creates many rows in one transaction, with a savepoint per row, so a failed row rolls back alone
+- `$limit`, `$search` and other parameters that name fewer rows are refused with a 400 before anything is written
 - Only rows the caller can read are touched, and the update or delete policy grades each write
 - Each row goes through `update()`, so `@@transitions` and `@version` apply as they do by id
 - A caller-supplied `@version` is refused, since one value cannot be right for many rows

@@ -9,7 +9,7 @@ import { buildPolicyFilter } from './policy.js'
 import { truth } from '@frontierjs/toolbelt/predicate'
 import { CapabilityNotDeclaredError } from './errors.js'
 import { nowISO, shapesRead, aggModelsOf } from './schema-maps.js'
-import { nearest } from '@frontierjs/toolbelt/typo'
+import { unknownRelation } from './args.js'
 import { applyComputed } from './computed.js'
 import { wideDb, mappedDb, plainDb } from './databases.js'
 import { applyFieldPolicyTo } from './field-policy.js'
@@ -555,13 +555,7 @@ export function resolveIncludes(readDb, rows, include, modelName, ctx) {
       // there, which the boundary can answer 400 to. `ValidationError` is what
       // `checkWhereKeys` already throws for that, so the two agree without this
       // layer knowing anything about HTTP.
-      const names = Object.keys(tableRelations).sort()
-      throw new ValidationError([{
-        path:    ['include', relName],
-        message: `Unknown relation '${relName}' on ${modelName}.` +
-                 (nearest(relName, new Set(names)) ? ` Did you mean: ${nearest(relName, new Set(names))}?` : '') +
-                 (names.length ? ` Relations: ${names.join(', ')}` : ` ${modelName} declares none`),
-      }])
+      throw unknownRelation(relName, modelName, tableRelations)
     }
 
     // An include reads the TARGET's rows, so `@big` is the target's fact. One

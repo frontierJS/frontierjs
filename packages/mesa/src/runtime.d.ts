@@ -96,6 +96,7 @@ export function createMemo(fn?: any, opts?: any): {
             _notify(): void;
             _run(): void;
         };
+        _forcedAt: number;
     };
 };
 export function createKeyedEquals(source?: any): (key: any) => boolean;
@@ -636,6 +637,7 @@ export function mountedBlock(anchor: Comment, getPromise: Function, pendingBlock
  *   - the content threw          → failedBlock(err, reset)  [FJS-D372]
  *   - any state.error !== null  → failedBlock(err)  [error wins]
  *   - any state.loading === true → pendingBlock()   [first-load gate]
+ *   - any state with no answer yet → pendingBlock()  [retry of a failed first load]
  *   - all resolved              → contentBlock()    [mounted once, stays]
  *
  * A throw is caught only where a `failed` exists to show — with no failedBlock
@@ -934,6 +936,7 @@ export function trackDerived(fn?: any): {
                 _notify(): void;
                 _run(): void;
             };
+            _forcedAt: number;
         };
     };
     readonly __v: any;
@@ -992,7 +995,7 @@ export function set_attribute(el?: any, name?: any, value?: any): void;
 export function resetAttributeWarnings(): void;
 /** A class passthrough the rule writes once: it adds, since the element's own classes stay. */
 export function set_classes(el?: any, raw?: any): void;
-export function bindClassPassthrough(el?: any, fn?: any): void;
+export function bindClassPassthrough(el?: any, fn?: any, own?: any): void;
 export function makeExternalProperty(name?: any, getter?: any, setter?: any, fallback?: any): {
     get: any;
     set: (v: any) => any;

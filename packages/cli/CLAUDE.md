@@ -113,7 +113,7 @@ done.js edge.js edit-prompt.js effects.js env-health.js env-preflight.js export-
 extension-surface.js file.js file-kind.js file-tree.js find.js flags.js fli.js fli.json 
 frontier-member.js fs.js functions.js git-history.js git-status.js git.js global-env.js guarded-write.js 
 guarded-write.mjs guard.js home.js services.js HANDOFF.md hazards.md health-target.js image.js index.html index.js 
-install-preflight.js intent.js intent-recognizer.md ISSUES_ARCHIVE.md ISSUES.md journal.js 
+install-preflight.js intent.js kept-passes.js intent-recognizer.md ISSUES_ARCHIVE.md ISSUES.md journal.js 
 journal-runner.mjs junction.config.js latency.js lib.js live-view.js lock.js machine.js 
 loop-log.js migration-journal.js autopilot.js batch.js map-model.js map-reference.js map-view.js mesa-pack.js _module.md new.md next.js one-console.md open-url.js 
 outline-hint.mjs outline.js package-host.js package-table.js package.json parser.js pause.js pgp-words.js bun-pin.js pin-bump.js plan.js plan-prompt.js PLAN.md png.js 

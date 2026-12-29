@@ -55,6 +55,7 @@ export interface FieldDef {
   exclusiveMin?: number        // number: > (exclusive) — from @gt() in Litestone
   exclusiveMax?: number        // number: < (exclusive) — from @lt() in Litestone
   integer?:    boolean         // number: must be integer
+  text?:       boolean         // instant: a String @datetime column — checked, and kept as the text it arrived as
   minItems?:   number          // array: minimum length
   maxItems?:   number          // array: maximum length
   enum?:       unknown[]       // allowed values
@@ -376,7 +377,7 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
   const errors: ValidationError[] = []
 
   // Type coercion
-  let v = coerce(value, def.type)
+  let v = def.type === 'instant' && def.text ? value : coerce(value, def.type)
 
   // Declared transforms come before every check below, whatever the type: an
   // `@email @trim` column is typed 'email', and checking the raw value refuses
@@ -454,6 +455,11 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
     }
 
     case 'instant': {
+      if (def.text) {
+        if (typeof v !== 'string' || Number.isNaN(new Date(v).getTime()))
+          errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a valid date and time`) })
+        break
+      }
       if (!(v instanceof Date) || Number.isNaN((v as Date).getTime()))
         errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a valid date and time`) })
       break

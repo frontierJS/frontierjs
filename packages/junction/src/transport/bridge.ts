@@ -16,7 +16,7 @@ import {
 } from '../core/context.ts'
 import { isServiceResult, unwrapResult, type BulkFailure, type ServiceResult } from '../core/envelope.ts'
 import { splitParams } from '@frontierjs/toolbelt/directives'
-import { encodePairs } from '@frontierjs/toolbelt/query'
+import { encodePairs, LIMITS } from '@frontierjs/toolbelt/query'
 
 // ─── HTTP method → service method map ────────────────────────────────────
 // PUT -> update, PATCH -> patch. Both MERGE (`FJS-D179`): Feathers' word for
@@ -154,7 +154,10 @@ export const bridge = {
       // (Files are multipart, which is never an array body.)
       if (Array.isArray(envelopeBody)) return envelopeBody as Record<string, unknown>[]
 
-      const sent = !!envelopeBody && typeof envelopeBody === 'object'
+      // Bytes of a type the transport does not read are no record: spread, they
+      // are `{}`, a write of nothing that answers success. The body stays on
+      // `ctx.raw.body` for a method that takes it.
+      const sent = !!envelopeBody && typeof envelopeBody === 'object' && !((envelopeBody as unknown) instanceof ArrayBuffer)
       const body: Record<string, unknown> = sent ? { ...envelopeBody as Record<string, unknown> } : {}
 
       if (raw.files?.length) {
@@ -168,7 +171,13 @@ export const bridge = {
           if (!item) { body[f.name] = file; continue }
           const [, key, index] = item
           const list = Array.isArray(body[key]) ? body[key] as unknown[] : (body[key] = [])
-          list[Number(index)] = file
+          // The client's parts arrive in order, so its next index is never past
+          // the list's end. Any other is held to the query string's item limit,
+          // because a sparse write sizes the list by what the caller typed.
+          const at = Number(index)
+          if (at > list.length && at >= LIMITS.items)
+            throw new BadRequest(`File part '${key}[${index}]' is past the limit of ${LIMITS.items} for a list index`)
+          list[at] = file
         }
         // A hole a part never filled is a null, which the write refuses by
         // index, never a sparse slot that JSON or a spread would lose.
@@ -184,10 +193,16 @@ export const bridge = {
     // ── Upsert routing ─────────────────────────────────────────────────
     // POST + X-Service-Method: upsert → inspect data.id
     // data.id != null → patch (200), data.id == null → create (201)
-    // ctx.method is rewritten immediately — no upsert hook slot.
+    // ctx.method is rewritten immediately — no upsert hook slot. The id goes with
+    // it, as a string like every other: a patch with no id is a BULK patch, which
+    // writes whatever the query matches. '' names no row, as in fromFrame.
     let finalMethod = resolvedMethod
+    let id: string | null = raw.route.id ?? null
     if (serviceMethod === 'upsert') {
-      finalMethod = (data as Record<string, unknown>)?.id != null ? 'patch' : 'create'
+      const named = (data as Record<string, unknown> | null)?.id
+      const names = named != null && named !== ''
+      finalMethod = names ? 'patch' : 'create'
+      if (names) id ??= String(named)
     }
 
     return withWrap(callContext({
@@ -195,7 +210,7 @@ export const bridge = {
       method:    finalMethod,
       transport,
       model,
-      id:        raw.route.id ?? null,
+      id,
       query,
       directives,
       data,
@@ -254,7 +269,11 @@ export const bridge = {
     // the string. A handler comparing `ctx.id` to a row's own id, or using it
     // as a Map key, then answered differently depending on whether a socket
     // happened to be connected.
-    const id = frame.id ?? (frame.data as Record<string, unknown> | null)?.id
+    //
+    // `meta.id` and nothing else: it is this wire's path segment. An `id` key in
+    // the body is data, as over HTTP, or a filtered write lands on the one row
+    // its body happens to name.
+    const id = frame.id
     return withWrap(callContext({
       service:   frame.service,
       method,
@@ -633,7 +652,7 @@ function refuseListedDirectives(listed: readonly string[]): void {
 function refuseFlagValues(bag: Record<string, unknown>, invalid: readonly string[]): void {
   if (!invalid.length) return
   throw refusedParameters(invalid, 'was given a value it does not take',
-    `${invalid.map(k => `${k}=${String(bag[k])}`).join(', ')} is not a value ${invalid.length > 1 ? 'they take' : 'it takes'}. ` +
+    `${invalid.map(k => `${k}=${typeof bag[k] === 'object' ? JSON.stringify(bag[k]) : String(bag[k])}`).join(', ')} is not a value ${invalid.length > 1 ? 'they take' : 'it takes'}. ` +
     `A flag is true, 1, false or 0 (or written bare, which is true); a count is decimal digits.`,
   )
 }
@@ -679,6 +698,14 @@ function refuseUnservableWindow(directives: QueryDirectives): void {
     if (Number.isFinite(n) && !Number.isInteger(n)) {
       throw refusedParameters([`$${name}`], 'must be a whole number',
         `$${name} must be a whole number (got ${n}).`,
+        { value: n }
+      )
+    }
+    // Past 2^53 a digit is already rounded, and past 2^63 SQLite refuses the
+    // bind with the same 500.
+    if (Number.isFinite(n) && !Number.isSafeInteger(n)) {
+      throw refusedParameters([`$${name}`], 'is too large',
+        `$${name} must be ${Number.MAX_SAFE_INTEGER} or less (got ${n}).`,
         { value: n }
       )
     }

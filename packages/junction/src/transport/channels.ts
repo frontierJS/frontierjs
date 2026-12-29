@@ -36,10 +36,10 @@ import { delegateAsItself, delegateOf, isDelegated, standingsOf, withClaims } fr
 import { DEV_ENV }            from '@frontierjs/toolbelt/devline'
 import { createPresenceTracker } from './presence.ts'
 import { AUTO_EVENT_MAP, isRemovalEvent, markAnnounceHook } from '../core/events.ts'
-import { unwrapResult }         from '../core/envelope.ts'
-import { resolveAccessor, toDataPrincipal, readGateLevel, principalGateLevel, declaredCallHeaders, describedOf, resolverClaimsFor, PRINCIPAL_RESOLVER, type PrincipalSetting } from '../core/litestone.ts'
-import { PROTOCOL_CALL_HEADERS, acceptedRequestId, callDb, callSlots } from '../core/context.ts'
-import { serviceAccessor, channelsOf, isStreamMethod } from '../core/service.ts'
+import { unwrapResult, resultData, isServiceResult } from '../core/envelope.ts'
+import { resolveAccessor, storedForGrading, withoutRelations, toDataPrincipal, readGateLevel, principalGateLevel, declaredCallHeaders, describedOf, resolverClaimsFor, PRINCIPAL_RESOLVER, type PrincipalSetting } from '../core/litestone.ts'
+import { PROTOCOL_CALL_HEADERS, acceptedRequestId, callDb, callSlots, stripProtected } from '../core/context.ts'
+import { serviceAccessor, channelsOf, isStreamMethod, isReadMethod } from '../core/service.ts'
 import { columnsUnmoved }       from '../core/write-narrowing.ts'
 import { wsSend }               from './send-queue.ts'
 import { firstUnsafeInteger, UnsafeIntegerError } from './body.ts'
@@ -190,8 +190,9 @@ export class Channel {
   join(connection: Connection, opts?: { meta?: Record<string, unknown> }): this | Promise<boolean> {
     this.__reinstate?.(this)
     this.connections.add(connection)
-    // Store join opts on connection for presence manager to read
-    if (opts?.meta) connection.__joinMeta = opts.meta
+    // Store join opts on connection for presence manager to read. Cleared where
+    // this join names none: the meta is this channel's, not the next one's.
+    connection.__joinMeta = opts?.meta
     return this
   }
 
@@ -270,8 +271,19 @@ const ANON = Symbol('anonymous')
 
 interface Cohort { conns: Connection[]; frame: string }
 
-/** One principal, one claim set, and every connection that shares both. */
-interface ClaimGroup { claims: SideClaims | null; conns: Connection[] }
+/**
+ * One principal, what it holds on each target channel its connections are in
+ * (distinct, in target order, null for a channel that names no claim), and
+ * every connection that shares both.
+ */
+interface ClaimGroup { held: Array<SideClaims | null>; conns: Connection[] }
+
+/** An ungraded frame, once to each connection however many targets it is in. */
+function sendOnce(targets: Channel[], frame: string): void {
+  if (targets.length === 1) { targets[0]!.sendRaw(frame); return }
+  for (const conn of new Set(targets.flatMap(ch => [...ch.connections])))
+    if (conn.socket.readyState === 1) wsSend(conn.socket, frame)
+}
 
 /**
  * What a recipient holds IN THIS CHANNEL — the one fact grading cannot derive.
@@ -335,6 +347,10 @@ export interface GradingSource {
   before?:  object | null
   /** Send the removals the before-image owes and nothing else; the admitted frames go out elsewhere. */
   removalsOnly?: boolean
+  /** The app stated the payload (`ctx.dispatch`), so no column is added to it. */
+  stated?: boolean
+  /** Takes off a frame what the call's own `protect()` took off its answer. */
+  strip?: (row: unknown) => void
   /**
    * The tenants a count-only write touched. A count names no row and so no
    * tenant, and the gate alone admits a signed-in tab in every workspace; given
@@ -709,20 +725,25 @@ export async function gradeRecipients(
   // A cohort whose bot could not be asked what it holds: sent nothing.
   const refused     = new Set<unknown>()
   const byChannel   = new Map<unknown, Map<string, Connection[]>>()
-  const seen = new Set<Connection>()
+  // Every target channel a connection is in, not the first: which one holds the
+  // claim that reads the row is not known until the row is graded.
+  const seen = new Map<Connection, { key: unknown; names: Set<string> }>()
   let live = 0
   for (const ch of targets) {
     for (const conn of ch.connections) {
-      if (conn.socket.readyState !== 1 || seen.has(conn)) continue
-      seen.add(conn)
-      live++
+      if (conn.socket.readyState !== 1) continue
+      const at = seen.get(conn)
+      if (at?.names.has(ch.name)) continue
+      at?.names.add(ch.name)
+      if (!at) live++
       // Two strangers are not one principal. A connection with no session is
       // its own cohort wherever a resolver answers claims, because what it
       // holds is on IT — a link's cookie, a widget's token on the upgrade —
       // and the claims asked of the first stranger were handed to every other:
       // one portal contact's message reached another contact's socket
       // (`FJS-2528`). Without a resolver every stranger grades identically.
-      const key = conn.user == null && claimsFor ? conn : principalKey(conn.user)
+      const key = at ? at.key : conn.user == null && claimsFor ? conn : principalKey(conn.user)
+      if (!at) seen.set(conn, { key, names: new Set([ch.name]) })
       if (!byPrincipal.has(key)) byPrincipal.set(key, { user: conn.user ?? null, byClaims: new Map() })
       let chans = byChannel.get(key)
       if (!chans) byChannel.set(key, chans = new Map())
@@ -755,15 +776,27 @@ export async function gradeRecipients(
   const answers = claimsFor
     ? await Promise.all(asked.map(({ name, conns }) => resolveClaims(claimsFor, name, conns[0])))
     : null
-  asked.forEach(({ key, conns }, i) => {
-    const claims = answers ? answers[i] : null
+  const answered = new Map<unknown, Map<string, SideClaims | null>>()
+  asked.forEach(({ key, name }, i) => {
+    const claims = answers ? answers[i]! : null
     if (claims === REFUSED) { refused.add(key); return }
-    const sig    = claims ? JSON.stringify(claims) : ''
-    const group  = byPrincipal.get(key)!
-    const entry  = group.byClaims.get(sig)
-    if (entry) entry.conns.push(...conns)
-    else group.byClaims.set(sig, { claims, conns: [...conns] })
+    if (!answered.has(key)) answered.set(key, new Map())
+    answered.get(key)!.set(name, claims)
   })
+  for (const [conn, { key, names }] of seen) {
+    if (refused.has(key)) continue
+    const bySig = new Map<string, SideClaims | null>()
+    for (const name of names) {
+      const claims = answered.get(key)!.get(name) ?? null
+      const sig    = claims ? JSON.stringify(claims) : ''
+      if (!bySig.has(sig)) bySig.set(sig, claims)
+    }
+    const { byClaims } = byPrincipal.get(key)!
+    const sig   = [...bySig.keys()].join('\n')
+    const entry = byClaims.get(sig)
+    if (entry) entry.conns.push(conn)
+    else byClaims.set(sig, { held: [...bySig.values()], conns: [conn] })
+  }
 
   // ── a channel that names no tenant ────────────────────────────────────────
   //
@@ -785,11 +818,11 @@ export async function gradeRecipients(
   const elsewhere = new Map<unknown, SideClaims[]>()
   if ((mode === 'row' || tenantClaim) && claimsFor && channelsOf) {
     for (const [key, group] of byPrincipal) {
-      const bare = group.byClaims.get('')
-      if (!bare) continue
+      const bare = [...group.byClaims.values()].filter(g => g.held.includes(null)).flatMap(g => g.conns)
+      if (!bare.length) continue
       const graded = new Set(byChannel.get(key)!.keys())
       const names  = new Map<string, Connection>()
-      for (const conn of bare.conns) for (const name of channelsOf(conn))
+      for (const conn of bare) for (const name of channelsOf(conn))
         if (!graded.has(name) && !names.has(name)) names.set(name, conn)
       const held = await Promise.all([...names].map(([name, conn]) => resolveClaims(claimsFor, name, conn)))
       const bySig = new Map<string, SideClaims>()
@@ -806,10 +839,13 @@ export async function gradeRecipients(
   // everyone when no before-image was read (`FJS-1742`).
   const before  = mode === 'row' ? src.before ?? null : null
   const removal = before ? removalFrameFor(db, accessor, event, payload) : null
-  const readAsOf = async (row: unknown, who: unknown, key: unknown, claims: unknown): Promise<unknown> => {
-    let seen: unknown = await db.$readAs!(accessor, row, who)
-    if (!seen && !claims) for (const held of elsewhere.get(key) ?? []) {
-      try { seen = await db.$readAs!(accessor, row, carry(who, held)) }
+  // `whos` is the recipient as it stands on each target channel it is in: the
+  // first that reads the row admits it.
+  const readAsOf = async (row: unknown, base: unknown, whos: unknown[], key: unknown, bare: boolean): Promise<unknown> => {
+    let seen: unknown = null
+    for (const who of whos) if ((seen = await db.$readAs!(accessor, row, who))) return seen
+    if (bare) for (const held of elsewhere.get(key) ?? []) {
+      try { seen = await db.$readAs!(accessor, row, carry(base, held)) }
       catch { seen = null }
       if (seen) break
     }
@@ -818,8 +854,23 @@ export async function gradeRecipients(
   let admitted = 0
   const removing = isRemovalEvent(event)
 
+  // The verdict is asked of the STORED row, not of the writer's copy of it.
+  // What goes out is the payload's own keys, plus a column withheld from the
+  // writer that this recipient's own field policy admits.
+  const given  = payload as Record<string, unknown>
+  const stored = mode === 'row' ? await storedForGrading(db, accessor, given, removing) : null
+  const graded = stored?.row ?? given
+  const framed = (seen: unknown): unknown => {
+    if (!stored) return seen
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(seen as Record<string, unknown>))
+      if (Object.hasOwn(given, k) || (!src.stated && stored.restored.has(k))) out[k] = v
+    src.strip?.(out)
+    return out
+  }
+
   const out: Cohort[] = []
-  for (const [key, group] of byPrincipal) for (const { claims, conns } of group.byClaims.values()) {
+  for (const [key, group] of byPrincipal) for (const { held, conns } of group.byClaims.values()) {
     if (refused.has(key)) continue
     // `toDataPrincipal` is the one translation between a session and the
     // Data boundary's principal; the grade here and the grade on the service
@@ -829,7 +880,8 @@ export async function gradeRecipients(
     const own  = key === ANON ? null : toDataPrincipal(group.user as never)
     const declared = fromSchema.get(key)
     const base = declared ? carry(own, declared) : own
-    const who  = claims ? carry(base, claims) : base
+    const bare = held.includes(null)
+    const whos = held.map(claims => claims ? carry(base, claims) : base)
 
     if (mode === 'gate') {
       // The gate alone. Nothing here is a row, so there is no policy to ask and
@@ -845,31 +897,31 @@ export async function gradeRecipients(
       // recipient holds. None, and the recipient's tenant is not established:
       // refused.
       const standings = tenantClaim
-        ? [...(claims ? [claims] : elsewhere.get(key) ?? [])]
+        ? [...held.filter(c => c !== null), ...(bare ? elsewhere.get(key) ?? [] : [])]
             // Of both, where a bot is acting: in another tenant it is in none of these.
             .filter(held => wantedTenants.has(String(held.claims[tenantClaim])) &&
               (!isDelegated(group.user) || String(held.delegate?.[tenantClaim]) === String(held.claims[tenantClaim])))
             .map(held => carry(base, held))
-        : [who]
+        : whos
       if (!standings.some(s => principalGateLevel(db, accessor, s, s ?? group.user) >= (readLevel as number))) continue
       admitted++
       out.push({ conns, frame: encodeEventFrame(event, payload) })
       continue
     }
     let visible: unknown
-    try { visible = await readAsOf(payload, who, key, claims) }
+    try { visible = await readAsOf(graded, base, whos, key, bare) }
     catch { continue }                      // undecidable: refuse, never widen
     if (!visible) {                         // the gate or a policy said no
       if (removal) {
-        let held: unknown = null
-        try { held = await readAsOf(before, who, key, claims) } catch { /* undecidable: owed nothing */ }
-        if (held) out.push({ conns, frame: removal })
+        let had: unknown = null
+        try { had = await readAsOf(before, base, whos, key, bare) } catch { /* undecidable: owed nothing */ }
+        if (had) out.push({ conns, frame: removal })
       }
       continue
     }
     if (removalsOnly) continue
     admitted++
-    const data = removing ? rowKeyOf(db, accessor, payload) : visible
+    const data = removing ? rowKeyOf(db, accessor, payload) : framed(visible)
     if (data) out.push({ conns, frame: encodeEventFrame(event, data) })
   }
 
@@ -902,6 +954,14 @@ export interface RoomPolicy {
    * it; `null` says no client can be had, which admits nobody.
    */
   open:  (tenant: string | undefined) => Promise<{ db: unknown; release: () => void } | null>
+  /**
+   * The tenant a socket was opened in, or null where its upgrade names none.
+   * Its principal was verified there (`CredentialOrigin`), so another tenant's
+   * policy cannot be asked about it: that tenant's `id 1` is someone else.
+   */
+  tenantOf?: (conn: Connection) => string | null
+  /** Whether app code answers claims (`createApp({ principal })`): its reads are on no policy AST. */
+  resolvesClaims?: () => boolean
 }
 
 /**
@@ -1071,7 +1131,12 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
   // `gradeRecipients` a broadcast takes, so a join and a broadcast cannot
   // disagree about who may read it. A row that is gone, or a client that
   // cannot be asked, admits nobody.
-  async function roomAdmits(room: RoomRow, name: string, conns: Connection[]): Promise<Set<Connection>> {
+  async function roomAdmits(room: RoomRow, name: string, asked: Connection[]): Promise<Set<Connection>> {
+    const conns = room.tenant === undefined ? asked : asked.filter(c => {
+      const own = rooms?.tenantOf?.(c) ?? null
+      return own === null || own === room.tenant
+    })
+    if (conns.length === 0) return new Set()
     let lease: { db: unknown; release: () => void } | null = null
     try {
       lease = await rooms?.open(room.tenant) ?? null
@@ -1096,22 +1161,25 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
 
   // Under `createApp({ tenants })` there is no one client to tap at boot: a
   // tenant's client is tapped the first time a room reads through it, and a
-  // client evicted from the pool and reopened is a new object, tapped again.
-  const tappedRoomClients = new WeakSet<object>()
-  const untapRoomClients  = new Set<() => void>()
+  // client evicted from the pool and reopened is a new object, tapped again as
+  // the registry opens it (`onOpen`) and not when a room next reads through it.
+  // Held weakly: the pool drops an evicted client by letting it be collected.
+  const tappedRoomClients = new WeakMap<object, () => void>()
+  const untapRoomClients  = new Set<WeakRef<object>>()
   function tapRoomClient(db: Record<string, any>, tenant: string | undefined): void {
     if (tenant === undefined || tappedRoomClients.has(db)) return
-    tappedRoomClients.add(db)
     if (typeof db.$tapEvents !== 'function') return
-    untapRoomClients.add(db.$tapEvents((e: Partial<RoomWrite>) => { if (e?.model) noteWrite(e as RoomWrite, tenant) }))
+    tappedRoomClients.set(db, db.$tapEvents((e: Partial<RoomWrite>) => { if (e?.model) noteWrite(e as RoomWrite, tenant) }))
+    untapRoomClients.add(new WeakRef(db))
   }
 
   // The models whose writes can take a room's row from a reader. Null where
   // the client cannot say, and then every write asks again. The policy is the
   // schema's, so one tenant's client answers for all of them. A claims resolver
   // is app code whose reads are not on the policy AST (a Member row behind
-  // auth().memberRole), so with one installed the reach is unknowable and every
-  // write asks again (`FJS-2521`).
+  // auth().memberRole), so with one installed, `channels({ claims })` or
+  // `createApp({ principal })`, the reach is unknowable and every write asks
+  // again (`FJS-2521`).
   //
   // Beside the reach, the columns of each reached model the verdict reads: an
   // update of a reached row that leaves them all as they were moves nobody's
@@ -1122,7 +1190,7 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
     if (reachCache.has(model)) return
     let reach: Set<string> | null = null
     try {
-      if (!claimsFor && '$readReach' in db) {
+      if (!claimsFor && !rooms?.resolvesClaims?.() && '$readReach' in db) {
         const accessor = resolveAccessor(db, model)
         reach = new Set(db.$readReach(accessor) as string[])
         if (typeof db.$readColumns === 'function') {
@@ -1254,12 +1322,13 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
         if (ch && !targets.includes(ch)) targets.push(ch)
       }
       if (!targets.length) return
+      if (mode === 'row') payload = withoutRelations(src.db, src.accessor, payload)
       const graded = await gradeRecipients(targets, event, payload, src, mode, claimsFor, channelsOf, resolverFor)
       if (!graded) {
         // Ungraded means "no boundary to ask", which is a reason to send a row
         // and none to send a removal nobody was shown to be owed.
         const data = src.removalsOnly ? null : wireData(event, payload, src.db, src.accessor)
-        if (data) for (const ch of targets) ch.send(event, data)
+        if (data) sendOnce(targets, encodeEventFrame(event, data))
         return
       }
       for (const { conns, frame } of graded)
@@ -1310,6 +1379,7 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
     // Called by `channels({ rooms })` with the model of every committed write
     // on the app's one client; a tenant's client is tapped by the manager.
     roomWritten(w: RoomWrite): void { noteWrite(w) },
+    tapRoomClient,
 
     // Exposed for the WS service dispatcher — read-only access to live connections
     get connections(): ReadonlyMap<string, Connection> {
@@ -1478,7 +1548,7 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
       // Same rule as every other boundary — and now literally the same
       // function. The comment here used to say "mirror HTTP bridge" above a
       // hand-copy of the bridge's logic, which is exactly how two copies drift.
-      const payload = unwrapResult(data)
+      let payload = unwrapResult(data)
 
       // ── Who may see this row ────────────────────────────────────────────
       //
@@ -1505,7 +1575,11 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
         // row it answers belongs to another model (`FJS-D914`).
         accessor: accessor ?? serviceAccessor({ name: (ctx as { service?: string }).service ?? '', model: svc?.model }) ?? '',
         label:    (ctx as { service?: string }).service,
+        stated:   ctx.dispatch !== undefined,
+        strip:    row => { stripProtected(ctx, row) },
       }
+      // A stated ctx.dispatch is the app saying what to send, and travels as stated.
+      if (ctx.dispatch === undefined) payload = withoutRelations(src.db, src.accessor, payload)
       const graded = await gradeRecipients(targets, event, payload, src, 'row', claimsFor, channelsOf, resolverFor)
       // Serialized ONCE for every target channel and for telemetry's size.
       let frame: string | null = null
@@ -1516,7 +1590,7 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
       } else {
         const data = wireData(event, payload, src.db, src.accessor)
         frame = data ? encodeEventFrame(event, data) : null
-        if (frame) for (const ch of targets) ch.sendRaw(frame)
+        if (frame) sendOnce(targets, frame)
       }
 
       // ── Telemetry ──────────────────────────────────────────────
@@ -1525,7 +1599,7 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
         // The count is who was SENT to, not who was in the channel — a graded
         // a broadcast is the one thing here whose two numbers differ, and the gap
         // between them is the whole point of it.
-        const inChannel = targets.reduce((n, ch) => n + ch.length, 0)
+        const inChannel = new Set(targets.flatMap(ch => [...ch.connections])).size
         const recipientCount = graded
           ? graded.reduce((n, g) => n + g.conns.length, 0)
           : inChannel
@@ -1613,7 +1687,7 @@ export function createChannelManager(presenceOptions?: PresenceOptions, claimsFo
     destroy(): void {
       clearInterval(gcTimer)
       if (roomTimer) clearTimeout(roomTimer)
-      for (const untap of untapRoomClients) untap()
+      for (const ref of untapRoomClients) { const db = ref.deref(); if (db) tappedRoomClients.get(db)?.() }
       untapRoomClients.clear()
       channels.clear()
       pruned.clear()
@@ -1764,6 +1838,15 @@ function openRoomClient(app: App): RoomPolicy['open'] {
   }
 }
 
+// The same question `withTenantDb` asks per call, of what the upgrade stated.
+function socketTenant(app: App): (conn: Connection) => string | null {
+  return (conn) => {
+    const headers = (conn.data?.headers ?? null) as Record<string, unknown> | null
+    const host    = (headers?.host ?? null) as string | null
+    return app.tenants?.tenantFor?.({ host, headers, principal: conn.user ? toDataPrincipal(conn.user) : null }) ?? null
+  }
+}
+
 export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Plugin {
   let _manager:        ReturnType<typeof createChannelManager> | null = null
   let _heartbeatTimer: ReturnType<typeof setInterval> | null = null
@@ -1787,7 +1870,10 @@ export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Pl
           })()
 
       const rooms: RoomPolicy | undefined = opts.rooms
-        ? { match: roomMatcher(opts.rooms, !!app.tenants), open: openRoomClient(app) }
+        ? {
+            match: roomMatcher(opts.rooms, !!app.tenants), open: openRoomClient(app),
+            tenantOf: socketTenant(app), resolvesClaims: () => PRINCIPAL_RESOLVER in app,
+          }
         : undefined
       // Read per frame rather than here: `createApp` parks the resolver, and a
       // plugin may be configured before it is.
@@ -1975,6 +2061,12 @@ export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Pl
               refuse('missing_id', 'A service_call frame needs an id, a string or a number')
               return
             }
+            // `["pay"]` finds the method `pay` by coercion and fails every
+            // `ctx.method === 'pay'`, so it ran past the hooks written for it.
+            if (typeof serviceName !== 'string' || typeof method !== 'string') {
+              refuse('invalid_call', 'A service_call frame names its service and its method as strings', callId)
+              return
+            }
             // WS frame carries caller extras (id, query, …) under `meta` —
             // that is what WSMessage declares.
             //
@@ -2033,12 +2125,13 @@ export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Pl
               // It needs no envelope here — a frame already carries its caller
               // extras under `meta`, which is the slot HTTP does not have
               // (`FJS-D338`) — but it is a CONTEXT field rather than scratch,
-              // so it is lifted out of the spread into `locals` below.
-              const {
-                query: _q, workspaceId: _ws, headers: _hdrs,
-                correlationId: _cid, base: _base,
-                ...restExtra
-              } = extra
+              // so it is lifted out here.
+              //
+              // Anything else a frame's meta says is dropped. `locals` is where
+              // the framework keeps what it resolved for this call (the tenant,
+              // the proved claims, the grant, the channel manager), so a key a
+              // client wrote there would be read back as one of those.
+              const _base = extra.base
 
 
               // Request metadata is an AsyncLocalStorage store, and this path
@@ -2098,7 +2191,7 @@ export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Pl
                     : null),
                   user:    (conn?.user ?? null) as import('../auth/types.ts').SessionContext | null,
                   caller:  { ip: ctx.ip, userAgent: headers['user-agent'], headers },
-                  locals:  { __channels: manager, ...restExtra } as Record<string, unknown>,
+                  locals:  { __channels: manager } as Record<string, unknown>,
                   signal:  conn?.__gone?.signal,
                 }, app)
                 const call = svcCtx
@@ -2305,6 +2398,8 @@ export function channels(setup?: ChannelSetupFn, opts: ChannelsOptions = {}): Pl
 
       // The root client's tap hears every write once its transaction commits,
       // whichever flavor made it.
+      if (opts.rooms && app.tenants)
+        _untapRooms = app.tenants.onOpen?.((db, id) => _manager?.tapRoomClient(db as Record<string, any>, id)) ?? null
       if (opts.rooms && !app.tenants) {
         let tap: unknown
         try { tap = ((app as { db?: unknown }).db as { $tapEvents?: unknown } | undefined)?.$tapEvents } catch {}
@@ -2496,6 +2591,10 @@ export function announce<T = unknown>(
     // ctx.dispatch === false → caller explicitly suppressed broadcast
     if (ctx.dispatch === false) return
 
+    // Reads never announce, and `after: { all: [announce(fn)] }` runs on them.
+    const svc = ctx.app?.services?.get?.(ctx.service ?? '')
+    if (svc && isReadMethod(svc, ctx.method as string)) return
+
     // Past tense, matching app.events and the browser client.
     //
     // This used to be `${ctx.service} ${ctx.method}` — present tense — so a
@@ -2515,6 +2614,18 @@ export function announce<T = unknown>(
     const payload = ctx.dispatch !== undefined
       ? ctx.dispatch as T
       : ctx.result as T
+
+    // One frame PER RECORD, as `channel:` sends: a list is not a row, so graded
+    // whole it reached nobody, or everybody with its protected columns. `fn` is
+    // handed the shape a single write hands it.
+    const rows = resultData(payload)
+    if (Array.isArray(rows)) {
+      const wrap = isServiceResult(payload)
+        ? (row: unknown) => ({ kind: 'single', object: payload.object, data: row, errors: [] })
+        : (row: unknown) => row
+      for (const row of rows) await manager.announce(eventName, wrap(row) as T, ctx, fn)
+      return
+    }
 
     await manager.announce(eventName, payload, ctx, fn)
   }

@@ -4,9 +4,9 @@
  *
  * An expression re-runs when a reactive name or property path WRITTEN IN ITS
  * TEXT changes: a `let`, a prop, a derived `const`, a name the template bound
- * (an `{#each}` item, a snippet parameter, an `{@const}`), or an import path a
- * `$:` here watches. A property read is tracked when its root is one of those
- * or a handle (`Q12`, `FJS-D2390`) — a Sierra import, a `.mesa` module's
+ * (an `{#each}` item, a snippet parameter, an `{@const}`), or a path on an
+ * import or a local `const` that a `$:` here watches. A property read is
+ * tracked when its root is one of those or a handle (`Q12`, `FJS-D2390`) — a Sierra import, a `.mesa` module's
  * export, or a `const`/`var` holding one or a call's result — and the runtime
  * resolves it to whatever signal its getter reads; a path through a plain
  * import or object is not. A call is a boundary: its receiver and arguments
@@ -147,6 +147,39 @@ export function declaredIn(fn) {
   }
   visit(fn.body)
   return names
+}
+
+/**
+ * The names one scope declares: every `var` under `body` (hoisted, nested
+ * functions aside) and the `let`, `const`, `class` and `function` written
+ * directly in it. A nested block's own names are its own, so a read outside
+ * that block still reaches the component's.
+ */
+function scopeNames(body, names = new Set()) {
+  const vars = (n) => {
+    if (!n || typeof n.type !== 'string' || isFunction(n) || n.type === 'StaticBlock') return
+    if (n.type === 'VariableDeclaration' && n.kind === 'var') for (const d of n.declarations) patternNames(d.id, names)
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach(vars)
+      else if (c && typeof c.type === 'string') vars(c)
+    }
+  }
+  for (const s of body) {
+    vars(s)
+    if (s?.type === 'VariableDeclaration') for (const d of s.declarations) patternNames(d.id, names)
+    else if ((s?.type === 'FunctionDeclaration' || s?.type === 'ClassDeclaration') && s.id) names.add(s.id.name)
+  }
+  return names
+}
+
+/** The names in scope throughout a function: its parameters, its own name and its body's scope. */
+function functionNames(fn) {
+  const names = new Set()
+  for (const p of fn.params ?? []) patternNames(p, names)
+  if (fn.type === 'FunctionExpression' && fn.id) names.add(fn.id.name)
+  return fn.body.type === 'BlockStatement' ? scopeNames(fn.body.body, names) : names
 }
 
 /** `a.b['c']` as `{ root, path }`, the path ending before the first computed key that is not a literal. */
@@ -291,6 +324,9 @@ export function triggersOf(node, scope, opts = {}) {
     else if (kind === 'import') {
       const w = watchedPathOf(name, scope.watched, receiver)
       if (w) add(w, name, 'watch', inArrow)
+    } else if (kind === 'const') {
+      const w = watchedPathOf(name, scope.watched, receiver)
+      if (w) add(w, name, 'watch', inArrow)
     }
   }
 
@@ -309,6 +345,10 @@ export function triggersOf(node, scope, opts = {}) {
       // (`FJS-D2391`), so a read this file does not watch is still possible.
       else if (scope.readable.has(sp.root)) add(sp.path, sp.root, 'import', inArrow)
     } else if ((kind === 'const' || kind === 'var') && scope.handles.has(sp.root)) add(sp.path, sp.root, 'handle', inArrow)
+    else if (kind === 'const') {
+      const w = watchedPathOf(sp.path, scope.watched)
+      if (w) add(w, sp.root, 'watch', inArrow)
+    }
     return true
   }
 
@@ -347,7 +387,7 @@ export function triggersOf(node, scope, opts = {}) {
       const own = opts.argumentFunctionsOnly && shadow.has(c.name) && innerFns.get(c.name)
       if (own && !followed.has(own)) {
         followed.add(own)
-        const inner = new Set([...shadow, ...declaredIn(own)])
+        const inner = new Set([...shadow, ...functionNames(own)])
         for (const p of own.params) paramDefaults(p, inner)
         branch(own.body, inner, inArrow)
       }
@@ -373,7 +413,7 @@ export function triggersOf(node, scope, opts = {}) {
       if (!isRender) calls.push({ name: '.' + (c.computed ? '[]' : c.property.name), kind: 'member', inArrow, later: isLater() })
     } else if (isFunction(c)) {
       // An IIFE runs now: its body is the expression's own text, not a callback.
-      const inner = new Set([...shadow, ...declaredIn(c)])
+      const inner = new Set([...shadow, ...functionNames(c)])
       for (const p of c.params) paramDefaults(p, inner)
       branch(c.body, inner, inArrow)
     } else walk(c, shadow, inArrow)
@@ -413,18 +453,28 @@ export function triggersOf(node, scope, opts = {}) {
         return
       }
       case 'LogicalExpression': walk(n.left, shadow, inArrow); branch(n.right, shadow, inArrow); return
-      case 'ForStatement': walk(n.init, shadow, inArrow); walk(n.test, shadow, inArrow); branch(n.body, shadow, inArrow); branch(n.update, shadow, inArrow); return
+      case 'ForStatement': {
+        const inner = new Set([...shadow, ...scopeNames([n.init])])
+        walk(n.init, inner, inArrow); walk(n.test, inner, inArrow); branch(n.body, inner, inArrow); branch(n.update, inner, inArrow)
+        return
+      }
       case 'ForOfStatement': case 'ForInStatement': {
-        walk(n.right, shadow, inArrow)
+        const inner = new Set([...shadow, ...scopeNames([n.left])])
+        walk(n.right, inner, inArrow)
         const before = awaited
         if (n.await) awaited = true
-        walk(n.left, shadow, inArrow)
-        walk(n.body, shadow, inArrow)
+        walk(n.left, inner, inArrow)
+        walk(n.body, inner, inArrow)
         awaited = before
         return
       }
       case 'WhileStatement': walk(n.test, shadow, inArrow); branch(n.body, shadow, inArrow); return
-      case 'SwitchStatement': walk(n.discriminant, shadow, inArrow); for (const c of n.cases) branch(c, shadow, inArrow); return
+      case 'SwitchStatement': {
+        walk(n.discriminant, shadow, inArrow)
+        const inner = new Set([...shadow, ...scopeNames(n.cases.flatMap((c) => c.consequent))])
+        for (const c of n.cases) branch(c, inner, inArrow)
+        return
+      }
       // A throw before the block's `await` reaches the handler and what follows.
       case 'TryStatement': {
         const done = branch(n.block, shadow, inArrow)
@@ -448,7 +498,7 @@ export function triggersOf(node, scope, opts = {}) {
         // Today's runtime reads a function literal's names only when a call
         // it is handed to runs it; one that is merely the value runs later.
         if (opts.argumentFunctionsOnly && !asArg) return
-        const inner = new Set([...shadow, ...declaredIn(n)])
+        const inner = new Set([...shadow, ...functionNames(n)])
         for (const p of n.params) paramDefaults(p, inner)
         if (!asArg) later++
         branch(n.body, inner, true)
@@ -461,8 +511,8 @@ export function triggersOf(node, scope, opts = {}) {
         walk(n.value, shadow, inArrow)
         return
       case 'LabeledStatement': walk(n.body, shadow, inArrow); return
-      case 'BlockStatement': case 'Program': {
-        const inner = new Set([...shadow, ...declaredIn({ body: n, params: [] })])
+      case 'BlockStatement': case 'StaticBlock': case 'Program': {
+        const inner = new Set([...shadow, ...scopeNames(n.body)])
         for (const b of n.body) {
           if (b.type === 'FunctionDeclaration' && b.id) innerFns.set(b.id.name, b)
           else if (b.type === 'VariableDeclaration') for (const d of b.declarations) if (d.id.type === 'Identifier' && isFunction(d.init)) innerFns.set(d.id.name, d.init)
@@ -493,7 +543,7 @@ export function triggersOf(node, scope, opts = {}) {
   // statements it holds, its own parameters shadowing.
   if (isFunction(node) && !opts.body) return { triggers, calls, refs, nowRefs, writes, assigned, value: true }
   if (isFunction(node) && opts.body) {
-    const inner = new Set(declaredIn(node))
+    const inner = functionNames(node)
     for (const p of node.params) paramDefaults(p, inner)
     walk(node.body, inner, false)
   } else walk(node, new Set(opts.shadow ?? []), false, opts.renderTag)
@@ -616,7 +666,7 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
   const destructured = (v) => {
     if (!v._syntheticInit) return null
     if (!synthetic.has(v.name)) {
-      const src = v._syntheticInit.replace(/\$\$pattern_\d+/g, (t) => (vars[t] ? `(${vars[t].initRaw})` : t))
+      const src = v._syntheticInit.replace(/\$\$pattern_\d+/g, (t) => (vars[t] && !vars[t].isAsync ? `(${vars[t].initRaw})` : t))
       synthetic.set(v.name, parseExpression(src))
     }
     return synthetic.get(v.name)
@@ -678,9 +728,18 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
   return scope
 }
 
-/** The import paths a `$:` here watches, from every `$:` form. */
+/**
+ * The import paths a `$:` here watches, from every `$:` form, and the paths on
+ * a local `const` one proxies: the bare form, or a dotted dep in any other. A
+ * bare `$: u, fn` on a local registers no proxy, so it is no trigger.
+ */
 export function watchedImportPaths(analysis, importedNames) {
   const out = new Set()
+  const isConst = (p) => { const v = analysis.vars?.[p.split(/[.?[]/)[0]]; return v?.kind === 'const' && !v.isProp }
+  const takeConst = (p, bare) => { if (typeof p === 'string' && (bare || p.includes('.')) && isConst(p)) out.add(p.replace(/\?\./g, '.')) }
+  for (const w of analysis.watchPaths ?? []) takeConst(w.path, true)
+  for (const h of analysis.watchHandlers ?? []) h.deps?.forEach((p) => takeConst(p, false))
+  for (const g of analysis.watchGroups ?? []) g.entries.forEach((e) => e.deps?.forEach((p) => takeConst(p, false)))
   const take = (p) => { if (typeof p === 'string' && importedNames.has(p.split(/[.?[]/)[0])) out.add(p.replace(/\?\./g, '.')) }
   for (const w of analysis.watchPaths ?? []) take(w.path)
   for (const h of analysis.watchHandlers ?? []) h.deps?.forEach(take)

@@ -150,8 +150,9 @@ function editable(n) {
 
 // A terminal emulator keeps Cmd for its own menu and never sends it, so
 // `<Mod-…>` is Ctrl there whatever the OS.
+// Case-insensitive: Chromium says `macOS` where `navigator.platform` says `MacIntel`.
 function isMac() {
   if (!isBrowserClient()) return false
   const nav = globalThis.navigator
-  return /Mac|iPhone|iPad|iPod/.test(nav?.userAgentData?.platform ?? nav?.platform ?? '')
+  return /mac|iphone|ipad|ipod/i.test(nav?.userAgentData?.platform ?? nav?.platform ?? '')
 }

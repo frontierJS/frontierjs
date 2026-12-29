@@ -6,7 +6,7 @@
 // forwarded here so the subpath is every built-in hook.
 
 import { standingsOf } from '../auth/delegation.ts'
-import type { ServiceContext } from './context.ts'
+import { noteProtected, type ServiceContext } from './context.ts'
 import { resultData } from './envelope.ts'
 import { Unauthorized, Forbidden } from './errors.ts'
 import type { Hook, AroundHook } from './hooks.ts'
@@ -98,6 +98,7 @@ export function protect(...fields: string[]): Hook {
     const strip = (obj: Record<string, unknown>) => {
       for (const f of fields) stripField(obj, f)
     }
+    noteProtected(ctx, strip)
 
     // Always strip the RECORDS, never the envelope. resultData() reaches
     // through either kind, and returns a bare value untouched — so envelope,

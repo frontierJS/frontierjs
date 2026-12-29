@@ -439,6 +439,7 @@ class TenantRegistry {
   // K-1 of them leaked (never $close()d), and at capacity each duplicate
   // evicts an innocent pool entry (thundering herd on deploy restarts).
   #opening = new Map()
+  #openListeners = new Set()
 
   async #open(id, opts) {
     const cached = this.#pool.get(id, opts)
@@ -496,7 +497,18 @@ class TenantRegistry {
     })
 
     this.#pool.set(id, db, opts)
+    // Before anyone is handed the client, so no write through it is missed.
+    for (const fn of this.#openListeners) fn(db, id)
     return db
+  }
+
+  /**
+   * Call `fn(db, id)` for every client this registry opens from now on, one
+   * reopened after an eviction included. Answers the unsubscribe.
+   */
+  onOpen(fn) {
+    this.#openListeners.add(fn)
+    return () => { this.#openListeners.delete(fn) }
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────

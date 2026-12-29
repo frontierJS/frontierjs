@@ -139,6 +139,9 @@ export function warnRefusedMarkup(tag, name) {
   )
 }
 
+/** Whether a spread key is an `on*` attribute; HTML reads attribute names in any case. */
+export const isHandlerName = (name) => name.length > 2 && name.slice(0, 2).toLowerCase() === 'on'
+
 /** An `on*` key holding anything but a function is a handler compiled from data. */
 export function warnRefusedHandler(tag, name, value) {
   console.warn(
@@ -177,7 +180,7 @@ export function attrs(tag, entries, scope) {
     if (spread) {
       if (!attributeName(name)) { warnRefusedName(tag, name); return }
       if (SPREAD_REFUSED.has(name)) { if (value != null) warnRefusedMarkup(tag, name); return }
-      if (name.length > 2 && name[0] === 'o' && name[1] === 'n' && value != null) { warnRefusedHandler(tag, name, value); return }
+      if (isHandlerName(name) && value != null) { warnRefusedHandler(tag, name, value); return }
       // The DOM path's `setAttribute` writes the word for a key no boolean
       // property answers.
       if (value === false && !BOOL.has(name) && !ARIA_FALSE.has(name)) { out.set(name, 'false'); return }
@@ -398,6 +401,11 @@ export function head(out) {
   return (out.head ??= [])
 }
 
+// `_settle` awaits these one by one, so one that rejects while an earlier one is
+// pending has no handler yet, and Node ends the process on it. The catch marks
+// it handled; `_settle`'s own await still throws it.
+function _wait(out, p) { p.catch(() => {}); out.push(p) }
+
 /**
  * `{#await}` (`FJS-D1647`): a value that is not a promise writes `{:then}` in
  * place, as the DOM path mounts it; a promise pushes itself, settling to the
@@ -410,7 +418,7 @@ export function awaitBlock(out, scope, value, then, fail, id, key) {
   if (!value?.then) { then?.(out, value); return }
   const buf = []
   const into = id == null ? null : _state
-  out.push(Promise.resolve(value).then(
+  _wait(out, Promise.resolve(value).then(
     (v) => { if (into) into[id + ' ' + key] = v; if (then) scope(() => then(buf, v)); return buf },
     (e) => { if (fail) scope(() => fail(buf, e)); return buf },
   ))
@@ -423,7 +431,7 @@ export function awaitBlock(out, scope, value, then, fail, id, key) {
 export function boundaryWait(out, scope, states, body) {
   if (!states.some((s) => s.loading)) { body(out); return }
   const buf = []
-  out.push(Promise.all(states.map((s) => s.settled())).then(() => { scope(() => body(buf)); return buf }))
+  _wait(out, Promise.all(states.map((s) => s.settled())).then(() => { scope(() => body(buf)); return buf }))
 }
 
 // A flagged render's settled `{#await}` values, by instance id and binding key
@@ -576,6 +584,9 @@ export const mark = (id, key) => `<!--${P.MARK} ${id} ${key}-->`
 export const blockOpen = (id, key, state) => `<!--${P.OPEN} ${id} ${key}${state == null ? '' : ' ' + state}-->`
 export const row = (id) => `<!--${P.ROW} ${id}-->`
 export const blockClose = (id, key) => `<!--${P.CLOSE} ${id} ${key}-->`
+
+/** The marker of a live text whose element holds no comment, written after that element. */
+export const innerMark = (id, key) => `<!--${P.MARK} ${id} ${key} ${P.INNER}-->`
 
 /** A live text run, escaped already, and its marker. */
 export function textMark(value, id, key) {

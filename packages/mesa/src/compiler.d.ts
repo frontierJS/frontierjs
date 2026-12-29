@@ -153,7 +153,7 @@ export function parseJS(exp?: any, fullParse?: any): {
 };
 export function extractKeywords(exp?: any): any[];
 export function checkRootName(name?: any, script?: any, warning?: any): any;
-export function rewriteExpr(expr?: any, accessorMap?: any, setterMap?: any, fireFns?: any): any;
+export function rewriteExpr(expr?: any, accessorMap?: any, setterMap?: any, fireFns?: any, scope?: Set<any>): any;
 export function eachLiftFrame(ctx?: any, { getters, rowSource }?: {
     getters: any;
     rowSource: any;
@@ -269,8 +269,11 @@ export function makeKeyBlock(data?: any, label?: any): xNode;
  * unwrap the item, then destructure — does not transfer. A block re-runs per
  * item; a snippet does not. So the destructuring moves into the READ, and each
  * bound name keeps its own subscription.
+ *
+ * The getter is numbered per component, as `$$patN` is: a snippet nested in
+ * another closes over the outer getter, and one name for both would shadow it.
  */
-export function snippetParam(raw?: any, index?: any, snippetName?: any): {
+export function snippetParam(ctx?: any, raw?: any, snippetName?: any): {
     param: any;
     reads: {
         [x: number]: string;
@@ -393,6 +396,13 @@ export function eachFrame(ctx?: any, header?: any, rowSource?: any): {
     };
     restore: () => void;
 };
+/**
+ * A row's destructuring pattern as it is emitted: a default (`{ a = d }`) and
+ * a computed key (`{ [k]: v }`) are expressions, so they read through the
+ * accessors, while the names the pattern binds stay bare. A copied map leaves
+ * the lift register behind, since a pattern has nowhere to declare a `$$selN`.
+ */
+export function eachPattern(pattern?: any, accessors?: any): any;
 export function makeEachBlock(data?: any, option?: any): {
     source: xNode;
 };

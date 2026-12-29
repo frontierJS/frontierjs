@@ -1,0 +1,55 @@
+<script>
+  // VariableChanges.mesa — says when a deploy now would start this app with
+  // different variables from the ones its current release was sent.
+  //
+  // Draws nothing when they agree, and nothing on a failed read: the notice is
+  // about the app, and a banner over a working page would be about this call.
+  import { changedSinceRelease, variables } from '../resources/Variable.mesa'
+  import { deployments } from '../resources/Deployment.mesa'
+  import Callout from '@frontierjs/ui/components/display/Callout.mesa'
+
+  export let appId
+  export let environmentId
+
+  let changes = []
+  let asked   = 0
+
+  async function load() {
+    const mine = ++asked
+    let said = []
+    try { said = (await changedSinceRelease(appId)).changes } catch { /* see above */ }
+    // Two writes in a row ask twice, and the first answer may land last.
+    if (mine === asked) changes = said
+  }
+  load()
+
+  const READS = new Set(['get', 'find'])
+  var offVariables = variables.service.on('*', (method, changed) => {
+    if (READS.has(method) || changed?.environmentId !== environmentId) return
+    if (!changed.appId || changed.appId === appId) load()
+  })
+  // A release starting, finishing or failing moves what is compared.
+  var offReleases = deployments.service.on('*', (method, changed) => {
+    if (!READS.has(method) && changed?.appId === appId) load()
+  })
+  $.onDestroy(() => { offVariables(); offReleases() })
+
+  const SAYS = {
+    added:   () => 'added',
+    removed: () => 'removed',
+    changed: (c) => c.isSecret ? 'secret replaced' : 'changed',
+    unknown: () => 'may have changed: this release did not record which secret it used',
+  }
+</script>
+
+{#if changes.length}
+  <Callout tone="warning" id="app-variable-changes"
+           title={`${changes.length} ${changes.length === 1 ? 'variable differs' : 'variables differ'} from the current release`}>
+    <p>The app keeps the values it was released with. Deploy to apply these.</p>
+    <ul>
+      {#each changes as c (c.key)}
+        <li data-key={c.key} data-change={c.change}><code>{c.key}</code> — {SAYS[c.change](c)}</li>
+      {/each}
+    </ul>
+  </Callout>
+{/if}

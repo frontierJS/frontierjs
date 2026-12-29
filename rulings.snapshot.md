@@ -20,12 +20,12 @@ holds.
 | Access control | 34 | 0 | 2 | 267 | 0 | 303 |
 | Query & write semantics (Litestone) | 0 | 0 | 0 | 230 | 0 | 230 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
-| API design (Junction) | 3 | 0 | 0 | 487 | 1 | 491 |
+| API design (Junction) | 3 | 0 | 0 | 489 | 1 | 493 |
 | UI substrate (Mesa) | 7 | 0 | 1 | 306 | 1 | 315 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
-| Repo conventions | 14 | 0 | 2 | 543 | 2 | 561 |
+| Repo conventions | 15 | 0 | 2 | 543 | 2 | 562 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 86 | 0 | 14 | 2286 | 7 | 2393 |
+| **All** | 87 | 0 | 14 | 2288 | 7 | 2396 |
 
 ## Naming & vocabulary
 
@@ -396,6 +396,7 @@ holds.
 
 **No line**
 
+- 2026-12-29: FJS-D2616 FJS-D2615
 - 2026-12-28: FJS-D2613 FJS-D2612
 - 2026-12-23: FJS-D2594
 - 2026-12-14: FJS-D2551 FJS-D1302 FJS-D1436 FJS-D1706 FJS-D2426
@@ -608,6 +609,7 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2617](DECISIONS.md#fjs-d2617) | test | `packages/cli/test/prove.test.js` § is ended by an edit in any package, an untracked file, and an ignored .env | what ends a kept pass |
 | [FJS-D2608](DECISIONS.md#fjs-d2608) | `bun run ci` | `hygiene` | a copy that differs from `.bun-version` |
 | [FJS-D1907](DECISIONS.md#fjs-d1907) | test | `packages/cli/test/done.test.js` § a kept report answers while the tree stands still, and an edit, an untracked file or --fresh builds it again | when a kept report answers |
 | [FJS-D1904](DECISIONS.md#fjs-d1904) | test | `packages/cli/test/outline.test.js` § a register read as a file is refused; a command that only names one is not | the refusal, not the cached parse |
