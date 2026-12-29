@@ -1194,7 +1194,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 
 | Field | Type | Required | Label | Rules | Messages |
 | --- | --- | --- | --- | --- | --- |
-| `id` | `string` | — | — | — | — |
+| `id` | `string` | — | — | `x-litestone-write-claims` `x-litestone-write-policy` | — |
 | `email` | `string` | yes | — | `format: "email"` `x-litestone-write-claims` `x-litestone-write-policy` `x-transforms` | — |
 | `name` | `string`? | — | — | `x-transforms` | — |
 | `isEmailVerified` | `boolean` = `false` | — | — | `x-litestone-write-claims` `x-litestone-write-policy` | — |

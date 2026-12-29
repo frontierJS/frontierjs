@@ -280,6 +280,7 @@ rather than refusing the row.
 | `Subscription` | `cancelledAt` | `@system` |
 | `Subscription` | `isCancelingAtPeriodEnd` | `@system` |
 | `SubscriptionPeriod` | `endsOn` | `@system` |
+| `User` | `id` | `@allow(write, auth().isAdmin)` |
 | `User` | `email` | `@allow(write, auth().isAdmin)` |
 | `User` | `isEmailVerified` | `@allow(write, auth().isAdmin)` |
 | `User` | `role` | `@allow(write, auth().isAdmin)` |

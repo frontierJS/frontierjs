@@ -35,7 +35,7 @@ export interface CredentialChange {
    * `meta`, which the audit trail records and `@personal` keeps addresses out of.
    */
   email:   string
-  /** Who made the change: the account itself, or the operator for `totp.reset` and `support.started`. */
+  /** Who made the change: the account itself, or the operator for `totp.reset`, `support.started` and an `apikey.revoked` made through `people`. */
   actorId: string
   at:      string
   meta:    Record<string, unknown>
@@ -292,8 +292,8 @@ export interface LitestoneAuthOptions {
    *
    * `event` is the audit trail's own `operation` for the same change, so the
    * record and the notification cannot name two different things. `actorId` is
-   * the account itself except for `totp.reset` and `support.started`, where it is
-   * the operator. `meta` carries counts and provider names and never a secret, a
+   * the account itself except for `totp.reset`, `support.started` and an
+   * `apikey.revoked` made through `people`, where it is the operator. `meta` carries counts and provider names and never a secret, a
    * code or a key.
    *
    * **`support.started` is a way in too**: an operator's token now resolves as

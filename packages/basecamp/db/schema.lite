@@ -869,7 +869,7 @@ enum NotificationKind {
 // column would make account creation throw.
 
 model User {
-  id             String    @id @default(uuid())
+  id             String    @id @default(uuid()) @allow(write, auth().isSystemAdmin)
   // The address is what a password reset and every notification go to, so a
   // new one is proven before it is kept, and that flow is auth's
   // (`account.requestEmailChange`, spent at `/auth/email/verify`). Writable here

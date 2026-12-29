@@ -10,6 +10,7 @@
 
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test'
 import { randomBytes } from 'node:crypto'
+import { Forbidden } from '@frontierjs/junction'
 import { makeAuth, TEST_KEY, type Harness } from './harness.ts'
 import { raw } from './audit-routes-http.ts'
 import { connector, refusedWith, CODE_ID, OTHER_ID, LOOPBACK, RESOURCE, PASSWORD, type Connector } from './connector.ts'
@@ -34,6 +35,16 @@ const exchange = (a: { code: string, verifier: string }, over: Record<string, st
 const refresh  = (refreshToken: string, over: Record<string, string> = {}) => c.refresh(refreshToken, over)
 
 describe('authorization_code', () => {
+  test('an approver the app refuses at /token is invalid_grant', async () => {
+    let locked = false
+    const refusing = await connector(clock, { onLogin: async () => { if (locked) throw new Forbidden('locked out') } })
+    try {
+      const a = await refusing.approve()
+      locked = true
+      refusedWith(await refusing.exchange(a), 'invalid_grant')
+    } finally { refusing.h.cleanup() }
+  })
+
   test('a code from /authorize trades for an access token naming a new authorized app', async () => {
     const a   = await approve()
     const res = await exchange(a)

@@ -407,6 +407,7 @@ export function createAuthServices(auth: AuthSurface, opts: AuthServicesOptions 
       refuseDelegated(ctx, user, 'change an email address')
       const { newEmail } = (ctx.data ?? {}) as Record<string, string>
       if (typeof newEmail !== 'string' || !newEmail.trim()) throw new BadRequest('newEmail is required')
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) throw new BadRequest('newEmail must be an address')
       if (newEmail.trim().toLowerCase() === String(user.email).toLowerCase()) {
         throw new BadRequest('That is already the address on this account')
       }
@@ -542,8 +543,9 @@ export function createAuthServices(auth: AuthSurface, opts: AuthServicesOptions 
       // long as it lives, which is the episode's ceiling escaped for good.
       refuseDelegated(ctx, user, 'create an API key')
       const { name, scopes: asked, expiresAt } = (ctx.data ?? {}) as {
-        name?: string; scopes?: unknown; expiresAt?: unknown
+        name?: unknown; scopes?: unknown; expiresAt?: unknown
       }
+      if (name !== undefined && name !== null && typeof name !== 'string') throw new BadRequest('name must be text')
       const scopes = scopeList(asked)
       // A string, and one the Date parser reads. A number would be taken as
       // epoch milliseconds and a word as an Invalid Date; the past is the

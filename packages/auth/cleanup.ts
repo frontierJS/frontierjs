@@ -65,9 +65,10 @@ export function createAuthCleanupJobs(db: LitestoneClient): AuthCleanupHandle {
     // `completeLogin` compares `expiresAt` itself. This keeps the table from
     // growing by one row per abandoned sign-in, forever.
     await sys.loginChallenge.deleteMany(expired())
-    // A handoff, authorization code or consent ticket nobody came back with. Credential
+    // A handoff, authorization code or consent ticket nobody came back with, and
+    // the retired refresh tokens of an app that has reached its end. Credential
     // declares no window, so its deadline is compared here.
-    await sys.credential.deleteMany({ where: { type: { in: ['handoff', 'authCode', 'consent'] }, tokenExpiresAt: { lt: sys.$now() } } })
+    await sys.credential.deleteMany({ where: { type: { in: ['handoff', 'authCode', 'consent', 'retiredRefresh'] }, tokenExpiresAt: { lt: sys.$now() } } })
   }
 
   // A closure rather than `this.stop()`: the handle's methods are ordinary

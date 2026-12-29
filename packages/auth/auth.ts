@@ -13,6 +13,7 @@ import {
   hashPassword,
   verifyPassword,
   payPasswordCost,
+  isBcryptHash,
   passwordNeedsRehash,
   generateApiKey,
   hashApiKey,
@@ -123,6 +124,15 @@ export function createLitestoneAuth(
     magicLinkTtl         = '10 minutes',
     onMagicLinkRequested,
   } = opts
+
+  // `parseTtl` reads a spelling it does not know as seconds, so it is refused here.
+  for (const [name, ttl] of Object.entries({
+    sessionTtl, supportTtl, accessTokenTtl, refreshTokenTtl, reauthenticationWindow, passwordResetTtl,
+    emailVerificationTtl, invitationTtl, loginChallengeTtl, oauthFlowTtl, oauthLinkTtl, magicLinkTtl,
+  })) {
+    if (!/^[1-9]\d{0,8} *(ms|s|m|h|d|(second|minute|hour|day|week)s?)$/i.test(ttl) || !(parseTtl(ttl) < 1e14)) throw new AuthConfigError(
+      `${name}: '${ttl}' is not a duration. Write a whole number and a unit, such as '90 minutes', '12h' or '7 days'`)
+  }
 
   const sys = db.asSystem()
 
@@ -437,12 +447,14 @@ export function createLitestoneAuth(
     requireEncryptionKey('recovery codes')
     const codes = generateRecoveryCodes()
 
-    await sys.credential.deleteMany({ where: { userId, type: RECOVERY } })
-    for (const code of codes) {
-      await sys.credential.create({
-        data: { userId, type: RECOVERY, value: recoveryHash(code) }
-      })
-    }
+    await sys.$transaction(async (tx: any) => {
+      await tx.credential.deleteMany({ where: { userId, type: RECOVERY } })
+      for (const code of codes) {
+        await tx.credential.create({
+          data: { userId, type: RECOVERY, value: recoveryHash(code) }
+        })
+      }
+    })
     return codes
   }
 
@@ -477,6 +489,11 @@ export function createLitestoneAuth(
   // `totp` credential EXISTING — enrollment writes `totpPending` and only
   // `confirmTotp` promotes it, so an unproven secret never gates a login
   // (`FJS-D261`).
+  async function owesSecondFactor(user: any): Promise<boolean> {
+    return (user.kind ?? 'user') === 'user' && typeof requireSecondFactor === 'function'
+      ? await requireSecondFactor(user) : requireSecondFactor === true
+  }
+
   async function firstFactorProven(user: any, meta?: Record<string, unknown>, ending?: 'session', from?: SignInOrigin): Promise<LoginResult>
   async function firstFactorProven(user: any, meta: Record<string, unknown>, ending: Ending, from?: SignInOrigin): Promise<LoginResult | ProofResult>
   async function firstFactorProven(user: any, meta: Record<string, unknown> = {}, ending: Ending = 'session', from: SignInOrigin = {}): Promise<LoginResult | ProofResult> {
@@ -485,9 +502,7 @@ export function createLitestoneAuth(
       // A session that exists before the factor does (`FJS-D1008`): the plugin
       // holds it to enrollment. A bot or a peer is refused at the ending, so
       // the predicate is only asked about a person.
-      const owed = (user.kind ?? 'user') === 'user' && typeof requireSecondFactor === 'function'
-        ? await requireSecondFactor(user) : requireSecondFactor === true
-      return endProven(user, ending, meta, owed, from)
+      return endProven(user, ending, meta, await owesSecondFactor(user), from)
     }
 
     // One live ticket per person. A second sign-in supersedes the first rather
@@ -563,16 +578,37 @@ export function createLitestoneAuth(
     // branches do, so the refusal pays the shortfall and the success rewrites
     // the hash (FJS-1457). The rewrite is the same password, so it is no
     // credential change and announces nothing.
-    const valid = await verifyPassword(password, cred.value)
+    // Another algorithm has no shortfall to compute, so the full cost runs beside it.
+    const [valid] = await Promise.all([
+      verifyPassword(password, cred.value),
+      isBcryptHash(cred.value) ? undefined : payPasswordCost(password),
+    ])
     if (!valid) {
       await payPasswordCost(password, cred.value)
       throw await refuse('bad-password', user.id)
     }
-    if (passwordNeedsRehash(cred.value)) {
-      await sys.credential.update({ where: { id: cred.id }, data: { value: await hashPassword(password) } })
+
+    let proved = String(cred.value)
+    if (passwordNeedsRehash(proved)) {
+      // Keyed on the hash that was proved: a change or a reset that landed
+      // meanwhile would otherwise be overwritten with the old password.
+      const value = await hashPassword(password)
+      const { count } = await sys.credential.updateMany({ where: { id: cred.id, value: proved }, data: { value } })
+      if (count) proved = value
     }
 
-    return firstFactorProven(user, {}, ending, from)
+    const proven = await firstFactorProven(user, {}, ending, from)
+
+    // A password change that landed since the read above ended only the sessions
+    // it could see. Read again AFTER the row is written: either that delete took
+    // this session, or this read sees the new hash.
+    const now   = await sys.credential.findFirst({ where: { userId: user.id, type: 'password' } })
+    const holds = now && (now.value === proved || await verifyPassword(password, now.value))
+    if (!holds) {
+      if ('token' in proven) await sys.session.deleteMany({ where: { id: proven.user.sessionId }, ...PURGE })
+      throw await refuse('password-changed', user.id)
+    }
+    return proven
   }
 
   // ── The second step ──────────────────────────────────────────────────
@@ -764,7 +800,51 @@ export function createLitestoneAuth(
   async function endOtherSessions(userId: string, keep?: string): Promise<number> {
     const where: Record<string, unknown> = { userId }
     if (keep) where.id = { not: keep }
+    await endUnfinished(userId)
     return (await deleteSessions(where, userId)).count
+  }
+
+  // What was proved before the change and is not a session yet. A code or a
+  // consent ticket becomes one, or an authorized app, when it is spent, and a
+  // login challenge when its code is typed. Before the sessions go, so one
+  // spent in between is in the delete that follows.
+  async function endUnfinished(userId: string): Promise<void> {
+    await sys.credential.deleteMany({ where: { userId, type: { in: ['handoff', 'authCode', 'consent'] } } })
+    await sys.loginChallenge.deleteMany({ where: { userId }, ...PURGE })
+  }
+
+  // A mailed change of address is spent with no session, so ending the sessions
+  // of whoever asked for it does not end the link.
+  async function endEmailChange(userId: string): Promise<void> {
+    await sys.verification.deleteMany({ where: { purpose: 'emailChange', userId }, ...PURGE })
+  }
+
+  // A link mailed before a password was set must not replace it afterwards.
+  async function endPasswordLinks(email: string): Promise<void> {
+    await sys.verification.deleteMany({
+      where: { purpose: { in: ['passwordReset', 'invitation'] }, identifier: email }, ...PURGE,
+    })
+  }
+
+  // The first proof of a never-verified address. Nothing already on the account
+  // was shown to belong to the mailbox's holder: a stranger can have made it and
+  // left a password, an API key, a second factor or a pending change of address.
+  // Every one is a way in or a lockout, so every one goes. A magic link keeps the
+  // factor, because a link never stands in for a code (`FJS-D888`); a reset and
+  // an identity proved by its provider take it too, or a stranger's factor
+  // would lock the holder out for good.
+  async function evictUnproven(userId: string, opts: { keepFactor?: boolean } = {}): Promise<number> {
+    const where: Record<string, unknown> = { userId }
+    if (opts.keepFactor) where.type = { notIn: [TOTP_LIVE, TOTP_PENDING, RECOVERY] }
+    const { count: credentials } = await sys.credential.deleteMany({ where })
+    await endUnfinished(userId)
+    await endEmailChange(userId)
+    const { count: sessions } = await deleteSessions({ userId }, userId)
+    if (credentials || sessions) await audit('credentials.evicted', {
+      model: personModel, recordId: userId, actorId: userId, actorType: 'user',
+      meta:  { credentials, sessions },
+    })
+    return sessions
   }
 
   // Every delete of sessions a person may have handed to an app goes through
@@ -773,13 +853,24 @@ export function createLitestoneAuth(
   // (`FJS-D1950`). The apps are read before the delete because a `deleteMany`
   // entry names no rows; an expired one is not read and not announced.
   async function deleteSessions(where: Record<string, unknown>, actorId: string): Promise<{ count: number, apps: number }> {
+    const { count, apps } = await deleteSessionRows(where)
+    await auditRevokedApps(apps, actorId)
+    return { count, apps: apps.length }
+  }
+
+  // The two halves, apart for `deleteUser`: its delete can still be refused, and
+  // the trail must not say an app was revoked that was not.
+  async function deleteSessionRows(where: Record<string, unknown>): Promise<{ count: number, apps: any[] }> {
     const apps = await sys.session.findMany({ where: { ...where, clientId: { not: null } } })
     const { count } = await sys.session.deleteMany({ where, ...PURGE })
+    return { count, apps }
+  }
+
+  async function auditRevokedApps(apps: any[], actorId: string): Promise<void> {
     for (const app of apps) await audit('app.revoked', {
       model: 'Session', recordId: String(app.id), actorId, actorType: 'user',
       meta:  { clientId: app.clientId },
     })
-    return { count, apps: apps.length }
   }
 
   // Registration where the app can mail (`FJS-D1310`). The answer is the same
@@ -805,7 +896,11 @@ export function createLitestoneAuth(
           return
         }
 
-        const hashed = secret ? await hashPassword(secret) : null
+        let hashed = secret ? await hashPassword(secret) : null
+        // Two live requests that disagree on the password cannot be told apart,
+        // so the click makes the account with none and its owner sets one by reset.
+        const pending = await sys.verification.findFirst({ where: { purpose: 'registration', identifier: address } })
+        if (pending && !(secret && pending.secret && await verifyPassword(secret, pending.secret))) hashed = null
         await sys.verification.deleteMany({
           where: { purpose: 'registration', identifier: address }, ...PURGE,
         })
@@ -1024,6 +1119,7 @@ export function createLitestoneAuth(
   }
 
   async function refuseMagicLink(reason: string, userId: string | null, email: string | null, retryable = false): Promise<never> {
+    if (!userId && email) userId = (await sys[person].findFirst({ where: { email } }))?.id ?? null
     await audit('login.failed', {
       model:   personModel,
       recordId: userId || null,
@@ -1121,8 +1217,9 @@ export function createLitestoneAuth(
     // makes it the account the request would have refused.
     if (await providerOnly(user.id)) return refuseMagicLink('no-password-credential', user.id, email)
 
-    // The click is the same proof `verifyEmail` takes.
+    // The click is the same proof `verifyEmail` takes, and the first one here.
     if (user.isEmailVerified !== true) {
+      await evictUnproven(String(user.id), { keepFactor: true })
       await sys[person].update({ where: { id: user.id }, data: { isEmailVerified: true } })
     }
 
@@ -1233,6 +1330,26 @@ export function createLitestoneAuth(
     return { ...(await accessFor(row, opts.audience)), refreshToken }
   }
 
+  // The row holds one previous hash. The one a rotation displaces is kept until
+  // the app's own expiry, so a token presented two rotations late still revokes
+  // the app (`FJS-D1931`) rather than reading as unknown.
+  async function retireRefreshToken(app: any): Promise<void> {
+    if (!app.previousRefreshToken) return
+    await sys.credential.create({ data: {
+      userId: app.userId, type: RETIRED_REFRESH, value: app.previousRefreshToken, label: String(app.id),
+      clientId: app.clientId, createdAt: app.rotatedAt, tokenExpiresAt: app.expiresAt,
+    } })
+  }
+
+  // Inside the grace a displaced token is a client that retried twice, which is
+  // refused and revokes nothing.
+  async function appOfRetiredToken(hash: string, now: Date): Promise<any> {
+    const retired = await sys.credential.findFirst({ where: { type: RETIRED_REFRESH, value: hash } })
+    if (!retired || now.getTime() - new Date(retired.createdAt).getTime() <= REFRESH_REUSE_GRACE_MS) return null
+    const app = await sys.session.findFirst({ where: { id: retired.label } })
+    return app ? { ...app, rotatedAt: retired.createdAt } : null
+  }
+
   async function refreshAuthorizedApp(opts: AuthorizedAppRefresh): Promise<AuthorizedAppTokens> {
     const secret = requireEncryptionKey('refreshAuthorizedApp')
     const presented = opts?.refreshToken
@@ -1252,6 +1369,7 @@ export function createLitestoneAuth(
         data:  { refreshToken: hashRefreshToken(next, secret), previousRefreshToken: hash, rotatedAt: now.toISOString() },
       })
       if (count) {
+        await retireRefreshToken(current)
         await audit('app.refreshed', {
           model: 'Session', recordId: String(current.id), actorId: String(current.userId), actorType: 'user',
           meta:  { clientId: opts.clientId },
@@ -1260,7 +1378,7 @@ export function createLitestoneAuth(
       }
     }
 
-    const prior = await sys.session.findFirst({ where: { previousRefreshToken: hash } })
+    const prior = await sys.session.findFirst({ where: { previousRefreshToken: hash } }) ?? await appOfRetiredToken(hash, now)
     if (!prior || prior.clientId !== opts.clientId) throw new InvalidGrantError(REFRESH_REFUSED)
 
     if (prior.rotatedAt && now.getTime() - new Date(prior.rotatedAt).getTime() <= REFRESH_REUSE_GRACE_MS) {
@@ -1269,7 +1387,11 @@ export function createLitestoneAuth(
       // it, and `previousRefreshToken` and `rotatedAt` stay, so the window is
       // still measured from the first rotation.
       const next = generateRefreshToken()
-      await sys.session.updateMany({ where: { id: prior.id }, data: { refreshToken: hashRefreshToken(next, secret) } })
+      const { count } = await sys.session.updateMany({
+        where: { id: prior.id, previousRefreshToken: hash },
+        data:  { refreshToken: hashRefreshToken(next, secret) },
+      })
+      if (!count) throw new InvalidGrantError(REFRESH_REFUSED)
       return { ...(await accessFor(prior, opts.audience)), refreshToken: next }
     }
 
@@ -1455,7 +1577,7 @@ export function createLitestoneAuth(
       // digits is a number a Date cannot hold, and its toISOString is a 500.
       const now  = sys.$now()
       const cap  = new Date(expiresAt(supportTtl, now))
-      const ms   = ttl ? parseTtl(ttl) : NaN
+      const ms   = ttl && !Number.isNaN(parseInt(ttl, 10)) ? parseTtl(ttl) : NaN
       const want = Number.isFinite(ms) && ms > 0 ? new Date(now.getTime() + ms) : cap
       const endsAt = (Number.isNaN(want.getTime()) || want > cap ? cap : want).toISOString()
 
@@ -1536,6 +1658,7 @@ export function createLitestoneAuth(
     // requires (`FJS-D1209`); nothing here asks for the password.
 
     async setupTotp(userId: string): Promise<{ secret: string; qr: string }> {
+      requireEncryptionKey('setupTotp')
       const user = await sys[person].findUnique({ where: { id: userId } })
       if (!user) throw new UserNotFoundError()
 
@@ -1550,41 +1673,45 @@ export function createLitestoneAuth(
       for (const stale of await sys.credential.findMany({ where: { userId, type: TOTP_PENDING } })) {
         enrollmentMisses.delete(String(stale.id))
       }
-      await sys.credential.deleteMany({ where: { userId, type: TOTP_PENDING } })
-
+      // One transaction, so two calls at once cannot both delete and then both create.
       const secret = generateTotpSecret()
-      await sys.credential.create({ data: { userId, type: TOTP_PENDING, value: secret } })
+      await sys.$transaction(async (tx: any) => {
+        await tx.credential.deleteMany({ where: { userId, type: TOTP_PENDING } })
+        await tx.credential.create({ data: { userId, type: TOTP_PENDING, value: secret } })
+      })
 
       return { secret, qr: otpauthUri({ secret, account: user.email, issuer: totpIssuer }) }
     },
 
     async confirmTotp(userId: string, code: string, opts?: { exceptSessionId?: string }): Promise<{ recoveryCodes: string[] }> {
+      requireEncryptionKey('confirmTotp')
       // No freshness asked here: this call is the second half of `setupTotp`,
       // which asked. What it proves is the DEVICE.
+      if (await liveTotp(userId)) throw new TotpAlreadyEnabledError()
       const pending = await sys.credential.findFirst({ where: { userId, type: TOTP_PENDING } })
       if (!pending) throw new NotFoundError('No enrollment in progress — call setupTotp first')
 
-      const step = verifyTotpCode(pending.value, code, sys.$now(), totpDrift)
+      // Counted before the code is compared and with no await between the read
+      // and the write, so a burst cannot share one count (FJS-3185).
+      const id     = String(pending.id)
+      const missed = (enrollmentMisses.get(id) ?? 0) + 1
+      enrollmentMisses.set(id, missed)
+      const step = missed > loginChallengeAttempts ? null : verifyTotpCode(pending.value, code, sys.$now(), totpDrift)
       if (step === null) {
-        const id     = String(pending.id)
-        const missed = (enrollmentMisses.get(id) ?? 0) + 1
         const spent  = missed >= loginChallengeAttempts
         await audit('totp.confirm.failed', {
           model: 'Credential', recordId: id,
           actorId: userId, actorType: 'user',
           meta: { attempts: missed, spent },
         })
-        if (!spent) {
-          enrollmentMisses.set(id, missed)
-          throw new ReauthenticationFailedError('Invalid code')
-        }
+        if (!spent) throw new ReauthenticationFailedError('Invalid code')
         // Spent like a login ticket: the next try is `setupTotp`, which asks for
         // the password and mints a new secret to guess at from nothing.
-        enrollmentMisses.delete(id)
-        await sys.credential.deleteMany({ where: { id: pending.id } })
+        // The count stays: a call that read the row before this must still find it spent.
+        await sys.credential.deleteMany({ where: { id: pending.id, type: TOTP_PENDING } })
         throw new ReauthenticationFailedError('Invalid code — too many attempts, start again with setupTotp')
       }
-      enrollmentMisses.delete(String(pending.id))
+      enrollmentMisses.delete(id)
 
       // Promoted rather than copied: the row keeps its id and the `totpPending`
       // spelling stops existing, so there is no window where both types answer
@@ -1594,10 +1721,11 @@ export function createLitestoneAuth(
       // null, the very code that switched the factor on would also log the person
       // in for the rest of its window — the replay the column exists to refuse,
       // reachable on the one request where the code is guaranteed to be on screen.
-      await sys.credential.update({
-        where: { id: pending.id },
+      const { count } = await sys.credential.updateMany({
+        where: { id: pending.id, type: TOTP_PENDING },
         data:  { type: TOTP_LIVE, totpLastStep: step }
       })
+      if (!count) throw new NotFoundError('No enrollment in progress — call setupTotp first')
 
       const recoveryCodes = await issueRecoveryCodes(userId)
 
@@ -1619,6 +1747,12 @@ export function createLitestoneAuth(
     async disableTotp(userId: string, opts?: { exceptSessionId?: string }): Promise<void> {
       const cred = await liveTotp(userId)
       if (!cred) throw new NotFoundError('Two-factor authentication is not enabled')
+
+      // The kept session goes back to enrollment before the factor goes.
+      const user = await sys[person].findUnique({ where: { id: userId } })
+      if (opts?.exceptSessionId && await owesSecondFactor(user)) {
+        await sys.session.updateMany({ where: { id: opts.exceptSessionId, userId }, data: { isEnrollmentOnly: true } })
+      }
 
       // The codes go with it. A recovery code outliving the factor it recovers is
       // a second password nobody remembers having.
@@ -1674,7 +1808,7 @@ export function createLitestoneAuth(
       await sys.credential.deleteMany({ where: { userId, type: TOTP_LIVE } })
       await sys.credential.deleteMany({ where: { userId, type: TOTP_PENDING } })
       await sys.credential.deleteMany({ where: { userId, type: RECOVERY } })
-      await sys.loginChallenge.deleteMany({ where: { userId }, ...PURGE })
+      await endUnfinished(userId)
       const { count } = await deleteSessions({ userId }, String(opts.actorId))
 
       await credentialChanged('totp.reset', userId, {
@@ -1747,7 +1881,7 @@ export function createLitestoneAuth(
         grant?:      OAuthGrantTarget | null
         initiator?:  string | null
       },
-    ): Promise<{ authorizeUrl: string; state: string }> {
+    ): Promise<{ authorizeUrl: string; state: string; expiresAt: string }> {
       const provider = oauthProviders[providerName]
       if (!provider) throw new OAuthError(`Unknown OAuth provider '${providerName}'`)
 
@@ -1786,6 +1920,7 @@ export function createLitestoneAuth(
         : null
 
       const { authorizeUrl, state, verifier } = beginFlow(provider, args.redirectUri, args.extra)
+      const until = expiresAt(oauthFlowTtl, sys.$now())
 
       await sys.oauthFlow.create({
         data: {
@@ -1796,11 +1931,11 @@ export function createLitestoneAuth(
           invitation: args.link ?? null,
           grant:      grant ? { model: grant.model, id: grant.id } : null,
           initiator:  grant ? (args.initiator ?? null) : null,
-          expiresAt: expiresAt(oauthFlowTtl, sys.$now()),
+          expiresAt: until,
         }
       })
 
-      return { authorizeUrl, state }
+      return { authorizeUrl, state, expiresAt: until }
     },
 
     // ── OAuth: come back from one ────────────────────────────────────────
@@ -1842,7 +1977,11 @@ export function createLitestoneAuth(
       // which is the right side of that trade: the alternative leaves a live
       // flow row behind every failure, and a code is single-use at the provider
       // anyway, so the retry it buys would fail too.
-      await sys.oauthFlow.delete({ where: { id: flow.id } })
+      const { count } = await sys.oauthFlow.deleteMany({ where: { id: flow.id } })
+      if (count === 0) {
+        await audit('oauth.refused', { model: 'OauthFlow', recordId: flow.id, meta: { provider: providerName, reason: 'no-flow' } })
+        throw new OAuthError('OAuth flow has expired or was already used')
+      }
 
       // A flow started for one provider must not be finished with another's
       // code — the state matched and the cookie matched, and the only thing
@@ -1928,7 +2067,11 @@ export function createLitestoneAuth(
         const cred = await sys.credential.findFirst({ where: { type, value: identity.providerId } })
         if (!cred) return null
         const known = await sys[person].findUnique({ where: { id: cred.userId } })
-        if (!known) throw new UserNotFoundError()
+        // The person was removed through the model delete, which leaves this row.
+        if (!known) {
+          await sys.credential.deleteMany({ where: { id: cred.id } })
+          return null
+        }
         await audit('oauth.signin', {
           model: personModel, recordId: known.id, actorId: known.id,
           meta:  { provider: providerName },
@@ -1989,7 +2132,12 @@ export function createLitestoneAuth(
         })
 
         // Still in memory — after this it is @guarded and nothing reads it back.
-        await onOAuthLinkRequested?.({ email, token, provider: providerName })
+        // An Observer: a failed send is logged and never changes the answer.
+        try {
+          await onOAuthLinkRequested?.({ email, token, provider: providerName })
+        } catch (err) {
+          console.warn('[auth] onOAuthLinkRequested failed:', (err as Error)?.message)
+        }
 
         return { outcome: 'proof-required', email }
       }
@@ -2044,6 +2192,7 @@ export function createLitestoneAuth(
         return invite()
       }
 
+      await refuseUnlessPerson(existing, { provider: providerName })
       try {
         await sys.credential.create({ data: { userId: existing.id, type, value: identity.providerId, isLinked: true } })
       } catch (err) {
@@ -2097,7 +2246,8 @@ export function createLitestoneAuth(
 
       // Single use, claimed before anything it authorizes — a mismatch spends
       // it too, since the next attempt mints a fresh one.
-      await sys.verification.delete({ where: { id: pending.id } })
+      const { count } = await sys.verification.deleteMany({ where: { id: pending.id } })
+      if (count === 0) throw new InvalidTokenError('Invalid or expired link token')
 
       if (pending.provider !== providerName || pending.subject !== identity?.providerId) {
         await audit('oauth.link.refused', {
@@ -2122,6 +2272,15 @@ export function createLitestoneAuth(
         throw new OAuthError('That identity is already connected to another account')
       }
 
+      // The mailbox never secured an account its provider made (FJS-987).
+      if (user?.isEmailVerified === true && !taken && await providerOnly(user.id)) {
+        await audit('oauth.link.refused', {
+          model: personModel, recordId: user.id, actorId: user.id,
+          meta:  { provider: providerName, reason: 'provider-only' },
+        })
+        throw new OAuthError('Sign in with the provider already connected to this account')
+      }
+
       // Branch 3 on an unproven address: the account is made here, now that the
       // mailbox and the identity have both answered.
       if (!user) {
@@ -2139,11 +2298,13 @@ export function createLitestoneAuth(
         return firstFactorProven(made, { provider: pending.provider }, 'session', from)
       }
 
+      // Before the eviction: a bot or a peer holds API keys only (FJS-D1198).
+      await refuseUnlessPerson(user, { provider: pending.provider })
+
       const wasUnverified = user.isEmailVerified !== true
 
       if (wasUnverified) {
-        await sys.credential.deleteMany({ where: { userId: user.id } })
-        await deleteSessions({ userId: user.id }, String(user.id))
+        await evictUnproven(String(user.id))
       }
 
       // Already on this account and not evicted above: nothing to attach.
@@ -2197,7 +2358,9 @@ export function createLitestoneAuth(
     // somebody to add one was advice that could not be taken (FJS-987).
 
     async removeConnection(userId: string, credentialId: string): Promise<{ id: string }> {
-      const all = await sys.credential.findMany({ where: { userId } })
+      // One transaction, so a second removal counts what the first one left.
+      const row = await sys.$transaction(async (tx: any) => {
+      const all = await tx.credential.findMany({ where: { userId } })
       const row = all.find((c: any) => String(c.id) === String(credentialId))
 
       // Scoped by construction: the row had to be among the caller's own, so a
@@ -2220,7 +2383,19 @@ export function createLitestoneAuth(
         )
       }
 
-      await sys.credential.delete({ where: { id: row.id } })
+      // The origin is a fact about the account: a provider still secures it once
+      // the row that recorded so is gone (FJS-D1011). Before the delete, so a
+      // failure between the two leaves the account refused.
+      if (securedByProvider(all)) {
+        await sys.credential.updateMany({
+          where: { userId, id: { in: waysIn.filter((c: any) => c.id !== row.id).map((c: any) => c.id) } },
+          data:  { isLinked: false },
+        })
+      }
+
+      await tx.credential.delete({ where: { id: row.id } })
+      return row
+      })
       await credentialChanged('oauth.unlinked', userId, {
         model: personModel, recordId: userId, actorId: userId,
         meta:  { provider: String(row.type).slice('oauth:'.length) },
@@ -2306,7 +2481,7 @@ export function createLitestoneAuth(
       const token = generateToken()
       const until = expiresAt(invitationTtl, sys.$now())
       await sys.verification.create({
-        data: { purpose: 'invitation', identifier: email, value: token, expiresAt: until },
+        data: { purpose: 'invitation', identifier: user.email, value: token, expiresAt: until },
       })
 
       await audit('invitation.created', {
@@ -2321,20 +2496,21 @@ export function createLitestoneAuth(
       // Fetch the user first so we can clean up email-scoped verification tokens
       const user = await sys[person].findUnique({ where: { id: userId } })
 
-      await sys.credential.deleteMany({ where: { userId } })
-      await deleteSessions({ userId }, opts?.actorId ?? userId)
+      // One transaction, so a refused delete of the row (something still refers
+      // to it) leaves every way in as it was.
+      const apps = await sys.$transaction(async () => {
+        await sys.credential.deleteMany({ where: { userId } })
+        await endUnfinished(userId)
+        await endEmailChange(userId)
+        const ended = await deleteSessionRows({ userId })
 
-      // Clean up any pending password-reset / email-verify tokens for this
-      // address. An exact match now the identifier IS the address — it used to
-      // be `endsWith(':' + email)` against a `reset:`/`verify:` prefix, which
-      // is the parsing FJS-476 retired.
-      if (user?.email) {
-        await sys.verification.deleteMany({
-          where: { identifier: user.email }, ...PURGE,
-        })
-      }
+        // Every pending mailed token for this address.
+        if (user?.email) await sys.verification.deleteMany({ where: { identifier: user.email }, ...PURGE })
 
-      await sys[person].delete({ where: { id: userId } })
+        await sys[person].delete({ where: { id: userId } })
+        return ended.apps
+      })
+      await auditRevokedApps(apps, opts?.actorId ?? userId)
 
       // Only when somebody else did it: the model's own log files a delete as
       // the system's, which says nothing about who asked.
@@ -2360,8 +2536,12 @@ export function createLitestoneAuth(
           const user = await sys[person].findFirst({ where: { email } })
           if (!user) return
 
+          // `user.email` from here on, never what was typed: every cleanup
+          // matches the stored spelling, and a look-alike character that folds
+          // to it would send the link to somebody else's mailbox.
+
           await sys.verification.deleteMany({
-            where: { purpose: 'passwordReset', identifier: email }, ...PURGE,
+            where: { purpose: 'passwordReset', identifier: user.email }, ...PURGE,
           })
 
           const token = generateToken()
@@ -2369,14 +2549,14 @@ export function createLitestoneAuth(
           await sys.verification.create({
             data: {
               purpose:    'passwordReset',
-              identifier: email,
+              identifier: user.email,
               value:      token,
               expiresAt:  expiresAt(passwordResetTtl, sys.$now()),
             }
           })
 
           // Token is still in memory — pass to callback before it becomes @guarded
-          await onPasswordResetRequested?.({ email, token })
+          await onPasswordResetRequested?.({ email: user.email, token })
         } catch (err) {
           console.warn('[auth] password reset request failed after answering:', (err as Error)?.message)
         }
@@ -2433,15 +2613,26 @@ export function createLitestoneAuth(
 
       const hash = await hashPassword(newPassword)
 
-      const written = existing
+      // Two requests holding one token both pass the read above, so the delete's
+      // count decides, before the password is written.
+      const { count: spent } = await sys.verification.deleteMany({ where: { id: verification.id } })
+      if (!spent) throw new InvalidTokenError('Invalid or expired reset token')
+
+      // A mailed reset can be the first proof of the address. An invitation's
+      // token went to an operator and proves no mailbox.
+      const firstProof = verification.purpose === 'passwordReset' && user.isEmailVerified !== true
+      const evicted    = firstProof ? await evictUnproven(String(user.id)) : 0
+      if (firstProof) await sys[person].update({ where: { id: user.id }, data: { isEmailVerified: true } })
+
+      const written = existing && !firstProof
         ? await sys.credential.update({ where: { id: existing.id }, data: { value: hash } })
         : await sys.credential.create({ data: { userId: user.id, type: 'password', value: hash } })
 
-      // Token consumed — delete it
-      await sys.verification.delete({ where: { id: verification.id } })
-
-      // Revoke all sessions — force re-login after password change
-      const { count } = await deleteSessions({ userId: user.id }, String(user.id))
+      // Everything somebody holding the old password could still finish.
+      await endPasswordLinks(email)
+      await endEmailChange(user.id)
+      await endUnfinished(user.id)
+      const count = evicted + (await deleteSessions({ userId: user.id }, String(user.id))).count
 
       // The change a person most needs to hear about and the one that recorded
       // nothing: whoever holds the inbox holds the account, and a reset nobody
@@ -2772,6 +2963,9 @@ export function createLitestoneAuth(
         data:  { value: await hashPassword(newPassword) },
       })
 
+      const user = await sys[person].findUnique({ where: { id: userId } })
+      if (user) await endPasswordLinks(user.email)
+      await endEmailChange(userId)
       const count = await endOtherSessions(userId, opts?.exceptSessionId)
 
       await credentialChanged('password.changed', userId, {
@@ -2823,6 +3017,7 @@ export function createLitestoneAuth(
       const where: Record<string, unknown> = { userId }
       if (opts?.exceptSessionId) where.id = { not: opts.exceptSessionId }
 
+      await endUnfinished(userId)
       const { count } = await deleteSessions(where, opts?.actorId ?? userId)
 
       await audit('session.revoked', {
@@ -2861,6 +3056,9 @@ export interface AccessTokenRequest {
 
 /** Thirty seconds after a rotation the previous refresh token still answers (`FJS-D1931`). */
 const REFRESH_REUSE_GRACE_MS = 30_000
+
+/** The credential type a displaced refresh-token hash is kept under. */
+const RETIRED_REFRESH = 'retiredRefresh'
 
 const REFRESH_REFUSED = 'The refresh token is invalid or has expired'
 

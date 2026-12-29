@@ -1314,7 +1314,7 @@ table `user` · db `main` · gate `4.4.4.5`
 | --- | --- | --- | --- | --- |
 | `createdAt` | `DateTime` | no | `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | — |
 | `email` | `String` | no | — | unique · `@allow(write: auth().isAdmin)` · **required on write** |
-| `id` | `String` | no | `(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))))` | id |
+| `id` | `String` | no | `(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))))` | id · `@allow(write: auth().isAdmin)` |
 | `isEmailVerified` | `Boolean` | no | `0` | `@allow(write: auth().isAdmin)` |
 | `isStaff` | `Boolean` | no | `0` | `@allow(write: auth().isAdmin)` |
 | `isSystemAdmin` | `Boolean` | no | `0` | `@allow(write: auth().isSystemAdmin)` |

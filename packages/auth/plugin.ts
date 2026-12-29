@@ -16,6 +16,7 @@ import { parseTtl, normalizePrefix, Unauthorized, BadRequest, Forbidden, NotFoun
 import { rateLimitHook } from '@frontierjs/junction/hooks'
 import type { AuthPluginOptions }                                  from './types.ts'
 import { createAuthServices, gradeForWire, asPrincipal, DEFAULT_SERVICE_NAMES } from './services.ts'
+import { API_KEY_PREFIX }                                          from './crypto.ts'
 import { SupportEpisodeError }                                     from './errors.ts'
 import { OAUTH_STATE_COOKIE }                                      from './oauth.ts'
 import type { AuthCleanupHandle }                                 from './cleanup.ts'
@@ -92,19 +93,22 @@ export function auth(opts: AuthPluginOptions): Plugin {
   // with no account service and so no resolver to grade by; its sessions leave
   // ungraded, which is what `me` would have answered had it existed.
   const grade = services === false ? (u: SessionContext) => u : gradeForWire(services)
-  const loginLimiter    = rateLimitHook(loginRateLimit)
+  // The hook's own default key is the signed-in user first, and a session is free
+  // to mint, so these name the address.
+  const byAddress = (ctx: unknown) => (ctx as TransportContext).ip
+  const loginLimiter    = rateLimitHook({ key: byAddress, ...loginRateLimit })
   const accountLimiter  = rateLimitHook({
     key: ctx => `${(body(ctx as unknown as TransportContext).email ?? '').trim().toLowerCase()}|${(ctx as unknown as TransportContext).ip}`,
     ...loginAccountRateLimit,
   })
-  const registerLimiter = rateLimitHook(registerRateLimit)
-  const resetLimiter    = rateLimitHook(passwordResetRateLimit)
-  const magicLimiter    = rateLimitHook(magicLinkRateLimit)
+  const registerLimiter = rateLimitHook({ key: byAddress, ...registerRateLimit })
+  const resetLimiter    = rateLimitHook({ key: byAddress, ...passwordResetRateLimit })
+  const magicLimiter    = rateLimitHook({ key: byAddress, ...magicLinkRateLimit })
   // A session is the only gate on this route and a session is free to mint,
   // so each call is a mail the app pays for.
   const verifyLimiter   = rateLimitHook(emailVerifyRateLimit)
   // Starting a flow writes a row, unauthenticated, once per click.
-  const oauthLimiter    = rateLimitHook(oauth?.rateLimit ?? { max: 20, window: '15 minutes' })
+  const oauthLimiter    = rateLimitHook({ key: byAddress, ...(oauth?.rateLimit ?? { max: 20, window: '15 minutes' }) })
 
   // The auth instance's OAuth half, feature-detected rather than required: a
   // third-party IAuth provider has none, and `oauth:` configured against one is
@@ -245,7 +249,7 @@ export function auth(opts: AuthPluginOptions): Plugin {
       // because it is a fact about the session and no row's gate can see it.
       // A service the plugin does not know is refused as well: the allowance is
       // a list of what may be reached, never of what may not.
-      const accountName = (services === false ? undefined : (services.account as string | false | undefined) || undefined) ?? DEFAULT_SERVICE_NAMES.account
+      const accountName = services === false ? false : services.account ?? DEFAULT_SERVICE_NAMES.account
       app.hooks({
         before: {
           all: [function secondFactorRequired(ctx: ServiceContext) {
@@ -322,6 +326,7 @@ export function auth(opts: AuthPluginOptions): Plugin {
           })
         }
 
+        await endArrivingSession(auth, ctx, sessionCookie(), result)
         return respond(ctx, result, cookieAuth, cookieMaxAge, grade, 201)
       })
 
@@ -463,6 +468,7 @@ export function auth(opts: AuthPluginOptions): Plugin {
           else if (email && code) result = await verifyMagicLink.call(auth, { email, code }, signInOrigin(ctx))
           else throw new BadRequest('token, or email and code, is required')
 
+          await endArrivingSession(auth, ctx, sessionCookie(), result)
           return respond(ctx, result, cookieAuth, cookieMaxAge, grade)
         })
       }
@@ -517,7 +523,7 @@ export function auth(opts: AuthPluginOptions): Plugin {
         if (operator.isEnrollmentOnly) throw new Forbidden('A second factor is required before this account can do anything else', { reason: 'second_factor_required' })
         const { subjectId, reason, ttl } = body(ctx) as { subjectId?: string; reason?: string; ttl?: string }
         if (!subjectId) throw new BadRequest('subjectId is required')
-        if (!reason)    throw new BadRequest('reason is required')
+        if (typeof reason !== 'string' || !reason.trim()) throw new BadRequest('reason is required')
         if (subjectId === operator.id) throw new BadRequest('Cannot start a support session against yourself')
 
         if (!canStartSupport)
@@ -542,6 +548,11 @@ export function auth(opts: AuthPluginOptions): Plugin {
         const token = extractToken(ctx, sessionCookie())
         if (!token) throw new Unauthorized('Authentication required')
 
+        // The episode lands on the session that was graded, never on a cookie
+        // that rode along beside another credential.
+        if ((await auth.verifySession(token))?.sessionId !== operator.sessionId)
+          throw new Unauthorized('A support session starts from the operator\'s own session')
+
         const { endsAt } = await auth.startSupport(token, subjectId, reason, ttl)
         // Both edges close this session's sockets, for the reason django-hijack
         // flushes the session on both: a socket resolved its principal at
@@ -564,13 +575,13 @@ export function auth(opts: AuthPluginOptions): Plugin {
         if (!token) throw new Unauthorized('Authentication required')
         if (!auth.endSupport) throw new BadRequest('Support sessions are not supported by this auth provider')
 
-        // Read BEFORE ending: `ctx.user` is the subject while the episode is
-        // live, and `support.episodeId` is the operator's own session id, which
-        // is the thing holding the sockets.
-        const episodeId = (ctx.user as SessionContext | null)?.support?.episodeId
+        // The operator's own session, which is what holds the sockets. Not
+        // `support.episodeId`: that is gone once the episode has run out, and a
+        // socket opened in it still resolves as the subject.
+        const operatorSession = (ctx.user as SessionContext | null)?.sessionId
 
         const { ended } = await auth.endSupport(token)
-        if (ended) closeSockets(app, episodeId, 'support session ended')
+        if (ended) closeSockets(app, operatorSession, 'support session ended')
         return ctx.json({ ok: true, ended })
       })
 
@@ -639,14 +650,14 @@ export function auth(opts: AuthPluginOptions): Plugin {
         app.own('oauth', {
           async beginGrant(ctx, provider, args) {
             if (!oauthAuth.oauthBegin) throw new Error('[auth] this IAuth has no OAuth flow engine, so no grant can start')
-            const { authorizeUrl, state } = await oauthAuth.oauthBegin(provider, {
+            const { authorizeUrl, state, expiresAt } = await oauthAuth.oauthBegin(provider, {
               redirectUri: callbackUri(app, prefix, provider),
               grant:       args.grant,
               initiator:   args.initiator ?? null,
               returnTo:    args.returnTo ?? null,
               extra:       args.extra,
             })
-            setStateCookie(ctx, app, prefix, provider, state)
+            setStateCookie(ctx, app, prefix, provider, state, expiresAt)
             return { authorizeUrl }
           },
         } satisfies AppOAuth)
@@ -660,13 +671,13 @@ export function auth(opts: AuthPluginOptions): Plugin {
           try {
             // `?link=` is the mailed oauthLink invitation. The visit only
             // starts a flow, so a scanner prefetching the mail spends nothing.
-            const { authorizeUrl, state } = await oauthAuth.oauthBegin(provider, {
+            const { authorizeUrl, state, expiresAt } = await oauthAuth.oauthBegin(provider, {
               redirectUri: callbackUri(app, prefix, provider),
               returnTo:    ctx.query?.returnTo ? String(ctx.query.returnTo) : null,
               link:        ctx.query?.link     ? String(ctx.query.link)     : null,
             })
 
-            setStateCookie(ctx, app, prefix, provider, state)
+            setStateCookie(ctx, app, prefix, provider, state, expiresAt)
             return ctx.redirect!(authorizeUrl)
           } catch (err) {
             reportOAuthFault('begin', provider, err)
@@ -746,8 +757,10 @@ export function auth(opts: AuthPluginOptions): Plugin {
               reportOAuthFault('link', provider, err)
               return oauthFailure(ctx, oauth, 'state')
             }
-            if (!('token' in issued)) return oauthCodeRequired(ctx, oauth, issued)
+            if (!('token' in issued)) return oauthCodeRequired(ctx, oauth, issued, returnTo)
             if (cookieAuth && typeof ctx.setCookie === 'function') {
+              await endArrivingSession(auth, ctx, sessionCookie(), issued)
+              clearChallengeCookie(ctx)
               ctx.setCookie('session', issued.token, {
                 httpOnly: true,
                 sameSite: 'lax',
@@ -773,11 +786,15 @@ export function auth(opts: AuthPluginOptions): Plugin {
           if (resolved.outcome === 'proof-required') {
             return oauthFailure(ctx, oauth, 'link_required')
           }
-          if (resolved.outcome === 'code-required') return oauthCodeRequired(ctx, oauth, resolved)
+          if (resolved.outcome === 'code-required') return oauthCodeRequired(ctx, oauth, resolved, returnTo)
 
           // The same cookie every other route in this plugin sets, through the
           // same options — this is a sign-in and there is no second kind.
           if (cookieAuth && typeof ctx.setCookie === 'function') {
+            await endArrivingSession(auth, ctx, sessionCookie(), resolved)
+            // Unconditionally: the ticket is SameSite=Strict, so this navigation
+            // does not carry it and reading for it finds nothing.
+            clearChallengeCookie(ctx)
             ctx.setCookie('session', resolved.token, {
               httpOnly: true,
               sameSite: 'lax',
@@ -932,6 +949,10 @@ function signInOrigin(ctx: TransportContext): SignInOrigin {
 function extractToken(ctx: TransportContext, cookie: string): string | null {
   const header = ctx.headers?.authorization ?? ''
   if (header.startsWith('Bearer ')) return header.slice(7).trim()
+  // The transport takes a session token in this header too. An API key there is
+  // not a session, and must not hide the cookie that is.
+  const key = ctx.headers?.['x-api-key']
+  if (key && !key.startsWith(API_KEY_PREFIX)) return key
   return ctx.cookies?.[cookie] ?? null
 }
 
@@ -945,7 +966,11 @@ async function endArrivingSession(auth: IAuth, ctx: TransportContext, cookie: st
   const issued = (result as { token?: unknown } | null)?.token
   if (typeof issued !== 'string') return
   const arrived = extractToken(ctx, cookie)
-  if (arrived && arrived !== issued) await auth.logout(arrived)
+  if (!arrived || arrived === issued) return
+  // The new session exists by now, so an `onLogout` that throws keeps the old
+  // session and cannot refuse the sign-in.
+  try { await auth.logout(arrived) }
+  catch (err) { console.error('[auth] the session a sign-in arrived with was not ended:', err) }
 }
 
 function clearCookie(ctx: TransportContext): void {
@@ -1015,12 +1040,12 @@ function callbackUri(app: App, prefix: string, provider: string): string {
  * never sent to the callback, so every flow fails the state check the same way
  * a real attack does.
  */
-function setStateCookie(ctx: TransportContext, app: App, prefix: string, provider: string, state: string): void {
+function setStateCookie(ctx: TransportContext, app: App, prefix: string, provider: string, state: string, expiresAt: string): void {
   ctx.setCookie?.(OAUTH_STATE_COOKIE, state, {
     httpOnly: true,
     sameSite: 'lax',
     secure:   process.env.NODE_ENV === 'production',
-    maxAge:   600,
+    maxAge:   Math.max(1, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 1000)),
     path:     callbackPath(app, prefix, provider),
   })
 }
@@ -1061,9 +1086,10 @@ function oauthCodeRequired(
   ctx:    TransportContext,
   oauth:  { errorRedirect?: string },
   owed:   { challenge: string; expiresAt: string },
+  returnTo: string | null,
 ): Response {
   setChallengeCookie(ctx, owed.challenge, owed.expiresAt)
-  return oauthFailure(ctx, oauth, 'code_required', { oauth_expires: owed.expiresAt })
+  return oauthFailure(ctx, oauth, 'code_required', { oauth_expires: owed.expiresAt, ...(returnTo ? { returnTo } : {}) })
 }
 
 // A half-finished login. The ticket stands in for the password for as long as

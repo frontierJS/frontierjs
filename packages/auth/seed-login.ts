@@ -11,6 +11,7 @@
 // process on the machine through `ps`, and Basecamp runs this inside a container
 // on a box it does not own.
 
+import { authModelOf, modelToAccessor } from '@frontierjs/litestone'
 import { hashPassword, verifyPassword } from './crypto.ts'
 
 export const DEFAULT_LOGIN = { email: 'dev@knight.works', password: 'test1234' } as const
@@ -42,13 +43,21 @@ export function productionRefusal(
   env: Record<string, string | undefined> = process.env,
   databasePaths: string[] = [],
 ): string | null {
-  if (login.email !== DEFAULT_LOGIN.email && login.password !== DEFAULT_LOGIN.password) return null
+  if (login.email.toLowerCase() !== DEFAULT_LOGIN.email && login.password !== DEFAULT_LOGIN.password) return null
   const prodPath = databasePaths.find(p => /prod/i.test(p))
   const where = env.NODE_ENV === 'production' || /prod/i.test(env.DATABASE_URL ?? '')
     ? 'this environment points at production'
     : prodPath ? `${prodPath} looks like a production database` : null
   if (!where) return null
   return `Refused: ${where}, where ${DEFAULT_LOGIN.email} / ${DEFAULT_LOGIN.password} is never a login`
+}
+
+/** Whether `role` can hold this value: a string column, or an enum that lists it. */
+function takesRole(schema: any, model: any, role: string): boolean {
+  const type = model.fields.find((f: any) => f.name === 'role')?.type
+  if (type?.kind !== 'enum') return type?.name === 'String'
+  const values = schema.enums.find((e: any) => e.name === type.name)?.values ?? []
+  return values.some((v: any) => v.name === role)
 }
 
 /** The upsert, over an open client. Run twice, it changes nothing; run after a
@@ -58,17 +67,26 @@ export async function seedLogin(db: any, input: SeedLoginInput): Promise<SeedLog
   const refusal = productionRefusal(input, process.env, paths)
   if (refusal) throw new SeedLoginRefused(refusal)
 
-  const model = db.$schema.models.find((m: any) => m.name === 'User')
-  if (!model) throw new SeedLoginRefused('Refused: no model User in this schema')
+  const model = authModelOf(db.$schema) as any
+  if (!model) throw new SeedLoginRefused('Refused: no model declares @@auth, and none is called User')
   const has = (name: string, type?: string) =>
     model.fields.some((f: any) => f.name === name && (!type || f.type?.name === type))
 
-  const sys  = db.asSystem()
+  const sys    = db.asSystem()
+  const person = modelToAccessor(model.name)
   const done: string[] = []
 
-  let user = await sys.user.findFirst({ where: { email: input.email } })
+  const data: Record<string, unknown> = {}
+  if (input.name && has('name'))          data.name = input.name
+  if (input.name && has('displayName'))   data.displayName = input.name
+  if (has('isEmailVerified', 'Boolean'))  data.isEmailVerified = true
+  if (has('isSystemAdmin', 'Boolean'))    data.isSystemAdmin = true
+  if (input.role && takesRole(db.$schema, model, input.role)) data.role = input.role
+
+  // Created with the rest of the row, because an app may have made one of them required.
+  let user = await sys[person].findFirst({ where: { email: input.email } })
   if (!user) {
-    user = await sys.user.create({ data: { email: input.email } })
+    user = await sys[person].create({ data: { ...data, email: input.email } })
     done.push('created')
   }
 
@@ -80,13 +98,11 @@ export async function seedLogin(db: any, input: SeedLoginInput): Promise<SeedLog
     done.push('password set')
   }
 
-  const data: Record<string, unknown> = {}
-  if (input.name && has('name'))          data.name = input.name
-  if (input.name && has('displayName'))   data.displayName = input.name
-  if (has('isEmailVerified', 'Boolean'))  data.isEmailVerified = true
-  if (has('isSystemAdmin', 'Boolean'))    data.isSystemAdmin = true
-  if (input.role && has('role', 'String')) data.role = input.role
-  await sys.user.update({ where: { id: user.id }, data })
+  // Only a difference is written: an update that changes nothing still moves
+  // `updatedAt` and files a change in the trail.
+  if (Object.keys(data).some(key => user[key] !== data[key])) {
+    await sys[person].update({ where: { id: user.id }, data })
+  }
 
   return { id: user.id, email: input.email, done, set: Object.keys(data) }
 }
@@ -107,7 +123,10 @@ async function main() {
   }
   // Refused before a client opens, so a production box never runs a migration
   // check or creates a database file for a login it was always going to refuse.
+  const schemaPath = input.schemaPath ?? `${process.cwd()}/db/schema.lite`
+  const { declaredDatabasePaths } = await import('@frontierjs/litestone/migrations')
   const early = productionRefusal(input)
+    ?? productionRefusal(input, process.env, declaredDatabasePaths(schemaPath, { resolveFrom: 'schema' }).map(d => d.path))
   if (early) {
     console.error(early)
     process.exit(1)
@@ -115,7 +134,7 @@ async function main() {
 
   const { createClient } = await import('@frontierjs/litestone')
   const db = await createClient({
-    path:          input.schemaPath ?? `${process.cwd()}/db/schema.lite`,
+    path:          schemaPath,
     resolveFrom:   'schema',
     encryptionKey: process.env.ENCRYPTION_KEY,
   } as any)

@@ -11,7 +11,7 @@ var J=/[&<>\u00A0]/g,Oe={"&":"&amp;","<":"&lt;",">":"&gt;","\xA0":"&nbsp;"},X=/[
         <label class="stack mztntfp9zlo">Password <input name="password" type="password" autocomplete="current-password" required="" class="field mztntfp9zlo"></label>
         <button class="btn primary mztntfp9zlo">Continue</button>
       `);else if(f(c)==="totp")u.push(`
-        <label class="stack mztntfp9zlo">Six-digit code <input name="code" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" required="" class="field mztntfp9zlo"></label>
+        <label class="stack mztntfp9zlo">Six-digit code or recovery code <input name="code" autocomplete="one-time-code" required="" class="field mztntfp9zlo"></label>
         <button class="btn primary mztntfp9zlo">Continue</button>
       `);else{if(u.push(`
         <p>Allow <strong>${y(f(o).host)}</strong> to act as you in <strong>${y(f(r))}</strong>?</p>

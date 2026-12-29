@@ -15,7 +15,23 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
-  return Bun.password.verify(password, hash)
+  if (await verifies(password, hash)) return true
+  // Bun pre-hashes past 72 bytes; every other bcrypt reads the first 72 and
+  // stops, so an imported hash of a long password matches only on those.
+  const bytes = Buffer.from(password)
+  return bytes.length > BCRYPT_BYTES && isBcryptHash(hash) && verifies(bytes.subarray(0, BCRYPT_BYTES), hash)
+}
+
+const BCRYPT_BYTES = 72
+
+// Bun throws on a stored value it cannot read (scrypt, pbkdf2), and it matches
+// nothing: a throw here is a 500 only a held address can produce.
+async function verifies(password: string | Uint8Array, hash: string): Promise<boolean> {
+  try {
+    return await Bun.password.verify(password, hash)
+  } catch {
+    return false
+  }
 }
 
 // A bcrypt hash of a value nobody holds, at the same cost every stored password
@@ -42,13 +58,16 @@ export const DUMMY_HASH = '$2b$12$rbdqjSKMTYmj64JolfD1NOrdSG1SE3VW2XQ25qeYqQsRXu
 // the stored one up to BCRYPT_COST - 1 sums to exactly the missing work.
 export async function payPasswordCost(password: string, spent?: string): Promise<void> {
   if (spent === undefined) {
-    await Bun.password.verify(password, DUMMY_HASH)
+    await verifyPassword(password, DUMMY_HASH)
     return
   }
   const cost = bcryptCost(spent)
   if (cost === null) return
+  // verifyPassword compares twice past 72 bytes, so the shortfall is owed twice.
+  const times = Buffer.byteLength(password) > BCRYPT_BYTES ? 2 : 1
   for (let k = cost; k < BCRYPT_COST; k++) {
-    await Bun.password.hash(password, { algorithm: 'bcrypt', cost: k })
+    // Bun refuses to hash an empty string.
+    for (let i = 0; i < times; i++) await Bun.password.hash(password || 'x', { algorithm: 'bcrypt', cost: k })
   }
 }
 
@@ -57,6 +76,10 @@ export async function payPasswordCost(password: string, spent?: string): Promise
 // that is the only moment the plaintext is in hand.
 export function passwordNeedsRehash(hash: string): boolean {
   return bcryptCost(hash) !== BCRYPT_COST
+}
+
+export function isBcryptHash(hash: string): boolean {
+  return bcryptCost(hash) !== null
 }
 
 function bcryptCost(hash: string): number | null {

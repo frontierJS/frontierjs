@@ -236,6 +236,10 @@ const auth = createLitestoneAuth(db, {
 })
 ```
 
+Every `*Ttl` option and `reauthenticationWindow` is a whole number and one unit
+(`'90 minutes'`, `'12h'`, `'1 week'`). Any other spelling is refused when auth is
+constructed, naming the option.
+
 The link lands on a page of the app's web surface. That page posts the token,
 for the reason `/auth/email/verify` does it that way: a mail scanner's prefetch
 would spend a GET. In the browser:
@@ -306,8 +310,9 @@ body carries only the expiry.
 
 An OAuth sign-in owes the code too: the provider is a first factor, like a
 password or a magic link. The callback cannot answer a body, so it sets the same
-cookie and redirects to `errorRedirect` with `?oauth_error=code_required` and
-`oauth_expires`. Sierra's `session` reads that as `awaitingCode`, the state a
+cookie and redirects to `errorRedirect` with `?oauth_error=code_required`,
+`oauth_expires`, and the flow's `returnTo` where it carried one, for the page to
+send the person on to once the code is accepted. Sierra's `session` reads that as `awaitingCode`, the state a
 password challenge sets, so the page's code box and `completeSignIn()` finish it.
 
 Everything a signed-in caller does to their own factor is a SERVICE on `account`,
@@ -425,9 +430,9 @@ createLitestoneAuth(db, {
 `recovery.used`, `apikey.created`, `apikey.revoked`, `oauth.linked`,
 `oauth.unlinked`, `support.started`, `registration.attempted` (a stranger
 registered a held address; `userId` is the owner) — and is the audit trail's own name for the
-same change. `actorId` differs from `userId` only for `totp.reset` and
-`support.started`, where it is the operator; the second carries the episode's
-`reason` and `endsAt` in `meta`. For `email.changed`, `email` is the address
+same change. `actorId` differs from `userId` only for `totp.reset`,
+`support.started` and an `apikey.revoked` made through `people`, where it is the
+operator; `support.started` carries the episode's `reason` and `endsAt` in `meta`. For `email.changed`, `email` is the address
 that was replaced — that mailbox is the one that just lost the account.
 Nothing secret is in it.
 

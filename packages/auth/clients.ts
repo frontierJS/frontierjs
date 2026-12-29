@@ -109,8 +109,9 @@ function gradeDocument(clientId: string, json: unknown): ClientDocument {
 
   // The server metadata advertises `none` alone; a confidential client would be
   // trusted to prove a key the token endpoint never asks for.
-  if (doc.token_endpoint_auth_method !== 'none')
-    throw refuse(`it authenticates by ${String(doc.token_endpoint_auth_method ?? 'nothing stated')}, and only public clients (none) are accepted`)
+  const method = doc.token_endpoint_auth_method
+  if (method !== 'none')
+    throw refuse(`it authenticates by ${typeof method === 'string' ? method : 'nothing stated'}, and only public clients (none) are accepted`)
 
   const grants = doc.grant_types
   if (!Array.isArray(grants) || !grants.includes('authorization_code'))

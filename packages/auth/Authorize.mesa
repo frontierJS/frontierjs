@@ -39,7 +39,7 @@
         <label class="stack">Password <input class="field" name="password" type="password" autocomplete="current-password" required></label>
         <button class="btn primary">Continue</button>
       {:else if step === 'totp'}
-        <label class="stack">Six-digit code <input class="field" name="code" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" required></label>
+        <label class="stack">Six-digit code or recovery code <input class="field" name="code" autocomplete="one-time-code" required></label>
         <button class="btn primary">Continue</button>
       {:else}
         <p>Allow <strong>{client.host}</strong> to act as you in <strong>{app}</strong>?</p>

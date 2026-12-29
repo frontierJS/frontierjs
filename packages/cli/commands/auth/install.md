@@ -133,6 +133,10 @@ export const db = await createClient({
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
 export const auth = createLitestoneAuth(db, {
+  // Signs API keys, recovery codes and access tokens. Without it two-factor
+  // and API keys are refused.
+  encryptionKey: env.ENCRYPTION_KEY,
+
   // The one place this app says what 'admin' means. The User model ships a
   // role string that auth stores and never interprets; the gate and the row
   // and field policies all read isAdmin. Projecting it here means one owner

@@ -132,9 +132,17 @@ function plain(status: number, text: string): Response {
 
 function toRedirect(redirect: URL, params: Record<string, string | undefined>): Response {
   const target = new URL(redirect)
-  for (const [k, v] of Object.entries(params)) if (v) target.searchParams.set(k, v)
+  // Appended as text: `searchParams.set` re-serializes the client's own query,
+  // which must be retained (RFC 6749 § 3.1.2).
+  const added = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v) added.set(k, v)
+  const kept = target.search.slice(1).split('&').filter(part => part && ![...new URLSearchParams(part).keys()].some(k => added.has(k)))
+  target.search = [...kept, String(added)].join('&')
   return new Response(null, { status: 302, headers: { location: String(target), 'cache-control': 'no-store' } })
 }
+
+/** CSP has no IPv6 host-source, so a bracketed host becomes `*`, with scheme and port kept. */
+const formActionSource = (u: URL): string => u.origin.replace(/\[.*\]/, '*')
 
 /**
  * The page. `form-action` names the checked redirect's origin because
@@ -157,7 +165,10 @@ function page(
   return new Response(html, { status, headers: {
     'content-type':            'text/html; charset=utf-8',
     'cache-control':           'no-store',
-    'content-security-policy': `default-src 'none'; style-src '${STYLE_HASH}'; form-action 'self' ${a.redirect.origin}; frame-ancestors 'none'; base-uri 'none'`,
+    // junction's default no-referrer makes a browser post this form with
+    // `Origin: null`, which csrf() refuses where no Sec-Fetch-Site is sent.
+    'referrer-policy':         'same-origin',
+    'content-security-policy': `default-src 'none'; style-src '${STYLE_HASH}'; form-action 'self' ${formActionSource(a.redirect)}; frame-ancestors 'none'; base-uri 'none'`,
   } })
 }
 
@@ -192,7 +203,10 @@ export function mountAuthorize(app: App, opts: { auth: AuthorizeAuth, prefix: st
     const refused = (err: unknown, step: AuthorizeProps['step'], extra: Record<string, string> = {}) => {
       const status = (err as { status?: number })?.status
       if (typeof status !== 'number' || status < 400 || status >= 500) throw err
-      return page(app, req, a, step, extra, (err as Error).message, status === 429 ? 429 : 200)
+      const res  = page(app, req, a, step, extra, (err as Error).message, status === 429 ? 429 : 200)
+      const wait = (err as { data?: { retryAfter?: number } }).data?.retryAfter
+      if (status === 429 && wait) res.headers.set('retry-after', String(wait))
+      return res
     }
 
     if (p.step === 'totp') {
@@ -204,7 +218,12 @@ export function mountAuthorize(app: App, opts: { auth: AuthorizeAuth, prefix: st
       try {
         limiters.login(ctx)
         return await consent((await auth.completeAuthenticate(challenge, p.code ?? '')).userId)
-      } catch (err) { return refused(err, 'totp', { challenge }) }
+      } catch (err) {
+        // A spent or lapsed challenge refuses every later code, so the code form is a dead end.
+        if ((err as { retryable?: boolean })?.retryable === false)
+          return page(app, req, a, 'password', {}, 'This sign-in has expired or had too many wrong codes. Sign in again.')
+        return refused(err, 'totp', { challenge })
+      }
     }
 
     if (p.step === 'consent') {

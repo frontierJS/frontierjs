@@ -25,12 +25,19 @@ const LOOPBACK    = 'http://localhost:51234/callback'
 const AI_REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
 const RESOURCE    = 'http://localhost/mcp'
 const PASSWORD    = 'pw-authorize-1'
+const V6_ID       = 'https://v6.example/client'
+const BROKEN_ID   = 'https://broken.example/client'
+const QUERY_ID    = 'https://query.example/client'
+const QUERY_CB    = 'https://c.example/cb?a=b%20c&flag&t=~x'
 
 const DOCS: Record<string, string> = {
   [AI_ID]:    fixture('claude-ai.json'),
   [CODE_ID]:  fixture('claude-code.json'),
   [EVIL_ID]:  JSON.stringify({ ...JSON.parse(fixture('claude-ai.json')), client_id: EVIL_ID, client_name: 'Claude', redirect_uris: ['https://evil.example/cb'] }),
   [WRONG_ID]: fixture('claude-ai.json'),
+  [V6_ID]:     JSON.stringify({ ...JSON.parse(fixture('claude-ai.json')), client_id: V6_ID, redirect_uris: ['http://[::1]:5555/cb'] }),
+  [BROKEN_ID]: JSON.stringify({ ...JSON.parse(fixture('claude-ai.json')), client_id: BROKEN_ID, token_endpoint_auth_method: { toString: 1, valueOf: 1 } }),
+  [QUERY_ID]:  JSON.stringify({ ...JSON.parse(fixture('claude-ai.json')), client_id: QUERY_ID, redirect_uris: [QUERY_CB] }),
 }
 
 const stubFetch = (async (url: string) => {
@@ -218,7 +225,74 @@ describe('the steps', () => {
   })
 })
 
+describe('the code step', () => {
+  const toCode = async (u: { email: string }) =>
+    form(app, '/auth/authorize', { ...hidden((await get(request().params)).text), email: u.email, password: PASSWORD })
+
+  test('takes a recovery code, and its box has room for one', async () => {
+    const u = await user(true)
+    const { recoveryCodes } = await h.auth.regenerateRecoveryCodes!(u.id)
+    const page = await toCode(u)
+    const box  = /<input[^>]*name="code"[^>]*>/.exec(page.text)![0]
+    expect(Number(/maxlength="(\d+)"/.exec(box)?.[1] ?? Infinity)).toBeGreaterThanOrEqual(recoveryCodes[0]!.length)
+    expect(box).not.toContain('inputmode="numeric"')
+    const res = await form(app, '/auth/authorize', { ...hidden(page.text), code: recoveryCodes[0]! })
+    expect(res.text).toContain('name="decision" value="allow"')
+  })
+
+  test('goes back to the password once the codes are used up', async () => {
+    const u = await user(true)
+    let res = await toCode(u)
+    const fields = hidden(res.text)
+    for (let i = 0; i < 4; i++) {
+      res = await form(app, '/auth/authorize', { ...fields, code: 'nope00' })
+      expect(res.text).toContain('name="code"')
+    }
+    res = await form(app, '/auth/authorize', { ...fields, code: 'nope00' })
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('name="password"')
+    expect(res.text).not.toContain('name="code"')
+  })
+})
+
+describe('a throttled sign-in', () => {
+  test('is a 429 that says when to come back', async () => {
+    const tight = await appWith(h.auth, { loginRateLimit: { max: 1, window: '15 minutes' } }, { name: 'Acme' })
+    const page  = hidden((await get(request().params, tight)).text)
+    const post  = () => form(tight, '/auth/authorize', { ...page, email: 'nobody@example.com', password: 'x' })
+    await post()
+    const res = await post()
+    expect(res.status).toBe(429)
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0)
+  })
+})
+
+describe('a client document', () => {
+  test('whose auth method cannot be printed is refused, not a fault', async () => {
+    const { params } = request({ client_id: BROKEN_ID, redirect_uri: AI_REDIRECT })
+    expect((await get(params)).status).toBe(400)
+    expect((await form(app, '/auth/authorize', { ...params, step: 'password', email: 'x@example.com', password: 'x' })).status).toBe(400)
+  })
+
+  test('gets its own redirect query back as it registered it', async () => {
+    const consent = await toConsent(request({ client_id: QUERY_ID, redirect_uri: QUERY_CB }).params, await user())
+    const res = await form(app, '/auth/authorize', { ...hidden(consent.text), decision: 'allow' })
+    expect(res.headers.location).toStartWith(`${QUERY_CB}&`)
+    expect(new URL(res.headers.location!).searchParams.get('code')).toBeTruthy()
+  })
+})
+
 describe('the headers', () => {
+  // CSP has no syntax for an IPv6 host, and Chromium drops the whole source.
+  test('an IPv6 loopback redirect is named by scheme and port', async () => {
+    const res = await get(request({ client_id: V6_ID, redirect_uri: 'http://[::1]:5555/cb' }).params)
+    expect(res.headers['content-security-policy']).toContain("form-action 'self' http://*:5555;")
+  })
+
+  test('the referrer policy lets a browser name this origin when it posts the form', async () => {
+    expect((await get(request().params, cookieApp)).headers['referrer-policy']).toBe('same-origin')
+  })
+
   test('form-action names self and the checked redirect origin, port included', async () => {
     const res = await get(request().params)
     expect(res.headers['content-security-policy']).toContain("form-action 'self' http://localhost:51234;")

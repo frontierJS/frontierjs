@@ -110,11 +110,18 @@ function answer(tokens: AuthorizedAppTokens): Response {
   }), { status: 200, headers: NO_STORE })
 }
 
+/** An app's `onLogin` refusing the person: any error whose `status` is a 4xx. */
+function isClientRefusal(err: unknown): err is Error {
+  const status = (err as { status?: unknown } | null)?.status
+  return err instanceof Error && typeof status === 'number' && status >= 400 && status < 500
+}
+
 /** The one mapping from a refusal to RFC 6749 § 5.2's 400. Anything else is not a refusal, and rethrows. */
 function answerRefusal(err: unknown): Response {
   const [error, description] =
     err instanceof TokenRefusal      ? [err.error, err.message] :
     err instanceof InvalidGrantError ? ['invalid_grant', err.message] :
+    isClientRefusal(err)             ? ['invalid_grant', err.message] :
     [null, null]
   if (!error) throw err
   return new Response(JSON.stringify({ error, error_description: description }), { status: 400, headers: NO_STORE })

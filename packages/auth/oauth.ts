@@ -102,7 +102,7 @@ export interface OAuthProvider {
    */
   trustEmail:    boolean
   /** userinfo body (+ a fetcher, for providers that need a second call) → identity. */
-  identify:      (raw: any, get: (url: string) => Promise<any>) => Promise<OAuthIdentity>
+  identify:      (raw: any, get: (url: string) => Promise<any>, userinfoUrl: string) => Promise<OAuthIdentity>
   /**
    * `'grant'` connects a tenant's third-party account to a row of the app's
    * (`FJS-D1313`): it never signs anybody in and is absent from the sign-in
@@ -193,8 +193,8 @@ const PRESETS: Record<string, Preset> = {
     // behind a second call, and the one that means anything is primary AND
     // verified — so a sign-in that trusted /user alone would take an address the
     // person never proved, or none at all.
-    async identify(raw, get) {
-      const emails  = await get('https://api.github.com/user/emails').catch(() => [])
+    async identify(raw, get, userinfoUrl) {
+      const emails  = await get(`${userinfoUrl}/emails`).catch(() => [])
       const primary = Array.isArray(emails)
         ? emails.find((e: any) => e?.primary && e?.verified)
         : null
@@ -371,7 +371,8 @@ export function isAllowedReturnTo(returnTo: string | null | undefined, allow: st
   // what was written, and the URL parser is the one that resolves it the same way.
   const landed = new URL(returnTo, RESOLVE_BASE)
   if (landed.origin !== RESOLVE_BASE) return false
-  return permits(returnTo, allow) && permits(landed.pathname, allow)
+  // An exact entry is the app naming this very string; only a prefix match needs the landing check.
+  return allow.includes(returnTo) || (permits(returnTo, allow) && permits(landed.pathname, allow))
 }
 
 const RESOLVE_BASE = 'https://return-to.invalid'
@@ -496,7 +497,7 @@ export async function fetchIdentity(
   }
 
   if (!provider.userinfoUrl) throw new OAuthError(`OAuth provider '${provider.name}' declares no userinfoUrl`)
-  const identity = await provider.identify(await get(provider.userinfoUrl), get)
+  const identity = await provider.identify(await get(provider.userinfoUrl), get, provider.userinfoUrl)
 
   // A provider that answers no subject leaves nothing to key a credential on,
   // and the readable alternative is the address — which is the mistake this
@@ -562,7 +563,7 @@ export interface AuthOAuth {
       /** Who started a grant flow — the callback arrives with no session. */
       initiator?:  string | null
     },
-  ): Promise<{ authorizeUrl: string; state: string }>
+  ): Promise<{ authorizeUrl: string; state: string; expiresAt: string }>
 
   oauthCallback(
     providerName: string,

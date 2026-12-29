@@ -43,7 +43,7 @@ export function base32Encode(bytes: Uint8Array): string {
 }
 
 export function base32Decode(text: string): Uint8Array {
-  const clean = text.replace(/=+$/, '').replace(/\s+/g, '').toUpperCase()
+  const clean = text.replace(/\s+/g, '').replace(/=+$/, '').toUpperCase()
   const out: number[] = []
   let bits = 0
   let acc  = 0
@@ -172,7 +172,7 @@ export function otpauthUri(opts: {
     digits:    String(opts.digits  ?? TOTP_DIGITS),
     period:    String(opts.stepSec ?? TOTP_STEP_SEC),
   })
-  return `otpauth://totp/${label}?${q}`
+  return `otpauth://totp/${label}?${q.toString().replaceAll("+", "%20")}`
 }
 
 // ─── Recovery codes ───────────────────────────────────────────────────────

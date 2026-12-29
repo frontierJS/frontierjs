@@ -53,7 +53,9 @@ title: Sign in
   // on the same link afterwards. Confined to a same-origin PATH — an open
   // redirect on a login screen is how a phishing link borrows a real domain.
   function landing() {
-    const next = page.query?.next
+    // `returnTo` is auth's name for it, sent back here by a provider sign-in
+    // that still owes a code.
+    const next = page.query?.next ?? page.query?.returnTo
     return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : '/'
   }
 
