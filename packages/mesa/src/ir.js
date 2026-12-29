@@ -25,7 +25,7 @@
 
 import {
   rewriteExpr, rewriteTextResult, extractKeywords, eventAttribute, applyEventModifiers,
-  unwrapExp, parseEachHeader, eachFrame, templateSource, componentAttributes, styleSource, classSource,
+  unwrapExp, parseEachHeader, eachFrame, eachPattern, templateSource, componentAttributes, styleSource, classSource,
   bindSetter, elementBindTarget, snippetParam, parseRenderTag, constScope, constDeclaration, boundaryWatchSet,
   withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, templateRead, templateWrite, templatePart, ruledLive,
 } from './compiler.js'
@@ -277,7 +277,7 @@ function lowerComponent(ctx, n) {
  * one passed to a component has no `varName`, and the target names it.
  */
 function lowerSnippet(ctx, s, varName = null) {
-  const params = s.rawArgs ? splitParams(s.rawArgs).map((a, i) => snippetParam(a, i, s.name)) : []
+  const params = s.rawArgs ? splitParams(s.rawArgs).map((a) => snippetParam(ctx, a, s.name)) : []
   const saved = {}
   if (ctx.accessors) {
     for (const p of params) for (const [bound, read] of Object.entries(p.reads)) {
@@ -410,10 +410,11 @@ function lowerEach(ctx, n) {
 
   // The key is called with VALUES, so the row names are plain parameters
   // there: they shadow the outer accessors instead of becoming getters.
-  let key = null
+  let key = null, keyPattern = null
   if (keyName) {
     let code = keyName
     if (ctx.accessors) {
+      keyPattern = eachPattern(destructurePattern, indexName ? { ...ctx.accessors, [indexName]: indexName } : ctx.accessors)
       const shadowed = { ...ctx.accessors }
       for (const name of isDestructure ? patNames : [itemName]) shadowed[name] = name
       if (indexName) shadowed[indexName] = indexName
@@ -423,6 +424,7 @@ function lowerEach(ctx, n) {
   }
 
   const frame = eachFrame(ctx, header, templateSource(n.mainBlock))
+  const pattern = eachPattern(destructurePattern, ctx.accessors)
   let children
   try { children = lowerChildren(ctx, n.mainBlock) } finally { frame.restore() }
 
@@ -431,7 +433,11 @@ function lowerEach(ctx, n) {
     start: n.start,
     loc: ctx.posOf(n.start),
     items,
-    item: isDestructure ? { pattern: destructurePattern, names: patNames, fn: frame.patFn } : { name: itemName },
+    // `keyPattern` only where the key function spells the pattern another way:
+    // a default that reads the index is handed a value there, not a getter.
+    item: isDestructure
+      ? { pattern, names: patNames, fn: frame.patFn, ...(keyPattern && keyPattern !== pattern && { keyPattern }) }
+      : { name: itemName },
     index: indexName,
     key,
     // A row's `x === outer` is read through `$$selN(x)`, which the target
@@ -710,6 +716,7 @@ export function eachNode(children, visit) {
 export function lower(ctx) {
   const patternSeq = ctx._eachPatternSeq
   const liftSeq = ctx._eachLiftSeq
+  const argSeq = ctx._snippetArgSeq
   const errors = ctx.analysis?.errors
   const errorsBefore = errors?.length ?? 0
   let children
@@ -718,6 +725,7 @@ export function lower(ctx) {
   } finally {
     ctx._eachPatternSeq = patternSeq
     ctx._eachLiftSeq = liftSeq
+    ctx._snippetArgSeq = argSeq
     delete ctx._irSnippets
   }
   const diagnostics = errors ? errors.splice(errorsBefore) : []

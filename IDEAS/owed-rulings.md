@@ -18,6 +18,15 @@ not here.
 
 ## Open questions
 
+- ~~**FJS-D2616 — Does a member removed from a tenant get a stored `Idempotency-Key` answer, or the 403 of a new call?**~~ **Answered 2026-12-29 (`FJS-D2616`): A — the 403. `FJS-D1309` gains the exception. Cost: a client retrying a call that did succeed is told it may not make it.** The key now holds the tenant, which is known only once the data hook has run, so the claim moved after it. That hook also checks membership, so a member removed since the first call gets a 403 on the retry, where `FJS-D1309` says the stored answer is final.
+  - **A** — the 403. `FJS-D1309` gains the exception. Cost: a client retrying a call that did succeed is told it may not make it.
+  - **B** — the stored answer, by naming the tenant before the data hook. Cost: a second place that resolves a tenant.
+  - **Recommend A** — it is what is built, it errs toward telling a removed person less, and B adds a second owner of tenant resolution.
+- ~~**FJS-D2615 — What does a write do with a `$` parameter its hand-written body never reads?**~~ **Answered 2026-12-29 (`FJS-D2615`): A — ignore one that only shapes the answer, and refuse a filtered bulk write carrying one that names fewer rows before its body runs. Cost: a hand-written bulk write cannot choose to honor `$limit`.** The check runs after the body, so `POST /orders?$select=id` answered 400 with the row saved, and a retry saved a second. A misspelled name is refused before the write either way (`FJS-D237`).
+  - **A** — ignore one that only shapes the answer, and refuse a filtered bulk write carrying one that names fewer rows before its body runs. Cost: a hand-written bulk write cannot choose to honor `$limit`.
+  - **B** — ignore the first kind, and refuse the second after the body with `committed: true`. Cost: `DELETE /orders?note=two&$limit=1` answers 400 over rows already gone.
+  - **C** — keep the 400 for every unread one and mark it `committed: true`. Cost: a client that ignores the flag and retries writes twice.
+  - **Recommend A** — dropping `$select` loses nothing, dropping `$limit` loses rows, and the derived bulk write already refuses it.
 - ~~**FJS-D2614 — Who may delete a row of a freshly scaffolded model, when a new app can make nobody an owner?**~~ **Answered 2026-12-28 (`FJS-D2614`): A — scaffold `@@gate(0.4.4.5)`, so an administrator may delete. Cost: the default is one level looser.** The scaffold writes `@@gate(0.4.4.6)`, so delete wants OWNER. A new app's roles are `user` and `admin`, and its `standing()` grades an admin at 5, so every delete is refused. Found by the first stranger run, 2026-12-28.
   - **A** — scaffold `@@gate(0.4.4.5)`, so an administrator may delete. Cost: the default is one level looser.
   - **B** — keep `0.4.4.6` and give a new app an owner role. Cost: a role every newcomer has to learn.

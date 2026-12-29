@@ -172,6 +172,16 @@ export function mergeHookMaps(...maps: HookMap[]): HookMap {
 // Minimal telemetry emitter interface — avoids importing IEventBus
 interface TelemetryEmitter { emit(event: string, data: unknown): void | Promise<void> }
 
+// The app's data hook: the one that settles which tenant a call is for. What
+// must know the tenant and must run ahead of every other hook goes right after it.
+const _dataHooks = new WeakSet<AroundHook>()
+export function dataHook(hook: AroundHook): AroundHook { _dataHooks.add(hook); return hook }
+/** `around` with `hook` placed right after the data hook, or first where there is none. */
+export function afterDataHook(around: AroundHook[], hook: AroundHook): AroundHook[] {
+  const at = around.findIndex(h => _dataHooks.has(h)) + 1
+  return [...around.slice(0, at), hook, ...around.slice(at)]
+}
+
 // The error stage of the pipeline a context is running, for the one around that
 // raises refusals the app's hooks are owed: a COMMIT is graded after next() has
 // returned, past the catch in runWithError.
@@ -225,6 +235,10 @@ export async function runPipeline(
     }
   }
 
+  // The error this pipeline last threw out of next(). An around that catches it
+  // and retries, or answers in its place, has recovered the call.
+  let thrown: ServiceContext['error'] = null
+
   const errorStage = async (err: unknown): Promise<void> => {
     ctx.type  = 'error'
     ctx.error = toFrameworkError(err, ctx.app)
@@ -255,7 +269,8 @@ export async function runPipeline(
       }
     }
 
-    throw ctx.error
+    thrown = ctx.error
+    throw thrown
   }
 
   const runWithError = async (): Promise<void> => {
@@ -280,6 +295,12 @@ export async function runPipeline(
   } catch (err) {
     throw toFrameworkError(err, ctx.app)
   }
+
+  // The arounds returned, so the error they caught is not the call's verdict.
+  // Left set, HTTP answered it over the result, the queued effects were dropped
+  // and the Idempotency-Key was released. An error a hook assigned itself is
+  // not `thrown`, and still fails the call.
+  if (thrown && ctx.error === thrown) ctx.error = null
 
   // `null` is a legitimate answer, so the value cannot tell an around that
   // forgot next() from one that answered nothing on purpose: only an

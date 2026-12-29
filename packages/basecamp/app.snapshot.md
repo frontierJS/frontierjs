@@ -1460,13 +1460,14 @@ name when it declares none.
 
 ### `variables` · model `Variable`
 
-- **methods** — `find`, `get`, `create`, `patch`, `remove`, `reveal`, `export`, `exportSecrets`, `import`
-- **custom methods** — `reveal`, `export`, `exportSecrets`, `import`
+- **methods** — `find`, `get`, `create`, `patch`, `remove`, `reveal`, `export`, `exportSecrets`, `import`, `changedSinceRelease`
+- **custom methods** — `reveal`, `export`, `exportSecrets`, `import`, `changedSinceRelease`
 - **who may call** —
   - `reveal` — standing 5 or above — declared `gate: 5`; body writes as the app
   - `export` — standing 2 or above — declared `gate: 2`
   - `exportSecrets` — standing 5 or above — declared `gate: 5`
   - `import` — standing 4 or above — declared `gate: 4`; body writes as the app
+  - `changedSinceRelease` — standing 2 or above — declared `gate: 2`
 - **broadcasts on** — `(computed)`
 
 | Phase | Method | Chain |

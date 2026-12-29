@@ -38,6 +38,8 @@ title: App
   import ReadOnlyCopy from '../../../components/ReadOnlyCopy.mesa'
   import LogView from '../../../components/LogView.mesa'
   import VariablesEditor from '../../../components/VariablesEditor.mesa'
+  import InheritedVariables from '../../../components/InheritedVariables.mesa'
+  import VariableChanges from '../../../components/VariableChanges.mesa'
 
   import Badge      from '@frontierjs/ui/components/display/Badge.mesa'
   import Button     from '@frontierjs/ui/components/forms/Button.mesa'
@@ -969,6 +971,10 @@ title: App
     {/if}
   </Drawer>
 
+  {#key app.id}
+    <VariableChanges appId={app.id} environmentId={app.environmentId} />
+  {/key}
+
   <!-- Tabs as buttons with aria-selected, not links: they are one screen's
        panels rather than four routes, and a screen reader is told which is
        current by the attribute the stylesheet already keys off. -->
@@ -1524,6 +1530,9 @@ title: App
         and one set here wins over the environment's of the same key.
       </p>
       <VariablesEditor appId={app.id} environmentId={app.environmentId} idPrefix="app-var" />
+      {#key app.id}
+        <InheritedVariables appId={app.id} environmentId={app.environmentId} environmentName={app.environment?.name} />
+      {/key}
     </Card>
   {/if}
 

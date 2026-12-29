@@ -1,0 +1,62 @@
+<script>
+  // InheritedVariables.mesa — what an app starts with that is not its own: its
+  // environment's variables, read-only, each marked where the app's own wins.
+  //
+  // Read-only because a change here reaches every app in the environment, which
+  // is what the environment's page says and this one cannot.
+  import { variables } from '../resources/Variable.mesa'
+  import Badge from '@frontierjs/ui/components/display/Badge.mesa'
+  import Table from '@frontierjs/ui/components/display/Table.mesa'
+
+  export let appId
+  export let environmentId
+  export let environmentName = 'the environment'
+
+  const shared = variables.tethered({ state: 'local', where: { environmentId, appId: null }, all: true })
+  const own    = variables.tethered({ state: 'local', where: { appId }, all: true })
+  $: ownKeys = new Set(own.rows.map(v => v.key))
+  $: failed  = shared.error ?? own.error
+
+  // A tether follows a row it holds; one somebody else ADDS arrives by this.
+  const READS = new Set(['get', 'find'])
+  var off = variables.service.on('*', (method, changed) => {
+    if (READS.has(method) || changed?.environmentId !== environmentId) return
+    if (!changed.appId) shared.reload()
+    else if (changed.appId === appId) own.reload()
+  })
+  $.onDestroy(() => off())
+
+  const COLUMNS = [
+    { name: 'key',   label: 'Key' },
+    { name: 'value', label: 'Value' },
+    { name: 'note',  label: 'Overridden', hideLabel: true },
+  ]
+</script>
+
+<div class="stack" id="app-inherited-vars">
+  <div class="cluster">
+    <h3 class="h5">From {environmentName}</h3>
+    <a class="text-sm" href={`/environments/${environmentId}/`}>Edit in {environmentName}</a>
+  </div>
+  {#if failed}
+    <p class="alert danger" role="alert">{failed.message}</p>
+  {:else if shared.rows.length}
+    <Table id="app-inherited-rows" columns={COLUMNS} rows={shared.rows} striped hover={false}>
+      {#snippet row(v)}
+        <tr data-key={v.key}>
+          <td><code>{v.key}</code></td>
+          <td>
+            {#if v.isSecret}
+              <span class="text-muted">secret · set</span>
+            {:else}
+              <code>{v.value}</code>
+            {/if}
+          </td>
+          <td>{#if ownKeys.has(v.key)}<Badge tone="muted">overridden by this app</Badge>{/if}</td>
+        </tr>
+      {/snippet}
+    </Table>
+  {:else}
+    <p class="text-sm text-muted">{environmentName} sets no variables.</p>
+  {/if}
+</div>

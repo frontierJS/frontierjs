@@ -1598,6 +1598,13 @@ function walkReads(modelName, ctx, op) {
     if (Array.isArray(node)) { for (const n of node) walk(n, model, operation, outer); return }
     const rels = relationsOf(ctx, model)
     if (node.type === 'field') read(model, [node.name])
+    // `claim x from Model(subject)`: the row the claim is read off decides the verdict too.
+    const source = node.type === 'auth' && node.field ? ctx.schema?.claimSources?.[node.field] : null
+    if (source) {
+      reach.add(source.model)
+      // No column named is the row's key, so a create, a delete or a move of the subject changes it.
+      read(source.model, [source.subject, source.column])
+    }
     if (node.type === 'this' && outer) read(outer, [fieldColumnName(ctx, outer, node.name)])
     // An aggregate is moved by a write to the rows it counts, which this row
     // never sees.

@@ -547,6 +547,11 @@ export interface Attester {
 export interface RequestMeta {
   correlationId:   string
   idempotencyKey?: string
+  /**
+   * True inside the service call the request made. The key names that call, so
+   * a call nested in it claims nothing: it runs, or does not, with the outer one.
+   */
+  keyTaken?:       boolean
   locale?:         string
   origin:          'http' | 'websocket' | 'internal'
 
@@ -829,6 +834,13 @@ export function reenterAs<T>(user: RequestMeta['user'], fn: () => T): T {
   return open({ ...scoped, user, attestedBy: undefined }, fn)
 }
 
+/** Run `fn` with the request's Idempotency-Key spoken for. A request without one opens nothing. */
+export function takeKey<T>(fn: () => T): T {
+  const scoped = _requestStore.getStore()
+  if (!scoped?.idempotencyKey || scoped.keyTaken) return fn()
+  return open({ ...scoped, keyTaken: true }, fn)
+}
+
 // The accessor authors use. Returns undefined outside a request
 // (e.g. during boot / service init).
 export function requestMeta(): RequestMeta | undefined {
@@ -890,6 +902,23 @@ export function enterCall<T>(ctx: ServiceContext, fn: () => T): T {
     markCallEnded(ctx)
     return out
   })
+}
+
+/**
+ * Bind work a nested call hands to the commit scope to the call that queued it.
+ *
+ * The owner drains it from the OUTER call, after this one has settled, so
+ * without this `$` and the principal anything it calls inherits are the outer
+ * caller's. Not an AsyncLocalStorage snapshot: that would also restore the
+ * commit scope, and work announced into a drained scope is lost.
+ */
+export function bindToCall<T>(ctx: ServiceContext, fn: () => T): () => T {
+  const user = _requestStore.getStore()?.user ?? null
+  return () => {
+    // The call is open again for exactly this work; enterCall closes it after.
+    ;(ctx as unknown as Record<symbol, unknown>)[ENDED] = false
+    return reenterAs(user, () => enterCall(ctx, fn))
+  }
 }
 
 /** The context of the call in progress, or undefined outside one. */
@@ -1143,14 +1172,27 @@ export const $: CallContext = new Proxy({} as CallContext, {
 export interface CommitScope {
   effects:       Array<() => unknown>
   announcements: Array<() => Promise<void>>
-  announced:     Map<string, Set<string>>
+  announced:     Map<string, CoveredIds>
+  /** Service caches to clear once the rows are visible to everyone, before anything is announced. */
+  busts:         Array<() => void>
+  /** Set once the transaction ended. The store outlives it (a drained effect, a
+   *  timer), and work that joins a scope already drained is lost. */
+  closed?:       'committed' | 'rolledBack'
 }
+
+/**
+ * The rows an announcement answers for. `row`: the payload carries it, or the
+ * app silenced it. `reread`: the payload names no row, so the row the call was
+ * addressed to is read back for it -- which finds nothing once it is removed.
+ */
+export type CoveredIds = Map<string, 'row' | 'reread'>
 
 const _commitScopeStore = new AsyncLocalStorage<CommitScope>()
 
 /** The scope in force, or undefined outside a transaction. */
 export function commitScope(): CommitScope | undefined {
-  return _commitScopeStore.getStore()
+  const scope = _commitScopeStore.getStore()
+  return scope?.closed ? undefined : scope
 }
 
 /**
@@ -1161,14 +1203,57 @@ export function commitScope(): CommitScope | undefined {
  * commits and its effects belong to the outer drain.
  */
 export function runInCommitScope<T>(fn: (scope: CommitScope, owner: boolean) => T): T {
-  const existing = _commitScopeStore.getStore()
+  const existing = commitScope()
   // `owner` is answered here rather than inferred by the caller: whether a
   // scope was CREATED is knowable only at the moment of creation, and every
   // proxy for it (is it empty? is a flag set?) is true of a scope somebody else
   // opened a moment ago and has not filled yet.
   if (existing) return fn(existing, false)
-  const scope: CommitScope = { effects: [], announcements: [], announced: new Map() }
+  const scope: CommitScope = { effects: [], announcements: [], announced: new Map(), busts: [] }
   return _commitScopeStore.run(scope, () => fn(scope, true))
+}
+
+// Drains held by calls of one transaction are started in one synchronous sweep
+// at its commit. Each waits for the one before, so frames keep the call order.
+let sweep: Promise<void> | undefined
+
+/**
+ * A scope for ONE call, settled by the transaction the call's writes are in —
+ * whoever opened it, `transactional:` or the app's own `$.db.$transaction`.
+ * Litestone's `$hold` drops it with the savepoint that rolls back and runs
+ * `drain` at the outermost commit. Undefined where the call is in no
+ * transaction, or its client cannot hold.
+ */
+export function heldCommitScope(
+  ctx: ServiceContext, drain: (scope: CommitScope) => Promise<void>, rollback: () => void
+): CommitScope | undefined {
+  const client = callDb(ctx) as { $hold?: (e: HeldEffect) => unknown } | null | undefined
+  if (!client || typeof client !== 'object' || !('$hold' in client) || typeof client.$hold !== 'function') return undefined
+  const scope: CommitScope = { effects: [], announcements: [], announced: new Map(), busts: [] }
+  let asking = true, inTransaction = true
+  client.$hold({
+    name: 'junction announcements and afterCommit effects',
+    // `$hold` runs `commit` at once when no transaction is open, which is the answer.
+    commit: () => {
+      if (asking) { inTransaction = false; return }
+      // Every call's caches, before any call's announcement: a listener may read them all.
+      for (const bust of scope.busts.splice(0)) bust()
+      const before = sweep
+      sweep = (async () => {
+        await before
+        // Past the release of litestone's write lock, which an effect may want.
+        await new Promise<void>(r => setImmediate(r))
+        // No commit scope: the transaction is over. `bindToCall` puts each piece
+        // of work back in the call that queued it.
+        await _commitScopeStore.run(undefined as never, () => drain(scope))
+      })()
+      queueMicrotask(() => { sweep = undefined })
+      return sweep
+    },
+    rollback,
+  })
+  asking = false
+  return inTransaction ? scope : undefined
 }
 
 // ─── Inside an afterCommit drain ─────────────────────────────────────────
@@ -1246,8 +1331,8 @@ export function warnEffectInDrain(what: string): void {
 export interface CallCoverage {
   name:     string
   /** The ids the call's announcement covers; null until the call settles. */
-  ids:      Set<string> | null
-  deferred: Array<{ id: unknown; announce: () => void }>
+  ids:      CoveredIds | null
+  deferred: Array<{ id: unknown; announce: () => void; removed: boolean }>
   /** Set once the call's own writes have all reached the tap. */
   closed?:  boolean
 }
@@ -1269,23 +1354,28 @@ export function announcingService(): string | undefined {
  * until the call knows — `announce` then runs at `settleCoverage` if the call's
  * rows turn out not to include it.
  */
-export function coveredWrite(name: string, id: unknown, announce: () => void): boolean {
+export function coveredWrite(name: string, id: unknown, announce: () => void, removed = false): boolean {
   const inTransaction = _commitScopeStore.getStore()?.announced.get(name)
-  if (inTransaction && id != null && inTransaction.has(String(id))) return true
+  if (inTransaction && covers(inTransaction, id, removed)) return true
   const call = _serviceCallStore.getStore()
   if (call?.name !== name || call.closed) return false
-  if (call.ids === null) { call.deferred.push({ id, announce }); return true }
-  return id != null && call.ids.has(String(id))
+  if (call.ids === null) { call.deferred.push({ id, announce, removed }); return true }
+  return covers(call.ids, id, removed)
+}
+
+function covers(ids: CoveredIds, id: unknown, removed: boolean): boolean {
+  const how = id != null ? ids.get(String(id)) : undefined
+  return how === 'row' || (how === 'reread' && !removed)
 }
 
 /** The call has its result: `ids` are the rows it announces, and every held write outside them announces now. */
-export function settleCoverage(call: CallCoverage, ids: Set<string>): void {
+export function settleCoverage(call: CallCoverage, ids: CoveredIds): void {
   call.ids = ids
   setImmediate(() => { call.closed = true })
   const held = call.deferred
   call.deferred = []
-  for (const { id, announce } of held) {
-    if (id != null && ids.has(String(id))) continue
+  for (const { id, announce, removed } of held) {
+    if (covers(ids, id, removed)) continue
     try { announce() }
     catch (e) { console.error(`[Junction] announcing a write '${call.name}' made to a row it did not return threw: ${(e as Error)?.message}`) }
   }
@@ -1379,4 +1469,19 @@ export function freezeUser<T extends object>(user: T): T {
 export function clientIp(ctx: unknown): string {
   const c = ctx as { caller?: { ip?: string }; ip?: string } | null | undefined
   return c?.caller?.ip ?? c?.ip ?? 'unknown'
+}
+
+// What `protect()` took off this call's answer, kept so an announcement that
+// reads the row again takes the same fields off it.
+const _protected = new WeakMap<object, Array<(row: Record<string, unknown>) => void>>()
+
+export function noteProtected(ctx: object, strip: (row: Record<string, unknown>) => void): void {
+  const held = _protected.get(ctx)
+  if (held) held.push(strip)
+  else _protected.set(ctx, [strip])
+}
+
+export function stripProtected<T>(ctx: object, row: T): T {
+  if (row && typeof row === 'object') for (const strip of _protected.get(ctx) ?? []) strip(row as Record<string, unknown>)
+  return row
 }

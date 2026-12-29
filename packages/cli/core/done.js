@@ -301,7 +301,7 @@ export function treeFingerprint(root) {
 export async function doneReport(root, { fresh = false } = {}) {
   root = resolve(root)
   const file = keptFile(root)
-  const key  = file ? reportKey(root) : null
+  const key  = file ? treeKey(root) : null
   if (key && !fresh) {
     try {
       const kept = JSON.parse(readFileSync(file, 'utf8'))
@@ -311,7 +311,7 @@ export async function doneReport(root, { fresh = false } = {}) {
 
   const at     = new Date().toISOString()
   const report = await runDone(root)
-  if (key && reportKey(root) === key) {
+  if (key && treeKey(root) === key) {
     try {
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(`${file}.${process.pid}`, JSON.stringify({ key, at, report }))
@@ -321,7 +321,8 @@ export async function doneReport(root, { fresh = false } = {}) {
   return report
 }
 
-function reportKey(root) {
+/** The checkout, HEAD and tree one answer was given for; null outside a checkout. */
+export function treeKey(root) {
   const head = gitOut(root, ['rev-parse', 'HEAD'])?.trim()
   const tree = head ? treeFingerprint(root) : null
   return tree ? `${root}:${head}:${tree}` : null

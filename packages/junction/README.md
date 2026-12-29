@@ -1035,8 +1035,10 @@ curl -X POST localhost:3000/orders -H "Authorization: Bearer $TOKEN" -H 'Idempot
 curl -X POST localhost:3000/orders -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: 8f3c…' -d '{...}'   # replays
 ```
 
-The key is scoped to the service, the method **and the principal**: replay skips
-the hook pipeline, so it skips the auth checks in it, and a key shared across
+The key is scoped to the service, the method, **the principal and the tenant**, and
+it names the request's outermost call: a service called from inside that one runs
+or does not with it. Replay runs the app's data hook, which is what names the
+tenant, and skips the rest of the hook pipeline, so it skips the auth checks in it, and a key shared across
 callers would hand one caller another's answer. A caller with no principal has
 nothing to scope by, so its key is ignored. Reads are never replayed.
 
@@ -1091,6 +1093,7 @@ createService({
 Row by row rather than one `UPDATE` because that is what applies the schema. Litestone's `updateMany` refuses a `@@transitions` column outright (`BulkTransitionError`, a 400: a bulk write reads no from-state to grade), and bumps `@version` without requiring it. A loop of single-row updates grades each row's move and checks each row's version. A compare-and-set claim on a status column is not an `updateMany` filtered on the status. It is `db.<model>.transition(id, '<move>')`, whose from-state sits in the `UPDATE`'s `WHERE`, so a second claimer gets a `TransitionConflictError`. What follows from the loop:
 
 - **`bulkMax` refuses before it writes.** One statement per row means an unbounded filter is unbounded work under SQLite's single write lock. Over the cap the call is a 400 naming the count. An array create takes the same cap: more rows than `bulkMax` in one POST is refused before the first is written. It runs as one transaction with a savepoint per row, so a failed row rolls back alone and the POST pays one commit, while every other writer waits for the whole array.
+- **A `$` parameter that names fewer rows is a 400, before anything is written** — `$limit`, `$offset`, `$search`, `$onlyDeleted` and the like, on the derived write and a hand-written one alike. The write takes every row the filter matches, so dropping `$limit=1` would take more than was asked (`FJS-D2615`).
 - **Only rows the caller can read are touched.** Selecting the targets applies the read policy; the write applies the update/delete one.
 - **A caller-supplied `@version` is refused** — one value cannot be right for N rows. Each row is written against the version selected with it, so a row that moved underneath lands in `errors` as a `VersionConflictError` instead of being overwritten.
 - **No atomicity**, the same trade bulk create makes. `transactional: true` on the service buys all-or-nothing back: one failed row is a 422 carrying the failures, and nothing is written.
@@ -1510,7 +1513,9 @@ createService({
 })
 ```
 
-Cache keys include the authenticated user's ID when present — `GET /orders` for user A never serves user B's cached result. Public routes share a single cache entry per query.
+Cache keys include the authenticated user's ID and any claims the request proved — `GET /orders` for user A never serves user B's cached result, nor one link holder another's. The service name always leads the key, a `keyBy` one included. Public routes share a single cache entry per query.
+
+The cache is asked after the `before` hooks and before the method, so a hook that scopes or refuses a read runs on every call and the key holds the filters it set. A hit skips the method, not those hooks.
 
 The underlying store is the app's, shared across its services. Own a SQLite-backed one before the first cached call for persistence across restarts:
 

@@ -20,6 +20,9 @@
 
   /** `{ applied, rows }` — `dryRun` is the preview; `secrets` the new keys to keep secret. */
   export const importVariables = (input) => variables.service.invoke('import', null, input)
+
+  /** `{ deploymentId, changes: [{ key, change, isSecret }] }` — what a deploy now would send an app differently. */
+  export const changedSinceRelease = (appId) => variables.service.invoke('changedSinceRelease', null, { appId })
 </script>
 
 <script>

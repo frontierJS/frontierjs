@@ -10336,6 +10336,18 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2616"></a>2026-12-29 · `FJS-D2616` — Does a member removed from a tenant get a stored `Idempotency-Key` answer, or the 403 of a new call — The 403. `FJS-D1309` gains the exception. Cost: a client retrying a call that did succeed is told it may not make it.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the stored answer, by naming the tenant before the data hook. Cost: a second place that resolves a tenant).
+
+The paper's recommendation, taken as written: it is what is built, it errs toward telling a removed person less, and B adds a second owner of tenant resolution.
+
+### <a id="fjs-d2615"></a>2026-12-29 · `FJS-D2615` — What does a write do with a `$` parameter its hand-written body never reads — Ignore one that only shapes the answer, and refuse a filtered bulk write carrying one that names fewer rows before its body runs. Cost: a hand-written bulk write cannot choose to honor `$limit`.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (ignore the first kind, and refuse the second after the body with `committed: true`. Cost: `DELETE /orders?note=two&$limit=1` answers 400 over rows already gone), **C** (keep the 400 for every unread one and mark it `committed: true`. Cost: a client that ignores the flag and retries writes twice).
+
+The paper's recommendation, taken as written: dropping `$select` loses nothing, dropping `$limit` loses rows, and the derived bulk write already refuses it.
+
 ### <a id="fjs-d2613"></a>2026-12-28 · `FJS-D2613` — Q3 — Is there a cap on what customers spend on our key — No cap, reported only.
 
 Asked in [`IDEAS/customer-keys.md`](IDEAS/customer-keys.md) § Open questions. **B** was picked over **A** (dollars per account per month; the owner picks the amount).
@@ -19822,6 +19834,14 @@ verified admin 5. Invariant 6 has no exceptions. Basecamp's gates are outstandin
 work, not a decision.)*
 
 ## Repo conventions
+
+### <a id="fjs-d2617"></a>2026-12-29 · `FJS-D2617` — Q1 — Is the whole tree the right key for a kept pass — The whole tree. It misses no tracked file, and in a shared checkout another session's edit ends every pass.
+
+Asked in [`IDEAS/blood-borrowings.md`](IDEAS/blood-borrowings.md) § Open questions. **A** was picked over **B** (the files each drive was seen to open. It keeps more, needs a tracer (Linux only as probed), and a drive that takes a new path reads a file nobody recorded).
+
+The paper's recommendation, taken as written: a missed rerun costs a minute and a false pass costs the proof. Step 1.3 says whether B is worth its tracer.
+*Enforced by:* `packages/cli/test/prove.test.js` § is ended by an edit in any package, an untracked file, and an ignored .env (covers: what ends a kept pass).
+*Lives in:* `cli/core/kept-passes.js`, `cli/core/done.js` (`treeKey`), `cli/commands/test/prove.md`.
 
 ### <a id="fjs-d2608"></a>2026-12-24 · `FJS-D2608` — The repo's one Bun version is chosen in `.bun-version` at the root; every other place reads that file or is a copy `fli ws:bun` writes.
 

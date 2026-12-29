@@ -6,7 +6,7 @@ import * as HYD from './hydration-protocol.js'
 import { WINDOW_BINDS } from './window-binds.js'
 import { clock } from './clock.js'
 import { ISLAND_OPEN, ISLAND_CLOSE, islandPayload, dynamicTag, stampAt, warnRefusedName,
-  SPREAD_REFUSED, warnRefusedMarkup, warnRefusedHandler, settle } from './runtime-server.js'
+  SPREAD_REFUSED, warnRefusedMarkup, isHandlerName, warnRefusedHandler, settle } from './runtime-server.js'
 
 export { clock, virtualClock } from './clock.js'
 
@@ -569,7 +569,7 @@ export function createSignal(value, opts) {
 
 /**
  * Whether a signal `node` has read so far in this run took a forced write
- * (`x = x`) after `clock`. An {#each} asks it: `list = [...list]; list = list`
+ * (`x = x`) after `clock`, itself or through a memo. An {#each} asks it: `list = [...list]; list = list`
  * in one tick reaches the effect as a new array, and the forced write that
  * followed says its rows were mutated in place all the same (RULE 43).
  */
@@ -660,10 +660,18 @@ export function createRoot(fn) {
   else _roots?.add(node)
   const prevOwner = _owner,
     prevListener = _listener
+  const comps = _compStack.length
+  const ctxs = _contextStack.length
   _owner = node
   _listener = null
   try {
     return fn(() => _disposeNode(node))
+  } catch (e) {
+    // A component that threw never reached its pop. A server render runs under
+    // no effect and no mount(), so nothing further out unwinds its frames, and
+    // every later page read this one's `$context`.
+    _unwindComponents(comps, ctxs)
+    throw e
   } finally {
     _owner = prevOwner
     _listener = prevListener
@@ -851,7 +859,16 @@ export function createWritableSignal(fn, opts) {
   // bridge had pushed the new value and observe a torn pair — `src` already 2
   // while the value derived from it was still 10. Settling it with the memos
   // means everything downstream sees the derivation layer whole.
-  createEffect(() => write(memo()), { derived: true })
+  // A forced write behind the memo is one behind this signal too, or an {#each}
+  // over `$: open = rows.filter(…)` keeps the rows `rows = rows` changed.
+  createEffect(() => {
+    const next = memo()
+    read._src._forcedAt = Math.max(read._src._forcedAt ?? 0, memo._src._forcedAt)
+    write(next)
+  }, { derived: true })
+  // `set()` is handed the getter — `f = f`, and the notify after a `bind:` into
+  // a field — so it carries its write. Without it the forced write went nowhere.
+  read._write = write
   return [read, write]
 }
 
@@ -907,6 +924,9 @@ export function createMemo(fn, opts) {
     dirty = false
     try {
       const next = fn()
+      // A forced write (`x = x`) behind this value is one behind the memo too,
+      // or an {#each} over `const open = rows.filter(…)` never hears of it.
+      for (const dep of memoNode._deps) if (dep._forcedAt > memoSignal._forcedAt) memoSignal._forcedAt = dep._forcedAt
       const first = !computed
       computed = true
       // On a FIRST computation too, where there is nothing to compare.
@@ -992,7 +1012,7 @@ export function createMemo(fn, opts) {
     }
   }
   if (_owner) _owner._children.push(memoNode)
-  const memoSignal = { _subs: ownSubs, _node: memoNode }
+  const memoSignal = { _subs: ownSubs, _node: memoNode, _forcedAt: 0 }
   memoNode._out = memoSignal
   let warnedDisposed = false
   const read = () => {
@@ -1045,8 +1065,16 @@ class KeyedSubs extends Set {
   }
 }
 
+// A source that throws is an error only for a reader that asks. The compiler
+// builds this beside the block, outside any `{#if sel}` around the comparison,
+// so `sel.id` runs on a null `sel` that no row reads. The throw is held as a
+// value and thrown again at the read.
 export function createKeyedEquals(source) {
-  const current = createMemo(source)
+  const THREW = {}
+  let error
+  const current = createMemo(() => {
+    try { return source() } catch (e) { error = e; return THREW }
+  })
   const buckets = new Map()
   let prev
   let seen = false
@@ -1056,7 +1084,10 @@ export function createKeyedEquals(source) {
     const next = current()
     if (!seen) { seen = true; prev = next; return }
     if (Object.is(next, prev)) return
-    const woke = [buckets.get(prev), buckets.get(next)]
+    // Into a throw or out of one the answer changes for every reader.
+    const woke = next === THREW || prev === THREW
+      ? [...buckets.values()]
+      : [buckets.get(prev), buckets.get(next)]
     prev = next
     for (const b of woke) if (b) for (const sub of [...b._subs]) sub._notify()
   }, { derived: true })
@@ -1069,7 +1100,9 @@ export function createKeyedEquals(source) {
     }
     // Read live rather than from `prev`: a handler that writes and then asks
     // before the flush must see its own write.
-    return key === untrack(current)
+    const now = untrack(current)
+    if (now === THREW) throw error
+    return key === now
   }
 }
 
@@ -1797,12 +1830,24 @@ const _BOOL_DOM_PROPS = new Set([
 export function bindAttribute(el, name, fn) {
   createEffect(() => set_attribute(el, name, fn()))
 }
+/*
+ * How many bindings on one element want a class, so a `{class}` that drops a
+ * token leaves it when the element's own markup or another binding has it too.
+ */
+function holdClass(el, className, by) {
+  const held = el.__held ??= new Map()
+  const n = (held.get(className) ?? 0) + by
+  held.set(className, n)
+  return n
+}
 export function bindClass(el, fn, className) {
+  let was = false
   createEffect(
     () => {
       // add/remove rewrite the class attribute even when the token set does
       // not change, which a MutationObserver on the list reports per row.
       const on = !!fn()
+      if (on !== was) holdClass(el, className, (was = on) ? 1 : -1)
       if (on !== el.classList.contains(className)) on ? el.classList.add(className) : el.classList.remove(className)
     },
     { value: false }
@@ -1810,7 +1855,7 @@ export function bindClass(el, fn, className) {
 }
 /** `class:` the rule writes once. */
 export function set_class(el, className, on) {
-  if (on) el.classList.add(className)
+  if (on) { holdClass(el, className, 1); el.classList.add(className) }
 }
 export function bindClassExp(el, fn) {
   createEffect(() => {
@@ -1831,6 +1876,8 @@ export function set_style(el, name, v) {
   // for others, so one element rendered `style="position: null; z-index:
   // null;"` on the server and nothing on the client — which is exactly what
   // hydration compares.
+  // Kept so a later `style=` write, which replaces the whole text, can put it back.
+  ;(el.__styles ??= {})[name] = v
   if (v == null || v === '') el.style.removeProperty(name)
   else el.style.setProperty(name, v)
 }
@@ -2059,8 +2106,9 @@ export function bindMask(el, getter, setter, pattern) {
     const tmpl = getPattern(raw)
     if (!tmpl) return
 
-    // Backspace — let browser handle the deletion, just track
-    if (lastValue.length > raw.length) { lastValue = raw; return }
+    // Backspace — let browser handle the deletion: reformatting the box here
+    // would put back the literal just deleted. The signal still follows.
+    if (lastValue.length > raw.length) { lastValue = raw; setter(format(tmpl, raw)); return }
 
     const formatted = restoreCursor ? applyWithCursor(raw, tmpl) : format(tmpl, raw)
     if (!restoreCursor) el.value = formatted
@@ -2556,6 +2604,9 @@ function declaredTimer(kind, ms, fn, opts) {
   }
   const { key, when } = opts ?? {}
   const read = (v) => (typeof v === 'function' ? v() : v)
+  // The compiler's getter returns what the author wrote, which may itself be a
+  // function to call: `{ when: isOn }` arrives as `() => isOn`.
+  const gate = (v) => read(read(v))
   let cancel = null
   let armed = false
   let lastKey
@@ -2579,8 +2630,8 @@ function declaredTimer(kind, ms, fn, opts) {
       : clock.every(delay, tick, label)
   }
   createEffect(() => {
-    const on = when === undefined ? true : !!read(when)
-    const k = read(key)
+    const on = when === undefined ? true : !!gate(when)
+    const k = gate(key)
     if (!on) {
       if (armed) { armed = false; stop() }
       return
@@ -3192,7 +3243,13 @@ function _handle(page, inst, opts, first, frag) {
     take(key) {
       const mark = inst.marks.get(key)
       if (mark) {
-        if (parseMarker(mark.data).state === HYD.EMPTY) {
+        const { state } = parseMarker(mark.data)
+        if (state === HYD.INNER) {
+          const el = mark.previousElementSibling
+          if (!el) throw _mismatch(opts, `binding ${key} in ${inst.id} has no element before its marker`)
+          return el.firstChild ?? el.appendChild(document.createTextNode(''))
+        }
+        if (state === HYD.EMPTY) {
           const text = document.createTextNode('')
           mark.before(text)
           return text
@@ -3512,7 +3569,9 @@ export function hydrate(target, component, props, options) {
   _hydration.state = options?.state ?? null
   _hydSeed = _hydration.state ? { state: _hydration.state, label } : null
   try {
-    return mount(label, component, { props })
+    // The adopted nodes stay before the label, so destroy() sweeps from the
+    // root's instance marker rather than from the label.
+    return mount(label, component, { props, from: _hydration.instances.get('0')?.start })
   } catch (e) {
     if (!(e instanceof HydrationMismatch)) throw e
     if (e.dev) console.warn(`${e.message}; re-rendered the page`)
@@ -3611,7 +3670,7 @@ export function mount(label, component, option) {
       // label with it.
       const rendered = []
       let reached = false
-      for (let n = label.nextSibling; n; n = n.nextSibling) {
+      for (let n = option?.from ?? label.nextSibling; n; n = n.nextSibling) {
         if (n === anchor) { reached = true; break }
         rendered.push(n)
       }
@@ -5006,6 +5065,7 @@ export function mountedBlock(anchor, getPromise, pendingBlock, contentBlock, fai
  *   - the content threw          → failedBlock(err, reset)  [FJS-D372]
  *   - any state.error !== null  → failedBlock(err)  [error wins]
  *   - any state.loading === true → pendingBlock()   [first-load gate]
+ *   - any state with no answer yet → pendingBlock()  [retry of a failed first load]
  *   - all resolved              → contentBlock()    [mounted once, stays]
  *
  * A throw is caught only where a `failed` exists to show — with no failedBlock
@@ -5143,8 +5203,9 @@ export function boundaryBlock(anchor, getStates, contentBlock, pendingBlock, fai
       _mountBranch(outerOwner, failedBlock, errState.error)
       return
     }
-    // First-load gate — show pending while any state is still loading
-    if (states.some(s => s.loading)) {
+    // First-load gate — show pending while any state is still loading, or is
+    // running again after a first load that failed: not `loading`, and no value
+    if (states.some(s => s.loading || s._answered === false)) {
       // A rebuild would discard the pending branch's DOM state (a focused input)
       if (pendingUp && branchNode) return
       _mountBranch(outerOwner, pendingBlock)
@@ -5317,6 +5378,9 @@ function _protoDescs(el) {
 // `SPREAD_REFUSED` is the server's list: a spread may not carry a key that
 // parses data as markup, on either path.
 
+// The properties whose attribute has another name.
+const _PROP_ATTR = { __proto__: null, className: 'class', htmlFor: 'for' }
+
 export function spreadAttributes(el, fn) {
   const propDescs = _protoDescs(el)
   let prev = {}
@@ -5347,11 +5411,15 @@ export function spreadAttributes(el, fn) {
     // An `on*` key holding a FUNCTION is the forwarded handler the block below
     // exists for. Holding a string it is a handler COMPILED FROM DATA, which is
     // the same sink one door along.
-    if (k.length > 2 && k[0] === 'o' && k[1] === 'n' && v != null && typeof v !== 'function') {
+    if (isHandlerName(k) && v != null && typeof v !== 'function') {
       warnRefusedHandler(el.tagName?.toLowerCase() ?? '?', k, v)
       return
     }
-    if (k === 'style') { el.style.cssText = v ?? ''; return }
+    if (k === 'style') {
+      if (_isClient) set_attribute(el, 'style', v)
+      else el.style.cssText = v ?? ''
+      return
+    }
     // A function is never a meaningful attribute string. `<Btn onclick={fn}>`
     // forwarded through {...$attributes} used to reach the DOM as
     // onclick="() => $$set_clicks(…)" — the handler stringified into an inline
@@ -5377,7 +5445,14 @@ export function spreadAttributes(el, fn) {
     // answers the same string with setAttribute; _DOM_PROPS keys keep the
     // property because the attribute stops reflecting once it is written.
     if (desc?.set && !(typeof v === 'string' && typeof el[k] === 'boolean' && !_DOM_PROPS.has(k))) {
-      el[k] = v ?? null
+      if (v != null) { el[k] = v; return }
+      // No value removes the attribute. A string property stringifies null, so
+      // assigning it left title="null" behind. What no attribute holds
+      // (`textContent`, `srcObject`, `ariaLabel`) is still cleared by null, once
+      // this spread has written it.
+      const attr = _PROP_ATTR[k] ?? k
+      if (_BOOL_DOM_PROPS.has(k) || _TEXT_DOM_PROPS.has(k) || el.hasAttribute(attr)) set_attribute(el, attr, null)
+      else if (prev[k] != null ? el[k] !== '' : el.localName.includes('-') && !(k in HTMLElement.prototype)) el[k] = null
       return
     }
     v == null ? el.removeAttribute(k) : el.setAttribute(k, '' + v)
@@ -5558,6 +5633,20 @@ function _watchSubscribe(node, key) {
     read._src._arm = true
     read()
   }
+}
+
+// A read that finds nothing at node[key] stops there: `s.sel?.n` never reaches
+// the `n` a soft watch, `$: s.sel?.n`, sits on. What it is waiting for is that
+// parent arriving, which fires the watches declared beneath it, so it subscribes
+// to those.
+function _watchSubscribeBeneath(node, key) {
+  const child = _watchChild(node, key)
+  if (child) for (const c of child.children.values()) _watchReadSubtree(c)
+}
+
+function _watchReadSubtree(n) {
+  if (n.sig) n.sig.read()
+  for (const c of n.children.values()) _watchReadSubtree(c)
 }
 
 // A write at node[key] notifies every watch that covers it — the exact segment
@@ -5778,6 +5867,15 @@ function _warnOpaqueWatch(value, path) {
   )
 }
 
+// The watched value itself, rather than something inside it: `let s = new Map()`
+// under `$: s` is handed back as it is, as a nested one is (RULE 49). A proxy is
+// asked nothing: reading its `constructor` would subscribe the caller.
+function _isOpaqueRoot(obj) {
+  if (_proxyTarget.has(obj) || !_isOpaque(obj)) return false
+  _warnOpaqueWatch(obj, 'a watched value')
+  return true
+}
+
 // A data property that can neither be written nor redefined. The object it holds
 // is handed back unwrapped, so nothing below it is watched.
 function _isLocked(target, key) {
@@ -5865,9 +5963,11 @@ function _buildProxy(obj, byTarget, entry, pathPrefix) {
       if (Array.isArray(target) && _ARRAY_MUTATORS.has(key) && typeof value === 'function') {
         return (...args) => {
           const result = target[key].apply(target, args)
-          // A mutator changes the container itself, so fire from this node up.
+          // A mutator changes the container itself, so fire every watch above it
+          // and every watch beneath it: `length` and any element may have moved.
           for (let i = 0; i < nodes.length; i++) {
-            for (let n = nodes[i]; n; n = n.parent) if (n.sig) n.sig.fire()
+            _watchFireSubtree(nodes[i])
+            if (nodes[i].parent) _watchFireSelf(nodes[i].parent)
           }
           return result
         }
@@ -5875,7 +5975,10 @@ function _buildProxy(obj, byTarget, entry, pathPrefix) {
       // Subscribe the current reactive effect to the watch covering this
       // property. This wires template bindings (bindText(() => proxy.count))
       // to re-run when a covering watch fires.
-      if (_listener) for (let i = 0; i < nodes.length; i++) _watchSubscribe(nodes[i], key)
+      if (_listener) for (let i = 0; i < nodes.length; i++) {
+        _watchSubscribe(nodes[i], key)
+        if (value == null) _watchSubscribeBeneath(nodes[i], key)
+      }
       if (typeof value === 'object' && value !== null) {
         // A Proxy must return a non-writable, non-configurable property's own
         // value, so wrapping it threw on the READ — `Object.freeze(config)` then
@@ -5901,14 +6004,21 @@ function _buildProxy(obj, byTarget, entry, pathPrefix) {
       // and `#<Object>` — neither the path it sits at nor the store it belongs
       // to, which is everything a reader needs to find it.
       if (_devOn && (_listener ?? _boundaryMemo)?._out) _refuseMemoWrite(`'${pathPrefix ? `${pathPrefix}.${String(key)}` : String(key)}'`)
+      const length = Array.isArray(target) ? target.length : undefined
       try {
         target[key] = _unwrapValue(value)
       } catch (e) {
         throw _frozenWriteError(e, key, pathPrefix)
       }
+      // `items[n] = x` past the end moves `length`, and `items.length = 0`
+      // takes the elements with it, though neither write names the other key.
+      const resized = length !== undefined && target.length !== length
       for (const n of entry.nodes) {
         if (typeof key === 'symbol') _watchFireSelf(n)
         else _watchFire(n, key)
+        if (!resized) continue
+        for (const [name, child] of n.children)
+          if (key === 'length' ? name !== 'length' : name === 'length') _watchFireSubtree(child)
       }
       return true
     },
@@ -5947,6 +6057,7 @@ export function watchProxy(obj, plainOnly) {
   // thing to write. Idempotent is the only safe behavior here.
   if (_proxyToRoot.has(obj)) return obj
 
+  if (_isOpaqueRoot(obj)) return obj
   if (!_signalRegistry.has(obj)) _signalRegistry.set(obj, _watchNode(null))
   const root = _signalRegistry.get(obj)
   const proxy = _proxyFor(obj, _storeProxies(root), root, '')
@@ -6102,6 +6213,7 @@ function _defaultInspect(label, values, prev) {
 export function localWatchProxy(obj, signalMap) {
   if (!_isClient) return obj // Rule 19: path watches are no-ops on server
   if (typeof obj !== 'object' || obj === null) return obj
+  if (_isOpaqueRoot(obj)) return obj
   const root = _localTrie(signalMap)
   return _proxyFor(obj, _storeProxies(root), root, '')
 }
@@ -7520,6 +7632,10 @@ export function set_attribute(el, name, value) {
   if (name === 'style' && el.style && _isClient) {
     if (value == null || value === false) el.removeAttribute('style')
     else el.style.cssText = '' + value
+    // The first write replaces the `style:` directives written before it, by
+    // source order. A later one is a change of this attribute alone.
+    if (el.__styled) for (const k in el.__styles) set_style(el, k, el.__styles[k])
+    else { el.__styled = true; el.__styles = undefined }
     return
   }
 
@@ -7612,7 +7728,7 @@ export function resetAttributeWarnings() { _warnedStringified.clear() }
 
 /** A class passthrough the rule writes once: it adds, since the element's own classes stay. */
 export function set_classes(el, raw) {
-  if (raw != null && raw !== false) for (const c of ('' + raw).split(/\s+/)) if (c) el.classList.add(c)
+  if (raw != null && raw !== false) for (const c of ('' + raw).split(/\s+/)) if (c) { holdClass(el, c, 1); el.classList.add(c) }
 }
 /*
  * The `{class}` passthrough — MERGE, never replace.
@@ -7626,17 +7742,21 @@ export function set_classes(el, raw) {
  * component still renders, it just has no classes.
  *
  * Only the tokens this function added are removed on update, so an element's
- * own classes (and anything another binding added) survive.
+ * own classes (and anything another binding added) survive — also when the
+ * consumer passed the same token, which is what `own` (the static classes the
+ * compiler saw) and the hold count are for. The DOM cannot answer it: a server
+ * page being adopted already carries the consumer's classes.
  */
-export function bindClassPassthrough(el, fn) {
+export function bindClassPassthrough(el, fn, own) {
   let applied = []
+  if (own) for (const c of own.split(/\s+/)) if (c) holdClass(el, c, 1)
   const update = () => {
     const raw = fn()
     const next = raw == null || raw === false
       ? []
-      : ('' + raw).split(/\s+/).filter(Boolean)
-    for (const c of applied) if (!next.includes(c)) el.classList.remove(c)
-    for (const c of next) if (!applied.includes(c)) el.classList.add(c)
+      : [...new Set(('' + raw).split(/\s+/).filter(Boolean))]
+    for (const c of applied) if (!next.includes(c) && holdClass(el, c, -1) < 1) el.classList.remove(c)
+    for (const c of next) if (!applied.includes(c)) { holdClass(el, c, 1); el.classList.add(c) }
     applied = next
   }
   // Same shape as bindAttribute: subscribe so a changing prop re-applies.

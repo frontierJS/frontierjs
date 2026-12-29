@@ -61,6 +61,10 @@ a module the declaration names. This is that shape, minus Ash's host language.
 declared in the seed with its gate, and the boundary refuses an undeclared move.
 This record extends that from *a move a column may make* to *what a method may do*.
 
+**Blood — the outside world is in the signature.** `needs { Fs }` on a function is
+checked through every caller, so a use of the file system cannot hide one call
+down. `blood-borrowings.md` Phase 2 carries what that adds here.
+
 ---
 
 ## The proposal

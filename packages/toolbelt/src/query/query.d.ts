@@ -42,7 +42,7 @@ export function encodeQueryString(query: Query | null | undefined): string
 export type SortParam =
   | string
   | Record<string, unknown>
-  | Record<string, unknown>[]
+  | (string | Record<string, unknown>)[]
 
 export type OrderBy = Record<string, unknown>[]
 

@@ -21,6 +21,9 @@ export function parseMarker(data: string): {
  *   <!--i ID SCOPE-->        an instance starts: its structural id and scope id
  *   <!--m ID KEY-->          after a live node; `empty` follows KEY when a text
  *                            binding rendered nothing and so left no Text node
+ *                            and `inner` when the node is the text of the element
+ *                            before it, a `<title>` or `<textarea>`, whose
+ *                            content HTML reads as text, comments included
  *   <!--[ ID KEY STATE-->    a block opens: an `{#if}` branch index (-1 for none),
  *                            `then` or `catch` for an `{#await}`, nothing for `{#each}`
  *   <!--r ID-->              an `{#each}` row starts; ID is the row's own id
@@ -32,4 +35,5 @@ export const OPEN: "[";
 export const ROW: "r";
 export const CLOSE: "]";
 export const EMPTY: "empty";
+export const INNER: "inner";
 export function rowId(parent?: any, key?: any): string;

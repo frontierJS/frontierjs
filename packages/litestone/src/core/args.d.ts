@@ -20,6 +20,8 @@ export function liftNearOrders(points: ReturnType<typeof pointFieldsOf>, orderBy
         message: string;
     };
 };
+/** @param {string} relName @param {string} modelName @param {Record<string, any>} rels */
+export function unknownRelation(relName: string, modelName: string, rels: Record<string, any>): ValidationError;
 /** @param {Ctx} ctx @param {string} modelName */
 export function sortHopFor(ctx: Ctx, modelName: string): (/** @type {string} */ relName: string) => {
     model: any;
@@ -103,11 +105,14 @@ export function _shownSet(set?: Set<string>, hidden?: Set<string> | null | undef
  */
 export const VIEW_REFUSED: Set<string>;
 /**
- * a protected name an argument reached, and on which model
+ * A protected name an argument reached, and on which model. `via` is whether a
+ * relation was crossed to get there — the model's name cannot say it, because a
+ * self-relation lands on the model it left.
  */
 export type Found = {
     model: string;
     key: string;
+    via: boolean;
 };
 /**
  * What the walkers look for, named as the `Shape` facet that holds it: `@guarded`
@@ -122,4 +127,5 @@ export type ProtectedFacet = "guardedKeys" | "fieldReadKeys" | "policiedAggregat
  */
 export type KeyProblem = Record<string, any>;
 import type { ModelDef } from '../index.d.ts';
+import { ValidationError } from './validate.js';
 import type { Ctx } from './field-policy.js';

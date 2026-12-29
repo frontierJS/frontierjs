@@ -43,6 +43,13 @@
 // fix the row waits on. A skipped drive is listed with its row, never folded
 // into the passes.
 //
+// ── A pass is kept while the tree stands still ──────────────────────────────
+//
+// `kept` is `kept-passes.js`'s: which passes still answer. It is asked before a
+// drive starts anything and told how each run ended. A kept drive is listed
+// apart from the ones that ran, never folded into them: a pass nobody just
+// watched is a different claim.
+//
 // Zero dependencies, plain ESM, node or bun — same rule as its neighbors.
 
 import { HOLDS } from './runnables.js'
@@ -51,6 +58,8 @@ const TAIL     = 30
 const POLLMS   = 250
 const HOLDPOLL = 1000
 const KILLMS   = 5000
+
+const NONE_KEPT = { of: () => null, begin: () => () => {} }
 
 /**
  * Run every target the proof rows name, in order.
@@ -61,14 +70,15 @@ const KILLMS   = 5000
  * @param {object}   o.procs      `{ startRow, stopRow, childOf, outputOf, alive, kill }` from `children.js`
  * @param {Function} o.answering  `port → Promise<boolean>`
  * @param {Function} [o.skip]     `target → string[] | null` — the open rows a drive is skipped on
+ * @param {object}   [o.kept]     `{ of, begin }` — `keptPasses(root)`
  * @param {Function} [o.hold]     `resource → { ok, release } | { ok: false, by }` — `treeHold(root)`
  * @param {Function} [o.say]      one progress line
- * @returns {Promise<{ ran: object[], skipped: object[], read: object[], gone: object[] }>}
+ * @returns {Promise<{ ran: object[], kept: object[], skipped: object[], read: object[], gone: object[] }>}
  */
-export async function prove({ proofs, rows, procs, answering, skip = () => null, hold = () => ({ ok: true, release() {} }), say = () => {}, bootMs = 60_000, runMs = 600_000, stopMs = 15_000, holdMs = 600_000, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
+export async function prove({ proofs, rows, procs, answering, skip = () => null, kept = NONE_KEPT, hold = () => ({ ok: true, release() {} }), say = () => {}, bootMs = 60_000, runMs = 600_000, stopMs = 15_000, holdMs = 600_000, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
   const byId = new Map(rows.map(r => [r.id, r]))
   const seen = new Set()
-  const out  = { ran: [], skipped: [], read: [], gone: [] }
+  const out  = { ran: [], kept: [], skipped: [], read: [], gone: [] }
 
   for (const proof of proofs) {
     for (const t of proof.targets) {
@@ -86,12 +96,22 @@ export async function prove({ proofs, rows, procs, answering, skip = () => null,
         continue
       }
 
+      const pass = kept.of(t)
+      if (pass) {
+        say(`= ${t.dir}: ${t.command} — kept from ${pass.at}`)
+        out.kept.push({ name: t.name, dir: t.dir, command: t.command, ...pass })
+        continue
+      }
+
       const drive = t.id ? byId.get(t.id) : null
       const argv  = t.command.split(/\s+/)
       const row   = { id: t.id ?? `script:${t.dir}/${t.name}`, name: t.name, dir: t.dir, kind: drive?.kind ?? 'script', argv }
 
       say(`▸ ${t.dir}: ${t.command}`)
-      out.ran.push(await one(row, drive?.needs ?? [], drive?.holds ?? [], { byId, procs, answering, hold, say, bootMs, runMs, stopMs, holdMs, sleep }))
+      const end = kept.begin(t)
+      const ran = await one(row, drive?.needs ?? [], drive?.holds ?? [], { byId, procs, answering, hold, say, bootMs, runMs, stopMs, holdMs, sleep })
+      end(ran)
+      out.ran.push(ran)
     }
   }
   return out

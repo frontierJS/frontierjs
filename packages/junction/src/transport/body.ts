@@ -11,7 +11,9 @@ import type { TrustProxy } from './forwarded.ts'
 // ─── Module-level constants ────────────────────────────────────────────────
 
 const MAX_BODY_SIZE   = 256 * 1024        // 256 KB default
-const BOUNDARY_PREFIX = 'boundary='
+// The value alone: a quoted one runs to its closing quote, a bare one to the
+// next parameter. Header parameters may follow it (`boundary=abc; charset=utf-8`).
+const RE_BOUNDARY     = /;\s*boundary=(?:"([^"]*)"|([^;]*))/i
 const CRLF            = '\r\n'
 const CRLF_CRLF       = '\r\n\r\n'
 
@@ -349,20 +351,16 @@ export async function parseBody(
 
   // ── Multipart ────────────────────────────────────────────────────────
   if (baseType === CT_MULTIPART) {
-    // Found in the lowercased copy — `boundary=` is a parameter NAME and those
-    // are case-insensitive — and read out of the raw header, because the VALUE
-    // is not.
-    const boundaryIdx = contentType.indexOf(BOUNDARY_PREFIX)
-    if (boundaryIdx === -1)
+    // Read out of the raw header: `boundary=` is a parameter NAME and those are
+    // case-insensitive, the VALUE is not.
+    const param = RE_BOUNDARY.exec(rawContentType)
+    if (!param)
       return { type: 'multipart', data: {}, files: [], size, bytes: buffer }
 
     // A quoted boundary is legal and is what a value containing a comma or a
     // space has to use, so the quotes come off before it is matched against the
     // bytes.
-    const boundary = rawContentType
-      .slice(boundaryIdx + BOUNDARY_PREFIX.length)
-      .trim()
-      .replace(/^"(.*)"$/, '$1')
+    const boundary = param[1] ?? param[2]!.trim()
     const { fields, files } = parseMultipart(buffer, boundary)
     // The junction client sends what is not a string (a list, a Json value, a
     // number, a null) as one JSON part, since a text part cannot say `[]` from

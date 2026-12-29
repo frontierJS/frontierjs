@@ -1123,7 +1123,7 @@ async function generateUnoCSS(html, unoConfig) {
  *                           caller serializes them for `hydrate(..., { state })`.
  *
  *   target js:
- *     .modules  {Map<string,string>} — Map<originalPath, compiledJS>
+ *     .modules  {Map<string,string>} — Map<path from the root module's folder, compiledJS>
  *     .entry    {string}             — key of the root module in .modules
  *     .css      {string}             — collected CSS
  */
@@ -1199,11 +1199,14 @@ export async function renderComponent(source, options = {}) {
     const { modules, css, islands: treeIslands } = result
     refuseCompileErrors(problems)
 
+    // Keyed by the path from the root module's folder, which is the bare file
+    // name for the root and its siblings. A basename is not a key: `a/Card.mesa`
+    // and `b/Card.mesa` share one, and so can a child and the root.
     const cleanModules = new Map()
     const entryKey     = path.basename(srcPath)
+    const entryDir     = path.dirname(srcPath)
     for (const [k, v] of modules) {
-      const key = k === srcPath ? entryKey : path.basename(k)
-      cleanModules.set(key, v)
+      cleanModules.set(path.relative(entryDir, k).split(path.sep).join('/'), v)
     }
 
     return { modules: cleanModules, entry: entryKey, css: css.trim(), islands: treeIslands ?? [] }

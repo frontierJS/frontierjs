@@ -4,11 +4,13 @@
 // The registry builds it — buildService() composes hooks + base + custom
 // methods, over buildBase()'s CRUD. Called by the transport.
 
+import { createHash } from 'node:crypto'
 import { delegateOf, isDelegated, standingsOf } from '../auth/delegation.ts'
 import type { ServiceContext, ServiceMethod, Transport } from './context.ts'
-import { CRUD_METHODS, TRANSPORTS, requestMeta,reenterAs, enterCall, currentCall, runInServiceCall, settleCoverage, withCallEffects, commitScope, runInCommitScope, runAfterCommitEffect, callSlots, callDb, setCallDb } from './context.ts'
-import type { CommitScope, CallCoverage, OutboxRelay } from './context.ts'
-import { claimIdempotency } from './idempotency.ts'
+import { CRUD_METHODS, TRANSPORTS, requestMeta,reenterAs, takeKey, enterCall, bindToCall, currentCall, runInServiceCall, settleCoverage, withCallEffects, commitScope, runInCommitScope, heldCommitScope, runAfterCommitEffect, callSlots, callDb, setCallDb } from './context.ts'
+import type { CommitScope, CallCoverage, CoveredIds, OutboxRelay } from './context.ts'
+import { claimIdempotency, type IdempotencyClaim } from './idempotency.ts'
+import { occurrenceKey } from '@frontierjs/toolbelt/history'
 import { pageBounds, type PageBounds } from './directives.ts'
 import { diagnostic, isDiagnosticMode } from './diagnostics.ts'
 import {
@@ -17,6 +19,7 @@ import {
   runPipeline,
   runErrorStage,
   HOOK_STAGES,
+  afterDataHook,
   type Hook,
   type AroundHook,
   type HookMap,
@@ -36,6 +39,7 @@ import {
   createLitestoneBase, autoValidate, validateInput, gateAuthAround, autoFilter, autoSort, liftReservedQuery,
   watchFilterReads, markDerived, isDerivedHook, isCrudGatedMethod,
   jsonSchemaToJunctionSchema, resolveDefsKey, announcementPayload, declaredTransitionMethods, declaresNoSoftDelete, accessorCandidates,
+  heldClaims,
 } from './litestone.ts'
 
 // ─── Service-level cache ──────────────────────────────────────────────────
@@ -94,13 +98,20 @@ function resolveCache(ctx: ServiceContext): ICache {
 /**
  * Builds a deterministic, normalized cache key from a ServiceContext.
  *
- * find → `{service}:find:{sorted-params}[:$={sorted-directives}][:uid={userId}]`
- * get  → `{service}:get:{id}[:$={sorted-directives}][:uid={userId}]`
+ * find → `{service}:find::{sorted-params}:{sorted-directives}:{sorted-reserved}:{uid=userId | ''}:{claims digest | ''}`
+ * get  → `{service}:get:{id}:{sorted-params}:{sorted-directives}:{sorted-reserved}:{uid=userId | ''}:{claims digest | ''}`
+ *
+ * Built through `occurrenceKey`, every part always present, because the id and
+ * the query's keys are written by the caller: joined raw on `:`, a guest asking
+ * for id `1:uid=5` spelled user 5's key for id `1` and was answered with their
+ * row. The service name stays outside it, as the prefix `bustCache` clears.
  *
  * Query params are key-sorted so param order never produces phantom misses.
  * The directives are in the key because the bridge has already moved every
  * `$`-param out of `ctx.query`: keyed on the query alone, page 2 was answered
  * with page 1 and a `$select` read with whichever shape was cached first.
+ * `ctx.reserved` is in it for the same reason, moved out by `callService`. A
+ * get's query is in it because a filter the row fails is a 404.
  * User ID is appended when present — naturally scopes auth'd routes without
  * needing to inspect the hook pipeline.
  *
@@ -110,15 +121,31 @@ function resolveCache(ctx: ServiceContext): ICache {
  * callers in two tenants shared too.
  */
 function buildCacheKey(ctx: ServiceContext): string {
-  const userSeg = ctx.user?.id != null ? `:uid=${ctx.user.id}` : ''
-  const shape   = sortedPairs(ctx.directives)
-  const dirSeg  = shape ? `:$=${shape}` : ''
+  const isGet = ctx.method === 'get'
+  return `${ctx.service}:${occurrenceKey(
+    isGet ? 'get' : 'find',
+    isGet ? String(ctx.id ?? '') : '',
+    sortedPairs(ctx.query),
+    sortedPairs(ctx.directives),
+    sortedPairs(ctx.reserved),
+    ctx.user?.id != null ? `uid=${ctx.user.id}` : '',
+    claimPart(ctx),
+  )}`
+}
 
-  if (ctx.method === 'get') {
-    return `${ctx.service}:get:${ctx.id ?? ''}${dirSeg}${userSeg}`
-  }
-
-  return `${ctx.service}:find:${sortedPairs(ctx.query)}${dirSeg}${userSeg}`
+/**
+ * The claims this request proved scope its rows, and a guest's are never on
+ * `ctx.user`: without them every grant holder and every stranger share one
+ * entry. Hashed, because a claim may be the bearer's token itself and the store
+ * may be a file. Empty for a caller holding none, so public calls still share.
+ */
+function claimPart(ctx: ServiceContext): string {
+  // A pair is keyed on both ids by getKey, and heldClaims refuses one.
+  const claims = isDelegated(ctx.user) ? {} : heldClaims(ctx)
+  const held   = Object.keys(claims).sort().map(k => [k, claims[k]])
+  if (!held.length) return ''
+  const text = JSON.stringify(held, (_k, v) => typeof v === 'bigint' ? `${v}n` : v)
+  return `claims=${createHash('sha256').update(text).digest('hex')}`
 }
 
 function sortedPairs(params: object | undefined): string {
@@ -126,7 +153,7 @@ function sortedPairs(params: object | undefined): string {
   return Object.keys(record)
     .filter(k => record[k] !== undefined)
     .sort()
-    .map(k => `${k}=${JSON.stringify(record[k])}`)
+    .map(k => `${JSON.stringify(k)}=${JSON.stringify(record[k])}`)
     .join('&')
 }
 
@@ -146,7 +173,9 @@ function buildCacheHooks(
   // call within a tenant; it was never asked about the tenant, and an app that
   // wrote one before tenancy existed would silently lose the partition.
   const getKey = (ctx: ServiceContext) => {
-    const base   = customKey ? customKey(ctx) : buildCacheKey(ctx)
+    // The service name is outside the custom key too: the store is the app's,
+    // shared by every service, and `bustCache` finds this service's entries by it.
+    const base   = customKey ? `${serviceName}:${customKey(ctx)}` : buildCacheKey(ctx)
     const tenant = shared ? null : ctx.locals?.tenantId
     // Outside the custom key for the tenant's reason: what a bot is answered for
     // a person is less than the person is.
@@ -159,17 +188,42 @@ function buildCacheHooks(
   // live reference would let them corrupt the cached copy. Cloning here as
   // well was a second answer to that, and only the driver's can be true of a
   // driver this hook has never heard of (`FJS-898`).
+  //
+  // A hit is the FINAL answer, and the after hooks still run over it for their
+  // side effects. What they do to it is thrown away: it was shaped once already,
+  // and storing it again would shape it once more per read and renew its ttl.
+  //
+  // Neither half runs inside an open transaction: what it reads is not committed,
+  // so it may be stored for nobody, and the shared entry lacks its own writes.
+  //
+  // The key is taken once, after every `before` hook, and the answer is stored
+  // under that one. Taken ahead of them, a caller who typed the filter a hook
+  // sets was handed the rows of the caller that hook had scoped. Taken again to
+  // store, a body that writes to `ctx.query` files its answer under another call.
+  const answered = new WeakMap<ServiceContext, unknown>()
+  const keys     = new WeakMap<ServiceContext, string>()
   const checkCache: HookFn = (ctx) => {
-    const hit = resolveCache(ctx).get(getKey(ctx))
-    if (hit !== undefined) ctx.result = hit
+    if (commitScope()) return
+    const key = getKey(ctx)
+    keys.set(ctx, key)
+    const hit = resolveCache(ctx).get(key)
+    if (hit === undefined) return
+    ctx.result = hit
+    answered.set(ctx, structuredClone(hit))
   }
 
   const storeResult: HookFn = (ctx) => {
+    if (answered.has(ctx)) {
+      ctx.result = answered.get(ctx) as ServiceContext['result']
+      return
+    }
     // `undefined` as well as null: a method that answered nothing has no
     // result to cache, and set() refuses one because get() could not read it
     // back apart from a miss.
-    if (ctx.result != null) {
-      resolveCache(ctx).set(getKey(ctx), ctx.result, ttl)
+    // No key means a hook answered the call before the cache was asked.
+    const key = keys.get(ctx)
+    if (key !== undefined && ctx.result != null && !commitScope()) {
+      resolveCache(ctx).set(key, ctx.result, ttl)
     }
   }
 
@@ -305,6 +359,8 @@ export interface Service {
   channel?: ChannelDeclaration
   /** Methods wrapped in a transaction, resolved from the declaration. */
   _transactional?: readonly string[]
+  /** Clears this service's cached answers. Present only when `cache:` is declared. */
+  _bustCache?: (ctx: ServiceContext) => void
   /**
    * Whether bulk (query-targeted, id-less) writes are permitted.
    *
@@ -320,6 +376,13 @@ export interface Service {
    * `allowBulk` is: `/metrics` and `describe()` report it.
    */
   bulkMax?: number
+
+  /**
+   * The column this service addresses a row by, 'id' when absent. Carried
+   * because the announcement re-reads and covers a row by it, and holds nothing
+   * but the service there.
+   */
+  idField?: string
 
   /**
    * The page size the service DECLARED, carried because `callService` is where
@@ -592,8 +655,13 @@ export async function callService(
   // runInServiceCall below: that one is read by litestone's write tap to
   // suppress a double announcement, and widening it to this span would stop a
   // write inside an afterCommit effect from announcing at all.
-  return reenterAs(ctx.user, () =>
-    enterCall(ctx, () => _callService(service, ctx, appHooks, events, telemetry)))
+  //
+  // The Idempotency-Key does NOT propagate: it names the request's own call, and
+  // read here, outside takeKey, it is undefined for every call nested in that one.
+  const meta = requestMeta()
+  const key  = meta?.keyTaken ? undefined : meta?.idempotencyKey
+  return takeKey(() => reenterAs(ctx.user, () =>
+    enterCall(ctx, () => _callService(service, ctx, key, appHooks, events, telemetry))))
 }
 
 // ─── Unread directives ─────────────────────────────────────────────────────
@@ -611,6 +679,44 @@ function sentDirectives(ctx: ServiceContext): string[] {
   const d = ctx.directives as Record<string, unknown> | undefined
   if (!d || typeof d !== 'object') return []
   return Object.keys(d).filter(k => d[k] !== undefined)
+}
+
+const NARROWS_ROWS = ['search', 'onlyDeleted', 'onlyTemplates', 'onlyExpired', 'asOf']
+const NARROWS_PAGE = ['limit', 'offset', 'after', 'recursive']
+const BULK_WRITES: ReadonlySet<string> = new Set(['patch', 'remove', 'restore'])
+
+/**
+ * The directives a WRITE may not drop: those that name fewer rows than the
+ * method would touch without them. `$select` or `$populate` left unread only
+ * changes the answer, so the write stands and is answered (`FJS-D2615`). One id
+ * is one row, so a page directive narrows a filtered write alone.
+ */
+function narrowingDirectives(ctx: ServiceContext): string[] {
+  if (ctx.method === 'create') return []
+  const names = ctx.id ? NARROWS_ROWS : [...NARROWS_ROWS, ...NARROWS_PAGE]
+  const sent  = (ctx.directives ?? {}) as Record<string, unknown>
+  return names.filter(k => sent[k] !== undefined && sent[k] !== null && sent[k] !== false && sent[k] !== '')
+    // Every row a restore reaches is a deleted one.
+    .filter(k => !(ctx.method === 'restore' && k === 'onlyDeleted'))
+}
+
+/**
+ * A filtered bulk write is refused BEFORE its body runs, the derived one and a
+ * hand-written one alike: `DELETE /posts?title=T&$limit=1` found unread after
+ * the body returned is a 400 over rows already gone. `sent` is what the CALLER
+ * asked for, so a limit `paginate()` wrote is not refused, and one a hook took
+ * off was that hook's to apply.
+ */
+function refuseNarrowedBulk(ctx: ServiceContext, sent: string[]): void {
+  if (ctx.id || !BULK_WRITES.has(ctx.method as string)) return
+  const still = narrowingDirectives(ctx)
+  const keys  = sent.filter(k => still.includes(k)).map(k => `$${k}`)
+  if (!keys.length) return
+  throw fieldError(
+    keys.map(k => ({ parameter: k, message: `a bulk ${ctx.method} does not apply '${k}'` })),
+    `A bulk ${ctx.method} does not apply ${keys.map(k => `'${k}'`).join(', ')}: it writes every row the filter matches. ` +
+    `Narrow the filter, or read the rows first and ${ctx.method} each by id.`,
+  )
 }
 
 function watchDirectiveReads(ctx: ServiceContext, sent: string[]): (() => void) | undefined {
@@ -836,6 +942,7 @@ async function drainFrames(ctx: ServiceContext, service: Service, raw: unknown, 
 async function _callService(
   service:    Service,
   ctx:        ServiceContext,
+  key:        string | undefined,
   appHooks?:  HookMap,
   events?:    EventEmitter,
   telemetry?: EventEmitter
@@ -863,16 +970,20 @@ async function _callService(
   // sends one is on exactly the path it was on before.
   // A read keeps no answer: the one a declared read gives back is what the
   // method was declared a read to keep out of every store (`FJS-D505`).
-  const idem = isRead ? null : claimIdempotency(
-    ctx,
-    requestMeta()?.idempotencyKey,
-    (ctx.app as { config?: { idempotency?: import('./idempotency.ts').IdempotencyConfig } } | undefined)
-      ?.config?.idempotency
-  )
-
-  if (idem?.replay) {
-    ctx.result = idem.result
-    return
+  //
+  // The claim itself waits for the app's data hook, which is what settles the
+  // tenant, and the tenant is part of WHO the key belongs to. No other hook has
+  // run by then, so a replay still repeats no effect.
+  const claimKey = isRead ? undefined : key
+  let idem: IdempotencyClaim | null = null
+  const claimHook: AroundHook = async (_ctx, next) => {
+    idem = claimIdempotency(
+      ctx, claimKey,
+      (ctx.app as { config?: { idempotency?: import('./idempotency.ts').IdempotencyConfig } } | undefined)
+        ?.config?.idempotency
+    )
+    if (idem?.replay) { ctx.result = idem.result as ServiceContext['result']; return }
+    await next()
   }
 
   // Skipped entirely (no UUID, no allocations) when nothing subscribes.
@@ -892,9 +1003,12 @@ async function _callService(
   // Hook-less custom methods fall back to the '*' pipeline (app/service
   // 'all' hooks only) — never to an empty one, which would silently skip
   // Litestone scoping and every other app-level hook.
-  const resolvedPipeline = pipelineSource[method as string]
+  const declaredPipeline = pipelineSource[method as string]
     ?? pipelineSource['*']
     ?? { around: [], before: [], validated: [], after: [], error: [] }
+  const resolvedPipeline = claimKey
+    ? { ...declaredPipeline, around: afterDataHook(declaredPipeline.around, claimHook) }
+    : declaredPipeline
 
   const methodFn = (isCustom
     ? customMethodFn(service, method as string)
@@ -905,19 +1019,38 @@ async function _callService(
   // not, and a hook that queues an effect must not be the thing that throws.
   if (typeof ctx.afterCommit !== 'function') withCallEffects(ctx)
 
+  // Every method that is not a read, by the line the announcement draws:
+  // `restore` and a custom method write as `patch` does.
+  const bustCache = !isRead && service._bustCache ? () => service._bustCache!(ctx) : undefined
+
   let pipelineError: unknown  = null
   let methodSucceeded         = false
+  let methodRan               = false
   let openScope: CommitScope | undefined = undefined
   const coverage: CallCoverage = { name: service.name, ids: null, deferred: [] }
   // Before the pipeline, so a directive a hook writes is not the caller's.
-  const sent = isCustom ? [] : sentDirectives(ctx)
+  const sent = isCustom ? [] : isRead ? sentDirectives(ctx) : narrowingDirectives(ctx)
+  // A write's rows are there by the time its body returns, so one by id that left
+  // a narrowing directive unread is refused last, once the after hooks have shaped the answer: the call then
+  // fails as one whose later hook threw (`FJS-688`), marked `committed: true`, and a
+  // transaction still takes the write back.
+  let unread: { error: unknown; result?: unknown } | undefined
+  const running = isRead || !sent.length || isDerivedHook(methodFn) ? resolvedPipeline : {
+    ...resolvedPipeline,
+    after: [...resolvedPipeline.after, function refuseUnreadDirective() {
+      if (!unread) return
+      unread.result = ctx.result
+      throw unread.error
+    } as Hook],
+  }
 
   try {
     // Marked for the whole pipeline, hooks included: a write from an `after`
     // hook belongs to this call and is covered by the announcement below.
     // Anything the Litestone tap sees OUTSIDE this scope is a write no service
     // announced, which is what it exists to catch.
-    await runInServiceCall(coverage, () => runPipeline(ctx, resolvedPipeline, async () => {
+    await runInServiceCall(coverage, () => runPipeline(ctx, running, async () => {
+      if (!isRead) refuseNarrowedBulk(ctx, sent)
       // The body must read every filter autoFilter admitted — see
       // watchFilterReads. Around the method alone, so a hook's reads do not count.
       // Not around the base find and get: their parseListQuery reads everything, and
@@ -925,12 +1058,17 @@ async function _callService(
       const watched = !isCustom && !isDerivedHook(methodFn)
       const settleFilterReads    = watched ? watchFilterReads(ctx) : undefined
       const settleDirectiveReads = watched ? watchDirectiveReads(ctx, sent) : undefined
+      methodRan = true
+      // Rows written under a transaction are visible to other callers at its
+      // commit, so the cache is cleared there too: a read in between stored the old ones.
+      if (bustCache) commitScope()?.busts.push(bustCache)
       const answered = await methodFn(ctx)
       const raw = isStreamMethod(service, method as string)
         ? await drainFrames(ctx, service, answered, resolvedPipeline.after)
         : answered
       settleFilterReads?.()
-      settleDirectiveReads?.()
+      if (isRead) settleDirectiveReads?.()
+      else try { settleDirectiveReads?.() } catch (error) { unread = { error } }
       // The method returned, so any write it made is real. Recorded here rather
       // than inferred from `pipelineError` below, because with no transaction
       // open a LATER hook throwing does not undo it (`FJS-688`).
@@ -962,7 +1100,16 @@ async function _callService(
     }
   }
 
+  // Not only an after hook: a later one throwing skips the rest of the stage, and
+  // with no transaction the row it wrote is committed anyway (`FJS-688`).
+  if (methodRan || !pipelineError) bustCache?.()
+
   if (t) emitCallEnd(t, service, ctx, start, pipelineError)
+
+  // Assigned inside the pipeline, where tsc cannot see it, as `openScope` is.
+  const claim = idem as IdempotencyClaim | null
+  // The first call already announced this result and ran its effects.
+  if (claim?.replay && !pipelineError) return
 
   // ── Real-time: ONE origin ─────────────────────────────────────────
   // Every mutation announcement is decided here, once, and fans out to both
@@ -1022,9 +1169,24 @@ async function _callService(
   // assigned only inside the callback `runPipeline` is handed, which tsc cannot
   // prove ever runs, so it narrows the reference back to its `undefined`
   // initializer and every use below collapses to `never`.
-  const scope = (owned ? undefined : openScope) as CommitScope | undefined
+  // A call the transaction did not wait for can settle after the commit drained
+  // the scope it captured: nobody drains it again, so it announces here.
+  const captured = openScope as CommitScope | undefined
+  const opened   = owned || captured?.closed === 'committed' ? undefined : captured
   const durable  = methodSucceeded && !_rolledBack.has(ctx)
   const announce = durable && eventName
+  // The transaction itself is asked first: it alone knows of a savepoint that
+  // rolls back inside a commit that lands, and of a `$.db.$transaction` the app
+  // opened, which opens no commit scope.
+  const claimed: Array<[string, 'row' | 'reread' | undefined]> = []
+  const held = announce || bustCache || callSlots(ctx).afterCommit.length
+    ? heldCommitScope(ctx, drainCommitScope, () => {
+        const ids = opened?.announced.get(service.name)
+        for (const [id, was] of claimed) { if (was) ids?.set(id, was); else ids?.delete(id) }
+      })
+    : undefined
+  if (held && bustCache) held.busts.push(bustCache)
+  const scope = held ?? opened
 
   // The model the announced row belongs to: the one the method declared it
   // answers, else the service's own (`FJS-D914`). The completeness check, the
@@ -1033,7 +1195,7 @@ async function _callService(
   const announcedAccessor = answered ?? serviceAccessor(service)
   const announcedIdField  = answered
     ? answeredKey(ctx, answered)
-    : (service as { idField?: string }).idField ?? 'id'
+    : service.idField ?? 'id'
 
   const doAnnounce = async () => {
     const past = eventName as string
@@ -1086,7 +1248,7 @@ async function _callService(
   // carries.
   // A row of another model covers nothing here: its id is that model's, and
   // would silence this service's own row of the same number.
-  const covered = announce && !answered ? announcedIds(ctx, announcedIdField) : new Set<string>()
+  const covered = announce && !answered ? announcedIds(ctx, announcedIdField) : new Map() as CoveredIds
   try {
     if (announce) {
       if (scope) {
@@ -1094,10 +1256,16 @@ async function _callService(
         // transaction's write events to the commit, so the tap sees them with
         // the OUTERMOST call's span in force and this call's own coverage is
         // not the one it reads. `announced` is what it asks instead.
-        const held = scope.announced.get(service.name)
-        if (held) for (const id of covered) held.add(id)
-        else scope.announced.set(service.name, new Set(covered))
-        scope.announcements.push(doAnnounce)
+        const names = (opened ?? scope).announced
+        const ids: CoveredIds = names.get(service.name) ?? new Map()
+        names.set(service.name, ids)
+        for (const [id, how] of covered) {
+          const was = ids.get(id)
+          if (was === 'row' || was === how) continue
+          ids.set(id, how)
+          claimed.push([id, was])
+        }
+        scope.announcements.push(bindToCall(ctx, doAnnounce))
       } else {
         await doAnnounce()
       }
@@ -1136,7 +1304,7 @@ async function _callService(
     // transaction was still open, and on the rollback path it fired for a row
     // that no longer exists — an email sent about a cancelled order
     // (`FJS-682`). The scope discards them if the transaction rolls back.
-    if (scope) { scope.effects.push(...queued) }
+    if (scope) { scope.effects.push(...queued.map(fn => bindToCall(ctx, fn))) }
     else for (const fn of queued) {
       try {
         await runAfterCommitEffect(`${service.name}.${method as string}`, fn)
@@ -1191,7 +1359,11 @@ async function _callService(
   // Settle the key AFTER the announcement, so a replay cannot arrive between
   // the write and the broadcast and be told the call is finished while the
   // open tabs have not heard about it. A failed call releases the key.
-  idem?.settle(!ctx.error && !pipelineError, ctx.result)
+  // One refused for an unread directive over a write that stands keeps it: the
+  // same key sent again is answered with that row and does not write a second.
+  const refused = unread as { error: unknown; result?: unknown } | undefined
+  if (refused?.result !== undefined && durable && !scope) claim?.settle(true, refused.result)
+  else claim?.settle(!ctx.error && !pipelineError, ctx.result)
 
   // Re-throw any pipeline error AFTER telemetry / cleanups have run.
   //
@@ -1380,7 +1552,7 @@ export const SERVICE_RUNTIME_KEYS: ReadonlySet<string> = new Set([
   'find', 'get', 'aggregate', 'create', 'update', 'patch', 'remove', 'restore',
   'declaredFields',
   '_find', '_get', '_create', '_update', '_patch', '_remove', '_restore',
-  '_hookMap', '_meta', '_schemas', '_methods', '_unserved', '_customMethods', '_transactional',
+  '_hookMap', '_meta', '_schemas', '_methods', '_unserved', '_customMethods', '_transactional', '_bustCache',
   'pipelines', 'describe',
 ])
 
@@ -1545,22 +1717,35 @@ export function resolveTransactional(
   return wanted.filter(m => !CRUD_READ_METHODS.has(m))
 }
 
-// The ids of the rows a call's announcement carries: the id it was called with,
-// the rows it answered, and the rows a hook stated in `ctx.dispatch`. Keyed as
-// strings because a route's id arrives as one and the row's is a number.
-// `ctx.dispatch = false` still covers the call's rows -- the app declined to
-// announce THEM, which says nothing about a sibling.
-function announcedIds(ctx: ServiceContext, idField: string): Set<string> {
-  const ids = new Set<string>()
-  if (ctx.id != null) ids.add(String(ctx.id))
-  const add = (value: unknown) => {
-    for (const row of Array.isArray(value) ? value : [value]) {
-      const id = row && typeof row === 'object' ? (row as Record<string, unknown>)[idField] : undefined
-      if (id != null) ids.add(String(id))
-    }
+// The ids of the rows a call's announcement carries: the rows it answered and
+// the rows a hook stated in `ctx.dispatch`. Keyed as strings because a route's
+// id arrives as one and the row's is a number. `ctx.dispatch = false` still
+// covers the call's rows -- the app declined to announce THEM, which says
+// nothing about a sibling.
+//
+// The id the call was addressed to counts only where the announcement falls
+// back to it: a payload naming no row is re-read by it (`announcementPayload`).
+// A method that writes row N and answers row M carries M alone, so N is a
+// sibling like any other and the tap announces it.
+function announcedIds(ctx: ServiceContext, idField: string): CoveredIds {
+  const ids: CoveredIds = new Map()
+  const idOf = (row: unknown) =>
+    row && typeof row === 'object' ? (row as Record<string, unknown>)[idField] : undefined
+  const rowsOf = (value: unknown) => Array.isArray(value) ? value : [value]
+
+  const result = resultData(ctx.result)
+  for (const row of [...rowsOf(result), ...rowsOf(ctx.dispatch)]) {
+    const id = idOf(row)
+    if (id != null) ids.set(String(id), 'row')
   }
-  add(resultData(ctx.result))
-  add(ctx.dispatch)
+
+  if (ctx.id != null && !ids.has(String(ctx.id))) {
+    const stated  = ctx.dispatch !== undefined
+    const payload = stated ? ctx.dispatch : result
+    // A payload the app stated is sent as it is, never re-read, so one naming no
+    // row is the app's whole answer about the row the call was addressed to.
+    if (rowsOf(payload).some(row => idOf(row) == null)) ids.set(String(ctx.id), stated ? 'row' : 'reread')
+  }
   return ids
 }
 
@@ -1577,6 +1762,24 @@ const _commitScopeOwners = new WeakSet<object>()
 // caller or an error hook that caught the refusal lets the outer commit drain
 // an announcement about them.
 const _rolledBack = new WeakSet<object>()
+
+async function drainCommitScope(scope: CommitScope): Promise<void> {
+  const { announcements, effects } = scope
+  scope.announcements = []
+  scope.effects       = []
+  for (const announce of announcements) {
+    try { await announce() }
+    catch (e) { console.error(`[Junction] a deferred announcement threw after commit: ${(e as Error)?.message}`) }
+  }
+  for (const effect of effects) {
+    try { await runAfterCommitEffect('transaction', effect) }
+    catch (e) {
+      console.error(
+        `[Junction] afterCommit callback threw after the transaction committed: ${(e as Error)?.message}. ` +
+        `The call succeeded and was announced; this effect did not run.`)
+    }
+  }
+}
 
 function transactionScopeHook(serviceName: string, decl: TransactionalDeclaration): AroundHook {
   return markDerived(async function transactionScope(ctx: ServiceContext, next: () => Promise<void>) {
@@ -1608,7 +1811,7 @@ function transactionScopeHook(serviceName: string, decl: TransactionalDeclaratio
       // every announcement below it (`FJS-682`).
       await runInCommitScope(async (scope, owns) => {
         if (owns) _commitScopeOwners.add(ctx)
-        await runTransaction(async (tx) => {
+        const committing = runTransaction(async (tx) => {
           // The whole trick, and the reason this is a framework hook rather than a
           // recipe: the method and every later hook must WRITE through the tx
           // client. Omit this by hand and the transaction is empty, the writes
@@ -1627,26 +1830,18 @@ function transactionScopeHook(serviceName: string, decl: TransactionalDeclaratio
               `the service declares transactional:, which makes a bulk write all or nothing.`,
               { errors })
         })
+        if (!owns) return committing
+        try { await committing }
+        catch (error) { scope.closed = 'rolledBack'; throw error }
+        // Closed before the drain: a call made from a drained effect or listener
+        // is a call of its own, and settles on its own clock.
+        scope.closed = 'committed'
 
-        if (!owns) return
         // Committed. Announce first, then run the effects — the same order
         // `callService` uses outside a transaction, so a subscriber and an
         // effect see one sequence however the write was wrapped.
-        const { announcements, effects } = scope
-        scope.announcements = []
-        scope.effects       = []
-        for (const announce of announcements) {
-          try { await announce() }
-          catch (e) { console.error(`[Junction] a deferred announcement threw after commit: ${(e as Error)?.message}`) }
-        }
-        for (const effect of effects) {
-          try { await runAfterCommitEffect('transaction', effect) }
-          catch (e) {
-            console.error(
-              `[Junction] afterCommit callback threw after the transaction committed: ${(e as Error)?.message}. ` +
-              `The call succeeded and was announced; this effect did not run.`)
-          }
-        }
+        for (const bust of scope.busts.splice(0)) bust()
+        await drainCommitScope(scope)
       })
     } catch (error) {
       _rolledBack.add(ctx)
@@ -2737,9 +2932,13 @@ export function buildBase(
       try {
         const create = createSchema(jsonSchemaToJunctionSchema(defsKey, schema, 'create'))
         const patch  = createSchema(jsonSchemaToJunctionSchema(defsKey, schema, 'update'))
-        const before = mergedHooks.before as Record<string, unknown[]>
-        if (!inputMethods?.includes('create')) before.create = [create.hook()]
-        if (!inputMethods?.includes('patch'))  before.patch  = [patch.hook()]
+        // Replaces the DERIVED validator and nothing else: the app's own before
+        // hooks stay, and lead it (`FJS-D124`). Over no model with no hooks the
+        // merged map has no `before` yet.
+        const before = (mergedHooks.before ??= {}) as Record<string, unknown[]>
+        const own = (method: string) => (before[method] ?? []).filter(h => !isDerivedHook(h))
+        if (!inputMethods?.includes('create')) before.create = [...own('create'), create.hook()]
+        if (!inputMethods?.includes('patch'))  before.patch  = [...own('patch'), patch.hook()]
         explicitSchemas = { create, patch }
       } catch (err) {
         console.warn(
@@ -3004,6 +3203,7 @@ function makeBypass(
     const rawTelemetry = ctx.app?.telemetry
     const telemetry = telemetryEnabled(rawTelemetry) ? rawTelemetry : undefined
     try {
+      refuseNarrowedBulk(ctx, sentDirectives(ctx))
       return await fn(ctx)
     } finally {
       if (telemetry) {
@@ -3166,20 +3366,15 @@ export function buildService(def: ServiceDefinition): Service {
   const hookMaps: HookMap[] = []
 
   // ── Cache hook injection ──────────────────────────────────────────────────
-  // Split into two pushes so ordering is correct:
-  //   before pipeline: [checkCache, ...userBeforeHooks]  — short-circuits early
+  // checkCache goes last of `validated`, in pipelinesFor: a hook that scopes or
+  // refuses a read must run on a warm cache too, one `hooks()` added later included.
+  // The rest are pushed here:
   //   after  pipeline: [...userAfterHooks, storeResult]  — stores final result
   //   after  pipeline: [...userAfterHooks, bustCache]    — busts after all transforms
+  // callService busts again (`_bustCache`), since it sees every way a write ends.
   let cacheHooks: ReturnType<typeof buildCacheHooks> | null = null
   if (def.cache) {
     cacheHooks = buildCacheHooks(defName, def.cache)
-    // Push before-cache hooks FIRST — checkCache must run before user hooks
-    hookMaps.push({
-      before: {
-        find: [cacheHooks.checkCache],
-        get:  [cacheHooks.checkCache],
-      },
-    })
   }
 
   if (def.hooks) {
@@ -3277,6 +3472,7 @@ export function buildService(def: ServiceDefinition): Service {
     memoKey     = key
     memoVersion = hookVersion
     memo = resolvePipelines(key ? mergeHookMaps(key, mergedMap) : mergedMap)
+    if (cacheHooks) for (const read of ['find', 'get']) memo[read]!.validated.push(cacheHooks.checkCache)
     refuseDoubleBroadcast(defName, def.channel as ChannelDeclaration | undefined, memo)
     return memo
   }
@@ -3291,10 +3487,12 @@ export function buildService(def: ServiceDefinition): Service {
     // Carried through so callService can find it after the pipeline. Reserved
     // in SERVICE_OPTION_KEYS, so a function form never becomes a custom method.
     ...(def.channel !== undefined ? { channel: def.channel as ChannelDeclaration } : {}),
+    ...(cacheHooks ? { _bustCache: cacheHooks.bustCache as (ctx: ServiceContext) => void } : {}),
     // Same reason: declared, honored internally, but previously not carried
     // onto the built service, so anything reading it back saw undefined.
     allowBulk: def.allowBulk ?? false,
     bulkMax:   def.bulkMax   ?? 1000,
+    ...(def.idField !== undefined ? { idField: def.idField as string } : {}),
     ...(def.model === null || def.paginate === undefined ? {} : { paginate: def.paginate }),
     ...(reservedQuery.length ? { reservedQuery } : {}),
 

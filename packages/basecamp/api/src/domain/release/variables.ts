@@ -35,6 +35,44 @@ export function secretRefsOf(snapshot: Partial<ReleaseVariables>): Record<string
   return refs
 }
 
+/** One key a deploy now would send differently from what a release sent. */
+export interface VariableChange { key: string; change: 'added' | 'changed' | 'removed' | 'unknown'; isSecret: boolean }
+
+/**
+ * What a deploy now would change about a release's variables, key by key and
+ * without a value. A secret is compared by its pin, so none is read.
+ *
+ * `unknown` is a secret an unpinned release shipped that has been rotated at
+ * some time: before or after the release cannot be told, and calling it
+ * unchanged would hide the one difference somebody is looking for.
+ */
+export function variableChanges(shipped: Partial<ReleaseVariables>, now: ReleaseVariables): VariableChange[] {
+  const before = { env: shipped.env ?? {}, secretEnv: shipped.secretEnv ?? {} }
+  const has    = (v: ReleaseVariables, key: string) => Object.hasOwn(v.env, key) || Object.hasOwn(v.secretEnv, key)
+  const keys   = new Set([before, now].flatMap(v => [...Object.keys(v.env), ...Object.keys(v.secretEnv)]))
+  const out: VariableChange[] = []
+  for (const key of [...keys].sort()) {
+    const isSecret = Object.hasOwn(has(now, key) ? now.secretEnv : before.secretEnv, key)
+    if (!has(before, key)) { out.push({ key, change: 'added', isSecret }); continue }
+    if (!has(now, key))    { out.push({ key, change: 'removed', isSecret }); continue }
+    const was = before.secretEnv[key], is = now.secretEnv[key]
+    if (was && is) {
+      const change = pinChange(was, is)
+      if (change) out.push({ key, change, isSecret })
+    }
+    else if (was || is || before.env[key] !== now.env[key]) out.push({ key, change: 'changed', isSecret })
+  }
+  return out
+}
+
+function pinChange(was: SecretPin, is: SecretPin): 'changed' | 'unknown' | null {
+  const now = typeof is === 'string' ? { variableId: is, revision: 1 } : is
+  if (typeof was !== 'string')
+    return was.variableId === now.variableId && was.revision === now.revision ? null : 'changed'
+  if (was !== now.variableId) return 'changed'
+  return now.revision === 1 ? null : 'unknown'
+}
+
 /** A release that would start with a credential a rotation revoked. */
 export class RevokedSecret extends Error {
   constructor(readonly refs: string[]) {

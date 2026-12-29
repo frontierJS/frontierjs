@@ -6,11 +6,13 @@
 // start nothing, or a stale server from another tree passes it (`FJS-740`).
 
 import { describe, test, expect } from 'bun:test'
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { prove, knownFailures, brokenDrives } from '../core/prove.js'
+import { keptPasses, KEEP_PASS_MS } from '../core/kept-passes.js'
 import { treeHold } from '../core/guard.js'
 
 const API  = { id: 'surface:example/api', name: 'api', dir: 'example', kind: 'surface', port: 8110, argv: ['bun', 'run', 'api'] }
@@ -364,4 +366,64 @@ describe('brokenDrives', () => {
   test('a name with no colon looks nothing up', () => {
     expect(brokenDrives(issues, 'verify')).toEqual([])
   })
+})
+
+describe('a kept pass', () => {
+  const live = drive('verify:live', [need(SEED, 'db:seed')])
+
+  /** A checkout holding `example/`, and `go()`: one prove of the drive in it. */
+  async function checkout(body) {
+    const root = mkdtempSync(join(tmpdir(), 'fli-kept-'))
+    const git  = (...a) => execFileSync('git', ['-C', root, ...a], { stdio: 'ignore' })
+    const at   = f => join(root, f)
+    try {
+      mkdirSync(at('example')); mkdirSync(at('other'))
+      writeFileSync(at('example/a.js'), 'one\n'); writeFileSync(at('other/b.js'), 'one\n'); writeFileSync(at('.gitignore'), '.env\n')
+      git('init', '-q'); git('add', '.'); git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'x')
+      const go = async ({ code = 0, during = () => {}, ...opts } = {}) => {
+        const w = world({ codes: { [live.id]: code } })
+        const start = w.procs.startRow
+        w.procs.startRow = row => { if (row.id === live.id) during(); return start(row) }
+        const out = await prove({ proofs: [{ targets: [target(live)] }], rows: [SEED, live], procs: w.procs, answering: w.answering, sleep: async () => {}, kept: keptPasses(root, opts) })
+        return { ran: out.ran.length, kept: out.kept.length, started: w.log.length }
+      }
+      await body({ at, go })
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  }
+
+  const RAN  = { ran: 1, kept: 0, started: 4 }
+  const KEPT = { ran: 0, kept: 1, started: 0 }
+
+  test('answers while the tree stands still, and starts nothing', () => checkout(async ({ go }) => {
+    expect(await go()).toEqual(RAN)
+    expect(await go()).toEqual(KEPT)
+    expect(await go({ fresh: true })).toEqual(RAN)
+  }))
+
+  test('is ended by an edit in any package, an untracked file, and an ignored .env', () => checkout(async ({ at, go }) => {
+    for (const [file, text] of [['example/a.js', 'two\n'], ['other/b.js', 'two\n'], ['new.js', ''], ['example/.env', 'A=1'], ['example/.env', 'A=2']]) {
+      await go()
+      expect(await go()).toEqual(KEPT)
+      writeFileSync(at(file), text)
+      expect(await go()).toEqual(RAN)
+    }
+  }))
+
+  test('is ended by its age', () => checkout(async ({ go }) => {
+    await go()
+    expect(await go({ now: () => Date.now() + KEEP_PASS_MS })).toEqual(RAN)
+  }))
+
+  test('a failure is not kept, and drops the pass before it', () => checkout(async ({ go }) => {
+    await go()
+    expect(await go({ code: 1, fresh: true })).toEqual(RAN)
+    expect(await go({ code: 1 })).toEqual(RAN)
+    expect(await go()).toEqual(RAN)
+  }))
+
+  test('a pass that ran across an edit is not kept', () => checkout(async ({ at, go }) => {
+    expect(await go({ during: () => writeFileSync(at('other/b.js'), 'mid\n') })).toEqual(RAN)
+    expect(await go()).toEqual(RAN)
+    expect(await go()).toEqual(KEPT)
+  }))
 })

@@ -25,7 +25,8 @@ if (fresh.data.length !== 3) throw new Error('a write did not clear the cache')
 
 - `cache: true` keeps an entry for 30 seconds; `cache: { ttl: '5 minutes' }` sets another
 - `cache: { keyBy: ctx => ... }` replaces the key
-- A key includes the caller's id, so one user never reads another's answer, and public calls share one entry per query
+- A key includes the caller's id and proved claims, so one user never reads another's answer, and public calls share one entry per query
+- `before` hooks run on every call, a cached one included, and the key holds the filters they set
 - The store belongs to the app, and `app.own('serviceCache', createSqliteCache({ path }))` keeps it across restarts
 
 **In depth:** [README § Service caching](../../../README.md#service-caching)

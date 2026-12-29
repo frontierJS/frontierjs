@@ -17,7 +17,7 @@
 
 import * as acorn from 'acorn'
 import { lower } from './ir.js'
-import { triggersOf, helperReads, helperAssigns, constantRead, ruleScope, parseExpression, pathSites, watchedImportPaths, declaredIn, staticPath } from './triggers.js'
+import { triggersOf, helperReads, helperAssigns, constantRead, ruleScope, parseExpression, pathSites, watchedImportPaths, declaredIn, staticPath, patternNames } from './triggers.js'
 import { htmlEntitiesToText } from './entities.js'
 import { buildHost, hostRefusal } from './host/emit.js'
 import { TARGETS } from './host/targets.js'
@@ -313,9 +313,8 @@ function describeNode(node) {
 }
 
 export function Q(s, inlineTemplate) {
-  if (inlineTemplate)
-    return s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\n/g, '\\n')
-  return s.replace(/\\/g, '\\\\').replace(/`/g, '\\`')
+  const quoted = s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')
+  return inlineTemplate ? quoted.replace(/\n/g, '\\n') : quoted
 }
 
 export function last(a) {
@@ -423,6 +422,9 @@ export function applyEventModifiers(ctx, modifiers, event, handler) {
     }
   }
 
+  // Behind a guard the timer is built once, so it reads the handler at each call.
+  if (guardMods.length && wrapMods.length) handler = `($$e) => (${handler})($$e)`
+
   for (const mod of wrapMods) {
     let msArg
     if (!mod.arg) {
@@ -453,7 +455,11 @@ export function applyEventModifiers(ctx, modifiers, event, handler) {
       if (g === 'trusted') return 'if (!$$e.isTrusted) return;'
       return ''
     }).join(' ')
-    handler = `($$e) => { ${guards} (${handler})($$e); }`
+    // A timer keeps its state between events, so it is made once, outside the
+    // listener: one made per event has no earlier call to cancel or count from.
+    handler = wrapMods.length
+      ? `(($$h) => ($$e) => { ${guards} $$h($$e); })(${handler})`
+      : `($$e) => { ${guards} (${handler})($$e); }`
   }
 
   const hasListenerOpts = Object.keys(listenerOpts).length > 0
@@ -739,6 +745,21 @@ function updateExpr(node, setter, name) {
     : `$$runtime.postUpdate(${sig}, ${setter}, ${op}1)`
 }
 
+/**
+ * The `;` a rewritten write needs when the author left it to the newline.
+ *
+ * `n++` ends at a newline before `(`, `[` or a backtick, because a postfix
+ * update can be neither called nor indexed; so does an assignment ending in one.
+ * The setter call written in its place can be both, and took the next statement
+ * as its arguments. A write directly followed by one of the three, comments
+ * aside, only ever got there by that rule.
+ */
+const ENDS_AT_NEWLINE = /(?:\s|\/\/.*[\n\r]|\/\*(?:[^*]|\*(?!\/))*\*\/)*[([`]/y
+const writeEnd = (src, end) => {
+  ENDS_AT_NEWLINE.lastIndex = end
+  return ENDS_AT_NEWLINE.test(src) ? ';' : ''
+}
+
 // ─── self-assignment ─────────────────────────────────────────────────────────
 //
 // `x = x` means "I mutated this in place, notify anyway". A signal write is
@@ -929,7 +950,9 @@ function scopeInside(n, scope) {
   return scope
 }
 
-export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
+// `scope` is the local names visible around `expr`; the recursion below passes
+// it so a right-hand side sliced out on its own still knows its handler's locals.
+export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new Set()) {
   if (!accessorMap || !expr) return expr
 
   // A binding named `valueOf` or `constructor` with no accessor must not find
@@ -951,6 +974,10 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
     // `if`, whose parameter `cond` then shadows every read of it (FJS-3917).
     if (ast.type === 'ObjectExpression' && ast.properties.some(isStatementHeadMethod))
       throw new Error('a block, not an object')
+    // `outer: for (…) { … }` reads as the bare identifier `outer`, and the
+    // statement after it went unrewritten.
+    if (ast.type === 'Identifier' && /^\s*:/.test(expr.slice(ast.end)))
+      throw new Error('a labeled statement, not an identifier')
   } catch (_) {
     try {
       ast = acorn.parse(expr, { ecmaVersion: 'latest', sourceType: 'module' })
@@ -966,6 +993,8 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
 
   const walk = (n, parentKey, localScope) => {
     if (!n || typeof n !== 'object') return
+    // A label (`outer:`, `break outer`) names no binding.
+    if (parentKey === 'label') return
 
     // When entering a new function scope, extend the local scope with params.
     if (
@@ -1062,7 +1091,7 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
     ) {
       const replacement = selfAssignmentWrite(n.left.name, setterMap, fireFns)
       if (replacement) {
-        patches.push({ start: n.start, end: n.end, replacement })
+        patches.push({ start: n.start, end: n.end, write: true, replacement })
         return
       }
     }
@@ -1074,7 +1103,7 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
         const setter = setterMap[left.name]
         const op = n.operator
         const rightRaw = expr.slice(n.right.start, n.right.end)
-        const rightRw = rewriteExpr(rightRaw, accessorMap, setterMap, fireFns)
+        const rightRw = rewriteExpr(rightRaw, accessorMap, setterMap, fireFns, localScope)
         let replacement
         if (op === '=') {
           replacement = `${setter}(${rightRw})`
@@ -1083,7 +1112,7 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
           const sigName = `$$sig_${left.name}`
           replacement = `${setter}($$runtime.get(${sigName}) ${base} (${rightRw}))`
         }
-        patches.push({ start: n.start, end: n.end, replacement })
+        patches.push({ start: n.start, end: n.end, write: true, replacement })
         return
       }
       // A pattern on the left — same handling as the script path, and the same
@@ -1097,10 +1126,10 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
           source:    expr,
           setterFor: (name) => (localScope.has(name) ? null : setterMap[name] || null),
           rewriteSub: (sub) =>
-            rewriteExpr(expr.slice(sub.start, sub.end), accessorMap, setterMap, fireFns)
+            rewriteExpr(expr.slice(sub.start, sub.end), accessorMap, setterMap, fireFns, localScope)
         })
         if (replacement) {
-          patches.push({ start: n.start, end: n.end, replacement })
+          patches.push({ start: n.start, end: n.end, write: true, replacement })
           return
         }
       }
@@ -1110,7 +1139,7 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
     if (setterMap && n.type === 'UpdateExpression') {
       const arg = n.argument
       if (arg.type === 'Identifier' && setterMap[arg.name] && !localScope.has(arg.name)) {
-        patches.push({ start: n.start, end: n.end, replacement: updateExpr(n, setterMap[arg.name], arg.name) })
+        patches.push({ start: n.start, end: n.end, write: true, replacement: updateExpr(n, setterMap[arg.name], arg.name) })
         return
       }
     }
@@ -1194,14 +1223,14 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns) {
     }
   }
 
-  walk(ast, null, new Set())
+  walk(ast, null, scope)
   const lift = accessorMap[EACH_LIFT]
   if (!patches.length) return lift ? liftKeyedEquals(expr, lift) : expr
 
   patches.sort((a, b) => b.start - a.start)
   let result = expr
   for (const p of patches) {
-    result = result.slice(0, p.start) + p.replacement + result.slice(p.end)
+    result = result.slice(0, p.start) + p.replacement + (p.write ? writeEnd(expr, p.end) : '') + result.slice(p.end)
   }
   return lift ? liftKeyedEquals(result, lift) : result
 }
@@ -1619,7 +1648,7 @@ export function rewriteAssignments(src, node, ctx, scope = new Set()) {
   for (const p of patches) {
     const s = p.start - srcOffset
     const e = p.end - srcOffset
-    result = result.slice(0, s) + p.replacement + result.slice(e)
+    result = result.slice(0, s) + p.replacement + writeEnd(src, e) + result.slice(e)
   }
   return result
 }
@@ -2078,11 +2107,24 @@ export function parseHTML(source) {
   const _parseErrors = []   // parse-time errors collected without throwing
 
   const readScriptJS = () => {
+    // `let a = 1 // count</script>` ends the script inside a comment, and a
+    // comment may also only MENTION the tag. The second is the ordinary one, so
+    // the tag closes the script only when the script has no other end.
+    let cut = false
+    let mentioned = false
     class ScriptParser extends acorn.Parser {
       readToken_lt_gt(code) {
         if (this.input.slice(this.pos, this.pos + 9) === '</script>')
           return this.finishToken(acorn.tokTypes.eof)
         return super.readToken_lt_gt(code)
+      }
+      skipLineComment(startSkip) {
+        const from = this.pos
+        super.skipLineComment(startSkip)
+        const at = this.input.indexOf('</script>', from)
+        if (at === -1 || at >= this.pos) return
+        if (cut) this.pos = at
+        else mentioned = true
       }
       scan() {
         this.nextToken()
@@ -2091,14 +2133,18 @@ export function parseHTML(source) {
       }
     }
     const start = reader.index
-    const parser = new ScriptParser(
-      { ecmaVersion: 'latest', sourceType: 'module' },
-      reader.source,
-      start
-    )
+    const scan = () => {
+      const end = new ScriptParser({ ecmaVersion: 'latest', sourceType: 'module' }, reader.source, start).scan()
+      if (mentioned && !cut && !reader.source.startsWith('</script>', end)) throw new Error('no close tag')
+      return end
+    }
     let end
     try {
-      end = parser.scan()
+      try { end = scan() } catch (e) {
+        if (!mentioned) throw e
+        cut = true
+        try { end = scan() } catch { throw e }
+      }
     } catch (e) {
       // acorn names a position and nothing else, and the position is inside a
       // file whose author has no reason to think the compiler was reading
@@ -2164,7 +2210,11 @@ export function parseHTML(source) {
           // the message names the construct still OPEN, which is the line to go
           // to. It used to name the tag it wanted, and interpolated `undefined`
           // whenever the open construct was a block or the root.
-          if (name && name !== parent.name) {
+          //
+          // An empty name (`</>`, `</:x>`) is a mismatch too. No tag opens without a
+          // name, and at the root letting it through ended the parse there and
+          // dropped the rest of the file with nothing said.
+          if (name !== parent.name) {
             // Two lines are involved and the author needs the OTHER one. The
             // close tag is where the parse failed, so that is the position the
             // error carries; the line to GO to is where the still-open
@@ -2954,7 +3004,7 @@ export function boundaryWatchSet(asyncVars, body) {
   const src = templateSource(scanned).join('\n')
   if (src.includes('@render')) return asyncVars
   const names = new Set(src.match(/[A-Za-z_$][\w$]*/g) || [])
-  return asyncVars.filter(v => names.has(v.name))
+  return asyncVars.filter(v => names.has(v.name) || v.bound?.some(n => names.has(n)))
 }
 
 function memberPath(node) {
@@ -3232,6 +3282,13 @@ function refuseUnhandledFailures(ctx, reads) {
     const { name } = v
     if (errorRead(name)) continue
     if (!direct.has(name)) unshown.add(name)
+    const bound = v.bound?.find((n) => read.has(n))
+    if (bound) {
+      ctx.analysis.errors.push(
+        `UNHANDLED_FAILURE: the template reads '${bound}', destructured from an awaited \`const\`, and nothing ` +
+        `shows the load failing. Read it inside a <mesa:boundary> with {#snippet failed(error, reset)} (RULE 16).`
+      )
+    }
     if (!read.has(name)) continue
     ctx.analysis.errors.push(
       `UNHANDLED_FAILURE: the template reads '${name}', an awaited \`const\`, and nothing shows it ` +
@@ -3258,9 +3315,16 @@ function refuseUnheldLoads(ctx, reads) {
   const awaited = Object.values(ctx.analysis.vars || {}).filter((v) => v.isAsync && v.kind === 'const')
   if (!awaited.length) return
   const read = uncaughtTemplateReads(ctx.DOM?.body, [], isBoundary)
-  for (const { name } of awaited) {
+  for (const { name, bound } of awaited) {
     const r = reads.get(name)
     if (r && ['loading', 'pending', 'status'].some((f) => r.fields.has(f))) continue
+    const held = bound?.find((n) => read.has(n))
+    if (held) {
+      ctx.analysis.errors.push(
+        `ASYNC_OUTSIDE_LOADING_BOUNDARY: the template reads '${held}', destructured from an awaited \`const\`, ` +
+        `outside a <mesa:boundary>, and it is \`undefined\` until the load lands. Read it inside a <mesa:boundary> (RULE 16).`
+      )
+    }
     if (!read.has(name)) continue
     ctx.analysis.errors.push(
       `ASYNC_OUTSIDE_LOADING_BOUNDARY: the template reads '${name}', an awaited \`const\`, ` +
@@ -3800,6 +3864,9 @@ function declarationHelpers(raw, st) {
    * @returns {boolean} true if fully expanded, false if a computed key forced passthrough
    */
   const expandPattern = (pattern, initExpr, kind, node) => {
+    // An awaited value is `undefined` until its load lands, and the author has
+    // no place in a pattern to write the `?.` a named one would be read with.
+    const soft = kind === 'const' && vars[initExpr]?.initNode?.type === 'AwaitExpression' ? '?.' : ''
     if (pattern.type === 'ObjectPattern') {
       for (const prop of pattern.properties) {
         // Rest element: { ...rest }
@@ -3823,7 +3890,7 @@ function declarationHelpers(raw, st) {
         }
 
         const keyName = prop.key.name ?? prop.key.value
-        const memberExpr = `${initExpr}.${keyName}`
+        const memberExpr = `${initExpr}${soft || '.'}${keyName}`
 
         // { name: pattern } — recurse for nested destructuring
         if (
@@ -3885,7 +3952,7 @@ function declarationHelpers(raw, st) {
           return
         }
 
-        const memberExpr = `${initExpr}[${idx}]`
+        const memberExpr = `${initExpr}${soft}[${idx}]`
 
         // Nested pattern
         if (el.type === 'ObjectPattern' || el.type === 'ArrayPattern') {
@@ -4164,6 +4231,8 @@ function collectDeclaration(node, raw, st, helpers) {
               .map((p) => p.key.name ?? String(p.key.value))
             vars[initExpr].destructured = { keys, site: raw.slice(node.start, node.end).replace(/\s+/g, ' ').trim() }
           }
+          // The names stand for the load they came from: a boundary reading one waits on it.
+          if (d.init?.type === 'AwaitExpression' && node.kind === 'const') vars[initExpr].bound = [...patternNames(d.id)]
           expandPattern(d.id, initExpr, node.kind, node)
         } else {
           passthroughDeclStarts.add(node.start)
@@ -4598,6 +4667,10 @@ function seedReactiveSet(ast, st) {
       v.isAsync = true
       rawRefs[v.name] = [...collectRefs(v.initNode.argument)]
     } else {
+      // `(await load()).rows` and `await load() || []` wait as much as a bare
+      // `await load()` does. Wrapped, so an initializer that is itself an async
+      // arrow is read as the function it is and not walked into.
+      if (v.kind === 'const' && !v.isProp && _hasTopLevelAwait({ type: 'VariableDeclarator', init: v.initNode })) v.isAsync = true
       rawRefs[v.name] = [...collectRefs(v.initNode)]
     }
   }
@@ -4889,18 +4962,22 @@ function refuseCycles(st) {
   const { vars, errors } = st
 
   // ── Pass 4: cycle detection ────────────────────────────────────────────────
-  const reported = new Set()
-  const hasCycle = (name, visited = new Set(), path = []) => {
-    if (visited.has(name)) {
-      const key = [...path, name].sort().join('|')
-      if (!reported.has(key)) {
-        reported.add(key)
-        errors.push(`Circular dependency: ${[...path, name].join(' → ')}`)
-      }
+  // Each name is walked once, since walking every path doubles the work with
+  // each const that reads two earlier ones. A cycle still always has one edge
+  // back into the current path, which is where it is reported.
+  const done = new Set()
+  const path = []
+  const hasCycle = (name) => {
+    if (done.has(name)) return
+    const at = path.indexOf(name)
+    if (at !== -1) {
+      errors.push(`Circular dependency: ${[...path.slice(at), name].join(' → ')}`)
       return
     }
-    visited.add(name)
-    for (const dep of vars[name]?.deps || []) hasCycle(dep, new Set(visited), [...path, name])
+    path.push(name)
+    for (const dep of vars[name]?.deps || []) hasCycle(dep)
+    path.pop()
+    done.add(name)
   }
 
   Object.keys(vars).forEach((n) => hasCycle(n))
@@ -5083,6 +5160,7 @@ export function analyzeScript(raw, ast, config = {}) {
   refuseNestedTimers(ast)
 
   refuseReservedNames(ast)
+  refuseUnheldAwaits(ast)
 
   // Every list a warning was raised onto travels: a script-half hint left on
   // `st` alone printed as a warning and failed no gate (`FJS-D2520`).
@@ -5154,6 +5232,21 @@ function _splitSelectors(s) {
  */
 const _PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter|placeholder|backdrop|marker|selection|file-selector-button)\b/
 
+/** Index of the last top-level combinator, or -1: the subject starts after it. */
+function _subjectCut(sel) {
+  let depth = 0, cut = -1
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i]
+    if (c === '(' || c === '[') depth++
+    else if (c === ')' || c === ']') depth--
+    else if (depth === 0 && /[\s>+~]/.test(c)) cut = i
+  }
+  return cut
+}
+
+/** A compound that IS the document root: `:root[data-theme]`, `html.dark`, `body`. */
+const _ROOT_COMPOUND = /^(?::root|html|body)(?![\w-])/
+
 /**
  * Append `.cssId` to the RIGHTMOST compound selector.
  *
@@ -5171,14 +5264,7 @@ const _PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter|placeholder
  * it is for.
  */
 function _appendScope(sel, cssId) {
-  // Find the last top-level combinator, so we scope only the final compound.
-  let depth = 0, cut = -1
-  for (let i = 0; i < sel.length; i++) {
-    const c = sel[i]
-    if (c === '(' || c === '[') depth++
-    else if (c === ')' || c === ']') depth--
-    else if (depth === 0 && (c === ' ' || c === '>' || c === '+' || c === '~')) cut = i
-  }
+  const cut = _subjectCut(sel)
   const head = cut === -1 ? '' : sel.slice(0, cut + 1)
   const tail = cut === -1 ? sel : sel.slice(cut + 1)
   if (!tail) return sel   // trailing combinator — malformed, leave it alone
@@ -5226,21 +5312,11 @@ function _scopeSelector(sel, cssId) {
   // adjacent `p` on the page.
 
   // Document-root selectors: :root, html, body — these target ancestors of any
-  // component element, so prepending a scoped class like `.hash :root` creates
-  // an impossible selector (:root can never be a descendant of .hash).
-  // Emit them unscoped, exactly like :global would.
+  // component element and never carry the scope class, so emit them unscoped,
+  // exactly like :global would. Only when the root is the SUBJECT: in
+  // `:root[data-theme="dark"] .card` the subject is `.card`, which is scoped.
   const trimSel = sel.trim()
-  if (
-    trimSel === ':root' ||
-    trimSel.startsWith(':root[') ||
-    trimSel.startsWith(':root:') ||
-    trimSel === 'html' ||
-    trimSel.startsWith('html[') ||
-    trimSel.startsWith('html:') ||
-    trimSel === 'body' ||
-    trimSel.startsWith('body ') ||
-    trimSel.startsWith('body.')
-  ) return sel
+  if (_ROOT_COMPOUND.test(trimSel.slice(_subjectCut(trimSel) + 1))) return sel
 
   return _appendScope(sel, cssId)
 }
@@ -5927,6 +6003,20 @@ export function buildBlock(data, option = {}) {
       return label
     }
 
+    // `tpl.push` joins a string onto a text entry already last, and the parser
+    // joins adjacent text the same way. Two runs that are still separate here
+    // had a node between them that draws nothing in place ({@const},
+    // <mesa:window>, a portal), so when either is written by a binding they
+    // need a node each: sharing one, the later write erases the other's text.
+    // <title> and <textarea> hold text only: a comment there parses as its own
+    // source, so they get no separator.
+    const pushText = (value, bound) => {
+      const prev = last(tpl.children)
+      if (prev?.$type === 'node:text' && (bound || prev._boundName) && !/^(title|textarea)$/.test(tpl.name))
+        tpl.push(xNode.nodeComment({ value: 'text' }))
+      return tpl.push(value)
+    }
+
     const buildNode = (n) => {
       if (n.type === 'text') {
         if (n.value.includes('{')) {
@@ -5939,9 +6029,9 @@ export function buildBlock(data, option = {}) {
           ctx.detectDependency(pe)
           let textNode
           if (pe.staticText != null) {
-            textNode = tpl.push(pe.staticText)
+            textNode = pushText(pe.staticText, false)
           } else {
-            textNode = tpl.push(' ')
+            textNode = pushText(' ', true)
             // Use rewriteTextResult so reactive variable references are read through signals.
             // coerceNullish is the TEXT rule only (FJS-D208): an attribute value
             // still carries whatever it evaluates to, because `null` there means
@@ -5982,7 +6072,7 @@ export function buildBlock(data, option = {}) {
           }
           labelRequest?.set(textNode)
         } else {
-          const _sn = tpl.push(n.value); labelRequest?.set(_sn)
+          const _sn = pushText(n.value, false); labelRequest?.set(_sn)
         }
       } else if (n.type === 'node') {
         if (n.name === 'mesa') {
@@ -6042,7 +6132,9 @@ export function buildBlock(data, option = {}) {
             // on whatever follows it, it had no key the server could bracket
             // its branch with (FJS-4517).
             const hydBoundary = ctx.config?.hydratable && !TARGETS[ctx.config.target]
-            const label = hydBoundary ? ownAnchor('boundary') : requireLabel(true, isRoot)
+            // Never the parent element: content goes in before the anchor, so a
+            // boundary that is a last child would render outside its parent.
+            const label = hydBoundary ? ownAnchor('boundary') : requireLabel(true, true)
             if (hydBoundary) {
               hydrationVar(ctx, label, n.start)
               hydrationSite(ctx, 'block', n.start)
@@ -6755,12 +6847,16 @@ function splitArgs(src) {
  * unwrap the item, then destructure — does not transfer. A block re-runs per
  * item; a snippet does not. So the destructuring moves into the READ, and each
  * bound name keeps its own subscription.
+ *
+ * The getter is numbered per component, as `$$patN` is: a snippet nested in
+ * another closes over the outer getter, and one name for both would shadow it.
  */
-export function snippetParam(raw, index, snippetName) {
+export function snippetParam(ctx, raw, snippetName) {
   const src = raw.trim()
   if (/^[A-Za-z_$][\w$]*$/.test(src)) return { param: src, reads: { [src]: `${src}()` } }
 
-  const param = `$$arg${index}`
+  const param = `$$arg${ctx._snippetArgSeq ?? 0}`
+  ctx._snippetArgSeq = (ctx._snippetArgSeq ?? 0) + 1
   const bad   = (why) => assert(false,
     `{#snippet ${snippetName}}: cannot destructure the parameter \`${src}\` — ${why}. ` +
     `A snippet argument arrives as a getter, so each name in a pattern is compiled into a ` +
@@ -6834,7 +6930,7 @@ export function makeSnippet(data) {
   // Each parameter is an identifier or a destructuring pattern. A pattern binds
   // several names to ONE getter, so what changes is the expression each of them
   // reads through, never the getter itself — see snippetParam.
-  const params   = rawArgs ? splitArgs(rawArgs).map((a, i) => snippetParam(a, i, name)) : []
+  const params   = rawArgs ? splitArgs(rawArgs).map((a) => snippetParam(ctx, a, name)) : []
   const argNames = params.map(p => p.param)
 
   // Inside the body, an argument reads through its getter. Saved and restored
@@ -7058,6 +7154,21 @@ export function parseEachHeader(value) {
   let right = rx[2]
   let keyName = null
 
+  // A destructuring pattern, [a, b] or {name, id}, comes off first: a default
+  // in it may hold a comma or a call, and neither is the index or the key.
+  const isDestructure = right.startsWith('[') || right.startsWith('{')
+  let destructurePattern = null
+  if (isDestructure) {
+    let depth = 0, patEnd = 0
+    const open = right[0], close = open === '[' ? ']' : '}'
+    for (let ci = 0; ci < right.length; ci++) {
+      if (right[ci] === open) depth++
+      else if (right[ci] === close) { depth--; if (depth === 0) { patEnd = ci + 1; break } }
+    }
+    destructurePattern = right.slice(0, patEnd).trim()
+    right = right.slice(patEnd)
+  }
+
   // Extract the key expression from the trailing (...) — supports nested parens
   // e.g. `item (item.id)` or `item (item.name + fn(item))`
   const keyRx = right.match(/^(.*?)\s*\((.+)\)\s*$/s)
@@ -7077,24 +7188,11 @@ export function parseEachHeader(value) {
   }
   right = right.trim()
 
-  // Detect destructuring pattern: [a, b] or {name, id}
-  const isDestructure = right.startsWith('[') || right.startsWith('{')
-
-  let itemName, indexName = null, destructurePattern = null
+  let itemName, indexName = null
 
   if (isDestructure) {
-    // Split off optional index: [a, b], idx  or  {name}, idx
-    // The pattern itself may contain commas, so we find the pattern end first
-    let depth = 0, patEnd = 0
-    const open = right[0], close = open === '[' ? ']' : '}'
-    for (let ci = 0; ci < right.length; ci++) {
-      if (right[ci] === open) depth++
-      else if (right[ci] === close) { depth--; if (depth === 0) { patEnd = ci + 1; break } }
-    }
-    destructurePattern = right.slice(0, patEnd).trim()
-    // Everything after the pattern (strip leading comma/whitespace)
-    const afterPat = right.slice(patEnd).trim()
-    indexName = afterPat.startsWith(',') ? afterPat.slice(1).trim() || null : null
+    // What is left after the pattern and the key is the optional `, idx`
+    indexName = right.startsWith(',') ? right.slice(1).trim() || null : null
     // Use a synthetic item name; the destructure happens inside makeItem
     itemName = '$$item'
   } else {
@@ -7226,6 +7324,17 @@ function eachListOwner(ctx, name) {
 }
 
 /**
+ * A row's destructuring pattern as it is emitted: a default (`{ a = d }`) and
+ * a computed key (`{ [k]: v }`) are expressions, so they read through the
+ * accessors, while the names the pattern binds stay bare. A copied map leaves
+ * the lift register behind, since a pattern has nowhere to declare a `$$selN`.
+ */
+export function eachPattern(pattern, accessors) {
+  if (!pattern || !accessors) return pattern
+  return rewriteExpr(`(${pattern}) => 0`, { ...accessors }).slice(1, -') => 0'.length)
+}
+
+/**
  * The key function a row block hands its runtime, or null when the header has
  * no key. It takes the raw item, so a destructured key applies the pattern first.
  */
@@ -7242,7 +7351,8 @@ function eachKeyFunction(ctx, header) {
   const keyAccessors = { ...ctx.accessors }
   for (const n of ['$$item', ...patNames]) delete keyAccessors[n]
   const exp = ctx.accessors ? templateRead(ctx, keyExp, null, (src) => rewriteExpr(src, keyAccessors)) : keyExp
-  return xNode('key-function', { exp, pat: destructurePattern }, (w, n) => {
+  const patAccessors = indexName ? { ...ctx.accessors, [indexName]: '$index' } : ctx.accessors
+  return xNode('key-function', { exp, pat: eachPattern(destructurePattern, ctx.accessors && patAccessors) }, (w, n) => {
     w.write(n.pat
       ? `($$item, $index) => { const ${n.pat} = $$item; return ${n.exp}; }`
       : `($$item, $index) => ${n.exp}`)
@@ -7256,12 +7366,12 @@ function eachKeyFunction(ctx, header) {
  * place when its position gets a new item, so a `const` pattern taken once at
  * the top of the row would keep the first item's values for the row's life.
  */
-function eachRowOptions(header, patFn) {
+function eachRowOptions(ctx, header, patFn) {
   const { itemName, indexName, isDestructure, destructurePattern, patNames } = header
   if (!isDestructure) return { itemName, indexName }
   return {
     itemName, indexName,
-    blockPrefix: xNode('destruct-prefix', { pat: destructurePattern, fn: patFn, names: patNames }, (w, n) => {
+    blockPrefix: xNode('destruct-prefix', { pat: eachPattern(destructurePattern, ctx.accessors), fn: patFn, names: patNames }, (w, n) => {
       w.writeLine(`const ${n.fn} = () => { const ${n.pat} = $$item(); return { ${n.names.join(', ')} }; };`)
     }),
   }
@@ -7287,7 +7397,7 @@ export function makeEachBlock(data, option) {
 
   const block = this.buildBlock(
     { body: nodeItems.length ? nodeItems : [data.mainBlock[0]] },
-    { allowSingleBlock: true, each: eachRowOptions(header, patFn) }
+    { allowSingleBlock: true, each: eachRowOptions(this, header, patFn) }
   )
 
   frame.restore()
@@ -7352,7 +7462,7 @@ export function makeVirtualEachBlock(data, option) {
   const nodeItems = trimEmptyNodes(data.mainBlock)
   const block = this.buildBlock(
     { body: nodeItems.length ? nodeItems : data.mainBlock },
-    { allowSingleBlock: true, each: eachRowOptions(header, frame.patFn) }
+    { allowSingleBlock: true, each: eachRowOptions(this, header, frame.patFn) }
   )
   frame.restore()
 
@@ -8640,11 +8750,16 @@ export function bindProp(prop, node, element) {
       ctx.analysis.errors.push(`bind:group={${varName}} — '${varName}' must be a top-level let variable`)
       return null
     }
-    // Read the static value attribute from sibling attributes
+    // Read the value from the sibling attribute. A quoted value with holes
+    // (`value="item-{id}"`) is a template, as it is on the attribute itself.
     const valAttr = node.attributes.find((a) => a.name === 'value')
-    const valExp = valAttr?.value
-      ? (valAttr.type === 'exp' ? unwrapExp(valAttr.raw) : `'${valAttr.value}'`)
-      : 'el.value'
+    const valueOf = () => {
+      if (!valAttr) return `${element.bindName()}.value`
+      if (valAttr.type === 'exp') return unwrapExp(valAttr.raw)
+      const text = valAttr.value ?? ''
+      return text.includes('{') ? parseText(text).result : JSON.stringify(htmlEntitiesToText(text))
+    }
+    const valExp = valueOf()
     const rewrittenVal = ctx.accessors ? rewriteExpr(valExp, ctx.accessors) : valExp
     return {
       bind: xNode('bindGroup', { el: element.bindName(), getter, setter, valExp: rewrittenVal }, (w, n) => {
@@ -8846,10 +8961,15 @@ export function bindProp(prop, node, element) {
     // are folded into the expression, so the only thing the template contributes
     // here is the scope class; merging is exactly right.
     if (name === 'class') {
+      // The static classes beside it, so a parent passing one of them and then
+      // dropping it does not take the element's own.
+      const own = node.attributes
+        .filter((a) => a.name === 'class' && a.type !== 'exp' && a.value && !a.value.includes('{'))
+        .map((a) => a.value).join(' ')
       return {
-        bind: xNode('bindClassPassthrough', { el: element.bindName(), exp, live }, (w, n) => {
+        bind: xNode('bindClassPassthrough', { el: element.bindName(), exp, live, own }, (w, n) => {
           if (n.live === false) w.writeLine(`$$runtime.set_classes(${n.el}, ${n.exp});`)
-          else w.writeLine(`$$runtime.bindClassPassthrough(${n.el}, () => (${n.exp}));`)
+          else w.writeLine(`$$runtime.bindClassPassthrough(${n.el}, () => (${n.exp})${n.own ? `, ${JSON.stringify(n.own)}` : ''});`)
         })
       }
     }
@@ -9030,7 +9150,9 @@ function _collectTemplateExpressions(body, out = [], headers = true) {
     if (node.type === 'systag' && typeof node.value === 'string') out.push(..._tagExpressions(node.value))
 
     for (const attr of Array.isArray(node.attributes) ? node.attributes : []) {
-      if (!attr || attr.type !== 'exp' || typeof attr.value !== 'string') continue
+      if (!attr || typeof attr.value !== 'string') continue
+      const interpolated = (attr.type === 'text' || attr.type === 'word') && attr.value.includes('{')
+      if (attr.type !== 'exp' && !interpolated) continue
 
       // Skip attributes whose value is expected to BE a function rather than a
       // value to render: event handlers and directives. `onclick={toggleTheme}`
@@ -9038,6 +9160,13 @@ function _collectTemplateExpressions(body, out = [], headers = true) {
       // warning on it would make the diagnostic noisy enough to turn off.
       const an = attr.name ?? ''
       if (/^on[A-Za-z]/.test(an) || /^(use|attach|transition|in|out|animate|bind):/.test(an)) continue
+
+      // `title="is {s.n}"` reads each `{…}` it interpolates. One that does not
+      // parse is reported where the attribute is emitted, with its place.
+      if (interpolated) {
+        try { for (const p of parseText(attr.value).parts) if (p.type === 'exp') out.push(p.value) } catch {}
+        continue
+      }
 
       const inner = attr.value.replace(/^\{|\}$/g, '').trim()
       if (inner) out.push(inner)
@@ -9719,15 +9848,50 @@ function _isInertBlock(blockNode) {
   )
 }
 
+/**
+ * Where each deferred prop default is applied: after the prop's own statement,
+ * or after the last statement its expression reaches when that one is below it
+ * (RULE 1b). A function declaration hoists, so only what its body reads counts,
+ * and a prop whose default is not deferred is already set in the head.
+ */
+function planDeferredPropDefaults(ctx, deferredPropDefaults) {
+  const { vars } = ctx.analysis
+  const declaredBy = new Map() // name → the top-level statements that bind it
+  for (const stmt of ctx.script.ast.body) {
+    const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
+    const names = new Set()
+    if (decl?.type === 'VariableDeclaration') paramBindings({ params: decl.declarations.map((d) => d.id) }, names)
+    else if (decl?.type === 'FunctionDeclaration' || decl?.type === 'ClassDeclaration') names.add(decl.id?.name)
+    else if (decl?.type === 'LabeledStatement') names.add(decl.body?.expression?.left?.name)
+    for (const n of names) declaredBy.set(n, [...(declaredBy.get(n) ?? []), { stmt, hoisted: decl.type === 'FunctionDeclaration' }])
+  }
+  return Object.keys(deferredPropDefaults).map((name) => {
+    const reached = new Set()
+    let at = 0
+    const walk = (n) => {
+      if (reached.has(n) || !declaredBy.has(n)) return
+      reached.add(n)
+      if (vars[n]?.isProp && !deferredPropDefaults[n]) return
+      for (const { stmt, hoisted } of declaredBy.get(n)) {
+        if (!hoisted) at = Math.max(at, stmt.start)
+        collectRefs(stmt).forEach(walk)
+      }
+    }
+    walk(name)
+    return { name, at, reach: reached.size }
+  }).sort((a, b) => a.at - b.at || a.reach - b.reach)
+}
+
 /** Phase of emitScript: Props whose defaults read reactive vars. */
-function emitDeferredPropDefaults(ctx, deferredPropDefaults) {
+function emitDeferredPropDefaults(ctx, deferredPropDefaults, names) {
   const { module: mod } = ctx
   // ── 5b. Deferred prop defaults ────────────────────────────────────────────
-  // Props whose defaults reference reactive vars are set here, after all
-  // vars/memos have been emitted. Wrapped in untrack so reading the default
-  // expression doesn't create a subscription on the prop's own signal.
-  Object.entries(deferredPropDefaults).forEach(([name, { sigR, sigW, varName, initRaw }]) => {
-    const defaultExpr = rewriteExpr(initRaw, ctx.accessors)
+  // Props whose defaults reference reactive vars are set here, once the
+  // vars/memos they read have been emitted. Wrapped in untrack so reading the
+  // default expression doesn't create a subscription on the prop's own signal.
+  names.forEach((name) => {
+    const { sigR, sigW, varName, initRaw, initNode } = deferredPropDefaults[name]
+    const defaultExpr = rewriteExpr(rewriteAssignments(initRaw, initNode, ctx), ctx.accessors)
     const value = `$$runtime.untrack(() => (${defaultExpr}))`
     const write = varName
       ? `${varName} = ${value}`
@@ -10439,7 +10603,7 @@ function emitProps(ctx) {
           `const ${sigR} = $$runtime.track($$option.props?.${v.name});\nconst ${sigW} = (v) => $$runtime.set(${sigR}, v);`
         )
       )
-      deferredPropDefaults[v.name] = { sigR, sigW, initRaw: v.initRaw }
+      deferredPropDefaults[v.name] = { sigR, sigW, initRaw: v.initRaw, initNode: v.initNode }
     }
 
     // Register with the component instance so $push/$apply work end-to-end.
@@ -10448,7 +10612,10 @@ function emitProps(ctx) {
     const fallback = v.initRaw && !hasReactiveDeps
       ? `, () => (${rewriteExpr(v.initRaw, ctx.accessors)})`
       : ''
-    mod.head.push(xNode.raw(`$$runtime.makeExternalProperty('${v.name}', ${sigR}, ${sigW}${fallback});`))
+    // `.pushed` is what the parent sent at mount. Without it the parent's first
+    // push, made right after this script ran, wrote the same value back over
+    // whatever the script had assigned to the prop.
+    mod.head.push(xNode.raw(`$$runtime.makeExternalProperty('${v.name}', ${sigR}, ${sigW}${fallback}).pushed = $$option.props?.${v.name};`))
     if (ctx.config?.dev) {
       mod.head.push(xNode.raw(`$$runtime.__dev?.r(${sigR}, '${v.name}', 'prop');`))
     }
@@ -10476,7 +10643,7 @@ function emitProps(ctx) {
           `const ${sigR} = $$runtime.track($$option.props?.${v.name});`
         )
       )
-      deferredPropDefaults[v.name] = { sigR, sigW: null, initRaw: v.initRaw }
+      deferredPropDefaults[v.name] = { sigR, sigW: null, initRaw: v.initRaw, initNode: v.initNode }
     } else {
     const defaultExpr = v.initRaw ? rewriteExpr(v.initRaw, ctx.accessors) : 'undefined'
     mod.head.push(
@@ -10511,7 +10678,7 @@ function emitProps(ctx) {
         mod.head.push(
           xNode.raw(`let ${v.name} = $$option.props?.${v.name};`)
         )
-        deferredPropDefaults[v.name] = { varName: v.name, initRaw: v.initRaw }
+        deferredPropDefaults[v.name] = { varName: v.name, initRaw: v.initRaw, initNode: v.initNode }
       } else {
       mod.head.push(
         xNode.raw(
@@ -10839,8 +11006,9 @@ function emitDeclarations(ctx, sorted) {
         )
         if (ctx.config?.dev) mod.code.push(xNode.raw(`$$runtime.__dev?.r(${sigR}, '${v.name}', 'writable-derived');`))
       } else {
-        // Plain let — snapshot at init, independent thereafter.
-        const rewrittenInit = rewriteExpr(init, ctx.accessors)
+        // Plain let — snapshot at init, independent thereafter. A function in it
+        // may write another `let`, as one held by a const may.
+        const rewrittenInit = rewriteExpr(v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init, ctx.accessors)
         mod.code.push(xNode.raw(`const ${sigR} = $$runtime.track(${rewrittenInit});\nconst ${sigW} = (v) => $$runtime.set(${sigR}, v);`))
         if (ctx.config?.dev) mod.code.push(xNode.raw(`$$runtime.__dev?.r(${sigR}, '${v.name}', 'let');`))
       }
@@ -10862,7 +11030,7 @@ function emitDeclarations(ctx, sorted) {
 }
 
 /** Phase of emitScript: declarations placed at source position, then the remaining statements. */
-function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBuckets, asyncFns }) {
+function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBuckets, asyncFns, deferredPropDefaults }) {
   const { module: mod, script } = ctx
   const raw = script.source
   const ast = script.ast
@@ -10916,7 +11084,14 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
   // must be emitted verbatim with their init expressions rewritten through
   // ctx.accessors so reactive variables are read through their signal getters.
   const { passthroughDeclStarts } = ctx.analysis
+  const defaultPlan = planDeferredPropDefaults(ctx, deferredPropDefaults)
+  const flushDefaults = (before) => {
+    while (defaultPlan.length && defaultPlan[0].at < before) {
+      emitDeferredPropDefaults(ctx, deferredPropDefaults, [defaultPlan.shift().name])
+    }
+  }
   for (const astNode of ast.body) {
+    flushDefaults(astNode.start)
     // The declarations this statement's position owns, and whatever they
     // need. Placed here rather than all together above so that a statement
     // the author wrote FIRST runs first (`FJS-846`).
@@ -10933,7 +11108,8 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
     if (node.type === 'ImportDeclaration') continue // already emitted
     if (node.type === 'ExportNamedDeclaration') continue // props handled above
     if (emittedClassStarts.has(node.start)) continue // emitted with the declarations
-    if (node.type === 'LabeledStatement') continue // $: forms handled above
+    // $: forms were handled above; a plain JavaScript label is ordinary code
+    if (node.type === 'LabeledStatement' && node.label.name.startsWith('$')) continue
     // $context.x = expr — converted to $$ctxProvide() calls above, skip raw emit
     if (contextProvideStarts.has(node.start)) continue
 
@@ -10942,29 +11118,44 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
       // Regular identifier declarators were already emitted as signals/memos.
       if (!passthroughDeclStarts.has(node.start)) continue
 
-      // Rewrite each declarator's init expression through accessors so reactive
-      // variables (e.g. `user` → `$$sig_user()`) are read correctly.
-      // We reconstruct the declaration by patching each init in source order.
-      const patches = []
+      // Only what `expandPattern` left behind is emitted: a name it registered
+      // already has its own declaration, and repeating it is a module that does
+      // not parse. Its key stays in the pattern, under a name nothing reads,
+      // because a rest element is what the OTHER keys leave.
+      const { vars } = ctx.analysis
+      const taken = (id) => id?.type === 'Identifier' && vars[id.name]?.nodeStart === node.start
+      const parts = []
       for (const d of node.declarations) {
-        if (!d.init) continue
-        const initSrc = raw.slice(d.init.start, d.init.end)
-        const rewritten = rewriteExpr(initSrc, ctx.accessors)
-        if (rewritten !== initSrc) {
-          patches.push({ start: d.init.start, end: d.init.end, replacement: rewritten })
+        if (d.id.type === 'Identifier') continue
+        const patches = []
+        const walk = (p, shorthand) => {
+          const id = p?.type === 'AssignmentPattern' ? p.left : p
+          if (!p) return
+          if (taken(id)) {
+            patches.push({ start: p.start, end: p.end, replacement: `${shorthand ? `${id.name}: ` : ''}$$taken_${id.name}` })
+          } else if (p.type === 'ObjectPattern') {
+            for (const prop of p.properties) if (prop.type === 'Property') walk(prop.value, prop.shorthand)
+          } else if (p.type === 'ArrayPattern') {
+            for (const el of p.elements) walk(el)
+          }
         }
-      }
-      let nodeSrc = raw.slice(node.start, node.end)
-      if (patches.length) {
+        walk(d.id)
+        // An init `patternSource` bound to a temporary is read from it, so the
+        // expression runs once (`FJS-2138`); any other goes through the
+        // accessors so a reactive variable is read correctly.
+        if (d.init) {
+          const temp = `$$pattern_${d.init.start}`
+          const initSrc = vars[temp] ? temp : raw.slice(d.init.start, d.init.end)
+          patches.push({ start: d.init.start, end: d.init.end, replacement: rewriteExpr(initSrc, ctx.accessors) })
+        }
         patches.sort((a, b) => b.start - a.start)
-        const offset = node.start
+        let src = raw.slice(d.start, d.end)
         for (const p of patches) {
-          const s = p.start - offset
-          const e = p.end - offset
-          nodeSrc = nodeSrc.slice(0, s) + p.replacement + nodeSrc.slice(e)
+          src = src.slice(0, p.start - d.start) + p.replacement + src.slice(p.end - d.start)
         }
+        parts.push(src)
       }
-      mod.code.push(xNode.raw(nodeSrc))
+      if (parts.length) mod.code.push(xNode.raw(`${node.kind} ${parts.join(', ')};`))
       continue
     }
 
@@ -11061,11 +11252,15 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
     // await inside a nested function is that function's own business.
     const containsAwait = _hasTopLevelAwait(node)
     if (containsAwait) {
-      mod.code.push(xNode.raw(`(async () => { ${rewritten} })()`))
+      // Both ends closed: the line above and the next one may leave their `;` to the newline.
+      mod.code.push(xNode.raw(`;(async () => { ${rewritten}\n})();`))
     } else {
-      mod.code.push(xNode.raw(rewritten))
+      // Cut out on its own, the statement cannot see what the next line starts with.
+      const open = node.type === 'ExpressionStatement' && rewritten !== nodeSrc && !rewritten.endsWith(';')
+      mod.code.push(xNode.raw(open ? rewritten + ';' : rewritten))
     }
   }
+  flushDefaults(Infinity)
 }
 
 /** Phase of emitScript: the instance API `bind:this` hands the parent. */
@@ -11111,9 +11306,7 @@ export function emitScript(ctx) {
   const asyncFns = emitAsyncContainer(ctx)
   const { sorted, classEdges, emittedClassStarts } = sortDeclarations(ctx)
   const declBuckets = emitDeclarations(ctx, sorted)
-  emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBuckets, asyncFns })
-
-  emitDeferredPropDefaults(ctx, deferredPropDefaults)
+  emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBuckets, asyncFns, deferredPropDefaults })
   emitContextProvides(ctx)
   emitEffects(ctx)
   emitWatchHandlers(ctx, requireWatchSig)
@@ -11137,6 +11330,38 @@ export function emitScript(ctx) {
  * declaration is a binding, and wrapping it in an IIFE would hide the binding
  * from the rest of the component.
  */
+/**
+ * A top-level `await` is held by a plain `const`, whose load re-runs and has a
+ * `$async` state, or by a statement. Any other declaration put the `await` in
+ * the component function, which is not async, so the module did not parse.
+ */
+function refuseUnheldAwaits(ast) {
+  for (const stmt of ast.body) {
+    const exported = stmt.type === 'ExportNamedDeclaration'
+    const decl = exported ? stmt.declaration : stmt
+    if (decl?.type === 'VariableDeclaration' && (exported || decl.kind !== 'const')) {
+      const d = decl.declarations.find(_hasTopLevelAwait)
+      if (!d) continue
+      const spelling = `${exported ? 'export ' : ''}${decl.kind}`
+      const name = d.id.type === 'Identifier' ? d.id.name : '{ … }'
+      throw locatedAt(d, `'${spelling} ${name}' cannot hold a top-level await (RULE 15). Load it with ` +
+        `'const ${name} = await …', which re-runs when what it reads changes. For a value the component ` +
+        `also writes, declare 'let x' and assign it on its own line: 'x = await …'.`)
+    }
+    if (decl?.type === 'LabeledStatement' && decl.label.name === '$' && _hasTopLevelAwait(decl.body)) {
+      throw locatedAt(decl, `'$:' cannot await (RULE 15). Load the value with 'const x = await …', which re-runs ` +
+        `when what it reads changes, or await inside a handler: '$: dep, async () => { … }'.`)
+    }
+  }
+}
+
+/** An error at a script node; the offset is what `locateThrown` turns into file:line:column. */
+function locatedAt(node, message) {
+  const err = new Error(message)
+  err.pos = node.start
+  return err
+}
+
 function _hasTopLevelAwait(node) {
   if (!node || typeof node !== 'object') return false
   if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') return false
@@ -11150,7 +11375,7 @@ function _hasTopLevelAwait(node) {
     if (found || !n || typeof n !== 'object') return
     if (Array.isArray(n)) { for (const c of n) walk(c); return }
     if (typeof n.type !== 'string') return
-    if (n.type === 'AwaitExpression') { found = true; return }
+    if (n.type === 'AwaitExpression' || (n.type === 'ForOfStatement' && n.await)) { found = true; return }
     if (n !== node && BOUNDARY.has(n.type)) return   // new async context — not ours
     for (const key of Object.keys(n)) {
       if (key === 'type' || key === 'start' || key === 'end' || key === 'loc') continue
@@ -11313,11 +11538,21 @@ function _adoptRoots(code, ctx) {
   const uses = (name, body) => body.match(new RegExp('(?<![\\w$])' + name.replace(/\$/g, '\\$') + '(?![\\w$])', 'g')) ?? []
   // The rest of one body, up to the line that closes it: a later body reuses
   // its walk's names, which would read here as unkeyed nodes this one reads.
+  // The author's own lines keep their indent, so a handler's `}` can sit just as
+  // far left: the closing line is the first one the text before it parses up to.
   const bodyEnd = (str, from, ind) => {
     const width = ind.replace(/^[\s\S]*\n/, '').length
     const close = new RegExp('\\n[ \\t]{0,' + Math.max(width - 1, 0) + '}[})]', 'g')
     close.lastIndex = from
-    return close.exec(str)?.index ?? str.length
+    let first
+    for (let m; (m = close.exec(str));) {
+      first ??= m.index
+      try {
+        acorn.parse(str.slice(from, m.index), { ecmaVersion: 'latest', sourceType: 'module', allowReturnOutsideFunction: true })
+        return m.index
+      } catch { /* inside something the author wrote over several lines */ }
+    }
+    return first ?? str.length
   }
   const bodyAfter = (str, from, ind) => {
     let body = str.slice(from, bodyEnd(str, from, ind))
@@ -12826,7 +13061,7 @@ async function lowerTemplateSlots(ctx, hook) {
 
   await hook('dom:after')
 
-  if (config.compact) compactDOM(ctx.DOM, config.compact === 'full')
+  if (config.compact) compactDOM(ctx.DOM, config.compact === 'full', config.pathInterpolation === true)
   const { reads: slotReads, renders: slotRenders } = lowerSlots(ctx, ctx.DOM.body)
   ctx.slotRenders = slotRenders
 
@@ -12961,7 +13196,16 @@ async function parseScript(ctx, hook, slotReads) {
 function runAnalysis(ctx, script) {
   const { rawScript, scriptAST, scriptParseError, _scriptStart, _scriptEdits } = script
 
-  ctx.analysis = analyzeScript(rawScript, scriptAST, ctx.config)
+  try {
+    ctx.analysis = analyzeScript(rawScript, scriptAST, ctx.config)
+  } catch (e) {
+    const at = e.pos != null && !e._located ? ctx.script.posOf(e.pos) : null
+    if (at) {
+      e.message = `${e.message} — ${at}`
+      e._located = true
+    }
+    throw e
+  }
   // A script diagnostic may carry the offset it happened at. Only here are the
   // filename and the script's own start in scope, so the offset becomes a
   // `File.mesa:line:column` on the way out — the same shape the template's
@@ -13503,7 +13747,27 @@ export const MESA_ELEMENTS = ['boundary', 'mounted', 'element', 'window', 'docum
 
 export const PRESERVE_WHITESPACE = new Set(['pre', 'textarea'])
 
-function compactDOM(dom, full) {
+/**
+ * `text` with each whitespace run outside a `{…}` made one space. Inside one the
+ * whitespace is JavaScript — `{a.split('  ')}` — so it is copied as written. In
+ * Markdown prose (`pathOnly`) a `{…}` holding whitespace is text, not an expression.
+ */
+function collapseText(text, pathOnly) {
+  if (pathOnly) return text.replace(/\s+/g, ' ')
+  let out = ''
+  let i = 0
+  while (i < text.length) {
+    const open = text.indexOf('{', i)
+    if (open < 0) break
+    let end
+    try { end = scanExpression(text, open) } catch { break }   // parseText reports it
+    out += text.slice(i, open).replace(/\s+/g, ' ') + text.slice(open, end)
+    i = end
+  }
+  return out + text.slice(i).replace(/\s+/g, ' ')
+}
+
+function compactDOM(dom, full, pathOnly) {
   const walk = (node, preserve) => {
     if (!node.body) return
     if (preserve || (node.type === 'node' && PRESERVE_WHITESPACE.has(node.name))) {
@@ -13512,7 +13776,7 @@ function compactDOM(dom, full) {
     }
     node.body = node.body.filter((n) => {
       if (n.type !== 'text') return true
-      if (full) n.value = n.value.replace(/\s+/g, ' ')
+      if (full) n.value = collapseText(n.value, pathOnly)
       // A text node carrying content: a newline between two words is
       // WHITESPACE, and the old rule (`/\n\s*/g` → '') welded them together.
       // `its 401s and its\n  400s from it` rendered as `its400s from it`, and
@@ -13520,7 +13784,7 @@ function compactDOM(dom, full) {
       // wrapped paragraph in every .mesa file, with nothing wrong-looking in
       // the source. Collapse to a single space, which is what HTML says a run
       // of whitespace means.
-      else if (n.value.trim()) n.value = n.value.replace(/\s+/g, ' ')
+      else if (n.value.trim()) n.value = collapseText(n.value, pathOnly)
       // Whitespace-only nodes keep the old rule exactly: a newline run goes
       // (that is the indentation between block elements), a bare space between
       // two inline elements stays. The DOM traversal counts these nodes, so
@@ -13618,7 +13882,10 @@ export function mesaVite(options = {}) {
         const ctx = await compileSource(code, { ...options, filename: id, css: false })
         let js = ctx.result
         if (ctx.css?.result) {
-          const cssId = id + '.mesa.css'
+          // The id carries a hash of the rules. Nothing on disk backs this
+          // module, so Vite cannot invalidate it when the .mesa changes; an
+          // edited block has to arrive under an id Vite has not cached.
+          const cssId = `${id}.${cssHash(ctx.css.result)}.mesa.css`
           cssCache.set(cssId, ctx.css.result)
           js += `\nimport '${cssId}';`
         }

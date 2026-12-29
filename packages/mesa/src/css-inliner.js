@@ -261,6 +261,7 @@ export function inlineCSS(html, extraCSS = '', options = {}) {
           || important && !existing.important
           || rule.specificity >= existing.specificity && (!existing.important || important)
         ) {
+          elMap.delete(prop)  // re-insert at the end: Map.set keeps the old position
           elMap.set(prop, { value, specificity: rule.specificity, important })
         }
       }
@@ -271,9 +272,13 @@ export function inlineCSS(html, extraCSS = '', options = {}) {
   for (const [el, ruleMap] of staged) {
     // Merge with any existing inline style (inline always wins — treat as max specificity)
     const existing = parseInlineStyle(el.getAttribute('style') ?? '')
-    const merged   = new Map(ruleMap)
+    // Write weakest first: a shorthand and its longhand are separate keys, so the
+    // later one applies. The sort is stable, which keeps source order on a tie.
+    const merged   = new Map([...ruleMap].sort(([, a], [, b]) =>
+      a.important - b.important || a.specificity - b.specificity))
 
     for (const [prop, entry] of existing) {
+      merged.delete(prop)
       merged.set(prop, entry)  // inline style overrides everything
     }
 

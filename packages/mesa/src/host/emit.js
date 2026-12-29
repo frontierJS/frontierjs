@@ -47,8 +47,8 @@ function q1(s) {
     .replace(/\\/g, '\\\\').replace(/'/g, "\\'")
     .replace(/\n/g, '\\n').replace(/\r/g, '\\r') + "'"
 }
-/** The static part of a template literal: `Q` leaves `${` open, which here is text. */
-const tq = (s) => Q(s, true).replace(/\$\{/g, '\\${')
+/** The static part of a template literal. */
+const tq = (s) => Q(s, true)
 
 const refusalText = (t, what, loc) => `${what}${loc ? ` at ${loc}` : ''} has no ${t.name} lowering`
 
@@ -171,6 +171,9 @@ const childless = (t, n) => ['progress', 'image'].includes(t.tags[n.tag]?.role)
 // The roles a person changes the value of, so the only ones a `bind:value`
 // hears back from.
 const CONTROLS = ['input', 'textarea', 'select']
+// HTML reads everything between these tags as text, so a hydration marker
+// written there is text on the page and not a comment.
+const TEXT_ONLY = new Set(['title', 'textarea'])
 const hasValue = (n) => n.attrs.some((a) => a.name === 'value')
 const liveText = (n) => n.children.some((c) => !blank(c) && !(c.kind === 'text' && c.static))
 const fieldText = (n) => n.children
@@ -367,7 +370,7 @@ export function buildHost(ctx, t) {
   // mode alone, so an unflagged render keeps its bytes (FJS-D2176). `idVar`
   // names the structural id of whatever instance or row the code being
   // emitted renders under.
-  const hyd = string && !!ctx.config?.hydratable
+  let hyd = string && !!ctx.config?.hydratable
   let idVar = '$$id0'
   const withId = (name, fn) => { const outer = idVar; idVar = name; try { fn() } finally { idVar = outer } }
   const keyOf36 = (n) => q1(bindingKey(n.start))
@@ -525,7 +528,7 @@ export function buildHost(ctx, t) {
     // scope class is on an element with a static class, or on every one of a
     // styled component.
     const statics = [], pieces = []
-    let cls = null
+    let cls = null, inner = null
     for (const a of n.attrs) {
       if (typeof a.value === 'object') {
         dep(a.value.expr)
@@ -573,11 +576,21 @@ export function buildHost(ctx, t) {
       emitChildren(n.children, '$$out', ind + 1)
       push(ind + 1, '</'); hole(ind + 1, dyn); push(ind + 1, '>')
       line(ind, '}')
+    } else if (hyd && TEXT_ONLY.has(n.tag)) {
+      hyd = false
+      try { emitChildren(n.children, '$$out', ind) } finally { hyd = true }
+      push(ind, `</${n.tag}>`)
+      // The one text the element holds is marked from outside. A block in
+      // there has no node a client could adopt, so it is left unmarked.
+      const texts = n.children.filter((c) => c.kind !== 'snippet' && c.kind !== 'const' && c.kind !== 'comment')
+      if (texts.some((c) => c.live) && texts.every((c) => c.kind === 'text' && c.start === texts[0].start)) inner = texts[0]
     } else if (!VOID.has(n.tag)) { emitChildren(n.children, '$$out', ind); push(ind, `</${n.tag}>`) }
     if (pieces.some((p) => !once(p)) || n.handlers.length || n.binds.length || n.attachments.length || n.ref) {
       const key = liveBinding(ctx, n.start)
       if (hyd) hole(ind, `$$host.mark(${idVar}, ${q1(key)})`)
     }
+    // Last, since the element's own marker is found by standing right after it.
+    if (inner) hole(ind, `$$host.innerMark(${idVar}, ${q1(liveBinding(ctx, inner.start))})`)
     if (n.ref) line(ind, `${n.ref}(null);`)
     for (const h of n.handlers) dep(h.expr)
     for (const a of n.attachments) dep(a.expr)
@@ -898,7 +911,7 @@ export function buildHost(ctx, t) {
     if (n.key) {
       dep(n.key)
       keyFn = n.item.pattern
-        ? `(${params}) => { const ${n.item.pattern} = ${itemParam}; return (${n.key.code}); }`
+        ? `(${params}) => { const ${n.item.keyPattern ?? n.item.pattern} = ${itemParam}; return (${n.key.code}); }`
         : `(${params}) => (${n.key.code})`
     }
     for (const [outer, name] of n.lifts) line(ind, `const ${name} = $$runtime.createKeyedEquals(() => ${outer});`)

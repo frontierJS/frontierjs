@@ -25,6 +25,7 @@
 //     records (use individual create() calls if you need echo of stamped
 //     fields).
 
+import { dataHook } from './hooks.ts'
 import { createSchema } from './schema.ts'
 import type { Schema, FieldDef } from './schema.ts'
 import { serviceAccessor } from './service.ts'
@@ -35,7 +36,7 @@ import { CRUD_METHODS } from './methods.ts'
 import type { ServiceContext, QueryDirectives, CallDb } from './context.ts'
 import { clampPagination, pageBounds, type PageBounds } from './directives.ts'
 import { columnsUnmoved } from './write-narrowing.ts'
-import { coveredWrite, freezeUser, setPrincipal, requestMeta, currentCall, callDb, setCallDb, enterCall, reenterAs } from './context.ts'
+import { coveredWrite, stripProtected, freezeUser, setPrincipal, requestMeta, currentCall, callDb, setCallDb, enterCall, reenterAs } from './context.ts'
 import { toBulkFailure, partitionBulk, BULK_FAILURES, list, type BulkFailure } from './envelope.ts'
 import { singularize } from '@frontierjs/toolbelt/inflect'
 import { CALLER_TOKEN, COMBINATORS, parseDirectives, resolveCallerTokens } from '@frontierjs/toolbelt/directives'
@@ -78,7 +79,7 @@ interface LitestoneTable {
   upsert:           (args:  Record<string, unknown>) => Promise<unknown>
   restore:          (args:  Record<string, unknown>) => Promise<unknown>     // @@softDelete models only
   $declaredFields?: (args?: Record<string, unknown>) => Promise<unknown[]>   // @@extensible models only
-  transition:       (id: number | string, name: string, opts?: { system?: boolean }) => Promise<unknown>  // @@transitions models only
+  transition:       (id: number | string, name: string, opts?: { system?: boolean, where?: Record<string, unknown> }) => Promise<unknown>  // @@transitions models only
   search:           (query: string, args?: Record<string, unknown>) => Promise<unknown[]>  // @@fts models only — the ROWS, ranked
   // The two shapes the `aggregate` verb dispatches between (`FJS-D226`): with a
   // `by` it is a group-by and answers a row per group, without one it is a
@@ -409,12 +410,20 @@ export function parseAggregate(
       `aggregate: unknown key '${key}'. Takes: ${[...AGGREGATE_KEYS].join(', ')}.`)
   }
 
+  // Dropped, either one answers a count of every row for the subset or the
+  // groups that were asked for.
+  if (spec.where != null && (typeof spec.where !== 'object' || Array.isArray(spec.where)))
+    throw new BadRequest(`aggregate: 'where' is an object of filters. Got ${JSON.stringify(spec.where)}.`)
+  if (spec.by != null && !Array.isArray(spec.by))
+    throw new BadRequest(`aggregate: 'by' is a list of fields, as in by: ['status']. Got ${JSON.stringify(spec.by)}.`)
+
   // The caller's own filter, ANDed with everything a hook put on ctx.query.
   const fromQuery = parseWhere(query)
-  const fromBody  = spec.where && typeof spec.where === 'object' && !Array.isArray(spec.where)
-    ? parseWhere(spec.where as Record<string, unknown>)
-    : {}
-  const where = scoped({ ...fromQuery, ...fromBody }, directives.scope)
+  const fromBody  = parseWhere((spec.where ?? {}) as Record<string, unknown>)
+  // An `AND` and not a spread: a body naming the hook's own key, or its own
+  // `$or`, would replace the narrowing rather than add to it.
+  const both  = Object.keys(fromQuery).length > 0 && Object.keys(fromBody).length > 0
+  const where = scoped(both ? { AND: [fromQuery, fromBody] } : { ...fromQuery, ...fromBody }, directives.scope)
 
   // The same clamp a page gets. A group count is data-dependent, so this bounds
   // what comes BACK rather than what is computed — and the work bound is the
@@ -436,20 +445,47 @@ export function parseAggregate(
   return args
 }
 
+/**
+ * Does this WHERE hold a condition Litestone writes a clause for? An empty
+ * combinator, an empty branch and `{ status: {} }` hold none, so a where made
+ * only of them is every row. `notIn: []` is a condition (litestone's
+ * filtering.md: "an empty list is a condition, not a missing one").
+ */
+function namesCondition(where: unknown): boolean {
+  if (where === null || typeof where !== 'object' || Array.isArray(where)) return true
+  return Object.entries(where).some(([key, val]) => {
+    if (key === 'OR' || key === 'AND') return !Array.isArray(val) || val.some(namesCondition)
+    if (key === 'NOT') return namesCondition(val)
+    return val === null || typeof val !== 'object' || Array.isArray(val) || Object.keys(val).length > 0
+  })
+}
+
 export function parseWhere(query: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {}
 
+  // `$or` and `OR` (`$and`/`AND`, `$not`/`NOT`) land on one key, and a caller can
+  // send the spelling a hook did not scope with. The second is ANDed, never
+  // written over the first.
+  const combine = (key: 'AND' | 'OR' | 'NOT', value: unknown) => {
+    if (!Object.hasOwn(result, key)) { result[key] = value; return }
+    result.AND = [result.AND ?? [], key === 'AND' ? value : { [key]: value }].flat()
+  }
+
   for (const [key, val] of Object.entries(query)) {
     if (key === '$or' && Array.isArray(val)) {
-      result['OR'] = val.map((v) => parseWhere(v as Record<string, unknown>))
+      combine('OR', val.map((v) => parseWhere(filterMember(key, v))))
       continue
     }
     if (key === '$and' && Array.isArray(val)) {
-      result['AND'] = val.map((v) => parseWhere(v as Record<string, unknown>))
+      combine('AND', val.map((v) => parseWhere(filterMember(key, v))))
       continue
     }
     if (key === '$not' && typeof val === 'object' && val !== null) {
-      result['NOT'] = parseWhere(val as Record<string, unknown>)
+      combine('NOT', parseWhere(val as Record<string, unknown>))
+      continue
+    }
+    if (key === 'AND' || key === 'OR' || key === 'NOT') {
+      combine(key, val && typeof val === 'object' && !Array.isArray(val) ? parseWhere(val as Record<string, unknown>) : val)
       continue
     }
 
@@ -470,6 +506,15 @@ export function parseWhere(query: Record<string, unknown>): Record<string, unkno
   }
 
   return result
+}
+
+/** A member of `$or`/`$and` is a filter. Read as one, `5` and `''` hold no key and so match every row. */
+function filterMember(key: string, member: unknown): Record<string, unknown> {
+  if (member !== null && typeof member === 'object' && !Array.isArray(member)) return member as Record<string, unknown>
+  throw fieldError(
+    [{ parameter: key, message: 'holds a member that is not a filter' }],
+    `${key} is a list of filters, such as ${key}[0][status]=open. Got a member of ${JSON.stringify(member)}.`,
+  )
 }
 
 function translateOps(ops: Record<string, unknown>): Record<string, unknown> {
@@ -565,7 +610,10 @@ export function accessorCandidates(accessor: string): string[] {
   let candidates = candidateCache.get(accessor)
   if (candidates) return candidates
   const derived = deriveModelName(accessor)
-  candidates = Object.freeze(derived === accessor ? [accessor] : [accessor, derived]) as string[]
+  // A model's own name (`model: 'CustomerService'`) is asked as the accessor it
+  // spells before anything is stripped off it.
+  const own = accessor.charAt(0).toLowerCase() + accessor.slice(1)
+  candidates = Object.freeze([...new Set([accessor, own, derived])]) as string[]
   // Every service call asks this several times and the inflector runs its rule
   // table each time (`FJS-2992`). A name can reach here from a caller, so the
   // cache is bounded rather than grown forever.
@@ -576,6 +624,20 @@ export function accessorCandidates(accessor: string): string[] {
 
 const CANDIDATE_CACHE_MAX = 1024
 const candidateCache = new Map<string, string[]>()
+
+/**
+ * The model an accessor names, asked spelling by spelling and never model by
+ * model: two models may answer to two spellings of one name (`Media` and
+ * `Medium`, `CustomerService` and `Customer`), and which is declared first in
+ * the schema must not decide whose rules grade the other's rows.
+ */
+function modelNamedBy<M extends { name: string }>(models: readonly M[], accessor: string): M | undefined {
+  for (const candidate of accessorCandidates(accessor)) {
+    const model = models.find(m => m.name.charAt(0).toLowerCase() + m.name.slice(1) === candidate)
+    if (model) return model
+  }
+  return undefined
+}
 
 /**
  * The one spelling of an accessor a Litestone client will actually judge.
@@ -627,10 +689,8 @@ export function accessorIfModel(client: unknown, accessor: string): string | nul
   const known = answers.get(accessor)
   if (known !== undefined) return known
 
-  const candidates = accessorCandidates(accessor)
-  const camel = (n: string) => n.charAt(0).toLowerCase() + n.slice(1)
-  const model = models.find(m => candidates.includes(camel(m.name)))
-  const answer = model ? camel(model.name) : null
+  const model = modelNamedBy(models, accessor)
+  const answer = model ? model.name.charAt(0).toLowerCase() + model.name.slice(1) : null
   if (answers.size >= CANDIDATE_CACHE_MAX) answers.clear()
   answers.set(accessor, answer)
   return answer
@@ -638,7 +698,7 @@ export function accessorIfModel(client: unknown, accessor: string): string | nul
 
 const modelAccessorCache = new WeakMap<object, Map<string, string | null>>()
 
-type ParsedModel = { name: string; attributes?: Array<{ kind: string; transitions?: Record<string, unknown> }> }
+type ParsedModel = { name: string; fields?: Array<{ name: string }>; attributes?: Array<{ kind: string; transitions?: Record<string, unknown> }> }
 
 /**
  * The service methods a parsed schema owes a service over its model: one per
@@ -675,12 +735,15 @@ export function declaredTransitionMethods(
   if (!resolved) return {}
   const models = (schema as { models: ParsedModel[] }).models
   const model  = models.find(m => m.name.charAt(0).toLowerCase() + m.name.slice(1) === resolved)
+  // The move addresses a row as get and patch do. The default `id` on a model
+  // with no such column names nothing, so the move keeps the primary key there.
+  const by = model?.fields?.some(f => f.name === idField) ? idField : undefined
   const out: Record<string, (ctx: ServiceContext) => Promise<unknown>> = {}
   for (const attr of model?.attributes ?? []) {
     if (attr.kind !== 'transitions' || !attr.transitions) continue
     for (const [move, spec] of Object.entries(attr.transitions)) {
       if ((spec as { system?: boolean } | null)?.system) continue
-      if (!out[move]) out[move] = transitionMethod(resolved, model!.name, move, serviceName, idField)
+      if (!out[move]) out[move] = transitionMethod(resolved, model!.name, move, serviceName, idField, by)
     }
   }
   return out
@@ -700,12 +763,20 @@ export function declaresNoSoftDelete(schema: unknown, accessor: string): boolean
   return !!model && !(model.attributes ?? []).some(a => a.kind === 'softDelete')
 }
 
-function transitionMethod(accessor: string, modelName: string, move: string, serviceName: string, idField: string) {
+/**
+ * A call's filters beside the key of the ONE row it names, for a declared move and
+ * a write by id, as `get` does. In AND, so a filter on the key cannot replace the id.
+ */
+function andWhere(where: Record<string, unknown>): Record<string, unknown> {
+  return Object.keys(where).length > 0 ? { AND: [where] } : {}
+}
+
+function transitionMethod(accessor: string, modelName: string, move: string, serviceName: string, idField: string, by?: string) {
   return markDeclaredTransition(async function declaredTransition(ctx: ServiceContext): Promise<unknown> {
     if (ctx.id == null || ctx.id === '')
       throw new BadRequest(`${serviceName}.${move} moves one ${modelName} — call it with that row's id`)
     const db = callDb(ctx) as Record<string, {
-      transition: (id: unknown, name: string) => Promise<unknown>
+      transition: (id: unknown, name: string, opts: { by?: string, where?: Record<string, unknown> }) => Promise<unknown>
       findFirst:  (args: unknown) => Promise<unknown>
     }> | undefined
     const table = db?.[accessor]
@@ -713,7 +784,10 @@ function transitionMethod(accessor: string, modelName: string, move: string, ser
       throw new Error(`${serviceName}.${move}: no request-scoped Litestone client on this call — ` +
         `the move is made on the caller's client, which createApp({ db }) installs`)
 
-    const row = await table.transition(ctx.id, move)
+    // The filters narrow the move as they narrow `get` (`FJS-1585`): a row a
+    // hook scoped out through `ctx.query` is a 404 here too, and is not moved.
+    const { where: filter } = parseListQuery(ctx.query, 1, 1, ctx.directives)
+    const row = await table.transition(ctx.id, move, Object.keys(filter).length > 0 ? { by, where: filter } : { by })
     if (row != null) return row
 
     // Litestone answers null rather than refusing, so a move is no existence
@@ -722,7 +796,7 @@ function transitionMethod(accessor: string, modelName: string, move: string, ser
     // the caller cannot read is a 404, as `patch` answers. A row they CAN read
     // is refused by name: the refusal leaks nothing they could not already see,
     // and a 404 for a row on their screen is a lie in the other direction.
-    const visible = await table.findFirst({ where: { [idField]: ctx.id } })
+    const visible = await table.findFirst({ where: { ...andWhere(filter), [idField]: ctx.id } })
     if (visible == null) throw new NotFound(`${modelName} with ${idField}=${ctx.id} not found`)
     throw new Forbidden(`${serviceName}.${move}: this ${modelName} is not one you may move`)
   })
@@ -915,6 +989,25 @@ function writableColumns(db: unknown, accessor: string): Set<string> | null {
   return new Set(model.fields
     .filter(f => !UNWRITTEN_KINDS.has(f.type.kind ?? '') && !f.attributes.some(a => UNWRITTEN_ATTRS.has(a.kind)))
     .map(f => f.name))
+}
+
+/**
+ * The row without the related rows a write loaded beside it (`$populate`, or an
+ * `include` on a background write). They were read as the WRITER and a frame is
+ * graded by the parent's rules alone, so nobody graded them for the reader. The
+ * same object back when it carries none.
+ */
+export function withoutRelations<T>(db: unknown, accessor: string, row: T): T {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row
+  const name = accessorIfModel(db, accessor)
+  if (name === null) return row
+  const model = (db as { $schema: { models: Array<{ name: string; fields: Array<{ name: string; type: { kind?: string } }> }> } })
+    .$schema.models.find(m => m.name.charAt(0).toLowerCase() + m.name.slice(1) === name)
+  const loaded = (model?.fields ?? []).filter(f => UNWRITTEN_KINDS.has(f.type.kind ?? '') && f.name in row)
+  if (!loaded.length) return row
+  const own = { ...row } as Record<string, unknown>
+  for (const f of loaded) delete own[f.name]
+  return own as T
 }
 
 // The columns a `@@mirror` model keeps as the app's own (`@local`): every other
@@ -1144,7 +1237,7 @@ export function createLitestoneBase(opts: LitestoneServiceOptions) {
     // 200 for an Undo that brought nothing back (`FJS-1584`).
     if (ctx.id) {
       assertNameable(ctx)
-      const where = { [idField]: ctx.id }
+      const where = { ...andWhere(q.where), [idField]: ctx.id }
       const [row] = await table.restore({ where }) as unknown[]
       if (!row) throw new NotFound(`${modelLabel(ctx)} with ${idField}=${ctx.id} is not deleted`)
       return row
@@ -1181,6 +1274,25 @@ export function createLitestoneBase(opts: LitestoneServiceOptions) {
 
   function softDeleteFilter(): Record<string, unknown> {
     return softDelete ? { [softDelete]: null } : {}
+  }
+
+  /**
+   * The `softDelete:` option's removal. It is a DELETE to the schema, so on a
+   * Litestone client it goes through `remove`, which grades it at the delete
+   * gate and `@@allow(delete)`; as an `update` it was graded as a patch, so a
+   * caller the delete rules refuse removed the row (`FJS-D923`'s shape). A
+   * plain client has no gate, and its `remove` is a hard delete.
+   */
+  function stampRemoved(
+    ctx: ServiceContext, table: LitestoneTable, where: Record<string, unknown>, at: string,
+    flags: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    const db     = callClient(ctx)
+    const stamp  = { [softDelete as string]: at }
+    const graded = !!db && '$checkWrite' in db
+    return graded
+      ? table.remove({ where, stamp, ...flags })
+      : table.update({ where, data: stamp, ...flags })
   }
 
   /**
@@ -1224,12 +1336,22 @@ export function createLitestoneBase(opts: LitestoneServiceOptions) {
     q: { withDeleted?: boolean, withTemplates?: boolean, onlyTemplates?: boolean },
     verb: string,
   ): Promise<never> {
+    throw await writeRefusal(ctx, table, ctx.id, where, q, verb)
+      ?? new NotFound(`${modelLabel(ctx)} with ${idField}=${ctx.id} not found`)
+  }
+
+  /** The 403 for a row the caller can read and not write, or null for one they cannot read. */
+  async function writeRefusal(
+    ctx: ServiceContext, table: LitestoneTable, id: unknown, where: Record<string, unknown>,
+    q: { withDeleted?: boolean, withTemplates?: boolean, onlyTemplates?: boolean },
+    verb: string,
+  ): Promise<Forbidden | null> {
     const readable = await table.findFirst({
       where, ...(q.withDeleted ? { withDeleted: true } : {}), ...templateArgs(q),
     })
-    if (readable == null) throw new NotFound(`${modelLabel(ctx)} with ${idField}=${ctx.id} not found`)
+    if (readable == null) return null
     const authored = await authoredRefusal(ctx, readable as Record<string, unknown>, verb === 'remove' ? 'delete' : 'update')
-    throw new Forbidden(authored ?? `${modelLabel(ctx)} with ${idField}=${ctx.id} is not one you may ${verb}`)
+    return new Forbidden(authored ?? `${modelLabel(ctx)} with ${idField}=${id} is not one you may ${verb}`)
   }
 
   /**
@@ -1338,6 +1460,16 @@ export function createLitestoneBase(opts: LitestoneServiceOptions) {
   // a thousand rows is a thousand of them under one request.
 
   const providerOf = (m: ClaimedMirror) => `${m.forward.provider} ${m.forward.model}`
+
+  // Only create reads an array body as rows. A patch or update carries ONE
+  // payload, and an array handed to `table.update` has no column names in it:
+  // it wrote nothing and answered 200, with validation's rejects left parked.
+  function refuseArrayBody(ctx: ServiceContext, verb: 'update' | 'patch'): void {
+    if (Array.isArray(ctx.data))
+      throw new BadRequest(
+        `${verb} takes one object of changes, not an array. Send the object itself` +
+        `${verb === 'patch' ? '; a filtered patch applies it to every matched row' : ''}.`)
+  }
 
   function refuseBulkMirror(ctx: ServiceContext, m: ClaimedMirror, verb: string): void {
     if (Array.isArray(ctx.data) || (verb !== 'create' && !ctx.id))
@@ -1489,7 +1621,7 @@ const columns = writableColumns(db, m.accessor)
    * remove again, and strictness follows what a mistake destroys.
    */
   function ensureFiltered(op: string, where: Record<string, unknown>): void {
-    if (Object.keys(where).length > 0) return
+    if (namesCondition(where)) return
     throw new BadRequest(
       `Bulk ${op} with no filter conditions is not allowed — an empty filter is every row ` +
       `in the table. Provide at least one query parameter to scope it` +
@@ -1569,6 +1701,12 @@ const columns = writableColumns(db, m.accessor)
         // `errors`, not a silent overwrite.
         const row = await apply(id, versionField ? { [versionField]: target[versionField] } : {})
         if (row) data.push(row)
+        else {
+          // Null for a row the write policy refused, which by id is a 403. A row
+          // no longer readable is gone or written out of sight, not refused.
+          const refused = await writeRefusal(ctx, table, id, { [idField]: id, ...softDeleteFilter() }, {}, op === 'remove' ? 'remove' : 'change')
+          if (refused) errors.push(toBulkFailure({ [idField]: id }, refused))
+        }
       } catch (err) {
         errors.push(toBulkFailure({ [idField]: id }, err))
       }
@@ -1764,7 +1902,14 @@ const columns = writableColumns(db, m.accessor)
       if (q.onlyExpired)   args.onlyExpired   = true
       if (q.asOf)          args.asOf          = q.asOf
 
-      const record = await table.findFirst(args)
+      // `$first` is `find` cut to one row, so what decides WHICH row comes first
+      // is read as `find` reads it: the sort, the offset, the search, the cursor.
+      if (q.orderBy) args.orderBy = q.orderBy
+      let record: unknown
+      if (q.search)      [record] = await table.search(q.search, { ...args, limit: 1, offset: q.offset })
+      else if (q.after)  [record] = (await findWindow(table, { ...args, limit: 1 }, q.after, modelLabel(ctx))).data
+      else if (q.offset) [record] = await table.findMany({ ...args, limit: 1, offset: q.offset }) as unknown[]
+      else               record   = await table.findFirst(args)
       if (!record) throw new NotFound(`${modelLabel(ctx)} not found`)
       return withCan(ctx, table, q, record, [record])
     },
@@ -1852,6 +1997,7 @@ const columns = writableColumns(db, m.accessor)
 
       const mirrored = mirrorClaimFor(ctx, model)
       if (mirrored?.forward.update) return forwardUpdate(ctx, mirrored, 'update')
+      refuseArrayBody(ctx, 'update')
 
       assertNameable(ctx)
       const table = getTable(ctx)
@@ -1861,7 +2007,7 @@ const columns = writableColumns(db, m.accessor)
         throw new BadRequest(`Cannot set ${softDelete} directly — use remove()`)
       }
 
-      const where = { [idField]: ctx.id, ...writeWhere(q) }
+      const where = { ...andWhere(q.where), [idField]: ctx.id, ...writeWhere(q) }
 
       // Single round trip: litestone's update() returns null when no row
       // matches — no need for a findUnique existence probe first (which
@@ -1883,6 +2029,7 @@ const columns = writableColumns(db, m.accessor)
 
       const mirrored = mirrorClaimFor(ctx, model)
       if (mirrored?.forward.update) return forwardUpdate(ctx, mirrored, 'patch')
+      refuseArrayBody(ctx, 'patch')
 
       const table = getTable(ctx)
       const q     = parseListQuery(ctx.query,...pageOf(ctx), ctx.directives)
@@ -1893,7 +2040,7 @@ const columns = writableColumns(db, m.accessor)
 
       if (ctx.id) {
         assertNameable(ctx)
-        const where = { [idField]: ctx.id, ...writeWhere(q) }
+        const where = { ...andWhere(q.where), [idField]: ctx.id, ...writeWhere(q) }
 
         // Single round trip — update() returns null when no row matches.
         const args: Record<string, unknown> = { where, data: ctx.data, ...templateArgs(q) }
@@ -1962,16 +2109,12 @@ const columns = writableColumns(db, m.accessor)
 
       if (ctx.id) {
         assertNameable(ctx)
-        const where = { [idField]: ctx.id, ...softDeleteFilter() }
+        const where = { ...andWhere(q.where), [idField]: ctx.id, ...softDeleteFilter() }
 
         // Single round trip — update()/remove() return null when no row
         // matches, so the findUnique existence probe was pure overhead.
         if (softDelete) {
-          const stamped = await table.update({
-            where,
-            data: { [softDelete]: new Date().toISOString() },
-            ...templateArgs(q),
-          })
+          const stamped = await stampRemoved(ctx, table, where, new Date().toISOString(), templateArgs(q))
           if (!stamped) return missOrRefused(ctx, table, where, q, 'remove')
           return stamped
         }
@@ -1991,11 +2134,8 @@ const columns = writableColumns(db, m.accessor)
         // One stamp for the whole call, so a bulk soft-delete is one moment in
         // the data rather than a spread of them.
         const stamp = new Date().toISOString()
-        return bulkByRow(ctx, 'remove', table, where, (id, version) =>
-          table.update({
-            where: { [idField]: id },
-            data:  { [softDelete]: stamp, ...version },
-          })
+        return bulkByRow(ctx, 'remove', table, where, (id) =>
+          stampRemoved(ctx, table, { [idField]: id }, stamp)
         )
       }
 
@@ -2951,12 +3091,9 @@ function modelSoftDeletes(client: unknown, accessor: string): boolean {
   const c = client as { $softDelete?: Record<string, boolean> } | null
   if (!c || typeof c !== 'object' || !('$softDelete' in c)) return false
 
-  const candidates = accessorCandidates(accessor)
-  for (const [modelName, soft] of Object.entries(c.$softDelete ?? {})) {
-    if (candidates.includes(modelName.charAt(0).toLowerCase() + modelName.slice(1)))
-      return Boolean(soft)
-  }
-  return false
+  const soft  = c.$softDelete ?? {}
+  const model = modelNamedBy(Object.keys(soft).map(name => ({ name })), accessor)
+  return model ? Boolean(soft[model.name]) : false
 }
 
 /** The accessor's table on this client, without tripping the throw-on-unknown proxy. */
@@ -3049,6 +3186,7 @@ export async function announcementPayload(
       const table = tableFor(client, accessor)
       const row   = await table?.findFirst?.({ where: { [idField]: id } })
       if (row) {
+        stripProtected(ctx, row)
         warnOnce(named,
           `[Junction] ${named}() answered ${keys.length} of ${visible.length} columns — missing ${shown}. ` +
           `The announcement carries the row instead, re-read by ${idField}; the CALLER still gets the ` +
@@ -3076,6 +3214,45 @@ export async function announcementPayload(
     `Subscribers can use it as a signal but cannot merge it into a record. Answer the row, or say what ` +
     `you mean with ctx.dispatch = <value> (which silences this), or ctx.dispatch = false to announce nothing.${declareHint}`)
   return payload
+}
+
+/**
+ * The announced row with the columns its WRITER's field policies withheld put
+ * back from the stored row, for grading it as somebody else.
+ *
+ * A row policy is about the stored row: handed the writer's copy,
+ * `heldBy == null` admits every reader of a held row and `reviewerId ==
+ * auth().id` refuses the reviewer. `restored` names the columns a recipient
+ * whose own policy admits them is owed; anything else put back is for the
+ * verdict alone. Null when nothing is missing or no row answers to the key.
+ */
+export async function storedForGrading(
+  client: unknown, accessor: string, payload: Record<string, unknown>, removed = false,
+): Promise<{ row: Record<string, unknown>; restored: Set<string> } | null> {
+  try {
+    const cols = await modelColumns(client, accessor)
+    // The generated schema leaves a `@guarded` column out, and a policy may read one.
+    if (!cols || [...cols, ...guardedFieldNames(client, accessor)].every(c => isOwnKey.call(payload, c))) return null
+
+    const db = client as { $primaryKey: (a: string) => string[]; asSystem: () => unknown; $schema?: unknown }
+    const pk = db.$primaryKey(accessor)
+    if (!pk.length || pk.some(k => payload[k] == null)) return null
+    const where = Object.fromEntries(pk.map(k => [k, payload[k]]))
+    const row   = await tableFor(db.asSystem(), accessor)?.findFirst?.({
+      where, ...(removed && modelSoftDeletes(client, accessor) ? { withDeleted: true } : {}),
+    }) as Record<string, unknown> | null
+    if (!row) return null
+
+    const defsKey  = resolveDefsKey(await _deriveJsonSchema(client) as never, accessor, db.$schema)
+    const restored = new Set<string>()
+    for (const f of defsKey ? fieldsOf(db.$schema, defsKey) : []) {
+      const attrs = (f as { attributes?: Array<{ kind: string; operations?: string[] }> }).attributes ?? []
+      // A derived value is the reader's own, and this one was read as the system.
+      if (attrs.some(a => a.kind === 'from')) continue
+      if (f.name && attrs.some(a => a.kind === 'fieldAllow' && a.operations?.some(o => o === 'read' || o === 'all'))) restored.add(f.name)
+    }
+    return { row: { ...row, ...payload }, restored }
+  } catch { return null }  // not a client that can be asked: the payload is graded as it is
 }
 
 function warnOnce(key: string, message: string): void {
@@ -3417,7 +3594,8 @@ function _gateLevels(
   client:   unknown,
   accessor: string
 ): Record<GateOp, number> | null {
-  const c = client as { $schema?: { models?: { name: string; attributes?: { kind: string; value?: unknown }[] }[] } } | null
+  type Gated = { name: string; attributes?: { kind: string; value?: unknown }[] }
+  const c = client as { $schema?: { models?: Gated[]; views?: Gated[] } } | null
   if (!c || typeof c !== 'object' || !c.$schema) return null
 
   const key = schemaKey(c)
@@ -3429,10 +3607,10 @@ function _gateLevels(
   // only meant `model: 'posts'` found no model, returned null, and gateAuth
   // read that as "no @@gate declared" — i.e. unrestricted. A naming slip
   // silently disabled authentication.
-  const candidates = accessorCandidates(accessor)
-  const model = (c.$schema.models ?? []).find(
-    (m) => candidates.includes(m.name.charAt(0).toLowerCase() + m.name.slice(1))
-  )
+  const found = modelNamedBy(c.$schema.models ?? [], accessor)
+  // A view is in `models` as a stub that carries none of its attributes, so its
+  // `@@gate` is read off the view's own declaration.
+  const model = (c.$schema.views ?? []).find((v) => v.name === found?.name) ?? found
   const raw = model?.attributes?.find((a) => a.kind === 'gate')?.value
 
   if (raw == null) { perModel.set(accessor, null); return null }
@@ -3616,7 +3794,10 @@ function askLevel(db: unknown, accessor: string | undefined, subject: unknown[])
   if (!db || typeof db !== 'object' || !('$levelOf' in db)) return null
   const fn = (db as Record<string, unknown>).$levelOf
   if (typeof fn !== 'function') return null
-  return (fn as (...a: unknown[]) => number | null).call(db, accessor, ...subject) ?? null
+  // `$levelOf` knows a model by its accessor alone and grades any other name as
+  // no model, so a service named by its plural is resolved here.
+  const model = accessor === undefined ? undefined : resolveAccessor(db, accessor)
+  return (fn as (...a: unknown[]) => number | null).call(db, model, ...subject) ?? null
 }
 
 /** What the app grades THIS call's caller at — the client is already scoped to them. */
@@ -4263,6 +4444,10 @@ function refuseWrites(client: unknown, service: string, method: string): unknown
     get(target, prop) {
       const v = Reflect.get(target, prop, target)
       if (typeof prop !== 'string') return v
+      // `$transaction` hands its callback the client under this proxy, so the
+      // callback is given a guarded one: `transactional:` opens its scope here too.
+      if (prop === '$transaction' && typeof v === 'function')
+        return (fn: (tx: unknown) => unknown) => v.call(target, (tx: unknown) => fn(refuseWrites(tx, service, method)))
       if (typeof v === 'function') return v.bind(target)
       if (v && typeof v === 'object' && !prop.startsWith('$')) return guard(prop, v)
       return v
@@ -4275,7 +4460,7 @@ export function withLitestoneDb(
   principal?: PrincipalSetting,
   system?:    { id?: string | number } | null,
 ): import('./hooks.ts').AroundHook {
-  return async (ctx, next) => {
+  return dataHook(async (ctx, next) => {
     // Scope to the caller here, not in the service.
     //
     // This used to seed the ROOT client and leave $setAuth to
@@ -4323,7 +4508,7 @@ export function withLitestoneDb(
 
     guardReadCall(ctx)
     await next()
-  }
+  })
 }
 
 /** What a raw route is answered when it asks who its caller is. */
@@ -4611,6 +4796,14 @@ export function membershipClaim(opts: MembershipClaimOptions): SelfDescribedReso
     // refusal that names nothing: *you do not belong to the tenant this
     // request names*, to a request that named none.
     if (!named) return noClaim(ctx, { reason: 'unnamed', namedBy: opts.namedBy })
+
+    // One value names one place. `?workspace_id[not]=9`, a repeated key or a
+    // socket frame's object arrives here as a bag or a list, which the lookup
+    // below reads as OPERATORS: it matches some membership of this caller's, and
+    // the operator would then be emitted as the claim that row is said to prove.
+    if (!['string', 'number', 'bigint'].includes(typeof named)) throw new BadRequest(
+      `This request names '${column}' with ${Array.isArray(named) ? 'a list' : `a value of type ${typeof named}`}, and it takes one id` +
+      (opts.namedBy ? ` — name one with ${opts.namedBy}.` : '.'))
 
     // asSystem(): membership is what DECIDES this caller's access, so it cannot
     // be read through a client already scoped by that access — and under a
@@ -5176,7 +5369,11 @@ export function announceDataWrites(
       // written again here.
       const claim = (spelling: string | undefined, name: string) => {
         if (!spelling) return
-        for (const candidate of accessorCandidates(spelling)) {
+        // The one model it resolves to where the schema can say. Claiming every
+        // spelling announced a private `Customer` write as `customerService
+        // created`, graded by CustomerService's rules, when both are models.
+        const resolved = accessorIfModel(db, spelling)
+        for (const candidate of resolved ? [resolved] : accessorCandidates(spelling)) {
           const key = candidate.toLowerCase()
           let set = index!.get(key)
           if (!set) index!.set(key, set = new Set())
@@ -5200,7 +5397,10 @@ export function announceDataWrites(
     // The singular fallback covers a model whose name pluralizes irregularly
     // in a way no service name reached — `singularize` and `accessorCandidates`
     // are the same table, so this is one more lookup and not a second rule.
-    const hit = index.get(key) ?? index.get(singularize(key).toLowerCase())
+    // Not where the singular is a model of its own: a `Media` write is no news
+    // of a `Medium`.
+    const single = singularize(model.charAt(0).toLowerCase() + model.slice(1))
+    const hit = index.get(key) ?? (accessorIfModel(db, single) ? undefined : index.get(single.toLowerCase()))
     return hit ? [...hit] : []
   }
 
@@ -5332,10 +5532,10 @@ export function announceDataWrites(
   // (`FJS-1308`). A single-row write to a sibling is the same miss one row at a
   // time, so the question is asked of the row's id, and held until the call
   // knows its rows (`FJS-1357`).
-  const coveredByCall = (name: string, row: unknown, announce: () => void): boolean => {
+  const coveredByCall = (name: string, row: unknown, announce: () => void, removed = false): boolean => {
     const svc = app.services.get(name) as { idField?: string } | undefined
     const id  = (row as Record<string, unknown>)[svc?.idField ?? 'id']
-    return coveredWrite(name, id, announce)
+    return coveredWrite(name, id, announce, removed)
   }
 
   // ── A write that changes who may read ANOTHER model's rows ──────────────
@@ -5526,7 +5726,14 @@ export function announceDataWrites(
     // write is one announcement — a store merging the same row twice is
     // harmless and a handler that appends or counts or raises a toast is not
     // (the rule `refuseDoubleBroadcast` enforces for the service path).
-    if (e.transition) return
+    // The removal it owes is the exception: the `transition` event carries no
+    // before-image, so a reader the move took the row from is told here.
+    if (e.transition) {
+      if (e.result && e.before && typeof e.before === 'object')
+        for (const name of servicesFor(e.model))
+          sendToChannel(name, past, e.result, 'row', e.tenants ?? null, { before: e.before, removalsOnly: true })
+      return
+    }
     const row = e.result
     // The write is already covered by callService's announcement point — but
     // only for the service that call is running, and only for the rows it
@@ -5555,7 +5762,7 @@ export function announceDataWrites(
         app.events?.emit(`${name}:${past}`, row)
         sendToChannel(name, past, row, 'row', e.tenants ?? null, withRemoval && before ? { before } : null)
       }
-      if (row !== null && row !== undefined && coveredByCall(name, row, () => announce())) {
+      if (row !== null && row !== undefined && coveredByCall(name, row, () => announce(), e.event === 'remove')) {
         if (before) sendToChannel(name, past, row, 'row', e.tenants ?? null, { before, removalsOnly: true })
         continue
       }
@@ -5644,6 +5851,8 @@ export interface TenantRegistryLike {
    * that answer is already known.
    */
   retain?:    (id: string) => () => void
+  /** Told of every client the pool opens, a reopened one included. */
+  onOpen?:    (fn: (db: LitestoneClient, id: string) => void) => () => void
 }
 
 declare module './context.ts' {
@@ -5847,7 +6056,7 @@ function tapTenantWrites(app: unknown, client: unknown, tenantId: string): void 
  * assigning it is a race decided by hook order.
  */
 export function withTenantDb(registry: TenantRegistryLike, principal?: PrincipalSetting): import('./hooks.ts').AroundHook {
-  return async function withTenantDb(ctx, next) {
+  return dataHook(async function withTenantDb(ctx, next) {
     const dataPrincipal = ctx.user ? toDataPrincipal(ctx.user) : null
     const headers   = (ctx.caller?.headers ?? {}) as Record<string, unknown>
     const host      = (headers.host ?? headers.Host ?? null) as string | null
@@ -5930,7 +6139,7 @@ export function withTenantDb(registry: TenantRegistryLike, principal?: Principal
     } finally {
       release()
     }
-  }
+  })
 }
 
 function describeResolution(r: TenantResolution): string {
@@ -5951,11 +6160,7 @@ function isRowScoped(client: unknown, accessor: string): boolean {
   if (!per) { per = new Map(); _rowScoped.set(key, per) }
   if (per.has(accessor)) return per.get(accessor)!
 
-  const candidates = accessorCandidates(accessor)
-  const model = c.$schema.models.find(m => {
-    const acc = m.name.charAt(0).toLowerCase() + m.name.slice(1)
-    return candidates.includes(acc)
-  })
+  const model  = modelNamedBy(c.$schema.models, accessor)
   const scoped = !!model?.attributes?.some(a => a.generated === 'tenancy')
   per.set(accessor, scoped)
   return scoped
@@ -6095,6 +6300,7 @@ interface LiJsonProp {
   default?:          unknown
   readOnly?:         boolean
   'x-transforms'?:   string[]
+  'x-datetime'?:     { text: true }
 }
 
 /**
@@ -6297,6 +6503,7 @@ function _mapProp(
   if (inner.exclusiveMinimum !== undefined) def.exclusiveMin = inner.exclusiveMinimum
   if (inner.exclusiveMaximum !== undefined) def.exclusiveMax = inner.exclusiveMaximum
   if (inner.type === 'integer') def.integer = true
+  if (inner['x-datetime'])      def.text    = true
   if (inner.enum)               def.enum    = inner.enum
   if (inner.pattern !== undefined) def.pattern = inner.pattern
   if (inner['x-transforms']?.length) def.transforms = inner['x-transforms']

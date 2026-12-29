@@ -2801,6 +2801,49 @@ x-blueprint:
   check('its Config tab lists the password as set, and the page holds no value',
     bpRow.includes('secret · set') && !(await evaluate(`document.body.innerHTML`)).includes('drive-pw-7c1'),
     bpRow)
+
+  // What the app gets from its environment, and whether its current release
+  // was sent it. The release is written to the database: nothing here deploys,
+  // and a release the App has not had is one the notice must say nothing about.
+  const varCall  = (method, path, payload) => apiCall(method, path, payload)
+  const notice   = () => evaluate(`[...document.querySelectorAll('#app-variable-changes li')].map(li => li.dataset.key + ':' + li.dataset.change).join()`)
+  const noticeIs = (want, why) => until(`[...document.querySelectorAll('#app-variable-changes li')].map(li => li.dataset.key + ':' + li.dataset.change).join()`,
+    v => v === want, why).then(() => true, () => false)
+  const inherited = key => `document.querySelector('#app-inherited-rows tr[data-key=${key}]')?.textContent ?? ''`
+  await varCall('POST', '/variables', { environmentId: bpApp.environmentId, key: 'DRIVE_SHARED', value: 'from-env' })
+  check('a variable set on the environment arrives in the app\'s list from it',
+    (await until(inherited('DRIVE_SHARED'), t => t.includes('from-env'), 'never listed').catch(() => '')).includes('from-env'))
+  check('an app that was never released is not told to deploy', await notice() === '', await notice())
+
+  const shippedVars = Object.fromEntries((await apiGet('/variables?$limit=200')).body.data
+    .filter(v => v.environmentId === bpApp.environmentId && (!v.appId || v.appId === bpAppId)).map(v => [v.key, v]))
+  const snapshot = { source: {}, runtime: {}, env: {}, secretEnv: {} }
+  for (const v of Object.values(shippedVars)) {
+    if (v.isSecret) snapshot.secretEnv[v.key] = { variableId: v.id, revision: v.revision }
+    else snapshot.env[v.key] = v.value ?? ''
+  }
+  const releaseDb = new Database(DB)
+  const stamp = new Date().toISOString()
+  releaseDb.run('PRAGMA busy_timeout = 5000')
+  releaseDb.run(`INSERT INTO "deployment" (id, appId, workspaceId, status, configSnapshot, queuedAt, finishedAt, createdAt, updatedAt)
+    VALUES (?, ?, ?, 'success', ?, ?, ?, ?, ?)`,
+    [crypto.randomUUID(), bpAppId, bpApp.workspaceId, JSON.stringify(snapshot), stamp, stamp, stamp, stamp])
+  releaseDb.close()
+  await goto(`/apps/${bpAppId}/?tab=config`)
+  await until(inherited('DRIVE_SHARED'), t => t.includes('from-env'), 'the Config tab lost the environment\'s variables')
+  check('right after a release there is nothing to deploy', await notice() === '', await notice())
+
+  await varCall('PATCH', `/variables/${shippedVars.DRIVE_SHARED.id}`, { value: 'moved', version: shippedVars.DRIVE_SHARED.version })
+  check('an environment variable changed since says so, with no reload', await noticeIs('DRIVE_SHARED:changed', 'no notice'), await notice())
+  await varCall('PATCH', `/variables/${shippedVars.REDIS_PASSWORD.id}`, { value: 'drive-pw-7c2', version: shippedVars.REDIS_PASSWORD.version })
+  check('a replaced secret is named and its value is not on the page',
+    await noticeIs('DRIVE_SHARED:changed,REDIS_PASSWORD:changed', 'no second line')
+      && !(await evaluate(`document.body.innerHTML`)).includes('drive-pw-7c2'), await notice())
+  await varCall('POST', '/variables', { appId: bpAppId, key: 'DRIVE_SHARED', value: 'from-env' })
+  check('the app\'s own value marks the environment\'s as overridden, and one equal to what shipped clears its line',
+    await noticeIs('REDIS_PASSWORD:changed', 'the overridden key stayed')
+      && (await until(inherited('DRIVE_SHARED'), t => t.includes('overridden'), 'not marked').catch(() => '')).includes('overridden'), await notice())
+
   // The blueprint's limits land on columns the release reads (`FJS-1605`), so
   // the tab shows them as the API holds them rather than as a Json blob.
   const runtime = await text('#app-runtime')
