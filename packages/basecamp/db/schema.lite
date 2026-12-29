@@ -618,7 +618,7 @@ enum ServerEventKind {
   created removed drainStarted drainCancelled
   // Buying a machine, and unmaking one.
   provisionRequested provisionCreated provisionReady provisionTimeout
-  destroyRequested destroyFinished
+  destroyRequested destroyFailed destroyFinished
   // The credential a machine holds.
   enrollmentIssued
   // Reading a vendor. `statusSyncIgnored` is a state this app recognized and
@@ -1737,6 +1737,8 @@ model Server {
     drain:            online                                                       -> draining @gate(5),
     undrain:          draining                                                     -> online   @gate(5),
     provision:        pending                                                      -> provisioning @gate(5),
+    // Asking again from `destroying` is the service's (`servers.destroy`): a
+    // state may not move to itself.
     destroy:          [pending, provisioning, installing, online, unreachable, draining, stopped] -> destroying @gate(5),
     checkIn:          [pending, installing, unreachable]                           -> online   @system,
     // The counterpart to `checkIn`, and the only move nothing on the machine

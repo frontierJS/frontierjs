@@ -1,0 +1,32 @@
+/*
+ * terminal.css -- the terminal palettes lib/terminal-look.js offers beside the
+ * page theme's own. Cobalt2 is the one Lathe draws (`desktop/src/cobalt2.css`
+ * there); a color changed in one is changed in the other. The size is a setting,
+ * so it is not here.
+ */
+
+@layer themes {
+  :root[data-terminal-colors='cobalt2'] {
+    --terminal-font: 'Fira Code', ui-monospace, monospace;
+    --terminal-bg: #122738;
+    --terminal-fg: #ffffff;
+    --terminal-cursor: #ffc600;
+    --terminal-selection: #0050a4;
+    --terminal-black: #000000;
+    --terminal-red: #ff628c;
+    --terminal-green: #3ad900;
+    --terminal-yellow: #ffc600;
+    --terminal-blue: #0088ff;
+    --terminal-magenta: #fb94ff;
+    --terminal-cyan: #80fcff;
+    --terminal-white: #ffffff;
+    --terminal-bright-black: #0050a4;
+    --terminal-bright-red: #ff628c;
+    --terminal-bright-green: #3ad900;
+    --terminal-bright-yellow: #ffc600;
+    --terminal-bright-blue: #0088ff;
+    --terminal-bright-magenta: #fb94ff;
+    --terminal-bright-cyan: #80fcff;
+    --terminal-bright-white: #ffffff;
+  }
+}

@@ -38,6 +38,7 @@ The file-by-file map. `CLAUDE.md` keeps the owners and the traps. Paths under
 | `web/src/routes/recommended-services/` · `web/src/lib/recommended-services.js` | `/recommended-services/`: one service per job that we run on and recommend, with alternatives; the rows are the static table in `lib/recommended-services.js`, edited there |
 
 | `web/src/routes/terminal/` | `/terminal/`: one shell in the home folder, outside any pin; ui's `Terminal.mesa` with an empty `session` (`web/src/lib/terminal.js`), over `WS /ws/terminal` (`api/src/plugins/workbench-terminal.ts`), its tmux session the bare `workbench` |
+| `web/src/lib/terminal-look.js` | how every Terminal pane looks: colors (Lathe's Cobalt2, or the page theme's) and font size, picked at `/settings/`; the palette is `web/src/terminal.css` |
 | `api/config/junction.config.js` | port and CORS origins |
 | `shared/` | pure code both sides import as `#shared/*`: `notices.ts` is quiet hours and a post cut to one line, read by the API's bell and phone ping and the page's desktop notification |
 | `web/src/lib/desktop-notices.js` · `web/src/components/DesktopNotices.mesa` | the OS notification: the level on `/settings/` (all, DMs and mentions, nothing), kept per window; the component rings for a new bell row, and at *all* for a fresh post in an unmuted room, and shows the post's first line whatever the room. In the desktop shell it is `desktop/shell/src/notice.rs`'s `notice_show`, over D-Bus, since WebKitGTK refuses the page's own |

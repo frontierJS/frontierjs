@@ -1151,6 +1151,38 @@ try {
     linked?.registerMethod === 'adopted' && linked?.providerKind === 'digitalocean' && !!linked?.providerServerId,
     JSON.stringify({ registerMethod: linked?.registerMethod, kind: linked?.providerKind }))
 
+  // ─── A destroy the cloud refused ──────────────────────────────────────
+  // What the job leaves after its last attempt is planted, because the ladder
+  // to it is over a minute. Everything after is real: the form a stuck row
+  // used to have no trace of (`FJS-5089`), a second job, and the vendor's answer.
+  console.log('\n  a destroy the cloud refused is asked again')
+  {
+    const { Database } = await import('bun:sqlite')
+    const db = new Database(DB)
+    db.run('PRAGMA busy_timeout = 5000')
+    db.run("UPDATE server SET status = 'destroying' WHERE id = ?", [serverId])
+    db.run('INSERT INTO server_event (serverId, kind, message) VALUES (?, ?, ?)',
+      [serverId, 'destroyFailed', 'Gave up after 3 attempts: the droplet is locked. The machine may still be running and billing'])
+    db.close()
+  }
+  await goto(`/servers/${serverId}/`)
+  const refused = (await until(`document.getElementById('destroy-failed')?.textContent ?? ''`, t => t,
+    'the page never said the destroy failed')).replace(/\s+/g, ' ')
+  check('the page says the machine was not destroyed, and why',
+    /was not destroyed/.test(refused) && /droplet is locked/.test(refused), refused.trim())
+  check('and no longer says it is waiting on the provider', await evaluate(`!document.getElementById('server-inflight')`))
+  const machineName = await evaluate(`document.getElementById('destroy-confirm')?.placeholder ?? ''`)
+  check('the Destroy form is offered again', !!machineName && /Ask again/.test(await text('#server-destroy') ?? ''))
+  await fill({ 'destroy-confirm': machineName })
+  await until(`document.querySelector('#server-destroy button[type=submit]')?.disabled === false`, v => v,
+    'typing the name never enabled Destroy')
+  await click('#server-destroy button[type=submit]')
+  await until(`document.getElementById('server-events')?.textContent ?? ''`, t => /has destroyed this machine/.test(t),
+    'asking again never reached the cloud', 30_000)
+  check('asking again destroys it at the cloud', true)
+  check('and the failure is gone from the page', await until(`!document.getElementById('destroy-failed')`, v => v,
+    'the failure outlived the destroy'))
+
   // ─── The console ───────────────────────────────────────────────────────
   console.log('\n  the console')
   check('no console errors or warnings across the flow',

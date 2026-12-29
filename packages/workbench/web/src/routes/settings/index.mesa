@@ -19,7 +19,9 @@ title: Settings
   import { computer }  from '../../resources/Computer.mesa'
   import { toasts }  from '@frontierjs/ui/stores/toastStore'
   import { textSize, setTextSize, resetTextSize, TEXT_SIZE } from '../../lib/text-size.js'
+  import { terminalColors, terminalSize, setTerminalColors, setTerminalSize, TERMINAL_COLORS, TERMINAL_SIZE } from '../../lib/terminal-look.js'
   var { min, max, step, fallback } = TEXT_SIZE
+  var { min: termMin, max: termMax, step: termStep } = TERMINAL_SIZE
 
   import Card        from '@frontierjs/ui/components/layout/Card.mesa'
   import Switch      from '@frontierjs/ui/components/forms/Switch.mesa'
@@ -35,6 +37,8 @@ title: Settings
   $: theme.preference
   $: (session.user)
   $: (textSize.value)
+  $: (terminalColors.value)
+  $: (terminalSize.value)
 
   // Global environment: values arrive masked and are never asked for again.
   let envKeys   = []
@@ -259,7 +263,17 @@ title: Settings
   <div>
     <Button size="xs" treatment="outlined" onclick={resetTextSize}>Reset to {fallback}px</Button>
   </div>
-  <p class="text-sm text-muted">Stored in this browser, not on your account. The terminal picks it up when it opens.</p>
+  <p class="text-sm text-muted">Stored in this browser, not on your account.</p>
+</Card>
+
+<Card id="settings-terminal">
+  <h2 class="h5">Terminal</h2>
+  <RadioGroup id="settings-terminal-colors" label="Colors" items={TERMINAL_COLORS}
+              value={terminalColors.value} onchange={setTerminalColors} />
+  <Slider id="settings-terminal-size" label="Font size"
+          min={termMin} max={termMax} step={termStep}
+          value={terminalSize.value} format={(v) => `${v}px`} onchange={setTerminalSize} />
+  <p class="text-sm text-muted">For the Terminal page and every checkout's Terminal tab, the next time one opens. Stored in this browser.</p>
 </Card>
 
 <Card id="settings-env">

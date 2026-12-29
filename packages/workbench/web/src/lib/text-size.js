@@ -31,6 +31,3 @@ export function resetTextSize() {
   textSize.reset()
   applyTextSize()
 }
-
-/** A px size that is a fixed number elsewhere (xterm's), scaled with the root. */
-export const scaled = (px) => Math.round(px * textSize.value / TEXT_SIZE.fallback)

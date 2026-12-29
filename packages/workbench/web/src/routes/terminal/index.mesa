@@ -7,11 +7,13 @@ title: Terminal
   // so leaving the page or reloading lands back in the same shell.
   import Terminal from '@frontierjs/ui/components/display/Terminal.mesa'
   import { terminalProtocols, terminalUrl } from '../../lib/terminal.js'
-  import { scaled } from '../../lib/text-size.js'
+  import { terminalSize } from '../../lib/terminal-look.js'
+
+  $: (terminalSize.value)
 </script>
 
 <div class="terminal-screen">
-  <Terminal url={terminalUrl} protocols={terminalProtocols} fontSize={scaled(13)} />
+  <Terminal url={terminalUrl} protocols={terminalProtocols} fontSize={terminalSize.value} />
 </div>
 
 <style>

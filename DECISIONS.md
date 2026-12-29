@@ -19835,6 +19835,13 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2618"></a>2026-12-29 · `FJS-D2618` — Workbench's capture tool is Capture, a tool of its own in `fjs-prototypes/capture` — Workbench's tray and the Print key run `capture`, and Workbench links none of its code.
+
+Ruled by the owner from Workbench's Atlas screen, recording a restart the owner made 2026-11-16. It replaces the first answer to Q1 of [`IDEAS/shipped/workbench-capture.md`](IDEAS/shipped/workbench-capture.md) and closes that paper as shipped. Capture makes the PNG and FrontierJS handles everything after it: the Rust tool grabs the screen, draws the overlay and writes the clipboard and the file, Workbench holds its settings screen at `/capture/`, and a share app in the same repo holds share links and accounts. The two sides meet at the `capture` command, the upload and `~/.config/capture/config.toml`, and neither imports the other ([`fjs-prototypes/capture/PLAN.md`](../fjs-prototypes/capture/PLAN.md) § The split, which also holds that tool's own Q1–Q6). Still true from the ruling this replaces: Workbench's build grows no renderer and depends on no sibling checkout's path (`FJS-D2246`).
+
+**Tried before:** an X11 backend added to Kapture, a Wayland-only tool in another person's repository, with the tray and the shortcut running `kapture` (that paper's Q1, answer A). It was built to working on a local, unpushed branch, and where it would land was never answered (the paper's Q5). The owner restarted it as Capture, and on 2026-12-29 called the Kapture checkout no longer relevant and due for deletion, so nothing reopens it. The paper's other two answers stay not taken: linking the tool's crates into the Tauri shell, and a webview overlay drawn in JS.
+*Lives in:* `workbench/desktop/shell/src/tray.rs` (`capture_path`).
+
 ### <a id="fjs-d2617"></a>2026-12-29 · `FJS-D2617` — Q1 — Is the whole tree the right key for a kept pass — The whole tree. It misses no tracked file, and in a shared checkout another session's edit ends every pass.
 
 Asked in [`IDEAS/blood-borrowings.md`](IDEAS/blood-borrowings.md) § Open questions. **A** was picked over **B** (the files each drive was seen to open. It keeps more, needs a tracer (Linux only as probed), and a drive that takes a new path reads a file nobody recorded).
@@ -20328,27 +20335,21 @@ The paper's recommendation, taken as written: site-kit's URL space is all of `pu
 
 ### <a id="fjs-d2245"></a>2026-11-17 · `FJS-D2245` — Q4 — Which Flameshot extras are in v1 — Pin to screen, delayed capture, and a size readout with a magnifier.
 
-Asked in [`IDEAS/workbench-capture.md`](IDEAS/workbench-capture.md) § Open questions. **A** was picked over **B** (The core only: region, tools, undo, copy and save).
+Asked in [`IDEAS/shipped/workbench-capture.md`](IDEAS/shipped/workbench-capture.md) § Open questions. **A** was picked over **B** (The core only: region, tools, undo, copy and save).
 
-The paper's recommendation, taken as written: Kapture already has the delay and the size readout, so A adds two things: a magnifier and a pin window.
+The paper's recommendation, taken as written: the tool already had the delay and the size readout, so A added two things: a magnifier and a pin window.
 
-### <a id="fjs-d2244"></a>2026-11-17 · `FJS-D2244` — Q3 — Where does a finished capture go in v1 — Clipboard and file, as Kapture already does.
+### <a id="fjs-d2244"></a>2026-11-17 · `FJS-D2244` — Q3 — Where does a finished capture go in v1 — Clipboard and file.
 
-Asked in [`IDEAS/workbench-capture.md`](IDEAS/workbench-capture.md) § Open questions. **A** was picked over **B** (A, and attach the capture to a Workbench Claude chat), **C** (A, and a capture history in Workbench's database).
+Asked in [`IDEAS/shipped/workbench-capture.md`](IDEAS/shipped/workbench-capture.md) § Open questions. **A** was picked over **B** (A, and attach the capture to a Workbench Claude chat), **C** (A, and a capture history in Workbench's database).
 
-The paper's recommendation, taken as written: It is what Kapture does today. B and C need a Workbench API that a separate binary calls, so they wait for the port to be working.
+The paper's recommendation, taken as written: the tool already did both. B and C need a Workbench API that a separate binary calls, so they waited. Share links came later under Capture's own plan (`FJS-D2618`), and attaching a capture to a chat is that plan's Phase 6.
 
-### <a id="fjs-d2243"></a>2026-11-17 · `FJS-D2243` — Q2 — How does a capture start — A GNOME custom shortcut on Print that runs `kapture`, plus a Capture item in Workbench's tray.
+### <a id="fjs-d2243"></a>2026-11-17 · `FJS-D2243` — Q2 — How does a capture start — A GNOME custom shortcut on Print that runs `capture`, plus a Capture item in Workbench's tray.
 
-Asked in [`IDEAS/workbench-capture.md`](IDEAS/workbench-capture.md) § Open questions. **A** was picked over **B** (Tauri's global-shortcut plugin grabs the key), **C** (The tray item only).
+Asked in [`IDEAS/shipped/workbench-capture.md`](IDEAS/shipped/workbench-capture.md) § Open questions. **A** was picked over **B** (Tauri's global-shortcut plugin grabs the key), **C** (The tray item only).
 
 The paper's recommendation, taken as written: GNOME holds Print for its own screenshot UI, so B fails to grab the key, and B does not work on Wayland. Flameshot's docs tell GNOME users to set it up this way.
-
-### <a id="fjs-d2242"></a>2026-11-17 · `FJS-D2242` — Q1 — How does Workbench get a capture tool — Add an X11 backend to Kapture. Workbench's tray and the GNOME shortcut run `kapture`.
-
-Asked in [`IDEAS/workbench-capture.md`](IDEAS/workbench-capture.md) § Open questions. **A** was picked over **B** (The same X11 work, but the Tauri shell links Kapture's crates into one binary), **C** (A new webview overlay in Workbench, drawing with TPM's `ink.js` copied out of git history).
-
-The paper's recommendation, taken as written: Kapture already does the job. One codebase serves both display servers, and Workbench's build does not grow a tiny-skia renderer or depend on a sibling checkout's path. C rewrites in JS what is already written in Rust.
 
 ### <a id="fjs-d2253"></a>2026-11-17 · `FJS-D2253` — Messages draws no image from a link preview's host — An opengraph card is site, title and description; an image embed is a link to the image.
 
@@ -20360,9 +20361,9 @@ Ruled by the owner on the Phase 0–4 report's call #8. **Open rooms only** was 
 
 **Amended 2026-12-22 by the owner: a desktop notification shows the message.** It is neither the stored row nor the push, so `DesktopNotices.mesa` reads the post as the reader and shows its first line, up to 140 characters, in every room. The bell row and the phone push are unchanged.
 
-### <a id="fjs-d2246"></a>2026-11-16 · `FJS-D2246` — Q6 — How does Workbench find `kapture` — On `PATH`, installed with `cargo install`; Workbench checks for it and never builds it.
+### <a id="fjs-d2246"></a>2026-11-16 · `FJS-D2246` — Q6 — How does Workbench find `capture` — On `PATH`, installed with `cargo install`; Workbench checks for it and never builds it.
 
-Asked in [`IDEAS/workbench-capture.md`](IDEAS/workbench-capture.md) § Open questions. **A** was picked over **B** (Workbench builds Kapture from a checkout path it is given).
+Asked in [`IDEAS/shipped/workbench-capture.md`](IDEAS/shipped/workbench-capture.md) § Open questions. **A** was picked over **B** (Workbench builds the tool from a checkout path it is given).
 
 The paper's recommendation, taken as written: it is how Workbench already treats `claude` and `gh`: a binary it checks for and never builds.
 

@@ -439,6 +439,11 @@ title: Server
   // own text, so a `moves()` that mentions no reactive value happens to work
   // and re-derives for the wrong reason; the hub layout's nav carries the same
   // note for the same reason.
+  // The newest word on a destroy, and only while it is still wanted: `events` is
+  // newest first, so asking again puts a `destroyRequested` above the failure.
+  $: lastDestroy    = (events ?? []).find(e => e.kind === 'destroyRequested' || e.kind === 'destroyFailed')
+  $: destroyFailure = server?.status === 'destroying' && lastDestroy?.kind === 'destroyFailed' ? lastDestroy : null
+
   $: moves = new Set(server ? servers.transitions(server).map(t => t.name) : [])
 
   // A machine a cloud made is one Basecamp can ask that cloud about. `custom`
@@ -627,7 +632,14 @@ title: Server
     </article>
   {/if}
 
-  {#if inFlight}
+  {#if destroyFailure}
+    <article class="alert danger" id="destroy-failed">
+      <div class="alert-content">
+        <strong>{server.name} was not destroyed.</strong> {destroyFailure.message}.
+        Ask again below, or delete it in {server.providerKind}'s console and press Sync.
+      </div>
+    </article>
+  {:else if inFlight}
     <!-- `aria-busy` and not a spinner alone: this is the one screen in the app
          where the interesting state is *nothing has happened yet*, and a reader
          using a screen reader gets that from the attribute. -->
@@ -1182,9 +1194,9 @@ title: Server
         console, then remove it here.
       </p>
     </article>
-  {:else if cloudMade && moves.has('destroy')}
+  {:else if cloudMade && (moves.has('destroy') || server.status === 'destroying')}
     <article class="card outlined danger stack" id="server-destroy">
-      <h2 class="h4">Destroy this machine</h2>
+      <h2 class="h4">{server.status === 'destroying' ? 'Ask again to destroy this machine' : 'Destroy this machine'}</h2>
       <p class="text-sm">
         Asks {server.providerKind} to delete <strong>{server.name}</strong> and everything on its disk.
         This cannot be undone. Type the machine's name to confirm.

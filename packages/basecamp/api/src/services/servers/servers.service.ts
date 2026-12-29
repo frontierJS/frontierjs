@@ -40,7 +40,7 @@
 // The old parseServer()/parseEvent() JSON.parse helpers are gone — parsing an
 // already-parsed object is how you get "[object Object]" in a column.
 
-import { createService, NotFound, BadRequest, BadGateway, Conflict, seriesKey, isStale, parseWhere, $ } from '@frontierjs/junction'
+import { createService, NotFound, BadRequest, BadGateway, Conflict, Forbidden, seriesKey, isStale, parseWhere, $ } from '@frontierjs/junction'
 import { normalizeOrderBy, type SortParam } from '@frontierjs/toolbelt/query'
 import { LEVELS }                from '@frontierjs/litestone'
 import { sessionScope, internalOnly, workspaceChannel, getPagination, WORKSPACE_QUERY } from '../../core/hooks.ts'
@@ -1311,12 +1311,24 @@ export default createService({
         + 'then remove it here')
     await refuseForeignAccount(server)
 
-    await db().server.transition(id, 'destroy')
+    // Asking again after the job gave up. The row is already where the move
+    // lands, so there is no move to carry the authority: the same question is put
+    // to the machine as it stood before one, which grades the gate, the grant and
+    // the row policy without a second copy of any.
+    if (server.status === 'destroying') {
+      const asked = (await db().server.transitions({ ...server, status: 'pending' }))
+        .find((t: { name: string }) => t.name === 'destroy')
+      if (!asked?.allowed) throw new Forbidden('You may not destroy machines in this workspace')
+    } else {
+      await db().server.transition(id, 'destroy')
+    }
     await recordEvent(id, 'destroyRequested',
       `Asked ${connector.label} to destroy this machine`, { requested_by: actor() })
 
+    // `unique` and not `id`: an id answers for all time, so asking again after
+    // the job gave up would queue nothing and say it had (`FJS-5089`).
     await $.app.jobs.dispatch('server:destroy', { serverId: id, workspaceId: ws() },
-      { id: `server:destroy:${id}` })
+      { unique: `server:destroy:${id}` })
 
     return getScoped('server', 'Server', id)
   },

@@ -47,6 +47,7 @@ import { startDoSink } from '@frontierjs/conduit-digitalocean/sink'
 import { startHzSink } from '@frontierjs/conduit-hetzner/sink'
 import { connectorFor, targetFor, markFor, fleetMark, priceIn, backupCost } from '../src/providers/compute/index.ts'
 import { registerAccount, sendVia } from '../src/providers/compute/accounts.ts'
+import serverDestroy from '../src/jobs/server-destroy.job.ts'
 import type { ComputeProvider }    from '../../db/schema.d.ts'
 
 // The certificate a machine's command port answers with, which enrollment pins
@@ -1507,6 +1508,85 @@ describe('a machine is provisioned, enrolls itself, and can be destroyed', () =>
 
     const done = await env.as(owner).service('servers').call('destroyStep', row.id) as any
     expect(done.status).toBe('destroyed')
+  })
+
+  describe('a destroy the cloud keeps refusing (FJS-5089)', () => {
+    const servers = () => env.as(owner).service('servers')
+    const jobs    = (id: string) => app.jobs.list({ queue: 'fleet' })
+      .filter((j: any) => j.name === 'server:destroy' && JSON.parse(j.data).serverId === id)
+    // An account of its own, so a refusal here opens no circuit another test sends through.
+    const refusing = Bun.serve({ port: 0, fetch: () => Response.json({ id: 'unprocessable_entity', message: 'the droplet is locked' }, { status: 422 }) })
+    let row: any, cloud: any
+
+    // The queue is paused, so the ladder is walked by hand: each attempt runs
+    // the handler, and the last one leaves the job as the worker would, dead.
+    const attempt = (n: number) => app.runAs(owner.id, { tenant: ws.id }, () =>
+      (serverDestroy as any).handler({
+        app, actorId: owner.id, tenantId: ws.id, attempts: n, data: { serverId: row.id, workspaceId: ws.id },
+      }))
+    const failures = async () => (await servers().call('events', row.id) as any[]).filter(e => e.kind === 'destroyFailed')
+
+    beforeAll(async () => {
+      cloud = await (env.system as any).secret.create({ data: {
+        workspaceId: ws.id, name: 'do-refuses', kind: 'providerKey',
+        providerKind: 'digitalocean', data: JSON.stringify({ token: 'dop_v1_devtoken' }),
+      }})
+      await registerAtSink(cloud)
+      row = await servers().call('provision', null, {
+        name: 'wont-die', role: 'general', providerSecretId: cloud.id,
+        region: 'nyc3', size: 's-1vcpu-1gb', image: 'ubuntu-24-04-x64',
+      })
+      await servers().call('provisionStep', row.id, { step: 'start' })
+      row = await servers().call('provisionStep', row.id, { step: 'create' })
+      await servers().call('destroy', row.id, { confirm: 'wont-die' })
+      await registerAt(cloud, `http://localhost:${refusing.port}`)
+    })
+    afterAll(() => refusing.stop(true))
+
+    test('files the failure on the last attempt, and the row stays at destroying', async () => {
+      await expect(attempt(1)).rejects.toThrow()
+      await expect(attempt(2)).rejects.toThrow()
+      expect(await failures()).toHaveLength(0)
+      await expect(attempt(3)).rejects.toThrow()
+
+      expect(await failures()).toHaveLength(1)
+      expect((await failures())[0].message).toMatch(/locked.*may still be running and billing/)
+      expect((await servers().get(row.id) as any).status).toBe('destroying')
+    })
+
+    test('a second ask while the job is live queues nothing', async () => {
+      await servers().call('destroy', row.id, { confirm: 'wont-die' })
+      expect(jobs(row.id)).toHaveLength(1)
+    })
+
+    test('once the job is over, asking again queues another, and it lands destroyed', async () => {
+      await app.jobs.cancel(jobs(row.id)[0].id)
+      await expect(servers().call('destroy', row.id, { confirm: 'wrong' })).rejects.toThrow(/Type the machine's name/)
+      const asked = await servers().call('destroy', row.id, { confirm: 'wont-die' }) as any
+      expect(asked.status).toBe('destroying')
+      expect(jobs(row.id).map((j: any) => j.status).sort()).toEqual(['cancelled', 'pending'])
+
+      await registerAtSink(cloud)
+      await attempt(1)
+      expect((await servers().get(row.id) as any).status).toBe('destroyed')
+      await expect(servers().call('destroy', row.id, { confirm: 'wont-die' })).rejects.toThrow()
+    })
+
+    test('asking again wants an administrator, as the first ask does', async () => {
+      const sys = env.system as any
+      const { grantsFor } = await import('../src/core/capabilities.ts')
+      const dev = await sys.user.create({ data: { email: `d-${row.id.slice(0, 6)}@x.co`, accountId: ws.accountId } })
+      await sys.workspaceMember.create({ data: {
+        workspaceId: ws.id, userId: dev.id, role: 'developer', capabilities: grantsFor('developer'),
+      }})
+      const box = await servers().call('provision', null, {
+        name: 'guarded', role: 'general', providerSecretId: cloud.id,
+        region: 'nyc3', size: 's-1vcpu-1gb', image: 'ubuntu-24-04-x64',
+      }) as any
+      await servers().call('destroy', box.id, { confirm: 'guarded' })
+      await expect(env.as(sessionContext({ id: dev.id, workspaceId: ws.id })).service('servers')
+        .call('destroy', box.id, { confirm: 'guarded' })).rejects.toThrow(/may not destroy machines/)
+    })
   })
 
   test('reconcile finds a machine at the vendor that this app does not know', async () => {

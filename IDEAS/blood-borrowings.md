@@ -87,13 +87,25 @@ trapped state. The harder find is two machines together, such as an order
 refunded while its shipment is still going out, and that needs a rule somebody
 states.
 
-- [ ] 3.1 Walk every machine in example and basecamp for unreachable and trapped states, and read what it finds before building anything
-  - A trapped state is often the intended end. Without a way to say so the
-    report is noise, so count those first.
-- [ ] 3.2 Put the single-machine walk in the owner 3.1 points to: `fli check`, or litestone's parser
+- [x] 3.1 Walk every machine for unreachable and trapped states, and read what it finds before building anything
+  - 152 machines and 616 states, in 42 schemas across this repo, the prototypes
+    and the client apps. **No unreachable state and no move that can never
+    fire.** One loop with no way to an end, halofall's `Raid`, and it is a
+    deliberate undo. A schema with each fault planted was caught.
+  - 56 states can be left only by a `@system` move with no `@@commitment`
+    behind it, so a row waits on a job. Followed into the code, basecamp's
+    `Server.destroying` was a real dead end (`FJS-5089`, fixed); ELA's `Action.running` has a
+    sweep, and serpgrid's `ScheduledPost.sending` rests on caravan reclaiming a
+    dead worker's job.
+- [~] 3.2 Put the single-machine walk in `fli check` or the parser — dropped: it would have found nothing in 152 machines
 - [ ] 3.3 Decide whether the two-machine rule is worth its syntax, from one real bug it would have caught
   - `FJS-2920` and `FJS-D1060` come first for a machine declared with
     `declaredBy:`: its moves reach no derived surface yet.
+- [ ] 3.4 Follow the rest of the 56 system-only states to the job that owns each, and count how many strand a row when its attempts run out
+  - One in three so far is too few to build on. The schema cannot answer it
+    alone, since the rescue is a sweep or a retry in a job.
+  - ELA and the money half of Etsy read 2026-12-29: 12 of the 56 states, 5 of which strand a row. Etsy: `Payment.pending`, `Refund.sent`, `Payout.pending` (etsy-21 to etsy-23 in its `PLAN.md`), all reproduced. ELA: `Charge.pending`, reproduced, and `CardHold.pending`, read only: past the 23-hour replay window staff are asked to release it and no method does.
+  - The walk cannot see the worst one. A payout that reaches `failed` has ended legally, and the seller's money is still gone: the machine is finished and the books are not.
 
 ## Open questions
 

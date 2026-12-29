@@ -1,15 +1,19 @@
 ---
 id: workbench-capture
-status: proposed
+status: shipped
 dated: 2026-11-16
 ---
 
-# Idea — a Flameshot replacement in Workbench, by bringing Kapture to X11
+# Idea — a Flameshot replacement in Workbench
 
-**Status: building 2026-11-16; Q1–Q4 and Q6 ruled, Q5 waits on Vlad. every box built except the Wayland pin, all uncommitted (Kapture on local
-branch `x11-backend`). The owner ran it on the real two-monitor GNOME/X11 session 2026-11-16 and reported it
-works. Owed: `cargo install`, `kapture install-shortcut`, Vlad on Q5 and the Wayland pin.**
-Probed against the tree 2026-11-16. Do not cite this file as behavior — see `VERIFYING.md`.
+**Status: SHIPPED, as a different tool (`FJS-D2618`).** The ask is met by Capture, a tool of its own in
+`../fjs-prototypes/capture`. Workbench's tray and the Print key run `capture`, and that repo's `PLAN.md` is the
+live plan.
+
+**The plan below is the first attempt and did not ship.** It adds an X11 backend to Kapture. It was built to
+working on a local branch on 2026-11-16, never merged, and restarted that day as Capture. The owner is deleting
+the Kapture checkout (2026-12-29), so the paths under `~/code/KOBAMI/kapture` below no longer resolve. Never
+cite this file as behavior; see `VERIFYING.md`.
 
 **The ask** (owner, 2026-11-16): a Flameshot replacement ([flameshot-org/flameshot](https://github.com/flameshot-org/flameshot)) built into Workbench.
 
@@ -36,7 +40,7 @@ Probed against the tree 2026-11-16. Do not cite this file as behavior — see `V
 
 ## Open questions
 
-- ~~**Q1 — How does Workbench get a capture tool?**~~ **Answered 2026-11-17 (`FJS-D2242`): A — Add an X11 backend to Kapture. Workbench's tray and the GNOME shortcut run `kapture`.**
+- ~~**Q1 — How does Workbench get a capture tool?**~~ **Answered 2026-12-29 (`FJS-D2618`): none of these — Capture, a tool of its own in `fjs-prototypes/capture`. A was ruled first and built on a branch that never merged.**
   - **A** — Add an X11 backend to Kapture. Workbench's tray and the GNOME shortcut run `kapture`.
   - **B** — The same X11 work, but the Tauri shell links Kapture's crates into one binary.
   - **C** — A new webview overlay in Workbench, drawing with TPM's `ink.js` copied out of git history.
@@ -44,14 +48,14 @@ Probed against the tree 2026-11-16. Do not cite this file as behavior — see `V
     build does not grow a tiny-skia renderer or depend on a sibling checkout's path. C rewrites in JS what is
     already written in Rust.
 
-- ~~**Q2 — How does a capture start?**~~ **Answered 2026-11-17 (`FJS-D2243`): A — A GNOME custom shortcut on Print that runs `kapture`, plus a Capture item in Workbench's tray.**
+- ~~**Q2 — How does a capture start?**~~ **Answered 2026-11-17 (`FJS-D2243`): A — A GNOME custom shortcut on Print that runs `capture`, plus a Capture item in Workbench's tray.**
   - **A** — A GNOME custom shortcut on Print that runs `kapture`, plus a Capture item in Workbench's tray.
   - **B** — Tauri's global-shortcut plugin grabs the key.
   - **C** — The tray item only.
   - **Recommend A** — GNOME holds Print for its own screenshot UI, so B fails to grab the key, and B does not
     work on Wayland. Flameshot's docs tell GNOME users to set it up this way.
 
-- ~~**Q3 — Where does a finished capture go in v1?**~~ **Answered 2026-11-17 (`FJS-D2244`): A — Clipboard and file, as Kapture already does.**
+- ~~**Q3 — Where does a finished capture go in v1?**~~ **Answered 2026-11-17 (`FJS-D2244`): A — Clipboard and file.**
   - **A** — Clipboard and file, as Kapture already does.
   - **B** — A, and attach the capture to a Workbench Claude chat.
   - **C** — A, and a capture history in Workbench's database.
@@ -64,14 +68,15 @@ Probed against the tree 2026-11-16. Do not cite this file as behavior — see `V
   - **Recommend A** — Kapture already has the delay and the size readout, so A adds two things: a magnifier
     and a pin window.
 
-- **Q5 — Where does the X11 work land?** Owner 2026-11-16: ask Vlad first. Until he answers the work stays on
-  the local, unpushed branch `x11-backend`, uncommitted.
+- ~~**Q5 — Where does the X11 work land?**~~ **Answered 2026-12-29 (`FJS-D2618`): moot: the X11 work on Kapture is not what shipped, so it lands nowhere.**
+  Owner 2026-11-16: ask Vlad first. Until he answers the work stays on the local, unpushed branch `x11-backend`,
+  uncommitted.
   - **A** — A branch on `vladstanca/kapture`, merged by Vlad.
   - **B** — A Kobami fork that Workbench builds from.
   - **Recommend A** — A fork keeps two copies of the shared drawing code, and each tool fix would need making
     twice. Ask Vlad before 1.1.
 
-- ~~**Q6 — How does Workbench find `kapture`?**~~ **Answered 2026-11-16 (`FJS-D2246`): A — On `PATH`.**
+- ~~**Q6 — How does Workbench find `capture`?**~~ **Answered 2026-11-16 (`FJS-D2246`): A — On `PATH`.**
   - **A** — On `PATH`, installed with `cargo install --path ~/code/KOBAMI/kapture`. Setup's Desktop builds goal
     checks for it, and the tray item is disabled with a "Kapture not installed" label when it is missing.
   - **B** — Workbench builds Kapture from a checkout path it is given.
@@ -89,7 +94,8 @@ Done when: `cargo build` succeeds in `~/code/KOBAMI/kapture`, and 0.3's split is
       `cargo build --no-default-features`; the default `video` feature needs `libgstreamer1.0-dev` and
       `libgstreamer-plugins-base1.0-dev`. On X11 it logs `Could not find wayland compositor`, then the portal
       fallback fails.
-- [ ] 0.2 Ask Vlad about Q5, and about a backend split in the overlay crate.
+- [~] 0.2 Ask Vlad about Q5, and about a backend split in the overlay crate. Dropped 2026-12-29: Q5 is moot
+      (`FJS-D2618`).
 - [x] 0.3 Draw the seam. Find every smithay type that `ui.rs`, `hud.rs` and `lib.rs` use, and name the
       Kapture-owned input types (key, pointer, modifiers) that replace them. The goal is that a backend is one
       file beside `wayland.rs`. Built: `input.rs` (Kapture's own key, pointer and cursor types) and `session.rs`
@@ -146,13 +152,14 @@ until Esc.
       backends get it), showing pixels at 8× with the pixel under the pointer outlined. It shows while creating or
       resizing the selection and on the first hover, and never while an annotation tool draws. Seen on Xvfb; a
       hover repaints in 5.6 ms median at 3440 × 1440. Not seen on Wayland or a HiDPI display.
-- [ ] 3.2 Pin to screen: a toolbar action that opens the annotated capture in an always-on-top borderless
+- [~] 3.2 Pin to screen: a toolbar action that opens the annotated capture in an always-on-top borderless
       window. Drag moves it, scrolling zooms it, Esc closes it. On Wayland this needs layer-shell, so the
       done-when is checked on COSMIC as well as on GNOME/X11. **X11 half built** (`kapture-overlay/src/pin.rs`): a
       detached process per pin, a managed undecorated always-above window, Esc or double-click closes. Pin also
       copies and saves like Capture. Seen on Xvfb, then on the owner's real GNOME/X11 session 2026-11-16. **The Wayland half is not written**, since it cannot be
       run here: the toolbar offers Pin only where the backend says it can (`Caps { pin }`), and Vlad adds the
-      layer-shell pin. This box stays open until both are seen on a real session.
+      layer-shell pin. Dropped 2026-12-29 (`FJS-D2618`): Capture carries the X11 pin
+      (`native/crates/capture-overlay/src/pin.rs`) and has no Wayland pin.
 
 ### Phase 4 — Workbench
 

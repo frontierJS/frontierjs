@@ -235,6 +235,12 @@ Then the rest of it: `servers.destroy` with its typed confirmation,
 `destroyStep` and `server-destroy.job.ts`; `servers.reconcile`; and the wizard's
 Provision button with the monthly cost beside it.
 
+**A destroy the cloud refuses can be asked again** (`FJS-5089`). The job makes
+three attempts, then files `destroyFailed` with the cloud's reason. The row stays
+at `destroying`, since the machine may still be running and billing, and the
+Server page shows the reason and offers Destroy again. Asking while a job is
+still live queues nothing.
+
 And the three that closed it. **The size's PRICE is read from the vendor at
 provision and copied onto `plan`** — `vcpu` and `ramGb` are the two sums
 `view fleetByProvider` already made, and `priceMinor`/`currency` are what turn
@@ -607,8 +613,8 @@ the machine is half chosen and offered once it is not; the cost line quotes the
 vendor's own price before anything is spent; and `/cloud-spend/` sums what was
 committed while still saying, in its own words, that this is not a bill.
 
-**What it does not cover, and where that is covered instead.** Destroy,
-reconcile, the gate ladder and the enrollment window are the unit file's — they
+**What it does not cover, and where that is covered instead.** Destroy (the drive
+starts from one the cloud refused, and asks again), reconcile, the gate ladder and the enrollment window are the unit file's — they
 need a clock stood at, a vendor answer arranged, or a caller at a standing, and
 none of the three is what a browser is for. The enrolled secret signing a
 heartbeat is nobody's yet: it is P3, because nothing verifies against it.

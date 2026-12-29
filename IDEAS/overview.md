@@ -735,6 +735,7 @@ Live papers no row above ranks yet, listed by their own frontmatter status. A pa
 
 ### partial
 
+- `bug-hunt.md` — Bug Hunt: one deep read per package; six done 2026-12-29 (caravan fixes unmerged), outpost is the next hunt
 - `frontier-cloud.md` — Frontier Cloud: paid hosting over the fleet FJS already runs
 - `third-party.md` — one register of the third parties we recommend: Provider, self-hosted, Stand-in; B2, SeaweedFS and the nouns ruled; Phase 3 moves it to `docs/`
 
@@ -816,7 +817,6 @@ Live papers no row above ranks yet, listed by their own frontmatter status. A pa
 - `workbench.md` — the Workbench after V1: what comes next, ranked against prior art
 - `workbench-branches.md` — a branch per chat in the Workbench: a linked worktree pinned beside its parent, Land and Archive
 - `workbench-messages.md` — a Messages screen in Workbench: serpgrid's chat UI over the Mattermost mirror, in its own `chat` database
-- `workbench-capture.md` — a Flameshot replacement: Kapture (`~/code/KOBAMI/kapture`, Wayland-only) gains an X11 backend; Workbench's tray and the GNOME Print shortcut run it
 - `workbench-package-chats.md` — a Workbench chat knows its workspace package (inferred from its writes, overridable); tabs group by package like Chrome tab groups; Q1–Q3 ruled D1958–D1960 (all as recommended), 0.1 next
 - `prototypes-catalog.md` — a Workbench `/prototypes/` page over every fjs-prototypes repo, grouped by owner/kind label rather than folder; one `CATALOG.json` is also Claude's entry point for prior art; Q1–Q4 ruled D2266–D2269, 0.1 draft catalog next
 - `workspace-onboarding.md` — Basecamp's `/onboarding` grades each connection missing → present → proven, with vendor links, scopes and Verify; D1578–D1580 ruled, Q4 open, Phase 0 prior art next
