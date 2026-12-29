@@ -460,7 +460,7 @@ export async function exchangeCode(
     body,
   })
 
-  const raw = await res.json().catch(() => null) as any
+  const raw = await res.json().catch(() => null) as any // a body that is not JSON is refused below
 
   // GitHub answers 200 with `{ error: 'bad_verification_code' }`, so the status
   // alone is not the question. The provider's own message is deliberately not

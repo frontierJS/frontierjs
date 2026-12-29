@@ -40,13 +40,6 @@ async function person() {
   return { id: String(id), email }
 }
 
-async function enrolled() {
-  const u = await person()
-  const { secret } = await h.auth.setupTotp!(u.id)
-  await h.auth.confirmTotp!(u.id, totp(secret, new Date()))
-  return { ...u, secret }
-}
-
 describe('a sign-in overlapping a new password', () => {
   // Cost 4 stands in for an imported hash: the sign-in rewrites it at full cost,
   // which is the write that used to put the old password back.

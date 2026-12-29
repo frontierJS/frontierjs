@@ -21,7 +21,7 @@
   },
   "overrides": [
     {
-      "includes": ["**/test/**", "packages/junction/tools/**", "packages/frontierjs-vscode/src/**"],
+      "includes": ["**/test/**", "packages/junction/tools/**", "packages/litestone/differential/self-check.mjs", "packages/frontierjs-vscode/src/**"],
       "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
     },
     {

@@ -156,7 +156,7 @@ title: Catch-up
   .catchup-direct > h2 { margin: 0; padding-inline: var(--space-lg); }
   /* Side by side, each column scrolls alone; narrower, one scroll with the direct messages first. */
   @media (min-width: 1024px) {
-    .catchup.two-column { display: grid; grid-template-columns: minmax(0, 2fr) minmax(20rem, 1fr); padding: 0; overflow: hidden; }
+    .catchup.two-column { display: grid; grid-template-columns: minmax(0, 2fr) minmax(var(--aside-width), 1fr); padding: 0; overflow: hidden; }
     .catchup.two-column > .catchup-column { grid-area: 1 / 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); }
     .catchup.two-column > .catchup-direct { grid-column: 2; border-inline-start: var(--border-width) solid var(--rule); }
   }

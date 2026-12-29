@@ -5,7 +5,7 @@
 // DIFFERENTIAL_FAMILIES=nested,field,relation (the default) names the rule
 // families a schema may carry; drop one to grade without it.
 
-import { Model, Skip, KNOWN } from './model.mjs'
+import { Model, Skip } from './model.mjs'
 
 export const FAMILIES = new Set((process.env.DIFFERENTIAL_FAMILIES ?? 'nested,field,relation').split(',').filter(Boolean))
 
@@ -108,7 +108,6 @@ function atom(r, m, S) {
 }
 
 const holds = (p, test) => test(p) || [p.a, p.b, p.cond].filter(Boolean).some(q => holds(q, test))
-const isRelation = p => ['some', 'every', 'none', 'check'].includes(p.t) || [p.l, p.r, p.x].some(o => o && 'path' in o)
 
 function genPred(r, m, S, depth = 0) {
   const x = r.float()

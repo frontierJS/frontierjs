@@ -24,12 +24,12 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 
 const BCRYPT_BYTES = 72
 
-// Bun throws on a stored value it cannot read (scrypt, pbkdf2), and it matches
-// nothing: a throw here is a 500 only a held address can produce.
 async function verifies(password: string | Uint8Array, hash: string): Promise<boolean> {
   try {
     return await Bun.password.verify(password, hash)
   } catch {
+    // Bun throws on a stored value it cannot read (scrypt, pbkdf2), and it matches
+    // nothing: a throw here is a 500 only a held address can produce.
     return false
   }
 }
