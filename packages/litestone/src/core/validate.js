@@ -19,6 +19,7 @@
 import { transform, isTransform } from '@frontierjs/toolbelt/transforms'
 import { isRankKey } from '@frontierjs/toolbelt/rank'
 import { parseCron } from '@frontierjs/toolbelt/cron'
+import { isZoneName } from '@frontierjs/toolbelt/datetime'
 
 // ─── Error type ───────────────────────────────────────────────────────────────
 
@@ -90,15 +91,6 @@ function cronRefusal(v) {
   catch (err) { return String(err?.message ?? err).replace(/^Invalid cron expression: "[^"]*" — /, '') }
 }
 
-let ZONES = null
-function isZone(v) {
-  if (typeof v !== 'string' || !/^[A-Za-z]/.test(v)) return false
-  ZONES ??= new Set(Intl.supportedValuesOf?.('timeZone') ?? [])
-  if (ZONES.has(v)) return true
-  try { return new Intl.DateTimeFormat('en-US', { timeZone: v }).resolvedOptions().timeZone === v }
-  catch { return false }
-}
-
 // The largest whole number a JS number carries exactly. A scaled column's whole
 // promise is that what goes in comes back, and the round trip goes through a
 // `number` at both ends — so this, and not SQLite's 64-bit INTEGER, is the range
@@ -159,7 +151,7 @@ const VALIDATORS = {
                                  ? TIME_RE_HMS.test(String(v))
                                  : TIME_RE_HM.test(String(v)),
   phone:       (v)          => PHONE_RE.test(String(v)),
-  zone:        (v)          => isZone(v),
+  zone:        (v)          => isZoneName(v),
   cron:        (v)          => cronRefusal(v) === null,
   // A key ending in '0' has no room below it that a shorter key could take,
   // and a non-base-62 byte sorts differently in a browser than in SQLite.

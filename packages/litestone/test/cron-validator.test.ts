@@ -62,3 +62,16 @@ describe('@cron (FJS-D1285)', () => {
     expect(JSON.stringify(err.errors)).toContain('not a schedule')
   })
 })
+
+// The clock that reads the row refuses these, so a write that took one stored a
+// schedule nothing would ever fire.
+describe('@zone beside it takes what the clock takes (FJS-D144)', () => {
+  test('a region, an alias and UTC store; an offset and an abbreviation do not', async () => {
+    const sys  = await client()
+    const make = (timeZone: string) => sys.window.create({ data: { name: 'w', rule: '30 1 * * 0', timeZone } })
+    for (const zone of ['America/New_York', 'Asia/Calcutta', 'US/Eastern', 'UTC'])
+      expect((await make(zone)).timeZone).toBe(zone)
+    for (const zone of ['EST', 'CET', 'Japan', '+02:00', 'America/NewYork'])
+      expect((await refusal(make(zone)))?.message, zone).toMatch(/IANA time zone/)
+  })
+})

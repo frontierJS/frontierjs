@@ -17,8 +17,10 @@ export function classify(value: any): "null" | "boolean" | "number" | "string" |
  *
  * One answer for every store that holds a value as JSON — a cache entry and a
  * job payload — because each of these serializes and comes back as something
- * else: a Date as a string, a Map or Set as `{}`, NaN as null, and a BigInt
- * throws naming nothing. Only this node is graded; a caller walks.
+ * else: a Date or a URL as a string, a Map or Set as `{}`, NaN as null, and a
+ * BigInt throws naming nothing. A Promise nobody awaited, an Error and an
+ * instance whose state is all private are `{}` too, the value gone without a
+ * word. Only this node is graded; a caller walks.
  *
  * A plain object and an array are answered by one prototype comparison, and
  * asking by tag rather than `instanceof` grades a value from another realm the

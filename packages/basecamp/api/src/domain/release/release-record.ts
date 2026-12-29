@@ -85,9 +85,10 @@ export async function swapBegunSince(app: App, live: Row): Promise<string | null
 
 /** The release moved to `building`, with its steps and its App — or why it is not runnable. */
 export async function startRelease(app: App, deploy: Row) {
-  // A row already `building` is a run that died: caravan reclaims a job whose
-  // worker stopped and replays it, and a second run of half a release on the
-  // machine is not a retry (`FJS-3850`). It is failed rather than resumed.
+  // A row already `building` is a run a stop() cut off: caravan gives that
+  // attempt back and replays the job, and a second run of half a release on the
+  // machine is not a retry (`FJS-3850`). It is failed rather than resumed. A run
+  // whose process died is not replayed; `sweepStuckReleases` fails it.
   if (deploy.status === 'building') {
     await finishRelease(app, deploy, { status: 'failed', error: await unanswered(app, deploy.id, INTERRUPTED), stepId: await runningStep(app, deploy.id) })
     return { runnable: false as const, status: 'failed', interrupted: true }
@@ -143,30 +144,45 @@ export const RELEASE_BOUND_MS = 15 * 60_000 + 30_000 + 30 * 60_000 + 30_000 + 32
  * job for (`FJS-3861`): a job given up on, a dispatch that never landed, a
  * queue file lost with a restore. Without this the row reads as in flight
  * forever, and `create` refuses every release of the App behind it.
+ *
+ * A dead job is the queue saying so, and needs no wait: caravan marks one whose
+ * process died on its last attempt dead rather than replaying it, so nothing
+ * else tells a release its run was cut off. With no job at all, only the bound
+ * separates a stuck release from one whose dispatch is on its way.
  */
 export async function sweepStuckReleases(app: App, now = Date.now()): Promise<string[]> {
   const cutoff = new Date(now - RELEASE_BOUND_MS).toISOString()
   const stuck = await sys(app).deployment.findMany({
-    where: { status: { in: ['pending', 'building'] }, queuedAt: { lt: cutoff } } }) as Row[]
+    where: { status: { in: ['pending', 'building'] } } }) as Row[]
   if (!stuck.length) return []
 
-  const jobs = (app as any).jobs
-  const live = new Set<string>()
-  for (const status of ['pending', 'running'])
-    for (const job of jobs.list({ queue: 'deployments', status, limit: 10_000 }) as { data: string }[]) {
-      try { live.add(JSON.parse(job.data).deployment_id) } catch { /* not a release's job */ }
-    }
+  const live = new Set([...releasesWithJobs(app, 'pending'), ...releasesWithJobs(app, 'running')])
+  const dead = releasesWithJobs(app, 'dead')
 
   const failed: string[] = []
   for (const row of stuck) {
-    if (live.has(row.id)) continue
+    const cutOff = dead.has(row.id)
+    if (live.has(row.id) || (!cutOff && !(row.queuedAt < cutoff))) continue
     await finishRelease(app, row, {
       status: 'failed', stepId: await runningStep(app, row.id),
-      error: await unanswered(app, row.id, 'No job was left running this release, so it was failed — start another'),
+      error: await unanswered(app, row.id, cutOff ? INTERRUPTED : 'No job was left running this release, so it was failed — start another'),
     })
     failed.push(row.id)
   }
   return failed
+}
+
+/** The releases caravan holds a job of this status for. `deployment:run` and `site:publish` spell the key differently. */
+function releasesWithJobs(app: App, status: string): Set<string> {
+  const ids = new Set<string>()
+  for (const job of (app as any).jobs.list({ queue: 'deployments', status, limit: 10_000 }) as { data: string }[]) {
+    try {
+      const data = JSON.parse(job.data)
+      const id   = data.deployment_id ?? data.deploymentId
+      if (id) ids.add(id)
+    } catch { /* not a release's job */ }
+  }
+  return ids
 }
 
 /**

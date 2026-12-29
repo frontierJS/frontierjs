@@ -85,7 +85,7 @@ export function makeRestore(/** @type {any} */ shape, /** @type {any} */ ctx, /*
         binds.push(stamp)
         // Read before the write: after it, the stamp that names them is gone.
         const childRows = cascadeChildRows(childModel, childTable, under, binds)
-        writeDb.run(`UPDATE "${childTable}" SET ${gone} = NULL WHERE ${under}`, ...binds)
+        ctx.cascadeSinkFor(childModel).stamp('update', 'restore', `UPDATE "${childTable}" SET ${gone} = NULL WHERE ${under}`, binds)
         return childRows
       })
     }

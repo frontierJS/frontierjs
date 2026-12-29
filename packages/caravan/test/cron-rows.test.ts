@@ -3,7 +3,7 @@
 // FJS-D1285 / FJS-3060: a recurring wall-clock rule is a ROW — a `@cron`
 // column and a `@zone` beside it — and a job file binds one schedule per row
 // with `schedules: { model, cron, timeZone }`. Each occurrence fires exactly
-// once, named `cron:<job>:<rowId>:<wall minute>`, across a spring-forward
+// once, named `cron:<job>:<rowId>:<zone>:<wall minute>`, across a spring-forward
 // Sunday (Lisbon's 01:30 never happens; it fires at 02:00) and an autumn one
 // (01:30 happens twice; it fires once). A write to the model rebinds — a
 // row's create, its rule changing, its delete — an `asSystem()` one included,
@@ -88,7 +88,7 @@ describe('a schedule bound from rows (FJS-D1285)', () => {
     const w = await t.sys.window.create({ data: { name: 'maint', rule: '30 1 * * 0', timeZone: LISBON } })
     await t.walk(new Date('2026-03-29T03:00:00Z'))
     const rows = t.fires()
-    expect(rows.map(r => r.id)).toEqual([occurrenceKey('cron', JOB, w.id, wall(2026, 3, 29, 1, 30))])
+    expect(rows.map(r => r.id)).toEqual([occurrenceKey('cron', JOB, w.id, LISBON, wall(2026, 3, 29, 1, 30))])
     expect(JSON.parse(String(rows[0].data))).toEqual({ id: w.id })
   })
 
@@ -96,7 +96,7 @@ describe('a schedule bound from rows (FJS-D1285)', () => {
     const t = await boot(new Date('2026-10-24T23:00:00Z'))
     const w = await t.sys.window.create({ data: { name: 'maint', rule: '30 1 * * 0', timeZone: LISBON } })
     await t.walk(new Date('2026-10-25T04:00:00Z'))
-    expect(t.fires().map(r => r.id)).toEqual([occurrenceKey('cron', JOB, w.id, wall(2026, 10, 25, 1, 30))])
+    expect(t.fires().map(r => r.id)).toEqual([occurrenceKey('cron', JOB, w.id, LISBON, wall(2026, 10, 25, 1, 30))])
   })
 
   it('binds the rows that exist at start, one schedule per row, each in its own zone', async () => {
@@ -121,7 +121,7 @@ describe('a schedule bound from rows (FJS-D1285)', () => {
       await settle()
     }
     expect(queue.list({ limit: 50 }).filter(r => r.name === JOB).map(r => r.id).sort()).toEqual([
-      occurrenceKey('cron', JOB, a.id, wall(2026, 6, 1, 3, 0)),
+      occurrenceKey('cron', JOB, a.id, 'America/New_York', wall(2026, 6, 1, 3, 0)),
     ].sort())
     expect(b.id).toBeGreaterThan(0)
   })
@@ -136,7 +136,7 @@ describe('a schedule bound from rows (FJS-D1285)', () => {
     await t.sys.window.delete({ where: { id: gone.id } })
     await settle()
     await t.walk(new Date('2026-06-01T03:00:00Z'))
-    expect(t.fires().map(r => r.id)).toEqual([occurrenceKey('cron', JOB, moved.id, wall(2026, 6, 1, 2, 0))])
+    expect(t.fires().map(r => r.id)).toEqual([occurrenceKey('cron', JOB, moved.id, 'UTC', wall(2026, 6, 1, 2, 0))])
   })
 
   it('refuses a model the client does not have, by name', async () => {
@@ -195,7 +195,7 @@ model Window {
       await settle()
     }
     expect(queue.list({ limit: 50 }).filter(r => r.name === JOB).map(r => r.id))
-      .toEqual([occurrenceKey('cron', JOB, w.id, wall(2026, 6, 1, 3, 0))])
+      .toEqual([occurrenceKey('cron', JOB, w.id, 'America/New_York', wall(2026, 6, 1, 3, 0))])
   })
 })
 
@@ -246,9 +246,9 @@ ${SCHEMA}
     }
     const fired = queue.list({ limit: 50 }).filter(r => r.name === JOB)
     expect(fired.map(r => [r.id, r.tenant_id]).sort()).toEqual([
-      [occurrenceKey('cron', JOB, 'acme',   rows.acme.id,   wall(2026, 6, 1, 4, 0)), 'acme'],
-      [occurrenceKey('cron', JOB, 'acme',   added.id,       wall(2026, 6, 1, 5, 0)), 'acme'],
-      [occurrenceKey('cron', JOB, 'globex', rows.globex.id, wall(2026, 6, 1, 3, 0)), 'globex'],
+      [occurrenceKey('cron', JOB, 'acme',   rows.acme.id,   'UTC', wall(2026, 6, 1, 4, 0)), 'acme'],
+      [occurrenceKey('cron', JOB, 'acme',   added.id,       'UTC', wall(2026, 6, 1, 5, 0)), 'acme'],
+      [occurrenceKey('cron', JOB, 'globex', rows.globex.id, 'UTC', wall(2026, 6, 1, 3, 0)), 'globex'],
     ].sort())
   })
 })
@@ -302,9 +302,9 @@ describe('under tenancy { strategy row } (FJS-4547)', () => {
 
     const fired = t.queue.list({ limit: 50 }).filter(r => r.name === JOB)
     expect(fired.map(r => [r.id, r.tenant_id]).sort()).toEqual([
-      [occurrenceKey('cron', JOB, rows.acme.id,   wall(2026, 6, 1, 3, 0)), 'acme'],
-      [occurrenceKey('cron', JOB, rows.globex.id, wall(2026, 6, 1, 3, 0)), 'globex'],
-      [occurrenceKey('cron', JOB, added.id,       wall(2026, 6, 1, 2, 0)), 'globex'],
+      [occurrenceKey('cron', JOB, rows.acme.id,   'UTC', wall(2026, 6, 1, 3, 0)), 'acme'],
+      [occurrenceKey('cron', JOB, rows.globex.id, 'UTC', wall(2026, 6, 1, 3, 0)), 'globex'],
+      [occurrenceKey('cron', JOB, added.id,       'UTC', wall(2026, 6, 1, 2, 0)), 'globex'],
     ].sort())
   })
 
@@ -330,8 +330,8 @@ ${SCHEMA.replace('  id ', '  siteId Int\n  site   Site @relation(fields: [siteId
 
     const fired = t.queue.list({ limit: 50 }).filter(r => r.name === JOB)
     expect(fired.map(r => [r.id, r.tenant_id]).sort()).toEqual([
-      [occurrenceKey('cron', JOB, rows.acme.id,   wall(2026, 6, 1, 3, 0)), 'acme'],
-      [occurrenceKey('cron', JOB, rows.globex.id, wall(2026, 6, 1, 3, 0)), 'globex'],
+      [occurrenceKey('cron', JOB, rows.acme.id,   'UTC', wall(2026, 6, 1, 3, 0)), 'acme'],
+      [occurrenceKey('cron', JOB, rows.globex.id, 'UTC', wall(2026, 6, 1, 3, 0)), 'globex'],
     ].sort())
   })
 
@@ -350,8 +350,8 @@ ${SCHEMA.replace('  id ', '  storeId String\n  id ').replace(/\n}\n$/, '\n  @@te
 
     const fired = t.queue.list({ limit: 50 }).filter(r => r.name === JOB)
     expect(fired.map(r => [r.id, r.tenant_id]).sort()).toEqual([
-      [occurrenceKey('cron', JOB, rows.acme.id,   wall(2026, 6, 1, 3, 0)), 'acme'],
-      [occurrenceKey('cron', JOB, rows.globex.id, wall(2026, 6, 1, 3, 0)), 'globex'],
+      [occurrenceKey('cron', JOB, rows.acme.id,   'UTC', wall(2026, 6, 1, 3, 0)), 'acme'],
+      [occurrenceKey('cron', JOB, rows.globex.id, 'UTC', wall(2026, 6, 1, 3, 0)), 'globex'],
     ].sort())
   })
 })

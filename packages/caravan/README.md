@@ -139,10 +139,12 @@ so `courier-book:4` can name two different orders months apart.
 Part of the admin routes. Dispatches a registered handler immediately; the
 request body becomes the job's data, so a scheduled handler can be given a
 different parameter by hand. Answers 404 for a name with no handler, rather than
-queueing work no worker will pick up.
+queueing work no worker will pick up, and 415 for a body not sent as JSON,
+rather than running the job without it.
 
 ```bash
-curl -X POST localhost:3000/jobs/run/abandoned-orders-sweep -d '{"days":0}'
+curl -X POST localhost:3000/jobs/run/abandoned-orders-sweep \
+  -H 'content-type: application/json' -d '{"days":0}'
 # → { "ok": true, "id": "…" }
 ```
 
@@ -329,11 +331,12 @@ being executed by anybody?* is a real question rather than an assumption.
 Every instance takes an id when it is created, writes it onto each row it
 claims, and says it is alive on the `heartbeat` timer. That timer also does the
 recovery: a `running` row whose owner has not been heard from within `lease` is
-work nothing is doing, so it goes back to `pending` and someone claims it. A row
+work nothing is doing, so it goes back to `pending` and someone claims it, or is
+marked `dead` when the attempt that was lost was its last. A row
 owned by an instance that is still heartbeating is left alone, and a completion
 only lands if the instance writing it still owns the row. A clean `stop()` hands
 this instance's ownership back immediately rather than making everyone wait out
-the lease.
+the lease, and an attempt it had to cut off is not counted against the job.
 
 Cron needs no leader for the same reason. Every instance fires its own schedule
 and dispatches under an id naming the job and the minute — `cron:sweep:29123456`

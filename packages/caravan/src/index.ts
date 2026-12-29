@@ -24,9 +24,9 @@ import type { Database }                            from 'bun:sqlite'
 import { openDb, buildStatements, aggregateStats, reclaimFreePages, isPrimaryKeyCollision, isUniqueKeyCollision } from './db.ts'
 import type { Statements, PauseRow }                from './db.ts'
 import { EVERY_QUEUE, DEFAULT_DB_PATH, DEFAULT_LEASE_MS } from './db.ts'
-import { QueueWorker, WorkerPool }                  from './worker.ts'
+import { QueueWorker, WorkerPool, isDelay }         from './worker.ts'
 import { autoloadJobs, JOB_STAMP }                 from './autoload.ts'
-import { CronScheduler }                            from './cron.ts'
+import { CronScheduler, fireParts }                 from './cron.ts'
 import type {
   CaravanOptions, CaravanInstance, CaravanApp, CaravanTelemetry,
   CaravanStats, DispatchOptions, BulkDispatchOptions, HandlerOptions,
@@ -57,12 +57,19 @@ declare module '@frontierjs/junction' {
 /** What a row-bound schedule asks of a Litestone client to follow its writes. */
 type ScheduleClient = {
   $tapEvents?: (fn: (e: { model?: string }) => void) => () => void
-  $schema?:    { models?: Array<{ name: string; fields: Array<{ name: string; type?: { name?: string } }> }> }
+  $schema?:    { models?: Array<{ name: string; fields: Array<{ name: string; type?: { name?: string }; attributes?: Array<{ kind: string; fields?: string[] }> }> }> }
 }
 
 /** One row's schedule; `tenant` is the row's own, read under `strategy row` only. */
-type RowRule = { cron: string; timeZone: string | undefined; tenant?: string | null }
-type ScheduleRow = { id: unknown; cron: string | null; timeZone: string | undefined; tenant?: string | null }
+type RowRule = { cron: string; timeZone: string | undefined; tenant?: string | null; zoneUnread?: boolean }
+type ScheduleRow = { id: unknown; cron: string | null; timeZone: string | undefined; tenant?: string | null; zoneUnread?: boolean }
+
+/**
+ * A row's zone and tenant are read by its foreign key, as Litestone's `@zoned`
+ * and write events read them: a removed, expired or template parent is hidden
+ * from a list and is still the one its live row names.
+ */
+const PARENT_AS_NAMED = { withDeleted: true, withTemplates: true, withExpired: true }
 
 /** A Litestone client's resolved tenancy; it throws on an unknown `$` name, so probed with `in`. */
 function tenancyOf(db: unknown): { strategy?: string; column?: string } | null {
@@ -97,6 +104,9 @@ function payloadLoss(v: unknown, path: string, seen: Set<object>): [string, stri
   seen.add(v)
   if (Array.isArray(v)) {
     for (let i = 0; i < v.length; i++) {
+      // JSON drops an undefined member, which reads back as undefined, but
+      // writes null for an undefined item or a hole.
+      if (v[i] === undefined) return [`${path}[${i}]`, 'undefined']
       const hit = payloadLoss(v[i], `${path}[${i}]`, seen)
       if (hit) return hit
     }
@@ -123,6 +133,13 @@ function encodePayload(name: string, data: unknown): string {
   return encoded
 }
 
+/** `'*'` is every queue to the verbs, so a queue by that name would make
+ *  `queue('*')` answer, and purging it would delete every queue's pending jobs. */
+function refuseEveryQueue(name: string): void {
+  if (name === EVERY_QUEUE)
+    throw new Error(`[Caravan] '${EVERY_QUEUE}' is not a queue name — it stands for every queue. Name the queue the job runs on.`)
+}
+
 export function caravan(opts: CaravanOptions = {}): CaravanInstance {
   // Every option is held in a `let` and read at the moment it is first needed.
   // register() may still change it: the caravan section of junction.config.js
@@ -141,29 +158,51 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
   let heartbeatMs  = opts.heartbeat ?? 5_000
   let leaseMs      = opts.lease     ?? DEFAULT_LEASE_MS
 
-  const queueConf: Record<string, QueueConfig> = {
+  // No prototype: a queue NAME is a key here, and on a plain object the queue
+  // `constructor` reads as already configured, so nothing ever built its worker.
+  const queueConf: Record<string, QueueConfig> = Object.assign(Object.create(null), {
     default: { concurrency: 2 },
     ...(opts.queues ?? {}),
-  }
+  })
+  for (const name of Object.keys(queueConf)) refuseEveryQueue(name)
 
-  // WHO this instance is, for the life of the process. One jobs.db is trivially
+  // WHO this instance is, until a stop() leaves work behind. One jobs.db is trivially
   // opened twice, and every running row carries the id of the instance holding
   // it so recovery can reclaim a crashed process's work without touching a live
-  // one's (FJS-294).
-  const ownerId  = crypto.randomUUID()
+  // one's (FJS-294). A stop() that abandons a running job takes a new one, so a
+  // start() after it does not go on vouching for that row.
+  let   ownerId  = crypto.randomUUID()
 
   const handlers = new Map<string, RegisteredHandler>()
   // Rows dispatched by a bare name before its handler registered and with no
   // queue stated: they took `default` and its retries, and a worker claims only
   // names whose handler is on its own queue, so registration moves them
-  // (`FJS-3569`). Kept only until the job files have loaded — after that a
-  // name with no handler is one this process never serves, and remembering it
-  // would grow per dispatch. A row nothing moves is `stats().stranded`.
-  const unresolved = new Map<string, string[]>()
+  // (`FJS-3569`). Kept until start(), the documented end of registration: the
+  // job files load in boot(), and a plugin after this one registers its
+  // handlers in its own boot(). After that a name with no handler is one this
+  // process never serves, and remembering it would grow per dispatch. A row
+  // nothing moves is `stats().stranded`.
+  //
+  // A producer beside a worker process never reaches start(), so the list also
+  // drops the rows no longer pending each time it doubles: registration moves
+  // pending rows only, and `pruneAt` keeps the reads to about one a dispatch.
+  const unresolved = new Map<string, { ids: string[]; pruneAt: number }>()
   let   registryLoaded = false
   const pool     = new WorkerPool()
   const cron     = new CronScheduler({ now: opts.cronClock })
   let   started  = false
+  // start() and stop() run one at a time, in the order they were called. Both
+  // await, and `started` is only true between them, so a stop() inside a start()
+  // closed the database under timers not yet made, a second start() made every
+  // timer twice, and a start() inside a drain answered that it was running.
+  let   turn: Promise<void> = Promise.resolve()
+  const inTurn = (fn: () => Promise<void>) => (): Promise<void> => {
+    const mine = turn.then(fn)
+    turn = mine.catch(() => {})
+    return mine
+  }
+  // stop() is draining the workers it found, and waits for no others.
+  let   stopping = false
   let   telemetry: CaravanTelemetry | null = null
   let   ownerTimer: ReturnType<typeof setInterval> | null = null
   // Held where ownerTimer is held, for the reason it is: a `const` local to
@@ -239,12 +278,30 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     const cutoff = now - leaseMs
 
     stmts.heartbeat.run({ id: ownerId, now })
-    stmts.reclaimAbandoned.run({ cutoff })
+    for (const row of stmts.reclaimAbandoned.all({ cutoff, now })) {
+      if (row.status !== 'dead') continue
+      // Said as the worker says it for an attempt that threw: no worker saw
+      // this one end, so nothing else will.
+      console.error(
+        `[Caravan] job '${row.name}' (${row.id}) on queue '${row.queue}' ` +
+        `is dead after ${row.attempts} attempt${row.attempts === 1 ? '' : 's'}: ${row.error}`
+      )
+      telemetry?.emit('caravan.job.failed', {
+        id:         row.id,
+        queue:      row.queue,
+        name:       row.name,
+        error:      row.error,
+        attempts:   row.attempts,
+        status:     'dead',
+        durationMs: now - (row.started_at ?? now),
+      })
+    }
     // Pruned at twice the lease, after the reclaim: a dead owner's rows are
     // released by the sweep above, and keeping the owner row one lease longer
     // is what lets `list()` and a person reading the table still see which
     // instance had them.
     stmts.pruneOwners.run({ cutoff: now - leaseMs * 2 })
+    stmts.pruneOrphans.run()
   }
 
   // ── Queues ─────────────────────────────────────────────────────────────────
@@ -252,7 +309,9 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
   // A queue is a NAME until the pool is running. Workers are built in start(),
   // after autoload, so a queue a job file or a config file names still gets
   // one; a queue named for the first time after that (a runtime dispatch, a
-  // late handle()) gets its worker immediately.
+  // late handle()) gets its worker immediately. While stop() drains it gets
+  // none: stop() would not wait for that worker, so the row stays pending for
+  // the next start() or another instance.
 
   // ── operator verbs ────────────────────────────────────────────────────────
   //
@@ -318,7 +377,7 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         const timeout = o.timeout ?? drainTimeout
         const { pause } = verbs.pause(o)
         const deadline  = Date.now() + timeout
-        const running   = () => rt().stmts.runningInQueue.get({ queue: scope })?.count ?? 0
+        const running   = () => rt().stmts.runningInQueue.get({ queue: scope, cutoff: Date.now() - leaseMs })?.count ?? 0
         let count = running()
         while (count > 0 && Date.now() < deadline) {
           await Bun.sleep(100)
@@ -359,14 +418,20 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
           id: e.id, queue: e.queue, verb: e.verb as QueueEvent['verb'], actor: e.actor_id, at: e.at,
           detail: e.detail ? JSON.parse(e.detail) : null,
         }))
-        return { name, paused: held ? toPause(held) : null, stats: caravan.stats().queues[name], events }
+        // stats() lists what is configured, queued or paused. A queue known from
+        // elsewhere, or emptied since this handle was taken, is in none of those
+        // and its counts are zeros, not absent.
+        const stats = caravan.stats().queues[name]
+          ?? aggregateStats([], [name], [], Date.now(), stmts.allPauses.all()).queues[name]
+        return { name, paused: held ? toPause(held) : null, stats, events }
       },
     }
   }
 
   const ensureQueue = (queue: string): void => {
+    refuseEveryQueue(queue)
     if (!queueConf[queue]) queueConf[queue] = { concurrency: 2 }
-    if (!started || pool.has(queue)) return
+    if (!started || stopping || pool.has(queue)) return
 
     const { db, stmts } = rt()
     const worker = new QueueWorker(queue, queueConf[queue], db, stmts, handlers, pollInterval, ownerId, telemetry, drainTimeout)
@@ -379,14 +444,16 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
   // accepts a job file's name and the serving process's worker runs it.
   // `started` is false here, so handle() records the queue name rather than
   // building a worker per file. Once per queue: a second autoload would
-  // register every handler twice.
-  let jobFilesLoaded = false
+  // register every handler twice. The LOAD is remembered, not a flag that one
+  // began: a file autoload refuses leaves the registry with whatever registered
+  // before it, and a flag let the next start() serve that subset in silence.
+  let jobFiles: Promise<void> | null = null
   const loadJobFiles = async (): Promise<void> => {
-    if (jobFilesLoaded || !jobsDir) return
-    jobFilesLoaded = true
-    const loaded = await autoloadJobs(jobsDir, caravan)
-    registryLoaded = true
-    unresolved.clear()
+    if (!jobsDir) return
+    await (jobFiles ??= readJobFiles(jobsDir))
+  }
+  const readJobFiles = async (dir: string): Promise<void> => {
+    const loaded = await autoloadJobs(dir, caravan)
     // Under `fli dev` the count is boot noise between the summary and the
     // first request; a verbose run starts without the variable and prints it.
     if (loaded.length > 0 && !process.env[DEV_ENV]) {
@@ -427,7 +494,9 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         // Per queue rather than wholesale: a queue named in both places keeps
         // the opts config, a queue only the file names is added.
         for (const [name, config] of Object.entries(junctionCaravan.queues ?? {})) {
-          if (!opts.queues?.[name]) queueConf[name] = config
+          refuseEveryQueue(name)
+          const stated = opts.queues && Object.hasOwn(opts.queues, name) ? opts.queues[name] : undefined
+          if (!stated) queueConf[name] = config
         }
 
         // The database opens on first use, which is normally after this. A
@@ -461,7 +530,9 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     if (!adminOpts) return
 
     const adminCfg  = adminOpts === true ? {} : adminOpts
-      const basePath  = adminCfg.path ?? '/jobs'
+      // Every sub-route is spelled onto this, so a trailing slash would mount
+      // them at '/ops//schedules', where no request arrives. A bare '/' stays.
+      const basePath  = (adminCfg.path ?? '/jobs').replace(/(?<=.)\/+$/, '')
       const secret    = adminCfg.secret
       const authorize = adminCfg.authorize
 
@@ -478,6 +549,18 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
           '[Caravan] NODE_ENV=production and no `admin.authorize` configured — ' +
           'admin routes NOT mounted. Pass admin: { authorize: async (ctx) => boolean } to enable ' +
           'them in production; `admin: { secret }` is a development shortcut and is refused here.'
+        )
+        return
+      }
+
+      // A `secret` that was stated and is empty is an unset variable
+      // (`secret: process.env.CARAVAN_SECRET`), and the app asked for a guard:
+      // reading it as "no secret" would serve every route open. Only leaving
+      // the key out means open.
+      if (!authorize && 'secret' in adminCfg && !secret) {
+        console.warn(
+          '[Caravan] `admin.secret` is set to an empty value — admin routes NOT mounted. ' +
+          'Is the environment variable it reads defined? Use `admin: true` to mount them open in development.'
         )
         return
       }
@@ -521,6 +604,26 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         if (!secretMatches(headers['x-caravan-secret'])) deny(401, 'Unauthorized')
       }
 
+      // The transport parses a query string: `?queue=7` arrives as the number 7,
+      // and a repeated or bracketed key as an array or an object, which SQLite
+      // cannot bind. Refused by name, or the caller's mistake is a 500.
+      const one = (q: Record<string, unknown> | undefined, name: string): string | undefined => {
+        const v = q?.[name]
+        if (v !== null && typeof v === 'object') deny(400, `${name} takes one value — send the key once`)
+        return v == null ? undefined : String(v)
+      }
+
+      // A count is decimal digits, as Junction's own `$limit` is (`FJS-D871`).
+      // `NaN` is a datatype mismatch to SQLite, and it reads `LIMIT -1` as no
+      // limit at all (`FJS-683`). Zero is a count; only a blank is the default.
+      const count = (q: Record<string, unknown> | undefined, name: string, fallback: number): number => {
+        const v = one(q, name)
+        if (!v) return fallback
+        if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v)))
+          deny(400, `${name} must be a whole number, 0 or more (got ${v})`)
+        return Number(v)
+      }
+
       const appRouter = app as unknown as {
         get(path: string, fn: (ctx: unknown) => unknown): void
         post(path: string, fn: (ctx: unknown) => unknown): void
@@ -532,7 +635,7 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       appRouter.get(basePath, async (ctx: unknown) => {
         const c = ctx as Record<string, unknown>
         await guard(c)
-        const q = c.query as Record<string, string> | undefined
+        const q = c.query as Record<string, unknown> | undefined
         // A payload is whatever a caller passed — a reset token, an address, a
         // provider key — and this list is the one place the whole table is
         // handed over at once. Redacted unless asked for by name.
@@ -540,10 +643,10 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         // number 1 rather than the string.
         const withData = String(q?.data ?? '') === '1'
         return Response.json(redactList(caravan.list({
-          queue:  q?.queue,
-          status: q?.status as JobStatus | undefined,
-          limit:  q?.limit  ? parseInt(q.limit, 10)  : 50,
-          offset: q?.offset ? parseInt(q.offset, 10) : 0,
+          queue:  one(q, 'queue'),
+          status: one(q, 'status') as JobStatus | undefined,
+          limit:  count(q, 'limit', 50),
+          offset: count(q, 'offset', 0),
         }), withData))
       })
 
@@ -571,14 +674,18 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         // The app's own mapping where its client can grade (`FJS-D308`); the
         // shipped grader only where nothing can, so a membership-row standing
         // is not read as USER by a column it does not live in.
-        const asked = host?.withDb
-          ? await host.withDb(db => {
-              const fn = db && typeof db === 'object' && '$levelOf' in db
-                ? (db as Record<string, unknown>).$levelOf : null
-              return typeof fn === 'function'
-                ? (fn as (...a: unknown[]) => number | null).call(db, undefined, user) : null
-            })
-          : null
+        // Asked through `principalFor`, the seam a raw route has (`FJS-D1856`):
+        // a claim `createApp({ principal })` resolves is on neither `c.user` nor
+        // `principal()`, so grading either read an administrator by claim as
+        // USER, and one a claim holds back as ADMINISTRATOR.
+        let asked: number | null = null
+        if (host?.principalFor) {
+          const { db, user: claimed } = await host.principalFor(c)
+          const fn = db && typeof db === 'object' && '$levelOf' in db
+            ? (db as Record<string, unknown>).$levelOf : null
+          if (typeof fn === 'function')
+            asked = (fn as (...a: unknown[]) => number | null).call(db, undefined, claimed ?? user)
+        }
         const level = asked ?? gradeStanding(user)
         if (!levelPasses(LEVELS.ADMINISTRATOR, level))
           deny(403, `An operator verb needs ${levelName(LEVELS.ADMINISTRATOR)} — this caller stands at ${levelName(level)}`)
@@ -587,8 +694,26 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       const named = (c: Record<string, unknown>): QueueHandle =>
         caravan.queue((c.route as Record<string, string>)?.name)
 
-      const bodyOf = (c: Record<string, unknown>): Record<string, unknown> =>
-        (c.body && typeof c.body === 'object') ? c.body as Record<string, unknown> : {}
+      // The body as the value the caller sent, or null for none. Reading it is
+      // the transport's, by content-type, so one it was not told is JSON is
+      // refused: `curl -d '{"days":0}'` names a form, which parses to `{}`, and a
+      // verb that ran without the body it was sent answers 200 about work nobody
+      // asked for. With no content-type at all the transport reads nothing, and
+      // only the length says a body was sent.
+      const sentBody = (c: Record<string, unknown>): unknown => {
+        const headers = (c.headers ?? {}) as Record<string, string>
+        const type    = String(headers['content-type'] ?? '').toLowerCase()
+        if (/^(application|text)\/json\s*(;|$)/.test(type)) return c.body ?? null
+
+        const sent = Number(headers['content-length']) > 0 || 'transfer-encoding' in headers
+        if (sent) deny(415, `The request body must be JSON, and it was sent ${type ? `as '${type}'` : 'with no content-type'} — add the header content-type: application/json`)
+        return null
+      }
+
+      const bodyOf = (c: Record<string, unknown>): Record<string, unknown> => {
+        const body = sentBody(c)
+        return (body && typeof body === 'object') ? body as Record<string, unknown> : {}
+      }
 
       appRouter.get(`${basePath}/queues`, async (ctx: unknown) => {
         const c = ctx as Record<string, unknown>
@@ -632,6 +757,15 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         const b       = bodyOf(c)
         const timeout = Math.min(typeof b.timeout === 'number' ? b.timeout : drainTimeout, 60_000)
         const reason  = typeof b.reason === 'string' ? b.reason : undefined
+        // The runtime's own timer is shorter than that bound: Bun resets a
+        // request that sent no body after about ten seconds, which loses the
+        // answer the same way a proxy does. Raised for THIS request, with the
+        // five seconds of headroom junction's `requestTimeout` keeps. The
+        // server is junction's private field, so an app without one is left as
+        // it was.
+        const server = (app as { http?: { _server?: { timeout?: (req: unknown, seconds: number) => void } | null } }).http?._server
+        const req    = (c.$raw as { $req?: unknown } | undefined)?.$req
+        if (req) server?.timeout?.(req, Math.ceil(Math.max(timeout, 0) / 1000) + 5)
         return Response.json(await named(c).drain({ timeout, ...(reason ? { reason } : {}) }))
       })
 
@@ -643,22 +777,6 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         if (!job) deny(404, `Job '${id}' not found`)
         const withData = String((c.query as Record<string, unknown> | undefined)?.data ?? '') === '1'
         return Response.json(redactList([job as JobRecord], withData)[0])
-      })
-
-      appRouter.post(`${basePath}/{id}/retry`, async (ctx: unknown) => {
-        const c = ctx as Record<string, unknown>
-        await guard(c)
-        const id = (c.route as Record<string, string>)?.id
-        const ok = await caravan.retry(id)
-        return Response.json({ ok })
-      })
-
-      appRouter.post(`${basePath}/{id}/cancel`, async (ctx: unknown) => {
-        const c = ctx as Record<string, unknown>
-        await guard(c)
-        const id = (c.route as Record<string, string>)?.id
-        const ok = await caravan.cancel(id)
-        return Response.json({ ok })
       })
 
       // Run a registered job NOW, by name.
@@ -683,10 +801,28 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
 
         // TransportContext.body is already parsed by the transport — there is
         // no request to read here, and awaiting one would hang.
-        const data = (c.body && typeof c.body === 'object') ? c.body : {}
+        const data = sentBody(c) ?? {}
 
         const id = await caravan.dispatch(name, data)
         return Response.json({ ok: true, id })
+      })
+
+      // Registered after `run/{name}`, or `run` is read as a job id and a job
+      // named `retry` or `cancel` can never be run.
+      appRouter.post(`${basePath}/{id}/retry`, async (ctx: unknown) => {
+        const c = ctx as Record<string, unknown>
+        await guard(c)
+        const id = (c.route as Record<string, string>)?.id
+        const ok = await caravan.retry(id)
+        return Response.json({ ok })
+      })
+
+      appRouter.post(`${basePath}/{id}/cancel`, async (ctx: unknown) => {
+        const c = ctx as Record<string, unknown>
+        await guard(c)
+        const id = (c.route as Record<string, string>)?.id
+        const ok = await caravan.cancel(id)
+        return Response.json({ ok })
       })
   }
 
@@ -724,19 +860,33 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
 
     if (typeof fn !== 'function')
       throw new Error(`[Caravan] handle('${name}') was given no handler function`)
-    if (o.cron && o.schedules)
+    // Stated, not truthy: an empty expression is a clock that was asked for and
+    // cannot be read, and reading it as none leaves a job that never fires.
+    const clocked = o.cron != null
+    if (clocked && o.schedules)
       throw new Error(`[Caravan] job "${name}" states both cron and schedules — one clock, or one per row, not both`)
+    // Refused before anything below is written. A caller that catches this keeps
+    // the registration it had, rather than this handler under the old clock.
+    if (clocked) cron.check({ name, cron: o.cron!, timeZone: o.timeZone })
 
     const queue       = o.queue       ?? 'default'
+    refuseEveryQueue(queue)   // before anything is registered, not in ensureQueue below
     const maxAttempts = o.maxAttempts ?? 3
     const retryDelay  = o.retryDelay  ?? []
+    // Refused rather than coerced, like busyTimeout: '5s' becomes a run_at that
+    // is not a number, and the failed attempt it was for cannot be recorded.
+    if (!Array.isArray(retryDelay) || !retryDelay.every(isDelay))
+      throw new Error(`[Caravan] job "${name}": retryDelay must be a list of milliseconds, got ${JSON.stringify(retryDelay)}`)
+    const ownTimeout  = o.timeout
 
     const early = unresolved.get(name)
     if (early) {
-      unresolved.delete(name)
       const { stmts } = rt()
       const retry_delay = JSON.stringify(retryDelay)
-      for (const id of early) stmts.rehome.run({ id, queue, max_attempts: maxAttempts, retry_delay })
+      for (const id of early.ids) stmts.rehome.run({ id, queue, max_attempts: maxAttempts, retry_delay })
+      // Forgotten once moved: a locked database throws out of the loop, and the
+      // handle() that is tried again still has to find them.
+      unresolved.delete(name)
     }
 
     handlers.set(name, {
@@ -750,8 +900,10 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       // resolved HERE rather than in the worker so `registrations()` reports
       // the bound that will actually be enforced. A snapshot showing `—` for
       // a job the queue does bound would be a true statement about the
-      // handler and a false one about the app.
-      timeout:  o.timeout ?? queueConf[queue]?.timeout,
+      // handler and a false one about the app. A getter, because a handler
+      // registered before boot() is here before junction.config.js has filled
+      // `queueConf`, and a value read now would miss the file's `timeout`.
+      get timeout() { return ownTimeout ?? queueConf[queue]?.timeout },
       cron:     o.cron,
       timeZone: o.timeZone,
       schedules: o.schedules,
@@ -770,10 +922,10 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     // registered here rather than in schedule() because handle() is the only
     // call autoload makes — a job file that could not reach this could
     // declare everything about itself except when it runs.
-    if (o.cron) {
+    if (clocked) {
       cron.add({
         name,
-        cron:     o.cron,
+        cron:     o.cron!,
         timeZone: o.timeZone,
         // `actor: null` stated rather than inferred: a cron fire is the app's
         // own work by definition, and nothing about a timer should depend on
@@ -793,10 +945,17 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         // a job called `report:daily` fired at minute 5 and a job called
         // `report` fired at `daily:5` are one key, and one of the two fires
         // silently never runs. Byte-identical for a name without a `:`.
+        //
+        // A refused dispatch is left to reject: the scheduler reports it, and
+        // tries a fixed-time fire again.
         fn: (fireMinute: number) =>
-          caravan.dispatch(name, {}, { queue, actor: null, id: occurrenceKey('cron', name, fireMinute) })
-            .catch(err => console.error(`[Caravan] Cron dispatch "${name}" failed:`, err)),
+          caravan.dispatch(name, {}, { queue, actor: null, id: occurrenceKey('cron', name, ...fireParts({ cron: o.cron!, timeZone: o.timeZone }, fireMinute)) }),
       })
+    } else {
+      // Registering a name again replaces its schedule, and one that states no
+      // `cron` replaces it with none: the old clock would go on firing onto the
+      // old queue, or beside the per-row schedules with a payload naming no row.
+      cron.remove(name)
     }
 
     ensureQueue(queue)
@@ -835,15 +994,49 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     rowBound.delete(job)
   }
 
-  /** Re-read a job's rows in one database, queued behind any read still in flight for it. */
-  function rebind(job: string, tenant: string | null): Promise<void> {
+  /**
+   * Whether the registry has since deleted this tenant. Asked when a schedule
+   * is about to fire rather than tapped, since a delete announces nothing and
+   * may be another process's. `exists` is one key read and says no to every
+   * in-memory tenant, so its no is checked against the list; a registry that
+   * cannot answer has not said the tenant is gone.
+   */
+  function tenantGone(tenant: string | null): boolean {
+    const registry = host?.tenants as { exists?: (id: string) => boolean; list?: () => string[] } | null | undefined
+    if (tenant === null || typeof registry?.list !== 'function') return false
+    try { return !registry.exists?.(tenant) && !registry.list().includes(tenant) }
+    catch { return false }
+  }
+
+  /** Drop every job's schedules in one tenant; one created again under the id binds as a new one. */
+  function unbindTenant(tenant: string | null): void {
+    for (const [job, entry] of rowBound) {
+      for (const id of entry.bound.get(tenant)?.keys() ?? []) cron.remove(rowScheduleName(job, tenant, id))
+      entry.bound.delete(tenant)
+    }
+  }
+
+  /**
+   * Read a job's rows in one database, behind any read still in flight for it.
+   * Two at once diff against one `prior`, and a row only the older one saw
+   * stays scheduled with nothing left holding its name. An entry replaced
+   * meanwhile, by a re-registration or a stop(), has nothing left to bind.
+   */
+  function queueBind(job: string, tenant: string | null): Promise<void> {
     const entry = rowBound.get(job)
     if (!entry) return Promise.resolve()
-    entry.chain = entry.chain.then(() => bindRows(job, tenant)).catch((err: unknown) => {
+    const bind = entry.chain.then(() => rowBound.get(job) === entry ? bindRows(job, tenant) : undefined)
+    entry.chain = bind.catch(() => {})
+    return bind
+  }
+
+  /** Re-read a job's rows in one database, queued behind any read still in flight for it. */
+  function rebind(job: string, tenant: string | null): Promise<void> {
+    const model = rowBound.get(job)?.spec.model
+    return queueBind(job, tenant).catch((err: unknown) => {
       if ((err as { name?: string })?.name !== 'ClientClosedError')
-        console.warn(`[Caravan] job "${job}": rebinding its ${entry.spec.model} rows${tenant === null ? '' : ` in tenant "${tenant}"`} failed:`, err)
+        console.warn(`[Caravan] job "${job}": rebinding its ${model} rows${tenant === null ? '' : ` in tenant "${tenant}"`} failed:`, err)
     })
-    return entry.chain
   }
 
   async function bindRows(job: string, tenant: string | null): Promise<void> {
@@ -868,23 +1061,29 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       const was = prior.get(key)
       // An unchanged rule keeps its schedule: add() drops the walk's mark, and
       // a mark dropped inside an autumn repeat walks the doubled hour again.
-      if (was && was.cron === r.cron && was.timeZone === r.timeZone && was.tenant === r.tenant) { bound.set(key, was); continue }
+      if (!r.zoneUnread && was && was.cron === r.cron && was.timeZone === r.timeZone && was.tenant === r.tenant) { bound.set(key, was); continue }
       const fireId = (fireMinute: number) => tenant === null
-        ? occurrenceKey('cron', job, key, fireMinute)
-        : occurrenceKey('cron', job, tenant, key, fireMinute)
+        ? occurrenceKey('cron', job, key, ...fireParts(r, fireMinute))
+        : occurrenceKey('cron', job, tenant, key, ...fireParts(r, fireMinute))
       try {
+        // Not the server's clock: that is the answer for a row with no zone.
+        if (r.zoneUnread) throw new Error(`the app's own principal may not read its zone, '${spec.timeZone}'`)
         cron.add({
           name:     rowScheduleName(job, tenant, key),
           cron:     r.cron,
           timeZone: r.timeZone,
-          fn: (fireMinute: number) =>
-            caravan.dispatch(job, { id: r.id }, { queue, actor: null, tenant: r.tenant !== undefined ? r.tenant : tenant, id: fireId(fireMinute) })
-              .catch(err => console.error(`[Caravan] Cron dispatch "${job}" for ${spec.model} ${key} failed:`, err)),
+          fn: (fireMinute: number) => {
+            // A tenant's rows end with it, and no write says so. Unbound after
+            // the tick, which is walking the list this removes from.
+            if (tenantGone(tenant)) { queueMicrotask(() => unbindTenant(tenant)); return }
+            return caravan.dispatch(job, { id: r.id }, { queue, actor: null, tenant: r.tenant !== undefined ? r.tenant : tenant, id: fireId(fireMinute) })
+          },
         })
         bound.set(key, { cron: r.cron, timeZone: r.timeZone, tenant: r.tenant })
       } catch (err) {
         // A rule stored before `@cron` guarded the column, or written in raw
-        // SQL, refuses one row's schedule and leaves every other row bound.
+        // SQL, or a zone the app may not read, refuses one row's schedule and
+        // leaves every other row bound.
         if (was) cron.remove(rowScheduleName(job, tenant, key))
         console.warn(`[Caravan] job "${job}": ${spec.model} ${key} is not bound — ${(err as Error).message}`)
       }
@@ -914,15 +1113,15 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
   /**
    * A tenant's client as the app first opens it: its writes rebind that
    * tenant's rows, and a tenant created after start is read now. Writes the
-   * process makes before start rebind nothing — start reads every tenant.
+   * process makes before start rebind nothing — start reads every tenant — but
+   * one to a tenant start() has already read rebinds, since start won't return to it.
    */
   function tapTenantSchedules(client: unknown, tenant: string): void {
     const db = client as ScheduleClient
     if (typeof db.$tapEvents !== 'function') return
     db.$tapEvents(e => {
-      if (!started) return
       for (const [job, entry] of rowBound)
-        if (e?.model && scheduleReaches(db, entry.spec).includes(e.model)) void rebind(job, tenant)
+        if ((started || entry.bound.has(tenant)) && e?.model && scheduleReaches(db, entry.spec).includes(e.model)) void rebind(job, tenant)
     })
     if (!started) return
     for (const [job, entry] of rowBound)
@@ -935,7 +1134,7 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     type Client = Record<string, { findMany?: (args: unknown) => Promise<Array<Record<string, unknown>>> } | undefined> & {
       $primaryKey?: (accessor: string) => string[]
       $tapEvents?:  (fn: (e: { model?: string }) => void) => () => void
-      $schema?:     { models?: Array<{ name: string; fields: Array<{ name: string; type?: { name?: string } }> }> }
+      $schema?:     ScheduleClient['$schema']
     }
     const db = raw as Client
     // Invariant 2: `model Window` is `db.window`.
@@ -954,18 +1153,31 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     if (deeper.length)
       throw new Error(`[Caravan] job "${job}": timeZone '${spec.timeZone}' is more than one relation away — a column of ${spec.model}, or relation.field`)
     const select: Record<string, unknown> = { [key]: true, [spec.cron]: true }
-    if (zoneHead) select[zoneHead] = zoneField ? { select: { [zoneField]: true } } : true
+    if (zoneHead) select[zoneHead] = zoneField ? { ...PARENT_AS_NAMED, select: { [zoneField]: true } } : true
+    // A parent the read policy refuses reads null, as no parent does; the
+    // foreign key beside it is what tells the two apart.
+    const zoneKeys = zoneField
+      ? db.$schema?.models?.find(m => m.name === spec.model)?.fields.find(f => f.name === zoneHead)
+        ?.attributes?.find(a => a.kind === 'relation')?.fields ?? []
+      : []
+    for (const fk of zoneKeys) select[fk] = true
     const tenantAt = rowTenantPath(db, accessor)
     if (tenantAt) selectAlong(select, tenantAt)
 
     if (tenant === null) tapScheduleWrites(db)
     const rows = await table.findMany({ select })
     return rows.map(r => {
-      const zoneAt = zoneField ? (r[zoneHead] as Record<string, unknown> | null)?.[zoneField] : zoneHead ? r[zoneHead] : undefined
+      const holder = zoneField ? r[zoneHead] as Record<string, unknown> | null : r
+      const zoneAt = zoneHead ? holder?.[zoneField ?? zoneHead] : undefined
+      // A column withheld from the reader is absent; a null one is present.
+      const zoneUnread = !!zoneHead && (holder
+        ? !((zoneField ?? zoneHead) in holder)
+        : zoneKeys.length > 0 && zoneKeys.every(fk => r[fk] !== null))
       return {
         id:       r[key],
         cron:     (r[spec.cron] as string | null) ?? null,
         timeZone: (zoneAt as string | null) ?? undefined,
+        ...(zoneUnread ? { zoneUnread } : {}),
         ...(tenantAt ? { tenant: (readAlong(r, tenantAt) as string | null) ?? null } : {}),
       }
     })
@@ -991,7 +1203,7 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     if (!rest.length) { select[head] = true; return }
     const into = select[head] as { select?: Record<string, unknown> } | true | undefined
     const inner = typeof into === 'object' && into.select ? into.select : {}
-    select[head] = { select: inner }
+    select[head] = { ...PARENT_AS_NAMED, select: inner }
     selectAlong(inner, rest)
   }
 
@@ -1046,6 +1258,12 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     // A definition carries the one statement of its own name; a string is the
     // caller restating it. Both end up as the same row.
     const name  = typeof job === 'string' ? job : job.name
+    // Refused by name. An empty key is a value that was looked up and not found,
+    // and every dispatch that made the same mistake would share it: the second
+    // one threw SQLite's own `UNIQUE constraint failed` out of the insert below.
+    for (const key of ['id', 'unique'] as const)
+      if (dispatchOpts[key] === '')
+        throw new Error(`[Caravan] dispatch('${name}') — ${key} is an empty string. State a key, or leave it out.`)
     const id    = dispatchOpts.id ?? crypto.randomUUID()
     const delay = dispatchOpts.delay    ?? 0
     const prio  = dispatchOpts.priority ?? 0
@@ -1079,9 +1297,13 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     // case and needs saying nowhere; an explicit `actor: null` means this is
     // the app's own work even though a request started it. Tested with `in`
     // rather than `??` for that reason — the same absent-is-not-null rule the
-    // rest of the framework makes about a principal.
+    // rest of the framework makes about a principal. A key holding `undefined`
+    // is neither: an id the caller looked up and did not find, which read as
+    // null would run a person's work as the app itself.
+    if ('actor' in dispatchOpts && dispatchOpts.actor === undefined)
+      throw new Error(`[Caravan] dispatch('${name}') — actor is undefined. Name the user, say null for the app's own work, or leave it out for whoever is in scope.`)
     const actorId = 'actor' in dispatchOpts
-      ? dispatchOpts.actor ?? null
+      ? dispatchOpts.actor as string | null
       : host?.principal?.()?.id ?? null
 
     // THROUGH WHOM. A bot acting for the person in scope goes on the row beside
@@ -1100,8 +1322,10 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     // WHERE, on the same absent-is-not-null rule. A job queued inside a
     // request is for the tenant that asked for it and nothing has to be
     // said; `tenant: null` is work that belongs to no tenant, stated.
+    if ('tenant' in dispatchOpts && dispatchOpts.tenant === undefined)
+      throw new Error(`[Caravan] dispatch('${name}') — tenant is undefined. Name the tenant, say null for none, or leave it out for the one in scope.`)
     const tenantId = 'tenant' in dispatchOpts
-      ? dispatchOpts.tenant ?? null
+      ? dispatchOpts.tenant as string | null
       : host?.tenant?.() ?? null
 
     // WHICH REQUEST, on the same absent-is-not-null rule as the two above. A
@@ -1141,7 +1365,15 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     // collide with and the throw is a real failure.
     try {
       stmts.insert.run(row)
-      if (!registered && !dispatchOpts.queue && !registryLoaded) unresolved.set(name, [...(unresolved.get(name) ?? []), id])
+      if (!registered && !dispatchOpts.queue && !registryLoaded) {
+        const early = unresolved.get(name) ?? { ids: [], pruneAt: 1_000 }
+        early.ids.push(id)
+        if (early.ids.length >= early.pruneAt) {
+          early.ids     = early.ids.filter(e => stmts.getById.get({ id: e })?.status === 'pending')
+          early.pruneAt = Math.max(1_000, early.ids.length * 2)
+        }
+        unresolved.set(name, early)
+      }
     } catch (err) {
       if (dispatchOpts.id && isPrimaryKeyCollision(err)) return id
       // The index decided the race this dispatch lost. Ask it who won: the
@@ -1210,7 +1442,13 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     // ── cancel ───────────────────────────────────────────────────────────────
 
     async cancel(id: string): Promise<boolean> {
-      const result = rt().stmts.cancel.run({ id, now: Date.now() })
+      const { db, stmts } = rt()
+      // One transaction, so a drain never reads the row cancelled and its
+      // handler, which may run on, counted nowhere.
+      const result = db.transaction(() => {
+        stmts.orphan.run({ id })
+        return stmts.cancel.run({ id, now: Date.now() })
+      })()
       // Only a worker in THIS process can be told here. On another instance
       // the row is cancelled and its worker aborts the handler at its next
       // poll, when its row is no longer running under it (`FJS-2885`).
@@ -1221,8 +1459,16 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     // ── retry ────────────────────────────────────────────────────────────────
 
     async retry(id: string): Promise<boolean> {
-      const result = rt().stmts.retryTerminal.run({ id, now: Date.now() })
-      return result.changes > 0
+      try {
+        const result = rt().stmts.retryTerminal.run({ id, now: Date.now() })
+        return result.changes > 0
+      } catch (err) {
+        // A terminal job keeps its `unique` key and stops holding it, so newer
+        // work may be in flight under it. That job IS the retry: this one stays
+        // as it was, and the answer is "not re-queued", never a raw constraint.
+        if (isUniqueKeyCollision(err)) return false
+        throw err
+      }
     },
 
     // ── list ─────────────────────────────────────────────────────────────────
@@ -1317,6 +1563,8 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     // ── nextRuns ──────────────────────────────────────────────────────────────
 
     nextRuns(): Array<{ name: string; cron: string; nextRun: Date | null }> {
+      for (const entry of rowBound.values())
+        for (const tenant of [...entry.bound.keys()]) if (tenantGone(tenant)) unbindTenant(tenant)
       return cron.nextRuns()
     },
 
@@ -1351,6 +1599,17 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     async start(): Promise<void> {
       if (started) return
 
+      // Refused rather than run on, as openDb refuses its own two, and here
+      // because a config file can state them after caravan() returned. A lease
+      // that is no number makes the sweep's cutoff NULL, which reclaims every
+      // running row, live ones included; a concurrency that is no number claims
+      // nothing, for ever, on a queue stats() calls healthy.
+      if (!(leaseMs >= 0))
+        throw new Error(`[Caravan] lease must be a number of milliseconds (0 or more), got ${leaseMs}`)
+      for (const [name, config] of Object.entries(queueConf))
+        if (!((config.concurrency ?? 2) >= 0))
+          throw new Error(`[Caravan] queue '${name}': concurrency must be a number (0 or more), got ${config.concurrency}`)
+
       const { db, stmts } = rt()
 
       // Job files FIRST. A job file names its own queue and may declare its
@@ -1359,6 +1618,15 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       await loadJobFiles()
       registryLoaded = true
       unresolved.clear()
+
+      // Before the clock starts, so the first tick sees every row's schedule,
+      // and awaited, so a model the client lacks refuses the start by name.
+      // Before the heartbeat and every timer too: a start refused here has left
+      // nothing running, and the instance has not said it is alive. Before the
+      // workers are built as well: a queue first named during the reads gets its
+      // worker below, and nothing from there to `started` awaits.
+      for (const job of rowBound.keys())
+        for (const tenant of scheduleDatabases()) await queueBind(job, tenant)
 
       // Say this instance is alive BEFORE anything sweeps, so a second instance
       // starting at the same moment cannot read this one as dead.
@@ -1397,14 +1665,15 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
           try {
             let removed = 0
             for (;;) {
-              // Re-checked after every yield: stop() may have run since.
+              // Re-checked after every yield: stop() may have run since. Read
+              // from `runtime` too, since a start() after it opened another.
               if (!runtime) return
-              const { changes } = stmts.cleanup.run({ before: Date.now() - cleanupAfter })
+              const { changes } = runtime.stmts.cleanup.run({ before: Date.now() - cleanupAfter })
               removed += changes
               if (changes === 0) break
               await new Promise(resolve => setTimeout(resolve, 0))
             }
-            if (removed > 0) reclaimFreePages(db)
+            if (removed > 0) reclaimFreePages(rt().db)
           } catch (err) {
             console.warn('[Caravan] cleanup sweep failed and was skipped:', (err as Error)?.message ?? err)
           } finally {
@@ -1425,11 +1694,6 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
         pool.add(worker)
       }
 
-      // Before the clock starts, so the first tick sees every row's schedule,
-      // and awaited, so a model the client lacks refuses the start by name.
-      for (const job of rowBound.keys())
-        for (const tenant of scheduleDatabases()) await bindRows(job, tenant)
-
       started = true
       pool.start()
       cron.start()
@@ -1441,22 +1705,29 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       cron.stop()
       untapRows?.()
       untapRows = null
-      // A start() after this binds every row afresh, from a re-read.
+      // A start() after this binds every row afresh, from a re-read. The entry
+      // is replaced, not emptied: a read still in flight holds the old one, and
+      // landing in this one it would mark as bound the rows removed here.
       for (const [job, entry] of rowBound) {
         for (const [tenant, rows] of entry.bound)
           for (const id of rows.keys()) cron.remove(rowScheduleName(job, tenant, id))
-        entry.bound = new Map()
-      }
-      if (ownerTimer) {
-        clearInterval(ownerTimer)
-        ownerTimer = null
+        rowBound.set(job, { ...entry, bound: new Map(), chain: Promise.resolve() })
       }
       if (sweepTimer) {
         clearInterval(sweepTimer)
         sweepTimer = null
       }
+      stopping = true
       await pool.stop()
-      started = false
+      // After the drain and not before it: a draining instance is still
+      // executing its rows, and one that stops saying so has them reclaimed and
+      // run a second time by another instance once the drain outlasts `lease`.
+      if (ownerTimer) {
+        clearInterval(ownerTimer)
+        ownerTimer = null
+      }
+      stopping = false
+      started  = false
 
       // Give this instance's rows back on the way out, so another instance
       // recovers them now rather than a lease from now. Only when nothing is in
@@ -1466,12 +1737,20 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       // the lease, which is the one thing that can decide it.
       if (runtime && pool.totalInFlight === 0) {
         try { runtime.stmts.dropOwner.run({ id: ownerId }) } catch {}
+      } else if (runtime) {
+        // The lease decides only if it can expire. A start() after this would
+        // renew it under the same id, for a row whose worker is gone, and no
+        // instance could ever reclaim it.
+        try { runtime.stmts.refundAbandoned.run({ owner: ownerId }) } catch {}
+        ownerId = crypto.randomUUID()
       }
 
       // Closed BEFORE the handle goes: a handler abandoned past the drain
       // deadline is still running, and its completion write would otherwise
       // reject with `Database has closed` as an unhandled rejection.
       pool.markClosed()
+      // Statements first: a close with one still live closes nothing.
+      runtime?.stmts.finalize()
       runtime?.db.close()
       // The database the workers hold is now closed, so they cannot be reused;
       // a start() after this builds fresh ones against a freshly opened db.
@@ -1517,26 +1796,24 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       // which is what a queue doing steady work reports too (`FJS-295`). The
       // age of the oldest in-flight job is what separates them.
       //
-      // Only bounded work is graded. A handler that declared no `timeout` said
-      // it has no bound, and failing an app's readiness probe on a long job
-      // somebody deliberately left unbounded would take a healthy app out of a
-      // load balancer. So the threshold is the LONGEST declared timeout, past
-      // which every bounded job should already have been given up on — and a
-      // queue where nothing declares one is never unhealthy here.
+      // Only work THIS instance is running, each job against its OWN `timeout`.
+      // A handler that declared none (or 0) said it has no bound, and failing the
+      // probe over it takes a healthy app out of a load balancer; so does a job
+      // another process on the same jobs.db holds, which would take every
+      // replica out at once over a fault only one of them has. A bounded attempt
+      // normally leaves 'running' at its timeout, so twice that means its
+      // outcome cannot be written.
       if (typeof app.registerReadiness === 'function') {
         app.registerReadiness('jobs', () => {
-          const bounds = caravan.registrations().map(r => r.timeout).filter((t): t is number => t != null)
-          if (!bounds.length) return true
-          const limit  = Math.max(...bounds)
-          // `oldestRunning` and not `stats()`: readiness reads one number and
-          // the full aggregate groups every row in the retention window to
-          // produce it — 1009ms per probe over 1M rows, for a query that on
-          // its own costs nothing, on the endpoint an operator hits BECAUSE
-          // something is already wrong.
-          const now    = Date.now()
-          const oldest = (rt().stmts.oldestRunning.all() as { started_at: number }[])
-            .map(r => now - r.started_at)
-          return Math.max(0, ...oldest) < limit * 2
+          const now = Date.now()
+          // One indexed read and not `stats()`: the full aggregate groups every
+          // row in the retention window — 1009ms per probe over 1M rows, on the
+          // endpoint an operator hits BECAUSE something is already wrong.
+          for (const { name, started_at } of rt().stmts.oldestOwned.all({ owner: ownerId })) {
+            const timeout = handlers.get(name)?.timeout ?? 0
+            if (timeout > 0 && now - started_at >= timeout * 2) return false
+          }
+          return true
         })
       }
 
@@ -1570,6 +1847,9 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       await caravan.stop()
     },
   }
+
+  caravan.start = inTurn(caravan.start)
+  caravan.stop  = inTurn(caravan.stop)
 
   return caravan
 }

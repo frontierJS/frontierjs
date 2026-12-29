@@ -46,6 +46,33 @@ export function fileNameForJob(name: string): string {
 }
 
 /**
+ * Every job file under `dir`, as paths relative to it, skipping node_modules
+ * and dot names.
+ *
+ * A walk rather than one glob scan. The scan throws on the first folder it
+ * cannot open, so a database volume mounted 0700 under the app root took every
+ * other folder's jobs with it. A folder that cannot be read is that folder's
+ * problem, as a file that cannot be loaded is that file's: named, and stepped
+ * over. Only `dir` itself throws, and the caller reads that as no jobs.
+ */
+async function findJobFiles(dir: string, sub = ''): Promise<string[]> {
+  const { readdir } = await import('node:fs/promises')
+  const found: string[] = []
+  for (const e of await readdir(sub ? `${dir}/${sub}` : dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name.startsWith('.')) continue
+    const path = sub ? `${sub}/${e.name}` : e.name
+    if (e.isFile() && JOB_SUFFIX.test(e.name)) found.push(path)
+    if (!e.isDirectory()) continue
+    try {
+      found.push(...await findJobFiles(dir, path))
+    } catch (err) {
+      console.error(`[Caravan] Could not read ${path}/, so any job file under it is not registered:`, err)
+    }
+  }
+  return found
+}
+
+/**
  * Autoload all *.job.ts (or *.job.js) files from a directory.
  * Each file must export a default created by defineJob(), named for the file.
  *
@@ -70,11 +97,9 @@ export async function autoloadJobs(
   let dir: string
   let entries: string[]
   try {
-    const glob = new Bun.Glob('**/*.job.{ts,js}')
     const { resolve } = await import('node:path')
     dir = resolve(process.cwd(), rawDir)
-    entries = (await Array.fromAsync(glob.scan({ cwd: dir })))
-      .filter(e => !e.split('/').includes('node_modules'))
+    entries = await findJobFiles(dir)
   } catch {
     // Directory doesn't exist or isn't readable — silent skip
     return loaded

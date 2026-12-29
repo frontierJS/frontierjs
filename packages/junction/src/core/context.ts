@@ -643,6 +643,14 @@ export interface RequestMeta {
   tenant?:         string | null
 
   /**
+   * The call `app.runAs(…, { tenant })` was made from inside, where there was
+   * one. That call is still the current one inside the block, so `app.tenant()`
+   * reads this to know the block's tenant was stated after the call's own.
+   * @internal
+   */
+  tenantStatedIn?: ServiceContext
+
+  /**
    * WHEN the work was made, where the caller stated it — a replayed write,
    * already corrected by `resolveMadeAt`. Absent on a live call, so a client
    * with an injected clock keeps stamping from that clock.
@@ -708,6 +716,9 @@ export interface RequestSource {
 
   /** WHICH TENANT, for work that has no request to resolve one from. */
   tenant?: RequestMeta['tenant']
+
+  /** The call `tenant` was stated from inside. `app.runAs` alone sets it. @internal */
+  tenantStatedIn?: RequestMeta['tenantStatedIn']
 
   /** The two device instants of a replayed write, as ISO strings. See `resolveMadeAt`. */
   madeAt?: string
@@ -806,6 +817,7 @@ export function enterRequest<T>(src: RequestSource, fn: () => T): T {
     attestedBy:     src.attestedBy,
     operator:       src.operator,
     tenant:         src.tenant,
+    tenantStatedIn: src.tenantStatedIn,
     ...(madeAt ? { madeAt } : {}),
   }, fn)
 }

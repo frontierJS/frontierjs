@@ -70,6 +70,19 @@ const SCHEMA = `
     seen_at    INTEGER NOT NULL
   );
 
+  -- An attempt whose row has left 'running' while its handler still executes:
+  -- cancelled or timed out, and nothing in JavaScript stops a promise. The job
+  -- row cannot carry it, because a retry or another claim overwrites the owner.
+  -- Deleted when the handler returns; an instance that dies takes its rows with
+  -- it. drain() counts these beside the running rows.
+  CREATE TABLE IF NOT EXISTS job_orphans (
+    job_id     TEXT    NOT NULL,
+    owner_id   TEXT    NOT NULL,
+    started_at INTEGER NOT NULL,
+    queue      TEXT    NOT NULL,
+    PRIMARY KEY (job_id, owner_id, started_at)
+  );
+
   -- Recovery sweeps running rows by owner, every lease period.
   CREATE INDEX IF NOT EXISTS jobs_owner
     ON jobs(owner_id) WHERE status = 'running';
@@ -239,8 +252,14 @@ export function openDb(
   // Refused rather than coerced: `Number('5s') || 0` is zero, which is SQLite's
   // *fail immediately* — so a typo would silently buy the opposite of what it
   // asked for, on the one database every process in the app writes.
-  if (!Number.isInteger(busyTimeout) || busyTimeout < 0)
-    throw new Error(`[Caravan] busyTimeout must be a whole number of milliseconds (0 or more), got ${JSON.stringify(busyTimeout)}`)
+  // The ceiling is the pragma's own: it holds a 32-bit int, and a larger number
+  // wraps to that same zero.
+  if (!Number.isInteger(busyTimeout) || busyTimeout < 0 || busyTimeout > 2_147_483_647)
+    throw new Error(`[Caravan] busyTimeout must be a whole number of milliseconds (0 to 2147483647), got ${JSON.stringify(busyTimeout)}`)
+  // Refused for the same reason: reading 'full' as NORMAL drops the durability
+  // it asked for without a word.
+  if (synchronous !== 'NORMAL' && synchronous !== 'FULL')
+    throw new Error(`[Caravan] synchronous must be 'NORMAL' or 'FULL', got ${JSON.stringify(synchronous)}`)
   // Set first, because it is connection-local and takes no lock, and because
   // everything below it is what a second process can be holding.
   //
@@ -262,7 +281,17 @@ export function openDb(
   // is the operator's call. The value is bounded anyway — the freelist is
   // reused by the next million jobs, so this is only about a queue that has
   // permanently shrunk.
-  db.exec('PRAGMA auto_vacuum = INCREMENTAL')
+  //
+  // The mode is READ first and written only over `none`. The assignment is a
+  // write transaction even on a file already in that mode, so a second process
+  // opening beside a writer waited out `busyTimeout` and threw `database is
+  // locked` out of a `stats()`. And FULL to INCREMENTAL is the one change
+  // SQLite makes in place, which took a file that shrank itself off an operator
+  // who had chosen it. Over `none` it takes only on an empty database.
+  withOpenRetry('could not set auto_vacuum on the jobs database', () => {
+    const mode = db.query<{ auto_vacuum: number }, []>('PRAGMA auto_vacuum').get()
+    if (!mode?.auto_vacuum) db.exec('PRAGMA auto_vacuum = INCREMENTAL')
+  })
 
   // WAL mode — readers don't block writers, better concurrent performance.
   //
@@ -282,7 +311,7 @@ export function openDb(
   // for a queue: a lost claim is a running row whose owner never heartbeats
   // again, which the lease sweep already recovers by design. FULL is the option
   // for a deployment that would rather pay the fsync.
-  db.exec(`PRAGMA synchronous = ${synchronous === 'FULL' ? 'FULL' : 'NORMAL'}`)
+  db.exec(`PRAGMA synchronous = ${synchronous}`)
 
   // The whole schema step under one retry, for the same reason: N processes
   // reaching `CREATE … IF NOT EXISTS` on a file none of them has finished
@@ -328,7 +357,12 @@ function addColumn(db: Database, name: string, type: 'TEXT' | 'REAL' = 'TEXT'): 
   // column already in it.
   if (cols.length === 0) return
   if (cols.some(c => c.name === name)) return
-  db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`)
+  // The read above is check-then-act across processes: the replicas of one
+  // deploy open the same older file together and all find the column missing.
+  // The loser is told the column is there, which is what it was asking for.
+  try { db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`) } catch (err) {
+    if (!/duplicate column name/i.test((err as { message?: string } | null)?.message ?? '')) throw err
+  }
 }
 
 /**
@@ -345,13 +379,20 @@ function addColumn(db: Database, name: string, type: 'TEXT' | 'REAL' = 'TEXT'): 
  * appear in the current schema.
  */
 function migrateUniqueKey(db: Database): void {
-  const row = db.query<{ sql: string }, []>(
-    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'jobs'`
-  ).get()
-  if (!row?.sql || !/unique_key\s+TEXT\s+UNIQUE/i.test(row.sql)) return
+  const isOld = () => {
+    const row = db.query<{ sql: string }, []>(
+      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'jobs'`
+    ).get()
+    return !!row?.sql && /unique_key\s+TEXT\s+UNIQUE/i.test(row.sql)
+  }
+  if (!isOld()) return
 
-  db.exec('BEGIN')
+  // IMMEDIATE, and asked again under the lock: a process that waited here for
+  // another one's rebuild would otherwise rebuild the finished table a second
+  // time, dropping every column added since and whatever they already held.
+  db.exec('BEGIN IMMEDIATE')
   try {
+    if (!isOld()) { db.exec('ROLLBACK'); return }
     db.exec(`
       CREATE TABLE jobs_new (
         id            TEXT    PRIMARY KEY,
@@ -509,7 +550,25 @@ export function reclaimFreePages(db: Database, pages = 1_000): void {
   db.exec(`PRAGMA incremental_vacuum(${pages})`)
 }
 
-export function buildStatements(db: Database) {
+export function buildStatements(conn: Database) {
+
+  // Every statement prepared below is kept, so `finalize` can release it.
+  // bun's `close()` is `sqlite3_close_v2`, which waits for the last prepared
+  // statement: with one still live it frees no file descriptor and never folds
+  // the WAL into the file, and it reports success (`FJS-D172`).
+  const prepared: { finalize(): void }[] = []
+  const db = {
+    prepare: ((sql: string) => {
+      const stmt = conn.prepare(sql)
+      prepared.push(stmt)
+      return stmt
+    }) as Database['prepare'],
+  }
+
+  /** Release every statement. The caller closes the database next. */
+  const finalize = (): void => {
+    for (const stmt of prepared.splice(0)) stmt.finalize()
+  }
 
   // ── Insert ──────────────────────────────────────────────────────────────────
 
@@ -635,6 +694,15 @@ export function buildStatements(db: Database) {
   // work the process that owns the handler was about to do. The attempt the
   // claim consumed is given back with it.
 
+  // The attempts a stop() walks away from, counted back. The rows stay
+  // 'running' for the lease to decide, since their handlers may still be going,
+  // but recovery marks a last attempt dead, and a deploy that outlasted the
+  // drain is not the job's failure. Only a process that died says nothing here.
+  const refundAbandoned = wrap<void, { owner: string }>(db.prepare(`
+    UPDATE jobs SET attempts = MAX(attempts - 1, 0)
+    WHERE  owner_id = $owner AND status = 'running'
+  `))
+
   const releaseClaim = wrap<void, { id: string; owner: string }>(db.prepare(`
     UPDATE jobs SET
       status     = 'pending',
@@ -695,10 +763,36 @@ export function buildStatements(db: Database) {
 
   // Every instance's running rows, not this process's — a drain that waited
   // only on its own workers would report a queue quiet while another replica
-  // is midway through a job in it.
-  const runningInQueue = wrap<{ count: number }, { queue: string }>(db.prepare(`
-    SELECT COUNT(*) AS count FROM jobs WHERE status = 'running' AND ($queue = '*' OR queue = $queue)
+  // is midway through a job in it. The orphans are the handlers still executing
+  // after their row was cancelled or timed out; one whose instance has stopped
+  // heartbeating is executing nowhere.
+  const runningInQueue = wrap<{ count: number }, { queue: string; cutoff: number }>(db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM jobs WHERE status = 'running' AND ($queue = '*' OR queue = $queue))
+      + (SELECT COUNT(*) FROM job_orphans
+         WHERE ($queue = '*' OR queue = $queue)
+           AND owner_id IN (SELECT id FROM job_owners WHERE seen_at >= $cutoff)) AS count
   `))
+
+  // Run while the row is still 'running', before the write that moves it on.
+  const orphan = wrap<void, { id: string }>(db.prepare(`
+    INSERT OR IGNORE INTO job_orphans (job_id, owner_id, started_at, queue)
+    SELECT id, owner_id, started_at, queue FROM jobs
+    WHERE id = $id AND status = 'running' AND owner_id IS NOT NULL AND started_at IS NOT NULL
+  `))
+
+  // Read before the delete, so an ordinary completion takes no second write lock.
+  const isOrphan = wrap<{ one: number }, { id: string; owner: string; started: number }>(db.prepare(`
+    SELECT 1 AS one FROM job_orphans WHERE job_id = $id AND owner_id = $owner AND started_at = $started
+  `))
+
+  const orphanReturned = wrap<void, { id: string; owner: string; started: number }>(db.prepare(`
+    DELETE FROM job_orphans WHERE job_id = $id AND owner_id = $owner AND started_at = $started
+  `))
+
+  const pruneOrphans = db.prepare<void, []>(`
+    DELETE FROM job_orphans WHERE owner_id NOT IN (SELECT id FROM job_owners)
+  `)
 
   // The rows an instance still holds. A worker compares this against its
   // in-flight attempts: one missing was cancelled or reclaimed by someone else,
@@ -732,11 +826,15 @@ export function buildStatements(db: Database) {
 
   // Every queue the DATA names. The set is derived (FJS-D198), and a process
   // only knows the queues its own configuration and job files declare — a web
-  // process asked to pause the worker process's queue must still find it.
+  // process asked to pause the worker process's queue must still find it. The
+  // audit names queues too: a purge deletes the rows and a resume deletes the
+  // pause, and the queue they were run on would otherwise be refused as a typo.
   const queuesInData = db.prepare<{ queue: string }, []>(`
     SELECT DISTINCT queue FROM jobs
     UNION
     SELECT queue FROM queue_pauses WHERE queue != '*'
+    UNION
+    SELECT queue FROM queue_events WHERE queue != '*'
   `)
 
   // ── Cancel ──────────────────────────────────────────────────────────────────
@@ -797,6 +895,15 @@ export function buildStatements(db: Database) {
     WHERE  status = 'running' AND started_at IS NOT NULL
     GROUP  BY queue
   `)
+
+  // The oldest attempt this instance holds of each job, for readiness, which
+  // grades each against that job's own `timeout`.
+  const oldestOwned = wrap<{ name: string; started_at: number }, { owner: string }>(db.prepare(`
+    SELECT name, MIN(started_at) AS started_at
+    FROM   jobs
+    WHERE  owner_id = $owner AND status = 'running'
+    GROUP  BY name
+  `))
 
   // Pending work by name, for `stranded`: a row whose name no handler serves on
   // its queue waits with nothing logged (`FJS-3569`).
@@ -892,14 +999,24 @@ export function buildStatements(db: Database) {
   // A running row is abandoned when its owner is unknown, or last said it was
   // alive before the cutoff. NULL is the pre-owners database and reads the same
   // way: nothing is known to be executing it.
-  const reclaimAbandoned = wrap<void, { cutoff: number }>(db.prepare(`
+  //
+  // The lost attempt counts: claimNext already took it. A row with none left is
+  // dead here, because the process that would have written that is the one that
+  // went. Sent back to 'pending' instead, a job that takes its process down
+  // runs again after every restart, for ever.
+  const reclaimAbandoned = wrap<JobRecord, { cutoff: number; now: number }>(db.prepare(`
     UPDATE jobs SET
-      status     = 'pending',
-      started_at = NULL,
-      owner_id   = NULL
+      status      = CASE WHEN attempts >= max_attempts THEN 'dead'     ELSE 'pending'   END,
+      started_at  = CASE WHEN attempts >= max_attempts THEN started_at ELSE NULL        END,
+      finished_at = CASE WHEN attempts >= max_attempts THEN $now       ELSE finished_at END,
+      error       = CASE WHEN attempts >= max_attempts
+        THEN 'the process running it stopped before the attempt finished, and no attempt was left'
+        ELSE error END,
+      owner_id    = NULL
     WHERE status = 'running'
       AND (owner_id IS NULL
            OR owner_id NOT IN (SELECT id FROM job_owners WHERE seen_at >= $cutoff))
+    RETURNING *
   `))
 
   const pruneOwners = wrap<void, { cutoff: number }>(db.prepare(`
@@ -920,6 +1037,7 @@ export function buildStatements(db: Database) {
     markFailed,
     cancel,
     releaseClaim,
+    refundAbandoned,
     anyPending,
     pauseQueue,
     resumeQueue,
@@ -927,6 +1045,10 @@ export function buildStatements(db: Database) {
     pauseInForce,
     allPauses,
     runningInQueue,
+    orphan,
+    isOrphan,
+    orphanReturned,
+    pruneOrphans,
     runningOwnedBy,
     purgeQueue,
     liveOwners,
@@ -936,6 +1058,7 @@ export function buildStatements(db: Database) {
     retryTerminal,
     statsByQueue,
     oldestRunning,
+    oldestOwned,
     pendingByName,
     rehome,
     getById,
@@ -947,6 +1070,7 @@ export function buildStatements(db: Database) {
     dropOwner,
     reclaimAbandoned,
     pruneOwners,
+    finalize,
   }
 }
 
@@ -977,8 +1101,10 @@ export function aggregateStats(
     pending: 0, running: 0, done: 0, dead: 0, cancelled: 0, oldestRunningMs: null, pausedMs: null, stranded: 0,
   })
 
+  // No prototype: a queue NAME is a key here, and on a plain object the row of a
+  // queue called `constructor` is counted onto the global `Object`.
   const result: CaravanStats = {
-    queues: {},
+    queues: Object.create(null),
     total:  zero(),
   }
 

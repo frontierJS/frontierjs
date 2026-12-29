@@ -192,4 +192,21 @@ describe('a release run a second time', () => {
     expect(await statusOf(d.id)).toBe('failed')
     void sys
   })
+
+  // A process that died on the last attempt leaves its job dead and unreplayed.
+  test('the sweep fails a release at once when its job is dead, and not while another is live', async () => {
+    const { sweepStuckReleases } = await import('../src/domain/release/release-record.ts')
+    const d = await pending(), retried = await pending(), site = await pending()
+    const jobs: Record<string, object[]> = {
+      dead:    [{ deployment_id: d.id }, { deployment_id: retried.id }, { deploymentId: site.id }],
+      running: [{ deployment_id: retried.id }],
+    }
+    const app = Object.create(env.app, { jobs: { value: { list: ({ status }: any) => (jobs[status] ?? []).map(data => ({ data: JSON.stringify(data) })) } } })
+    const failed = await sweepStuckReleases(app)
+    expect(failed).toContain(d.id)
+    expect(failed).toContain(site.id)
+    expect(failed).not.toContain(retried.id)
+    const row = await (env.system as any).deployment.findUnique({ where: { id: d.id } })
+    expect(row).toMatchObject({ status: 'failed' })
+  })
 })

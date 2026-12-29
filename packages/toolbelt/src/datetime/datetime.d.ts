@@ -59,6 +59,8 @@ export interface RelativeOptions {
   style?:  'long' | 'short' | 'narrow'
 }
 
+/** Is this an IANA name a rule may be stated in? Offsets and abbreviations (`EST`) are not: neither follows daylight saving. */
+export function isZoneName(value: unknown): value is string
 export function partsIn(instant: InstantInput, timeZone: string): WallParts
 /** Where `timeZone`'s UTC offset is constant across `[from, to]`: each span's offset (ms east of UTC) holds from its `from` (epoch ms) until the next span's. Refuses a range past 100 years. */
 export function offsetSpans(from: InstantInput, to: InstantInput, timeZone: string): { from: number; offset: number }[]

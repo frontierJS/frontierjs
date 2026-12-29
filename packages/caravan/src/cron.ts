@@ -18,7 +18,7 @@
 
 import { parseCron, cronMatches } from '@frontierjs/toolbelt/cron'
 import type { CronFields } from '@frontierjs/toolbelt/cron'
-import { partsIn } from '@frontierjs/toolbelt/datetime'
+import { isZoneName, partsIn } from '@frontierjs/toolbelt/datetime'
 
 type FieldKey = 'minutes' | 'hours' | 'date' | 'month' | 'day'
 // The kit's own type, not a restatement of it: the fields now carry which were
@@ -71,7 +71,8 @@ function validate(
 
   const isValid = cronMatches(cronConfig, dateMap)
 
-  if (findNext) {
+  // A lookahead of 0 is a search of no minutes, not a request for none.
+  if (findNext !== undefined && findNext !== false) {
     const limit   = findNext === true ? 60 * 24 : findNext
     const next    = new Date(date)
     let   count   = limit
@@ -136,7 +137,8 @@ export function parseCronExpr(
     return { isValid: false, date: undefined }
   }
   const config = parseCron(line)
-  return validate(config, date, options)
+  // validate() steps the date it is given, and this one is the caller's.
+  return validate(config, new Date(date), options)
 }
 
 /**
@@ -194,6 +196,18 @@ export function isFixedTime(expr: string): boolean {
 }
 
 /**
+ * How a fire's number is spelled in its dispatch id: an epoch minute stands
+ * alone, a wall-clock minute goes behind the zone it was read in. The rule and
+ * the zone can both change while the old fires are still rows, and a bare number
+ * would make 09:00 in New York the same key as the hourly fire of 05:00 there,
+ * or as 09:00 in London. No zone stated reads `local` rather than the host's own,
+ * so two instances on one queue agree however each host spells its zone.
+ */
+export function fireParts(rule: { cron: string; timeZone?: string }, fireMinute: number): Array<string | number> {
+  return isFixedTime(rule.cron) ? [rule.timeZone ?? 'local', fireMinute] : [fireMinute]
+}
+
+/**
  * Past this, a jump is a CLOCK CORRECTION rather than daylight saving, and
  * nothing is replayed. Vixie's number. Without it an NTP step, a suspended
  * laptop or a container that was paused replays every fire it slept through.
@@ -224,7 +238,9 @@ export interface CronSchedule {
    * schedule gets the WALL-CLOCK minute (`wallMinute`), because on the autumn
    * boundary one wall clock is two instants and the epoch minute would name the
    * same daily fire twice. Both are numbers and both are stable across
-   * processes; a schedule is only ever one of the two.
+   * processes, but they are two number LINES and a wall minute is one per zone:
+   * a rule changed from one to the other would name its next fires with numbers
+   * the old rule used hours ago. So the id is `fireParts`, never this alone.
    */
   fn:        (fireMinute: number) => void
 }
@@ -251,12 +267,17 @@ export class CronScheduler {
   // the local clock, so a skipped hour is still in the walk and a repeated one
   // is not. Keyed by name because two schedules may be in two zones.
   private _lastWall:   Map<string, number> = new Map()
+  // Per fixed-time schedule, the wall-clock minutes whose fire FAILED. The mark
+  // has already moved past them and never moves back, so without this a daily
+  // fire whose insert met a locked jobs.db was lost until tomorrow.
+  private _owed:       Map<string, Set<number>> = new Map()
 
   constructor(options: CronSchedulerOptions = {}) {
     this._now = options.now ?? (() => new Date())
   }
 
-  add(schedule: CronSchedule): void {
+  /** Throw if `add` would refuse this schedule, for a caller with its own state to write first. */
+  check(schedule: Omit<CronSchedule, 'fn'>): void {
     // Validate at registration time — fail fast, naming the job as well as the
     // expression. The expression alone is not enough to find the declaration
     // once it can live in any *.job.ts file rather than in one call in app.ts.
@@ -265,19 +286,36 @@ export class CronScheduler {
     } catch (err) {
       throw new Error(`[Caravan] job "${schedule.name}": ${(err as Error).message}`)
     }
+    // The zone too. Unasked here, an unknown one is first read by the tick, where
+    // it throws out of the interval: a dead process, naming no job.
+    if (schedule.timeZone != null && !isZoneName(schedule.timeZone))
+      throw new Error(
+        `[Caravan] job "${schedule.name}": "${schedule.timeZone}" is not a time zone — ` +
+        `state an IANA name like America/New_York, or UTC`
+      )
+  }
+
+  add(schedule: CronSchedule): void {
+    this.check(schedule)
 
     // A name is a schedule, not a list of them. Registering the same name twice
     // used to fire the job twice a minute, and re-registering a handler is the
     // ordinary way a name is stated again.
     const existing = this._schedules.findIndex(s => s.name === schedule.name)
+    const was      = this._schedules[existing]
     if (existing >= 0) this._schedules[existing] = schedule
     else               this._schedules.push(schedule)
 
     // A replaced schedule may name a different time or a different zone, so the
     // mark left by the old one describes a walk that no longer means anything.
     // Dropping it makes the next tick treat this schedule as freshly registered,
-    // which fires the current minute and replays nothing.
-    this._lastWall.delete(schedule.name)
+    // which fires the current minute and replays nothing. The same rule stated
+    // again keeps its mark: the walk is the one already under way, and dropping
+    // it loses a skipped hour's fire that is still owed.
+    if (was?.cron !== schedule.cron || was.timeZone !== schedule.timeZone) {
+      this._lastWall.delete(schedule.name)
+      this._owed.delete(schedule.name)
+    }
   }
 
   /**
@@ -295,6 +333,7 @@ export class CronScheduler {
     if (at < 0) return false
     this._schedules.splice(at, 1)
     this._lastWall.delete(name)
+    this._owed.delete(name)
     return true
   }
 
@@ -386,6 +425,17 @@ export class CronScheduler {
     const nowWall = wallMinute(now, schedule.timeZone)
     const seen    = this._lastWall.get(schedule.name)
 
+    // A failed fire is tried again under the minute it was FOR, so one that
+    // another instance made meanwhile is the no-op a stated id already is. The
+    // same three hours bound it: past them the clock was corrected, or the
+    // moment is gone.
+    const owed = this._owed.get(schedule.name)
+    if (owed) {
+      this._owed.delete(schedule.name)
+      for (const wall of owed)
+        if (Math.abs(nowWall - wall) <= CORRECTION_MINUTES) this._fire(schedule, wall)
+    }
+
     // First look at this schedule, or a jump too large in either direction to be
     // daylight saving: adopt the clock and consider this minute alone. A freshly
     // registered schedule must not fire for the hours before it existed, and a
@@ -419,17 +469,21 @@ export class CronScheduler {
   }
 
   private _fire(schedule: CronSchedule, fireMinute: number): void {
+    const failed = (err: unknown): void => {
+      console.error(`[Caravan] Cron "${schedule.name}" failed:`, err)
+      // Only a fixed-time fire is owed: a wildcard schedule is never compensated
+      // (`FJS-D144`). Nor is one removed or replaced while its fire was settling.
+      if (!isFixedTime(schedule.cron) || !this._schedules.includes(schedule)) return
+      const owed = this._owed.get(schedule.name) ?? new Set<number>()
+      this._owed.set(schedule.name, owed.add(fireMinute))
+    }
     try {
       // fn is declared `(minute) => void` (see CronSchedule) but may really
       // return a promise — recover it to attach rejection handling.
       const result = schedule.fn(fireMinute) as unknown
-      if (result instanceof Promise) {
-        result.catch(err =>
-          console.error(`[Caravan] Cron "${schedule.name}" failed:`, err)
-        )
-      }
+      if (result instanceof Promise) result.catch(failed)
     } catch (err) {
-      console.error(`[Caravan] Cron "${schedule.name}" failed:`, err)
+      failed(err)
     }
   }
 }
