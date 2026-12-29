@@ -2538,8 +2538,10 @@ const POSTURE = {
   aptLastRun:      ['stat', '-c', '%Y', UPGRADE_STAMP],
   dockerVersion:   ['docker', 'version', '--format', 'json'],
   caddyVersion:    ['caddy', 'version'],
-  bunVersion:      ['bun', '--version'],
-  bunSqlite:       ['bun', '-e', SQLITE_VERSION],
+  // The Bun running this process: `bun` on the unit's PATH can be a leftover
+  // copy, graded for a flaw the running one does not have.
+  bunVersion:      [process.execPath, '--version'],
+  bunSqlite:       [process.execPath, '-e', SQLITE_VERSION],
   listening:       ['ss', '-tlnpH'],
   containers:      ['docker', 'ps', '--format', 'json'],
   ruleset:         ['nft', '-j', 'list', 'ruleset'],

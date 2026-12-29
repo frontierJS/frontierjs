@@ -42,7 +42,7 @@ const READINGS = {
   'unattended.log':      ['tail', '-n', '20', LOG],
   'version.docker':      ['docker', 'version', '--format', 'json'],
   'version.caddy':       ['caddy', 'version'],
-  'version.bun':         ['bun', '--version'],
+  'version.bun':         ['bun', '--version'],   // the replay spells the Outpost's own Bun `bun`
   'version.sqlite':      ['bun', '-e', SQLITE_VERSION],
   'version.litestream':  ['/usr/local/bin/litestream', 'version'],
   'net.listening':       ['ss', '-tlnpH'],

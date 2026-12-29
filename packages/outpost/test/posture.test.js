@@ -35,12 +35,15 @@ const CONFIG = {
 
 const enoent = (argv) => Object.assign(new Error(`No such file or directory (posix_spawn '${argv[0]}')`), { code: 'ENOENT' })
 
+/** This process's own Bun, spelled as the capture and the inline answers spell it. */
+const asBun = (argv) => argv[0] === process.execPath ? ['bun', ...argv.slice(1)] : argv
+
 /** The capture, answered by argv. */
 function replay(readings = FIXTURE.readings) {
   const byArgv = new Map(Object.values(readings).filter(Boolean).map(r => [JSON.stringify(r.argv), r]))
   const misses = []
   const run = async (argv) => {
-    const r = byArgv.get(JSON.stringify(argv))
+    const r = byArgv.get(JSON.stringify(asBun(argv)))
     if (!r) { misses.push(argv); throw new Error(`not in the capture: ${argv.join(' ')}`) }
     if (r.spawnError) throw enoent(argv)
     return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr }
@@ -52,7 +55,7 @@ function replay(readings = FIXTURE.readings) {
  *  refusal would, so a case states only the reading it is about. */
 function canned(answers) {
   return async (argv) => {
-    const joined = argv.join(' ')
+    const joined = asBun(argv).join(' ')
     const hit = Object.entries(answers).find(([prefix]) => joined.startsWith(prefix))?.[1]
     if (hit === 'ENOENT') throw enoent(argv)
     return { exitCode: 1, stdout: '', stderr: 'refused', ...hit }
@@ -387,6 +390,13 @@ describe('the Bun inside each container', () => {
     expect(ran).toHaveLength(1)
     expect(ran[0]).toContain('sha256:abc')
     expect(ran[0].join(' ')).toContain('--network none')
+  })
+
+  test('the machine\'s own Bun is the one running the Outpost, not the first on PATH', async () => {
+    const asked = []
+    await createInspector({ run: async (argv) => { asked.push(argv); return { exitCode: 1, stdout: '', stderr: '' } } }).posture()
+    expect(asked.filter(a => a[1] === '--version').map(a => a[0])).toEqual([process.execPath])
+    expect(asked.some(a => a[0] === 'bun')).toBe(false)
   })
 
   test('Litestream is asked at the path the unit runs', async () => {
