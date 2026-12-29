@@ -72,7 +72,7 @@ title: Security
     <div class="cluster">
       <Badge tone={SEVERITY_TONE[f.severity]}>{f.severity}</Badge>
       <strong><code>{f.id}</code></strong>
-      <span class="text-sm text-muted">{f.places.length} {f.places.length === 1 ? 'place' : 'places'}</span>
+      <span class="text-sm text-muted">{f.places.length === 1 ? '1 place' : `${f.places.length} places`}</span>
     </div>
     <ul class="places stack gap-sm">
       {#each f.places as p, i (i)}
@@ -127,7 +127,7 @@ title: Security
 
   {#if view.unknown.length}
     <details id="security-unknown">
-      <summary>{view.unknown.length} {view.unknown.length === 1 ? 'check' : 'checks'} nobody could answer</summary>
+      <summary>{view.unknown.length === 1 ? '1 check nobody could answer' : `${view.unknown.length} checks nobody could answer`}</summary>
       <ul class="findings stack">
         {#each view.unknown as f (f.id)}{@render finding(f)}{/each}
       </ul>

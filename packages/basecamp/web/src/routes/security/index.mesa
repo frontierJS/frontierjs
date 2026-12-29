@@ -82,7 +82,7 @@ title: Security
               {:else if row.failing}
                 <Badge tone="danger">{row.failing} failing</Badge>
                 <span class="text-sm text-muted">{row.controls.filter(c => c.ok === false).map(c => c.id).join(', ')}</span>
-                {#if advisories(row)}<div class="text-sm" data-advisories={advisories(row)}>{advisories(row)} published {advisories(row) === 1 ? 'advisory names' : 'advisories name'} a component it runs</div>{/if}
+                {#if advisories(row)}<div class="text-sm" data-advisories={advisories(row)}>{advisories(row) === 1 ? '1 published advisory names a component it runs' : `${advisories(row)} published advisories name a component it runs`}</div>{/if}
               {:else}
                 <Badge tone="success">passing</Badge>
               {/if}
