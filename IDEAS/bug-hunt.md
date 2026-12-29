@@ -25,7 +25,7 @@ will be wrong.
 | mesa | whole package | 49 (9 high) | on main, `ec0f71244` | 1,196, 312 of them rated 5 of 5, `FJS-5074` |
 | junction, request path | 25 files, 22,035 lines | 50 (28 high) | on main, `ec0f71244`; `FJS-5085` half open | most of 733 raised, `FJS-5086` |
 | conduit | whole package, but see below | 33 (10 high) | on main, `32b34aba8` | 308, `FJS-5106` |
-| caravan | 7 files, 5,013 lines | 48 (1 high) | branch `caravan-bug-hunt` | 180, `FJS-5098` on the branch |
+| caravan | 7 files, 5,013 lines | 48 (1 high) | on main, `4c30ce52f` | 180, `FJS-5098` |
 
 Severity was set by each run, so the high counts do not compare across packages.
 
@@ -51,7 +51,7 @@ What the first six taught:
 - **Keep the report.** A lead's row points at a list that is not in git. Copy the report
   into `.cache/bug-hunt/<package>-<date>/`; all six are there.
 - **File ids at the merge.** A worktree mints ids that main then uses for something else.
-  It happened to both unmerged branches (0.5, 0.6).
+  It happened to both branches that waited (0.5, 0.6).
 
 ## The plan
 
@@ -65,8 +65,11 @@ Done when: the last branch is merged and `fli register:check` is clean.
 - [x] 0.3 mesa
 - [x] 0.4 junction, first half: the request path
 - [x] 0.5 conduit: merged 2026-12-29, its rows refiled as `FJS-5100` to `FJS-5106`
-- [ ] 0.6 caravan: merge `caravan-bug-hunt`
-  - Its row `FJS-5089` needs a new id; main gave that number to a basecamp bug.
+- [x] 0.6 caravan: merged 2026-12-29; its clashing row `FJS-5089` is now `FJS-5099`, and its
+  ruling `FJS-D2618` is `FJS-D2622`
+
+**Done 2026-12-29.** All six hunts are on main. What they left open is in the last column
+of § Hunted so far.
 
 ### Phase 1 — The next hunts, in order
 

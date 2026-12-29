@@ -37,7 +37,7 @@
 // ============================================================
 
 import { Database }   from 'bun:sqlite'
-import { existsSync, readdirSync, readlinkSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readSync, readdirSync, readlinkSync, statSync } from 'node:fs'
 import { resolve }    from 'node:path'
 import { caravan as caravanPlugin }                                  from '../src/index.ts'
 import { DEFAULT_DB_PATH, DEFAULT_LEASE_MS, EVERY_QUEUE } from '../src/db.ts'
@@ -77,6 +77,10 @@ for (let i = 0; i < rest.length; i++) {
   if (!FLAGS.has(key)) usage(`unknown flag --${key}`)
   const value = inline ?? rest[++i]
   if (value === undefined) usage(`--${key} needs a value`)
+  // The next flag is not this one's value: `--reason --db x` would drop the
+  // database that was stated and search the machine for another.
+  if (inline === undefined && value.startsWith('--'))
+    usage(`--${key} needs a value, and the next word is ${value} — a value that starts with -- is written --${key}=<value>`)
   flags[key] = value
 }
 if (names.length > 1) usage(`one queue name at most, got ${names.join(', ')}`)
@@ -95,7 +99,11 @@ const name = names[0]
 
 // ─── which database ───────────────────────────────────────────────────────────
 
-/** The tables of Caravan's that a file lacks, on a readonly connection that cannot create them. */
+/**
+ * The tables of Caravan's that a file lacks, on a readonly connection that
+ * cannot create them. Throws where the file could not be read: a locked jobs
+ * database is not a file without the tables.
+ */
 function missingTables(path: string): string[] {
   try {
     const ro = new Database(path, { readonly: true })
@@ -103,11 +111,28 @@ function missingTables(path: string): string[] {
       const have = new Set(ro.query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`).all().map(r => r.name))
       return TABLES.filter(t => !have.has(t))
     } finally { ro.close() }
-  } catch { return TABLES }
+  } catch (err) {
+    if ((err as { code?: string }).code === 'SQLITE_NOTADB') return TABLES
+    throw err
+  }
 }
 
-/** Every SQLite-looking file a process has open, or null where there is no /proc to ask. */
-function openDatabases(pid?: string): string[] | null {
+/** False only where the header was read and is not SQLite's — a pidfile under an
+ *  fcntl lock answers "database is locked" to SQLite too. */
+function mayBeSqlite(path: string): boolean {
+  try {
+    const fd = openSync(path, 'r')
+    try {
+      const head = Buffer.alloc(16)
+      readSync(fd, head, 0, 16, 0)
+      return head.toString('latin1') === 'SQLite format 3\0'
+    } finally { closeSync(fd) }
+  } catch { return true }
+}
+
+/** Every jobs database a process has open, and every file that may be one and could
+ *  not be read; null where there is no /proc to ask. */
+function openDatabases(pid?: string): { open: string[]; unreadable: string[] } | null {
   if (!existsSync('/proc/self/fd')) return null
   const pids = pid ? [pid] : readdirSync('/proc').filter(d => /^\d+$/.test(d))
   const found = new Set<string>()
@@ -123,7 +148,14 @@ function openDatabases(pid?: string): string[] | null {
       if (target.startsWith('/') && !/-(wal|shm|journal)$/.test(target) && !target.endsWith(' (deleted)')) found.add(target)
     }
   }
-  return [...found].filter(f => missingTables(f).length === 0).sort()
+  const open: string[] = [], unreadable: string[] = []
+  for (const f of [...found].sort()) {
+    // Regular files only: opening a named pipe waits for a writer, forever.
+    try { if (!statSync(f).isFile()) continue } catch { continue }
+    try { if (missingTables(f).length === 0) open.push(f) }
+    catch (err) { if (mayBeSqlite(f)) unreadable.push(`${f}: ${(err as Error).message}`) }
+  }
+  return { open, unreadable }
 }
 
 let db: string
@@ -131,11 +163,15 @@ let source: 'flag' | 'open' | 'default'
 if (flags.db !== undefined) {
   db = resolve(flags.db); source = 'flag'
 } else {
-  const open = openDatabases(flags.pid)
-  if (open === null) {
+  const search = openDatabases(flags.pid)
+  const open   = search?.open ?? []
+  if (search === null) {
     db = resolve(DEFAULT_DB_PATH); source = 'default'
   } else if (open.length === 1) {
     db = open[0]; source = 'open'
+  } else if (open.length === 0 && search.unreadable.length) {
+    // No `exists`: whether one of these is the jobs database is what is not known.
+    answer({ source: 'open', unreadable: search.unreadable, error: `no Caravan jobs database could be read here, and these open files could not be checked — ${search.unreadable.join(' · ')}` }, 1)
   } else if (open.length === 0) {
     answer({ source: 'open', exists: false, error: `no process${flags.pid ? ` ${flags.pid}` : ' here'} has a Caravan jobs database open` }, 1)
   } else {
@@ -150,7 +186,10 @@ if (flags.db !== undefined) {
 if (!existsSync(db))
   answer({ db, source, exists: false, error: `no jobs database at ${db}` }, 1)
 
-const missing = missingTables(db)
+let missing: string[]
+try { missing = missingTables(db) }
+// No `caravan`: a file nobody could read is not known to be one or not.
+catch (err) { answer({ db, source, exists: true, error: `cannot read ${db} — ${(err as Error).message}` }, 1) }
 if (missing.length)
   answer({ db, source, exists: true, caravan: false, error: `${db} is not a Caravan jobs database — it has no ${missing.join(', ')}` }, 1)
 

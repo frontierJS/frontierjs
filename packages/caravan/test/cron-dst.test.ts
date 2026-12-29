@@ -307,6 +307,6 @@ describe('cronClock', () => {
     await Bun.sleep(50)
 
     const rows = q.list({ limit: 100 })
-    expect(rows.map(r => r.id)).toEqual([occurrenceKey('cron', 'nightly', Date.UTC(2026, 10, 1, 1, 30) / 60_000)])
+    expect(rows.map(r => r.id)).toEqual([occurrenceKey('cron', 'nightly', NY, Date.UTC(2026, 10, 1, 1, 30) / 60_000)])
   })
 })

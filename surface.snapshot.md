@@ -26,9 +26,9 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5283 source file(s) read
+36 package(s) · 5300 source file(s) read
 407 entry point(s), 44 imported by nothing outside their package, 15 emitted
-2128 value export(s), 777 reached by nothing outside, 221 emitted
+2129 value export(s), 776 reached by nothing outside, 221 emitted
 634 type export(s), 439 reached by nothing outside
 ```
 
@@ -39,8 +39,8 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `junction` | 28 | 3 | 295 | 122 | 16 | 285 | 219 |
 | `sierra` | 49 | 5 | 208 | 84 | 23 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
-| `toolbelt` | 98 | 1 | 365 | 42 | 16 | 0 | 0 |
-| `ui` | 20 | 0 | 60 | 36 | 3 | 0 | 0 |
+| `toolbelt` | 98 | 1 | 366 | 42 | 16 | 0 | 0 |
+| `ui` | 20 | 0 | 60 | 35 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
 | `site-kit` | 17 | 11 | 62 | 22 | 6 | 35 | 23 |
@@ -405,7 +405,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/toolbelt`
 
-`packages/toolbelt` · 98 entry point(s) · 365 value, 0 type export(s)
+`packages/toolbelt` · 98 entry point(s) · 366 value, 0 type export(s)
 
 **Entries imported by nothing outside (1):** `./grammars`
 
@@ -423,7 +423,7 @@ Every entry is imported and every name reached.
 
 **Entries not source (9, not graded):** `./utils` `./dnd` `./drag` `./resize` `./nav` `./selection` `./paste` `./rowlist` `./controls`
 
-**Unreached values (36):** `bandIndex` `createSelection` `defaultControlProps` `defaultDisplayProps` `defaultFilterProps` `displayComponent` `fileNameOf` `filePreviews` `filterComponent` `fitDropdown` `formControl` `lockedBy` `menuWalk` `nativeValidationGuard` `optionsNote` `placeAgainst` `plotRuns` `plotValue` `RECENT_GROUP` `registeredDisplayComponents` `registeredFilterComponents` `registeredFormControls` `resolveError` `resolveRule` `REST_GROUP` `ruleLabel` `sectionFor` `SHADOW_ITEM_MARKER` `SHADOW_PLACEHOLDER_ITEM_ID` `sizeClass` `splitRecent` `truncationNote` `unregisterDisplayComponent` `unregisterFilterComponent` `unregisterFormControl` `withheldBy`
+**Unreached values (35):** `bandIndex` `createSelection` `defaultControlProps` `defaultDisplayProps` `defaultFilterProps` `displayComponent` `fileNameOf` `filePreviews` `filterComponent` `fitDropdown` `formControl` `menuWalk` `nativeValidationGuard` `optionsNote` `placeAgainst` `plotRuns` `plotValue` `RECENT_GROUP` `registeredDisplayComponents` `registeredFilterComponents` `registeredFormControls` `resolveError` `resolveRule` `REST_GROUP` `ruleLabel` `sectionFor` `SHADOW_ITEM_MARKER` `SHADOW_PLACEHOLDER_ITEM_ID` `sizeClass` `splitRecent` `truncationNote` `unregisterDisplayComponent` `unregisterFilterComponent` `unregisterFormControl` `withheldBy`
 
 **Emitted (3):** `dndzone` `registerFilterComponent` `rowlist`
 

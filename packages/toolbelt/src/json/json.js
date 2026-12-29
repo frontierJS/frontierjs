@@ -75,8 +75,10 @@ export function classify(value) {
  *
  * One answer for every store that holds a value as JSON — a cache entry and a
  * job payload — because each of these serializes and comes back as something
- * else: a Date as a string, a Map or Set as `{}`, NaN as null, and a BigInt
- * throws naming nothing. Only this node is graded; a caller walks.
+ * else: a Date or a URL as a string, a Map or Set as `{}`, NaN as null, and a
+ * BigInt throws naming nothing. A Promise nobody awaited, an Error and an
+ * instance whose state is all private are `{}` too, the value gone without a
+ * word. Only this node is graded; a caller walks.
  *
  * A plain object and an array are answered by one prototype comparison, and
  * asking by tag rather than `instanceof` grades a value from another realm the
@@ -106,9 +108,18 @@ export function jsonLoss(v) {
     case '[object Map]':    return 'a Map'
     case '[object Set]':    return 'a Set'
     case '[object RegExp]': return 'a RegExp'
+    case '[object Promise]': return 'a Promise'
+    case '[object Error]':  return 'an Error'
+    case '[object URL]':    return 'a URL'
   }
   // A typed array serializes to {"0":…} and reads back as a plain object.
   if (ArrayBuffer.isView(v) || tag === '[object ArrayBuffer]') return tag.slice(8, -1)
+  // Nothing to enumerate and no toJSON of its own is `{}`, whatever it held: a
+  // Blob, a WeakMap, a class of #private fields. Another realm's empty array
+  // and `{}` are the two that lose nothing by it.
+  if (!Array.isArray(v) && Object.getPrototypeOf(proto) !== null
+      && typeof v.toJSON !== 'function' && Object.keys(v).length === 0)
+    return `an instance of ${proto.constructor?.name || 'a class'} with no public fields`
   return null
 }
 
@@ -118,6 +129,9 @@ const LOSS_ADVICE = {
   'a Set':    'store an array',
   'a RegExp': 'store its source string',
   'a BigInt': 'store a string of digits, the way an `Int @big` column crosses',
+  'a Promise': 'await it first',
+  'an Error': 'store its message',
+  'a URL':    'store its href',
 }
 
 /** What to store instead of a `jsonLoss()` kind. */

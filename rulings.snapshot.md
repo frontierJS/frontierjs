@@ -20,12 +20,12 @@ holds.
 | Access control | 34 | 0 | 2 | 267 | 0 | 303 |
 | Query & write semantics (Litestone) | 0 | 0 | 0 | 230 | 0 | 230 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
-| API design (Junction) | 3 | 0 | 0 | 489 | 1 | 493 |
+| API design (Junction) | 3 | 0 | 0 | 493 | 1 | 497 |
 | UI substrate (Mesa) | 7 | 0 | 1 | 306 | 1 | 315 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
 | Repo conventions | 15 | 0 | 2 | 543 | 2 | 562 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 87 | 0 | 14 | 2288 | 7 | 2396 |
+| **All** | 87 | 0 | 14 | 2292 | 7 | 2400 |
 
 ## Naming & vocabulary
 
@@ -396,7 +396,7 @@ holds.
 
 **No line**
 
-- 2026-12-29: FJS-D2616 FJS-D2615
+- 2026-12-29: FJS-D2621 FJS-D2620 FJS-D2619 FJS-D2622 FJS-D2616 FJS-D2615
 - 2026-12-28: FJS-D2613 FJS-D2612
 - 2026-12-23: FJS-D2594
 - 2026-12-14: FJS-D2551 FJS-D1302 FJS-D1436 FJS-D1706 FJS-D2426

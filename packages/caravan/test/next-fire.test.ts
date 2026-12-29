@@ -21,7 +21,7 @@
 
 import { describe, it, expect } from 'bun:test'
 import { parseCron, cronMatches } from '@frontierjs/toolbelt/cron'
-import { nextFireTime, CronScheduler } from '../src/cron.ts'
+import { nextFireTime, parseCronExpr, CronScheduler } from '../src/cron.ts'
 
 const formatters = new Map<string, Intl.DateTimeFormat>()
 const WEEKDAY: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
@@ -117,5 +117,19 @@ describe('nextRuns — every schedule, off the scheduler\'s clock', () => {
       ['monthly', '2026-10-01T03:00:00.000Z'],
       ['yearly',  '2027-01-01T00:00:00.000Z'],
     ])
+  })
+})
+
+describe('the caller\'s own values', () => {
+  it('leaves the date it was handed as it was', () => {
+    const at = new Date('2026-06-01T09:00:33.500Z')
+    expect(parseCronExpr('* * * * *', at).isValid).toBe(true)
+    expect(at.toISOString()).toBe('2026-06-01T09:00:33.500Z')
+  })
+
+  it('reads a lookahead of 0 as no minutes, not as no search', () => {
+    const from = new Date('2026-06-01T09:00:00Z')
+    expect(nextFireTime('* * * * *', from, { lookaheadMinutes: 0 })).toBeNull()
+    expect(nextFireTime('* * * * *', from, { lookaheadMinutes: 1 })?.toISOString()).toBe('2026-06-01T09:01:00.000Z')
   })
 })

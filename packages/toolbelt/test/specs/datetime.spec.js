@@ -21,7 +21,7 @@
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { partsIn, resolveWall, fromWall, format, relative, dayHeader, createDatetime, plainDateIn, distinctDays, addToDate, daysBetween, startOfDay, dueAt, offsetSpans } from '../../src/datetime/datetime.js'
+import { partsIn, resolveWall, fromWall, format, relative, dayHeader, createDatetime, plainDateIn, distinctDays, addToDate, daysBetween, startOfDay, dueAt, offsetSpans, isZoneName } from '../../src/datetime/datetime.js'
 
 const here   = dirname(fileURLToPath(import.meta.url))
 const VECTORS = JSON.parse(readFileSync(join(here, '..', 'fixtures', 'datetime-vectors.json'), 'utf8'))
@@ -554,4 +554,9 @@ test('datetime: a header names one calendar', function () {
 test('datetime: a month has no length on an instant, so dueAt answers null', function () {
   const c = { on: 'a', kind: 'instant', offset: { sign: 1, value: 1, unit: 'mo' } }
   assert.equal(dueAt(c, { a: '2026-01-31T10:00:00Z' }), null)
+})
+
+test('isZoneName takes a region, an alias and UTC, and no offset or abbreviation', () => {
+  for (const zone of ['America/New_York', 'Asia/Calcutta', 'US/Eastern', 'Etc/UTC', 'UTC', 'GMT']) assert.equal(isZoneName(zone), true, zone)
+  for (const zone of ['EST', 'CET', 'Japan', '+02:00', '-0500', 'America/NewYork', '', null, 5]) assert.equal(isZoneName(zone), false, String(zone))
 })

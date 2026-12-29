@@ -25,7 +25,7 @@ touching the claim, cron, the admin routes or the database open.
 - **A job is named by its file, and a mismatch throws at load** (`FJS-2953`); a name that cannot be a filename is stated as `name:` beside a dash-spelled file.
 - **`cron` is a `handle()` option, not a `schedule()` feature**, and a name is one schedule — registering twice replaces. `unschedule(name)` is only for a schedule that came from a ROW and unbinds the clock only (`FJS-D36`).
 - **A running row is OWNED, and only an owner's silence releases it** — lease 30s, heartbeat 5s; a handler that blocks the event loop past the lease has its work taken (`FJS-294`, `FJS-295`).
-- **A cron fire is named by its minute** (`cron:<job>:<minute>`), no leader; a wildcard schedule by the epoch minute, a fixed-time one by the WALL CLOCK minute (`FJS-525`).
+- **A cron fire is named by its minute** (`cron:<job>:<minute>`), no leader; a wildcard schedule by the epoch minute, a fixed-time one by its zone and the WALL CLOCK minute, `cron:<job>:<zone>:<minute>` (`FJS-525`).
 - **A fixed-time schedule is WALKED, a wildcard one is SAMPLED** (`FJS-D144`); the mark only moves forward, and a wildcard schedule is never compensated. `caravan({ cronClock })` is how a test moves the clock (`FJS-3077`).
 - **The database opens on first use, WAL + `synchronous = NORMAL`**, held against a concurrent cold start by bounded retries; a dispatch before `app.configure(…)` opens the DEFAULT path. `dispatchMany` is the one-transaction answer.
 - **`stop()` marks the workers closed BEFORE it closes the database**; a completion after the handle is gone no-ops and the row waits for the lease.

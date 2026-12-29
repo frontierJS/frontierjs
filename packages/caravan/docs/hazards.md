@@ -37,6 +37,17 @@ The full hazard catalog for `@frontierjs/caravan`, moved out of `CLAUDE.md`. The
   reclaimed job's late `markDone` lands nowhere. **The lease is a timer**: a
   handler that blocks the event loop past it stalls its own heartbeat and has
   its work taken — same ground as `FJS-295`.
+- **A lost attempt counts, and one a `stop()` cut off does not.** The sweep
+  marks a row `dead` when its process died on the last attempt, or a job that
+  kills its process restarts it for ever; nothing calls the handler again, so
+  whatever row it was reporting on is the app's to settle. A `stop()` that runs
+  past `drainTimeout` counts its abandoned attempts back first, so a slow deploy
+  is never a job's failure. `start-stop.test.ts` pins both.
+- **`/health` fails only over this process's own work, each job against its own
+  `timeout`.** Twice that bound and still `running` means its outcome cannot be
+  written. A job that declares none never fails it, and neither does one another
+  process holds: that would take every replica out over a fault one of them has.
+  `readiness.test.ts`.
 - **A cron fire is named by its minute, and that is what makes it fire once.**
   `cron:<job>:<minute>` is the dispatch id, so every instance fires its
   own schedule and all but the first are the no-op a stated id already is. There
@@ -45,7 +56,10 @@ The full hazard catalog for `@frontierjs/caravan`, moved out of `CLAUDE.md`. The
   minute, which cron already makes. **Which minute depends on the expression**:
   a wildcard schedule is named by the epoch minute, a fixed-time one by the WALL
   CLOCK minute, because on the autumn boundary one wall clock is two instants and
-  the epoch minute names one daily fire twice (`FJS-525`).
+  the epoch minute names one daily fire twice (`FJS-525`). A wall minute is
+  spelled behind its zone, `cron:<job>:<zone>:<minute>` (`local` when none is
+  stated): the two minutes are different number lines, and a rule or zone that
+  changes would otherwise name its next fires with ids the old one already used.
 - **A fixed-time schedule is WALKED, a wildcard one is SAMPLED, and the split is
   `FJS-D144`.** `_tickFixed` keeps the last wall-clock minute it looked at and
   walks forward over the local clock to now, firing every minute the expression
@@ -110,6 +124,9 @@ The full hazard catalog for `@frontierjs/caravan`, moved out of `CLAUDE.md`. The
   `database is locked` out of a `setInterval`, which is an uncaughtException and
   a dead process — and the heartbeat it missed on the way out is what makes
   another instance reclaim this one's running rows. A missed sweep is nothing.
+- **An admin POST whose body is not sent as JSON is a 415.** Junction parses by
+  content-type, so `curl -d '{…}'` arrives as a form, and running without the
+  body answers 200 about work nobody asked for.
 - **The admin routes are refused in production without an `authorize`.** They
   are raw routes, so no gate, no row policy and no session hook is on the path
   by construction, and `POST /jobs/run/{name}` executes any registered handler
@@ -125,7 +142,8 @@ The full hazard catalog for `@frontierjs/caravan`, moved out of `CLAUDE.md`. The
   `anyPending`, not a check a worker makes first, because a check-then-claim lets
   a job start after `pause()` returned. **Dispatch still queues** into a paused
   queue — a pause stops execution, not intake — so a long pause accumulates one
-  pending row per cron fire. `drain()` counts running rows across instances and
+  pending row per cron fire. `drain()` counts running rows across instances, plus
+  the cancelled and timed-out handlers that have not returned (`job_orphans`), and
   leaves the queue paused. **`purge()` DELETES pending rows and nothing else** —
   delayed ones included, a running job left for `drain()` — so a `unique` key or
   stated `id` the rows held is dispatchable again; a purge of nothing records
@@ -146,7 +164,7 @@ The full hazard catalog for `@frontierjs/caravan`, moved out of `CLAUDE.md`. The
   result. It never calls `start()`, which would heartbeat and count itself.
 - **`pause`, `resume`, `drain` and `purge` are operator verbs (`FJS-D198`).** Over HTTP
   (`POST {base}/queues/{name}/pause|resume|drain|purge`) they need ADMINISTRATOR on top
-  of `authorize`, graded by the app's own mapping (`host.withDb` → `db.$levelOf`,
+  of `authorize`, graded by the app's own mapping (`host.principalFor` → `db.$levelOf`,
   `FJS-D308`) and by toolbelt's `gradeStanding` only where the client cannot
   grade; a caller with no session is 401 even with the admin surface open. The handle itself is a plain function
   and is not gated, which is why `fli check`'s `queue-operator-verb` refuses it

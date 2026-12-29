@@ -1072,7 +1072,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
       }
       refuseLockedStamp(childModel, foreignKeys, keys)
       const gone = columnIn(childModel, 'deletedAt')
-      writeDb.run(`UPDATE "${childTable}" SET ${gone} = ? WHERE ${under} AND ${gone} IS NULL`, ts, ...binds)
+      ctx.cascadeSinkFor(childModel).stamp('remove', 'remove', `UPDATE "${childTable}" SET ${gone} = ? WHERE ${under} AND ${gone} IS NULL`, [ts, ...binds])
       return cascadeChildRows(childModel, childTable, under, binds)
     })
   }
@@ -1197,6 +1197,20 @@ function makeTable(readDb, writeDb, shape, ctx) {
         fireRowEvent('update', 'update', after)
       }
     },
+    // The stamp a soft cascade puts on this table's rows, and the one restore()
+    // clears: a bulk write of this model made from the root's verb, so it is
+    // announced as one. Said nothing, a tap following the child alone, as a
+    // queue following its schedule rows does, kept rows that were removed and
+    // missed the ones that came back. Run inside the root's unit, so the event
+    // waits for its COMMIT.
+    stamp(event, operation, sql, binds) {
+      const { mode, wantRows } = announceFor()
+      const rows = wantRows ? writeDb.query(`${sql} RETURNING *`).all(...binds) : null
+      if (!rows) writeDb.run(sql, ...binds)
+      announceBulk({ mode, event, operation, count: rows ? rows.length : rowsChanged(writeDb), rows })
+    },
+    // What a retention sweep removed here, in raw batches: one count a sweep.
+    swept: count => announceBulk({ mode: announceFor().mode, event: 'remove', operation: 'retain', count }),
   })
 
   // null when no model the cascade can reach has a plugin or a log to tell,

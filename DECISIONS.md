@@ -10336,6 +10336,30 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2621"></a>2026-12-29 · `FJS-D2621` — Does the id of a fixed-time cron run name its zone — `cron:<job>:<zone>:<wall-clock minute>`, `local` where no zone is stated; a wildcard id is unchanged. Two versions running side by side through one deploy may fire a run twice, and a daily job moved to a zone further west runs again that day.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Leave the ids, and document the hours after a change as lossy).
+
+The paper's recommendation, taken as written: a missed run is silent, and the wall-clock minute means nothing without the zone it was read in.
+
+### <a id="fjs-d2620"></a>2026-12-29 · `FJS-D2620` — What does a queue admin route do with a body that is not sent as JSON — Refuse it, 415 naming the header, and the README line gains `-H 'content-type: application/json'`.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Read the text as JSON whatever its type. The README line works as printed, and Caravan holds a second body parser beside the transport's).
+
+The paper's recommendation, taken as written: one owner parses a body (Invariant 4), and a refusal by name costs the caller one header.
+
+### <a id="fjs-d2619"></a>2026-12-29 · `FJS-D2619` — Which running jobs may fail an app's `/health` — This process's own jobs, each against its own `timeout`. A job that declares none never fails it; its age stays in `stats()`.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Every process's jobs, each against its own `timeout`. One stuck job takes every replica out together), **C** (Keep the longest declared bound for everything, and correct the comment. It catches a stuck unbounded job where some other job is bounded, and a healthy long one with it).
+
+The paper's recommendation, taken as written: [River](https://github.com/riverqueue/river/blob/master/internal/jobexecutor/job_executor.go) grades a job against its own timeout and never watches one without, and [Amazon](https://builder.aws.com/content/3Ev53O39izHCtWLzp4XU6t8PC1O/implementing-health-checks) takes a server out only for a fault local to it. Failing readiness stops traffic and restarts nothing, so it cannot free a stuck job.
+
+### <a id="fjs-d2622"></a>2026-12-29 · `FJS-D2622` — Is a job whose process died on its last attempt dead, or run again — Dead, as the README and `types.ts` say, and Basecamp settles what the job was running: its minute sweep fails a release as soon as its job is dead, and does the same for a patch, a provisioning and a site preview. An attempt a `stop()` cut off is given back, so a slow deploy is never a job's failure.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Run again, as today. An interrupted release is failed by its replay, and a job that crashes its process keeps crashing the app), **C** (Dead, with Basecamp unchanged. An interrupted release reads *building* for about 93 minutes).
+
+The paper's recommendation, taken as written: `maxAttempts` is the contract, and the sweep that already fails a release with no live job is the place that can hear of one with a dead job.
+
 ### <a id="fjs-d2616"></a>2026-12-29 · `FJS-D2616` — Does a member removed from a tenant get a stored `Idempotency-Key` answer, or the 403 of a new call — The 403. `FJS-D1309` gains the exception. Cost: a client retrying a call that did succeed is told it may not make it.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the stored answer, by naming the tenant before the data hook. Cost: a second place that resolves a tenant).

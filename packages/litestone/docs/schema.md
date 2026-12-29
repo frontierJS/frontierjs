@@ -328,7 +328,7 @@ All of it holds on every read path — `findMany`, `findFirst`, `findUnique`,
 @datetime                        ISO-8601 datetime string
 @time                            HH:MM, 24-hour, leading zeros required
 @time(seconds: true)             HH:MM:SS accepted as well — named args only
-@zone                            an IANA zone name (America/Denver, UTC)
+@zone                            an IANA zone name (America/Denver, UTC), never an offset or EST
 @zoned(timeZone)                 this @date/@time is read in that @zone column's zone
 @zoned(customer.timeZone)        …or one to-one relation away, never further
 @zoned(takenOffsetMin)           …or at the fixed offset an Int @unit(min) holds

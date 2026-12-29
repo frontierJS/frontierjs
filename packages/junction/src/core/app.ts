@@ -1574,7 +1574,14 @@ export function createApp(opts: AppOptions = {}): App {
       // request-wide answer would be the wrong one for exactly the caller that
       // has two. Under `strategy database` and for work `runAs` opened, the
       // request-wide answer is the only one there is.
-      return currentCall()?.locals?.tenantId ?? requestMeta()?.tenant ?? null
+      //
+      // Unless `runAs` stated a tenant from inside this very call: that is the
+      // newer statement, and the one a service call in the block runs in. Read
+      // as the call's, a job queued beside such a write went to the other tenant.
+      const call = currentCall()
+      const meta = requestMeta()
+      if (call && meta?.tenantStatedIn === call) return meta.tenant ?? null
+      return call?.locals?.tenantId ?? meta?.tenant ?? null
     },
 
     correlationId(): string | null {
@@ -1727,6 +1734,7 @@ export function createApp(opts: AppOptions = {}): App {
 
       const frozen = user ? freezeUser(user) : null
       const tenant = 'tenant' in runOpts ? runOpts.tenant : requestMeta()?.tenant
+      const tenantStatedIn = 'tenant' in runOpts ? currentCall() : requestMeta()?.tenantStatedIn
 
       // Warmed here for the same reason the request hooks warm it: `$.config`
       // and `configFor` are property reads, so a job that names a tenant must
@@ -1739,7 +1747,7 @@ export function createApp(opts: AppOptions = {}): App {
         // An absent tenant INHERITS the one in scope, on the same rule `auth`
         // follows: saying nothing means say nothing, and `{ tenant: null }`
         // means this work belongs to no tenant deliberately.
-        { origin: 'internal', user: frozen, tenant, attestedBy: attester, operator },
+        { origin: 'internal', user: frozen, tenant, tenantStatedIn, attestedBy: attester, operator },
         () => Promise.resolve(fn(frozen)),
       )
     },

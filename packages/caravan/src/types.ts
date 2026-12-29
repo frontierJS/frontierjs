@@ -216,10 +216,11 @@ export interface HandlerOptions {
   /**
    * One schedule per ROW of a model, read off its columns (`FJS-D1285`) — a
    * maintenance window whose rule is data. Each row with a non-null rule fires
-   * `{ id }` once per occurrence, named `cron:<job>:<rowId>:<minute>`, so a
-   * Sunday 01:30 that a spring-forward skips fires at the next wall minute that
-   * exists and an autumn one that happens twice fires once. A write to the
-   * model rebinds. Exclusive with `cron`.
+   * `{ id }` once per occurrence, named `cron:<job>:<rowId>:<minute>` (a
+   * fixed-time rule's minute is `<zone>:<wall minute>`), so a Sunday 01:30 that
+   * a spring-forward skips fires at the next wall minute that exists and an
+   * autumn one that happens twice fires once. A write to the model rebinds.
+   * Exclusive with `cron`.
    */
   schedules?:   RowSchedules
 }
@@ -230,7 +231,11 @@ export interface RowSchedules {
   model:     string
   /** The `@cron` column. A row whose value is null binds nothing. */
   cron:      string
-  /** The `@zone` column, or `relation.field` one hop away. Absent or null is the server TZ, as for `cron`. */
+  /**
+   * The `@zone` column, or `relation.field` one hop away. Absent or null is the
+   * server TZ, as for `cron`. A row whose zone the app's own principal may not
+   * read is not bound, and a warning names it.
+   */
   timeZone?: string
 }
 
@@ -638,6 +643,7 @@ export interface QueueHandle {
 
   /**
    * Pause, then wait until nothing is RUNNING in this queue on any instance.
+   * A cancelled or timed-out handler that has not returned yet is running.
    * The queue stays paused — lifting it is `resume()`, stated separately.
    *
    * `drained: false` with the count still running is an answer, not a throw:
@@ -711,12 +717,16 @@ export interface CaravanApp {
    */
   principal?: () => { id?: string } | null
 
-  /**
-   * The app's Data client, scoped as a call would be — asked what level the app
-   * grades a caller at (`db.$levelOf`), where Caravan has no mapping of its own.
-   * Optional: standalone there is no client, and the shipped grader answers.
-   */
+  /** The app's Data client, scoped as a call would be. Optional: standalone there is no client. */
   withDb?: <T>(fn: (db: unknown) => T | Promise<T>) => Promise<T>
+
+  /**
+   * Who a raw route's caller is, claims included, and the client scoped to it —
+   * asked what level the app grades an operator at (`db.$levelOf`), where
+   * Caravan has no mapping of its own. Optional for `withDb`'s reason, and the
+   * shipped grader answers there.
+   */
+  principalFor?: (ctx: any) => Promise<{ db: unknown; user: unknown }>
 
   /**
    * `createApp({ db })`'s root client, which a row-bound schedule taps for

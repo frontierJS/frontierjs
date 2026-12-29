@@ -97,6 +97,31 @@ function requireZone(timeZone) {
   }
 }
 
+let zoneNames = null
+
+/**
+ * Is this a zone a rule may be stated in? An IANA name is the only spelling
+ * (`FJS-D144`). `Intl` alone also takes an offset (`+02:00`) and an abbreviation
+ * (`EST`), and neither follows daylight saving: `0 9 * * *` in `EST` runs at
+ * 10:00 in New York all summer. An alias the host's canonical list leaves out
+ * (`Asia/Calcutta`, `US/Eastern`) passes when the host resolves it to itself;
+ * a name with no region in it (`EST`, `CET`) does not, `UTC` and `GMT` aside.
+ *
+ * One answer for the column that stores a zone and the clock that reads it, or
+ * a write is accepted that no schedule can be bound to.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isZoneName(value) {
+  if (typeof value !== 'string') return false
+  zoneNames ??= new Set(Intl.supportedValuesOf?.('timeZone') ?? [])
+  if (value === 'UTC' || value === 'GMT' || zoneNames.has(value)) return true
+  if (!/^[A-Za-z]+\//.test(value)) return false
+  try { return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone === value }
+  catch { return false }
+}
+
 const PARTS = {
   timeZone: 'UTC', hourCycle: 'h23', numberingSystem: 'latn',
   year: 'numeric', month: 'numeric', day: 'numeric',

@@ -50,8 +50,11 @@ export function makeRetentionMethods(/** @type {any} */ ctx, /** @type {any} */ 
           doomedUnder: (model, rows) => sharedCtx.cascadeSinkFor(model)?.doomedUnder(rows),
           stopped:     () => _retentionStopped,
         }
-        for (const r of await runSqliteRetention(conn.rawWriteDb, _retentionModels(dbName), conn.retention, opts))
+        for (const r of await runSqliteRetention(conn.rawWriteDb, _retentionModels(dbName), conn.retention, opts)) {
           swept.push({ database: dbName, driver: 'sqlite', ...r })
+          // A swept row is a write like any other, so a tap hears of it.
+          if (r.removed) sharedCtx.cascadeSinkFor(r.model)?.swept(r.removed)
+        }
         continue
       }
 

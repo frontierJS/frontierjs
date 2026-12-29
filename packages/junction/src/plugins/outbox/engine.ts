@@ -24,8 +24,8 @@ import { delegateOf } from '../../auth/delegation.ts'
 import { occurrenceKey } from '@frontierjs/toolbelt/history'
 import { readFileSync } from 'node:fs'
 
-import type { ServiceContext, EnqueueRef, EnqueueOptions, OutboxRelay } from '../../core/context.ts'
-import { callDb, callSlots, setCallDb } from '../../core/context.ts'
+import type { ServiceContext, EnqueueRef, EnqueueOptions, OutboxRelay, RequestMeta } from '../../core/context.ts'
+import { callDb, callSlots, requestMeta, setCallDb } from '../../core/context.ts'
 import type { App } from '../../core/app.ts'
 
 /** The model `packages/junction/db/outbox.lite` declares, and its accessor. */
@@ -41,6 +41,7 @@ export const OUTBOX_ACCESSOR = 'outboxMessage'
 interface OutboxClient {
   $schema?:        { models?: Array<{ name: string; fields?: Array<{ name: string }> }> }
   $inTransaction?: boolean
+  $tenancy?:       { strategy?: string } | null
   $backupStamp?():      { takenAt: string } | null
   $clearBackupStamp?(): void
   asSystem():      OutboxClient
@@ -91,6 +92,21 @@ export function hasOutboxModel(client: unknown): boolean {
 function outboxTable(client: OutboxClient): OutboxTable {
   return client.asSystem()[OUTBOX_ACCESSOR] as OutboxTable
 }
+
+/**
+ * Whether every tenant's rows share this one database (`strategy row`), where a
+ * client belongs to no tenant and only the row can say whose work it is.
+ */
+function sharedByTenants(client: OutboxClient): boolean {
+  try { return client.$tenancy?.strategy === 'row' } catch { return false }
+}
+
+/**
+ * The rows each request wrote, for the kick that follows its commit. One pass
+ * takes whatever is owed, so the request in scope is the one that asked for
+ * only some of what it hands over.
+ */
+const writtenIn = new WeakMap<RequestMeta, Set<string>>()
 
 // ─── enqueue ──────────────────────────────────────────────────────────────────
 
@@ -167,6 +183,8 @@ export async function enqueueOutbox(
   // What callService kicks the relay for. A row already committed is the
   // relay's to find on its next sweep regardless; this only buys the latency.
   callSlots(ctx).outbox.push(row.id)
+  const meta = requestMeta()
+  if (meta) writtenIn.set(meta, (writtenIn.get(meta) ?? new Set()).add(row.id))
   return row.id
 }
 
@@ -471,6 +489,9 @@ async function deliverFrom(
   const base    = opts.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS
 
   const table  = outboxTable(db)
+  const shared = sharedByTenants(db)
+  const meta   = requestMeta()
+  const own    = meta && writtenIn.get(meta)
   const now    = new Date()
   const stale  = new Date(now.getTime() - timeout)
 
@@ -501,13 +522,18 @@ async function deliverFrom(
       // Under `strategy row` the database is every tenant's, so the row says
       // which: without it a swept delivery of the app's own work ran in no
       // tenant and its handler read nothing (`FJS-2508`).
-      const forTenant = row.tenantId ?? tenant
+      // And only the row: `tenant` there is the kicking call's, which answered
+      // for work recorded in none. Null is stated, for the delegate's reason.
+      const forTenant = row.tenantId ?? (shared ? null : tenant)
       await jobs.dispatch(row.job, row.payload, {
         id:    occurrenceKey('outbox', row.id),
         actor: row.actorId,
         // Stated even when null, or the relay's own scope would answer.
         delegate: row.delegateId ?? null,
-        ...(forTenant !== null ? { tenant: forTenant } : {}),
+        ...(forTenant !== null || shared ? { tenant: forTenant } : {}),
+        // The kick runs inside one request and takes every request's rows, so
+        // the scope's id is right for the rows that request wrote and no other.
+        ...(own?.has(row.id) ? {} : { correlationId: null }),
       })
       await table.update({ where: { id: row.id }, data: { deliveredAt: new Date() } })
       delivered++
