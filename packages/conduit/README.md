@@ -373,7 +373,7 @@ A target declares how its request bodies go on the wire — it is a fact about w
 | `encoding` | content-type | for |
 |---|---|---|
 | `json` (default) | `application/json` | most REST APIs |
-| `form` | `application/x-www-form-urlencoded` | Stripe, PayPal, Twilio, every OAuth token endpoint |
+| `form` | `application/x-www-form-urlencoded` | Stripe, PayPal, Twilio, every OAuth token endpoint. Over 10,000 fields or 8 levels deep is `invalid_request`, never a truncated form |
 | `binary` | `application/octet-stream`, or whatever the caller states | raw uploads — an attachment endpoint, object storage |
 
 Under `binary` the body is a `Uint8Array` or `ArrayBuffer` and is passed through untouched; the content-type belongs to the caller, because it is per file rather than per target. Bytes under `json` or `form` are **refused** rather than serialized — `JSON.stringify` turns a PNG into `{"0":137,"1":80,…}` and sends it confidently.
@@ -552,14 +552,14 @@ This holds for bad input too: a body that will not serialize (a cyclic object, a
 | `error.kind` | retryable | meaning |
 |---|---|---|
 | `target_not_found` | no | no target registered under that ID |
-| `auth_failed` | no | 401/403 from the target, a shape its `auth.refusal` declares, or a credential ref that would not resolve |
-| `invalid_request` | no | body would not serialize, or the method is not a valid HTTP verb |
-| `timeout` | yes | exceeded `timeout_ms`, including during the response body read |
+| `auth_failed` | no | 401/403 from the target, a shape its `auth.refusal` declares, or a credential ref that would not resolve. `retryable` is `true` where the credential was only late: a mint that failed transiently, or a resolver or signer that answered after `timeout_ms` or not within `deadline_ms` |
+| `invalid_request` | no | nothing that could be sent: a body that would not serialize, a method that is not an HTTP verb, a header with an illegal name or value, a per-send `address` that is not a URL |
+| `timeout` | yes | exceeded `timeout_ms`, including a websocket still connecting and the response body read |
 | `connection_failed` | yes | could not reach the target, or the conduit has been destroyed |
 | `rate_limited` | yes | 429, or a 503 that named a `Retry-After`. Carries `retry_after_ms`, which the retry ladder waits instead of its own backoff, and **does not count toward the circuit breaker** — a rate limit says the target is healthy and we are asking too fast |
 | `server_error` | yes | 5xx **only**, except 501/505. The one response-shaped kind the breaker counts |
 | `client_error` | no | any other 4xx — the target understood and refused. `raw` carries the body, which on a 4xx is usually the half you can act on: a validation report, a decline code |
-| `invalid_response` | no | the target answered and the answer is unusable — HTML where a payload was expected, a body that did not parse as the JSON it claimed, a body past `max_response_bytes`, or a response that failed the `validate` you declared |
+| `invalid_response` | no | the target answered and the answer is unusable — HTML where a payload was expected, a body that did not parse as the JSON it claimed, a 2xx body past `max_response_bytes`, or a response that failed the `validate` you declared. An error status keeps its own kind whatever its body's size, and `raw` then says the body was over the cap |
 | `not_implemented` | no | the target's protocol has no transport yet (`ssh`, `nats`), or the target answered 501/505 — it lacks the function, and no replay grows one. `raw` carries the body. **Does not count toward the circuit breaker** |
 | `circuit_open` | yes | the target's breaker is open — nothing was sent, and the message names the seconds to wait |
 | `overloaded` | yes | the target's concurrency cap is full — nothing was sent |
@@ -709,7 +709,7 @@ try {
 
 ### `app.conduit.register(descriptor)`
 
-Register or update a target at runtime. Evicts any pooled connection for that target so the next `send()` uses the updated config.
+Register or update a target at runtime. Evicts any pooled connection for that target so the next `send()` uses the updated config. A broker target's subscription is carried to the new connection, and `register()` settles once that dial has been tried: a credential refused there rejects it and ends the subscription, which can then be declared again.
 
 ```ts fragment
 // Typically called when an outpost sends its first heartbeat

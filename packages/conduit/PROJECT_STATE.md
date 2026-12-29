@@ -28,7 +28,7 @@ boundary as shipped.
 |---|---|
 | Tests | green (`bun run test`) — verified. Stack traces in the output are observers throwing on purpose |
 | Typecheck | **clean, no baseline** (`bun run typecheck`) — verified |
-| Test files | `conduit.test.ts`, `junction-integration.test.ts` (boots a real Junction app, which is where this package's plugin bugs have always been), `stream.test.ts`, `mint.test.ts`, `per-caller.test.ts`, `signers.test.ts`, `receive.test.ts` |
+| Test files | `conduit.test.ts`, `junction-integration.test.ts` (boots a real Junction app, which is where this package's plugin bugs have always been), `stream.test.ts`, `mint.test.ts`, `per-caller.test.ts`, `signers.test.ts`, `receive.test.ts`, `connections.test.ts` (real sockets: teardown, reconnect, a quiet peer), `answers.test.ts` (error kinds and what is redacted) |
 | Published | per the root `CLAUDE.md`; **not re-checked against the registry here** |
 
 Reproduce: `cd packages/conduit && bun run test && bun run typecheck`.

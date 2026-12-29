@@ -19,6 +19,9 @@ import type {
 
 export class Router {
   private pool = new Map<string, BaseTransport>()
+  // Counts evictions, so a store read that spans one is known to be stale.
+  private evictions = 0
+  private closed    = false
 
   constructor(
     private store:       ConduitStore,
@@ -51,8 +54,16 @@ export class Router {
     const pooled = this.pool.get(targetId)
     if (pooled) return pooled
 
-    const descriptor = await this.store.get(targetId)
-    if (!descriptor) return null
+    // A register(), deregister() or destroy() that ran during the read had no
+    // transport here to evict. Pooled anyway, the old descriptor's connection
+    // outlives the target it was replaced or removed under.
+    let descriptor: TargetDescriptor | null
+    let before: number
+    do {
+      before     = this.evictions
+      descriptor = await this.store.get(targetId)
+    } while (before !== this.evictions && !this.closed)
+    if (!descriptor || this.closed) return null
 
     // Another resolve() for the same target may have raced ahead while the
     // store read was in flight — keep whichever transport landed first so
@@ -68,12 +79,15 @@ export class Router {
   }
 
   evict(targetId: string) {
+    this.evictions++
     const transport = this.pool.get(targetId)
     if (transport instanceof WebSocketTransport || transport instanceof BrokerTransport) transport.destroy()
     this.pool.delete(targetId)
   }
 
+  // Terminal: destroy()'s, and nothing is pooled after it.
   evictAll() {
+    this.closed = true
     for (const id of this.pool.keys()) this.evict(id)
   }
 

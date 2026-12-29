@@ -173,6 +173,8 @@ export class BrokerTransport extends BaseTransport {
       query:  queryOf(address),
       spent,
     }))
+    // destroy() may have run during either await, with no socket yet to close.
+    if (this.destroyed) return
 
     await new Promise<void>((resolve) => {
       const ws = new WebSocket(address, { headers } as unknown as string[])
@@ -222,6 +224,11 @@ export class BrokerTransport extends BaseTransport {
       }
       this.hangUp = lost
 
+      const deliver = (frame: string) => {
+        try { if (keepalive?.beat?.(frame, state)) return } catch {}
+        order = order.then(() => this.onFrame(ws, framing, frame, state, seq))
+      }
+
       ws.addEventListener('open', async () => {
         try {
           state = framing.handshake ? await framing.handshake(link, spent.value ?? null) : undefined
@@ -263,6 +270,8 @@ export class BrokerTransport extends BaseTransport {
             console.error(`[conduit] broker ${this.descriptor.id} opened() threw:`, (err as Error)?.message ?? err)
           }
         })
+        // What arrived behind the handshake's last match is the connection's.
+        for (const frame of link.rest()) deliver(frame)
         resolve()
       })
       ws.addEventListener('error', () => { clearTimeout(dialTimer); resolve() })
@@ -274,8 +283,7 @@ export class BrokerTransport extends BaseTransport {
         const frame = this.admit(e)
         if (frame === null) return
         if (!believed) { link.push(frame); return }
-        try { if (keepalive?.beat?.(frame, state)) return } catch {}
-        order = order.then(() => this.onFrame(ws, framing, frame, state, seq))
+        deliver(frame)
       })
     })
   }
@@ -337,13 +345,19 @@ export class BrokerTransport extends BaseTransport {
       console.error(`[conduit] broker handler for ${this.descriptor.id} threw on ${message.id}:`, err)
       return
     }
-    if (framing.ack && ws.readyState === WebSocket.OPEN) ws.send(framing.ack(message))
+    // Unacked, so the broker redelivers it. Thrown on, it would reject the chain
+    // every later frame on this connection waits in.
+    try {
+      if (framing.ack && ws.readyState === WebSocket.OPEN) ws.send(framing.ack(message))
+    } catch (err) {
+      console.error(`[conduit] broker ${this.descriptor.id} ack() threw on ${message.id}:`, (err as Error)?.message ?? err)
+    }
   }
 }
 
 // The frames a handshake reads. Buffered only until the handshake answers —
 // a bounded wait the dial timer ends — and never after.
-function handshakeLink(ws: WebSocket): BrokerLink & { push(frame: string): void; closed(): void } {
+function handshakeLink(ws: WebSocket): BrokerLink & { push(frame: string): void; rest(): string[]; closed(): void } {
   const queue: string[] = []
   let waiting: { match: (f: string) => boolean; resolve: (f: string) => void; reject: (e: Error) => void } | null = null
   let shut = false
@@ -359,6 +373,7 @@ function handshakeLink(ws: WebSocket): BrokerLink & { push(frame: string): void;
     send: (frame) => ws.send(frame),
     next: (match) => new Promise((resolve, reject) => { waiting = { match, resolve, reject }; take() }),
     push: (frame) => { queue.push(frame); take() },
+    rest: () => queue.splice(0),
     closed: () => { shut = true; take() },
   }
 }

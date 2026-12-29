@@ -15,8 +15,7 @@ export function createMemoryStore(): ConduitStore {
   // Reads hand out copies. The SQLite store rebuilds descriptors from rows
   // and so is copy-on-read for free; this store would otherwise return the
   // live registry object, letting any consumer mutate it by accident.
-  const copy = (d: TargetDescriptor): TargetDescriptor =>
-    ({ ...d, auth: { ...d.auth } })
+  const copy = (d: TargetDescriptor): TargetDescriptor => structuredClone(d)
 
   return {
     async init() {

@@ -4,15 +4,16 @@
 // Handles reconnection, request/response framing, streaming.
 // ============================================================
 
-import { BaseTransport } from './base.ts'
+import { BaseTransport, type AuthContext } from './base.ts'
 import {
   DEFAULT_DEADLINE_MS, DEFAULT_MAX_BYTES, DEFAULT_RETRY_LIMIT, DEFAULT_TIMEOUT_MS, IDEMPOTENT_METHODS,
-  backoffWithJitter, declineReplay, sleep,
+  MAX_TIMER_MS, backoffWithJitter, declineReplay, sleep, unlessAborted,
 } from './http.ts'
 import { ConduitStreamError, CredentialError } from '../types.ts'
 import type {
   ConduitRequest,
   ConduitResult,
+  ConduitErrorResponse,
   ConduitChunk,
   ConduitError,
   CredentialResolver,
@@ -48,7 +49,14 @@ type PendingRequest = {
   resolve:  (msg: WireMessage) => void
   reject:   (err: Error) => void
   oversize: () => void
+  // The socket carrying it: a close fails only what that socket carried.
+  ws:       WebSocket
   timer:    ReturnType<typeof setTimeout>
+}
+
+type StreamListener = {
+  ws:   WebSocket
+  push: (event: StreamEvent) => void
 }
 
 // Internal stream event — keeps the end signal out of ConduitChunk.
@@ -64,8 +72,12 @@ export class WebSocketTransport extends BaseTransport {
 
   private ws:             WebSocket | null = null
   private connecting:     Promise<WebSocket | null> | null = null
+  // The socket an upgrade is pending on, which destroy() has to end as well.
+  private dialing:        WebSocket | null = null
+  // True while the upgrade waits on the app's own resolver or signer.
+  private authorizing     = false
   private pending         = new Map<string, PendingRequest>()
-  private streamListeners = new Map<string, (event: StreamEvent) => void>()
+  private streamListeners = new Map<string, StreamListener>()
   private lastSeq         = new Map<string, number>()
   private pingTimer:      ReturnType<typeof setInterval> | null = null
   private heard           = true
@@ -96,7 +108,8 @@ export class WebSocketTransport extends BaseTransport {
   // a replay must present the key the first attempt did.
   private keyFor(req: ConduitRequest): string | undefined {
     const auto = this.descriptor.idempotency?.auto === true
-    return req.idempotency_key
+    // An empty key is no key: it is never sent, so it licenses no replay.
+    return (req.idempotency_key || undefined)
       ?? (auto && !IDEMPOTENT_METHODS.has(req.method.toUpperCase()) ? crypto.randomUUID() : undefined)
   }
 
@@ -145,47 +158,32 @@ export class WebSocketTransport extends BaseTransport {
         return this.fail('timeout', 'Total deadline exceeded before the request completed', { retryable: true })
       }
 
-      const result = await this.sendOnce<T>(sent, key, remaining)
+      const wire   = { written: false }
+      const result = await this.sendOnce<T>(sent, key, remaining, wire)
 
       if (result.error === null || !result.error.retryable) return result
       if (result.error.kind === 'auth_failed')              return result
-      if (result.error.kind === 'aborted')                  return replayable ? result : declineReplay(result)
-      if (!replayable)                                      return declineReplay(result)
-      if (attempt === retries)                              return result
+      if (result.error.kind === 'aborted')                  return replayable ? result : declineReplay(result, wire.written)
+      if (!replayable)                                      return declineReplay(result, wire.written)
+      if (attempt === retries || this.destroyed)            return result
 
       attempt++
-      this.opts.onRetry?.(sent, result.error, attempt)
 
       const wait = backoffWithJitter(attempt)
       if (performance.now() + wait >= deadline) return result
+      this.opts.onRetry?.(sent, result.error, attempt)
       await sleep(wait, req.signal)
     }
   }
 
-  private async sendOnce<T>(req: ConduitRequest, key: string | undefined, budgetMs: number): Promise<ConduitResult<T>> {
+  private async sendOnce<T>(req: ConduitRequest, key: string | undefined, budgetMs: number, wire: { written: boolean }): Promise<ConduitResult<T>> {
+    const id    = crypto.randomUUID()
+    const frame = this.requestFrame(req, { id, type: 'request', ...this.frameFor(req, key) })
+    if (typeof frame !== 'string') return frame
 
-    let ws: WebSocket | null
-    try {
-      ws = await this.getConnection()
-    } catch (err) {
-      if (err instanceof CredentialError) {
-        return this.fail('auth_failed', err.message, this.credentialFailure(err))
-      }
-      throw err
-    }
-
-    if (!ws) {
-      // Nothing was written to a socket that never opened, so a replay is safe.
-      return this.fail('connection_failed', `Cannot connect to ${this.descriptor.id}`, {
-        retryable: true, raw: { code: 'ConnectionRefused' }
-      })
-    }
-
-    if (req.signal?.aborted) {
-      return this.fail('aborted', 'Canceled by the caller before it was sent', { retryable: true })
-    }
-
-    const id = crypto.randomUUID()
+    const expires = performance.now() + budgetMs
+    const ws      = await this.open(req, budgetMs)
+    if (!(ws instanceof WebSocket)) return ws
 
     return new Promise<ConduitResult<T>>((resolve) => {
       // The far side may still answer; the frame is dropped as unknown.
@@ -198,7 +196,7 @@ export class WebSocketTransport extends BaseTransport {
         req.signal?.removeEventListener('abort', cancel)
         this.pending.delete(id)
         resolve(this.fail('timeout', 'WS request timed out', { retryable: true }))
-      }, Math.min(req.timeout_ms ?? this.opts.timeout_ms ?? DEFAULT_TIMEOUT_MS, budgetMs))
+      }, Math.max(0, Math.min(this.timeoutFor(req), expires - performance.now())))
       req.signal?.addEventListener('abort', cancel, { once: true })
 
       this.pending.set(id, {
@@ -224,59 +222,104 @@ export class WebSocketTransport extends BaseTransport {
           this.pending.delete(id)
           resolve(this.fail('invalid_response', `Response exceeded ${this.maxBytes} bytes and was discarded`, { retryable: false }))
         },
+        ws,
         timer
       })
 
-      this.sendWire(ws, { id, type: 'request', ...this.frameFor(req, key) })
+      wire.written = true
+      ws.send(frame)
     })
   }
 
-  async *stream(req: ConduitRequest): AsyncIterable<ConduitChunk> {
-    let ws: WebSocket | null
+  private timeoutFor(req: ConduitRequest): number {
+    return req.timeout_ms ?? this.opts.timeout_ms ?? DEFAULT_TIMEOUT_MS
+  }
+
+  // JSON.stringify throws on a cycle and on BigInt. Made before the connect, so
+  // a request that can never be sent dials nobody.
+  private requestFrame(req: ConduitRequest, msg: WireMessage): string | ConduitErrorResponse {
+    try { return JSON.stringify(msg) }
+    catch (err) {
+      return this.fail('invalid_request', `Request body could not be serialized: ${(err as Error).message}`, { retryable: false })
+    }
+  }
+
+  /**
+   * An open socket for this request, or why there is none. Nothing has been
+   * written in any failure here, so every one may be sent again.
+   *
+   * The connect is shared, so a caller whose time or signal runs out leaves it
+   * running for the others; `connect()` bounds it on its own clock.
+   */
+  private async open(req: ConduitRequest, budgetMs: number): Promise<WebSocket | ConduitErrorResponse> {
+    const expires  = performance.now() + budgetMs
+    const canceled = () => this.fail('aborted', 'Canceled by the caller before it was sent', { retryable: true })
+    if (req.signal?.aborted) return canceled()
+
+    const settled = new AbortController()
+    const waits   = req.signal ? AbortSignal.any([settled.signal, req.signal]) : settled.signal
+    const within  = (ms: number) => Promise.race([this.getConnection(), sleep(Math.min(Math.max(0, ms), MAX_TIMER_MS), waits).then(() => undefined)])
+    let ws: WebSocket | null | undefined
     try {
-      ws = await this.getConnection()
+      ws = await within(Math.min(this.timeoutFor(req), budgetMs))
+      // Not the target's silence: the credential has the whole budget, as http's does.
+      if (ws === undefined && this.authorizing && !waits.aborted) ws = await within(expires - performance.now())
     } catch (err) {
-      if (err instanceof CredentialError) {
-        throw new ConduitStreamError({
-          kind:      'auth_failed',
-          target:    this.descriptor.id,
-          protocol:  this.protocol,
-          message:   err.message,
-          retryable: false,
-          ...this.credentialFailure(err),
-        })
-      }
+      if (err instanceof CredentialError) return this.fail('auth_failed', err.message, this.credentialFailure(err))
       throw err
+    } finally {
+      settled.abort()
     }
 
+    if (req.signal?.aborted) return canceled()
+    if (ws) return ws
+    if (ws === null) {
+      return this.fail('connection_failed', `Cannot connect to ${this.descriptor.id}`, {
+        retryable: true, raw: { code: 'ConnectionRefused' }
+      })
+    }
+    // Still waiting on the app's own resolver, which is no fault of the target's.
+    if (this.authorizing) {
+      const err = this.credentialTimeout(budgetMs)
+      return this.fail('auth_failed', err.message, this.credentialFailure(err))
+    }
+    return this.fail('timeout', `Timed out connecting to ${this.descriptor.id}`, { retryable: true })
+  }
+
+  async *stream(req: ConduitRequest): AsyncIterable<ConduitChunk> {
     // Throw rather than return: an unreachable outpost and an outpost with no
     // output are otherwise indistinguishable to the consumer, and the
     // documented contract is that stream() throws when it cannot be
     // established (§2.3).
-    if (!ws) {
-      throw new ConduitStreamError({
-        kind:      'connection_failed',
-        target:    this.descriptor.id,
-        protocol:  this.protocol,
-        message:   `Cannot connect to ${this.descriptor.id}`,
-        retryable: true,
-      })
-    }
+    const id    = crypto.randomUUID()
+    const frame = this.requestFrame(req, { id, type: 'request', ...this.frameFor(req, this.keyFor(req)), stream: true })
+    if (typeof frame !== 'string') throw new ConduitStreamError(frame.error)
 
-    const id = crypto.randomUUID()
+    const ws = await this.open(req, this.opts.deadline_ms ?? DEFAULT_DEADLINE_MS)
+    if (!(ws instanceof WebSocket)) throw new ConduitStreamError(ws.error)
 
     // Buffer incoming events while the consumer is busy
     const buf:    StreamEvent[] = []
     let   notify: (() => void) | null = null
     let   done    = false
 
-    this.streamListeners.set(id, (event) => {
+    const push = (event: StreamEvent) => {
       buf.push(event)
       notify?.()
-    })
+    }
+    this.streamListeners.set(id, { ws, push })
 
-    // The body passes through untouched.
-    this.sendWire(ws, { id, type: 'request', ...this.frameFor(req, this.keyFor(req)), stream: true })
+    // Wakes a consumer waiting on a quiet far side. What was buffered is
+    // dropped, since the caller has left. The envelope has no cancel frame, so
+    // the far side is not told.
+    const cancel = () => {
+      this.streamListeners.delete(id)
+      buf.length = 0
+      push({ done: true, error: this.fail('aborted', 'Canceled by the caller mid-stream', { retryable: false }).error })
+    }
+    req.signal?.addEventListener('abort', cancel, { once: true })
+
+    ws.send(frame)
 
     try {
       while (!done) {
@@ -300,6 +343,7 @@ export class WebSocketTransport extends BaseTransport {
         }
       }
     } finally {
+      req.signal?.removeEventListener('abort', cancel)
       this.streamListeners.delete(id)
       this.lastSeq.delete(id)
     }
@@ -310,6 +354,7 @@ export class WebSocketTransport extends BaseTransport {
     this.clearPing()
     this.ws?.close()
     this.ws = null
+    if (this.dialing) terminate(this.dialing)
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer)
       pending.reject(new Error('Transport destroyed'))
@@ -319,7 +364,7 @@ export class WebSocketTransport extends BaseTransport {
     // Terminate live stream consumers too — otherwise a `for await` blocks
     // forever on a transport that has been torn down.
     for (const listener of this.streamListeners.values()) {
-      listener({
+      listener.push({
         done:  true,
         error: {
           kind:      'stream_error',
@@ -361,7 +406,7 @@ export class WebSocketTransport extends BaseTransport {
     // endpoint. There is no per-frame signature: this authenticates the
     // connection, and anything able to write to an established socket can
     // issue any command on it.
-    const headers = await this.buildAuthHeaders({
+    const headers = await this.authorizeUpgrade({
       method: 'CONNECT',
       path:   safePath(this.descriptor.address),
       // The upgrade URL's query is signed too, or a verifier recomputing from
@@ -371,35 +416,54 @@ export class WebSocketTransport extends BaseTransport {
       query:  safeQuery(this.descriptor.address),
     })
 
+    // destroy() may have run while the credential resolved.
+    if (this.destroyed) return null
+
     return new Promise((resolve) => {
       // `headers` is a Bun extension to the WebSocket constructor — the
       // standard signature takes only protocols. Conduit is Bun-only
       // (see engines.bun), so this is a supported path, not a hack.
       const ws = new WebSocket(this.descriptor.address, { headers } as unknown as string[])
 
+      this.dialing = ws
+
+      // Every caller shares this connect, so an upgrade nobody answers has to
+      // end or each later send joins it.
+      const upgrade = setTimeout(() => { terminate(ws); settle(null) }, this.opts.timeout_ms ?? DEFAULT_TIMEOUT_MS)
+      const settle  = (opened: WebSocket | null) => {
+        clearTimeout(upgrade)
+        if (this.dialing === ws) this.dialing = null
+        resolve(opened)
+      }
+
       ws.addEventListener('open', () => {
+        if (this.destroyed) {
+          ws.close()
+          settle(null)
+          return
+        }
         this.ws             = ws
         this.reconnecting   = false
         this.reconnectCount = 0
         this.startPing(ws)
-        resolve(ws)
+        settle(ws)
       })
 
-      ws.addEventListener('error', () => {
-        resolve(null)
-      })
+      ws.addEventListener('error', () => settle(null))
 
       ws.addEventListener('close', () => {
-        this.clearPing()
+        settle(null)
         // Only surrender the slot if this socket is still the live one —
         // a late close from a superseded socket must not null out a
-        // healthy connection.
-        if (this.ws === ws) this.ws = null
+        // healthy connection, stop its ping, or fail what it carries.
+        if (this.ws === ws) {
+          this.clearPing()
+          this.ws = null
+        }
 
         for (const pending of this.pending.values()) {
-          pending.reject(new Error('WebSocket closed'))
+          if (pending.ws === ws) pending.reject(new Error('WebSocket closed'))
         }
-        this.pending.clear()
 
         // Wake every live stream consumer with a terminal error rather than
         // leaving them blocked on a notify that will never fire.
@@ -410,16 +474,29 @@ export class WebSocketTransport extends BaseTransport {
           message:   'WebSocket closed before the stream ended',
           retryable: true,
         }
-        for (const listener of this.streamListeners.values()) {
-          listener({ done: true, error: err })
+        for (const [id, listener] of this.streamListeners) {
+          if (listener.ws !== ws) continue
+          this.streamListeners.delete(id)
+          listener.push({ done: true, error: err })
         }
-        this.streamListeners.clear()
 
-        if (!this.destroyed) void this.scheduleReconnect()
+        if (!this.destroyed && !this.ws) void this.scheduleReconnect()
       })
 
       ws.addEventListener('message', (e) => this.onMessage(e))
     })
+  }
+
+  // Bounded: a resolver that never settles would hold the shared connect, and
+  // every later send with it.
+  private async authorizeUpgrade(ctx: AuthContext): Promise<Record<string, string>> {
+    const limit = this.opts.deadline_ms ?? DEFAULT_DEADLINE_MS
+    this.authorizing = true
+    try {
+      return await unlessAborted(AbortSignal.timeout(Math.min(limit, MAX_TIMER_MS)), this.buildAuthHeaders(ctx), () => this.credentialTimeout(limit))
+    } finally {
+      this.authorizing = false
+    }
   }
 
   private async scheduleReconnect() {
@@ -432,9 +509,21 @@ export class WebSocketTransport extends BaseTransport {
 
     await sleep(delay)
 
-    this.onReconnect?.(this.descriptor.id)
     this.reconnecting = false
-    await this.connect()
+    // Destroyed, or a send dialed first: there is nothing left to reconnect.
+    if (this.destroyed || this.ws) return
+
+    this.onReconnect?.(this.descriptor.id)
+    try {
+      // Shared with a send dialing at the same moment: a connect of its own
+      // would open a second socket nothing tracks or closes.
+      await this.getConnection()
+    } catch (err) {
+      // Nobody awaits this, and no socket opened, so no close event will climb
+      // to the next attempt either. A send meanwhile answers `auth_failed`.
+      if (!(err instanceof CredentialError)) throw err
+      void this.scheduleReconnect()
+    }
   }
 
   private onMessage(e: MessageEvent) {
@@ -452,10 +541,11 @@ export class WebSocketTransport extends BaseTransport {
 
     // The cap is on the frame, the unit this transport reads. A frame over it
     // ends the request or stream it answers rather than being delivered.
-    if (typeof e.data === 'string' && Buffer.byteLength(e.data) > this.maxBytes) {
+    // Bun hands a binary frame over as a Buffer, which JSON.parse accepts too.
+    if (Buffer.byteLength(e.data as string | Buffer) > this.maxBytes) {
       const listener = this.streamListeners.get(msg.id)
       if (listener) {
-        listener({
+        listener.push({
           done:  true,
           error: {
             kind:      'invalid_response',
@@ -482,7 +572,7 @@ export class WebSocketTransport extends BaseTransport {
         if (last !== undefined && msg.seq !== last + 1) {
           this.streamListeners.delete(msg.id)
           this.lastSeq.delete(msg.id)
-          listener({
+          listener.push({
             done:  true,
             error: {
               kind:      'invalid_response',
@@ -497,7 +587,7 @@ export class WebSocketTransport extends BaseTransport {
         this.lastSeq.set(msg.id, msg.seq)
       }
 
-      listener({
+      listener.push({
         done:  false,
         chunk: {
           data:      msg.body,
@@ -509,7 +599,20 @@ export class WebSocketTransport extends BaseTransport {
     }
 
     if (msg.type === 'stream_end') {
-      this.streamListeners.get(msg.id)?.({ done: true })
+      this.streamListeners.get(msg.id)?.push({ done: true })
+      return
+    }
+
+    // Any other frame answering a stream request is a refusal: ignored, the
+    // consumer waits for a chunk that never comes.
+    const listener = this.streamListeners.get(msg.id)
+    if (listener) {
+      const refused = msg.error || msg.type === 'error'
+      listener.push({
+        done:  true,
+        error: this.fail(refused ? 'server_error' : 'invalid_response',
+          msg.error ?? `Stream request answered with a '${msg.type}' frame`, { retryable: false }).error,
+      })
       return
     }
 
@@ -531,9 +634,7 @@ export class WebSocketTransport extends BaseTransport {
       // timeout against a socket that can never answer. Terminating fires the
       // close handler, which fails them as `connection_failed` at once.
       if (!this.heard) {
-        // Bun's client socket has it; the DOM type does not.
-        const bunSocket = ws as WebSocket & { terminate(): void }
-        bunSocket.terminate()
+        terminate(ws)
         return
       }
       this.heard = false
@@ -555,6 +656,11 @@ export class WebSocketTransport extends BaseTransport {
   private sendWire(ws: WebSocket, msg: WireMessage) {
     ws.send(JSON.stringify(msg))
   }
+}
+
+// Bun's client socket has it; the DOM type does not.
+function terminate(ws: WebSocket) {
+  (ws as WebSocket & { terminate(): void }).terminate()
 }
 
 // The path component of a ws:// address, for signature binding.
