@@ -5,6 +5,6 @@
 </script>
 <div>
   <Card {...card} />
-  <Card title="Written" {...card} />
+  <Card {...card} title="Written" />
   <button onclick={bump}>Bump</button>
 </div>

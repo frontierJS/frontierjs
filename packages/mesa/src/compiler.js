@@ -3635,11 +3635,8 @@ function uncaughtTemplateReads(body, catching = [], holds = null, args = '') {
     }
     if (node.type === 'snippet') return code(node.body, out, within(node.rawArgs ?? ''))
     if (node.type === 'node') {
-      const isLet = (a) => /^let:/.test(a.name ?? '')
-      const lets = (node.attributes || []).filter(isLet).map((a) => mustaches(a.raw ?? '')[0] ?? a.name.slice(4))
-      const inner = lets.length ? within(lets.join(', ')) : bound
-      for (const a of node.attributes || []) if (!isLet(a)) read([...mustaches(a.raw ?? a.value ?? ''), ...attributeNameReads(a)], inner)
-      return code(node.body, out, inner)
+      for (const a of node.attributes || []) read([...mustaches(a.raw ?? a.value ?? ''), ...attributeNameReads(a)])
+      return code(node.body, out, bound)
     }
     for (const k of Object.keys(node)) {
       if (k === 'content' || k === 'openTag' || k === 'type' || k === 'name') continue

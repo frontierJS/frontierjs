@@ -237,7 +237,6 @@ describe('an awaited const and the boundary around its reads', () => {
       then: '{#await load()}w{:then user}{user}{:catch user}{user}{/await}',
       const: '{#if users}{@const user = users[0]}{user}{/if}',
       snippet: '{#snippet row(user)}{user.name}{/snippet}{@render row(users[0])}',
-      let: '<List let:user><p>{user}</p></List>',
       parameter: '<p>{users.map((user) => user.name).join()}</p>',
       key: '<p title={JSON.stringify({ user: 1 })}>a</p>',
     }
