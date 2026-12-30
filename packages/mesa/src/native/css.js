@@ -75,7 +75,8 @@ export function unwrapGlobal(s) {
 // an index into the copy is an index into `sel`.
 function typesIn(sel) {
   const blank = (m) => m[0] + '\x01'.repeat(m.length - 2) + m.at(-1)
-  const masked = sel.replace(/"[^"]*"|'[^']*'|\[[^\]]*\]/g, blank)
+  const masked = sel.replace(/\\(?:[0-9a-f]{1,6}\s?|.)/gi, (m) => '\x01'.repeat(m.length))
+    .replace(/"[^"]*"|'[^']*'|\[[^\]]*\]/g, blank)
     .replace(NOT_A_SELECTOR, (m) => m.replace(/\(.*\)/, blank))
   return masked.matchAll(/(^|[\s>+~(,])([a-zA-Z][\w-]*)/g)
 }
@@ -107,7 +108,8 @@ export function cssOffense(prelude) {
     const name = prelude.slice(1).match(/^[\w-]+/)?.[0].toLowerCase()
     return AT_RULES.has(name) ? { what: `@${name}`, shape: `@${name}` } : null
   }
-  const bare = unwrapGlobal(prelude).replace(/"[^"]*"|'[^']*'/g, '""')
+  // A string holds no selector, and neither does an escape: `.w-\[10px\]` is one class.
+  const bare = unwrapGlobal(prelude).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\(?:[0-9a-f]{1,6}\s?|.)/gi, (m) => m[0] === '\\' ? '_' : '""')
   for (const sel of list(bare)) {
     const pseudo = sel.match(PSEUDO)?.[0]
     if (pseudo) return { what: pseudo, shape: pseudo }

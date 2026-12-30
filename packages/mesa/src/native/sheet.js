@@ -16,6 +16,7 @@
  * - A type selector is written as the class the runtime gives its tag (4.5),
  *   `.field-group > label` as `.field-group > ._label`. A tag with no element
  *   on a phone is dropped.
+ * - A nested rule is written out as its own, `&` as each member of its parent.
  * - `@media`, `@supports`, `@container` and `@import` are dropped, since the
  *   device drops them anyway. Every other at-rule is kept as written.
  *
@@ -43,6 +44,23 @@ const csstree = await import('css-tree').catch(missingPeer('css-tree', 'lowerShe
 const DROPPED = new Set(['media', 'supports', 'container', 'import'])
 
 const LIST_PSEUDO = /:(?:where|is|-webkit-any|-moz-any)\(/g
+
+const PARSE = { positions: true, parseRulePrelude: false, parseAtrulePrelude: false, parseValue: false, parseCustomProperty: false }
+
+// A comment, or a string that only looks like it holds one.
+const COMMENT = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\*[\s\S]*?\*\//g
+
+/** A nested selector written out: each `&` is `parent`, and one that names none
+ *  is a descendant of it. What stands before an `&` in its compound goes after. */
+function nest(child, parent) {
+  let named = false
+  const out = child.replace(/((?:\\.|[^\s>+~(,&\\])*)&|(\\.)/g, (m, before, escape) => {
+    if (escape) return escape
+    named = true
+    return parent + before
+  })
+  return named ? out : `${parent} ${child}`
+}
 
 /**
  * `sel` with each top-level `:where()`, `:is()` and vendor copy of `:is()`
@@ -110,7 +128,7 @@ function compoundStart(before) {
 
 /** `{ css, dropped }`: `src` with its layers unwrapped, its lists split, its tokens evaluated and its colors computed; `dropped` is `{ what, line }` per member or block lost. */
 export function lowerSheet(src) {
-  const ast = csstree.parse(src, { positions: true, parseRulePrelude: false, parseAtrulePrelude: false, parseValue: false, parseCustomProperty: false })
+  const ast = csstree.parse(src, PARSE)
   const dropped = []
   const layer = () => ({ order: [], sub: new Map(), items: [] })
   const root = layer()
@@ -136,19 +154,49 @@ export function lowerSheet(src) {
         else into.items.push({ text: csstree.generate(n) })
         continue
       }
-      if (n.type !== 'Rule') continue
-      const kids = n.block.children.toArray()
-      const plain = kids.every(d => d.type === 'Declaration')
-      const body = csstree.generate(n.block)
+      if (n.type === 'Rule') rule(n, null, into, 0)
+    }
+  }
+  // A nested rule is written out as its own, since a block left whole keeps
+  // every `var()`, color and list in it that a phone cannot read. Declarations
+  // and nested rules are written in the order they stand in.
+  function rule(n, parents, into, base) {
+    const line = n.loc.start.line + base
+    const written = list(n.prelude.value.replace(COMMENT, (m, string) => string ?? ''))
+    const sels = parents ? parents.flatMap(p => written.map(s => nest(lowerTypes(s), p))) : written
+    let decls = []
+    const emit = () => {
       const source = sources++
       let member = 0
-      for (const sel of list(n.prelude.value).flatMap(unwrapLists).map(lowerTypes)) {
+      for (const sel of sels.flatMap(unwrapLists).map(lowerTypes)) {
         const o = cssOffense(sel)
         if (o) dropped.push({ what: o.what, line })
-        else if (!plain) into.items.push({ text: sel + body })
-        else into.items.push({ sel, line, source, member: member++, decls: kids.map(d => ({ prop: d.property, value: d.value.value.trim(), important: !!d.important })) })
+        else into.items.push({ sel, line, source, member: member++, decls: decls.map(d => ({ ...d })) })
+      }
+      decls = []
+    }
+    const inside = (kids, base) => {
+      for (const k of kids) {
+        const at = k.loc.start.line + base
+        if (k.type === 'Declaration') {
+          const value = k.value.value.trim()
+          // css-tree reads `span:hover{..}` as a declaration of `span`.
+          if (!k.property.startsWith('--') && value.includes('{')) dropped.push({ what: 'a nested rule without &', line: at })
+          else decls.push({ prop: k.property, value, important: !!k.important })
+          continue
+        }
+        // A nested rule that opens with no `&` is left unparsed.
+        if (k.type === 'Raw') {
+          if (k.value.includes('{')) inside(csstree.parse(k.value, PARSE).children, at - 1)
+          continue
+        }
+        if (decls.length) emit()
+        if (k.type === 'Rule') rule(k, sels, into, base)
+        else if (k.type === 'Atrule') dropped.push({ what: `@${k.name.toLowerCase()}`, line: at })
       }
     }
+    inside(n.block.children, base)
+    if (decls.length || n.block.children.isEmpty) emit()
   }
   walk(ast.children, root)
   const out = []

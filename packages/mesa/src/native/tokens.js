@@ -25,6 +25,9 @@
  * only where the device cannot read it: a `var()` in a fallback or inside a
  * function.
  *
+ * A rule that matches some of another's elements and resets a token the other
+ * reads, `.btn.outlined` under `.btn`, gets that declaration written again.
+ *
  * A `var()` naming a property the sheet never sets, an app's knob like
  * `--on-bg-mix` or `--app-bg`, is unset and its fallback stands in. A knob
  * reaches a phone only when the app's sheet is lowered with the kit's: kept as
@@ -47,6 +50,8 @@
  */
 
 const IDENT = /[\w-]/
+// A CSS escape, the space that ends a hex one included.
+const ESCAPE = /^\\(?:[0-9a-f]{1,6}\s?|.)/i
 const PSEUDO_ELEMENT = /:(?:before|after|first-line|first-letter)(?![\w-])|::[\w-]+/
 
 /**
@@ -131,6 +136,9 @@ export function lowerTokens(rules) {
     return env
   }
 
+  // A selector that writes a property itself has said what it wants there.
+  const declares = new Set(rulesOf.flatMap(r => r.decls.map(d => `${r.sel}|${d.prop}`)))
+
   // ── Placing a value ──────────────────────────────────────────────────
   // Two self axes are on one element, so their classes join with no space.
   const placeGlobal = (ctx) => {
@@ -168,22 +176,39 @@ export function lowerTokens(rules) {
     // One declaration written once per distinct value, in the order the
     // cascade over its placements reads them, so a context that would read
     // the same value from a broader placement is not written.
-    const place = (d, ctxs, read, global) => {
+    const place = (d, ctxs, read, global, target = r.sel) => {
       const level = global ? levelGlobal : levelLocal
       const emitted = []
+      const reads = readsOf(d.value)
+      // A class that sets a registered property back to its initial value says
+      // what the broader row already says, and still needs its own row: nested
+      // in another class of its axis, it would go on reading that one's.
+      const resets = (ctx) => active(ctx).some(({ c }) => [...reads].some(name => {
+        const initial = registered.get(name)?.initial
+        return initial !== undefined && defs.get(name)?.some(def => def.rule.sel === c && (def.d.value === 'initial' || def.d.value === initial))
+      }))
       for (const ctx of ctxs.sort((a, b) => active(a).length - active(b).length)) {
         const v = read(ctx)
         const at = emitted.filter(e => e.ctx.every((x, i) => !x || x === ctx[i]))
           .sort((a, b) => cmp(level(a.ctx), level(b.ctx)) || a.n - b.n).at(-1)
-        if (v === undefined || (at ? at.v === v : false)) continue
+        if (v === undefined || (at?.v === v && !resets(ctx))) continue
         emitted.push({ ctx, v, n: emitted.length })
-        const sel = global ? placeGlobal(ctx) : placeLocal(r.sel, ctx)
+        const sel = global ? placeGlobal(ctx) : placeLocal(target, ctx)
         const nd = { ...d, value: v }
         if (sel === r.sel && !active(ctx).some(a => a.c !== r.sel && named(r.sel)[a.i] !== a.c)) decls.push(nd)
         else (extra.get(sel) ?? extra.set(sel, []).get(sel)).push(nd)
       }
     }
     const k = kind(r.sel)
+    // A value baked from a knob does not follow it: `.btn.outlined` resetting
+    // what `.btn` reads inside a function needs the declaration written again.
+    const variants = (d, value) => {
+      for (const sel of narrower(r.sel, d)) {
+        const ctxs = unnamed(sel, contexts)
+        if (ctxs.every(ctx => value(element(sel, ctx)) === value(element(r.sel, ctx)))) continue
+        place(d, ctxs, (ctx) => value(element(sel, ctx)), false, sel)
+      }
+    }
     const pseudo = PSEUDO_ELEMENT.test(r.sel)
     for (const d of r.decls) {
       const custom = d.prop.startsWith('--')
@@ -197,6 +222,12 @@ export function lowerTokens(rules) {
       if (custom && pseudo && simples(compounds(r.sel)[0]).every(s => s === '*' || PSEUDO_ELEMENT.test(s))
         && defs.get(d.prop).some(x => x.rule.sel === '*' && x.d.value === d.value)) continue
       if (!custom) {
+        for (const [, name] of d.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+          if (!defs.has(name) || contexts.some(ctx => use(d.value, element(r.sel, ctx)) !== undefined)) continue
+          unset.push({ what: `the token ${name}, set only on another selector`, line: r.line })
+          break
+        }
+        variants(d, (env) => use(d.value, env))
         // A use that must be a literal and reads only the ambient tokens is
         // hoisted into a private token placed as `:root`'s are, and read one
         // hop away: written per context on its own selector, `.dense .x` and
@@ -208,7 +239,7 @@ export function lowerTokens(rules) {
           let name = hoisted.get(d.value)
           if (!name) {
             hoisted.set(d.value, name = `--_v${hoisted.size}`)
-            place({ prop: name, value: '', important: false }, [...ambient], (ctx) => lit(inherited(ctx)), true)
+            place({ prop: name, value: d.value, important: false }, [...ambient], (ctx) => lit(inherited(ctx)), true)
           }
           decls.push({ ...d, value: `var(${name})` })
           continue
@@ -220,10 +251,45 @@ export function lowerTokens(rules) {
       const fixed = dimOf.has(r.sel) ? dimOf.get(r.sel) : -1
       const ctxs = contexts.filter(c => (fixed < 0 || c[fixed] === r.sel) && (!global || k === 'star' || c.every((x, i) => !x || !dims[i].self)))
       place(d, global ? ctxs : unnamed(r.sel, ctxs), (ctx) => (k === 'root' || k === 'inh' ? inherited(ctx) : element(r.sel, ctx)).eval(d), global)
+      if (k === 'local') variants(d, (env) => env.eval(d))
     }
     if (decls.length || !r.decls.length) out.push({ ...r, decls })
     for (const [sel, ds] of extra) out.push({ ...r, sel, decls: ds })
   }
+  // Every token `source` reads, itself or through another.
+  function readsOf(source) {
+    const reads = new Set()
+    const read = (value) => {
+      for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+        if (reads.has(name)) continue
+        reads.add(name)
+        for (const def of defs.get(name) ?? []) read(def.d.value)
+      }
+    }
+    read(source)
+    return reads
+  }
+
+  // The selectors that match some of what `sel` matches and set a token `d`
+  // reads, without writing `d`'s property.
+  function narrower(sel, d) {
+    const reads = readsOf(d.value)
+    const base = compounds(sel).map(simples)
+    const within = (setter) => {
+      const p = compounds(setter).map(simples)
+      const has = (set, want) => want.every(s => set.includes(s))
+      if (!has(p.at(-1), base.at(-1))) return false
+      let i = 0
+      for (const set of p.slice(0, -1)) if (i < base.length - 1 && has(set, base[i])) i++
+      return i === base.length - 1
+    }
+    const out = new Set()
+    for (const name of reads) for (const { rule } of defs.get(name) ?? []) {
+      if (rule.sel !== sel && kind(rule.sel) === 'local' && within(rule.sel) && !declares.has(`${rule.sel}|${d.prop}`)) out.add(rule.sel)
+    }
+    return out
+  }
+
   return { rules: out, unset }
 }
 
@@ -239,7 +305,7 @@ function scope(candidates, parent, registered, tag) {
       let v
       if (list.length) {
         resolving.add(p)
-        v = evaluate(list.at(-1).d.value, (q) => self.get(q))
+        v = compute(p, list.at(-1).d.value)
         resolving.delete(p)
       } else {
         const reg = registered.get(p)
@@ -248,7 +314,15 @@ function scope(candidates, parent, registered, tag) {
       memo.set(p, v)
       return v
     },
-    eval(d) { return evaluate(d.value, (q) => self.get(q)) },
+    eval(d) { return compute(d.prop, d.value) },
+  }
+  // A registered property is never unset: `initial` is its initial value, and
+  // an invalid `var()` inherits where the property does.
+  function compute(p, raw) {
+    const v = evaluate(raw, (q) => self.get(q))
+    const reg = registered.get(p)
+    if (v !== undefined || !reg) return v
+    return raw.trim() !== 'initial' && reg.inherits ? parent(p) ?? reg.initial : reg.initial
   }
   const fn = (p) => self.get(p)
   fn.get = self.get
@@ -368,7 +442,9 @@ function product(dims) {
 function compounds(sel) {
   const out = []
   let cur = '', depth = 0
-  for (const c of sel) {
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i]
+    if (c === '\\') { const esc = sel.slice(i).match(ESCAPE)?.[0] ?? c; cur += esc; i += esc.length - 1; continue }
     if (c === '(' || c === '[') depth++
     else if (c === ')' || c === ']') depth--
     if (depth === 0 && /[\s>+~]/.test(c)) { if (cur) out.push(cur); cur = '' }
@@ -395,6 +471,7 @@ function simples(compound) {
   let cur = '', depth = 0
   for (let i = 0; i < compound.length; i++) {
     const c = compound[i]
+    if (c === '\\') { cur += c + (compound[++i] ?? ''); continue }
     if (depth === 0 && (c === '.' || c === '#' || c === '[' || (c === ':' && compound[i - 1] !== ':')) && cur) { out.push(cur); cur = '' }
     if (c === '(' || c === '[') depth++
     else if (c === ')' || c === ']') depth--

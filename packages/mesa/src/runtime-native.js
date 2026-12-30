@@ -85,6 +85,8 @@ let _page = null
 let _pid = 0
 let _flushQueued = false
 const byEl = new WeakMap()
+// Holds its nodes strongly, and has to: a node nothing else refers to is still
+// tapped. A removed one is taken out, or it is never collected.
 const byUid = new Map()
 
 function scheduleFlush() {
@@ -96,7 +98,7 @@ function scheduleFlush() {
 function wrap(el, tag, role) {
   const node = Object.assign(Object.create(Listening), { el, tag, role, parent: null, attrs: {}, __fragment: null })
   byEl.set(el, node)
-  byUid.set(__GetElementUniqueID(el), node)
+  byUid.set(node.uid = __GetElementUniqueID(el), node)
   return node
 }
 
@@ -107,11 +109,12 @@ const refuse = (what) => { throw new Error(`[Mesa] ${what} has no native lowerin
 export function fragment() { return [] }
 
 function attach(parent, node, before = null) {
-  if (node.parent) __RemoveElement(node.parent.el, node.el)
+  if (node.parent) { __RemoveElement(node.parent.el, node.el); node.parent.kids.delete(node) }
   node.__fragment = null
   if (before) __InsertElementBefore(parent.el, node.el, before.el)
   else __AppendElement(parent.el, node.el)
   node.parent = parent
+  ;(parent.kids ??= new Set()).add(node)
   scheduleFlush()
 }
 
@@ -137,7 +140,14 @@ function placeBefore(marker, node) {
 function detach(node) {
   const fr = node.__fragment
   if (fr) { const at = fr.indexOf(node); if (at >= 0) fr.splice(at, 1); node.__fragment = null }
-  if (node.parent) { __RemoveElement(node.parent.el, node.el); node.parent = null; scheduleFlush() }
+  if (node.parent) { __RemoveElement(node.parent.el, node.el); node.parent.kids.delete(node); node.parent = null; scheduleFlush() }
+  forget(node)
+}
+
+// Only a block's teardown detaches, so a node and what is under it never come back.
+function forget(node) {
+  byUid.delete(node.uid)
+  for (const kid of node.kids ?? []) forget(kid)
 }
 
 // ─── nodes ────────────────────────────────────────────────────────────────────
@@ -154,6 +164,9 @@ export function element(tag, attrs = {}, scope = null) {
   if (scope) node.scope = scope
   paintClasses(node)
   for (const k in attrs) set_attribute(node, k, attrs[k])
+  // A field is heard from the start: `value` is what it holds whoever asks,
+  // and an ancestor's `oninput` or `onchange` needs the events to bubble.
+  if (role === 'input' || role === 'textarea') for (const e of ['input', 'focus', 'blur']) source(node, e)
   return node
 }
 
@@ -230,13 +243,25 @@ export function set_text(node, value) {
 
 // Markup paints as the text a browser's `innerText` reads from it: the
 // engine has no HTML parser on its main thread.
-const BLOCK_END = /<\/(?:p|div|li|dt|dd|h[1-6]|tr|pre|blockquote|section|article|header|footer|ul|ol|dl|table)\s*>/gi
+const BLOCKS = 'p|div|li|dt|dd|h[1-6]|tr|pre|blockquote|section|article|header|footer|ul|ol|dl|table|caption|figure|figcaption|main|aside|nav|form|fieldset|address|summary|details|dialog|hr'
+const BLOCK_EDGE = new RegExp(`</?(?:${BLOCKS})(?=[\\s/>])[^>]*>`, 'gi')
+const BLOCK_END = new RegExp(`</(?:${BLOCKS})\\s*>`, 'gi')
 export function markupText(html, pre) {
   if (html == null) return ''
   let s = String(html).replace(/<!--[\s\S]*?-->/g, '')
   if (!pre) s = s.replace(/\s+/g, ' ')
-  s = htmlEntitiesToText(s.replace(/<br\s*\/?>/gi, '\n').replace(BLOCK_END, '\n').replace(/<[^>]*>/g, ''))
-  return pre ? s : s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
+  s = s.replace(/<br\s*\/?>/gi, '\n')
+  // `\u0001` is a block's edge, opening or closing: one line break however many meet.
+  s = pre ? s.replace(BLOCK_END, '\n') : s.replace(/<\/t[dh]\s*>/gi, ' ').replace(BLOCK_EDGE, '\u0001')
+  s = htmlEntitiesToText(s.replace(/<[^>]*>/g, ''))
+  if (pre) return s
+  return s
+    // The `<br>` that ends a block's text is not a line of its own, and one
+    // standing between two blocks is.
+    .replace(/(?<=[^\n\u0001 ] ?)\n(?= ?(?:\u0001|$))/g, '')
+    .replace(/\u0001 ?\n ?(?=\u0001)/g, '\u0001\n\n')
+    .split('\n').map((l) => l.split('\u0001').map((w) => w.trim()).filter(Boolean).join('\n'))
+    .join('\n').replace(/^\n|\n$/g, '')
 }
 export function markup() { return text('') }
 
@@ -252,8 +277,15 @@ export function marker() {
 
 const rootListening = new Set()
 
-/** The wrapper an engine event happened at: its own, or the nearest ancestor's. */
+/** The element an engine event happened at. Text is no event target, as on the
+ *  DOM, or `e.target === e.currentTarget` is false for a tap on its words. */
 function nodeOf(target) {
+  const node = wrapperOf(target)
+  return node?.tag === '#text' ? node.parent : node
+}
+
+/** The wrapper of what the engine named: its own, or the nearest ancestor's. */
+function wrapperOf(target) {
   if (target?.uid != null && byUid.has(target.uid)) return byUid.get(target.uid)
   let el = target?.elementRefptr
   while (el) {
@@ -271,12 +303,6 @@ export function on(node, event, handler, { capture = false, once = false } = {},
   ;((node.listeners ??= {})[event] ??= []).push({ fn: handler, capture, once })
   if (spec.via === 'root') listenAtRoot(event)
   if (spec.via === 'node') source(node, event)
-  if (event === 'change' && (node.role === 'input' || node.role === 'textarea')) {
-    // `input` keeps `node.value`, which is what tells a change from a visit.
-    source(node, 'input')
-    source(node, 'focus')
-    source(node, 'blur')
-  }
 }
 
 // The window is the last stop of every bubbling path, as on the DOM.
