@@ -38,6 +38,7 @@
  * See docs/STATIC_RENDERING.md for the full model and the Sierra integration status.
  */
 
+import { HEAD_OPEN, HEAD_CLOSE } from './hydration-protocol.js'
 import { setRenderEnvironment, createRoot, flushSync, settleAwaits, startRender } from './runtime.js'
 import { missingPeer, NO_LOADING } from './optional-peer.js'
 import { isAnchorComment, collectState, takeState } from './runtime-server.js'
@@ -401,7 +402,8 @@ async function _renderString(ComponentFactory, props, options) {
   const { out, dispose } = started
   const html = out.join('').trim()
   // `<mesa:head>` wrote beside the body (`runtime-server.js` `head`).
-  const head = out.head ? out.head.join('') : ''
+  let head = out.head ? out.head.join('') : ''
+  if (head && options.hydratable) head = `<!--${HEAD_OPEN}-->${head}<!--${HEAD_CLOSE}-->`
   dispose()
   return state ? { html, head, state } : { html, head }
 }

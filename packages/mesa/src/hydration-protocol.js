@@ -59,3 +59,7 @@ export function parseMarker(data) {
   const [kind, id, key, state] = data.split(' ')
   return { kind, id, key, state }
 }
+
+/** Around the `<mesa:head>` output of one render, in the document's head. */
+export const HEAD_OPEN = 'mesa-head'
+export const HEAD_CLOSE = '/mesa-head'

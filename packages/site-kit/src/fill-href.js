@@ -1,7 +1,7 @@
 // src/fill-href.js — an address that names a site setting, exported as
-// @frontierjs/site-kit/fill-href. `{company_phone}` in prose is an expression;
-// in a link's address Markdown percent-encodes the braces, so the page shipped
-// `tel:%7Bcompany_phone%7D` and the link dialled nothing.
+// @frontierjs/site-kit/fill-href. A phone
+// setting is written for a reader, so `tel:{company_phone}` filled as it stands dials
+// nothing. Mesa before 0.1.24 hands the braces over percent-encoded.
 
 import { fill } from '@frontierjs/toolbelt/fill'
 import { telHref } from './tel.js'

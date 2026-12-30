@@ -863,7 +863,7 @@ async function executeComponent(mod, props, { label, sources, mode, hydratable }
  * Wraps rendered body content in a full <!DOCTYPE html> email document.
  * Includes MSO/Outlook conditional comments and preserved @media styles.
  */
-function wrapEmailDoc(bodyHTML, { subject = '', preservedCSS = '', bgcolor = '#f4f4f4' } = {}) {
+function wrapEmailDoc(bodyHTML, { subject = '', preservedCSS = '', bgcolor = '#f4f4f4', rootStyle = '' } = {}) {
   const styleBlock = preservedCSS.trim()
     ? `\n  <style>\n${preservedCSS}\n  </style>`
     : ''
@@ -880,7 +880,7 @@ function wrapEmailDoc(bodyHTML, { subject = '', preservedCSS = '', bgcolor = '#f
   <![endif]-->${styleBlock}
   <title>${subject ? escapeHTML(subject) : ''}</title>
 </head>
-<body style="margin:0;padding:0;word-spacing:normal;background-color:${escapeHTML(bgcolor)};">
+<body style="margin:0;padding:0;word-spacing:normal;background-color:${escapeHTML(bgcolor)};${escapeHTML(rootStyle)}">
   <div role="article" aria-roledescription="email" lang="en" style="text-size-adjust:100%;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
 ${bodyHTML}
   </div>
@@ -1326,8 +1326,8 @@ export async function renderComponent(source, options = {}) {
   // Only the inlining targets load the inliner: it needs css-tree, an optional
   // peer a prerendered site never installs.
   if (target === 'email') {
-    const { inlineCSS } = await import('./css-inliner.js')
-    const inlined = inlineCSS(html, allCSS, {
+    const { inlineDocument } = await import('./css-inliner.js')
+    const { html: inlined, rootStyle } = inlineDocument(html, allCSS, {
       preserveMediaQueries,
       removeStyleTags: true,
       inlineStyleTags: true,
@@ -1353,6 +1353,7 @@ export async function renderComponent(source, options = {}) {
       subject:      typeof namedExports.subject === 'string' ? namedExports.subject : '',
       preservedCSS,
       bgcolor:      namedExports.bgcolor  ?? '#f4f4f4',
+      rootStyle,
     })
   } else if (target === 'fragment') {
     const { inlineCSS } = await import('./css-inliner.js')

@@ -230,3 +230,32 @@ describe('an inline element alone on a line in markdown', () => {
     expect(msg).toContain('</p> closes nothing here')
   })
 })
+
+// ─── a link's and an image's URL ─────────────────────────────────────────────
+
+describe('a {path} in a Markdown URL', () => {
+  const page = (body) => renderMd(`<script>\n  const id = 7, name = 'Ann', photo = { url: '/a b.png' }, bad = 'javascript:alert(1)'\n</script>\n\n${body}\n`)
+
+  it('interpolates in a link, an image and a reference definition', async () => {
+    expect(await page('[x](/u/{id}?a=1&b={name})')).toContain('href="/u/7?a=1&amp;b=Ann"')
+    expect(await page('![{name}]({photo.url})')).toMatch(/<img(?=[^>]*src="\/a b\.png")(?=[^>]*alt="Ann")/)
+    expect(await page('[x][ref]\n\n[ref]: /r/{id}')).toContain('href="/r/7"')
+  })
+
+  it('leaves the rest of the URL encoded, and a brace that is no path a character', async () => {
+    expect(await page('[x](</é f/{id}>)')).toContain('href="/%C3%A9%20f/7"')
+    expect(await page('[x](/u/{list[0]})')).toContain('href="/u/%7Blist%5B0%5D%7D"')
+    expect(await page('[x](/u/\\{id})')).toContain('href="/u/%7Bid%7D"')
+  })
+
+  it('refuses a script URL, as any bound href does', async () => {
+    expect(await page('[x]({bad})')).not.toContain('javascript:')
+  })
+
+  it('reaches a user plugin as written', async () => {
+    const seen = []
+    const spy = () => (tree) => { const walk = (n) => { if (n.properties?.href) seen.push(n.properties.href); n.children?.forEach(walk) }; walk(tree) }
+    await compileMd('<script>const id = 7</script>\n\n[x](/u/{id})', { filename: 'Page.md', rehypePlugins: [spy] })
+    expect(seen).toEqual(['/u/{id}'])
+  })
+})

@@ -232,3 +232,41 @@ describe('the static render refuses what the runtime refuses', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 })
+
+// A name is read in any case, and `xlink:href` navigates as `href` does.
+describe('every spelling of a URL attribute', () => {
+  const NAMES = ['xlink:href', 'XLink:Href', 'HREF', 'Href', 'SRC', 'Action', 'FORMACTION', 'formAction']
+
+  beforeAll(async () => { await initRenderer() })
+  afterAll(() => resetRenderer())
+
+  for (const name of NAMES) {
+    it(`refuses ${name} by spread and by set_attribute`, () => {
+      captureWarn()
+      for (const write of [(el, v) => spread(el, { [name]: v }), (el, v) => $rt.set_attribute(el, name, v)]) {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', 'a')
+        write(el, 'javascript:alert(1)')
+        expect(el.outerHTML).not.toContain('alert')
+        write(el, '/ok')
+        expect(el.outerHTML).toContain('/ok')
+      }
+    })
+  }
+
+  it('takes off a good xlink:href when a script URL replaces it', () => {
+    captureWarn()
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'a')
+    $rt.set_attribute(el, 'xlink:href', '/ok')
+    $rt.set_attribute(el, 'xlink:href', 'javascript:alert(1)')
+    expect(el.getAttributeNS('http://www.w3.org/1999/xlink', 'href')).toBeFalsy()
+  })
+
+  it('is refused by the string mode too', async () => {
+    const { attrs } = await import('../src/runtime-server.js')
+    for (const name of NAMES) {
+      expect(attrs('a', [[name, 'javascript:alert(1)', true]])).toBe('')
+      expect(attrs('a', [['...', { [name]: 'javascript:alert(1)' }]])).toBe('')
+      expect(attrs('a', [[name, '/ok', true]])).toContain('/ok')
+    }
+  })
+})

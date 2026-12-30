@@ -938,7 +938,7 @@ function paintsText(node) {
   return node.getChildren().some((c) => {
     // A run's proxy repeats words its own nodes hold, the announcement among
     // them; a node the run paints is hidden and still counts.
-    if (c === node.__announce || c.__marker || c.__chrome || c.__proxy || (c.visible === false && !c.__merged)) return false
+    if (c === node.__announce || c.__marker || c.__chrome || c.__proxy || c.__off || (c.visible === false && !c.__merged)) return false
     return c instanceof TextRenderable ? (c.__t ?? c.plainText) !== '' : paintsText(c)
   })
 }
@@ -984,6 +984,8 @@ export function set_attribute(node, name, value) {
   const kept = name === 'value' && node.__tag === 'option' && value !== undefined
   if (present || kept) node.__attrs[name] = value
   else delete node.__attrs[name]
+  // A file input's `hidden` is a picker waiting to open, handled with its class.
+  if (name === 'hidden' && !(node instanceof FilePath)) { setHidden(node, present); return }
   if (node instanceof TextareaRenderable) {
     if (name === 'value') {
       const str = present ? String(value) : ''
@@ -1051,6 +1053,31 @@ export function set_attribute(node, name, value) {
     node.focusable = node.__canFocus && !present
     if (present && node.focused) node.blur()
   }
+}
+
+/**
+ * The `hidden` attribute: no space, no paint, no focus. Visibility has other
+ * owners (a dialog, a text run, an empty label), so their writes are kept
+ * aside while the node is hidden and applied when it is shown.
+ */
+function setHidden(node, on) {
+  if (on === !!node.__off) return
+  if (!on) {
+    node.__off = false
+    delete node.visible
+    node.visible = node.__shown
+    return
+  }
+  const focused = node.ctx.currentFocusedRenderable
+  if (focused && within(focused, node)) focused.blur()
+  node.__off = true
+  node.__shown = node.visible
+  node.visible = false
+  Object.defineProperty(node, 'visible', {
+    configurable: true,
+    get: () => false,
+    set: (v) => { node.__shown = v },
+  })
 }
 
 /**
@@ -1242,7 +1269,7 @@ function phrasing(n) {
 }
 
 // A child the layout sees, counting one hidden only because its run paints it.
-const laidOut = (n) => !n.__marker && !n.__proxy && (n.visible !== false || n.__merged)
+const laidOut = (n) => !n.__off && !n.__marker && !n.__proxy && (n.visible !== false || n.__merged)
 
 // HTML's white space, which a browser collapses; a no-break space is not in it.
 const WS = /[ \t\n\r\f]+/g

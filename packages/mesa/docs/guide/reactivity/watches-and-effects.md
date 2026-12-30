@@ -55,6 +55,18 @@ an effect that just assigns a value from its own dependency, you wanted a
 A `prev` that holds an object holds the same reference when you mutated it in place.
 Replace the object if you need the old one.
 
+To run on mount as well, drop the handler and let the expression track its
+arguments:
+
+```js
+$: userId, () => load(userId)    // on change only
+$: load(userId)                  // on mount, and on change
+```
+
+If the handler needs the previous value, call it once directly above the watch:
+`load(userId)`, then `$: userId, load`. `$.onMount(load)` beside a watch can load
+twice, so use it only for work that needs the DOM.
+
 ## Cleanup and async
 
 Return a function and it runs before the next call and on destroy. In an `async`

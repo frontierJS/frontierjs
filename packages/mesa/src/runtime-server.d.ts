@@ -90,6 +90,7 @@ export function hid(out?: any, parent?: any): any;
 export function call(out?: any, parent?: any, site?: any, fn?: any): void;
 /** A live text run, escaped already, and its marker. */
 export function textMark(value?: any, id?: any, key?: any): string;
+export function refusedURL(name?: any, value?: any): boolean;
 export function joinStyle(parts?: any): any;
 export const SPREAD_REFUSED: Set<string>;
 export function isHandlerName(name?: any): boolean;

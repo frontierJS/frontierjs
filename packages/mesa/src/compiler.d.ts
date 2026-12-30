@@ -84,6 +84,12 @@ export function eventAttribute(name?: any): {
     })[];
 };
 /**
+ * `code` is `rawHand` with its state reads rewritten. A listener is attached
+ * once, so a handler picked by state is looked up when the event fires; a
+ * function literal or a name that reads no state is attached as it is.
+ */
+export function liveEventHandler(rawHand?: any, code?: any): any;
+/**
  * Turn an event's modifier chain into what the emitted listener needs: the
  * handler wrapped in its guards and timers, and the addEventListener options.
  * The one owner for an element and for <mesa:window|document|body> — a second
@@ -615,6 +621,20 @@ export function elementBindTarget(ctx?: any, attr?: any, varName?: any): {
  * errors carry.
  */
 export function bindSetter(ctx?: any, a?: any, at?: any): any;
+/**
+ * `<C/>` where `C` is state (`const C = on ? A : B`, a component prop), as the
+ * `{#key C}<C/>{/key}` that swaps it: a call alone reads `C` once and keeps the
+ * first component for good. Null for an import, whose name never changes, and
+ * for a `client:*` child, which mounts on its trigger. Both the DOM walk and
+ * the IR ask here, so every target swaps the same tags. The block is keyed one
+ * past the tag, as `<mesa:element>`'s is, because the call keeps the tag's own.
+ */
+export function heldComponent(ctx?: any, n?: any): {
+    type: string;
+    value: string;
+    start: any;
+    body: any[];
+};
 export function makeComponent(node?: any, option?: {}): {
     makeBind: (anchorName: any) => xNode;
     reference: any;

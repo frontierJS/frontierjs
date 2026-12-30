@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
+import { renderComponent } from '../src/render-component.js'
 import { inlineCSS, extractStyles, resolveCSSVars } from '../src/css-inliner.js'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -295,5 +296,25 @@ describe('resolveCSSVars', () => {
 
   it('handles non-var values passthrough', () => {
     expect(resolveCSSVars('16px', {})).toBe('16px')
+  })
+})
+
+describe('html and body rules', () => {
+  it('survive in a <style> block, having no element in the fragment', () => {
+    const out = inlineCSS('<p>x</p>', 'html{color:blue} body{color:red} p{margin:0}')
+    expect(out).toContain('html{color:blue}')
+    expect(out).toContain('body{color:red}')
+    expect(out).toContain('<p style="margin:0')
+  })
+
+  it('leaves a descendant of body to be inlined', () => {
+    const out = inlineCSS('<p>x</p>', 'body p{color:red}')
+    expect(out).not.toContain('<style>')
+    expect(out).toContain('<p style="color:red">')
+  })
+
+  it('reaches the <body> tag of an email', async () => {
+    const { html } = await renderComponent('<p>x</p>\n<style>:global(body){color:red;background-color:black}</style>', { target: 'email' })
+    expect(html).toMatch(/<body style="[^"]*background-color:#f4f4f4;[^"]*color:red;background-color:black;/)
   })
 })

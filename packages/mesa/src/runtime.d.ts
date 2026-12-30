@@ -74,12 +74,15 @@ export function createRoot(fn?: any): any;
  */
 export function trackOwners(): () => number;
 /**
- * A signal whose value is derived from a memo but can also be overridden
- * manually. When deps change, the derivation wins (last write wins between
- * memo and manual setter — memo fires on dep change, manual holds until then).
+ * A memo whose value can also be written: `$: name = expr`. The last write in
+ * program order wins, and a dependency moving is a write (RULE 14a) — so a
+ * manual value holds until a dependency moves after it.
  *
- * Used for top-level `let` declarations with reactive deps:
- *   let selected = items[0]   →  createWritableSignal(() => items()[0])
+ * One node rather than a signal fed by a memo: with two, a read or a write
+ * between a dependency moving and the flush saw the half the flush had not
+ * reached.
+ *
+ *   $: selected = items[0]   →  createWritableSignal(() => items()[0])
  *
  * @param {Function} fn  Derivation function (same as createMemo)
  * @param {object}  [opts]  { equals? }
@@ -88,6 +91,7 @@ export function trackOwners(): () => number;
 export function createWritableSignal(fn: Function, opts?: object): [readFn, writeFn];
 export function createMemo(fn?: any, opts?: any): {
     (): any;
+    _write(next: any, force: any): boolean;
     _src: {
         _subs: Set<any>;
         _node: {
@@ -96,12 +100,16 @@ export function createMemo(fn?: any, opts?: any): {
             _children: any[];
             _owner: any;
             _isDerived: boolean;
+            _writable: boolean;
             _disposed: boolean;
+            _refresh: () => boolean;
+            _mark(): void;
             _selfOwned: boolean;
             _notify(): void;
             _run(): void;
         };
         _forcedAt: number;
+        _forcedBy: any;
     };
 };
 export function createKeyedEquals(source?: any): (key: any) => boolean;
@@ -313,7 +321,7 @@ export function bindWindow(prop?: any, setter?: any): void;
  * <mesa:head> — insert a DOM fragment into document.head.
  * Removes all inserted nodes on component destroy.
  */
-export function addToHead(domOrFragment?: any): void;
+export function addToHead(domOrFragment?: any, titled?: any): void;
 /**
  * <mesa:head><style> — a raw stylesheet for the document, taken off on destroy.
  * A constructed sheet where the engine has them, so a `style-src` without
@@ -419,6 +427,11 @@ export function fly({ x, y, duration, easing }?: {
     easing?: string;
 }): Function;
 export function makeEmitter($option?: any): (name: any, detail: any) => void;
+/**
+ * A listener for a handler that state picks. `read` re-runs only after a
+ * dependency moves, so a factory call in it is not made again for every event.
+ */
+export function liveHandler(read?: any): (...args: any[]) => any;
 export function mergeEvents(...cbs: any[]): any;
 export function mergeAllEvents($events?: any, local?: any): any;
 /**
@@ -674,8 +687,8 @@ export function spreadAttributes(el?: any, fn?: any): void;
  * On flush: entries whose deps fired run in declared order, all inside batch().
  * Multiple dep changes in the same tick coalesce into one flush.
  *
- * Runs all entries immediately on creation (same as createEffect) so
- * subscriptions are established and initial values derived at mount.
+ * Creating the group subscribes every entry and runs no handler: like the
+ * unbraced `$: dep, handler`, a group answers changes, not the mount.
  *
  * @param {Array<{ deps: Function[], handler: Function }>} entries
  */
@@ -929,6 +942,7 @@ export function trackDerived(fn?: any): {
     _isMemo: boolean;
     _memo: {
         (): any;
+        _write(next: any, force: any): boolean;
         _src: {
             _subs: Set<any>;
             _node: {
@@ -937,12 +951,16 @@ export function trackDerived(fn?: any): {
                 _children: any[];
                 _owner: any;
                 _isDerived: boolean;
+                _writable: boolean;
                 _disposed: boolean;
+                _refresh: () => boolean;
+                _mark(): void;
                 _selfOwned: boolean;
                 _notify(): void;
                 _run(): void;
             };
             _forcedAt: number;
+            _forcedBy: any;
         };
     };
     readonly __v: any;
@@ -1002,7 +1020,7 @@ export function bindThis(el?: any, getter?: any, setter?: any): void;
 export function render(fn?: any, init?: any): void;
 export function contain(e?: any, last?: any): any;
 export function set_text(node?: any, value?: any): void;
-export function setInnerHTML(anchor?: any, html?: any): void;
+export function setInnerHTML(anchor?: any, html?: any, written?: any): void;
 export function set_attribute(el?: any, name?: any, value?: any): void;
 /** Test seam: the warning is once per element-name and attribute per process. */
 export function resetAttributeWarnings(): void;

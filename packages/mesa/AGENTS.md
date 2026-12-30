@@ -299,7 +299,7 @@ Everything above is loud somewhere. These are not.
   watched path as an argument: `money(value, prefs.currency)`.
 - **`let d = count * 2` is a snapshot.** Use `const` or `$: d = count * 2`.
 - **`export var` freezes at mount and `var` in markup never updates**; neither warns.
-- **`$: dep, fn` does not run on mount.** Initialize from the `let`.
+- **`$: dep, fn` does not run on mount**, nor does a `$: { dep, () => … }` group. `$: fn(dep)` runs on both.
 - **A derived `const` is lazy.** `const handle = subscribe(channelId)` never
   subscribes if nothing reads `handle`; call it from `$.onMount` or an effect.
 - **`class="…"` on a child that writes no `{class}` is dropped.**

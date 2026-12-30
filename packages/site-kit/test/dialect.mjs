@@ -271,7 +271,7 @@ Not A Kicker
   check('an email, a URL and an image address fill too',
     html.includes('href="mailto:hi@acme.test"') && html.includes('href="https://acme.test/about/"') && html.includes('src="/media/logo.png"'), html)
   check('a key site.md does not hold, or one holding a map, stays as written',
-    html.includes('href="tel:%7Bcompany_fax%7D"') && html.includes('href="/x/%7Bhours%7D"') && html.includes('href="tel:512-694-1497"'), html)
+    html.includes('href="tel:{company_fax}"') && html.includes('href="/x/{hours}"') && html.includes('href="tel:512-694-1497"'), html)
   check('an address in inline code is left alone', /<code>\[x\]\(tel:/.test(html), html)
 }
 

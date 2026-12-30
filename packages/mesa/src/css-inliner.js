@@ -246,6 +246,23 @@ function serializeInlineStyle(map) {
  * @returns {string} HTML with inlined styles
  */
 export function inlineCSS(html, extraCSS = '', options = {}) {
+  return inlineDocument(html, extraCSS, options).html
+}
+
+// A rule whose subject is the document root has no element here to inline onto:
+// the output is a fragment, and the scratch <body> it is matched in is dropped.
+const ROOT_SUBJECT = /(?:^|[\s>+~])(?:html|body)(?![\w-])[^\s>+~]*$/
+
+const rootRules = (rules) => rules.filter((r) => ROOT_SUBJECT.test(r.selector))
+
+const ruleText = (r) => `${r.selector}{${r.declarations
+  .map((d) => `${d.prop}:${d.value}${d.important ? ' !important' : ''}`).join(';')}}`
+
+/**
+ * `inlineCSS`, plus `rootStyle`: what `html` and `body` rules declare, for a
+ * caller that writes its own <body> tag.
+ */
+export function inlineDocument(html, extraCSS = '', options = {}) {
   const {
     preserveMediaQueries = true,
     removeStyleTags       = true,
@@ -268,7 +285,13 @@ export function inlineCSS(html, extraCSS = '', options = {}) {
   const { inlineableRules, preservedCSS, customProps } = parseCSS(allCSS)
   const mergedCustomProps = { ...customProps, ...seedProps }
 
-  if (!inlineableRules.length && !preservedCSS) return html
+  if (!inlineableRules.length && !preservedCSS) return { html, rootStyle: '' }
+
+  const rootStyle = rootRules(inlineableRules)
+    .sort((a, b) => a.specificity - b.specificity)
+    .flatMap((r) => r.declarations)
+    .map((d) => `${d.prop}:${resolveVars(d.value, mergedCustomProps)}${d.important ? ' !important' : ''};`)
+    .join('')
 
   // ── 3. Build a DOM from the HTML string ──────────────────────────────────
   const win = new Window({ url: 'http://localhost', settings: NO_LOADING })
@@ -340,12 +363,16 @@ export function inlineCSS(html, extraCSS = '', options = {}) {
 
   // ── 7. Prepend preserved @media/@supports if requested ───────────────────
   // A `<style>` tag left in place already carries its own at-rules.
-  const prepend = removeStyleTags ? preservedCSS : parseCSS(extraCSS).preservedCSS
-  if (preserveMediaQueries && prepend.trim()) {
+  const kept = removeStyleTags ? { inlineableRules, preservedCSS } : parseCSS(extraCSS)
+  const prepend = [
+    ...rootRules(kept.inlineableRules).map(ruleText),
+    preserveMediaQueries ? kept.preservedCSS : '',
+  ].filter((css) => css.trim()).join('\n')
+  if (prepend) {
     result = `<style>\n${resolvePreserved(prepend, mergedCustomProps)}\n</style>\n` + result
   }
 
-  return result
+  return { html: result, rootStyle }
 }
 
 /**

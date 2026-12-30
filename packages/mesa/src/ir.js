@@ -28,7 +28,7 @@ import {
   unwrapExp, parseEachHeader, eachFrame, eachPattern, templateSource, componentAttributes, styleSource, classSource, isOneHole, trimEmptyNodes,
   bindSetter, elementBindTarget, snippetParam, parseRenderTag, constScope, constDeclaration, boundaryWatchSet,
   withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, templateRead, templateWrite, templatePart, ruledLive,
-  shadowsSnippet, scriptBinds,
+  shadowsSnippet, scriptBinds, heldComponent, liveEventHandler,
 } from './compiler.js'
 
 // ─── expressions ──────────────────────────────────────────────────────────────
@@ -128,7 +128,8 @@ function lowerAttributes(ctx, n) {
     if (on) {
       const { event, modifiers } = on
       const rawHand = p.value ? unwrapExp(p.value) : '() => {}'
-      const code = applyEventModifiers(ctx, modifiers, event, write(ctx, rawHand).code).handler
+      const live = liveEventHandler(rawHand, write(ctx, rawHand).code)
+      const code = applyEventModifiers(ctx, modifiers, event, live).handler
       handlers.push({ event, modifiers, expr: expr(ctx, rawHand, code), loc })
       continue
     }
@@ -579,7 +580,10 @@ function lowerNode(ctx, n) {
       if (n.name === 'mesa' && n.elArg === 'head') return lowerHead(ctx, n)
       if (n.name === 'mesa') return unlowered(ctx, 'mesa-element', n)
       if (n.name === 'component') return unlowered(ctx, 'component', n)
-      if (/^[A-Z]/.test(n.name)) return lowerComponent(ctx, n)
+      if (/^[A-Z]/.test(n.name)) {
+        const held = heldComponent(ctx, n)
+        return held ? lowerKey(ctx, held) : lowerComponent(ctx, n)
+      }
       return {
         kind: 'element',
         tag: n.name,

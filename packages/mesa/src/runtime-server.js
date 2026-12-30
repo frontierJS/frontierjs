@@ -58,8 +58,21 @@ const REFLECTS = new Map([
   ['defaultValue',   { tags: ['input'],             attr: 'value' }],
 ])
 const ARIA_FALSE = new Set(['aria-expanded', 'aria-selected', 'aria-checked', 'aria-pressed'])
-const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'formAction'])
-const refusedURL = (name, value) => URL_ATTRS.has(name) && value != null &&
+
+// The attributes whose VALUE is executed when its scheme says so. A URL out of
+// a user-editable column — a profile website, a link in a comment, a redirect
+// target read off a row — reaches these the way any other bound attribute does,
+// so `javascript:` there is script in the app's own origin. HTML reads a name in
+// any case (`HREF`, the IDL spelling `formAction`) and `<svg><a xlink:href>`
+// navigates as `href` does, so the name is folded before it is looked up: a
+// spread's keys come from data. Both paths ask this one function.
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction'])
+
+// A URL parser drops ASCII whitespace and C0 controls before it reads a scheme,
+// so `Java\nscript:` and ` JaVaScRiPt:` are the same URL to a browser. Stripped
+// for the TEST only — nothing rewrites the value that gets written.
+export const refusedURL = (name, value) =>
+  value != null && URL_ATTRS.has(name.toLowerCase().replace(/^xlink:/, '')) &&
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what this pattern removes or refuses
   /^(?:javascript:|data:text\/html)/.test(('' + value).replace(/[\u0000-\u0020]/g, '').toLowerCase())
 

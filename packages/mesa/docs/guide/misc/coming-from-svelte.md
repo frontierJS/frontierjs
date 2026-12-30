@@ -97,6 +97,7 @@ There is no import, no wrapper and no `.value`.
 | `<svelte:window>` | `<mesa:window>` |
 | `<svelte:document>`, `<svelte:body>` | `<mesa:document>`, `<mesa:body>` |
 | `<svelte:head>` | `<mesa:head>` |
+| `<svelte:component this={C}>` | `<C />`, which swaps when `C` changes |
 | `<svelte:element this={tag}>` | `<mesa:element this={tag}>` |
 | `<svelte:boundary>` | `<mesa:boundary>` (it also gates an async read, with `pending` and `failed` snippets) |
 | none | `<mesa:portal to={node}>` and `<mesa:mounted>` |

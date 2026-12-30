@@ -897,10 +897,10 @@ describe('compile() output shape', () => {
     it('a $: block of pairs runs its handlers in order, each seeing the write before it', async () => {
       const { seen, imports } = logger()
       const app = await run(`<script>import { log } from './log.js'\nlet a = 1\nlet b = 0\nfunction inc(){ a++ }\n$: {\na, () => { b = a * 2 }\nb, () => { log(b) }\n}</script><p>{a} {b}</p><button onclick={inc}>x</button>`, { imports })
-      expect(seen).toEqual([2])
+      expect(seen).toEqual([])
       app.click()
       await settle()
-      expect(seen).toEqual([2, 4])
+      expect(seen).toEqual([4])
       expect(app.find('p').textContent).toBe('2 4')
     })
     it('$_name: debug label emits comment', async () => {

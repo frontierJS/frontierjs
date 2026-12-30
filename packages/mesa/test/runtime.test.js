@@ -2485,11 +2485,11 @@ describe('orderedGroup — dep shapes', () => {
     const log = []
     orderedGroup([{ deps: [sig], handler: () => log.push(trackedGet(sig)) }])
     flushSync()
-    expect(log).toEqual([1])            // initial run is synchronous
+    expect(log).toEqual([])             // a group waits for a change, as `$: dep, fn` does
     trackedSet(sig, 2)
     flushSync()
     return Promise.resolve().then(() => {
-      expect(log).toEqual([1, 2])
+      expect(log).toEqual([2])
     })
   })
 
@@ -2501,7 +2501,7 @@ describe('orderedGroup — dep shapes', () => {
     setA('y')
     flushSync()
     return Promise.resolve().then(() => {
-      expect(log).toEqual(['x', 'y'])
+      expect(log).toEqual(['y'])
     })
   })
 
@@ -2513,7 +2513,12 @@ describe('orderedGroup — dep shapes', () => {
       { deps: [sig], handler: () => order.push('second') },
     ])
     flushSync()
-    expect(order).toEqual(['first', 'second'])
+    expect(order).toEqual([])
+    trackedSet(sig, 1)
+    flushSync()
+    return Promise.resolve().then(() => {
+      expect(order).toEqual(['first', 'second'])
+    })
   })
 })
 

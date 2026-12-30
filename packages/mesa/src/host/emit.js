@@ -449,6 +449,8 @@ export function buildHost(ctx, t) {
   const emitSnippet = (n, name, ind, content = false) => {
     const fn = `(${['__anchor', ...n.params].join(', ')}) => {`
     line(ind, `const ${name} = ${content ? `$$runtime.content(${fn}` : fn}`)
+    // A parameter the caller passed nothing for reads as undefined.
+    for (const p of n.params) line(ind + 1, `${p} ??= () => {};`)
     if (hyd) {
       const id = `$$id${++seq.id}`
       line(ind + 1, `const ${id} = $$host.hid(__anchor, ${idVar});`)

@@ -403,6 +403,23 @@ export function eventAttribute(name) {
  *  one while the rest compile into the value it is handed. */
 export const LISTENER_OPTIONS = new Set(['once', 'passive', 'capture'])
 
+// Expressions whose value can be a different function after a state change.
+const PICKS_HANDLER = new Set([
+  'Identifier', 'MemberExpression', 'ChainExpression',
+  'ConditionalExpression', 'LogicalExpression', 'CallExpression',
+])
+
+/**
+ * `code` is `rawHand` with its state reads rewritten. A listener is attached
+ * once, so a handler picked by state is looked up when the event fires; a
+ * function literal or a name that reads no state is attached as it is.
+ */
+export function liveEventHandler(rawHand, code) {
+  if (code === rawHand) return code
+  const { type } = acorn.parseExpressionAt(rawHand, 0, { ecmaVersion: 'latest' })
+  return PICKS_HANDLER.has(type) ? `$$runtime.liveHandler(() => (${code}))` : code
+}
+
 /**
  * Turn an event's modifier chain into what the emitted listener needs: the
  * handler wrapped in its guards and timers, and the addEventListener options.
@@ -3497,6 +3514,11 @@ function refuseUnhandledFailures(ctx, reads) {
   return unshown
 }
 
+// A `<title>` at any depth of a <mesa:head>, an {#if} branch included: the block
+// may draw it after mount, so the runtime has to be told where to put the range.
+const hasTitle = (v) => !!v && typeof v === 'object' &&
+  ((v.type === 'node' && v.name === 'title') || Object.values(v).some(hasTitle))
+
 const isBoundary = (n) => n.type === 'node' && n.name === 'mesa' && n.elArg === 'boundary'
 
 /**
@@ -3705,9 +3727,26 @@ function refuseCompiledDoorMisuse(ast) {
   const isFn = (n) =>
     n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression'
 
+  // A pattern takes its keys off the shared runtime object, so every provided
+  // value destructures as undefined.
+  const refuseContextPattern = (n) => {
+    const [pattern, source] =
+      n.type === 'VariableDeclarator'   ? [n.id, n.init] :
+      n.type === 'AssignmentExpression' ? [n.left, n.right] : []
+    if (pattern?.type !== 'ObjectPattern' || source?.name !== '$context') return
+    const bad = pattern.properties.find((p) => p.key?.name !== 'use' && p.key?.name !== 'provide')
+    if (!bad) return
+    const key = bad.key?.name ?? 'key'
+    throw new Error(
+      `'$context' cannot be destructured — '${key}' would always be undefined. ` +
+      `Read each value on its own line: 'const ${key} = $context.${key}'.`
+    )
+  }
+
   const sweep = (node, inFn = false) => {
     if (!node || typeof node !== 'object') return
     inFn = inFn || isFn(node)
+    refuseContextPattern(node)
     const unblessed = inFn ? null : sugarObject(node)
     if (unblessed && !blessed.has(unblessed)) {
       const key = node.property?.name
@@ -4605,6 +4644,11 @@ function collectLabelBlock(body, debugName, raw, st) {
   }
 }
 
+// `const h = () => …` is a handler like `function h`; any other declared name is
+// a value to watch.
+const isConstFunction = (v) => v.kind === 'const' &&
+  (v.initNode?.type === 'ArrowFunctionExpression' || v.initNode?.type === 'FunctionExpression')
+
 /** Pass of analyzeScript: a `$: a, b` sequence, a post-call hook, a watch with a handler or a multi-path watch. */
 function collectLabelSequence(node, expr, debugName, raw, st, importedNameSet) {
   const { vars, watchPaths, watchHandlers, postCallHooks, errors } = st
@@ -4617,7 +4661,7 @@ function collectLabelSequence(node, expr, debugName, raw, st, importedNameSet) {
   // declared function. `$: (a, b)` where a/b are imports or local lets
   // must go to Shape 3 (multi-path watch), not Shape 2 (watch+handler).
   const identIsHandler = lastEx.type === 'Identifier' &&
-    !vars[lastEx.name] &&
+    (!vars[lastEx.name] || isConstFunction(vars[lastEx.name])) &&
     !importedNameSet.has(lastEx.name)
   const isHandler = [
     'ArrowFunctionExpression',
@@ -5536,6 +5580,33 @@ function _appendScope(sel, cssId) {
   return `${head}${tail}.${cssId}`
 }
 
+/** Scopes the rightmost compound that is not wholly `:global(…)`, if there is one. */
+function _scopeAroundGlobal(sel, cssId) {
+  let end = sel.length
+  while (end > 0) {
+    const cut = _subjectCut(sel.slice(0, end))
+    const compound = sel.slice(cut + 1, end)
+    if (compound && _hasLocalPart(compound)) {
+      if (_ROOT_COMPOUND.test(compound) || compound.includes(`.${cssId}`)) return sel
+      return sel.slice(0, cut + 1) + _appendScope(compound, cssId) + sel.slice(end)
+    }
+    end = cut
+  }
+  return sel
+}
+
+// Whether a compound names an element of this component. `:global(.tab)` is
+// another component's element, and a state or an attribute written on it
+// (`:hover`, `::after`, `[aria-selected]`) still is; a class beside it is ours.
+// A nested `&` stands for a rule already scoped.
+function _hasLocalPart(compound) {
+  if (/^(?:&|[>+~]$)/.test(compound)) return false
+  if (!compound.includes(':global(')) return true
+  let rest = compound, before
+  do { before = rest; rest = rest.replace(/::?[\w-]+\([^()]*\)|\[[^\]]*\]/g, '') } while (rest !== before)
+  return /[.#*\w]/.test(rest.replace(/::?[\w-]+/g, ''))
+}
+
 /**
  * Scope a single selector token against the given component cssId.
  * Handles :global(), :global blocks signal (caller handles block form).
@@ -5543,9 +5614,9 @@ function _appendScope(sel, cssId) {
 function _scopeSelector(sel, cssId) {
   if (!sel) return sel
 
-  // :global(inner) — strip wrapper, emit inner unscoped
+  // :global(inner) is emitted unscoped; the compounds beside it keep the scope
   if (sel.includes(':global(')) {
-    return unwrapGlobal(sel).trim()
+    return unwrapGlobal(_scopeAroundGlobal(sel.trim(), cssId)).trim()
   }
 
   // Already scoped
@@ -6452,7 +6523,7 @@ export function buildBlock(data, option = {}) {
                 const rawHand = p.value ? unwrapExp(p.value) : '() => {}'
                 let handler = ctx.accessors ? rewriteExpr(rawHand, ctx.accessors, ctx.setters, ctx.proxyFireFns) : rawHand
 
-                const mods = applyEventModifiers(ctx, modifiers, event, handler)
+                const mods = applyEventModifiers(ctx, modifiers, event, liveEventHandler(rawHand, handler))
                 handler = mods.handler
 
                 binds.push(xNode('globalEvent', { target, event, handler, optsStr: mods.optsStr }, (w, nd) => {
@@ -6551,8 +6622,9 @@ export function buildBlock(data, option = {}) {
             if (nonStyleChildren.some(draws)) {
               // A template with no tag in it is a text node, not a factory.
               const textOnly = nonStyleChildren.every((c) => c.type === 'text' || c.type === 'comment')
+              const titled = hasTitle(nonStyleChildren) ? ', true' : ''
               const headBlock = ctx.buildBlock(nonStyleNode, { inline: true })
-              binds.push(xNode('headBlock', { block: headBlock }, (w, nd) => {
+              binds.push(xNode('headBlock', { block: headBlock, titled }, (w, nd) => {
                 if (nd.block.source) {
                   w.write(true, '$$runtime.addToHead($$runtime.makeBlock(')
                   w.add(nd.block.template)
@@ -6560,12 +6632,12 @@ export function buildBlock(data, option = {}) {
                   w.indent++
                   w.add(nd.block.source)
                   w.indent--
-                  w.write(true, '})());', true)
+                  w.write(true, `})()${nd.titled});`, true)
                 } else {
                   // nd.block.template is a $$runtime.template(...) factory — call it to get DOM
                   w.write(true, `$$runtime.addToHead(${textOnly ? '$$runtime.makeBlock(' : ''}`)
                   w.add(nd.block.template)
-                  w.write(textOnly ? ')());' : '());', true)
+                  w.write(`${textOnly ? ')()' : '()'}${nd.titled});`, true)
                 }
               }))
             }
@@ -6644,6 +6716,15 @@ export function buildBlock(data, option = {}) {
                 : '')
             )
           }
+          return
+        }
+
+        const held = heldComponent(ctx, n)
+        if (held) {
+          if (isRoot) requireFragment = true
+          const label = ownAnchor('key')
+          hydrationVar(ctx, label, held.start)
+          binds.push(ctx.makeKeyBlock(held, label))
           return
         }
 
@@ -6734,6 +6815,7 @@ export function buildBlock(data, option = {}) {
         if (!n.closedTag) {
           const ns = ctx.namespace
           if (n.name === 'svg') ctx.namespace = 'svg'
+          else if (n.name === 'math') ctx.namespace = 'math'
           else if (n.name === 'foreignObject') ctx.namespace = 'html'
           go(n, false, el)
           ctx.namespace = ns
@@ -6779,8 +6861,11 @@ export function buildBlock(data, option = {}) {
           const label = ownAnchor('html')
           hydrationSite(ctx, 'block', n.start)
           hydrationVar(ctx, label, n.start)
-          binds.push(xNode('html-tag', { label, exp }, (w, nd) => {
-            w.writeLine(`$$runtime.createEffect(() => { $$runtime.setInnerHTML(${nd.label.name}, ${nd.exp}); });`)
+          // Inside a block the anchor's parent is a fragment at first run, so
+          // the runtime cannot read the namespace off the DOM.
+          const ns = ctx.namespace === 'svg' || ctx.namespace === 'math' ? `, '${ctx.namespace}'` : ''
+          binds.push(xNode('html-tag', { label, exp, ns }, (w, nd) => {
+            w.writeLine(`$$runtime.createEffect(() => { $$runtime.setInnerHTML(${nd.label.name}, ${nd.exp}${nd.ns}); });`)
           }))
         } else if (n.value.startsWith('@const ')) {
           const decl = constDeclaration(ctx, n.value)
@@ -7231,7 +7316,8 @@ export function makeSnippet(data) {
   }
 
   return xNode('snippet-def', { name, varName, argNames, block, content: !!data.content }, (w, n) => {
-    const argList = ['__anchor', ...n.argNames].join(', ')
+    // A parameter the caller passed nothing for reads as undefined.
+    const argList = ['__anchor', ...n.argNames.map((a) => `${a} = () => {}`)].join(', ')
     // The block is a makeBlock(...) expression — we wrap it in a function.
     // Args are passed as plain values; reactive outer vars close over their signal getters.
     w.writeLine(n.content
@@ -8777,6 +8863,21 @@ function checkModuleScriptBound(ctx) {
   }
 }
 
+/**
+ * `<C/>` where `C` is state (`const C = on ? A : B`, a component prop), as the
+ * `{#key C}<C/>{/key}` that swaps it: a call alone reads `C` once and keeps the
+ * first component for good. Null for an import, whose name never changes, and
+ * for a `client:*` child, which mounts on its trigger. Both the DOM walk and
+ * the IR ask here, so every target swaps the same tags. The block is keyed one
+ * past the tag, as `<mesa:element>`'s is, because the call keeps the tag's own.
+ */
+export function heldComponent(ctx, n) {
+  const read = ctx.accessors?.[n.name]
+  if (n.held || !/^[A-Z]/.test(n.name) || !read || read === n.name) return null
+  if (n.attributes.some((a) => a.name?.startsWith('client:'))) return null
+  return { type: 'key', value: `#key ${n.name}`, start: dynamicElementBlock(n.start), body: [{ ...n, held: true }] }
+}
+
 export function makeComponent(node, option = {}) {
   const ctx = this
   hydrationSite(ctx, 'site', node.start)
@@ -9153,7 +9254,7 @@ export function bindProp(prop, node, element) {
     ctx.detectDependency(rawHand)
     let handler = ctx.accessors ? rewriteExpr(rawHand, ctx.accessors, ctx.setters, ctx.proxyFireFns) : rawHand
 
-    const mods = applyEventModifiers(ctx, modifiers, event, handler)
+    const mods = applyEventModifiers(ctx, modifiers, event, liveEventHandler(rawHand, handler))
     handler = mods.handler
     const { optsStr, hasListenerOpts } = mods
 
@@ -13486,6 +13587,57 @@ function collectBlocks(ctx) {
   }
 }
 
+/**
+ * Writes the `<tbody>` a browser implies around a `<tr>` directly in a
+ * `<table>`. Without it the compiled node walk is one level off and the server's
+ * markup does not parse back to the tree hydration expects. A block whose markup
+ * is all rows goes inside with them.
+ */
+function lowerTableRows(list) {
+  for (const n of list ?? []) {
+    for (const inner of childLists(n)) lowerTableRows(inner)
+    if (n.type === 'node' && n.name === 'table' && n.body) n.body = wrapRows(n.body)
+  }
+}
+
+function childLists(n) {
+  const lists = [n.body, n.mainBlock, n.elseBlock, n.elsePart]
+  if (Array.isArray(n.parts)) lists.push(...n.parts.map((p) => p?.body))
+  else if (n.parts) lists.push(...Object.values(n.parts))
+  return lists.filter(Array.isArray)
+}
+
+const ROW_BLOCKS = new Set(['if', 'each', 'key', 'await'])
+
+// 'row' produces only <tr>, 'gap' produces no element, 'other' is anything else.
+function rowKind(n) {
+  if (n.type === 'comment' || n.type === 'snippet') return 'gap'
+  if (n.type === 'text') return n.value.trim() ? 'other' : 'gap'
+  if (n.type === 'systag') return n.value.startsWith('@const') ? 'gap' : 'other'
+  if (n.type === 'node') return n.name === 'tr' ? 'row' : 'other'
+  if (!ROW_BLOCKS.has(n.type)) return 'other'
+  const kinds = childLists(n).flat().map(rowKind)
+  if (kinds.includes('other')) return 'other'
+  return kinds.includes('row') ? 'row' : 'gap'
+}
+
+function wrapRows(body) {
+  const kinds = body.map(rowKind)
+  const out = []
+  for (let i = 0; i < body.length; i++) {
+    if (kinds[i] !== 'row') { out.push(body[i]); continue }
+    let last = i
+    for (let j = i + 1; j < body.length && kinds[j] !== 'other'; j++) if (kinds[j] === 'row') last = j
+    out.push({
+      type: 'node', name: 'tbody', openTag: '<tbody>', attributes: [], classes: new Set(),
+      start: body[i].start, end: body[i].start, closedTag: false, voidTag: false,
+      body: body.slice(i, last + 1),
+    })
+    i = last
+  }
+  return out
+}
+
 /** Stage of compile: compacts the DOM and lowers its slots; returns the slot reads. */
 async function lowerTemplateSlots(ctx, hook) {
   const { config } = ctx
@@ -13495,6 +13647,9 @@ async function lowerTemplateSlots(ctx, hook) {
   if (config.compact) compactDOM(ctx.DOM, config.compact === 'full', config.pathInterpolation === true)
   const { reads: slotReads, renders: slotRenders } = lowerSlots(ctx, ctx.DOM.body)
   ctx.slotRenders = slotRenders
+  // Only an HTML parser implies a <tbody>; a host target paints what is written.
+  const target = TARGETS[config.target]
+  if (!target || target.mode === 'string') lowerTableRows(ctx.DOM.body)
 
   return slotReads
 }

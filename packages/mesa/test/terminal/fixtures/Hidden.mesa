@@ -1,0 +1,9 @@
+<script>
+  export let off = true
+</script>
+
+<p hidden>static</p>
+<button onclick={() => off=!off}>toggle</button>
+<div hidden={off}><button>inner</button></div>
+<p>line <span hidden={off}>run</span> end</p>
+<p>after</p>

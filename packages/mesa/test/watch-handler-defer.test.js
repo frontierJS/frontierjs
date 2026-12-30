@@ -247,13 +247,13 @@ describe('mounted', () => {
     r.end()
   })
 
-  test('a $: { dep, handler } group mounts and re-runs on change', async () => {
+  test('a $: { dep, handler } group waits for a change, as the unbraced form does', async () => {
     const r = await render(
       `<script>\n  let a = 1\n  let log = ''\n` +
       `  $: { a, () => { log = 'a=' + a } }\n</script>\n` +
       `<button onclick={() => a++}>+</button><p>{log}</p>`)
 
-    expect(r.container.textContent).toContain('a=1')    // group runs on mount
+    expect(r.container.textContent).toBe('+')
 
     r.click('+')
     await Promise.resolve()

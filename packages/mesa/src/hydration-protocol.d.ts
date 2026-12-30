@@ -43,3 +43,6 @@ export const ROW: "r";
 export const CLOSE: "]";
 export const EMPTY: "empty";
 export const INNER: "inner";
+/** Around the `<mesa:head>` output of one render, in the document's head. */
+export const HEAD_OPEN: "mesa-head";
+export const HEAD_CLOSE: "/mesa-head";

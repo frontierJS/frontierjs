@@ -39,19 +39,19 @@ describe('an optional chain in a watch dependency (FJS-1025)', () => {
 ${line}
 </script>`
 
-  // A handler is handed the value and skips the mount run; a group entry is
-  // handed nothing and runs at mount, where the chain is what keeps it alive.
-  for (const [form, line, first] of [
-    ['a handler',       '  $: server?.status, (s) => __log.push(s)',                 []],
-    ['a parenthesized', '  $: (server?.status, (s) => __log.push(s))',               []],
-    ['a group',         '  $: { server?.status, () => __log.push(server?.status) }', [undefined]],
+  // Every form waits for a change; subscribing over the null is what the chain
+  // keeps alive.
+  for (const [form, line] of [
+    ['a handler',       '  $: server?.status, (s) => __log.push(s)'],
+    ['a parenthesized', '  $: (server?.status, (s) => __log.push(s))'],
+    ['a group',         '  $: { server?.status, () => __log.push(server?.status) }'],
   ]) {
     it(`${form} over a local let compiles, mounts null, and fires as the path moves`, async () => {
       let give, move
       await comp(local(line), { hook: (g, m) => { give = g; move = m } })
       give({ status: 'up' }); await settle()
       move('down');           await settle()
-      expect(__log).toEqual([...first, 'up', 'down'])
+      expect(__log).toEqual(['up', 'down'])
     })
   }
 
@@ -65,6 +65,6 @@ ${line}
     runtime.watchProxy(store.fleet).server = { status: 'up' }; await settle()
     runtime.watchProxy(store.fleet).server.status = 'down';   await settle()
     expect(__log.filter((x) => !x.startsWith('g:'))).toEqual(['up', 'down'])
-    expect(__log.filter((x) => x.startsWith('g:'))).toEqual(['g:undefined', 'g:up', 'g:down'])
+    expect(__log.filter((x) => x.startsWith('g:'))).toEqual(['g:up', 'g:down'])
   })
 })

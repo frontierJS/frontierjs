@@ -20,6 +20,14 @@ export function inlineCSS(html: string, extraCSS?: string, options?: {
     preserveMediaQueries?: boolean;
 }): string;
 /**
+ * `inlineCSS`, plus `rootStyle`: what `html` and `body` rules declare, for a
+ * caller that writes its own <body> tag.
+ */
+export function inlineDocument(html?: any, extraCSS?: string, options?: {}): {
+    html: any;
+    rootStyle: any;
+};
+/**
  * Extract all <style> block contents from an HTML string.
  * Useful when you want the CSS separately before inlining.
  */

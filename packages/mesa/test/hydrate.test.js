@@ -857,3 +857,27 @@ describe('a client:* subtree under the flag (FJS-D2174)', () => {
     expect(plain).not.toContain('hydIsland')
   })
 })
+
+describe('<mesa:head> under hydrate()', () => {
+  const HEAD = `<script>
+  export let t = 'Dyn'
+</script>
+<mesa:head><title>{t}</title><meta name="hy-d" content={t}></mesa:head><p>{t}</p>`
+
+  it('leaves one copy of what the server wrote, and the title it names', async () => {
+    const c = await build(HEAD)
+    const { html, head } = await renderToParts(c.server, {}, { target: 'server', hydratable: true })
+    document.head.innerHTML = '<title>Static</title>' + head
+    const root = document.createElement('div')
+    root.innerHTML = html
+    document.body.append(root)
+    const app = hydrate(root, c.dom)
+    flushSync()
+    expect(document.head.querySelectorAll('meta[name="hy-d"]')).toHaveLength(1)
+    expect([...document.head.querySelectorAll('title')].map((e) => e.textContent)).toEqual(['Dyn', 'Static'])
+    app.destroy()
+    expect(document.head.querySelector('meta[name="hy-d"]')).toBeNull()
+    expect(document.title).toBe('Static')
+    document.head.innerHTML = ''
+  })
+})

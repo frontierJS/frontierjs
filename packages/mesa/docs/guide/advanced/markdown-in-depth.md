@@ -58,6 +58,9 @@ That keeps a stray brace in prose from being compiled as JavaScript and
 eaten. The price is that `{a + b}` does not work in prose. Compute it in
 `<script>` (`const sum = a + b`) and write `{sum}`.
 
+A link's or an image's URL follows the same rule: `[Profile](/u/{id})` and
+`![{name}]({photo.url})` interpolate.
+
 An attribute value is unchanged and takes any expression, as does every `{…}` in
 a `.mesa` file. An unclosed brace is still a compile error, in `.md` as in
 `.mesa`.

@@ -16059,6 +16059,22 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2629"></a>2026-12-30 · `FJS-D2629` — Does an ordered watch group run its handlers at mount — No. `$: { dep, () => fn() }` waits for a change, as `$: dep, fn` does; work that must also run at mount is an auto-tracked `$: fn(dep)` or `$: { a(dep); b(dep) }`.
+
+Raised by the 884-lead audit of Mesa (U254, [`IDEAS/bug-hunt.md`](IDEAS/bug-hunt.md)). `VISION.md` § 4.9 and the guide said a group does not run at mount; `orderedGroup` in the runtime and the `ui-hazards` skill said it does. **A** (change the code) was picked over **B** (keep the mount run and correct `VISION.md`).
+
+One rule covers every form: a dependency named with a handler waits, and a plain expression runs at once, because it finds its dependencies by running. No `.mesa` file in this repo or the prototypes used a group, so nothing moved. `$.onMount(load)` beside a watch is not the way to do both: it loads twice when the dependency moves between setup and mount.
+
+*Lives in:* `packages/mesa/docs/VISION.md` § 4.2 and § 4.4 · `orderedGroup` in `packages/mesa/src/runtime.js`.
+
+### <a id="fjs-d2630"></a>2026-12-30 · `FJS-D2630` — Does `<C/>` swap when `C` changes — Yes. A component held in a derived `const`, a `let`, a prop or a block's own name is destroyed and the new one mounted, as `{#key C}<C/>{/key}` does.
+
+Raised by the same audit (U216). The tag compiled to one call that read `C` at mount, so `const C = on ? A : B` kept showing A with no warning, and `VISION.md` said nothing either way. **A** (swap) was picked over **B** (refuse a component name that can change) and **C** (document that it does not), on the condition that the code stay simple.
+
+It did: `heldComponent` in the compiler rewrites the tag to the existing `{#key}` block, once, for every target. An imported component compiles as before. The old component's local state goes with it. A `client:*` child is left out, since it mounts on its trigger.
+
+*Lives in:* `packages/mesa/docs/VISION.md` § 21 · `packages/mesa/test/held-component.test.js`.
+
 ### <a id="fjs-d2626"></a>2026-12-30 · `FJS-D2626` — How does a block's element say which file it came from, when two block files share one layout — Mesa derives it: `wrapInLayout` hands every Markdown layout the file's base name as one reserved prop, and `Block.mesa` writes it as `data-block`.
 
 Asked in [`IDEAS/site-kit-structure.md`](IDEAS/site-kit-structure.md) § Open questions. **A** was picked over **B** (`Block.mesa` takes any `data-*` attribute, and the author or a converter writes `data-block:` into the block's front matter), **C** (`Block.mesa` gains one typed prop written as `data-block`, filled from front matter), **D** (the ksite preset carries its own copy of `Block.mesa`).

@@ -64,8 +64,9 @@ braces to watch, or add a handler to run something. `$: if (...) { }` and
 
 - **A group still only wakes for what its dependencies read.** A write a handler
   makes is not a trigger for the group it sits in.
-- **The first run is skipped.** If a handler must also run once at mount, call
-  it from `$.onMount` or write an auto-tracked `$: expression` beside the group.
+- **The first run is skipped.** If the handlers must also run at mount, write an
+  auto-tracked block, `$: { resetPage(query); fetchData(query) }`, which runs in
+  the same order at mount and on every change of `query`.
 
 ---
 

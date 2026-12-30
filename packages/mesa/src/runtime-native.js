@@ -289,6 +289,8 @@ function listenAtRoot(event) {
   const pointer = event.startsWith('pointer')
   __AddEventListener(_page, ENGINE_EVENTS[event].name, (e) => {
     const target = (pointer && event !== 'pointerdown' && captured) || (nodeOf(e.target) ?? win)
+    // A browser sends a disabled control no click, so no handler or ancestor hears one.
+    if (event === 'click' && inDisabledControl(target)) return
     const done = dispatch(target, event, touch ? touchFields(e, event, pointer) : { detail: e.detail })
     if (event === 'click' && !done.defaultPrevented) activate(target)
     if ((event === 'pointerup' || event === 'pointercancel') && captured) captured.releasePointerCapture(POINTER_ID)
@@ -363,6 +365,13 @@ function source(node, event) {
     dispatch(node, event)
     if (event === 'blur' && node.focusedWith !== undefined && node.focusedWith !== node.value) dispatch(node, 'change')
   }, {})
+}
+
+const CONTROLS = new Set(['button', 'input', 'textarea'])
+
+function inDisabledControl(target) {
+  for (let n = target; n; n = n.parent) if (CONTROLS.has(n.role) && 'disabled' in n.attrs) return true
+  return false
 }
 
 /** A tap's default: a submit button submits its form. */

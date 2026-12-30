@@ -107,3 +107,24 @@ it('onchange alone hears a changed input', async () => {
   flushSync()
   expect(app.text()).toContain('abc')
 })
+
+describe('a disabled control', () => {
+  const form = (attr) => `<script>let off=true, c=0, s=0, outer=0</script><div onclick={() => outer++}>` +
+    `<form onsubmit={() => s++}><button ${attr} onclick={() => c++}>go</button></form></div>` +
+    '<button onclick={() => off=!off}>T</button><p>{c}{s}{outer}</p>'
+
+  it('takes no tap: no click, no submit, nothing on an ancestor', async () => {
+    const app = await go(form('disabled={off}'))
+    await app.tap('go')
+    expect(app.text()).toBe('goT000')
+    await app.tap('T')
+    await app.tap('go')
+    expect(app.text()).toBe('goT111')
+  })
+
+  it('a bare disabled attribute counts too', async () => {
+    const app = await go(form('disabled'))
+    await app.tap('go')
+    expect(app.text()).toBe('goT000')
+  })
+})

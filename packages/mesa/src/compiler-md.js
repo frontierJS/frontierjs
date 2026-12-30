@@ -499,10 +499,46 @@ const braceEnd = (src, j) => closingBrace(src, j + 1) + 1 || -1
 const _defaultProcessor = unified()
   .use(remarkParse)
   .use(remarkGfm)
+  .use(holdUrlPaths)
   .use(remarkRehype, { allowDangerousHtml: true })
+  .use(restoreUrlPaths)
   .use(slugHeadings)
   .use(placeNodes)
   .use(rehypeStringify, { allowDangerousHtml: true })
+
+// remarkRehype percent-encodes a link's or an image's URL, braces included, so
+// `[x](/u/{id})` was served as `/u/%7Bid%7D`. Each `{path}` is held behind a
+// plain word while the rest is encoded. A brace that opens no path, and an
+// escaped one, stay characters of the URL, as they do in prose (FJS-D213).
+const URL_HOLD = /MESAURLPATH(\d+)X/g
+
+function holdUrlPaths() {
+  return (tree, file) => {
+    const held = file.data.urlPaths = []
+    const walk = (node) => {
+      if (node.url) {
+        node.url = parseText(node.url.split(BRACE_ESCAPE).join('%7B'), { pathOnly: true }).parts
+          .map((p) => (p.type === 'exp' ? `MESAURLPATH${held.push(p.value) - 1}X` : p.value)).join('')
+      }
+      node.children?.forEach(walk)
+    }
+    walk(tree)
+  }
+}
+
+function restoreUrlPaths() {
+  return (tree, file) => {
+    const held = file.data.urlPaths
+    const walk = (node) => {
+      for (const name of ['href', 'src']) {
+        const url = node.properties?.[name]
+        if (typeof url === 'string') node.properties[name] = url.replace(URL_HOLD, (_, i) => `{${held[i]}}`)
+      }
+      node.children?.forEach(walk)
+    }
+    if (held.length) walk(tree)
+  }
+}
 
 // rehypeSlug slugs the Markdown text, and Mesa fills `{path}` in later, so an
 // interpolated heading was served with its variable name as the id
@@ -562,7 +598,9 @@ function buildProcessor(remarkPlugins = [], rehypePlugins = []) {
     p = opts !== undefined ? p.use(plugin, opts) : p.use(plugin)
   }
 
-  p = p.use(remarkRehype, { allowDangerousHtml: true })
+  p = p.use(holdUrlPaths)
+       .use(remarkRehype, { allowDangerousHtml: true })
+       .use(restoreUrlPaths)
        .use(slugHeadings)
 
   for (const entry of rehypePlugins) {

@@ -364,7 +364,9 @@ Two facts explain nearly every question about which form to use.
 > the idiom. It works identically for a local `let` and for a `$:`-watched
 > import, where it has always been the documented way to announce an external
 > mutation, and identically in a `<script>` function, an inline template
-> handler and a `$:` watch handler.
+> handler and a `$:` watch handler. It reaches whoever holds
+> the object: a `const first = o.items[0]` that answers the same object, and a child
+> holding it as a prop, unless the child has put its own value there.
 
 > **RULE 44** — The compiler tracks what it compiled. It knows every `let` and `const`
 > in the component, so those need no annotation to be read reactively. It knows nothing
@@ -552,7 +554,11 @@ $: userId, () => { localCount = 0 }   // does NOT reset on first render
 ```
 
 "When X changes, do Y" reads as change-triggered, and firing on mount is usually wrong.
-The eager case is `$.onMount`. The "initialize, then keep in sync" case is almost always a
+To run on mount as well, drop the handler: `$: load(userId)` is an auto-tracked effect (§4.3),
+which runs at setup and on every change of `userId`. Where the handler needs `prev`, call it
+once directly above the watch, `load(userId)` then `$: userId, load`. `$.onMount(load)` beside a
+watch loads twice when `userId` moves between setup and mount, so keep it for work that needs
+the DOM. The "initialize, then keep in sync" case is almost always a
 `const` memo in disguise — if you find yourself writing an effect whose whole body assigns
 a value derived from its own dependency, you wanted `const`.
 
@@ -627,7 +633,9 @@ $: {
 }
 ```
 
-Handlers fire in declaration order, once per reactive flush.
+Handlers fire in declaration order, once per reactive flush. A group is deferred, as
+`$: dep, fn` is: no handler runs on mount. Handlers that must also run on mount are an
+auto-tracked block, `$: { resetPage(query); fetchData(query) }`.
 
 > **RULE 52** — Inside a `$: { }` block the handler must be an **inline function**. The
 > reference shorthand (`$: dep, syncFn`) is available only on the unbraced form, because
@@ -672,8 +680,9 @@ This is the one value form `const` cannot express: `const` is derived *and autho
 so it would clobber a user's selection on every recompute.
 
 > **RULE 14a** — A writable derived signal re-derives unconditionally whenever its
-> dependencies change. Overrides are temporary. For permanent detachment, use `let` with
-> a `$:` watch+handler:
+> dependencies change. Overrides are temporary, and the last write in program order wins:
+> `cities = next; selectedCity = next[1]` in one handler keeps the second line, and the
+> other order re-derives. For permanent detachment, use `let` with a `$:` watch+handler:
 
 ```js
 let selectedCity = cities[0]                     // plain let — snapshot at init
@@ -1848,6 +1857,11 @@ Bind event listeners to `document` or `document.body`.
 
 Injects reactive content into `document.head`. Removed on component destroy.
 
+A `<title>` here goes ahead of the document's own, so the last component mounted
+names the page and the earlier title shows again when it goes. A `hydratable`
+server render marks its head output so `hydrate()` replaces it instead of adding
+a second copy.
+
 ```html
 <mesa:head>
     <title>{pageTitle}</title>
@@ -2643,6 +2657,9 @@ inside a `.md`; a `<script>`-computed `const` covers it.
 \{title}               → renders "{title}"
 ```
 
+The URL of a link or an image follows the same rule: `[Profile](/u/{id})` and
+`![{name}]({photo.url})` interpolate, and the rest of the URL is encoded as Markdown encodes it.
+
 An UNCLOSED brace is still a compile error, in `.md` as in `.mesa`. That failure is loud,
 which is not the one this rule is about (`FJS-D213`).
 
@@ -2959,6 +2976,7 @@ both run inside the effect that reads them, so what they read is tracked (§15).
 |---|---|
 | File extension | `.mesa` for components, `.md` for Markdown components |
 | Component naming | PascalCase — `CartItem.mesa` exports `CartItem`. A namespaced name is a dotted tag: `<Icons.Star />` calls `Icons.Star`, and `_` and `$` are legal in a tag name for the same reason — they are legal in a JavaScript identifier. Lowercase, a dotted tag is a compile error, since it can only have meant a component |
+| Component held in state | `<C />` follows `C`: with `const C = on ? A : B`, or `C` a prop, a change destroys the component on screen and mounts the other, as `{#key C}` does. Its local state goes with it |
 | Whitespace | Collapsed to a single space everywhere except `<pre>` and `<textarea>` and their descendants, where whitespace IS the content |
 | Store files | Plain `.js` — lowercase, no `.mesa` extension |
 | Multiple root elements | Fully supported — components may have any number of top-level elements |

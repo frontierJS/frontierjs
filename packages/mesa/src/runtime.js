@@ -1,12 +1,14 @@
 /**
  * @frontierjs/mesa-runtime  v0.1.0
  */
-import { parseMarker } from './hydration-protocol.js'
+import { parseMarker, HEAD_OPEN, HEAD_CLOSE } from './hydration-protocol.js'
 import * as HYD from './hydration-protocol.js'
 import { WINDOW_BINDS } from './window-binds.js'
 import { clock } from './clock.js'
 import { ISLAND_OPEN, ISLAND_CLOSE, islandPayload, dynamicTag, stampAt, warnRefusedName,
-  SPREAD_REFUSED, styleParts, joinStyle, warnRefusedMarkup, isHandlerName, warnRefusedHandler, settle } from './runtime-server.js'
+  SPREAD_REFUSED, styleParts, joinStyle, warnRefusedMarkup, isHandlerName, warnRefusedHandler, settle,
+  refusedURL,
+} from './runtime-server.js'
 
 export { clock, virtualClock } from './clock.js'
 
@@ -443,7 +445,8 @@ function _raiseToReaders(subs, e) {
     for (const sub of subs) {
       if (seen.has(sub)) continue
       seen.add(sub)
-      if (sub._out) walk(sub._out._subs)
+      // A writable derived answers its readers its last value, so it is the end.
+      if (sub._out && !sub._writable) walk(sub._out._subs)
       else { const c = _catcherOf(sub); if (c) catchers.add(c) }
     }
   }
@@ -558,7 +561,7 @@ export function createSignal(value, opts) {
     // Per-write, never per-signal: making a signal always-notify would discard
     // the equality optimization for every ordinary write to it.
     if (!force && eq(value, next)) return false
-    if (force) self._forcedAt = ++_forceClock
+    if (force) _stampForced(self)
     value = next
     for (const sub of [...self._subs]) sub._notify()
     return true
@@ -568,6 +571,13 @@ export function createSignal(value, opts) {
   // from the one that actually runs.
   read._src = self
   return [read, write]
+}
+
+// `_forcedBy` is the node whose body made the write: a memo passes the write on
+// to its readers, and a `$:` is not woken by its own (`FJS-2652`).
+function _stampForced(src) {
+  src._forcedAt = ++_forceClock
+  src._forcedBy = _owner
 }
 
 /**
@@ -860,54 +870,39 @@ export function trackOwners() {
 }
 
 /**
- * A signal whose value is derived from a memo but can also be overridden
- * manually. When deps change, the derivation wins (last write wins between
- * memo and manual setter — memo fires on dep change, manual holds until then).
+ * A memo whose value can also be written: `$: name = expr`. The last write in
+ * program order wins, and a dependency moving is a write (RULE 14a) — so a
+ * manual value holds until a dependency moves after it.
  *
- * Used for top-level `let` declarations with reactive deps:
- *   let selected = items[0]   →  createWritableSignal(() => items()[0])
+ * One node rather than a signal fed by a memo: with two, a read or a write
+ * between a dependency moving and the flush saw the half the flush had not
+ * reached.
+ *
+ *   $: selected = items[0]   →  createWritableSignal(() => items()[0])
  *
  * @param {Function} fn  Derivation function (same as createMemo)
  * @param {object}  [opts]  { equals? }
  * @returns {[readFn, writeFn]}
  */
 export function createWritableSignal(fn, opts) {
-  // Never equal: an override must give way when a dependency moves, even where
-  // the derivation lands on its old value (RULE 14a). `eq` is the signal's.
-  const memo = createMemo(fn, { equals: () => false })
-  // opts reaches both halves. Passing it only to the memo meant the two paths
-  // into the same binding compared values differently: a recompute producing an
-  // `equals`-equal value stayed silent, while a manual write of that same value
-  // notified, because the signal half had fallen back to Object.is.
-  const [read, write] = createSignal(memo(), opts)
-  // When memo recomputes (deps changed), push derived value into signal.
-  // Manual writes hold until the next dep change — then derivation takes over.
-  //
-  // This bridge runs in the derived tier. As an ordinary effect it was ordered
-  // against the renders and user effects that read this very signal, so a
-  // consumer reading both the source and the derived `let` could run before the
-  // bridge had pushed the new value and observe a torn pair — `src` already 2
-  // while the value derived from it was still 10. Settling it with the memos
-  // means everything downstream sees the derivation layer whole.
-  // A forced write behind the memo is one behind this signal too, or an {#each}
-  // over `$: open = rows.filter(…)` keeps the rows `rows = rows` changed.
-  createEffect(() => {
-    const next = memo()
-    read._src._forcedAt = Math.max(read._src._forcedAt ?? 0, memo._src._forcedAt)
-    write(next)
-  }, { derived: true })
-  // `set()` is handed the getter — `f = f`, and the notify after a `bind:` into
-  // a field — so it carries its write. Without it the forced write went nowhere.
-  read._write = write
-  return [read, write]
+  const read = createMemo(fn, { ...opts, writable: true, late: true })
+  // Computed where it is declared, and an effect declared around it must not
+  // subscribe.
+  untrack(read)
+  return [read, read._write]
 }
 
 export function createMemo(fn, opts) {
   const eq = opts?.equals ?? Object.is
   let value
+  const writable = !!opts?.writable
   let dirty = true
+  // Something upstream of a dependency moved, and whether our dependency did is
+  // not known until it recomputes. Set by the write, so a read before the flush
+  // asks rather than serving a value older than its own source.
+  let check = false
   let computed = false // has fn() ever run?
-  let moved = false    // value changed since we last told ownSubs about it
+  let seenForce = 0    // `_forceClock` as of the last computation
   // What the last recompute threw, held until a dependency moves. `dirty` stays
   // set after a throw, and `_notify` reads a set `dirty` as "already queued" —
   // without this the memo was never queued again and every consumer kept the
@@ -920,7 +915,13 @@ export function createMemo(fn, opts) {
   let owed = false
   const ownSubs = new Set()
 
-  // Recompute now; report whether the value actually moved.
+  const _tell = (except) => {
+    for (const sub of [...ownSubs]) if (sub !== except) sub._notify()
+  }
+
+  // Recompute now, and tell the readers if the value moved. Told here rather
+  // than from _run: a reader that pulls its own fresh value before the flush
+  // must not be marked dirty again by it, or a `const` builds its object twice.
   //
   // `dirty` is cleared BEFORE fn() runs, not after. A write to one of our own
   // dependencies from inside fn() has to be able to mark us dirty again —
@@ -947,39 +948,63 @@ export function createMemo(fn, opts) {
     _listener = memoNode
     _owner = memoNode
     dirty = false
+    let next
     try {
-      const next = fn()
-      // A forced write (`x = x`) behind this value is one behind the memo too,
-      // or an {#each} over `const open = rows.filter(…)` never hears of it.
-      for (const dep of memoNode._deps) if (dep._forcedAt > memoSignal._forcedAt) memoSignal._forcedAt = dep._forcedAt
-      const first = !computed
-      computed = true
-      // On a FIRST computation too, where there is nothing to compare.
-      if (owed) {
-        owed = false
-        value = next
-        return true
-      }
-      // First computation: nobody has seen a previous value, so there is
-      // nothing to have moved away from. Note that on later runs a truthy `eq`
-      // keeps the existing value rather than the new one — for a custom
-      // comparator that is the point, the old identity is the stable one.
-      if (first) {
-        value = next
-        return false
-      }
-      if (eq(value, next)) return false
-      value = next
-      return true
+      next = fn()
     } catch (e) {
       dirty = true
       error = e
-      owed = true
-      throw e
+      owed = !writable
+      return
     } finally {
       _listener = prevL
       _owner = prevO
     }
+    // A forced write (`x = x`) behind this value is one behind the memo too: an
+    // {#each} over `const open = rows.filter(…)` asks for it, and a reader of
+    // `const first = rows[0]` holds the object that was mutated.
+    for (const dep of memoNode._deps) if (dep._forcedAt > memoSignal._forcedAt) {
+      memoSignal._forcedAt = dep._forcedAt
+      memoSignal._forcedBy = dep._forcedBy
+    }
+    const forced = memoSignal._forcedAt > seenForce
+    seenForce = _forceClock
+    const first = !computed
+    computed = true
+    // On a FIRST computation there is nothing to have moved away from, unless a
+    // throw is owed an answer. On later runs a truthy `eq` keeps the existing
+    // value rather than the new one — for a custom comparator that is the
+    // point, the old identity is the stable one.
+    if (owed || (!first && !eq(value, next))) {
+      owed = false
+      value = next
+      return _tell()
+    }
+    if (first) {
+      value = next
+      return
+    }
+    if (!forced || value !== next || next === null || typeof next !== 'object') return
+    const by = memoSignal._forcedBy
+    _tell(by?._isUserEffect ? by : null)
+  }
+
+  // Bring the value up to date, leaving a throw in `error`.
+  const _refresh = () => {
+    if (check) {
+      check = false
+      if (!dirty || error !== NONE) for (const dep of memoNode._deps) {
+        // A dependency that moved has marked us dirty. In read order, stopping
+        // at the first: `ok ? v : 0` must not compute a `v` that `ok` guards.
+        if (dep._node?._refresh()) {
+          dirty = true
+          error = NONE
+        }
+        if (dirty && error === NONE) break
+      }
+    }
+    if (dirty && error === NONE) _recompute()
+    return error !== NONE
   }
 
   const memoNode = {
@@ -988,7 +1013,16 @@ export function createMemo(fn, opts) {
     _children: [],
     _owner: _owner,
     _isDerived: true,
+    _writable: writable,
     _disposed: false,
+    _refresh,
+    // Every derivation downstream of a marked one is marked, since clearing the
+    // mark clears it upstream first, so the walk stops at the first.
+    _mark() {
+      if (check) return
+      check = true
+      for (const sub of ownSubs) sub._mark?.()
+    },
     // Created by the body of whatever owns it, so that owner's re-run replaces
     // it. Unset, each re-run of an effect that built a memo left one more
     // subscribed to its sources (`FJS-1327`).
@@ -1006,58 +1040,60 @@ export function createMemo(fn, opts) {
       if (_flushing) _derivedWoken = true
       error = NONE
       dirty = true
+      for (const sub of ownSubs) sub._mark?.()
       _queue.add(this)
       _scheduleFlush()
     },
     _run() {
       if (this._disposed) return
       // Nobody is listening. Stay lazy: leave `dirty` set so the next read
-      // recomputes on demand, and drop any pending `moved` since there is no
-      // one it could be owed to. Without this, a memo whose only consumer was
+      // recomputes on demand. Without this, a memo whose only consumer was
       // torn down — or one only ever read outside a reactive scope — would
-      // recompute on every dependency change for the life of the page.
-      if (ownSubs.size === 0) {
-        moved = false
-        return
-      }
+      // recompute on every dependency change for the life of the page. A
+      // `$: name = expr` is a statement, and runs whether or not it is read.
+      if (ownSubs.size === 0 && !writable) return
       // Readers are not woken by a throw: they keep the last good value, and
       // the ones inside a boundary are replaced by its `failed`.
-      if (dirty) {
-        if (error === NONE) {
-          try { if (_recompute()) moved = true } catch {}
-        }
-        if (error !== NONE) {
-          moved = false
-          return _raiseToReaders(ownSubs, error)
-        }
-      }
-      if (!moved) return
-      moved = false
-      for (const sub of [...ownSubs]) sub._notify()
+      if (!dirty || !_refresh()) return
+      if (writable) _raise(this, error)
+      else _raiseToReaders(ownSubs, error)
     }
   }
   if (_owner) _owner._children.push(memoNode)
-  const memoSignal = { _subs: ownSubs, _node: memoNode, _forcedAt: 0 }
+  const memoSignal = { _subs: ownSubs, _node: memoNode, _forcedAt: 0, _forcedBy: null }
   memoNode._out = memoSignal
   let warnedDisposed = false
   const read = () => {
     // A clean memo past its owner's teardown serves its last value, looking live.
-    if (memoNode._disposed && !warnedDisposed && !_tearing) {
+    // `late` is a value something may rightly read then: a `$: name = expr`, as a
+    // `let` is, and the handler of the `change` a focused control sends as it goes.
+    if (memoNode._disposed && !opts?.late && !warnedDisposed && !_tearing) {
       warnedDisposed = true
       console.warn('[Mesa] memo read after its owner was disposed; it serves a stale value')
     }
+    // Still a pull: a read that arrives before the flush reaches us recomputes
+    // on demand. Before subscribing, so the reader is not told of the move it
+    // is reading.
+    if (dirty || check) _refresh()
     if (_listener) {
       ownSubs.add(_listener)
       _listener._deps.add(memoSignal)
     }
-    // Still a pull: a read that arrives before the flush reaches us recomputes
-    // on demand. Remember that the value moved so _run() still propagates to
-    // everyone who did not read us directly.
-    if (dirty) {
-      if (error !== NONE) throw error
-      if (_recompute()) moved = true
-    }
+    if (error !== NONE && !(writable && computed)) throw error
     return value
+  }
+  if (writable) read._write = (next, force) => {
+    // Settle what moved before this write first: it subscribes to what the
+    // derivation reads now, and the flush then has nothing to put over `next`.
+    // A throw there computed a value nobody will see.
+    if (dirty || check) _refresh()
+    dirty = false
+    error = NONE
+    if (!force && eq(value, next)) return false
+    if (force) _stampForced(memoSignal)
+    value = next
+    _tell()
+    return true
   }
   read._src = memoSignal
   return read
@@ -1153,15 +1189,28 @@ export function tick(fn) {
 // A call a template binding writes is a boundary (`FJS-D2372`): its receiver
 // and arguments were read where the binding stands, so a property read off
 // its result still tracks, and only the callee's body must not subscribe.
+//
+// A watched object handed to the call is one of those reads: `{fmt(cart)}` and
+// `{Object.keys(store).length}` name it and no property of it, so nothing else
+// would subscribe the binding to its watch.
+function _readWatched(v) {
+  const entry = _listener && v !== null && typeof v === 'object' && _proxyTarget.get(v)
+  if (entry) for (const n of entry.nodes) _watchSubscribe(n)
+}
+
 export function call(fn, ...args) {
+  args.forEach(_readWatched)
   return _boundary(() => fn(...args))
 }
 
 export function callMethod(target, key, ...args) {
+  _readWatched(target)
+  args.forEach(_readWatched)
   return _boundary(() => target[key](...args))
 }
 
 export function construct(C, ...args) {
+  args.forEach(_readWatched)
   return _boundary(() => new C(...args))
 }
 
@@ -1170,10 +1219,13 @@ export function construct(C, ...args) {
 // (`FJS-D2383`). Only a dev build emits these calls, so the check is not in a
 // production bundle.
 export function importCall(site, name, fn, ...args) {
+  args.forEach(_readWatched)
   return _devOn ? _probed(site, name, () => fn(...args)) : _boundary(() => fn(...args))
 }
 
 export function importMethod(site, name, target, key, ...args) {
+  _readWatched(target)
+  args.forEach(_readWatched)
   return _devOn ? _probed(site, name, () => target[key](...args)) : _boundary(() => target[key](...args))
 }
 
@@ -1816,24 +1868,6 @@ const _DOM_PROPS = new Set([
   'defaultChecked', 'volume', 'currentTime', 'playbackRate', 'muted',
   'loop', 'autoplay', 'controls', 'open',
 ])
-
-// ─── URL attributes ───────────────────────────────────────────────────────────
-// The four attributes whose VALUE is executed when its scheme says so. A URL
-// out of a user-editable column — a profile website, a link in a comment, a
-// redirect target read off a row — reaches these the way any other bound
-// attribute does, so `javascript:` there is script in the app's own origin.
-// `formAction` is on the list because a spread's keys come from data and an
-// object literal carries the IDL spelling. The static renderer runs this module
-// too, or a prerendered file would ship what the browser refuses (FJS-858).
-const _URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'formAction'])
-
-// A URL parser drops ASCII whitespace and C0 controls before it reads a scheme,
-// so `Java\nscript:` and ` JaVaScRiPt:` are the same URL to a browser. Stripped
-// for the TEST only — nothing rewrites the value that gets written.
-const refusedURL = (name, value) =>
-  _URL_ATTRS.has(name) && value != null &&
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what this pattern removes or refuses
-  /^(?:javascript:|data:text\/html)/.test(('' + value).replace(/[\u0000-\u0020]/g, '').toLowerCase())
 
 // Named rather than dropped, for the reason a refused spread key is named: an
 // attribute that quietly stops arriving is what FJS-612 cost.
@@ -2592,23 +2626,40 @@ export function bindWindow(prop, setter) {
  * <mesa:head> — insert a DOM fragment into document.head.
  * Removes all inserted nodes on component destroy.
  */
-export function addToHead(domOrFragment) {
+export function addToHead(domOrFragment, titled) {
   if (!_isBrowser) return
   // template() may return a DocumentFragment (multiple children) or a single Element.
   // Collect the nodes before inserting (fragment empties on appendChild).
   const nodes = domOrFragment.nodeType === Node.DOCUMENT_FRAGMENT_NODE
     ? [...domOrFragment.childNodes]
     : [domOrFragment]
+  // The document shows its FIRST <title>, so one written here goes ahead of
+  // every title and every block that can still draw one: the last mounted wins,
+  // and the one before it shows again when it goes.
+  const head = document.head
+  // `document.title = x` writes into whichever title is first, so a router's
+  // title for the next page lands in the one this page is about to take away.
+  // It replaces the element's text node, which is how the write is told apart
+  // from a binding's: that title stays with the document.
+  const own = nodes.filter((n) => n.nodeName === 'TITLE').map((n) => [n, n.firstChild])
+  const remove = (take) => {
+    const written = own.find(([n, text]) => n.isConnected && n.firstChild !== text)?.[0].textContent
+    take()
+    if (written !== undefined) document.title = written
+  }
+  const first = () => [...head.childNodes].find((n) => n.nodeName === 'TITLE' || n.__titled) ?? null
   // A block anchor among them means content can be inserted later, which only
   // a range takes off again.
   if (nodes.some((n) => n.nodeType === 8)) {
     const start = document.createComment(ANCHOR_DATA), end = document.createComment(ANCHOR_DATA)
-    document.head.append(start, ...nodes, end)
-    onCleanup(() => { _removeRange(start, end); end.remove() })
+    const at = titled ? first() : null
+    start.__titled = titled
+    for (const n of [start, ...nodes, end]) head.insertBefore(n, at)
+    onCleanup(() => remove(() => { _removeRange(start, end); end.remove() }))
     return
   }
-  nodes.forEach((n) => document.head.appendChild(n))
-  onCleanup(() => nodes.forEach((n) => n.parentNode?.removeChild(n)))
+  nodes.forEach((n) => head.insertBefore(n, n.nodeName === 'TITLE' ? first() : null))
+  onCleanup(() => remove(() => nodes.forEach((n) => n.parentNode?.removeChild(n))))
 }
 
 /**
@@ -3068,6 +3119,15 @@ export function makeEmitter($option) {
     prop(detail)
   }
 }
+/**
+ * A listener for a handler that state picks. `read` re-runs only after a
+ * dependency moves, so a factory call in it is not made again for every event.
+ */
+export function liveHandler(read) {
+  const current = createMemo(read, { late: true })
+  return function (...args) { return current()?.apply(this, args) }
+}
+
 export function mergeEvents(...cbs) {
   cbs = cbs.filter(Boolean)
   if (!cbs.length) return null
@@ -3619,6 +3679,20 @@ export function hydBoundary(anchor, getStates, contentBlock, pendingBlock, faile
   return boundaryBlock(anchor, states, content, pending, failed)
 }
 
+// The server's `<mesa:head>` output, marked by a hydratable render. Hydration
+// mounts those blocks again, so their first copy would stay beside the live one.
+function _dropServerHead() {
+  const marks = [...document.head.childNodes].filter((n) => n.nodeType === 8)
+  for (const open of marks.filter((n) => n.data === HEAD_OPEN)) {
+    let close = open.nextSibling
+    while (close && !(close.nodeType === 8 && close.data === HEAD_CLOSE)) close = close.nextSibling
+    // With no close, the rest of the head is not the server's to take.
+    if (!close) continue
+    _removeRange(open, close)
+    close.remove()
+  }
+}
+
 /**
  * Adopt the page a `hydratable: true` server render wrote into `target`: the
  * server's nodes stay, and the component's bindings attach to them. A mismatch
@@ -3634,6 +3708,7 @@ export function hydBoundary(anchor, getStates, contentBlock, pendingBlock, faile
  * @param {{ state?: Record<string, unknown> }} [options]
  */
 export function hydrate(target, component, props, options) {
+  _dropServerHead()
   const label = document.createComment('')
   target.append(label)
   _hydration = _collectMarkers(target)
@@ -4769,21 +4844,25 @@ export function ifBlock(anchor, condFn, blocks, noAnchor) {
       currentBranchNode = null
     }
 
-    // Collect any elements with pending exit animations (__mesa_exit Promise).
-    // Walk the full subtree between currentFirst and currentLast.
-    const exitingEls = []
+    // An exit animation (`__mesa_exit`) may sit at any depth, and the element
+    // is only drawn inside its ancestors: the branch's top-level node holding it
+    // stays until every exit under it has finished.
+    const exiting = []
     if (parent) {
-      const collectExiting = (node) => {
-        if (!node || node.nodeType !== 1) return  // elements only
-        if (node.__mesa_exit) exitingEls.push({ el: node, promise: node.__mesa_exit })
+      const collect = (node, promises) => {
+        if (node.nodeType !== 1) return  // elements only
+        if (node.__mesa_exit) {
+          promises.push(node.__mesa_exit)
+          node.__mesa_exit = null
+        }
         for (let child = node.firstElementChild; child; child = child.nextElementSibling) {
-          collectExiting(child)
+          collect(child, promises)
         }
       }
-      let node = startMarker.nextSibling
-      while (node && node !== stop) {
-        collectExiting(node)
-        node = node.nextSibling
+      for (let node = startMarker.nextSibling; node && node !== stop; node = node.nextSibling) {
+        const promises = []
+        collect(node, promises)
+        if (promises.length) exiting.push({ node, promises })
       }
     }
 
@@ -4791,13 +4870,10 @@ export function ifBlock(anchor, condFn, blocks, noAnchor) {
     _removeRange(startMarker, stop)
     startMarker = null
 
-    // Re-insert exiting elements and schedule their removal after animation
-    for (const { el, promise } of exitingEls) {
-      el.__mesa_exit = null
-      if (parent) {
-        parent.insertBefore(el, afterNode)
-        promise.then(() => { if (el.parentNode) el.parentNode.removeChild(el) })
-      }
+    // Re-insert what is exiting and remove it after its animations
+    for (const { node, promises } of exiting) {
+      parent.insertBefore(node, afterNode)
+      Promise.allSettled(promises).then(() => node.remove())
     }
   }
 
@@ -5024,25 +5100,26 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
   //   4. A DOM node or {$dom} object — use directly
   // A settled branch that throws during a server render fails the render, as
   // the string mode's does (`FJS-D1647`); swallowed, the page shipped without it.
-  let strict = false
   const _resolve = (fn, ...args) => {
     if (!fn) return null
-    if (fn[ANCHORED]) {
-      try { return _drawAnchored(fn, args) } catch (_) { return null }
-    }
-    // Call the outer wrapper fn (e.g. ($parentElement) => makeBlock(...))
-    let result
-    try { result = fn(...args) } catch (e) { if (strict) throw e; result = undefined }
+    if (fn[ANCHORED]) return _drawAnchored(fn, args)
+    // Call the outer wrapper fn (e.g. ($parentElement) => makeBlock(...)). A
+    // snippet throws here for want of its anchor, so the throw is held until the
+    // anchored call below has had its turn; one that draws nothing either way was
+    // the branch's own error.
+    let result, failed = null
+    try { result = fn(...args) } catch (e) { failed = { e } }
     // If result is still a factory function (e.g. makeBlock returns (v) => DOM), call it
-    if (typeof result === 'function') {
-      try { result = result() } catch (e) { if (strict) throw e; result = undefined }
-    }
+    if (typeof result === 'function') result = result()
     // Unwrap {$dom} wrapper
     if (result && result.$dom) result = result.$dom
     // If we got a DOM node/fragment, return it
     if (result && result.nodeType) return result
     // Snippet style — fn inserts before a temp anchor
-    try { return _drawAnchored(fn, args) } catch (_) { return null }
+    let drawn
+    try { drawn = _drawAnchored(fn, args) } catch (e) { throw failed ? failed.e : e }
+    if (!drawn && failed) throw failed.e
+    return drawn
   }
 
   // The branch is delimited by a marker comment awaitBlock owns, not by the
@@ -5115,8 +5192,13 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
     const server = waits && _isBrowser && !_isClient
     const settle = (factory, v) => {
       if (!active) return
-      strict = server
-      try { _mount(outerOwner, factory, v) } finally { strict = false }
+      // Inside a promise callback a throw is an unhandled rejection no boundary
+      // hears, so it is raised from here. A server render fails instead.
+      try { _mount(outerOwner, factory, v) } catch (e) {
+        if (server) throw e
+        _swap(null)
+        _raise(outerOwner, e)
+      }
     }
     const settled = promise.then((value) => settle(thenBlock, value), (err) => settle(catchBlock, err))
     // A branch a re-run or a failed render disposed is not waited on: the
@@ -5453,7 +5535,10 @@ export function restProps(props, declared) {
   // The sink pushProps writes through. Registered under a symbol so it cannot
   // collide with a declared prop name, and skipped by every consumer that walks
   // the registry expecting prop accessors.
-  if (_propRegistry) _propRegistry.set(REST_PROPS, { setRest: (next) => write(pick(next)) })
+  if (_propRegistry) _propRegistry.set(REST_PROPS, { setRest: (next, forced) => {
+    const rest = pick(next)
+    write(rest, forced && Object.values(rest).some((v) => v !== null && typeof v === 'object'))
+  } })
 
   // A live view rather than a copy. The copy was taken once at init, so a
   // forwarded dynamic attribute was frozen at its first value while the
@@ -5504,6 +5589,23 @@ const _PROP_ATTR = { __proto__: null, className: 'class', htmlFor: 'for' }
 export function spreadAttributes(el, fn) {
   const propDescs = _protoDescs(el)
   let prev = {}
+  // The class tokens this spread put there, the only ones it may take away: the
+  // markup's own and the scope class stay, as the server render keeps them.
+  let classes = new Set()
+  const setSpreadClass = (v) => {
+    const next = new Set(v == null || v === false ? [] : ('' + v).split(/\s+/).filter(Boolean))
+    for (const c of classes) {
+      if (!next.has(c) && holdClass(el, c, -1) <= 0) el.classList.remove(c)
+    }
+    const mine = new Set()
+    for (const c of next) {
+      if (classes.has(c)) mine.add(c)
+      else if (!el.classList.contains(c) || el.__held?.get(c) > 0) { holdClass(el, c, 1); mine.add(c) }
+      el.classList.add(c)
+    }
+    classes = mine
+    if (el.getAttribute('class') === '') el.removeAttribute('class')
+  }
   // A spread's KEYS come from data, so one of them can be a string the DOM
   // refuses as an attribute name. `setAttribute` answers that with a thrown
   // `InvalidCharacterError`, and an unguarded throw here escapes the effect and
@@ -5535,6 +5637,7 @@ export function spreadAttributes(el, fn) {
       warnRefusedHandler(el.tagName?.toLowerCase() ?? '?', k, v)
       return
     }
+    if (k === 'class') return setSpreadClass(v)
     if (k === 'style') {
       if (_isClient) set_attribute(el, 'style', v)
       else el.setAttribute('style', joinStyle(styleParts(v ?? '')))
@@ -5605,8 +5708,8 @@ export function spreadAttributes(el, fn) {
  * On flush: entries whose deps fired run in declared order, all inside batch().
  * Multiple dep changes in the same tick coalesce into one flush.
  *
- * Runs all entries immediately on creation (same as createEffect) so
- * subscriptions are established and initial values derived at mount.
+ * Creating the group subscribes every entry and runs no handler: like the
+ * unbraced `$: dep, handler`, a group answers changes, not the mount.
  *
  * @param {Array<{ deps: Function[], handler: Function }>} entries
  */
@@ -5634,11 +5737,9 @@ export function orderedGroup(entries) {
     }
   }
 
-  // Create one effect per entry. The effect reads each dep to subscribe,
-  // then schedules the handler rather than running it inline.
-  // On initial run we execute immediately (synchronous) to match createEffect
-  // semantics — subsequent runs go through the microtask scheduler.
-  let initialRun = true
+  // One effect per entry reads its deps to subscribe; after the first run,
+  // which only subscribes, a wake schedules the handler for the group's flush.
+  let mounting = true
 
   for (const entry of entries) {
     createEffect(() => {
@@ -5648,17 +5749,11 @@ export function orderedGroup(entries) {
       // each. Calling dep() directly threw "dep is not a function" on mount
       // for every `$: { dep, () => … }` group with a local signal dep.
       for (const dep of entry.deps) get(dep)
-      if (initialRun) {
-        // Initial run: execute handler synchronously so values are
-        // derived at mount, before the first dep change
-        untrack(entry.handler)
-      } else {
-        schedule(entry)
-      }
+      if (!mounting) schedule(entry)
     })
   }
 
-  initialRun = false
+  mounting = false
 }
 
 // ─── Watch trie ───────────────────────────────────────────────────────────────
@@ -6146,6 +6241,20 @@ function _buildProxy(obj, byTarget, entry, pathPrefix) {
           if (key === 'length' ? name !== 'length' : name === 'length') _watchFireSubtree(child)
       }
       return true
+    },
+    // Which keys an object HAS is read here and never through `get`, so
+    // `Object.keys(store)` and `'k' in store` followed nothing.
+    has(target, key) {
+      if (_listener && typeof key !== 'symbol') for (const n of entry.nodes) _watchSubscribe(n, key)
+      return key in target
+    },
+    getOwnPropertyDescriptor(target, key) {
+      if (_listener && typeof key !== 'symbol') for (const n of entry.nodes) _watchSubscribe(n, key)
+      return Reflect.getOwnPropertyDescriptor(target, key)
+    },
+    ownKeys(target) {
+      if (_listener) for (const n of entry.nodes) _watchSubscribe(n)
+      return Reflect.ownKeys(target)
     },
     // Without this trap `delete obj.k` reached the raw object directly and fired
     // nothing, so a whole-object watch — which is supposed to catch any change —
@@ -7164,7 +7273,8 @@ function _wireProp(anchor, name, setParent) {
   const toParent = (v, force) => {
     const outer = _forcing
     _forcing = !!force
-    try { setParent(_proxyTarget.get(v)?.raw ?? v) } finally { _forcing = outer }
+    try { setParent(_rawOf(v)) } finally { _forcing = outer }
+    if (force) prop._echo = _forceClock
   }
   if (!prop.tracked) {
     createEffect(() => toParent(prop.get()))
@@ -7177,18 +7287,24 @@ function _wireProp(anchor, name, setParent) {
   prop.tracked._onChange = toParent
 }
 
+const _rawOf = (v) => _proxyTarget.get(v)?.raw ?? v
+
 export function pushProps(anchor, newProps) {
   if (!newProps) return
   const registry = _componentRegistry.get(anchor)
   if (!registry) return
   _lastPushed.set(anchor, newProps)
+  // `rows = rows` in the parent: the same array, changed inside.
+  const seenForce = registry._seenForce
+  const forced = forcedSince(_listener, seenForce)
+  registry._seenForce = _forceClock
   batch(() => {
     // Everything the child did NOT declare is its `$attributes`, and it has no
     // prop signal to receive it — so without this the undeclared half of a push
     // was dropped and `$attributes` stayed at its mount-time value for ever.
     // Written wholesale, which is what lets a key LEAVE a spread.
     const rest = registry.get(REST_PROPS)
-    if (rest) rest.setRest(newProps)
+    if (rest) rest.setRest(newProps, forced)
     // Own enumerable keys only. `for…in` walks the prototype, so a class
     // instance or an Object.create(defaults) passed as props wrote the child's
     // OWN declared prop from a key the parent never passed — quieter than the
@@ -7202,7 +7318,15 @@ export function pushProps(anchor, newProps) {
       // value — `<Form record={row} bind:dirty>` lost the keystroke that flipped
       // `dirty` (`FJS-2589`).
       const given = newProps[name]
-      if ('pushed' in p && Object.is(p.pushed, given)) continue
+      if ('pushed' in p && Object.is(p.pushed, given)) {
+        // An object changed in place is news to a child still holding it, and
+        // not to one that has put its own value there, nor to the one whose
+        // write through a `bind:` this is.
+        if (forced && given !== null && typeof given === 'object' &&
+            forcedSince(_listener, Math.max(seenForce, p._echo ?? 0)) &&
+            _rawOf(untrack(p.get)) === _rawOf(given)) p.directWrite(given, true)
+        continue
+      }
       p.pushed = given
       // Use directWrite when available — it bypasses the compiled setter's
       // "function as updater" logic (typeof v === 'function' ? v(cur) : v).
@@ -7713,7 +7837,30 @@ export function set_text(node, value) {
 
 // {@html expr} — inserts raw HTML before the anchor comment.
 // Replaces previously injected nodes on each reactive re-run.
-export function setInnerHTML(anchor, html) {
+// Where an element of a foreign namespace holds HTML again.
+const _HTML_INSIDE = new Set(['foreignObject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext'])
+
+// The namespace markup inserted before `anchor` is read in: its parent's, else
+// (a block still being built in a fragment) the one the compiler saw around it.
+function _foreignAt(anchor, written) {
+  const p = anchor.parentNode
+  if (p?.nodeType !== 1) return written
+  if (_HTML_INSIDE.has(p.localName)) return undefined
+  if (p.localName === 'annotation-xml' && /html/i.test(p.getAttribute('encoding') ?? '')) return undefined
+  if (p.namespaceURI === 'http://www.w3.org/2000/svg') return 'svg'
+  if (p.namespaceURI === 'http://www.w3.org/1998/Math/MathML') return 'math'
+}
+
+// A `<template>` reads `<circle>` as an unknown HTML element, which paints
+// nothing inside an <svg>, so foreign markup is parsed inside its own root.
+function _parseHTML(html, ns) {
+  const tpl = document.createElement('template')
+  tpl.innerHTML = ns ? `<${ns}>${html}</${ns}>` : html
+  return [...(ns ? tpl.content.firstChild : tpl.content).childNodes]
+}
+
+export function setInnerHTML(anchor, html, written) {
+  const ns = _foreignAt(anchor, written)
   // An adopted anchor is the close of the range the server wrote; its nodes
   // stay when they are the parse of this same markup, as text bindings do.
   const b = anchor.__hyd
@@ -7722,7 +7869,7 @@ export function setInnerHTML(anchor, html) {
     const nodes = [..._takeRange(b.open, b.close).childNodes]
     b.open.remove()
     const mine = document.createElement('template'), theirs = document.createElement('template')
-    mine.innerHTML = html ?? ''
+    mine.content.append(..._parseHTML(html ?? '', ns))
     theirs.content.append(...nodes.map((n) => n.cloneNode(true)))
     anchor.__htmlNodes = nodes
     nodes.forEach((n) => anchor.before(n))
@@ -7732,9 +7879,7 @@ export function setInnerHTML(anchor, html) {
     anchor.__htmlNodes.forEach(n => n.remove())
   }
   if (html == null || html === '') { anchor.__htmlNodes = []; return }
-  const tpl = document.createElement('template')
-  tpl.innerHTML = html
-  const nodes = [...tpl.content.childNodes]
+  const nodes = _parseHTML(html, ns)
   anchor.__htmlNodes = nodes
   nodes.forEach(n => anchor.before(n))
 }
