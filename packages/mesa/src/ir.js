@@ -27,9 +27,10 @@ import {
   rewriteExpr, rewriteTextResult, extractKeywords, eventAttribute, applyEventModifiers,
   unwrapExp, parseEachHeader, eachFrame, eachPattern, templateSource, componentAttributes, styleSource, classSource, isOneHole, trimEmptyNodes,
   bindSetter, elementBindTarget, snippetParam, parseRenderTag, constScope, constDeclaration, boundaryWatchSet,
-  withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, templateRead, templateWrite, templatePart, ruledLive,
+  withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, templateRead, templateWrite, templateValue, templatePart, ruledLive,
   shadowsSnippet, scriptBinds, heldComponent, liveEventHandler,
 } from './compiler.js'
+import { htmlEntitiesToText } from './entities.js'
 
 // ─── expressions ──────────────────────────────────────────────────────────────
 
@@ -46,6 +47,13 @@ function expr(ctx, raw, code, live) {
 
 function read(ctx, raw) {
   return expr(ctx, raw, ctx.accessors ? rewriteExpr(raw, ctx.accessors) : raw)
+}
+
+/** A value that may hold a handler (`templateValue`): a spread or a property. */
+function boundValue(ctx, raw) {
+  const verdict = {}
+  const code = ctx.accessors ? templateValue(ctx, raw, verdict) : raw
+  return expr(ctx, raw, code, ruledLive(verdict))
 }
 
 /** A binding's value under the rule (`templateRead`): the DOM builder spells
@@ -120,7 +128,7 @@ function lowerAttributes(ctx, n) {
     // A spread stays among the attributes because their order is the order
     // the DOM path applies them in, and a later one wins.
     if (name.startsWith('{...') && name.endsWith('}')) {
-      attrs.push({ name, value: { kind: 'spread', expr: bound(ctx, name.slice(4, -1)) }, at })
+      attrs.push({ name, value: { kind: 'spread', expr: boundValue(ctx, name.slice(4, -1)) }, at })
       continue
     }
     if (name[0] === '{' || name.startsWith('*{')) { directives.push({ name, raw, loc }); continue }
@@ -167,7 +175,7 @@ function lowerAttributes(ctx, n) {
       continue
     }
     if (p.type === 'exp') {
-      attrs.push({ name, value: { kind: 'binding', expr: bound(ctx, unwrapExp(p.value)), to: 'attr' }, at })
+      attrs.push({ name, value: { kind: 'binding', expr: boundValue(ctx, unwrapExp(p.value)), to: 'attr' }, at })
       continue
     }
     if (p.type === 'text' && p.value.includes('{')) {
@@ -224,7 +232,7 @@ function lowerComponent(ctx, n) {
         break
       }
       case 'spread':
-        spreads.push(bound(ctx, a.expr))
+        spreads.push(boundValue(ctx, a.expr))
         break
       case 'bind': {
         const setter = bindSetter(ctx, a, ` — ${at}`)
@@ -249,7 +257,7 @@ function lowerComponent(ctx, n) {
         } else if (p.value === undefined) value = true
         else if (p.type === 'exp') value = { kind: 'binding', expr: boundWrite(ctx, unwrapExp(p.raw)), to: 'prop' }
         else if (p.value.includes('{')) value = { kind: 'binding', expr: boundInterpolated(ctx, p.value), to: 'prop' }
-        else value = p.value
+        else value = htmlEntitiesToText(p.value)
         props.push({ name: a.name, value })
         break
       }

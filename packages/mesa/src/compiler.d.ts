@@ -667,6 +667,9 @@ export function scriptBinds(ctx?: any, name?: any): any;
  * must keep the text guess.
  */
 export function templateRead(ctx?: any, raw?: any, verdict?: any, rewrite?: (src: any) => any): any;
+/** `templateRead` for a value that may hold a function, which runs later and may
+ *  write; a bare write stays refused, since it would run on every render. */
+export function templateValue(ctx?: any, raw?: any, verdict?: any): any;
 /** `templateRead` where an assignment may stand, a callback prop or an
  *  `{@attach}` handler: its target must become a signal write, not a read. */
 export function templateWrite(ctx?: any, raw?: any, verdict?: any, accessors?: any): any;

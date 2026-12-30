@@ -564,7 +564,7 @@ export function cssHash(content) {
 }
 
 const svgElementList =
-  'animate,animateMotion,animateTransform,circle,clipPath,defs,desc,ellipse,feBlend,feColorMatrix,feComponentTransfer,feComposite,feConvolveMatrix,feDiffuseLighting,feDisplacementMap,feDistantLight,feDropShadow,feFlood,feFuncA,feFuncB,feFuncG,feFuncR,feGaussianBlur,feImage,feMerge,feMergeNode,feMorphology,feOffset,fePointLight,feSpecularLighting,feSpotLight,feTile,feTurbulence,filter,g,hatch,hatchpath,image,line,linearGradient,marker,mask,mpath,path,pattern,polygon,polyline,radialGradient,rect,set,stop,switch,symbol,text,textPath,tspan,use,view'
+  'animate,animateMotion,animateTransform,circle,clipPath,defs,desc,ellipse,feBlend,feColorMatrix,feComponentTransfer,feComposite,feConvolveMatrix,feDiffuseLighting,feDisplacementMap,feDistantLight,feDropShadow,feFlood,feFuncA,feFuncB,feFuncG,feFuncR,feGaussianBlur,feImage,feMerge,feMergeNode,feMorphology,feOffset,fePointLight,feSpecularLighting,feSpotLight,feTile,feTurbulence,filter,foreignObject,g,hatch,hatchpath,image,line,linearGradient,marker,mask,mpath,path,pattern,polygon,polyline,radialGradient,rect,set,stop,switch,symbol,text,textPath,tspan,use,view'
 export const svgElements = Object.fromEntries(svgElementList.split(',').map((k) => [k, true]))
 
 /**
@@ -1721,6 +1721,35 @@ export function rewriteAssignments(src, node, ctx, scope = new Set()) {
       }
     }
 
+    // `for (cur of xs)` writes `cur` on each pass, and a setter call is no loop
+    // target: the pass goes into a temp and the body opens with the write.
+    if ((n.type === 'ForOfStatement' || n.type === 'ForInStatement') &&
+        n.left.type !== 'VariableDeclaration' && assignedNames(n.left).some(setterOf)) {
+      const item = `$$pass_${n.start}`
+      const write = n.left.type === 'Identifier'
+        ? `${setterOf(n.left.name)}(${item})`
+        : rewritePatternAssignment({ left: n.left, right: { type: 'Identifier', pass: item } }, {
+            source:     script.source,
+            setterFor:  setterOf,
+            rewriteSub: (sub) => sub.pass ??
+              rewriteAssignments(script.source.slice(sub.start, sub.end), sub, ctx, sc)
+          })
+      if (write) {
+        patches.push({ start: n.left.start, end: n.left.end, replacement: `const ${item}` })
+        walk(n.right, sc)
+        // After the body's own patches: one at the same offset belongs behind this.
+        walk(n.body, sc)
+        const { start, end } = n.body
+        if (n.body.type === 'BlockStatement') {
+          patches.push({ start: start + 1, end: start + 1, replacement: ` ${write};` })
+        } else {
+          patches.push({ start: end, end, replacement: ' }' })
+          patches.push({ start, end: start, replacement: `{ ${write}; ` })
+        }
+        return
+      }
+    }
+
     if (n.type === 'UpdateExpression') {
       const arg = n.argument
       if (arg.type === 'Identifier' && setterOf(arg.name)) {
@@ -2199,7 +2228,8 @@ class Reader {
       name += a
       this.index++
     }
-    assert(name, 'Syntax error: empty attribute name')
+    if (!name) throw parseError(
+      `Syntax error: empty attribute name at '${this.source.substr(start, 20)}'`, start)
     return name
   }
   sub(start, end) {
@@ -2210,6 +2240,7 @@ class Reader {
 export function parseHTML(source) {
   const reader = new Reader(source)
   const _parseErrors = []   // parse-time errors collected without throwing
+  let svgDepth = 0
 
   const readScriptJS = () => {
     // `let a = 1 // count</script>` ends the script inside a comment, and a
@@ -2282,7 +2313,7 @@ export function parseHTML(source) {
     }
 
     while (!reader.end()) {
-      if (reader.probe('<') && reader.probe(/^<\S/)) {
+      if (reader.probe('<') && reader.probe(/^<[a-zA-Z/!?]/)) {
         flushText()
         if (reader.probe('<!--')) {
           push({ type: 'comment', content: reader.read(/^<!--.*?-->/s) })
@@ -2376,19 +2407,31 @@ export function parseHTML(source) {
           continue
         }
         if (tag.name === 'template') {
-          tag.type = 'template'
-          tag.content = reader.read(/^(.*?)<\/template>/s)
-          continue
+          throw parseError(
+            '<template> is not supported — nothing would be rendered for it or its content. ' +
+            'Write the content without the wrapper, inside {#if} or {#each} as needed, or ' +
+            'use {#snippet name()} and {@render name()} for a reusable piece.', tag.start)
         }
         tag.classes = new Set()
         if (tag.closedTag) continue
         tag.body = []
         try {
+          if (tag.name === 'svg') svgDepth++
           go(tag)
+          if (tag.name === 'svg') svgDepth--
         } catch (caught) {
           const e = typeof caught === 'string' ? new Error(caught) : caught
           if (!e.details) e.details = tag.openTag
           throw e
+        }
+        // A browser reads these as text, so a block's comment anchor would show
+        // as `<!---->` and the block would never mount. An SVG <title> is not one.
+        if (tag.name === 'textarea' || (tag.name === 'title' && !svgDepth)) {
+          const bad = tag.body.find((n) => n.type !== 'text' && n.type !== 'comment')
+          if (bad) throw parseError(
+            `<${tag.name}> holds text only, so ${describeNode(bad)} cannot go inside it. ` +
+            `Write one expression, {cond ? 'a' : 'b'}, or put the block around the <${tag.name}>.`,
+            bad.start ?? tag.start)
         }
         continue
       }
@@ -2555,28 +2598,19 @@ export function parseHTML(source) {
               `{/fragment} closes nothing — the open construct is ${describeNode(parent)}.`, bindStart)
             return
           }
-          if (v.match(/^#([\w\-]+)/)) {
-            const name = v.match(/^#([\w\-]+)/)[1]
-            const tag = { type: 'block', value: v, name, body: [], start: bindStart }
-            push(tag)
-            go(tag)
-            continue
-          }
-          if (v.match(/^\/([\w\-]+)/)) {
-            const name = v.match(/^\/([\w\-]+)/)[1]
-            assertAt(
-              parent.type === 'block' && parent.name === name,
-              `{/${name}} closes nothing — the open construct is ${describeNode(parent)}.`,
-              bindStart
-            )
-            return
-          }
+          if (v.match(/^#[\w\-]+/)) throw parseError(
+            `Unknown block {${v}}. The blocks are {#if}, {#each}, {#virtual each}, {#key}, ` +
+            `{#await} and {#snippet}.`, bindStart)
+          assertAt(!v.match(/^\/[\w\-]+/),
+            `{${v}} closes nothing — the open construct is ${describeNode(parent)}.`, bindStart)
           throw parseError('Unknown binding: ' + v, bindStart)
         }
         addText(parseBinding(reader).raw)
         continue
       }
-      addText(reader.read())
+      // A `<3` or `<=` is text. Written as an entity, so no HTML parser
+      // downstream reads it as a tag.
+      addText(reader.probe(/^<[^\s]/) ? (reader.read(), '&lt;') : reader.read())
     }
     flushText()
     // `Unexpected EOF` alone named nothing. What the author needs is which
@@ -2652,7 +2686,7 @@ const REACT_ATTRIBUTES = { className: 'class', htmlFor: 'for' }
  * `tag` is the element's name; a component's props are its own business, so
  * React's spellings are refused on an HTML element only.
  */
-function foreignAttributeRefusal(tag, a) {
+function foreignAttributeRefusal(tag, a, elArg) {
   const name = a?.name ?? ''
   const value = typeof a?.value === 'string' ? a.value.replace(/^\{|\}$/g, '').trim() : ''
   const svelte = /^(transition|in|out|animate|use):([\w$.-]+)/.exec(name)
@@ -2671,7 +2705,11 @@ function foreignAttributeRefusal(tag, a) {
     return `'${name}' is a Vue directive, and Mesa would render it as an attribute that ` +
       `does nothing. Write ${VUE_DIRECTIVES[vue[1]](value, vue[2])}.`
   }
-  if (/^[a-z]/.test(tag ?? '') && tag !== 'mesa') {
+  const isElement = tag === 'mesa'
+    ? ['window', 'document', 'body', 'element'].includes(elArg)
+    : /^[a-z]/.test(tag ?? '')
+  if (isElement) {
+    if (tag === 'mesa') tag = `mesa:${elArg}`
     if (Object.hasOwn(REACT_ATTRIBUTES, name)) {
       return `'${name}' is React's spelling, and on <${tag}> it is an attribute the browser ` +
         `ignores. Write ${REACT_ATTRIBUTES[name]}=.`
@@ -2697,7 +2735,7 @@ function readTag(reader) {
   if (name === 'svelte') throw parseError(svelteElementRefusal(elArg), start)
   const attributes = parseAttributes(reader, { closedByTag: true })
   for (const a of attributes) {
-    const refusal = foreignAttributeRefusal(name, a)
+    const refusal = foreignAttributeRefusal(name, a, elArg)
     if (refusal) throw parseError(refusal, a.start ?? start)
   }
   let closedTag = false
@@ -2867,7 +2905,7 @@ export function parseText(source, options = {}) {
     let exp = source.substring(i + 1, end - 1)
     const js = exp[0] === '*'
     if (js) exp = exp.substring(1)
-    exp = exp.trim()
+    exp = trimTrailingComments(exp.trim())
     if (!exp) throw parseError('Empty {} expression in: ' + source, i)
     // A tag where an operand belongs is JSX, which would be emitted verbatim and
     // fail as a syntax error inside compiled output that names neither construct.
@@ -2912,12 +2950,39 @@ export function parseText(source, options = {}) {
   return pe
 }
 
+// A comment after the last token is dropped: an expression is emitted inside a
+// call, where `// note` would swallow the closing paren. A head that is only a
+// comment is kept, so it is still refused by name.
+function trimTrailingComments(js) {
+  let i = 0
+  let end = 0
+  while (i < js.length) {
+    const a = js[i]
+    if (a === '/' && js[i + 1] === '*') {
+      const close = js.indexOf('*/', i + 2)
+      i = close === -1 ? js.length : close + 2
+      continue
+    }
+    if (a === '/' && js[i + 1] === '/') {
+      const eol = js.indexOf('\n', i)
+      i = eol === -1 ? js.length : eol
+      continue
+    }
+    if (a === '"' || a === "'") i = afterString(js, i)
+    else if (a === '`') i = afterTemplate(js, i)
+    else if (a === '/') i = afterRegex(js, i, 0)
+    else i++
+    if (!/\s/.test(a)) end = i
+  }
+  return end ? js.slice(0, end) : js
+}
+
 export const parseBinding = (source) => {
   const reader = new Reader(source)
   const start = reader.index
   reader.index = scanExpression(reader.source, start)
   const raw = reader.sub(start)
-  return { raw, value: raw.substring(1, raw.length - 1).trim() }
+  return { raw, value: trimTrailingComments(raw.substring(1, raw.length - 1).trim()) }
 }
 
 export const parseAttributes = (source, option = {}) => {
@@ -2962,12 +3027,16 @@ export const parseAttributes = (source, option = {}) => {
       result.push({ name: raw, content: raw })
     } else {
       let name = r.probe(/^\{\s/) ? `{${parseBinding(r).value}}` : r.readAttribute()
-      if (r.readIf('=')) {
+      const afterName = r.index
+      r.skip()
+      const hasValue = r.readIf('=')
+      if (hasValue) r.skip()
+      else r.index = afterName
+      if (hasValue) {
         if (r.probe('{')) {
-          const bound = parseBinding(r)
-          const { value } = bound
+          const { value } = parseBinding(r)
           // `bind:value={ name }` names the same target as `{name}`.
-          const raw = name.startsWith('bind:') ? `{${value}}` : bound.raw
+          const raw = `{${value}}`
           assertExpression(value, start)
           result.push({ name, value: raw, raw, content: r.sub(start), type: 'exp' })
         } else if (r.probeQuote()) {
@@ -2981,7 +3050,9 @@ export const parseAttributes = (source, option = {}) => {
           })
         } else {
           const value = r.readIf(/^[^\s<>]+/)
-          result.push({ name, value, raw: value, content: r.sub(start), type: 'word' })
+          // A brace interpolates as it does between quotes, on every target.
+          const type = value?.includes('{') ? 'text' : 'word'
+          result.push({ name, value, raw: value, content: r.sub(start), type })
         }
       } else {
         if (name[0] === '{' && last(name) === '}' && !name.startsWith('{...')) {
@@ -6274,7 +6345,9 @@ export function buildBlock(data, option = {}) {
       let svg = false,
         other = false
       body.forEach((node) => {
-        if (node.type !== 'node') return
+        // A component and these draw no element of their own here.
+        if (node.type !== 'node' || /^[A-Z]/.test(node.name)) return
+        if (node.name === 'mesa' && ['window', 'document', 'body', 'head'].includes(node.elArg)) return
         if (svgElements[node.name]) svg = true
         else other = true
       })
@@ -6768,7 +6841,7 @@ export function buildBlock(data, option = {}) {
             const rawExpr = p.name.slice(1, -1)   // strip outer { }
             const spreadExpr = rawExpr.slice(3)   // strip leading ...
             const verdict = {}
-            const exp = ctx.accessors ? templateRead(ctx, spreadExpr, verdict) : spreadExpr
+            const exp = ctx.accessors ? templateValue(ctx, spreadExpr, verdict) : spreadExpr
             ctx.detectDependency(spreadExpr)
             if (ruledLive(verdict)) { liveBinding(ctx, n.start); hydrationVar(ctx, el, n.start) }
             binds.push(
@@ -7429,7 +7502,7 @@ export function constDeclaration(ctx, tagValue) {
   const { error, pattern, names, value } = parseConstTag(tagValue)
   if (error) return { error }
   const verdict = {}
-  const code = ctx.accessors ? templateRead(ctx, value, verdict) : value
+  const code = ctx.accessors ? templateValue(ctx, value, verdict) : value
   // A default (`{ a = d }`) or a computed key is an expression of its own.
   const taken = pattern && eachPattern(pattern.source, ctx.accessors)
   const live = ruledLive(verdict) || (pattern && taken !== pattern.source)
@@ -8567,14 +8640,15 @@ export function elementBindTarget(ctx, attr, varName) {
     // its list came from: `bind:checked={todo.done}` left `class:done` and
     // every count over `todos` stale.
     const isMemberTarget = /[.[]/.test(varName)
-    const root = varName.match(/^[A-Za-z_$][\w$]*/)?.[0]
+    // `(u).n` is `u.n`, and its write notifies the same `let`.
+    const root = varName.match(/^[(\s]*([A-Za-z_$][\w$]*)/)?.[1]
     const rootRead = root && ctx.analysis?.vars?.[root]?.kind === 'let' ? `$$runtime.get($$sig_${root})` : null
     const row = isMemberTarget && root ? eachListOwner(ctx, root) : null
     if (row?.refusal) {
       ctx.analysis.errors.push(`bind:${attr}={${varName}} — cannot two-way bind: ${row.refusal}`)
       return null
     }
-    const notify = isMemberTarget && rootRead && rw.startsWith(rootRead)
+    const notify = isMemberTarget && rootRead && rw.replace(/^[(\s]+/, '').startsWith(rootRead)
       ? ` $$runtime.set($$sig_${root}, ${rootRead}, true);`
       : row?.owner
       ? ` $$runtime.set($$sig_${row.owner}, $$runtime.get($$sig_${row.owner}), true);`
@@ -8901,7 +8975,7 @@ export function makeComponent(node, option = {}) {
         ctx.analysis.errors.push(a.message + at)
         break
       case 'spread': {
-        const exp = ctx.accessors ? templateRead(ctx, a.expr) : a.expr
+        const exp = ctx.accessors ? templateValue(ctx, a.expr) : a.expr
         ctx.detectDependency(a.expr)
         spreadProps.push(exp)
         break
@@ -9333,7 +9407,7 @@ export function bindProp(prop, node, element) {
     const verdict = {}
     if (prop.type === 'exp') {
       const rawExp = unwrapExp(prop.raw)
-      exp = ctx.accessors ? templateRead(ctx, rawExp, verdict) : rawExp
+      exp = ctx.accessors ? templateValue(ctx, rawExp, verdict) : rawExp
       this.detectDependency(rawExp)
     } else {
       const pe = parseText(prop.value)
@@ -9442,7 +9516,7 @@ export function inspectProp(prop) {
     const result = ctx.accessors ? rewriteTextResult(pe, ctx.accessors, { rewritePart: templatePart(ctx, verdict) }) : pe.result
     return { name, value: result, static: ruledLive(verdict) === false, mod: {} }
   }
-  return { name, value: `\`${Q(value)}\``, static: true, mod: {} }
+  return { name, value: `\`${Q(htmlEntitiesToText(value))}\``, static: true, mod: {} }
 }
 
 // ─── 8. EMITTER ───────────────────────────────────────────────────────────────
@@ -12166,6 +12240,12 @@ export function templateRead(ctx, raw, verdict, rewrite = (src) => rewriteExpr(s
     else verdict.unruled = true
   }
   return r ? r.code : rewrite(raw)
+}
+
+/** `templateRead` for a value that may hold a function, which runs later and may
+ *  write; a bare write stays refused, since it would run on every render. */
+export function templateValue(ctx, raw, verdict) {
+  return /=>|\bfunction\b|\)\s*\{/.test(raw) ? templateWrite(ctx, raw, verdict) : templateRead(ctx, raw, verdict)
 }
 
 /** `templateRead` where an assignment may stand, a callback prop or an
