@@ -6844,9 +6844,11 @@ export function buildBlock(data, option = {}) {
             const exp = ctx.accessors ? templateValue(ctx, spreadExpr, verdict) : spreadExpr
             ctx.detectDependency(spreadExpr)
             if (ruledLive(verdict)) { liveBinding(ctx, n.start); hydrationVar(ctx, el, n.start) }
+            const later = writtenAfter(ctx, n.attributes, p)
             binds.push(
-              xNode('spreadAttributes', { el: el.bindName(), exp }, (w, nd) => {
-                w.writeLine(`$$runtime.spreadAttributes(${nd.el}, () => (${nd.exp}));`)
+              xNode('spreadAttributes', { el: el.bindName(), exp, later }, (w, nd) => {
+                const names = nd.later ? `, () => [${nd.later}]` : ''
+                w.writeLine(`$$runtime.spreadAttributes(${nd.el}, () => (${nd.exp})${names});`)
               })
             )
             return
@@ -9180,6 +9182,26 @@ export function makeComponent(node, option = {}) {
 
 // A prop value re-read for nothing but a signal or a name: no memo earns its keep.
 export const CHEAP_PROP = /^\s*(?:[\w$]+|\$\$runtime\.get\([\w$]+\)|'[^'\\]*'|-?\d[\d.]*)\s*$/
+
+/** The names written after the spread `from`: a later attribute's and a later
+ *  spread's keys win over it, on every update as on the first. `class` adds
+ *  rather than replaces, so it is nobody's. */
+function writtenAfter(ctx, attributes, from) {
+  const names = []
+  for (const p of attributes.slice(attributes.indexOf(from) + 1)) {
+    const { name } = p
+    if (name.startsWith('{...')) {
+      const src = name.slice(4, -1)
+      const exp = ctx.accessors ? templateValue(ctx, src, {}) : src
+      names.push(`...Object.keys((${exp}) ?? {}).filter((k) => k !== 'class')`)
+      continue
+    }
+    // A directive, an event or a static attribute, which the template holds
+    if (/[:{@]/.test(name) || name === 'class' || eventAttribute(name)) continue
+    if (p.type === 'exp' || p.value?.includes?.('{')) names.push(`'${name}'`)
+  }
+  return names.join(', ')
+}
 
 export function bindProp(prop, node, element) {
   const ctx = this

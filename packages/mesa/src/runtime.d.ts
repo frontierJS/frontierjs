@@ -678,7 +678,7 @@ export function unclaimedContent(props?: any, declared?: any, componentName?: an
 /** Test seam: the warning fires once per component-and-name for the process. */
 export function resetContentWarnings(): void;
 export function restProps(props?: any, declared?: any): {};
-export function spreadAttributes(el?: any, fn?: any): void;
+export function spreadAttributes(el?: any, fn?: any, later?: any): void;
 /**
  * Ordered watch group — $: { dep, handler \n dep, handler }
  *
@@ -1008,7 +1008,7 @@ export function template(html?: any, flags?: any): () => any;
  * it during parse and no user agent gives it default properties. It is never in
  * the document: the parse happens inside a detached <template>.
  */
-export function dynamicElement(tagFn?: any, tplFn?: any): () => HTMLElement;
+export function dynamicElement(tagFn?: any, tplFn?: any): () => ChildNode;
 export function append(anchor?: any, dom?: any): void;
 /**
  * `bind:this={name}` on an element: the variable holds the node while it is

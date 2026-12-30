@@ -90,8 +90,22 @@ export function hid(out?: any, parent?: any): any;
 export function call(out?: any, parent?: any, site?: any, fn?: any): void;
 /** A live text run, escaped already, and its marker. */
 export function textMark(value?: any, id?: any, key?: any): string;
+export const BOOL: Set<string>;
+export namespace PROP_ATTR {
+    let __proto__: any;
+    let className: string;
+    let htmlFor: string;
+    let readOnly: string;
+    let noValidate: string;
+    let autoFocus: string;
+    let formNoValidate: string;
+    let playsInline: string;
+    let isMap: string;
+    let noModule: string;
+}
 export function refusedURL(name?: any, value?: any): boolean;
 export function joinStyle(parts?: any): any;
+export function styleOff(v?: any): boolean;
 export const SPREAD_REFUSED: Set<string>;
 export function isHandlerName(name?: any): boolean;
 export const ISLAND_OPEN: "mesa-island ";

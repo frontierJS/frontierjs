@@ -7,7 +7,7 @@ import { WINDOW_BINDS } from './window-binds.js'
 import { clock } from './clock.js'
 import { ISLAND_OPEN, ISLAND_CLOSE, islandPayload, dynamicTag, stampAt, warnRefusedName,
   SPREAD_REFUSED, styleParts, joinStyle, warnRefusedMarkup, isHandlerName, warnRefusedHandler, settle,
-  refusedURL,
+  refusedURL, BOOL, PROP_ATTR, styleOff,
 } from './runtime-server.js'
 
 export { clock, virtualClock } from './clock.js'
@@ -1951,7 +1951,8 @@ export function set_style(el, name, v) {
   if (!_isClient) {
     const rest = styleParts(el.getAttribute('style') ?? '')
     const at = rest.findIndex(([prop]) => prop === name)
-    const off = v == null || v === '' || v === false
+    const off = styleOff(v)
+    if (!off && styleParts(`p:${v}`).length > 1) return
     if (at >= 0) rest.splice(at, 1, ...(off ? [] : [[name, v]]))
     else if (!off) rest.push([name, v])
     const text = joinStyle(rest)
@@ -1959,7 +1960,7 @@ export function set_style(el, name, v) {
     else el.removeAttribute('style')
     return
   }
-  if (v == null || v === '') el.style.removeProperty(name)
+  if (styleOff(v)) el.style.removeProperty(name)
   else el.style.setProperty(name, v)
 }
 /**
@@ -2000,7 +2001,9 @@ export function bindInput(el, name, get, set) {
         // have exactly one selection, so clearing the old one and setting the
         // new one as two writes is a state the element quietly repairs.
         // -1 is the documented way to select nothing.
-        const idx = opts.findIndex((o) => optionValue(o) === v)
+        let idx = opts.findIndex((o) => optionValue(o) === v)
+        // No value yet shows the placeholder option, where there is one.
+        if (idx === -1 && v == null) idx = opts.findIndex((o) => optionValue(o) === '')
         el.selectedIndex = idx
         // Nothing matched and the value is a plain string — let the DOM have
         // its own say, which also covers options added by other means.
@@ -2108,9 +2111,21 @@ export function bindInput(el, name, get, set) {
   // Also listen to 'change' — color/date/range inputs may only fire 'change',
   // not 'input', while the picker is open. Deduplication is handled by batching.
   addEvent(el, 'change', handler)
+  let v
+  // A box already reading the value is left alone: writing over a half-typed
+  // `-` or `1.0` rewrites what the person is typing.
+  const apply = () => { if (!Object.is(v, readEl())) el[name] = v ?? '' }
   createEffect(() => {
-    el[name] = readFn() ?? ''
+    v = readFn()
+    apply()
   })
+  // A range clamps to the bounds it has at the write, and `max={n}` may be
+  // written after this or change later.
+  if (name === 'value' && el.type === 'range' && typeof MutationObserver === 'function') {
+    const watch = new MutationObserver(apply)
+    watch.observe(el, { attributes: true, attributeFilter: ['min', 'max', 'step'] })
+    onCleanup(() => watch.disconnect())
+  }
 }
 
 /**
@@ -5583,12 +5598,13 @@ function _protoDescs(el) {
 // `SPREAD_REFUSED` is the server's list: a spread may not carry a key that
 // parses data as markup, on either path.
 
-// The properties whose attribute has another name.
-const _PROP_ATTR = { __proto__: null, className: 'class', htmlFor: 'for' }
-
-export function spreadAttributes(el, fn) {
+/* `later` answers the names written after this spread on the same element, by an
+   attribute or another spread: those are not this one's to write. */
+export function spreadAttributes(el, fn, later) {
   const propDescs = _protoDescs(el)
   let prev = {}
+  // What the element was written with, under each key this spread has taken.
+  const authored = new Map()
   // The class tokens this spread put there, the only ones it may take away: the
   // markup's own and the scope class stay, as the server render keeps them.
   let classes = new Set()
@@ -5620,7 +5636,8 @@ export function spreadAttributes(el, fn) {
       warnRefusedName(el.tagName?.toLowerCase() ?? '?', k)
     }
   }
-  const _setOne = (k, v) => {
+  const _setOne = (key, v) => {
+    const k = PROP_ATTR[key] ?? key
     if (SPREAD_REFUSED.has(k)) {
       if (v != null) warnRefusedMarkup(el.tagName?.toLowerCase() ?? '?', k)
       return
@@ -5656,9 +5673,11 @@ export function spreadAttributes(el, fn) {
     // event-handler property is a plain own property in some DOM
     // implementations, and refusing to assign where no descriptor exists stops
     // `onclick` being forwarded at all.
+    // `<option>` keeps the value itself, which its `value` property cannot.
+    if (k === 'value' && el.tagName === 'OPTION') return set_attribute(el, k, v)
     const desc = propDescs[k]
     const readOnly = !!desc && !desc.set && !desc.writable
-    if (typeof v === 'function' || typeof prev[k] === 'function') {
+    if (typeof v === 'function' || typeof prev[key] === 'function') {
       if (!readOnly) el[k] = v ?? null
       return
     }
@@ -5673,19 +5692,22 @@ export function spreadAttributes(el, fn) {
       // assigning it left title="null" behind. What no attribute holds
       // (`textContent`, `srcObject`, `ariaLabel`) is still cleared by null, once
       // this spread has written it.
-      const attr = _PROP_ATTR[k] ?? k
-      if (_BOOL_DOM_PROPS.has(k) || _TEXT_DOM_PROPS.has(k) || el.hasAttribute(attr)) set_attribute(el, attr, null)
-      else if (prev[k] != null ? el[k] !== '' : el.localName.includes('-') && !(k in HTMLElement.prototype)) el[k] = null
+      if (_BOOL_DOM_PROPS.has(k) || _TEXT_DOM_PROPS.has(k) || el.hasAttribute(k)) set_attribute(el, k, null)
+      else if (prev[key] != null ? el[k] !== '' : el.localName.includes('-') && !(k in HTMLElement.prototype)) el[k] = null
       return
     }
-    // `readonly` and its like are present or absent; their property is `readOnly`.
-    if (_BOOL_ATTRS.has(k) && !_DOM_PROPS.has(k)) { set_attribute(el, k, v); return }
-    v == null ? el.removeAttribute(k) : el.setAttribute(k, '' + v)
+    // A spread's `false` is the word on a key that is not boolean, and a
+    // property name an element lacks is only an attribute.
+    if (v === false ? !BOOL.has(k) : v != null && _DOM_PROPS.has(k)) el.setAttribute(k, '' + v)
+    else set_attribute(el, k, v)
   }
   createEffect(() => {
     const state = fn() ?? {}
+    const taken = new Set(later?.())
     for (const k in state) {
+      if (taken.has(k)) { delete prev[k]; continue }
       if (prev[k] !== state[k]) {
+        if (!authored.has(k)) authored.set(k, el.getAttribute(PROP_ATTR[k] ?? k))
         _set(k, state[k])
         prev[k] = state[k]
       }
@@ -5694,9 +5716,10 @@ export function spreadAttributes(el, fn) {
       if (!(k in state)) {
         _set(k, null)
         delete prev[k]
+        const was = authored.get(k)
+        if (was != null && k !== 'class') set_attribute(el, PROP_ATTR[k] ?? k, was)
       }
     }
-    prev = { ...state }
   })
 }
 
@@ -7295,6 +7318,8 @@ export function pushProps(anchor, newProps) {
   if (!newProps) return
   const registry = _componentRegistry.get(anchor)
   if (!registry) return
+  // A key that left a spread is pushed as undefined, so the child's default returns.
+  const gone = Object.keys(_lastPushed.get(anchor) ?? {}).filter((k) => !(k in newProps))
   _lastPushed.set(anchor, newProps)
   // `rows = rows` in the parent: the same array, changed inside.
   const seenForce = registry._seenForce
@@ -7311,7 +7336,7 @@ export function pushProps(anchor, newProps) {
     // instance or an Object.create(defaults) passed as props wrote the child's
     // OWN declared prop from a key the parent never passed — quieter than the
     // sibling in `pick`, which painted the same keys onto the element.
-    for (const name of Object.keys(newProps)) {
+    for (const name of [...Object.keys(newProps), ...gone]) {
       const p = registry.get(name)
       if (!p) continue
       // Compared with what the PARENT last sent, not with what the child holds.
@@ -7782,6 +7807,13 @@ export function dynamicElement(tagFn, tplFn) {
     // Inside an <svg> the placeholder was parsed as SVG, and an HTML element
     // of the same name draws nothing there.
     const svg = proto.namespaceURI === 'http://www.w3.org/2000/svg'
+    // `<svg>` and `<math>` outside one are reparsed, so they and their children
+    // land in the namespace that draws them.
+    const ns = !svg && (tag === 'svg' || tag === 'math') && tag
+    if (ns) {
+      const name = proto.localName
+      return _parseHTML(`<${tag}${proto.outerHTML.slice(name.length + 1, -(name.length + 3))}</${tag}>`, ns)[0]
+    }
     const el = svg ? document.createElementNS(proto.namespaceURI, tag) : document.createElement(tag)
     // Attributes first: moving children invalidates nothing, but a live
     // NamedNodeMap read after the node is emptied is one more thing to reason
@@ -7892,15 +7924,6 @@ const _ARIA_UNDEFINED_DEFAULT = new Set([
   'aria-expanded', 'aria-selected', 'aria-checked', 'aria-pressed',
 ])
 
-// HTML boolean attributes: presence = true, absence = false.
-// Setting disabled="false" still disables the element — must removeAttribute instead.
-const _BOOL_ATTRS = new Set([
-  'disabled', 'readonly', 'required', 'checked', 'multiple', 'open',
-  'hidden', 'selected', 'autofocus', 'autoplay', 'controls', 'default',
-  'defer', 'formnovalidate', 'ismap', 'loop', 'muted', 'nomodule',
-  'novalidate', 'playsinline', 'reversed', 'scoped',
-])
-
 /*
  * Apply one attribute to one element — the ONE owner of that translation, for
  * the static path and the reactive one alike.
@@ -7983,7 +8006,7 @@ export function set_attribute(el, name, value) {
   }
 
   // A property handed an object keeps it until told otherwise
-  if (el.__objProps?.has(name) && (value === null || typeof value !== 'object')) {
+  if (el.__objProps?.has(name) && (value === null || (typeof value !== 'object' && typeof value !== 'function'))) {
     el.__objProps.delete(name)
     el[name] = value
   }
@@ -7994,11 +8017,12 @@ export function set_attribute(el, name, value) {
     el.removeAttribute(name)
   } else if (_DOM_PROPS.has(name)) {
     el[name] = value
-  } else if (_BOOL_ATTRS.has(name)) {
+  } else if (BOOL.has(name)) {
     // Boolean attribute: any truthy value → set as empty string (canonical form)
-    el.setAttribute(name, '')
-  } else if (typeof value === 'object' && isCustomElement(el) && name in el) {
-    // A custom element handed an object. An attribute is a string, so this is
+    if (value) el.setAttribute(name, '')
+    else el.removeAttribute(name)
+  } else if ((typeof value === 'object' || typeof value === 'function') && isCustomElement(el) && name in el) {
+    // A custom element handed an object or a function. An attribute is a string, so this is
     // the one case where the name list cannot be right: `[object Object]` is
     // not a value the element can do anything with, and the element itself has
     // already answered the question by DEFINING the property.

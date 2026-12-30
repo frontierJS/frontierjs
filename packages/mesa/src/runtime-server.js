@@ -31,12 +31,19 @@ export function esc(value) {
 // `<select>`'s `value`) is set on the node and never serialized, while an
 // `<input>`'s live `value` is reflected to its attribute. A URL naming a
 // scheme that executes is refused, as on the DOM path.
-const BOOL = new Set([
+// Present or absent, by truthiness. Both paths read this one list.
+export const BOOL = new Set([
   'disabled', 'readonly', 'required', 'checked', 'multiple', 'open',
   'hidden', 'selected', 'autofocus', 'autoplay', 'controls', 'default',
   'defer', 'formnovalidate', 'ismap', 'loop', 'muted', 'nomodule',
-  'novalidate', 'playsinline', 'reversed', 'scoped',
+  'novalidate', 'playsinline', 'reversed', 'scoped', 'inert',
 ])
+// The spread keys that are property names, by the attribute each is written as.
+export const PROP_ATTR = {
+  __proto__: null, className: 'class', htmlFor: 'for', readOnly: 'readonly',
+  noValidate: 'novalidate', autoFocus: 'autofocus', formNoValidate: 'formnovalidate',
+  playsInline: 'playsinline', isMap: 'ismap', noModule: 'nomodule',
+}
 const PROPS = new Set([
   'checked', 'selected', 'indeterminate', 'scrollTop', 'scrollLeft', 'selectedIndex',
   'defaultValue', 'defaultChecked', 'volume', 'currentTime', 'playbackRate', 'muted',
@@ -91,6 +98,9 @@ export function styleParts(s) {
 export const joinStyle = (parts) => parts.map((p) => `${p.join(': ')};`).join(' ')
 
 const cssText = (s) => joinStyle(styleParts(s))
+
+/** Whether a `style:` value takes its property off the element. */
+export const styleOff = (v) => v == null || v === '' || v === false
 
 // Where the DOM path writes a live `value` as a property: `<textarea>` and
 // `<select>` always, `<input>` unless its type is one of VALUE_ATTR_INPUTS.
@@ -201,7 +211,7 @@ export function attrs(tag, entries, scope) {
     // The scope class is in the DOM path's template, so with no authored
     // class it sits after the statics and ahead of the first live write.
     if (live && scope) reserve('class')
-    if (name === '...') { for (const k in value) set(k, value[k], true, true); return }
+    if (name === '...') { for (const k in value) set(PROP_ATTR[k] ?? k, value[k], true, true); return }
     // A handler a spread carries is listened to on the DOM path, never written.
     if (live && typeof value === 'function') return
     if (spread) {
@@ -214,6 +224,7 @@ export function attrs(tag, entries, scope) {
       // property answers.
       if (value === false && !BOOL.has(name) && !ARIA_FALSE.has(name)) { out.set(name, 'false'); return }
     }
+    if (live && !value && BOOL.has(name)) { out.delete(name); return }
     if (name.startsWith('class:')) {
       const cls = name.slice(6)
       reserve('class')
@@ -222,7 +233,21 @@ export function attrs(tag, entries, scope) {
     }
     // A directive that writes nothing creates no attribute, so a later
     // write decides where `style` sits.
-    if (name.startsWith('style:')) { styleDirective = styleTouchedAfter = true; if (value != null && value !== false && value !== '') { reserve('style'); styles.push(`${name.slice(6)}: ${value};`) }; return }
+    if (name.startsWith('style:')) {
+      const prop = name.slice(6)
+      styleDirective = styleTouchedAfter = true
+      if (!styleOff(value)) {
+        // The DOM refuses a value holding a second declaration.
+        if (styleParts(`p:${value}`).length === 1) { reserve('style'); styles.push(`${prop}: ${value};`) }
+        return
+      }
+      // No value takes the property off, the written one included.
+      const kept = styles.filter((d) => !d.startsWith(`${prop}: `))
+      styles.length = 0
+      styles.push(...kept)
+      if (out.get('style')) out.set('style', joinStyle(styleParts(out.get('style')).filter(([p]) => p !== prop)))
+      return
+    }
     // A live `style` replaces the whole attribute, every directive before it
     // included; from a spread it is the CSSOM's text.
     if (name === 'style') {
