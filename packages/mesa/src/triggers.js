@@ -310,14 +310,12 @@ export function makeScope({ kinds, watched = [], readable = new Set(), handles =
 }
 
 /** The watched path a read through an import touches, or null. */
-function watchedPathOf(path, watched, receiver = false) {
-  for (const w of watched) {
-    if (path === w || path.startsWith(w + '.')) return w
-    // A value handed on whole carries the watched path inside it; a method's
-    // receiver only looks the method up.
-    if (!receiver && w.startsWith(path + '.')) return w
-  }
-  return null
+function watchedPathsOf(path, watched, receiver = false) {
+  const over = [...watched].find((w) => path === w || path.startsWith(w + '.'))
+  if (over) return [over]
+  // A value handed on whole carries every watched path inside it; a method's
+  // receiver only looks the method up.
+  return receiver ? [] : [...watched].filter((w) => w.startsWith(path + '.'))
 }
 
 /**
@@ -399,13 +397,16 @@ export function triggersOf(node, scope, opts = {}) {
     ref(name)
     const kind = scope.kindOf(name)
     if (REACTIVE_KINDS.has(kind)) add(name, name, 'name', inArrow)
-    else if (kind === 'import') {
-      const w = watchedPathOf(name, scope.watched, receiver)
-      if (w) add(w, name, 'watch', inArrow, w !== name)
-    } else if (kind === 'const') {
-      const w = watchedPathOf(name, scope.watched, receiver)
-      if (w) add(w, name, 'watch', inArrow, w !== name)
-    }
+    // A field written on a `let` fires the field's watch and not the name.
+    if (REACTIVE_KINDS.has(kind) || kind === 'import' || kind === 'const') addWatched(name, name, inArrow, receiver)
+  }
+
+  const addWatched = (path, root, inArrow, receiver = false) => {
+    const paths = watchedPathsOf(path, scope.watched, receiver)
+    // A reactive name's own trigger already answers for the path itself.
+    const named = REACTIVE_KINDS.has(scope.kindOf(root))
+    for (const w of paths) if (!named || w.length > path.length) add(w, root, 'watch', inArrow, w.length > path.length)
+    return paths.length > 0
   }
 
   const readPath = (member, shadow, inArrow) => {
@@ -414,19 +415,18 @@ export function triggersOf(node, scope, opts = {}) {
     if (shadow.has(sp.root)) return true
     ref(sp.root)
     const kind = scope.kindOf(sp.root)
-    if (REACTIVE_KINDS.has(kind)) add(sp.path, sp.root, 'name', inArrow)
+    if (REACTIVE_KINDS.has(kind)) {
+      add(sp.path, sp.root, 'name', inArrow)
+      addWatched(sp.path, sp.root, inArrow)
+    }
     else if (kind === 'import') {
-      const w = watchedPathOf(sp.path, scope.watched)
-      if (w) add(w, sp.root, 'watch', inArrow, w.length > sp.path.length)
-      else if (scope.handles.has(sp.root)) add(sp.path, sp.root, 'handle', inArrow)
+      if (addWatched(sp.path, sp.root, inArrow)) return true
+      if (scope.handles.has(sp.root)) add(sp.path, sp.root, 'handle', inArrow)
       // A `$:` in any mounted component arms the path for every reader
       // (`FJS-D2391`), so a read this file does not watch is still possible.
       else if (scope.readable.has(sp.root)) add(sp.path, sp.root, 'import', inArrow)
     } else if ((kind === 'const' || kind === 'var') && scope.handles.has(sp.root) && (scope.literals.get(sp.root)?.(sp, member) ?? true)) add(sp.path, sp.root, 'handle', inArrow)
-    else if (kind === 'const') {
-      const w = watchedPathOf(sp.path, scope.watched)
-      if (w) add(w, sp.root, 'watch', inArrow, w.length > sp.path.length)
-    }
+    else if (kind === 'const') addWatched(sp.path, sp.root, inArrow)
     return true
   }
 
@@ -821,16 +821,17 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
 
 /**
  * The import paths a `$:` here watches, from every `$:` form, and the paths on
- * a local `const` one proxies: the bare form, or a dotted dep in any other. A
+ * a local one proxies: a `const` bare, or a dotted dep on a `const` or `let`. A
  * bare `$: u, fn` on a local registers no proxy, so it is no trigger.
  */
 export function watchedImportPaths(analysis, importedNames) {
   const out = new Set()
-  const isConst = (p) => { const v = analysis.vars?.[p.split(/[.?[]/)[0]]; return v?.kind === 'const' && !v.isProp }
-  const takeConst = (p, bare) => { if (typeof p === 'string' && (bare || p.includes('.')) && isConst(p)) out.add(p.replace(/\?\./g, '.')) }
-  for (const w of analysis.watchPaths ?? []) takeConst(w.path, true)
-  for (const h of analysis.watchHandlers ?? []) h.deps?.forEach((p) => takeConst(p, false))
-  for (const g of analysis.watchGroups ?? []) g.entries.forEach((e) => e.deps?.forEach((p) => takeConst(p, false)))
+  // A bare `let` is its own trigger; a field of one is heard only through its watch.
+  const isLocal = (p) => { const v = analysis.vars?.[p.split(/[.?[]/)[0]]; return v?.kind === 'let' ? p.includes('.') : v?.kind === 'const' && !v.isProp }
+  const takeLocal = (p, bare) => { if (typeof p === 'string' && (bare || p.includes('.')) && isLocal(p)) out.add(p.replace(/\?\./g, '.')) }
+  for (const w of analysis.watchPaths ?? []) takeLocal(w.path, true)
+  for (const h of analysis.watchHandlers ?? []) h.deps?.forEach((p) => takeLocal(p, false))
+  for (const g of analysis.watchGroups ?? []) g.entries.forEach((e) => e.deps?.forEach((p) => takeLocal(p, false)))
   const take = (p) => { if (typeof p === 'string' && importedNames.has(p.split(/[.?[]/)[0])) out.add(p.replace(/\?\./g, '.')) }
   for (const w of analysis.watchPaths ?? []) take(w.path)
   for (const h of analysis.watchHandlers ?? []) h.deps?.forEach(take)

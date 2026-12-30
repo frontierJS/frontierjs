@@ -281,3 +281,16 @@ it('scopes a selector ending in :placeholder-shown', async () => {
   expect(text).toMatch(/:placeholder-shown\.[\w-]+/)
   expect(text).toMatch(/input\.[\w-]+::placeholder/)
 })
+
+describe('a value handed whole to a call', () => {
+  it('follows every watched field of a let, one level down too', async () => {
+    const c = await show(`let user = { name: 'a', age: 1, home: { city: 'x' } }\n$: user.name\n$: user.age\n$: user.home.city\nconst fmt = (u) => u.name + u.age\nconst at = (h) => h.city`,
+      `<p>{fmt(user)}</p><i>{at(user.home)}</i><button id="n" onclick={() => { user.name = 'b' }}>n</button><button id="g" onclick={() => { user.age = 2 }}>g</button><button id="c" onclick={() => { user.home.city = 'y' }}>c</button>`)
+    await c.click('#n')
+    expect(c.q('p').textContent).toBe('b1')
+    await c.click('#g')
+    expect(c.q('p').textContent).toBe('b2')
+    await c.click('#c')
+    expect(c.q('i').textContent).toBe('y')
+  })
+})
