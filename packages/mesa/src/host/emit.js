@@ -675,8 +675,9 @@ export function buildHost(ctx, t) {
     dep(n.value)
     line(ind, `$$host.awaitBlock($$out, $$runtime.captureScope(), (${n.value.code}),`)
     for (const [state, b] of [['then', n.then], ['catch', n.catch]]) {
-      if (!b && hyd) { line(ind + 1, `($$out) => { $$out.push($$host.blockOpen(${idVar}, ${keyOf36(n)}, '${state}'), $$host.blockClose(${idVar}, ${keyOf36(n)})); },`); continue }
-      if (!b) { line(ind + 1, 'null,'); continue }
+      const unshown = state === 'catch' ? '$$runtime.unshownRejection($$e); ' : ''
+      if (!b && hyd) { line(ind + 1, `($$out, $$e) => { ${unshown}$$out.push($$host.blockOpen(${idVar}, ${keyOf36(n)}, '${state}'), $$host.blockClose(${idVar}, ${keyOf36(n)})); },`); continue }
+      if (!b) { line(ind + 1, unshown ? `($$out, $$e) => { ${unshown}},` : 'null,'); continue }
       line(ind + 1, `($$out${b.param ? `, ${b.param}` : ''}) => {`)
       if (hyd) hole(ind + 2, `$$host.blockOpen(${idVar}, ${keyOf36(n)}, '${state}')`)
       emitChildren(b.children, '$$out', ind + 2)

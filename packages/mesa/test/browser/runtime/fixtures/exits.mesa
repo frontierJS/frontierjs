@@ -1,0 +1,19 @@
+<script>
+  // exits.mesa — a real `$.fade` leaving through each block. A node taken out
+  // and put back starts no transition, which only a browser's style engine
+  // shows: the element sat at its full opacity, or at 0, until the timer.
+  let open = true
+  let rows = [1, 2]
+  let k = 1
+  const fade = $.fade({ duration: 400, easing: 'linear' })
+  const slide = $.slide({ duration: 100, easing: 'linear' })
+  const go = () => { open = false; rows = [2]; k = 2 }
+</script>
+
+<button type="button" id="go" onclick={go}>go</button>
+
+{#if open}<p class="if" {@attach fade}>if</p>{/if}
+{#each rows as r (r)}<p class="each" {@attach fade}>{r}</p>{/each}
+{#key k}<p class="key" {@attach fade}>{k}</p>{/key}
+{#if open}<mesa:portal to={document.body}><p class="portal" {@attach fade}>portal</p></mesa:portal>{/if}
+<div id="slid" style="opacity: 0.5" {@attach slide}><p>tall</p><p>content</p></div>

@@ -1257,6 +1257,9 @@ rendered block.
 {/await}
 ```
 
+A rejection with no `{:catch}` to show it draws nothing and is logged as
+`UNHANDLED_FAILURE`.
+
 ### 9.4 Key Block — `{#key expr}`
 
 Destroys and recreates its content whenever `expr` changes. Use to reset internal
@@ -1717,6 +1720,11 @@ Radios — the signal is a scalar:
 (el) => el.animate([{opacity:1},{opacity:0}], 300).finished
 ```
 
+A cleanup may answer the promise too, which is what `$.entrance({ out })` does. The
+element is held wherever a block takes it out: an `{#if}` branch, an `{#each}` row, a
+`{#key}`, an `{#await}` branch, a boundary's branch or a `<mesa:portal>`. What stays is
+drawn and nothing more: its effects are disposed when the exit begins.
+
 ### 10.7 Raw HTML — `{@html}`
 
 ```html
@@ -1953,6 +1961,7 @@ in its subtree. Holding a whole template until everything has loaded is
 derivation or a `$:` effect inside it, not an event handler or a timer, which leave
 the DOM as it was. The content is disposed and `failed(error, reset)` renders in its
 place; `reset` builds the content again, and nothing retries on its own (`FJS-D375`).
+Where what failed is a load, `reset` runs that load again.
 The error is still logged. The nearest boundary with a `failed` catches, found up the
 owner tree from the node that threw (`FJS-D374`); a derivation's throw lands on the
 boundaries around the nodes that READ it, since the region it leaves half-built is
@@ -2442,7 +2451,7 @@ above. Two things wearing one character, and the character is all they share.
 
 | Builtin | Purpose |
 |---|---|
-| `$.onMount(fn)` | Runs after component mounts to DOM. No-op on server. |
+| `$.onMount(fn)` | Runs after component mounts to DOM. A function it returns, or that its promise resolves to, runs on destroy. No-op on server. |
 | `$.onDestroy(fn)` | Runs when component is removed from DOM. |
 | `$.onCleanup(fn)` | Registers cleanup inside a `$:` watch+handler. Runs before next execution or on destroy. Must be called before the first `await`. |
 | `$.mounted(fn)` | Wraps an async function in a Promise that resolves after mount. Gates the whole template via `<mesa:mounted>`. One per component. |

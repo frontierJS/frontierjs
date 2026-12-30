@@ -750,7 +750,7 @@ function _makeNode(fn) {
       // Children (branchNode in ifBlock, blockNode in keyBlock, nested components)
       // are inert owner nodes — no `_fn`, so `_selfOwned` is false — and have
       // their own lifecycle managed by the block that created them:
-      //   - ifBlock calls _removeBlock() → _disposeNode(branchNode) when branch changes
+      //   - ifBlock disposes branchNode when branch changes
       //   - keyBlock calls _remove() → _disposeNode(blockNode) when key changes
       //   - pop_component() disposes the component rootNode on unmount
       //
@@ -769,9 +769,12 @@ function _makeNode(fn) {
       this._deps.clear()
 
       const prevL = _listener,
-        prevO = _owner
+        prevO = _owner,
+        prevB = _boundaryMemo
       _listener = this
       _owner = this
+      // An effect opened while a derived value computes writes by design
+      _boundaryMemo = null
       const run = (this._runs = (this._runs ?? 0) + 1)
       this._running = true
       try {
@@ -785,25 +788,29 @@ function _makeNode(fn) {
         if (typeof result === 'function') {
           this._cleanups.push(result)
         } else if (result && typeof result.then === 'function') {
-          const node = this
-          // A teardown arriving after its run is over — the node disposed, or
-          // run again — is called now. Stored, it never ran after a dispose,
-          // and after a re-run it ran beside a later run's (`FJS-1328`).
-          result.then((ret) => {
-            if (typeof ret !== 'function') return
-            if (node._disposed || node._runs !== run) _safeCall(ret)
-            else node._cleanups.push(ret)
-          })
+          _lateTeardown(this, result, run)
         }
       } finally {
         this._running = false
         _listener = prevL
         _owner = prevO
+        _boundaryMemo = prevB
       }
     }
   }
   if (_owner) _owner._children.push(node)
   return node
+}
+
+// A teardown arriving after its run is over — the node disposed, or run again —
+// is called now. Stored, it never ran after a dispose, and after a re-run it ran
+// beside a later run's (`FJS-1328`).
+function _lateTeardown(node, promise, run) {
+  promise.then((ret) => {
+    if (typeof ret !== 'function') return
+    if (node._disposed || node._runs !== run) _safeCall(ret)
+    else node._cleanups.push(ret)
+  })
 }
 
 // The effects a body built itself, before it builds them again. A child's
@@ -1419,6 +1426,7 @@ function _runMounts(rootNode, mountList) {
     const result = _safeCall(fn)
     _owner = prevOwner
     if (typeof result === 'function') rootNode._cleanups.push(result)
+    else if (typeof result?.then === 'function') _lateTeardown(rootNode, result)
     // The callback destroyed its own component, so what it registered after
     // that is on a root nothing disposes again.
     if (rootNode._disposed) _disposeNode(rootNode, true)
@@ -1605,8 +1613,7 @@ export const removeElements = (first, last) => iterNodes(first, last, (n) => n.r
 
 /**
  * Remove live siblings from `from` (inclusive) up to but not including `stop`
- * (null = to the end of the parent). `nextSibling` is read before each removal
- * so the walk survives detaching.
+ * (null = to the end of the parent).
  *
  * This is how every block that owns a DOM *range* must remove it. Holding the
  * range's first and last nodes does not survive an inner block editing its own
@@ -1616,12 +1623,54 @@ export const removeElements = (first, last) => iterNodes(first, last, (n) => n.r
  * outer block owns to a stop node it also owns has no such hole.
  */
 const _removeRange = (from, stop) => {
-  let n = from
-  while (n && n !== stop) {
-    const next = n.nextSibling
-    n.remove()
-    n = next
+  for (const n of _range(from, stop)) n.remove()
+}
+const _range = (from, stop) => {
+  const nodes = []
+  for (let n = from; n && n !== stop; n = n.nextSibling) nodes.push(n)
+  return nodes
+}
+
+// ── Exits ─────────────────────────────────────────────────────────────────────
+// An {@attach} whose cleanup answers a promise keeps its element on screen until
+// it settles. Every block takes its content out through `_leave`, so an exit
+// plays wherever the element sits. The content's owner is disposed first and at
+// once: what stays is drawn DOM with nothing subscribed.
+
+let _exits = null   // [element, promise] of each exit begun by the dispose under way
+let _leaving = 0    // nodes still on screen waiting on one
+
+/** Run `dispose` and answer the exits it began. An outer block's list is shared,
+ *  or a block inside it would take an exit the outer one must wait on too. */
+const _exitsOf = (dispose) => {
+  const outer = _exits
+  const exits = _exits ??= []
+  try { dispose() } finally { _exits = outer }
+  return exits
+}
+
+/** Take `nodes` out, each held in place until the exits under it settle. In
+ *  place, because a node taken out and put back starts no CSS transition. */
+const _takeOut = (nodes, exits) => {
+  const held = new Map()
+  const own = exits.length && new Set(nodes)
+  for (const [el, done] of exits) {
+    let n = el
+    while (n && !own.has(n)) n = n.parentNode
+    if (n) held.set(n, [...(held.get(n) ?? []), done])
   }
+  for (const n of nodes) {
+    if (!held.has(n)) { n.remove(); continue }
+    _leaving++
+    Promise.allSettled(held.get(n)).then(() => { _leaving--; n.remove() })
+  }
+}
+
+/** Dispose `owner` and take the siblings from `from` up to `stop` out. Listed
+ *  before the dispose: a cleanup that removes a node would end the walk early. */
+const _leave = (owner, from, stop) => {
+  const nodes = _range(from, stop)
+  _takeOut(nodes, _exitsOf(() => { if (owner) _disposeNode(owner) }))
 }
 
 /**
@@ -2485,8 +2534,8 @@ export function portal(getTarget, blockFactory) {
   // the branch it inserts later lands beside that anchor -- outside any list of
   // the nodes recorded at mount -- and stayed in the target for good.
   const removeContent = () => {
-    if (start) _removeRange(start, end?.nextSibling)
-    start = end = null
+    _leave(contentNode, start, end?.nextSibling)
+    contentNode = start = end = null
   }
 
   createEffect(() => {
@@ -2497,7 +2546,6 @@ export function portal(getTarget, blockFactory) {
     // Remove from old target
     removeContent()
     unregisterRoot?.()
-    if (contentNode) _disposeNode(contentNode)
 
     // A target-scoped owner, the same shape ifBlock's branch node has. Built
     // straight under this effect instead, the portal's content is what the
@@ -2545,7 +2593,6 @@ export function portal(getTarget, blockFactory) {
   onCleanup(() => {
     removeContent()
     unregisterRoot?.()
-    if (contentNode) { _disposeNode(contentNode); contentNode = null }
   })
 }
 
@@ -2878,8 +2925,6 @@ export function attach(el, getFn) {
       const prevOwner = _owner
       _owner = owner
       try { result = untrack(() => fn(el)) } finally { _owner = prevOwner }
-      // attachment fn itself returned a Promise (less common pattern)
-      if (result && typeof result.then === 'function') el.__mesa_exit = result
     }
 
     // Cleanup is registered SYNCHRONOUSLY, whether or not the attachment has run
@@ -2887,16 +2932,9 @@ export function attach(el, getFn) {
     // outlive the effect body.
     onCleanup(() => {
       disposed = true
-      if (typeof result !== 'function') return
-      // Sync cleanup — runs on element exit, may start an exit animation.
-      // If the cleanup returns a Promise, store it on the element so _removeBlock
-      // can hold the DOM alive until the animation completes.
-      const exitResult = result()
-      if (exitResult && typeof exitResult.then === 'function') {
-        // Mark element as exiting — _removeBlock will re-insert it if needed
-        // and wait for this Promise before doing final DOM removal.
-        el.__mesa_exit = exitResult
-      }
+      // The function may itself have answered the promise (VISION 10.6)
+      const exit = typeof result === 'function' ? result() : result
+      if (typeof exit?.then === 'function') _exits?.push([el, exit])
     })
 
     // ── The attachment runs when the element MOUNTS (VISION §10.6) ──────────
@@ -2924,7 +2962,10 @@ export function attach(el, getFn) {
     // never gets inserted still runs, one tick later, rather than silently
     // never running at all.
     if (!_isClient || el.isConnected) invoke()
-    else _resolved.then(invoke)
+    else _resolved.then(() => {
+      // No flush is running to route this throw to the boundary around `el`
+      try { invoke() } catch (e) { _raise(owner, e) }
+    })
   })
 }
 
@@ -3007,121 +3048,65 @@ export function entrance({ in: inFn, out: outFn } = {}) {
  *   {#if show}<div {@attach fade}>content</div>{/if}
  */
 
-function _cssTransition(el, inStyles, outStyles, { duration = 200, easing = 'ease' } = {}) {
-  // Apply styles instantly then transition to target
-  const applyInstant = (styles) => Object.assign(el.style, styles)
-  const applyTransition = (styles) => {
-    el.style.transition = `all ${duration}ms ${easing}`
-    Object.assign(el.style, styles)
-  }
-  const cleanup = () => { el.style.transition = '' }
+const _INLINE = ['opacity', 'transform', 'height', 'overflow', 'transition']
 
-  return {
-    enter() {
-      applyInstant(inStyles.from)
-      // Force layout so the browser registers the from state before transitioning
-      void el.offsetHeight
-      applyTransition(inStyles.to)
-      const done = () => { cleanup(); el.removeEventListener('transitionend', done) }
-      el.addEventListener('transitionend', done, { once: true })
-    },
-    exit() {
-      return new Promise(resolve => {
-        applyTransition(outStyles)
-        const done = () => { cleanup(); resolve() }
-        el.addEventListener('transitionend', done, { once: true })
-        // Fallback in case transitionend doesn't fire (display:none, etc.)
-        clock.after(duration + 50, resolve, 'transition')
-      })
+// Runs `done` once: at the element's own `transitionend` (it bubbles, so a
+// child's hover color would end its parent's), or by the clock, since a zero
+// duration or a hidden element fires none. Answers a function that ends it now.
+function _onTransitionEnd(el, duration, done) {
+  let cancel = null
+  const end = (e) => {
+    if (!cancel || (e && e.target !== el)) return
+    cancel()
+    cancel = null
+    el.removeEventListener('transitionend', end)
+    done()
+  }
+  el.addEventListener('transitionend', end)
+  cancel = clock.after(duration + 50, () => end(), 'transition')
+  return () => end()
+}
+
+// Enter from the `away` styles and leave to them. The element arrives at what
+// its author wrote inline, kept in `__mesa_own` while it leaves: an attachment
+// that re-runs enters again from an element whose inline styles are `away`.
+function _cssTransition(away, duration, easing) {
+  const moves = Object.keys(away).map((p) => `${p} ${duration}ms ${easing}`).join()
+  return (el) => {
+    const { style } = el
+    const inline = () => Object.fromEntries(_INLINE.map((p) => [p, style[p]]))
+    const full = () => away.height && { height: el.scrollHeight + 'px', overflow: 'hidden' }
+    const own = el.__mesa_own ?? inline()
+    el.__mesa_own = null
+    const { opacity, transform, ...after } = own
+    Object.assign(style, own)
+    const open = full()
+    Object.assign(style, away, open && { overflow: 'hidden' }, { transition: 'none' })
+    // Lay the start out, or the browser goes straight to the end
+    void el.offsetHeight
+    Object.assign(style, { opacity, transform, transition: moves }, open)
+    const arrive = _onTransitionEnd(el, duration, () => Object.assign(style, after))
+    return () => {
+      arrive()
+      el.__mesa_own = inline()
+      Object.assign(style, full())
+      if (away.height) void el.offsetHeight
+      Object.assign(style, away, { transition: moves })
+      return new Promise((resolve) => _onTransitionEnd(el, duration, resolve))
     }
   }
 }
 
 export function fade({ duration = 200, easing = 'ease' } = {}) {
-  return entrance({
-    in(el) {
-      const t = _cssTransition(el,
-        { from: { opacity: '0' }, to: { opacity: '' } },
-        { opacity: '0' },
-        { duration, easing }
-      )
-      t.enter()
-    },
-    out(el) {
-      const t = _cssTransition(el,
-        { from: { opacity: '1' }, to: { opacity: '1' } },
-        { opacity: '0' },
-        { duration, easing }
-      )
-      return t.exit()
-    }
-  })
+  return _cssTransition({ opacity: '0' }, duration, easing)
 }
 
 export function slide({ duration = 250, easing = 'ease' } = {}) {
-  return entrance({
-    in(el) {
-      // Measure natural height then animate from 0
-      const h = el.scrollHeight + 'px'
-      el.style.overflow = 'hidden'
-      el.style.height = '0'
-      el.style.opacity = '0'
-      void el.offsetHeight
-      el.style.transition = `height ${duration}ms ${easing}, opacity ${duration}ms ${easing}`
-      el.style.height = h
-      el.style.opacity = ''
-      const done = () => {
-        el.style.height = ''
-        el.style.overflow = ''
-        el.style.transition = ''
-        el.removeEventListener('transitionend', done)
-      }
-      el.addEventListener('transitionend', done, { once: true })
-    },
-    out(el) {
-      return new Promise(resolve => {
-        const h = el.scrollHeight + 'px'
-        el.style.height = h
-        el.style.overflow = 'hidden'
-        void el.offsetHeight
-        el.style.transition = `height ${duration}ms ${easing}, opacity ${duration}ms ${easing}`
-        el.style.height = '0'
-        el.style.opacity = '0'
-        const done = () => {
-          el.style.transition = ''
-          resolve()
-        }
-        el.addEventListener('transitionend', done, { once: true })
-        clock.after(duration + 50, resolve, 'transition')
-      })
-    }
-  })
+  return _cssTransition({ height: '0', opacity: '0' }, duration, easing)
 }
 
 export function fly({ x = 0, y = -12, duration = 220, easing = 'ease-out' } = {}) {
-  const fromTransform = `translate(${x}px, ${y}px)`
-  return entrance({
-    in(el) {
-      el.style.opacity = '0'
-      el.style.transform = fromTransform
-      void el.offsetHeight
-      el.style.transition = `opacity ${duration}ms ${easing}, transform ${duration}ms ${easing}`
-      el.style.opacity = ''
-      el.style.transform = ''
-      const done = () => { el.style.transition = ''; el.removeEventListener('transitionend', done) }
-      el.addEventListener('transitionend', done, { once: true })
-    },
-    out(el) {
-      return new Promise(resolve => {
-        el.style.transition = `opacity ${duration}ms ${easing}, transform ${duration}ms ${easing}`
-        el.style.opacity = '0'
-        el.style.transform = fromTransform
-        const done = () => { el.style.transition = ''; resolve() }
-        el.addEventListener('transitionend', done, { once: true })
-        clock.after(duration + 50, resolve, 'transition')
-      })
-    }
-  })
+  return _cssTransition({ opacity: '0', transform: `translate(${x}px, ${y}px)` }, duration, easing)
 }
 
 export function makeEmitter($option) {
@@ -3612,6 +3597,7 @@ export function hydEach(anchor, mode, getArray, keyFn, makeItem, elseBlock) {
 export function hydAwait(anchor, getPromise, pendingBlock, thenBlock, catchBlock, waits, deps = null) {
   const b = anchor?.__hyd
   if (!b) return awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlock, waits)
+  catchBlock ??= unshownRejection
   anchor.__hyd = null
   let nodes = null, done = false
   const grab = () => {
@@ -4380,13 +4366,8 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
   }
   const _hideElse = () => {
     if (!elseNode) return
-    removeElements(elseNodeFirst, elseNodeLast)
-    elseNode?.dispose?.()
-    if (elseOwner) {
-      _disposeNode(elseOwner)
-      elseOwner = null
-    }
-    elseNode = elseNodeFirst = elseNodeLast = null
+    _leave(elseOwner, elseNodeFirst, elseNodeLast?.nextSibling)
+    elseOwner = elseNode = elseNodeFirst = elseNodeLast = null
   }
 
   // ── _makeBlock ────────────────────────────────────────────────────────────
@@ -4419,7 +4400,7 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
         setIndex(newIdx)
         result?.rebind?.(newItem, newIdx)
       },
-      dispose() { _disposeNode(blockOwner) }
+      $owner: blockOwner
     }
   }
 
@@ -4511,37 +4492,19 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
     // ── Fast path: clear ────────────────────────────────────────────────────
     if (newLen === 0) {
       if (blocks.size > 0) {
-        // Collect each block's DOM range so the removal below knows exactly
-        // which nodes belong to this {#each}. Dispose reactive owners FIRST so
-        // their effects unsubscribe before any other signals in this batch fire
-        // (e.g. selected = 0 after clear). Without this, class:danger effects on
-        // all 10k rows re-run unnecessarily. Last row first: each owner is then
-        // the last of the outer owner's children, so `_remove` finds it at once;
-        // first-to-last was an `indexOf` plus `splice` per row, quadratic.
-        const ranges = []
-        for (const [, b] of [...blocks].reverse()) {
-          if (b.$domFirst) ranges.push(b)
-          b.dispose()
-        }
+        // Exactly the ranges this {#each} owns: sibling markup and the anchors
+        // of other blocks share the parent. Every owner is disposed before any
+        // DOM moves, or a `class:` effect on each of 10k rows re-runs first.
+        // Last row first: each owner is then the last of the outer owner's
+        // children, so `_remove` finds it at once; first-to-last was an
+        // `indexOf` plus `splice` per row, quadratic.
+        const rows = [...blocks.values()].reverse()
+        const nodes = rows.flatMap((b) => _range(b.$domFirst, b.$domLast?.nextSibling))
+        const exits = _exitsOf(() => { for (const b of rows) _disposeNode(b.$owner) })
         blocks.clear()
-        // Remove only the {#each} items — NOT parent.textContent = '' which would
-        // destroy sibling anchors (e.g. a {#if} anchor after this {#each}).
-        const parent = getParent()
-        if (mode === 0) {
-          // parent can be null if the {#each} anchor was inside an {#if} branch
-          // that got swapped out before this effect ran (async + branch switch).
-          if (parent) {
-            // Remove exactly the ranges this {#each} owns. Walking backwards
-            // from the anchor with `while (anchor.previousSibling)` instead
-            // assumed the block was the only thing before it in the parent, so
-            // emptying the array also destroyed any static markup or other
-            // blocks' content that happened to precede it — a `<h2>` and a
-            // toolbar `<div>` above an {#each} both vanished on clear.
-            for (const b of ranges) removeElements(b.$domFirst, b.$domLast)
-          }
-        } else {
-          anchor.textContent = ''
-        }
+        // One write for the whole list, unless a row is still leaving
+        if (mode === 1 && !exits.length && !_leaving) anchor.textContent = ''
+        else _takeOut(nodes, exits)
       }
       prevKeys   = []
       prevBlocks = []
@@ -4663,8 +4626,8 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
     for (let i = j; i <= a_end; i++) {
       const key = prevKeys[i]
       if (!newKeySet.has(key)) {
-        removeElements(oldBlocks[i].$domFirst, oldBlocks[i].$domLast)
-        oldBlocks[i].dispose()
+        const b = oldBlocks[i]
+        _leave(b.$owner, b.$domFirst, b.$domLast?.nextSibling)
         blocks.delete(key)
       }
     }
@@ -4742,8 +4705,9 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
         blocks.set(newKeys[newPos], b)
         newBlocks[newPos] = b
         before = b.$domFirst
-      } else if (seq && seqJ >= 0 && i === seq[seqJ]) {
-        // In LIS — already in correct relative position, no DOM move needed
+      } else if (!seq || (seqJ >= 0 && i === seq[seqJ])) {
+        // Nothing moved, or in LIS — already in correct relative position. Not
+        // asked of the DOM: a row still leaving sits between two that stay.
         seqJ--
         before = newBlocks[newPos].$domFirst
       } else {
@@ -4845,51 +4809,8 @@ export function ifBlock(anchor, condFn, blocks, noAnchor) {
 
   const _removeBlock = () => {
     if (startMarker == null) return
-    // Before disposing, capture the parent and sibling for potential re-insertion.
-    const parent = noAnchor ? anchor : anchor.parentNode
-    const afterNode = noAnchor ? null : anchor
-    const stop = noAnchor ? null : anchor
-
-    // Dispose the branch owner — kills all effects ($$eachBlock, bindText, etc.)
-    // created inside this branch before removing its DOM.
-    // NOTE: attach cleanup runs here and may set el.__mesa_exit on elements
-    // that have exit animations in flight.
-    if (currentBranchNode) {
-      _disposeNode(currentBranchNode)
-      currentBranchNode = null
-    }
-
-    // An exit animation (`__mesa_exit`) may sit at any depth, and the element
-    // is only drawn inside its ancestors: the branch's top-level node holding it
-    // stays until every exit under it has finished.
-    const exiting = []
-    if (parent) {
-      const collect = (node, promises) => {
-        if (node.nodeType !== 1) return  // elements only
-        if (node.__mesa_exit) {
-          promises.push(node.__mesa_exit)
-          node.__mesa_exit = null
-        }
-        for (let child = node.firstElementChild; child; child = child.nextElementSibling) {
-          collect(child, promises)
-        }
-      }
-      for (let node = startMarker.nextSibling; node && node !== stop; node = node.nextSibling) {
-        const promises = []
-        collect(node, promises)
-        if (promises.length) exiting.push({ node, promises })
-      }
-    }
-
-    // Remove the branch DOM — marker included.
-    _removeRange(startMarker, stop)
-    startMarker = null
-
-    // Re-insert what is exiting and remove it after its animations
-    for (const { node, promises } of exiting) {
-      parent.insertBefore(node, afterNode)
-      Promise.allSettled(promises).then(() => node.remove())
-    }
+    _leave(currentBranchNode, startMarker, noAnchor ? null : anchor)
+    startMarker = currentBranchNode = null
   }
 
   createEffect(() => {
@@ -4980,11 +4901,8 @@ export function keyBlock(anchor, keyFn, makeBlock, noAnchor) {
   let prevKey = _UNSET
 
   const _remove = () => {
-    // Dispose effects before removing DOM — cleanups may touch the nodes.
-    if (blockNode) { _disposeNode(blockNode); blockNode = null }
-    if (startMarker == null) return
-    _removeRange(startMarker, noAnchor ? null : anchor)
-    startMarker = null
+    _leave(blockNode, startMarker, noAnchor ? null : anchor)
+    startMarker = blockNode = null
   }
 
   createEffect(() => {
@@ -5099,7 +5017,14 @@ function _callSnippetBlock(fn, ...args) {
   return _drawAnchored(fn, args)
 }
 
+/** The {:catch} of an {#await} written without one: draws nothing and says so. */
+export function unshownRejection(e) {
+  console.error('[Mesa] UNHANDLED_FAILURE: a promise rejected and nothing shows it; give the {#await} a {:catch error}, or the <mesa:mounted> a failed snippet or an onerror.', e)
+  return _isBrowser ? document.createDocumentFragment() : null
+}
+
 export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlock, waits = true) {
+  catchBlock ??= unshownRejection
   const withContext = captureContext()
   if (!_isBrowser)
     throw new Error(
@@ -5141,27 +5066,20 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
   // branch's own first/last nodes — a nested block whose anchor is the first
   // node of this branch renders *before* that anchor, i.e. outside a
   // first/last range, and the old branch stayed on screen beside the new one.
-  const _swap = ($dom) => {
-    const parent = anchor.parentNode
-    if (!parent) return
-    if (startMarker) {
-      _removeRange(startMarker, anchor)
-      startMarker = null
-    }
-    if ($dom) {
-      const marker = document.createComment(ANCHOR_DATA)
-      parent.insertBefore(marker, anchor)
-      parent.insertBefore($dom, anchor)
-      startMarker = marker
-    }
-  }
   let startMarker = null
   let contentNode = null   // owner for the effects inside the mounted branch
 
-  const _disposeContent = () => {
-    if (!contentNode) return
-    _disposeNode(contentNode)
-    contentNode = null
+  const _drop = () => {
+    _leave(contentNode, startMarker, anchor)
+    contentNode = startMarker = null
+  }
+
+  const _insert = ($dom) => {
+    const parent = anchor.parentNode
+    if (!parent || !$dom) return
+    startMarker = document.createComment(ANCHOR_DATA)
+    parent.insertBefore(startMarker, anchor)
+    parent.insertBefore($dom, anchor)
   }
 
   // Build a branch under its own owner, tearing down the previous branch's
@@ -5174,8 +5092,8 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
   // reach them: they survived the component that created them and kept
   // responding to signal writes for the life of the page.
   const _mount = (outerOwner, factory, ...args) => {
-    _disposeContent()
-    if (!factory) { _swap(null); return }
+    _drop()
+    if (!factory) return
     const node = {
       _fn: null, _deps: new Set(), _cleanups: [], _children: [],
       _owner: outerOwner, _disposed: false, _notify() {}, _run() {}
@@ -5186,7 +5104,7 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
     _owner = node
     // Untracked: a branch is built inside the effect that reads the promise, and a
     // signal read while building it would rebuild the branch on every write.
-    try { _swap(untrack(() => withContext(() => _resolve(factory, ...args)))) } finally { _owner = prev }
+    try { _insert(untrack(() => withContext(() => _resolve(factory, ...args)))) } finally { _owner = prev }
   }
 
   createEffect(() => {
@@ -5200,10 +5118,7 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
     }
     _mount(outerOwner, pendingBlock)
     let active = true
-    onCleanup(() => {
-      active = false
-      _disposeContent()
-    })
+    onCleanup(() => { active = false })
     const server = waits && _isBrowser && !_isClient
     const settle = (factory, v) => {
       if (!active) return
@@ -5211,7 +5126,7 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
       // hears, so it is raised from here. A server render fails instead.
       try { _mount(outerOwner, factory, v) } catch (e) {
         if (server) throw e
-        _swap(null)
+        _drop()
         _raise(outerOwner, e)
       }
     }
@@ -5291,6 +5206,15 @@ export function mountedBlock(anchor, getPromise, pendingBlock, contentBlock, fai
   awaitBlock(anchor, getPromise, pendingBlock, wrappedContent, wrappedCatch, false)
 }
 
+// Run a failed load again: the load it waited on where that is what failed, since
+// its own loader was never called (`FJS-D2393`).
+function retryLoad(state) {
+  if (untrack(() => state.error) === null) return
+  const failed = (state._upstream ?? []).filter((u) => untrack(() => u.error) !== null)
+  if (!failed.length) state.refresh?.()
+  for (const u of failed) retryLoad(u)
+}
+
 /**
  * boundaryBlock — reactively gate template content behind $async state objects.
  *
@@ -5301,7 +5225,7 @@ export function mountedBlock(anchor, getPromise, pendingBlock, contentBlock, fai
  *
  * States:
  *   - the content threw          → failedBlock(err, reset)  [FJS-D372]
- *   - any state.error !== null  → failedBlock(err)  [error wins]
+ *   - any state.error !== null  → failedBlock(err, reset)  [error wins; reset loads again]
  *   - any state.loading === true → pendingBlock()   [first-load gate]
  *   - any state with no answer yet → pendingBlock()  [retry of a failed first load]
  *   - all resolved              → contentBlock()    [mounted once, stays]
@@ -5352,20 +5276,18 @@ export function boundaryBlock(anchor, getStates, contentBlock, pendingBlock, fai
     setAttempt(++tries)
   }
 
-  const _swap = ($dom) => {
+  const _drop = () => {
+    _leave(branchNode, startMarker, anchor)
+    branchNode = startMarker = null
+  }
+
+  const _insert = ($dom) => {
     const parent = anchor.parentNode
-    if (!parent) return
-    if (startMarker) {
-      _removeRange(startMarker, anchor)
-      startMarker = null
-    }
-    const node = $dom ? $dom.$dom ?? $dom : null
-    if (node) {
-      const marker = document.createComment(ANCHOR_DATA)
-      parent.insertBefore(marker, anchor)
-      parent.insertBefore(node, anchor)
-      startMarker = marker
-    }
+    const node = $dom?.$dom ?? $dom
+    if (!parent || !node) return
+    startMarker = document.createComment(ANCHOR_DATA)
+    parent.insertBefore(startMarker, anchor)
+    parent.insertBefore(node, anchor)
   }
 
   // Build a branch under its own owner, disposing the previous branch's owner
@@ -5379,11 +5301,10 @@ export function boundaryBlock(anchor, getStates, contentBlock, pendingBlock, fai
   // the life of the page, one more set per swap.
   const _mountBranch = (outerOwner, factory, ...args) => {
     pendingUp = false
-    if (branchNode) {
-      _disposeNode(branchNode)
-      branchNode = null
-    }
-    if (!factory) { _swap(null); return }
+    // Before the build: content that throws would leave the last branch on
+    // screen, disposed and answering nothing.
+    _drop()
+    if (!factory) return
     const node = {
       _fn: null, _deps: new Set(), _cleanups: [], _children: [],
       _owner: outerOwner, _disposed: false, _notify() {}, _run() {}
@@ -5398,7 +5319,7 @@ export function boundaryBlock(anchor, getStates, contentBlock, pendingBlock, fai
     const prev = _owner
     _owner = node
     try {
-      _swap(withContext(() => content ? factory() : _callSnippetBlock(factory, ...args)))
+      _insert(withContext(() => content ? factory() : _callSnippetBlock(factory, ...args)))
     } finally { _owner = prev }
   }
 
@@ -5417,7 +5338,9 @@ export function boundaryBlock(anchor, getStates, contentBlock, pendingBlock, fai
     const errState = states.find(s => s.error !== null)
     if (errState) {
       contentMounted = false
-      _mountBranch(outerOwner, failedBlock, errState.error)
+      _mountBranch(outerOwner, failedBlock, errState.error, () => {
+        for (const s of untrack(getStates)) retryLoad(s)
+      })
       return
     }
     // First-load gate — show pending while any state is still loading, or is
@@ -5439,7 +5362,7 @@ export function boundaryBlock(anchor, getStates, contentBlock, pendingBlock, fai
       } catch (e) {
         // Building the content threw — this effect's own first run, or a
         // rebuild after `reset`. Not a flush throw, so `_runNode` never saw it.
-        if (!catches) throw e
+        if (!catches) { _drop(); throw e }
         _unwindComponents(comps, ctxs)
         console.error(e)
         caught = e
@@ -6567,6 +6490,8 @@ export function makeAsyncState(upstream = [], unshown = null, dependentShows = f
         if (waiters) { for (const r of waiters) r(); waiters = null }
         setAnswered(true)
       } else {
+        // `null` is "no error" to everything that reads `.error`
+        err ??= new Error('the load rejected with no error')
         if (unshown && !adopted && !(dependentShows && !untrack(answered))) console.error(`[Mesa] UNHANDLED_FAILURE: the load of '${unshown}' rejected and nothing shows it; read $async.${unshown}.error or wrap its read in a <mesa:boundary> with a failed snippet.`, err)
         setLoading(false)
         setPending(false)

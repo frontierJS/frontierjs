@@ -415,17 +415,17 @@ export function entrance({ in: inFn, out: outFn }?: {
 export function fade({ duration, easing }?: {
     duration?: number;
     easing?: string;
-}): Function;
+}): (el: any) => () => Promise<any>;
 export function slide({ duration, easing }?: {
     duration?: number;
     easing?: string;
-}): Function;
+}): (el: any) => () => Promise<any>;
 export function fly({ x, y, duration, easing }?: {
     x?: number;
     y?: number;
     duration?: number;
     easing?: string;
-}): Function;
+}): (el: any) => () => Promise<any>;
 export function makeEmitter($option?: any): (name: any, detail: any) => void;
 /**
  * A listener for a handler that state picks. `read` re-runs only after a
@@ -621,6 +621,8 @@ export function settleAwaits(): Promise<void>;
  */
 export function captureScope(): (fn: Function) => any;
 export function anchored(fn?: any): any;
+/** The {:catch} of an {#await} written without one: draws nothing and says so. */
+export function unshownRejection(e?: any): DocumentFragment;
 export function awaitBlock(anchor?: any, getPromise?: any, pendingBlock?: any, thenBlock?: any, catchBlock?: any, waits?: boolean): void;
 /**
  * onMounted(fn) — wraps an async function in a Promise that resolves after the
@@ -654,7 +656,7 @@ export function mountedBlock(anchor: Comment, getPromise: Function, pendingBlock
  *
  * States:
  *   - the content threw          → failedBlock(err, reset)  [FJS-D372]
- *   - any state.error !== null  → failedBlock(err)  [error wins]
+ *   - any state.error !== null  → failedBlock(err, reset)  [error wins; reset loads again]
  *   - any state.loading === true → pendingBlock()   [first-load gate]
  *   - any state with no answer yet → pendingBlock()  [retry of a failed first load]
  *   - all resolved              → contentBlock()    [mounted once, stays]
