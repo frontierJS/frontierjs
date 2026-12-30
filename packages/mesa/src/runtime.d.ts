@@ -187,6 +187,13 @@ export function captureContext(): (fn: Function) => any;
 export function htmlToFragment(html?: any, option?: any, clean?: any): any;
 export function svgToFragment(content?: any, option?: any): any;
 /**
+ * A dev module names the css it places, and an edit's new id takes the old
+ * sheet off every root: with both on the page, what the edit removed would go
+ * on applying. Two components with the same CSS share an id, so one another
+ * module still places stays.
+ */
+export function hotStyles(module?: any, id?: any): void;
+/**
  * Register a shadow root to receive component styles.
  * Called by mount() when a styleRoot option is provided.
  * Returns a cleanup fn that removes all injected styles on destroy.
@@ -314,9 +321,10 @@ export function subscribe(start?: any): () => void;
  * Reads the initial value synchronously, then re-reads on the matching window
  * event through `subscribe`. Under renderToHTML the initial read lands and no
  * listener is added; on a terminal there is no window and nothing happens.
- * scrollX / scrollY are writable — assigning them calls window.scrollTo().
+ * scrollX / scrollY are writable: `getter` reads the variable, and a value the
+ * window is not at scrolls it there.
  */
-export function bindWindow(prop?: any, setter?: any): void;
+export function bindWindow(prop?: any, setter?: any, getter?: any): void;
 /**
  * <mesa:head> — insert a DOM fragment into document.head.
  * Removes all inserted nodes on component destroy.
@@ -555,11 +563,13 @@ export function makeBlockBound(fr?: any, fn?: any): () => any;
  * buffer, with spacer divs above/below to maintain correct scrollbar height.
  *
  * Requirements:
- *   - The anchor must be inside a fixed-height, overflow-y:auto/scroll container
+ *   - A fixed-height, overflow-y:auto/scroll element holds the list, its parent
+ *     or one further up; with none, the window is the scroller
  *   - All rows must have the same height (measures the first rendered item
  *     unless `height` says what it is)
  *
- * @param {Comment}  anchor     — template anchor comment node
+ * @param {Comment|Element} anchor — the comment the rows go before, or the
+ *                                element they are appended to
  * @param {Function} getArray   — reactive getter returning the full array
  * @param {Function} keyFn      — (item, i) => key, or null for index keying
  * @param {Function} makeRow    — makeBlock factory for one row
@@ -572,7 +582,7 @@ export function makeBlockBound(fr?: any, fn?: any): () => any;
  *                                        scroller; `overflow-y` is set with it
  *                                        unless the caller wrote one inline
  */
-export function $$virtualEach(anchor: Comment, getItems: any, keyFn: Function, makeRow: Function, options?: {
+export function $$virtualEach(anchor: Comment | Element, getItems: any, keyFn: Function, makeRow: Function, options?: {
     height?: number;
     viewport?: string;
 }): void;

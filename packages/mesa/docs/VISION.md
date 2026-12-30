@@ -1533,9 +1533,11 @@ change. Any other iterable is copied on every change.
 > `viewport="Npx"`. A height not declared is measured from the first rendered row;
 > variable height is not supported.
 
-The rows and two spacer divs are appended **inside the element the block sits in**;
-that element is the scroller, either because `viewport=` sized it or because the
-caller gave it a height and `overflow-y`. A block with no element of its own around
+The rows and two spacer divs are drawn **inside the element the block sits in, where
+the block is written**, so a header before it and a footer after it keep their places.
+The scroller is that element, either because `viewport=` sized it or because the
+caller gave it a height and `overflow-y`, else the nearest ancestor that scrolls, else
+the window; the list may start anywhere in it. A block with no element of its own around
 it — at a component's root, or straight inside an `{#if}` or `{#each}` — is a compile
 error that says so. On scroll, a `requestAnimationFrame`
 handler computes the new `[start, end]` window, disposes blocks that scrolled out,
@@ -1866,7 +1868,9 @@ this component file.
 
 Bindable: `innerWidth`, `innerHeight`, `outerWidth`, `outerHeight`, `scrollX`, `scrollY`,
 `devicePixelRatio`; any other prop is a compile error. Whether the network is up is
-`tab.online` from `@frontierjs/mesa/browser`.
+`tab.online` from `@frontierjs/mesa/browser`. `scrollX` and `scrollY` go both ways:
+assigning the variable scrolls the window. The variable starts at the window's own
+position, whatever it is declared with. The rest are read-only.
 
 ### 12.2 `<mesa:document>` and `<mesa:body>`
 

@@ -233,6 +233,7 @@ const PROPERTY_BIND = /^(?:bind:|:)(?:value|checked|files|group)(?:\||$)/
 
 const elementOffenses = (t, n, add) => {
   for (const d of n.directives) {
+    if (d.scroll && t.mode === 'string') continue
     if (t.mode === 'string' && PROPERTY_BIND.test(d.name)) continue
     add(d.name, directiveShape(d.name), d.loc)
   }
@@ -294,11 +295,13 @@ export function hostOffenses(ir, t) {
         elementOffenses(t, n, add)
         return
       }
-      // The window is the end of every event's path; a document and a body
-      // would be two more stops on it that no component here listens at.
+      // The window is the end of every event's path; on a node target a
+      // document and a body would be two more stops on it that no component
+      // here listens at. The string mode writes no listener for any of them.
       case 'global': {
+        const string = t.mode === 'string'
         const tag = `<mesa:${n.target}>`
-        if (n.target !== 'window') add(tag, tag, n.loc)
+        if (n.target !== 'window' && !string) add(tag, tag, n.loc)
         elementOffenses(t, n, add)
         if (n.ref) add(`bind:this on ${tag}`, `bind:this on ${tag}`, n.loc)
         for (const b of n.binds) add(`bind:${b.name} on ${tag}`, `bind: on ${tag}`, b.loc)
@@ -1050,6 +1053,8 @@ export function buildHost(ctx, t) {
 
   // Wired where it is written, so it lives as long as the block around it.
   const emitGlobal = (n, ind) => {
+    // A page is written at the top, which is what the DOM path reads there.
+    for (const d of n.directives) if (d.scroll) line(ind, `${d.scroll}(0);`)
     for (const h of n.handlers) {
       dep(h.expr)
       if (!string) line(ind, `$$host.onWindow('${h.event}', ${h.expr.code}${listenerOptions(h)});`)

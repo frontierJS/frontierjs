@@ -480,7 +480,8 @@ export function __mesa_hot_update(id) {
 
       // A style edit needs nothing more: the rules are inlined into the module
       // being invalidated above, and `addStyles` keys on a content hash, so the
-      // edited block arrives under an id the page has not seen.
+      // edited block arrives under an id the page has not seen, and the module
+      // takes the one it replaces off the page (`hotStyles`).
       //
       // Return modules — Vite will send the HMR update to the browser,
       // which triggers import.meta.hot.accept() in the compiled component

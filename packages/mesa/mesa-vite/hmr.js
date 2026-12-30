@@ -40,6 +40,9 @@
  *   <!---->                anchor  — the runtime comment passed as __anchor
  */
 
+import { createHash } from 'node:crypto'
+import { stripSourceMarks } from '../src/compiler.js'
+
 // Both regexes were verified against compiled output for a page, a layout, a
 // co-located component and a feature route. If the compiler's output shape
 // changes, `canInject` fails CLOSED and the caller keeps the old full-reload
@@ -51,6 +54,18 @@ const RE_POP        = /(\.pop_component\(\);)([\s\S]*?\n\})(?=\n\$\$runtime\.\$\
 /** Can this compiled output be wrapped? Ask before calling injectHMR. */
 export function canInject(js) {
   return RE_DEFAULT_FN.test(js) && RE_POP.test(js)
+}
+
+const RE_TEMPLATE = /^var \$\$tpl\d+ = [\s\S]*?`, \d+\);$/gm
+const RE_STYLE    = /\$\$runtime\.addStyles\('([^']+)'/
+
+/**
+ * What a component's `<script module>` exports, as a digest of the module code
+ * they are made by, or '' when it exports nothing but the component.
+ */
+function moduleExports(js) {
+  const head = stripSourceMarks(js.slice(0, js.search(RE_DEFAULT_FN))).replace(RE_TEMPLATE, '')
+  return /^\s*export\b/m.test(head) ? createHash('sha256').update(head).digest('hex').slice(0, 12) : ''
 }
 
 /**
@@ -68,6 +83,8 @@ export function injectHMR(js, id, root, clientId) {
   // Escaped for the same reason the id is: it lands inside a single-quoted
   // string, and a filename may legally contain an apostrophe.
   const shortName = id.split('/').pop().replace(/'/g, "\\'")
+  const exported  = moduleExports(js)
+  const styleId   = js.match(RE_STYLE)?.[1] ?? ''
 
   // The mark is taken at the call: a component nested in itself mounts, and sets
   // the module's `__hmrMark`, before this one registers.
@@ -113,9 +130,13 @@ export default function __mesaHMRWrap(__anchor, __props) {
   __mesaOrigFn(__anchor, __props)
 }
 export { __mesaOrigFn }
+__mesaOrigFn.__exports = '${exported}'
 if (import.meta.hot) {
+  $$runtime.hotStyles('${escapedId}', '${styleId}')
   import.meta.hot.accept((m) => {
     if (!m) return
+    // Whoever imports a name from here holds the old value until it runs again.
+    if ((m.__mesaOrigFn?.__exports ?? '') !== __mesaOrigFn.__exports) return import.meta.hot.invalidate()
     if (m.default !== __mesaHMRWrap) __mesaNext = m.default
     const next = m.__mesaOrigFn ?? m.default
     if (next) { next.__setMark = m.__setMark; __mesa_hot_update('${escapedId}', next) }

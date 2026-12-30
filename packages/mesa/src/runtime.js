@@ -1777,6 +1777,26 @@ function _injectStyle(target, id, css) {
   target.appendChild(el)
 }
 
+const _hotStyles = new Map()   // dev module → the css id it places
+
+/**
+ * A dev module names the css it places, and an edit's new id takes the old
+ * sheet off every root: with both on the page, what the edit removed would go
+ * on applying. Two components with the same CSS share an id, so one another
+ * module still places stays.
+ */
+export function hotStyles(module, id) {
+  const old = _hotStyles.get(module)
+  _hotStyles.set(module, id)
+  if (!old || old === id || [..._hotStyles.values()].includes(old)) return
+  for (const root of [document, ..._styleRoots.keys()]) {
+    _styleRoots.get(root)?.delete(old)
+    if (root.adoptedStyleSheets) root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => s.__mesaId !== old)
+    root.querySelector(`style#${old}`)?.remove()
+  }
+  for (const s of _heldSheets) if (s.__mesaId === old) _heldSheets.delete(s)
+}
+
 /**
  * Register a shadow root to receive component styles.
  * Called by mount() when a styleRoot option is provided.
@@ -2675,15 +2695,20 @@ function _windowTrack(event) {
  * Reads the initial value synchronously, then re-reads on the matching window
  * event through `subscribe`. Under renderToHTML the initial read lands and no
  * listener is added; on a terminal there is no window and nothing happens.
- * scrollX / scrollY are writable — assigning them calls window.scrollTo().
+ * scrollX / scrollY are writable: `getter` reads the variable, and a value the
+ * window is not at scrolls it there.
  */
-export function bindWindow(prop, setter) {
+export function bindWindow(prop, setter, getter) {
   if (!_isBrowser) return
   const read = () => window[prop]
   const event = WINDOW_BINDS[prop]
   if (!event || !_isClient) { setter(read()); return }
   const track = _windowTrack(event)
   createEffect(() => { track(); setter(read()) }, { derived: true })
+  if (getter) createEffect(() => {
+    const to = getter()
+    if (to !== read()) window.scrollTo({ [prop === 'scrollY' ? 'top' : 'left']: to })
+  })
 }
 
 /**
@@ -3961,11 +3986,13 @@ export const eachDefaultKey = (_item, index) => index
  * buffer, with spacer divs above/below to maintain correct scrollbar height.
  *
  * Requirements:
- *   - The anchor must be inside a fixed-height, overflow-y:auto/scroll container
+ *   - A fixed-height, overflow-y:auto/scroll element holds the list, its parent
+ *     or one further up; with none, the window is the scroller
  *   - All rows must have the same height (measures the first rendered item
  *     unless `height` says what it is)
  *
- * @param {Comment}  anchor     — template anchor comment node
+ * @param {Comment|Element} anchor — the comment the rows go before, or the
+ *                                element they are appended to
  * @param {Function} getArray   — reactive getter returning the full array
  * @param {Function} keyFn      — (item, i) => key, or null for index keying
  * @param {Function} makeRow    — makeBlock factory for one row
@@ -3994,8 +4021,8 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
 
   const OVERSCAN    = 5     // extra rows to render above and below viewport
   const DEFAULT_ROW = 40    // fallback row height (px) before measurement
-  // anchor is the scroll container element itself — rows render INSIDE it
-  const parent = anchor
+  const before = anchor?.nodeType === 8 ? anchor : null
+  const parent = before ? before.parentNode : anchor
   if (!parent) return
 
   if (options.viewport && parent.style) {
@@ -4032,11 +4059,13 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   extent.style.cssText = 'position:absolute;top:0;left:0;width:1px;visibility:hidden;pointer-events:none;'
   topSpacer.appendChild(extent)
   // Spacers go inside the container, framing the rendered row range
-  parent.appendChild(topSpacer)
-  parent.appendChild(botSpacer)
+  parent.insertBefore(topSpacer, before)
+  parent.insertBefore(botSpacer, before)
 
   let rowHeight  = options.height > 0 ? options.height : DEFAULT_ROW
-  let measured   = options.height > 0
+  // How many rows the pitch was measured off. One or two leave out a gap or
+  // carry the first row's own height, so a list that grows measures again.
+  let measured   = options.height > 0 ? 3 : 0
   let renderedBlocks = new Map()  // key → row (see makeRowBlock)
   let scroller   = null
   const outerOwner = _owner
@@ -4083,16 +4112,11 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   // or gap counts, and the first row (often a different one) does not set it.
   // The first drawn row is left out of the span for that reason.
   function measure(els) {
-    if (measured || !els.length) return
-    let h
-    if (els.length >= 3) {
-      const a = els[1].getBoundingClientRect?.()
-      const b = els[els.length - 1].getBoundingClientRect?.()
-      if (a && b) h = (b.top - a.top) / (els.length - 2)
-    } else {
-      h = els[els.length - 1].getBoundingClientRect?.()?.height
-    }
-    if (h && h > 0) { rowHeight = h; measured = true }
+    const n = els.length
+    if (measured >= Math.min(n, 3)) return
+    const last = els[n - 1].getBoundingClientRect()
+    const h = n < 3 ? last.height : (last.top - els[1].getBoundingClientRect().top) / (n - 2)
+    if (h > 0) { rowHeight = h; measured = n }
   }
 
   // scrollTop and clientHeight force a layout when the DOM is dirty, and
@@ -4103,10 +4127,19 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   let metrics = null
   const readTop = () => scroller === window ? window.scrollY : scroller.scrollTop
   const readView = () => scroller === window ? window.innerHeight : scroller.clientHeight
+  // How far down the scroller's content the list starts: a header or a page
+  // above it moves every row by as much. Summed off offsetTop, which neither
+  // the scroll position nor a transform changes.
+  const pageTop = (el) => {
+    let top = 0
+    for (; el; el = el.offsetParent) top += el.offsetTop + (el.offsetParent?.clientTop ?? 0)
+    return top
+  }
+  const readStart = () => pageTop(topSpacer) - (scroller === window ? 0 : pageTop(scroller) + scroller.clientTop)
   function getScrollerMetrics() {
     if (metrics) return metrics
     if (!scroller) scroller = getScroller()
-    return (metrics = { scrollTop: readTop(), viewHeight: readView() })
+    return (metrics = { scrollTop: readTop(), viewHeight: readView(), start: readStart() })
   }
 
   let drawnTop = null
@@ -4122,14 +4155,15 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
     }
 
     const total = arr.length
-    const { scrollTop, viewHeight } = getScrollerMetrics()
+    const { scrollTop, viewHeight, start: listStart } = getScrollerMetrics()
     drawnTop = scrollTop
 
     // In test environments (happy-dom), viewHeight may be 0 — render initial window
     const effectiveViewHeight = viewHeight > 0 ? viewHeight : rowHeight * 10
     // A list that shrank under a scroll position is drawn at its end: the browser
     // moves the scroll back only once the spacers have the new height.
-    const top      = Math.min(scrollTop, Math.max(0, total * rowHeight - effectiveViewHeight))
+    // One still below the view (a negative top) is drawn at its start.
+    const top      = Math.max(0, Math.min(scrollTop - listStart, total * rowHeight - effectiveViewHeight))
     const visStart = Math.floor(top / rowHeight)
     const visEnd   = Math.ceil((top + effectiveViewHeight) / rowHeight)
     const start    = Math.max(0, visStart - OVERSCAN)
@@ -4204,7 +4238,12 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
     // event keeps the browser's frame clock running, so the next keystroke
     // paints a frame late (FJS-4210).
     if (drawnTop !== null && top === drawnTop) return
-    cancelScrollFrame = clock.frame(() => {
+    if (metrics) metrics.start = readStart()
+    redraw()
+  }
+
+  function redraw() {
+    cancelScrollFrame ??= clock.frame(() => {
       cancelScrollFrame = null
       render(getArray())
     }, 'virtual list scroll')
@@ -4217,7 +4256,14 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
     if (found !== scroller) metrics = null
     scroller = found
     const target = scroller === window ? window : scroller
-    const onResize = () => { if (metrics) metrics.viewHeight = readView() }
+    const onResize = () => {
+      if (!metrics) return
+      const viewHeight = readView(), start = readStart()
+      if (viewHeight === metrics.viewHeight && start === metrics.start) return
+      metrics.viewHeight = viewHeight
+      metrics.start = start
+      redraw()
+    }
     target.addEventListener('scroll', onScroll, { passive: true })
     let resizeObs = null
     if (scroller === window) window.addEventListener('resize', onResize)
@@ -7511,14 +7557,19 @@ export function hydIsland(anchor, load, props, meta) {
     for (const set of wait.refs) set(componentApi(anchor))
   }
   const run = (Comp) => {
-    if (stopped || !anchor.isConnected) return
+    if (stopped || !anchor.parentNode) return
     anchor.__island = null
     const prevOwner = _owner, prevListener = _listener, prevSeed = _hydSeed
+    const comps = _compStack.length, ctxs = _contextStack.length
     _owner = owner
     _listener = null
     _hydSeed = seed
     try {
       withContext(() => mountIt(Comp))
+    } catch (e) {
+      // A throw in a promise callback reaches no boundary by itself.
+      _unwindComponents(comps, ctxs)
+      _raise(owner, e)
     } finally {
       _owner = prevOwner
       _listener = prevListener

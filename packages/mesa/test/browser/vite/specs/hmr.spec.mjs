@@ -68,9 +68,31 @@ export async function run(t) {
 
   // A style-only edit needs no separate path: the rules are inlined into the
   // module being invalidated, and `addStyles` keys on a content hash, so the
-  // edited block arrives under an id the page has not seen.
+  // edited block arrives under an id the page has not seen, and the sheet it
+  // replaces is taken off.
   await t.edit('src/Counter.mesa', 'rgb(1, 2, 3)', 'rgb(4, 5, 6)')
   await t.eventually(`getComputedStyle(document.querySelector('#counter-version')).color`,
     'rgb(4, 5, 6)', 'a style-only edit reaches the page as a style, not a reload', ARRIVES)
   t.is(await t.boots(), 1, 'still without navigating')
+
+  // A scoped rule edits its own element; a :global one is still on the page
+  // under its old id unless that sheet goes, so what an edit removes stays.
+  const main = `(() => { const s = getComputedStyle(document.querySelector('main')); return s.color + ' ' + s.marginTop })()`
+  const first = ':global(main) { color: rgb(7, 7, 7); margin-top: 9px }'
+  const second = ':global(main) { color: rgb(8, 8, 8) }'
+  await t.edit('src/Counter.mesa', '</style>', `${first}</style>`)
+  await t.eventually(main, 'rgb(7, 7, 7) 9px', 'a :global rule reaches the page', ARRIVES)
+  await t.edit('src/Counter.mesa', first, second)
+  await t.eventually(main, 'rgb(8, 8, 8) 0px', 'a declaration an edit removed stops applying', ARRIVES)
+  await t.edit('src/Counter.mesa', second, first)
+  await t.eventually(main, 'rgb(7, 7, 7) 9px', 'and reverting the edit brings it back', ARRIVES)
+
+  // A name another module imports from here: that module runs again.
+  await t.edit('src/Stored.mesa', '<script>', '<script module>\nexport const LABEL = "one"\n</script>\n<script>')
+  await t.edit('src/Sibling.mesa', '<script>', '<script>\n  import { LABEL } from "./Stored.mesa"')
+  await t.edit('src/Sibling.mesa', '>bump<', '>{LABEL}<')
+  const label = `document.querySelector('#sibling')?.textContent`
+  await t.eventually(label, 'one', 'a component imports a value from another\'s module script', ARRIVES)
+  await t.edit('src/Stored.mesa', '"one"', '"two"')
+  await t.eventually(label, 'two', 'and shows the new value when that is edited', ARRIVES)
 }

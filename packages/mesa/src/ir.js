@@ -31,6 +31,7 @@ import {
   shadowsSnippet, scriptBinds, heldComponent, liveEventHandler,
 } from './compiler.js'
 import { htmlEntitiesToText } from './entities.js'
+import { WINDOW_BINDS } from './window-binds.js'
 
 // ─── expressions ──────────────────────────────────────────────────────────────
 
@@ -495,7 +496,16 @@ function lowerDynamicElement(ctx, n) {
  * reports any it is given — so none are lowered.
  */
 function lowerGlobal(ctx, n) {
-  return { kind: 'global', target: n.elArg, loc: ctx.posOf(n.start), ...lowerAttributes(ctx, n) }
+  const lowered = lowerAttributes(ctx, n)
+  // The variable a scroll position is bound to; it stays a directive, which a
+  // target with no window refuses by name.
+  for (const p of n.attributes) {
+    const prop = p.name.slice(5)
+    if (n.elArg !== 'window' || !p.name.startsWith('bind:') || WINDOW_BINDS[prop] !== 'scroll') continue
+    const d = lowered.directives.find((x) => x.name === p.name)
+    if (d) d.scroll = ctx.setters?.[p.value ? unwrapExp(p.value) : prop]
+  }
+  return { kind: 'global', target: n.elArg, loc: ctx.posOf(n.start), ...lowered }
 }
 
 const GLOBALS = ['window', 'document', 'body']

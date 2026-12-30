@@ -6904,8 +6904,10 @@ export function buildBlock(data, option = {}) {
                   )
                   return
                 }
-                binds.push(xNode('windowBind', { prop, setter }, (w, nd) => {
-                  w.writeLine(`$$runtime.bindWindow('${nd.prop}', ${nd.setter});`)
+                // Only the scroll position can be written.
+                const getter = WINDOW_BINDS[prop] === 'scroll' ? `, () => (${ctx.accessors[varName]})` : ''
+                binds.push(xNode('windowBind', { prop, setter, getter }, (w, nd) => {
+                  w.writeLine(`$$runtime.bindWindow('${nd.prop}', ${nd.setter}${nd.getter});`)
                 }))
               }
             })
@@ -7176,14 +7178,10 @@ export function buildBlock(data, option = {}) {
         hydrationVar(ctx, eachAnchor, n.start)
         binds.push(ctx.makeEachBlock(n, { label: eachAnchor }).source)
       } else if (n.type === 'virtual-each') {
-        // $$virtualEach() appends rows into its anchor, so the anchor is the
-        // enclosing element; at a root that is a Comment, where appending
-        // throws (FJS-4367). A pending label would be taken by the whitespace
-        // text after the block (FJS-4347).
         assertAt(!isRoot,
-          `{#virtual each} needs an element of its own around it — its rows and spacers are appended into that element, which is the scroll container. Wrap the block in one, e.g. <div style="height:400px;overflow-y:auto">…</div>.`,
+          `{#virtual each} needs an element of its own around it — its rows and spacers are drawn in that element, which is the scroll container. Wrap the block in one, e.g. <div style="height:400px;overflow-y:auto">…</div>.`,
           n.start)
-        binds.push(ctx.makeVirtualEachBlock(n, { label: { name: tpl.bindName() } }))
+        binds.push(ctx.makeVirtualEachBlock(n, { label: ownAnchor('virtual-each') }))
       } else if (n.type === 'if') {
         if (isRoot) requireFragment = true
         const ifAnchor = ownAnchor('if')
@@ -8510,9 +8508,11 @@ export function lowerSlots(ctx, body) {
       .filter((c) => c.type !== 'comment' || ctx.config?.preserveComments)
     lowerList(fallback)
     if (!fallback.length) return { type: 'systag', value: `@render ${prop}?.()`, slot: tag, start: n.start }
+    // The branch and the content in it are both keyed by offset when a page
+    // hydrates; under one offset the content's range hides the branch's.
     return {
       type: 'if',
-      parts: [{ value: `#if ${prop}`, body: [{ type: 'systag', value: `@render ${prop}()`, slot: tag, start: n.start }] }],
+      parts: [{ value: `#if ${prop}`, body: [{ type: 'systag', value: `@render ${prop}()`, slot: tag, start: n.start + 1 }] }],
       elsePart: fallback,
       start: n.start,
     }

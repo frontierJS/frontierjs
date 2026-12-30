@@ -1,0 +1,41 @@
+<script>
+  // virtual-place.mesa — {#virtual each} lists that do not fill their scroller
+  // from the top: one between a header and a footer, one far down an ancestor
+  // that scrolls, and one that grows from two rows.
+  let rows = Array.from({ length: 1000 }, (_, i) => i)
+  let few = [0, 1]
+
+  window.__vp = {
+    grow() { few = rows },
+  }
+</script>
+
+<div id="framed">
+  <header style="height: 60px">H</header>
+  {#virtual each rows as row height=20}
+    <p class="vp">{row}</p>
+  {/virtual}
+  <footer style="height: 30px">F</footer>
+</div>
+
+<div id="outer">
+  <div style="height: 2000px"></div>
+  <div style="position: relative; border-top: 7px solid">
+    <div id="deep">
+      {#virtual each rows as row height=20}
+        <p class="vp">{row}</p>
+      {/virtual}
+    </div>
+  </div>
+</div>
+
+<div id="grows">
+  {#virtual each few as row}
+    <p class="vp" style="margin-bottom: 10px">{row}</p>
+  {/virtual}
+</div>
+
+<style>
+  #framed, #outer, #grows { height: 200px; overflow: auto; }
+  .vp { height: 20px; margin: 0; }
+</style>
