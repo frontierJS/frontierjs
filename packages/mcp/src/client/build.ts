@@ -69,6 +69,9 @@ export async function buildCli({ root, targets = [] }: BuildOptions): Promise<Bu
     const outfile = join(dist, `${config.name}${target ? `-${target.replace(/^bun-/, '')}` : ''}${windows ? '.exe' : ''}`)
     const result  = await Bun.build({
       entrypoints: [entry, ...routes.map(r => r.file)],
+      // Stated, since Bun's own guess moves with the directory it is run from and what the
+      // routes import: under `cli/src/routes/` the binary looks in `routes/` and holds none.
+      root:        join(root, 'src'),
       splitting:   true,
       compile:     target ? { outfile, target: target as Bun.Build.CompileTarget } : { outfile },
       define:      {

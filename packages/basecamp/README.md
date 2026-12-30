@@ -96,9 +96,16 @@ With the API up and a key from the API keys screen:
 bun run build:cli
 ./cli/dist/bcamp login --api-key -       # asks for the key; the dev API by default
 ./cli/dist/bcamp --help                  # what the key's scopes and role allow
-./cli/dist/bcamp servers status          # a hand-written route (cli/src/routes/)
+./cli/dist/bcamp fleet health            # what needs attention
+./cli/dist/bcamp apps list               # then show, logs, deploy, rollback <app>
+./cli/dist/bcamp variables set web-3 --key LOG_LEVEL --value debug
 ./cli/dist/bcamp use <workspace-id>
 ```
+
+Those are hand-written routes (`cli/src/routes/`). An app is named by slug, id
+or name, and a name several apps share is refused with the list. `apps deploy`,
+`apps rollback` and `variables set` say what they would do and change nothing
+until given `--yes`. A secret's value is only read from a pipe.
 
 For Claude or another agent, `./cli/dist/bcamp --help --agent` prints how to
 connect it to `/mcp` with this workspace filled in, and which commands only the

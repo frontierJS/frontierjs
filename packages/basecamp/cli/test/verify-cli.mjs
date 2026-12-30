@@ -54,6 +54,8 @@ const ENV = {
   AUDIT_PATH:       join(SCRATCH, 'audit.db'),
   FRONTIER_PORT_BE: String(API_PORT),
   FRONTIER_BUILD:        'verify-cli-build-1',
+  // Releases run to the end with no machine, so `apps deploy` has one to follow.
+  BASECAMP_STUB_OUTPOST: '1',
 }
 
 // ─── Harness ─────────────────────────────────────────────────────────────
@@ -410,6 +412,80 @@ try {
   const badRole = await cli(['servers', 'status', '--role', 'teapot'], asViewer)
   check('and is typed by the route\'s input schema like any derived flag — an unknown role exits 2',
     badRole.code === 2 && /--role is one of/.test(badRole.err), badRole.err)
+
+  // ── routes that write ───────────────────────────────────────────────────
+  // Each row reads the database behind the command: a plan that wrote and a
+  // write that only said so print exactly what the right ones print.
+  console.log('\n  routes that write')
+  const asDeveloper = { token: tokens[DEVELOPER], tenant: WS }
+  const db    = new Database(DB_PATH, { readonly: true })
+  const APP   = db.query(`
+    select a.id, a.slug, a.name from app a join app_server x on x.appId = a.id join server s on s.id = x.serverId
+    where a.workspaceId = ? and s.status = 'online' and a.kind = 'container' and a.deletedAt is null
+      and not exists (select 1 from deployment d where d.appId = a.id and d.status in ('pending', 'building')) limit 1
+  `).get(WS)
+  const NAMES = db.query('select count(*) n from app where workspaceId = ? and name = ? and deletedAt is null').get(WS, APP.name).n
+  const releases = () => db.query('select count(*) n from deployment where appId = ?').get(APP.id).n
+  const variable = key => db.query('select value, isSecret, secretValue, version from variable where appId = ? and key = ? and deletedAt is null').get(APP.id, key)
+
+  const before    = releases()
+  const ambiguous = await cli(['apps', 'deploy', APP.name, '--yes', '--json'], asDeveloper)
+  check('a name several apps share deploys none of them, and the refusal lists every one',
+    NAMES > 1 && ambiguous.code === 1 && ambiguous.json?.error?.matches?.length === NAMES && releases() === before,
+    `${NAMES} named ${APP.name}, exit ${ambiguous.code} ${ambiguous.out}`.slice(0, 300))
+
+  const deployPlan = await cli(['apps', 'deploy', APP.slug, '--json'], asDeveloper)
+  check('`apps deploy` without --yes says what would ship and releases nothing',
+    deployPlan.code === 0 && deployPlan.json?.data?.applied === false && deployPlan.json.data.plan.app.id === APP.id && releases() === before,
+    `exit ${deployPlan.code} ${deployPlan.err}${deployPlan.out}`.slice(0, 300))
+
+  const deployed = await cli(['apps', 'deploy', APP.slug, '--yes', '--json'], asDeveloper)
+  const release  = db.query('select status, appId from deployment where id = ?').get(deployed.json?.data?.releaseId ?? '')
+  check('and with --yes it waits for the release and answers how it ended',
+    deployed.code === 0 && releases() === before + 1 && release?.appId === APP.id && release.status === 'success'
+      && deployed.json.data.status === 'success' && /· Validate: success/.test(deployed.err), `exit ${deployed.code} ${deployed.err}${deployed.out}`.slice(0, 300))
+
+  const onArgv = await cli(['variables', 'set', APP.slug, '--key', 'CLI_TOKEN', '--secret', '--value', 'typed-here', '--yes'], asDeveloper)
+  check('a secret typed on the command line is refused and not kept',
+    onArgv.code === 1 && /read from a pipe/.test(onArgv.err) && !variable('CLI_TOKEN'), `exit ${onArgv.code} ${onArgv.err}`)
+  const varPlan = await cli(['variables', 'set', APP.slug, '--key', 'CLI_TOKEN', '--secret', '--value', '-'], { ...asDeveloper, stdin: 'first' })
+  const planLeft = variable('CLI_TOKEN')
+  const varSet   = await cli(['variables', 'set', APP.slug, '--key', 'CLI_TOKEN', '--secret', '--value', '-', '--yes'], { ...asDeveloper, stdin: 'first\n' })
+  const wasSet   = variable('CLI_TOKEN')
+  check('piped, it is planned without being kept, then kept encrypted with --yes and printed by neither',
+    varPlan.code === 0 && !planLeft && varSet.code === 0 && wasSet?.isSecret === 1 && wasSet.value === null
+      && !!wasSet.secretValue && !wasSet.secretValue.includes('first') && ![varPlan, varSet].some(r => (r.out + r.err).includes('first')),
+    `exit ${varPlan.code}/${varSet.code} ${varSet.err} ${JSON.stringify(wasSet)}`.slice(0, 300))
+  const varAgain = await cli(['variables', 'set', APP.slug, '--key', 'CLI_TOKEN', '--value', '-', '--yes'], { ...asDeveloper, stdin: 'second' })
+  check('set again, the same row takes the new value and stays a secret',
+    varAgain.code === 0 && variable('CLI_TOKEN')?.isSecret === 1 && variable('CLI_TOKEN').secretValue !== wasSet?.secretValue, `exit ${varAgain.code} ${varAgain.err}`)
+  const varList = await cli(['variables', 'list', APP.slug, '--json'], asDeveloper)
+  const listedVar = varList.json?.data?.variables?.find(v => v.key === 'CLI_TOKEN')
+  check('`variables list` shows it as a secret with no value, waiting for a release',
+    listedVar?.isSecret === true && listedVar.value === null && listedVar.unreleased === 'added', JSON.stringify(listedVar))
+
+  const devBack = await cli(['apps', 'rollback', APP.slug], asDeveloper)
+  check('a developer, who may deploy, is not offered `apps rollback`',
+    devBack.code === 2 && /not offered at your standing/.test(devBack.err), `exit ${devBack.code} ${devBack.err}`)
+
+  // Two releases that name an image: a release of a git source records none under the stub.
+  for (const image of ['nginx:1', 'nginx:2']) {
+    await cli(['apps', 'patch', APP.id, '--source', JSON.stringify({ kind: 'image', image })], asOwner)
+    await cli(['apps', 'deploy', APP.slug, '--yes'], asOwner)
+  }
+  const shippedTwice = releases()
+  const backPlan  = await cli(['apps', 'rollback', APP.slug, '--json'], asOwner)
+  const planWrote = releases() !== shippedTwice
+  const back      = await cli(['apps', 'rollback', APP.slug, '--yes', '--json'], asOwner)
+  const live      = db.query("select toImage, trigger from deployment where appId = ? and status = 'success' order by finishedAt desc limit 1").get(APP.id)
+  check('`apps rollback` plans without writing, then puts back the image the live release replaced',
+    backPlan.json?.data?.applied === false && !planWrote && back.code === 0 && live?.toImage === 'nginx:1' && live.trigger === 'rollback',
+    `exit ${backPlan.code}/${back.code} ${back.err}${back.out} ${JSON.stringify(live)}`.slice(0, 400))
+
+  const health = await cli(['fleet', 'health', '--json'], asViewer)
+  const lost   = db.query("select id from server where workspaceId = ? and status = 'unreachable' and deletedAt is null").all(WS)
+  check('`fleet health` names exactly the servers that are unreachable, to a viewer too',
+    health.code === 0 && lost.length > 0 && JSON.stringify(ids(health.json?.data?.servers)) === JSON.stringify(ids(lost)), `exit ${health.code} ${health.err}`)
 
   // ── the release — `fli cli:build` → cli/dist/bcamp (FJS-D397) ──────
   // Each row is the same command through the binary and through the source,

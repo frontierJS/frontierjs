@@ -770,12 +770,27 @@ function register(sdk: Sdk, server: McpServer, app: App, tool: Tool, user: unkno
     // which costs a turn and admits nothing — and the message names the field,
     // so an agent corrects and retries. Passing a pass-through validator is
     // the one-owner answer and is an open question, not an oversight.
-    ...(tool.input.schema ? { inputSchema: sdk.fromJsonSchema(tool.input.schema as never) } : {}),
+    ...(tool.input.schema ? { inputSchema: gradedWhenCalled(sdk, tool.input.schema) } : {}),
     _meta: { [CLASS_META]: tool.class } as Record<string, unknown>,
   }
   const handler = async (args: unknown, ctx: HandlerCtx) => run(app, tool, args, user, call, ctx)
   if (view === null) server.registerTool(tool.name, config, handler as never)
   else sdk.registerAppTool(server, tool.name, { ...config, _meta: { ...config._meta, ui: { resourceUri: view } } }, handler as never)
+}
+
+/**
+ * `sdk.fromJsonSchema`, compiled when the tool is first called. It compiles as
+ * it is built, and every request registers every tool the caller is offered: an
+ * App of 300 tools spent 1.5 s of CPU per call grading arguments nobody sent,
+ * with the event loop held throughout.
+ */
+function gradedWhenCalled(sdk: Sdk, schema: Record<string, unknown>): ReturnType<Sdk['fromJsonSchema']> {
+  let graded: ReturnType<Sdk['fromJsonSchema']> | null = null
+  return { '~standard': {
+    version: 1, vendor: 'mcp',
+    jsonSchema: { input: () => schema, output: () => schema },
+    validate: (data: unknown) => (graded ??= sdk.fromJsonSchema(schema as never))['~standard'].validate(data),
+  } } as ReturnType<Sdk['fromJsonSchema']>
 }
 
 /** The `_meta` key a listed tool's class rides under (`FJS-D2433`). */
