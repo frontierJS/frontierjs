@@ -669,10 +669,11 @@ conforms, and a whole list of the fault kinds, which `spec/errors` leaves to
     reader, and a row that cites the entry for a kind the entry does not list
     cites nothing. Confidence 2.
 
-**Owed from Q1:** each case in the three `vectors.json` files names its rule
-under `rule`, and `spec-rule-id` then lists the rules no case names. Today the
-rule grades the ids and their citations (`packages/cli/core/spec-rules.js`), and
-no case is tagged.
+**Built from Q1:** every case in the three `vectors.json` files names the rules
+it pins under `rule`, and a rule no case names is listed under `unpinned` in its
+entry's file. `spec-rule-id` (`packages/cli/core/spec-rules.js`) fails on a case
+naming no rule, a rule neither named nor listed, and a listed rule a case has
+since named. Five rules are listed, all in `spec/directives`.
 
 ## Questions for when FrontierJS settles
 
