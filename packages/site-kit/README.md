@@ -68,7 +68,8 @@ background: /media/team.jpg   # a photo under the Band's scrim
 A value css does not ship stops the build, naming the key and the choices.
 `classes:` stops it too. A look these keys cannot state, such as one that
 changes at a breakpoint, goes in the site's own stylesheet under the block's
-`name`.
+`name`, or under `[data-block="our-mission"]`, which is the block's file name
+(`OurMission.md`) and tells apart two files that share a layout.
 
 A site can name a **preset**, a package that adds blocks, layouts, stylesheets
 and build plugins: `export default { preset: '@kobami/ksite' }` in

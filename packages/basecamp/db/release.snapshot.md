@@ -1021,7 +1021,7 @@ table `deployment` · db `main` · gate `2.4.4.4`
 transition status.build: pending → building @system
 transition status.cancel: building, pending → cancelled
 transition status.fail: building, pending → failed @system
-transition status.rollback: success → rolledBack @gate(5)
+transition status.rollback: cancelled, failed, success → rolledBack @gate(5)
 transition status.succeed: building → success @system
 ```
 

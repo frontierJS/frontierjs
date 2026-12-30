@@ -32,6 +32,10 @@ Frontmatter keys become `export const` declarations, so `{title}` reads the
 frontmatter. The file extension decides the language: `.md` is compiled as
 markdown, and a `---` block at the top of a `.mesa` file is only metadata.
 
+A component named by `layout:` receives every other frontmatter key as a prop,
+plus `file`, the Markdown file's name without `.md`. `file` is reserved, so a
+frontmatter key of that name beside a `layout:` is a compile error.
+
 The component's `<script>` comes before any content. One further down is refused,
 except in a code sample (a fence, an indented block or inline code), where it is
 text like the rest of the sample.

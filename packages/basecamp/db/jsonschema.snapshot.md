@@ -1277,7 +1277,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 - relation `steps` — hasMany `DeploymentStep`
 - relation `appBackups` — hasMany `AppBackup`
 - relation `appDrills` — hasMany `AppDrill`
-- transitions on `status` — `build`: pending → building @system · `succeed`: building → success @system · `fail`: pending|building → failed @system · `cancel`: pending|building → cancelled · `rollback`: success → rolledBack @5
+- transitions on `status` — `build`: pending → building @system · `succeed`: building → success @system · `fail`: pending|building → failed @system · `cancel`: pending|building → cancelled · `rollback`: success|failed|cancelled → rolledBack @5
 
 | Field | Type | Required | Label | Rules | Messages |
 | --- | --- | --- | --- | --- | --- |

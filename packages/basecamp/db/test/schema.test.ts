@@ -2247,6 +2247,9 @@ describe('Deployment and Job declare their own state machines', () => {
     const done = await sys.deployment.transitions({ ...d, status: 'success' })
     expect(done.map((m: any) => m.name)).toEqual(['rollback'])
     expect(done[0].gate).toBe(5)
+    // A release that failed can be withdrawn too, to put back the last that worked.
+    for (const status of ['failed', 'cancelled'])
+      expect((await sys.deployment.transitions({ ...d, status })).map((m: any) => m.name)).toEqual(['rollback'])
 
     db.$close()
   })

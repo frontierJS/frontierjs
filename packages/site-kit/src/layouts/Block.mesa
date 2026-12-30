@@ -18,6 +18,10 @@
   nothing. `classes:` is refused for the same reason: nothing checks a free
   string. A look the six cannot state belongs in the site's own stylesheet,
   keyed on the block's `name`.
+
+  `data-block` is the block's own file name, which Mesa hands every Markdown
+  layout as `file`. Without it two block files sharing a layout carry one
+  `data-track`, and the site's stylesheet cannot tell them apart.
 -->
 <script module>
   import { badLook, bandClasses, cellClasses } from '../block-look.js'
@@ -39,6 +43,7 @@
 
 <script>
   export let name = undefined
+  export let file = undefined
   export let nested = false
   export let url = undefined
   export let tag = undefined
@@ -68,7 +73,7 @@
 </script>
 
 {#if element}
-  <mesa:element this={element} class={blockClass} {class} {id} href={url} data-track={kind}>
+  <mesa:element this={element} class={blockClass} {class} {id} href={url} data-track={kind} data-block={kebab(file)}>
     {#if band}
       {#if background}
         <img class="band-media" src={background} alt="" />

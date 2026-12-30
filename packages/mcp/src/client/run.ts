@@ -14,8 +14,9 @@
  * command has no flag of that name: a model may have a column called
  * `workspace`, and its filter must not become the tenant switch.
  *
- * What a run connects with, first answer wins: the options the bin was given
- * (its environment), then the profile — `--profile`, else the current one.
+ * What a run connects with is `target.ts`'s: `--profile`, then a whole connection
+ * from the environment, then the profile this folder names, then the only one.
+ * `--all-profiles` asks every one, for a command that only reads.
  *
  * `--await` holds the call until the jobs it started are finished — the app
  * finds them by the call's correlation id and holds the call open
@@ -34,7 +35,8 @@
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { commandFor, parseArgs, ArgvError, type Command, type ToolListing, type ParseOptions } from './argv.ts'
-import { maskToken, type Profile, type ProfileFile, type ProfileStore } from './profiles.ts'
+import { maskToken, type ProfileFile, type ProfileStore } from './profiles.ts'
+import { profileNamed, targetOf, targetText, TargetError, type Asked, type Endpoint, type Target } from './target.ts'
 import { cacheKey, type ToolCache } from './cache.ts'
 import { isListResult } from '@frontierjs/junction/envelope'
 import { routeOffered, CallRefused, type Route } from './routes.ts'
@@ -54,8 +56,10 @@ export interface RunOptions extends ParseOptions {
   defaultUrl?:   string
   /** Ask a person for a secret, unechoed. Given only when stdin is a terminal — a pipe goes through `readStdin`. */
   readSecret?:   (prompt: string) => Promise<string>
-  /** The profile to use, unless `--profile` names one. */
+  /** The profile this folder or shell names, unless `--profile` does. */
   profile?:      string
+  /** The variable it is named with. */
+  profileVar?:   string
   /** Where profiles live. Without one, `login` and its siblings are refused. */
   store?:        ProfileStore
   /** The command tree between runs of a deployed app. Without one, always live. */
@@ -107,17 +111,19 @@ export const EXIT = { ok: 0, refused: 1, usage: 2, unreachable: 3 } as const
 // The client's own timeout, past the server's longest hold, so the SERVER is
 // the one that gives up and answers with where each job got to.
 const AWAIT_TIMEOUT_MS = 11 * 60_000
+// A machine that is off drops packets rather than refusing them.
+const CONNECT_TIMEOUT_MS = 20_000
 
-const GLOBALS = new Set(['json', 'quiet', 'workspace', 'help', 'agent', 'profile', 'await'])
+const GLOBALS = new Set(['json', 'quiet', 'workspace', 'help', 'agent', 'profile', 'await', 'all-profiles'])
 const LOCAL   = new Set(['login', 'logout', 'profiles', 'use'])
 const DEFAULT_PROFILE = 'default'
 
-interface Globals { json: boolean; quiet: boolean; help: boolean; agent: boolean; await: boolean; workspace?: string; profile?: string }
+interface Globals { json: boolean; quiet: boolean; help: boolean; agent: boolean; await: boolean; everywhere: boolean; workspace?: string; profile?: string }
 
 // ─── the run ─────────────────────────────────────────────────────────────────
 
 export async function run(argv: string[], opts: RunOptions): Promise<number> {
-  const g: Globals = { json: false, quiet: false, help: false, agent: false, await: false }
+  const g: Globals = { json: false, quiet: false, help: false, agent: false, await: false, everywhere: false }
 
   // Globals before the command are always globals.
   let i = 0
@@ -126,31 +132,85 @@ export async function run(argv: string[], opts: RunOptions): Promise<number> {
     if (r < 0) { opts.err(`unknown option ${argv[i]} before the command`); return EXIT.usage }
     i = r
   }
-  const words = argv.slice(i)
+  let words = argv.slice(i)
+
+  // Which app this is has to be known before connecting, so the flags that say
+  // so are read after the command too. One left for the command's own parser was
+  // accepted there and changed nothing: the run went to another profile (`FJS-5116`).
+  const late = { workspace: lateValue(words, 'workspace'), profile: lateValue(words, 'profile') }
+  g.workspace ??= late.workspace
+  g.profile   ??= late.profile
+  g.everywhere ||= words.includes('--all-profiles')
+  words = words.filter(w => w !== '--all-profiles')
 
   let file: ProfileFile
   try { file = opts.store?.read() ?? { profiles: {} } }
   catch (e) { opts.err((e as Error).message); return EXIT.usage }
-  const profileName = g.profile ?? opts.profile ?? file.current ?? DEFAULT_PROFILE
-  const profile     = file.profiles[profileName] as Profile | undefined
 
-  if (LOCAL.has(words[0])) return local(words, g, profileName, file, opts)
-
-  const url = opts.url ?? profile?.url
-  if (!url) {
-    // A released binary names its endpoint, and its user could not supply one.
-    const where = opts.defaultUrl ? '' : " --url <the app's /mcp>"
-    opts.err(g.profile || opts.profile
-      ? `no profile named '${profileName}' — run: login --api-key -${where} --profile ${profileName}`
-      : `not signed in — run: login --api-key -${where}`)
-    return EXIT.usage
+  try {
+    if (LOCAL.has(words[0])) {
+      if (g.everywhere) throw new TargetError(`${words[0]} takes one profile, not --all-profiles`)
+      return await local(without(without(words, 'workspace'), 'profile'), g, file, opts)
+    }
+    if (g.everywhere) return await runEverywhere(words, g, late, file, opts)
+    const at = targetOf(file, g, opts)
+    return await runAt(at, words, g, late, isAmbiguous(file, at), opts)
+  } catch (e) {
+    if (e instanceof TargetError) { opts.err(e.message); return EXIT.usage }
+    throw e
   }
+}
 
+/** Whether a person could have meant another app than this one. */
+const isAmbiguous = (file: ProfileFile, at: Endpoint) =>
+  Object.keys(file.profiles).length > (at.profile ? 1 : 0)
+
+/**
+ * One reading command against every profile, side by side. One that cannot be
+ * reached is shown as that and sets the exit code: left out, its broken apps
+ * would read as none.
+ */
+async function runEverywhere(words: string[], g: Globals, late: Asked, file: ProfileFile, opts: RunOptions): Promise<number> {
+  const names = Object.keys(file.profiles)
+  if (g.profile || g.workspace) throw new TargetError('--all-profiles goes to every profile in its own workspace, so it takes no --profile and no --workspace')
+  const has = (flag: string) => words.includes(`--${flag}`)
+  g.json ||= has('json')
+  if (g.quiet || g.await || g.help || ['quiet', 'await', 'help'].some(has)) throw new TargetError('--all-profiles takes --json, and none of --quiet, --await and --help')
+  if (!words[0] || !words[1] || words[1].startsWith('--')) throw new TargetError('--all-profiles needs a command: <service> <method>')
+  if (!names.length) targetOf(file, {}, { defaultUrl: opts.defaultUrl })
+  if (words.some(w => w === '-' || w.endsWith('=-'))) throw new TargetError('--all-profiles cannot read a value from a pipe')
+
+  const answers = await Promise.all(names.map(async name => {
+    const at  = targetOf(file, { profile: name }, opts)
+    const out: string[] = [], err: string[] = []
+    const code = await runAt(at, words, { ...g }, late, false, { ...opts, out: t => { out.push(t) }, err: t => { err.push(t) } })
+    return { at, out, err, code }
+  }))
+
+  // 3 is the one a script must not read as an answer, so it wins over a refusal.
+  const code = Math.max(...answers.map(a => a.code))
+  if (g.json) {
+    opts.out(JSON.stringify({ ok: code === EXIT.ok, profiles: answers.map(({ at, out, err, code }) => {
+      const said = parsed(out.join('\n'))
+      return said ? { ...said, target: shown(at) } : { ok: false, error: { message: err.join('\n') || `exit ${code}` }, target: shown(at) }
+    }) }))
+    return code
+  }
+  answers.forEach(({ at, out, err }, i) => {
+    opts.out(`${i ? '\n' : ''}── ${targetText(at)}`)
+    if (out.length) opts.out(out.join('\n'))
+    for (const line of err) opts.err(`${at.profile}: ${line}`)
+  })
+  return code
+}
+
+/** One command line against one app. `isOneOfSeveral` is why the answer has to say which. */
+async function runAt(at: Endpoint, words: string[], g: Globals, late: Asked, isOneOfSeveral: boolean, opts: RunOptions): Promise<number> {
+  const { url, token } = at
+  const tenant  = at.tenant ?? undefined
   const headers: Record<string, string> = {}
-  const token = opts.token ?? profile?.token
   if (token) headers.authorization = `Bearer ${token}`
 
-  const tenant = g.workspace ?? lateWorkspace(words) ?? opts.tenant ?? profile?.tenant
   let connection: Connection
   try {
     connection = await (opts.connect ?? connectMcp)(new URL(url), withTenant(opts, tenant, headers))
@@ -202,8 +262,13 @@ export async function run(argv: string[], opts: RunOptions): Promise<number> {
     // The tenant went out on the connection, before the command was known. A
     // command with a `workspace` column of its own makes the late flag mean two
     // things, and the header has already been sent under one of them.
-    if (lateWorkspace(words) !== undefined && cmd.flags.some(f => f.name === 'workspace')) {
-      opts.err(`${service} ${method} has a --workspace of its own; put the tenant before the command: --workspace <id> ${service} ${method} …`)
+    for (const name of ['workspace', 'profile'] as const) {
+      if (late[name] === undefined || !cmd.flags.some(f => f.name === name)) continue
+      opts.err(`${service} ${method} has a --${name} of its own; put ${name === 'workspace' ? 'the tenant' : 'the profile'} before the command: --${name} <${name === 'workspace' ? 'id' : 'name'}> ${service} ${method} …`)
+      return EXIT.usage
+    }
+    if (g.everywhere && !readsOnly(cmd, route)) {
+      opts.err(`${service} ${method} is not a plain read, so it runs against one profile at a time`)
       return EXIT.usage
     }
 
@@ -230,11 +295,13 @@ export async function run(argv: string[], opts: RunOptions): Promise<number> {
       throw e
     }
 
-    if (route) return await runRoute(route, args, connection, g, opts)
+    // A plan and a --json answer carry it; a derived write has only this line.
+    if (isOneOfSeveral && !g.json && !g.quiet) opts.err(`· at ${targetText(at)}`)
+    if (route) return await runRoute(route, args, connection, g, at, opts)
 
     const result = await connection.callTool(cmd.tool, args,
       g.await ? { await: true, onProgress: m => opts.err(`· ${m}`) } : undefined)
-    return print(result, g, opts, commands)
+    return print(result, g, at, opts, isOneOfSeveral, commands)
   } catch (e) {
     opts.err(`${(e as Error).message}`)
     return EXIT.refused
@@ -250,7 +317,7 @@ function routeCommand(r: Route): Command {
   return { ...commandFor({ name: tool, description: r.description, inputSchema: r.input }), service: r.service, method: r.method }
 }
 
-async function runRoute(route: Route, args: Record<string, unknown>, connection: Connection, g: Globals, opts: RunOptions): Promise<number> {
+async function runRoute(route: Route, args: Record<string, unknown>, connection: Connection, g: Globals, at: Endpoint, opts: RunOptions): Promise<number> {
   const call = async (tool: string, a: Record<string, unknown> = {}) => {
     // Undeclared is refused rather than allowed: `uses` is what the offer and
     // `checkRoutes` both read, so a call outside it is one neither can see.
@@ -261,10 +328,10 @@ async function runRoute(route: Route, args: Record<string, unknown>, connection:
     try { return JSON.parse(r.text) } catch { return r.text }
   }
   try {
-    return (await route.run({ args, call, out: opts.out, err: opts.err, json: g.json })) ?? EXIT.ok
+    return (await route.run({ args, call, out: opts.out, err: opts.err, json: g.json, target: shown(at) })) ?? EXIT.ok
   } catch (e) {
     if (e instanceof CallRefused) {
-      if (g.json) opts.out(JSON.stringify({ ok: false, error: { message: e.message, tool: e.tool } }))
+      if (g.json) opts.out(JSON.stringify({ ok: false, error: { message: e.message, tool: e.tool }, target: shown(at) }))
       else        opts.err(e.message)
       return EXIT.refused
     }
@@ -300,6 +367,7 @@ function takeGlobal(argv: string[], i: number, g: Globals): number {
     case 'help':  g.help  = true; return i
     case 'agent': g.agent = true; return i
     case 'await': g.await = true; return i
+    case 'all-profiles': g.everywhere = true; return i
     case 'workspace':
     case 'profile':
       if (inline !== undefined) { g[name] = inline; return i }
@@ -320,13 +388,32 @@ function withTenant(opts: RunOptions, tenant: string | undefined, base: Record<s
   return { ...base, [opts.tenantHeader]: tenant }
 }
 
-/** A `--workspace` written after the command, which is read before the command is known. */
-function lateWorkspace(words: string[]): string | undefined {
+/** A flag written after the command, which is read before the command is known. */
+function lateValue(words: string[], name: string): string | undefined {
   for (let i = 0; i < words.length; i++) {
-    if (words[i] === '--workspace') return words[i + 1]
-    if (words[i].startsWith('--workspace=')) return words[i].slice('--workspace='.length)
+    if (words[i] === `--${name}`) return words[i + 1]
+    if (words[i].startsWith(`--${name}=`)) return words[i].slice(name.length + 3)
   }
   return undefined
+}
+
+function without(words: string[], name: string): string[] {
+  const i = words.findIndex(w => w === `--${name}` || w.startsWith(`--${name}=`))
+  return i < 0 ? words : words.toSpliced(i, words[i].includes('=') ? 1 : 2)
+}
+
+// The methods junction itself defines as reads. A custom method may write whatever
+// it is called, and the tool list does not say, so it is not taken for one.
+const READS = ['find', 'get', 'aggregate']
+
+function readsOnly(cmd: Command, route: Route | undefined): boolean {
+  return route ? route.uses.every(tool => READS.some(m => tool.endsWith(`_${m}`))) : READS.includes(cmd.method)
+}
+
+const shown = ({ profile, url, tenant }: Target): Target => ({ profile, url, tenant })
+
+function parsed(text: string): Record<string, unknown> | null {
+  try { return JSON.parse(text) } catch { return null }
 }
 
 async function connectMcp(url: URL, headers: Record<string, string>): Promise<Connection> {
@@ -339,7 +426,7 @@ async function connectMcp(url: URL, headers: Record<string, string>): Promise<Co
     return res
   }
   const client = new Client({ name: 'frontierjs-cli', version: '0.0.0' })
-  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers }, fetch: fetchNoting }))
+  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers }, fetch: fetchNoting }), { timeout: CONNECT_TIMEOUT_MS })
   return {
     build: () => build,
     listTools: async () => (await client.listTools()).tools as ToolListing[],
@@ -380,22 +467,30 @@ function ownFlags(words: string[], known: string[]): Record<string, string> | st
   return out
 }
 
-async function local(words: string[], g: Globals, name: string, file: ProfileFile, opts: RunOptions): Promise<number> {
+async function local(words: string[], g: Globals, file: ProfileFile, opts: RunOptions): Promise<number> {
   const store = opts.store
   if (!store) { opts.err(`${words[0]} needs somewhere to keep profiles, and none is configured`); return EXIT.usage }
-  const save = (f: ProfileFile) => store.write(f)
+  const save = (profiles: ProfileFile['profiles']) => store.write({ profiles })
+  const only = Object.keys(file.profiles).length === 1 ? Object.keys(file.profiles)[0] : null
 
   switch (words[0]) {
     case 'login': {
       const f = ownFlags(words.slice(1), ['api-key', 'url'])
       if (typeof f === 'string') { opts.err(`login: ${f}`); return EXIT.usage }
-      const url = f.url ?? opts.url ?? file.profiles[name]?.url ?? opts.defaultUrl
+      // Never the environment's address: the key typed here would be sent to it.
+      const name  = profileNamed(file, g, opts) ?? DEFAULT_PROFILE
+      const saved = file.profiles[name]
+      const url   = f.url ?? saved?.url ?? opts.defaultUrl
+      if (saved && url !== saved.url && !g.profile) {
+        opts.err(`'${name}' is signed in to ${saved.url} — name this one: login --api-key - --url ${url} --profile <name>`)
+        return EXIT.usage
+      }
       if (!url) { opts.err('login needs --url <the app\'s /mcp>'); return EXIT.usage }
       if (!f['api-key']) { opts.err('login needs --api-key <key>, or --api-key - to read it from stdin'); return EXIT.usage }
       const key = f['api-key'] !== '-' ? f['api-key']
         : (opts.readSecret ? await opts.readSecret('API key: ') : opts.readStdin?.() ?? '').trim()
       if (!key) { opts.err('login: the key is empty'); return EXIT.usage }
-      const tenant = g.workspace ?? file.profiles[name]?.tenant
+      const tenant = g.workspace ?? saved?.tenant
 
       // An App with accounts answers a key it cannot verify 401 (`FJS-D1924`),
       // so the refusal is the app's own and needs no second list to compare.
@@ -412,37 +507,40 @@ async function local(words: string[], g: Globals, name: string, file: ProfileFil
         return EXIT.unreachable
       }
 
-      save({ current: file.current ?? name, profiles: { ...file.profiles, [name]: { url, token: key, ...(tenant ? { tenant } : {}) } } })
+      save({ ...file.profiles, [name]: { url, token: key, ...(tenant ? { tenant } : {}) } })
       opts.out(`signed in as profile '${name}' — ${withKey.length} commands at this key's standing. Saved to ${store.where}`)
       return EXIT.ok
     }
 
     case 'logout': {
+      const name = profileNamed(file, g, opts) ?? DEFAULT_PROFILE
       if (!file.profiles[name]) { opts.err(`no profile named '${name}'`); return EXIT.usage }
       const { [name]: _gone, ...profiles } = file.profiles
-      save({ ...(file.current === name ? {} : { current: file.current }), profiles })
+      save(profiles)
       opts.out(`signed out of '${name}'. The key itself is still valid until it is revoked in the app.`)
       return EXIT.ok
     }
 
     case 'profiles': {
       const rows = Object.entries(file.profiles)
+      const here = opts.profile ?? only
       if (!rows.length) { opts.out('no profiles — run: login --api-key - --url <the app\'s /mcp>'); return EXIT.ok }
       if (g.json) {
-        opts.out(JSON.stringify({ ok: true, data: rows.map(([n, p]) => ({ name: n, current: n === file.current, url: p.url, tenant: p.tenant ?? null, key: maskToken(p.token) })) }))
+        opts.out(JSON.stringify({ ok: true, data: rows.map(([n, p]) => ({ name: n, isUsedHere: n === here, url: p.url, tenant: p.tenant ?? null, key: maskToken(p.token) })) }))
         return EXIT.ok
       }
-      opts.out(rows.map(([n, p]) => `${n === file.current ? '*' : ' '} ${n.padEnd(12)} ${p.url}  ${p.tenant ? `tenant ${p.tenant}  ` : ''}key ${maskToken(p.token)}`).join('\n'))
+      opts.out(rows.map(([n, p]) => `${n === here ? '*' : ' '} ${n.padEnd(12)} ${p.url}  ${p.tenant ? `tenant ${p.tenant}  ` : ''}key ${maskToken(p.token)}`).join('\n'))
       return EXIT.ok
     }
 
     case 'use': {
       const [, tenant, ...extra] = words
       if (!tenant || extra.length) { opts.err('use <tenant> — the tenant this profile acts in from now on'); return EXIT.usage }
+      const name = profileNamed(file, g, opts) ?? DEFAULT_PROFILE
       const p = file.profiles[name]
       if (!p) { opts.err(`no profile named '${name}' — sign in first`); return EXIT.usage }
       if (!opts.tenantHeader) { opts.err('this app names no tenant header, so there is no tenant to use'); return EXIT.usage }
-      save({ ...file, profiles: { ...file.profiles, [name]: { ...p, tenant } } })
+      save({ ...file.profiles, [name]: { ...p, tenant } })
       opts.out(`profile '${name}' now acts in ${tenant}`)
       return EXIT.ok
     }
@@ -457,12 +555,12 @@ async function listOnce(opts: RunOptions, url: string, headers: Record<string, s
 
 // ─── output ──────────────────────────────────────────────────────────────────
 
-function print(result: CallAnswer, g: { json: boolean; quiet: boolean }, opts: RunOptions, commands: Command[] = []): number {
+function print(result: CallAnswer, g: Globals, at: Endpoint, opts: RunOptions, isOneOfSeveral: boolean, commands: Command[]): number {
   let data: unknown = result.text
   try { data = JSON.parse(result.text) } catch { /* a refusal is prose */ }
 
   if (result.isError) {
-    if (g.json) opts.out(JSON.stringify({ ok: false, error: { message: result.text } }))
+    if (g.json) opts.out(JSON.stringify({ ok: false, error: { message: result.text }, target: shown(at) }))
     else        opts.err(result.text)
     return EXIT.refused
   }
@@ -473,14 +571,14 @@ function print(result: CallAnswer, g: { json: boolean; quiet: boolean }, opts: R
   const jobsOk   = !jobs || (result.settled !== false && jobs.every(j => j.status === 'done'))
 
   const crumbs = result.breadcrumbs
-  if (g.json)       opts.out(JSON.stringify({ ok: jobsOk, data, ...(crumbs ? { breadcrumbs: crumbs } : {}), ...(jobs ? { jobs, settled: result.settled !== false } : {}) }))
+  if (g.json)       opts.out(JSON.stringify({ ok: jobsOk, data, ...(crumbs ? { breadcrumbs: crumbs } : {}), ...(jobs ? { jobs, settled: result.settled !== false } : {}), target: shown(at) }))
   else if (g.quiet) opts.out(JSON.stringify(rowsOf(data) ?? data))
   else              opts.out(human(data))
 
   if (crumbs && !g.json && !g.quiet) {
     for (const b of crumbs) {
       const line = commandLine(b, commands.find(c => c.tool === b.tool))
-      if (line) opts.err(`· ${line}  — ${b.kind === 'transition' ? `${b.transition}: ${b.field} → ${b.to}` : b.kind === 'belongsTo' ? `the ${b.relation} this points at` : `its ${b.relation}`}`)
+      if (line) opts.err(`· ${line}${isOneOfSeveral && at.profile ? ` --profile ${at.profile}` : ''}  — ${b.kind === 'transition' ? `${b.transition}: ${b.field} → ${b.to}` : b.kind === 'belongsTo' ? `the ${b.relation} this points at` : `its ${b.relation}`}`)
     }
   }
 
@@ -554,6 +652,7 @@ function helpAll(commands: Command[]): string {
   return ['Commands at your standing — <service> <method>:', '',
     ...services.map(s => `  ${s.padEnd(28)} ${commands.filter(c => c.service === s).map(c => c.method).join(' ')}`),
     '', 'This program\'s own: login --api-key <key|-> --url <mcp> · logout · profiles · use <tenant>',
+    'Signed in to several: --profile <name> picks one, --all-profiles reads them all.',
     ...(shadowed.length ? [`(${shadowed.join(', ')} ${shadowed.length === 1 ? 'is a service' : 'are services'} this program's own command hides)`] : []),
   ].join('\n')
 }

@@ -2745,13 +2745,15 @@ model Deployment {
   // `asSystem()` already.
   //
   // `rollback` is @gate(5): the model's update gate is USER(4), and undoing a
-  // release someone else shipped is not the same authority as shipping one.
+  // release someone else shipped is not the same authority as shipping one. A
+  // failed or cancelled release takes it too, to put back the last one that
+  // worked (`FJS-D2049`); the service refuses one that replaced nothing.
   @@transitions(status,
     build:    pending             -> building    @system,
     succeed:  building            -> success     @system,
     fail:     [pending, building] -> failed      @system,
     cancel:   [pending, building] -> cancelled,
-    rollback: success             -> rolledBack @gate(5))
+    rollback: [success, failed, cancelled] -> rolledBack @gate(5))
   @@trail(audit)
   @@index([appId])
   @@index([workspaceId])

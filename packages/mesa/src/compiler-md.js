@@ -756,6 +756,13 @@ const LAYOUT_STYLE = new RegExp(
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
+// A Vite id can carry a query after the extension.
+const MD_BASE_NAME = /([^\\/]+)\.md(?:\?.*)?$/
+
+// A brace or a tag is legal in a file name, and either one inside the literal
+// ends the `{…}` it is written in.
+const literalOf = (s) =>
+  JSON.stringify(s).replace(/[<>{}]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
 /**
  * Wrap a Markdown body in the component its `layout:` names — mdsvex's
@@ -774,9 +781,12 @@ const LAYOUT_STYLE = new RegExp(
  * a `children`-prop layout is warned once that the element children went
  * unrendered, which is the runtime's own check and true.
  *
+ * `file` is reserved: the Markdown file's base name, because two files sharing
+ * one layout are otherwise indistinguishable to it.
+ *
  * @returns {{ layoutImport: string, body: string, layoutError: string|null }}
  */
-function wrapInLayout(html, frontmatter, layouts) {
+function wrapInLayout(html, frontmatter, layouts, path) {
   const name = frontmatter.layout
   if (!layouts || typeof name !== 'string' || name === '') {
     return { layoutImport: '', body: html, layoutError: null }
@@ -794,6 +804,15 @@ function wrapInLayout(html, frontmatter, layouts) {
     }
   }
 
+  if (Object.hasOwn(frontmatter, 'file')) {
+    return {
+      layoutImport: '',
+      body: html,
+      layoutError: `frontmatter key \`file\`${path ? ` in ${path}` : ''}: ` +
+        "`file` is the reserved prop a layout receives for the Markdown file's name. Rename the key.",
+    }
+  }
+
   // Mesa takes a <style> at the top level only, and the body is about to be inside
   // a snippet. One in the page's <mesa:head> stays there.
   const styles = []
@@ -806,7 +825,8 @@ function wrapInLayout(html, frontmatter, layouts) {
   const props = Object.keys(frontmatter)
     .filter((k) => k !== 'layout' && isBindingName(k))
     .map((k) => `${k}={${k}}`)
-    .join(' ')
+  const baseName = MD_BASE_NAME.exec(path ?? '')?.[1]
+  if (baseName) props.push(`file={${literalOf(baseName)}}`)
 
   return {
     layoutImport: `  import MarkdownLayout from ${JSON.stringify(file)}`,
@@ -814,7 +834,7 @@ function wrapInLayout(html, frontmatter, layouts) {
       '{#snippet markdownBody()}',
       content,
       `${markWhole(0)}{/snippet}`,
-      `<MarkdownLayout ${props} {class} {...$attributes} children={markdownBody}>{@render markdownBody()}</MarkdownLayout>`,
+      `<MarkdownLayout ${props.join(' ')} {class} {...$attributes} children={markdownBody}>{@render markdownBody()}</MarkdownLayout>`,
       ...styles,
     ].join('\n'),
     layoutError: null,
@@ -831,6 +851,8 @@ function wrapInLayout(html, frontmatter, layouts) {
  *   config.layouts {Record<string,string>} — layout name → file. With it, a
  *     `layout:` in the frontmatter wraps the body in that component, and a name
  *     it does not hold is a compile error. Without it, `layout:` wraps nothing.
+ *     The layout receives every frontmatter key, and `file`, the base name of
+ *     `config.filename`, so a `file:` key beside a `layout:` is a compile error.
  *   config.remarkPlugins / config.rehypePlugins — unified plugins; each sees
  *     `file.path` as `config.filename` (or `config.path`).
  * @returns {Promise<object>} ctx — same as compile(), plus:
@@ -928,7 +950,7 @@ export async function compileMd(source, config = {}) {
   const inertHtml = refuseScripts(safeHtml, [], scriptErrors)
 
   // 5c. The component `layout:` names wraps the body (FJS-1493).
-  const { layoutImport, body, layoutError } = wrapInLayout(inertHtml.trim(), frontmatter, config.layouts)
+  const { layoutImport, body, layoutError } = wrapInLayout(inertHtml.trim(), frontmatter, config.layouts, config.filename ?? config.path)
 
   // 6. Build merged <script> block
   const fmExports = frontmatterToExports(frontmatter, innerScript)

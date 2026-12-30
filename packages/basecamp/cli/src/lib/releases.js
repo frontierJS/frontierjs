@@ -25,6 +25,22 @@ export async function liveRelease(call, appId) {
   return found.data[0] ?? null
 }
 
+/**
+ * What `apps rollback` withdraws and what that puts back. The newest release when
+ * it failed after one began replacing the live one, which puts the live one back;
+ * otherwise the live one, which puts back what it replaced.
+ */
+export async function rollbackOf(call, app) {
+  const found  = await call('deployments_find', { query: { appId: app.id }, directives: { orderBy: { queuedAt: 'desc' }, limit: 1 } })
+  const newest = found.data[0] ? await call('deployments_get', { id: found.data[0].id }) : null
+  const live   = await liveRelease(call, app.id)
+  if (!live) throw new Stop(`${app.name} has no release that worked, so there is nothing to roll back to`)
+  if (newest?.hasUnsettledSwap) return { withdraws: newest, target: live }
+
+  if (!live.previousDeploymentId) throw new Stop(`the live release of ${app.name} was its first, so there is nothing to roll back to`)
+  return { withdraws: live, target: await call('deployments_get', { id: live.previousDeploymentId }) }
+}
+
 /** Refused before a plan is shown: the app would refuse the release anyway. */
 export async function refuseInFlight(call, app) {
   const found = await call('deployments_find', {

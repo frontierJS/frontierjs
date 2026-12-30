@@ -24,6 +24,7 @@ import { readdirSync, statSync } from 'node:fs'
 import { join, extname, basename } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import type { ToolListing } from './argv.ts'
+import type { Target } from './target.ts'
 
 export interface RouteContext {
   /** The command line after `<service> <method>`, parsed against `input`. */
@@ -34,6 +35,8 @@ export interface RouteContext {
   err:   (text: string) => void
   /** `--json` was asked for: write one JSON document to `out`. */
   json:  boolean
+  /** Which app this run is against, for a command that says so before it writes. */
+  target: Target
 }
 
 export interface RouteDefinition {

@@ -26,7 +26,7 @@
 export const holds = ['ports']
 
 import { spawn, execFileSync }       from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir }                    from 'node:os'
 import { dirname, join }             from 'node:path'
 import { fileURLToPath }             from 'node:url'
@@ -122,7 +122,7 @@ function cli(args, { token, tenant, stdin, signedIn = false, bin } = {}) {
         ...process.env,
         XDG_CONFIG_HOME: CONFIG_HOME, XDG_CACHE_HOME: join(SCRATCH, 'cache'), FRONTIER_MCP_TRACE: '1',
         FRONTIER_MCP_URL: signedIn ? '' : `${API}/mcp`, FRONTIER_MCP_TOKEN: signedIn ? '' : token ?? '',
-        FRONTIER_MCP_TENANT: tenant ?? '',
+        FRONTIER_MCP_TENANT: tenant ?? '', FRONTIER_BCAMP_PROFILE: '',
       },
     })
     child.stdin.end(stdin ?? '')
@@ -186,7 +186,7 @@ try {
       && JSON.stringify(ids(filtered.json)) === JSON.stringify(ids(direct.data?.data)),
     `exit ${filtered.code} ${filtered.err.slice(0, 200)}`)
 
-  const absent = await cli(['servers', 'reboot', rows[0]?.id ?? 'x'], asViewer)
+  const absent = await cli(['servers', 'patchRun', rows[0]?.id ?? 'x'], asViewer)
   check('a command the viewer is not offered exits 2 and says so, without claiming it does not exist',
     absent.code === 2 && /not offered at your standing, or does not exist/.test(absent.err), `exit ${absent.code} ${absent.err}`)
 
@@ -220,7 +220,7 @@ try {
   // ── signing in with an API key (FJS-D402) ───────────────────────────────
   // The owner mints a key for the seed's bot through the CLI itself; the key is
   // then the whole credential. Scoped to `servers:read`, so the bot's own role
-  // reaches `servers reboot` and the key's scope does not — and the app's
+  // reaches `servers patchRun` and the key's scope does not — and the app's
   // `narrow` leaves it out of the key's commands, so the key is never offered
   // a verb apiKeyGuard would refuse (FJS-1349).
   const BOT = new Database(DB_PATH, { readonly: true })
@@ -246,28 +246,28 @@ try {
   check('signed in, with no endpoint and no key in the environment, `servers find` answers the workspace\'s rows',
     byKey.code === 0 && byKey.json?.length > 0 && byKey.json.every(r => r.workspaceId === WS), `exit ${byKey.code} ${byKey.err}`)
 
-  // A key belongs to one workspace, so naming none means its own. `--profile`
-  // names one that does not exist, so the saved profile's tenant is not read.
-  const unnamed = await cli(['--profile', 'no-tenant', 'servers', 'find', '--quiet'], { token: key })
+  // A key belongs to one workspace, so naming none means its own. The environment
+  // states the connection, so the saved profile's tenant is not read.
+  const unnamed = await cli(['servers', 'find', '--quiet'], { token: key })
   check('the key naming no workspace acts in its own — the rows are that workspace\'s',
     unnamed.code === 0 && unnamed.json?.length > 0 && unnamed.json.every(r => r.workspaceId === WS), `exit ${unnamed.code} ${unnamed.err}`.slice(0, 300))
-  const person = await cli(['--profile', 'no-tenant', 'servers', 'find', '--quiet'], { token: tokens[OWNER] })
+  const person = await cli(['servers', 'find', '--quiet'], { token: tokens[OWNER] })
   check('and a person naming none is still asked to, since a person belongs to several',
     person.code !== 0 && /names no 'workspaceId'/.test(person.err), `exit ${person.code} ${person.err}`.slice(0, 300))
 
   const listing = await cli(['profiles'], { signedIn: true })
   check('`profiles` names the profile and never prints the key', listing.code === 0 && /default/.test(listing.out) && !listing.out.includes(key))
 
-  // The pair: a session at a role that reaches reboot is offered it, so an
+  // The pair: a session at a role that reaches patchRun is offered it, so an
   // absence below is the key's scope and not the role. The admin rather than
   // the developer, whose first listing the cache rows below must see live.
   const botRole = await cli(['servers', '--help'], { token: tokens[ADMIN], tenant: WS })
   const keyTree = await cli(['servers', '--help'], { signedIn: true })
-  check('an admin session is offered `servers reboot`; a servers:read key is offered `servers find` and not reboot',
-    /\breboot\b/.test(botRole.out) && /\bfind\b/.test(keyTree.out) && !/\breboot\b/.test(keyTree.out),
+  check('an admin session is offered `servers patchRun`; a servers:read key is offered `servers find` and not patchRun',
+    /\bpatchRun\b/.test(botRole.out) && /\bfind\b/.test(keyTree.out) && !/\bpatchRun\b/.test(keyTree.out),
     `${botRole.out}\n---\n${keyTree.out}`.slice(0, 400))
 
-  const outOfScope = await cli(['servers', 'reboot', byKey.json?.[0]?.id ?? 'x'], { signedIn: true })
+  const outOfScope = await cli(['servers', 'patchRun', byKey.json?.[0]?.id ?? 'x'], { signedIn: true })
   check('a write outside the key\'s scope is not a command it has, and exits 2 as usage',
     outOfScope.code === 2 && /not offered at your standing/.test(outOfScope.err), `exit ${outOfScope.code} ${outOfScope.out}${outOfScope.err}`.slice(0, 300))
 
@@ -282,6 +282,21 @@ try {
   check('and the next run at that build answers from the cache, with the same rows',
     second.code === 0 && /tools: cache, build verify-cli-build-1/.test(second.err)
       && JSON.stringify(ids(second.json)) === JSON.stringify(ids(first.json)), second.err.slice(0, 200))
+
+  console.log('\n  two Basecamps')
+  // The second is a port nothing answers on: reaching it is the wrong turn each row looks for.
+  const saved = JSON.parse(readFileSync(PROFILES, 'utf8'))
+  const [home] = Object.keys(saved.profiles)
+  writeFileSync(PROFILES, JSON.stringify({ profiles: { ...saved.profiles, off: { url: 'http://127.0.0.1:9/mcp', token: 'fjs_off' } } }))
+  const vague = await cli(['servers', 'find'], { signedIn: true })
+  check('signed in to two, a command naming neither is refused and lists both',
+    vague.code === 2 && vague.err.includes(home) && /off\s+http:\/\/127\.0\.0\.1:9/.test(vague.err), `exit ${vague.code} ${vague.err}`)
+  const lateName = await cli(['servers', 'find', '--quiet', '--profile', home], { signedIn: true })
+  check('--profile after the command is the one it runs against', lateName.code === 0 && lateName.json?.length > 0, `exit ${lateName.code} ${lateName.err}`)
+  const everywhere = await cli(['servers', 'status', '--all-profiles'], { signedIn: true })
+  check('--all-profiles answers for the one that is up, names the one that is not, and exits 3',
+    everywhere.code === 3 && everywhere.out.includes(`── ${home} (`) && /off: could not reach/.test(everywhere.err), `exit ${everywhere.code} ${everywhere.err}${everywhere.out}`.slice(0, 300))
+  writeFileSync(PROFILES, JSON.stringify(saved))
 
   console.log('\n  signing out')
   const signOut = await cli(['logout'], { signedIn: true })
@@ -331,7 +346,7 @@ try {
   console.log('\n  breadcrumbs')
   const SERVER = new Database(DB_PATH, { readonly: true }).query(`
     select s.id from server s where s.workspaceId = ? and s.deletedAt is null
-    order by (select count(*) from volume v where v.serverId = s.id) desc limit 1
+    order by s.status = 'online' desc, (select count(*) from volume v where v.serverId = s.id) desc limit 1
   `).get(WS)?.id
   Object.assign(process.env, { DATABASE_URL: DB_PATH, AUDIT_PATH: ENV.AUDIT_PATH })
   const { createBasecampDb } = await import('../../api/src/core/db.ts')
@@ -479,8 +494,25 @@ try {
   const back      = await cli(['apps', 'rollback', APP.slug, '--yes', '--json'], asOwner)
   const live      = db.query("select toImage, trigger from deployment where appId = ? and status = 'success' order by finishedAt desc limit 1").get(APP.id)
   check('`apps rollback` plans without writing, then puts back the image the live release replaced',
-    backPlan.json?.data?.applied === false && !planWrote && back.code === 0 && live?.toImage === 'nginx:1' && live.trigger === 'rollback',
+    backPlan.json?.data?.applied === false && backPlan.json.target?.url === `${API}/mcp` && !planWrote && back.code === 0 && live?.toImage === 'nginx:1' && live.trigger === 'rollback',
     `exit ${backPlan.code}/${back.code} ${back.err}${back.out} ${JSON.stringify(live)}`.slice(0, 400))
+
+  // A release that failed with its swap begun, written as the job leaves one: the stub fails none.
+  const writer = new Database(DB_PATH)
+  await cli(['apps', 'deploy', APP.slug, '--yes'], asOwner)
+  const wasLive = db.query("select id, toImage from deployment where appId = ? and status = 'success' order by finishedAt desc limit 1").get(APP.id)
+  await cli(['apps', 'patch', APP.id, '--source', JSON.stringify({ kind: 'image', image: 'nginx:broken' })], asOwner)
+  const broke = (await cli(['apps', 'deploy', APP.slug, '--yes', '--json'], asOwner)).json?.data?.releaseId
+  writer.query("update deployment set status = 'failed' where id = ?").run(broke)
+  writer.query("update deployment_step set status = 'failed' where deploymentId = ? and name = 'Start container'").run(broke)
+  writer.close()
+  const midPlan = await cli(['apps', 'rollback', APP.slug, '--json'], asOwner)
+  const midBack = await cli(['apps', 'rollback', APP.slug, '--yes', '--json'], asOwner)
+  const midLive = db.query("select toImage from deployment where appId = ? and status = 'success' order by finishedAt desc limit 1").get(APP.id)
+  check('after a release that failed partway, `apps rollback` withdraws that one and puts the last that worked back',
+    midPlan.json?.data?.plan?.withdraws?.id === broke && midPlan.json.data.plan.putsBack?.id === wasLive?.id && midBack.code === 0
+      && wasLive.toImage !== 'nginx:broken' && midLive?.toImage === wasLive.toImage,
+    `exit ${midPlan.code}/${midBack.code} ${JSON.stringify({ broke, wasLive, midLive, plan: midPlan.json?.data?.plan })}`.slice(0, 700))
 
   const health = await cli(['fleet', 'health', '--json'], asViewer)
   const lost   = db.query("select id from server where workspaceId = ? and status = 'unreachable' and deletedAt is null").all(WS)

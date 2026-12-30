@@ -22,7 +22,6 @@ export interface Profile {
 }
 
 export interface ProfileFile {
-  current?: string
   profiles: Record<string, Profile>
 }
 
@@ -46,7 +45,7 @@ export function fileStore(path: string): ProfileStore {
       let parsed: ProfileFile
       try { parsed = JSON.parse(readFileSync(path, 'utf8')) }
       catch { throw new Error(`${path} is not JSON — fix it or delete it and sign in again`) }
-      return { ...parsed, profiles: parsed.profiles ?? {} }
+      return { profiles: parsed.profiles ?? {} }
     },
     write(file) {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 })

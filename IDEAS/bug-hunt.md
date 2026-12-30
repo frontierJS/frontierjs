@@ -22,7 +22,7 @@ will be wrong.
 | --- | --- | --- | --- | --- |
 | toolbelt | all but 3 files | 56 (5 high) | on main, `544db342a` | 299, `FJS-5055` |
 | auth | whole package | 71 (3 high) | 70 on main, `6c962e30e`; `FJS-5064` open | 52, `FJS-5065` |
-| mesa | whole package | 49 (9 high) | on main, `ec0f71244` | 884 unchecked, in `.cache/bug-hunt/mesa-2026-12-28/unchecked-suspicions.md` |
+| mesa | whole package | 49 (9 high) | on main, `ec0f71244` | none unchecked. The 884 leads were run 2026-12-29: 745 real and open (24 high, 188 medium, 533 low), 72 fixed or not reproduced, 30 repeats, 20 wrong, 14 intended, 3 untestable, in `.cache/bug-hunt/mesa-884/REPORT.md` |
 | junction, request path | 25 files, 22,035 lines | 50 (28 high) | on main, `ec0f71244`; `FJS-5085` half open | most of 733 raised, `FJS-5086` |
 | conduit | whole package, but see below | 33 (10 high) | on main, `32b34aba8` | 308, `FJS-5106` |
 | caravan | 7 files, 5,013 lines | 48 (1 high) | on main, `4c30ce52f` | 180, `FJS-5098` |

@@ -168,7 +168,7 @@ try {
   // size comparison run the wrong way round.
   const pair = (tool, below, above, b, a) =>
     check(`${tool}: offered to the ${a}, not to the ${b}`, !below.has(tool) && above.has(tool))
-  pair('servers_reboot',    list.viewer,    list.developer, 'viewer',    'developer')
+  pair('deployments_create', list.viewer,   list.developer, 'viewer',    'developer')
   pair('alertRules_create',     list.developer, list.admin,     'developer', 'admin')
   pair('workspaces_remove', list.admin,     list.owner,     'admin',     'owner')
 
@@ -183,8 +183,9 @@ try {
   check('the viewer reads servers through the tool', !servers.refused && rows.length > 0, servers.text.slice(0, 200))
   check('and every row is in the workspace the header named', rows.length > 0 && rows.every(r => r.workspaceId === WS))
 
-  const reboot = await called(viewer, 'servers_reboot', { id: rows[0]?.id ?? 'x' })
-  check('a tool the viewer was not offered fails closed when called anyway', reboot.refused, reboot.text.slice(0, 200))
+  const patchRun = await called(viewer, 'servers_patchRun', { id: rows[0]?.id ?? 'x' })
+  check('a tool the viewer was not offered fails closed when called anyway',
+    list.admin.has('servers_patchRun') && !list.viewer.has('servers_patchRun') && patchRun.refused, patchRun.text.slice(0, 200))
 
   // ── a service over no model, graded by the level it declares ────────────
   // `FJS-1342`: the hub has no model, and while its standing was a hook every

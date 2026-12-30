@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdirSync, writeFileSync, rmSync } from 'fs'
 import path from 'path'
+import { parse as parseJs } from 'acorn'
 import { compileMd } from '../src/compiler-md.js'
 import { renderComponent } from '../src/render-component.js'
 
@@ -19,6 +20,7 @@ const DIR = '/tmp/mesa/md-layout'
 const layouts = {
   Slotted:   path.join(DIR, 'Slotted.mesa'),
   Snippeted: path.join(DIR, 'Snippeted.mesa'),
+  Named:     path.join(DIR, 'Named.mesa'),
 }
 const errorsOf = (ctx) => (ctx.analysis?.errors ?? []).join('\n')
 const strip = (html) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/ class="[^"]*"/g, (m) => m.replace(/\s+m[a-z0-9]{8,}\b/g, ''))
@@ -39,6 +41,8 @@ beforeAll(() => {
   writeFileSync(layouts.Snippeted,
     "<script>\n  export let children = null\n  export let tone = ''\n</script>\n" +
     '<aside class="{tone}">{@render children?.()}</aside>\n')
+  writeFileSync(layouts.Named,
+    '<script>\n  export let file = undefined\n</script>\n<section data-file={file}><slot /></section>\n')
 })
 
 afterAll(() => rmSync(DIR, { recursive: true, force: true }))
@@ -61,7 +65,7 @@ describe('layout: in a .md file', () => {
 
   it('refuses a name the map does not hold, listing the ones it does', async () => {
     const ctx = await compileMd('---\nlayout: Nope\n---\n\nX\n', { filename: 'Nope.md', layouts })
-    expect(errorsOf(ctx)).toMatch(/layout: Nope names no layout\. Known: Slotted, Snippeted/)
+    expect(errorsOf(ctx)).toMatch(/layout: Nope names no layout\. Known: Named, Slotted, Snippeted/)
   })
 
   // The negative controls: no map is the old behavior, and `false` opts out.
@@ -76,5 +80,57 @@ describe('layout: in a .md file', () => {
     const html = await render('---\nlayout: false\n---\n\nPlain.\n')
     expect(html).toContain('<p>Plain.</p>')
     expect(html).not.toContain('<section')
+  })
+})
+
+describe('the reserved `file` prop', () => {
+  const NAMED = '---\nlayout: Named\n---\n\nX\n'
+  const compiled = async (config, md = NAMED) => {
+    const ctx = await compileMd(md, { layouts, ...config })
+    expect(errorsOf(ctx)).toBe('')
+    parseJs(ctx.result, { ecmaVersion: 'latest', sourceType: 'module' })
+    return ctx.result
+  }
+
+  // The value the layout call passes: the literal is hoisted to a const beside it.
+  const passed = (js) => {
+    const local = /MarkdownLayout\(.*?\bfile: ([$\w]+)/.exec(js)?.[1]
+    return local && JSON.parse(js.split(`const ${local} = `)[1].split(/;?\n/)[0])
+  }
+
+  it('hands two files sharing a layout their own names', async () => {
+    const features = await compiled({ filename: '/site/content/blocks/Features.md' })
+    const mission  = await compiled({ filename: '/site/content/blocks/OurMission.md' })
+    expect(passed(features)).toBe('Features')
+    expect(passed(mission)).toBe('OurMission')
+  })
+
+  it('reads `path`, a Windows separator and a Vite query', async () => {
+    expect(passed(await compiled({ path: 'C:\\site\\Services copy.md?import' }))).toBe('Services copy')
+  })
+
+  it('passes none when the path is unknown', async () => {
+    expect(await compiled({})).not.toMatch(/\bfile:/)
+  })
+
+  it('carries a name holding a quote, a brace and an ampersand whole', async () => {
+    const name = 'a "b" {c} &amp; <d>'
+    writeFileSync(path.join(DIR, `${name}.md`), NAMED)
+    await compiled({ filename: path.join(DIR, `${name}.md`) })
+    const { html } = await renderComponent(NAMED, {
+      cwd: DIR, filename: path.join(DIR, `${name}.md`), compileOptions: { layouts },
+    })
+    const box = document.createElement('div')
+    box.innerHTML = html
+    expect(box.querySelector('section').getAttribute('data-file')).toBe(name)
+  })
+
+  it('refuses a frontmatter key named `file` beside a layout, naming the key and the file', async () => {
+    const md = '---\nlayout: Named\nfile: menu.pdf\n---\n\nX\n'
+    const ctx = await compileMd(md, { filename: 'content/Menu.md', layouts })
+    expect(errorsOf(ctx)).toMatch(/`file` in content\/Menu\.md: `file` is the reserved prop a layout receives for the Markdown file's name/)
+    parseJs(ctx.result, { ecmaVersion: 'latest', sourceType: 'module' })
+    // Nothing receives the prop where nothing wraps, so the key is the author's.
+    expect(errorsOf(await compileMd(md, { filename: 'content/Menu.md' }))).toBe('')
   })
 })

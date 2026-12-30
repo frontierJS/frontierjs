@@ -9,14 +9,17 @@
  *
  * The config says what only the app knows — its name (whose config and cache
  * directories these are), the header its tenant travels in (`FJS-D399`), and
- * the endpoint a first `login` defaults to. The environment still overrides a
- * profile for one run, which is how a script or a CI job passes a key:
- *   FRONTIER_MCP_URL · FRONTIER_MCP_TOKEN · FRONTIER_MCP_TENANT · FRONTIER_MCP_PROFILE · FRONTIER_MCP_TRACE
+ * the endpoint a first `login` defaults to. A script or a CI job states the
+ * whole connection in the environment, and no profile is read:
+ *   FRONTIER_MCP_URL · FRONTIER_MCP_TOKEN · FRONTIER_MCP_TENANT (and FRONTIER_MCP_TRACE)
+ * `FRONTIER_<NAME>_PROFILE`, in the shell or a folder's `.env`, names the profile
+ * used there.
  */
 
 import { readFileSync }          from 'node:fs'
 import { run }                   from './run.ts'
 import { configPath, fileStore } from './profiles.ts'
+import { folderProfile, profileVarOf } from './target.ts'
 import { cacheDir, fileCache }   from './cache.ts'
 import { loadRoutes, type Route } from './routes.ts'
 
@@ -34,6 +37,7 @@ export interface CliConfig {
 export async function main(config: CliConfig = {}, argv = process.argv.slice(2)): Promise<never> {
   const env  = process.env
   const name = config.name || env.FRONTIER_MCP_APP || 'frontierjs'
+  const profileVar = profileVarOf(name)
   let routes: Route[]
   try {
     routes = Array.isArray(config.routes) ? config.routes
@@ -49,7 +53,8 @@ export async function main(config: CliConfig = {}, argv = process.argv.slice(2))
     name,
     tenantHeader: config.tenantHeader || env.FRONTIER_MCP_TENANT_HEADER || undefined,
     tenant:       env.FRONTIER_MCP_TENANT || undefined,
-    profile:      env.FRONTIER_MCP_PROFILE || undefined,
+    profile:      env[profileVar] || folderProfile(profileVar, process.cwd()),
+    profileVar,
     defaultUrl:   config.url,
     store:        fileStore(configPath(name)),
     cache:        fileCache(cacheDir(name)),

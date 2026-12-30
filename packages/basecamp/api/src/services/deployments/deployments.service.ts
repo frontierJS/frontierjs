@@ -17,7 +17,7 @@ import { sessionScope, internalOnly, workspaceChannel, getPagination, WORKSPACE_
 import { db, getScoped, narrowPatch, changesNothing, ws, actor, callerOrder } from '../../core/resource.ts'
 import { resolveExecutor, isExecutor } from '../../providers/executor.ts'
 import deploymentRun from '../../jobs/deployment-run.job.ts'
-import { crossedPivot, startRelease, recordStep, finishRelease, pushRow as pushReleaseRow, SITE_STEP, WEB_BUILD_STEP, WEB_RELEASE_STEP, inFlightRelease, swapBegunSince } from '../../domain/release/release-record.ts'
+import { crossedPivot, startRelease, recordStep, finishRelease, pushRow as pushReleaseRow, SITE_STEP, WEB_BUILD_STEP, WEB_RELEASE_STEP, inFlightRelease, swapBegunSince, lastSuccess, hasUnsettledSwap, ranThrough } from '../../domain/release/release-record.ts'
 import { isInline, isGit, imageOf, inlineFilesFor, refuseBranch } from '../../domain/release/app-source.ts'
 import { snapshotVariables } from '../../domain/release/variables.ts'
 import { runtimeOf, type Runtime, CONTAINER_KINDS } from '../../domain/release/runtime.ts'
@@ -293,7 +293,8 @@ export default createService({
       include: WITH_APP,
     })
     if (!row) throw new NotFound(`Deployment '${$.id}' not found`)
-    return { ...row, steps: await steps(row.id) }
+    // Whether the screen offers a rollback of a release that did not succeed.
+    return { ...row, steps: await steps(row.id), hasUnsettledSwap: await hasUnsettledSwap($.app, row) }
   },
 
   async create() {
@@ -418,12 +419,15 @@ export default createService({
 
   // ── rollback — POST /deployments/:id  X-Service-Method: rollback ──
   //
-  // Put back what this release replaced.
+  // Put back what this release replaced. For one that failed or was cancelled
+  // after a swap began, that is the last release that worked (`FJS-D2049`): the
+  // machine may be serving either, and withdrawing the success instead put back
+  // the release before it, one further than anybody asked for.
   //
   // Every part of this was already being written and none of it was read:
   // `previousDeploymentId` is chained on every create under a comment saying
   // a rollback would want it, `configSnapshot` records what the app looked
-  // like at release time, and `rollback: success -> rolledBack @gate(5)` is
+  // like at release time, and the `rollback` move at `@gate(5)` is
   // declared on the model — while four screens carried a tone for a state no
   // write could produce (`FJS-517`).
   //
@@ -468,13 +472,18 @@ export default createService({
     const move = (await db().deployment.transitions(being))
       .find((t: any) => t.name === 'rollback')
     if (!move?.allowed) throw new BadRequest(
-      being.status === 'success'
+      move
         ? `Rolling back a release takes a higher standing than shipping one.`
-        : `A ${being.status} release cannot be rolled back — only one that shipped.`)
+        : `A ${being.status} release cannot be rolled back — only one that shipped, or that failed while replacing one.`)
 
-    const target = being.previousDeploymentId
-      ? await db().deployment.findUnique({ where: { id: being.previousDeploymentId } })
-      : null
+    const shippedIt = being.status === 'success'
+    if (!shippedIt && !await hasUnsettledSwap($.app, being)) throw new BadRequest(
+      `This release cannot be rolled back — it did not succeed, and nothing since the last one that did began replacing it, so there is nothing to put back.`)
+
+    // A failed rollback names the release it withdrew as its predecessor, so what
+    // to put back is read as the last success and not off that column.
+    const replaced = shippedIt ? being.previousDeploymentId : (await lastSuccess($.app, being.appId))?.id
+    const target = replaced ? await db().deployment.findUnique({ where: { id: replaced } }) : null
 
     // `previousDeploymentId` is a column a caller can write, so the row it
     // names is not trusted to be this App's: another App's bytes and settings
@@ -489,6 +498,10 @@ export default createService({
       select: { id: true } }) : null
     if (newer) throw new BadRequest(
       `A later release of this app is live — only the one currently serving can be rolled back.`)
+    const begun = being.finishedAt ? await swapBegunSince($.app, being) : null
+    if (begun) throw new BadRequest(
+      `Release ${begun} began replacing this one and did not succeed, so it may be what is serving. ` +
+      `Roll back the app's latest release instead, which puts the last one that worked back.`)
 
     // Nothing to go back to. Named rather than answered with an empty
     // release: the first deploy of an app has no predecessor, and that is a
@@ -497,6 +510,11 @@ export default createService({
       being.previousDeploymentId
         ? `The release this one replaced is no longer here, so there is nothing to put back.`
         : `This was the first release of this app — there is nothing to roll back to.`)
+
+    // After a failed release is undone, the release that undid it names it as its
+    // predecessor, and rolling THAT back would start the broken bytes again.
+    if (target.status !== 'success' && !await ranThrough($.app, target.id)) throw new BadRequest(
+      `The release this one replaced did not succeed, so there is nothing to put back. Deploy the commit you want instead.`)
 
     // The bytes, as that release recorded them. `builtImage` is a digest and
     // `toImage` is the name a registry pulls by, so the digest is preferred
@@ -529,8 +547,14 @@ export default createService({
     // Going back past a contract serves a migrated database to code that cannot
     // read it (FJS-D2041), so it is refused here by name, where `deploy:revert`
     // refuses with `--past-pivot`. Restoring the copy taken before is the way.
+    const crossed = await crossedSince(being, target)
+    // The copy restored is the one taken before `being`. Where an EARLIER release
+    // crossed, that copy already holds what the target cannot read.
+    const before = crossed.find((r: any) => r.id !== being.id)
+    if (restoring && before) throw new BadRequest(
+      `Release ${before.releaseId ?? before.id} crossed a schema contract before the copy this would restore was taken, ` +
+      `so ${target.releaseId ?? target.id} cannot serve that copy either. Restore an earlier backup by hand, or fix forward.`)
     if (!restoring) {
-      const crossed = await crossedSince(being, target)
       if (crossed.length) throw new BadRequest(
         `${crossed.length === 1 ? 'Release' : 'Releases'} ${crossed.map((r: any) => r.releaseId ?? r.id).join(', ')} crossed a schema contract since ${target.releaseId ?? target.id}, ` +
         `so ${target.releaseId ?? target.id} cannot serve this database. Recovery across a contract is isRestoringVolume: true, ` +
@@ -547,7 +571,7 @@ export default createService({
     if (revoked.length && !todays) throw new BadRequest(new RevokedSecret(revoked).message)
     const configSnapshot = revoked.length ? await pinnedToToday(db(), shipped) : shipped
 
-    // The move, and the enforcement: `success -> rolledBack @gate(5)` is the
+    // The move, and the enforcement: `rollback`'s `@gate(5)` is the
     // model's and so is the level. Everything above this line was a read.
     //
     // The move and the replacement are one transaction: a create that failed

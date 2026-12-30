@@ -39,6 +39,12 @@ CI runs the same engine.
 
 ## Naming & vocabulary
 
+### <a id="fjs-d2627"></a>2026-12-30 · `FJS-D2627` — What is the reserved prop in question 7 called — `file`.
+
+Asked in [`IDEAS/site-kit-structure.md`](IDEAS/site-kit-structure.md) § Open questions. **B** was picked over **A** (`markdownFile`, beside `markdownBody`, the name the same wrapper already reserves), **C** (`source`).
+
+Against the recommendation (**A**): the owner's pick on 2026-12-29: the short word. No Markdown file in this repo, fjs-prototypes or the client sites carries a file: key in front matter, and one written beside a layout: is refused at compile time by name, so the collision the recommendation feared is loud.
+
 ### <a id="fjs-d2586"></a>2026-12-22 · `FJS-D2586` — Q17 — What is a page built ahead, the same for every visitor, called — *prerender*; `publishes:` is a rule about it.
 
 Asked in [`IDEAS/ruling-coherence.md`](IDEAS/ruling-coherence.md) § Open questions. **A** was picked over **B** (*publish*), **C** (*static page*).
@@ -10350,6 +10356,18 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2628"></a>2026-12-30 · `FJS-D2628` — Signed in to several copies of one app, which does an app CLI command act on — None until it is named: `--profile`, or `FRONTIER_<NAME>_PROFILE` in the folder's `.env`; one profile is used without being named, and two or more with none named is refused with the list. `--all-profiles` asks every one, for `find`, `get`, `aggregate` and a hand-written command using nothing else. The environment states a whole connection or none.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep `current` and add a verb that moves it).
+
+The paper's recommendation, taken as written: a deploy to the wrong copy is expensive and a remembered default is not on screen when it is typed; `fli` already refuses with `--basecamp`.
+
+### <a id="fjs-d2049"></a>2026-12-30 · `FJS-D2049` — When a release since the last success began its swap and did not succeed, should a rollback of that success be refused, allowed with the uncertainty named, or aimed at the success itself — Redirect: a rollback in that state targets S itself (a new release of S's own bytes, `previousDeploymentId` X), so "put back the last good release" means what the screen says. Needs X's row to be allowed as the `being` of a rollback, which `@@transitions` forbids today (`failed` has no `rollback` move), so it is a second design.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (refuse, as `rebind` does: a `BadRequest` naming X ("release X began replacing what serves and did not succeed, so the last success may not be what is serving"), checked before the move beside the `newer` guard through `swapBegunSince`. A rollback of S is gone for as long as X is the newest row, and the one-click way back to known-good bytes goes with it: `create` builds from the app's current source and only `rebind` sends `built: true`, so a redeploy rebuilds X's code and is not a remedy when X's commit is the fault (the operator reverts the commit or fixes forward)), **B** (allow, and say so: keep the rollback (it still puts older, known-good bytes on the machine, which is a remedy when X is broken), and add the sentence to the response and the new release's `error`-free note. The operator gets two-versions-back where they likely wanted S).
+
+Against the recommendation (**A**): Refusing removes the only one-step way back to bytes that worked, since a redeploy rebuilds the commit at fault. The rollback is of the failed release, not of the success: withdrawing the failure at the same @gate(5) keeps the success a success, and it is allowed only where something since that success began a swap. Rolling back the success in that state is refused, naming the release in the way.
+
 ### <a id="fjs-d2621"></a>2026-12-29 · `FJS-D2621` — Does the id of a fixed-time cron run name its zone — `cron:<job>:<zone>:<wall-clock minute>`, `local` where no zone is stated; a wildcard id is unchanged. Two versions running side by side through one deploy may fire a run twice, and a daily job moved to a zone further west runs again that day.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (Leave the ids, and document the hours after a change as lossy).
@@ -16040,6 +16058,12 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 `core/errors.ts`.
 
 ## UI substrate (Mesa)
+
+### <a id="fjs-d2626"></a>2026-12-30 · `FJS-D2626` — How does a block's element say which file it came from, when two block files share one layout — Mesa derives it: `wrapInLayout` hands every Markdown layout the file's base name as one reserved prop, and `Block.mesa` writes it as `data-block`.
+
+Asked in [`IDEAS/site-kit-structure.md`](IDEAS/site-kit-structure.md) § Open questions. **A** was picked over **B** (`Block.mesa` takes any `data-*` attribute, and the author or a converter writes `data-block:` into the block's front matter), **C** (`Block.mesa` gains one typed prop written as `data-block`, filled from front matter), **D** (the ksite preset carries its own copy of `Block.mesa`).
+
+The paper's recommendation, taken as written: the file name is the origin, and B and C copy it into front matter where a wrong value matches nothing and says nothing. B also cannot work as written: Mesa passes a layout only the front-matter keys that are binding names, so `data-block:` is dropped. D is a second `Block`. Legacy ksite derived a block's name from its file at build time in its remark content processor, so A is the same derivation with a new owner.
 
 ### <a id="fjs-d2624"></a>2026-12-30 · `FJS-D2624` — Does an email component's style stay in that component — Keep each component's styles to itself in every target, and declare the look a parent shares in a `:global` block, as `Email.mesa` now does. Cost: a parent's sheet that is not marked stops reaching its children.
 

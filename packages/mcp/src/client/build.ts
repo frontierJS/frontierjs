@@ -73,7 +73,8 @@ export async function buildCli({ root, targets = [] }: BuildOptions): Promise<Bu
       // routes import: under `cli/src/routes/` the binary looks in `routes/` and holds none.
       root:        join(root, 'src'),
       splitting:   true,
-      compile:     target ? { outfile, target: target as Bun.Build.CompileTarget } : { outfile },
+      // A binary runs in whatever folder a person is in, and Bun would load that folder's `.env` into it.
+      compile:     { outfile, autoloadDotenv: false, ...(target ? { target: target as Bun.Build.CompileTarget } : {}) },
       define:      {
         'process.env.FRONTIER_CLI_ROUTES': JSON.stringify(String(routes.length)),
         // bun build inlines the builder's NODE_ENV, so a binary would read "development" whatever it runs under

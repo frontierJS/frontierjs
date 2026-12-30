@@ -2889,6 +2889,30 @@ x-blueprint:
   check('its Config tab shows the stop grace in seconds', /Stop grace\s*90 s/.test(gracedRuntime), gracedRuntime)
   check('…and the health wait', /Health wait\s*120 s/.test(gracedRuntime), gracedRuntime)
 
+  // FJS-D2049: a release that failed is offered a rollback only where one began
+  // replacing the last that worked. Same row both times; the step's start differs.
+  const failDb = new Database(DB)
+  failDb.run('PRAGMA busy_timeout = 5000')
+  const brokenId = crypto.randomUUID(), swapId = crypto.randomUUID(), failedAt = new Date().toISOString()
+  failDb.run(`INSERT INTO "deployment" (id, appId, workspaceId, status, configSnapshot, queuedAt, finishedAt, createdAt, updatedAt)
+    VALUES (?, ?, ?, 'failed', '{}', ?, ?, ?, ?)`, [brokenId, bpAppId, bpApp.workspaceId, failedAt, failedAt, failedAt, failedAt])
+  failDb.run(`INSERT INTO "deployment_step" (id, deploymentId, position, name, status) VALUES (?, ?, 0, 'Start container', 'skipped')`, [swapId, brokenId])
+  const offers = async (path, button) => {
+    await goto(path)
+    await until(`document.body.innerText`, t => /Retry|Deploy again/.test(t), `${path} never drew the failed release`)
+    return present(button)
+  }
+  check('a release that failed before its swap offers no rollback, on the app or on its own page',
+    !await offers(`/apps/${bpAppId}/`, '#app-rollback') && !await offers(`/deployments/${brokenId}/`, '#deploy-rollback'))
+  failDb.run(`UPDATE "deployment_step" SET status = 'failed', startedAt = ? WHERE id = ?`, [failedAt, swapId])
+  check('one that failed during its swap offers it on both, beside the retry',
+    await offers(`/apps/${bpAppId}/`, '#app-rollback') && await offers(`/deployments/${brokenId}/`, '#deploy-rollback'))
+  check('…and says it puts back the last build that worked',
+    (await evaluate(`document.getElementById('deploy-rollback')?.dataset.confirm ?? ''`)).includes('last build that worked'))
+  failDb.run(`DELETE FROM "deployment_step" WHERE id = ?`, [swapId])
+  failDb.run(`DELETE FROM "deployment" WHERE id = ?`, [brokenId])
+  failDb.close()
+
   // The swap an app asks for (FJS-D1882): stop-first until the owner says otherwise.
   check('…and says the old release is stopped first while no swap is asked for',
     bpApp?.swap === 'stopFirst' && /Swap order\s*Stop the old release, then start the new one/.test(gracedRuntime), gracedRuntime)

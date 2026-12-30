@@ -145,7 +145,9 @@ title: Deployment
   // `rollback` is `@gate(5)` where this model updates at USER(4), so a
   // developer sees it DISABLED rather than absent — *not senior enough* is
   // advice somebody can act on, where a missing button is not.
-  $: rollbackIt = moves.find(m => m.name === 'rollback')
+  // A release that failed is offered it only where one since the last success
+  // began replacing that success; otherwise that one is still serving.
+  $: rollbackIt = moves.find(m => m.name === 'rollback' && (deployment.status === 'success' || deployment.hasUnsettledSwap))
   // In-flight IS cancellable, on this machine — the same fact, not a second one.
   $: running  = !!cancelIt
   $: canRetry = deployment && (deployment.status === 'failed' || deployment.status === 'cancelled')
@@ -192,7 +194,7 @@ title: Deployment
       {#if rollbackIt}
         <Button treatment="outlined" tone="warning" id="deploy-rollback"
                 disabled={!rollbackIt.allowed}
-                data-confirm="A new release of the previous build replaces what is live now."
+                data-confirm={deployment.status === 'success' ? 'A new release of the previous build replaces what is live now.' : 'A new release of the last build that worked replaces whatever this one left running.'}
                 data-confirm-title="Roll back?" data-confirm-label="Roll back" data-confirm-tone="warning"
                 onclick={() => rollback()}>Roll back</Button>
         {#if restore?.available}

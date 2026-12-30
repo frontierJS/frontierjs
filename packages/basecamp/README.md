@@ -107,6 +107,18 @@ or name, and a name several apps share is refused with the list. `apps deploy`,
 `apps rollback` and `variables set` say what they would do and change nothing
 until given `--yes`. A secret's value is only read from a pipe.
 
+**Several Basecamps** are several profiles, each with a key of its own:
+
+```sh
+./cli/dist/bcamp login --api-key - --url https://yuma.example/mcp --profile yuma
+./cli/dist/bcamp fleet health --all-profiles     # every one; also apps list, deployments recent
+./cli/dist/bcamp apps deploy web-3 --profile yuma
+```
+
+With two or more, a command that names none is refused. A repo that deploys to
+one of them says so in its `.env`: `FRONTIER_BCAMP_PROFILE=yuma`. Every plan
+names the Basecamp it is for.
+
 For Claude or another agent, `./cli/dist/bcamp --help --agent` prints how to
 connect it to `/mcp` with this workspace filled in, and which commands only the
 CLI has.

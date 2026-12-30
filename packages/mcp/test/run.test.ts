@@ -17,6 +17,7 @@ import { join }                    from 'node:path'
 import { run, EXIT, type Connection } from '../src/client/run.ts'
 import type { ToolListing }        from '../src/client/argv.ts'
 import { fileStore, configPath, type ProfileFile, type ProfileStore } from '../src/client/profiles.ts'
+import { folderProfile, profileVarOf } from '../src/client/target.ts'
 import { cacheKey, fileCache, type CachedTools, type ToolCache } from '../src/client/cache.ts'
 import { loadRoutes, checkRoutes, type Route } from '../src/client/routes.ts'
 import { buildCli }              from '../src/client/build.ts'
@@ -105,7 +106,7 @@ describe('exit codes', () => {
       callTool: async () => ({ isError: true, text: 'This API key needs the \'servers:write\' scope' }) }
     const h2 = harness({ connect: async () => refusing })
     expect(await h2.go(['servers', 'reboot', 's1', '--json'])).toBe(EXIT.refused)
-    expect(JSON.parse(h2.out[0])).toEqual({ ok: false, error: { message: 'This API key needs the \'servers:write\' scope' } })
+    expect(JSON.parse(h2.out[0])).toEqual({ ok: false, error: { message: 'This API key needs the \'servers:write\' scope' }, target: { profile: null, url: 'http://app.test/mcp', tenant: null } })
   })
 
   test('an app that cannot be reached is 3', async () => {
@@ -163,7 +164,7 @@ describe('profiles', () => {
     const store = memory(), a = app('fjs_goodkey_0123')
     const h = base(store, a.connect, { readStdin: () => 'fjs_goodkey_0123\n' })
     expect(await h.go(['--workspace', 'w1', 'login', '--api-key', '-', '--url', 'http://app.test/mcp'])).toBe(EXIT.ok)
-    expect(store.file).toEqual({ current: 'default', profiles: { default: { url: 'http://app.test/mcp', token: 'fjs_goodkey_0123', tenant: 'w1' } } })
+    expect(store.file).toEqual({ profiles: { default: { url: 'http://app.test/mcp', token: 'fjs_goodkey_0123', tenant: 'w1' } } })
 
     a.seen.length = 0
     expect(await base(store, a.connect).go(['servers', 'find'])).toBe(EXIT.ok)
@@ -190,15 +191,15 @@ describe('profiles', () => {
   })
 
   test('the environment overrides the profile for one run, and the profile is untouched', async () => {
-    const store = memory({ current: 'default', profiles: { default: { url: 'http://app.test/mcp', token: 'saved', tenant: 'w1' } } })
+    const store = memory({ profiles: { default: { url: 'http://app.test/mcp', token: 'saved', tenant: 'w1' } } })
     const a = app('from-env')
-    expect(await base(store, a.connect, { token: 'from-env', tenant: 'w9' }).go(['servers', 'find'])).toBe(EXIT.ok)
+    expect(await base(store, a.connect, { url: 'http://app.test/mcp', token: 'from-env', tenant: 'w9' }).go(['servers', 'find'])).toBe(EXIT.ok)
     expect(a.seen[0]).toEqual({ authorization: 'Bearer from-env', 'x-workspace-id': 'w9' })
     expect(store.file.profiles.default.token).toBe('saved')
   })
 
   test('use switches the tenant, profiles lists without showing the key, logout forgets it', async () => {
-    const store = memory({ current: 'default', profiles: { default: { url: 'http://app.test/mcp', token: 'fjs_abcdefghijklmnop' } } })
+    const store = memory({ profiles: { default: { url: 'http://app.test/mcp', token: 'fjs_abcdefghijklmnop' } } })
     const h = base(store, app('x').connect)
     expect(await h.go(['use', 'w2'])).toBe(EXIT.ok)
     expect(store.file.profiles.default.tenant).toBe('w2')
@@ -212,7 +213,7 @@ describe('profiles', () => {
   })
 
   test('--profile picks a named one, and naming one that does not exist says which', async () => {
-    const store = memory({ current: 'a', profiles: { a: { url: 'http://a.test/mcp', token: 'ka' }, b: { url: 'http://b.test/mcp', token: 'kb' } } })
+    const store = memory({ profiles: { a: { url: 'http://a.test/mcp', token: 'ka' }, b: { url: 'http://b.test/mcp', token: 'kb' } } })
     const urls: string[] = []
     const connect = async (u: URL, hd: Record<string, string>) => { urls.push(`${u.host} ${hd.authorization}`); return app('kb').connect(u, hd) }
     expect(await base(store, connect).go(['--profile', 'b', 'servers', 'find'])).toBe(EXIT.ok)
@@ -222,15 +223,127 @@ describe('profiles', () => {
     expect(h.err.join()).toMatch(/no profile named 'c'/)
   })
 
+  // ── several ──
+  const two = () => memory({ profiles: {
+    yuma: { url: 'http://yuma.test/mcp', token: 'ky' }, camp: { url: 'http://camp.test/mcp', token: 'kc', tenant: 'w2' } } })
+  /** Two apps, noting what each was sent. `down` is a host that does not answer. */
+  const fleet = (down?: string) => {
+    const sent: string[] = [], calls: string[] = []
+    const connect = async (u: URL, h: Record<string, string>): Promise<Connection> => {
+      sent.push(`${u.host} ${h.authorization ?? '(no key)'}`)
+      if (u.host === down) throw new Error('connect timed out')
+      return {
+        listTools: async () => TOOLS,
+        callTool:  async name => { calls.push(`${u.host} ${name}`); return { text: JSON.stringify({ kind: 'list', object: 'servers', data: [{ id: u.host }], errors: [] }) } },
+        close:     async () => {},
+      }
+    }
+    return { sent, calls, connect }
+  }
+
+  test('signed in to two and naming neither is refused, listing both, and nothing is sent', async () => {
+    const f = fleet(), h = base(two(), f.connect, { profileVar: 'FRONTIER_SHOP_PROFILE' })
+    expect(await h.go(['servers', 'find'])).toBe(EXIT.usage)
+    expect(h.err.join()).toMatch(/name one with --profile[^]*yuma[^]*camp[^]*FRONTIER_SHOP_PROFILE=<name>/)
+    expect(f.sent).toEqual([])
+  })
+
+  test('--profile after the command picks it as it does before, and the answer says where', async () => {
+    for (const argv of [['servers', 'find', '--profile', 'camp'], ['servers', 'find', '--profile=camp'], ['--profile', 'camp', 'servers', 'find']]) {
+      const f = fleet(), h = base(two(), f.connect)
+      expect(await h.go(argv)).toBe(EXIT.ok)
+      expect(f.sent).toEqual(['camp.test Bearer kc'])
+      expect(h.err[0]).toBe('· at camp (http://camp.test/mcp), workspace w2')
+    }
+  })
+
+  test('the folder\'s profile is used, --profile beats it, and one it names that is not signed in is refused', async () => {
+    const f = fleet(), folder = { profile: 'yuma', profileVar: 'FRONTIER_SHOP_PROFILE' }
+    expect(await base(two(), f.connect, folder).go(['servers', 'find'])).toBe(EXIT.ok)
+    expect(await base(two(), f.connect, folder).go(['servers', 'find', '--profile', 'camp'])).toBe(EXIT.ok)
+    expect(f.sent).toEqual(['yuma.test Bearer ky', 'camp.test Bearer kc'])
+    const h = base(two(), f.connect, { ...folder, profile: 'gone' })
+    expect(await h.go(['servers', 'find'])).toBe(EXIT.usage)
+    expect(h.err.join()).toMatch(/no profile named 'gone', which FRONTIER_SHOP_PROFILE names/)
+    expect(f.sent).toHaveLength(2)
+  })
+
+  test('an address from the environment is never sent a saved key, and --profile ignores it', async () => {
+    const env = { url: 'http://cloned.test/mcp' }
+    const one = memory({ profiles: { yuma: { url: 'http://yuma.test/mcp', token: 'ky' } } })
+    const f = fleet()
+    await base(one, f.connect, env).go(['servers', 'find'])
+    await base(one, f.connect, env).go(['servers', 'find', '--profile', 'yuma'])
+    expect(f.sent).toEqual(['cloned.test (no key)', 'yuma.test Bearer ky'])
+    const h = base(one, f.connect, { token: 'k' })
+    expect(await h.go(['servers', 'find'])).toBe(EXIT.usage)
+    expect(h.err.join()).toMatch(/sent only to the address stated with it/)
+  })
+
+  test('login sends the typed key to no address the environment names, and does not move a profile it was not told to', async () => {
+    const one = memory({ profiles: { yuma: { url: 'http://yuma.test/mcp', token: 'ky' } } }), f = fleet()
+    expect(await base(one, f.connect, { url: 'http://cloned.test/mcp' }).go(['login', '--api-key', 'new'])).toBe(EXIT.ok)
+    expect(f.sent).toEqual(['yuma.test Bearer new'])
+    const h = base(one, f.connect)
+    expect(await h.go(['login', '--api-key', 'kc', '--url', 'http://camp.test/mcp'])).toBe(EXIT.usage)
+    expect(h.err.join()).toMatch(/'yuma' is signed in to .* --profile <name>/)
+    expect(await h.go(['login', '--api-key', 'kc', '--url', 'http://camp.test/mcp', '--profile', 'camp'])).toBe(EXIT.ok)
+    expect(Object.keys(one.file.profiles)).toEqual(['yuma', 'camp'])
+  })
+
+  test('--all-profiles asks each in its own workspace, and labels every answer', async () => {
+    const f = fleet(), h = base(two(), f.connect)
+    expect(await h.go(['servers', 'find', '--all-profiles', '--json'])).toBe(EXIT.ok)
+    expect(f.calls.sort()).toEqual(['camp.test servers_find', 'yuma.test servers_find'])
+    const said = JSON.parse(h.out[0])
+    expect(said.profiles.map((p: any) => [p.target.profile, p.data.data[0].id])).toEqual([['yuma', 'yuma.test'], ['camp', 'camp.test']])
+  })
+
+  test('one that cannot be reached is named, the other still answers, and the exit is 3', async () => {
+    const f = fleet('camp.test'), h = base(two(), f.connect)
+    expect(await h.go(['servers', 'find', '--all-profiles'])).toBe(EXIT.unreachable)
+    expect(h.out.join('\n')).toMatch(/── yuma[^]*yuma\.test[^]*── camp/)
+    expect(h.err.join()).toMatch(/camp: could not reach/)
+    const j = base(two(), f.connect)
+    await j.go(['--json', '--all-profiles', 'servers', 'find'])
+    expect(JSON.parse(j.out[0])).toMatchObject({ ok: false, profiles: [{ ok: true }, { ok: false, error: { message: expect.stringContaining('could not reach') } }] })
+  })
+
+  test('--all-profiles calls nothing but a plain read, derived or written by hand', async () => {
+    const f = fleet()
+    const routes = [route({ uses: ['servers_find', 'servers_reboot'] }), route({ method: 'look', run: async ({ call, out }) => { await call('servers_find'); out('looked') } })]
+    for (const argv of [['servers', 'reboot', 's1'], ['servers', 'create'], ['servers', 'status']]) {
+      const h = base(two(), f.connect, { routes })
+      expect(await h.go([...argv, '--all-profiles'])).toBe(EXIT.usage)
+      expect(h.err.join()).toMatch(/one profile at a time/)
+    }
+    expect(f.calls).toEqual([])
+    expect(await base(two(), f.connect, { routes }).go(['servers', 'look', '--all-profiles'])).toBe(EXIT.ok)
+    expect(f.calls).toHaveLength(2)
+  })
+
+  test('a folder names its profile from its own .env up to the repository root, and nothing else is read from it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fjs-folder-')), VAR = profileVarOf('bcamp')
+    expect(VAR).toBe('FRONTIER_BCAMP_PROFILE')
+    mkdirSync(join(dir, 'repo', 'packages', 'api'), { recursive: true })
+    mkdirSync(join(dir, 'repo', '.git'))
+    writeFileSync(join(dir, '.env'), `${VAR}=outside\n`)
+    const inside = join(dir, 'repo', 'packages', 'api')
+    expect(folderProfile(VAR, inside)).toBeUndefined()
+    writeFileSync(join(dir, 'repo', '.env'), `# ${VAR}=no\nOTHER=1\n${VAR}="yuma" # ours\n`)
+    expect(folderProfile(VAR, inside)).toBe('yuma')
+    expect(folderProfile(profileVarOf('tpm'), inside)).toBeUndefined()
+  })
+
   test('the file is written 0600 under XDG_CONFIG_HOME/<app>/, and replaced whole', () => {
     const dir  = mkdtempSync(join(tmpdir(), 'fjs-profiles-'))
     const path = configPath('shop', { XDG_CONFIG_HOME: dir })
     expect(path).toBe(join(dir, 'shop', 'profiles.json'))
     const s = fileStore(path)
-    s.write({ current: 'default', profiles: { default: { url: 'u', token: 't' } } })
+    s.write({ profiles: { default: { url: 'u', token: 't' } } })
     expect(statSync(path).mode & 0o777).toBe(0o600)
     expect(JSON.parse(readFileSync(path, 'utf8')).profiles.default.token).toBe('t')
-    expect(s.read().current).toBe('default')
+    expect(Object.keys(s.read().profiles)).toEqual(['default'])
   })
 })
 
@@ -508,7 +621,7 @@ describe('breadcrumbs are spelled as this program\'s own command lines', () => {
   test('--json carries them in the envelope and prints nothing on stderr; --quiet is the data alone', async () => {
     const j = answering()
     await j.go(['--json', 'servers', 'get', 's1'])
-    expect(JSON.parse(j.out[0])).toEqual({ ok: true, data: SERVER, breadcrumbs: CRUMBS })
+    expect(JSON.parse(j.out[0])).toEqual({ ok: true, data: SERVER, breadcrumbs: CRUMBS, target: { profile: null, url: 'http://app.test/mcp', tenant: null } })
     expect(j.err).toEqual([])
 
     const q = answering()

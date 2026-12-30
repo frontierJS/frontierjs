@@ -82,6 +82,7 @@ import { unserveCopy } from '../../jobs/app-copy-refresh.job.ts'
 import { syncReplicasOn, syncReplicasOf, replicaHolder, replicaOf, replicaDatabases } from '../../jobs/replicate-sync.job.ts'
 import { openStudio as openStudioSession, closeStudio as closeStudioSessions } from '../../domain/studio/studio-sessions.ts'
 import type { App }            from '@frontierjs/junction'
+import { hasUnsettledSwap }     from '../../domain/release/release-record.ts'
 import { keyScope } from '../../domain/api-key/scopes.ts'
 import { previewSettings, previewLabelRefusal, openPreview, freezePreview, thawPreview, retirePreview }
   from '../../domain/workbench/workbench-preview.ts'
@@ -602,6 +603,7 @@ async function detail(id: string) {
     db().job.findMany({ where: { appId: row.id }, orderBy: { createdAt: 'desc' }, limit: 10 }),
     db().appChannel.findMany({ where: { appId: row.id }, include: { channel: true }, orderBy: { createdAt: 'asc' } }),
   ])
+  const unsettled = await hasUnsettledSwap($.app, deployments[0] && { ...deployments[0], appId: row.id })
   const drills = await lastDrills(row.id)
   // What `fli basecamp:deploy`'s preflight picks this App's host port around.
   const holders = await portHolders([...new Set<string>(placement.map((p: any) => p.serverId))], row.id)
@@ -618,7 +620,8 @@ async function detail(id: string) {
         replication: row.replicaDestinationId ? replicaLag(replication, row.id, Date.now()) : null,
         drill: drills.get(p.serverId) ?? null }
     }),
-    recent_deployments: deployments,
+    // The newest alone: it is the one row a rollback is offered on.
+    recent_deployments: deployments.map((d: any, i: number) => i ? d : { ...d, hasUnsettledSwap: unsettled }),
     jobs,
     // Named columns: this answer is announced to the workspace on an attach,
     // and a channel's config is the Channels screen's to show.
@@ -913,7 +916,8 @@ export default createService({
   // is `@@gate(2.8)`, so the level is stated here rather than read off it.
   methods: [
     'find', 'get', 'aggregate', 'create', 'update', 'patch', 'remove', 'restore',
-    'logs',
+    // Writes nothing, so a key that may only read Apps may read what one prints.
+    { method: 'logs', read: true },
     // A read that names a window; a keyed retry asks the machine again.
     { method: 'analytics', read: true },
     // Asks the public internet about the App's hostnames; writes nothing.

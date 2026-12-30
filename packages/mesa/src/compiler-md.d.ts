@@ -7,6 +7,8 @@
  *   config.layouts {Record<string,string>} — layout name → file. With it, a
  *     `layout:` in the frontmatter wraps the body in that component, and a name
  *     it does not hold is a compile error. Without it, `layout:` wraps nothing.
+ *     The layout receives every frontmatter key, and `file`, the base name of
+ *     `config.filename`, so a `file:` key beside a `layout:` is a compile error.
  *   config.remarkPlugins / config.rehypePlugins — unified plugins; each sees
  *     `file.path` as `config.filename` (or `config.path`).
  * @returns {Promise<object>} ctx — same as compile(), plus:

@@ -71,16 +71,45 @@ async function unanswered(app: App, id: string, error: string): Promise<string> 
 }
 
 /**
- * A release since `live` that began replacing what serves and did not succeed.
+ * A release since `live` that began replacing what serves and did not succeed,
+ * or did and was withdrawn: its replacement may have stopped before its own swap.
  * It may be what is serving, so starting `live` again may put older bytes over
  * it (`FJS-4129`). A failure the machine answered reads the same here: the row
  * cannot tell them apart, and a wrong guess restarts the app on the wrong bytes.
  */
 export async function swapBegunSince(app: App, live: Row): Promise<string | null> {
   const since = await sys(app).deployment.findMany({
-    where:  { appId: live.appId, status: { in: ['failed', 'cancelled'] }, finishedAt: { gt: live.finishedAt } },
+    where:  { appId: live.appId, status: { in: ['failed', 'cancelled', 'rolledBack'] }, finishedAt: { gt: live.finishedAt } },
     select: { id: true } }) as { id: string }[]
   return swapBegun(app, since.map(d => d.id))
+}
+
+/** The last release of an App that worked, as the row records it. */
+export async function lastSuccess(app: App, appId: string): Promise<Row | null> {
+  return sys(app).deployment.findFirst({ where: { appId, status: 'success' }, orderBy: { finishedAt: 'desc' } })
+}
+
+/**
+ * Whether a release that did not succeed can be withdrawn to put back the last
+ * one that did (`FJS-D2049`): something since that success began replacing it.
+ * Read off everything since and not off this row alone, or a release that failed
+ * in its build after one that failed in its swap would hide the way back.
+ */
+export async function hasUnsettledSwap(app: App, row: Row | null | undefined): Promise<boolean> {
+  if (row?.status !== 'failed' && row?.status !== 'cancelled') return false
+  const live = await lastSuccess(app, row.appId)
+  if (!live?.finishedAt || !row.finishedAt || live.finishedAt >= row.finishedAt) return false
+  return !!await swapBegunSince(app, live)
+}
+
+/**
+ * Whether a release got through its steps. A withdrawn release reads `rolledBack`
+ * whether it had worked or not, and its steps are what still tell them apart. The
+ * two that publish a site after the release may fail inside a success.
+ */
+export async function ranThrough(app: App, id: string): Promise<boolean> {
+  const steps = await sys(app).deploymentStep.findMany({ where: { deploymentId: id } }) as Row[]
+  return steps.every(s => s.status === 'success' || s.name === SITE_STEP || s.name === WEB_RELEASE_STEP)
 }
 
 /** The release moved to `building`, with its steps and its App — or why it is not runnable. */

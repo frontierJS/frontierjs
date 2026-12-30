@@ -1,7 +1,7 @@
 // cli/src/lib/command.js — what every hand-written command shares: one answer
 // as text or as a JSON document, whole lists, and the plan a write shows first.
 
-import { defineCommand } from '@frontierjs/mcp/client'
+import { defineCommand, targetText } from '@frontierjs/mcp/client'
 
 // Every service's page maximum is at least this; a larger `$limit` is refused rather than clamped.
 const PAGE = 100
@@ -17,19 +17,21 @@ export class Stop extends Error {
 /**
  * A route whose `run` answers `{ data, text }`, printed in the envelope the
  * derived commands use, so `--json` reads the same on both. `failed` is a call
- * that was accepted and did not work out, such as a release that failed.
+ * that was accepted and did not work out, such as a release that failed. A plan
+ * names the Basecamp it is for, since the next command typed is the one that acts.
  */
 export function command(def) {
   return defineCommand({
     ...def,
     async run(ctx) {
       try {
-        const { data, text, failed = false } = await def.run(ctx)
-        ctx.out(ctx.json ? JSON.stringify({ ok: !failed, data }) : text)
+        const { data, text, failed = false, isPlan = false } = await def.run(ctx)
+        const said = isPlan ? planText(text, ctx.target) : text
+        ctx.out(ctx.json ? JSON.stringify({ ok: !failed, data, target: ctx.target }) : said)
         return failed ? 1 : 0
       } catch (err) {
         if (!(err instanceof Stop)) throw err
-        if (ctx.json) ctx.out(JSON.stringify({ ok: false, error: { message: err.message, ...err.extra } }))
+        if (ctx.json) ctx.out(JSON.stringify({ ok: false, error: { message: err.message, ...err.extra }, target: ctx.target }))
         else ctx.err(err.message)
         return 1
       }
@@ -44,10 +46,12 @@ export const YES = {
 
 /** What a write answers when `--yes` was not given: nothing has been changed. */
 export function planned(plan, text) {
-  return {
-    data: { applied: false, plan },
-    text: lines(text, '', 'Nothing has been changed. Run it again with --yes to do this.'),
-  }
+  return { data: { applied: false, plan }, text, isPlan: true }
+}
+
+function planText(text, target) {
+  const again = target.profile ? `--profile ${target.profile} --yes` : '--yes'
+  return lines(`On ${targetText(target)}`, text, '', `Nothing has been changed. Run it again with ${again} to do this.`)
 }
 
 /** Every row of a list. A short read is refused, since a summary of one page reads as the whole. */

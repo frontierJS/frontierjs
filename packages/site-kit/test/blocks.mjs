@@ -7,7 +7,7 @@
  *
  * Run: node test/blocks.mjs
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseJs } from 'acorn'
@@ -148,6 +148,35 @@ for (const [name, path] of files) {
   const classes = await refusal('<Block name="Solution" classes="bg-block margin-y"><p>x</p></Block>')
   check('classes: is refused, pointing at the typed keys and the site stylesheet',
     /classes: "bg-block margin-y" is not read — state template, tone/.test(classes) && /under \.solution/.test(classes), classes)
+
+  // Two block files on one layout carry one data-track, so data-block is the
+  // only thing a site's stylesheet can tell them apart by.
+  const dir = mkdtempSync(join(TMP, '.block-file-'))
+  try {
+    const layouts = { Block: join(LAYOUTS, 'Block.mesa'), Features: join(dir, 'Features.mesa') }
+    writeFileSync(layouts.Features,
+      `<script>import Block from ${JSON.stringify(layouts.Block)}</script>\n<Block name="features" {...$.attributes}><slot /></Block>\n`)
+    mkdirSync(join(dir, 'blocks'))
+    const file = async (name, front) => {
+      const filename = join(dir, 'blocks', name)
+      const source = `---\n${front}\n---\n\nWords.\n`
+      writeFileSync(filename, source)
+      return (await renderComponent(source, { cwd: ROOT, tmpDir: TMP, filename, compileOptions: { layouts } })).html
+    }
+    const features = await file('Features.md', 'layout: Features')
+    const mission  = await file('OurMission.md', 'layout: Features')
+    check('two block files sharing a layout that wraps Block share data-track and differ by data-block',
+      [features, mission].every((h) => h.includes('data-track="features"'))
+        && features.includes('data-block="features"') && mission.includes('data-block="our-mission"'), `${features}\n${mission}`)
+    check('no layout prints a stray file= attribute', ![features, mission].some((h) => /\sfile=/.test(h)), mission)
+    const page = await file('index.md', 'layout: Block')
+    check('a page with `layout: Block` carries its page file name, data-block="index"', page.includes('data-block="index"'), page)
+    const none = await file('Bare.md', 'layout: Block\ntag: false')
+    check('tag: false writes no data-block', none.includes('Words.') && !none.includes('data-block'), none)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  check('a Block given no file writes no data-block', !band.includes('data-block'), band)
 }
 
 // ── Search and Toc ───────────────────────────────────────────────────────────

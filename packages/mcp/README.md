@@ -236,10 +236,24 @@ shop use <tenant>                      # switch tenant; --workspace <id> for one
 shop logout
 ```
 
+**Several copies of one app** are several profiles, each with its own key:
+
+```sh
+shop login --api-key - --url https://shop-two.example/mcp --profile two
+shop orders find --profile two         # with two or more, a command names one or is refused
+shop orders find --all-profiles        # every one, labeled; plain reads only
+```
+
+`FRONTIER_SHOP_PROFILE=two` in a repo's `.env` names the profile used in that
+folder and those below it. The answer says which one it came from. `--all-profiles`
+takes `find`, `get`, `aggregate`, and a hand-written command that uses nothing
+else; a profile that can't be reached is shown as that, and the exit code is 3.
+
 The profile is stored in `~/.config/<name>/` (mode 0600) and the command cache in
-`~/.cache/<name>/`. A script passes everything through the environment
-instead: `FRONTIER_MCP_URL`, `FRONTIER_MCP_TOKEN`, `FRONTIER_MCP_TENANT`, `FRONTIER_MCP_PROFILE`, and
-`FRONTIER_MCP_TRACE=1` to see what it does. The exit codes are 0 ok, 1 refused by
+`~/.cache/<name>/`. A script states the whole
+connection in the environment instead: `FRONTIER_MCP_URL`, `FRONTIER_MCP_TOKEN` and
+`FRONTIER_MCP_TENANT`. No profile is read then, and `--profile` ignores all three, so a
+saved key is never sent to an address the environment names. `FRONTIER_MCP_TRACE=1` shows what it does. The exit codes are 0 ok, 1 refused by
 the app, 2 a usage error or not offered, and 3 unreachable.
 
 ### Teaching an agent

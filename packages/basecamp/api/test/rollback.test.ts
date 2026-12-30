@@ -1,7 +1,7 @@
 /*
  * rollback.test.ts — putting back what a release replaced.
  *
- * `rollback: success -> rolledBack @gate(5)` was declared on `Deployment`,
+ * `rollback -> rolledBack @gate(5)` was declared on `Deployment`,
  * `previousDeploymentId` was chained on every create under a comment saying a
  * rollback would want it, `configSnapshot` recorded what the app looked like at
  * release time — and four screens carried a tone for a state no write in the
@@ -1326,5 +1326,111 @@ describe('the Release and the pivot, on the row', () => {
     const replacement: any = await roll(admin, current.id)
     expect(replacement.releaseId).toBe(first.releaseId)
     expect(replacement.schemaHash).toBe(SCHEMA)
+  })
+})
+
+// `FJS-D2049`: A, then B live, then C stopped partway. The machine may be running
+// B or a broken C, and what a person pressing Rollback wants is B.
+describe('after a release that failed while replacing the live one', () => {
+  const later = (s: number) => new Date(Date.now() + s * 1000).toISOString()
+
+  /** A release that stopped, with the step it stopped at. `began` is its swap having started. */
+  async function stopped(appId: string, previous: string, { began, at = 1, data = {} }: { began: boolean, at?: number, data?: Record<string, unknown> }) {
+    const sys = env.system as any
+    const row = await releaseAt('failed', {
+      appId, workspaceId: ws.id, previousDeploymentId: previous, finishedAt: later(at),
+      toImage: 'broken:v3', builtImage: 'sha256:' + 'c'.repeat(64), configSnapshot: { source: {}, runtime: {} }, ...data })
+    await sys.deploymentStep.create({ data: { deploymentId: row.id, position: 0, name: 'Start container',
+      status: began ? 'failed' : 'skipped', startedAt: began ? later(at) : null } })
+    return row
+  }
+  const get = (id: string) => env.as(admin).service('deployments').get(id) as Promise<any>
+
+  test('rolling back the failed one puts the live one back, and leaves it a success', async () => {
+    const { app, current } = await anAppWithHistory()
+    const broken = await stopped(app.id, current.id, { began: true })
+    expect((await get(broken.id)).hasUnsettledSwap).toBe(true)
+    const back: any = await roll(admin, broken.id)
+    expect(back.builtImage).toBe(current.builtImage)
+    expect(back.configSnapshot.runtime.cpuLimit).toBe(2)
+    expect(await statusOf(broken.id)).toBe('rolledBack')
+    expect(await statusOf(current.id)).toBe('success')
+  })
+
+  test('a developer cannot, and the failed release is left alone', async () => {
+    const { app, current } = await anAppWithHistory()
+    const broken = await stopped(app.id, current.id, { began: true })
+    await expect(roll(developer, broken.id)).rejects.toThrow(/higher standing/)
+    expect(await statusOf(broken.id)).toBe('failed')
+  })
+
+  test('rolling back the live one is refused, naming the release in the way', async () => {
+    const { app, current } = await anAppWithHistory()
+    const broken = await stopped(app.id, current.id, { began: true })
+    await expect(roll(admin, current.id)).rejects.toThrow(new RegExp(`Release ${broken.id} began replacing`))
+    expect(await statusOf(current.id)).toBe('success')
+  })
+
+  test('one that failed before its swap replaced nothing: it is refused, and the live one still rolls back', async () => {
+    const { app, first, current } = await anAppWithHistory()
+    const early = await stopped(app.id, current.id, { began: false })
+    expect((await get(early.id)).hasUnsettledSwap).toBe(false)
+    await expect(roll(admin, early.id)).rejects.toThrow(/nothing to put back/)
+    expect(await statusOf(early.id)).toBe('failed')
+    expect(((await roll(admin, current.id)) as any).builtImage).toBe(first.builtImage)
+  })
+
+  test('a later release that failed in its build does not hide the way back', async () => {
+    const { app, current } = await anAppWithHistory()
+    await stopped(app.id, current.id, { began: true })
+    const build = await stopped(app.id, current.id, { began: false, at: 2 })
+    expect(((await roll(admin, build.id)) as any).builtImage).toBe(current.builtImage)
+  })
+
+  test('a rollback that itself fails is retried to the release that worked, never the one it withdrew', async () => {
+    const { app, current } = await anAppWithHistory()
+    const broken = await stopped(app.id, current.id, { began: true })
+    await (env.system as any).deployment.transition(broken.id, 'rollback')
+    // Stopped before its own swap, so only the withdrawn release says the machine is unsettled.
+    const first = await stopped(app.id, broken.id, { began: false, at: 3, data: { trigger: 'rollback' } })
+    expect(((await roll(admin, first.id)) as any).builtImage).toBe(current.builtImage)
+  })
+
+  test('once it has worked, rolling IT back does not start the broken bytes', async () => {
+    const { app, current } = await anAppWithHistory()
+    const broken = await stopped(app.id, current.id, { began: true })
+    await (env.system as any).deployment.transition(broken.id, 'rollback')
+    const restored = await releaseAt('success', { appId: app.id, workspaceId: ws.id, trigger: 'rollback',
+      previousDeploymentId: broken.id, toImage: current.toImage, finishedAt: later(5) })
+    await expect(roll(admin, restored.id)).rejects.toThrow(/did not succeed/)
+    expect(await statusOf(restored.id)).toBe('success')
+  })
+
+  test('a first release that failed has nothing behind it', async () => {
+    const { app, first, current } = await anAppWithHistory()
+    const sys = env.system as any
+    for (const r of [first, current]) await sys.deployment.transition(r.id, 'rollback')
+    const only = await stopped(app.id, current.id, { began: true })
+    await expect(roll(admin, only.id)).rejects.toThrow(/nothing to put back/)
+  })
+
+  test('a contract an earlier failed release crossed is not undone by a later copy', async () => {
+    const { app, current } = await anAppWithHistory(undefined, { volumePath: '/db' })
+    const sys = env.system as any
+    await sys.deployment.update({ where: { id: current.id }, data: { pivot: 'expand' } })
+    const crossed = await stopped(app.id, current.id, { began: true })
+    await sys.deployment.update({ where: { id: crossed.id }, data: { pivot: 'contract' } })
+    const next = await stopped(app.id, current.id, { began: true, at: 2 })
+    await expect(roll(admin, next.id)).rejects.toThrow(/crossed a schema contract/)
+    const dest = await env.as(admin).service('backupDestinations').create({
+      name: `Rollback ${uniq()}`, endpoint: 'http://127.0.0.1:9', region: 'auto',
+      bucket: `rb-${uniq()}`, prefix: 'apps', secret: 'AKID:secret' }) as any
+    await sys.app.update({ where: { id: app.id }, data: { volumePath: '/db' } })
+    await sys.appBackup.create({ data: {
+      appId: app.id, serverId: box.id, destinationId: dest.id, kind: 'release', deploymentId: next.id,
+      status: 'success', location: `apps/${app.id}-x.tar.gz`, sha256: 'd'.repeat(64), sizeBytes: 10 } })
+    await expect(env.as(admin).service('deployments').call('rollback', next.id, { isRestoringVolume: true }))
+      .rejects.toThrow(/before the copy this would restore was taken/)
+    expect(await statusOf(next.id)).toBe('failed')
   })
 })

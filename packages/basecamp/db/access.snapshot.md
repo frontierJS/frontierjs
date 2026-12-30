@@ -884,7 +884,7 @@ caller at once. Everything reachable from the target seals with it.
 | `Deployment` | `status` | `succeed` | building → success | **application** | — | — |
 | `Deployment` | `status` | `fail` | pending, building → failed | **application** | — | — |
 | `Deployment` | `status` | `cancel` | pending, building → cancelled | caller | — | — |
-| `Deployment` | `status` | `rollback` | success → rolledBack | caller | 5 ADMINISTRATOR | — |
+| `Deployment` | `status` | `rollback` | success, failed, cancelled → rolledBack | caller | 5 ADMINISTRATOR | — |
 | `Flow` | `status` | `activate` | draft, paused → active | caller | 5 ADMINISTRATOR | — |
 | `Flow` | `status` | `pause` | active → paused | caller | — | — |
 | `Flow` | `status` | `archive` | draft, active, paused → archived | caller | — | — |

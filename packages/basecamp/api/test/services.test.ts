@@ -5287,6 +5287,22 @@ describe('apps.seedOwner — the App\'s own @frontierjs/auth seed entry, run thr
     expect(own.status).toBe(200)
     expect(sent).toHaveLength(1)
   })
+
+  test('a key holding apps:read alone reads logs and writes nothing, and one without it does not', async () => {
+    const as = async (scopes: string[], method: string, body: object) => {
+      const made: any = await env.as(owner).service('apiKeys').create({ name: `logs-${tag()}`, scopes, expiresIn: '30d' })
+      return env.http.post(`/apps/${placed.id}`).set('x-service-method', method)
+        .set('Authorization', `Bearer ${made.token}`).set('X-Workspace-Id', ws.id).send(body)
+    }
+    answer = { running: true, stdout: 'listening', stderr: '' }
+    const read = await as(['apps:read'], 'logs', { tail: 5 })
+    expect(read.status).toBe(200)
+    expect(JSON.stringify(read.body)).toContain('listening')
+    expect(sent.map(s => s.path)).toEqual(['/logs'])
+    expect((await as(['deployments:read'], 'logs', {})).status).toBe(403)
+    expect((await as(['apps:read'], 'retryLive', {})).status).toBe(403)
+    expect(sent).toHaveLength(1)
+  })
 })
 
 // ─── A Server's Secret references stay in its workspace (`FJS-3845`) ─────────

@@ -833,7 +833,10 @@ title: App
   // releases stale.
   $: session.level
   $: latest      = app?.recent_deployments?.[0] ?? null
-  $: rollbackIt  = latest ? deployments.transitions(latest, session.level).find(m => m.name === 'rollback') : null
+  // A failure is offered it too where one since the last success began replacing
+  // that success, and it puts that success back (`FJS-D2049`).
+  $: canRollback = latest?.status === 'success' || !!latest?.hasUnsettledSwap
+  $: rollbackIt  = canRollback ? deployments.transitions(latest, session.level).find(m => m.name === 'rollback') : null
   $: canRetry    = latest && (latest.status === 'failed' || latest.status === 'cancelled')
   // A rollback keeps the volume unless asked (`FJS-D1796`); restoring is
   // offered only where the service found the copy taken before that release.
@@ -1043,7 +1046,7 @@ title: App
                 <!-- Drawn disabled below the move's level rather than hidden:
                      a developer can see a rollback exists and who may make it. -->
                 <Button treatment="ghost" tone="warning" id="app-rollback" disabled={!rollbackIt.allowed || busy === latest.id}
-                        data-confirm="A new release puts back the bytes and config this one replaced."
+                        data-confirm={latest.status === 'success' ? 'A new release puts back the bytes and config this one replaced.' : 'A new release puts back the bytes and config of the last release that worked.'}
                         data-confirm-title="Roll back this release?" data-confirm-label="Roll back"
                         onclick={() => rollback(latest)}>Roll back</Button>
                 {#if restore?.available}
@@ -1556,10 +1559,11 @@ title: App
             <td>
               {#if d === latest && rollbackIt}
                 <Button treatment="ghost" tone="warning" disabled={!rollbackIt.allowed || busy === d.id}
-                        data-confirm="A new release puts back the bytes and config this one replaced."
+                        data-confirm={latest.status === 'success' ? 'A new release puts back the bytes and config this one replaced.' : 'A new release puts back the bytes and config of the last release that worked.'}
                         data-confirm-title="Roll back this release?" data-confirm-label="Roll back"
                         onclick={() => rollback(d)}>Roll back</Button>
-              {:else if d === latest && canRetry}
+              {/if}
+              {#if d === latest && canRetry}
                 <Button treatment="ghost" disabled={!!busy} onclick={deploy}>Retry</Button>
               {/if}
             </td>

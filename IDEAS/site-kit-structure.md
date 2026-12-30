@@ -179,6 +179,17 @@ stay site-kit blocks built from Bar and Nav until a second consumer wants them.
    - **B** — `Section.mesa`, the placeholder in § *The proposed shape*.
    - **C** — `Band.mesa`, after the css term a top-level block emits.
    - **Recommend A** — a block is not always a section: the element follows position, `<section>` at the top, `<article>` nested, `<a>` with a `url`, none when unwrapped, so a name for one of the four misleads on the other three. B collides twice, with the HTML element and with css's existing `Section` term that `FJS-D622` declined to reuse, and makes Band's stripe a second word. C names one output of four in the same way. Authors already write `layout: Block`, so A coins nothing.
+7. ~~**How does a block's element say which file it came from, when two block files share one layout?**~~ **Answered 2026-12-30 (`FJS-D2626`): A — Mesa derives it: `wrapInLayout` hands every Markdown layout the file's base name as one reserved prop, and `Block.mesa` writes it as `data-block`.** `Features.md` and `OurMission.md` both say `layout: Features`, both render `data-track="features"`, and a site's stylesheet cannot tell them apart. Raised by the ksite cutover on bellehome, distinguished, peakclean and scrub-it-clean.
+   - **A** — Mesa derives it: `wrapInLayout` hands every Markdown layout the file's base name as one reserved prop, and `Block.mesa` writes it as `data-block`.
+   - **B** — `Block.mesa` takes any `data-*` attribute, and the author or a converter writes `data-block:` into the block's front matter.
+   - **C** — `Block.mesa` gains one typed prop written as `data-block`, filled from front matter.
+   - **D** — the ksite preset carries its own copy of `Block.mesa`.
+   - **Recommend A** — the file name is the origin, and B and C copy it into front matter where a wrong value matches nothing and says nothing. B also cannot work as written: Mesa passes a layout only the front-matter keys that are binding names, so `data-block:` is dropped. D is a second `Block`. Legacy ksite derived a block's name from its file at build time in its remark content processor, so A is the same derivation with a new owner.
+8. ~~**What is the reserved prop in question 7 called?**~~ **Answered 2026-12-30 (`FJS-D2627`): B — `file`.** It reaches every Markdown layout, and a front-matter key of the same name collides with it.
+   - **A** — `markdownFile`, beside `markdownBody`, the name the same wrapper already reserves.
+   - **B** — `file`.
+   - **C** — `source`.
+   - **Recommend A** — `file:` and `source:` are plausible front-matter keys on a real page, and `markdownFile` is not.
 
 **The first pieces to build are in css** — built 2026-10-06: Band, `.bleed`,
 Grid and the align axis, each named in `vocabulary.js`. Then ksite's
