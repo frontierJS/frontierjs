@@ -12,6 +12,10 @@
 // report is stale are listed as unread. Leaving them out would show a clean
 // page exactly when nothing was looked at.
 //
+// The local dev Basecamp is not asked: it is no server, and it is usually off,
+// so listing it as unread would keep the warning up when nothing is wrong. The
+// page says it was left out.
+//
 // No credential leaves this module: a key is compared by the fingerprint
 // Basecamp prints, twelve hex characters of a digest.
 
@@ -54,6 +58,8 @@ export type Security = {
   unread:   Array<{ name: string, url: string, why: string }>
   /** How many Basecamps said which ENCRYPTION_KEY they hold, out of those asked. */
   keys:     { compared: number, of: number }
+  /** Whether a local dev Basecamp is filed, and so was left out. */
+  devLeftOut: boolean
 }
 
 const RANK: Record<Severity, number> = { high: 0, medium: 1, low: 2 }
@@ -135,7 +141,7 @@ function machineRows(r: Extract<Reading, { ok: true }>): MachineRow[] {
 }
 
 /** The whole page from what each Basecamp answered. */
-export function summarize(readings: Reading[], readAt: string): Security {
+export function summarize(readings: Reading[], readAt: string, devLeftOut = false): Security {
   const read   = readings.filter(r => r.ok)
   const shared = sharedKeys(read)
   const failed = grouped(read, false)
@@ -147,6 +153,7 @@ export function summarize(readings: Reading[], readAt: string): Security {
       STATE_RANK[a.state] - STATE_RANK[b.state] || b.failing - a.failing || a.name.localeCompare(b.name)),
     unread:   readings.filter(r => !r.ok).map(({ name, url, why }) => ({ name, url, why })),
     keys:     { compared: read.filter(r => keyOf(r.machines)).length, of: readings.length },
+    devLeftOut,
   }
 }
 
@@ -154,6 +161,7 @@ export function summarize(readings: Reading[], readAt: string): Security {
 
 type Entry = { url: string, apiKey?: string }
 type Cli = {
+  DEV_BASECAMP:  string
   readBasecamps: (o: { home?: string }) => Record<string, Entry>
   readPostures:  (origin: string, key: string) => Promise<{ servers: Machine[] }>
   basecamp:      (origin: string, key: string, path: string, o?: { method?: string, headers?: Record<string, string>, body?: unknown }) => Promise<unknown>
@@ -205,7 +213,8 @@ async function readOne(c: Cli, name: string, e: Entry, timeout: number): Promise
 
 export async function readSecurity(opts: { home?: string, timeout?: number } = {}): Promise<Security> {
   const c        = await loadCli()
-  const entries  = perAddress(c.readBasecamps({ home: opts.home }))
+  const { [c.DEV_BASECAMP]: dev, ...filed } = c.readBasecamps({ home: opts.home })
+  const entries  = perAddress(filed)
   const readings = await Promise.all(entries.map(([name, e]) => readOne(c, name, e, opts.timeout ?? 15_000)))
-  return summarize(readings, new Date().toISOString())
+  return summarize(readings, new Date().toISOString(), !!dev)
 }

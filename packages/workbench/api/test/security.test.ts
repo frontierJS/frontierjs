@@ -68,6 +68,7 @@ beforeAll(async () => {
   file('scoped',  { url: stub({ refuseHub: true, fleet: [fleetRow('quiet', 'quiet', { reported: false, at: null })] }), apiKey: KEY })
   file('broken',  { url: stub({ broken: true }), apiKey: KEY })
   file('hung',    { url: stub({ hang: true }), apiKey: KEY })
+  file('dev',     { url: stub({ host: [docker, escrow(SHARED)] }), apiKey: KEY })
   file('keyless', { url: 'http://127.0.0.1:1' })
   view = await readSecurity({ home, timeout: 700 })
   raw  = JSON.stringify(view)
@@ -102,6 +103,12 @@ describe('the security list over every Basecamp', () => {
   test('a Basecamp that failed, hung or has no key is unread, and the others still answer', () => {
     expect(view.unread.map(u => u.name).sort()).toEqual(['broken', 'hung', 'keyless'])
     expect(view.unread.find(u => u.name === 'hung')!.why).toContain('no answer in')
+  })
+
+  test('the local dev Basecamp is not asked, and the answer says so', () => {
+    expect(raw).not.toContain('"dev"')
+    expect(view.devLeftOut).toBe(true)
+    expect(summarize([], AT).devLeftOut).toBe(false)
   })
 
   test('a machine that never reported or went stale is never passing', () => {

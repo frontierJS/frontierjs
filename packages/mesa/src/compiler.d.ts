@@ -14,6 +14,14 @@ export function fieldRead(n?: any, ctx?: any): {
     box: any;
     key: any;
 };
+/**
+ * Offset → 1-based line/column, over a line-start index built once per compile.
+ * A per-element scan is O(source) each and there is one call per element.
+ */
+export function makeLocator(source?: any): (index: any) => {
+    line: number;
+    column: number;
+};
 export function assert(condition?: any, msg?: any): void;
 /**
  * A parse failure carrying the SOURCE OFFSET it happened at. The offset is the

@@ -147,7 +147,8 @@ describe('a <script> the compiler cannot read', () => {
   it('names the block and the line in the .mesa when the script does not parse', async () => {
     const msg = await threw('<b>x</b>\n<script>\nlet n = 0\nlet = 5\n</script>')
     expect(msg).toContain('<script> does not parse')
-    expect(msg).toContain('(4:0)')
+    expect(msg).toContain('Probe.mesa:4:1')
+    expect(msg).not.toContain('(4:0)')
   })
 })
 

@@ -96,6 +96,9 @@ const stubs = Object.keys(answers).map(name => {
   return server
 })
 
+// Nothing listens here, as when the owner's dev Basecamp is off.
+writeBasecamp('dev', { url: 'http://127.0.0.1:1', apiKey: BCKEY }, { home: SCRATCH })
+
 children.push(spawn('bun', ['api/index.ts'], {
   cwd: PKG, stdio: 'ignore', detached: true,
   env: { ...process.env, DATABASE_URL: join(SCRATCH, 'workbench.db'), AUDIT_PATH: join(SCRATCH, 'audit.db'), FRONTIER_APP_URL: BASE, PORT: String(API_PORT),
@@ -160,6 +163,7 @@ try {
   check('one Docker flaw names both Basecamps and says its fix once', /first/.test(flaw) && /second/.test(flaw) && flaw.split('Run Patch and reboot').length === 2, flaw)
   check('the shared encryption key is a finding', /first/.test(await textOf('[data-finding="fleet.shared-key"]') ?? ''))
   check('the Basecamp that did not answer is shown as unread', /not known to be safe[\s\S]*down/i.test(await textOf('#security-unread') ?? ''), await textOf('#security-unread'))
+  check('the dev Basecamp is left out, and the page says so', !(await evaluate(`!!document.querySelector('[data-unread="dev"]')`)) && /left out/.test(await textOf('#security-dev') ?? ''))
   check('each machine has a row', await evaluate(`document.querySelectorAll('[data-machine]').length`) === 2)
   check('no key reaches the page', !(await evaluate('document.documentElement.outerHTML')).includes(BCKEY))
 

@@ -100,6 +100,7 @@ title: Security
   {#if loading}<p class="text-sm text-muted">Asking every Basecamp…</p>{/if}
 {:else}
   <p class="text-sm text-muted" id="security-summary" title={at(view.readAt)}>{summaryLine(view)}</p>
+  {#if view.devLeftOut}<p class="text-sm text-muted" id="security-dev">Your local dev Basecamp is left out.</p>{/if}
 
   {#if view.unread.length}
     <article class="alert warning" id="security-unread">

@@ -101,3 +101,82 @@ describe('data-fjs-loc on raw HTML in Markdown', () => {
     expect(locs(ctx)).toEqual(['h1 x.md:1:1', 'div x.md:5:1'])
   })
 })
+
+// Each of these is spelled in another width while Markdown reads it, so a tag
+// after it on the line was stamped too far along (FJS-5074).
+describe('data-fjs-loc after a piece Markdown never sees as written', () => {
+  const boldAt = async (src) => {
+    const ctx = await compileMd(src, { filename: '/r/x.md', locRoot: '/r', loc: true, autoImport: () => './C.mesa' })
+    return locs(ctx).find((l) => l.startsWith('strong'))
+  }
+
+  it.each([
+    ['an escaped brace', '\\{a\\} **b**\n'],
+    ['an escaped brace on a later line', 'one\ntwo \\{x} **b**\n'],
+    ['a shorthand attribute', '<Card {a} /> **b**\n'],
+    ['a long attribute', '<Card title={a + b + c} /> **b**\n'],
+    ['an attribute over several lines', '<Card on={() => {\n  go()\n}} /> **b**\n'],
+    ['an inline mesa element', 'x <mesa:element this={"i"}>q</mesa:element> **b**\n'],
+    ['a directive', '{#if a}**b**{/if}\n'],
+  ])('keeps the column after %s', async (_, src) => {
+    const lines = src.slice(0, src.indexOf('**b')).split('\n')
+    expect(await boldAt(`<script>\n  let a = 1, b = 2, c = 3\n  const go = () => {}\n</script>\n\n${src}`))
+      .toBe(`strong x.md:${lines.length + 5}:${lines.at(-1).length + 1}`)
+  })
+})
+
+// A diagnostic named the generated template, several lines off (FJS-5074).
+describe('an error in Markdown names the file', () => {
+  const said = async (src, config = {}) => {
+    try {
+      const ctx = await compileMd(src, { filename: '/r/x.md', onwarn: () => {}, ...config })
+      return [...ctx.analysis.errors, ...ctx.analysis.warnings].map(String).join('\n')
+    } catch (e) {
+      expect(e.pos).toBeUndefined()
+      expect(e.loc).toBeUndefined()
+      return e.message
+    }
+  }
+  const HEAD = '---\ntitle: T\n---\n<script>\n  let n = 1\n  const d = n * 2\n</script>\n\n# Hi\n\n'
+
+  it.each([
+    ['a component nothing binds', HEAD + 'para\n\n<Nope />\n', '13:1'],
+    ['one in a list', HEAD + '- a\n- b\n\n  <Nope />\n', '14:3'],
+    ['one in a quote', HEAD + '> q\n> <Nope />\n', '12:3'],
+    ['an attribute', HEAD + '<b title={}}>q</b>\n', '11:4'],
+    ['an unclosed block', HEAD + '{#if n}\n\ntext\n', '11:1'],
+    ['an unclosed element', HEAD + 'a **b <Nope>** c\n', '11:7'],
+    ['the script', '---\ntitle: T\n---\n<script>\n  let a = 1\n  a = = 2\n</script>\n\n# Hi\n', '6:7'],
+    ['an assignment in the script', '---\ntitle: T\n---\n<script>\n  let n = 1\n  const d = n * 2\n  function f() { d = 3 }\n</script>\n\n{d}\n', '7:18'],
+  ])('for %s', async (_, src, place) => {
+    expect(await said(src)).toContain(`/r/x.md:${place}`)
+  })
+
+  it('says one place for a script that does not parse', async () => {
+    expect(await said('<script>\n  a = = 2\n</script>\n')).not.toMatch(/\(\d+:\d+\)/)
+  })
+
+  it('names the same place under a layout', async () => {
+    const src = '---\nlayout: ./L.mesa\n---\n\n# Hi\n\n<style>b { color: red }</style>\n\n<Nope />\n'
+    expect(await said(src)).toContain('/r/x.md:9:1')
+  })
+
+  it('maps the line back through locLines', async () => {
+    const src = "<script>\nimport { x } from '/s.js'\n</script>\n\n<Nope />\n"
+    expect(await said(src, { locLines: [1, 1, 1, 1, 1, 2] })).toContain('/r/x.md:1:1')
+  })
+})
+
+describe('source marks in Markdown', () => {
+  it('hold offsets of the file', async () => {
+    const src = '---\ntitle: T\n---\n\n<script>\n  let count = 1\n</script>\n\n# Hi {count}\n\n<b>x</b> \\{y\\} {count}\n'
+    const { result } = await compileMd(src, { filename: '/r/x.md', sourceMarks: true })
+    expect([...result.matchAll(/\/\*@m(\d+)\*\//g)].map((m) => +m[1]))
+      .toEqual([src.indexOf('# Hi'), src.indexOf(' \\{y')])
+  })
+
+  it('leave nothing of their own in the page', async () => {
+    const ctx = await compileMd('# Hi\n\na `{x}` **b**\n\n<i>c</i>\n', { filename: '/r/x.md' })
+    expect(ctx.result + ctx.markdownHTML).not.toMatch(/[\uE000-\uF8FF]/)
+  })
+})

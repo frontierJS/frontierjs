@@ -172,6 +172,11 @@ export function fieldRead(n, ctx) {
  */
 const attrValue = (v) => String(v).replace(/"/g, '&quot;')
 
+// acorn ends its message with a place counted from the text it was handed, which
+// is a script body or a template generated from Markdown, never the file. Beside
+// the real place it reads as a second one.
+const withoutParserPlace = (message) => message.replace(/ \(\d+:\d+\)$/, '')
+
 /**
  * Offset → 1-based line/column, over a line-start index built once per compile.
  * A per-element scan is O(source) each and there is one call per element.
@@ -13383,7 +13388,7 @@ async function parseTemplate(ctx, hook) {
       const e = typeof caught === 'string' ? new Error(caught) : caught
       const at = e.pos != null ? ctx.posOf(e.pos) : null
       if (at && !e._located) {
-        e.message = `${e.message} — ${at}`
+        e.message = `${withoutParserPlace(e.message)} — ${at}`
         e._located = true
       }
       throw e
@@ -13587,7 +13592,7 @@ async function parseScript(ctx, hook, slotReads) {
     const at = (e.pos == null || _scriptStart == null)
       ? null
       : ctx.posOf(_scriptStart + unspliceOffset(e.pos, _scriptEdits))
-    scriptParseError = `<script> does not parse: ${e.message}${at ? ` — ${at}` : ''}`
+    scriptParseError = `<script> does not parse: ${at ? withoutParserPlace(e.message) : e.message}${at ? ` — ${at}` : ''}`
   }
 
   ctx.script = {

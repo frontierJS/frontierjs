@@ -108,6 +108,7 @@ src/
   render-component.js  — renderComponent(): a component → HTML, at build time
   render.js            — SSR / static-site rendering entry
   compiler-md.js       — Markdown + frontmatter compiler (the .md path)
+  md-places.js         — which offset of a .md file each piece of its template came from
   css-inliner.js       — scoped-style extraction and inlining
   optional-peer.js     — missingPeer(): the error when a server-half peer is absent
   drive.js             — Chrome over CDP, @frontierjs/mesa/drive: openChrome,

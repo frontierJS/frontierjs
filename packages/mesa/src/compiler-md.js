@@ -375,7 +375,7 @@ function selfClosed(src, start, tagEnd, name) {
 // the list (FJS-4299). A body that is exactly one list is moved inside it, so
 // the iterations write items into one list. A body with an `{:else}` or more
 // than the list stays as written: the else branch is not an item.
-const EACH_LIST_RE = /<!--MESA:(\d+)(?:\n\.)*-->\s*<(ul|ol)(\s[^>]*)?>/g
+const EACH_LIST_RE = /<!--MESA:(\d+)(?:\n\.)*-->\s*(?:\uE0F2\d+!\uE0F2)?<(ul|ol)(\s[^>]*)?>/g
 const EACH_END_RE = /^\s*<!--MESA:(\d+)(?:\n\.)*-->/
 
 function hoistEachLists(src, map) {
@@ -578,8 +578,8 @@ function buildProcessor(remarkPlugins = [], rehypePlugins = []) {
 // error naming one sent the reader to the wrong line of the file (FJS-1711,
 // FJS-5074). Where a node was written is only known here, from the hast
 // positions. A marker goes before everything Mesa can refuse: raw markup, a
-// `{` in the text, and an element whose attribute holds one. Code is left
-// alone, since the highlighter reads it and nothing in it is live.
+// `{` in the text, and an element, which an unclosed tag around it names. Code
+// is left alone, since the highlighter reads it and nothing in it is live.
 function placeNodes() {
   return (tree, file) => {
     const { toFile, stamp } = file.data
@@ -603,8 +603,10 @@ function placeNodes() {
           child.value = mark + (stamp ? stampRawTags(child.value, (i) => stamp(at(i))) : child.value)
         }
         if (child.type === 'text') child.value = markBraces(child, src, toFile)
-        const live = child.type === 'element' && Object.values(child.properties ?? {}).some((v) => typeof v === 'string' && v.includes('{'))
-        return live ? [{ type: 'raw', value: markWhole(toFile(start(child))) }, child] : [child]
+        // Nothing goes between a pre and its code: the highlighter reads the
+        // two as one opening.
+        if (child.type !== 'element' || child.tagName === 'code') return [child]
+        return [{ type: 'raw', value: markWhole(toFile(start(child))) }, child]
       })
     }
     place(tree, false)
@@ -625,10 +627,10 @@ function markBraces(node, src, toFile) {
 
 // Raw HTML in prose reaches the Mesa compiler as text, so its tags get the
 // template's line unless they say otherwise. Each lowercase opening tag is
-// stamped with `stampAt(i)`, the place of its `<` in `value`; a component tag and a `<slot>`
-// make no element to stamp, and Mesa refuses any attribute on a slot, so a
-// preview build of a layout holding one failed. A `>` inside a quoted value or
-// a `{}` expression does not end a tag.
+// stamped with `stampAt(i)`, the place of its `<` in `value`; a component tag
+// and a `<slot>` make no element to stamp, and Mesa refuses any attribute on a
+// slot, so a preview build of a layout holding one failed. A `>` inside a
+// quoted value or a `{}` expression does not end a tag.
 function stampRawTags(value, stampAt) {
   let out = ''
   let i = 0
