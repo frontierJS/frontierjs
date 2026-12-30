@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/testing",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "The Testing realm for FrontierJS — one environment across Data and API.",
   "type": "module",
   "license": "MIT",
